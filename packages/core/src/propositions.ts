@@ -233,8 +233,8 @@ function payoutProposal(
 ): Omit<PayoutAdjustmentProposal, keyof ProposalNeed> | undefined {
   const horizonEnd = addDays(n.periodicity ? nextOccurrence(n.periodicity, addDays(today, 1)) : addMonths(today, 12), -1);
   const chemin = forecastPath(ledger, e.id, today, horizonEnd);
-  const passe = chemin.find((x) => x.amount < 0);
-  if (!passe) return undefined;
+  const sousZero = chemin.find((x) => x.amount < 0);
+  if (!sousZero) return undefined;
   const lowest = chemin.reduce((a, b) => (b.amount < a.amount ? b : a));
   const periodicityMonths = n.periodicity ? monthsOf(n.periodicity) : 12;
 
@@ -284,7 +284,7 @@ function payoutProposal(
     proposedAmount: proposedPart * periodicityMonths,
     from: suivante.start,
     horizonEnd,
-    shortfallDate: passe.date,
+    shortfallDate: sousZero.date,
     lowest,
     shortfallRemains,
   };
