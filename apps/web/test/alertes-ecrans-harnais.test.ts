@@ -84,7 +84,7 @@ describe('#463 · 15. ce que les écrans montrent, pris de la fonction', () => {
     for (const c of ['negativeMargin', 'unfunded', 'reduced', 'bankOrderDrift', 'dueDateShortfall', 'missingFlow', 'transferToOrder'] as const) expect(codes.has(c), c).toBe(true);
 
     // Ses avertissements, dans l'ordre, avec le message du plan.
-    expect(tous('main .warnings > div').map(t)).toEqual(lues.filter((a) => 'period' in a && a.code !== 'forecastShortfall').map((a) => serre(a.message)));
+    expect(tous('main .warnings > div').map(t)).toEqual(lues.filter((a) => 'period' in a && a.code !== 'forecastShortfall' && a.code !== 'cushionCut').map((a) => serre(a.message)));
 
     // Les échéances que son plan signale : le besoin, ce qui manquera, sa date.
     const echeances = t(sousLeTitre(/^Échéances en manque$/)[1] ?? null);
