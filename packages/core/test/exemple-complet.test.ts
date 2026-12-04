@@ -117,7 +117,7 @@ describe('[niveau 2] une échéance et sa provision se répondent (D53)', () => 
   });
 });
 
-describe('[niveau 4] aucune tirelire en déficit n’est laissée sans proposition de rattrapage, au-delà du seuil de D96 (D53, #478)', () => {
+describe('[niveau 2] aucune tirelire en déficit n’est laissée sans proposition de rattrapage, au-delà du seuil de D96 (D53, #478)', () => {
   it('sur les lectures de l’exemple, chaque déficit qui gêne ou qui dure a sa proposition', () => {
     for (const today of [asOf, '2026-09-28', '2026-10-20', '2027-01-10']) {
       const idx = indexLedger(withPlannedOperations(l, today, today).ledger);
