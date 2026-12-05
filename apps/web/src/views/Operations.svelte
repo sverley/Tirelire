@@ -2,12 +2,9 @@
   import { app } from '../lib/state.svelte';
   import { money, shortDate, centsToInput, inputToCents } from '../lib/format';
   import { supprimerOperations } from '../lib/suppression';
-  import VentilationOrdre from '../lib/VentilationOrdre.svelte';
-  import PanneauVentilation from '../lib/PanneauVentilation.svelte';
-  import ConsigneOrdre from '../lib/ConsigneOrdre.svelte';
+  import PanneauFlux from '../lib/PanneauFlux.svelte';
   import RepriseOccurrence from '../lib/RepriseOccurrence.svelte';
   import { revealed } from '../lib/actions';
-  import { avecVentilation } from '../lib/ventilationOrdre';
   import {
     alive,
     applyMatch,
@@ -46,16 +43,14 @@
     type Operation,
     type OperationState,
     type Automation,
-    orderFromTransfer,
-    recordOrderFromTransfer,
-    resumeFirstOccurrence,
+    flowFromOperations,
+    flowForTargets,
     readAlerts,
     operationListOrder,
     acceptInternalTransfer,
     designateTransfer,
     unpairTransfer,
     type TransferPairProposalAlert,
-    type AllocationLine,
     type Patch,
     type PlannedFlow,
   } from '@tirelire/core';
@@ -231,7 +226,7 @@
     editingId = op.id;
     // L'opération ouverte offre elle-même la reprise d'une occurrence : un seul panneau à la fois.
     if (repriseLigne?.id === op.id) repriseLigne = undefined;
-    panneauOrdre = false;
+    if (panneauFlux) panneauFlux = undefined;
     openLevel(op, undefined);
     newCategory = '';
     oneOff = !!op.oneOff;
@@ -455,6 +450,21 @@
         ? 'aucun flux de ce compte et de ce sens n’a d’occurrence libre.'
         : '',
   );
+  /*
+   * « En faire un flux prévu » depuis la sélection (#457, point 3) : les cibles concernées, et le flux
+   * qu'elles donnent ensemble, ou pourquoi aucun. Sans ligne cochée ni critère de recherche, rien n'est
+   * désigné : le panneau n'en parle pas.
+   */
+  const fluxDesCibles = $derived(bulkOpen && (selected.size > 0 || selectionActive) ? flowForTargets(app.ledger, targets, app.asOf, 'apercu') : { concerned: [] as string[] });
+  const fluxRefus = $derived(
+    fluxDesCibles.refusal === 'accountOrSign'
+      ? 'les opérations concernées ne sont pas toutes du même compte et du même sens.'
+      : fluxDesCibles.refusal === 'transfers'
+        ? 'les opérations concernées mêlent des virements vers des comptes d’accueil et d’autres opérations, ou des virements vers plusieurs comptes.'
+        : fluxDesCibles.refusal === 'pattern'
+          ? 'aucun motif de libellé ne reconnaît toutes les opérations concernées.'
+          : '',
+  );
   const operationsParId = $derived(new Map(app.ledger.operations.map((o) => [o.id, o])));
   const operationParId = (id: string) => operationsParId.get(id)!;
 
@@ -622,16 +632,17 @@
   }
 
   /*
-   * Faire d'un virement importé l'ordre permanent que le plan propose (#435, #434). L'opération ouverte
-   * montre l'ordre tel qu'il s'enregistrera ; un bouton l'enregistre en un geste, un autre ouvre le
-   * panneau de correction de l'écran Plan (#394). Rien ne s'écrit avant l'un des deux « Enregistrer » (I10).
+   * « En faire un flux prévu » (#457) : le panneau du flux que proposent l'opération ouverte, ou les
+   * cibles concernées d'une sélection, un seul ouvert à la fois (point 4). Pour un virement vers un compte
+   * où le budget demande un ordre, il est ouvert d'avance dans l'opération : c'est le bloc de #435
+   * (points 1 et 11). Rien ne s'écrit avant son « Enregistrer » (I10, point 10).
    */
-  let panneauOrdre = $state(false);
+  let panneauFlux = $state<{ source: 'operation'; id: string; titre: string } | { source: 'selection'; ids: string[]; titre: string } | undefined>(undefined);
   const noms = $derived({ tirelires, categories, retirees: app.ledger.tirelires.filter((t) => t.deletedAt) });
 
-  /** L'ordre proposé, tel qu'il s'enregistrera (#434, point 2) ; un aperçu, que rien n'écrit. */
-  function ordreDe(op: Operation): PlannedFlow | undefined {
-    return ordresProposes.has(op.id) ? orderFromTransfer(app.ledger, op.id, app.asOf, 'apercu') : undefined;
+  /** Le flux que le cœur propose pour cette opération seule (#456, point 1) ; un aperçu, que rien n'écrit. */
+  function fluxDe(op: Operation) {
+    return flowFromOperations(app.ledger, [op.id], app.asOf, 'apercu');
   }
 
   /** Les virements importés plus anciens vers le même compte qui se proposent aussi (#434, point 7). */
@@ -640,27 +651,35 @@
     return alive(app.ledger.operations).filter((o) => o.id !== op.id && ordresProposes.get(o.id) === vers && o.date < op.date);
   }
 
-  /** L'ordre et la reprise de sa première occurrence s'écrivent dans le même geste (#434, point 5). */
-  function ecrireOrdre(op: Operation, flow: PlannedFlow, patch: Patch) {
-    garderALEcran(op.id);
-    app.store.upsert('plannedFlows', flow);
-    app.applyPatch(patch);
-    panneauOrdre = false;
+  /** Le titre du panneau, figé à l'ouverture (point 4). */
+  function ouvrirFluxOperation(op: Operation, ordre: boolean) {
+    if (panneauFlux?.source === 'operation' && panneauFlux.id === op.id) {
+      panneauFlux = undefined;
+      return;
+    }
+    panneauFlux = { source: 'operation', id: op.id, titre: `${ordre ? 'En faire votre ordre permanent' : 'En faire un flux prévu'} — ${op.label}` };
+  }
+
+  function ouvrirFluxSelection(ids: string[]) {
     editingId = undefined;
+    panneauFlux = { source: 'selection', ids, titre: `En faire un flux prévu — ${ids.length} opérations` };
   }
 
-  /** « Enregistrer mon ordre permanent » : l'ordre tel qu'il est montré (#435, point 4). */
-  function enregistrerOrdre(op: Operation) {
-    const r = recordOrderFromTransfer(app.ledger, op.id, app.asOf, app.newId());
-    if (r) ecrireOrdre(op, r.flow, r.patch);
-  }
-
-  /** « Enregistrer » du panneau : exactement ce qu'il montre, ancré sur l'opération, avec son motif (#435, point 5). */
-  function enregistrerOrdreCorrige(op: Operation, montant: number, allocation: AllocationLine[]) {
-    const base = orderFromTransfer(app.ledger, op.id, app.asOf, app.newId(), montant);
-    if (!base) return;
-    const flow = avecVentilation(base, montant, allocation);
-    ecrireOrdre(op, flow, resumeFirstOccurrence(app.ledger, op.id, flow));
+  /**
+   * Le flux et ses reprises s'écrivent dans le même geste (#456, point 8 ; #457, point 9). Les
+   * opérations reprises restent à l'écran, quel que soit le filtre d'affichage : leur ligne dit ce
+   * qu'elles reprennent.
+   */
+  function ecrireFlux(r: { flow: PlannedFlow; patch: Patch }) {
+    const depuisSelection = panneauFlux?.source === 'selection';
+    for (const o of r.patch.operations) garderALEcran(o.id);
+    app.store.upsert('plannedFlows', r.flow);
+    app.applyPatch(r.patch);
+    const n = r.patch.operations.length;
+    saved = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération(s).`;
+    panneauFlux = undefined;
+    editingId = undefined;
+    if (depuisSelection) clearSelection();
   }
 
   /** Une saisie reprise ne se supprime pas tant que la reprise tient (#306, point 9). */
@@ -789,6 +808,14 @@
       </label>
     </div>
     {/if}
+    {#if fluxDesCibles.proposal}
+      <div class="actions flux-selection" style="margin:0">
+        <button class="btn small" type="button" aria-expanded={panneauFlux?.source === 'selection'} onclick={() => (panneauFlux?.source === 'selection' ? (panneauFlux = undefined) : ouvrirFluxSelection(fluxDesCibles.concerned))}>En faire un flux prévu</button>
+        <span class="sub">{fluxDesCibles.concerned.length} opération(s) concernée(s) sur {targets.length} visée(s)</span>
+      </div>
+    {:else if fluxRefus}
+      <p class="sub flux-refus" style="margin:0">En faire un flux prévu : aucun flux, {fluxRefus} ({fluxDesCibles.concerned.length} opération(s) concernée(s) sur {targets.length} visée(s))</p>
+    {/if}
     <h3>Aperçu</h3>
     {#if bulkFlowChoisi}
       <!-- Pour chaque cible, l'occurrence qu'elle prendra, avec l'écart, ou pourquoi elle n'en prend aucune (#445, point 6). -->
@@ -829,6 +856,11 @@
       <p class="sub">Pour enregistrer un automatisme, renseignez au moins un critère de recherche : c’est lui qui dira à quelles opérations futures ces actions s’appliquent.</p>
     {/if}
   </form>
+  {#if panneauFlux?.source === 'selection'}
+    {#key panneauFlux}
+      <PanneauFlux titre={panneauFlux.titre} ids={panneauFlux.ids} {noms} onenregistrer={ecrireFlux} onfermer={() => (panneauFlux = undefined)} />
+    {/key}
+  {/if}
 {/if}
 
 <div class="card">
@@ -887,51 +919,32 @@
       {/if}
 
       {#if editingId === op.id}
-        {@const ordre = ordreDe(op)}
-        {#if ordre}
-          {@const compte = accountName(ordresProposes.get(op.id))}
-          {@const anciens = plusAnciens(op)}
-          <!-- L'ordre que le plan propose de faire de ce virement, tel qu'il s'enregistrera (#435, point 3). -->
-          <div class="edit ordre-depuis-operation" style="width:100%">
-            <h3 style="margin-top:0">En faire votre ordre permanent</h3>
-            <div class="row"><div class="label">Ordre permanent vers « {compte} »<span class="sub">le montant de cette opération</span></div><div class="num">{money(Math.abs(ordre.amount))}</div></div>
-            <VentilationOrdre montant={Math.abs(ordre.amount)} allocation={ordre.action?.allocation} {compte} {noms} />
-            <ConsigneOrdre {ordre} constate />
-            <p class="small" style="margin:4px 0">
-              L’enregistrer fait de cette opération la première occurrence de l’ordre, qu’elle reprend :
-              {(allocByOp.get(op.id) ?? []).length ? 'elle garde sa propre ventilation, et ne prend pas les parts de l’ordre.' : 'elle prend ses parts.'}
-            </p>
-            {#if anciens.length}
-              <p class="small" style="margin:4px 0">
-                L’ordre commencera avec ce virement du {shortDate(op.date)} : {anciens.length > 1 ? `les ${anciens.length} virements plus anciens` : 'le virement plus ancien'} vers « {compte} » ({anciens.map((o) => shortDate(o.date)).join(', ')}) ne {anciens.length > 1 ? 'seront' : 'sera'} pas repris.
-              </p>
-            {/if}
-            {#if !panneauOrdre}
-              <div class="actions" style="margin:6px 0 0">
-                <button class="btn primary" type="button" onclick={() => enregistrerOrdre(op)}>Enregistrer mon ordre permanent</button>
-                <button class="btn small" type="button" onclick={() => (panneauOrdre = true)}>Modifier avant d’enregistrer</button>
-              </div>
-            {:else}
-              <PanneauVentilation
-                titre={`Enregistrer mon ordre permanent — ${compte}`}
-                montant={Math.abs(ordre.amount)}
-                allocation={ordre.action?.allocation}
-                {compte}
-                {noms}
-                suivre={(m) => orderFromTransfer(app.ledger, op.id, app.asOf, 'apercu', m)?.action?.allocation ?? []}
-                onenregistrer={(m, al) => enregistrerOrdreCorrige(op, m, al)}
-                onannuler={() => (panneauOrdre = false)}
-              />
-            {/if}
-          </div>
+        {@const fluxPropose = fluxDe(op)}
+        {@const fluxOffert = !ordresProposes.has(op.id) ? fluxPropose : undefined}
+        {#if fluxPropose && ordresProposes.has(op.id)}
+          <!-- Un virement vers un compte où le budget demande un ordre : le panneau, ouvert d'avance (#457, points 1 et 11 ; #435). -->
+          {#key op.id}
+            <PanneauFlux titre={`En faire votre ordre permanent — ${op.label}`} ids={[op.id]} {noms} ordre435={{ compte: accountName(ordresProposes.get(op.id)), anciens: plusAnciens(op) }} onenregistrer={ecrireFlux} />
+          {/key}
+        {:else if fluxPropose && panneauFlux?.source === 'operation' && panneauFlux.id === op.id}
+          {#key panneauFlux}
+            <PanneauFlux titre={panneauFlux.titre} ids={[op.id]} {noms} onenregistrer={ecrireFlux} onfermer={() => (panneauFlux = undefined)} />
+          {/key}
         {/if}
         <form class="edit" style="width:100%" onsubmit={(e) => { e.preventDefault(); save(op); }}>
           {#if op.details}<p class="small muted">{op.details}</p>{/if}
-          {#if props.length && op.state !== 'locked'}
+          {#if (props.length && op.state !== 'locked') || fluxOffert}
             <div class="actions" style="margin:0">
-              {#each props as prop (prop.flowId)}
-                <button class="btn primary" type="button" onclick={() => acceptMatch(prop)}>Reprendre {propositionText(prop)}</button>
-              {/each}
+              {#if op.state !== 'locked'}
+                {#each props as prop (prop.flowId)}
+                  <button class="btn primary" type="button" onclick={() => acceptMatch(prop)}>Reprendre {propositionText(prop)}</button>
+                {/each}
+              {/if}
+              {#if fluxOffert}
+                <!-- #457, point 1 : un bouton, rien ne se déplie à l'ouverture de l'opération. -->
+                {@const ordre = fluxOffert.flow.kind === 'transfer'}
+                <button class="btn small en-faire-un-flux" type="button" aria-expanded={panneauFlux?.source === 'operation' && panneauFlux.id === op.id} onclick={() => ouvrirFluxOperation(op, ordre)}>{ordre ? 'En faire votre ordre permanent' : 'En faire un flux prévu'}</button>
+              {/if}
             </div>
           {/if}
           {#if repriseText(op)}
