@@ -28,7 +28,7 @@
   let operationsVues = $state<Record<string, number>>({});
   /** Le seul panneau ouvert sur l'écran (point 8) : sa série, son titre figé, et s'il s'ouvre en correction. */
   let panneau = $state<{ cle: string; ids: Id[]; titre: string; corriger: boolean } | undefined>(undefined);
-  let enregistre = $state('');
+  let messageEnregistre = $state('');
 
   const tirelires = $derived(alive(app.ledger.tirelires));
   const categories = $derived(alive(app.ledger.categories).sort((a, b) => a.name.localeCompare(b.name, 'fr')));
@@ -64,7 +64,7 @@
 
   function ouvrirPanneau(s: DetectedSeries, corriger: boolean) {
     const cle = seriesKey(s);
-    enregistre = '';
+    messageEnregistre = '';
     if (panneau?.cle === cle && panneau.corriger === corriger) {
       panneau = undefined;
       return;
@@ -91,7 +91,7 @@
     app.applyPatchQuiet(r.patch);
     app.reload();
     const n = r.patch.operations.length;
-    enregistre = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération${n > 1 ? 's' : ''}.`;
+    messageEnregistre = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération${n > 1 ? 's' : ''}.`;
     panneau = undefined;
   }
 </script>
@@ -103,7 +103,7 @@
   </p>
   <p class="small combien" style="margin:4px 0">{combien}{nbEcartees ? ` · ${nbEcartees} écartée${nbEcartees > 1 ? 's' : ''}` : ''}.</p>
   {#if profondeur}<p class="small profondeur" style="margin:4px 0">{profondeur}</p>{/if}
-  {#if enregistre}<p class="small saved enregistre" role="status" style="margin:4px 0">{enregistre}</p>{/if}
+  {#if messageEnregistre}<p class="small saved enregistre" role="status" style="margin:4px 0">{messageEnregistre}</p>{/if}
   <div class="actions" style="margin:6px 0 0">
     {#if proposees.length}
       <button class="btn small ouvrir-series" type="button" aria-expanded={ouverte} onclick={() => (ouverte = !ouverte)}>
