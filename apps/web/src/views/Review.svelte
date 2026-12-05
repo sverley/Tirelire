@@ -2,6 +2,7 @@
   import { app } from '../lib/state.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
   import Manque from '../lib/Manque.svelte';
+  import SeriesReperees from '../lib/SeriesReperees.svelte';
   import { alive, monthsOf, lastPeriods, reviewCategories, reviewProvisions, reviewReplenishments, addMonths, budgetPeriodContaining, minDate, needActive, needCruise, nextPeriod, automationsByRank, automationLabel, readBudgetAhead, readAlerts, type CategoryReview, type Automation, type Need, type PlanWarningAlert } from '@tirelire/core';
 
   let horizon = $state(6);
@@ -16,6 +17,8 @@
   const categories = $derived(alive(app.ledger.categories));
   const tirelires = $derived(alive(app.ledger.tirelires));
   const hasOps = $derived(app.ledger.operations.some((o) => !o.deletedAt));
+  /** Le bloc « Séries repérées » (#458, point 1) : dès qu'une opération importée vivante existe. */
+  const hasImported = $derived(app.ledger.operations.some((o) => !o.deletedAt && o.origin === 'imported'));
 
   /*
    * La lecture du budget (#320, D57 : le budget d'abord) : la période en cours et les suivantes,
@@ -96,6 +99,8 @@
 </script>
 
 <h1>Bilan</h1>
+
+{#if hasImported}<SeriesReperees />{/if}
 
 {#if !budget && !hasOps}
   <div class="card accent">
