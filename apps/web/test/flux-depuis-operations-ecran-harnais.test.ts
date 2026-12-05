@@ -236,7 +236,7 @@ describe('[niveau 2] #457 · 7 — la ventilation, montrée et demandée, jamais
     expect(t(panneau())).toContain('Logement');
     expect(t(panneau())).not.toContain('Aucune ventilation');
     await presser(cases()[1]!);
-    expect(t(panneau()!.querySelector('.effet-ventilation'))).toBe('À l’enregistrement, 1 opération(s) cochée(s) sans ventilation prennent celle du flux ; 1 gardent la leur.');
+    expect(t(panneau()!.querySelector('.effet-ventilation'))).toBe('À l’enregistrement, 1 opération cochée sans ventilation prend celle du flux ; 1 garde la sienne.');
   });
 });
 
