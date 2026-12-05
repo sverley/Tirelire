@@ -44,6 +44,7 @@
     ids,
     noms,
     ordre435,
+    corriger = false,
     onenregistrer,
     onfermer,
   }: {
@@ -54,6 +55,8 @@
     noms: Noms;
     /** Le bloc de #435 (point 11) : le compte d'accueil, et les virements plus anciens vers lui. */
     ordre435?: { compte: string; anciens: Operation[] } | undefined;
+    /** Ouvert avec ses corrections ouvertes (point 6) : « Modifier » d'une série repérée (#458, point 8). */
+    corriger?: boolean;
     onenregistrer: (r: { flow: PlannedFlow; patch: Patch }) => void;
     onfermer?: (() => void) | undefined;
   } = $props();
@@ -71,7 +74,8 @@
   // svelte-ignore state_referenced_locally
   const depart = base?.flow;
   const pctDepart = depart?.amountTolerance?.pct !== undefined ? String(depart.amountTolerance.pct).replace('.', ',') : '';
-  let enCorrection = $state(false);
+  // svelte-ignore state_referenced_locally
+  let enCorrection = $state(corriger);
   let nom = $state(depart?.name ?? '');
   let montant = $state(depart ? centsToInput(Math.abs(depart.amount)) : '');
   let variable = $state(!!depart?.variable);
