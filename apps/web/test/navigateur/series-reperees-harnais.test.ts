@@ -1,11 +1,12 @@
 /**
- * #458 — « Séries repérées » sur le Bilan, à 375 px, dans le navigateur, pour les seuls points de la ligne
- * « Navigateur » de l'issue. Tests du codeur. Plus de 12 séries, une ligne dont les opérations sont
+ * Harnais d'audit de #458 — « Séries repérées » sur le Bilan, à 375 px, dans le navigateur, pour les
+ * seuls points de la ligne « Navigateur » de l'issue. Reprend le test du codeur (niveau marqué par
+ * l'auditeur, D83 : C9, par D54, D55 et D59). Plus de 12 séries, une ligne dont les opérations sont
  * dépliées (plus de 12), et le panneau ouvert depuis une ligne : le document ne défile pas en largeur,
  * aucun libellé n'y recouvre son montant (D54), les cibles tactiles du bloc, de la ligne et du panneau
  * font 44 px (D55), et le panneau arrive dans le champ de vision (D59). Le projet, sans budget ni
  * tirelire, est importé par le champ « Importer un fichier… » de Réglages. Le reste se vérifie sans
- * navigateur (`../series-reperees-ecran.test.ts`).
+ * navigateur (`../series-reperees-harnais.test.ts`).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -111,7 +112,7 @@ describe.skipIf(!navigateur)('#458 · les séries repérées à 375 px', () => {
     await site?.fermer();
   });
 
-  it('[niveau 4] la liste de plus de 12 séries, une ligne dépliée, le panneau ouvert depuis une ligne : sans défilement en largeur, sans recouvrement, cibles de 44 px, panneau dans le champ de vision', async () => {
+  it('[niveau 1] C9 · la liste de plus de 12 séries, une ligne dépliée, le panneau ouvert depuis une ligne : sans défilement en largeur, sans recouvrement, cibles de 44 px, panneau dans le champ de vision', async () => {
     page = await pageAvec(site, historique());
     expect(await cliquer(page, 'Voir les séries')).toBe(true);
     await pause();
