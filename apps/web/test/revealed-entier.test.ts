@@ -7,7 +7,7 @@ function rect(top: number, bottom: number) {
   return { top, bottom, height: bottom - top } as DOMRect;
 }
 
-describe('revealedEntier', () => {
+describe('[niveau 4] revealedEntier', () => {
   let noeud: HTMLElement;
   let defile: ReturnType<typeof vi.fn>;
   beforeEach(() => {
