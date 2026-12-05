@@ -9,7 +9,8 @@
  * période lue (`readBudgetPeriod`, lu comme l'écran Plan le lit), les échéances en manque
  * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), les reprises proposées
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
- * virements qui peuvent devenir un ordre (`transfersToOrder`) —, et ses
+ * virements qui peuvent devenir un ordre (`transfersToOrder`), les propositions que le réel tire du
+ * budget (`dateProposals`, `cushionProposal`, #478, D96) —, et ses
  * montants et ses dates sont ceux que ce calcul rend, portés à part du message : qui lit l'alerte n'a
  * rien à extraire du message ni à recalculer (point 3).
  *
@@ -26,6 +27,15 @@ import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
 import { missingFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow } from './matching.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
+import {
+  cushionProposal,
+  dateProposals,
+  type CushionProposal,
+  type DeficitProposal,
+  type GoalReachedProposal,
+  type PayoutAdjustmentProposal,
+  type ProvisionAtTargetProposal,
+} from './propositions.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
 const JOURS_AVANT_RETARD = 15;
@@ -139,6 +149,26 @@ export interface DueDateShortfallAlert extends Said, DueDateShortfall {
   inReading: boolean;
 }
 
+/** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation (#478, point 3, D96). */
+export interface ProvisionAtTargetAlert extends Said, ProvisionAtTargetProposal {
+  code: 'provisionAtTarget';
+}
+
+/** Un objectif atteint deux périodes de suite : l'arrêter, ou en relever la cible (#478, point 4, D60, D96). */
+export interface GoalReachedAlert extends Said, GoalReachedProposal {
+  code: 'goalReached';
+}
+
+/** Une réserve qui ne tiendra pas : ajuster la part du versement (#478, point 5, D48, D96). */
+export interface PayoutAdjustmentAlert extends Said, PayoutAdjustmentProposal {
+  code: 'payoutAdjustment';
+}
+
+/** Le déficit d'une tirelire, qui gêne ou qui dure : le rattraper (#478, point 6, D53, D88, D96). */
+export interface DeficitCatchUpAlert extends Said, DeficitProposal {
+  code: 'deficitCatchUp';
+}
+
 // ── Dans chaque période lue ──────────────────────────────────────────────────────────────────
 
 /** Un avertissement du plan d'une période lue : le message que le Plan en montre, et ce que porte son code. */
@@ -227,6 +257,11 @@ export type ForecastShortfallAlert = Said &
     date: ISODate;
   } & ({ accountId: Id; accountName: string } | { tirelireId: Id; tirelireName: string });
 
+/** La marge déclarée d'une période sous le coussin : baisser des dotations (#478, point 7, D06, D96). */
+export interface CushionCutAlert extends Said, CushionProposal {
+  code: 'cushionCut';
+}
+
 // ── Sur l'ensemble de la lecture ─────────────────────────────────────────────────────────────
 
 /** Une occurrence d'un flux attendue, non reçue (point 13, D12, D88). */
@@ -242,8 +277,13 @@ export type Alert =
   | TransferPairProposalAlert
   | TransferToOrderAlert
   | DueDateShortfallAlert
+  | ProvisionAtTargetAlert
+  | GoalReachedAlert
+  | PayoutAdjustmentAlert
+  | DeficitCatchUpAlert
   | PlanWarningAlert
   | ForecastShortfallAlert
+  | CushionCutAlert
   | MissingFlowAlert;
 
 export type AlertCode = Alert['code'];
@@ -268,8 +308,9 @@ export function readPeriods(ledger: Ledger, reading: AlertReading): Period[] {
 }
 
 /**
- * Les alertes du fichier pour cette lecture : à la date de lecture d'abord (points 5 à 10), puis
- * celles de chaque période lue, dans l'ordre des périodes (points 11 et 12), puis celles de l'ensemble
+ * Les alertes du fichier pour cette lecture : à la date de lecture d'abord (points 5 à 10, puis les
+ * propositions des points 3 à 6 de #478), puis celles de chaque période lue, dans l'ordre des
+ * périodes (points 11 et 12, puis la proposition du point 7 de #478), puis celles de l'ensemble
  * de la lecture (point 13) ; dans un même genre, dans l'ordre où l'écran qui les montre les montre.
  * `only` restreint le calcul aux genres qu'on demande, dans le même ordre.
  */
@@ -285,16 +326,72 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('transferPairProposal')) out.push(...transferPairProposals(ledger));
   if (voulu('transferToOrder')) out.push(...transfersToOrderAlerts(ledger, today));
   if (voulu('dueDateShortfall')) out.push(...dueDateShortfallAlerts(ledger, today, periods));
-  if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall'))
+  if (PROPOSAL_CODES.some(voulu)) out.push(...proposalAlerts(ledger, today).filter((a) => voulu(a.code)));
+  if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
       const { plan, reading: lu } = readBudgetPeriod(ledger, p, today);
       for (const w of plan.warnings) if (voulu(w.code)) out.push(planWarningAlert(ledger, plan, lu, w));
       if (voulu('forecastShortfall')) out.push(...forecastShortfalls(plan));
+      if (voulu('cushionCut')) out.push(...cushionCutAlerts(plan));
     }
   if (voulu('missingFlow'))
     for (const m of missingFlows(ledger, addDays(periods[0]!.start, -ATTENDUS_AVANT), today))
       out.push({ code: 'missingFlow', ...m, message: `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, n’est pas reçu : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` });
   return out as Array<Extract<Alert, { code: C }>>;
+}
+
+const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp'] as const;
+
+/** Les propositions qui se lisent à la date de lecture (#478, points 3 à 6), une fois chacune, quelles que soient les périodes lues. */
+function proposalAlerts(ledger: Ledger, today: ISODate): Alert[] {
+  const p = dateProposals(ledger, today);
+  const quoi = (needName: string, tirelireName: string) => `« ${needName} »${needName !== tirelireName ? ` dans « ${tirelireName} »` : ''}`;
+  const out: Alert[] = [];
+  for (const x of p.provisionAtTarget)
+    out.push({
+      code: 'provisionAtTarget',
+      ...x,
+      message: `La provision ${quoi(x.needName, x.tirelireName)} retient déjà ${formatCents(x.held)} pour une cible de ${formatCents(x.target)} : à son échéance du ${shortDate(x.dueDate)}, elle aurait ${formatCents(x.excess)} de trop. Il vous est proposé de suspendre sa dotation de ${formatCents(x.cruise)} pendant ${x.periods} période${x.periods > 1 ? 's' : ''}, à partir du ${shortDate(x.from)} ; elle reprendrait le ${shortDate(x.resumesOn)}.`,
+    });
+  for (const x of p.goalReached)
+    out.push({
+      code: 'goalReached',
+      ...x,
+      message: `L’objectif ${quoi(x.needName, x.tirelireName)} est atteint : il retient ${formatCents(x.held)} pour une cible de ${formatCents(x.target)}. Il vous est proposé d’arrêter sa dotation de ${formatCents(x.cruise)} à partir du ${shortDate(x.from)}, ou d’en relever la cible.`,
+    });
+  for (const x of p.payoutAdjustment)
+    out.push({
+      code: 'payoutAdjustment',
+      ...x,
+      message:
+        `La réserve de ${quoi(x.needName, x.tirelireName)} ne tiendra pas : son solde prévu passe sous zéro le ${shortDate(x.shortfallDate)}, et descend à ${formatCents(x.lowest.amount)} le ${shortDate(x.lowest.date)}. ` +
+        (x.shortfallRemains
+          ? `Aucune part ne le garde positif jusqu’au ${shortDate(x.horizonEnd)} : il vous est proposé de ramener sa part de ${formatCents(x.declaredPart)} à ${formatCents(x.proposedPart)} à partir du ${shortDate(x.from)}, et le manque demeure.`
+          : `Il vous est proposé de ramener sa part de ${formatCents(x.declaredPart)} à ${formatCents(x.proposedPart)} par période à partir du ${shortDate(x.from)}, soit ${formatCents(x.proposedAmount)} pour sa périodicité.`),
+    });
+  for (const x of p.deficitCatchUp)
+    out.push({
+      code: 'deficitCatchUp',
+      ...x,
+      message: `La tirelire « ${x.tirelireName} » est en déficit de ${formatCents(x.deficit)}${x.reason === 'lasts' ? ' depuis deux périodes' : ', que ses dotations de la période ne comblent pas'}. Il vous est proposé de le rattraper par une part de lissage de ${formatCents(x.deficit)} le ${shortDate(x.date)}${x.needName ? `, sur « ${x.needName} »` : ''}.`,
+    });
+  return out;
+}
+
+function cushionCutAlerts(plan: Plan): CushionCutAlert[] {
+  const c = cushionProposal(plan);
+  if (!c) return [];
+  const baisses = c.cuts.map((x) => `« ${x.needName} » de ${formatCents(x.cruise)} à ${formatCents(x.proposedCruise)}`).join(', ');
+  return [
+    {
+      code: 'cushionCut',
+      ...c,
+      message:
+        `La marge déclarée de ${c.period.label}, ${formatCents(c.margin)}, est sous le coussin de ${formatCents(c.cushion)} : il manque ${formatCents(c.gap)}. ` +
+        (baisses ? `Il vous est proposé de baisser ${baisses}, à partir du ${shortDate(c.period.start)}` : `Aucune dotation ne peut être baissée`) +
+        (c.remaining > 0 ? ` ; il resterait ${formatCents(c.remaining)} à trouver.` : '.'),
+    },
+  ];
 }
 
 function staleHistory(ledger: Ledger, today: ISODate): StaleHistoryAlert[] {

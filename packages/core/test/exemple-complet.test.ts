@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { alive, computePlan, dueDateFlowForNeed, euros, exampleLedger, needForDueDateFlow, type Ledger } from '../src/index.js';
+import {
+  alive,
+  budgetPeriodContaining,
+  computePlan,
+  dueDateFlowForNeed,
+  euros,
+  exampleLedger,
+  indexLedger,
+  needForDueDateFlow,
+  previousPeriod,
+  readAlerts,
+  tirelireTimeline,
+  withPlannedOperations,
+  type Ledger,
+} from '../src/index.js';
 
 /**
  * Garde de régression : le jeu d'exemple doit **démontrer** l'application, pas seulement s'installer.
@@ -100,5 +114,25 @@ describe('[niveau 2] une échéance et sa provision se répondent (D53)', () => 
   it('les deux lectures s’ignorent quand la tirelire n’est pas désignée', () => {
     const { action: _sansTirelire, ...orphelin } = alive(l.plannedFlows).find((f) => f.kind === 'dueDate')!;
     expect(needForDueDateFlow(orphelin, l.needs, asOf)).toBeUndefined();
+  });
+});
+
+describe('[niveau 2] aucune tirelire en déficit n’est laissée sans proposition de rattrapage, au-delà du seuil de D96 (D53, #478)', () => {
+  it('sur les lectures de l’exemple, chaque déficit qui gêne ou qui dure a sa proposition', () => {
+    for (const today of [asOf, '2026-09-28', '2026-10-20', '2027-01-10']) {
+      const idx = indexLedger(withPlannedOperations(l, today, today).ledger);
+      const lue = budgetPeriodContaining(today, l.settings.periodStartDay);
+      const precedente = previousPeriod(lue, l.settings.periodStartDay);
+      const proposees = new Set(readAlerts(l, { today }, ['deficitCatchUp']).map((a) => a.tirelireId));
+      for (const t of idx.tireliresById.values()) {
+        const tl = tirelireTimeline(t, idx, today);
+        const cur = tl.find((s) => s.period.start === lue.start);
+        const prev = tl.find((s) => s.period.start === precedente.start);
+        if (!cur || cur.balanceBefore >= 0) continue;
+        const gene = cur.balanceBefore + cur.needs.reduce((s, x) => s + x.requested, 0) < 0;
+        const dure = !!prev && prev.balanceBefore < 0;
+        expect(proposees.has(t.id), `${today} · « ${t.name} »`).toBe(gene || dure);
+      }
+    }
   });
 });

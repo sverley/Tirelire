@@ -213,7 +213,7 @@ describe('#463 · 3. ce que porte une alerte', () => {
 
   it('chaque genre est porté par un des fichiers [niveau 4]', () => {
     expect(new Set(lues.map((x) => x.a.code))).toEqual(
-      new Set(['staleHistory', 'orphanTirelire', 'untreatedOperations', 'matchProposal', 'transferToOrder', 'dueDateShortfall', 'noIncome', 'negativeMargin', 'belowCushion', 'unfunded', 'reduced', 'payoutShort', 'principalOverdrawn', 'settlementBlocked', 'bankOrderDrift', 'bankOrderPartDrift', 'forecastShortfall', 'missingFlow']),
+      new Set(['staleHistory', 'orphanTirelire', 'untreatedOperations', 'matchProposal', 'transferToOrder', 'dueDateShortfall', 'payoutAdjustment', 'noIncome', 'negativeMargin', 'belowCushion', 'unfunded', 'reduced', 'payoutShort', 'principalOverdrawn', 'settlementBlocked', 'bankOrderDrift', 'bankOrderPartDrift', 'forecastShortfall', 'cushionCut', 'missingFlow']),
     );
   });
 

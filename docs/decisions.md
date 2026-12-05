@@ -969,7 +969,7 @@ besoins disparaissaient à nouveau. `test/exemple-complet.test.ts` fige donc les
 l'exemple doit garder quoi qu'on retouche à ses montants : une tirelire ne reste pas muette, le plan
 de la période en cours a des lignes et un total réservé non nul, les trois genres de besoin sont
 représentés dont deux échéances, aucune tirelire en déficit n'est laissée sans proposition de
-rattrapage (D96), et la
+rattrapage, au-delà du seuil de D96 (amendé le 4 décembre 2026, #478), et la
 marge reste inférieure au demandé — au-delà, l'ordre de financement de D06 ne se voit plus.
 
 **Le rattachement ne se voyait pas.** Une échéance a deux faces : le besoin qui la provisionne, sur
@@ -1724,8 +1724,11 @@ change sans validation (principe 4, I10).
 **Le seuil d'une proposition.** Une variation faible et sans impact gênant — un salaire qui varie
 d'une centaine d'euros, une facture d'électricité réelle — ne produit pas de proposition. Une
 proposition naît d'un écart qui gêne — un manque à venir, une marge sous le coussin, une réserve qui
-ne tiendra pas — ou d'un écart qui dure d'une période à l'autre ; sa durée se fixe avec le calcul des
-propositions. En deçà, la tolérance de montant et le flux variable absorbent déjà les petites
+ne tiendra pas — ou d'un écart qui dure d'une période à l'autre ; ~~sa durée se fixe avec le calcul
+des propositions~~ — amendé le 4 décembre 2026 (#478) : un écart qui ne gêne pas dure quand il se
+constate au début de la période lue et au début de la précédente, deux périodes de suite ; sans
+période précédente depuis l'ouverture de la tirelire, il ne dure pas. En deçà, la tolérance de
+montant et le flux variable absorbent déjà les petites
 variations à l'import (D12), et le pas d'arrondi des ordres fait taire les petits écarts d'un ordre
 permanent (I10, D60).
 
