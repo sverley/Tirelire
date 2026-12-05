@@ -1,10 +1,11 @@
 /**
- * Tests du codeur de #457, dans le navigateur, pour les seuls points de sa ligne « Navigateur » : le
- * panneau « En faire un flux prévu » ouvert à 375 px, depuis une opération et depuis la sélection, avec
- * plus de 12 occurrences — le document ne défile pas en largeur, aucun libellé n'y recouvre son montant
- * (D54), ses cibles tactiles font 44 px (D55), et il arrive dans le champ de vision (D59). Le projet,
- * sans budget ni tirelire, est importé par le champ « Importer un fichier… » de Réglages, comme le
- * harnais du Bilan le fait. Tous de niveau 4 (D83).
+ * Harnais d'audit de #457 — le panneau « En faire un flux prévu » à 375 px, dans le navigateur, pour les
+ * seuls points de la ligne « Navigateur » de l'issue. Reprend le test du codeur (niveaux marqués par
+ * l'auditeur, D83). Ouvert depuis une opération et depuis la sélection, avec plus de 12 occurrences :
+ * le document ne défile pas en largeur, aucun libellé n'y recouvre son montant (D54), ses cibles
+ * tactiles font 44 px (D55), et il arrive dans le champ de vision (D59). Le projet, sans budget ni
+ * tirelire, est importé par le champ « Importer un fichier… » de Réglages, comme le harnais du Bilan le
+ * fait. Le reste du besoin se vérifie sans navigateur, dans `../flux-depuis-operations-harnais.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -122,7 +123,7 @@ describe.skipIf(!navigateur)('#457 · le panneau du flux prévu à 375 px', () =
     await site?.fermer();
   });
 
-  it('[niveau 4] depuis l’opération ouverte : pas de défilement en largeur, aucun recouvrement, cibles de 44 px, dans le champ de vision', async () => {
+  it('[niveau 2] depuis l’opération ouverte : pas de défilement en largeur, aucun recouvrement, cibles de 44 px, dans le champ de vision', async () => {
     page = await pageAvec(site, historique());
     await page.evaluate((libelle: string) => {
       const b = [...document.querySelectorAll<HTMLButtonElement>('button.label')].find((x) => x.textContent?.includes(libelle));
@@ -134,7 +135,7 @@ describe.skipIf(!navigateur)('#457 · le panneau du flux prévu à 375 px', () =
     expect(await cliquer(page, 'Fermer')).toBe(true);
   });
 
-  it('[niveau 4] depuis la sélection : de même', async () => {
+  it('[niveau 2] depuis la sélection : de même', async () => {
     await page.evaluate(() => {
       const c = [...document.querySelectorAll('label.f')].find((x) => x.textContent?.includes('Libellé contient'))?.querySelector('input') as HTMLInputElement;
       c.value = 'LOYER';
