@@ -416,6 +416,50 @@ export function flowFromOperations(ledger: Ledger, operationIds: Id[], today: IS
   return buildProposal(ledger, d, serie?.ops ?? d.ops, serie?.gap, id, () => (plan ??= computePlan(ledger, today)), topLinesOf(ledger, new Set(d.ops.map((o) => o.id))), amount);
 }
 
+/** Pourquoi des cibles concernées ne donnent, ensemble, aucun flux (#457, point 3). */
+export type FlowTargetsRefusal = 'accountOrSign' | 'transfers' | 'pattern';
+
+/** Le flux d'une sélection (#457, point 3) : les cibles concernées, et le flux qu'elles donnent ensemble, ou pourquoi aucun. */
+export interface FlowForTargets {
+  /** Les cibles pour lesquelles le cœur propose un flux, chacune seule (point 1), dans l'ordre des cibles. */
+  concerned: Id[];
+  /** Le flux que proposent les cibles concernées, désignées ensemble ; absent sans cible concernée ou s'il y a un refus. */
+  proposal?: FlowProposal;
+  /**
+   * Des cibles sont concernées, mais ne donnent ensemble aucun flux : elles ne sont pas toutes du même
+   * compte et du même sens (`accountOrSign`) ; elles mêlent des virements vers des comptes d'accueil et
+   * d'autres opérations, ou des virements vers plusieurs comptes (`transfers`) ; aucun motif de libellé
+   * ne les reconnaît toutes (`pattern`).
+   */
+  refusal?: FlowTargetsRefusal;
+}
+
+/**
+ * #457, point 3 : parmi les cibles `targetIds` d'une action groupée, celles qui sont concernées — le
+ * cœur propose un flux pour chacune seule (point 1) — et le flux qu'elles proposent, désignées ensemble
+ * (`flowFromOperations`), ou la raison pour laquelle elles n'en donnent aucun. Les autres cibles ne
+ * sont pas touchées : une saisie ou une opération déjà reprise qui se glisse dans la sélection ne la
+ * fait pas refuser. Sans cible concernée, ni flux ni refus. Rien ne s'écrit (I10).
+ */
+export function flowForTargets(ledger: Ledger, targetIds: Id[], today: ISODate, id: Id): FlowForTargets {
+  const wanted = new Set(targetIds);
+  const principalId = principalOf(ledger);
+  const sources: Source[] = [];
+  for (const op of alive(ledger.operations)) {
+    if (!wanted.has(op.id)) continue;
+    const s = sourceOf(ledger, op, principalId);
+    if (s) sources.push(s);
+  }
+  if (!sources.length) return { concerned: [] };
+  const order = new Map(targetIds.map((t, i) => [t, i]));
+  const concerned = sources.map((s) => s.op.id).sort((a, b) => order.get(a)! - order.get(b)!);
+  const first = sources[0]!;
+  if (sources.some((s) => s.op.accountId !== first.op.accountId || Math.sign(s.op.amount) !== Math.sign(first.op.amount))) return { concerned, refusal: 'accountOrSign' };
+  if (sources.some((s) => s.target !== first.target)) return { concerned, refusal: 'transfers' };
+  const proposal = flowFromOperations(ledger, concerned, today, id);
+  return proposal ? { concerned, proposal } : { concerned, refusal: 'pattern' };
+}
+
 // ---------------------------------------------------------------------------
 // Le repérage (point 7)
 // ---------------------------------------------------------------------------
