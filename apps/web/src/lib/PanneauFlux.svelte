@@ -288,9 +288,12 @@
 
 {#snippet effetVentilation()}
   {#if cochees.length}
+    {@const sans = cochees.length - avecLaSienne}
+    {@const pluriel = sans > 1}
+    {@const phraseSans = `${sans} opération${pluriel ? 's' : ''} cochée${pluriel ? 's' : ''} sans ventilation ${ventilation.length ? (pluriel ? 'prennent celle du flux' : 'prend celle du flux') : (pluriel ? 'restent sans ventilation' : 'reste sans ventilation')}`}
+    {@const phraseGardent = `${avecLaSienne} ${avecLaSienne > 1 ? 'gardent la leur' : 'garde la sienne'}`}
     <p class="small effet-ventilation" style="margin:4px 0">
-      À l’enregistrement,
-      {#if cochees.length - avecLaSienne}{cochees.length - avecLaSienne} opération(s) cochée(s) sans ventilation {ventilation.length ? 'prennent celle du flux' : 'restent sans ventilation'}{/if}{#if cochees.length - avecLaSienne && avecLaSienne} ; {/if}{#if avecLaSienne}{avecLaSienne} gardent la leur{/if}.
+      À l’enregistrement, {[sans ? phraseSans : '', avecLaSienne ? phraseGardent : ''].filter(Boolean).join(' ; ')}.
     </p>
   {/if}
 {/snippet}
