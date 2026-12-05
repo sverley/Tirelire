@@ -96,6 +96,9 @@ async function mesurer(page: Page) {
       operations: bloc.querySelectorAll('.operation-serie').length,
       panneau: !!p,
       haut: b?.top ?? -1,
+      bas: b?.bottom ?? -1,
+      sousEnTete: document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0,
+      auDessusOnglets: document.querySelector('.tabbar')?.getBoundingClientRect().top ?? window.innerHeight,
       hauteur: window.innerHeight,
     };
   });
@@ -135,7 +138,10 @@ describe.skipIf(!navigateur)('#458 · les séries repérées à 375 px', () => {
     expect(ouvert.defile).toBeLessThanOrEqual(ouvert.largeur);
     expect(ouvert.recouvrements).toEqual([]);
     expect(ouvert.petites).toEqual([]);
-    expect(ouvert.haut, `le panneau n’arrive pas dans le champ de vision : ${JSON.stringify(ouvert)}`).toBeGreaterThanOrEqual(0);
-    expect(ouvert.haut, JSON.stringify(ouvert)).toBeLessThan(ouvert.hauteur);
+    // Entier entre l'en-tête collant et la barre d'onglets fixe (D59) ; plus grand que la zone, son haut est sous l'en-tête.
+    expect(ouvert.haut, `le panneau est sous l’en-tête : ${JSON.stringify(ouvert)}`).toBeGreaterThanOrEqual(ouvert.sousEnTete - 1);
+    const tient = ouvert.bas - ouvert.haut <= ouvert.auDessusOnglets - ouvert.sousEnTete;
+    if (tient) expect(ouvert.bas, `le panneau est caché par la barre d’onglets : ${JSON.stringify(ouvert)}`).toBeLessThanOrEqual(ouvert.auDessusOnglets + 1);
+    else expect(ouvert.haut, `le panneau, plus grand que la zone, n’a pas son haut sous l’en-tête : ${JSON.stringify(ouvert)}`).toBeLessThanOrEqual(ouvert.sousEnTete + 16);
   });
 });
