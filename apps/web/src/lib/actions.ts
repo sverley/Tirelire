@@ -15,3 +15,24 @@ export function revealed(node: HTMLElement) {
     node.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
   });
 }
+
+/**
+ * Amène un panneau entier dans la zone visible : sous l'en-tête collant, au-dessus de la barre d'onglets
+ * fixe du bas (D59). Un panneau plus grand que la zone a son haut sous l'en-tête. Ne bouge rien s'il y
+ * est déjà. Attend deux rendus, pour passer après l'amenée du titre que fait `revealed` dans le panneau.
+ */
+export function revealedEntier(node: HTMLElement) {
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const haut = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+      const bas = document.querySelector('.tabbar')?.getBoundingClientRect().top ?? window.innerHeight;
+      const r = node.getBoundingClientRect();
+      const marge = 8;
+      let dy = 0;
+      if (r.height + marge >= bas - haut || r.top < haut) dy = r.top - haut - marge;
+      else if (r.bottom > bas) dy = r.bottom - bas + marge;
+      if (dy) window.scrollBy({ top: dy, behavior: reduced ? 'auto' : 'smooth' });
+    });
+  });
+}

@@ -12,6 +12,7 @@
   import { money, periodicityLabel, shortDate } from './format';
   import { seriesEcartees } from './seriesEcartees.svelte';
   import PanneauFlux from './PanneauFlux.svelte';
+  import { revealedEntier } from './actions';
 
   /** Une tranche de la liste des séries, et de celle des opérations d'une série (points 5 et 6). */
   const TRANCHE = 12;
@@ -157,7 +158,9 @@
           {/if}
           {#if panneau?.cle === cle}
             {#key panneau}
-              <PanneauFlux titre={panneau.titre} ids={panneau.ids} {noms} corriger={panneau.corriger} onenregistrer={ecrireFlux} onfermer={() => (panneau = undefined)} />
+              <div use:revealedEntier>
+                <PanneauFlux titre={panneau.titre} ids={panneau.ids} {noms} corriger={panneau.corriger} onenregistrer={ecrireFlux} onfermer={() => (panneau = undefined)} />
+              </div>
             {/key}
           {/if}
         </div>
