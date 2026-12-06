@@ -1,5 +1,7 @@
 /**
- * Tests du codeur de #503 : une occurrence déjà reprise ne masque pas sa voisine libre. Tous de niveau 4.
+ * Harnais d'audit de #503
+ * Une occurrence déjà reprise ne masque pas sa voisine libre (D12, D24, D88) : tous de niveau 2, le cas
+ * restant possible à la main mais la règle du rapprochement donnant un résultat faux. Fichier hors registre.
  * Données inventées (D84) : un compte principal et un flux « Argent de poche ».
  */
 import { describe, expect, it } from 'vitest';
@@ -31,7 +33,7 @@ const reprise12 = op('o13', '2026-01-13', { plannedFlowId: 'poche', plannedDate:
 const propositions = (l: Ledger) => proposeMatches(l, '2026-01-01', '2026-01-31').map((p) => [p.operationId, p.flowId, p.expectedDate, Math.round(p.score * 100) / 100, p.auto]);
 
 describe('#503 · l’occurrence libre la plus proche, non la plus proche tout court', () => {
-  it('[niveau 4] le cas du versement en retard : le 9 janvier se voit proposer le 5, le 12 étant repris', () => {
+  it('[niveau 2] le cas du versement en retard : le 9 janvier se voit proposer le 5, le 12 étant repris', () => {
     const l = base([poche()], reprise12, op('o9', '2026-01-09'));
     expect(propositions(l)).toEqual([['o9', 'poche', '2026-01-05', 0.6, true]]);
     const l2 = applyPatchToLedger(l, applyMatch(l, proposeMatches(l, '2026-01-01', '2026-01-31')[0]!));
@@ -41,18 +43,18 @@ describe('#503 · l’occurrence libre la plus proche, non la plus proche tout c
     expect(avant.map((m) => m.expectedDate)).toContain('2026-01-05');
   });
 
-  it('[niveau 4] à égale distance de deux occurrences libres, la plus ancienne ; la reprise voisine ne se propose pas', () => {
+  it('[niveau 2] à égale distance de deux occurrences libres, la plus ancienne ; la reprise voisine ne se propose pas', () => {
     const f = poche({ dateWindowDays: 8, periodicity: { interval: 2, unit: 'week', anchorDate: '2026-01-05' } });
     expect(propositions(base([f], op('o12', '2026-01-12')))).toEqual([['o12', 'poche', '2026-01-05', 0.4 * 0.5 + 0.3 + 0.3 * (1 - 7 / 9), true]].map((r) => [r[0], r[1], r[2], Math.round((r[3] as number) * 100) / 100, r[4]]));
     expect(propositions(base([poche()], reprise12))).toEqual([]);
   });
 
-  it('[niveau 4] aucune occurrence libre dans la fenêtre : rien n’est proposé', () => {
+  it('[niveau 2] aucune occurrence libre dans la fenêtre : rien n’est proposé', () => {
     const l = base([poche()], reprise12, op('o5', '2026-01-05', { plannedFlowId: 'poche', plannedDate: '2026-01-05', state: 'reconciled' }), op('o9', '2026-01-09'));
     expect(propositions(l)).toEqual([]);
   });
 
-  it('[niveau 4] sens (a) : la note de la voisine libre, plus basse, ne distingue plus le flux d’un autre', () => {
+  it('[niveau 2] sens (a) : la note de la voisine libre, plus basse, ne distingue plus le flux d’un autre', () => {
     const y = poche({ id: 'autre', name: 'Autre', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-13' } });
     const l = base([poche(), y], reprise12, op('o9', '2026-01-09'));
     expect(propositions(l).sort()).toEqual([
@@ -61,7 +63,7 @@ describe('#503 · l’occurrence libre la plus proche, non la plus proche tout c
     ]);
   });
 
-  it('[niveau 4] sens (b) : une occurrence que deux opérations se disputent se tranche avec la note reçue de ce flux', () => {
+  it('[niveau 2] sens (b) : une occurrence que deux opérations se disputent se tranche avec la note reçue de ce flux', () => {
     const l = base([poche()], reprise12, op('o9', '2026-01-09'), op('o10', '2026-01-10'));
     expect(propositions(l)).toEqual([['o9', 'poche', '2026-01-05', 0.6, true]]);
   });
