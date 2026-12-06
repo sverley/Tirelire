@@ -1,3 +1,6 @@
+// Harnais d'audit de #498
+// Harnais d'audit de #498 : l'écran Bilan n'offre pas « Adopter » aux catégories qui partagent leur tirelire.
+// Harnais d'audit de #498 (niveau 2).
 // @vitest-environment jsdom
 /**
  * #498 : au Bilan, une catégorie qui partage sa tirelire avec une autre n'a ni cible ni « Adopter » ;
@@ -32,7 +35,7 @@ async function ouvrirLesLignes(nom: string): Promise<{ ligne: string; adopter: b
 }
 
 describe('bilan : catégories qui partagent leur tirelire (#498)', () => {
-  it('[niveau 4] ni cible ni « Adopter » sur Alimentation et Hygiène, la ligne Budget les garde', async () => {
+  it('[niveau 2] ni cible ni « Adopter » sur Alimentation et Hygiène, la ligne Budget les garde', async () => {
     await ouvrirLApplication();
     await app.replaceWith(ledgerPartage());
     await rendu();

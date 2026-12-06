@@ -1,3 +1,6 @@
+// Harnais d'audit de #498
+// Harnais d'audit de #498 : au Bilan, une catégorie qui partage sa tirelire n'a ni cible ni suggestion.
+// Harnais d'audit de #498 (niveau 2 : un cas faux, l'usage restant possible).
 import { describe, expect, it } from 'vitest';
 import { euros, exampleLedger, lastPeriods, reviewCategories, type Ledger, type Operation, type SubOperation } from '../src/index.js';
 
@@ -18,7 +21,7 @@ function ledgerPartage(): Ledger {
 }
 
 describe('bilan : catégories qui partagent leur tirelire', () => {
-  it('[niveau 4] sans cible ni suggestion pour les catégories qui partagent, ligne Budget inchangée', () => {
+  it('[niveau 2] sans cible ni suggestion pour les catégories qui partagent, ligne Budget inchangée', () => {
     const l = ledgerPartage();
     const rows = reviewCategories(l, lastPeriods(l, '2026-09-06', 12));
     for (const id of ['cat-alim', 'cat-hyg']) {
@@ -32,7 +35,7 @@ describe('bilan : catégories qui partagent leur tirelire', () => {
     expect(budget.suggestion).toBeDefined();
   });
 
-  it('[niveau 4] une catégorie seule garde cible et suggestion ; elles reviennent à la suppression de l’autre', () => {
+  it('[niveau 2] une catégorie seule garde cible et suggestion ; elles reviennent à la suppression de l’autre', () => {
     const l = ledgerPartage();
     l.categories.find((c) => c.id === 'cat-hyg')!.deletedAt = '2026-09-01T00:00:00Z';
     const r = reviewCategories(l, lastPeriods(l, '2026-09-06', 12)).find((x) => x.categoryId === 'cat-alim')!;
