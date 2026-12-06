@@ -1,8 +1,11 @@
 /**
- * #496 · Une échéance dont le montant ne se divise pas par ses périodes est réunie au centime, sans
- * manque ni lissage à 0,00 € (D29, D88, D96).
+ * Harnais d'audit de #496 — une échéance dont le montant ne se divise pas par ses périodes est
+ * réunie au centime, sans manque ni lissage à 0,00 € (D29 amendée, D60, D88, D96).
  *
- * Tests du codeur, tous de niveau 4.
+ * Composé des tests du codeur, complétés. Chaque suite tranche une ou plusieurs phrases du « Fait
+ * quand » de l'issue, qu'elle nomme par leur numéro ; toutes au niveau 2 (D83) : une règle de la
+ * dotation, du plan ou du lissage donnerait un résultat faux, l'usage restant possible. Le point 7
+ * (les documents) se vérifie à la relecture.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -73,7 +76,7 @@ function solde(l: Ledger, date: string): number {
   return tirelireBalance(idx.tireliresById.get('env')!, idx, date);
 }
 
-describe('[niveau 4] #496 · 2. l’échéance de 1 000 € par an', () => {
+describe('[niveau 2] #496 · 2. l’échéance de 1 000 € par an', () => {
   it('croisière 83,33 € ; 83,37 € en décembre ; 1 000,00 € au 14 décembre 2026', () => {
     const l = taxe();
     const d = dotations(l, '2026-12-14');
@@ -98,7 +101,7 @@ describe('[niveau 4] #496 · 2. l’échéance de 1 000 € par an', () => {
   });
 });
 
-describe('[niveau 4] #496 · 1 et 3. le récurrent trimestriel, reste positif ou négatif', () => {
+describe('[niveau 2] #496 · 1 et 3. le récurrent trimestriel, reste positif ou négatif', () => {
   const trimestre = (montant: number) =>
     avec({ kind: 'recurring', amount: euros(montant), periodicity: { interval: 3, unit: 'month', anchorDate: OUVERTURE } });
 
@@ -124,17 +127,19 @@ describe('[niveau 4] #496 · 1 et 3. le récurrent trimestriel, reste positif ou
     expect(d.reduce((s, x) => s + x, 0)).toBe(euros(-1000));
   });
 
-  it('un besoin sans périodicité, mensuel ou hebdomadaire ne porte aucun reste', () => {
+  it('un besoin sans périodicité, mensuel, hebdomadaire ou un objectif ne porte aucun reste', () => {
     const sans = avec({ kind: 'dueDate', amount: euros(1000) });
     expect(new Set(dotations(sans, '2026-12-31'))).toEqual(new Set([8333]));
     const mensuel = avec({ kind: 'recurring', amount: 10001, periodicity: { interval: 1, unit: 'month', anchorDate: OUVERTURE } });
     expect(new Set(dotations(mensuel, '2026-12-31'))).toEqual(new Set([10001]));
     const hebdo = avec({ kind: 'recurring', amount: euros(100), periodicity: { interval: 3, unit: 'week', anchorDate: OUVERTURE } });
     expect(new Set(dotations(hebdo, '2026-12-31')).size).toBe(1);
+    const objectif = avec({ kind: 'goal', amount: euros(1000), monthlyAmount: 3333, periodicity: { interval: 1, unit: 'year', anchorDate: '2026-12-15' } });
+    expect(new Set(dotations(objectif, '2026-12-31'))).toEqual(new Set([3333]));
   });
 });
 
-describe('[niveau 4] #496 · 4 et 5. l’ordre permanent ne change pas ; la marge compte le reste', () => {
+describe('[niveau 2] #496 · 4 et 5. l’ordre permanent ne change pas ; la marge compte le reste', () => {
   it('le plan de décembre propose le même ordre que celui de novembre', () => {
     const l = taxe({ livret: true, salaire: true });
     const nov = computePlan(l, '2026-11-10');
@@ -156,7 +161,7 @@ describe('[niveau 4] #496 · 4 et 5. l’ordre permanent ne change pas ; la marg
   });
 });
 
-describe('[niveau 4] #496 · 6. aucune part de lissage à 0,00 €', () => {
+describe('[niveau 2] #496 · 6. aucune part de lissage à 0,00 €', () => {
   const de = budgetPeriodContaining('2027-01-10', 1);
 
   it('8 centimes sur 12 périodes : 8 parts de 0,01 € sur les 8 premières', () => {
@@ -182,7 +187,7 @@ describe('[niveau 4] #496 · 6. aucune part de lissage à 0,00 €', () => {
   });
 });
 
-describe('[niveau 4] #496 · 8. l’exemple ne change pas', () => {
+describe('[niveau 2] #496 · 8. l’exemple ne change pas', () => {
   it('ses dotations sont ses croisières, plus la part d’un lissage décidé', () => {
     for (const date of ['2026-09-06', '2026-10-20', '2026-12-10']) {
       for (const ligne of computePlan(exampleLedger(), date).lines)
