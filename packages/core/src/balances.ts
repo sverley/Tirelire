@@ -2,7 +2,8 @@
  * Soldes reconstruits : jamais stockés, toujours recalculés.
  *
  * Une tirelire a une position par compte (D19) : ses **composantes**. Elles viennent
- *  - du solde initial, réputé sur le compte de placement à la date d'ouverture ;
+ *  - du solde initial, réputé sur le compte de placement au début du jour d'ouverture (glossaire,
+ *    « Solde initial ») ;
  *  - des sous-opérations qui ne se divisent plus (`countedLines`, D88) : une dépense ou un revenu pèse sur le compte de l'opération,
  *    un virement interne déplace une composante d'un compte vers l'autre sans changer le solde ;
  *  - des **dotations** calculées (D29) : au début de chaque période, chaque besoin reçoit ce
@@ -526,10 +527,14 @@ export function spentInPeriod(e: Tirelire, idx: LedgerIndex, period: Period): Ce
   }, 0);
 }
 
-/** Solde bancaire reconstruit d'un compte réel (principal, accueil) : les opérations qui comptent (D88). */
+/**
+ * Solde bancaire reconstruit d'un compte réel (principal, accueil) : les opérations qui comptent (D88).
+ * Le solde initial se lit au début du jour d'ouverture (glossaire, « Solde initial ») : une
+ * opération de ce jour-là compte, comme dans les écritures d'une tirelire (`entriesUpTo`).
+ */
 export function accountBalance(a: Account, ledger: Ledger, asOf: ISODate): Cents {
   return countedOperations(ledger.operations)
-    .filter((o) => o.accountId === a.id && o.date > a.openingDate && o.date <= asOf)
+    .filter((o) => o.accountId === a.id && o.date >= a.openingDate && o.date <= asOf)
     .reduce((s, o) => s + o.amount, a.openingBalance);
 }
 

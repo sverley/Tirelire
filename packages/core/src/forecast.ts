@@ -26,7 +26,6 @@ import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, Plan
 import { alive } from './model.js';
 import { accountBalance, indexLedger, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
-import { addDays } from './dates.js';
 import { flowOccurrencesThatCount, tracksOperations } from './matching.js';
 import { actionAllocation } from './automations.js';
 
@@ -122,8 +121,8 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
      */
     const parts = actionAllocation(flow.action, categories) ?? [];
     const counterpart = flow.kind === 'transfer' && flow.counterpartAccountId && accounts.has(flow.counterpartAccountId) ? flow.counterpartAccountId : undefined;
-    // Comme le solde du compte (`accountBalance`), une opération compte après la date d'ouverture.
-    for (const o of flowOccurrencesThatCount(ledger, flow, addDays(account.openingDate, 1), until, today, isTracked(flow.accountId)).counted) {
+    // Comme le solde du compte (`accountBalance`), une opération compte dès le jour d'ouverture.
+    for (const o of flowOccurrencesThatCount(ledger, flow, account.openingDate, until, today, isTracked(flow.accountId)).counted) {
       const op = plannedOperation(flow, o.date);
       operations.push(op);
       /*
@@ -207,7 +206,7 @@ export function computeForecast(
     if (a.activeFrom && a.activeFrom > end) continue;
     const movements: ForecastMovement[] = [];
     for (const op of idx.operationsById.values()) {
-      if (op.accountId !== a.id || op.date <= a.openingDate || !compte(op)) continue;
+      if (op.accountId !== a.id || op.date < a.openingDate || !compte(op)) continue;
       movements.push(movementOf(op));
     }
     const total = accountBalance(a, prevu, end);
