@@ -1,3 +1,10 @@
+/**
+ * Harnais d'audit de #497 — les moyennes du Bilan et la cible suggérée ne lisent que des périodes
+ * terminées et complètes (D25). Côté cœur ; l'écart à l'écran : `apps/web/test/bilan-ecart-moyenne-ecran-harnais.test.ts`.
+ * Chaque test reprend un point du « Fait quand » sous son numéro (1, 2, 3), au niveau 2 (D83) : une
+ * règle métier fausse, l'usage restant possible. Composé parmi les tests du codeur, déplacés ici ;
+ * aucun niveau 0 ou 1, donc pas de ligne `Harnais` au registre.
+ */
 import { describe, expect, it } from 'vitest';
 import { euros, exampleLedger, lastPeriods, reviewCategories, type Ledger, type Operation } from '../src/index.js';
 
@@ -22,8 +29,8 @@ function courses(): Ledger {
 }
 const lire = (l: Ledger, jour: string) => reviewCategories(l, lastPeriods(l, jour, 12), jour).find((r) => r.categoryId === 'cat-alim')!;
 
-describe('[niveau 4] les moyennes et la cible suggérée ne lisent que des périodes terminées et complètes', () => {
-  it('[niveau 4] point 1 : lu le 31 mai puis le 2 juin 2026, mêmes moyennes et même cible', () => {
+describe('[niveau 2] les moyennes et la cible suggérée ne lisent que des périodes terminées et complètes', () => {
+  it('[niveau 2] point 1 : lu le 31 mai puis le 2 juin 2026, mêmes moyennes et même cible', () => {
     const l = courses();
     const mai = lire(l, '2026-05-31');
     expect(mai.avg3).toBe(euros(650));
@@ -36,7 +43,7 @@ describe('[niveau 4] les moyennes et la cible suggérée ne lisent que des péri
     expect(juin.suggestion).toBe(euros(680));
   });
 
-  it('[niveau 4] point 3 : la période en cours reste affichée, min, max, last et total inchangés', () => {
+  it('[niveau 2] point 3 : la période en cours reste affichée, min, max, last et total inchangés', () => {
     const juin = lire(courses(), '2026-06-02');
     expect(juin.periods.at(-1)!.spent).toBe(euros(10));
     expect(juin.last).toBe(euros(10));
@@ -45,7 +52,7 @@ describe('[niveau 4] les moyennes et la cible suggérée ne lisent que des péri
     expect(juin.totalSpent).toBe(euros(3260));
   });
 
-  it('[niveau 4] point 2 : la période partielle n’entre pas ; sans période terminée et complète, moyenne 0 et pas de cible', () => {
+  it('[niveau 2] point 2 : la période partielle n’entre pas ; sans période terminée et complète, moyenne 0 et pas de cible', () => {
     const l = courses();
     // Janvier commence avant la première opération (20 janvier) : partielle.
     const fevrier = lire(l, '2026-02-10');

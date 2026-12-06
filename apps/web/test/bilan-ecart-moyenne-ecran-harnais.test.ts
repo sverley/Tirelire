@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #497 : l'écart au budget du Bilan se calcule sur la moyenne affichée à côté de lui, à 3, 6 et 12
+ * Harnais d'audit de #497 — point 4 du « Fait quand », niveau 2 (D83) : l'écart au budget du Bilan se calcule sur la moyenne affichée à côté de lui, à 3, 6 et 12
  * périodes. Décor : « Courses », besoin récurrent de 600 € par période, lu le 2 juin 2026.
  */
 import { describe, expect, it } from 'vitest';
@@ -36,7 +36,7 @@ function courses(): Ledger {
 const ligneCourses = () => t(tous('main .card > div').find((d) => t(d).startsWith('Budget « ') && t(d).includes('cible'))!);
 
 describe('#497 — l’écart au budget suit la moyenne affichée', () => {
-  it('[niveau 4] point 4 : à 3, 6 et 12 périodes, l’écart se calcule sur avg3, avg6, avg12', async () => {
+  it('[niveau 2] point 4 : à 3, 6 et 12 périodes, l’écart se calcule sur avg3, avg6, avg12', async () => {
     fixerLeJour('2026-06-02');
     await ouvrirLApplication();
     await app.replaceWith(courses());
