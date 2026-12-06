@@ -3,8 +3,8 @@
  * suggestions de cibles, provisions provisionné vs payé.
  */
 import type { Cents, Tirelire, Id, ISODate, Ledger, Need } from './model.js';
-import { alive, needActive, needName } from './model.js';
-import { tirelireBalance, indexLedger, needCruise } from './balances.js';
+import { alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
+import { tirelireBalance, indexLedger, needCruise, needSnapshots } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, diffDays } from './dates.js';
 
@@ -181,17 +181,22 @@ export interface ProvisionReview {
   dueDate: ISODate;
   /** Montant prévu de l'échéance. */
   target: Cents;
-  /** Solde de la tirelire la veille de l'échéance. */
+  /** Ce que le besoin retient la veille de l'échéance : sa part du solde de la tirelire, dans l'ordre des priorités (D29). */
   provisioned: Cents;
-  /** Ce qui a réellement été débité sur la tirelire autour de l'échéance (positif). */
+  /** Ce que le prélèvement du besoin a débité sur la tirelire autour de l'échéance (positif) ; 0 sans prélèvement rattaché. */
   paid: Cents;
-  /** paid − target : positif = l'échéance a coûté plus cher que prévu. */
+  /** paid − target : positif = l'échéance a coûté plus cher que prévu ; 0 quand rien n'est lu comme payé. */
   variance: Cents;
 }
 
-/** Pour chaque besoin à échéance, les échéances passées : provisionné (solde de la tirelire la veille) vs payé. */
+/**
+ * Pour chaque besoin à échéance, les échéances passées : provisionné (part du besoin la veille) vs payé
+ * (ce que le prélèvement du besoin a débité, comme `dueDateShortfalls` le lit ; sans prélèvement
+ * rattaché, rien n'est lu comme payé et l'écart est nul).
+ */
 export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): ProvisionReview[] {
   const idx = indexLedger(ledger);
+  const vivantes = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const out: ProvisionReview[] = [];
   for (const n of alive(ledger.needs).filter((x): x is Need & { periodicity: NonNullable<Need['periodicity']> } => x.kind === 'dueDate' && !!x.periodicity)) {
     const e = idx.tireliresById.get(n.tirelireId);
@@ -200,11 +205,18 @@ export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): 
     const debut = n.activeFrom && n.activeFrom > from ? n.activeFrom : from;
     const fin = n.activeTo && n.activeTo < asOf ? n.activeTo : asOf;
     for (const due of occurrencesBetween(n.periodicity, debut, fin)) {
-      const before = tirelireBalance(e, idx, addDays(due, -1));
-      const entries = (idx.entriesByTirelire.get(e.id) ?? []).filter(({ date, effect }) => effect < 0 && Math.abs(diffDays(date, due)) <= 15);
-      const paid = entries.reduce((s, x) => s - x.effect, 0);
+      const veille = addDays(due, -1);
+      const actifs = (idx.needsByTirelire.get(e.id) ?? []).filter((x) => needActive(x, budgetPeriodContaining(veille, idx.startDay).start));
+      const part = needSnapshots(e, actifs, tirelireBalance(e, idx, veille), budgetPeriodContaining(veille, idx.startDay), idx.startDay).find((x) => x.needId === n.id);
+      const provisioned = part?.held ?? 0;
+      const prelevement = dueDateFlowForNeed(n, ledger.plannedFlows, due);
+      const paid = prelevement
+        ? (idx.entriesByTirelire.get(e.id) ?? [])
+            .filter((x) => x.effect < 0 && realizedOccurrence(x.operation, vivantes)?.flowId === prelevement.id && Math.abs(diffDays(x.date, due)) <= 15)
+            .reduce((s, x) => s - x.effect, 0)
+        : 0;
       if (paid === 0 && due > asOf) continue;
-      out.push({ needId: n.id, tirelireId: e.id, name: needName(n, e), dueDate: due, target, provisioned: before, paid, variance: paid - target });
+      out.push({ needId: n.id, tirelireId: e.id, name: needName(n, e), dueDate: due, target, provisioned, paid, variance: prelevement ? paid - target : 0 });
     }
   }
   return out.sort((a, b) => (a.dueDate < b.dueDate ? 1 : -1));
