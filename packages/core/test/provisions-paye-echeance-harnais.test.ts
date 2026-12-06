@@ -1,3 +1,12 @@
+/**
+ * Harnais d'audit de #499 — « Au Bilan, le payé d'une échéance est ce qui l'a payée, pas tous les
+ * débits de sa tirelire » (D29, D88, principe 13). Hors registre : niveau 2 (un cas est faux).
+ *
+ * Composé après le codage (auditeur.md, étape 2) : les tests du codeur qui tranchent les points 2,
+ * 3 et 4 du « Fait quand » (repris de `provisions-paye-echeance.test.ts`), plus le mien pour le
+ * point 1 : un débit de la tirelire que le prélèvement du besoin ne réalise pas ne compte pas.
+ * Le point 5 (le Bilan) est tranché par la relecture : `Review.svelte` affiche les valeurs du cœur.
+ */
 import { describe, expect, it } from 'vitest';
 import { euros, exampleLedger, reviewProvisions, type Ledger } from '../src/index.js';
 
@@ -32,7 +41,7 @@ function deuxEcheances(): Ledger {
   return l;
 }
 
-describe('[niveau 4] bilan des provisions : le payé d’une échéance est ce que son prélèvement a payé (#499)', () => {
+describe('[niveau 2] bilan des provisions : le payé d’une échéance est ce que son prélèvement a payé (#499)', () => {
   it('deux échéances payées à leur montant : payé exact, écart nul, provisionné borné à la cible', () => {
     const rows = reviewProvisions(deuxEcheances(), '2026-01-01', '2026-11-30');
     const a = rows.find((r) => r.needId === 'need-a')!;
@@ -46,5 +55,15 @@ describe('[niveau 4] bilan des provisions : le payé d’une échéance est ce q
     l.plannedFlows = [];
     const rows = reviewProvisions(l, '2026-01-01', '2026-11-30');
     for (const r of rows) expect([r.paid, r.variance]).toEqual([0, 0]);
+  });
+
+  it('un débit de la même tirelire que le prélèvement ne réalise pas ne compte pas dans le payé', () => {
+    const l = deuxEcheances();
+    l.operations.push({ id: 'op-autre', accountId: 'acc-principal', origin: 'imported', date: '2026-10-18', label: 'AUTRE', normalizedLabel: 'AUTRE', amount: euros(-300), state: 'reconciled' });
+    l.subOperations.push({ id: 's-op-autre', operationId: 'op-autre', tirelireId: 'env-tf', share: { kind: 'fixed', amount: euros(-300) } });
+    const rows = reviewProvisions(l, '2026-01-01', '2026-11-30');
+    const a = rows.find((r) => r.needId === 'need-a')!;
+    const b = rows.find((r) => r.needId === 'need-b')!;
+    expect([a.paid, a.variance, b.paid, b.variance]).toEqual([euros(1200), 0, euros(600), 0]);
   });
 });
