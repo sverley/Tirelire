@@ -645,11 +645,22 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
       if (label === false) continue;
       const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays));
       if (occ.length === 0) continue;
-      const expectedDate = occ.sort((a, b) => Math.abs(diffDays(a, op.date)) - Math.abs(diffDays(b, op.date)))[0]!;
+      // La plus proche des occurrences libres de la fenêtre, à égale distance la plus ancienne ; aucune
+      // n'étant libre, la plus proche, dont la note seule compte : le flux retient l'opération sans rien offrir.
+      occ.sort((a, b) => Math.abs(diffDays(a, op.date)) - Math.abs(diffDays(b, op.date)) || (a < b ? -1 : a > b ? 1 : 0));
+      let expectedDate = occ[0]!;
+      let libre: { entry?: Operation } | undefined;
+      for (const d of occ) {
+        const l = freeOccurrence(index, f.id, d);
+        if (l) {
+          expectedDate = d;
+          libre = l;
+          break;
+        }
+      }
       const dateScore = 1 - Math.abs(diffDays(expectedDate, op.date)) / (f.dateWindowDays + 1);
       const score = 0.3 * dateScore + 0.3 * amt.ratio + 0.4 * (label ? 1 : 0.5);
       // Reprise par une opération bancaire, ou par une saisie déjà reprise : l'occurrence est servie.
-      const libre = freeOccurrence(index, f.id, expectedDate);
       if (!libre) {
         retenus.push({ score });
         continue;
