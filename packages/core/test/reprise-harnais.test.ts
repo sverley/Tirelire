@@ -78,7 +78,7 @@ function flux(f: Partial<PlannedFlow> & Pick<PlannedFlow, 'id' | 'name' | 'kind'
 /**
  * Un compte courant à 1 000 € et un livret vide, ouverts le 31 août ; une tirelire « Vacances »
  * placée sur le livret ; un salaire de 2 000 € le 25 (motif « SALAIRE », tolérance 10 %), un loyer de
- * 700 € le 5 (sans motif, tolérance 20 €), trois catégories.
+ * 700 € le 5 (sans motif, tolérance 20 € ; les tests qui le font rapprocher d'office lui donnent un motif), trois catégories.
  */
 function budget(): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
@@ -101,6 +101,12 @@ function budget(): Ledger {
 function opération(o: Partial<Operation> & Pick<Operation, 'id' | 'date' | 'amount'>): Operation {
   return { accountId: CC, origin: 'imported', label: o.id.toUpperCase(), normalizedLabel: o.id.toUpperCase(), state: 'untreated', ...o };
 }
+
+/** Le loyer reconnaît désormais son libellé : seul un flux avec motif rapproche d'office (D12 amendée, #501). */
+const avecMotifLoyer = (l: Ledger): Ledger => {
+  l.plannedFlows.find((f) => f.id === 'f-loyer')!.labelPattern = 'LOYER';
+  return l;
+};
 
 function saisie(o: Partial<Operation> & Pick<Operation, 'id' | 'date' | 'amount'>): Operation {
   return opération({ origin: 'manual', state: 'locked', ...o });
@@ -410,7 +416,7 @@ describe('[niveau 2] #306 · 4. la reprise se défait : ce qu’elle reprenait c
   });
 
   it('une occurrence défaite est de nouveau proposée, et compte de nouveau', () => {
-    let l = budget();
+    let l = avecMotifLoyer(budget());
     l.operations.push(opération({ id: 'loyer', date: '2026-09-06', amount: -euros(700) }));
     l = importer(l);
     expect(lire(l, 'loyer').plannedFlowId).toBe('f-loyer');
@@ -432,8 +438,9 @@ describe('[niveau 2] #306 · 5. la sélection du flux, la seule, reconnaît l’
     return proposeMatches(l, '2026-09-01', '2026-09-30').find((p) => p.operationId === o.id);
   };
 
-  it('automatique pour un montant exact', () => {
-    expect(avec(opération({ id: 'loyer', date: '2026-09-06', amount: -euros(700) }))?.auto).toBe(true);
+  it('automatique pour un montant exact et un libellé reconnu ; proposée sans motif (#501)', () => {
+    expect(avec(opération({ id: 'loyer', date: '2026-09-06', amount: -euros(700) }), avecMotifLoyer)?.auto).toBe(true);
+    expect(avec(opération({ id: 'loyer', date: '2026-09-06', amount: -euros(700) }))?.auto).toBe(false);
   });
 
   it('automatique dans la tolérance avec le libellé reconnu ; proposée sans libellé reconnu', () => {
@@ -471,13 +478,13 @@ describe('[niveau 2] #306 · 5. la sélection du flux, la seule, reconnaît l’
 
 describe('[niveau 2] #306 · 6. ce qu’un flux reprend devient rapproché, verrouillé si le flux le demande ; ce que sa sélection ne reconnaît pas n’est ni repris ni classé', () => {
   it('rapproché par défaut, avec la ventilation du flux ; verrouillé si le flux le demande', () => {
-    let l = budget();
+    let l = avecMotifLoyer(budget());
     l.operations.push(opération({ id: 'loyer', date: '2026-09-06', amount: -euros(700) }));
     l = importer(l);
     expect(lire(l, 'loyer').state).toBe('reconciled');
     expect(l.subOperations.find((s) => s.operationId === 'loyer')?.categoryId).toBe('cat-logement');
 
-    let v = budget();
+    let v = avecMotifLoyer(budget());
     v.plannedFlows = v.plannedFlows.map((f) => ({ ...f, action: { ...f.action, state: 'lock' as const } }));
     v.operations.push(opération({ id: 'loyer', date: '2026-09-06', amount: -euros(700) }));
     v = importer(v);
@@ -497,7 +504,7 @@ describe('[niveau 2] #306 · 6. ce qu’un flux reprend devient rapproché, verr
 
 describe('[niveau 0] #306 · 6. modifier un flux ne réécrit aucune opération déjà reprise, et vaut pour celles qu’il reprendra (D24)', () => {
   it('l’opération reprise garde ce qu’elle a pris, l’import suivant applique le flux modifié', () => {
-    let l = budget();
+    let l = avecMotifLoyer(budget());
     l.operations.push(opération({ id: 'loyer-sept', date: '2026-09-06', amount: -euros(700) }));
     l = importer(l);
     expect(lire(l, 'loyer-sept').state).toBe('reconciled');

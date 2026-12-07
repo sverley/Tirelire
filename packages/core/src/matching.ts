@@ -586,8 +586,9 @@ export function labelMatcher(motif: string): (op: Operation) => boolean {
  * montant et la fenêtre de ses occurrences (D12). Ce qu'elle ne reconnaît pas, le flux ne le reprend
  * ni ne le classe.
  *
- * Automatique selon D12 — montant exact, ou dans la tolérance avec le libellé reconnu, flux non
- * variable —, proposée sinon. Une reprise automatique n'a qu'un candidat sérieux (#488, point 8 : dans
+ * Automatique selon D12 amendée (#501) — flux non variable, montant exact ou dans la tolérance, date dans
+ * la fenêtre, libellé reconnu par le motif du flux, exactement ou souplement ; un flux sans motif ne
+ * rapproche rien d'office —, proposée sinon. Une reprise automatique n'a qu'un candidat sérieux (#488, point 8 : dans
  * le doute, on propose) :
  * - un flux retient une opération quand sa sélection entière la reconnaît — son compte, son motif s'il en
  *   a un, exactement ou souplement (`labelRecognizer`), sa tolérance de montant, la fenêtre de ses
@@ -672,7 +673,7 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
       reasons.push(amt.exact ? 'montant exact' : 'montant dans la tolérance');
       if (taker) reasons.push('déjà corrigée par une saisie');
       // Une destination connue n'est reprise d'office que par un ordre vers elle (#488, point 8).
-      const auto = !f.variable && (amt.exact || label === true) && (destination === undefined || vers === destination);
+      const auto = !f.variable && label === true && (destination === undefined || vers === destination);
       retenus.push({
         score,
         reprise: {

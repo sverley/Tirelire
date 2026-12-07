@@ -152,9 +152,12 @@ compte qui en est la destination ne divergent pas.
 
 ### D12 · Pointage prudent
 
-Un flux prévu est pointé automatiquement seulement si le montant est exact (ou dans la tolérance
+~~Un flux prévu est pointé automatiquement seulement si le montant est exact (ou dans la tolérance
 avec libellé reconnu) et que le flux n'est pas marqué variable ; sinon c'est une proposition à
-confirmer. Ce que la sélection du flux ne reconnaît pas — son compte, son motif de libellé, sa
+confirmer.~~ — amendé le 6 décembre 2026 (#501) : un flux prévu est pointé automatiquement seulement
+si, ensemble, il n'est pas marqué variable, le montant est exact ou dans la tolérance, la date est dans
+la fenêtre de l'occurrence et le libellé est reconnu par le motif du flux, exactement ou souplement (le
+score de D11) ; un flux sans motif ne pointe rien d'office. Sinon c'est une proposition à confirmer. Ce que la sélection du flux ne reconnaît pas — son compte, son motif de libellé, sa
 tolérance de montant, la fenêtre de ses occurrences (D24) — n'est ni pointé ni proposé. Une
 occurrence d'un flux se désigne par son flux et sa date (D88), et n'est pointée qu'une fois. Les
 flux dont la fenêtre est passée sans opération remontent en « attendus, non reçus ».
@@ -176,6 +179,14 @@ proposer. Sinon, aucun ne la pointe automatiquement, et le pointage se propose a
 16 octobre 2026). À égalité de note au plus haut, même sous 0,7, aucun n'est « le mieux noté » : on ne
 peut pas déterminer qu'un seul correspond vraiment, et le pointage se propose avec chacun. Un virement
 n'est pointé automatiquement que par un ordre du compte qui en est la destination connue (D11).
+
+Amendé le 6 décembre 2026 (#501, porteur, 6 décembre 2026 : « Non, un montant identique doit se
+confronté aussi à la date et au libellé qui doit avoir un score de comparaison flou suffisant ») : cela
+tient avec le principe 4.4. Le motif fait partie de la sélection que l'utilisateur a validée avec son
+flux (D24) : ce qu'elle reconnaît en entier, il l'a validé. Un montant et une date seuls ne désignent pas
+une opération — deux abonnements peuvent avoir le même montant — : ce qu'ils retiennent se propose, avec
+la même note et les mêmes raisons. Les ordres enregistrés et les flux qu'une série propose (D95) ont un
+motif : leurs reprises d'office restent.
 
 La même règle vaut dans l'autre sens (porteur, 16 octobre 2026 : « Consigne la règle édictée et applique
 la aussi dans l'autre sens ») : une occurrence que plusieurs opérations se disputent — chacune la
