@@ -346,7 +346,8 @@ describe('#417 · #212 — corrigé, puis rouvert, sans navigateur', () => {
     const lignes = lesCategories();
     expect(noms(lignes, 'Dépenses')).toContain('Enfants');
     expect(dit(lignes, 'Enfants').tirelires).toEqual([]);
-    expect(dit(lignes, 'Soins').tirelires).toEqual(['Santé']);
+    // La catégorie de « Santé » garde sa tirelire, sous son nom d'exemple ou renommée par un test précédent.
+    expect(lignes.filter((l) => l.nature === 'Dépenses' && dit(lignes, l.nom).tirelires.join() === 'Santé'), 'la catégorie de « Santé » a perdu sa tirelire par défaut').toHaveLength(1);
   });
 
   it('[niveau 2] #212 point 3 (table #417, catégories 15) — validé, le projet porte les catégories gardées et corrigées, sans celles qui ont été retirées, et leurs flux n’ont plus de catégorie', async () => {
