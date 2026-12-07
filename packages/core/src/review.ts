@@ -111,8 +111,14 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     const t = recurringPerPeriod(ledger, e, periods[periods.length - 1]!.start);
     if (t !== undefined) budgetOf.set(e.id, t);
   }
+  // Une catégorie partage sa tirelire quand une autre catégorie vivante y est liée : elle n'est alors
+  // ni comparée au budget entier, ni proposée pour le réviser ; seule la ligne Budget le fait.
+  const sharing = new Set<Id>();
   for (const c of categories) {
-    const target = c.tirelireId ? budgetOf.get(c.tirelireId) : undefined;
+    if (c.tirelireId && categories.some((x) => x.id !== c.id && x.tirelireId === c.tirelireId)) sharing.add(c.id);
+  }
+  for (const c of categories) {
+    const target = c.tirelireId && !sharing.has(c.id) ? budgetOf.get(c.tirelireId) : undefined;
     ensure(`cat:${c.id}`, () => ({
       categoryId: c.id,
       name: c.name,
