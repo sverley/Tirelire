@@ -31,7 +31,7 @@ export interface CategoryReview {
   /** Cible par période (budget lié), s'il y en a une. */
   target?: Cents;
   periods: PeriodSpend[];
-  /** Moyennes hors ponctuel, sur les N dernières périodes ayant des données. */
+  /** Moyennes hors ponctuel, sur les N dernières périodes terminées et complètes ayant des données. */
   avg3: Cents;
   avg6: Cents;
   avg12: Cents;
@@ -85,8 +85,11 @@ function roundToTen(c: Cents): Cents {
 /**
  * Bilan par catégorie (et par tirelire budget) sur les périodes données.
  * Une opération compte dans la période de sa date. Les virements internes sont exclus.
+ * Les moyennes et la cible suggérée ne lisent que des périodes terminées à `asOf` (la période
+ * en cours n'y entre pas) et complètes (la période partielle, D25, n'y entre pas) ; sans `asOf`,
+ * seule la période partielle est écartée.
  */
-export function reviewCategories(ledger: Ledger, periods: Period[]): CategoryReview[] {
+export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODate): CategoryReview[] {
   const idx = indexLedger(ledger);
   const categories = alive(ledger.categories);
   const tirelires = alive(ledger.tirelires);
@@ -158,15 +161,16 @@ export function reviewCategories(ledger: Ledger, periods: Period[]): CategoryRev
     // On ignore les périodes sans aucune opération en tête de série (avant le début de l'historique).
     const firstIdx = r.periods.findIndex((p) => p.count > 0);
     const series = firstIdx < 0 ? [] : regular.slice(firstIdx);
-    r.avg3 = average(series.slice(-3));
-    r.avg6 = average(series.slice(-6));
-    r.avg12 = average(series.slice(-12));
+    const averaged = firstIdx < 0 ? [] : regular.filter((_, i) => i >= firstIdx && !r.periods[i]!.partial && (asOf === undefined || periods[i]!.end < asOf));
+    r.avg3 = average(averaged.slice(-3));
+    r.avg6 = average(averaged.slice(-6));
+    r.avg12 = average(averaged.slice(-12));
     r.min = series.length ? Math.min(...series) : 0;
     r.max = series.length ? Math.max(...series) : 0;
     r.last = series[series.length - 1] ?? 0;
     r.totalSpent = r.periods.reduce((s, p) => s + p.spent, 0);
-    if (r.tirelireId && series.length >= 2 && r.nature === 'expense') {
-      const base = series.length >= 6 ? r.avg6 : r.avg3;
+    if (r.tirelireId && averaged.length >= 2 && r.nature === 'expense') {
+      const base = averaged.length >= 6 ? r.avg6 : r.avg3;
       r.suggestion = roundToTen(Math.round(base * 1.05));
     }
     if (series.length > 0 || r.target !== undefined) out.push(r);

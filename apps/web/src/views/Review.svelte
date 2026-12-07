@@ -9,7 +9,7 @@
   let openKey = $state<string | undefined>(undefined);
 
   const periods = $derived(lastPeriods(app.ledger, app.asOf, horizon));
-  const rows = $derived(reviewCategories(app.ledger, periods).filter((r) => showIncome || r.nature === 'expense'));
+  const rows = $derived(reviewCategories(app.ledger, periods, app.asOf).filter((r) => showIncome || r.nature === 'expense'));
   const provisions = $derived(reviewProvisions(app.ledger, addMonths(app.asOf, -24), app.asOf));
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
   const rules = $derived(automationsByRank(app.ledger));
@@ -76,9 +76,12 @@
     app.upsert('needs', suivant);
   }
 
+  /** La moyenne affichée, celle du nombre de périodes choisi. */
+  const average = (r: CategoryReview) => (horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12);
+
   function gap(r: CategoryReview): number | undefined {
     if (r.target === undefined) return undefined;
-    return r.avg6 - r.target;
+    return average(r) - r.target;
   }
 
   function removeRule(rule: Automation) {
@@ -188,7 +191,7 @@
           <div class="label">
             <strong>{r.name}</strong>
             <span class="sub num">
-              {#if r.target !== undefined}cible {money(r.target)} · {/if}moy. {money(horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12)} · de {money(r.min)} à {money(r.max)}
+              {#if r.target !== undefined}cible {money(r.target)} · {/if}moy. {money(average(r))} · de {money(r.min)} à {money(r.max)}
             </span>
             {#if g !== undefined && Math.abs(g) >= 1000}
               <span class="sub {g > 0 ? 'neg' : 'pos'}">{g > 0 ? `en moyenne ${money(g)} au-dessus du budget` : `en moyenne ${money(-g)} sous le budget`}</span>
