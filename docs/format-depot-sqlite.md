@@ -97,7 +97,7 @@ vont ensemble, et la ligne du compte principal n'a pas de `deleted_at`.
 | `kind` | TEXT | oui | non | saisie | `principal`, `courant`, `epargne` | — | Nature du compte et rien d'autre (D45). `principal` : le compte par lequel tout transite, un seul ; `epargne` : livret, PEL, assurance-vie, qui héberge des tirelires ; `courant` : tout autre compte courant. |
 | `bank` | TEXT | non | oui | saisie | texte | — | La banque. |
 | `account_number` | TEXT | non | oui | saisie | texte | — | Numéro de compte ou IBAN, qui sert à attribuer à ce compte les lignes d'un relevé (D18). |
-| `opening_balance` | INTEGER | oui | non | saisie | entier | — | Solde du compte à `opening_date`, en centimes. |
+| `opening_balance` | INTEGER | oui | non | saisie | entier | — | Solde initial du compte, au début du jour `opening_date` (glossaire, « Solde initial »), en centimes. |
 | `opening_date` | TEXT | oui | non | saisie | date `AAAA-MM-JJ` | — | Date du solde d'ouverture : on peut commencer à suivre un compte ouvert depuis dix ans. |
 | `tracks_settlement` | INTEGER | non | oui | saisie | `0`, `1` | — | Suivre un solde à régler avec le compte principal (D04, D45) : un compte tiers. |
 | `settlement_threshold` | INTEGER | non | oui | saisie | entier | — | En dessous de ce montant, en centimes, aucun virement de règlement n'est proposé. |
@@ -117,7 +117,7 @@ un ou plusieurs comptes réels (glossaire). Les besoins qui la font vivre sont d
 | `id` | TEXT | oui | non | établie | texte | — | Identifiant de la tirelire. |
 | `name` | TEXT | oui | non | saisie | texte | — | Nom de la tirelire. |
 | `placement` | TEXT | oui | non | saisie | JSON, forme « placement » | — | Où l'argent de la tirelire devrait dormir (D20, D38) : une répartition entre comptes. Une liste vide ne produit aucun écart. |
-| `opening_balance` | INTEGER | oui | non | saisie | entier | — | Solde de la tirelire à `opening_date`, en centimes, réputé sur le premier compte du placement. |
+| `opening_balance` | INTEGER | oui | non | saisie | entier | — | Solde initial de la tirelire, au début du jour `opening_date` (glossaire, « Solde initial »), en centimes, réputé sur le premier compte du placement. |
 | `opening_date` | TEXT | oui | non | saisie | date `AAAA-MM-JJ` | — | Date du solde d'ouverture. |
 | `rollover` | TEXT | non | oui | saisie | JSON, forme « report » | — | Sort de l'excédent en fin de période (D05, D29). Absent, le report est illimité. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |

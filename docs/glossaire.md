@@ -182,6 +182,14 @@ Elle a deux formes, et une troisième ne s'invente pas (principe 13) : la répon
 échéance, lissage retenu ou refus, désignée par le besoin et la date de l'échéance (D88) ; l'ordre
 permanent gardé tel quel, avec ce que le budget en demandait au geste (D60).
 
+## Solde initial
+
+Le solde d'un compte ou d'une tirelire à sa date d'ouverture, saisi : le point de départ de son
+solde. Il se lit **au début** du jour d'ouverture : une opération datée de ce jour-là compte dans le
+solde, comme celles des jours suivants ; une opération datée d'avant n'y compte pas (#502). C'est la
+lecture des dotations, datées du début de leur période (D29), et du solde saisi par l'assistant,
+daté du premier jour de la période en cours (D40).
+
 ## Solde prévu
 
 Le solde d'un compte ou d'une tirelire à une date : le solde réel à la date de lecture, plus les
