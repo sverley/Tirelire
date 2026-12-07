@@ -88,6 +88,10 @@ Chemins : `packages/core/src/balances.ts`, `packages/core/src/model.ts`, `packag
   tirelire répartie sur plusieurs comptes, son solde égal à la somme de ses composantes, le solde
   bancaire égal aux composantes portées plus le non-affecté.
   Témoin rouge : « témoin rouge · un solde de tirelire qui ne compte que son compte de placement »
+- **Harnais** · `packages/core/test/jour-ouverture-harnais.test.ts` — « une opération du jour d’ouverture compte dans le compte et dans la tirelire, le non affecté n’en bouge pas » :
+  une opération datée du jour où ouvrent un compte et une tirelire compte dans les deux soldes, et le
+  non affecté n'en bouge pas.
+  Témoin rouge : « témoin rouge · un jour d’ouverture dont les opérations ne comptent pas »
 - **À bâtir** · un même cas où un compte porte plusieurs tirelires et une tirelire se répartit sur
   plusieurs comptes (#38).
 

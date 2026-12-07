@@ -1,11 +1,9 @@
 /**
- * #502 — le jour d'ouverture se lit de la même façon pour un compte et pour une tirelire : le solde
- * initial se lit au début de ce jour (glossaire, « Solde initial »), et une opération datée de ce
- * jour-là compte dans le solde du compte comme dans celui de la tirelire (I2, D19).
- *
- * Tests du codeur ; chaque `describe` reprend un point du « Fait quand » sous son numéro. Le point 4
- * est de la documentation, relue ; le point 5 est la ligne `Harnais` du registre, que l'auditeur
- * écrit. Données inventées (D84), périodes mensuelles qui commencent le 1er.
+ * Harnais d'audit de #502, second fichier (niveaux 2 à 4) — le solde initial se lit au début du jour
+ * d'ouverture, pour un compte comme pour une tirelire (glossaire, « Solde initial »). Les points 2 et 3
+ * du « Fait quand », au niveau 2 (D83), composés parmi les tests du codeur. Les points 1 et 5, au niveau 1, sont dans
+ * `jour-ouverture-harnais.test.ts`, que cite le registre. Le point 4 est de la documentation, relue.
+ * Données inventées (D84), périodes mensuelles qui commencent le 1er.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -54,19 +52,7 @@ function lus(l: Ledger, date = LECTURE) {
 
 const JANVIER_AU_10: Period = { start: '2026-01-01', end: LECTURE, label: 'janvier 2026', key: '2026-01' };
 
-describe('[niveau 4] point 1 — le cas de l’issue', () => {
-  it('sans la dépense : 10 000 €, 300 €, 9 700 €', () => {
-    expect(lus(budget())).toEqual({ compte: euros(10000), tirelire: euros(300), nonAffecté: euros(9700) });
-  });
-
-  it('avec la dépense du jour d’ouverture : 9 950 €, 250 €, et le même non affecté, 9 700 €', () => {
-    const l = budget();
-    dépense(l, 'courses', '2025-12-31', 50);
-    expect(lus(l)).toEqual({ compte: euros(9950), tirelire: euros(250), nonAffecté: euros(9700) });
-  });
-});
-
-describe('[niveau 4] point 2 — le solde prévu suit la même règle', () => {
+describe('[niveau 2] point 2 — le solde prévu suit la même règle', () => {
   it('sur le cas 1, le solde prévu au 10/01/2026, lu le 10/01/2026, rend les mêmes trois montants', () => {
     const l = budget();
     dépense(l, 'courses', '2025-12-31', 50);
@@ -98,7 +84,7 @@ describe('[niveau 4] point 2 — le solde prévu suit la même règle', () => {
   });
 });
 
-describe('[niveau 4] point 3 — ce qui ne change pas', () => {
+describe('[niveau 2] point 3 — ce qui ne change pas', () => {
   it('une opération datée de la veille de l’ouverture d’un compte ne compte pas dans son solde', () => {
     const l = budget();
     dépense(l, 'veille', '2025-12-30', 50, false);
