@@ -36,6 +36,7 @@
   let prep = $state<ImportPreparation | undefined>(undefined);
   let decisions = $state<Record<number, boolean>>({}); // ligne → importer malgré doublon probable
   let rememberNumber = $state<Record<string, boolean>>({}); // valeur de la colonne compte → mémoriser sur le compte choisi
+  let detailRapproches = $state(false);
   let report = $state<(PipelineReport & { inserted: number }) | undefined>(undefined);
   let error = $state('');
   let busy = $state(false);
@@ -179,6 +180,7 @@
       const from = dates[0] ?? todayISO();
       const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
       const r = runPipeline(app.ledger, from, to, (p) => app.applyPatchQuiet(p));
+      detailRapproches = false;
       report = { ...r, inserted: ops.length };
       step = 'done';
     } catch (err) {
@@ -197,6 +199,7 @@
     parsed = undefined;
     prep = undefined;
     report = undefined;
+    detailRapproches = false;
     error = '';
     rememberNumber = {};
   }
@@ -391,7 +394,14 @@
     <div class="row"><div class="label">Virements internes appariés</div><div class="num">{report.transfersPaired}</div></div>
     <div class="row"><div class="label">Virements internes à confirmer</div><div class="num">{report.transferProposals}</div></div>
     <div class="row"><div class="label">Virements vers des tirelires reconnus</div><div class="num">{report.tirelireTransfers}</div></div>
-    <div class="row"><div class="label">Flux prévus rapprochés automatiquement</div><div class="num">{report.autoMatched}</div></div>
+    <div class="row"><div class="label">Flux prévus rapprochés automatiquement</div><div class="num">{report.autoMatched}</div>{#if report.autoMatched > 0}<button class="btn small" data-detail-rapproches aria-expanded={detailRapproches} onclick={() => (detailRapproches = !detailRapproches)}>Détails</button>{/if}</div>
+    {#if detailRapproches}
+      <ul class="liste-rapproches" data-liste-rapproches>
+        {#each report.autoMatchedList as m (m.operationId)}
+          <li class="row"><div class="label">{m.label}<span class="sub">{shortDate(m.date)} · rapprochée de « {m.flowName} » prévu le {shortDate(m.expectedDate)}</span></div><div class="num">{money(m.amount)}</div></li>
+        {/each}
+      </ul>
+    {/if}
     <div class="row"><div class="label">Rapprochements de flux à confirmer</div><div class="num">{report.proposals.length}</div></div>
     <div class="row"><div class="label">Classées par un automatisme</div><div class="num">{report.ruled}</div></div>
   </div>

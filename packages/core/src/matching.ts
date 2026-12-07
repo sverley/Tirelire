@@ -1041,6 +1041,18 @@ export function missingFlows(ledger: Ledger, from: ISODate, asOf: ISODate): Miss
 // Pipeline après import
 // ---------------------------------------------------------------------------
 
+/** Une opération que cet import a rapprochée d'office (D12), avec le flux et l'occurrence qu'elle reprend (#510). */
+export interface AutoMatchedOperation {
+  operationId: Id;
+  date: ISODate;
+  label: string;
+  amount: Cents;
+  flowId: Id;
+  flowName: string;
+  /** Date prévue de l'occurrence rapprochée. */
+  expectedDate: ISODate;
+}
+
 export interface PipelineReport {
   /** Les virements internes appariés à cet import, par leur destination connue (#488, point 2). */
   transfersPaired: number;
@@ -1048,6 +1060,8 @@ export interface PipelineReport {
   transferProposals: number;
   tirelireTransfers: number;
   autoMatched: number;
+  /** Ce que compte `autoMatched`, opération par opération (#510). */
+  autoMatchedList: AutoMatchedOperation[];
   proposals: MatchProposal[];
   ruled: number;
 }
@@ -1064,10 +1078,13 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
   const e = matchTirelireTransfers(l);
   l = apply(e);
   const proposals = proposeMatches(l, from, to);
-  let autoMatched = 0;
+  const autoMatchedList: AutoMatchedOperation[] = [];
   for (const m of proposals.filter((p) => p.auto)) {
+    const o = l.operations.find((x) => x.id === m.operationId);
+    const f = l.plannedFlows.find((x) => x.id === m.flowId);
     l = apply(applyMatch(l, m));
-    autoMatched++;
+    if (o && f)
+      autoMatchedList.push({ operationId: o.id, date: o.date, label: o.label, amount: o.amount, flowId: f.id, flowName: f.name, expectedDate: m.expectedDate });
   }
   // Une opération que l'ordre d'un compte vient de reprendre a désormais sa destination connue.
   const t2 = pairInternalTransfers(l);
@@ -1078,7 +1095,8 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
     transfersPaired: (t.operations.length + t2.operations.length) / 2,
     transferProposals: proposeInternalTransfers(l).length,
     tirelireTransfers: e.operations.length,
-    autoMatched,
+    autoMatched: autoMatchedList.length,
+    autoMatchedList,
     proposals: proposals.filter((p) => !p.auto),
     ruled: r.operations.length,
   };

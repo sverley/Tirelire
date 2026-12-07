@@ -252,3 +252,4 @@ details.explication > p { margin: 0 0 8px; }
 .card.tirelire .ligne { margin-bottom: 8px; }
 
 .row > .reprendre-occurrence { margin-left: auto; }
+.liste-rapproches { list-style: none; margin: 0 0 8px; padding: 0 0 0 12px; }

@@ -183,6 +183,8 @@ seulement ceux dont la destination est connue (D11, `pairInternalTransfers`) →
 sûres (D12) → second appariement, pour ce que les étapes précédentes ont fait connaître → moteur de
 règles → file de tri (interface). Les autres paires de virement interne se proposent sur l'écran
 Opérations (`proposeInternalTransfers`), et le rapport d'import les compte.
+Le rapport d'import compte aussi les rapprochements faits d'office et, derrière le bouton « Détails »,
+nomme chacun : l'opération, le flux et l'occurrence qu'elle rapproche (`autoMatchedList` de `PipelineReport`).
 
 ## Dépôt et synchronisation
 
