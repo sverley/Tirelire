@@ -1037,4 +1037,17 @@ Ce qui en est tiré : D12 amendée — le rapprochement d'office demande le mont
 tolérance, la date dans la fenêtre et le libellé reconnu par le motif du flux, exactement ou souplement ;
 un flux sans motif ne rapproche rien d'office et propose ; le glossaire (« Rapprochement ») et la ligne
 sur la sélection d'un flux de l'architecture. Le rapport d'import qui nomme les opérations rapprochées
-d'office reste une question ouverte (#510).
+d'office est tranché le 7 décembre 2026 (#510, ci-dessous).
+
+## 7 décembre 2026 · le rapport d'import nomme les opérations rapprochées d'office
+
+Sur la question détachée de #501 — « le compte rendu d'import doit-il nommer les opérations rapprochées
+automatiquement ? » —, le porteur répond :
+
+> 2. oui, derriere un bouton "détails"
+
+Ce qui en est tiré : à l'étape « Import terminé », la ligne « Flux prévus rapprochés automatiquement » porte
+un bouton « Détails » quand l'import a rapproché d'office au moins une opération ; la liste, repliée
+d'abord, nomme pour chacune l'opération (date, libellé, montant), le flux et la date prévue de l'occurrence
+qu'elle rapproche. Elle ne nomme que ce que cet import a rapproché d'office ; défaire un rapprochement
+reste un geste de l'opération (`undoResumption`), hors du rapport.
