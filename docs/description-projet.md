@@ -1024,3 +1024,17 @@ autre n'a une note élevée et proche de la sienne, ni la même ; sinon, la repr
 (D12). Après le sixième tour, la même règle vaut dans l'autre sens : la mieux notée des opérations qui se
 disputent une occurrence ne la prend automatiquement que si aucune autre n'a une note élevée et proche de
 la sienne, ni la même ; sinon, la reprise se propose avec chacune (D12, le glossaire, « Rapprochement »).
+
+## 6 décembre 2026 · le montant seul ne rapproche plus d'office
+
+Sur l'audit des calculs du cœur (#501) : D12 rapprochait d'office une opération dont le seul montant est
+exact, alors que le principe 4.4 veut qu'une opération ne soit liée à un flux que si l'utilisateur le
+valide. Le porteur répond :
+
+> Non, un montant identique doit se confronté aussi à la date et au libellé qui doit avoir un score de comparaison flou suffisant
+
+Ce qui en est tiré : D12 amendée — le rapprochement d'office demande le montant exact ou dans la
+tolérance, la date dans la fenêtre et le libellé reconnu par le motif du flux, exactement ou souplement ;
+un flux sans motif ne rapproche rien d'office et propose ; le glossaire (« Rapprochement ») et la ligne
+sur la sélection d'un flux de l'architecture. Le rapport d'import qui nomme les opérations rapprochées
+d'office reste une question ouverte (#510).

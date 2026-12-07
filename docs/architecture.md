@@ -159,7 +159,7 @@ totaux lisent `countedOperations` (`model.ts`), par `indexLedger` et `accountBal
 occurrence rapprochée sort du solde prévu et d'« Attendus, non reçus » (`flowOccurrences`).
 
 - La sélection d'un flux, la seule (D24, `proposeMatches`) : compte, motif de libellé, tolérance de
-  montant, fenêtre de ses occurrences ; automatique selon D12, proposée sinon. Une occurrence
+  montant, fenêtre de ses occurrences ; automatique selon D12 amendée (libellé reconnu par le motif, exactement ou souplement ; sans motif, rien d'office), proposée sinon. Une occurrence
   qu'une saisie corrige ou masque est rapprochée par cette saisie.
 - `applyMatch` : le rapprochement d'une occurrence (ou de la saisie qui la corrige), l'opération
   classée, verrouillée si l'action du flux le demande (`PlannedFlow.action`), avec la ventilation de

@@ -35,7 +35,7 @@ const propositions = (l: Ledger) => proposeMatches(l, '2026-01-01', '2026-01-31'
 describe('#503 · l’occurrence libre la plus proche, non la plus proche tout court', () => {
   it('[niveau 2] le cas du versement en retard : le 9 janvier se voit proposer le 5, le 12 étant repris', () => {
     const l = base([poche()], reprise12, op('o9', '2026-01-09'));
-    expect(propositions(l)).toEqual([['o9', 'poche', '2026-01-05', 0.6, true]]);
+    expect(propositions(l)).toEqual([['o9', 'poche', '2026-01-05', 0.6, false]]);
     const l2 = applyPatchToLedger(l, applyMatch(l, proposeMatches(l, '2026-01-01', '2026-01-31')[0]!));
     expect(l2.operations.find((o) => o.id === 'o9')).toMatchObject({ plannedFlowId: 'poche', plannedDate: '2026-01-05' });
     expect(missingFlows(l2, '2026-01-01', '2026-01-25').map((m) => m.expectedDate)).not.toContain('2026-01-05');
@@ -45,7 +45,7 @@ describe('#503 · l’occurrence libre la plus proche, non la plus proche tout c
 
   it('[niveau 2] à égale distance de deux occurrences libres, la plus ancienne ; la reprise voisine ne se propose pas', () => {
     const f = poche({ dateWindowDays: 8, periodicity: { interval: 2, unit: 'week', anchorDate: '2026-01-05' } });
-    expect(propositions(base([f], op('o12', '2026-01-12')))).toEqual([['o12', 'poche', '2026-01-05', 0.4 * 0.5 + 0.3 + 0.3 * (1 - 7 / 9), true]].map((r) => [r[0], r[1], r[2], Math.round((r[3] as number) * 100) / 100, r[4]]));
+    expect(propositions(base([f], op('o12', '2026-01-12')))).toEqual([['o12', 'poche', '2026-01-05', 0.4 * 0.5 + 0.3 + 0.3 * (1 - 7 / 9), false]].map((r) => [r[0], r[1], r[2], Math.round((r[3] as number) * 100) / 100, r[4]]));
     expect(propositions(base([poche()], reprise12))).toEqual([]);
   });
 
@@ -65,6 +65,6 @@ describe('#503 · l’occurrence libre la plus proche, non la plus proche tout c
 
   it('[niveau 2] sens (b) : une occurrence que deux opérations se disputent se tranche avec la note reçue de ce flux', () => {
     const l = base([poche()], reprise12, op('o9', '2026-01-09'), op('o10', '2026-01-10'));
-    expect(propositions(l)).toEqual([['o9', 'poche', '2026-01-05', 0.6, true]]);
+    expect(propositions(l)).toEqual([['o9', 'poche', '2026-01-05', 0.6, false]]);
   });
 });

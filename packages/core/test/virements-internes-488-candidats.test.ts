@@ -51,7 +51,7 @@ describe('#488 · 8. un flux sans motif retient le virement, et compte parmi les
 });
 
 describe('#488 · 8. un virement à destination connue n’est repris d’office que par un ordre vers elle', () => {
-  it('[niveau 4] sans destination connue, la dépense sans motif de montant exact reprend d’office, comme avant', () => {
-    expect(reprises(base([depense], [op('d-avril', CC, '2026-04-01', 'PRLV QUELCONQUE', -euros(20))]))).toEqual([['d-avril', 'depense', true]]);
+  it('[niveau 4] sans destination connue, la dépense sans motif de montant exact ne reprend plus d’office, elle se propose (#501)', () => {
+    expect(reprises(base([depense], [op('d-avril', CC, '2026-04-01', 'PRLV QUELCONQUE', -euros(20))]))).toEqual([['d-avril', 'depense', false]]);
   });
 });
