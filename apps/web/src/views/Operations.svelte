@@ -355,6 +355,9 @@
     return variableRest(levelAmount(op), drafts());
   }
 
+  /** Ce que les lignes laissent du montant, de signe contraire à celui de l'opération quand elles le dépassent. */
+  const nonAffecte = (op: Operation) => levelAmount(op) - lines.reduce((s, l) => s + lineAmount(op, l), 0);
+
   function lineAmount(op: Operation, l: LineForm): number {
     if (l.kind === 'fixed') return inputToCents(l.value) ?? 0;
     if (l.kind === 'percent') return Math.round((levelAmount(op) * (Number(l.value.replace(',', '.')) || 0)) / 100);
@@ -416,8 +419,23 @@
     selected = new Set(matching.map((o) => o.id));
   }
 
+  /** Un geste : ne garder cochées que les opérations que la liste montre. */
+  function retirerHorsListe() {
+    selected = new Set([...selected].filter((id) => affichees.has(id)));
+  }
+
   /** Cibles de l'action : les lignes cochées, sinon tout ce que la recherche retourne. */
   const targets = $derived(selected.size ? [...selected] : matching.map((o) => o.id));
+
+  /** Les opérations dont la liste porte la ligne à cet instant, tranche comprise. */
+  const affichees = $derived(new Set(operations.map((o) => o.id)));
+  /** Les cibles de l'action dont la ligne n'est pas affichée : sorties du filtre, ou dans la tranche suivante (D26, D36 ; principe 4). */
+  const horsListe = $derived(targets.filter((id) => !affichees.has(id)).length);
+  const dontHorsListe = $derived(horsListe ? ` (dont ${horsListe} hors de la liste)` : '');
+  /** Les opérations que « Tout cocher » cocherait et que la liste n'affiche pas encore. */
+  const pasEncoreAffichees = $derived(matching.length - operations.length);
+  /** Les lignes de la liste d'état « non traitée » qui n'ont pas cet état : elles s'y trouvent par une proposition (#435, #488). */
+  const parProposition = $derived(filter === 'untreated' ? matching.filter((o) => o.state !== 'untreated').length : 0);
 
   function clearSelection() {
     selected = new Set();
@@ -751,11 +769,15 @@
 
 <div class="actions" style="margin-top:0">
   <button class="btn small primary" onclick={() => (bulkOpen = !bulkOpen)}>
-    {bulkOpen ? 'Masquer les actions' : `Actions sur ${selected.size || matching.length} opération(s)`}
+    {bulkOpen ? 'Masquer les actions' : `Actions sur ${targets.length} opération(s)${dontHorsListe}`}
   </button>
-  <button class="btn small" onclick={selectAllVisible}>Tout cocher ({matching.length})</button>
+  <button class="btn small" onclick={selectAllVisible}>Tout cocher ({matching.length}{pasEncoreAffichees ? `, dont ${pasEncoreAffichees} pas encore affichée(s)` : ''})</button>
   {#if selected.size}<button class="btn small" onclick={clearSelection}>Décocher</button>{/if}
+  {#if selected.size && horsListe}<button class="btn small retirer-hors-liste" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
 </div>
+{#if parProposition}
+  <p class="sub par-proposition" style="margin-top:0">La liste compte {matching.length} opération(s) : {matching.length - parProposition} non traitée(s) et {parProposition} à traiter par proposition (un ordre permanent ou un virement interne).</p>
+{/if}
 
 {#if saved}<div class="card ok"><div class="sub">{saved}</div></div>{/if}
 
@@ -763,7 +785,8 @@
   <form class="edit" onsubmit={(e) => { e.preventDefault(); applyBulk(); }}>
     <h3 style="margin-top:0">Actions à appliquer</h3>
     <p class="sub" style="margin-top:0">
-      {selected.size ? `${selected.size} opération(s) cochée(s)` : `les ${matching.length} opération(s) trouvée(s)`}
+      {selected.size ? `${selected.size} opération(s) cochée(s)` : `les ${matching.length} opération(s) trouvée(s)`}{dontHorsListe}
+      {#if selected.size && horsListe}<button class="btn small retirer-hors-liste" type="button" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
     </p>
     {#if bulkFlux.flows.length}
       <label class="f">Reprendre une occurrence d’un flux
@@ -1031,8 +1054,10 @@
           {/each}
           <div class="actions" style="margin:0">
             <button class="btn small" type="button" onclick={() => addLine(op)}>Ajouter une ligne</button>
-            {#if !lines.some((l) => l.kind === 'variable') && rest(op) !== 0}
-              <span class="small neg">{level === undefined ? 'non affecté' : 'reste de la part'} : {money(levelAmount(op) - lines.reduce((s, l) => s + lineAmount(op, l), 0))}</span>
+            {#if !lines.some((l) => l.kind === 'variable') && nonAffecte(op) !== 0}
+              {@const reste = nonAffecte(op)}
+              <!-- Rouge seulement quand les lignes dépassent le montant : le reste est alors de signe contraire à celui de l'opération. -->
+              <span class="small" class:neg={reste * levelAmount(op) < 0}>{level === undefined ? 'non affecté' : 'reste de la part'} : {money(reste)}</span>
             {/if}
           </div>
           <div class="grid">

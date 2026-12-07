@@ -19,7 +19,7 @@
 import type { Account, SubOperation, Cents, Tirelire, Id, ISODate, Ledger, Need, Operation, ValidityState } from './model.js';
 import {
   monthsOf, alive, countedOperations, needActive, validityState } from './model.js';
-import { nextOccurrence, budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
+import { nextOccurrence, occurrencesBetween, budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { divideCents } from './money.js';
 import { addDays } from './dates.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
@@ -61,8 +61,9 @@ export interface NeedSnapshot {
   catchUp: Cents;
   /**
    * Dotation de la période, déclarée, quel que soit le solde de la tirelire (D29, D96) : la croisière
-   * du besoin, plus la part d'un lissage décidé datée dans la période (D88) ; pour un versement, moins
-   * sa part déclarée (D48).
+   * du besoin, plus son reste d'arrondi dans la période d'une occurrence (#496), plus la part d'un
+   * lissage décidé datée dans la période (D88) ; pour un versement, moins sa part déclarée (D48),
+   * reste d'arrondi compris.
    */
   requested: Cents;
   /** Plancher en cas de marge négative (D06) : ce qu'une échéance demande, lissage décidé compris. */
@@ -241,6 +242,24 @@ export function needCruise(n: Need): Cents {
   }
 }
 
+/**
+ * Reste d'arrondi d'un besoin dans la période `p` (D29, #496) : son montant moins `N` fois sa
+ * croisière, quand `p` contient une occurrence de sa périodicité de `N` mois (mois, années), 0
+ * sinon. Porté par la dotation de cette période, il fait les dotations d'un cycle exactement égales
+ * au montant ; l'ordre permanent, somme des croisières, ne le compte pas (D60). Un besoin sans
+ * périodicité, un objectif, et une périodicité en jours ou en semaines n'en ont pas.
+ */
+export function needRoundingIn(n: Need, p: Period): Cents {
+  if (n.kind === 'goal' || !n.periodicity) return 0;
+  const { unit } = n.periodicity;
+  if (unit !== 'month' && unit !== 'year') return 0;
+  const mois = monthsOf(n.periodicity);
+  if (!Number.isInteger(mois)) return 0;
+  const reste = (n.amount ?? 0) - mois * needCruise(n);
+  if (reste === 0) return 0;
+  return occurrencesBetween(n.periodicity, p.start, p.end).length > 0 ? reste : 0;
+}
+
 /** Réserve des besoins non récurrents : ce que la libération de fin de période ne touche pas. */
 function reserveOf(needs: Need[]): Cents {
   return needs.reduce((s, n) => (n.kind === 'recurring' || n.kind === 'payout' ? s : s + (n.amount ?? 0)), 0);
@@ -250,8 +269,9 @@ function reserveOf(needs: Need[]): Cents {
  * Ce que chaque besoin demande pour la période `p`, et la part du solde qui lui revient.
  *
  * La dotation est déclarée, quel que soit le solde de la tirelire (D29, D96) : la croisière du
- * besoin, plus la part d'un lissage décidé datée dans la période (`smoothingOf`, D88) ; pour un
- * versement, sa part déclarée (D48). Une provision qui a déjà sa cible, un objectif atteint, un
+ * besoin, plus son reste d'arrondi dans la période d'une occurrence (`needRoundingIn`, #496), plus
+ * la part d'un lissage décidé datée dans la période (`smoothingOf`, D88) ; pour un versement, sa
+ * part déclarée (D48), reste d'arrondi compris. Une provision qui a déjà sa cible, un objectif atteint, un
  * déficit, une réserve qui ne tient pas ne la changent pas.
  *
  * L'attribution du solde aux besoins, dans l'ordre des priorités, est une lecture (D29) : une
@@ -279,7 +299,7 @@ export function needSnapshots(
         const held = Math.min(Math.max(remaining, 0), target);
         remaining -= held;
         const smoothing = smoothingOf(n.id);
-        const requested = cruise + smoothing;
+        const requested = cruise + needRoundingIn(n, p) + smoothing;
         out.push({ needId: n.id, held, cruise, catchUp: requested, requested, floor: requested, smoothing, dueDate, target });
         break;
       }
@@ -293,13 +313,14 @@ export function needSnapshots(
       case 'payout': {
         const held = Math.max(remaining, 0);
         remaining -= held;
-        out.push({ needId: n.id, held, cruise, catchUp: 0, requested: -cruise || 0, floor: 0, smoothing: 0, target: n.amount ?? 0 });
+        out.push({ needId: n.id, held, cruise, catchUp: 0, requested: -(cruise + needRoundingIn(n, p)) || 0, floor: 0, smoothing: 0, target: n.amount ?? 0 });
         break;
       }
       case 'recurring': {
         const held = Math.max(remaining, 0);
         remaining -= held;
-        out.push({ needId: n.id, held, cruise, catchUp: cruise, requested: cruise, floor: 0, smoothing: 0, target: n.amount ?? 0 });
+        const requested = cruise + needRoundingIn(n, p);
+        out.push({ needId: n.id, held, cruise, catchUp: requested, requested, floor: 0, smoothing: 0, target: n.amount ?? 0 });
         break;
       }
     }

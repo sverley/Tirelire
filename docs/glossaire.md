@@ -47,7 +47,10 @@ D28). À ne pas confondre avec le besoin au sens du travail (partie « Le travai
 ## Croisière
 
 Le montant par période d'un besoin, en régime établi : son montant réparti sur les périodes de sa
-périodicité, ou, pour un objectif, sa mensualité déclarée. C'est la base de sa **dotation** (D29).
+périodicité, arrondi au centime, ou, pour un objectif, sa mensualité déclarée. C'est la base de sa
+**dotation** (D29). Quand le montant ne se divise pas par le nombre de mois de sa périodicité, le
+**reste d'arrondi** — le montant moins autant de croisières — est porté par la dotation de la période
+de chaque occurrence, hors de l'ordre permanent (D29, #496).
 
 ## Non affecté
 
@@ -57,8 +60,9 @@ date : il se lit dans le **suivi**, jamais comme un montant de la période (D96)
 
 ## Dotation
 
-Ce que le budget compte d'un besoin, chaque période : sa croisière, plus la part d'un lissage décidé ;
-pour un versement, sa part déclarée (D29, D48). Elle ne dépend d'aucun solde : ce que le réel en dit —
+Ce que le budget compte d'un besoin, chaque période : sa croisière, plus son reste d'arrondi dans la
+période de chaque occurrence de sa périodicité (hors de l'ordre permanent), plus la part d'un lissage
+décidé ; pour un versement, sa part déclarée, reste d'arrondi compris (D29, D48). Elle ne dépend d'aucun solde : ce que le réel en dit —
 une provision qui a déjà sa cible, un objectif atteint, une réserve qui ne tiendra pas — devient une
 proposition d'ajustement, que l'utilisateur valide ou refuse (D96).
 
