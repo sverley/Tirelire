@@ -366,6 +366,16 @@ pèse sur le premier besoin récurrent avec report, sinon sur le premier besoin.
 une lecture du solde : elle dit au suivi quel besoin a sa cible et lequel porte un déficit, et ne
 change pas la dotation.
 
+Amendé le 6 décembre 2026 (#496) : la croisière d'un besoin dont la périodicité compte un nombre entier
+de mois `N` (mois, années) reste son montant divisé par `N`, arrondi au centime le plus proche ; son
+**reste d'arrondi** — son montant moins `N` croisières, positif, négatif ou nul — s'ajoute à sa
+dotation dans chaque période qui contient une occurrence de sa périodicité (pour une échéance, la
+période de son échéance). Les dotations d'un cycle complet font ainsi exactement son montant, au
+centime ; un versement verse exactement son montant déclaré. Le reste n'entre pas dans l'ordre
+permanent, somme des croisières (D60), comme une part de lissage : il se lit au plus comme un écart de
+placement (D20). Un besoin sans périodicité, mensuel, un objectif, ou une périodicité en jours ou en
+semaines n'en ont pas.
+
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
 Le fichier et chaque paquet de synchronisation portent leur format et sa version (D58). Une
