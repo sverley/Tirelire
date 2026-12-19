@@ -960,6 +960,33 @@ export function periodReadingDate(period: Period, today: ISODate): ISODate {
   return period.start <= today && today <= period.end ? today : period.start;
 }
 
+/**
+ * Le total net à sortir du compte principal sur la période du plan : la somme des virements nets de
+ * chaque compte, telle que l'écran Plan la montre (#464).
+ */
+export function principalNetOut(plan: Plan): Cents {
+  return plan.transfers.reduce((s, t) => s + t.net, 0);
+}
+
+/**
+ * Ce qu'il reste à virer pour une tirelire vers le compte d'un virement, la dotation étant déjà
+ * affichée : sa part permanente et son complément exceptionnel, avec le statut de l'ordre (#464).
+ * `undefined` quand le virement n'a rien pour elle : l'écran Plan dit « rien à virer ce mois-ci ».
+ */
+export function remainingToTransfer(transfer: PlanTransfer, tirelireId: Id): { amount: Cents; status: StandingOrder['status'] } | undefined {
+  const o = transfer.orders.find((x) => x.tirelireId === tirelireId);
+  return o ? { amount: o.standing + o.exceptional, status: o.status } : undefined;
+}
+
+/**
+ * Les écarts de placement qui n'impliquent pas le compte principal : ils ne sont dans aucun virement
+ * principal ↔ compte, et l'écran Plan les montre à part, « Écarts entre deux comptes » (#464).
+ */
+export function gapsBetweenOtherAccounts(ledger: Ledger, plan: Plan): PlacementGap[] {
+  const principalId = alive(ledger.accounts).find((a) => a.kind === 'principal')?.id;
+  return plan.gaps.filter((g) => g.fromAccountId !== principalId && g.toAccountId !== principalId);
+}
+
 /** Fenêtre de périodes autour de `asOf`, utile pour naviguer dans l'interface. */
 export function periodsAround(ledger: Ledger, asOf: ISODate, before: number, after: number): Period[] {
   const principal = alive(ledger.accounts).find((a) => a.kind === 'principal');

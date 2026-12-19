@@ -419,6 +419,14 @@ export function tirelireComponents(e: Tirelire, idx: LedgerIndex, asOf: ISODate)
   return c;
 }
 
+/**
+ * La position réelle d'une tirelire au `asOf`, telle que l'écran Tirelires la montre (« réel : … ») :
+ * ses composantes non nulles, compte par compte, dans l'ordre de `tirelireComponents` (#464).
+ */
+export function tirelireRealPosition(e: Tirelire, idx: LedgerIndex, asOf: ISODate): Array<{ accountId: Id; amount: Cents }> {
+  return [...tirelireComponents(e, idx, asOf)].filter(([, amount]) => amount !== 0).map(([accountId, amount]) => ({ accountId, amount }));
+}
+
 /** Solde d'une tirelire = somme de ses composantes. */
 export function tirelireBalance(e: Tirelire, idx: LedgerIndex, asOf: ISODate): Cents {
   let s = 0;
