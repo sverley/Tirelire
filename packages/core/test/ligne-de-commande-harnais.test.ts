@@ -1,6 +1,10 @@
 /**
- * #464 — la ligne de commande du cœur, qui lit un fichier comme l'application le montre, sans rien
- * écrire. Tests du codeur : tous de niveau 4 ; l'auditeur choisit parmi eux le harnais.
+ * Harnais d'audit de #464 : la ligne de commande du cœur, qui lit un fichier comme l'application le
+ * montre, sans rien écrire ni rien faire sortir. Tests du codeur, déplacés et classés par l'auditeur :
+ * niveau 0 pour « rien ne s'écrit » (point 7) et « rien ne sort » (point 8, I7) ; niveau 1 pour ce que
+ * les lectures rendent et ce qui passe au cœur (points 11 à 15, principe 13, D89 ; I2, I6) ; niveau 2
+ * pour la table, l'aide, la vérification, la source, la date et la forme (points 1 à 6, 9 et 10 ;
+ * D78, D58, D52) ; niveau 4 pour le contrôle du fichier fabriqué lui-même.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -84,7 +88,7 @@ function poser(octets: Uint8Array, nom = 'budget.sqlite'): { dossier: string; ch
   return { dossier, chemin: join(dossier, nom) };
 }
 
-describe('[niveau 4] #464 · 1 à 3. une seule table, dont l’aide est produite', () => {
+describe('[niveau 2] #464 · 1 à 3. une seule table, dont l’aide est produite', () => {
   /** L'aide nomme-t-elle chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie ? */
   const manques = (texte: string, commandes: readonly Commande[]) =>
     commandes.flatMap((c) => [
@@ -152,7 +156,7 @@ describe('[niveau 4] #464 · 1 à 3. une seule table, dont l’aide est produite
   });
 });
 
-describe('[niveau 4] #464 · 4. verifier-fichier, une commande de la table, sous son nom', () => {
+describe('[niveau 2] #464 · 4. verifier-fichier, une commande de la table, sous son nom', () => {
   it('même verdict et mêmes codes : 0 s’il s’ouvre, 1 s’il est refusé, 2 mal appelée ou illisible', async () => {
     const { dossier } = poser(FABRIQUE);
     const ouvre = await jouer(['verifier-fichier', 'budget.sqlite'], dossier);
@@ -168,7 +172,7 @@ describe('[niveau 4] #464 · 4. verifier-fichier, une commande de la table, sous
   });
 });
 
-describe('[niveau 4] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l’application l’ouvre, sans rien écrire', () => {
+describe('[niveau 2] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l’application l’ouvre, sans rien écrire', () => {
   it('un chemin relatif se lit depuis le dossier de l’appel ; --exemple lit l’exemple sans fichier', async () => {
     const { dossier } = poser(FABRIQUE);
     for (const c of LECTURES) {
@@ -194,7 +198,7 @@ describe('[niveau 4] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l�
     }
   });
 
-  it('ce que l’ouverture complète se complète en mémoire : un fichier à compléter se lit, et reste tel quel', async () => {
+  it('[niveau 0] ce que l’ouverture complète se complète en mémoire : un fichier à compléter se lit, et reste tel quel', async () => {
     const db = new SQL.Database(FABRIQUE);
     db.exec('DROP TABLE automations');
     const octets = db.export();
@@ -206,7 +210,7 @@ describe('[niveau 4] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l�
     expect(new Uint8Array(readFileSync(chemin))).toEqual(octets);
   });
 
-  it('après chaque commande, le fichier est identique à l’octet près, et rien n’est apparu ni n’a changé dans son dossier', async () => {
+  it('[niveau 0] après chaque commande, le fichier est identique à l’octet près, et rien n’est apparu ni n’a changé dans son dossier', async () => {
     const { dossier, chemin } = poser(FABRIQUE);
     const etat = () => readdirSync(dossier).map((n) => { const s = statSync(join(dossier, n)); return `${n} ${s.size} ${s.mtimeMs}`; });
     const avant = etat();
@@ -218,7 +222,7 @@ describe('[niveau 4] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l�
   });
 });
 
-describe('[niveau 4] #464 · 8. rien ne sort de la machine (I7)', () => {
+describe('[niveau 0] #464 · 8. rien ne sort de la machine (I7)', () => {
   it('chaque commande, lancée par le point d’entrée avec toute connexion hors de la machine refusée, rend pourtant son résultat', () => {
     const { dossier } = poser(FABRIQUE);
     const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
@@ -235,7 +239,7 @@ describe('[niveau 4] #464 · 8. rien ne sort de la machine (I7)', () => {
   }, 60_000);
 });
 
-describe('[niveau 4] #464 · 9 et 10. la date de lecture, et la forme', () => {
+describe('[niveau 2] #464 · 9 et 10. la date de lecture, et la forme', () => {
   it('une date mal formée : code 2, en le disant sur la sortie d’erreur ; sans date, le jour de la machine', async () => {
     for (const c of LECTURES)
       for (const d of ['15/10/2026', '2026-02-30', 'demain']) {
@@ -258,8 +262,11 @@ describe('[niveau 4] #464 · 9 et 10. la date de lecture, et la forme', () => {
     const ledger = await ledgerDe(FABRIQUE);
     const noms = new Map<string, string>([...ledger.accounts, ...ledger.tirelires, ...ledger.categories, ...ledger.plannedFlows].map((r) => [r.id, r.name]));
     for (const o of ledger.operations) noms.set(o.id, o.label);
+    // Un besoin : il porte un nom, quel qu'il soit (l'auditeur ; « besoin », point 10).
+    const besoins = new Set(ledger.needs.map((n) => n.id));
     for (const c of LECTURES) {
       const doc = json((await jouer([c, 'budget.sqlite', '--date', DATE], dossier)).sortie);
+      const sansNoms: string[] = [];
       expect(doc['readingDate']).toBe(DATE);
       const sansNom: string[] = [];
       const parcourir = (v: unknown, ou: string) => {
@@ -273,14 +280,23 @@ describe('[niveau 4] #464 · 9 et 10. la date de lecture, et la forme', () => {
           const base = k.slice(0, -2);
           if (o[`${base}Name`] !== noms.get(x) && o[`${base}Label`] !== noms.get(x)) sansNom.push(`${ou}.${k}`);
         }
+        // Un besoin, et une liste d'identifiants (`flowIds`…) : chacun a son nom, à côté (l'auditeur).
+        for (const [k, x] of Object.entries(o)) {
+          if (/^(.*)(Need|need)Id$/.test(k) && typeof x === 'string' && besoins.has(x) && typeof o[`${k.slice(0, -2)}Name`] !== 'string') sansNom.push(`${ou}.${k}`);
+          if (!/Ids$/.test(k) || !Array.isArray(x) || !x.some((i) => typeof i === 'string' && noms.has(i))) continue;
+          const base = k.slice(0, -3);
+          const cote = (o[`${base}Names`] ?? o[`${base}Labels`]) as unknown;
+          if (!Array.isArray(cote) || cote.length !== x.length || x.some((i, j) => noms.has(i as string) && cote[j] !== noms.get(i as string))) sansNoms.push(`${ou}.${k}`);
+        }
       };
       parcourir(doc, c);
       expect(sansNom, c).toEqual([]);
+      expect(sansNoms, c).toEqual([]);
     }
   });
 });
 
-describe('[niveau 4] #464 · 11 à 15. chaque lecture rend ce que rend le cœur, à la même base et à la même date', () => {
+describe('[niveau 1] #464 · 11 à 15. chaque lecture rend ce que rend le cœur, à la même base et à la même date', () => {
   const cas = [
     { nom: 'l’exemple', args: ['--exemple'], ledger: async () => exampleLedger(), cwd: COEUR },
     { nom: 'un fichier fabriqué', args: ['budget.sqlite'], ledger: () => ledgerDe(FABRIQUE), cwd: poser(FABRIQUE).dossier },
@@ -347,7 +363,7 @@ describe('[niveau 4] #464 · 11 à 15. chaque lecture rend ce que rend le cœur,
       });
     });
 
-  it('le fichier fabriqué a de quoi dire : des opérations à traiter, dont une paire de virement interne', async () => {
+  it('[niveau 4] le fichier fabriqué a de quoi dire : des opérations à traiter, dont une paire de virement interne', async () => {
     const doc = json((await jouer(['operations', 'budget.sqlite', '--date', DATE], cas[1]!.cwd)).sortie);
     const ops = doc['operations'] as Array<{ operationId: string; untreated: boolean; transferPairs: unknown[] }>;
     expect(ops.map((o) => o.operationId)).toEqual(expect.arrayContaining(['op-fab-1', 'op-fab-2', 'op-fab-3']));
@@ -355,7 +371,7 @@ describe('[niveau 4] #464 · 11 à 15. chaque lecture rend ce que rend le cœur,
   });
 });
 
-describe('[niveau 4] #464 · 15. ce que les écrans calculaient passe au cœur', () => {
+describe('[niveau 1] #464 · 15. ce que les écrans calculaient passe au cœur', () => {
   it('la liste à traiter : les non traitées, plus celles qui se proposent comme ordre ou comme côté de paire, quel que soit leur état, dans l’ordre de la liste', async () => {
     const l = await ledgerDe(FABRIQUE);
     const alertes = readAlerts(l, { today: DATE }, PROCESS_ALERT_CODES);
@@ -384,6 +400,10 @@ describe('[niveau 4] #464 · 15. ce que les écrans calculaient passe au cœur',
       }
     const principal = l.accounts.find((a) => a.kind === 'principal')!.id;
     expect(gapsBetweenOtherAccounts(l, plan)).toEqual(plan.gaps.filter((g) => g.fromAccountId !== principal && g.toAccountId !== principal));
+    // L'exemple n'a d'écart que depuis le compte principal : les trois sens, posés à la main (l'auditeur).
+    const ecart = (fromAccountId: string, toAccountId: string) => ({ tirelireId: 't', tirelireName: 'T', fromAccountId, toAccountId, amount: 100, status: 'todo' as const });
+    const gaps = [ecart(principal, 'acc-livret'), ecart('acc-livret', principal), ecart('acc-livret', 'acc-livret-jeune')];
+    expect(gapsBetweenOtherAccounts(l, { ...plan, gaps })).toEqual([gaps[2]]);
   });
 
   it('la position réelle d’une tirelire : ses composantes non nulles, compte par compte', () => {
