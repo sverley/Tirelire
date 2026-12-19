@@ -24,6 +24,7 @@ export * from './matching.js';
 export * from './ordre-depuis-virement.js';
 export * from './reprise-occurrence.js';
 export * from './flux-depuis-operations.js';
+export * from './series-reperees.js';
 export * from './review.js';
 export * from './lecture-budget.js';
 export * from './propositions.js';

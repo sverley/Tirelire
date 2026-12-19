@@ -1,0 +1,97 @@
+/**
+ * Les séries repérées, telles que l'écran Bilan les propose (#458) : le repérage de #456 (`detectSeries`),
+ * moins ce que le budget porte déjà, dans l'ordre de ce qui pèse le plus par mois, avec la profondeur de
+ * l'historique importé (D25). Le cœur calcule, l'écran affiche (D89) ; rien ne s'écrit ici (I10).
+ */
+import type { ISODate, Ledger, PlannedFlow } from './model.js';
+import { alive } from './model.js';
+import { monthlyEquivalent } from './plan.js';
+import { labelMatcher, readLabelPattern } from './matching.js';
+import { detectSeries, SERIES_GAPS, seriesFitsBetween, type DetectedSeries, type SeriesGap } from './flux-depuis-operations.js';
+
+/** Un rythme de série, par son écart : une semaine, un mois, trois mois, un an (D47). */
+export type SeriesRhythm = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+
+function rhythmOf(g: SeriesGap): SeriesRhythm {
+  if (g.unit === 'week') return 'weekly';
+  if (g.unit === 'year') return 'yearly';
+  return g.interval === 3 ? 'quarterly' : 'monthly';
+}
+
+/** Ce que le bloc « Séries repérées » lit (#458). */
+export interface SeriesReading {
+  /** Les séries proposées, de la plus lourde à la plus légère (point 6), sans celles que le budget porte (point 7). */
+  series: DetectedSeries[];
+  /** La première et la dernière opération importée vivante ; absentes sans opération importée. */
+  first?: ISODate;
+  last?: ISODate;
+  /** Les rythmes pour lesquels l'historique importé est trop court (point 3), dans l'ordre des écarts. */
+  tooShortFor: SeriesRhythm[];
+}
+
+/** Le sens d'un flux : un crédit pour un revenu, un débit pour une charge, une échéance ou un ordre (point 7). */
+function senseOf(f: PlannedFlow): number {
+  return f.kind === 'income' ? 1 : -1;
+}
+
+/**
+ * Point 7 : un flux enregistré vivant, de son compte et de son sens, dont le motif de libellé reconnaît
+ * toutes les opérations de la série, comme sa sélection reconnaît un libellé (D24) — quels que soient le
+ * montant, les dates et la tolérance, qu'il en ait repris ou non.
+ */
+function carriedByBudget(s: DetectedSeries, matchers: Array<{ f: PlannedFlow; reconnait: ReturnType<typeof labelMatcher> }>): boolean {
+  const sens = Math.sign(s.operations[0]!.amount);
+  const compte = s.operations[0]!.accountId;
+  return matchers.some(({ f, reconnait }) => f.accountId === compte && senseOf(f) === sens && s.operations.every(reconnait));
+}
+
+/** L'identité d'une série, tant que les opérations qui la fondent ne changent pas (point 10). */
+export function seriesKey(s: DetectedSeries): string {
+  return s.operations.map((o) => `${o.id}@${o.date}@${o.amount}@${o.label}`).join('|');
+}
+
+/** Ce qu'une série pèse par mois : l'équivalent mensuel du montant du flux proposé, en valeur absolue (D47). */
+export function seriesWeight(s: DetectedSeries): number {
+  return monthlyEquivalent(s.flow.amount, s.flow);
+}
+
+/**
+ * Point 6 : du plus lourd au plus léger, puis la série qui compte le plus d'opérations, puis le nom,
+ * puis la date de sa plus ancienne opération, puis son identifiant : le même historique rend le même
+ * ordre.
+ */
+function compareSeries(a: DetectedSeries, b: DetectedSeries): number {
+  return (
+    seriesWeight(b) - seriesWeight(a) ||
+    b.operations.length - a.operations.length ||
+    (a.flow.name < b.flow.name ? -1 : a.flow.name > b.flow.name ? 1 : 0) ||
+    (a.operations[0]!.date < b.operations[0]!.date ? -1 : a.operations[0]!.date > b.operations[0]!.date ? 1 : 0) ||
+    (a.operations[0]!.id < b.operations[0]!.id ? -1 : a.operations[0]!.id > b.operations[0]!.id ? 1 : 0)
+  );
+}
+
+/**
+ * #458 : les séries que le Bilan propose, lues à `today` (le plan d'un ordre, D52). Toute
+ * l'histoire importée est lue, quelle que soit la date de lecture (#456, point 7). La profondeur va de
+ * la première à la dernière opération importée vivante, saisies exclues : elle est trop courte pour un
+ * rythme quand aucune série de ce rythme n'y tiendrait (point 3). Rien ne s'écrit (I10).
+ */
+export function readDetectedSeries(ledger: Ledger, today: ISODate): SeriesReading {
+  const importees = alive(ledger.operations).filter((o) => o.origin === 'imported');
+  if (!importees.length) return { series: [], tooShortFor: [] };
+  let first = importees[0]!.date;
+  let last = first;
+  for (const o of importees) {
+    if (o.date < first) first = o.date;
+    if (o.date > last) last = o.date;
+  }
+  const tooShortFor = SERIES_GAPS.filter((g) => !seriesFitsBetween(g, first, last)).map(rhythmOf);
+  const matchers = alive(ledger.plannedFlows).flatMap((f) => {
+    const motif = readLabelPattern(f.labelPattern);
+    return motif ? [{ f, reconnait: labelMatcher(motif) }] : [];
+  });
+  const series = detectSeries(ledger, today)
+    .filter((s) => !carriedByBudget(s, matchers))
+    .sort(compareSeries);
+  return { series, first, last, tooShortFor };
+}

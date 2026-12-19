@@ -62,6 +62,18 @@ function rhythmDate(anchor: ISODate, p: { interval: number; unit: Periodicity['u
   return addMonths(anchor, k * p.interval * (p.unit === 'year' ? 12 : 1));
 }
 
+/** Les quatre écarts d'une série, dans l'ordre : une semaine, un mois, trois mois, un an. */
+export const SERIES_GAPS: readonly SeriesGap[] = GAPS;
+
+/**
+ * Une série d'écart `g` peut-elle tenir entre `first` et `last` (#458, point 3) ? Il lui faut son
+ * nombre d'opérations, la dernière à la date de l'écart à sa tolérance près : la plus courte commence
+ * à `first`.
+ */
+export function seriesFitsBetween(g: SeriesGap, first: ISODate, last: ISODate): boolean {
+  return addDays(rhythmDate(first, g, gapMinimum(g) - 1), -gapTolerance(g)) <= last;
+}
+
 /** Les dates d'un rythme qui passe par `anchor`, de `from` à `to` comprises, vers l'arrière comme vers l'avant. */
 function rhythmDates(anchor: ISODate, p: { interval: number; unit: Periodicity['unit'] }, from: ISODate, to: ISODate): ISODate[] {
   if (p.interval < 1 || from > to) return [];
