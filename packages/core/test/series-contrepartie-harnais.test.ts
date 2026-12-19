@@ -8,7 +8,8 @@
  * harnais de #456. Le reste au niveau 2. Sont de moi : l'opération sans contrepartie qui reste dans
  * son groupe quand deux pourraient l'accueillir, et la série sans contrepartie (points 2 et 5) ; le
  * motif de paiement porté une seule fois, qui ne sépare pas l'opération (point 2) ; plusieurs
- * opérations désignées, sous les deux formes du libellé (point 5) ; la lecture sur une base sans
+ * opérations désignées, sous les deux formes du libellé (point 5) ; la carte qui ne coupe pas les
+ * autres opérations de son groupe (point 4) ; la lecture sur une base sans
  * tirelire ni flux prévu (point 8). Le point 7 est tranché par les harnais de #456 et de #458, que la
  * PR ne modifie pas ; le point 9 par la relecture. Données inventées (D17).
  */
@@ -182,6 +183,13 @@ describe('[niveau 2] #511 · 4. la carte', () => {
     const autres = [0, 1, 2, 3].map((k) => op(date(k, 9), 'CB SUPERMARCHE', -euros(31 + k)));
     const s = detectSeries(avec(...memes, ...autres), LECTURE);
     expect(s.map((x) => x.operations.map((o) => o.id))).toEqual([memes.map((o) => o.id)]);
+  });
+  it('une opération par carte et les autres opérations du groupe ne se coupent pas', () => {
+    const prlv = [0, 1, 2, 3, 4, 5].map((k) => op(date(k, 6), 'PRLV SEPA NETFLIX', -euros(13 + k)));
+    const carte = op(date(1, 20), `CARTE X1234 ${date(1, 20).slice(8, 10)}/${date(1, 20).slice(5, 7)} NETFLIX`, -euros(3));
+    const s = detectSeries(avec(...prlv, carte), LECTURE);
+    expect(s.map((x) => x.operations.map((o) => o.id))).toEqual([prlv.map((o) => o.id)]);
+    expect(s[0]!.flow.variable).toBe(true);
   });
 });
 
