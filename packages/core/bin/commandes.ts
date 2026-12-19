@@ -189,7 +189,9 @@ async function ouvrir(lu: Lu, io: Io): Promise<Source | number> {
  * Pose, à côté de chaque identifiant que rend une lecture, le nom que l'application lui montre, quand
  * il n'y est pas déjà : `accountId` → `accountName`, `fromAccountId` → `fromAccountName`, et de même
  * pour les tirelires, les besoins, les catégories et les flux ; pour une opération, son libellé
- * (`operationId` → `operationLabel`, `debitId` → `debitLabel`). Aucun calcul : une recherche par
+ * (`operationId` → `operationLabel`, `debitId` → `debitLabel`). Une liste d'identifiants porte, à côté,
+ * la liste de leurs noms, de même longueur et dans le même ordre (`flowIds` → `flowNames`,
+ * `operationIds` → `operationLabels`). Aucun calcul : une recherche par
  * identifiant, dans tout le grand livre, retirés compris.
  */
 function nommer(valeur: unknown, ledger: Ledger): unknown {
@@ -209,12 +211,20 @@ function nommer(valeur: unknown, ledger: Ledger): unknown {
     const o = v as Record<string, unknown>;
     for (const [k, x] of Object.entries(o)) {
       out[k] = parcourir(x);
-      if (typeof x !== 'string') continue;
-      for (const t of tables) {
-        const m = t.motif.exec(k);
-        if (!m) continue;
-        const cle = m[1]! + m[2]!.slice(0, -2) + t.nom;
-        if (!(cle in o) && t.noms.has(x)) out[cle] = t.noms.get(x);
+      if (typeof x === 'string') {
+        for (const t of tables) {
+          const m = t.motif.exec(k);
+          if (!m) continue;
+          const cle = m[1]! + m[2]!.slice(0, -2) + t.nom;
+          if (!(cle in o) && t.noms.has(x)) out[cle] = t.noms.get(x);
+        }
+      } else if (Array.isArray(x) && k.endsWith('Ids') && x.every((i) => typeof i === 'string')) {
+        for (const t of tables) {
+          const m = t.motif.exec(k.slice(0, -1));
+          if (!m) continue;
+          const cle = m[1]! + m[2]!.slice(0, -2) + t.nom + 's';
+          if (!(cle in o) && x.some((i) => t.noms.has(i))) out[cle] = x.map((i) => t.noms.get(i) ?? null);
+        }
       }
     }
     return out;
