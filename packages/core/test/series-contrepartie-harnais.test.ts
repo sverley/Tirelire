@@ -1,7 +1,16 @@
 /**
- * Tests du codeur de #511 — le repérage des séries tient quand le libellé porte un montant, un mois ou
- * une référence qui change. Chaque `describe` reprend un point du « Fait quand ». Données inventées
- * (D17).
+ * Harnais d'audit de #511 — le repérage des séries tient quand le libellé porte un montant, un mois
+ * ou une référence qui change. Chaque `describe` reprend un point du « Fait quand », et son niveau (D83).
+ *
+ * Composé après le codage (auditeur.md, étape 2), parmi les tests du codeur
+ * (`series-contrepartie.test.ts`, déplacé ici en entier). Au niveau 1 : le repérage n'écrit rien (I10)
+ * et se rend sans budget ni tirelire (I3) (point 8). Au niveau 3 : la durée (point 8), comme dans le
+ * harnais de #456. Le reste au niveau 2. Sont de moi : l'opération sans contrepartie qui reste dans
+ * son groupe quand deux pourraient l'accueillir, et la série sans contrepartie (points 2 et 5) ; le
+ * motif de paiement porté une seule fois, qui ne sépare pas l'opération (point 2) ; plusieurs
+ * opérations désignées, sous les deux formes du libellé (point 5) ; la lecture sur une base sans
+ * tirelire ni flux prévu (point 8). Le point 7 est tranché par les harnais de #456 et de #458, que la
+ * PR ne modifie pas ; le point 9 par la relecture. Données inventées (D17).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -44,7 +53,7 @@ const contenant = (s: DetectedSeries[], o: Operation) => s.find((x) => x.operati
 const pret = (k: number, num: string, jour: number, capital: number) =>
   op(date(k, jour), `ECHEANCE PRET N°${num} CAPITAL AMORTI : ${(capital / 100).toFixed(2).replace('.', ',')} INTERETS : ${((46503 - capital) / 100).toFixed(2).replace('.', ',')}`, -euros(465.03));
 
-describe('[niveau 4] #511 · 1. la contrepartie et le motif de paiement', () => {
+describe('[niveau 2] #511 · 1. la contrepartie et le motif de paiement', () => {
   it('les deux échéances du même prêt ont la même contrepartie, qui n’est pas celle d’un autre prêt', () => {
     const a = lire('ECHEANCE PRET N°123 CAPITAL AMORTI : 401,19 INTERETS : 63,84');
     const b = lire('ECHEANCE PRET N°123 CAPITAL AMORTI : 402,03 INTERETS : 63,00');
@@ -80,7 +89,7 @@ describe('[niveau 4] #511 · 1. la contrepartie et le motif de paiement', () => 
   });
 });
 
-describe('[niveau 4] #511 · 2. le groupe', () => {
+describe('[niveau 2] #511 · 2. le groupe', () => {
   it('les échéances des prêts 123 et 456, le 5 et le 10, font deux séries', () => {
     const ops = [0, 1, 2, 3, 4, 5].flatMap((k) => [pret(k, '123', 5, 40119 + 84 * k), op(date(k, 10), `ECHEANCE PRET N°456 CAPITAL AMORTI : ${120 + k},50 INTERETS : 9,10`, -euros(129.6))]);
     const s = detectSeries(avec(...ops), LECTURE);
@@ -107,12 +116,31 @@ describe('[niveau 4] #511 · 2. le groupe', () => {
     expect(prov.counterpart).toContain('DUPONT');
     expect(contenant(s, ops[1]!)!.operations.every((o) => o.label.includes('EPARGNE'))).toBe(true);
   });
+  it('une opération sans contrepartie reste dans son groupe quand deux contreparties portent son motif de paiement ; sa série n’a pas de contrepartie', () => {
+    const ops = [0, 1, 2, 3, 4, 5].flatMap((k) => [
+      op(date(k, 10), 'VIR PERM POUR: M. DUPONT REF: 1 MOTIF: PROVISIONS', -euros(100)),
+      op(date(k, 12), 'VIR PERM POUR: MME MARTIN REF: 3 MOTIF: PROVISIONS', -euros(70)),
+      op(date(k, 14), 'VT VERS : 1 VIR PERM 1 MOTIF: PROVISIONS', -euros(30)),
+    ]);
+    const s = detectSeries(avec(...ops), LECTURE);
+    const par = (m: number) => s.find((x) => x.flow.amount === -euros(m))!;
+    expect(s).toHaveLength(3);
+    for (const m of [100, 70, 30]) expect(par(m).operations.map((o) => o.id)).toEqual(ops.filter((o) => o.amount === -euros(m)).map((o) => o.id));
+    expect(par(100).counterpart).toContain('DUPONT');
+    expect(par(70).counterpart).toContain('MARTIN');
+    expect(par(30).counterpart).toBeUndefined();
+  });
+  it('un motif de paiement porté une seule fois ne sépare pas l’opération des autres de sa contrepartie', () => {
+    const ops = [0, 1, 2, 3, 4, 5].map((k) => op(date(k, 3), k === 2 ? 'VIR RECU DE: ACME MOTIF: AVANCE' : 'VIR RECU DE: ACME', euros(2000)));
+    const s = detectSeries(avec(...ops), LECTURE);
+    expect(s.map((x) => x.operations.map((o) => o.id))).toEqual([ops.map((o) => o.id)]);
+  });
   it('une opération dont rien ne se lit ne fonde aucune série', () => {
     expect(detectSeries(avec(...[0, 1, 2, 3].map((k) => op(date(k, 3), 'VT VERS : 1 VIR PERM 1', -euros(10)))), LECTURE)).toEqual([]);
   });
 });
 
-describe('[niveau 4] #511 · 3. des montants qui reviennent chacun à leur rythme', () => {
+describe('[niveau 2] #511 · 3. des montants qui reviennent chacun à leur rythme', () => {
   it('50 € et 80 € le même jour : deux séries fixes', () => {
     const ops = [0, 1, 2, 3, 4, 5].flatMap((k) => [50, 80].map((m) => op(date(k, 10), 'VIR PERM POUR: M. DUPONT REF: 2 MOTIF: EPARGNE', -euros(m))));
     const s = detectSeries(avec(...ops), LECTURE);
@@ -140,7 +168,7 @@ describe('[niveau 4] #511 · 3. des montants qui reviennent chacun à leur rythm
   });
 });
 
-describe('[niveau 4] #511 · 4. la carte', () => {
+describe('[niveau 2] #511 · 4. la carte', () => {
   it('un abonnement par carte fait une série fixe ; des dépenses par carte de montants différents, aucune', () => {
     const streaming = [0, 1, 2, 3, 4, 5].map((k) => op(date(k, 3), `CARTE X1234 ${date(k, 3).slice(8, 10)}/${date(k, 3).slice(5, 7)} STREAMING`, -euros(13.49)));
     const courses = [0, 1, 2, 3, 4, 5].map((k) => op(date(k, 7), `CARTE X1234 ${date(k, 7).slice(8, 10)}/${date(k, 7).slice(5, 7)} SUPERMARCHE`, -euros(60 + 7 * k)));
@@ -179,7 +207,7 @@ function historique(): { ledger: Ledger; attendus: { nom: string; ops: Operation
   return { ledger: avec(...ops), attendus };
 }
 
-describe('[niveau 4] #511 · 6. le banc sur un historique inventé', () => {
+describe('[niveau 2] #511 · 6. le banc sur un historique inventé', () => {
   it('chaque flux attendu de six opérations au moins se retrouve en série, à 80 %, à son montant ; aucune série sur des cartes de montants différents', () => {
     const { ledger, attendus } = historique();
     const s = detectSeries(ledger, LECTURE);
@@ -195,7 +223,7 @@ describe('[niveau 4] #511 · 6. le banc sur un historique inventé', () => {
   });
 });
 
-describe('[niveau 4] #511 · 5. le flux qu’une série propose', () => {
+describe('[niveau 2] #511 · 5. le flux qu’une série propose', () => {
   it('sa sélection reconnaît chacune de ses opérations, et ne retient aucune opération d’une autre série', () => {
     const { ledger } = historique();
     const s = detectSeries(ledger, LECTURE);
@@ -231,14 +259,29 @@ describe('[niveau 4] #511 · 5. le flux qu’une série propose', () => {
   });
 });
 
-describe('[niveau 4] #511 · 8. rien ne s’écrit, sans budget, sans attente', () => {
-  it('le repérage ne modifie pas le grand livre, et se rend sans budget', () => {
+describe('[niveau 2] #511 · 5. plusieurs opérations désignées', () => {
+  it('deux opérations de la série, une sous chaque forme du libellé, désignées ensemble : le flux de la série', () => {
+    const ops = [0, 1, 2, 3, 4, 5].map((k) => op(date(k, 10), k < 3 ? 'VIR PERM POUR: M. DUPONT REF: 1 MOTIF: PROVISIONS' : 'VT VERS : 1 VIR PERM 1 MOTIF: PROVISIONS', -euros(100)));
+    const l = avec(...ops);
+    const [x] = detectSeries(l, LECTURE);
+    const p = flowFromOperations(l, [ops[1]!.id, ops[4]!.id], LECTURE, 'f')!;
+    expect(p.founders.map((y) => y.id)).toEqual(ops.map((o) => o.id));
+    expect(p.flow.labelPattern).toBe(x!.flow.labelPattern);
+    expect(p.flow.name).toBe(x!.flow.name);
+    expect(p.flow.amount).toBe(-euros(100));
+  });
+});
+
+describe('[niveau 1] #511 · 8. rien ne s’écrit, sans budget, sans attente', () => {
+  it('le repérage ne modifie pas le grand livre, et se rend sans budget ni tirelire (I10, I3)', () => {
     const { ledger } = historique();
+    expect(ledger.tirelires).toEqual([]);
+    expect(ledger.plannedFlows).toEqual([]);
     const avant = JSON.stringify(ledger);
     expect(detectSeries(ledger, LECTURE).length).toBeGreaterThan(0);
     expect(JSON.stringify(ledger)).toBe(avant);
   });
-  it('avec 5 000 opérations importées, en moins d’une seconde', () => {
+  it('[niveau 3] avec 5 000 opérations importées, en moins d’une seconde', () => {
     const ops: Operation[] = [];
     for (let i = 0; i < 5000; i++) {
       const k = i % 13;
