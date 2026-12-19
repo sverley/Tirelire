@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * #481 — l'écran Opérations : le signal d'un double rapprochement, le choix de celle qui garde le rapprochement, et
- * la raison d'un refus. Tests du codeur, de niveau 4 (D83) ; sans navigateur : l'application montée sous jsdom
- * (`ecran.ts`). Le calcul est au cœur : `packages/core/test/rapprochement-unique.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #481 — l'écran Opérations : le signal d'un double rapprochement, le choix de celle qui
+ * garde le rapprochement, et la raison d'un refus (point 5 du « Fait quand »). Tests du codeur retenus, au
+ * niveau 2 comme ceux du cœur (deux tests du même besoin ont le même niveau, D83) ; sans navigateur :
+ * l'application montée sous jsdom. Le calcul est au cœur : `packages/core/test/rapprochement-unique-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, type Ledger, type Operation } from '@tirelire/core';
@@ -34,7 +35,7 @@ const x = (extra: Partial<Operation> = {}) => op({ id: 'x', date: '2026-10-05', 
 const y = (extra: Partial<Operation> = {}) => op({ id: 'y', date: '2026-10-06', amount: -euros(690), label: 'VIR PROPRIO', state: 'reconciled', plannedFlowId: 'f-loyer', plannedDate: '2026-10-05', ...extra });
 const bloc = () => document.querySelector<HTMLElement>('[data-double-rapprochement]');
 
-describe('[niveau 4] #481 · 3. l\'écran Opérations signale le double rapprochement et laisse choisir', () => {
+describe('[niveau 2] #481 · 3. l\'écran Opérations signale le double rapprochement et laisse choisir', () => {
   it('le signal dit l\'occurrence et chaque opération ; « Garder celle-ci » défait l\'autre, et le signal disparaît', async () => {
     await ouvrirSur(budget(x(), y()));
     await attendre(() => !!bloc(), 'le signal');
@@ -57,7 +58,7 @@ describe('[niveau 4] #481 · 3. l\'écran Opérations signale le double rapproch
   });
 });
 
-describe('[niveau 4] #481 · 1. l\'écran affiche la raison d\'un refus', () => {
+describe('[niveau 2] #481 · 1. l\'écran affiche la raison d\'un refus', () => {
   it('accepter une proposition affichée avant qu\'une autre opération rapproche l\'occurrence : refusé, la raison paraît', async () => {
     await ouvrirSur(budget(op({ id: 'y', date: '2026-10-06', amount: -euros(700), label: 'LOYER PROPRIO' }), op({ id: 'x', date: '2026-10-05', amount: -euros(700), label: 'LOYER OCTOBRE' })));
     const ligne = tous<HTMLElement>('main button.label').find((r) => t(r).includes('LOYER PROPRIO'));

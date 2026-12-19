@@ -1,6 +1,12 @@
 /**
- * #481 — une occurrence ou une saisie n'est rapprochée qu'une fois (D12, D88). Tests du codeur, tous de
- * niveau 4 (D83) ; chaque titre dit le point du « Fait quand » qu'il vérifie. Données inventées (D84).
+ * Harnais d'audit de #481 — « Une occurrence ou une saisie n'est rapprochée qu'une fois » (D12, D88).
+ * Côté cœur ; l'écran Opérations : `apps/web/test/rapprochement-unique-ecran-harnais.test.ts`.
+ *
+ * Composé après le codage (auditeur.md, étape 2) : les tests du codeur, retenus tels quels, un par
+ * phrase du « Fait quand » (points 1 à 4 ; le point 5 les nomme : deux opérations pour la même occurrence
+ * importées dans l'un et l'autre ordre, deux instances fusionnées puis le choix et la convergence). Tous au
+ * niveau 2 (D83) : une règle métier, D12 et D88, qui donnerait un résultat faux, l'usage restant possible.
+ * Besoin sans entrée du registre : pas de témoin rouge exigé. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
@@ -57,7 +63,7 @@ const pipeline = (l: Ledger, from = '2026-10-01', to = '2026-10-31') => {
   return cur;
 };
 
-describe('[niveau 4] #481 · 1. le geste qui rapprocherait ce qui l\'est déjà est refusé, en le disant', () => {
+describe('[niveau 2] #481 · 1. le geste qui rapprocherait ce qui l\'est déjà est refusé, en le disant', () => {
   // X rapproche l'occurrence du 5 octobre ; Y la rapprocherait.
   const x = op({ id: 'x', date: '2026-10-05', amount: -euros(700), state: 'reconciled', plannedFlowId: 'f-loyer', plannedDate: '2026-10-05' });
   const y = op({ id: 'y', date: '2026-10-06', amount: -euros(700) });
@@ -117,7 +123,7 @@ describe('[niveau 4] #481 · 1. le geste qui rapprocherait ce qui l\'est déjà 
   });
 });
 
-describe('[niveau 4] #481 · 2. à l\'import, l\'ordre ne fait rien remplacer', () => {
+describe('[niveau 2] #481 · 2. à l\'import, l\'ordre ne fait rien remplacer', () => {
   const premiere = op({ id: 'x', date: '2026-10-05', amount: -euros(700) });
   const seconde = op({ id: 'y', date: '2026-10-08', amount: -euros(700) });
 
@@ -169,7 +175,7 @@ describe('[niveau 4] #481 · 2. à l\'import, l\'ordre ne fait rien remplacer', 
   });
 });
 
-describe('[niveau 4] #481 · 3 et 4. le double rapprochement se lit sur l\'état, rien ne dépend de l\'ordre', () => {
+describe('[niveau 2] #481 · 3 et 4. le double rapprochement se lit sur l\'état, rien ne dépend de l\'ordre', () => {
   const x = op({ id: 'x', date: '2026-10-05', amount: -euros(700), state: 'reconciled', plannedFlowId: 'f-loyer', plannedDate: '2026-10-05' });
   const y = op({ id: 'y', date: '2026-10-06', amount: -euros(690), state: 'reconciled', plannedFlowId: 'f-loyer', plannedDate: '2026-10-05' });
 
