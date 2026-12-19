@@ -47,7 +47,10 @@ D28). À ne pas confondre avec le besoin au sens du travail (partie « Le travai
 ## Croisière
 
 Le montant par période d'un besoin, en régime établi : son montant réparti sur les périodes de sa
-périodicité, ou, pour un objectif, sa mensualité déclarée. C'est la base de sa **dotation** (D29).
+périodicité, arrondi au centime, ou, pour un objectif, sa mensualité déclarée. C'est la base de sa
+**dotation** (D29). Quand le montant ne se divise pas par le nombre de mois de sa périodicité, le
+**reste d'arrondi** — le montant moins autant de croisières — est porté par la dotation de la période
+de chaque occurrence, hors de l'ordre permanent (D29, #496).
 
 ## Non affecté
 
@@ -57,8 +60,9 @@ date : il se lit dans le **suivi**, jamais comme un montant de la période (D96)
 
 ## Dotation
 
-Ce que le budget compte d'un besoin, chaque période : sa croisière, plus la part d'un lissage décidé ;
-pour un versement, sa part déclarée (D29, D48). Elle ne dépend d'aucun solde : ce que le réel en dit —
+Ce que le budget compte d'un besoin, chaque période : sa croisière, plus son reste d'arrondi dans la
+période de chaque occurrence de sa périodicité (hors de l'ordre permanent), plus la part d'un lissage
+décidé ; pour un versement, sa part déclarée, reste d'arrondi compris (D29, D48). Elle ne dépend d'aucun solde : ce que le réel en dit —
 une provision qui a déjà sa cible, un objectif atteint, une réserve qui ne tiendra pas — devient une
 proposition d'ajustement, que l'utilisateur valide ou refuse (D96).
 
@@ -130,7 +134,7 @@ rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. Un
 au plus une autre, et n'est rapprochée qu'une fois. L'opération rapprochée ne compte plus : celle qui
 la rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible
 (D12, D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
-automatique quand la sélection d'un flux le permet et que le candidat se distingue — entre les flux qui
+automatique quand la sélection d'un flux le permet — le motif du flux reconnaît le libellé, exactement ou souplement — et que le candidat se distingue — entre les flux qui
 retiennent l'opération, comme entre les opérations qui se disputent une occurrence, aucun autre n'a une
 note élevée et proche de la sienne, ni la même (D12) —, validé par l'utilisateur sinon (principe 4.4).
 À ne pas confondre avec l'état *classée* d'une opération (D22).
@@ -177,6 +181,14 @@ répond, pour que la proposition ne revienne pas tant que cela ne change pas de 
 Elle a deux formes, et une troisième ne s'invente pas (principe 13) : la réponse au manque d'une
 échéance, lissage retenu ou refus, désignée par le besoin et la date de l'échéance (D88) ; l'ordre
 permanent gardé tel quel, avec ce que le budget en demandait au geste (D60).
+
+## Solde initial
+
+Le solde d'un compte ou d'une tirelire à sa date d'ouverture, saisi : le point de départ de son
+solde. Il se lit **au début** du jour d'ouverture : une opération datée de ce jour-là compte dans le
+solde, comme celles des jours suivants ; une opération datée d'avant n'y compte pas (#502). C'est la
+lecture des dotations, datées du début de leur période (D29), et du solde saisi par l'assistant,
+daté du premier jour de la période en cours (D40).
 
 ## Solde prévu
 

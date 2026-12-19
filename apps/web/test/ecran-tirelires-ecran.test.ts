@@ -118,6 +118,11 @@ describe('#421 · #369 — l’écran Tirelires emploie la section Tirelires, su
 
   it('[niveau 1] #369 point 1, U1 (table #421, ecran-tirelires 5) — corrigés sur la carte, l’un après l’autre, le déjà de côté, le montant du besoin, le nom du besoin et celui de la tirelire s’écrivent dans le projet, et l’écran rouvert les montre', async () => {
     await ouvrir();
+    if (creee === '') {
+      // Le test 4, de niveau 2, n'a pas été joué (le seuil 1 l'écarte) : la tirelire du premier raccourci se crée ici.
+      creee = raccourcis()[0]!;
+      await presser(document.querySelector('main .prop') as HTMLButtonElement);
+    }
     expect(cartes()[0], 'la tirelire du raccourci n’est pas la première carte').toBe(creee);
     const tirelire = tireliresEnregistrees().find((x) => x.name === creee)!;
     const besoinNomme = !!premiereCarte().querySelector('.ligne input.besoin');

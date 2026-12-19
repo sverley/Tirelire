@@ -146,8 +146,8 @@ Les comptes bancaires du foyer.
 | `kind` | oui | `principal`, `courant` ou `epargne` ; un seul `principal` |
 | `bank` | non | texte : la banque |
 | `account_number` | non | texte : numéro de compte ou IBAN, qui sert à reconnaître le compte à l'import |
-| `opening_balance` | oui | montant : le solde à la date d'ouverture |
-| `opening_date` | oui | date : celle du solde initial |
+| `opening_balance` | oui | montant : le solde initial, au début du jour d'ouverture (glossaire, « Solde initial ») |
+| `opening_date` | oui | date : le jour d'ouverture, celui du solde initial ; une opération de ce jour-là compte dans le solde |
 | `tracks_settlement` | non | booléen : suivre un solde à régler avec le compte principal (D04, D45) |
 | `settlement_threshold` | non | montant : en dessous, aucun virement de règlement n'est proposé |
 | `settlement_direction` | non | `both`, `toThird` ou `fromThird` : le sens permis des règlements |
@@ -162,8 +162,8 @@ Les comptes bancaires du foyer.
 | `id` | non | identifiant de la ligne ; absent, déduit du nom |
 | `name` | oui | texte : le nom de la tirelire |
 | `placement` | oui | liste de `{ "accountId": <compte>, "share": <part> }` : où l'argent est placé (D38) ; une part est `{ "kind": "fixed", "amount": <montant> }`, `{ "kind": "percent", "pct": <nombre> }` ou `{ "kind": "variable" }`, une seule variable |
-| `opening_balance` | oui | montant : le solde de la tirelire à son ouverture |
-| `opening_date` | oui | date : celle de ce solde |
+| `opening_balance` | oui | montant : le solde initial de la tirelire, au début de son jour d'ouverture (glossaire, « Solde initial ») |
+| `opening_date` | oui | date : le jour d'ouverture, celui de ce solde ; une écriture de ce jour-là compte dans le solde |
 | `rollover` | non | objet : le report d'une période à l'autre, `{ "mode": "none" }`, `{ "mode": "unlimited" }` ou `{ "mode": "capped", "months": <entier> }` ; absent, illimité |
 | `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
 

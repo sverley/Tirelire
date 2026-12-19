@@ -3,8 +3,8 @@
  * suggestions de cibles, provisions provisionné vs payé.
  */
 import type { Cents, Tirelire, Id, ISODate, Ledger, Need } from './model.js';
-import { alive, needActive, needName } from './model.js';
-import { tirelireBalance, indexLedger, needCruise } from './balances.js';
+import { alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
+import { tirelireBalance, indexLedger, needCruise, needSnapshots } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, diffDays } from './dates.js';
 
@@ -31,7 +31,7 @@ export interface CategoryReview {
   /** Cible par période (budget lié), s'il y en a une. */
   target?: Cents;
   periods: PeriodSpend[];
-  /** Moyennes hors ponctuel, sur les N dernières périodes ayant des données. */
+  /** Moyennes hors ponctuel, sur les N dernières périodes terminées et complètes ayant des données. */
   avg3: Cents;
   avg6: Cents;
   avg12: Cents;
@@ -85,8 +85,11 @@ function roundToTen(c: Cents): Cents {
 /**
  * Bilan par catégorie (et par tirelire budget) sur les périodes données.
  * Une opération compte dans la période de sa date. Les virements internes sont exclus.
+ * Les moyennes et la cible suggérée ne lisent que des périodes terminées à `asOf` (la période
+ * en cours n'y entre pas) et complètes (la période partielle, D25, n'y entre pas) ; sans `asOf`,
+ * seule la période partielle est écartée.
  */
-export function reviewCategories(ledger: Ledger, periods: Period[]): CategoryReview[] {
+export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODate): CategoryReview[] {
   const idx = indexLedger(ledger);
   const categories = alive(ledger.categories);
   const tirelires = alive(ledger.tirelires);
@@ -108,8 +111,14 @@ export function reviewCategories(ledger: Ledger, periods: Period[]): CategoryRev
     const t = recurringPerPeriod(ledger, e, periods[periods.length - 1]!.start);
     if (t !== undefined) budgetOf.set(e.id, t);
   }
+  // Une catégorie partage sa tirelire quand une autre catégorie vivante y est liée : elle n'est alors
+  // ni comparée au budget entier, ni proposée pour le réviser ; seule la ligne Budget le fait.
+  const sharing = new Set<Id>();
   for (const c of categories) {
-    const target = c.tirelireId ? budgetOf.get(c.tirelireId) : undefined;
+    if (c.tirelireId && categories.some((x) => x.id !== c.id && x.tirelireId === c.tirelireId)) sharing.add(c.id);
+  }
+  for (const c of categories) {
+    const target = c.tirelireId && !sharing.has(c.id) ? budgetOf.get(c.tirelireId) : undefined;
     ensure(`cat:${c.id}`, () => ({
       categoryId: c.id,
       name: c.name,
@@ -158,15 +167,16 @@ export function reviewCategories(ledger: Ledger, periods: Period[]): CategoryRev
     // On ignore les périodes sans aucune opération en tête de série (avant le début de l'historique).
     const firstIdx = r.periods.findIndex((p) => p.count > 0);
     const series = firstIdx < 0 ? [] : regular.slice(firstIdx);
-    r.avg3 = average(series.slice(-3));
-    r.avg6 = average(series.slice(-6));
-    r.avg12 = average(series.slice(-12));
+    const averaged = firstIdx < 0 ? [] : regular.filter((_, i) => i >= firstIdx && !r.periods[i]!.partial && (asOf === undefined || periods[i]!.end < asOf));
+    r.avg3 = average(averaged.slice(-3));
+    r.avg6 = average(averaged.slice(-6));
+    r.avg12 = average(averaged.slice(-12));
     r.min = series.length ? Math.min(...series) : 0;
     r.max = series.length ? Math.max(...series) : 0;
     r.last = series[series.length - 1] ?? 0;
     r.totalSpent = r.periods.reduce((s, p) => s + p.spent, 0);
-    if (r.tirelireId && series.length >= 2 && r.nature === 'expense') {
-      const base = series.length >= 6 ? r.avg6 : r.avg3;
+    if (r.tirelireId && averaged.length >= 2 && r.nature === 'expense') {
+      const base = averaged.length >= 6 ? r.avg6 : r.avg3;
       r.suggestion = roundToTen(Math.round(base * 1.05));
     }
     if (series.length > 0 || r.target !== undefined) out.push(r);
@@ -181,17 +191,22 @@ export interface ProvisionReview {
   dueDate: ISODate;
   /** Montant prévu de l'échéance. */
   target: Cents;
-  /** Solde de la tirelire la veille de l'échéance. */
+  /** Ce que le besoin retient la veille de l'échéance : sa part du solde de la tirelire, dans l'ordre des priorités (D29). */
   provisioned: Cents;
-  /** Ce qui a réellement été débité sur la tirelire autour de l'échéance (positif). */
+  /** Ce que le prélèvement du besoin a débité sur la tirelire autour de l'échéance (positif) ; 0 sans prélèvement rattaché. */
   paid: Cents;
-  /** paid − target : positif = l'échéance a coûté plus cher que prévu. */
+  /** paid − target : positif = l'échéance a coûté plus cher que prévu ; 0 quand rien n'est lu comme payé. */
   variance: Cents;
 }
 
-/** Pour chaque besoin à échéance, les échéances passées : provisionné (solde de la tirelire la veille) vs payé. */
+/**
+ * Pour chaque besoin à échéance, les échéances passées : provisionné (part du besoin la veille) vs payé
+ * (ce que le prélèvement du besoin a débité, comme `dueDateShortfalls` le lit ; sans prélèvement
+ * rattaché, rien n'est lu comme payé et l'écart est nul).
+ */
 export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): ProvisionReview[] {
   const idx = indexLedger(ledger);
+  const vivantes = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const out: ProvisionReview[] = [];
   for (const n of alive(ledger.needs).filter((x): x is Need & { periodicity: NonNullable<Need['periodicity']> } => x.kind === 'dueDate' && !!x.periodicity)) {
     const e = idx.tireliresById.get(n.tirelireId);
@@ -200,11 +215,18 @@ export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): 
     const debut = n.activeFrom && n.activeFrom > from ? n.activeFrom : from;
     const fin = n.activeTo && n.activeTo < asOf ? n.activeTo : asOf;
     for (const due of occurrencesBetween(n.periodicity, debut, fin)) {
-      const before = tirelireBalance(e, idx, addDays(due, -1));
-      const entries = (idx.entriesByTirelire.get(e.id) ?? []).filter(({ date, effect }) => effect < 0 && Math.abs(diffDays(date, due)) <= 15);
-      const paid = entries.reduce((s, x) => s - x.effect, 0);
+      const veille = addDays(due, -1);
+      const actifs = (idx.needsByTirelire.get(e.id) ?? []).filter((x) => needActive(x, budgetPeriodContaining(veille, idx.startDay).start));
+      const part = needSnapshots(e, actifs, tirelireBalance(e, idx, veille), budgetPeriodContaining(veille, idx.startDay), idx.startDay).find((x) => x.needId === n.id);
+      const provisioned = part?.held ?? 0;
+      const prelevement = dueDateFlowForNeed(n, ledger.plannedFlows, due);
+      const paid = prelevement
+        ? (idx.entriesByTirelire.get(e.id) ?? [])
+            .filter((x) => x.effect < 0 && realizedOccurrence(x.operation, vivantes)?.flowId === prelevement.id && Math.abs(diffDays(x.date, due)) <= 15)
+            .reduce((s, x) => s - x.effect, 0)
+        : 0;
       if (paid === 0 && due > asOf) continue;
-      out.push({ needId: n.id, tirelireId: e.id, name: needName(n, e), dueDate: due, target, provisioned: before, paid, variance: paid - target });
+      out.push({ needId: n.id, tirelireId: e.id, name: needName(n, e), dueDate: due, target, provisioned, paid, variance: prelevement ? paid - target : 0 });
     }
   }
   return out.sort((a, b) => (a.dueDate < b.dueDate ? 1 : -1));

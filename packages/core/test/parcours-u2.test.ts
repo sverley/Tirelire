@@ -70,8 +70,10 @@ function lOrdreEstEnregistré(ledger: Ledger, plan: Plan, permanent: Cents): voi
   expect(virement!.breakdown.reduce((s, b) => s + b.cruise, 0)).toBe(permanent);
   expect(plan.warnings.filter((w) => w.code === 'bankOrderDrift' || w.code === 'bankOrderPartDrift')).toEqual([]);
 
-  // L'opération prévue du 28 septembre place l'argent dans les tirelires de ses parts.
-  expect(surLeLivret(ledger)).toEqual({ Courses: 0, 'Taxe foncière': euros(100), Vacances: euros(200) });
+  // L'ordre validé le 20 septembre s'ancre sur le début de la période, le 28 août (D60), jour où
+  // ouvrent le Livret A et ses tirelires : les occurrences du 28 août et du 28 septembre placent
+  // l'argent dans les tirelires de leurs parts (#502).
+  expect(surLeLivret(ledger)).toEqual({ Courses: 0, 'Taxe foncière': euros(200), Vacances: euros(400) });
 }
 
 describe('[niveau 1] harnais du registre · I3 (U2)', () => {

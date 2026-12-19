@@ -171,6 +171,11 @@ describe('#417 · #336 — un projet vierge parcouru sans rien changer, sans nav
   });
 
   it('[niveau 1] #336 points 7, 10, I10, I11 (table #417, tirelires 5) — validé tel quel : le prélèvement et l’ordre s’enregistrent et se retrouvent dans Flux prévus, où ils se modifient, l’ordre avec « Voir dans le Plan » ; l’ordre se corrige depuis le Plan ; « Cours de piano » est un besoin d’« Enfants et loisirs » dans Tirelires', async () => {
+    // Les tirelires, leurs besoins et le prélèvement se proposent aux étapes Budgets et « Pas tous les mois » : les tests
+    // précédents, que le seuil 1 écarte, y ont conduit l'assistant, ce test les parcourt lui-même avant le Résumé.
+    expect(await etape('Budgets')).toBe(true);
+    expect(await etape('Pas tous les mois')).toBe(true);
+    expect(await etape('Résumé')).toBe(true);
     expect(await cliquer('Valider mon budget')).toBe(true);
 
     // Ce que la validation enregistre : l'ordre à 600 €, ce que la banque exécute (D60), et le prélèvement de la taxe foncière.

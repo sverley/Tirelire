@@ -10,6 +10,8 @@
  */
 
 import type { ImportProfile } from './importer.js';
+import { addDays, diffDays } from './dates.js';
+import { occurrencesBetween } from './periods.js';
 
 export type Cents = number;
 export type ISODate = string;
@@ -296,11 +298,19 @@ export function needForDueDateFlow(flow: PlannedFlow, needs: Need[], date: ISODa
   return candidats.find((n) => activeAt(n, date)) ?? candidats[0];
 }
 
-/** L'autre sens : le flux qui paiera ce besoin d'échéance, s'il en existe un. */
+/**
+ * L'autre sens : le flux qui paiera ce besoin d'échéance, s'il en existe un. Une tirelire peut porter
+ * plusieurs échéances, donc plusieurs flux : on retient, parmi ceux en vigueur, celui dont une
+ * occurrence tombe le plus près de `date` ; à défaut de flux en vigueur, le plus proche.
+ */
 export function dueDateFlowForNeed(need: Need, flows: PlannedFlow[], date: ISODate): PlannedFlow | undefined {
   if (need.kind !== 'dueDate') return undefined;
   const candidats = alive(flows).filter((f) => f.kind === 'dueDate' && flowTirelire(f) === need.tirelireId);
-  return candidats.find((f) => activeAt(f, date)) ?? candidats[0];
+  const ecart = (f: PlannedFlow): number =>
+    Math.min(15 + 1, ...occurrencesBetween(f.periodicity, addDays(date, -15), addDays(date, 15)).map((o) => Math.abs(diffDays(o, date))));
+  const enVigueur = candidats.filter((f) => activeAt(f, date));
+  const proches = (enVigueur.length ? enVigueur : candidats).slice().sort((a, b) => ecart(a) - ecart(b));
+  return proches[0];
 }
 
 // ---------------------------------------------------------------------------

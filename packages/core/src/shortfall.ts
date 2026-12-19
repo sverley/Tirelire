@@ -146,7 +146,8 @@ function answerState(
 /**
  * La proposition de lisser `amount` (#184, point 4) : une part par période restante avant
  * `dueDate`, de `from` comprise (D02), datée du premier jour de la période, à parts égales au
- * centime, la dernière prenant le reste.
+ * centime, la dernière prenant le reste. Un manque de moins de centimes que de périodes se propose
+ * en autant de parts de 0,01 €, sur les premières périodes : aucune part n'est nulle (#496, point 6).
  */
 export function proposeSmoothing(amount: Cents, from: Period, dueDate: ISODate, startDay: number, opening?: ISODate): SmoothingPart[] {
   // Aucune part avant l'ouverture de la tirelire, où elle ne compterait pas : la période qui la
@@ -157,6 +158,7 @@ export function proposeSmoothing(amount: Cents, from: Period, dueDate: ISODate, 
     dates.push(opening ? maxDate(p.start, opening) : p.start);
   }
   if (dates.length === 0) dates.push(opening ? maxDate(from.start, opening) : from.start);
+  if (amount < dates.length) return dates.slice(0, amount).map((date) => ({ date, amount: 1 }));
   const part = Math.floor(amount / dates.length);
   return dates.map((date, i) => ({ date, amount: i === dates.length - 1 ? amount - part * (dates.length - 1) : part }));
 }

@@ -586,8 +586,9 @@ export function labelMatcher(motif: string): (op: Operation) => boolean {
  * montant et la fenêtre de ses occurrences (D12). Ce qu'elle ne reconnaît pas, le flux ne le reprend
  * ni ne le classe.
  *
- * Automatique selon D12 — montant exact, ou dans la tolérance avec le libellé reconnu, flux non
- * variable —, proposée sinon. Une reprise automatique n'a qu'un candidat sérieux (#488, point 8 : dans
+ * Automatique selon D12 amendée (#501) — flux non variable, montant exact ou dans la tolérance, date dans
+ * la fenêtre, libellé reconnu par le motif du flux, exactement ou souplement ; un flux sans motif ne
+ * rapproche rien d'office —, proposée sinon. Une reprise automatique n'a qu'un candidat sérieux (#488, point 8 : dans
  * le doute, on propose) :
  * - un flux retient une opération quand sa sélection entière la reconnaît — son compte, son motif s'il en
  *   a un, exactement ou souplement (`labelRecognizer`), sa tolérance de montant, la fenêtre de ses
@@ -645,11 +646,22 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
       if (label === false) continue;
       const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays));
       if (occ.length === 0) continue;
-      const expectedDate = occ.sort((a, b) => Math.abs(diffDays(a, op.date)) - Math.abs(diffDays(b, op.date)))[0]!;
+      // La plus proche des occurrences libres de la fenêtre, à égale distance la plus ancienne ; aucune
+      // n'étant libre, la plus proche, dont la note seule compte : le flux retient l'opération sans rien offrir.
+      occ.sort((a, b) => Math.abs(diffDays(a, op.date)) - Math.abs(diffDays(b, op.date)) || (a < b ? -1 : a > b ? 1 : 0));
+      let expectedDate = occ[0]!;
+      let libre: { entry?: Operation } | undefined;
+      for (const d of occ) {
+        const l = freeOccurrence(index, f.id, d);
+        if (l) {
+          expectedDate = d;
+          libre = l;
+          break;
+        }
+      }
       const dateScore = 1 - Math.abs(diffDays(expectedDate, op.date)) / (f.dateWindowDays + 1);
       const score = 0.3 * dateScore + 0.3 * amt.ratio + 0.4 * (label ? 1 : 0.5);
       // Reprise par une opération bancaire, ou par une saisie déjà reprise : l'occurrence est servie.
-      const libre = freeOccurrence(index, f.id, expectedDate);
       if (!libre) {
         retenus.push({ score });
         continue;
@@ -661,7 +673,7 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
       reasons.push(amt.exact ? 'montant exact' : 'montant dans la tolérance');
       if (taker) reasons.push('déjà corrigée par une saisie');
       // Une destination connue n'est reprise d'office que par un ordre vers elle (#488, point 8).
-      const auto = !f.variable && (amt.exact || label === true) && (destination === undefined || vers === destination);
+      const auto = !f.variable && label === true && (destination === undefined || vers === destination);
       retenus.push({
         score,
         reprise: {
@@ -1029,6 +1041,18 @@ export function missingFlows(ledger: Ledger, from: ISODate, asOf: ISODate): Miss
 // Pipeline après import
 // ---------------------------------------------------------------------------
 
+/** Une opération que cet import a rapprochée d'office (D12), avec le flux et l'occurrence qu'elle reprend (#510). */
+export interface AutoMatchedOperation {
+  operationId: Id;
+  date: ISODate;
+  label: string;
+  amount: Cents;
+  flowId: Id;
+  flowName: string;
+  /** Date prévue de l'occurrence rapprochée. */
+  expectedDate: ISODate;
+}
+
 export interface PipelineReport {
   /** Les virements internes appariés à cet import, par leur destination connue (#488, point 2). */
   transfersPaired: number;
@@ -1036,6 +1060,8 @@ export interface PipelineReport {
   transferProposals: number;
   tirelireTransfers: number;
   autoMatched: number;
+  /** Ce que compte `autoMatched`, opération par opération (#510). */
+  autoMatchedList: AutoMatchedOperation[];
   proposals: MatchProposal[];
   ruled: number;
 }
@@ -1052,10 +1078,13 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
   const e = matchTirelireTransfers(l);
   l = apply(e);
   const proposals = proposeMatches(l, from, to);
-  let autoMatched = 0;
+  const autoMatchedList: AutoMatchedOperation[] = [];
   for (const m of proposals.filter((p) => p.auto)) {
+    const o = l.operations.find((x) => x.id === m.operationId);
+    const f = l.plannedFlows.find((x) => x.id === m.flowId);
     l = apply(applyMatch(l, m));
-    autoMatched++;
+    if (o && f)
+      autoMatchedList.push({ operationId: o.id, date: o.date, label: o.label, amount: o.amount, flowId: f.id, flowName: f.name, expectedDate: m.expectedDate });
   }
   // Une opération que l'ordre d'un compte vient de reprendre a désormais sa destination connue.
   const t2 = pairInternalTransfers(l);
@@ -1066,7 +1095,8 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
     transfersPaired: (t.operations.length + t2.operations.length) / 2,
     transferProposals: proposeInternalTransfers(l).length,
     tirelireTransfers: e.operations.length,
-    autoMatched,
+    autoMatched: autoMatchedList.length,
+    autoMatchedList,
     proposals: proposals.filter((p) => !p.auto),
     ruled: r.operations.length,
   };

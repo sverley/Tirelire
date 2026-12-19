@@ -789,10 +789,10 @@ describe('#488 · 8. un virement n’est repris d’office que par un ordre vers
     expect([d.transferAccountId, d.transferOperationId, d.plannedFlowId]).toEqual([LEA, 'c-avril', undefined]);
   });
 
-  it('[niveau 2] un crédit désigné depuis le principal : un revenu sans motif du compte de Léa se propose seulement, un ordre de Léa depuis le principal le reprend d’office', () => {
+  it('[niveau 2] un crédit désigné depuis le principal : un revenu sans motif du compte de Léa se propose seulement, un ordre de Léa depuis le principal, qui reconnaît le libellé, le reprend d’office', () => {
     const credit = op('c-avril', LEA, '2026-04-01', 'VIR RECU', euros(20), { transferAccountId: CC, state: 'reconciled' });
     const revenu = fluxMensuel({ id: 'revenu', kind: 'income', amount: euros(20), accountId: LEA });
-    const recu = fluxMensuel({ id: 'ordre-recu', kind: 'transfer', amount: euros(20), accountId: LEA, counterpartAccountId: CC });
+    const recu = fluxMensuel({ id: 'ordre-recu', kind: 'transfer', amount: euros(20), accountId: LEA, counterpartAccountId: CC, labelPattern: 'VIR RECU' });
     expect(reprisesAvril(base([revenu], credit))).toEqual([['c-avril', 'revenu', false]]);
     expect(reprisesAvril(base([recu], credit))).toEqual([['c-avril', 'ordre-recu', true]]);
   });
@@ -850,8 +850,8 @@ describe('#488 · 8. le mieux noté ne l’emporte que s’il se distingue, pour
     expect(notes(base([gaz, charge('loin', '04', 3)], PRLV))).toEqual([['o', 'gaz', 0.85, true]]);
   });
 
-  it('[niveau 2] proches mais pas élevées, 0,65 et 0,60 : le mieux noté la reprend d’office, seul', () => {
-    expect(notes(base([charge('a', '05', 3), charge('b', '03', 5)], PRLV))).toEqual([['o', 'a', 0.65, true]]);
+  it('[niveau 2] proches mais pas élevées, 0,65 et 0,60 : le mieux noté ne se distingue pas pour autant d’office, ces flux sans motif ne reprennent rien d’office (#501) : il se propose, seul', () => {
+    expect(notes(base([charge('a', '05', 3), charge('b', '03', 5)], PRLV))).toEqual([['o', 'a', 0.65, false]]);
   });
 
   it('[niveau 2] les deux bornes comprises : 0,80 et 0,70, élevée et proche, chacun se propose', () => {
@@ -892,9 +892,9 @@ describe('#488 · 8. la même règle dans l’autre sens : le piège du doublon'
     ]);
   });
 
-  it('[niveau 2] le second du 9 (0,60) : celui du 5 se distingue et la prend d’office ; celui du 9 ne se voit rien proposer', () => {
-    const avant = base([LOYER], prlv('p5', '05'), prlv('p9', '09'));
-    expect(notes(avant)).toEqual([['p5', 'loyer', 0.8, true]]);
+  it('[niveau 2] le second du 9 (0,80, contre 1,00 pour le 5 ; le loyer a un motif) : celui du 5 se distingue et la prend d’office ; celui du 9 ne se voit rien proposer', () => {
+    const avant = base([{ ...LOYER, labelPattern: 'LOYER' }], prlv('p5', '05'), prlv('p9', '09'));
+    expect(notes(avant)).toEqual([['p5', 'loyer', 1, true]]);
     const après = importer(avant);
     expect([de(après, 'p5').plannedFlowId, de(après, 'p5').plannedDate, de(après, 'p9').plannedFlowId]).toEqual(['loyer', '2026-04-05', undefined]);
   });
