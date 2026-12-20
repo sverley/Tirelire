@@ -1,7 +1,8 @@
 /**
- * Tests du codeur de #532 — une série arrêtée ne se propose pas comme un flux en cours, au cœur
- * (`readDetectedSeries`, `stoppedSeriesEnd`), sans écran. Chaque titre dit le point du « Fait quand »
- * qu'il vérifie.
+ * Harnais d'audit de #532 — une série arrêtée ne se propose pas comme un flux en cours, au cœur
+ * (`readDetectedSeries`, `stoppedSeriesEnd`), sans écran. Composé par l'auditeur à partir des tests du
+ * codeur, retenus tels quels. Chaque titre dit le point du « Fait quand » qu'il tranche et son niveau
+ * (D83) : la règle de D95 étendue, un cas faux si elle tombe, l'usage restant possible (niveau 2).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -72,35 +73,35 @@ function appliquer(l: Ledger, r: { flow: PlannedFlow; patch: Patch }): Ledger {
 }
 
 describe('#532 · 1 — une série arrêtée, à la dernière opération importée de son compte', () => {
-  it('[niveau 4] mensuelle ancrée le 05 : dernière le 05/09/2026 arrêtée, le 05/10/2026 en cours', () => {
+  it('[niveau 2] mensuelle ancrée le 05 : dernière le 05/09/2026 arrêtée, le 05/10/2026 en cours', () => {
     expect(etat(avec(['2026-07-05', '2026-08-05', '2026-09-05']))).toBe('arrêtée');
     expect(etat(avec(['2026-08-05', '2026-09-05', '2026-10-05']))).toBe('en cours');
   });
-  it('[niveau 4] hebdomadaire : dernière le 14/11/2026 arrêtée, le 15/11/2026 en cours', () => {
+  it('[niveau 2] hebdomadaire : dernière le 14/11/2026 arrêtée, le 15/11/2026 en cours', () => {
     expect(etat(avec(['2026-10-31', '2026-11-07', '2026-11-14']))).toBe('arrêtée');
     expect(etat(avec(['2026-11-01', '2026-11-08', '2026-11-15']))).toBe('en cours');
   });
-  it('[niveau 4] trimestrielle ancrée le 01 : dernière le 01/05/2026 arrêtée, le 01/06/2026 en cours', () => {
+  it('[niveau 2] trimestrielle ancrée le 01 : dernière le 01/05/2026 arrêtée, le 01/06/2026 en cours', () => {
     expect(etat(avec(['2025-11-01', '2026-02-01', '2026-05-01']))).toBe('arrêtée');
     expect(etat(avec(['2025-12-01', '2026-03-01', '2026-06-01']))).toBe('en cours');
   });
-  it('[niveau 4] annuelle : dernière le 10/10/2025 (treize mois) en cours, le 10/11/2024 arrêtée', () => {
+  it('[niveau 2] annuelle : dernière le 10/10/2025 (treize mois) en cours, le 10/11/2024 arrêtée', () => {
     expect(etat(avec(['2024-10-10', '2025-10-10']))).toBe('en cours');
     expect(etat(avec(['2023-11-10', '2024-11-10']))).toBe('arrêtée');
   });
-  it('[niveau 4] la salle de sport du constat, mensuelle de janvier 2021 au 05/06/2022 : arrêtée, sans « prochaine » à proposer', () => {
+  it('[niveau 2] la salle de sport du constat, mensuelle de janvier 2021 au 05/06/2022 : arrêtée, sans « prochaine » à proposer', () => {
     const l = avec(mensuel('2021-01', '2022-06-30'), 'PRLV SEPA SALLE DE SPORT');
     const r = readDetectedSeries(l, '2026-12-20');
     expect(r.series).toEqual([]);
     expect(r.stopped.map((s) => [s.flow.name, s.operations.length, s.flow.activeTo])).toEqual([[expect.any(String), 18, '2022-06-05']]);
   });
-  it('[niveau 4] la date de lecture n’y entre pas : le même historique lu à toute date donne les mêmes séries arrêtées', () => {
+  it('[niveau 2] la date de lecture n’y entre pas : le même historique lu à toute date donne les mêmes séries arrêtées', () => {
     const l = avec(['2026-07-05', '2026-08-05', '2026-09-05']);
     for (const lecture of ['2026-09-06', '2026-11-30', '2026-12-20', '2031-01-01']) expect(etat(l, lecture)).toBe('arrêtée');
     const vive = avec(['2026-08-05', '2026-09-05', '2026-10-05']);
     for (const lecture of ['2026-10-06', '2027-06-01', '2031-01-01']) expect(etat(vive, lecture)).toBe('en cours');
   });
-  it('[niveau 4] compte par compte : un livret dont l’import s’arrête plus tôt se mesure à sa propre dernière opération', () => {
+  it('[niveau 2] compte par compte : un livret dont l’import s’arrête plus tôt se mesure à sa propre dernière opération', () => {
     const l = avec(['2026-01-05', '2026-02-05', '2026-03-05'], 'VIR INTERETS LIVRET', LIVRET);
     l.operations.push(op('2026-03-31', 'FRAIS DIVERS LIVRET', -euros(1), LIVRET));
     expect(etat(l)).toBe('en cours');
@@ -108,13 +109,13 @@ describe('#532 · 1 — une série arrêtée, à la dernière opération import�
     l.operations.push(op(L, 'FRAIS DIVERS LIVRET', -euros(1), LIVRET));
     expect(etat(l)).toBe('arrêtée');
   });
-  it('[niveau 4] un historique importé il y a longtemps n’arrête pas ses séries : seule la dernière opération du compte compte', () => {
+  it('[niveau 2] un historique importé il y a longtemps n’arrête pas ses séries : seule la dernière opération du compte compte', () => {
     const l = emptyLedger({ periodStartDay: 1 });
     l.accounts.push({ id: CC, name: 'Compte principal', kind: 'principal', openingBalance: 0, openingDate: '2020-01-01' });
     for (const d of mensuel('2024-01', '2024-06-30')) l.operations.push(op(d, 'PRLV SEPA ABONNEMENT ALPHA', -euros(29)));
     expect(etat(l, '2026-12-20')).toBe('en cours');
   });
-  it('[niveau 4] interrompue puis reprise : le tronçon ancien est arrêté, le vivant en cours ; gardé, le vivant porte l’ancien, qui sort de la liste', () => {
+  it('[niveau 2] interrompue puis reprise : le tronçon ancien est arrêté, le vivant en cours ; gardé, le vivant porte l’ancien, qui sort de la liste', () => {
     const l = avec([...mensuel('2023-01', '2023-12-31'), ...mensuel('2026-06', '2026-11-30')], 'PRLV SEPA ASSURANCE AUTO');
     const r = readDetectedSeries(l, '2026-12-20');
     expect(r.series.map((s) => s.operations[0]!.date)).toEqual(['2026-06-05']);
@@ -130,7 +131,7 @@ describe('#532 · 1 — une série arrêtée, à la dernière opération import�
 describe('#532 · 3 — une série arrêtée gardée donne un flux clos à F', () => {
   const salle = () => avec(mensuel('2021-01', '2022-06-30'), 'PRLV SEPA SALLE DE SPORT');
 
-  it('[niveau 4] le flux porte F, reprend toutes les opérations, ne produit rien après F, et n’entre pas au plan d’une période après F', () => {
+  it('[niveau 2] le flux porte F, reprend toutes les opérations, ne produit rien après F, et n’entre pas au plan d’une période après F', () => {
     const l = salle();
     const s = readDetectedSeries(l, '2026-12-20').stopped[0]!;
     const r = recordFlowFromOperations(l, { ...s.flow, id: 'flux-salle' }, s.operations.map((o) => o.id))!;
@@ -146,7 +147,7 @@ describe('#532 · 3 — une série arrêtée gardée donne un flux clos à F', (
     expect(readDetectedSeries(l2, '2026-12-20').stopped).toEqual([]);
   });
 
-  it('[niveau 4] F est la plus tardive de la date de la dernière opération et de son occurrence', () => {
+  it('[niveau 2] F est la plus tardive de la date de la dernière opération et de son occurrence', () => {
     const tard = avec(['2026-06-05', '2026-07-05', '2026-08-07']);
     expect(readDetectedSeries(tard, '2026-12-20').stopped[0]!.flow.activeTo).toBe('2026-08-07');
     const tot = avec(['2026-06-05', '2026-07-05', '2026-08-02']);
@@ -155,7 +156,7 @@ describe('#532 · 3 — une série arrêtée gardée donne un flux clos à F', (
     expect(recordFlowFromOperations(tot, { ...s.flow, id: 'f' }, s.operations.map((o) => o.id))!.patch.operations).toHaveLength(3);
   });
 
-  it('[niveau 4] une série en cours gardée donne un flux sans date de fin', () => {
+  it('[niveau 2] une série en cours gardée donne un flux sans date de fin', () => {
     const s = readDetectedSeries(avec(['2026-08-05', '2026-09-05', '2026-10-05']), '2026-12-20').series[0]!;
     expect(s.flow.activeTo).toBeUndefined();
   });
