@@ -1,3 +1,6 @@
+// Harnais d'audit de #534 — ce qui reste à classer au cœur, niveau 2 (D83 : une règle du Bilan donnerait un résultat faux).
+// Harnais d'audit de #534 — (suite) la phrase, la ligne et la cible, sans navigateur.
+// Elle ne rend pas au registre : un harnais de niveau 2, joué au seuil 2.
 import { describe, expect, it } from 'vitest';
 import { euros, exampleLedger, lastPeriods, readBudgetComparison, unclassifiedSpending, type Ledger, type Operation } from '../src/index.js';
 
@@ -28,8 +31,8 @@ function courses(classes: boolean, aClasser: [string, number][] = []): Ledger {
 
 const ligneBudget = (l: Ledger, horizon = 6) => readBudgetComparison(l, lastPeriods(l, JOUR, horizon), horizon, JOUR).lines.find((x) => x.review.name === 'Budget « Alimentation »')!;
 
-describe('[niveau 4] #534 · ce qui reste à classer', () => {
-  it('[niveau 4] le nombre et la somme des dépenses à classer sur les périodes lues, hors virement interne, hors période en cours', () => {
+describe('[niveau 2] #534 · ce qui reste à classer', () => {
+  it('[niveau 2] le nombre et la somme des dépenses à classer sur les périodes lues, hors virement interne, hors période en cours', () => {
     const l = courses(true, [['2026-03-03', 100], ['2026-04-03', 50], ['2026-06-01', 999]]);
     l.operations.push({ id: 'vir', accountId: 'acc-principal', origin: 'imported', date: '2026-04-04', label: 'VIR', normalizedLabel: 'VIR', amount: euros(-700), state: 'reconciled', transferAccountId: 'acc-livret' });
     expect(unclassifiedSpending(l, lastPeriods(l, JOUR, 6), JOUR)).toEqual({ count: 2, total: euros(150) });
@@ -37,7 +40,7 @@ describe('[niveau 4] #534 · ce qui reste à classer', () => {
     expect(unclassifiedSpending(l, lastPeriods(l, JOUR, 3), JOUR)).toEqual({ count: 1, total: euros(50) });
   });
 
-  it('[niveau 4] tant qu’une dépense reste à classer, aucune ligne ne conclut « sous le budget » ni ne suggère de cible ; « au-dessus » reste dit', () => {
+  it('[niveau 2] tant qu’une dépense reste à classer, aucune ligne ne conclut « sous le budget » ni ne suggère de cible ; « au-dessus » reste dit', () => {
     const l = courses(true, [['2026-05-03', 20]]);
     const r = readBudgetComparison(l, lastPeriods(l, JOUR, 6), 6, JOUR);
     expect(r.toClassify).toEqual({ count: 1, total: euros(20) });
@@ -53,7 +56,7 @@ describe('[niveau 4] #534 · ce qui reste à classer', () => {
     expect(ligneBudget(gros).suggestion).toBeUndefined();
   });
 
-  it('[niveau 4] sans dépense à classer, la ligne se lit comme avant : « sous le budget » et cible suggérée', () => {
+  it('[niveau 2] sans dépense à classer, la ligne se lit comme avant : « sous le budget » et cible suggérée', () => {
     const l = courses(true);
     const r = readBudgetComparison(l, lastPeriods(l, JOUR, 6), 6, JOUR);
     expect(r.toClassify).toBeUndefined();
@@ -62,10 +65,20 @@ describe('[niveau 4] #534 · ce qui reste à classer', () => {
     expect(alim.suggestion).toBeDefined();
   });
 
-  it('[niveau 4] une ligne à cible sans aucune dépense classée dit « aucune dépense classée », qu’il reste ou non des dépenses à classer', () => {
+  it('[niveau 2] une ligne à cible sans aucune dépense classée dit « aucune dépense classée », qu’il reste ou non des dépenses à classer', () => {
     for (const reste of [[], [['2026-03-03', 100]] as [string, number][]]) {
       const l = courses(false, reste);
       expect(ligneBudget(l).verdict).toBe('none-classified');
     }
+  });
+  it('[niveau 2] les deux conclusions se disent selon l’écart : « au-dessus » pour des achats bien supérieurs à la cible, « sous le budget » pour des achats bien inférieurs', () => {
+    const alim = (m: number) => {
+      const x = courses(true);
+      x.operations.filter((o) => o.id.startsWith('c')).forEach((o) => (o.amount = euros(-m)));
+      x.subOperations.forEach((s) => (s.share = { kind: 'fixed', amount: euros(-m) }));
+      return ligneBudget(x).verdict;
+    };
+    expect(alim(900)).toBe('over');
+    expect(alim(1)).toBe('under');
   });
 });

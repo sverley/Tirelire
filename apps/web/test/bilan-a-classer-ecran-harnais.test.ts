@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// Harnais d'audit de #534 — l'écran Bilan, niveau 2.
+// Elle ne rend pas au registre : un harnais de niveau 2, joué au seuil 2.
 /**
  * #534 — l'écran Bilan, sans navigateur : des achats restent à classer ; la phrase dit leur nombre et
  * leur somme, aucune ligne ne dit « sous le budget », aucune cible n'est suggérée ; classés, la phrase
@@ -35,8 +37,8 @@ function courses(): Ledger {
 const ligne = () => t(tous('main .card > div').find((d) => t(d).startsWith('Budget « ') && t(d).includes('cible'))!);
 const phrase = () => t(tous('main p').find((p) => t(p).includes('à classer sur ces périodes')));
 
-describe('[niveau 4] #534 · le Bilan et ce qui reste à classer', () => {
-  it('[niveau 4] la phrase, sans « sous le budget » ni cible suggérée ; puis, classés, l’écart revient', async () => {
+describe('[niveau 2] #534 · le Bilan et ce qui reste à classer', () => {
+  it('[niveau 2] la phrase, sans « sous le budget » ni cible suggérée ; puis, classés, l’écart revient', async () => {
     fixerLeJour('2026-06-02');
     await ouvrirLApplication();
     await app.replaceWith(courses());
