@@ -218,6 +218,8 @@
   let correction = $state<{ cle: string; flowId: string; date: string; montant: string; jour: string; signe: number } | undefined>(undefined);
   let titreCorrection = $state('');
   let erreurCorrection = $state('');
+  /** La raison du refus de masquer une occurrence déjà rapprochée (#481, point 1). */
+  let refusMasquer = $state<{ cle: string; message: string } | undefined>(undefined);
   const operationsParId = $derived(new Map(alive(app.ledger.operations).map((o) => [o.id, o])));
 
   function ouvrirCorrection(cle: string, m: ForecastMovement) {
@@ -234,13 +236,17 @@
     const montant = inputToCents(correction.montant);
     if (montant === undefined || montant < 0) return void (erreurCorrection = 'Montant invalide (en positif ; zéro la masque).');
     if (!correction.jour) return void (erreurCorrection = 'La date est obligatoire.');
-    app.applyPatch(correctPlannedOperation(app.ledger, correction.flowId, correction.date, correction.signe * montant, correction.jour));
+    const patch = correctPlannedOperation(app.ledger, correction.flowId, correction.date, correction.signe * montant, correction.jour);
+    if (patch.refus?.length) return void (erreurCorrection = patch.refus.map((r) => r.message).join(' '));
+    app.applyPatch(patch);
     correction = undefined;
   }
 
-  function masquer(m: ForecastMovement) {
+  function masquer(cle: string, m: ForecastMovement) {
     if (!m.flowId) return;
-    app.applyPatch(correctPlannedOperation(app.ledger, m.flowId, m.date, 0, m.date));
+    const patch = correctPlannedOperation(app.ledger, m.flowId, m.date, 0, m.date);
+    refusMasquer = patch.refus?.length ? { cle, message: patch.refus.map((r) => r.message).join(' ') } : undefined;
+    app.applyPatch(patch);
   }
 
   /** La saisie qui corrige ou masque une opération prévue, s'il s'agit d'elle. */
@@ -332,8 +338,9 @@
           {#if m.origin === 'flux' && m.flowId}
             <div class="actions" style="margin:0 0 6px">
               <button class="btn small" onclick={() => ouvrirCorrection(cle, m)}>Corriger</button>
-              <button class="btn small" onclick={() => masquer(m)}>Masquer</button>
+              <button class="btn small" onclick={() => masquer(cle, m)}>Masquer</button>
             </div>
+            {#if refusMasquer?.cle === cle}<div class="err">{refusMasquer.message}</div>{/if}
           {:else if corrigee}
             <div class="actions" style="margin:0 0 6px">
               <button class="btn small" onclick={() => retirerCorrection(corrigee)}>{corrigee.amount === 0 ? 'Rétablir l’opération prévue' : 'Retirer la correction'}</button>
