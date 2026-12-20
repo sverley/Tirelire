@@ -1,10 +1,14 @@
 /**
+ * Harnais d'audit de #515 — ce que le banc porte. Niveau 2 (D83, « un cas est faux ») : les données des
+ * cas (point 8, préalables des tests de défaut, point 13) et les exports que l'écran Import lit
+ * (point 9, préalable du but 2) ; niveau 4, contrôles du banc lui-même : points 1 à 3, 5 à 7.
+ *
  * #515 — Le banc sur un historique inventé : ce qu'il porte (points 1 à 3, 6 à 9 du « Fait quand »).
  *
  * Tests ordinaires, tous verts : le foyer est celui de l'exemple, décalé d'un nombre entier de mois,
  * avec les seuls écarts déclarés ; l'historique est déterministe, a les proportions du réel, et
  * porte chaque difficulté et chaque donnée des tableaux C et D, à la date et au montant que
- * `attendus` annonce. Les tests des buts et des défauts sont dans `banc-invente-defauts.test.ts`.
+ * `attendus` annonce. Les tests des buts et des défauts sont dans `banc-invente-defauts-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -164,7 +168,7 @@ describe('[niveau 4] #515 · B. le banc', () => {
     expect(Math.abs(part('sans') - 17)).toBeLessThanOrEqual(5);
   });
 
-  it('[niveau 4] points 7 et 9 : un export par mois civil, du seul compte principal, que l’écran Import lit, et qui rend exactement les attendus du mois', () => {
+  it('[niveau 2] points 7 et 9 : un export par mois civil, du seul compte principal, que l’écran Import lit, et qui rend exactement les attendus du mois', () => {
     expect(banc.fichiers.map((f) => f.mois)).toEqual(moisDeLHistorique());
     for (const f of banc.fichiers) {
       const { lu, rows } = lireExport(f.csv);
@@ -176,11 +180,11 @@ describe('[niveau 4] #515 · B. le banc', () => {
   });
 });
 
-describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’historique', () => {
+describe('[niveau 2] #515 · point 8. les difficultés du réel sont dans l’historique', () => {
   const de = (id: string, att: Attendu[] = A) => att.filter((o) => o.fluxAttendu === id);
   const moisCivils = moisDeLHistorique();
 
-  it('[niveau 4] des libellés à partie variable : le mois du salaire, le capital restant des deux prêts, la référence des allocations', () => {
+  it('[niveau 2] des libellés à partie variable : le mois du salaire, le capital restant des deux prêts, la référence des allocations', () => {
     for (const o of [...de('flow-salaire'), ...de('flow-salaire-apres')]) {
       // Le salaire du mois, versé le 28 ou un à deux jours après.
       const { m } = parseDate(addDays(o.date, -2));
@@ -197,7 +201,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(de('flow-pret-auto')).toHaveLength(26);
   });
 
-  it('[niveau 4] la forme du libellé du virement permanent vers le « Livret A » change en cours de période, et le motif de l’ordre la reconnaît toujours', () => {
+  it('[niveau 2] la forme du libellé du virement permanent vers le « Livret A » change en cours de période, et le motif de l’ordre la reconnaît toujours', () => {
     const ops = de('flow-vir-livret');
     const avant = new Set(ops.filter((o) => o.date < CHANGEMENT_LIBELLE_ORDRE).map((o) => o.label));
     const apres = new Set(ops.filter((o) => o.date >= CHANGEMENT_LIBELLE_ORDRE).map((o) => o.label));
@@ -206,7 +210,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(CHANGEMENT_LIBELLE_ORDRE > DEBUT_SUIVI).toBe(true);
   });
 
-  it('[niveau 4] des virements permanents de fin de mois, exécutés du 27 au 4 : zéro ou deux par mois civil', () => {
+  it('[niveau 2] des virements permanents de fin de mois, exécutés du 27 au 4 : zéro ou deux par mois civil', () => {
     const fin = A.filter((o) => o.cas?.includes('fin-de-mois'));
     for (const o of fin) {
       const j = parseDate(o.date).d;
@@ -220,7 +224,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(enfants).toContain(2);
   });
 
-  it('[niveau 4] T6 : un montant de plan arrondi face au montant exécuté, puis une recette qui change durablement (« Allocations »)', () => {
+  it('[niveau 2] T6 : un montant de plan arrondi face au montant exécuté, puis une recette qui change durablement (« Allocations »)', () => {
     const caf = flux.get('flow-caf')!;
     expect(caf.amount).toBe(10000);
     const ops = de('flow-caf');
@@ -237,7 +241,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     ]);
   });
 
-  it('[niveau 4] T6 : deux primes par an sur le salaire, hors de la tolérance du flux, que son motif reconnaît', () => {
+  it('[niveau 2] T6 : deux primes par an sur le salaire, hors de la tolérance du flux, que son motif reconnaît', () => {
     const primes = [...de('flow-salaire'), ...de('flow-salaire-apres')].filter((o) => o.cas?.includes('prime'));
     expect(primes.map((o) => moisDe(o.date).slice(5))).toEqual(['12', '06', '12', '06']);
     for (const o of primes) {
@@ -248,7 +252,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     for (const o of [...de('flow-salaire'), ...de('flow-salaire-apres')].filter((x) => !x.cas?.includes('prime'))) expect(amountWithinTolerance(flux.get(o.fluxAttendu!)!, o.amount).ok, o.date).toBe(true);
   });
 
-  it('[niveau 4] une majoration annuelle : l’électricité de janvier, plus chère que les autres mois, dans la tolérance du flux', () => {
+  it('[niveau 2] une majoration annuelle : l’électricité de janvier, plus chère que les autres mois, dans la tolérance du flux', () => {
     const f = flux.get('flow-electricite')!;
     const ops = de('flow-electricite');
     const janvier = ops.filter((o) => o.cas?.includes('majoration-annuelle'));
@@ -260,7 +264,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     }
   });
 
-  it('[niveau 4] T4 : l’ordre vers le « Livret A », reconnu par son motif, exécuté chaque mois à 450 € pour 600 € au budget, hors tolérance ; le plan en demande davantage', () => {
+  it('[niveau 2] T4 : l’ordre vers le « Livret A », reconnu par son motif, exécuté chaque mois à 450 € pour 600 € au budget, hors tolérance ; le plan en demande davantage', () => {
     const f = flux.get('flow-vir-livret')!;
     expect(f.amount).toBe(-60000);
     const ops = de('flow-vir-livret');
@@ -275,7 +279,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(banc.evolutions.find((e) => e.flowId === 'flow-vir-livret')).toEqual({ flowId: 'flow-vir-livret', since: ops[0]!.date, observedAmount: ORDRE_LIVRET_EXECUTE });
   });
 
-  it('[niveau 4] T5 : « Assurance habitation », sans motif de libellé, prélevée chaque mois au montant exact, dans sa fenêtre', () => {
+  it('[niveau 2] T5 : « Assurance habitation », sans motif de libellé, prélevée chaque mois au montant exact, dans sa fenêtre', () => {
     const f = flux.get('flow-assur-hab')!;
     expect(f.labelPattern).toBeUndefined();
     const ops = de('flow-assur-hab', suivi);
@@ -286,7 +290,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     }
   });
 
-  it('[niveau 4] T7 : le « Livret A » n’a pas de solde dans le budget, porte des tirelires, et aucune de ses opérations n’est exportée ; les virements partis vers lui le sont', () => {
+  it('[niveau 2] T7 : le « Livret A » n’a pas de solde dans le budget, porte des tirelires, et aucune de ses opérations n’est exportée ; les virements partis vers lui le sont', () => {
     const b = tables(banc.budget);
     expect(b.accounts!.find((a) => a.id === 'acc-livret')!.opening_balance).toBe(0);
     expect(exampleLedger().accounts.find((a) => a.id === 'acc-livret')!.openingBalance).toBeGreaterThan(0);
@@ -295,7 +299,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(A.filter((o) => o.mouvementInterne && o.compte === 'Livret A' && o.amount < 0).length).toBe(52);
   });
 
-  it('[niveau 4] T8 : une charge prélevée dix mois sur douze, la cantine, de septembre à juin, que le budget écrit en flux mensuel', () => {
+  it('[niveau 2] T8 : une charge prélevée dix mois sur douze, la cantine, de septembre à juin, que le budget écrit en flux mensuel', () => {
     const f = flux.get('flow-cantine')!;
     expect(f.periodicity).toMatchObject({ interval: 1, unit: 'month' });
     const ops = de('flow-cantine');
@@ -306,7 +310,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(de('flow-cantine', suivi)).toHaveLength(11);
   });
 
-  it('[niveau 4] T9 : deux ordres de même libellé le même jour vers le « Livret A », et deux prêts', () => {
+  it('[niveau 2] T9 : deux ordres de même libellé le même jour vers le « Livret A », et deux prêts', () => {
     const a = de('flow-vir-livret');
     const b = de('flow-vir-livret-2');
     expect(b).toHaveLength(a.length);
@@ -314,7 +318,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(de('flow-credit').length).toBeGreaterThanOrEqual(4);
   });
 
-  it('[niveau 4] T10 et #514 : des dépenses provisionnées, payées du compte principal, puis remboursées par le « Livret A » au nom du titulaire, à motif libre', () => {
+  it('[niveau 2] T10 et #514 : des dépenses provisionnées, payées du compte principal, puis remboursées par le « Livret A » au nom du titulaire, à motif libre', () => {
     const retours = A.filter((o) => o.cas?.includes('T10'));
     expect(retours.length).toBe(7);
     expect(retours.filter((o) => o.periode === 'suivi').length).toBe(4);
@@ -331,20 +335,20 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(retours.some((o) => o.rembourse!.some((d) => d.label.includes('TAXE FONCIERE')))).toBe(true);
   });
 
-  it('[niveau 4] des opérations identiques le même jour : deux titres de transport, chaque mois', () => {
+  it('[niveau 2] des opérations identiques le même jour : deux titres de transport, chaque mois', () => {
     const paires = A.filter((o) => o.cas?.includes('identiques-meme-jour'));
     expect(paires.length).toBe(52);
     for (let i = 0; i < paires.length; i += 2) expect([paires[i]!.date, paires[i]!.label, paires[i]!.amount]).toEqual([paires[i + 1]!.date, paires[i + 1]!.label, paires[i + 1]!.amount]);
   });
 
-  it('[niveau 4] T3 : une salle de sport prélevée onze mois au même montant, arrêtée plus de douze mois avant la dernière opération', () => {
+  it('[niveau 2] T3 : une salle de sport prélevée onze mois au même montant, arrêtée plus de douze mois avant la dernière opération', () => {
     const sport = A.filter((o) => o.cas?.includes('T3'));
     expect(sport).toHaveLength(11);
     expect(new Set(sport.map((o) => o.amount)).size).toBe(1);
     expect(addMonths(sport[sport.length - 1]!.date, 12) < A[A.length - 1]!.date).toBe(true);
   });
 
-  it('[niveau 4] #537, #230 : un classement à la main sur l’apprentissage seulement, une catégorie sur trois absente, des conventions qui changent', () => {
+  it('[niveau 2] #537, #230 : un classement à la main sur l’apprentissage seulement, une catégorie sur trois absente, des conventions qui changent', () => {
     expect(suivi.filter((o) => o.categorie)).toEqual([]);
     const absentes = apprentissage.filter((o) => !o.categorie).length / apprentissage.length;
     expect(absentes).toBeGreaterThan(0.28);
@@ -354,7 +358,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect([...cat(/STATION|CARBURANT/)].sort()).toEqual(['Carburant', 'Transport']);
   });
 
-  it('[niveau 4] #459 : chaque achat par carte nomme la tirelire attendue, une tirelire du budget', () => {
+  it('[niveau 2] #459 : chaque achat par carte nomme la tirelire attendue, une tirelire du budget', () => {
     const noms = new Set(ledgerDuBanc().tirelires.map((t) => t.name));
     const cartes = A.filter((o) => /^(CB|PAIEMENT CB) /.test(o.label) && !o.fluxAttendu);
     expect(cartes.length).toBeGreaterThan(26 * 40);
@@ -363,7 +367,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(cartes.filter((o) => o.periode === 'suivi' && o.tirelire === 'Essence').length).toBeGreaterThan(13 * 3);
   });
 
-  it('[niveau 4] #536 : par mois et pour tout l’historique, l’entré, le sorti, le mis de côté et le non classé, sur vingt-six mois', () => {
+  it('[niveau 2] #536 : par mois et pour tout l’historique, l’entré, le sorti, le mis de côté et le non classé, sur vingt-six mois', () => {
     expect(banc.syntheses.mois.map((m) => m.mois)).toEqual(moisDeLHistorique());
     const somme = (k: 'entre' | 'sorti' | 'misDeCote' | 'nonClasse') => banc.syntheses.mois.reduce((s, m) => s + m[k], 0);
     for (const k of ['entre', 'sorti', 'misDeCote', 'nonClasse'] as const) expect(somme(k), k).toBe(banc.syntheses.total[k]);
@@ -372,7 +376,7 @@ describe('[niveau 4] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(banc.syntheses.total.nonClasse).toBeGreaterThan(0);
   });
 
-  it('[niveau 4] T1, T2 : le même mois, exporté par un agrégateur — UTF-16 avec marque d’ordre, tabulations, une colonne « Notes » qui porte le libellé complet et une colonne de catégorie', () => {
+  it('[niveau 2] T1, T2 : le même mois, exporté par un agrégateur — UTF-16 avec marque d’ordre, tabulations, une colonne « Notes » qui porte le libellé complet et une colonne de catégorie', () => {
     const o = banc.agregateur.octets;
     expect([o[0], o[1]]).toEqual([0xff, 0xfe]);
     expect(banc.agregateur.mois).toBe(MOIS_AGREGATEUR);
