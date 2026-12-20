@@ -1,7 +1,7 @@
 /**
  * La vérification d'un fichier que l'utilisateur ouvre — une restauration, un fichier fabriqué hors
  * de l'application (D58, #198). Une fonction du cœur, la même à l'ouverture et dans la commande qui
- * sert qui fabrique un fichier (`bin/verifier-fichier.ts`).
+ * sert qui fabrique un fichier (la commande `verifier-fichier`, `bin/commandes.ts`).
  *
  * Un fichier s'ouvre ou il est refusé : rien n'avertit seulement (principe 4, I10). Ce qui se complète
  * est ce que l'application pose d'elle-même pour ses propres lignes — une table absente vaut une table
