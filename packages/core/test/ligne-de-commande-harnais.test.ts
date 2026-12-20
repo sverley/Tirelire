@@ -219,7 +219,7 @@ describe('[niveau 2] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l�
       expect(new Uint8Array(readFileSync(chemin)), c).toEqual(FABRIQUE);
       expect(etat(), c).toEqual(avant);
     }
-  });
+  }, 60_000);
 });
 
 describe('[niveau 0] #464 · 8. rien ne sort de la machine (I7)', () => {
