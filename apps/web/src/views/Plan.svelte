@@ -103,7 +103,7 @@
   /*
    * Ce que la carte d'un compte montre et offre vient du cœur (#545) : ses ordres enregistrés, les
    * parts dont l'écart se signale, l'état de l'ordre chez la banque, l'ordre proposé et sa consigne,
-   * et les gestes qu'elle offre — les mêmes que la ligne de commande fait, et refuse ailleurs.
+   * et les gestes qu'elle offre (#545).
    */
   const gestes = (t: PlanTransfer) => planCardGestures(app.ledger, t);
 
