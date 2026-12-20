@@ -15,8 +15,12 @@
     unallocated,
     alive,
     validityState,
-    DEFAULT_MAIN_ACCOUNT,
     DEFAULT_VISIBILITY,
+    accountPanelDefaults,
+    accountRemoval,
+    closedAccountUsers,
+    mainAccountToFill,
+    saveAccountPanel,
     MAIN_ACCOUNT_ID,
     type Account,
     type SettlementDirection,
@@ -66,12 +70,9 @@
   const accounts = $derived(alive(app.ledger.accounts));
   const idx = $derived(indexLedger(app.ledger));
   /** Le compte principal existe dans toute base, unique (D40) : l'écran n'en crée pas, il le renseigne. */
-  const isMain = (a: Account) => a.kind === 'principal';
-  /**
-   * Le compte principal tel qu'il naît avec la base : sa date d'ouverture dit « à renseigner »
-   * (`DEFAULT_MAIN_ACCOUNT`). L'assistant comme ce panneau la renseignent avec le solde.
-   */
-  const aRenseigner = (a: Account) => isMain(a) && a.openingDate === DEFAULT_MAIN_ACCOUNT.openingDate;
+  const isMain = (a: Account) => accountRemoval(a) !== '';
+  /** Le compte principal tel qu'il naît avec la base, à renseigner : le cœur le dit (#544). */
+  const aRenseigner = (a: Account) => mainAccountToFill(a);
 
   // Un compte n'a pas de besoins : son état est celui de ses propres dates d'ouverture et de
   // clôture (D56).
@@ -79,33 +80,13 @@
   const visibles = $derived(accounts.filter((a) => stateShown(etatsVisibles, validityState(a, app.asOf))));
   const masqués = $derived(accounts.length - visibles.length);
 
-  /**
-   * Ce qui retient encore un compte clos : les tirelires qui veulent y dormir et les flux qui y
-   * tombent. Clore n'efface rien, et la liste doit dire ce qui reste à débrancher — sans quoi le
-   * plan continue de proposer des virements vers un compte qui n'existe plus.
-   */
-  function stillUsed(a: Account): string[] {
-    if (validityState(a, app.asOf) !== 'closed') return [];
-    const noms = [
-      ...alive(app.ledger.tirelires).filter((e) => e.placement.some((p) => p.accountId === a.id)).map((e) => e.name),
-      ...alive(app.ledger.plannedFlows)
-        .filter((f) => f.accountId === a.id || f.counterpartAccountId === a.id)
-        .map((f) => f.name),
-    ];
-    return [...new Set(noms)];
-  }
+  /** Ce qui retient encore un compte clos (D56) : le cœur le lit (#544). */
+  const stillUsed = (a: Account): string[] => closedAccountUsers(app.ledger, a, app.asOf).names;
 
   function startEdit(a: Account) {
     editing = a;
-    form = {
-      // Pas encore renseigné : le solde à saisir est celui du début de la période, comme dans l'assistant.
-      openingDate: aRenseigner(a) ? budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay).start : a.openingDate,
-      tracksSettlement: !!a.tracksSettlement,
-      settlementThreshold: centsToInput(a.settlementThreshold ?? 1000),
-      settlementDirection: a.settlementDirection ?? 'both',
-      activeFrom: a.activeFrom ?? '',
-      activeTo: a.activeTo ?? '',
-    };
+    const champs = accountPanelDefaults(a, budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay).start);
+    form = { ...champs, settlementThreshold: centsToInput(champs.settlementThreshold) };
     titre = `Modifier le compte — ${a.name}`;
     error = '';
   }
@@ -113,24 +94,11 @@
   function save(e: Event) {
     e.preventDefault();
     if (!editing) return;
-    if (form.activeFrom && form.activeTo && form.activeFrom > form.activeTo)
-      return void (error = 'La clôture est avant l’ouverture.');
     // Le compte tel qu'il est maintenant : une correction faite sur la ligne, panneau ouvert, ne se perd pas.
     const courant = accounts.find((a) => a.id === editing?.id) ?? editing;
-    const { activeFrom: _o, activeTo: _c, tracksSettlement: _t, settlementThreshold: _s, settlementDirection: _d, ...base } = courant;
-    const row: Account = {
-      ...base,
-      openingDate: form.openingDate,
-      ...(form.activeFrom ? { activeFrom: form.activeFrom } : {}),
-      ...(form.activeTo ? { activeTo: form.activeTo } : {}),
-      ...(form.tracksSettlement
-        ? {
-            tracksSettlement: true,
-            settlementThreshold: inputToCents(form.settlementThreshold) ?? 0,
-            settlementDirection: form.settlementDirection,
-          }
-        : {}),
-    };
+    const r = saveAccountPanel(courant, { ...form, settlementThreshold: inputToCents(form.settlementThreshold) ?? 0 });
+    if (!r.ok) return void (error = r.message);
+    const row = r.row;
     try {
       app.upsert('accounts', row);
     } catch (err) {

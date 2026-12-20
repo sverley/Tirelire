@@ -7,27 +7,31 @@
   import {
     GENRES_DE_FLUX,
     SectionRevenusCharges as SectionDesFlux,
-    completerAvecLesChampsAvances,
+    champsAvancesLus,
+    champsAvancesMontres,
     type GenreDeFlux,
     type ValeursAvancees,
   } from '../lib/sectionRevenusCharges.svelte';
   import { money, shortDate, centsToInput, inputToCents, openAccounts, FLOW_KINDS, FLOW_GROUP_TITLES, periodicityLabel, UNITS, validityLabel, validityBadge } from '../lib/format';
   import { aidesDeFluxPrevu } from '../lib/aides';
   import {
-    addMonths,
     alive,
     countStates,
-    flowOccurrences,
-    flowTirelire,
-    tracksOperations,
+    dueDateProvision,
+    flowAdvancedFields,
+    flowGroups,
+    flowPanelFields,
+    newDueDateFlow,
+    recentOrderOccurrences,
+    saveAdvancedFlowPanel,
+    saveFlowPanel,
     standingOrderTarget,
-    needForDueDateFlow,
     nextOccurrence,
     stateShown,
     validityState,
     DEFAULT_VISIBILITY,
     MAIN_ACCOUNT_ID,
-    type FlowAction,
+    type FlowPanel,
     type PlannedFlow,
     type PlannedFlowKind,
     type PeriodUnit,
@@ -124,11 +128,7 @@
    * Les groupes : les revenus et les charges fixes, toujours là, chacun dans l'ordre du projet comme
    * dans l'assistant ; les échéances et les virements, quand l'écran en montre, par montant décroissant.
    */
-  const groups = $derived(
-    (['income', 'fixedCharge', 'dueDate', 'transfer'] as PlannedFlowKind[])
-      .map((k) => ({ kind: k, flows: visibles.filter((f) => f.kind === k).sort((a, b) => (estDeLaSection(k) ? 0 : Math.abs(b.amount) - Math.abs(a.amount))) }))
-      .filter((g) => estDeLaSection(g.kind) || g.flows.length > 0),
-  );
+  const groups = $derived(flowGroups(visibles));
   /** Les lignes de la section que l'écran montre : celles que le filtre d'état laisse voir (D56). */
   const ranger = (genre: GenreDeFlux) => visibles.filter((f) => f.kind === genre);
   /** Comptes offerts aux menus : les vivants, plus celui que la ligne désigne déjà (D56). */
@@ -141,12 +141,22 @@
    * désignée, ou une tirelire qui ne porte aucun besoin d'échéance.
    */
   function provisionText(f: PlannedFlow): string {
-    if (f.kind !== 'dueDate') return '';
-    const nom = tirelires.find((e) => e.id === flowTirelire(f))?.name;
-    if (!nom) return '⚠ aucune tirelire ne la provisionne';
-    return needForDueDateFlow(f, app.ledger.needs, app.asOf)
-      ? `provisionnée par « ${nom} »`
-      : `⚠ « ${nom} » ne porte aucun besoin d’échéance`;
+    const p = dueDateProvision(app.ledger, f, app.asOf);
+    if (!p) return '';
+    if (p.status === 'none') return '⚠ aucune tirelire ne la provisionne';
+    return p.status === 'provided' ? `provisionnée par « ${p.tirelire.name} »` : `⚠ « ${p.tirelire.name} » ne porte aucun besoin d’échéance`;
+  }
+
+  /** Les champs du panneau, mis en texte pour leur saisie. */
+  function formDe(c: FlowPanel) {
+    return {
+      ...c,
+      amount: centsToInput(c.amount),
+      interval: String(c.interval),
+      dateWindowDays: String(c.dateWindowDays),
+      toleranceAbs: centsToInput(c.toleranceAbs),
+      tolerancePct: c.tolerancePct !== undefined ? String(c.tolerancePct) : '',
+    };
   }
 
   /** Ferme tout panneau ouvert : un seul à la fois. */
@@ -159,9 +169,8 @@
   /** « Ajouter une échéance ou un virement » : le panneau d'aujourd'hui, son type limité à ces deux genres (#364, point 7). */
   function startNew() {
     fermer();
-    const principal = accounts.find((a) => a.kind === 'principal');
-    editing = { id: app.newId(), name: '', kind: 'dueDate', amount: 0, accountId: principal?.id ?? '', periodicity: { interval: 1, unit: 'month' as const, anchorDate: app.asOf }, dateWindowDays: 3 };
-    form = { ...form, name: '', kind: 'dueDate', amount: '', accountId: principal?.id ?? '', tirelireId: '', categoryId: '', counterpartAccountId: '', interval: '1', unit: 'month' as PeriodUnit, anchorDate: app.asOf, dateWindowDays: '3', toleranceAbs: '', tolerancePct: '', labelPattern: '', variable: false, locks: false, activeFrom: '', activeTo: '' };
+    editing = newDueDateFlow(app.ledger, app.newId(), app.asOf);
+    form = { ...formDe(flowPanelFields(editing)), amount: '' };
     titre = AJOUTER_AUTRE;
     error = '';
   }
@@ -182,17 +191,7 @@
     fermer();
     avance = f;
     genreAvance = f.kind === 'fixedCharge' ? 'fixedCharge' : 'income';
-    formAvance = {
-      categoryId: f.action?.categoryId ?? '',
-      dateWindowDays: String(f.dateWindowDays),
-      toleranceAbs: centsToInput(f.amountTolerance?.abs),
-      tolerancePct: f.amountTolerance?.pct !== undefined ? String(f.amountTolerance.pct) : '',
-      labelPattern: f.labelPattern ?? '',
-      activeFrom: f.activeFrom ?? '',
-      activeTo: f.activeTo ?? '',
-      variable: !!f.variable,
-      locks: f.action?.state === 'lock',
-    };
+    formAvance = champsAvancesMontres(flowAdvancedFields(f));
     titreAvance = `Modifier le flux — ${f.name}`;
     errorAvance = '';
   }
@@ -205,10 +204,9 @@
     e.preventDefault();
     if (!avance) return;
     const actuel = flows.find((f) => f.id === avance!.id) ?? avance;
-    const row: PlannedFlow = { ...actuel, kind: genreAvance, amount: genreAvance === 'income' ? Math.abs(actuel.amount) : -Math.abs(actuel.amount) };
-    const refus = completerAvecLesChampsAvances(row, formAvance);
-    if (refus) return void (errorAvance = refus);
-    app.upsert('plannedFlows', row);
+    const r = saveAdvancedFlowPanel(actuel, genreAvance, champsAvancesLus(formAvance));
+    if (!r.ok) return void (errorAvance = r.message);
+    app.upsert('plannedFlows', r.row);
     avance = undefined;
   }
   function supprimerDeLaSection(f: PlannedFlow) {
@@ -219,26 +217,7 @@
   function startEdit(f: PlannedFlow) {
     fermer();
     editing = f;
-    form = {
-      name: f.name,
-      kind: f.kind,
-      amount: centsToInput(Math.abs(f.amount)),
-      accountId: f.accountId,
-      tirelireId: flowTirelire(f) ?? '',
-      categoryId: f.action?.categoryId ?? '',
-      counterpartAccountId: f.counterpartAccountId ?? '',
-      interval: String(f.periodicity.interval),
-      unit: f.periodicity.unit,
-      anchorDate: f.periodicity.anchorDate,
-      dateWindowDays: String(f.dateWindowDays),
-      toleranceAbs: centsToInput(f.amountTolerance?.abs),
-      tolerancePct: f.amountTolerance?.pct !== undefined ? String(f.amountTolerance.pct) : '',
-      labelPattern: f.labelPattern ?? '',
-      variable: !!f.variable,
-      locks: f.action?.state === 'lock',
-      activeFrom: f.activeFrom ?? '',
-      activeTo: f.activeTo ?? '',
-    };
+    form = formDe(flowPanelFields(f));
     titre = `Modifier le flux — ${f.name}`;
     error = '';
   }
@@ -246,52 +225,18 @@
   function save(e: Event) {
     e.preventDefault();
     if (!editing) return;
-    if (!form.name.trim()) return void (error = 'Le nom est obligatoire.');
-    const abs = inputToCents(form.amount);
-    if (abs === undefined || abs < 0) return void (error = 'Montant invalide (saisissez-le en positif, le sens dépend du type).');
-    if (!form.accountId) return void (error = 'Choisissez le compte.');
-    if (form.kind === 'dueDate' && !form.tirelireId) return void (error = 'Choisissez la tirelire qui paie l’échéance.');
-    if (form.kind === 'transfer' && !form.counterpartAccountId) return void (error = 'Choisissez le compte de contrepartie.');
-    if (form.labelPattern.trim()) {
-      try {
-        new RegExp(form.labelPattern, 'i');
-      } catch {
-        return void (error = 'Motif de libellé invalide (expression régulière).');
-      }
-    }
-    const tolAbs = inputToCents(form.toleranceAbs);
-    const tolPct = form.tolerancePct.trim() ? Number(form.tolerancePct) : undefined;
-    /*
-     * L'action du flux (D24) : ce que l'écran règle — catégorie, tirelire d'une échéance, verrouillage —
-     * s'y écrit ; ses parts, que l'écran ne montre pas, restent telles qu'elles sont (#393, point 11).
-     */
-    const action: FlowAction = { ...editing.action };
-    if (form.categoryId) action.categoryId = form.categoryId;
-    else delete action.categoryId;
-    if (form.kind === 'dueDate' && form.tirelireId !== (flowTirelire(editing) ?? '')) {
-      if (form.tirelireId) action.tirelireId = form.tirelireId;
-      else delete action.tirelireId;
-    } else if (form.kind !== 'dueDate' && editing.kind === 'dueDate') delete action.tirelireId;
-    if (form.locks) action.state = 'lock';
-    else delete action.state;
-    const row: PlannedFlow = {
-      id: editing.id,
-      name: form.name.trim(),
-      kind: form.kind,
-      amount: form.kind === 'income' ? abs : -abs,
-      accountId: form.accountId,
-      periodicity: { interval: Math.max(1, Number(form.interval) || 1), unit: form.unit, anchorDate: form.anchorDate },
-      dateWindowDays: Math.max(0, Number(form.dateWindowDays) || 0),
-      ...(form.counterpartAccountId && form.kind === 'transfer' ? { counterpartAccountId: form.counterpartAccountId } : {}),
-      ...(tolAbs !== undefined || tolPct !== undefined
-        ? { amountTolerance: { ...(tolAbs !== undefined ? { abs: tolAbs } : {}), ...(tolPct !== undefined ? { pct: tolPct } : {}) } }
-        : {}),
-      ...(form.labelPattern.trim() ? { labelPattern: form.labelPattern.trim() } : {}),
-      ...(form.variable ? { variable: true } : {}),
-      ...(Object.keys(action).length ? { action } : {}),
-      ...(form.activeFrom ? { activeFrom: form.activeFrom } : {}),
-      ...(form.activeTo ? { activeTo: form.activeTo } : {}),
-    };
+    const { tolerancePct: pct, ...saisi } = form;
+    const tolPct = pct.trim() ? Number(pct) : undefined;
+    const r = saveFlowPanel(app.ledger, app.asOf, editing, {
+      ...saisi,
+      amount: inputToCents(form.amount),
+      interval: Number(form.interval),
+      dateWindowDays: Number(form.dateWindowDays),
+      toleranceAbs: inputToCents(form.toleranceAbs),
+      ...(tolPct !== undefined ? { tolerancePct: tolPct } : {}),
+    });
+    if (!r.ok) return void (error = r.message);
+    const row = r.row;
     // D24 : modifier un flux ne réécrit aucune opération déjà reprise ; il vaut pour celles qu'il reprendra.
     app.upsert('plannedFlows', row);
     editing = undefined;
@@ -468,10 +413,10 @@
             <span class="sub">{accountName(f.accountId)} · {periodicityLabel(f.periodicity)} · prochaine : {shortDate(nextOccurrence(f.periodicity, app.asOf))}{validite ? ` · ${validite}` : ''}</span>
             {#if provision}<span class="sub">{provision}</span>{/if}
             {#if estOrdre(f)}<span class="sub">montant de l’ordre permanent chez la banque</span>{/if}
-            {#if estOrdre(f) && tracksOperations(app.ledger, f.accountId)}
+            {#if estOrdre(f)}
               <!-- Les dernières occurrences de l'ordre, au pointage (D12, #183) ; sans suivi des
                    opérations, rien ne se pointe et rien ne se dit. -->
-              {@const occurrences = flowOccurrences(app.ledger, f, addMonths(app.asOf, -3), app.asOf, app.asOf).slice(-3)}
+              {@const occurrences = recentOrderOccurrences(app.ledger, f, principalId, app.asOf)}
               {#if occurrences.length}
                 <span class="sub">{occurrences
                   .map((o) => `${shortDate(o.date)} : ${o.status === 'pointee' ? 'repris' : o.status === 'attendue' ? 'attendu' : 'attendu, non reçu'}`)
