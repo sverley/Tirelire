@@ -1,6 +1,7 @@
 /**
- * Tests du codeur de #526 : la ligne de commande écrit comme une instance (D58), après validation
+ * Harnais d'audit de #526 : la ligne de commande écrit comme une instance (D58), après validation
  * (principe 4, I10), et revient à l'application par les paquets de Réglages, dans les deux sens.
+ * Les tests du codeur, retenus et complétés par l'auditeur ; hors registre.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -89,7 +90,7 @@ async function manquesEcriture(c: Commande, commandes: readonly Commande[]): Pro
   return manques;
 }
 
-describe('[niveau 4] #526 · 1 à 4. Proposer, puis écrire ce qui est validé', () => {
+describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé', () => {
   it('la table dit qui écrit, et l’aide le dit de chaque commande', () => {
     const texte = aide();
     expect(COMMANDES.filter((c) => c.ecrit).map((c) => c.nom)).toEqual(['appareil', 'recevoir-paquet']);
@@ -169,7 +170,7 @@ describe('[niveau 4] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
   });
 });
 
-describe('[niveau 4] #526 · 5 à 7. L’instance de la ligne de commande', () => {
+describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () => {
   it('naît à la première écriture, à côté du fichier, d’une identité neuve, qui reste ; une lecture n’en crée pas', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     expect((await jouer(['soldes', fichier], dossier)).code).toBe(0);
@@ -214,7 +215,30 @@ describe('[niveau 4] #526 · 5 à 7. L’instance de la ligne de commande', () =
     expect(readdirSync(dossier).sort()).toEqual(['budget.sqlite', 'budget.sqlite.instance.json']);
   });
 
-  it('s’enregistrer comme appareil : la ligne que fait « Enregistrer », de la même fonction du cœur', () => {
+  it('le fichier remplacé : ce qu’elle sait se redéduit de ses lignes, sans rien croire savoir de plus (ajouté par l’auditeur)', async () => {
+    const { app, dossier, fichier } = await dossierAvecExport();
+    const original = readFileSync(fichier);
+    // La session reçoit le paquet d'une autre instance : elle la connaît.
+    const tiers = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(original) });
+    tiers.setSetting('principalCushion', 4242);
+    const chemin = join(dossier, 'tiers.json');
+    await writeFile(chemin, JSON.stringify(exportBundleFor(tiers, undefined, 'Tiers')));
+    const { e } = await proposerEtEcrire(['recevoir-paquet', fichier, '--paquet', chemin], dossier);
+    expect(e.code, e.erreur).toBe(0);
+    const gardee = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
+    expect(Object.keys(gardee.instance.knowledge)).toContain(tiers.siteId);
+    // L'export d'origine reposé à sa place : les lignes de l'autre instance n'y sont plus.
+    writeFileSync(fichier, original);
+    const { e: e2 } = await proposerEtEcrire(['appareil', fichier, '--nom', 'Session'], dossier);
+    expect(e2.code, e2.erreur).toBe(0);
+    const apres = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
+    expect(apres.instance.siteId).toBe(gardee.instance.siteId);
+    expect(Object.keys(apres.instance.knowledge)).not.toContain(tiers.siteId);
+    expect(Object.keys(apres.instance.knowledge).sort()).toEqual([app.siteId, gardee.instance.siteId].sort());
+    tiers.close();
+  });
+
+  it('[niveau 2] s’enregistrer comme appareil : la ligne que fait « Enregistrer », de la même fonction du cœur', () => {
     const at = new Date('2026-12-20T10:00:00Z');
     expect(deviceRow('abc', '  ', undefined, at)).toEqual({ id: 'abc', name: 'Appareil', lastSeen: at.toISOString() });
     expect(deviceRow('abc', ' Portable ', ' Alex ', at)).toEqual({ id: 'abc', name: 'Portable', user: 'Alex', lastSeen: at.toISOString() });
@@ -223,8 +247,8 @@ describe('[niveau 4] #526 · 5 à 7. L’instance de la ligne de commande', () =
   });
 });
 
-describe('[niveau 4] #526 · 8 à 12. Le retour à l’application, par le paquet', () => {
-  it('faire un paquet : dans le dossier du fichier, sous le nom de Réglages, avec le nom de l’appareil ; jamais dans le clone', async () => {
+describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paquet', () => {
+  it('[niveau 0] faire un paquet : dans le dossier du fichier, sous le nom de Réglages, avec le nom de l’appareil ; jamais dans le clone', async () => {
     const { dossier, fichier } = await dossierAvecExport();
     const avant = readFileSync(fichier);
     await proposerEtEcrire(['appareil', fichier, '--nom', 'Session'], dossier);
@@ -244,7 +268,7 @@ describe('[niveau 4] #526 · 8 à 12. Le retour à l’application, par le paque
     expect((await jouer(['faire-paquet', fichier, '--pour', 'inconnue'], dossier)).code).toBe(2);
   });
 
-  it('l’aller-retour converge sans perte, et l’application liste la ligne de commande parmi ses appareils', async () => {
+  it('[niveau 0] l’aller-retour converge sans perte, et l’application liste la ligne de commande parmi ses appareils', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const [compteA] = alive(app.load().accounts).filter((a) => a.name !== app.load().accounts[0]!.name);
     // La session écrit : son appareil, puis le paquet de l'application déjà connue.
@@ -321,7 +345,7 @@ describe('[niveau 4] #526 · 8 à 12. Le retour à l’application, par le paque
   });
 });
 
-describe('[niveau 4] #526 · 13. Rien ne sort (I7)', () => {
+describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
   it('chaque commande nouvelle, et chaque proposition, lancée par le point d’entrée avec toute connexion hors de la machine refusée, rend son résultat', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const chemin = join(dossier, 'app.json');
@@ -346,7 +370,7 @@ describe('[niveau 4] #526 · 13. Rien ne sort (I7)', () => {
   }, 60_000);
 });
 
-describe('[niveau 4] #526 · 14. Un seul calcul', () => {
+describe('[niveau 2] #526 · 14. Un seul calcul', () => {
   it('le nom d’un paquet, le nom et les écarts d’un conflit viennent du cœur, pour Réglages et l’affichage des conflits', () => {
     expect(bundleFileName('abc', new Date('2026-12-20T10:00:00Z'))).toBe('tirelire-paquet-abc-2026-12-20.json');
     const reglages = readFileSync(join(RACINE, 'apps/web/src/views/Settings.svelte'), 'utf8');
