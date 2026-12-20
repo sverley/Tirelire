@@ -2569,7 +2569,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'flux-prevus',
     rend:
-      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence », « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus offrent (« menus » : les comptes ouverts, les tirelires, les catégories).',
+      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence », « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, openAccounts, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate],
@@ -2587,7 +2587,19 @@ export const COMMANDES: readonly Commande[] = [
         states: vis,
         counts: countStates(tous, (f) => validityState(f, today)),
         hidden: tous.length - montres.length,
-        groups: flowGroups(montres).map((g) => ({ kind: g.kind, flows: g.flows.map((f) => fluxRendu(ledger, f, today, principalId)) })),
+        groups: flowGroups(montres).map((g) => ({
+          kind: g.kind,
+          flows: g.flows.map((f) => ({
+            ...fluxRendu(ledger, f, today, principalId),
+            // Ce que les menus de la ligne et de son panneau offrent : les comptes ouverts, plus celui qu'elle désigne déjà (D56).
+            menus: {
+              accounts: flux.comptesDeLaLigne(f).map((a) => ({ accountId: a.id })),
+              counterpartAccounts: openAccounts(flux.accounts, cible.asOf, f.counterpartAccountId)
+                .filter((a) => a.id !== f.accountId)
+                .map((a) => ({ accountId: a.id })),
+            },
+          })),
+        })),
         proposals: {
           shortcuts: (['income', 'fixedCharge'] as const).map((genre) => ({ kind: genre, flows: flux.restants(genre).map((g) => ({ name: g.name, amount: flux.montantDuRaccourci(g), versions: g.versions.map((v) => ({ ...v, accountId: flux.compteDuFlux(v) })) })) })),
           help: { income: aide('income'), fixedCharge: aide('fixedCharge'), dueDate: aidesDeFluxPrevu('dueDate'), transfer: aidesDeFluxPrevu('transfer') },
@@ -2603,7 +2615,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires',
     rend:
-      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalance », « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement.',
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalance », « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts », les comptes qu’offre le menu de son placement, les ouverts plus ceux qu’il désigne déjà (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, dueDatePaidBy, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
@@ -2623,6 +2635,8 @@ export const COMMANDES: readonly Commande[] = [
         openingDate: t.openingDate,
         rollover: t.rollover ?? { mode: 'unlimited' },
         needs: filtre.needsShown(t).map((n) => besoinRendu(ledger, n, today)),
+        // Les comptes qu'offre le menu de son placement : les ouverts, plus ceux qu'il désigne déjà (D56).
+        menus: { placementAccounts: openAccounts(alive(ledger.accounts), today, ...t.placement.map((p) => p.accountId)).map((a) => ({ accountId: a.id })) },
       });
       const genres: TirelireGenre[] = ['everyday', 'periodic', 'savings'];
       return {
@@ -2649,7 +2663,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'categories',
     rend:
-      'ce que l’écran Catégories montre : « natures », les dépenses puis les revenus, chacune par ordre alphabétique, chaque sous-catégorie sous sa parente (« sub ») ; chaque catégorie avec « parentId », « tirelireId », sa tirelire par défaut (D32), et « flows », les flux qui la portent. « proposals » : les raccourcis de l’exemple qui restent (D46, D61), chacun avec sa tirelire par défaut et les flux qu’elle porterait ici ; la ligne d’aide du formulaire, par nature ; ce que les menus offrent : par nature, les parentes possibles d’une catégorie nouvelle, et les tirelires.',
+      'ce que l’écran Catégories montre : « natures », les dépenses puis les revenus, chacune par ordre alphabétique, chaque sous-catégorie sous sa parente (« sub ») ; chaque catégorie avec « parentId », « tirelireId », sa tirelire par défaut (D32), et « flows », les flux qui la portent. « proposals » : les raccourcis de l’exemple qui restent (D46, D61), chacun avec sa tirelire par défaut et les flux qu’elle porterait ici ; la ligne d’aide du formulaire, par nature ; ce que les menus offrent : par nature, les parentes possibles d’une catégorie nouvelle, et les tirelires. Chaque catégorie porte aussi « menus » : « parents », ses parentes possibles, de même nature, ni elle-même ni l’une de ses descendantes.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, CategorySection, categoryRows, possibleParents, categoryDescendants, aideCategorieDeNature, aideCategorie, aidesDeCategorie, ligneDAide, findCategoryByName],
@@ -2661,7 +2675,7 @@ export const COMMANDES: readonly Commande[] = [
           nature,
           categories: categoryRows(ledger, nature).map(({ c, retrait }) => {
             const d = categories.details(c);
-            return { categoryId: c.id, sub: retrait, ...(c.parentId ? { parentId: c.parentId } : {}), ...(c.tirelireId ? { tirelireId: c.tirelireId } : {}), flows: d.flows.map((f) => ({ flowId: f.id })) };
+            return { categoryId: c.id, sub: retrait, ...(c.parentId ? { parentId: c.parentId } : {}), ...(c.tirelireId ? { tirelireId: c.tirelireId } : {}), flows: d.flows.map((f) => ({ flowId: f.id })), menus: { parents: possibleParents(ledger, nature, c.id).map((p) => ({ categoryId: p.id })) } };
           }),
         })),
         proposals: {
