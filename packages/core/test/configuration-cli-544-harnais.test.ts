@@ -122,6 +122,27 @@ const CAS = [
   { nom: 'un fichier fabriqué', octets: FABRIQUE },
 ];
 
+// Les menus de chaque ligne, par les mêmes appels que l'écran : `parentsPossibles(nature, editing?.id)`
+// (Categories.svelte), `comptesDeLaLigne` et `comptesContrepartie` (Flows.svelte), `comptesPlacement`
+// (Tirelires.svelte). Sur le fichier fabriqué, augmenté d'une petite-fille et d'un virement entre deux
+// comptes clos, et sur l'exemple.
+const MENUS = [
+  { nom: 'l’exemple', octets: EXEMPLE },
+  {
+    nom: 'un fichier fabriqué',
+    octets: await (async () => {
+      const s = await LedgerStore.create({ sqlJs: SQL, bytes: FABRIQUE, verifier: true });
+      s.upsert('accounts', { id: 'f-clos2', name: 'Ancien compte', kind: 'courant', openingBalance: 0, openingDate: '2026-01-01', activeTo: '2026-06-30' });
+      s.upsert('plannedFlows', { id: 'f-clos-clos', name: 'Virement entre clos', kind: 'transfer', amount: -2000, accountId: 'f-clos2', counterpartAccountId: 'f-clos', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-10' }, dateWindowDays: 3 });
+      s.upsert('categories', { id: 'f-potager', name: 'Potager', nature: 'expense', parentId: 'f-jardin' });
+      s.upsert('categories', { id: 'f-auto', name: 'Auto', nature: 'expense' });
+      const o = s.export();
+      s.close();
+      return o;
+    })(),
+  },
+];
+
 async function ledgerDe(octets: Uint8Array): Promise<Ledger> {
   const s = await LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true });
   const l = s.load();
@@ -311,7 +332,46 @@ describe('[niveau 1] #544 · 1 et 2. Lire ce que les quatre écrans montrent, et
     expect(f['proposals'].menus.accounts.map((a: any) => a.accountId)).not.toContain('f-clos');
     const k = await lire(FABRIQUE, 'categories');
     expect(k['proposals'].menus.parents.expense.map((c: any) => c.categoryId)).toEqual(['f-jardin', 'f-maison']);
+    const t = await lire(FABRIQUE, 'tirelires');
+    expect(t['proposals'].menus.placementAccounts.map((a: any) => a.accountId)).not.toContain('f-clos');
   });
+
+  for (const m of MENUS) {
+    it(`2. les menus de chaque ligne, ${m.nom} : les comptes ouverts plus ceux qu’elle désigne déjà (D56) ; les parentes possibles, ni elle-même ni ses descendantes`, async () => {
+      const ledger = await ledgerDe(m.octets);
+      const comptes = alive(ledger.accounts);
+      const ids = (l: Array<{ id: string }>) => l.map((x) => x.id);
+      const tous = 'active,upcoming,closed';
+      const k = await lire(m.octets, 'categories');
+      const cats = k['natures'].flatMap((n: any) => n.categories.map((c: any) => ({ id: c.categoryId, nature: n.nature, parents: c.menus.parents.map((p: any) => p.categoryId) })));
+      expect(cats.length).toBeGreaterThan(0);
+      for (const c of cats) expect(c.parents, c.id).toEqual(ids(coeur.possibleParents(ledger, c.nature, c.id)));
+      const f = await lire(m.octets, 'flux-prevus', '--etats', tous);
+      const flux = f['groups'].flatMap((g: any) => g.flows);
+      expect(flux.length).toBeGreaterThan(0);
+      for (const x of flux) {
+        expect(x.menus.accounts.map((a: any) => a.accountId), x.flowId).toEqual(ids(coeur.openAccounts(comptes, DATE, x.accountId)));
+        expect(x.menus.counterpartAccounts.map((a: any) => a.accountId), x.flowId).toEqual(ids(coeur.openAccounts(comptes, DATE, x.counterpartAccountId).filter((a) => a.id !== x.accountId)));
+      }
+      const t = await lire(m.octets, 'tirelires', '--etats', tous);
+      const cartes = [...t['shelves'].flatMap((s: any) => s.tirelires), ...t['orphans']];
+      expect(cartes.length).toBeGreaterThan(0);
+      for (const c of cartes) {
+        const tir = ledger.tirelires.find((x) => x.id === c.tirelireId)!;
+        expect(c.menus.placementAccounts.map((a: any) => a.accountId), c.tirelireId).toEqual(ids(coeur.openAccounts(comptes, DATE, ...tir.placement.map((p) => p.accountId))));
+      }
+      if (m.octets === EXEMPLE) return;
+      expect(cats.find((c: any) => c.id === 'f-maison').parents).toEqual(['f-auto']);
+      const menu = (id: string, champ: string) => flux.find((x: any) => x.flowId === id).menus[champ].map((a: any) => a.accountId);
+      expect(menu('f-clos-clos', 'accounts')).toContain('f-clos2');
+      expect(menu('f-clos-clos', 'counterpartAccounts')).toContain('f-clos');
+      expect(menu('f-clos-clos', 'counterpartAccounts')).not.toContain('f-clos2');
+      expect(menu('f-salaire', 'accounts')).not.toContain('f-clos');
+      const placement = (id: string) => cartes.find((c: any) => c.tirelireId === id).menus.placementAccounts.map((a: any) => a.accountId);
+      expect(placement('f-impot')).toContain('f-clos');
+      expect(placement('f-courses')).not.toContain('f-clos');
+    });
+  }
 });
 
 describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par le cœur : les mêmes lignes', () => {
