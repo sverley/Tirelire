@@ -650,20 +650,17 @@ INSERT INTO needs (id, tirelire_id, kind, amount, priority) VALUES ('bes-vacance
 
 ## Vérifier un fichier
 
-La commande `verifier-fichier` du cœur rend, sur la machine, le verdict que l'application rendrait à
-l'ouverture du fichier, chaque problème nommé, sans rien écrire ni rien envoyer :
+La commande `verifier-fichier` de la ligne de commande du cœur rend, sur la machine, le verdict que
+l'application rendrait à l'ouverture du fichier, chaque problème nommé, sans rien écrire ni rien
+envoyer. Son appel, ses arguments et ses codes de sortie sont dans l'aide de la ligne de commande,
+qui s'affiche depuis la racine d'un clone du dépôt :
 
 ```sh
-sqlite3 mon-budget.sqlite < exemple.sql
-pnpm --dir packages/core run verifier-fichier mon-budget.sqlite
+pnpm --silent --dir packages/core run tirelire aide
 ```
 
-Un chemin relatif se lit depuis le dossier d'où la commande est appelée. Le code de sortie est `0` si
-le fichier s'ouvre, `1` s'il est refusé, `2` si la commande est mal appelée ou si le fichier ne se lit
-pas sur le disque.
-
 Un fichier qui s'ouvre le dit, puis nomme ce que l'ouverture complète, un complément par ligne. Voici
-ce que rend l'exemple minimal :
+ce que rend l'exemple minimal, collé dans `sqlite3` sur un fichier `mon-budget.sqlite` :
 
 ```text
 mon-budget.sqlite : s’ouvre. Complété à l’ouverture :

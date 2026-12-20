@@ -14,7 +14,7 @@
   import { avecVentilation } from '../lib/ventilationOrdre';
   import Manque from '../lib/Manque.svelte';
   import { supprimerOperations } from '../lib/suppression';
-  import { alive, computePlan, correctPlannedOperation, periodsAround, periodReadingDate, roundOrderUp, standingTransferFlow, proposedOrderAllocation, keepStandingOrder, resumeStandingOrderProposal, readAlerts, PLAN_WARNING_CODES, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine, type TransferToOrderAlert } from '@tirelire/core';
+  import { alive, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, remainingToTransfer, correctPlannedOperation, periodsAround, periodReadingDate, roundOrderUp, standingTransferFlow, proposedOrderAllocation, keepStandingOrder, resumeStandingOrderProposal, readAlerts, PLAN_WARNING_CODES, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine, type TransferToOrderAlert } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -39,7 +39,7 @@
    */
   let choisie = $state<Period | undefined>(undefined);
   const periode = $derived(
-    (choisie && periods.find((p) => p.key === choisie!.key)) ?? periods.find((p) => p.start <= app.asOf && p.end >= app.asOf) ?? periods[0]!,
+    (choisie && periods.find((p) => p.key === choisie!.key)) ?? budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay),
   );
   // Dans la période où l'on lit, on lit à la date de lecture ; ailleurs, au premier jour (D52).
   const periodeAsOf = $derived(periodReadingDate(periode, app.asOf));
@@ -62,11 +62,11 @@
 
   const virtualLines = $derived(plan.lines.filter((l) => l.virtual));
   const transferLines = $derived(plan.lines.filter((l) => !l.virtual));
-  const netOut = $derived(plan.transfers.reduce((s, t) => s + t.net, 0));
+  const netOut = $derived(principalNetOut(plan));
   const missing = $derived(alertes.filter((a) => a.code === 'missingFlow'));
   // Écarts qui n'impliquent pas le compte principal : ils ne sont dans aucun virement principal ↔ compte.
+  const otherGaps = $derived(gapsBetweenOtherAccounts(app.ledger, plan));
   const principalId = $derived(app.ledger.accounts.find((a) => a.kind === 'principal' && !a.deletedAt)?.id);
-  const otherGaps = $derived(plan.gaps.filter((g) => g.fromAccountId !== principalId && g.toAccountId !== principalId));
   /*
    * Enregistrer un ordre permanent, c'est écrire un **fait** (D57, D60) : le montant que la banque
    * exécute vraiment. L'application ne peut ni le connaître ni le changer là-bas, d'où la saisie —
@@ -95,10 +95,9 @@
 
   /** Ce qu'il reste à virer pour cette tirelire dans la période, la dotation étant déjà affichée. */
   function aVirer(t: PlanTransfer, tirelireId: string): string {
-    const o = t.orders.find((x) => x.tirelireId === tirelireId);
-    if (!o) return 'rien à virer ce mois-ci';
-    const reste = o.standing + o.exceptional;
-    return `à virer : ${money(reste)}${o.status === 'watch' ? ' · petit écart, à surveiller' : ''}`;
+    const reste = remainingToTransfer(t, tirelireId);
+    if (!reste) return 'rien à virer ce mois-ci';
+    return `à virer : ${money(reste.amount)}${reste.status === 'watch' ? ' · petit écart, à surveiller' : ''}`;
   }
 
   /** L'ordre ouvert dans le panneau de correction : sur la proposition, ou l'ordre enregistré du compte. */
@@ -219,6 +218,8 @@
   let correction = $state<{ cle: string; flowId: string; date: string; montant: string; jour: string; signe: number } | undefined>(undefined);
   let titreCorrection = $state('');
   let erreurCorrection = $state('');
+  /** La raison du refus de masquer une occurrence déjà rapprochée (#481, point 1). */
+  let refusMasquer = $state<{ cle: string; message: string } | undefined>(undefined);
   const operationsParId = $derived(new Map(alive(app.ledger.operations).map((o) => [o.id, o])));
 
   function ouvrirCorrection(cle: string, m: ForecastMovement) {
@@ -235,13 +236,17 @@
     const montant = inputToCents(correction.montant);
     if (montant === undefined || montant < 0) return void (erreurCorrection = 'Montant invalide (en positif ; zéro la masque).');
     if (!correction.jour) return void (erreurCorrection = 'La date est obligatoire.');
-    app.applyPatch(correctPlannedOperation(app.ledger, correction.flowId, correction.date, correction.signe * montant, correction.jour));
+    const patch = correctPlannedOperation(app.ledger, correction.flowId, correction.date, correction.signe * montant, correction.jour);
+    if (patch.refus?.length) return void (erreurCorrection = patch.refus.map((r) => r.message).join(' '));
+    app.applyPatch(patch);
     correction = undefined;
   }
 
-  function masquer(m: ForecastMovement) {
+  function masquer(cle: string, m: ForecastMovement) {
     if (!m.flowId) return;
-    app.applyPatch(correctPlannedOperation(app.ledger, m.flowId, m.date, 0, m.date));
+    const patch = correctPlannedOperation(app.ledger, m.flowId, m.date, 0, m.date);
+    refusMasquer = patch.refus?.length ? { cle, message: patch.refus.map((r) => r.message).join(' ') } : undefined;
+    app.applyPatch(patch);
   }
 
   /** La saisie qui corrige ou masque une opération prévue, s'il s'agit d'elle. */
@@ -333,8 +338,9 @@
           {#if m.origin === 'flux' && m.flowId}
             <div class="actions" style="margin:0 0 6px">
               <button class="btn small" onclick={() => ouvrirCorrection(cle, m)}>Corriger</button>
-              <button class="btn small" onclick={() => masquer(m)}>Masquer</button>
+              <button class="btn small" onclick={() => masquer(cle, m)}>Masquer</button>
             </div>
+            {#if refusMasquer?.cle === cle}<div class="err">{refusMasquer.message}</div>{/if}
           {:else if corrigee}
             <div class="actions" style="margin:0 0 6px">
               <button class="btn small" onclick={() => retirerCorrection(corrigee)}>{corrigee.amount === 0 ? 'Rétablir l’opération prévue' : 'Retirer la correction'}</button>
