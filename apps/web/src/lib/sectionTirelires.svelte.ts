@@ -15,6 +15,8 @@ import {
   alive,
   flowTirelire,
   budgetSuggestions,
+  openingTotal,
+  singleOpening,
   suggestedNeed,
   suggestedTirelire,
   type Id,
@@ -165,7 +167,7 @@ export class SectionTirelires {
   // --- Création ---
   #nouvelleTirelire(nom: string, garde: boolean): Id {
     const id = this.#d.newId();
-    this.#d.upsert('tirelires', { id, name: nom, placement: [], openingBalance: 0, openingDate: this.#d.periodStart(), rollover: { mode: garde ? 'unlimited' : 'none' } } satisfies Tirelire);
+    this.#d.upsert('tirelires', { id, name: nom, placement: [], openingBalances: [], openingDate: this.#d.periodStart(), rollover: { mode: garde ? 'unlimited' : 'none' } } satisfies Tirelire);
     return id;
   }
   #creerCourant(nom: string, montant: number, garde: boolean) {
@@ -305,12 +307,19 @@ export class SectionTirelires {
     const { name: _ancien, ...sans } = n;
     this.#d.upsert('needs', nom ? { ...n, name: nom } : sans);
   }
-  /** Ce qui y est déjà mis de côté : le solde d'ouverture de la tirelire, réputé sur le premier compte de son placement. */
+  /**
+   * Ce qui y est déjà mis de côté (#483, point 4) : tant que le solde initial porte sur un seul compte
+   * au plus, le montant s'écrit sur ce compte, ou sur le compte par défaut s'il n'en porte aucun ; sur
+   * plusieurs comptes, il ne se modifie pas ici, mais par le formulaire de la tirelire.
+   */
   editOpeningBalance(t: Tirelire, v: string) {
     const c = inputToCents(v);
-    if (c === undefined || c < 0 || c === t.openingBalance) return;
-    this.#d.upsert('tirelires', { ...t, openingBalance: c });
+    if (c === undefined || c < 0 || c === openingTotal(t)) return;
+    const openingBalances = singleOpening(t, c, this.#d.mainAccountId());
+    if (openingBalances) this.#d.upsert('tirelires', { ...t, openingBalances });
   }
+  /** Le solde initial porte sur plusieurs comptes : la carte le montre sans le laisser modifier. */
+  soldeSurPlusieursComptes = (t: Tirelire) => t.openingBalances.length > 1;
   editNeedAmount(n: Need, v: string) {
     const c = inputToCents(v);
     if (c === undefined || c < 0) return;

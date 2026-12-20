@@ -8,6 +8,7 @@
   import type { Conflict, RowState, SqlValue } from '@tirelire/core';
   import { app } from './state.svelte';
   import { money } from './format';
+  import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 
   const TABLES: Record<string, string> = {
     accounts: 'Compte',
@@ -27,6 +28,7 @@
     label: 'Libellé',
     amount: 'Montant',
     opening_balance: 'Solde d’ouverture',
+    opening_balances: 'Solde initial',
     opening_date: 'Date d’ouverture',
     date: 'Date',
     kind: 'Genre',
@@ -52,8 +54,15 @@
     return typeof n === 'string' && n ? n : c.rowId;
   }
 
-  function valeur(col: string, v: SqlValue | undefined): string {
+  const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name;
+
+  function valeur(table: string, col: string, v: SqlValue | undefined): string {
     if (v === null || v === undefined || v === '') return '(vide)';
+    // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant en euros avec le nom de son compte.
+    if (col === 'opening_balances') {
+      const parts = commeSoldeInitial(v);
+      if (parts) return soldeInitialLisible(parts, nomDuCompte);
+    }
     if (MONTANTS.has(col) && typeof v === 'number') return money(v);
     return String(v);
   }
@@ -76,7 +85,7 @@
       const k = c.kept.v[col] ?? null;
       const d = c.discarded.v[col] ?? null;
       if (k === d) continue;
-      out.push({ label: COLONNES[col] ?? col, kept: valeur(col, k), discarded: valeur(col, d) });
+      out.push({ label: COLONNES[col] ?? col, kept: valeur(c.table, col, k), discarded: valeur(c.table, col, d) });
     }
     return out;
   }

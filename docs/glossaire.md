@@ -188,7 +188,8 @@ Le solde d'un compte ou d'une tirelire à sa date d'ouverture, saisi : le point 
 solde. Il se lit **au début** du jour d'ouverture : une opération datée de ce jour-là compte dans le
 solde, comme celles des jours suivants ; une opération datée d'avant n'y compte pas (#502). C'est la
 lecture des dotations, datées du début de leur période (D29), et du solde saisi par l'assistant,
-daté du premier jour de la période en cours (D40).
+daté du premier jour de la période en cours (D40). Celui d'une tirelire se saisit **par compte** :
+un montant par compte, chacun une composante sur son compte ; il est leur somme (D19, #483).
 
 ## Solde prévu
 

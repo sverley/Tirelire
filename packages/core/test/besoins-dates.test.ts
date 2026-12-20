@@ -16,7 +16,7 @@ function foyer(dates: boolean): Ledger {
     id: 'tir',
     name: 'Courses',
     placement: [{ accountId: 'acc', share: { kind: 'variable' } }],
-    openingBalance: 0,
+    openingBalances: [],
     openingDate: '2025-01-01',
   });
   const mensuel = { interval: 1, unit: 'month' as const, anchorDate: '2025-01-01' };

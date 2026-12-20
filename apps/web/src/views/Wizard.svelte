@@ -47,6 +47,7 @@
     suggestedOrder,
     standingOrderTarget,
     MAIN_ACCOUNT_ID,
+    openingFollowingPlacement,
     type Cents,
     type OrderSuggestion,
     type Tirelire,
@@ -240,7 +241,8 @@
   /** Placement voulu d'une tirelire (D38) : tout sur un compte, ou rien de déclaré. */
   function setPlacement(e: Tirelire, accountId: string) {
     const placement = accountId ? [{ accountId, share: { kind: 'variable' as const } }] : [];
-    app.assistantUpsert('tirelires', { ...e, placement });
+    // Le montant « Déjà de côté » suit le compte par défaut du placement préparé (#483, point 5).
+    app.assistantUpsert('tirelires', { ...e, placement, openingBalances: openingFollowingPlacement(e, placement, mainAccountId()) });
   }
   // --- Ordres permanents déjà posés chez la banque (D60) : ce qu'ils exécutent est un fait, le seul montant qui s'enregistre ---
   const ordres = $derived(flows.filter((f) => standingOrderTarget(f, mainAccountId()) !== undefined));

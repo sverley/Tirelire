@@ -84,7 +84,7 @@ function budget(): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: CC, name: 'Compte courant', kind: 'principal', openingBalance: euros(1000), openingDate: '2026-08-31' });
   l.accounts.push({ id: LIVRET, name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-31' });
-  l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-31' });
+  l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-31' });
   l.needs.push({ id: 'n-vac', tirelireId: 'vac', kind: 'goal', monthlyAmount: euros(100), priority: 30 });
   l.categories.push(
     { id: 'cat-salaire', name: 'Salaire', nature: 'income' },
@@ -131,7 +131,7 @@ describe('[niveau 1] #306 · 1. l’opération reprise ne compte plus, celle qui
     // Une tirelire « Courses » placée sur le compte courant, dotée de 300 € : elle consomme là où elle sort.
     const avecTirelire = () => {
       const x = budget();
-      x.tirelires.push({ id: 'cour', name: 'Courses', placement: [{ accountId: CC, share: { kind: 'variable' } }], openingBalance: euros(300), openingDate: '2026-08-31' });
+      x.tirelires.push({ id: 'cour', name: 'Courses', placement: [{ accountId: CC, share: { kind: 'variable' } }], openingBalances: [{ accountId: CC, amount: euros(300) }], openingDate: '2026-08-31' });
       return x;
     };
     let l = avecTirelire();
@@ -531,7 +531,7 @@ describe('[niveau 0] #306 · 6. modifier un flux ne réécrit aucune opération 
 
 describe('[niveau 1] #306 · 7. le format change de version, et la précédente est refusée en le disant (D30, C8)', () => {
   it('la version du format est la 7 ; un fichier de la version 6 est refusé, sans rien ouvrir', async () => {
-    expect(FORMAT_VERSION).toBe(8);
+    expect(FORMAT_VERSION).toBe(9);
     const s = await LedgerStore.create({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
     db.run(`UPDATE meta SET value = '6' WHERE key = 'format_version'`);

@@ -151,7 +151,7 @@ function budgetMinimalAprèsVirement() {
     { id: 'p', name: 'Courant', kind: 'principal', openingBalance: euros(1000), openingDate: '2026-09-27' },
     { id: 'e', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-09-27' },
   );
-  l.tirelires.push({ id: 't', name: 'Vacances', placement: [{ accountId: 'e', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-09-28' });
+  l.tirelires.push({ id: 't', name: 'Vacances', placement: [{ accountId: 'e', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-09-28' });
   l.needs.push({ id: 'n', tirelireId: 't', kind: 'goal', amount: euros(5000), monthlyAmount: euros(200), priority: 30 } as Need);
   l.plannedFlows.push({ id: 's', name: 'Salaire', kind: 'income', amount: euros(2000), accountId: 'p', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-28' }, dateWindowDays: 3 });
 
@@ -590,7 +590,7 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
       // soit le solde (D29) : l'ordre demandé la compte encore, et ce que le réel en dit devient une
       // proposition (D96).
       const base = exampleLedger();
-      const pleine: Ledger = { ...base, tirelires: base.tirelires.map((e) => (e.id === 'env-precaution' ? { ...e, openingBalance: euros(6000) } : e)) };
+      const pleine: Ledger = { ...base, tirelires: base.tirelires.map((e) => (e.id === 'env-precaution' ? { ...e, openingBalance: [{ accountId: 'acc-livret', amount: euros(6000) }] } : e)) };
       expect(demande(pleine, AVANT)).toBe(demande(base, AVANT));
     });
   });
@@ -645,7 +645,7 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
     it('une échéance déjà provisionnée reste dans la somme : elle sera dépensée, l’épargne reprend juste après', () => {
       // La taxe foncière (1 200 € au 15 octobre) est déjà entièrement provisionnée.
       const base = exampleLedger();
-      const provisionnée: Ledger = { ...base, tirelires: base.tirelires.map((e) => (e.id === 'env-tf' ? { ...e, openingBalance: euros(1200) } : e)) };
+      const provisionnée: Ledger = { ...base, tirelires: base.tirelires.map((e) => (e.id === 'env-tf' ? { ...e, openingBalance: [{ accountId: 'acc-livret', amount: euros(1200) }] } : e)) };
       const t = transfert(provisionnée, AVANT).t!;
       expect(t.breakdown.find((b) => b.tirelireId === 'env-tf')?.cruise).toBe(euros(100));
       expect(t.permanent).toBe(demande(base, AVANT));

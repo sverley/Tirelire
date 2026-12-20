@@ -235,6 +235,12 @@ un vecteur, plus un scalaire, et `Tirelire.accountId` disparaît au profit d'un 
 Ce que l'hypothèse « une tirelire vit sur un compte » cachait : une même réserve peut dormir sur
 plusieurs comptes, et le suivi par objectif doit rester indépendant du compte qui héberge l'argent.
 
+Amendé le 20 décembre 2026 (#483) : le solde initial d'une tirelire se saisit par compte, au plus un
+montant par compte, et chaque montant est une composante sur son compte dès le début du jour
+d'ouverture ; le solde initial est leur somme, et aucun calcul ne le lit sur le premier compte du
+placement. Sans montant choisi, la saisie propose le compte par défaut : le seul compte du placement
+quand le placement n'en compte qu'un, le compte principal sinon.
+
 ### D20 · Placement voulu et écart
 
 Chaque tirelire déclare **où son argent devrait dormir**. L'écart entre position réelle et position

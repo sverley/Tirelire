@@ -23,6 +23,7 @@ import {
   type Cents,
   type Id,
   type ISODate,
+  openingFollowingPlacement,
   type Ledger,
   type LedgerKey,
   type SettlementDirection,
@@ -211,7 +212,9 @@ export class SectionComptes {
     this.#d.remove('accounts', a.id);
     for (const t of alive(this.#d.ledger.tirelires)) {
       if (t.placement.some((p) => p.accountId === a.id)) {
-        this.#d.upsert('tirelires', { ...t, placement: t.placement.filter((p) => p.accountId !== a.id) });
+        const placement = t.placement.filter((p) => p.accountId !== a.id);
+        // Le montant posé sur le compte par défaut suit celui du placement qui reste (#483).
+        this.#d.upsert('tirelires', { ...t, placement, openingBalances: openingFollowingPlacement(t, placement, this.#d.mainAccountId()) });
       }
     }
     for (const f of alive(this.#d.ledger.plannedFlows)) {

@@ -18,7 +18,7 @@ function withHistory(): Ledger {
   // le 28 octobre 2024, premier jour d'une période ; ses douze dotations déclarées de 100 € — du
   // 28 octobre 2024 au 28 septembre 2025 — réunissent 1 200 € à l'échéance (D29, #477).
   l.tirelires.find((e) => e.id === 'env-tf')!.openingDate = '2024-10-28';
-  l.tirelires.find((e) => e.id === 'env-tf')!.openingBalance = 0;
+  l.tirelires.find((e) => e.id === 'env-tf')!.openingBalances = [];
   l.needs.find((n) => n.id === 'need-tf')!.periodicity = { interval: 12, unit: 'month' as const, anchorDate: '2025-10-15' };
   l.operations.push({ id: 'op-tf-2025', accountId: 'acc-principal', origin: 'imported', date: '2025-10-16', label: 'DGFIP TAXE FONCIERE', normalizedLabel: 'DGFIP TAXE FONCIERE', amount: euros(-1260), state: 'reconciled', plannedFlowId: 'flow-tf', plannedDate: '2025-10-15' });
   l.subOperations.push({ id: 'al-tf-2025', operationId: 'op-tf-2025', categoryId: 'cat-logement', tirelireId: 'env-tf', share: { kind: 'fixed', amount: euros(-1260) } });

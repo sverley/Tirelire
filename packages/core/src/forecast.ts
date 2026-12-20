@@ -23,7 +23,7 @@
  * demande.
  */
 import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire } from './model.js';
-import { alive } from './model.js';
+import { alive, openingTotal } from './model.js';
 import { accountBalance, indexLedger, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
 import { flowOccurrencesThatCount, tracksOperations } from './matching.js';
@@ -239,8 +239,8 @@ function movementOf(op: Operation, amount: Cents = op.amount): ForecastMovement 
  */
 function tirelireMovements(e: Tirelire, idx: LedgerIndex, today: ISODate, end: ISODate, compte: (op: Operation) => boolean): ForecastMovement[] {
   const out: ForecastMovement[] = [];
-  if (e.openingDate > today && e.openingDate <= end && e.openingBalance !== 0)
-    out.push({ date: e.openingDate, label: 'Solde initial', amount: e.openingBalance, origin: 'ouverture' });
+  if (e.openingDate > today && e.openingDate <= end && openingTotal(e) !== 0)
+    out.push({ date: e.openingDate, label: 'Solde initial', amount: openingTotal(e), origin: 'ouverture' });
   for (const entry of idx.entriesByTirelire.get(e.id) ?? []) {
     // Une ligne compte dans la tirelire à sa propre date (#184), qui peut différer de celle de l'opération.
     if (entry.date < e.openingDate || !compte({ ...entry.operation, date: entry.date }) || entry.effect === 0) continue;
