@@ -3,20 +3,11 @@
  * partie par partie, les ajouts, modifications et retraits de la différence que prépare le cœur
  * (#378), et les lignes que le projet a changées ailleurs pendant que l'assistant les changeait aussi.
  *
- * Sans Svelte ni navigateur : le résumé de l'assistant l'affiche.
+ * Ce qu'elle porte — chaque ligne, ses colonnes avant et après, les ordres touchés, les conflits et ce
+ * qui en distingue les deux versions — vient du cœur (`differenceDeLAssistant`, #546) ; seules les
+ * phrases sont ici. Sans Svelte ni navigateur : le résumé de l'assistant l'affiche.
  */
-import {
-  CLES_TABLES_BUDGET,
-  MAIN_ACCOUNT_ID,
-  TABLES,
-  flowTirelireIds,
-  standingOrderTarget,
-  type CleTableBudget,
-  type ConflitBudget,
-  type DifferenceBudget,
-  type LigneModele,
-  type PlannedFlow,
-} from '@tirelire/core';
+import { TABLES, differenceDeLAssistant, ordresTouches, type CleTableBudget, type ConflitBudget, type DifferenceBudget, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
 import { money } from './format';
 
 /** Le nom de chaque partie, tel que l'assistant l'emploie. */
@@ -107,6 +98,20 @@ export interface DifferenceDite {
   vide: boolean;
 }
 
+/** Les phrases des ordres touchés (#407, point 7) : chacun reste enregistré tel quel. */
+function direTouches(touches: OrdreTouche[], nommer: (prop: string, id: string) => string | undefined): LigneDite[] {
+  const nom = (prop: string, id: string) => nommer(prop, id) ?? id;
+  return touches.map(({ ordre: f, retire, compte }) =>
+    retire.table === 'tirelires'
+      ? {
+          texte: `L’ordre permanent « ${f.name} » reste enregistré tel quel : la part de « ${nom('tirelireId', retire.id)} » reste dans l’ordre, ce qu’elle vire restera non affecté sur « ${compte ? nom('accountId', compte) : ''} », et le Plan la signalera.`,
+        }
+      : {
+          texte: `L’ordre permanent « ${f.name} » vers « ${nom('accountId', retire.id)} » reste enregistré tel quel : il continue de virer chez votre banque tant que vous ne l’y supprimez pas, et le Plan le signalera comme plus demandé.`,
+        },
+  );
+}
+
 /**
  * Ce que la validation fait aux ordres enregistrés qu'elle laisse en place (#407, point 7) : pour
  * chaque tirelire ou compte que la différence retire et qu'un de ces ordres désigne, une ligne qui
@@ -114,26 +119,8 @@ export interface DifferenceDite {
  * `ordres` : les ordres enregistrés — ceux que le projet porte — tels que l'assistant les montre, sans
  * ceux qu'il retire.
  */
-export function direOrdresTouches(
-  difference: DifferenceBudget,
-  ordres: PlannedFlow[],
-  nommer: (prop: string, id: string) => string | undefined,
-): LigneDite[] {
-  const lignes: LigneDite[] = [];
-  const nom = (prop: string, id: string) => nommer(prop, id) ?? id;
-  for (const t of difference.tables.tirelires?.retraits ?? [])
-    for (const f of ordres.filter((o) => flowTirelireIds(o).includes(t.id))) {
-      const compte = standingOrderTarget(f, MAIN_ACCOUNT_ID);
-      lignes.push({
-        texte: `L’ordre permanent « ${f.name} » reste enregistré tel quel : la part de « ${nom('tirelireId', t.id)} » reste dans l’ordre, ce qu’elle vire restera non affecté sur « ${compte ? nom('accountId', compte) : ''} », et le Plan la signalera.`,
-      });
-    }
-  for (const a of difference.tables.accounts?.retraits ?? [])
-    for (const f of ordres.filter((o) => standingOrderTarget(o, MAIN_ACCOUNT_ID) === a.id))
-      lignes.push({
-        texte: `L’ordre permanent « ${f.name} » vers « ${nom('accountId', a.id)} » reste enregistré tel quel : il continue de virer chez votre banque tant que vous ne l’y supprimez pas, et le Plan le signalera comme plus demandé.`,
-      });
-  return lignes;
+export function direOrdresTouches(difference: DifferenceBudget, ordres: PlannedFlow[], nommer: (prop: string, id: string) => string | undefined): LigneDite[] {
+  return direTouches(ordresTouches(difference, ordres), nommer);
 }
 
 /**
@@ -141,12 +128,8 @@ export function direOrdresTouches(
  * tirelire, une catégorie), pour qu'un lien se lise par son nom. `ordres` : les ordres enregistrés
  * que la validation laisse en place (`direOrdresTouches`).
  */
-export function direDifference(
-  difference: DifferenceBudget,
-  conflits: ConflitBudget[],
-  nommer: (prop: string, id: string) => string | undefined,
-  ordres: PlannedFlow[] = [],
-): DifferenceDite {
+export function direDifference(difference: DifferenceBudget, conflits: ConflitBudget[], nommer: (prop: string, id: string) => string | undefined, ordres: PlannedFlow[] = []): DifferenceDite {
+  const v = differenceDeLAssistant(difference, conflits, ordres);
   const nomDe = (cle: CleTableBudget, l: LigneModele): string => {
     const nom = typeof l['name'] === 'string' && l['name'] ? (l['name'] as string) : undefined;
     if (nom) return `« ${nom} »`;
@@ -156,54 +139,52 @@ export function direDifference(
     }
     return `« ${l.id} »`;
   };
-  const colonneVersProp = (cle: CleTableBudget, col: string): string => TABLES[cle]!.columns.find((c) => c.col === col)?.prop ?? col;
 
-  const parties: PartieDite[] = [];
-  for (const cle of CLES_TABLES_BUDGET) {
-    const d = difference.tables[cle];
-    const entrees = d?.entreesRetirees ?? [];
-    if (!d || (!d.ajouts.length && !d.modifications.length && !d.retraits.length && !entrees.length)) continue;
-    parties.push({
-      nom: NOMS_DES_PARTIES[cle],
-      ajouts: d.ajouts.map((l) => ({ texte: nomDe(cle, l) })),
-      modifications: d.modifications.map((m) => {
-        const props = m.colonnes.map((c) => colonneVersProp(cle, c));
-        const detail = props
-          .map((p) => `${CHAMPS[p] ?? p} : ${valeurLisible(p, m.avant[p], nommer)} → ${valeurLisible(p, m.apres[p], nommer)}`)
-          .join(' ; ');
-        return { texte: nomDe(cle, m.avant['name'] !== m.apres['name'] ? m.apres : m.avant), detail };
-      }),
-      retraits: d.retraits.map((l) => ({ texte: nomDe(cle, l) })),
-      entreesRetirees: entrees.map((l) => ({
-        texte: nomDe(cle, l),
-        detail: 'tel que le fichier le dit, sans apparaître nulle part comme actif',
-      })),
-    });
-  }
-  const reglages = difference.reglages.map((r) => ({
+  const parties: PartieDite[] = v.parties.map(({ cle, ajouts, modifications, retraits, entreesRetirees }) => ({
+    nom: NOMS_DES_PARTIES[cle],
+    ajouts: ajouts.map((l) => ({ texte: nomDe(cle, l) })),
+    modifications: modifications.map((m) => ({
+      texte: nomDe(cle, m.avant['name'] !== m.apres['name'] ? m.apres : m.avant),
+      detail: m.colonnes.map((c) => `${CHAMPS[c.prop] ?? c.prop} : ${valeurLisible(c.prop, c.avant, nommer)} → ${valeurLisible(c.prop, c.apres, nommer)}`).join(' ; '),
+    })),
+    retraits: retraits.map((l) => ({ texte: nomDe(cle, l) })),
+    entreesRetirees: entreesRetirees.map((l) => ({
+      texte: nomDe(cle, l),
+      detail: 'tel que le fichier le dit, sans apparaître nulle part comme actif',
+    })),
+  }));
+  const reglages = v.reglages.map((r) => ({
     texte: REGLAGES[r.cle] ?? r.cle,
     detail: `${valeurLisible(r.cle, r.avant, nommer)} → ${valeurLisible(r.cle, r.apres, nommer)}`,
   }));
 
-  const cleDeTable = (nom: string): CleTableBudget | undefined => CLES_TABLES_BUDGET.find((k) => TABLES[k]!.name === nom);
-  const dits = conflits.map((c) => {
-    if (c.table === 'settings') {
-      const v = (l: LigneModele | null) => valeurLisible(c.id, l?.['value'], nommer);
-      return { texte: REGLAGES[c.id] ?? c.id, detail: `retenu : ${v(c.retenue)} ; écarté : ${v(c.ecartee)}` };
+  const dits = v.conflits.map((c) => {
+    if (!c.cle) {
+      const val = (l: LigneModele | null) => valeurLisible(c.id, l?.['value'], nommer);
+      return {
+        texte: REGLAGES[c.id] ?? c.id,
+        detail: `retenu : ${val(c.retenue)} ; écarté : ${val(c.ecartee)}`,
+      };
     }
-    const cle = cleDeTable(c.table)!;
+    const cle = c.cle;
+    const prop = (col: string) => TABLES[cle]!.columns.find((x) => x.col === col)?.prop ?? col;
     const ligne = (c.retenue ?? c.ecartee)!;
-    const decrire = (l: LigneModele | null): string => {
+    // Ce qui distingue les deux versions vient du cœur ; chaque version se dit par ses valeurs, là où elle en a une.
+    const decrire = (l: LigneModele | null, cote: 'kept' | 'discarded'): string => {
       if (!l) return 'retirée';
-      const props = TABLES[cle]!.columns.map((x) => x.prop).filter((p) => p !== 'id' && p !== 'deletedAt' && l[p] !== undefined);
-      const autre = l === c.retenue ? c.ecartee : c.retenue;
-      const differentes = autre ? props.filter((p) => JSON.stringify(l[p]) !== JSON.stringify(autre[p])) : props;
-      return differentes.map((p) => `${CHAMPS[p] ?? p} ${valeurLisible(p, l[p], nommer)}`).join(', ') || 'identique';
+      const props = c.differences.columns.filter((x) => x[cote] !== null).map((x) => prop(x.column));
+      return props.map((p) => `${CHAMPS[p] ?? p} ${valeurLisible(p, l[p], nommer)}`).join(', ') || 'identique';
     };
     return {
       texte: `${NOMS_DES_PARTIES[cle]} : ${nomDe(cle, ligne)}`,
-      detail: `version de l’assistant retenue (${decrire(c.retenue)}) ; version écartée (${decrire(c.ecartee)})`,
+      detail: `version de l’assistant retenue (${decrire(c.retenue, 'kept')}) ; version écartée (${decrire(c.ecartee, 'discarded')})`,
     };
   });
-  return { parties, ordres: direOrdresTouches(difference, ordres, nommer), reglages, conflits: dits, vide: !parties.length && !reglages.length };
+  return {
+    parties,
+    ordres: direTouches(v.ordres, nommer),
+    reglages,
+    conflits: dits,
+    vide: v.vide,
+  };
 }

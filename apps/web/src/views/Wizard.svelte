@@ -26,32 +26,31 @@
   import { SectionComptes as SectionDesComptes } from '../lib/sectionComptes.svelte';
   import { SectionCategories as SectionDesCategories } from '../lib/sectionCategories.svelte';
   import { SectionRevenusCharges as SectionDesFlux } from '../lib/sectionRevenusCharges.svelte';
-  import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, partsDeLOrdre, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
+  import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
   import { direDifference } from '../lib/differenceAssistant';
   import { saveFile } from '../lib/platform';
-  import { budgetDefiniEnJson } from '@tirelire/core';
-  import { money, periodicityLabel, shortDate, centsToInput, openAccounts } from '../lib/format';
   import {
-    activeAt,
-    alive,
-    addDays,
-    divideCents,
-    dueDateShortfalls,
-    shortfallsForPeriod,
-    parseDate,
-    todayISO,
-    budgetPeriodContaining,
-    needName,
-    budgetSuggestions,
-    suggestedOrder,
-    standingOrderTarget,
-    orderToPlace,
-    MAIN_ACCOUNT_ID,
-    type Cents,
-    type OrderSuggestion,
-    type Tirelire,
-    type PlannedFlow,
+    avantDeValider,
+    budgetDefiniEnJson,
+    debutDeLaPeriode,
+    demandeVersLeCompte,
+    jourDuPlusGrosRevenu,
+    nomDuBrouillon,
+    ordreDeLExemple,
+    ordresAPoserDuResume,
+    ordresDeLExempleRestants,
+    ordresEnregistresLaisses,
+    ordresMontres,
+    placementsDemandes,
+    planDuResume,
+    recalerLesClotures,
+    brouillonSeSeme,
+    semerEtape,
+    tirelirePlaceeSur,
+    type EtapeSemee,
   } from '@tirelire/core';
+  import { money, periodicityLabel, shortDate, centsToInput, openAccounts } from '../lib/format';
+  import { alive, parseDate, todayISO, MAIN_ACCOUNT_ID, type OrderSuggestion, type Tirelire, type PlannedFlow } from '@tirelire/core';
   import { aideCategorie } from '../lib/aides';
 
   type Step = 'intro' | 'income' | 'fixed' | 'everyday' | 'periodic' | 'savings' | 'categories' | 'accounts' | 'summary';
@@ -112,13 +111,9 @@
 
   const accounts = $derived(alive(app.assistantLedger.accounts));
   const tirelires = $derived(alive(app.assistantLedger.tirelires));
-  const needs = $derived(alive(app.assistantLedger.needs));
   const flows = $derived(alive(app.assistantLedger.plannedFlows));
   const categories = $derived(alive(app.assistantLedger.categories));
   const principal = $derived(accounts.find((a) => a.kind === 'principal'));
-  /** Les comptes des menus : un compte clos n'en fait plus partie (D56) ; il reste listé à l'étape Comptes. */
-  const comptesOuverts = $derived(openAccounts(accounts, app.asOf));
-  const incomes = $derived(flows.filter((f) => f.kind === 'income'));
   const plan = $derived(app.assistantPlan);
   const totals = $derived(plan.totals);
   /**
@@ -127,15 +122,16 @@
    * Le résumé les dit toutes : rien ne se cache (principe 4), et il ne dit « Tout est finançable » que
    * si le Plan n'en annonce aucune.
    */
-  const manques = $derived(shortfallsForPeriod(dueDateShortfalls(app.assistantLedger, app.asOf), plan.period, app.asOf));
-  const nbAnnonces = $derived(plan.warnings.length + manques.length);
+  const resume = $derived(planDuResume(app.assistantLedger, app.asOf, plan));
+  const manques = $derived(resume.manques);
+  const nbAnnonces = $derived(resume.annonces);
 
   /**
    * Date d'ouverture d'une tirelire : le début de la période en cours. La chronologie ne
    * démarre qu'à la première période entièrement postérieure à l'ouverture ; ouvrir « aujourd'hui »
    * priverait donc le budget de sa toute première période.
    */
-  const periodStart = () => budgetPeriodContaining(app.asOf, Number(startDay) || 1).start;
+  const periodStart = () => debutDeLaPeriode(app.asOf, Number(startDay) || 1);
 
   /**
    * Le compte principal existe dans toute base, sous la même identité partout (D40, D58) :
@@ -165,13 +161,10 @@
     const d = Math.min(31, Math.max(1, Number(startDay) || 1));
     startDay = String(d);
     if (app.assistantLedger.settings.periodStartDay !== d) app.assistantSetSetting('periodStartDay', d);
-    recalerLesClotures();
+    recalerLesClotures_();
   }
   /** Jour du plus gros revenu déclaré : ce que l'assistant propose comme début de période. */
-  const jourDuRevenu = $derived.by(() => {
-    const principal = [...incomes].sort((a, b) => b.amount - a.amount)[0];
-    return principal ? parseDate(principal.periodicity.anchorDate).d : undefined;
-  });
+  const jourDuRevenu = $derived(jourDuPlusGrosRevenu(app.assistantLedger));
 
   // --- Revenus et charges fixes : la section, écrite une fois (#364), qui écrit ici dans le brouillon (#210) ---
   const sectionFlux = new SectionDesFlux({
@@ -239,17 +232,16 @@
   // --- Placement des réserves ---
   /** Placement voulu d'une tirelire (D38) : tout sur un compte, ou rien de déclaré. */
   function setPlacement(e: Tirelire, accountId: string) {
-    const placement = accountId ? [{ accountId, share: { kind: 'variable' as const } }] : [];
-    app.assistantUpsert('tirelires', { ...e, placement });
+    app.assistantUpsert('tirelires', tirelirePlaceeSur(e, accountId));
   }
   // --- Ordres permanents déjà posés chez la banque (D60) : ce qu'ils exécutent est un fait, le seul montant qui s'enregistre ---
-  const ordres = $derived(flows.filter((f) => standingOrderTarget(f, mainAccountId()) !== undefined));
+  const ordres = $derived(ordresMontres(app.assistantLedger, mainAccountId()));
   /** Un ordre enregistré : le projet le porte (#407 ; `ordreEnregistre`). */
   const enregistre = (id: string): boolean => ordreEnregistre(app.ledger, id);
   /** Ce que montre la carte d'un ordre — ses comptes, ses parts, retirés compris et marqués (#407, point 8 ; #409, points 5 et 7). */
   const carte = (f: PlannedFlow) => carteDeLOrdre(app.ledger, app.assistantLedger, brouillon, f, mainAccountId());
   /** Ce que le budget de l'assistant demande comme ordre permanent vers ce compte (D60) : un calcul, relu à chaque lecture. */
-  const demandeVers = (accountId?: string) => app.assistantPlan.transfers.find((t) => t.accountId === accountId)?.permanent ?? 0;
+  const demandeVers = (accountId?: string) => demandeVersLeCompte(app.assistantPlan, accountId);
   /**
    * Les ordres à poser chez la banque (#13, points 1 à 4) : pour chaque compte d'accueil vers lequel
    * le budget que l'assistant montre demande un ordre, et vers lequel aucun ordre n'est montré, l'ordre
@@ -257,71 +249,30 @@
    * et son jour, lus sur le même calcul, au cœur (`orderToPlace`). Rien ne s'enregistre ici (D43, D60, I10) :
    * l'ordre s'enregistre sur l'écran Plan, une fois posé chez la banque (#394).
    */
-  const aPoser = $derived(
-    app.assistantPlan.transfers.flatMap((t) => {
-      if (t.permanent <= 0 || !t.proposal || t.bankOrder || ordres.some((f) => standingOrderTarget(f, mainAccountId()) === t.accountId)) return [];
-      const ordre = orderToPlace(app.assistantPlan, t, mainAccountId());
-      return ordre ? [{ t, proposal: t.proposal, ordre }] : [];
-    }),
-  );
+  const aPoser = $derived(ordresAPoserDuResume(app.assistantPlan, ordres, mainAccountId()));
 
-  /**
+  /*
    * Les propositions ne s'offrent que sur un projet vierge (D43), tel qu'il était à l'ouverture de
-   * l'assistant : l'état est figé dans le brouillon, sinon la première ligne préparée ferait
-   * disparaître les propositions suivantes. Sur un projet existant, l'assistant part de son contenu.
+   * l'assistant : l'état est figé dans le brouillon (`brouillonSeSeme`, au cœur), sinon la première
+   * ligne préparée ferait disparaître les propositions suivantes.
    */
-  const projetVierge = brouillon.projetVierge;
 
   // --- Propositions (D43) : elles ne se présentent que dans l'assistant, rien n'entre d'office dans le projet (D40) ---
   // Les raccourcis sont toujours offerts : l'interface ne change pas d'un projet à l'autre (D46).
-  // Flux et besoins se proposent avec toutes leurs versions, chacune avec ses dates, quelle que soit
-  // la date de lecture (D51) : seul le montant d'un raccourci suit la version en vigueur.
-  const propositions = budgetSuggestions();
-  /** Un raccourci déjà repris disparaît : on ne propose pas ce qui existe déjà. */
-  const dejaPris = (nom: string) => flows.some((f) => f.name === nom) || tirelires.some((t) => t.name === nom);
-  /** Le compte du même nom, ici ; le compte principal se désigne par l'absence de nom. */
-  const compteNomme = (nom: string) => accounts.find((a) => a.name === nom)?.id;
-  /** La tirelire du même nom, ici : celle où se lie une part d'un ordre proposé (#395). */
-  const tirelireNommee = (nom: string) => tirelires.find((t) => t.name === nom)?.id;
-  /** Un ordre de l'exemple ne se propose que si ses deux comptes sont ici, et qu'aucun flux ne porte déjà son nom (D46). */
-  const restantsOrdres = $derived(
-    propositions.orders.filter((o) => !dejaPris(o.name) && suggestedOrder(o, { id: '', principalId: mainAccountId(), compte: compteNomme }) !== undefined),
-  );
+  /** Un ordre de l'exemple ne se propose que si ses deux comptes sont ici, et qu'aucun flux ne porte déjà son nom (D46) : au cœur. */
+  const restantsOrdres = $derived(ordresDeLExempleRestants(app.assistantLedger, mainAccountId()));
 
   /** L'ordre de l'exemple, déjà posé chez la banque : il s'enregistre à la validation, comme ce que la banque exécute (D60). */
   function appliquerOrdre(p: OrderSuggestion) {
-    const f = suggestedOrder(p, { id: app.newId(), principalId: mainAccountId(), compte: compteNomme, tirelire: tirelireNommee });
+    const f = ordreDeLExemple(app.assistantLedger, p, app.newId(), mainAccountId());
     if (f) app.assistantUpsert('plannedFlows', f);
   }
   /**
-   * À la validation, l'ordre que le projet ne porte pas ne garde que les parts que montre sa carte
-   * (`partsDeLOrdre` : #395 ; #409, point 6) ; un ordre enregistré garde toutes les siennes (#407 ; D60, I10).
-   */
-  function elaguerLesParts() {
-    for (const f of ordres) {
-      const parts = f.action?.allocation;
-      if (!parts?.length) continue;
-      const gardees = partsDeLOrdre(app.ledger, app.assistantLedger, brouillon, f) ?? [];
-      if (gardees.length === parts.length) continue;
-      const { allocation: _retirees, ...action } = f.action!;
-      app.assistantUpsert('plannedFlows', { ...f, action: gardees.length ? { ...action, allocation: gardees } : action });
-    }
-  }
-  /**
    * Recale la clôture des comptes clos que l'assistant a lui-même créés sur le début de période qu'il
-   * retient maintenant : à chaque changement de ce jour, et à la validation, de sorte que ce qui entre
-   * dans le projet est la veille du premier jour de la période retenue, quel que soit le moment où le
-   * compte a été semé. L'assistant ne donne pas de clôture lui-même : un compte clos qu'il a créé,
-   * absent du projet, porte celle de l'exemple ; un compte clos du projet n'est jamais touché.
+   * retient maintenant, au cœur (`recalerLesClotures`) : à chaque changement de ce jour, et à la validation.
    */
-  function recalerLesClotures() {
-    const veille = sectionComptes.clotureDeLExemple();
-    const duProjet = new Set(app.ledger.accounts.map((a) => a.id));
-    for (const a of accounts) {
-      if (a.activeTo !== undefined && !duProjet.has(a.id) && a.activeTo !== veille) {
-        app.assistantUpsert('accounts', { ...a, activeTo: veille });
-      }
-    }
+  function recalerLesClotures_() {
+    recalerLesClotures(app.ledger, brouillon, sectionComptes.clotureDeLExemple());
   }
   /**
    * Projet vierge : on présente d'office tous les raccourcis de l'étape, dans l'assistant — comme si
@@ -330,19 +281,19 @@
    * La mémoire est celle du brouillon : elle se retrouve en revenant dans l'assistant.
    */
   function semer(etape: Step) {
-    if (!projetVierge || brouillon.budgetImporte || brouillon.semees.includes(etape)) return;
+    if (!brouillonSeSeme(brouillon) || brouillon.semees.includes(etape)) return;
     brouillon.semees.push(etape);
-    if (etape === 'accounts') {
-      sectionComptes.garnir();
-    }
-    if (etape === 'income') sectionFlux.garnir('income');
-    if (etape === 'fixed') sectionFlux.garnir('fixedCharge');
-    if (etape === 'everyday' || etape === 'periodic' || etape === 'savings') section.garnir(etape);
-    // Les catégories viennent après les flux et les tirelires, vers lesquels elles se lient (D32).
-    if (etape === 'categories') sectionCategories.garnir();
-    // L'ordre se propose là où l'assistant demande où dort chaque tirelire : au résumé — de l'assistant
-    // complet seulement : ouvert sur une section, il ne touche à aucun ordre permanent (#363, point 4).
-    if (etape === 'summary' && !sectionOuverte) restantsOrdres.forEach(appliquerOrdre);
+    if (etape === 'intro') return;
+    // Ce que chaque étape sème, au cœur (`semerEtape`) : ses raccourcis, les catégories après les flux et les tirelires
+    // vers lesquels elles se lient (D32), et, au résumé de l'assistant complet seulement, les ordres de l'exemple (#363, point 4).
+    semerEtape(brouillon, etape as EtapeSemee, { comptes: sectionComptes, flux: sectionFlux, tirelires: section, categories: sectionCategories }, {
+      get ledger() {
+        return app.assistantLedger;
+      },
+      upsert: (key, row) => app.assistantUpsert(key, row),
+      newId: () => app.newId(),
+      mainAccountId,
+    });
   }
   // Ouvert sur une section, l'assistant arrive sur sa première étape, qui se garnit comme si on y était allé (D46).
   if (sectionOuverte) untrack(() => semer(step));
@@ -359,7 +310,7 @@
       return (table as Array<{ id: string; name?: string }>).find((l) => l.id === id)?.name;
     };
     // Les ordres enregistrés que la validation laisse en place, tels que l'assistant les montre (#407, point 7).
-    const enregistres = alive(montre.plannedFlows).filter((f) => enregistre(f.id) && standingOrderTarget(f, mainAccountId()) !== undefined);
+    const enregistres = ordresEnregistresLaisses(app.ledger, montre, mainAccountId());
     return direDifference(difference, preparation.ok ? preparation.conflits : [], nommer, enregistres);
   });
 
@@ -370,7 +321,7 @@
   let enregistrement = $state('');
   async function enregistrerBrouillon() {
     const json = budgetDefiniEnJson(fichierAEnregistrer(app.ledger, $state.snapshot(brouillon)));
-    const nom = `tirelire-budget-${todayISO()}.json`;
+    const nom = nomDuBrouillon(todayISO());
     try {
       await saveFile(nom, new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n'), 'application/json');
       enregistrement = `Brouillon enregistré sur cet appareil : ${nom}. Rien n’est validé.`;
@@ -386,8 +337,8 @@
    */
   function valider() {
     try {
-      if (!brouillon.budgetImporte) recalerLesClotures(); // un budget importé garde ses clôtures telles que le JSON les dit
-      elaguerLesParts();
+      // Au cœur : le recalage des clôtures (un budget importé garde celles que le JSON dit), puis l'élagage des parts.
+      avantDeValider(app.ledger, brouillon, app.asOf, sectionComptes.clotureDeLExemple());
       app.validerAssistant();
       valide = true;
       erreurValidation = '';
@@ -555,9 +506,9 @@
   <div class="card">
     <div class="row"><div class="label">Revenus prévus</div><div class="num pos">{money(totals.incomes)}</div></div>
     <div class="row"><div class="label">Charges fixes</div><div class="num">{money(totals.fixedCharges)}</div></div>
-    <div class="row"><div class="label">Dotations demandées ({needs.filter((n) => activeAt(n, app.asOf)).length})</div><div class="num">{money(totals.requested)}</div></div>
+    <div class="row"><div class="label">Dotations demandées ({resume.besoinsEnVigueur})</div><div class="num">{money(totals.requested)}</div></div>
     <div class="row"><div class="label">Couvert par les revenus</div><div class="num">{money(totals.funded)}</div></div>
-    {#if plan.warnings.some((w) => w.code === 'principalOverdrawn')}
+    {#if resume.nonAffecteSignale}
       <div class="row"><div class="label">Non affecté sur le compte principal</div><div class="num neg">{money(totals.principalUnallocated)}</div></div>
     {/if}
     <div class="row total"><div class="label">Marge{totals.cushion ? ` (coussin ${money(totals.cushion)})` : ''}</div><div class="num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div></div>
@@ -688,7 +639,7 @@
 
 {#snippet ouDortChaqueTirelire()}
 <!-- La question de l'assistant complet, aux mêmes conditions ; ouvert sur la section Comptes ou Catégories, il ne la pose pas (#363, point 4 ; #365, point 7). -->
-{#if !valide && (!sectionOuverte || sectionOuverte === 'tirelires') && comptesOuverts.length > 1 && tirelires.length}
+{#if !valide && placementsDemandes(app.assistantLedger, app.asOf, sectionOuverte).length}
   <h3>Où dort chaque tirelire ?</h3>
   <p class="muted small">Le compte où son argent est mis de côté. Laissez « Peu importe » si vous ne savez pas : ça se change à tout moment.</p>
   {#each tirelires as e (e.id)}

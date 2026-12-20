@@ -8,8 +8,7 @@ import {
   emptyLedger,
   exampleLedger,
   LEDGER_KEYS,
-  importerBudgetJson,
-  lireBudgetJson,
+  brouillonDUnBudget,
   marqueDesDonnees,
   refusalAnswer,
   sauvegardeARappeler,
@@ -33,7 +32,7 @@ import {
 import type { LedgerKey } from '@tirelire/core';
 import { lireSauvegarde, lireSynchronisation, noterSauvegarde, noterSynchronisation, type DerniereSynchronisation, type Moyen } from './sauvegarde';
 import {
-  brouillonDuFichier,
+  brouillonDeLEcran,
   brouillonIntact,
   ecrire as ecrireDansLeBrouillon,
   montrer,
@@ -170,11 +169,10 @@ class AppState {
    * validation, et ce que l'assistant avait préparé est remplacé. Refusé, rien ne change.
    */
   importerBudget(texte: string): { ok: true } | { ok: false; message: string } {
-    const lu = importerBudgetJson(texte, this.ledger);
+    // Lu tout ou rien, au cœur, comme la ligne de commande le lit (#546).
+    const lu = brouillonDUnBudget(this.ledger, texte);
     if (!lu.ok) return { ok: false, message: lu.message };
-    const budget = lireBudgetJson(texte);
-    if (!budget.ok) return { ok: false, message: budget.message };
-    this.assistant = brouillonDuFichier(this.ledger, budget.budget);
+    this.assistant = brouillonDeLEcran(lu.brouillon);
     // Un budget importé arrive dans l'assistant complet (#367).
     this.assistantDemande = undefined;
     this.versionAssistant++;

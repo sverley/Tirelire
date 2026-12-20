@@ -21,6 +21,7 @@ import {
   alive,
   budgetDefiniEnJson,
   lireBudgetJson,
+  nomDuBrouillon,
   type Account,
   type Ledger,
   type PlannedFlow,
@@ -262,7 +263,9 @@ describe('[niveau 1] #379 · 7 (I4) — les nouveaux gestes de l’écran sont s
   });
   it('le résumé offre « Enregistrer ce brouillon (JSON) », en geste secondaire, nommé avec la date, enregistré sur l’appareil', () => {
     expect(ecran).toMatch(/<button class="btn small" onclick=\{enregistrerBrouillon\}>Enregistrer ce brouillon \(JSON\)<\/button>/);
-    expect(ecran).toMatch(/tirelire-budget-\$\{todayISO\(\)\}\.json/);
+    // Le nom vient du cœur, pour l'assistant et la ligne de commande (#546, point 1).
+    expect(ecran).toMatch(/nomDuBrouillon\(todayISO\(\)\)/);
+    expect(nomDuBrouillon('2026-12-20')).toBe('tirelire-budget-2026-12-20.json');
     expect(ecran).toMatch(/saveFile\(/);
   });
 });

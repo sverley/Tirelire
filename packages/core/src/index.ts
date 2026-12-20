@@ -44,3 +44,5 @@ export * from './ecran-flux.js';
 export * from './ecran-tirelires.js';
 export * from './ecran-categories.js';
 export * from './ecran-plan.js';
+export * from './assistant-brouillon.js';
+export * from './assistant-resume.js';
