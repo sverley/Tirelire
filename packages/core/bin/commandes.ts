@@ -11,7 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import {
@@ -378,6 +378,18 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
   }
 }
 
+/**
+ * Refuse, code 2, un chemin de paquet qui désigne le fichier ou ce qui décrit l'instance à côté :
+ * le paquet s'écrirait par-dessus, et rien ne s'en retrouverait. Les dossiers se comparent résolus.
+ */
+async function pasSurLeFichier(chemin: string, fichier: string): Promise<void> {
+  const reel = async (c: string) => join(await realpath(dirname(c)), basename(c));
+  const cible = await reel(chemin);
+  for (const proche of [fichier, cheminInstance(fichier)])
+    if (cible === (await reel(proche)))
+      throw new Arret(2, `${chemin} est ${proche === fichier ? 'le fichier' : 'ce qui décrit l’instance de la ligne de commande, à côté du fichier'} : le paquet l’écraserait. Rien n’a été écrit ; donnez un autre chemin.`);
+}
+
 /** Écrit, ensemble, le fichier et ce qui décrit l'instance ; une écriture interrompue laisse le fichier tel quel. */
 async function enregistrer(session: Session): Promise<void> {
   const octets = session.store.export();
@@ -697,12 +709,12 @@ export const COMMANDES: readonly Commande[] = [
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier dont faire le paquet ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--pour <identité>', dit: 'seulement ce que cette instance connue n’avait pas au dernier échange ; sans lui, toutes les données' },
-      { forme: '--sortie <chemin>', dit: 'où écrire le paquet, hors du clone du dépôt ; sans lui, dans le dossier du fichier' },
+      { forme: '--sortie <chemin>', dit: 'où écrire le paquet, hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, dans le dossier du fichier' },
     ],
     sorties: {
       0: 'le paquet est écrit',
       1: 'le fichier, ou ce qui décrit l’instance, est refusé : rien n’est écrit',
-      2: 'la commande est mal appelée (une instance inconnue comprise), le chemin du paquet est dans le clone du dépôt, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
+      2: 'la commande est mal appelée (une instance inconnue comprise), le chemin du paquet est dans le clone du dépôt ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
     },
     fait: [verifierFichier, LedgerStore, exportBundleFor, knownPeers, bundleFileName],
     async lancer(args, io) {
@@ -719,6 +731,7 @@ export const COMMANDES: readonly Commande[] = [
         const sortie = lu.options.get('--sortie');
         const chemin = sortie !== undefined ? resolve(io.cwd, sortie) : join(dirname(session.chemin), bundleFileName(store.siteId, new Date(session.at)));
         await horsDuDepot(chemin);
+        await pasSurLeFichier(chemin, session.chemin);
         try {
           await writeFile(chemin, JSON.stringify(bundle));
           await enregistrerInstance(session);
