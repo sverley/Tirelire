@@ -101,6 +101,12 @@ export function periodicityLabel(p: Periodicity | undefined): string {
   return `tous les ${interval} ${UNITS[unit].pluriel} (dès le ${when})`;
 }
 
+/** Une date en chiffres, JJ/MM/AAAA : la fin du flux d'une série arrêtée (#532, point 3). */
+export function numericDate(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
 /**
  * Période de validité d'un besoin (D50) ou d'un flux (D23), en clair. Vide quand il n'y en a pas :
  * la plupart des lignes n'ont pas de bornes, et l'écrire à chaque fois n'apprendrait rien.
