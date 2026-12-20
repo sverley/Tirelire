@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 /**
- * #483 — le solde initial d'une tirelire se saisit par compte : le formulaire de l'écran Tirelires et la
- * carte (points 3 et 4), l'application montée sous jsdom (`ecran.ts`). Tests du codeur, tous de niveau 4.
- * Données inventées (D84).
+ * Harnais d'audit de #483 — le solde initial d'une tirelire se saisit par compte (interface).
+ * L'application montée sous jsdom (`ecran.ts`), sans navigateur : le formulaire de l'écran Tirelires et
+ * la carte (points 3 et 4), la validation de l'assistant (point 5), la différence qu'il montre
+ * (point 7). Niveaux : 2 pour les points 3, 4 et 5 (des règles, l'usage restant possible) ; 3 pour le
+ * point 7 (le résultat reste juste, moins lisible). Écrit par le codeur, sauf le point 5, et retenu
+ * par l'auditeur. Données inventées (D84).
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { alive, MAIN_ACCOUNT_ID, type Tirelire } from '@tirelire/core';
-import { app, cliquer, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import initSqlJs from 'sql.js';
+import { alive, euros, LedgerStore, MAIN_ACCOUNT_ID, type Ledger, type Tirelire } from '@tirelire/core';
+import { ecrire, nouveauBrouillon, preparerValidation } from '../src/lib/brouillon';
+import { direDifference } from '../src/lib/differenceAssistant';
+import { app, arriverAuxComptes, cliquer, ecran, etape, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 
 const LIVRET = 'acc-livret-483';
 
@@ -40,7 +46,7 @@ async function enregistrer(f: HTMLFormElement): Promise<void> {
   await rendu();
 }
 
-describe('[niveau 4] #483 · 3 — le formulaire d’une tirelire montre son solde initial en lignes, compte par compte', () => {
+describe('[niveau 2] #483 · 3 — le formulaire d’une tirelire montre son solde initial en lignes, compte par compte', () => {
   beforeEach(async () => {
     await decor([]);
   });
@@ -90,7 +96,7 @@ describe('[niveau 4] #483 · 3 — le formulaire d’une tirelire montre son sol
   });
 });
 
-describe('[niveau 4] #483 · 4 — la carte montre la somme du solde initial', () => {
+describe('[niveau 2] #483 · 4 — la carte montre la somme du solde initial', () => {
   it('sur un seul compte au plus, le montant saisi s’écrit sur ce compte, ou sur le compte par défaut', async () => {
     await decor([]);
     const champ = () => carte().querySelector('.deja input') as HTMLInputElement;
@@ -108,5 +114,50 @@ describe('[niveau 4] #483 · 4 — la carte montre la somme du solde initial', (
     expect(champ.value).toBe('450,00');
     expect(champ.readOnly).toBe(true);
     expect(t(carte())).toMatch(/se modifie par le formulaire de la tirelire/);
+  });
+});
+
+describe('[niveau 2] #483 · 5 — à sa validation, l’assistant pose « Déjà de côté » sur le compte par défaut du placement qu’il a préparé', () => {
+  it('placée sur le Livret A, la tirelire a son solde initial sur lui ; « Peu importe », sur le compte principal', async () => {
+    await ouvrirLApplication();
+    await arriverAuxComptes();
+    await etape('Pas tous les mois');
+    const deja = (nom: string) => tous('main .card.tirelire').find((x) => (x.querySelector('.ligne-tirelire input.nom') as HTMLInputElement | null)?.value === nom)?.querySelector('.deja input') as HTMLInputElement;
+    await saisir(deja('Vacances'), '500,00');
+    await saisir(deja('Taxe foncière'), '900,00');
+    await etape('Résumé');
+    const placer = async (nom: string, compte: string) => {
+      const sel = tous('main .card').find((c) => t(c.querySelector('.label strong')) === nom && c.querySelector('select'))?.querySelector('select') as HTMLSelectElement;
+      const option = [...sel.options].find((o) => t(o) === compte);
+      expect(option, `pas de placement « ${compte} » pour ${nom}`).toBeTruthy();
+      await saisir(sel, option!.value);
+    };
+    await placer('Vacances', 'Peu importe');
+    // Taxe foncière part du Livret A, passe par « Peu importe » et y revient : le montant suit chaque fois.
+    await placer('Taxe foncière', 'Peu importe');
+    await placer('Taxe foncière', 'Livret A');
+    expect(await cliquer('Valider mon budget')).toBe(true);
+    const p = projet();
+    const livretA = alive(p.accounts).find((a) => a.name === 'Livret A')!.id;
+    const ouverture = (nom: string) => alive(p.tirelires).find((e) => e.name === nom)!.openingBalances;
+    expect(ouverture('Vacances')).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: euros(500) }]);
+    expect(ouverture('Taxe foncière')).toEqual([{ accountId: livretA, amount: euros(900) }]);
+  });
+});
+
+describe('[niveau 3] #483 · 7 — la différence de l’assistant dit le solde de départ en euros, avec le nom de chaque compte', () => {
+  it('et non un texte brut', async () => {
+    const SQL = await initSqlJs();
+    const L = 'livret';
+    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'test' });
+    s.upsert('accounts', { id: L, name: 'Livret A', kind: 'epargne', openingBalance: 0, openingDate: '2026-09-01' });
+    s.upsert('tirelires', { id: 't', name: 'Vacances', placement: [], openingBalances: [{ accountId: L, amount: 40000 }], openingDate: '2026-09-01' });
+    const avant = s.load();
+    const b = nouveauBrouillon(avant);
+    ecrire(b, 'tirelires', { ...avant.tirelires.find((x) => x.id === 't')!, openingBalances: [{ accountId: L, amount: 40000 }, { accountId: MAIN_ACCOUNT_ID, amount: 5000 }] });
+    const { difference } = preparerValidation(avant, b);
+    const nommer = (l: Ledger) => (_prop: string, id: string) => l.accounts.find((a) => a.id === id)?.name;
+    const detail = direDifference(difference, [], nommer(avant)).parties.find((x) => x.nom === 'Tirelires')!.modifications[0]!.detail!.replace(/\s/g, ' ');
+    expect(detail).toMatch(/solde de départ : 400,00 € sur Livret A → 400,00 € sur Livret A, 50,00 € sur Compte principal/);
   });
 });

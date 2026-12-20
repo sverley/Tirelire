@@ -41,20 +41,6 @@ describe('[niveau 4] #483 · 7 — le solde initial dit en euros avec le nom de 
     expect(commeSoldeInitial(12)).toBeUndefined();
     expect(commeSoldeInitial('pas du json')).toBeUndefined();
   });
-
-  it('la différence de l’assistant sur une tirelire dit le solde de départ avec le nom de ses comptes, et non un texte brut', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'test' });
-    s.upsert('accounts', { id: L, name: 'Livret A', kind: 'epargne', openingBalance: 0, openingDate: '2026-09-01' });
-    s.upsert('tirelires', { id: 't', name: 'Vacances', placement: [], openingBalances: [{ accountId: L, amount: 40000 }], openingDate: '2026-09-01' });
-    const projet = s.load();
-    const b = nouveauBrouillon(projet);
-    ecrire(b, 'tirelires', { ...projet.tirelires.find((x) => x.id === 't')!, openingBalances: [{ accountId: L, amount: 40000 }, { accountId: MAIN_ACCOUNT_ID, amount: 5000 }] });
-    const { difference } = preparerValidation(projet, b);
-    const nommer = (l: Ledger) => (_prop: string, id: string) => l.accounts.find((a) => a.id === id)?.name;
-    const dite = direDifference(difference, [], nommer(projet));
-    const detail = dite.parties.find((p) => p.nom === 'Tirelires')!.modifications[0]!.detail!.replace(/\s/g, ' ');
-    expect(detail).toMatch(/solde de départ : 400,00 € sur Livret A → 400,00 € sur Livret A, 50,00 € sur Compte principal/);
-  });
 });
 
 describe('[niveau 4] #483 · 5 — le montant « Déjà de côté » suit le placement que l’assistant prépare', () => {

@@ -1,6 +1,9 @@
 /**
- * #483 — le solde initial d'une tirelire se saisit par compte. Tests du codeur, tous de niveau 4 :
- * l'auditeur choisit le harnais parmi eux. Données inventées (D84).
+ * Harnais d'audit de #483 — le solde initial d'une tirelire se saisit par compte (cœur).
+ * Niveaux : 1 pour les points 1 et 2 (I2 : chaque montant une composante sur son compte, compté dans
+ * le non affecté) et pour le refus de la version précédente du budget JSON (C8) ; 0 pour le dépôt qui
+ * écrit et relit le solde initial (une perte serait irréparable) ; 2 pour le reste (règles de D19,
+ * D38, D40). Écrit par le codeur, retenu et classé par l'auditeur. Données inventées (D84).
  */
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
@@ -62,7 +65,7 @@ function lire(l: Ledger) {
   };
 }
 
-describe('[niveau 4] #483 · 1 et 2 — un solde initial par compte, chaque montant une composante sur son compte', () => {
+describe('[niveau 1] #483 · 1 et 2 — un solde initial par compte, chaque montant une composante sur son compte', () => {
   it('400 € sur le livret et 50 € sur le compte principal : solde 450 €, composantes 400 et 50, non affecté 600 et 9 950', () => {
     const r = lire(cas([{ accountId: L, amount: euros(400) }, { accountId: P, amount: euros(50) }]));
     expect(r.solde).toBe(euros(450));
@@ -88,7 +91,7 @@ describe('[niveau 4] #483 · 1 et 2 — un solde initial par compte, chaque mont
   });
 });
 
-describe('[niveau 4] #483 — le compte par défaut, et la saisie d’un seul montant', () => {
+describe('[niveau 2] #483 — le compte par défaut, et la saisie d’un seul montant', () => {
   it('le seul compte du placement ; le compte principal sinon', () => {
     expect(defaultOpeningAccount([{ accountId: L, share: { kind: 'variable' } }], P)).toBe(L);
     expect(defaultOpeningAccount([], P)).toBe(P);
@@ -111,7 +114,7 @@ describe('[niveau 4] #483 — le compte par défaut, et la saisie d’un seul mo
   });
 });
 
-describe('[niveau 4] #483 · 5 — l’exemple embarqué et les propositions', () => {
+describe('[niveau 2] #483 · 5 — l’exemple embarqué et les propositions', () => {
   it('chaque tirelire de l’exemple porte son solde initial sur le compte par défaut de son placement', () => {
     const l = exampleLedger();
     for (const t of l.tirelires) for (const o of t.openingBalances) expect(o.accountId, t.name).toBe(defaultOpeningAccount(t.placement, P));
@@ -127,7 +130,7 @@ describe('[niveau 4] #483 · 5 — l’exemple embarqué et les propositions', (
   });
 });
 
-describe('[niveau 4] #483 · 6 — le format', () => {
+describe('[niveau 2] #483 · 6 — le format', () => {
   const t = TABLES['tirelires']!;
   const ligne = (opening: string) => ({ name: 'T', placement: '[]', opening_balances: opening, opening_date: '2026-01-01' });
 
@@ -139,7 +142,7 @@ describe('[niveau 4] #483 · 6 — le format', () => {
     expect(rowProblem(t, 't', { ...ligne('[]'), opening_balances: 100 })).toBeDefined();
   });
 
-  it('le dépôt écrit et relit le solde initial par compte tel quel', async () => {
+  it('[niveau 0] le dépôt écrit et relit le solde initial par compte tel quel', async () => {
     const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'test' });
     s.upsert('accounts', { id: L, name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01' });
     const opening = [{ accountId: L, amount: euros(400) }, { accountId: P, amount: euros(50) }];
@@ -171,7 +174,7 @@ describe('[niveau 4] #483 · 6 — le format', () => {
     }
   });
 
-  it('un budget JSON de la version précédente est refusé en le disant', () => {
+  it('[niveau 1] un budget JSON de la version précédente est refusé en le disant', () => {
     const lu = lireBudgetJson(budget([], BUDGET_JSON_VERSION - 1));
     expect(lu.ok).toBe(false);
     if (!lu.ok) expect(lu.message).toMatch(/version/);
