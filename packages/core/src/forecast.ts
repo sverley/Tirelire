@@ -24,10 +24,11 @@
  */
 import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire } from './model.js';
 import { alive } from './model.js';
-import { accountBalance, indexLedger, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
+import { accountBalance, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
 import { flowOccurrencesThatCount, occurrenceProposals, tracksOperations } from './matching.js';
 import { actionAllocation } from './automations.js';
+import { markAsRead, operationsAsRead } from './retours-virement.js';
 
 /** D'où vient un mouvement du solde prévu. */
 export type ForecastOrigin = 'flux' | 'dotation' | 'liberation' | 'saisie' | 'releve' | 'ouverture';
@@ -156,7 +157,8 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     }
   }
 
-  return { ledger: { ...ledger, operations: [...ledger.operations, ...operations], subOperations: [...ledger.subOperations, ...subOperations] } };
+  // Un retour proposé se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
+  return { ledger: { ...ledger, operations: markAsRead([...operationsAsRead(ledger), ...operations]), subOperations: [...ledger.subOperations, ...subOperations] } };
 }
 
 function plannedOperation(flow: PlannedFlow, date: ISODate): Operation {
@@ -207,8 +209,10 @@ export function computeForecast(
     if (a.activeFrom && a.activeFrom > end) continue;
     const movements: ForecastMovement[] = [];
     for (const op of idx.operationsById.values()) {
-      if (op.accountId !== a.id || op.date < a.openingDate || !compte(op)) continue;
-      movements.push(movementOf(op));
+      if (op.date < a.openingDate || !compte(op)) continue;
+      // Un virement d'un autre compte sans opération de ce côté-ci y compte l'opposé de son montant (D88).
+      if (op.accountId === a.id) movements.push(movementOf(op));
+      else if (transferEffectOn(op, a.id) !== 0) movements.push(movementOf(op, transferEffectOn(op, a.id)));
     }
     const total = accountBalance(a, prevu, end);
     const hosted: ForecastAccount['hosted'] = [];
