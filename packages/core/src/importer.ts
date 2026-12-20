@@ -98,6 +98,11 @@ export function guessColumns(headers: string[]): Partial<ImportColumns> {
       }
     }
   }
+  // « Notes » (ou « Note », « Mémo ») d'un export qui porte déjà un libellé court : le libellé complet, proposé.
+  if (!out.fullLabel && out.label) {
+    const notes = headers.find((h) => !used.has(h) && /^(notes?|m[eé]mo)$/i.test(h.trim()));
+    if (notes !== undefined) out.fullLabel = notes;
+  }
   return out;
 }
 
