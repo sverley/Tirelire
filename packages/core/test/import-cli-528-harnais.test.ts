@@ -1,7 +1,18 @@
 /**
- * Tests du codeur de #528 : importer un relevé par la ligne de commande, comme l'écran Import le fait,
- * par les fonctions du cœur que l'écran appelle (principe 13, D89). Relevés inventés, composés ici
- * (D84) ; l'exemple de l'application, et un fichier fabriqué qui y ajoute des opérations inventées.
+ * Harnais d'audit de #528 : importer un relevé par la ligne de commande, comme l'écran Import le fait,
+ * par les fonctions du cœur que l'écran appelle (principe 13, D89).
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. De niveau 1, comme dans les
+ * harnais de #464 et #527 (principe 13, D89) : la lecture, le profil, les comptes et les doublons
+ * (points 1 à 3), dont chaque valeur vient de la fonction du cœur que l'écran appelle (point 6) ;
+ * l'import et les profils (points 4 et 5), qui écrivent par la commande les mêmes lignes que les
+ * fonctions du cœur que l'écran appelle (point 6) ; l'écran qui prend du cœur et la couverture
+ * (points 8 et 9). De niveau 0, comme la convergence et « rien ne sort » au harnais de #526 : le
+ * même relevé importé des deux côtés n'existe qu'une fois après l'échange des paquets (point 7) ;
+ * rien ne sort, et aucune copie du relevé (point 10). Relevés inventés, composés ici (D84) ;
+ * l'exemple de l'application, et un fichier fabriqué qui y ajoute des opérations inventées. Ce que
+ * la proposition et la validation garantissent de toute commande qui écrit est au harnais de #526,
+ * qui joue chaque commande de la table qui écrit (points 1 à 4 et 13 de #526).
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -14,8 +25,10 @@ import * as coeur from '../src/index.js';
 import {
   LEDGER_KEYS,
   LedgerStore,
+  apercuImport,
   comptesOfx,
   ecrireImport,
+  enTetes,
   ecritureImport,
   exampleLedger,
   exportBundleFor,
@@ -26,6 +39,8 @@ import {
   relireReleve,
   withIdSource,
   type BilanImport,
+  type ImportPreparation,
+  type ImportProfile,
   type Operation,
   type StateBundle,
 } from '../src/index.js';
@@ -87,6 +102,13 @@ function excel(): Uint8Array {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['autre'], ['feuille']]), 'Autre');
   return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
 }
+/** Ajouté par l'auditeur : le même classeur, au format Excel ancien (`.xls`). */
+function excelAncien(): Uint8Array {
+  const wb = XLSX.read(excel(), { type: 'array' });
+  return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'biff8' }) as ArrayBuffer);
+}
+/** Ajouté par l'auditeur : un CSV en Latin-1, dont l'encodage se reconnaît seul. */
+const latin1 = () => new Uint8Array(Buffer.from('Date;Libellé;Montant\n05/11/2026;CAFÉ CRÈME;-3,50\n06/11/2026;PÂTISSERIE;-4,20\n', 'latin1'));
 function ofx(devise?: string, lignes = LIGNES): string {
   const l = ['OFXHEADER:100', 'DATA:OFXSGML', 'VERSION:102', '', '<OFX>', '<BANKMSGSRSV1>'];
   const releve = (acct: string, cur: string | undefined, ops: typeof LIGNES) => {
@@ -126,11 +148,14 @@ const RELEVES = {
   'releve.ofx': { contenu: () => ofx(), demande: ['--comptes', JSON.stringify({ [LIVRET]: 'acc-livret' })], choix: { comptes: { [LIVRET]: 'acc-livret' } as Record<string, string> } },
 } as const;
 
+/** Ajouté par l'auditeur : ce que l'écran montre avant d'importer, tel que le cœur le calcule. */
+type Vu = { prep?: ImportPreparation; apercu?: ReturnType<typeof apercuImport>; profile?: ImportProfile; headers?: string[]; ecriture?: ReturnType<typeof ecritureImport> };
+
 /**
  * L'import par les fonctions du cœur que l'écran Import appelle, dans l'ordre où il les appelle, avec
  * les choix donnés ; les doublons, comme l'écran les coche.
  */
-async function parLeCoeur(store: LedgerStore, octets: Uint8Array, nom: string, choix: { comptes?: Record<string, string>; cible?: string }, ids?: () => string): Promise<BilanImport> {
+async function parLeCoeur(store: LedgerStore, octets: Uint8Array, nom: string, choix: { comptes?: Record<string, string>; cible?: string }, ids?: () => string, vu: Vu = {}): Promise<BilanImport> {
   const releve = await lireReleve(octets, nom);
   return ids ? withIdSource(ids, () => suite(releve)) : suite(releve);
   function suite(releve: Awaited<ReturnType<typeof lireReleve>>): BilanImport {
@@ -141,21 +166,24 @@ async function parLeCoeur(store: LedgerStore, octets: Uint8Array, nom: string, c
     const comptes = { ...c.comptes, ...choix.comptes };
     const p = preparerReleve(ledger, { ofx: releve.lecture, comptes });
     if (!p.ok) throw new Error(p.message);
-    return ecrireImport(store, ecritureImport(ledger, { prep: p.prep, decisions: p.decisions, comptes, remember: c.remember }));
+    Object.assign(vu, { prep: p.prep, apercu: apercuImport(p.prep, p.decisions), ecriture: ecritureImport(ledger, { prep: p.prep, decisions: p.decisions, comptes, remember: c.remember }) });
+    return ecrireImport(store, vu.ecriture!);
   }
   const pris = profilDuReleve(ledger, releve.rows, nom, nouvelId());
   const r = relireReleve(ledger, releve.rows, pris.profile);
   const profile = { ...r.profile, accountMap: { ...r.profile.accountMap, ...choix.comptes }, ...(choix.cible ? { accountId: choix.cible } : {}) };
   const p = preparerReleve(ledger, { parsed: r.parsed, profile });
   if (!p.ok) throw new Error(p.message);
-  return ecrireImport(store, ecritureImport(ledger, { prep: p.prep, decisions: p.decisions, profile, comptes: profile.accountMap, remember: r.remember }));
+  Object.assign(vu, { prep: p.prep, apercu: apercuImport(p.prep, p.decisions), profile, headers: enTetes(releve.rows, profile), ecriture: ecritureImport(ledger, { prep: p.prep, decisions: p.decisions, profile, comptes: profile.accountMap, remember: r.remember }) });
+  return ecrireImport(store, vu.ecriture!);
   }
 }
 
-describe('[niveau 4] #528 · 1. les formats, comme l’écran les lit', () => {
+describe('[niveau 1] #528 · 1. les formats, comme l’écran les lit', () => {
   it('CSV, TSV, Excel (première feuille), OFX reconnu à son contenu : les opérations lisibles, leur nombre, chaque ligne illisible', async () => {
-    const { dossier } = poser(BASE, { 'multi.csv': csvMulti(), 'r.tsv': tsv(), 'r.txt': tsv(), 'r.xlsx': excel(), 'r.ofx': ofx(), 'ofx-deguise.csv': ofx() });
-    for (const [nom, format, n] of [['multi.csv', 'delimited', 7], ['r.tsv', 'delimited', 6], ['r.txt', 'delimited', 6], ['r.xlsx', 'excel', 6], ['r.ofx', 'ofx', 7], ['ofx-deguise.csv', 'ofx', 7]] as const) {
+    // Ajoutés par l'auditeur : `.xls`, `.qfx`, un CSV en Latin-1.
+    const { dossier } = poser(BASE, { 'multi.csv': csvMulti(), 'r.tsv': tsv(), 'r.txt': tsv(), 'r.xlsx': excel(), 'r.xls': excelAncien(), 'r.ofx': ofx(), 'r.qfx': ofx(), 'ofx-deguise.csv': ofx(), 'latin1.csv': latin1() });
+    for (const [nom, format, n] of [['multi.csv', 'delimited', 7], ['r.tsv', 'delimited', 6], ['r.txt', 'delimited', 6], ['r.xlsx', 'excel', 6], ['r.xls', 'excel', 6], ['r.ofx', 'ofx', 7], ['r.qfx', 'ofx', 7], ['ofx-deguise.csv', 'ofx', 7], ['latin1.csv', 'delimited', 2]] as const) {
       const r = await jouer(['importer', 'budget.sqlite', '--releve', nom, ...(format === 'ofx' ? [] : ['--compte-cible', 'acc-principal'])], dossier);
       expect(r.code, `${nom} : ${r.erreur}`).toBe(0);
       const d = r.json();
@@ -163,6 +191,8 @@ describe('[niveau 4] #528 · 1. les formats, comme l’écran les lit', () => {
       expect(d['readable'], nom).toBe(n);
       expect(d['rows'], nom).toHaveLength(n);
     }
+    const l1 = (await jouer(['importer', 'budget.sqlite', '--releve', 'latin1.csv', '--compte-cible', 'acc-principal'], dossier)).json();
+    expect(l1['rows'].map((r: any) => r.label)).toEqual(['CAFÉ CRÈME', 'PÂTISSERIE']);
     const m = (await jouer(['importer', 'budget.sqlite', '--releve', 'multi.csv'], dossier)).json();
     expect(m['unreadable']).toEqual([{ line: 9, message: 'Date illisible : « 32/11/2026 »' }]);
   });
@@ -182,7 +212,7 @@ describe('[niveau 4] #528 · 1. les formats, comme l’écran les lit', () => {
   });
 });
 
-describe('[niveau 4] #528 · 2. le profil et les comptes', () => {
+describe('[niveau 1] #528 · 2. le profil et les comptes', () => {
   it('un profil nouveau, deviné, nommé du fichier ; chaque champ se corrige ; une colonne absente de l’en-tête : code 2', async () => {
     const { dossier } = poser(BASE, { 'Export banque.csv': csvMulti() });
     const d = (await jouer(['importer', 'budget.sqlite', '--releve', 'Export banque.csv'], dossier)).json();
@@ -194,6 +224,23 @@ describe('[niveau 4] #528 · 2. le profil et les comptes', () => {
     expect(corrige.json()['profile']['columns']['account']).toBeUndefined();
     const absente = await jouer(['importer', 'budget.sqlite', '--releve', 'Export banque.csv', '--profil', JSON.stringify({ columns: { valueDate: 'Date valeur' } })], dossier);
     expect([absente.code, absente.erreur]).toEqual([2, expect.stringContaining('« Date valeur »')]);
+  });
+
+  it('ajouté par l’auditeur : la ligne d’en-tête, le format de date et « Le débit est écrit en positif » se corrigent, et la lecture les suit', async () => {
+    const { dossier } = poser(BASE, { 'r.tsv': tsv(), 'r.csv': csvMulti() });
+    const base = ['importer', 'budget.sqlite', '--releve', 'r.tsv', '--compte-cible', 'acc-principal'];
+    const d = (await jouer(base, dossier)).json();
+    expect(d['profile']).toMatchObject({ headerRow: 0, dateFormat: 'DMY', debitPositive: true });
+    const pret = (x: any) => x['rows'].find((r: any) => r.label === 'ECHEANCE PRET 11')?.amount;
+    expect(pret(d)).toBe(-95000);
+    const mdy = (await jouer([...base, '--profil', JSON.stringify({ dateFormat: 'MDY' })], dossier)).json();
+    expect(mdy['profile']['dateFormat']).toBe('MDY');
+    expect([mdy['readable'], mdy['unreadable'].length]).toEqual([4, 2]);
+    const credit = (await jouer([...base, '--profil', JSON.stringify({ debitPositive: false })], dossier)).json();
+    expect(credit['profile']['debitPositive']).toBe(false);
+    expect(pret(credit)).toBe(95000);
+    const decale = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--profil', JSON.stringify({ headerRow: 1 })], dossier);
+    expect([decale.code, decale.erreur]).toEqual([2, expect.stringContaining('n’est pas dans la ligne d’en-tête du relevé')]);
   });
 
   it('chaque valeur de la colonne compte : le compte au numéro mémorisé, ou ignorée ; la mémorisation offerte, cochée d’office ; la demande corrige', async () => {
@@ -211,6 +258,16 @@ describe('[niveau 4] #528 · 2. le profil et les comptes', () => {
     ]);
     const comptes = choisi['changes'].filter((c: any) => c.table === 'accounts');
     expect(comptes.map((c: any) => [c.id, c.columns.find((x: any) => x.column === 'account_number')?.after])).toEqual([['acc-livret', LIVRET]]);
+    // Ajouté par l'auditeur : le numéro mémorisé, la case ne s'offre plus pour ce compte ; elle reste offerte pour celui qui ne l'a pas,
+    // décochée comme l'écran la montre quand le profil enregistré porte déjà sa correspondance.
+    const args = ['importer', 'budget.sqlite', '--releve', 'r.csv', '--comptes', JSON.stringify({ [LIVRET]: 'acc-livret' }), '--memoriser', JSON.stringify({ [PRINCIPAL]: false })];
+    expect((await jouer([...args, '--valider', choisi['proposal']], dossier)).code).toBe(0);
+    writeFileSync(join(dossier, 'r2.csv'), csvMulti().replace(/\/11\/2026/g, '/12/2026'));
+    const suivant = (await jouer(['importer', 'budget.sqlite', '--releve', 'r2.csv'], dossier)).json();
+    expect(suivant['accounts']).toEqual([
+      { value: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: false },
+      { value: LIVRET, accountId: 'acc-livret', accountName: 'Livret A' },
+    ]);
     const inconnu = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--comptes', JSON.stringify({ [LIVRET]: 'acc-inconnu' })], dossier);
     expect([inconnu.code, inconnu.erreur]).toEqual([1, expect.stringContaining('acc-inconnu')]);
   });
@@ -230,7 +287,7 @@ describe('[niveau 4] #528 · 2. le profil et les comptes', () => {
   });
 });
 
-describe('[niveau 4] #528 · 3. les doublons', () => {
+describe('[niveau 1] #528 · 3. les doublons', () => {
   it('les quatre nombres, les valeurs ignorées, chaque doublon probable et s’il s’importe ; la demande décide ensuite', async () => {
     const { dossier } = poser(BASE, { 'r.csv': csvMulti() });
     const d = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier)).json();
@@ -257,7 +314,7 @@ describe('[niveau 4] #528 · 3. les doublons', () => {
   });
 });
 
-describe('[niveau 4] #528 · 4 et 6. importer : les mêmes lignes et le même bilan que par le cœur', () => {
+describe('[niveau 1] #528 · 4 et 6. importer : les mêmes lignes et le même bilan que par le cœur', () => {
   for (const [nom, cas] of Object.entries(RELEVES)) {
     it(nom, async () => {
       const octetsReleve = typeof cas.contenu() === 'string' ? new TextEncoder().encode(cas.contenu() as string) : (cas.contenu() as Uint8Array);
@@ -271,7 +328,22 @@ describe('[niveau 4] #528 · 4 et 6. importer : les mêmes lignes et le même bi
       expect(e.json()['report']).toEqual(proposition['report']);
       const [at, site] = (proposition['proposal'] as string).split('.');
       const store = await LedgerStore.create({ sqlJs: SQL, bytes: BASE, verifier: true, instance: { siteId: site! }, now: () => Number(at) });
-      const bilan = await parLeCoeur(store, octetsReleve, nom, cas.choix, generateurIds(Number(at), site!));
+      const vu: Vu = {};
+      const bilan = await parLeCoeur(store, octetsReleve, nom, cas.choix, generateurIds(Number(at), site!), vu);
+      // Ajouté par l'auditeur : chaque valeur de l'aperçu vient de la fonction du cœur que l'écran appelle pour la montrer (point 6).
+      const { new: nouvelles, exact, probable, unmapped } = vu.prep!.counts;
+      expect(proposition['preview']).toMatchObject({ new: nouvelles, exact, probable, unmapped, unmappedAccounts: vu.prep!.unmappedAccounts });
+      expect(proposition['preview']['probables'].map((d: any) => [d.line, d.resembles.operationId, d.similarityPct, d.import])).toEqual(
+        vu.apercu!.probables.map((d) => [d.candidate.row.line, d.resembles.id, d.similarityPct, d.import]),
+      );
+      expect(proposition['toImport']).toBe(vu.apercu!.operations.length);
+      // Ajouté par l'auditeur : l'enchaînement, du jour de la première opération importée au lendemain de la dernière (point 4).
+      const jours = vu.apercu!.operations.map((o) => o.date).sort();
+      expect([vu.ecriture!.from, vu.ecriture!.to]).toEqual([jours[0], coeur.addDays(jours.at(-1)!, 1)]);
+      if (vu.profile) {
+        const { id, accountMap: _m, encoding: _e, delimiter: _d, ...champs } = vu.profile;
+        expect(proposition['profile']).toMatchObject({ profileId: id, ...enJson(champs), headers: vu.headers });
+      }
       const parCoeur = await lignes(store.export());
       store.close();
       const parCommande = await lignes(new Uint8Array(readFileSync(chemin)));
@@ -306,7 +378,7 @@ describe('[niveau 4] #528 · 4 et 6. importer : les mêmes lignes et le même bi
   });
 });
 
-describe('[niveau 4] #528 · 5. les profils enregistrés', () => {
+describe('[niveau 1] #528 · 5. les profils enregistrés', () => {
   it('la lecture les liste ; « × » supprime celui que la demande nomme ; inconnu : code 1', async () => {
     const { dossier } = poser(BASE, { 'r.csv': csvMulti() });
     const p = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--comptes', JSON.stringify({ [LIVRET]: 'acc-livret' })], dossier)).json();
@@ -324,7 +396,7 @@ describe('[niveau 4] #528 · 5. les profils enregistrés', () => {
   });
 });
 
-describe('[niveau 4] #528 · 7. entre instances', () => {
+describe('[niveau 0] #528 · 7. entre instances', () => {
   it('l’application et la session importent le même relevé ; après l’échange des paquets, chaque opération n’existe qu’une fois, sous la même identité', async () => {
     // Un relevé dont l'enchaînement ne ventile rien : les parts qu'il crée naissent sous un UUID v7 propre à
     // chaque instance (D09), et deux instances qui ventilent la même opération en auraient deux parts
@@ -362,7 +434,7 @@ describe('[niveau 4] #528 · 7. entre instances', () => {
   });
 });
 
-describe('[niveau 4] #528 · 8 et 9. l’écran prend du cœur ; chaque fonction qu’il appelle est faite par une commande', () => {
+describe('[niveau 1] #528 · 8 et 9. l’écran prend du cœur ; chaque fonction qu’il appelle est faite par une commande', () => {
   const ECRAN = 'apps/web/src/views/Import.svelte';
   const appelees = (): string[] =>
     [...readFileSync(join(RACINE, ECRAN), 'utf8').matchAll(/import\s*\{([^}]*)\}\s*from\s*'@tirelire\/core'/g)]
@@ -388,7 +460,7 @@ describe('[niveau 4] #528 · 8 et 9. l’écran prend du cœur ; chaque fonction
   });
 });
 
-describe('[niveau 4] #528 · 10. rien ne sort (I7)', () => {
+describe('[niveau 0] #528 · 10. rien ne sort (I7)', () => {
   it('l’import, sa proposition et la lecture des profils, avec toute connexion hors de la machine refusée', () => {
     const { dossier } = poser(BASE, { 'r.csv': csvMulti() });
     const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
