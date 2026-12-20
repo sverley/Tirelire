@@ -598,13 +598,16 @@ describe('[niveau 1] #306 · 9. une saisie qu’une opération reprend ne se sup
     }
   });
 
-  it('la reprise défaite, la saisie se supprime et l’occurrence qu’elle corrigeait compte de nouveau', () => {
+  it('la reprise défaite, la saisie se supprime et l’occurrence qu’elle corrigeait redevient libre : l’opération du relevé se propose pour elle', () => {
     const { l: tenue, correction } = repris(euros(1800));
     expect(salaires(tenue), 'la reprise tenant, l’occurrence de septembre ne compte plus').toEqual(['2026-10-25']);
     const défaite = appliquer(tenue, undoResumption(tenue, 'relevé'));
     expect(removalBlockers(défaite, [correction.id]), 'la reprise défaite, plus rien ne bloque').toEqual([]);
     const supprimé = supprimée(défaite, correction.id);
-    expect(salaires(supprimé)).toEqual(['2026-09-25', '2026-10-25']);
+    // L'occurrence est « à confirmer » : elle ne compte pas au solde prévu, où l'opération du relevé compte déjà (#512, point 6).
+    expect(salaires(supprimé)).toEqual(['2026-10-25']);
+    // Sans l'opération du relevé, l'occurrence que la saisie corrigeait compte de nouveau.
+    expect(salaires(supprimée(supprimé, 'relevé'))).toEqual(['2026-09-25', '2026-10-25']);
     // L'opération du relevé ne reprend plus rien : l'occurrence que la saisie corrigeait lui est de nouveau proposée.
     expect(resumptionOf(supprimé, lire(supprimé, 'relevé'))).toBeUndefined();
     expect(proposeMatches(supprimé, '2026-09-01', '2026-09-30').filter((p) => p.operationId === 'relevé').map((p) => [p.flowId, p.expectedDate])).toEqual([['f-salaire', '2026-09-25']]);
