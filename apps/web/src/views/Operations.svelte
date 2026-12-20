@@ -48,6 +48,8 @@
     flowFromOperations,
     flowForTargets,
     readAlerts,
+    operationsToProcess,
+    PROCESS_ALERT_CODES,
     operationListOrder,
     acceptInternalTransfer,
     designateTransfer,
@@ -140,7 +142,9 @@
    * importés qui peuvent devenir un ordre permanent, chacun avec son compte d'accueil, le plan lu à la
    * date de lecture (#435, point 1 ; #434, D52). Rien ne s'écrit avant le geste (I10).
    */
-  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf }, ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'transferToOrder']));
+  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf }, PROCESS_ALERT_CODES));
+  /** La liste « Non traitées », filtre par défaut, composée au cœur (#435, point 2 ; #488, point 3 ; #464). */
+  const aTraiter = $derived(new Set(operationsToProcess(app.ledger, alertes).map((x) => x.operation.id)));
   /** Pour chaque opération, les paires de virement interne qu'elle peut former, chacune avec l'autre côté (#488, point 3). */
   const pairesProposees = $derived.by(() => {
     const m = new Map<string, Array<{ p: TransferPairProposalAlert; autre: TransferPairProposalAlert['debit'] }>>();
@@ -189,8 +193,8 @@
   const matching = $derived(
     alive(app.ledger.operations)
       .filter((o) => selects(selection, o))
-      // Une opération qui se propose comme ordre, ou comme côté d'un virement interne, est à traiter, quel que soit son état (#435, point 2 ; #488, point 3).
-      .filter((o) => restent.has(o.id) || (filter === 'all' ? true : filter === 'transfer' ? !!o.transferAccountId : o.state === filter || (filter === 'untreated' && (ordresProposes.has(o.id) || pairesProposees.has(o.id)))))
+      // « Non traitées » : la liste à traiter du cœur, où une opération qui se propose comme ordre, ou comme côté d'un virement interne, est quel que soit son état (#435, point 2 ; #488, point 3).
+      .filter((o) => restent.has(o.id) || (filter === 'all' ? true : filter === 'transfer' ? !!o.transferAccountId : filter === 'untreated' ? aTraiter.has(o.id) : o.state === filter))
       .filter((o) => !periodOnly || (o.date >= period.start && o.date <= period.end))
       .sort(operationListOrder),
   );

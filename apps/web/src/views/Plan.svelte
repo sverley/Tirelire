@@ -14,7 +14,7 @@
   import { avecVentilation } from '../lib/ventilationOrdre';
   import Manque from '../lib/Manque.svelte';
   import { supprimerOperations } from '../lib/suppression';
-  import { alive, computePlan, correctPlannedOperation, periodsAround, periodReadingDate, roundOrderUp, standingTransferFlow, proposedOrderAllocation, keepStandingOrder, resumeStandingOrderProposal, readAlerts, PLAN_WARNING_CODES, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine, type TransferToOrderAlert } from '@tirelire/core';
+  import { alive, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, remainingToTransfer, correctPlannedOperation, periodsAround, periodReadingDate, roundOrderUp, standingTransferFlow, proposedOrderAllocation, keepStandingOrder, resumeStandingOrderProposal, readAlerts, PLAN_WARNING_CODES, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine, type TransferToOrderAlert } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -39,7 +39,7 @@
    */
   let choisie = $state<Period | undefined>(undefined);
   const periode = $derived(
-    (choisie && periods.find((p) => p.key === choisie!.key)) ?? periods.find((p) => p.start <= app.asOf && p.end >= app.asOf) ?? periods[0]!,
+    (choisie && periods.find((p) => p.key === choisie!.key)) ?? budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay),
   );
   // Dans la période où l'on lit, on lit à la date de lecture ; ailleurs, au premier jour (D52).
   const periodeAsOf = $derived(periodReadingDate(periode, app.asOf));
@@ -62,11 +62,11 @@
 
   const virtualLines = $derived(plan.lines.filter((l) => l.virtual));
   const transferLines = $derived(plan.lines.filter((l) => !l.virtual));
-  const netOut = $derived(plan.transfers.reduce((s, t) => s + t.net, 0));
+  const netOut = $derived(principalNetOut(plan));
   const missing = $derived(alertes.filter((a) => a.code === 'missingFlow'));
   // Écarts qui n'impliquent pas le compte principal : ils ne sont dans aucun virement principal ↔ compte.
+  const otherGaps = $derived(gapsBetweenOtherAccounts(app.ledger, plan));
   const principalId = $derived(app.ledger.accounts.find((a) => a.kind === 'principal' && !a.deletedAt)?.id);
-  const otherGaps = $derived(plan.gaps.filter((g) => g.fromAccountId !== principalId && g.toAccountId !== principalId));
   /*
    * Enregistrer un ordre permanent, c'est écrire un **fait** (D57, D60) : le montant que la banque
    * exécute vraiment. L'application ne peut ni le connaître ni le changer là-bas, d'où la saisie —
@@ -95,10 +95,9 @@
 
   /** Ce qu'il reste à virer pour cette tirelire dans la période, la dotation étant déjà affichée. */
   function aVirer(t: PlanTransfer, tirelireId: string): string {
-    const o = t.orders.find((x) => x.tirelireId === tirelireId);
-    if (!o) return 'rien à virer ce mois-ci';
-    const reste = o.standing + o.exceptional;
-    return `à virer : ${money(reste)}${o.status === 'watch' ? ' · petit écart, à surveiller' : ''}`;
+    const reste = remainingToTransfer(t, tirelireId);
+    if (!reste) return 'rien à virer ce mois-ci';
+    return `à virer : ${money(reste.amount)}${reste.status === 'watch' ? ' · petit écart, à surveiller' : ''}`;
   }
 
   /** L'ordre ouvert dans le panneau de correction : sur la proposition, ou l'ordre enregistré du compte. */
