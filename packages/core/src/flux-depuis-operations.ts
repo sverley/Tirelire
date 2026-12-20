@@ -4,8 +4,9 @@
  *
  * Un seul code pour ce qu'on désigne et pour ce qu'on repère (principe 13) : le flux d'une opération,
  * de plusieurs opérations désignées ensemble, ou d'une série que le repérage trouve de lui-même, se
- * fait par `buildProposal`. Le motif de libellé est celui d'un automatisme créé depuis l'opération
- * (`suggestPattern`, D24, D39) ; l'ordre permanent est celui que l'écran Plan décrit
+ * fait par `buildProposal`. Le motif de libellé d'une série est ce qui est commun à ses opérations
+ * (`commonLabelPattern`, #511) ; celui d'opérations qu'aucune série ne contient, celui d'un automatisme
+ * créé depuis l'opération (`suggestPattern`, D24, D39) ; l'ordre permanent est celui que l'écran Plan décrit
  * (`newStandingOrder`, #434) ; la sélection du flux se lit comme le rapprochement la lit
  * (`amountWithinTolerance`, `labelMatcher`) ; les occurrences se servent comme celles de la reprise
  * groupée (`serveNearest`, #445) ; la reprise est celle d'une occurrence confirmée (`applyMatch`).
@@ -22,6 +23,7 @@ import { amountWithinTolerance, applyMatch, emptyPatch, labelMatcher, readLabelP
 import { inferSelection, suggestPattern } from './automations.js';
 import { transferTarget } from './ordre-depuis-virement.js';
 import { serveNearest } from './reprise-occurrence.js';
+import { commonLabelPattern, isCardOperation, nameFromCommonPattern, readCounterpart } from './contrepartie.js';
 import { liveSubOperations } from './suboperations.js';
 
 // ---------------------------------------------------------------------------
@@ -132,6 +134,8 @@ function sourceOf(ledger: Ledger, op: Operation, principalId: Id | undefined): S
 interface Designation {
   ops: Operation[];
   pattern: string;
+  /** Le nom du flux, quand il ne se tire pas du motif comme pour une opération seule : celui d'une série (#511, point 5). */
+  name?: string;
   target?: Id;
   principalId?: Id;
 }
@@ -140,14 +144,8 @@ function principalOf(ledger: Ledger): Id | undefined {
   return alive(ledger.accounts).find((a) => a.kind === 'principal')?.id;
 }
 
-/**
- * Point 1, pour plusieurs opérations : chacune peut devenir un flux, toutes du même compte et du même
- * sens, toutes des virements vers un même compte d'accueil ou aucune, et un même motif les reconnaît
- * toutes (point 2) : celui que l'application propose pour un automatisme créé depuis chacune (D39),
- * quand c'est le même pour toutes — la notion de ressemblance d'une série (« Tranché ») —, sinon le
- * motif commun que propose une sélection de plusieurs opérations (`inferSelection`, D26).
- */
-function designationOf(ledger: Ledger, operationIds: Id[]): Designation | undefined {
+/** Point 1 : les opérations désignées, chacune pouvant devenir un flux, toutes du même compte et du même sens, toutes des virements vers un même compte d'accueil ou aucune ; dans l'ordre des dates. */
+function sourcesOf(ledger: Ledger, operationIds: Id[]): { ss: Source[]; principalId?: Id } | undefined {
   const ids = new Set(operationIds);
   if (ids.size === 0) return undefined;
   const ops = alive(ledger.operations).filter((o) => ids.has(o.id));
@@ -158,6 +156,17 @@ function designationOf(ledger: Ledger, operationIds: Id[]): Designation | undefi
   const ss = (sources as Source[]).sort((a, b) => byDate(a.op, b.op));
   const first = ss[0]!;
   if (ss.some((s) => s.op.accountId !== first.op.accountId || Math.sign(s.op.amount) !== Math.sign(first.op.amount) || s.target !== first.target)) return undefined;
+  return { ss, ...(principalId ? { principalId } : {}) };
+}
+
+/**
+ * Point 1, pour plusieurs opérations (`sourcesOf`) qu'aucune série ne contient toutes : un même motif
+ * les reconnaît toutes (point 2) : celui que l'application propose pour un automatisme créé depuis chacune (D39),
+ * quand c'est le même pour toutes — la notion de ressemblance d'une série (« Tranché ») —, sinon le
+ * motif commun que propose une sélection de plusieurs opérations (`inferSelection`, D26).
+ */
+function designationOf(ss: Source[], principalId: Id | undefined): Designation | undefined {
+  const first = ss[0]!;
   const pattern = ss.every((s) => s.pattern === first.pattern) ? first.pattern : readLabelPattern(inferSelection(ss.map((s) => s.op)).labelPattern);
   if (!pattern) return undefined;
   const reconnait = labelMatcher(pattern);
@@ -175,58 +184,96 @@ export function canBecomeFlow(ledger: Ledger, operationId: Id): boolean {
 // Les séries (point 3)
 // ---------------------------------------------------------------------------
 
-/** Une opération d'un groupe : celles de même compte, même sens et même motif, sans reprise. */
+/** Une opération d'un groupe : de même compte, même sens, même contrepartie et même motif de paiement, sans reprise (#511, point 2). */
 interface Member {
   op: Operation;
   /** Peut fonder une série : bancaire, non marquée ponctuelle, et, pour un virement interne, qui peut devenir un ordre. */
   founds: boolean;
   target?: Id;
+  /** Une opération par carte (#511, point 4). */
+  card: boolean;
 }
 
-/** Une série trouvée : ses opérations, dans l'ordre des dates, et son écart. */
+/** Un groupe : sa contrepartie, s'il en a une, et ses opérations, dans l'ordre des dates. */
+interface Group {
+  counterpart?: string;
+  members: Member[];
+}
+
+/** Une série trouvée : ses opérations, dans l'ordre des dates, son écart, et la contrepartie de son groupe. */
 interface FoundSeries {
   ops: Operation[];
   gap: SeriesGap;
-  pattern: string;
   target?: Id;
+  counterpart?: string;
 }
 
 /**
- * Les groupes où se cherchent les séries : les opérations vivantes, sans reprise, d'un montant non nul,
- * au libellé qui donne un motif, rangées par compte, sens et motif (point 2), chacune dans l'ordre des
- * dates. Seules les bancaires peuvent fonder une série ; une saisie de même compte, même sens et même
- * motif y est une « autre opération », qui la coupe (point 3). `only`, s'il est donné, limite la
- * lecture à un groupe.
+ * Les groupes où se cherchent les séries (#511, point 2) : les opérations vivantes, sans reprise, d'un
+ * montant non nul, rangées par compte, sens, contrepartie et motif de paiement (`readCounterpart`),
+ * chacune dans l'ordre des dates.
+ *
+ * - Le motif de paiement n'entre dans le groupe que s'il est stable : celui qu'une seule opération de
+ *   même compte, même sens et même contrepartie porte ne compte pas.
+ * - Une opération sans contrepartie lue rejoint le groupe de même compte, même sens et même motif de
+ *   paiement qui en a une, quand il n'y en a qu'un ; sinon elle reste dans le sien.
+ * - Une opération dont rien ne se lit n'entre dans aucun groupe : elle ne fonde aucune série.
+ *
+ * Seules les bancaires peuvent fonder une série ; une saisie du même groupe y est une « autre
+ * opération », qui la coupe (point 3). `only`, s'il est donné, limite la lecture à un compte et un sens.
  */
-function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { accountId: Id; sign: number; pattern: string }): Map<string, { pattern: string; members: Member[] }> {
-  const groups = new Map<string, { pattern: string; members: Member[] }>();
+function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { accountId: Id; sign: number }): Group[] {
+  const lus: { op: Operation; sign: number; counterpart?: string; payment?: string }[] = [];
   for (const op of alive(ledger.operations)) {
     if (resumesSomething(op) || op.amount === 0) continue;
     const sign = Math.sign(op.amount);
     if (only && (op.accountId !== only.accountId || sign !== only.sign)) continue;
-    const pattern = readLabelPattern(suggestPattern(op));
-    if (!pattern || (only && pattern !== only.pattern)) continue;
+    const r = readCounterpart(op);
+    if (!r.counterpart && !r.payment) continue;
+    lus.push({ op, sign, ...r });
+  }
+  // Le motif de paiement stable : porté par deux opérations au moins de même compte, même sens et même contrepartie.
+  const base = (l: (typeof lus)[number]) => `${l.op.accountId}|${l.sign}|${l.counterpart ?? ''}`;
+  const portes = new Map<string, number>();
+  for (const l of lus) if (l.payment) portes.set(`${base(l)}|${l.payment}`, (portes.get(`${base(l)}|${l.payment}`) ?? 0) + 1);
+  for (const l of lus) if (l.payment && portes.get(`${base(l)}|${l.payment}`)! < 2) delete l.payment;
+  // Les contreparties qui portent chaque motif de paiement stable, par compte et sens.
+  const contreparties = new Map<string, Set<string>>();
+  for (const l of lus) {
+    if (!l.counterpart || !l.payment) continue;
+    const k = `${l.op.accountId}|${l.sign}|${l.payment}`;
+    contreparties.set(k, (contreparties.get(k) ?? new Set()).add(l.counterpart));
+  }
+  const groups = new Map<string, Group>();
+  for (const l of lus) {
+    let counterpart = l.counterpart;
+    if (!counterpart && !l.payment) continue;
+    if (!counterpart) {
+      const seules = contreparties.get(`${l.op.accountId}|${l.sign}|${l.payment}`);
+      if (seules?.size === 1) counterpart = [...seules][0]!;
+    }
+    const key = JSON.stringify([l.op.accountId, l.sign, counterpart ?? null, l.payment ?? null]);
+    const g = groups.get(key) ?? { ...(counterpart ? { counterpart } : {}), members: [] };
+    const op = l.op;
     const target = op.transferAccountId && principalId ? transferTarget(ledger, op, principalId) : undefined;
-    const key = `${op.accountId}|${sign}|${pattern}`;
-    const g = groups.get(key) ?? { pattern, members: [] };
-    g.members.push({ op, founds: op.origin === 'imported' && !op.oneOff && (!op.transferAccountId || !!target), ...(target ? { target } : {}) });
+    g.members.push({ op, founds: op.origin === 'imported' && !op.oneOff && (!op.transferAccountId || !!target), ...(target ? { target } : {}), card: isCardOperation(op) });
     groups.set(key, g);
   }
   for (const g of groups.values()) g.members.sort((a, b) => byDate(a.op, b.op));
-  return groups;
+  return [...groups.values()];
 }
 
 /**
- * Point 3 : les séries d'un groupe. Une série est une suite d'au moins trois opérations — deux si
- * l'écart est d'un an — qui peuvent toutes fonder une série, vers un même compte d'accueil ou aucun, et
- * se suivent dans le groupe sans aucune autre entre la première et la dernière ; la plus ancienne fixe
- * les dates, et chacune des suivantes tombe à la date suivante de l'écart, à 1 jour près pour une
- * semaine, à 5 jours près sinon. Chaque opération fonde au plus une série : les séries se prennent de la
- * plus ancienne opération à la plus récente, la plus longue possible en partant de chacune. Les
- * tolérances des quatre écarts ne se recouvrent pas : la deuxième opération dit l'écart.
+ * Point 3 : les séries d'une suite d'opérations. Une série est une suite d'au moins trois opérations —
+ * deux si l'écart est d'un an — qui peuvent toutes fonder une série, vers un même compte d'accueil ou
+ * aucun, et se suivent dans la suite sans aucune autre entre la première et la dernière ; la plus
+ * ancienne fixe les dates, et chacune des suivantes tombe à la date suivante de l'écart, à 1 jour près
+ * pour une semaine, à 5 jours près sinon. Chaque opération fonde au plus une série : les séries se
+ * prennent de la plus ancienne opération à la plus récente, la plus longue possible en partant de
+ * chacune. Les tolérances des quatre écarts ne se recouvrent pas : la deuxième opération dit l'écart.
  */
-function seriesOfGroup(pattern: string, members: Member[]): FoundSeries[] {
-  const out: FoundSeries[] = [];
+function seriesOfRun(members: Member[]): { ops: Operation[]; gap: SeriesGap; target?: Id }[] {
+  const out: { ops: Operation[]; gap: SeriesGap; target?: Id }[] = [];
   let i = 0;
   while (i < members.length) {
     const start = members[i]!;
@@ -249,10 +296,68 @@ function seriesOfGroup(pattern: string, members: Member[]): FoundSeries[] {
       i++;
       continue;
     }
-    out.push({ ops: best.run, gap: best.gap, pattern, ...(start.target ? { target: start.target } : {}) });
+    out.push({ ops: best.run, gap: best.gap, ...(start.target ? { target: start.target } : {}) });
     i += best.run.length;
   }
   return out;
+}
+
+/** Les montants d'une suite d'opérations, chacun avec ses opérations, dans l'ordre où ils paraissent. */
+function byAmount(members: Member[]): Member[][] {
+  const out = new Map<Cents, Member[]>();
+  for (const m of members) out.set(m.op.amount, [...(out.get(m.op.amount) ?? []), m]);
+  return [...out.values()];
+}
+
+/**
+ * Les séries d'un groupe (#511, points 3 et 4).
+ *
+ * - Les opérations par carte ne fondent une série qu'avec des opérations par carte du même montant, au
+ *   centime : elles se cherchent des séries montant par montant, les autres montants ne les coupant
+ *   pas (point 4). Elles ne coupent pas, non plus, les séries des autres opérations du groupe.
+ * - Les autres : les opérations d'un même montant forment la série qu'elles formeraient seules quand
+ *   d'autres opérations du groupe tombent entre leur première et leur dernière, qui ne la coupent pas ;
+ *   les séries du reste se cherchent ensuite, sans les opérations déjà prises, qui n'y sont ni membres
+ *   ni intrus (point 3).
+ */
+function seriesOfGroup(g: Group): FoundSeries[] {
+  const found: { ops: Operation[]; gap: SeriesGap; target?: Id }[] = [];
+  const cartes = g.members.filter((m) => m.card);
+  for (const meme of byAmount(cartes)) found.push(...seriesOfRun(meme));
+  const autres = g.members.filter((m) => !m.card);
+  const prises = new Set<Id>();
+  for (const meme of byAmount(autres)) {
+    const montant = meme[0]!.op.amount;
+    for (const s of seriesOfRun(meme)) {
+      const de = s.ops[0]!.date;
+      const a = s.ops[s.ops.length - 1]!.date;
+      if (!autres.some((m) => m.op.amount !== montant && m.op.date >= de && m.op.date <= a)) continue;
+      found.push(s);
+      for (const o of s.ops) prises.add(o.id);
+    }
+  }
+  found.push(...seriesOfRun(autres.filter((m) => !prises.has(m.op.id))));
+  return found.map((s) => ({ ...s, ...(g.counterpart ? { counterpart: g.counterpart } : {}) }));
+}
+
+/** Toutes les séries des groupes `groups`, dans l'ordre de leur première opération. */
+function seriesOf(groups: Group[]): FoundSeries[] {
+  return groups.flatMap(seriesOfGroup).sort((a, b) => byDate(a.ops[0]!, b.ops[0]!));
+}
+
+/**
+ * #511, point 5 : le motif du flux d'une série, ce qui est commun à toutes ses opérations
+ * (`commonLabelPattern`), et son nom, fait des mots de ce motif — pourvu que la sélection du flux
+ * reconnaisse chacune d'elles (D12, D24). Sinon, le motif que propose un automatisme créé depuis
+ * chacune, quand c'est le même pour toutes (D39), ou le motif commun d'une sélection (D26), s'il les
+ * reconnaît toutes ; `undefined` si aucun ne les reconnaît.
+ */
+function seriesPattern(ops: Operation[]): { pattern: string; name?: string } | undefined {
+  const commun = commonLabelPattern(ops);
+  if (commun && ops.every(labelMatcher(commun))) return { pattern: commun, name: nameFromCommonPattern(commun) };
+  const propres = ops.map((o) => readLabelPattern(suggestPattern(o)));
+  const pattern = propres.every((p) => p && p === propres[0]) ? propres[0] : readLabelPattern(inferSelection(ops).labelPattern);
+  return pattern && ops.every(labelMatcher(pattern)) ? { pattern } : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -388,7 +493,7 @@ function buildProposal(ledger: Ledger, d: Designation, founders: Operation[], ga
     const allocation = ventilation();
     flow = {
       id,
-      name: nameFromPattern(d.pattern),
+      name: d.name ?? nameFromPattern(d.pattern),
       kind: amount > 0 ? 'income' : 'fixedCharge',
       amount,
       accountId: d.ops[0]!.accountId,
@@ -414,18 +519,22 @@ function buildProposal(ledger: Ledger, d: Designation, founders: Operation[], ga
  */
 export function flowFromOperations(ledger: Ledger, operationIds: Id[], today: ISODate, id: Id, amount?: Cents): FlowProposal | undefined {
   if (amount !== undefined && amount <= 0) return undefined;
-  const d = designationOf(ledger, operationIds);
+  const sources = sourcesOf(ledger, operationIds);
+  if (!sources) return undefined;
+  const { ss, principalId } = sources;
+  const first = ss[0]!.op;
+  // La série qui les contient toutes : seul le groupe de la première peut la porter (#511, point 5).
+  const groupe = seriesGroups(ledger, principalId, { accountId: first.accountId, sign: Math.sign(first.amount) }).find((g) => g.members.some((m) => m.op.id === first.id));
+  const serie = groupe && seriesOfGroup(groupe).find((s) => ss.every(({ op }) => s.ops.some((x) => x.id === op.id)));
+  const motif = serie && seriesPattern(serie.ops);
+  const d: Designation | undefined =
+    serie && motif
+      ? { ops: ss.map((s) => s.op), pattern: motif.pattern, ...(motif.name ? { name: motif.name } : {}), ...(ss[0]!.target ? { target: ss[0]!.target } : {}), ...(principalId ? { principalId } : {}) }
+      : designationOf(ss, principalId);
   if (!d) return undefined;
-  const first = d.ops[0]!;
-  const ownPattern = readLabelPattern(suggestPattern(first));
-  let serie: FoundSeries | undefined;
-  if (ownPattern === d.pattern) {
-    // Une série a le motif de chacune de ses opérations : seul ce groupe peut les contenir toutes.
-    const groups = seriesGroups(ledger, d.principalId, { accountId: first.accountId, sign: Math.sign(first.amount), pattern: d.pattern });
-    for (const g of groups.values()) serie ??= seriesOfGroup(g.pattern, g.members).find((s) => d.ops.every((o) => s.ops.some((x) => x.id === o.id)));
-  }
   let plan: Plan | undefined;
-  return buildProposal(ledger, d, serie?.ops ?? d.ops, serie?.gap, id, () => (plan ??= computePlan(ledger, today)), topLinesOf(ledger, new Set(d.ops.map((o) => o.id))), amount);
+  const fondee = serie && motif ? serie : undefined;
+  return buildProposal(ledger, d, fondee?.ops ?? d.ops, fondee?.gap, id, () => (plan ??= computePlan(ledger, today)), topLinesOf(ledger, new Set(d.ops.map((o) => o.id))), amount);
 }
 
 /** Pourquoi des cibles concernées ne donnent, ensemble, aucun flux (#457, point 3). */
@@ -481,6 +590,8 @@ export interface DetectedSeries {
   operations: Operation[];
   gap: SeriesGap;
   flow: PlannedFlow;
+  /** La contrepartie de la série (`readCounterpart`, #511) ; absente quand aucune de ses opérations n'en porte. */
+  counterpart?: string;
 }
 
 /**
@@ -496,16 +607,17 @@ export interface DetectedSeries {
  */
 export function detectSeries(ledger: Ledger, today: ISODate): DetectedSeries[] {
   const principalId = principalOf(ledger);
-  const series: FoundSeries[] = [];
-  for (const g of seriesGroups(ledger, principalId).values()) series.push(...seriesOfGroup(g.pattern, g.members));
-  series.sort((a, b) => byDate(a.ops[0]!, b.ops[0]!));
+  const series = seriesOf(seriesGroups(ledger, principalId)).flatMap((s) => {
+    const motif = seriesPattern(s.ops);
+    return motif ? [{ ...s, ...motif }] : [];
+  });
   let plan: Plan | undefined;
   const lu = () => (plan ??= computePlan(ledger, today));
   const lines = topLinesOf(ledger, new Set(series.flatMap((s) => s.ops.map((o) => o.id))));
   return series.map((s) => {
-    const d: Designation = { ops: s.ops, pattern: s.pattern, ...(s.target ? { target: s.target } : {}), ...(principalId ? { principalId } : {}) };
+    const d: Designation = { ops: s.ops, pattern: s.pattern, ...(s.name ? { name: s.name } : {}), ...(s.target ? { target: s.target } : {}), ...(principalId ? { principalId } : {}) };
     const { flow } = buildProposal(ledger, d, s.ops, s.gap, `serie-${s.ops[0]!.id}`, lu, lines);
-    return { operations: s.ops, gap: s.gap, flow: flow as PlannedFlow };
+    return { operations: s.ops, gap: s.gap, flow: flow as PlannedFlow, ...(s.counterpart ? { counterpart: s.counterpart } : {}) };
   });
 }
 

@@ -9,6 +9,8 @@
     alive,
     applyMatch,
     applyBulkOccurrence,
+    doublesRapprochements,
+    trancherDoubleRapprochement,
     bulkOccurrencePlan,
     bulkOfferedFlows,
     entryCandidates,
@@ -46,6 +48,8 @@
     flowFromOperations,
     flowForTargets,
     readAlerts,
+    operationsToProcess,
+    PROCESS_ALERT_CODES,
     operationListOrder,
     acceptInternalTransfer,
     designateTransfer,
@@ -90,6 +94,19 @@
   let bulkOneOff = $state<'' | 'yes' | 'no'>('');
   let automationName = $state('');
   let saved = $state('');
+  /** Les gestes de rapprochement refusés par le cœur, avec leur raison (#481, point 1) : ce qui est déjà rapproché ne l'est pas deux fois. */
+  let refus = $state<string[]>([]);
+  /** Applique un geste de rapprochement : ce que le cœur refuse ne change rien, et sa raison s'affiche (#481). */
+  function appliquer(patch: Patch) {
+    refus = (patch.refus ?? []).map((r) => r.message);
+    app.applyPatch(patch);
+  }
+  /** Les doubles rapprochements du fichier, tant qu'ils durent (#481, point 3) : l'utilisateur tranche. */
+  const doubles = $derived(doublesRapprochements(app.ledger));
+  function trancher(operationId: string) {
+    garderALEcran(operationId);
+    app.applyPatch(trancherDoubleRapprochement(app.ledger, operationId));
+  }
   /** Le flux dont les cibles reprendraient une occurrence (#445, point 6) ; vide : l'action habituelle. */
   let bulkFlow = $state('');
   /**
@@ -125,7 +142,9 @@
    * importés qui peuvent devenir un ordre permanent, chacun avec son compte d'accueil, le plan lu à la
    * date de lecture (#435, point 1 ; #434, D52). Rien ne s'écrit avant le geste (I10).
    */
-  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf }, ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'transferToOrder']));
+  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf }, PROCESS_ALERT_CODES));
+  /** La liste « Non traitées », filtre par défaut, composée au cœur (#435, point 2 ; #488, point 3 ; #464). */
+  const aTraiter = $derived(new Set(operationsToProcess(app.ledger, alertes).map((x) => x.operation.id)));
   /** Pour chaque opération, les paires de virement interne qu'elle peut former, chacune avec l'autre côté (#488, point 3). */
   const pairesProposees = $derived.by(() => {
     const m = new Map<string, Array<{ p: TransferPairProposalAlert; autre: TransferPairProposalAlert['debit'] }>>();
@@ -174,8 +193,8 @@
   const matching = $derived(
     alive(app.ledger.operations)
       .filter((o) => selects(selection, o))
-      // Une opération qui se propose comme ordre, ou comme côté d'un virement interne, est à traiter, quel que soit son état (#435, point 2 ; #488, point 3).
-      .filter((o) => restent.has(o.id) || (filter === 'all' ? true : filter === 'transfer' ? !!o.transferAccountId : o.state === filter || (filter === 'untreated' && (ordresProposes.has(o.id) || pairesProposees.has(o.id)))))
+      // « Non traitées » : la liste à traiter du cœur, où une opération qui se propose comme ordre, ou comme côté d'un virement interne, est quel que soit son état (#435, point 2 ; #488, point 3).
+      .filter((o) => restent.has(o.id) || (filter === 'all' ? true : filter === 'transfer' ? !!o.transferAccountId : filter === 'untreated' ? aTraiter.has(o.id) : o.state === filter))
       .filter((o) => !periodOnly || (o.date >= period.start && o.date <= period.end))
       .sort(operationListOrder),
   );
@@ -517,10 +536,10 @@
     const n = bulkReprises.filter((r) => r.occurrence).length;
     const nom = flowName(bulkFlowChoisi);
     if (n > 20 && !confirm(`Reprendre ${n} occurrences de « ${nom} » ?`)) return;
-    const patch = applyBulkOccurrence(app.ledger, targets, bulkFlowChoisi);
+    const patch = applyBulkOccurrence(app.ledger, targets, bulkFlowChoisi, bulkReprises);
     restent = new Set([...restent, ...patch.operations.map((o) => o.id)]);
-    app.applyPatch(patch);
-    saved = `${n} opération(s) reprennent une occurrence de « ${nom} ».`;
+    appliquer(patch);
+    saved = `${n - (patch.refus?.length ?? 0)} opération(s) reprennent une occurrence de « ${nom} ».`;
     bulkFlow = '';
     clearSelection();
   }
@@ -575,7 +594,7 @@
   }
 
   function acceptMatch(p: MatchProposal) {
-    app.applyPatch(applyMatch(app.ledger, p));
+    appliquer(applyMatch(app.ledger, p));
     editingId = undefined;
   }
 
@@ -600,7 +619,7 @@
    */
   function reprendreOccurrence(op: Operation, flowId: string, date: string) {
     garderALEcran(op.id);
-    app.applyPatch(resumeOccurrence(app.ledger, op.id, flowId, date));
+    appliquer(resumeOccurrence(app.ledger, op.id, flowId, date));
     repriseLigne = undefined;
     editingId = undefined;
   }
@@ -622,7 +641,7 @@
 
   /** L'opération bancaire reprend la saisie qui annonçait le même mouvement : l'utilisateur valide (D88, principe 4.4). */
   function acceptEntry(op: Operation, entry: Operation) {
-    app.applyPatch(resumeEntry(app.ledger, op.id, entry.id));
+    appliquer(resumeEntry(app.ledger, op.id, entry.id));
     editingId = undefined;
   }
 
@@ -693,6 +712,8 @@
     for (const o of r.patch.operations) garderALEcran(o.id);
     app.store.upsert('plannedFlows', r.flow);
     app.applyPatch(r.patch);
+    // Sans reprise, le patch est vide et applyPatch ne relit rien : le flux enregistré se relit ici, comme au redémarrage.
+    app.reload();
     const n = r.patch.operations.length;
     saved = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération(s).`;
     panneauFlux = undefined;
@@ -780,6 +801,31 @@
 {/if}
 
 {#if saved}<div class="card ok"><div class="sub">{saved}</div></div>{/if}
+
+{#if refus.length}
+  <div class="card refus-rapprochement" data-refus-rapprochement>
+    {#each refus as message}<div class="err">{message}</div>{/each}
+  </div>
+{/if}
+
+{#if doubles.length}
+  <!-- Un double rapprochement (#481, point 3) : deux opérations rapprochent la même occurrence ou la même saisie, chacune de bon droit (I8). Rien n'est défait sans l'utilisateur (I10) : il choisit celle qui garde le rapprochement. -->
+  <div class="card double-rapprochement" data-double-rapprochement>
+    <h3 style="margin-top:0">Rapprochement en double</h3>
+    {#each doubles as d (d.occurrence ? `${d.occurrence.flowId}|${d.occurrence.date}` : d.entry!.id)}
+      <p class="sub" style="margin-top:0">
+        {#if d.occurrence}L’occurrence « {d.occurrence.flow?.name ?? '?'} » du {shortDate(d.occurrence.date)} est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.
+        {:else}La saisie « {d.entry!.label} » du {shortDate(d.entry!.date)}, {money(d.entry!.amount)}, est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.{/if}
+      </p>
+      {#each d.operations as o (o.id)}
+        <div class="row" style="align-items:center">
+          <span class="label"><strong>{o.label}</strong> <span class="small">{shortDate(o.date)} · {money(o.amount)}</span></span>
+          <button class="btn small" type="button" onclick={() => trancher(o.id)}>Garder celle-ci</button>
+        </div>
+      {/each}
+    {/each}
+  </div>
+{/if}
 
 {#if bulkOpen}
   <form class="edit" onsubmit={(e) => { e.preventDefault(); applyBulk(); }}>

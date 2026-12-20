@@ -7,7 +7,8 @@
  */
 import type { SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
 import { alive, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
-import { diffDays, addDays } from './dates.js';
+import { diffDays, addDays, shortDate } from './dates.js';
+import { formatCents } from './money.js';
 import { occurrencesBetween } from './periods.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel } from './ids.js';
@@ -19,6 +20,22 @@ export interface Patch {
   subOperations: SubOperation[];
   /** Sous-opérations à retirer, à tous les niveaux (une édition manuelle ou une règle en retire, D27). */
   removedSubOperations?: Id[];
+  /**
+   * Les gestes qui rapprocheraient une occurrence ou une saisie déjà rapprochée par une autre opération
+   * vivante, refusés en le disant (#481, D12, D88) : le patch ne change alors rien pour eux. Absent ou
+   * vide quand rien n'est refusé.
+   */
+  refus?: Refus[];
+}
+
+/** Un rapprochement refusé : l'opération qui l'aurait fait, et l'opération qui rapproche déjà ce qu'il visait. */
+export interface Refus {
+  /** L'opération dont le geste est refusé ; absente quand le geste n'en a pas (corriger une opération prévue). */
+  operationId?: Id;
+  /** L'opération vivante qui rapproche déjà : sa date, son libellé, son montant. */
+  rapprocheuse: { id: Id; date: ISODate; label: string; amount: Cents };
+  /** La raison, telle que l'écran l'affiche. */
+  message: string;
 }
 
 /**
@@ -355,36 +372,117 @@ export function resumesSomething(op: Operation): boolean {
   return !!op.plannedFlowId || !!op.resumedOperationId;
 }
 
-/** Pour chaque occurrence reprise, l'opération vivante qui la reprend : une occurrence n'est reprise qu'une fois (D12). */
-function occurrenceTakers(ledger: Ledger): Map<string, Operation> {
-  const out = new Map<string, Operation>();
-  for (const o of alive(ledger.operations)) if (o.plannedFlowId && o.plannedDate) out.set(occurrenceKey(o.plannedFlowId, o.plannedDate), o);
+const parId = (a: Operation, b: Operation) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * Pour chaque occurrence reprise, les opérations vivantes qui la reprennent, rangées par identifiant : une
+ * occurrence n'est reprise qu'une fois (D12), mais après une fusion deux instances ont pu en reprendre
+ * chacune la leur (I8) ; le rangement fait que rien ne dépend de l'ordre des lignes (#481, point 4).
+ */
+function occurrenceTakers(ledger: Ledger): Map<string, Operation[]> {
+  const out = new Map<string, Operation[]>();
+  for (const o of [...alive(ledger.operations)].sort(parId)) {
+    if (!o.plannedFlowId || !o.plannedDate) continue;
+    const key = occurrenceKey(o.plannedFlowId, o.plannedDate);
+    out.set(key, [...(out.get(key) ?? []), o]);
+  }
+  return out;
+}
+
+/** Pour chaque saisie reprise, les opérations vivantes qui la reprennent, rangées par identifiant. */
+function entryResumers(ledger: Ledger): Map<Id, Operation[]> {
+  const out = new Map<Id, Operation[]>();
+  for (const o of [...alive(ledger.operations)].sort(parId)) if (o.resumedOperationId) out.set(o.resumedOperationId, [...(out.get(o.resumedOperationId) ?? []), o]);
   return out;
 }
 
 /** Ce qui dit si une occurrence est libre (`freeOccurrence`), lu une fois sur le grand livre. */
 export interface OccurrenceIndex {
-  /** Pour chaque occurrence reprise, l'opération qui la reprend. */
-  takers: Map<string, Operation>;
+  /** Pour chaque occurrence reprise, les opérations qui la reprennent, par identifiant : une seule, hors d'un double rapprochement. */
+  takers: Map<string, Operation[]>;
+  /** Pour chaque saisie reprise, les opérations qui la reprennent, par identifiant. */
+  resumers: Map<Id, Operation[]>;
   /** Les opérations reprises par une opération vivante. */
   resumed: Set<Id>;
 }
 
 export function occurrenceIndex(ledger: Ledger): OccurrenceIndex {
-  return { takers: occurrenceTakers(ledger), resumed: resumedOperationIds(ledger.operations) };
+  return { takers: occurrenceTakers(ledger), resumers: entryResumers(ledger), resumed: resumedOperationIds(ledger.operations) };
 }
 
 /**
  * L'occurrence d'un flux à cette date est-elle libre (D12, D88) ? Aucune opération bancaire ne la
  * reprend, ni aucune saisie qu'une autre opération reprend : une occurrence n'est reprise qu'une fois.
  * Libre, elle se rend avec la saisie qui la corrige ou la masque, s'il y en a une : c'est cette saisie
- * qu'une opération bancaire reprendrait (D88). Non libre : `undefined`.
+ * qu'une opération bancaire reprendrait (D88). Non libre : `undefined`. Deux reprises à la fois (un
+ * double rapprochement, #481) : non libre, quel que soit l'ordre des lignes.
  */
 export function freeOccurrence(index: OccurrenceIndex, flowId: Id, date: ISODate): { entry?: Operation } | undefined {
-  const taker = index.takers.get(occurrenceKey(flowId, date));
-  if (!taker) return {};
-  if (taker.origin !== 'manual' || index.resumed.has(taker.id)) return undefined;
+  const takers = index.takers.get(occurrenceKey(flowId, date));
+  if (!takers?.length) return {};
+  const taker = takers[0]!;
+  if (takers.length > 1 || taker.origin !== 'manual' || index.resumed.has(taker.id)) return undefined;
   return { entry: taker };
+}
+
+/**
+ * Les opérations vivantes, hors `except`, qui rapprochent déjà ce qu'une opération rapprocherait (#481,
+ * point 1), rangées par identifiant : l'occurrence que désignent son flux et sa date — par l'opération
+ * qui la réalise, ou par la saisie qui la corrige ou la masque, remplacée alors par l'opération qui la
+ * reprend —, ou la saisie `entryId`, qu'une autre opération reprend. La saisie que l'opération reprendrait
+ * pour cette occurrence ne la rapproche pas contre elle.
+ */
+function rapprocheusesDeja(index: OccurrenceIndex, key: string, entryId: Id | undefined, except: Id | undefined): Operation[] {
+  const out = new Map<Id, Operation>();
+  const add = (o: Operation) => {
+    if (o.id !== except) out.set(o.id, o);
+  };
+  for (const t of index.takers.get(key) ?? []) {
+    if (t.id === except || t.id === entryId) continue;
+    const reprises = index.resumers.get(t.id) ?? [];
+    if (reprises.length) reprises.forEach(add);
+    else add(t);
+  }
+  if (entryId) (index.resumers.get(entryId) ?? []).forEach(add);
+  return [...out.values()].sort(parId);
+}
+
+const montantDit = (o: Operation) => formatCents(o.amount, { symbol: true });
+
+/** Le refus d'un geste (#481, point 1) : ce qu'il visait, et l'opération qui le rapproche déjà (date, libellé, montant). */
+function refuser(operationId: Id | undefined, quoi: string, par: Operation): Refus {
+  return {
+    ...(operationId ? { operationId } : {}),
+    rapprocheuse: { id: par.id, date: par.date, label: par.label, amount: par.amount },
+    message: `${quoi} est déjà rapprochée par l’opération du ${shortDate(par.date)} « ${par.label} » (${montantDit(par)}).`,
+  };
+}
+
+/** Un patch qui ne change rien et dit ce qu'il refuse (#481, point 1). */
+export function refusPatch(...refus: Refus[]): Patch {
+  return { ...emptyPatch(), refus };
+}
+
+/** « l'occurrence … du … » et « la saisie … » : ce qu'un refus dit avoir été visé. */
+function occurrenceDit(ledger: Ledger, flowId: Id, date: ISODate): string {
+  return `l’occurrence « ${ledger.plannedFlows.find((f) => f.id === flowId)?.name ?? '?'} » du ${shortDate(date)}`;
+}
+function saisieDit(ledger: Ledger, entryId: Id): string {
+  const e = ledger.operations.find((o) => o.id === entryId);
+  return e ? `la saisie « ${e.label} » du ${shortDate(e.date)}` : 'la saisie';
+}
+
+/**
+ * Le refus du geste par lequel `op` rapprocherait l'occurrence du flux `flowId` à `date` (par la saisie
+ * `entryId` qui la corrige, s'il y en a une) — ou la saisie `entryId` seule —, quand une autre opération
+ * vivante la rapproche déjà (#481, point 1) ; sinon `undefined`.
+ */
+export function refusDeRapprochement(ledger: Ledger, op: Operation | undefined, target: { flowId?: Id; date?: ISODate; entryId?: Id }, index: OccurrenceIndex = occurrenceIndex(ledger)): Refus | undefined {
+  const key = target.flowId && target.date ? occurrenceKey(target.flowId, target.date) : '';
+  const par = rapprocheusesDeja(index, key, target.entryId, op?.id)[0];
+  if (!par) return undefined;
+  const quoi = target.flowId && target.date ? occurrenceDit(ledger, target.flowId, target.date) : saisieDit(ledger, target.entryId!);
+  return refuser(op?.id, quoi, par);
 }
 
 export interface MatchProposal {
@@ -752,6 +850,8 @@ export function applyMatch(ledger: Ledger, m: MatchProposal): Patch {
   const op = alive(ledger.operations).find((o) => o.id === m.operationId);
   const f = alive(ledger.plannedFlows).find((x) => x.id === m.flowId);
   if (!op || !f) return patch;
+  const refus = refusDeRapprochement(ledger, op, { flowId: f.id, date: m.expectedDate, ...(m.resumedOperationId ? { entryId: m.resumedOperationId } : {}) });
+  if (refus) return refusPatch(refus);
   if (m.resumedOperationId) return resumeEntryWith(ledger, op, m.resumedOperationId, f);
   const next: Operation = { ...op, state: stateOnResumption(op, f), plannedFlowId: f.id, plannedDate: m.expectedDate };
   delete next.resumedOperationId;
@@ -804,7 +904,11 @@ export function entryCandidates(ledger: Ledger, operationId: Id): Operation[] {
  */
 export function resumeEntry(ledger: Ledger, operationId: Id, entryId: Id): Patch {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
-  if (!op || !entryCandidates(ledger, operationId).some((e) => e.id === entryId)) return emptyPatch();
+  if (!op) return emptyPatch();
+  // Une saisie qu'une autre opération reprend déjà : refusé, en le disant (#481, point 1).
+  const refus = op.origin === 'imported' && !resumesSomething(op) ? refusDeRapprochement(ledger, op, { entryId }) : undefined;
+  if (refus) return refusPatch(refus);
+  if (!entryCandidates(ledger, operationId).some((e) => e.id === entryId)) return emptyPatch();
   return resumeEntryWith(ledger, op, entryId, undefined);
 }
 
@@ -827,6 +931,67 @@ function resumeEntryWith(ledger: Ledger, op: Operation, entryId: Id, flow: Plann
     const copy: SubOperation = { ...s, id: ids.get(s.id)!, operationId: op.id };
     if (s.parentId) copy.parentId = ids.get(s.parentId)!;
     patch.subOperations.push(copy);
+  }
+  return patch;
+}
+
+/**
+ * Un double rapprochement (#481, point 3) : deux opérations vivantes ou plus rapprochent la même occurrence
+ * d'un flux, ou la même saisie — deux instances qui ont rapproché chacune la leur, puis se sont
+ * synchronisées (I8). Il se lit sur l'état du fichier, ne s'enregistre pas (D58) et ne change aucun
+ * format ; chacune des opérations garde son rapprochement et compte pour son propre montant, l'occurrence
+ * ou la saisie rapprochée ne compte pas.
+ */
+export interface DoubleRapprochement {
+  /** Ce qui est rapproché plusieurs fois : une occurrence (`flow`, `date`), ou une saisie (`entry`). */
+  occurrence?: { flowId: Id; flow?: PlannedFlow; date: ISODate };
+  entry?: Operation;
+  /** Les opérations qui le rapprochent, au moins deux, rangées par identifiant. */
+  operations: Operation[];
+}
+
+/**
+ * Les doubles rapprochements du grand livre, rangés par ce qu'ils rapprochent : les occurrences, par flux
+ * puis par date, avant les saisies, par identifiant. Aucune ne dépend de l'ordre des lignes (#481, point 4).
+ */
+export function doublesRapprochements(ledger: Ledger): DoubleRapprochement[] {
+  const index = occurrenceIndex(ledger);
+  const flows = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
+  const occurrences: DoubleRapprochement[] = [];
+  for (const ops of index.takers.values()) {
+    if (ops.length < 2) continue;
+    const { plannedFlowId: flowId, plannedDate: date } = ops[0]!;
+    const flow = flows.get(flowId!);
+    occurrences.push({ occurrence: { flowId: flowId!, ...(flow ? { flow } : {}), date: date! }, operations: ops });
+  }
+  occurrences.sort((a, b) => (a.occurrence!.flowId < b.occurrence!.flowId ? -1 : a.occurrence!.flowId > b.occurrence!.flowId ? 1 : a.occurrence!.date < b.occurrence!.date ? -1 : a.occurrence!.date > b.occurrence!.date ? 1 : 0));
+  const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const saisies: DoubleRapprochement[] = [];
+  for (const [entryId, ops] of index.resumers) {
+    const entry = byId.get(entryId);
+    if (ops.length >= 2 && entry) saisies.push({ entry, operations: ops });
+  }
+  saisies.sort((a, b) => (a.entry!.id < b.entry!.id ? -1 : a.entry!.id > b.entry!.id ? 1 : 0));
+  return [...occurrences, ...saisies];
+}
+
+/**
+ * Trancher un double rapprochement (#481, point 3) : `operationId` garde le sien ; le rapprochement de
+ * chacune des autres opérations qui rapprochent la même chose se défait comme par `undoResumption` —
+ * verrouillée, elle garde ce qui a été décidé sur elle ; sinon elle repart de ce que l'import a établi et
+ * les automatismes la classent (D22, D33). Une écriture comme une autre : elle converge à la synchronisation.
+ * Rien n'est rendu si l'opération ne fait pas partie d'un double rapprochement.
+ */
+export function trancherDoubleRapprochement(ledger: Ledger, operationId: Id): Patch {
+  const patch = emptyPatch();
+  const groupe = doublesRapprochements(ledger).find((d) => d.operations.some((o) => o.id === operationId));
+  if (!groupe) return patch;
+  for (const o of groupe.operations) {
+    if (o.id === operationId) continue;
+    const p = undoResumption(ledger, o.id);
+    patch.operations.push(...p.operations);
+    patch.subOperations.push(...p.subOperations);
+    patch.removedSubOperations!.push(...(p.removedSubOperations ?? []));
   }
   return patch;
 }
@@ -883,9 +1048,16 @@ export function resumptionOf(ledger: Ledger, op: Operation): Resumption | undefi
   return undefined;
 }
 
-/** L'opération vivante qui reprend celle-ci, s'il y en a une (D88). */
+/** Les opérations vivantes qui reprennent celle-ci, par identifiant : une seule, hors d'un double rapprochement (#481). */
+export function resumersOf(ledger: Ledger, operationId: Id): Operation[] {
+  return alive(ledger.operations)
+    .filter((o) => o.resumedOperationId === operationId)
+    .sort(parId);
+}
+
+/** L'opération vivante qui reprend celle-ci, s'il y en a une (D88) ; à défaut d'unique, la plus petite par son identifiant. */
 export function resumerOf(ledger: Ledger, operationId: Id): Operation | undefined {
-  return alive(ledger.operations).find((o) => o.resumedOperationId === operationId);
+  return resumersOf(ledger, operationId)[0];
 }
 
 /**
@@ -910,7 +1082,10 @@ export function removalBlockers(ledger: Ledger, operationIds: Id[]): Operation[]
 export function correctPlannedOperation(ledger: Ledger, flowId: Id, occurrenceDate: ISODate, amount: Cents, date: ISODate): Patch {
   const patch = emptyPatch();
   const f = alive(ledger.plannedFlows).find((x) => x.id === flowId);
-  if (!f || occurrenceTakers(ledger).has(occurrenceKey(f.id, occurrenceDate))) return patch;
+  if (!f) return patch;
+  // Une occurrence que rapproche déjà une opération vivante ne se corrige ni ne se masque : refusé, en le disant (#481, point 1).
+  const refus = refusDeRapprochement(ledger, undefined, { flowId: f.id, date: occurrenceDate });
+  if (refus) return refusPatch(refus);
   const op: Operation = {
     id: uuidv7(),
     accountId: f.accountId,
@@ -985,7 +1160,8 @@ export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
  */
 export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate, to: ISODate, asOf: ISODate): FlowOccurrence[] {
   const takers = new Map<ISODate, Operation>();
-  for (const o of alive(ledger.operations)) if (o.plannedFlowId === flow.id && o.plannedDate) takers.set(o.plannedDate, o);
+  // Deux opérations qui reprennent la même occurrence (un double rapprochement, #481) : la plus petite par son identifiant, quel que soit l'ordre des lignes.
+  for (const o of [...alive(ledger.operations)].sort(parId).reverse()) if (o.plannedFlowId === flow.id && o.plannedDate) takers.set(o.plannedDate, o);
   const out: FlowOccurrence[] = [];
   for (const d of occurrencesBetween(flow.periodicity, from, to)) {
     if (flow.activeFrom && d < flow.activeFrom) continue;
@@ -1082,8 +1258,9 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
   for (const m of proposals.filter((p) => p.auto)) {
     const o = l.operations.find((x) => x.id === m.operationId);
     const f = l.plannedFlows.find((x) => x.id === m.flowId);
-    l = apply(applyMatch(l, m));
-    if (o && f)
+    const p = applyMatch(l, m);
+    l = apply(p);
+    if (o && f && p.operations.length)
       autoMatchedList.push({ operationId: o.id, date: o.date, label: o.label, amount: o.amount, flowId: f.id, flowName: f.name, expectedDate: m.expectedDate });
   }
   // Une opération que l'ordre d'un compte vient de reprendre a désormais sa destination connue.

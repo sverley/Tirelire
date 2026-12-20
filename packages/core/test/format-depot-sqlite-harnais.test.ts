@@ -511,13 +511,13 @@ describe('[niveau 2] #199 · 9. la clé d’exemple du document est celle que l�
 // La commande verifier-fichier, et ce que le document montre de sa sortie
 // ---------------------------------------------------------------------------
 
-/** Joue la commande du cœur sur un fichier, comme `pnpm --dir packages/core run verifier-fichier`. */
+/** Joue la commande du cœur sur un fichier, comme `pnpm --dir packages/core run tirelire verifier-fichier`. */
 function verifierParLaCommande(octets: Uint8Array): { code: number | null; sortie: string } {
   const dossier = mkdtempSync(join(tmpdir(), 'verifier-fichier-'));
   writeFileSync(join(dossier, 'mon-budget.sqlite'), octets);
   const r = spawnSync(
     process.execPath,
-    ['--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/verifier-fichier.ts', 'mon-budget.sqlite'],
+    ['--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', 'verifier-fichier', 'mon-budget.sqlite'],
     { cwd: join(RACINE, 'packages/core'), env: { ...process.env, INIT_CWD: dossier }, encoding: 'utf-8' },
   );
   return { code: r.status, sortie: r.stdout.trimEnd() };

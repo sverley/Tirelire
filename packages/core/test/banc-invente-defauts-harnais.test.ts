@@ -197,7 +197,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     expect([...ditesNonRecues].filter((k) => k.startsWith('flow-cantine|'))).toEqual([]);
   });
 
-  it.fails('[niveau 2] T9 · attendu en échec · #511 (PR #525) — sans budget, chaque flux du plan fondé par six opérations au moins a une série qui couvre 80 % de ses opérations, et aucune série ne porte sur une dépense par carte de montant variable', () => {
+  it('[niveau 2] T9 · #511 (PR #525) — sans budget, chaque flux du plan fondé par six opérations au moins a une série qui couvre 80 % de ses opérations, et aucune série ne porte sur une dépense par carte de montant variable', () => {
     const { ledger, derniere } = sansBudget();
     const series = detectSeries(ledger, derniere);
     const attenduDe = new Map<Id, Attendu>();

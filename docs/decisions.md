@@ -37,7 +37,10 @@ changer le modèle, ni le genre du compte, D45). Un **compte tiers** est un comp
 **solde à régler** avec le compte principal (`tracksSettlement`, D45), qu'il soit importé ou saisi à
 la main ; ses opérations utiles au plan créent ce solde, lu sur le réel, que le suivi présente comme
 virement ponctuel proposé (`settlementBalance`, D96). Réglages par compte tiers : seuil de
-règlement, sens autorisé.
+règlement, sens autorisé. Amendé le 19 décembre 2026 (#482) : la part d'une opération ventilée
+sur une tirelire n'est écartée du solde à régler que si le placement de cette tirelire comprend le compte
+tiers, quelle que soit sa place dans la liste ; une tirelire sans placement, ou dont le placement ne
+comprend pas ce compte, n'en écarte rien.
 
 Ce que l'hypothèse du relevé unique cachait : un budget placé sur un autre compte, avec sa propre
 carte, dépense hors du relevé du principal ; et sans le relevé d'un livret, rien ne dit que le virement
@@ -357,8 +360,9 @@ entre ses membres — s'obtient en fusionnant les tirelires plutôt qu'en les co
 Précise D06, D19 et D20 et remplace la part de D05 sur le « financement virtuel ». Chaque besoin
 (D28) est **doté** au début de chaque période de ce que le budget déclare pour lui — sa croisière,
 plus la part d'un lissage décidé (D88) ; pour un versement, sa part déclarée (D48) —, quel que soit le
-solde de sa tirelire (D96), sous forme de composante calculée sur le compte principal (ou sur le
-compte de placement s'il n'y a pas de principal), jamais stockée. Une provision qui a déjà sa cible,
+solde de sa tirelire (D96), sous forme de composante calculée sur le compte principal ~~(ou sur le
+compte de placement s'il n'y a pas de principal)~~ — amendé le 19 décembre 2026 (#482) : le compte
+principal existe dès la naissance de la base (D40) —, jamais stockée. Une provision qui a déjà sa cible,
 un objectif atteint, un déficit, une réserve qui ne tiendra pas ne changent pas la dotation : le
 suivi les lit, et chacun devient une proposition d'ajustement, que l'utilisateur valide ou refuse
 (D96). Un virement interne ventilé sur une tirelire **ne change pas son solde** :
@@ -367,8 +371,9 @@ revenus ventilés et les dépenses. Le financement par priorité de D06 devient 
 budget de la période dit ce que les revenus couvrent et signale les lignes réduites ; la dotation,
 elle, est acquise, et le suivi dit, par le non affecté du compte principal, si l'argent y est. Le report reste une propriété
 de la tirelire (`rollover`) : en fin de période, pour `none` tout solde positif au-delà de la
-réserve des besoins non récurrents (somme de leurs cibles) est **libéré** vers le non affecté du
-compte de placement ; pour `capped` c'est ce qui dépasse la réserve plus N croisières. Libération
+réserve des besoins non récurrents (somme de leurs cibles) est **libéré** ~~vers le non affecté du
+compte de placement~~ — amendé le 19 décembre 2026 (#482) : au non affecté des comptes où sont ses
+composantes ; pour `capped` c'est ce qui dépasse la réserve plus N croisières. Libération
 calculée, datée du dernier jour de la période, comptée comme composante négative. Les deux
 invariants de D19 tiennent puisque dotations et libérations sont des composantes comme les autres.
 Le solde d'une tirelire s'attribue à ses besoins dans l'ordre des priorités (un besoin à échéance
@@ -386,6 +391,17 @@ centime ; un versement verse exactement son montant déclaré. Le reste n'entre 
 permanent, somme des croisières (D60), comme une part de lissage : il se lit au plus comme un écart de
 placement (D20). Un besoin sans périodicité, mensuel, un objectif, ou une périodicité en jours ou en
 semaines n'en ont pas.
+
+Amendé le 19 décembre 2026 (#482) : la libération se prend sur les composantes de la tirelire au dernier
+jour de la période, écritures et dotation comprises, sans choisir de compte d'office, et chaque part
+revient au non affecté du compte où elle était. Quand le montant libéré est le solde entier de la
+tirelire (report `none` sans réserve, déficit remis à zéro), chaque composante est libérée entière,
+négative comprise ; sinon il se répartit sur les composantes positives au prorata de leur montant,
+chaque part arrondie au centime inférieur, le reste d'arrondi allant à la plus grande composante
+positive et, à égalité, à celle du compte dont l'identifiant vient le premier dans l'ordre
+alphabétique ; les composantes négatives n'en reçoivent rien. Le solde initial d'une tirelire sans
+placement est sur le compte principal, où sont ses dotations : une tirelire a le même solde par ses
+composantes et par sa chronologie (I2).
 
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
@@ -1663,22 +1679,41 @@ reprend. Une partie qui devient une section reçoit ce point d'entrée par la m�
 ### D95 · Une série se constate, et propose un flux
 
 Une **série** est ce que l'historique montre d'un flux qui n'existe pas encore : des opérations de
-même compte, même sens et même motif de libellé qui se suivent à un écart régulier (#456). Elle se
+même compte, même sens, même contrepartie et même motif de paiement qui se suivent à un écart
+régulier (#456, #511). Elle se
 constate sur des opérations enregistrées, elle ne se devine pas (principe 1.3) ; elle propose un flux,
 que l'utilisateur corrige et valide, et ne s'enregistre jamais : elle se recalcule (D89). Écarter une
 proposition n'enregistre rien.
 
+**La contrepartie et le motif de paiement** se lisent du libellé et du libellé complet. La
+contrepartie est ce qui suit `DE:`, `POUR:` ou `VERS:`, jusqu'au mot-clé suivant ; sans ces
+marqueurs, pour une échéance de prêt, le prêt et son numéro, sinon les mots du libellé — pour un
+prélèvement, son créancier. Le motif de paiement est ce qui suit `MOTIF:`. Des deux sont retirés le
+vocabulaire bancaire que le motif proposé retire déjà (D39), les montants, les dates, les noms de
+mois, en entier ou abrégés, et les références — les nombres et les mots qui portent des chiffres —,
+le numéro d'un prêt excepté. Quand un libellé sans marqueur ne laisse aucun mot, sa contrepartie
+garde ses mots qui mêlent lettres et chiffres ; un champ marqué qui reste vide ne donne aucune
+contrepartie. Les opérations se groupent par compte, sens, contrepartie et motif de paiement. Le
+motif de paiement n'entre dans le groupe que s'il est stable : celui qu'une seule opération de même
+compte, même sens et même contrepartie porte ne compte pas. Une opération sans contrepartie lue
+rejoint le groupe de même compte, même sens et même motif de paiement qui en a une, quand il n'y en
+a qu'un ; sinon, elle reste dans le sien. Une opération dont rien ne se lit ne fonde aucune série.
+
 **La série.** Trois opérations au moins — deux si l'écart est d'un an —, toutes bancaires, vivantes,
-qui n'en rapprochent aucune autre, non marquées ponctuelles, du même compte, du même sens et du même
-motif ; un virement
-interne n'en fonde une que s'il peut devenir un ordre (#434). Leur écart est une semaine, un mois,
-trois mois ou un an : la plus ancienne fixe les dates, chacune des suivantes tombe à la date suivante
-de l'écart, à 1 jour près pour une semaine, à 5 jours près sinon, au calendrier de D47 ; et aucune
-autre opération de même compte, même sens et même motif, qui n'en rapproche aucune autre, ne tombe
-entre la première et
-la dernière. Chaque opération fonde au plus une série ; quand une suite plus longue est possible en
-partant de la plus ancienne, elle l'emporte. Les opérations qui rapprochent déjà une occurrence d'un
-flux n'en fondent aucune.
+qui n'en rapprochent aucune autre, non marquées ponctuelles, du même groupe ; un virement interne
+n'en fonde une que s'il peut devenir un ordre (#434). Leur écart est une semaine, un mois, trois
+mois ou un an : la plus ancienne fixe les dates, chacune des suivantes tombe à la date suivante de
+l'écart, à 1 jour près pour une semaine, à 5 jours près sinon, au calendrier de D47 ; et aucune
+autre opération du même groupe, qui n'en rapproche aucune autre, ne tombe entre la première et la
+dernière — sauf une opération d'un autre montant entre des opérations d'un même montant, au centime
+: celles-ci forment la série qu'elles formeraient seules, et les séries du reste du groupe se
+cherchent ensuite, sans elles, qui n'y sont ni membres ni intrus. Une opération par carte — son
+libellé commence par `CARTE` ou `CB` — ne fonde une série qu'avec des opérations par carte du même
+montant, au centime ; elles se cherchent des séries montant par montant, les autres montants ne les
+coupant pas. Les opérations par carte d'un groupe et ses autres opérations ne se coupent pas :
+aucune n'est l'intrus de l'autre. Chaque opération fonde au plus une série ; quand une suite plus
+longue est possible en partant de la plus ancienne, elle l'emporte. Les opérations qui rapprochent
+déjà une occurrence d'un flux n'en fondent aucune.
 
 - **Trois, deux pour un an.** Un écart observé une seule fois ne dit rien d'un rythme ; trois
   opérations donnent deux écarts qui concordent. Une charge annuelle ne se montre que deux fois sur
@@ -1686,26 +1721,66 @@ flux n'en fondent aucune.
   historique de 12 à 24 mois.
 - **Cinq jours.** C'est la fenêtre que le produit pose déjà aux flux qu'il propose. Pas davantage : la
   paie de décembre versée six jours avant le 25 n'y entre pas, et se rapproche à la main (#445).
-- **Le même motif.** Une seule notion de ressemblance, celle de la sélection d'un flux (D24, D39) :
-  les opérations d'une série sont, une à une, celles que le flux proposé reconnaît (principe 13). Le
-  bénéficiaire dont le libellé change de mots d'un mois à l'autre ne forme pas de série ; la sélection
-  à la main reste ouverte.
+- **La même contrepartie, le même motif de paiement.** Une banque écrit dans le libellé ce qui change
+  à chaque occurrence — le capital amorti d'une échéance, le mois d'une paie, une référence — et
+  change parfois la forme du libellé en cours d'année : groupées par leur libellé entier, ces
+  opérations ne formeraient pas de série. Ce qui ne change pas est à qui l'on paie, ou de qui l'on
+  reçoit, et pour quoi : la contrepartie et le motif de paiement, lus des mots que la banque écrit,
+  dont seuls les mots variables sont retirés ; rien ne se devine (principe 1.3). Un libellé qui change
+  de forme forme une série quand sa contrepartie ou son motif de paiement se lit encore ; la sélection
+  à la main reste ouverte pour le reste. Un motif de paiement porté une seule fois ne dit rien d'un
+  flux : il ne sépare pas cette opération des autres de sa contrepartie. Une opération sans
+  contrepartie ne rejoint un groupe que s'il est le seul à pouvoir l'accueillir. La notion de
+  ressemblance reste celle de la sélection d'un flux (D24) : les opérations d'une série sont, une à
+  une, celles que le flux proposé reconnaît (principe 13).
+- **Les mots qui mêlent lettres et chiffres.** Ils sont d'ordinaire une référence, qui change à
+  chaque occurrence, et se retirent. Mais quand le libellé n'a rien d'autre que le vocabulaire
+  bancaire et ces mots — `PRLV ABONNEMENT3` —, les retirer ne laisserait rien à lire, et ces
+  opérations, dont le repérage trouvait déjà la série (#458), n'en fonderaient plus : le mot qui
+  reste est alors ce qui nomme le créancier. Un champ marqué vide ne se comble pas ainsi : la banque
+  y a dit qu'il n'y a pas de contrepartie, et rien ne se devine (principe 1.3).
+- **Des montants qui reviennent chacun à leur rythme.** Deux ordres vers le même bénéficiaire, le
+  même jour, ou une prime au libellé d'une paie fixe, sont deux flux, que leur montant distingue :
+  l'un ne coupe pas l'autre. Un montant qui change d'une période à l'autre — un loyer revalorisé —
+  reste une seule série, variable : seule une opération d'un autre montant qui tombe entre des
+  opérations d'un même montant perd son rôle d'intrus.
+- **La carte.** Une dépense par carte de montant variable — les courses — relève d'une enveloppe,
+  non d'un flux (#459) ; un abonnement par carte se paie au même montant chaque fois. Aucune série
+  d'opérations par carte ne propose donc de flux variable. Une opération par carte et les autres
+  opérations de son groupe ne se coupent pas : l'intrus coupe parce qu'il pourrait être une
+  occurrence hors de son rythme, et une opération par carte, qui ne fonde de série qu'avec des
+  opérations par carte, ne peut être l'occurrence d'un flux d'opérations qui ne sont pas par carte,
+  ni l'inverse : elle ne dit rien de leur rythme. Un `CARTE … NETFLIX` de 3 € entre des `PRLV SEPA
+  NETFLIX` ne coupe pas leur série.
 - **Un intrus ou un trou coupe la série.** Le repérage ne dit que ce qu'il constate : une série
   interrompue en donne deux, et le flux de la première reconnaît, par sa sélection, les opérations
   d'après la coupure qui tombent sur ses dates.
 
 **Le flux qu'elle propose**, par le même code que le flux fait d'une opération ou de plusieurs
-opérations désignées ensemble : son compte, son sens, son motif — celui d'un automatisme créé depuis
-l'opération (D39) — et la ventilation que portent ses opérations, toutes la même, sinon aucune (D24) ;
-pour rythme, l'écart de la série, et pour fenêtre, 1 jour pour une semaine, 5 jours sinon. Sans série,
-le rythme est inconnu : l'utilisateur le donne, et le flux ne s'enregistre pas avant. Les montants
-tous égaux au centime font un flux fixe ; différents, un flux variable, à leur moyenne, avec la plus
-petite tolérance par pas de 10 % qui les reconnaît tous (D12) — un loyer revalorisé passe ainsi en
-flux variable, à confirmer à chaque ligne, ce qui est prudent et se corrige. Un virement du principal
-vers un compte d'accueil est un ordre permanent (D57), décrit comme celui que le plan propose ; il est
-mensuel quand aucune série n'en constate un autre, comme l'ordre que #434 fait d'un virement, et se
-fait sans budget : sa ventilation est celle que le plan propose quand le budget demande un ordre vers
-ce compte, celle de l'opération sinon (D21).
+opérations désignées ensemble : son compte, son sens, son motif — ce qui est commun à toutes ses
+opérations : les mots que portent tous leurs libellés, dans l'ordre, sans les mots variables, car
+une série voit plusieurs opérations et peut seule dire ce qui y varie —, son nom, fait des mots de
+ce motif, et la ventilation que portent ses opérations, toutes la même, sinon aucune (D24) ; pour
+rythme, l'écart de la série, et pour fenêtre, 1 jour pour une semaine, 5 jours sinon. Quand ce qui
+est commun ne garde que du vocabulaire bancaire ou des lettres seules, ou ne reconnaît pas chacune
+de ses opérations, le motif est celui que propose un automatisme créé depuis chacune, s'il est le
+même pour toutes (D39), sinon celui d'une sélection de ses opérations (D26), et le nom se tire du
+motif comme pour une opération seule ; une série dont aucun de ces motifs ne reconnaît toutes les
+opérations ne propose pas de flux, et n'est pas rendue. Sans série, le rythme est inconnu :
+l'utilisateur le donne, et le flux ne s'enregistre pas avant. Les montants tous égaux au centime
+font un flux fixe ; différents, un flux variable, à leur moyenne, avec la plus petite tolérance par
+pas de 10 % qui les reconnaît tous (D12) — un loyer revalorisé passe ainsi en flux variable, à
+confirmer à chaque ligne, ce qui est prudent et se corrige. Un virement du principal vers un compte
+d'accueil est un ordre permanent (D57), décrit comme celui que le plan propose ; il est mensuel
+quand aucune série n'en constate un autre, comme l'ordre que #434 fait d'un virement, et se fait
+sans budget : sa ventilation est celle que le plan propose quand le budget demande un ordre vers ce
+compte, celle de l'opération sinon (D21).
+
+Ce repli tient au principe 13 : les opérations d'une série sont celles que son flux reconnaît. Un
+motif fait de `PRLV` seul reconnaîtrait tous les prélèvements, et un motif qui manque une opération
+de la série proposerait un flux qui ne reconnaît pas ce qui l'a fondé ; plutôt que l'un ou l'autre,
+le motif que l'application propose déjà pour une opération ou pour une sélection, et, si aucun ne
+convient, rien : la sélection à la main reste ouverte.
 
 **L'ancrage** est dans D60 : la plus ancienne occurrence que l'utilisateur valide. C'est la date de
 cette occurrence, qui se désigne par son flux et sa date (D88) — la date du rythme proposé que

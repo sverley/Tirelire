@@ -581,11 +581,11 @@ describe('[niveau 2] #184 · 8. le plan de l’exemple reste celui d’aujourd�
   it('le 20 octobre et le 10 janvier', () => {
     const oct = computePlan(exampleLedger(), '2026-10-20');
     expect(line(oct, 'need-tf')).toMatchObject({ balance: 105000, requested: 15000, floor: 15000 });
-    expect(oct.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235000, funded: 235000, margin: 63000, cushion: 60000, principalUnallocated: 241000 });
+    expect(oct.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235000, funded: 235000, margin: 63000, cushion: 60000, principalUnallocated: 249000 });
     expect(oct.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(138500);
     const jan = computePlan(exampleLedger(), '2027-01-10');
     expect(line(jan, 'need-tf')).toMatchObject({ balance: 140000, requested: 10000, status: 'ahead' });
-    expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 289500, funded: 289500, margin: 118500, cushion: 60000, principalUnallocated: -82500 });
+    expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 289500, funded: 289500, margin: 118500, cushion: 60000, principalUnallocated: -74500 });
     expect(jan.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(383500);
   });
 

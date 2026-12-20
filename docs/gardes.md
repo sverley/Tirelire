@@ -92,6 +92,11 @@ Chemins : `packages/core/src/balances.ts`, `packages/core/src/model.ts`, `packag
   une opération datée du jour où ouvrent un compte et une tirelire compte dans les deux soldes, et le
   non affecté n'en bouge pas.
   Témoin rouge : « témoin rouge · un jour d’ouverture dont les opérations ne comptent pas »
+- **Harnais** · `packages/core/test/soldes-tirelire-482-harnais.test.ts` — « [niveau 1] #482 · I2 : une tirelire a le même solde par ses composantes et par sa chronologie » :
+  le solde par la somme des composantes égal au solde par la chronologie, au centime, chaque jour, pour
+  chaque report, placement vide ou non, avec ou sans écriture, avant et après une libération qui se prend
+  sur plusieurs comptes.
+  Témoin rouge : « placement vide, report none : la libération de janvier rend 300 €, 200 € le 01/02 et le 10/03, non affecté 9 800 € »
 - **À bâtir** · un même cas où un compte porte plusieurs tirelires et une tirelire se répartit sur
   plusieurs comptes (#38).
 
