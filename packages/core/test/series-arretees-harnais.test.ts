@@ -1,7 +1,7 @@
 /**
  * Harnais d'audit de #532 — une série arrêtée ne se propose pas comme un flux en cours, au cœur
  * (`readDetectedSeries`, `stoppedSeriesEnd`), sans écran. Composé par l'auditeur à partir des tests du
- * codeur, retenus tels quels. Chaque titre dit le point du « Fait quand » qu'il tranche et son niveau
+ * codeur, retenus tels quels, mis au seuil d'une occurrence manquée au second tour (porteur, 20/12). Chaque titre dit le point du « Fait quand » qu'il tranche et son niveau
  * (D83) : la règle de D95 étendue, un cas faux si elle tombe, l'usage restant possible (niveau 2).
  */
 import { describe, expect, it } from 'vitest';
@@ -73,21 +73,24 @@ function appliquer(l: Ledger, r: { flow: PlannedFlow; patch: Patch }): Ledger {
 }
 
 describe('#532 · 1 — une série arrêtée, à la dernière opération importée de son compte', () => {
-  it('[niveau 2] mensuelle ancrée le 05 : dernière le 05/09/2026 arrêtée, le 05/10/2026 en cours', () => {
-    expect(etat(avec(['2026-07-05', '2026-08-05', '2026-09-05']))).toBe('arrêtée');
-    expect(etat(avec(['2026-08-05', '2026-09-05', '2026-10-05']))).toBe('en cours');
+  it('[niveau 2] mensuelle ancrée le 05 : dernière le 05/10/2026 arrêtée, le 05/11/2026 en cours', () => {
+    expect(etat(avec(['2026-08-05', '2026-09-05', '2026-10-05']))).toBe('arrêtée');
+    expect(etat(avec(['2026-09-05', '2026-10-05', '2026-11-05']))).toBe('en cours');
   });
-  it('[niveau 2] hebdomadaire : dernière le 14/11/2026 arrêtée, le 15/11/2026 en cours', () => {
-    expect(etat(avec(['2026-10-31', '2026-11-07', '2026-11-14']))).toBe('arrêtée');
-    expect(etat(avec(['2026-11-01', '2026-11-08', '2026-11-15']))).toBe('en cours');
+  it('[niveau 2] mensuelle ancrée le 25 : dernière le 25/10/2026 en cours (25/11 + 5 = 30/11, pas avant L)', () => {
+    expect(etat(avec(['2026-08-25', '2026-09-25', '2026-10-25']))).toBe('en cours');
   });
-  it('[niveau 2] trimestrielle ancrée le 01 : dernière le 01/05/2026 arrêtée, le 01/06/2026 en cours', () => {
-    expect(etat(avec(['2025-11-01', '2026-02-01', '2026-05-01']))).toBe('arrêtée');
-    expect(etat(avec(['2025-12-01', '2026-03-01', '2026-06-01']))).toBe('en cours');
+  it('[niveau 2] hebdomadaire : dernière le 21/11/2026 arrêtée, le 22/11/2026 en cours', () => {
+    expect(etat(avec(['2026-11-07', '2026-11-14', '2026-11-21']))).toBe('arrêtée');
+    expect(etat(avec(['2026-11-08', '2026-11-15', '2026-11-22']))).toBe('en cours');
   });
-  it('[niveau 2] annuelle : dernière le 10/10/2025 (treize mois) en cours, le 10/11/2024 arrêtée', () => {
-    expect(etat(avec(['2024-10-10', '2025-10-10']))).toBe('en cours');
-    expect(etat(avec(['2023-11-10', '2024-11-10']))).toBe('arrêtée');
+  it('[niveau 2] trimestrielle ancrée le 01 : dernière le 01/08/2026 arrêtée, le 01/09/2026 en cours', () => {
+    expect(etat(avec(['2026-02-01', '2026-05-01', '2026-08-01']))).toBe('arrêtée');
+    expect(etat(avec(['2026-03-01', '2026-06-01', '2026-09-01']))).toBe('en cours');
+  });
+  it('[niveau 2] annuelle : dernière le 10/11/2025 arrêtée, le 10/12/2025 en cours', () => {
+    expect(etat(avec(['2024-11-10', '2025-11-10']))).toBe('arrêtée');
+    expect(etat(avec(['2024-12-10', '2025-12-10']))).toBe('en cours');
   });
   it('[niveau 2] la salle de sport du constat, mensuelle de janvier 2021 au 05/06/2022 : arrêtée, sans « prochaine » à proposer', () => {
     const l = avec(mensuel('2021-01', '2022-06-30'), 'PRLV SEPA SALLE DE SPORT');
@@ -98,7 +101,7 @@ describe('#532 · 1 — une série arrêtée, à la dernière opération import�
   it('[niveau 2] la date de lecture n’y entre pas : le même historique lu à toute date donne les mêmes séries arrêtées', () => {
     const l = avec(['2026-07-05', '2026-08-05', '2026-09-05']);
     for (const lecture of ['2026-09-06', '2026-11-30', '2026-12-20', '2031-01-01']) expect(etat(l, lecture)).toBe('arrêtée');
-    const vive = avec(['2026-08-05', '2026-09-05', '2026-10-05']);
+    const vive = avec(['2026-09-05', '2026-10-05', '2026-11-05']);
     for (const lecture of ['2026-10-06', '2027-06-01', '2031-01-01']) expect(etat(vive, lecture)).toBe('en cours');
   });
   it('[niveau 2] compte par compte : un livret dont l’import s’arrête plus tôt se mesure à sa propre dernière opération', () => {
@@ -157,7 +160,7 @@ describe('#532 · 3 — une série arrêtée gardée donne un flux clos à F', (
   });
 
   it('[niveau 2] une série en cours gardée donne un flux sans date de fin', () => {
-    const s = readDetectedSeries(avec(['2026-08-05', '2026-09-05', '2026-10-05']), '2026-12-20').series[0]!;
+    const s = readDetectedSeries(avec(['2026-09-05', '2026-10-05', '2026-11-05']), '2026-12-20').series[0]!;
     expect(s.flow.activeTo).toBeUndefined();
   });
 });
