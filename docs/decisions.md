@@ -37,7 +37,10 @@ changer le modèle, ni le genre du compte, D45). Un **compte tiers** est un comp
 **solde à régler** avec le compte principal (`tracksSettlement`, D45), qu'il soit importé ou saisi à
 la main ; ses opérations utiles au plan créent ce solde, lu sur le réel, que le suivi présente comme
 virement ponctuel proposé (`settlementBalance`, D96). Réglages par compte tiers : seuil de
-règlement, sens autorisé.
+règlement, sens autorisé. Amendé le 19 décembre 2026 (#482) : la part d'une opération ventilée
+sur une tirelire n'est écartée du solde à régler que si le placement de cette tirelire comprend le compte
+tiers, quelle que soit sa place dans la liste ; une tirelire sans placement, ou dont le placement ne
+comprend pas ce compte, n'en écarte rien.
 
 Ce que l'hypothèse du relevé unique cachait : un budget placé sur un autre compte, avec sa propre
 carte, dépense hors du relevé du principal ; et sans le relevé d'un livret, rien ne dit que le virement
@@ -357,8 +360,9 @@ entre ses membres — s'obtient en fusionnant les tirelires plutôt qu'en les co
 Précise D06, D19 et D20 et remplace la part de D05 sur le « financement virtuel ». Chaque besoin
 (D28) est **doté** au début de chaque période de ce que le budget déclare pour lui — sa croisière,
 plus la part d'un lissage décidé (D88) ; pour un versement, sa part déclarée (D48) —, quel que soit le
-solde de sa tirelire (D96), sous forme de composante calculée sur le compte principal (ou sur le
-compte de placement s'il n'y a pas de principal), jamais stockée. Une provision qui a déjà sa cible,
+solde de sa tirelire (D96), sous forme de composante calculée sur le compte principal ~~(ou sur le
+compte de placement s'il n'y a pas de principal)~~ — amendé le 19 décembre 2026 (#482) : le compte
+principal existe dès la naissance de la base (D40) —, jamais stockée. Une provision qui a déjà sa cible,
 un objectif atteint, un déficit, une réserve qui ne tiendra pas ne changent pas la dotation : le
 suivi les lit, et chacun devient une proposition d'ajustement, que l'utilisateur valide ou refuse
 (D96). Un virement interne ventilé sur une tirelire **ne change pas son solde** :
@@ -367,8 +371,9 @@ revenus ventilés et les dépenses. Le financement par priorité de D06 devient 
 budget de la période dit ce que les revenus couvrent et signale les lignes réduites ; la dotation,
 elle, est acquise, et le suivi dit, par le non affecté du compte principal, si l'argent y est. Le report reste une propriété
 de la tirelire (`rollover`) : en fin de période, pour `none` tout solde positif au-delà de la
-réserve des besoins non récurrents (somme de leurs cibles) est **libéré** vers le non affecté du
-compte de placement ; pour `capped` c'est ce qui dépasse la réserve plus N croisières. Libération
+réserve des besoins non récurrents (somme de leurs cibles) est **libéré** ~~vers le non affecté du
+compte de placement~~ — amendé le 19 décembre 2026 (#482) : au non affecté des comptes où sont ses
+composantes ; pour `capped` c'est ce qui dépasse la réserve plus N croisières. Libération
 calculée, datée du dernier jour de la période, comptée comme composante négative. Les deux
 invariants de D19 tiennent puisque dotations et libérations sont des composantes comme les autres.
 Le solde d'une tirelire s'attribue à ses besoins dans l'ordre des priorités (un besoin à échéance
@@ -386,6 +391,17 @@ centime ; un versement verse exactement son montant déclaré. Le reste n'entre 
 permanent, somme des croisières (D60), comme une part de lissage : il se lit au plus comme un écart de
 placement (D20). Un besoin sans périodicité, mensuel, un objectif, ou une périodicité en jours ou en
 semaines n'en ont pas.
+
+Amendé le 19 décembre 2026 (#482) : la libération se prend sur les composantes de la tirelire au dernier
+jour de la période, écritures et dotation comprises, sans choisir de compte d'office, et chaque part
+revient au non affecté du compte où elle était. Quand le montant libéré est le solde entier de la
+tirelire (report `none` sans réserve, déficit remis à zéro), chaque composante est libérée entière,
+négative comprise ; sinon il se répartit sur les composantes positives au prorata de leur montant,
+chaque part arrondie au centime inférieur, le reste d'arrondi allant à la plus grande composante
+positive et, à égalité, à celle du compte dont l'identifiant vient le premier dans l'ordre
+alphabétique ; les composantes négatives n'en reçoivent rien. Le solde initial d'une tirelire sans
+placement est sur le compte principal, où sont ses dotations : une tirelire a le même solde par ses
+composantes et par sa chronologie (I2).
 
 ### D30 · Version du format, et ce qu'une version inconnue devient
 

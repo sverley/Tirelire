@@ -17,7 +17,7 @@
     minDate,
     nextPeriod,
     tirelireBalance,
-    tirelireComponents,
+    tirelireRealPosition,
     tirelireValidityState,
     stateShown,
     indexLedger,
@@ -319,9 +319,7 @@
 
   /** Position réelle : où l'argent se trouve vraiment, comparé au placement voulu (D19, D20). */
   function positionOf(e: Tirelire): Array<{ accountId: string; amount: number }> {
-    return [...tirelireComponents(e, idx, app.asOf)]
-      .filter(([, amount]) => amount !== 0)
-      .map(([accountId, amount]) => ({ accountId, amount }));
+    return tirelireRealPosition(e, idx, app.asOf);
   }
 </script>
 

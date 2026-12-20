@@ -13,7 +13,7 @@ import type { Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model
 import { alive } from './model.js';
 import { addDays, diffDays, toDayNumber } from './dates.js';
 import { nextOccurrence, occurrencesBetween } from './periods.js';
-import { applyMatch, emptyPatch, freeOccurrence, occurrenceIndex, resumesSomething, type OccurrenceIndex, type Patch } from './matching.js';
+import { applyMatch, emptyPatch, freeOccurrence, occurrenceIndex, refusDeRapprochement, refusPatch, resumesSomething, type OccurrenceIndex, type Patch } from './matching.js';
 
 /**
  * Point 1 : l'opération peut-elle reprendre une occurrence choisie ? Une opération bancaire (importée)
@@ -163,7 +163,11 @@ function resumeWith(ledger: Ledger, index: OccurrenceIndex, operationId: Id, flo
   if (!op || !f || !canResumeOccurrence(op) || !sameAccountAndSign(f, op)) return emptyPatch();
   if (date < validFrom(f) || (f.activeTo && date > f.activeTo) || !occurrencesBetween(f.periodicity, date, date).length) return emptyPatch();
   const libre = freeOccurrence(index, f.id, date);
-  if (!libre) return emptyPatch();
+  if (!libre) {
+    // L'occurrence est déjà rapprochée par une autre opération vivante : refusé, en le disant (#481, point 1).
+    const refus = refusDeRapprochement(ledger, op, { flowId: f.id, date }, index);
+    return refus ? refusPatch(refus) : emptyPatch();
+  }
   const patch = applyMatch(ledger, {
     operationId: op.id,
     flowId: f.id,
@@ -406,19 +410,26 @@ export function serveNearest<T extends { date: ISODate }>(targets: Operation[], 
  * chacune comme au point 7, par la même reprise (`resumeWith`, puis `applyMatch`). Les occurrences sont
  * distinctes : chaque reprise se lit sur le même grand livre, réduit, pour chacune, à ce qu'elle lit —
  * son opération, la saisie qu'elle reprendrait, leurs sous-opérations et le flux — pour ne pas
- * parcourir tout le grand livre à chaque cible.
+ * parcourir tout le grand livre à chaque cible. Avec `apercu`, l'aperçu que l'utilisateur a validé :
+ * celles de ses reprises dont l'occurrence est depuis rapprochée par une autre opération sont refusées
+ * en le disant (`Patch.refus`), les autres s'appliquent (#481, point 1).
  */
-export function applyBulkOccurrence(ledger: Ledger, targetIds: Id[], flowId: Id): Patch {
+export function applyBulkOccurrence(ledger: Ledger, targetIds: Id[], flowId: Id, apercu?: BulkOccurrenceOutcome[]): Patch {
   const patch = emptyPatch();
   const index = occurrenceIndex(ledger);
-  const { outcomes, flow, ops } = planWith(ledger, index, targetIds, flowId);
+  const plan = planWith(ledger, index, targetIds, flowId);
+  const { ops } = plan;
+  const outcomes = apercu ?? plan.outcomes;
+  const flow = plan.flow ?? (apercu ? alive(ledger.plannedFlows).find((f) => f.id === flowId) : undefined);
   if (!flow) return patch;
   const sous = new Map<Id, Ledger['subOperations']>();
   for (const s of ledger.subOperations) sous.set(s.operationId, [...(sous.get(s.operationId) ?? []), s]);
   for (const o of outcomes) {
     if (!o.occurrence) continue;
-    const op = ops.get(o.operationId)!;
-    const entry = o.occurrence.entry;
+    const op = ops.get(o.operationId);
+    if (!op) continue;
+    // La saisie que l'occurrence a maintenant, lue sur le grand livre d'aujourd'hui, non sur l'aperçu (#481).
+    const entry = freeOccurrence(index, flowId, o.occurrence.date)?.entry;
     const reduit: Ledger = {
       ...ledger,
       operations: entry ? [op, entry] : [op],
@@ -429,6 +440,7 @@ export function applyBulkOccurrence(ledger: Ledger, targetIds: Id[], flowId: Id)
     patch.operations.push(...p.operations);
     patch.subOperations.push(...p.subOperations);
     patch.removedSubOperations!.push(...(p.removedSubOperations ?? []));
+    if (p.refus?.length) patch.refus = [...(patch.refus ?? []), ...p.refus];
   }
   return patch;
 }
