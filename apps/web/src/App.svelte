@@ -24,6 +24,7 @@
   import Import from './views/Import.svelte';
   import More from './views/More.svelte';
   import Review from './views/Review.svelte';
+  import Automations from './views/Automations.svelte';
   import Wizard from './views/Wizard.svelte';
   import ChoixAssistant from './views/ChoixAssistant.svelte';
   import Sync from './views/Sync.svelte';
@@ -31,10 +32,10 @@
 
   const tabs: Array<{ id: View; label: string; ico: string; group: View[] }> = [
     { id: 'plan', label: 'Plan', ico: '▤', group: ['plan'] },
-    { id: 'operations', label: 'Opérations', ico: '☰', group: ['operations'] },
+    { id: 'operations', label: 'Opérations', ico: '☰', group: ['operations', 'entries', 'automations'] },
     { id: 'import', label: 'Import', ico: '⇩', group: ['import'] },
     { id: 'review', label: 'Bilan', ico: '◔', group: ['review'] },
-    { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'entries', 'settings', 'sync', 'wizard', 'importBudget'] },
+    { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'wizard', 'importBudget'] },
   ];
 
   // Geste « retour » Android : revient à l'écran précédent au lieu de quitter l'appli
@@ -245,6 +246,8 @@
       <Flows />
     {:else if app.view === 'entries'}
       <Entries />
+    {:else if app.view === 'automations'}
+      <Automations />
     {:else if app.view === 'sync'}
       <Sync />
     {:else if app.view === 'importBudget'}

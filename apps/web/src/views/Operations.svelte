@@ -5,6 +5,7 @@
   import PanneauFlux from '../lib/PanneauFlux.svelte';
   import RepriseOccurrence from '../lib/RepriseOccurrence.svelte';
   import { revealed } from '../lib/actions';
+  import { texteSaisie } from '../lib/saisieLue';
   import {
     alive,
     applyMatch,
@@ -60,6 +61,7 @@
     olderTransfersToSameAccount,
     bulkOccurrenceRefusalMessage,
     flowTargetsRefusalMessage,
+    entryReading,
   } from '@tirelire/core';
 
   type Filter = 'untreated' | 'all' | 'reconciled' | 'locked' | 'transfer';
@@ -653,6 +655,17 @@
 
 <h1>Opérations {#if untreatedCount}<span class="pill catchUp">{untreatedCount} non traitées</span>{/if}</h1>
 
+<!-- L'historique rassemble ses écrans (#472, D96) : la Saisie et les automatismes s'ouvrent d'ici, avec
+     comme sans opération, à côté du bloc `data-sans-operation`. -->
+<div class="card entrees-historique" style="padding:0;margin-top:8px">
+  {#each [{ vue: 'entries' as const, nom: 'Saisie manuelle', dit: 'Les opérations que vous entrez à la main : comptes tiers, espèces, virements faits' }, { vue: 'automations' as const, nom: 'Automatismes', dit: 'Ce qui classe vos opérations : les relire, en supprimer' }] as e (e.vue)}
+    <button class="row" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:12px 16px" onclick={() => app.go(e.vue)}>
+      <div class="label"><strong>{e.nom}</strong><span class="sub">{e.dit}</span></div>
+      <div class="muted">›</div>
+    </button>
+  {/each}
+</div>
+
 {#if totalOps === 0}
 <!-- Sans opération (#321) : le budget s'en passe (D57). L'écran offre les deux moyens d'en avoir, au
      même rang, et rien d'autre : la recherche et les actions n'auraient rien à traiter. -->
@@ -858,6 +871,8 @@
 <div class="card">
   {#each operations as op (op.id)}
     {@const allocs = allocByOp.get(op.id) ?? []}
+    <!-- Une correction, un lissage : la ligne dit ce qu'ils sont (#472, points 4 et 5), le même texte qu'à la Saisie. -->
+    {@const lue = entryReading(app.ledger, op)}
     {@const props = proposals.get(op.id) ?? []}
     <div class="row" style="flex-wrap:wrap">
       <!-- L'étiquette porte la cible : une case à cocher nue fait 13 px de côté, on la manque au doigt. -->
@@ -869,10 +884,10 @@
         <span class="sub">
           {shortDate(op.date)} · {accountName(op.accountId)} · <span class="pill {op.state === 'untreated' ? 'catchUp' : 'ok'}">{stateLabel(op.state)}</span>
           {#if op.oneOff} · ponctuelle{/if}
-          {#if repriseText(op)} · {repriseText(op)}{/if}
+          {#if lue.kind !== 'entry'} · <span class="saisie-lue">{texteSaisie(lue)}</span>{:else if repriseText(op)} · {repriseText(op)}{/if}
           {#if resumers.get(op.id)} · reprise par « {resumers.get(op.id)!.label} » du {shortDate(resumers.get(op.id)!.date)}, ne compte plus{/if}
           {#if op.transferAccountId} · → {accountName(op.transferAccountId)}{/if}
-          {#if counted(op).length} · {counted(op).map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), counted(op).length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / ')).join(' + ')}{/if}
+          {#if lue.kind !== 'smoothing' && counted(op).length} · {counted(op).map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), counted(op).length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / ')).join(' + ')}{/if}
           {#if op.suggestedCategory && !allocs.length} · banque : {op.suggestedCategory}{/if}
         </span>
         {#if ordresProposes.has(op.id)}
@@ -887,7 +902,7 @@
           {/each}
         {/if}
       </button>
-      <div class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</div>
+      {#if lue.kind !== 'smoothing'}<div class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</div>{/if}
       {#each pairesProposees.get(op.id) ?? [] as { p, autre } (autre.id)}
         <!-- Une paire de virement interne à confirmer (#488, point 3) : un bouton par candidat, à part du bouton de la ligne. -->
         <button class="btn small apparier" type="button" aria-label="Apparier avec « {autre.label} » du {shortDate(autre.date)} sur {accountName(autre.accountId)}" onclick={() => apparier(p)}>Apparier</button>
@@ -988,7 +1003,7 @@
               </label>
               <label class="f">Tirelire
                 <select bind:value={l.tirelireId}>
-                  <option value="">{herite.tirelireId ? `— (${tirelireName(herite.tirelireId)})` : '— (non affecté)'}</option>
+                  <option value="">{herite.tirelireId ? `— (${tirelireName(herite.tirelireId)})` : '— (sans tirelire)'}</option>
                   {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
                 </select>
               </label>
@@ -1026,7 +1041,7 @@
             {#if !lines.some((l) => l.kind === 'variable') && nonAffecte(op) !== 0}
               {@const reste = nonAffecte(op)}
               <!-- Rouge seulement quand les lignes dépassent le montant : le reste est alors de signe contraire à celui de l'opération. -->
-              <span class="small" class:neg={reste * levelAmount(op) < 0}>{level === undefined ? 'non affecté' : 'reste de la part'} : {money(reste)}</span>
+              <span class="small" class:neg={reste * levelAmount(op) < 0}>{level === undefined ? 'reste à ventiler' : 'reste de la part'} : {money(reste)}</span>
             {/if}
           </div>
           <div class="grid">

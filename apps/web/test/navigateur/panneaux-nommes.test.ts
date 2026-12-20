@@ -69,7 +69,7 @@ const COMPTES = { menu: 'Comptes', titre: 'Comptes' };
 const TIRELIRES = { menu: 'Tirelires', titre: 'Tirelires' };
 const CATÉGORIES = { menu: 'Catégories', titre: 'Catégories' };
 const FLUX = { menu: 'Flux prévus', titre: 'Flux prévus' };
-const SAISIE = { menu: 'Saisie manuelle', titre: 'Saisie' };
+const SAISIE = { menu: 'Saisie manuelle', titre: 'Saisie', onglet: 'Opérations' };
 
 /** Les panneaux que chaque écran doit avoir ouverts, sur les éléments que le harnais a créés. */
 const ÉCRANS: Array<{ menu: string; titre: string; couverture: Couverture[] }> = [
@@ -394,8 +394,9 @@ describe('[niveau 1] C9 · harnais du registre : un panneau d’édition nomme c
     let contexte: BrowserContext;
     let page: Page;
 
-    async function aller(écran: { menu: string; titre: string }) {
-      await allerÀ(page, 'Plus');
+    async function aller(écran: { menu: string; titre: string; onglet?: string }) {
+      // La Saisie s'ouvre depuis l'écran Opérations (#472) ; les autres, depuis « Plus ».
+      await allerÀ(page, écran.onglet ?? 'Plus');
       if (!(await cliquer(page, écran.menu))) throw new Error(`l'écran ${écran.menu} est introuvable`);
       await page.waitForFunction((t) => document.querySelector('h1')?.textContent === t, {}, écran.titre);
     }

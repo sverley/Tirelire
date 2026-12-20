@@ -509,6 +509,65 @@ export function entryPart(ledger: Ledger, operationId: Id | undefined): SubOpera
   return top.length === 1 ? top[0] : undefined;
 }
 
+/**
+ * Ce qu'une saisie est, pour les deux listes qui la montrent — l'écran Saisie et l'écran Opérations
+ * (#472, D88, D89) : une correction d'opération prévue, un lissage décidé, ou une saisie ordinaire.
+ * Rien ne change dans les données : une correction est la saisie verrouillée qui désigne un flux et
+ * la date d'une occurrence — ou l'autre côté d'un virement ainsi corrigé —, un lissage, la saisie
+ * qu'une réponse vivante à un manque désigne. L'une et l'autre se décident au Plan.
+ */
+export type EntryReading =
+  | {
+      kind: 'correction';
+      /** Le flux de l'opération prévue corrigée, et la date de son occurrence. */
+      flowId: Id;
+      flowName?: string;
+      occurrenceDate: ISODate;
+      /** Ce que la saisie en fait : son montant et sa date ; de montant nul, l'occurrence est masquée. */
+      amount: Cents;
+      date: ISODate;
+      masked: boolean;
+    }
+  | {
+      kind: 'smoothing';
+      /** Le libellé que la saisie porte, « Lissage — … » : le besoin. */
+      label: string;
+      /** Ses parts, par date : chacune son montant et sa date. */
+      parts: Array<{ amount: Cents; date: ISODate }>;
+      total: Cents;
+    }
+  | { kind: 'entry' };
+
+export function entryReading(ledger: Ledger, op: Operation): EntryReading {
+  if (op.origin !== 'manual') return { kind: 'entry' };
+  // Une correction est verrouillée (D22, D88) : une saisie qui rapproche une occurrence sans l'être —
+  // celle de l'exemple, « rapprochée » — la reprend, et sa ligne le dit comme avant.
+  const corrige = (o: Operation | undefined) => !!o && o.origin === 'manual' && o.state === 'locked' && !!o.plannedFlowId && !!o.plannedDate;
+  const jumelle = !op.plannedFlowId && op.transferOperationId ? ledger.operations.find((o) => o.id === op.transferOperationId && !o.deletedAt) : undefined;
+  const corrigee = corrige(op) ? op : op.state === 'locked' && jumelle?.transferOperationId === op.id && corrige(jumelle) ? jumelle : undefined;
+  if (corrigee) {
+    const flow = ledger.plannedFlows.find((f) => f.id === corrigee.plannedFlowId);
+    return {
+      kind: 'correction',
+      flowId: corrigee.plannedFlowId!,
+      ...(flow ? { flowName: flow.name } : {}),
+      occurrenceDate: corrigee.plannedDate!,
+      amount: op.amount,
+      date: op.date,
+      masked: op.amount === 0,
+    };
+  }
+  if (alive(ledger.shortfallAnswers).some((a) => a.operationId === op.id)) {
+    const subs = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === op.id);
+    const parts = subs
+      .filter((s) => !s.parentId)
+      .map((s) => ({ amount: subOperationAmount(op, subs, s.id) ?? 0, date: s.date ?? op.date }))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    return { kind: 'smoothing', label: op.label, parts, total: parts.reduce((t, p) => t + p.amount, 0) };
+  }
+  return { kind: 'entry' };
+}
+
 export type EntryNature = 'expense' | 'income' | 'transfer';
 
 /** Les champs de la Saisie, le montant lu en centimes, en positif (absent : il manque ou ne se lit pas). */

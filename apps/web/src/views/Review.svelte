@@ -3,7 +3,7 @@
   import { money, moneyClass, shortDate } from '../lib/format';
   import Manque from '../lib/Manque.svelte';
   import SeriesReperees from '../lib/SeriesReperees.svelte';
-  import { alive, monthsOf, lastPeriods, reviewCategories, reviewProvisions, reviewReplenishments, addMonths, budgetPeriodContaining, minDate, needActive, needCruise, nextPeriod, automationsByRank, automationLabel, readBudgetAhead, readAlerts, type CategoryReview, type Automation, type Need, type PlanWarningAlert } from '@tirelire/core';
+  import { alive, monthsOf, lastPeriods, reviewCategories, reviewProvisions, reviewReplenishments, addMonths, budgetPeriodContaining, minDate, needActive, needCruise, nextPeriod, readBudgetAhead, readAlerts, type CategoryReview, type Need, type PlanWarningAlert } from '@tirelire/core';
 
   let horizon = $state(6);
   let showIncome = $state(false);
@@ -13,8 +13,6 @@
   const rows = $derived(reviewCategories(app.ledger, periods, app.asOf).filter((r) => showIncome || r.nature === 'expense'));
   const provisions = $derived(reviewProvisions(app.ledger, addMonths(app.asOf, -24), app.asOf));
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
-  const rules = $derived(automationsByRank(app.ledger));
-  const categories = $derived(alive(app.ledger.categories));
   const tirelires = $derived(alive(app.ledger.tirelires));
   const hasOps = $derived(app.ledger.operations.some((o) => !o.deletedAt));
   /** Le bloc « Séries repérées » (#458, point 1) : dès qu'une opération importée vivante existe. */
@@ -87,18 +85,6 @@
     return average(r) - r.target;
   }
 
-  function removeRule(rule: Automation) {
-    if (confirm(`Supprimer l’automatisme « ${automationLabel(rule)} » ?`)) app.remove('automations', rule.id);
-  }
-
-  /** Ce que l'automatisme pose, en clair. */
-  function ruleEffect(rule: Automation): string {
-    const parts = [categoryName(rule.action.categoryId), tirelireName(rule.action.tirelireId) ? `tirelire ${tirelireName(rule.action.tirelireId)}` : undefined].filter(Boolean);
-    const state = { lock: 'verrouille', reconcile: 'rapproche', none: 'ne change pas l’état', unlock: 'déverrouille' }[rule.action.state ?? 'none'];
-    return [parts.join(' · ') || 'rien', state].join(' · ');
-  }
-  const categoryName = (id: string | undefined) => categories.find((c) => c.id === id)?.name;
-  const tirelireName = (id: string | undefined) => tirelires.find((e) => e.id === id)?.name;
 </script>
 
 <h1>Bilan</h1>
@@ -276,18 +262,3 @@
   {/if}
 {/if}
 
-<h2>Automatismes</h2>
-<p class="muted small">Rejoués sur les opérations non verrouillées, du rang le plus élevé au rang 1 : le plus haut écrit en dernier. On les crée depuis l'écran Opérations : on cherche, on ajoute des actions, on enregistre.</p>
-<div class="card">
-  {#each rules as rule (rule.id)}
-    <div class="row">
-      <div class="label">
-        <span class="num">{automationLabel(rule)}</span>
-        <span class="sub">→ {ruleEffect(rule)}{rule.validTo ? ` · archivée le ${rule.validTo}` : ''}</span>
-      </div>
-      <button class="btn small danger" onclick={() => removeRule(rule)}>×</button>
-    </div>
-  {:else}
-    <div class="muted">Aucun automatisme pour l'instant.</div>
-  {/each}
-</div>
