@@ -1,4 +1,4 @@
-/** Résout `./x.js` vers `./x.ts` : la commande `verifier-fichier` lit le cœur dans ses sources TypeScript. */
+/** Résout `./x.js` vers `./x.ts` : la ligne de commande du cœur (`bin/tirelire.ts`) le lit dans ses sources TypeScript. */
 import { register } from 'node:module';
 register('data:text/javascript,' + encodeURIComponent(`
 export async function resolve(specifier, context, next) {

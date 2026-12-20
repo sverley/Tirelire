@@ -289,6 +289,31 @@ export type Alert =
 export type AlertCode = Alert['code'];
 
 /**
+ * Chaque genre d'alerte, dans l'ordre de `readAlerts`, pour qui demande des genres par leur code (la
+ * ligne de commande, #464). Le type l'oblige à les nommer tous et rien d'autre.
+ */
+export const ALERT_CODES = [
+  'staleHistory',
+  'orphanTirelire',
+  'untreatedOperations',
+  'matchProposal',
+  'transferPairProposal',
+  'transferToOrder',
+  'dueDateShortfall',
+  'provisionAtTarget',
+  'goalReached',
+  'payoutAdjustment',
+  'deficitCatchUp',
+  ...PLAN_WARNING_CODES,
+  'forecastShortfall',
+  'cushionCut',
+  'missingFlow',
+] as const satisfies readonly AlertCode[];
+/** Rougit à la compilation si un genre d'alerte manque à `ALERT_CODES`. */
+const _tousLesGenres: Exclude<AlertCode, (typeof ALERT_CODES)[number]> extends never ? true : never = true;
+void _tousLesGenres;
+
+/**
  * Le compte où se range une tirelire : son premier compte de placement (D38) ; sans placement, le
  * compte principal, où restent ses dotations (D29). `undefined` sans l'un ni l'autre.
  */
@@ -451,6 +476,51 @@ function untreatedOperations(ledger: Ledger): UntreatedOperationsAlert[] {
  */
 export function operationListOrder(a: Pick<Operation, 'date' | 'amount'>, b: Pick<Operation, 'date' | 'amount'>): number {
   return a.date < b.date ? 1 : a.date > b.date ? -1 : Math.abs(b.amount) - Math.abs(a.amount);
+}
+
+/** Les genres d'alerte qui font la liste « Non traitées » d'Opérations (#435, point 2 ; #488, point 3 ; #464). */
+export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'transferToOrder'] as const;
+
+/** Une opération de la liste « Non traitées », avec ce qui l'y met (#464, point 14). */
+export interface OperationToProcess {
+  operation: Operation;
+  /** Elle est à l'état « non traitée » (D22). */
+  untreated: boolean;
+  /** Les reprises que la sélection des flux propose pour elle : le flux et l'occurrence. */
+  matchProposals: MatchProposalAlert[];
+  /** Les paires de virement interne dont elle est un côté. */
+  transferPairs: TransferPairProposalAlert[];
+  /** Le virement qu'elle peut devenir en ordre permanent, avec son compte d'accueil. */
+  transferToOrder?: TransferToOrderAlert;
+}
+
+/**
+ * La liste qu'Opérations montre sous son filtre par défaut, « Non traitées », sans recherche ni
+ * période, dans son ordre (`operationListOrder`) : les opérations vivantes non traitées, plus celles
+ * qui se proposent comme ordre permanent ou comme côté d'une paire de virement interne, quel que soit
+ * leur état (#435, point 2 ; #488, point 3). `alerts` : celles que `readAlerts` rend à la date de
+ * lecture pour `PROCESS_ALERT_CODES` (ou plus) ; les reprises proposées n'ajoutent rien à la liste,
+ * elles disent seulement ce que l'on propose sur une opération qui y est.
+ */
+export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): OperationToProcess[] {
+  const reprises = new Map<Id, MatchProposalAlert[]>();
+  const paires = new Map<Id, TransferPairProposalAlert[]>();
+  const ordres = new Map<Id, TransferToOrderAlert>();
+  for (const a of alerts) {
+    if (a.code === 'matchProposal') reprises.set(a.operationId, [...(reprises.get(a.operationId) ?? []), a]);
+    else if (a.code === 'transferPairProposal') for (const id of [a.debitId, a.creditId]) paires.set(id, [...(paires.get(id) ?? []), a]);
+    else if (a.code === 'transferToOrder') ordres.set(a.operationId, a);
+  }
+  return alive(ledger.operations)
+    .filter((o) => o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id))
+    .sort(operationListOrder)
+    .map((o) => ({
+      operation: o,
+      untreated: o.state === 'untreated',
+      matchProposals: reprises.get(o.id) ?? [],
+      transferPairs: paires.get(o.id) ?? [],
+      ...(ordres.has(o.id) ? { transferToOrder: ordres.get(o.id)! } : {}),
+    }));
 }
 
 function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {

@@ -1,0 +1,79 @@
+---
+name: lire-ecrire-fichier
+description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations à traiter —, et y écrit aussi, comme une instance de l'application, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
+---
+
+# Lire et écrire un fichier de Tirelire
+
+## Le moteur calcule, la session cite
+
+La ligne de commande du cœur rend ce que l'application calcule et montre. La session ne calcule
+rien : ni somme, ni différence, ni moyenne, ni projection, pas même pour vérifier. Elle cite les
+valeurs que les commandes rendent, telles qu'elles les rendent ; quand une valeur n'est pas rendue,
+elle dit qu'elle ne l'est pas, plutôt que de la calculer.
+
+## Les commandes : l'aide
+
+L'aide est la liste des commandes : ce que chacune rend, si elle écrit, ses arguments et ses codes
+de sortie, et comment une commande qui écrit propose, puis écrit sur validation. Ce skill n'en
+recopie rien ; affiche-la, depuis la racine d'un clone du dépôt :
+
+    pnpm --silent --dir packages/core run tirelire aide
+
+## D'où viennent les données
+
+- Le fichier que l'application exporte (Réglages, « Exporter le fichier SQLite »), posé **hors du
+  clone du dépôt** : aucune donnée bancaire réelle n'entre dans le dépôt (D84).
+- Ou l'exemple de l'application, inventé, qui se lit sans aucun fichier : pour essayer sans aucune
+  donnée réelle.
+
+## Ce qui sort, avant toute lecture d'un fichier réel
+
+Dis-le à l'utilisateur avant de lire un fichier réel :
+
+- la commande lit le fichier sur la machine où elle tourne, et ne fait partir aucune requête (I7) ;
+- mais ce que la session lit de sa sortie, le client de la session l'envoie à son fournisseur ;
+- et une session cloud garde le fichier dans son conteneur le temps de la session.
+
+## Avant d'écrire : l'utilisateur décide
+
+L'application propose, l'utilisateur décide (principe 4) ; la session ne décide rien seule.
+
+- Une commande qui écrit propose d'abord, sans rien écrire. Montre à l'utilisateur la proposition
+  telle que la commande la rend, en citant ses valeurs — chaque ligne, ce qui lui arrive, chaque
+  valeur avant et après —, demande-lui s'il la valide, et attends sa réponse.
+- Ne valide que la proposition que tu as montrée. Si la demande change, même un peu, fais une
+  nouvelle proposition et montre-la.
+- N'écris rien que l'utilisateur n'a pas validé, même s'il a demandé le geste d'avance.
+- Un refus — le cœur refuse la ligne, ou la proposition ne correspond plus au fichier — se dit à
+  l'utilisateur tel que la commande le rend ; rien n'a été écrit.
+
+## Ce qui sort, avant le premier paquet
+
+Dis-le à l'utilisateur avant de faire le premier paquet :
+
+- le paquet est du JSON en clair, qui porte les données ;
+- il se pose hors du clone du dépôt, à côté du fichier ;
+- une session cloud ne garde le fichier, ce qui décrit son instance et ses paquets que le temps de
+  la session : le paquet se rapporte avant qu'elle finisse, sans quoi ce qui a été écrit reste dans
+  le conteneur, et n'arrive jamais dans l'application.
+
+## Le retour à l'application
+
+- Après avoir écrit, fais un paquet et donne-le à l'utilisateur : il l'importe dans son application,
+  Réglages, « Importer un paquet… ». Ce qu'il a fait dans l'application entre-temps est gardé.
+- Ne fais jamais revenir le fichier par « Importer un fichier… » : il remplace toutes les données, et
+  perdrait ce que l'application a fait depuis l'export.
+- Les lignes modifiées des deux côtés, l'application les montre à l'import, écran Synchronisation.
+
+## L'aller : ce que l'application a fait depuis l'export
+
+Ce que l'utilisateur a fait dans l'application depuis l'export arrive par un paquet : il l'exporte,
+Réglages, « Exporter un paquet », et le pose à côté du fichier. Le recevoir est une écriture : il se
+propose, avec ce qui s'appliquerait et les lignes modifiées des deux côtés, avant de s'appliquer.
+
+## Les versions
+
+Un fichier, un paquet ou ce qui décrit l'instance d'un autre format que celui du clone est refusé,
+sans rien écrire. Dis-le à l'utilisateur : c'est le clone du dépôt, ou l'application, qui est à
+mettre à jour.

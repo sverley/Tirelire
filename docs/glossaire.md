@@ -150,7 +150,7 @@ le **rapprochement**, le lien entre deux opérations qui désignent le même mou
 ## Série
 
 Ce que l'historique montre d'un flux qui n'existe pas encore : des opérations de même compte, même sens
-et même motif qui se suivent à un écart régulier. Elle se constate, elle ne se devine pas ; elle propose
+et même contrepartie qui se suivent à un écart régulier. Elle se constate, elle ne se devine pas ; elle propose
 un flux (D95). Ce n'est pas une **récurrence**, la règle d'un flux, qui produit ses opérations prévues
 (D88).
 

@@ -62,7 +62,7 @@ for (const [manque, ddl] of [
     it('est refusée par verifier-fichier, qui sort 1 en disant le problème, jamais sur une erreur brute', () => {
       const dossier = mkdtempSync(join(tmpdir(), 'meta-sans-colonne-'));
       writeFileSync(join(dossier, 'f.sqlite'), octets);
-      const r = spawnSync(process.execPath, ['--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/verifier-fichier.ts', 'f.sqlite'], {
+      const r = spawnSync(process.execPath, ['--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', 'verifier-fichier', 'f.sqlite'], {
         cwd: resolve(import.meta.dirname, '..'),
         env: { ...process.env, INIT_CWD: dossier },
         encoding: 'utf-8',
