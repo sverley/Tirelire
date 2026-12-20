@@ -712,6 +712,8 @@
     for (const o of r.patch.operations) garderALEcran(o.id);
     app.store.upsert('plannedFlows', r.flow);
     app.applyPatch(r.patch);
+    // Sans reprise, le patch est vide et applyPatch ne relit rien : le flux enregistré se relit ici, comme au redémarrage.
+    app.reload();
     const n = r.patch.operations.length;
     saved = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération(s).`;
     panneauFlux = undefined;
