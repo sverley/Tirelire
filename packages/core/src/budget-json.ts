@@ -614,7 +614,9 @@ export function preparerApplication(difference: DifferenceBudget, etatLu: Budget
  * l'application retire reste dans le fichier, avec sa date de suppression, et un ordre permanent
  * que le projet porte peut encore le désigner — il reste ce que l'utilisateur a validé (D60, I10),
  * et le plan le signale. Une part ne refuse le tout que si sa tirelire n'est pas dans le fichier, ni
- * vivante ni retirée.
+ * vivante ni retirée. De même, le solde initial d'une tirelire peut encore désigner un compte que
+ * l'application retire : chaque montant reste sur le compte où il est, l'écart se lit au suivi
+ * (#483 ; porteur, 20/12 ; D38).
  */
 function verifierResultat(projet: Ledger, ecritures: ApplicationBudget['ecritures'], retraits: ApplicationBudget['retraits'], reglages: Record<string, unknown>): Probleme[] {
   const problemes: Probleme[] = [];
@@ -666,25 +668,25 @@ function verifierResultat(projet: Ledger, ecritures: ApplicationBudget['ecriture
   const liens: Probleme[] = [];
   verifierLiens(apres, liens);
   // Les mêmes liens, les tirelires et les comptes retirés restés dans le fichier : un problème qui n'y
-  // est plus vient d'une de ces lignes retirées, et ne compte pas quand un ordre enregistré le porte.
+  // est plus vient d'une de ces lignes retirées, et ne compte pas quand un ordre enregistré le porte,
+  // ni quand c'est le solde initial d'une tirelire (#483).
   const ordres = ordresEnregistres(projet);
   const sansRetires = new Set<string>();
-  if (ordres.size) {
-    const avecRetires = new Map(apres);
-    for (const k of ['tirelires', 'accounts'] as const) {
-      const t = TABLES[k]!;
-      const presentes = new Set(apres.get(t.name)!.map((x) => x.id));
-      const retireesIci = (projet[k] as unknown as Array<Record<string, unknown>>).filter((r) => retirees.has(`${t.name}\u0000${r['id'] as string}`) && !presentes.has(r['id'] as string));
-      avecRetires.set(t.name, [...apres.get(t.name)!, ...retireesIci.map((r) => ({ id: r['id'] as string, hlc: '', v: { ...enValeurs(t, r), deleted_at: 'retirée' } }))]);
-    }
-    const encore: Probleme[] = [];
-    verifierLiens(avecRetires, encore);
-    const restent = new Set(encore.map(cleDe));
-    for (const p of liens) if (!restent.has(cleDe(p))) sansRetires.add(cleDe(p));
+  const avecRetires = new Map(apres);
+  for (const k of ['tirelires', 'accounts'] as const) {
+    const t = TABLES[k]!;
+    const presentes = new Set(apres.get(t.name)!.map((x) => x.id));
+    const retireesIci = (projet[k] as unknown as Array<Record<string, unknown>>).filter((r) => retirees.has(`${t.name}\u0000${r['id'] as string}`) && !presentes.has(r['id'] as string));
+    avecRetires.set(t.name, [...apres.get(t.name)!, ...retireesIci.map((r) => ({ id: r['id'] as string, hlc: '', v: { ...enValeurs(t, r), deleted_at: 'retirée' } }))]);
   }
+  const encore: Probleme[] = [];
+  verifierLiens(avecRetires, encore);
+  const restent = new Set(encore.map(cleDe));
+  for (const p of liens) if (!restent.has(cleDe(p))) sansRetires.add(cleDe(p));
   for (const p of liens) {
     if (dejaLa.has(cleDe(p))) continue;
     if (p.table === 'planned_flows' && p.id && ordres.has(p.id) && sansRetires.has(cleDe(p))) continue;
+    if (p.table === 'tirelires' && p.colonne === 'opening_balances' && sansRetires.has(cleDe(p))) continue;
     const source = `${p.table}\u0000${p.id ?? ''}`;
     // Une ligne déjà supprimée qui désigne une ligne retirée ne compte pas : elle n'existe plus.
     if (!ecrites.has(source) && vivantes.get(source) === false) continue;

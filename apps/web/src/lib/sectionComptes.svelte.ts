@@ -50,6 +50,12 @@ export interface DestinationDesComptes {
    * retire. Absent : la destination est le projet, où tout ordre l'est.
    */
   ordreEnregistre?(id: Id): boolean;
+  /**
+   * La tirelire est-elle enregistrée, portée par le projet (#483) ? Son solde initial reste sur ses
+   * comptes quand un compte de son placement se retire. Absent : la destination est le projet, où
+   * toute tirelire l'est.
+   */
+  tirelireEnregistree?(id: Id): boolean;
 }
 
 /** Les genres proposés pour un autre compte que le principal. Typée : un genre renommé casse la compilation. */
@@ -213,8 +219,10 @@ export class SectionComptes {
     for (const t of alive(this.#d.ledger.tirelires)) {
       if (t.placement.some((p) => p.accountId === a.id)) {
         const placement = t.placement.filter((p) => p.accountId !== a.id);
-        // Le montant posé sur le compte par défaut suit celui du placement qui reste (#483).
-        this.#d.upsert('tirelires', { ...t, placement, openingBalances: openingFollowingPlacement(t, placement, this.#d.mainAccountId()) });
+        // Le solde initial d'une tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi
+        // (D38) ; celui d'une tirelire que l'assistant crée suit le placement qui reste (#483, point 5).
+        const openingBalances = (this.#d.tirelireEnregistree?.(t.id) ?? true) ? t.openingBalances : openingFollowingPlacement(t, placement, this.#d.mainAccountId());
+        this.#d.upsert('tirelires', { ...t, placement, openingBalances });
       }
     }
     for (const f of alive(this.#d.ledger.plannedFlows)) {

@@ -169,9 +169,10 @@ export function singleOpening(t: Pick<Tirelire, 'openingBalances' | 'placement'>
 }
 
 /**
- * Le solde initial d'une tirelire dont le placement devient `placement` : un montant unique posé sur
- * le compte par défaut de l'ancien placement suit le compte par défaut du nouveau ; un montant posé
- * ailleurs, ou un solde initial sur plusieurs comptes, reste tel quel (#483, point 5).
+ * Le solde initial d'une tirelire que l'assistant crée, dont le placement devient `placement` : un
+ * montant unique posé sur le compte par défaut de l'ancien placement suit le compte par défaut du
+ * nouveau ; un montant posé ailleurs, ou un solde initial sur plusieurs comptes, reste tel quel (#483,
+ * point 5). Une tirelire enregistrée n'y passe pas : son solde initial reste sur ses comptes (D38).
  */
 export function openingFollowingPlacement(t: Pick<Tirelire, 'openingBalances' | 'placement'>, placement: PlacementPart[], principalId: Id): OpeningPart[] {
   const [seul, ...autres] = t.openingBalances;
