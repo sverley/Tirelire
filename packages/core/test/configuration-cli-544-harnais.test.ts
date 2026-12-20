@@ -1,9 +1,18 @@
 /**
- * Tests du codeur de #544 : ce que l'utilisateur fait de son budget dans les écrans de Configuration —
+ * Harnais d'audit de #544 : ce que l'utilisateur fait de son budget dans les écrans de Configuration —
  * Comptes, Flux prévus, Tirelires, Catégories — se fait par la ligne de commande, par le code même de
- * l'écran (principe 13, D89, D94). Sur l'exemple et sur un fichier fabriqué de données inventées (D84).
- * Ce que la proposition et la validation garantissent de toute commande qui écrit est au harnais de
- * #526, qui joue chaque commande de la table qui écrit.
+ * l'écran (principe 13, D89, D94).
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. De niveau 1, comme aux harnais de
+ * #464, #527 et #528 (principe 13, D89) : les lectures des points 1 et 2, dont chaque valeur vient de la
+ * fonction du cœur que l'écran appelle ; chaque geste des points 3 à 10, qui écrit par la commande les
+ * mêmes lignes que la fonction du cœur que l'écran appelle (point 11), un raccourci n'étant pris que si
+ * la demande le nomme (principe 4) et le manque d'une échéance se disant avant (principe 1.4) ; la
+ * couverture du point 13. De niveau 0 : aucune opération n'est touchée par une suppression (point 8)
+ * ni réécrite par un panneau, et les parts de l'action d'un flux restent (point 6, D24) — perdues,
+ * elles ne se retrouveraient pas après correction du code. Sur l'exemple et sur un fichier fabriqué de
+ * données inventées (D84). Ce que la proposition et la validation garantissent de toute commande qui
+ * écrit est au harnais de #526, qui joue chaque commande de la table qui écrit.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -214,7 +223,7 @@ const ok = <T>(r: { ok: true; row: T } | { ok: false; message: string }): T => {
   return r.row;
 };
 
-describe('[niveau 4] #544 · 1 et 2. Lire ce que les quatre écrans montrent, et ce qui se propose', () => {
+describe('[niveau 1] #544 · 1 et 2. Lire ce que les quatre écrans montrent, et ce qui se propose', () => {
   for (const k of CAS)
     describe(k.nom, () => {
       it('1. Comptes : les lignes, le principal d’abord, leurs soldes du cœur, ce qui désigne un compte clos, sous les états retenus', async () => {
@@ -305,7 +314,7 @@ describe('[niveau 4] #544 · 1 et 2. Lire ce que les quatre écrans montrent, et
   });
 });
 
-describe('[niveau 4] #544 · 3 à 8 et 11. Chaque geste, par la commande et par le cœur : les mêmes lignes', () => {
+describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par le cœur : les mêmes lignes', () => {
   const ex = budgetSuggestions();
   it('3. prendre un raccourci : compte, compte principal, flux, tirelire, catégorie ; un raccourci qui ne reste plus est refusé', async () => {
     const compte = ex.accounts.find((a) => a.closed) ?? ex.accounts[0]!;
@@ -323,6 +332,13 @@ describe('[niveau 4] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
     await refuse(EXEMPLE, ['prendre-exemple', '--ecran', 'comptes', '--nom', ex.accounts[0]!.name], 'ne reste plus');
     await refuse(EXEMPLE, ['prendre-exemple', '--ecran', 'comptes', '--principal'], 'déjà renseigné');
     await refuse(FABRIQUE, ['prendre-exemple', '--ecran', 'tirelires', '--nom', 'Inconnue'], 'Aucun raccourci');
+    // Aucune commande ne prend un raccourci que la demande ne nomme pas (principe 4) : sans nom, rien ne s'écrit.
+    for (const ecran of ['comptes', 'flux-prevus', 'tirelires', 'categories']) {
+      const vierge = await fichier(false);
+      const p = await proposer(vierge, ['prendre-exemple', '--ecran', ecran]);
+      expect(p.code, p.sortie).not.toBe(0);
+      expect(readFileSync(p.chemin).equals(Buffer.from(vierge))).toBe(true);
+    }
   });
 
   it('4. ajouter : compte, revenu, charge qui recopie son aide, échéance, virement, trois genres de tirelire, besoin par la carte et par le panneau, catégorie', async () => {
@@ -463,7 +479,7 @@ describe('[niveau 4] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
   });
 });
 
-describe('[niveau 4] #544 · 9 et 10. Un compte clos ; le manque se dit avant', () => {
+describe('[niveau 1] #544 · 9 et 10. Un compte clos ; le manque se dit avant', () => {
   it('9. un geste qui ferait désigner un compte clos est refusé ; une ligne qui le désigne déjà le garde', async () => {
     await refuse(FABRIQUE, ['ajouter-flux', '--genre', 'income', '--nom', 'X', '--montant', '100', '--compte', 'f-clos'], 'est clos');
     await refuse(FABRIQUE, ['corriger-flux', '--flux', 'Paie', '--compte', 'Vieux livret'], 'est clos');
@@ -495,7 +511,59 @@ describe('[niveau 4] #544 · 9 et 10. Un compte clos ; le manque se dit avant', 
 });
 const enJson = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-describe('[niveau 4] #544 · 13. Chaque fonction que ces écrans appellent est faite par une commande', () => {
+/** Les opérations et leurs parts du fichier, par table et identifiant. */
+async function operationsDe(octets: Uint8Array): Promise<Map<string, Record<string, unknown>>> {
+  return new Map([...(await lignes(octets))].filter(([k]) => /^(operations|sub_operations)\//.test(k)));
+}
+
+describe('[niveau 0] #544 · 6 et 8. Aucune opération touchée, les parts de l’action d’un flux restent', () => {
+  it('8. supprimer un compte, un flux, une tirelire, son dernier besoin, une catégorie que des opérations désignent : aucune opération ni aucune part n’est écrite', async () => {
+    const ex = exampleLedger();
+    const avant = await operationsDe(EXEMPLE);
+    expect([...avant.keys()].filter((k) => k.startsWith('sub_operations/')).length).toBeGreaterThan(0);
+    const besoinsSante = ex.needs.filter((n) => n.tirelireId === 'env-sante');
+    const cas: string[][] = [['--compte', 'acc-livret'], ['--flux', 'flow-vir-livret'], ['--tirelire', 'env-tf'], ['--categorie', 'cat-sante'], ['--categorie', 'cat-salaire']];
+    let octets = EXEMPLE;
+    for (const n of besoinsSante) {
+      // Le dernier besoin emporte sa tirelire, que des parts désignent.
+      const p = await proposer(octets, ['supprimer-ligne', '--besoin', n.id]);
+      expect(p.code, p.erreur).toBe(0);
+      expect((await p.valider()).code).toBe(0);
+      octets = new Uint8Array(readFileSync(p.chemin));
+    }
+    expect((await ledgerDe(octets)).tirelires.find((t) => t.id === 'env-sante')?.deletedAt).toBeTruthy();
+    expect(await operationsDe(octets)).toEqual(avant);
+    for (const args of cas) {
+      const p = await proposer(EXEMPLE, ['supprimer-ligne', ...args]);
+      expect(p.code, p.erreur).toBe(0);
+      const e = await p.valider();
+      expect(e.code, e.erreur).toBe(0);
+      expect(e.json()['changes'].map((c: any) => c.table), args.join(' ')).not.toContain('operations');
+      expect(e.json()['changes'].map((c: any) => c.table), args.join(' ')).not.toContain('sub_operations');
+      expect(await operationsDe(new Uint8Array(readFileSync(p.chemin))), args.join(' ')).toEqual(avant);
+    }
+  });
+  it('6. corriger un flux par ses panneaux : les parts de son action restent, aucune opération reprise n’est réécrite (D24)', async () => {
+    const avant = await operationsDe(EXEMPLE);
+    const allocation = exampleLedger().plannedFlows.find((f) => f.id === 'flow-vir-livret')!.action!.allocation;
+    expect(allocation?.length).toBeGreaterThan(0);
+    for (const args of [
+      ['panneau-flux', '--flux', 'flow-vir-livret', '--montant', '31000', '--fenetre', '5'],
+      ['panneau-flux', '--flux', 'flow-salaire', '--genre', 'income', '--fenetre', '6', '--verrouille', 'oui', '--categorie', 'aucune'],
+    ]) {
+      const p = await proposer(EXEMPLE, args);
+      expect(p.code, p.erreur).toBe(0);
+      const e = await p.valider();
+      expect(e.code, e.erreur).toBe(0);
+      expect(e.json()['changes'].map((c: any) => c.table)).toEqual(['planned_flows']);
+      const apres = new Uint8Array(readFileSync(p.chemin));
+      expect(await operationsDe(apres)).toEqual(avant);
+      expect((await ledgerDe(apres)).plannedFlows.find((f) => f.id === 'flow-vir-livret')!.action?.allocation).toEqual(allocation);
+    }
+  });
+});
+
+describe('[niveau 1] #544 · 13. Chaque fonction que ces écrans appellent est faite par une commande', () => {
   const FICHIERS = [
     'apps/web/src/views/Accounts.svelte',
     'apps/web/src/views/Flows.svelte',
