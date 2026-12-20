@@ -2,25 +2,24 @@
   import { app } from '../lib/state.svelte';
   import { money, shortDate } from '../lib/format';
   import {
+    apercuImport,
+    comptesOfx,
+    ecrireImport,
+    ecritureImport,
+    enTetes,
+    lireReleve,
+    numeroAMemoriser,
+    preparerReleve,
+    profilDuReleve,
+    profilsEnregistres,
+    relireReleve,
+    valeursCompte,
     alive,
-    decodeBytes,
-    lireOctetsOfx,
-    matchAccountByNumber,
-    newProfileFromRows,
-    normalizeAccountNumber,
-    parseCsv,
-    parseRows,
-    prepareImport,
-    prepareOfxImport,
-    runPipeline,
-    todayISO,
-    addDays,
-    type ImportCandidate,
     type ImportProfile,
     type ImportPreparation,
     type OfxLecture,
     type ParseResult,
-    type PipelineReport,
+    type BilanImport,
   } from '@tirelire/core';
 
   type Step = 'file' | 'profile' | 'preview' | 'done';
@@ -37,15 +36,18 @@
   let decisions = $state<Record<number, boolean>>({}); // ligne → importer malgré doublon probable
   let rememberNumber = $state<Record<string, boolean>>({}); // valeur de la colonne compte → mémoriser sur le compte choisi
   let detailRapproches = $state(false);
-  let report = $state<(PipelineReport & { inserted: number }) | undefined>(undefined);
+  let report = $state<BilanImport | undefined>(undefined);
   let error = $state('');
   let busy = $state(false);
 
   const accounts = $derived(alive(app.ledger.accounts));
-  const profiles = $derived(alive(app.ledger.importProfiles));
-  const headers = $derived(profile ? (rows[profile.headerRow] ?? []).map((h) => h.trim()) : []);
-  const accountKeys = $derived(parsed ? [...new Set(parsed.rows.map((r) => r.accountKey).filter((k): k is string => k !== undefined))] : []);
+  const profiles = $derived(profilsEnregistres(app.ledger));
+  const headers = $derived(profile ? enTetes(rows, profile) : []);
+  const accountKeys = $derived(parsed ? valeursCompte(parsed) : []);
+  const apercu = $derived(prep ? apercuImport(prep, decisions) : undefined);
 
+  // La lecture, le profil, les comptes proposés, les doublons et l'enchaînement de l'import sont au cœur (#528, D89) :
+  // l'écran les affiche et en saisit les choix.
   async function onFile(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -54,42 +56,23 @@
     busy = true;
     try {
       fileName = file.name;
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      // Le contenu décide, pas l'extension : un OFX se lit directement, sans rien décrire.
-      const lecture = lireOctetsOfx(bytes);
-      if (lecture) {
-        if (lecture.comptes.length === 0) throw new Error('Ce fichier est un OFX sans relevé de compte lisible : aucune opération n’est importée.');
-        ofx = lecture;
+      const releve = await lireReleve(new Uint8Array(await file.arrayBuffer()), file.name);
+      if (releve.format === 'ofx') {
+        ofx = releve.lecture;
         profile = undefined;
         isNewProfile = false;
-        parsed = { rows: lecture.rows, errors: lecture.errors, headers: [] };
-        ofxComptes = {};
-        rememberNumber = {};
-        rattacherLesComptes();
+        parsed = releve.parsed;
+        const c = comptesOfx(app.ledger, releve.lecture);
+        ofxComptes = c.comptes;
+        rememberNumber = c.remember;
         step = 'profile';
         return;
       }
       ofx = undefined;
-      if (/\.xlsx?$/i.test(file.name)) {
-        const XLSX = await import('xlsx');
-        const wb = XLSX.read(bytes, { type: 'array', cellDates: false });
-        const ws = wb.Sheets[wb.SheetNames[0]!]!;
-        rows = (XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }) as unknown[][]).map((r) => r.map((c) => String(c ?? '')));
-      } else {
-        rows = parseCsv(decodeBytes(bytes));
-      }
-      if (rows.length < 2) throw new Error('Fichier vide ou illisible.');
-      // Profil : celui dont les colonnes existent dans ce fichier, sinon un nouveau.
-      const hdrGuess = newProfileFromRows(app.newId(), file.name.replace(/\.[^.]+$/, ''), rows);
-      const hdrs = (rows[hdrGuess.headerRow] ?? []).map((h) => h.trim());
-      const known = profiles.find((p) => [p.columns.date, p.columns.label].every((c) => hdrs.includes(c)));
-      if (known) {
-        profile = structuredClone($state.snapshot(known));
-        isNewProfile = false;
-      } else {
-        profile = hdrGuess;
-        isNewProfile = true;
-      }
+      rows = releve.rows;
+      const pris = profilDuReleve(app.ledger, rows, file.name, app.newId());
+      profile = pris.profile;
+      isNewProfile = pris.isNew;
       reparse();
       step = 'profile';
     } catch (err) {
@@ -102,86 +85,48 @@
 
   function reparse() {
     if (!profile) return;
-    parsed = parseRows(rows, profile);
-    for (const k of accountKeys) {
-      if (k in profile.accountMap) continue;
-      // Numéro de compte déjà mémorisé sur un compte : proposer la correspondance tout de suite,
-      // y compris avec un profil qu'on découvre (nouveau fichier, nouvelle source).
-      const match = matchAccountByNumber(accounts, k);
-      profile.accountMap[k] = match?.id ?? '';
-      rememberNumber[k] = true;
-    }
-  }
-
-  /** Les comptes du fichier OFX : celui qui porte déjà ce numéro est proposé tout de suite, les autres sont ignorés jusqu'au choix. */
-  function rattacherLesComptes() {
-    if (!ofx) return;
-    for (const c of ofx.comptes) {
-      if (!c.euro) continue; // une autre devise ne se rattache à aucun compte
-      ofxComptes[c.numero] = matchAccountByNumber(accounts, c.numero)?.id ?? '';
-      rememberNumber[c.numero] = true;
-    }
+    const r = relireReleve(app.ledger, rows, $state.snapshot(profile), $state.snapshot(rememberNumber));
+    parsed = r.parsed;
+    profile = r.profile;
+    rememberNumber = r.remember;
   }
 
   /** Le compte choisi pour cette valeur n'a pas encore ce numéro mémorisé exactement. */
   function needsRemember(accountId: string, key: string): boolean {
-    const acc = accounts.find((a) => a.id === accountId);
-    if (!acc || !key.trim()) return false;
-    if (!acc.accountNumber) return true;
-    return normalizeAccountNumber(acc.accountNumber) !== normalizeAccountNumber(key);
+    return numeroAMemoriser(app.ledger, accountId, key);
   }
 
   function toPreview() {
     if (!parsed) return;
     error = '';
-    if (ofx) {
-      prep = prepareOfxImport(app.ledger, ofx, $state.snapshot(ofxComptes));
-      decisions = {};
-      for (const c of prep.candidates) if (c.probable) decisions[c.row.line] = (c.similarity ?? 0) < 0.5;
-      step = 'preview';
-      return;
-    }
-    if (!profile) return;
-    // Retirer les comptes « ignorés » (valeur vide) : on les laisse non mappés, l'import les saute.
-    const cleaned: Record<string, string> = {};
-    for (const [k, v] of Object.entries(profile.accountMap)) if (v) cleaned[k] = v;
-    const p = { ...profile, accountMap: cleaned };
-    if (!p.columns.account && !p.accountId) return void (error = 'Choisissez le compte cible.');
-    prep = prepareImport(app.ledger, parsed.rows, p);
-    decisions = {};
-    for (const c of prep.candidates) if (c.probable) decisions[c.row.line] = (c.similarity ?? 0) < 0.5;
+    const r = ofx
+      ? preparerReleve(app.ledger, { ofx, comptes: $state.snapshot(ofxComptes) })
+      : profile
+        ? preparerReleve(app.ledger, { parsed: $state.snapshot(parsed), profile: $state.snapshot(profile) })
+        : undefined;
+    if (!r) return;
+    if (!r.ok) return void (error = r.message);
+    prep = r.prep;
+    decisions = r.decisions;
     step = 'preview';
-  }
-
-  function toImport(c: ImportCandidate): boolean {
-    if (c.exact) return false;
-    if (c.probable) return decisions[c.row.line] === true;
-    return true;
   }
 
   function doImport() {
     if (!prep || !(profile || ofx)) return;
     busy = true;
     try {
-      const ops = prep.candidates.filter(toImport).map((c) => c.operation);
-      // Enregistrer le profil d'un CSV (avec la correspondance des comptes), les numéros à mémoriser,
-      // puis les opérations, puis la chaîne automatique. Un OFX n'a pas de profil.
-      const cleaned: Record<string, string> = {};
-      for (const [k, v] of Object.entries(ofx ? ofxComptes : profile!.accountMap)) if (v) cleaned[k] = v;
-      if (!ofx) app.store.upsert('importProfiles', { ...$state.snapshot(profile!), accountMap: cleaned });
-      for (const [k, accId] of Object.entries(cleaned)) {
-        if (!rememberNumber[k] || !needsRemember(accId, k)) continue;
-        const acc = accounts.find((a) => a.id === accId);
-        if (acc) app.store.upsert('accounts', { ...acc, accountNumber: k.trim() });
-      }
-      for (const o of ops) app.store.upsert('operations', o);
-      app.reload();
-      const dates = ops.map((o) => o.date).sort();
-      const from = dates[0] ?? todayISO();
-      const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
-      const r = runPipeline(app.ledger, from, to, (p) => app.applyPatchQuiet(p));
+      // Le profil d'un CSV (avec la correspondance des comptes), les numéros à mémoriser, les opérations,
+      // puis la chaîne automatique ; un OFX n'a pas de profil.
+      const e = ecritureImport(app.ledger, {
+        prep: $state.snapshot(prep) as ImportPreparation,
+        decisions: $state.snapshot(decisions),
+        ...(ofx ? {} : { profile: $state.snapshot(profile!) }),
+        comptes: $state.snapshot(ofx ? ofxComptes : profile!.accountMap),
+        remember: $state.snapshot(rememberNumber),
+      });
+      const r = ecrireImport(app.store, e, { relire: () => (app.reload(), app.ledger), appliquer: (p) => app.applyPatchQuiet(p) });
       detailRapproches = false;
-      report = { ...r, inserted: ops.length };
+      report = r;
       step = 'done';
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
@@ -239,9 +184,9 @@
   {#if profiles.length}
     <h2>Profils enregistrés</h2>
     <div class="card">
-      {#each profiles as p (p.id)}
+      {#each profiles as { profile: p, mappedAccounts } (p.id)}
         <div class="row">
-          <div class="label">{p.name}<span class="sub">{p.source} · {Object.keys(p.accountMap).length} compte(s) mappé(s)</span></div>
+          <div class="label">{p.name}<span class="sub">{p.source} · {mappedAccounts} compte(s) mappé(s)</span></div>
           <button class="btn small danger" onclick={() => { if (confirm(`Supprimer le profil « ${p.name} » ?`)) app.remove('importProfiles', p.id); }}>×</button>
         </div>
       {/each}
@@ -369,11 +314,11 @@
     <h2>Doublons probables</h2>
     <p class="small muted">Même compte, même montant, à trois jours près, libellé proche. Cochez celles qui sont bien de nouvelles opérations.</p>
     <div class="card">
-      {#each prep.candidates.filter((c) => c.probable) as c (c.row.line)}
+      {#each apercu?.probables ?? [] as { candidate: c, resembles, similarityPct } (c.row.line)}
         <div class="row">
           <label class="label" style="display:flex;gap:8px;align-items:flex-start">
             <input type="checkbox" bind:checked={decisions[c.row.line]} />
-            <span>{c.row.label}<span class="sub">{shortDate(c.row.date)} · ressemble à « {c.probable!.label} » du {shortDate(c.probable!.date)} ({Math.round((c.similarity ?? 0) * 100)} %)</span></span>
+            <span>{c.row.label}<span class="sub">{shortDate(c.row.date)} · ressemble à « {resembles.label} » du {shortDate(resembles.date)} ({similarityPct} %)</span></span>
           </label>
           <div class="num">{money(c.row.amount)}</div>
         </div>
@@ -382,7 +327,7 @@
   {/if}
   {#if error}<div class="err">{error}</div>{/if}
   <div class="actions">
-    <button class="btn primary" onclick={doImport} disabled={busy || prep.candidates.filter(toImport).length === 0}>Importer {prep.candidates.filter(toImport).length} opérations</button>
+    <button class="btn primary" onclick={doImport} disabled={busy || !apercu?.operations.length}>Importer {apercu?.operations.length ?? 0} opérations</button>
     <button class="btn" onclick={() => (step = 'profile')}>Retour</button>
   </div>
 {/if}

@@ -1,0 +1,302 @@
+/**
+ * Ce que l'écran Import calculait lui-même, et que la ligne de commande fait aussi (#528, D89,
+ * principe 13) : la lecture du relevé (texte délimité, Excel, OFX) et ses refus, le profil pris, les
+ * comptes proposés et la mémorisation de leur numéro (D18), le refus sans compte cible, les doublons
+ * importés d'office, puis l'enchaînement de l'import et sa période (D12, D33). L'écran n'en garde que
+ * ce qui est afficher ou saisir.
+ */
+import { decodeBytes, parseCsv } from './csv.js';
+import { addDays, todayISO } from './dates.js';
+import {
+  matchAccountByNumber,
+  newProfileFromRows,
+  normalizeAccountNumber,
+  parseRows,
+  prepareImport,
+  type ImportCandidate,
+  type ImportProfile,
+  type ImportPreparation,
+  type ParseResult,
+} from './importer.js';
+import { runPipeline, type Patch, type PipelineReport } from './matching.js';
+import { alive, type Account, type ISODate, type Id, type Ledger, type Operation } from './model.js';
+import { lireOctetsOfx, prepareOfxImport, type OfxLecture } from './ofx.js';
+import type { LedgerStore } from './store.js';
+
+// ── La lecture ────────────────────────────────────────────────────────────────────────────────
+
+/** Le refus d'un fichier vide ou illisible, tel que l'écran le dit. */
+export const RELEVE_ILLISIBLE = 'Fichier vide ou illisible.';
+/** Le refus d'un OFX qui ne porte aucun relevé de compte lisible, tel que l'écran le dit. */
+export const OFX_SANS_RELEVE = 'Ce fichier est un OFX sans relevé de compte lisible : aucune opération n’est importée.';
+/** Le refus d'un import sans compte cible ni colonne compte, tel que l'écran le dit. */
+export const COMPTE_CIBLE_MANQUANT = 'Choisissez le compte cible.';
+
+/** Un relevé refusé à la lecture : son message est celui de l'écran. */
+export class ReleveRefuse extends Error {}
+
+/**
+ * Un relevé lu : un OFX, lu tel quel, sans profil ; ou les cellules d'un texte délimité ou de la
+ * première feuille d'un Excel, que lit un profil.
+ */
+export type Releve =
+  | { format: 'ofx'; lecture: OfxLecture; parsed: ParseResult }
+  | { format: 'delimited' | 'excel'; rows: string[][] };
+
+/** Un Excel se reconnaît à son extension. */
+export function estExcel(nomFichier: string): boolean {
+  return /\.xlsx?$/i.test(nomFichier);
+}
+
+/** Les cellules de la première feuille d'un classeur Excel, en texte, comme l'écran les lisait. */
+export async function lireExcel(octets: Uint8Array): Promise<string[][]> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(octets, { type: 'array', cellDates: false });
+  const ws = wb.Sheets[wb.SheetNames[0]!]!;
+  return (XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }) as unknown[][]).map((r) => r.map((c) => String(c ?? '')));
+}
+
+/**
+ * Lit un relevé comme l'écran Import : un OFX reconnu à son contenu, quelle que soit l'extension ; un
+ * Excel reconnu à son extension (`.xlsx`, `.xls`), sa première feuille ; sinon du texte délimité, à
+ * l'encodage et au séparateur reconnus seuls. Refuse (`ReleveRefuse`), avec le message de l'écran, un
+ * OFX sans relevé de compte lisible et un fichier vide ou illisible.
+ */
+export async function lireReleve(octets: Uint8Array, nomFichier: string): Promise<Releve> {
+  const lecture = lireOctetsOfx(octets);
+  if (lecture) {
+    if (lecture.comptes.length === 0) throw new ReleveRefuse(OFX_SANS_RELEVE);
+    return { format: 'ofx', lecture, parsed: { rows: lecture.rows, errors: lecture.errors, headers: [] } };
+  }
+  const excel = estExcel(nomFichier);
+  const rows = excel ? await lireExcel(octets) : parseCsv(decodeBytes(octets));
+  if (rows.length < 2) throw new ReleveRefuse(RELEVE_ILLISIBLE);
+  return { format: excel ? 'excel' : 'delimited', rows };
+}
+
+// ── Le profil ─────────────────────────────────────────────────────────────────────────────────
+
+/** Les en-têtes que le profil lit : les cellules de sa ligne d'en-tête. */
+export function enTetes(rows: string[][], profile: Pick<ImportProfile, 'headerRow'>): string[] {
+  return (rows[profile.headerRow] ?? []).map((h) => h.trim());
+}
+
+/** Le nom d'un profil nouveau : le nom du fichier sans son extension. */
+export function nomDeProfil(nomFichier: string): string {
+  return nomFichier.replace(/\.[^.]+$/, '');
+}
+
+/**
+ * Le profil que l'écran prend pour un texte délimité ou un Excel : l'enregistré dont les colonnes de
+ * date et de libellé sont dans l'en-tête du fichier, sinon un profil nouveau, deviné, d'identifiant
+ * `id`, nommé du nom du fichier sans son extension.
+ */
+export function profilDuReleve(ledger: Ledger, rows: string[][], nomFichier: string, id: Id): { profile: ImportProfile; isNew: boolean } {
+  const devine = newProfileFromRows(id, nomDeProfil(nomFichier), rows);
+  const hdrs = enTetes(rows, devine);
+  const known = alive(ledger.importProfiles).find((p) => [p.columns.date, p.columns.label].every((c) => hdrs.includes(c)));
+  // Une copie, que l'écran corrige sans toucher à l'enregistré ; le profil est fait de données JSON.
+  if (known) return { profile: JSON.parse(JSON.stringify(known)) as ImportProfile, isNew: false };
+  return { profile: devine, isNew: true };
+}
+
+// ── Les comptes ───────────────────────────────────────────────────────────────────────────────
+
+/** Les valeurs de la colonne compte, chacune une fois, dans l'ordre du fichier. */
+export function valeursCompte(parsed: ParseResult): string[] {
+  return [...new Set(parsed.rows.map((r) => r.accountKey).filter((k): k is string => k !== undefined))];
+}
+
+/**
+ * Relit les lignes sous le profil, et propose un compte à chaque valeur de la colonne compte qui n'en
+ * a pas encore : celui qui porte déjà ce numéro (D18), sinon aucun (« — ignorer ») ; la mémorisation
+ * de ce numéro est alors cochée d'office. Rend le profil et les cases, complétés, sans toucher à ceux
+ * qu'on lui donne.
+ */
+export function relireReleve(
+  ledger: Ledger,
+  rows: string[][],
+  profile: ImportProfile,
+  remember: Record<string, boolean> = {},
+): { parsed: ParseResult; profile: ImportProfile; remember: Record<string, boolean> } {
+  const parsed = parseRows(rows, profile);
+  const accountMap = { ...profile.accountMap };
+  const r = { ...remember };
+  const accounts = alive(ledger.accounts);
+  for (const k of valeursCompte(parsed)) {
+    if (k in accountMap) continue;
+    accountMap[k] = matchAccountByNumber(accounts, k)?.id ?? '';
+    r[k] = true;
+  }
+  return { parsed, profile: { ...profile, accountMap }, remember: r };
+}
+
+/**
+ * Les comptes d'un OFX : à chaque compte en euros, celui de l'application qui porte déjà ce numéro,
+ * sinon aucun (« — ignorer ») ; la mémorisation cochée d'office. Un compte d'une autre devise ne se
+ * rattache à aucun compte.
+ */
+export function comptesOfx(ledger: Ledger, lecture: OfxLecture): { comptes: Record<string, Id>; remember: Record<string, boolean> } {
+  const accounts = alive(ledger.accounts);
+  const comptes: Record<string, Id> = {};
+  const remember: Record<string, boolean> = {};
+  for (const c of lecture.comptes) {
+    if (!c.euro) continue;
+    comptes[c.numero] = matchAccountByNumber(accounts, c.numero)?.id ?? '';
+    remember[c.numero] = true;
+  }
+  return { comptes, remember };
+}
+
+/** Le compte choisi pour cette valeur n'a pas exactement ce numéro : la case « Mémoriser » s'offre (D18). */
+export function numeroAMemoriser(ledger: Ledger, accountId: string, key: string): boolean {
+  const acc = alive(ledger.accounts).find((a) => a.id === accountId);
+  if (!acc || !key.trim()) return false;
+  if (!acc.accountNumber) return true;
+  return normalizeAccountNumber(acc.accountNumber) !== normalizeAccountNumber(key);
+}
+
+/** La correspondance sans les valeurs ignorées (« — ignorer »). */
+export function correspondanceRetenue(comptes: Record<string, string>): Record<string, Id> {
+  const cleaned: Record<string, Id> = {};
+  for (const [k, v] of Object.entries(comptes)) if (v) cleaned[k] = v;
+  return cleaned;
+}
+
+// ── Les doublons ──────────────────────────────────────────────────────────────────────────────
+
+/** Ce que l'écran a lu, prêt à vérifier les doublons. */
+export type ReleveLu = { ofx: OfxLecture; comptes: Record<string, string> } | { parsed: ParseResult; profile: ImportProfile };
+
+/**
+ * « Vérifier les doublons » : les opérations préparées (D09), et, pour chaque doublon probable, s'il
+ * s'importe d'office — quand la ressemblance des libellés est sous 50 %. Sans compte cible ni colonne
+ * compte : le refus de l'écran.
+ */
+export function preparerReleve(ledger: Ledger, lu: ReleveLu): { ok: true; prep: ImportPreparation; decisions: Record<number, boolean> } | { ok: false; message: string } {
+  let prep: ImportPreparation;
+  if ('ofx' in lu) prep = prepareOfxImport(ledger, lu.ofx, lu.comptes);
+  else {
+    const p = { ...lu.profile, accountMap: correspondanceRetenue(lu.profile.accountMap) };
+    if (!p.columns.account && !p.accountId) return { ok: false, message: COMPTE_CIBLE_MANQUANT };
+    prep = prepareImport(ledger, lu.parsed.rows, p);
+  }
+  const decisions: Record<number, boolean> = {};
+  for (const c of prep.candidates) if (c.probable) decisions[c.row.line] = (c.similarity ?? 0) < 0.5;
+  return { ok: true, prep, decisions };
+}
+
+/** Une opération déjà connue ne s'importe jamais ; un doublon probable, selon sa case. */
+export function aImporter(c: ImportCandidate, decisions: Record<number, boolean>): boolean {
+  if (c.exact) return false;
+  if (c.probable) return decisions[c.row.line] === true;
+  return true;
+}
+
+/** Un doublon probable, tel que l'écran le montre. */
+export interface DoublonProbable {
+  candidate: ImportCandidate;
+  /** L'opération connue à laquelle il ressemble. */
+  resembles: Operation;
+  /** La ressemblance des libellés, en pour cent entiers. */
+  similarityPct: number;
+  /** Il s'importera. */
+  import: boolean;
+}
+
+/** L'aperçu avant « Importer n opérations » : les opérations qui s'importeront, et chaque doublon probable. */
+export function apercuImport(prep: ImportPreparation, decisions: Record<number, boolean>): { operations: Operation[]; probables: DoublonProbable[] } {
+  return {
+    operations: prep.candidates.filter((c) => aImporter(c, decisions)).map((c) => c.operation),
+    probables: prep.candidates
+      .filter((c) => c.probable)
+      .map((c) => ({ candidate: c, resembles: c.probable!, similarityPct: Math.round((c.similarity ?? 0) * 100), import: decisions[c.row.line] === true })),
+  };
+}
+
+// ── L'import ──────────────────────────────────────────────────────────────────────────────────
+
+/** Ce que « Importer n opérations » écrit, avant l'enchaînement automatique. */
+export interface EcritureImport {
+  /** Le profil d'un texte délimité ou d'un Excel, avec sa correspondance, les valeurs ignorées retirées ; aucun pour un OFX. */
+  importProfile?: ImportProfile;
+  /** Les comptes dont le numéro se mémorise (D18). */
+  accounts: Account[];
+  operations: Operation[];
+  /** La période de l'enchaînement : du jour de la première opération importée au lendemain de la dernière. */
+  from: ISODate;
+  to: ISODate;
+}
+
+/**
+ * Compose ce qu'écrit « Importer n opérations » : le profil d'un texte délimité ou d'un Excel avec sa
+ * correspondance, aucun pour un OFX ; les numéros mémorisés sur leurs comptes, là où la case est
+ * cochée et le compte n'a pas exactement ce numéro ; les opérations ; la période de l'enchaînement.
+ */
+export function ecritureImport(
+  ledger: Ledger,
+  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean> },
+): EcritureImport {
+  const operations = apercuImport(d.prep, d.decisions).operations;
+  const cleaned = correspondanceRetenue(d.comptes);
+  const accounts: Account[] = [];
+  const vivants = alive(ledger.accounts);
+  for (const [k, accId] of Object.entries(cleaned)) {
+    if (!d.remember[k] || !numeroAMemoriser(ledger, accId, k)) continue;
+    const acc = accounts.find((a) => a.id === accId) ?? vivants.find((a) => a.id === accId);
+    if (!acc) continue;
+    const i = accounts.indexOf(acc);
+    const memorise = { ...acc, accountNumber: k.trim() };
+    if (i >= 0) accounts[i] = memorise;
+    else accounts.push(memorise);
+  }
+  const dates = operations.map((o) => o.date).sort();
+  const from = dates[0] ?? todayISO();
+  const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
+  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, from, to };
+}
+
+/** Le bilan de « Import terminé ». */
+export type BilanImport = PipelineReport & { inserted: number };
+
+/**
+ * Écrit l'import sur le magasin — le profil, les numéros mémorisés, les opérations —, puis l'enchaînement
+ * automatique sur sa période (D12, D33) : virements internes appariés, virements vers des tirelires
+ * reconnus, flux prévus rapprochés d'office, automatismes. Rend le bilan de « Import terminé ».
+ * `relire` rend le grand livre après l'écriture des opérations, `appliquer` pose chaque patch de
+ * l'enchaînement et rend le grand livre relu ; sans eux, le magasin.
+ */
+export function ecrireImport(
+  store: LedgerStore,
+  e: EcritureImport,
+  opts: { relire?: () => Ledger; appliquer?: (p: Patch) => Ledger } = {},
+): BilanImport {
+  if (e.importProfile) store.upsert('importProfiles', e.importProfile);
+  for (const a of e.accounts) store.upsert('accounts', a);
+  for (const o of e.operations) store.upsert('operations', o);
+  const relire = opts.relire ?? (() => store.load());
+  const appliquer =
+    opts.appliquer ??
+    ((p: Patch) => {
+      for (const o of p.operations) store.upsert('operations', o);
+      for (const a of p.subOperations) store.upsert('subOperations', a);
+      for (const id of p.removedSubOperations ?? []) store.remove('subOperations', id);
+      return store.load();
+    });
+  const r = runPipeline(relire(), e.from, e.to, appliquer);
+  return { ...r, inserted: e.operations.length };
+}
+
+// ── Les profils enregistrés ───────────────────────────────────────────────────────────────────
+
+/** Un profil enregistré, tel que l'écran le liste. */
+export interface ProfilEnregistre {
+  profile: ImportProfile;
+  /** Le nombre de comptes mis en correspondance. */
+  mappedAccounts: number;
+}
+
+/** Les profils enregistrés, comme l'écran les liste : nom, source, nombre de comptes mis en correspondance. */
+export function profilsEnregistres(ledger: Ledger): ProfilEnregistre[] {
+  return alive(ledger.importProfiles).map((profile) => ({ profile, mappedAccounts: Object.keys(profile.accountMap).length }));
+}
