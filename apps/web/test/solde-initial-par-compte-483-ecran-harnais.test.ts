@@ -3,18 +3,23 @@
  * Harnais d'audit de #483 — le solde initial d'une tirelire se saisit par compte (interface).
  * L'application montée sous jsdom (`ecran.ts`), sans navigateur : le formulaire de l'écran Tirelires et
  * la carte (points 3 et 4), la validation de l'assistant (point 5), la différence qu'il montre
- * (point 7). Niveaux : 2 pour les points 3, 4 et 5 (des règles, l'usage restant possible) ; 3 pour le
- * point 7 (le résultat reste juste, moins lisible). Écrit par le codeur, sauf le point 5, et retenu
- * par l'auditeur. Données inventées (D84).
+ * (point 7), la tirelire enregistrée que l'assistant ne déplace pas (point 5 bis). Niveaux : 2 pour les
+ * points 3, 4, 5 et 5 bis (des règles, l'usage restant possible) ; 3 pour le point 7 (le résultat reste
+ * juste, moins lisible). Écrit par le codeur, sauf le point 5, et retenu par l'auditeur. Données inventées (D84).
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
-import { alive, euros, LedgerStore, MAIN_ACCOUNT_ID, type Ledger, type Tirelire } from '@tirelire/core';
-import { ecrire, nouveauBrouillon, preparerValidation } from '../src/lib/brouillon';
+import { alive, euros, exampleLedger, LedgerStore, MAIN_ACCOUNT_ID, type Ledger, type LedgerKey, type Tirelire } from '@tirelire/core';
+import { ecrire, montrer, nouveauBrouillon, preparerValidation, retirer, tirelireEnregistree, valider } from '../src/lib/brouillon';
+import { SectionComptes } from '../src/lib/sectionComptes.svelte';
 import { direDifference } from '../src/lib/differenceAssistant';
-import { app, arriverAuxComptes, cliquer, ecran, etape, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import { app, arriverAuxComptes, avancer, cliquer, ecran, etape, ouvrirLApplication, presser, projet, rendu, rouvrirAuxComptes, rouvrirLApplication, saisir, t, tous, validerTelQuel } from './ecran';
 
 const LIVRET = 'acc-livret-483';
+
+/** Le sélecteur « Où dort chaque tirelire ? » de la tirelire nommée. */
+const selecteurDe = (nom: string) =>
+  tous('main .card').find((c) => t(c.querySelector('.label')) === nom)?.querySelector('select') as HTMLSelectElement | undefined;
 
 async function ouvrir(): Promise<void> {
   expect(await ecran('Tirelires')).toBe(true);
@@ -159,5 +164,61 @@ describe('[niveau 3] #483 · 7 — la différence de l’assistant dit le solde 
     const nommer = (l: Ledger) => (_prop: string, id: string) => l.accounts.find((a) => a.id === id)?.name;
     const detail = direDifference(difference, [], nommer(avant)).parties.find((x) => x.nom === 'Tirelires')!.modifications[0]!.detail!.replace(/\s/g, ' ');
     expect(detail).toMatch(/solde de départ : 400,00 € sur Livret A → 400,00 € sur Livret A, 50,00 € sur Compte principal/);
+  });
+});
+
+describe('[niveau 2] #483 · 5 bis — le solde initial d’une tirelire enregistrée reste sur ses comptes quand l’assistant change son placement ou retire un compte', () => {
+  it('Vacances, enregistrée avec 400 € sur le livret, passe à « Peu importe » : ses 400 € restent sur le livret', async () => {
+    await ouvrirLApplication();
+    await arriverAuxComptes();
+    await validerTelQuel();
+    const avant = alive(projet().tirelires).find((x) => x.name === 'Vacances')!;
+    const livret = avant.placement[0]!.accountId;
+    expect(livret).not.toBe(MAIN_ACCOUNT_ID);
+    expect(avant.openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
+
+    await rouvrirAuxComptes();
+    for (let i = 0; i < 14 && !selecteurDe('Vacances'); i++) await avancer();
+    await saisir(selecteurDe('Vacances')!, '');
+    await validerTelQuel();
+    const apres = alive(projet().tirelires).find((x) => x.id === avant.id)!;
+    expect(apres.placement).toEqual([]);
+    expect(apres.openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
+  });
+
+  it('l’assistant retire le livret : la tirelire enregistrée garde son montant sur le livret, celle qu’il crée passe au compte principal', async () => {
+    const s = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 't' });
+    const l = exampleLedger();
+    for (const k of ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows'] as const) for (const r of l[k]) s.upsert(k, r as never);
+    const projet = s.load();
+    const b = nouveauBrouillon(projet);
+    const livret = 'acc-livret';
+    ecrire(b, 'tirelires', { id: 'neuve', name: 'Neuve', placement: [{ accountId: livret, share: { kind: 'variable' } }], openingBalances: [{ accountId: livret, amount: 30000 }], openingDate: '2026-08-28', rollover: { mode: 'none' } });
+    const section = new SectionComptes({
+      get ledger() {
+        return montrer(projet, b);
+      },
+      upsert: (key, row) => ecrire(b, key, row),
+      remove: (key: LedgerKey, id: string) => retirer(b, projet, key, id),
+      newId: () => 'id-neuf',
+      asOf: '2026-09-06',
+      periodStart: () => '2026-08-28',
+      mainAccountId: () => MAIN_ACCOUNT_ID,
+      coussin: 0,
+      setCoussin: () => undefined,
+      tirelireEnregistree: (id) => tirelireEnregistree(projet, id),
+    });
+    section.retirer(projet.accounts.find((a) => a.id === livret)!);
+    const montre = montrer(projet, b);
+    const t = (id: string) => montre.tirelires.find((x) => x.id === id)!;
+    expect(t('env-vac').placement).toEqual([]);
+    expect(t('env-vac').openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
+    expect(t('neuve').openingBalances).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: 30000 }]);
+    // La validation écrit le compte retiré, et le montant qui reste sur lui : l'écart se lit au suivi (D38).
+    valider(s, projet, b);
+    const apres = s.load();
+    expect(apres.accounts.find((a) => a.id === livret)!.deletedAt).toBeTruthy();
+    expect(apres.tirelires.find((x) => x.id === 'env-vac')!.openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
+    expect(apres.tirelires.find((x) => x.id === 'neuve')!.openingBalances).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: 30000 }]);
   });
 });

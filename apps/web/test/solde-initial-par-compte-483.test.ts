@@ -5,14 +5,10 @@
  */
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
-import { LedgerStore, MAIN_ACCOUNT_ID, exampleLedger, openingFollowingPlacement, type Ledger, type LedgerKey } from '@tirelire/core';
+import { LedgerStore, MAIN_ACCOUNT_ID, exampleLedger, openingFollowingPlacement, type Ledger } from '@tirelire/core';
 import { commeSoldeInitial, lignesDuSoldeInitial, lireLignesDuSoldeInitial, soldeInitialLisible } from '../src/lib/soldeInitial';
-import { ecrire, montrer, nouveauBrouillon, preparerValidation, retirer, tirelireEnregistree, valider } from '../src/lib/brouillon';
+import { ecrire, nouveauBrouillon, preparerValidation, tirelireEnregistree } from '../src/lib/brouillon';
 import { direDifference } from '../src/lib/differenceAssistant';
-
-// La section Comptes est un module à runes : hors du compilateur Svelte, son `$state` est une valeur simple.
-(globalThis as unknown as { $state: <T>(v: T) => T }).$state = (v) => v;
-const { SectionComptes } = await import('../src/lib/sectionComptes.svelte');
 
 const SQL = await initSqlJs();
 const L = 'livret';
@@ -62,41 +58,5 @@ describe('[niveau 4] #483 · 5 — le solde initial d’une tirelire enregistré
     expect(tirelireEnregistree(projet, 'env-vac')).toBe(true);
     expect(tirelireEnregistree(projet, 'neuve')).toBe(false);
     expect(tirelireEnregistree({ ...projet, tirelires: projet.tirelires.map((t) => (t.id === 'env-vac' ? { ...t, deletedAt: '2026-09-01T00:00:00Z' } : t)) }, 'env-vac')).toBe(false);
-  });
-
-  it('l’assistant retire le livret : la tirelire enregistrée garde son montant sur le livret, celle qu’il crée passe au compte principal', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
-    const l = exampleLedger();
-    for (const k of ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows'] as const) for (const r of l[k]) s.upsert(k, r as never);
-    const projet = s.load();
-    const b = nouveauBrouillon(projet);
-    const livret = 'acc-livret';
-    ecrire(b, 'tirelires', { id: 'neuve', name: 'Neuve', placement: [{ accountId: livret, share: { kind: 'variable' } }], openingBalances: [{ accountId: livret, amount: 30000 }], openingDate: '2026-08-28', rollover: { mode: 'none' } });
-    const section = new SectionComptes({
-      get ledger() {
-        return montrer(projet, b);
-      },
-      upsert: (key, row) => ecrire(b, key, row),
-      remove: (key: LedgerKey, id: string) => retirer(b, projet, key, id),
-      newId: () => 'id-neuf',
-      asOf: '2026-09-06',
-      periodStart: () => '2026-08-28',
-      mainAccountId: () => MAIN_ACCOUNT_ID,
-      coussin: 0,
-      setCoussin: () => undefined,
-      tirelireEnregistree: (id) => tirelireEnregistree(projet, id),
-    });
-    section.retirer(projet.accounts.find((a) => a.id === livret)!);
-    const montre = montrer(projet, b);
-    const t = (id: string) => montre.tirelires.find((x) => x.id === id)!;
-    expect(t('env-vac').placement).toEqual([]);
-    expect(t('env-vac').openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
-    expect(t('neuve').openingBalances).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: 30000 }]);
-    // La validation écrit le compte retiré, et le montant qui reste sur lui : l'écart se lit au suivi (D38).
-    valider(s, projet, b);
-    const apres = s.load();
-    expect(apres.accounts.find((a) => a.id === livret)!.deletedAt).toBeTruthy();
-    expect(apres.tirelires.find((x) => x.id === 'env-vac')!.openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
-    expect(apres.tirelires.find((x) => x.id === 'neuve')!.openingBalances).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: 30000 }]);
   });
 });
