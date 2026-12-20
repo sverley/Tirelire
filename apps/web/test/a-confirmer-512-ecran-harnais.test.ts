@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Tests de #512, point 7 : sur l'écran Plan, l'occurrence d'un ordre permanent pour laquelle une opération se
+ * Harnais d'audit de #512, point 7 (niveau 3 : sans la ligne ni son geste, la proposition se confirme encore sur
+ * l'écran Opérations ; le cœur de l'état « à confirmer » est dans `packages/core/test/hors-tolerance-512-harnais.test.ts`) : sur l'écran Plan, l'occurrence d'un ordre permanent pour laquelle une opération se
  * propose dit « à confirmer », nomme l'opération (sa date, son montant) et porte le geste « Confirmer », qui la
  * rapproche ; elle n'est pas dans le bloc « Attendus, non reçus ». Sur l'écran Flux, le résumé des dernières
  * occurrences de l'ordre dit « à confirmer ». L'application montée sous jsdom (`ecran.ts`). Données inventées (D84).
@@ -49,7 +50,7 @@ function lignesDuPlan() {
 }
 
 describe('#512 · point 7. l’occurrence à confirmer, sur les écrans Plan et Flux', () => {
-  it('[niveau 4] Plan : la ligne de l’occurrence dit « à confirmer », nomme l’opération, porte « Confirmer », et n’est pas dans les attendus non reçus', async () => {
+  it('[niveau 3] Plan : la ligne de l’occurrence dit « à confirmer », nomme l’opération, porte « Confirmer », et n’est pas dans les attendus non reçus', async () => {
     await ouvrirSur(grandLivre());
     await allerA('Plan');
     const { lignes, attendus } = lignesDuPlan();
@@ -67,7 +68,7 @@ describe('#512 · point 7. l’occurrence à confirmer, sur les écrans Plan et 
     expect(t(lignesDuPlan().lignes[0])).toMatch(/pointé sur le relevé/);
   });
 
-  it('[niveau 4] Flux : le résumé des dernières occurrences de l’ordre dit « à confirmer »', async () => {
+  it('[niveau 3] Flux : le résumé des dernières occurrences de l’ordre dit « à confirmer »', async () => {
     await ouvrirSur(grandLivre());
     expect(await ecran('Flux prévus')).toBe(true);
     const ligne = tous('main .row').find((r) => /Virement Livret A/.test(t(r.querySelector('strong'))));
