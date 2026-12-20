@@ -31,5 +31,6 @@ export * from './lecture-budget.js';
 export * from './propositions.js';
 export * from './alertes.js';
 export * from './sync.js';
+export * from './echange.js';
 export * from './sauvegarde.js';
 export * from './budget-json.js';

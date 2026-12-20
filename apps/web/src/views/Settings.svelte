@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { exportBundleFor, importBundle, knownPeers, type StateBundle } from '@tirelire/core';
+  import { bundleFileName, exportBundleFor, importBundle, knownPeers, type StateBundle } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { installation } from '../lib/installation.svelte';
@@ -27,7 +27,7 @@
   async function exportChanges() {
     const bundle = exportBundleFor(app.store, peerFilter || undefined, deviceName.trim() || undefined);
     const bytes = new TextEncoder().encode(JSON.stringify(bundle));
-    await saveFile(`tirelire-paquet-${app.store.siteId}-${new Date().toISOString().slice(0, 10)}.json`, bytes, 'application/json');
+    await saveFile(bundleFileName(app.store.siteId), bytes, 'application/json');
     msg = `${bundle.rows.length} lignes exportées.`;
   }
   async function importChanges(e: Event) {
