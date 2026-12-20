@@ -365,13 +365,18 @@ export function inferSelection(operations: Operation[]): AutomationSelection {
 }
 
 /**
+ * Le vocabulaire bancaire qui ne distingue rien : le motif proposé pour une opération le retire
+ * (`suggestPattern`), la lecture de la contrepartie aussi (`readCounterpart`, #511).
+ */
+export const BANK_WORDS: ReadonlySet<string> = new Set(['CARTE', 'PRELEVEMENT', 'EUROPEEN', 'VIR', 'VIREMENT', 'RECU', 'EMIS', 'PERM', 'INST', 'SEPA', 'DE', 'DE:']);
+
+/**
  * Motif proposé à partir d'un seul libellé : les premiers mots significatifs, débarrassés du
  * vocabulaire bancaire qui ne distingue rien (« CARTE », « PRELEVEMENT », « VIR »).
  */
 export function suggestPattern(op: Operation): string {
   const words = op.normalizedLabel.split(' ').filter((w) => w.length > 2 && !/^\d+$/.test(w));
-  const skip = new Set(['CARTE', 'PRELEVEMENT', 'EUROPEEN', 'VIR', 'VIREMENT', 'RECU', 'EMIS', 'PERM', 'INST', 'SEPA', 'DE', 'DE:']);
-  const kept = words.filter((w) => !skip.has(w)).slice(0, 2);
+  const kept = words.filter((w) => !BANK_WORDS.has(w)).slice(0, 2);
   return (kept.length ? kept : words.slice(0, 2)).join('.*');
 }
 

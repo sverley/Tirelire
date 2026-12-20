@@ -1,0 +1,209 @@
+/**
+ * Lire, dans le libellé d'une opération, ce qui ne change pas d'une occurrence à l'autre : sa
+ * contrepartie et son motif de paiement (#511, point 1 ; D95). Le repérage des séries s'en sert pour
+ * grouper les opérations (`detectSeries`), et le flux d'une série pour son motif de libellé : ce qui
+ * est commun à toutes ses opérations (`commonLabelPattern`, point 5).
+ *
+ * Rien ne se devine (principe 1.3) : la lecture ne garde que des mots que la banque écrit, et n'en
+ * retire que ce qui varie — les montants, les dates, les noms de mois, les références. Elle se calcule
+ * à chaque lecture et ne se stocke pas (D89).
+ */
+import type { Operation } from './model.js';
+import { BANK_WORDS } from './automations.js';
+
+/** Ce que la lecture d'un libellé rend : sa contrepartie et son motif de paiement, chacun absent s'il ne se lit pas. */
+export interface CounterpartReading {
+  counterpart?: string;
+  payment?: string;
+}
+
+/**
+ * Le vocabulaire bancaire retiré de la lecture : celui que le motif proposé retire déjà (`BANK_WORDS`),
+ * et les abréviations de même rôle (« CB », « PRLV », « VT ») et les mots-clés des champs.
+ */
+const NOISE: ReadonlySet<string> = new Set([...BANK_WORDS, 'CB', 'PRLV', 'VT', 'POUR', 'VERS', 'REF', 'MOTIF']);
+
+/** Les noms de mois, en entier ou abrégés, sans accents : ils changent d'une occurrence à l'autre. */
+const MONTHS: ReadonlySet<string> = new Set([
+  'JANVIER', 'JANV', 'JAN', 'FEVRIER', 'FEVR', 'FEV', 'MARS', 'MAR', 'AVRIL', 'AVR', 'MAI', 'JUIN',
+  'JUILLET', 'JUIL', 'AOUT', 'SEPTEMBRE', 'SEPT', 'SEP', 'OCTOBRE', 'OCT', 'NOVEMBRE', 'NOV', 'DECEMBRE', 'DEC',
+]);
+
+/** Le texte en capitales, sans accents. */
+function upper(s: string): string {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+}
+
+/** Les mots d'un texte en capitales : la ponctuation et les blancs les séparent (« 401,19 » en donne deux). */
+function words(s: string): string[] {
+  return s.split(/[^A-Z0-9]+/).filter(Boolean);
+}
+
+/** Le mot `ws[i]` est-il le numéro d'un prêt : il porte un chiffre et suit « PRET », « PRET N » ou « PRET NO » ? */
+function isLoanNumber(ws: string[], i: number): boolean {
+  if (!/\d/.test(ws[i]!)) return false;
+  if (ws[i - 1] === 'PRET') return true;
+  return (ws[i - 1] === 'N' || ws[i - 1] === 'NO') && ws[i - 2] === 'PRET';
+}
+
+/**
+ * Le mot `ws[i]` varie-t-il d'une occurrence à l'autre : un nom de mois, ou une référence — un nombre
+ * ou un mot qui porte un chiffre, ce qui comprend les montants et les dates —, le numéro d'un prêt
+ * excepté ?
+ */
+function isVariable(ws: string[], i: number): boolean {
+  const w = ws[i]!;
+  if (MONTHS.has(w)) return true;
+  return /\d/.test(w) && !isLoanNumber(ws, i);
+}
+
+/**
+ * Les mots qui restent d'un texte, sans ce qui varie, sans le vocabulaire bancaire ni les lettres
+ * seules ; `undefined` s'il n'en reste aucun. Avec `refs`, les mots qui mêlent lettres et chiffres
+ * (« ABONNEMENT2 ») restent.
+ */
+function significant(text: string, refs = false): string | undefined {
+  const ws = words(text);
+  const garde = (w: string, i: number) => !isVariable(ws, i) || (refs && /[A-Z]/.test(w) && !MONTHS.has(w));
+  const kept = ws.filter((w, i) => garde(w, i) && !NOISE.has(w) && (w.length > 1 || isLoanNumber(ws, i)));
+  return kept.length ? kept.join(' ') : undefined;
+}
+
+/** Un mot-clé de champ, deux-points collés ou non : « DE: », « POUR : », « MOTIF: », « REF: »… */
+const KEYWORD = /(?<![A-Z0-9])([A-Z]+)\s*:/g;
+
+/** Ce qu'un texte porte : le champ de sa contrepartie s'il a un marqueur, son motif de paiement, son prêt, et ses mots hors du motif. */
+interface TextReading {
+  marked: boolean;
+  counterpart?: string;
+  payment?: string;
+  loan?: string;
+  words?: string;
+}
+
+function readText(raw: string): TextReading {
+  const text = upper(raw);
+  const keys = [...text.matchAll(KEYWORD)].map((m) => ({ key: m[1]!, start: m.index!, end: m.index! + m[0].length }));
+  // Chaque champ va de son mot-clé au mot-clé suivant.
+  const field = (k: (typeof keys)[number], i: number) => text.slice(k.end, keys[i + 1]?.start ?? text.length);
+  const out: TextReading = { marked: false };
+  let sansMotif = text;
+  keys.forEach((k, i) => {
+    if (!out.marked && (k.key === 'DE' || k.key === 'POUR' || k.key === 'VERS')) {
+      out.marked = true;
+      const c = significant(field(k, i));
+      if (c) out.counterpart = c;
+    }
+    if (k.key === 'MOTIF' && out.payment === undefined) {
+      const p = significant(field(k, i));
+      if (p) out.payment = p;
+      sansMotif = text.slice(0, k.start) + ' ' + text.slice(keys[i + 1]?.start ?? text.length);
+    }
+  });
+  const ws = words(text);
+  const at = ws.findIndex((_, i) => isLoanNumber(ws, i));
+  if (at >= 0) out.loan = `PRET ${ws[at]}`;
+  // Un libellé dont il ne resterait rien garde les mots qui mêlent lettres et chiffres (#511, hypothèse du codeur).
+  const w = significant(sansMotif) ?? significant(sansMotif, true);
+  if (w) out.words = w;
+  return out;
+}
+
+/**
+ * Point 1 : la contrepartie et le motif de paiement d'une opération, lus sur son libellé, puis sur son
+ * libellé complet quand le libellé ne les porte pas.
+ *
+ * - La contrepartie : ce qui suit `DE:`, `POUR:` ou `VERS:`, jusqu'au mot-clé suivant ; sans ces
+ *   marqueurs, pour une échéance de prêt, le prêt et son numéro (« PRET 123 ») ; sinon les mots du
+ *   libellé, hors de son motif de paiement — pour un prélèvement, le nom de son créancier ; s'il n'en
+ *   resterait rien, ses mots qui mêlent lettres et chiffres restent (« PRLV ABONNEMENT2 »). Un champ
+ *   marqué dont il ne reste rien (`VT VERS : 1 VIR PERM 1`) ne donne aucune contrepartie.
+ * - Le motif de paiement : ce qui suit `MOTIF:`.
+ * - Retirés des deux : le vocabulaire bancaire, les montants, les dates, les noms de mois et les
+ *   références — les nombres et les mots qui portent des chiffres —, le numéro d'un prêt excepté.
+ */
+export function readCounterpart(op: Operation): CounterpartReading {
+  const l = readText(op.label);
+  const d = op.details ? readText(op.details) : undefined;
+  let counterpart: string | undefined;
+  if (l.marked) counterpart = l.counterpart;
+  else if (d?.marked) counterpart = d.counterpart;
+  else counterpart = l.loan ?? l.words;
+  const payment = l.payment ?? d?.payment;
+  return { ...(counterpart ? { counterpart } : {}), ...(payment ? { payment } : {}) };
+}
+
+/** Point 4 : une opération par carte — son libellé de la banque commence par « CARTE » ou « CB ». */
+export function isCardOperation(op: Operation): boolean {
+  return /^\s*(?:CARTE|CB)(?![A-Z])/.test(upper(op.label));
+}
+
+/** Les mots d'un libellé, ce qui varie remplacé par un trou (`null`), qui sépare les parties du motif. */
+function labelTokens(op: Operation): (string | null)[] {
+  const ws = words(upper(op.label));
+  return ws.map((w, i) => (isVariable(ws, i) ? null : w));
+}
+
+/** La plus longue suite de mots commune à `a` et `b`, dans l'ordre. */
+function commonSubsequence(a: string[], b: string[]): string[] {
+  const n = a.length;
+  const m = b.length;
+  const t: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i]![j] = a[i] === b[j] ? t[i + 1]![j + 1]! + 1 : Math.max(t[i + 1]![j]!, t[i]![j + 1]!);
+  const out: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      out.push(a[i]!);
+      i++;
+      j++;
+    } else if (t[i + 1]![j]! >= t[i]![j + 1]!) i++;
+    else j++;
+  }
+  return out;
+}
+
+/** Les positions, dans `tokens`, de la suite `seq` prise au plus tôt. */
+function positionsOf(seq: string[], tokens: (string | null)[]): number[] {
+  const out: number[] = [];
+  let j = 0;
+  for (const w of seq) {
+    while (j < tokens.length && tokens[j] !== w) j++;
+    out.push(j++);
+  }
+  return out;
+}
+
+/**
+ * Point 5 : le motif de libellé de ce qui est commun à toutes les opérations `ops` — les mots que leurs
+ * libellés portent tous, dans l'ordre, sans ce qui varie (`readCounterpart`). Les mots qui se suivent
+ * dans chaque libellé font une partie ; les parties se joignent par « .* », comme un motif proposé
+ * (D24) : « VIR PERM.*MOTIF PROVISIONS ». `undefined` quand il n'en reste rien qui distingue — rien
+ * d'autre que du vocabulaire bancaire ou des lettres seules.
+ */
+export function commonLabelPattern(ops: Operation[]): string | undefined {
+  if (!ops.length) return undefined;
+  const tokens = ops.map(labelTokens);
+  let common = tokens[0]!.filter((w): w is string => w !== null);
+  for (const t of tokens.slice(1)) common = commonSubsequence(common, t.filter((w): w is string => w !== null));
+  if (!common.some((w) => !NOISE.has(w) && (w.length > 1 || /\d/.test(w)))) return undefined;
+  const positions = tokens.map((t) => positionsOf(common, t));
+  const parts: string[][] = [];
+  common.forEach((w, k) => {
+    const suit = k > 0 && positions.every((p) => p[k] === p[k - 1]! + 1);
+    if (suit) parts[parts.length - 1]!.push(w);
+    else parts.push([w]);
+  });
+  return parts.map((p) => p.join(' ')).join('.*');
+}
+
+/**
+ * Point 5 : le nom du flux d'une série, fait des mots de son motif, sans le vocabulaire bancaire, les
+ * mots-clés des champs ni les lettres seules ; les mots du motif s'il n'en reste aucun.
+ */
+export function nameFromCommonPattern(pattern: string): string {
+  const ws = pattern.split('.*').join(' ').split(' ').filter(Boolean);
+  const kept = ws.filter((w, i) => !NOISE.has(w) && (w.length > 1 || isLoanNumber(ws, i)));
+  return (kept.length ? kept : ws).join(' ');
+}
