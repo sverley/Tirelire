@@ -136,7 +136,7 @@ describe('[niveau 2] #464 · 1 à 3. une seule table, dont l’aide est produite
     // Ce que les écrans appellent pour ce que les lectures rendent (« Ce qui existe »).
     for (const n of ['verifierFichier', 'accountBalance', 'unallocated', 'settlementBalance', 'tirelireBalance', 'tirelireRealPosition', 'budgetPeriodContaining', 'periodReadingDate', 'computePlan', 'principalNetOut', 'remainingToTransfer', 'gapsBetweenOtherAccounts', 'readAlerts', 'operationsToProcess'])
       expect(couverture[n], n).toBe(true);
-    expect(couverture['applyMatch']).toBe(false); // un geste qui écrit : à #465
+    expect(couverture['applyMatch']).toBe(true); // un geste qui écrit, fait depuis #527
   });
 
   it('un seul point d’entrée : le seul script des package.json qui lance un fichier de bin/ du cœur, et aucun autre fichier n’en donne l’appel d’une commande', () => {
