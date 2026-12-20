@@ -331,13 +331,13 @@ describe('[niveau 2] #198 · 3. le refus nomme le premier problème et dit combi
 
 describe('[niveau 2] #198 · 5. la même vérification se lance hors de l’interface, par une commande du dépôt', () => {
   const coeur = resolve(__dirname, '..');
-  /** La commande du dépôt, telle que le `package.json` du cœur la définit : `pnpm --dir packages/core run verifier-fichier <fichier>`. */
-  const script = (JSON.parse(readFileSync(join(coeur, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts['verifier-fichier']!;
+  /** La commande du dépôt, telle que le `package.json` du cœur définit la ligne de commande : `pnpm --dir packages/core run tirelire verifier-fichier <fichier>`. */
+  const script = (JSON.parse(readFileSync(join(coeur, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts['tirelire']!;
   const sansSortie = pathToFileURL(resolve(coeur, '../gardes/sans-sortie.mjs')).href;
   const lancer = (octets: Uint8Array, env: Record<string, string> = {}) => {
     const chemin = join(mkdtempSync(join(tmpdir(), 'tirelire-198-')), 'fabrique.sqlite');
     writeFileSync(chemin, octets);
-    return spawnSync(`${script} "${chemin}"`, { shell: true, cwd: coeur, encoding: 'utf8', env: { ...process.env, ...env } });
+    return spawnSync(`${script} verifier-fichier "${chemin}"`, { shell: true, cwd: coeur, encoding: 'utf8', env: { ...process.env, ...env } });
   };
 
   it('un fichier refusé : chaque problème nommé, pas seulement le premier, et la commande échoue', async () => {
@@ -352,7 +352,7 @@ describe('[niveau 2] #198 · 5. la même vérification se lance hors de l’inte
   it('un chemin relatif se lit depuis le dossier de l’appel, pas depuis celui du cœur où pnpm lance la commande', () => {
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-198-'));
     writeFileSync(join(dossier, 'fabrique.sqlite'), fabriquer({ operations: [OP] }));
-    const r = spawnSync('pnpm', ['--dir', coeur, 'run', '--silent', 'verifier-fichier', 'fabrique.sqlite'], { cwd: dossier, encoding: 'utf8' });
+    const r = spawnSync('pnpm', ['--dir', coeur, 'run', '--silent', 'tirelire', 'verifier-fichier', 'fabrique.sqlite'], { cwd: dossier, encoding: 'utf8' });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain('s’ouvre');
   }, 30_000);
