@@ -1,9 +1,16 @@
 /**
- * Tests du codeur de #527 : ce que l'utilisateur fait dans les écrans Opérations et Saisie se fait par
- * la ligne de commande, par le code même de l'écran (principe 13, D89) — les lectures des points 1 à 3,
- * les commandes qui écrivent des points 4 à 12 —, sur l'exemple et sur un fichier fabriqué de données
- * inventées (D84) ; les mêmes lignes par la fonction du cœur et par la commande (point 13) ; chaque
- * fonction que ces écrans appellent est faite par une commande (point 15).
+ * Harnais d'audit de #527 : ce que l'utilisateur fait dans les écrans Opérations et Saisie se fait par
+ * la ligne de commande, par le code même de l'écran (principe 13, D89).
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. Tout y est de niveau 1, comme ce
+ * que les lectures rendent et ce qui passe au cœur dans le harnais de #464 (principe 13, D89) : les
+ * lectures des points 1 à 3 et 12, dont chaque valeur vient de la fonction du cœur que l'écran appelle
+ * (point 13) ; chaque geste des points 4 à 10 et 12, qui écrit par la commande les mêmes lignes que la
+ * fonction du cœur que l'écran appelle (point 13), sans rien choisir d'office de ce qui est repris ni
+ * d'une tirelire (principe 4.4, D24, D88) ; la couverture du point 15. Sur l'exemple et sur un fichier
+ * fabriqué de données inventées (D84). Ce que la proposition et la validation garantissent de toute
+ * commande qui écrit — rien d'écrit sans validation, rien qui sorte — est au harnais de #526, qui joue
+ * chaque commande de la table qui écrit (points 1 à 4 et 13 de #526).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,7 +31,12 @@ import {
   bulkOccurrencePlan,
   bulkOfferedFlows,
   bulkPreview,
+  countedLines,
   designateTransfer,
+  doublesRapprochements,
+  liveSubOperations,
+  olderTransfersToSameAccount,
+  resumptionOf,
   divisionLevel,
   draftAmounts,
   entryCandidates,
@@ -194,7 +206,7 @@ const CAS = [
   { nom: 'un fichier fabriqué', octets: FABRIQUE },
 ];
 
-describe('[niveau 4] #527 · 1 à 3. Lire ce que l’écran Opérations montre', () => {
+describe('[niveau 1] #527 · 1 à 3. Lire ce que l’écran Opérations montre', () => {
   for (const k of CAS)
     describe(k.nom, () => {
       it('1. la liste, sous chaque filtre, avec ou sans période, sous la recherche, dans son ordre, avec les deux nombres', async () => {
@@ -242,6 +254,18 @@ describe('[niveau 4] #527 · 1 à 3. Lire ce que l’écran Opérations montre',
           if (f) expect(doc['flowProposal'].flow).toMatchObject(enJson(f.flow));
           else expect(doc['flowProposal']).toBeNull();
           expect(doc['matchProposals']).toEqual(enJson(readAlerts(l, { today: DATE }, PROCESS_ALERT_CODES).filter((a) => a.code === 'matchProposal' && a.operationId === o.id)).map((a) => expect.objectContaining(a)));
+          // Ajouté par l'auditeur : le reste de ce que l'écran montre de l'opération, de la fonction du cœur.
+          const alertes = readAlerts(l, { today: DATE }, PROCESS_ALERT_CODES);
+          expect(doc['countedLines']).toMatchObject(enJson(countedLines(o, liveSubOperations(l.subOperations).filter((s) => s.operationId === o.id))));
+          const reprise = resumptionOf(l, o);
+          expect(doc['resumption']?.gap ?? null).toBe(reprise ? reprise.gap : null);
+          expect(doc['resumedBy'].map((x: { operationId: string }) => x.operationId)).toEqual(alive(l.operations).filter((x) => x.resumedOperationId === o.id).map((x) => x.id));
+          expect(doc['transferPairs']).toMatchObject(enJson(alertes.filter((a) => a.code === 'transferPairProposal' && (a.debitId === o.id || a.creditId === o.id))));
+          const ordre = alertes.find((a) => a.code === 'transferToOrder' && a.operationId === o.id);
+          if (ordre) expect(doc['transferToOrder']).toMatchObject(enJson(ordre));
+          else expect(doc['transferToOrder']).toBeNull();
+          expect(doc['olderTransfers'].map((x: { operationId: string }) => x.operationId)).toEqual(ordre ? olderTransfersToSameAccount(l, o.id, alertes).map((x) => x.id) : []);
+          expect(doc['doubles'].length).toBe(doublesRapprochements(l).filter((d) => d.operations.some((x) => x.id === o.id)).length);
         }
         const { dossier } = poser(k.octets);
         const r = await jouer(['operation', 'budget.sqlite', '--operation', 'inconnue'], dossier);
@@ -278,7 +302,7 @@ describe('[niveau 4] #527 · 1 à 3. Lire ce que l’écran Opérations montre',
   });
 });
 
-describe('[niveau 4] #527 · 4 à 12 et 13. Chaque geste, par la commande et par le cœur : les mêmes lignes', () => {
+describe('[niveau 1] #527 · 4 à 12 et 13. Chaque geste, par la commande et par le cœur : les mêmes lignes', () => {
   it('4. ventiler : parts, catégorie nouvelle, automatisme ; la proposition rend le niveau, la part variable, le non affecté, la tirelire proposée', async () => {
     const parts = [
       { kind: 'fixed', amount: -500, categoryId: 'cat-alim' },
@@ -376,7 +400,11 @@ describe('[niveau 4] #527 · 4 à 12 et 13. Chaque geste, par la commande et par
     for (const r of patch.refus ?? []) expect(refus.erreur).toContain(r.message);
   });
 
-  it('6. une reprise groupée dont le cœur refuse une partie rend chaque refus et n’écrit que le reste', async () => {
+  // L'auditeur : le refus partiel d'une reprise groupée naît, à l'écran, d'une occurrence rapprochée entre l'aperçu et
+  // « Appliquer ». La commande refait l'aperçu et l'écriture sur le même fichier, à la proposition comme à sa
+  // validation, et un fichier changé entre les deux refuse le tout (#526, point 3) : il ne peut pas naître. Ce test
+  // tranche ce qui reste observable : deux reprises, aucun refus, les deux écrites, comme par le cœur.
+  it('6. une reprise groupée : les refus que rend le cœur, ici aucun, et toutes ses reprises écrites', async () => {
     const deux = await fichier((s) => {
       s.upsert('plannedFlows', LOYER);
       s.upsert('operations', op('a', 'acc-principal', '2026-09-06', 'PRLV LOYER', -80000));
@@ -387,6 +415,9 @@ describe('[niveau 4] #527 · 4 à 12 et 13. Chaque geste, par la commande et par
     const p = applyBulkOccurrence(l, ['a', 'b'], 'flux-loyer', plan);
     const doc = await memesLignes(deux, ['reprendre-groupe', '--operations', 'a,b', '--flux', 'flux-loyer'], (ledger) => applyBulkOccurrence(ledger, ['a', 'b'], 'flux-loyer', bulkOccurrencePlan(ledger, ['a', 'b'], 'flux-loyer')));
     expect(doc['refusals'].map((r: { message: string }) => r.message)).toEqual((p.refus ?? []).map((r) => r.message));
+    expect(doc['refusals']).toEqual([]);
+    expect(doc['outcomes'].filter((o: { occurrence?: unknown }) => o.occurrence).map((o: { operationId: string }) => o.operationId)).toEqual(['a', 'b']);
+    expect(doc['changes'].filter((c: { table: string }) => c.table === 'operations').map((c: { id: string }) => c.id).sort()).toEqual(['a', 'b']);
   });
 
   it('7. apparier une paire proposée ; désigner un virement vers un compte : verrouillée, appariée au seul candidat', async () => {
@@ -455,6 +486,23 @@ describe('[niveau 4] #527 · 4 à 12 et 13. Chaque geste, par la commande et par
       expect(r.code, args.join(' ')).toBe(1);
       expect(r.erreur).toContain(message);
     }
+    // Ajouté par l'auditeur : par défaut, seules les désignées sont reprises, pas les autres occurrences passées (#457, point 8).
+    const gaz = await fichier((s) => {
+      for (const m of ['07', '08', '09', '10']) s.upsert('operations', op(`gaz-${m}`, 'acc-principal', `2026-${m}-13`, 'PRLV GAZ', -6000));
+    });
+    const gl = await ledgerDe(gaz);
+    const designees = ['gaz-08', 'gaz-09', 'gaz-10'];
+    const parDefaut = await memesLignes(gaz, ['faire-flux', '--date', DATE, '--operations', designees.join(',')], (ledger) => {
+      const f = flowFromOperations(ledger, designees, DATE, 'apercu-flux')!;
+      const lu = readFlowPanel(ledger, designees, DATE, { tirelires: alive(ledger.tirelires), categories: alive(ledger.categories), retirees: [] }, { fields: flowPanelDefaults(f.flow) });
+      if (!lu.ok) throw new Error(lu.message);
+      const r = recordFlowPanel(ledger, lu.flow, flowPanelOccurrences(ledger, lu.flow, designees).checked.map((o) => o.operation.id));
+      if (!r.ok) throw new Error(r.message);
+      return r.ecriture;
+    });
+    expect(flowFromOperations(gl, designees, DATE, 'apercu-flux')).toBeDefined();
+    expect(parDefaut['occurrences'].map((o: { operationId: string }) => o.operationId)).toContain('gaz-07');
+    expect([...parDefaut['checkedIds']].sort()).toEqual(designees);
     const aucun = await proposer(FABRIQUE, ['faire-flux', '--date', DATE, '--operations', 'op-boul-1,op-vir-2']);
     expect(aucun.code).toBe(1);
     expect(aucun.erreur).toContain('aucun flux prévu');
@@ -503,6 +551,12 @@ describe('[niveau 4] #527 · 4 à 12 et 13. Chaque geste, par la commande et par
     });
     const part = mod['changes'].find((c: { table: string }) => c.table === 'sub_operations');
     expect(part?.id ?? 'sub-marche').toBe('sub-marche');
+    // Ajouté par l'auditeur : écrite, la saisie modifiée n'a toujours qu'une part, la même, avec ce qu'elle porte.
+    const modifiee = await proposer(FABRIQUE, ['saisir', '--saisie', 'saisie-marche', '--montant', '3000', '--nature', 'income']);
+    expect((await modifiee.valider()).code).toBe(0);
+    const apres = await ledgerDe(new Uint8Array(readFileSync(modifiee.chemin)));
+    expect(apres.operations.find((o) => o.id === 'saisie-marche')).toMatchObject({ amount: 3000, state: 'locked' });
+    expect(liveSubOperations(apres.subOperations).filter((x) => x.operationId === 'saisie-marche')).toEqual([expect.objectContaining({ id: 'sub-marche', categoryId: 'cat-alim', replenishment: 'internal', share: { kind: 'variable' } })]);
     // Une saisie divisée garde ses parts.
     const divisee = await fichier((s) => {
       s.upsert('operations', op('div', 'acc-marie', '2026-10-01', 'Courses', -5000, { origin: 'manual', state: 'locked' }));
@@ -531,7 +585,7 @@ describe('[niveau 4] #527 · 4 à 12 et 13. Chaque geste, par la commande et par
   });
 });
 
-describe('[niveau 4] #527 · 15. Chaque fonction que ces écrans appellent est faite par une commande', () => {
+describe('[niveau 1] #527 · 15. Chaque fonction que ces écrans appellent est faite par une commande', () => {
   const FICHIERS = [
     'apps/web/src/views/Operations.svelte',
     'apps/web/src/views/Entries.svelte',
