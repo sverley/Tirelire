@@ -2,8 +2,8 @@
  * Soldes reconstruits : jamais stockés, toujours recalculés.
  *
  * Une tirelire a une position par compte (D19) : ses **composantes**. Elles viennent
- *  - du solde initial, réputé sur le compte de placement au début du jour d'ouverture (glossaire,
- *    « Solde initial ») ;
+ *  - du solde initial, réputé sur le premier compte du placement, sinon sur le compte principal, au début du jour
+ *    d'ouverture (glossaire, « Solde initial ») ;
  *  - des sous-opérations qui ne se divisent plus (`countedLines`, D88) : une dépense ou un revenu pèse sur le compte de l'opération,
  *    un virement interne déplace une composante d'un compte vers l'autre sans changer le solde ;
  *  - des **dotations** calculées (D29) : au début de chaque période, chaque besoin reçoit ce
@@ -11,7 +11,8 @@
  *  - des parts d'un **lissage décidé** (D88, #184) : des sous-opérations datées d'une saisie, qui
  *    comptent comme des dotations, chacune à sa date ;
  *  - des **libérations** calculées (D05, D29) : en fin de période, l'excédent au-delà de la
- *    réserve des besoins non récurrents retourne au non affecté du compte de placement.
+ *    réserve des besoins non récurrents retourne au non affecté des comptes où sont les composantes
+ *    (#482).
  *
  * Deux invariants : la somme des composantes d'une tirelire fait son solde ; pour un compte,
  * la somme des composantes qu'il porte plus son non affecté fait son solde bancaire.
@@ -88,6 +89,11 @@ export interface PeriodSnapshot {
   smoothing: Cents;
   /** Libération en fin de période (positif = rendu au non affecté ; négatif = remise à zéro d'un déficit). */
   release: Cents;
+  /**
+   * Part de la libération prise sur chaque composante de la tirelire au dernier jour de la période
+   * (D29, #482) : la somme de ses valeurs fait `release`.
+   */
+  releaseParts: Components;
 }
 
 export interface LedgerIndex {
@@ -222,6 +228,14 @@ export function homeAccount(e: Tirelire): Id | undefined {
   return e.placement[0]?.accountId;
 }
 
+/**
+ * Compte où est le solde initial : le premier compte du placement ; sans placement déclaré, le
+ * compte principal, où sont ses dotations (D29, D40).
+ */
+export function openingAccount(e: Tirelire, idx: LedgerIndex): Id {
+  return homeAccount(e) ?? dotationAccount(e, idx);
+}
+
 /** Compte qui reçoit les dotations : le compte principal, sinon le premier compte du placement. */
 export function dotationAccount(e: Tirelire, idx: LedgerIndex): Id {
   return idx.principal?.id ?? homeAccount(e) ?? '';
@@ -258,6 +272,32 @@ export function needRoundingIn(n: Need, p: Period): Cents {
   const reste = (n.amount ?? 0) - mois * needCruise(n);
   if (reste === 0) return 0;
   return occurrencesBetween(n.periodicity, p.start, p.end).length > 0 ? reste : 0;
+}
+
+/**
+ * Répartit une libération sur les composantes de la tirelire au dernier jour de la période (D29,
+ * #482) : si elle est le solde entier, chaque composante est libérée entière, négative comprise ;
+ * sinon, au prorata des composantes positives, chaque part arrondie au centime inférieur, le reste
+ * d'arrondi à la plus grande composante positive (à égalité, l'identifiant le premier alphabétique).
+ */
+function releaseParts(components: Components, release: Cents): Components {
+  const out: Components = new Map();
+  if (release === 0) return out;
+  const total = [...components.values()].reduce((s, v) => s + v, 0);
+  if (release === total) {
+    for (const [k, v] of components) add(out, k, v);
+    return out;
+  }
+  const positives = [...components].filter(([, v]) => v > 0).sort(([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0));
+  const sumPos = positives.reduce((s, [, v]) => s + v, 0);
+  let given = 0;
+  for (const [k, v] of positives) {
+    const part = Number((BigInt(release) * BigInt(v)) / BigInt(sumPos));
+    add(out, k, part);
+    given += part;
+  }
+  if (positives.length > 0) add(out, positives[0]![0], release - given);
+  return out;
 }
 
 /** Réserve des besoins non récurrents : ce que la libération de fin de période ne touche pas. */
@@ -379,7 +419,11 @@ export function tirelireTimeline(e: Tirelire, idx: LedgerIndex, until: ISODate):
     const smoothing = snaps.reduce((s, x) => s + x.smoothing, 0);
     const dotation = snaps.reduce((s, x) => s + x.requested, 0) - smoothing;
     const balanceEnd = balanceBefore + dotation + entriesEffect(e, idx, p.start, p.end);
-    tl.push({ period: p, balanceBefore, needs: snaps, dotation, smoothing, release: releaseOf(e, actifs, balanceEnd) });
+    const snap: PeriodSnapshot = { period: p, balanceBefore, needs: snaps, dotation, smoothing, release: 0, releaseParts: new Map() };
+    tl.push(snap);
+    // La libération se prend sur les composantes du dernier jour de la période (D29, #482).
+    snap.release = releaseOf(e, actifs, balanceEnd);
+    snap.releaseParts = releaseParts(composeComponents(e, idx, tl, p.end), snap.release);
     p = nextPeriod(p, idx.startDay);
   }
   return tl;
@@ -406,14 +450,18 @@ function add(c: Components, accountId: Id, amount: Cents): void {
  * < `asOf`) comprises. Les composantes nulles sont omises.
  */
 export function tirelireComponents(e: Tirelire, idx: LedgerIndex, asOf: ISODate): Components {
+  return composeComponents(e, idx, tirelireTimeline(e, idx, asOf), asOf);
+}
+
+/** Les composantes au `asOf`, sur les périodes `tl` de la chronologie : celles dont la libération n'est pas encore calculée y sont comptées sans elle. */
+function composeComponents(e: Tirelire, idx: LedgerIndex, tl: PeriodSnapshot[], asOf: ISODate): Components {
   const c: Components = new Map();
-  const home = homeAccount(e);
-  if (e.openingDate <= asOf && home) add(c, home, e.openingBalance);
+  if (e.openingDate <= asOf) add(c, openingAccount(e, idx), e.openingBalance);
   for (const entry of entriesUpTo(e, idx, asOf)) for (const eff of entry.effects) add(c, eff.accountId, eff.amount);
   const dot = dotationAccount(e, idx);
-  for (const s of tirelireTimeline(e, idx, asOf)) {
+  for (const s of tl) {
     if (s.period.start <= asOf) add(c, dot, s.dotation);
-    if (s.period.end < asOf && home) add(c, home, -s.release);
+    if (s.period.end < asOf) for (const [k, v] of s.releaseParts) add(c, k, -v);
   }
   for (const [k, v] of c) if (v === 0) c.delete(k);
   return c;
@@ -592,10 +640,10 @@ export function unallocatedAmount(op: Operation, idx: LedgerIndex): Cents {
  * doit au compte principal (négatif).
  *
  * - Opération saisie sur le tiers : le compte principal lui doit le montant (une dépense de 80 € → +80 ;
- *   un revenu reçu là de 100 € → −100), sauf la part ventilée sur une tirelire placée sur ce
- *   tiers (l'argent y est déjà, ou doit y être).
+ *   un revenu reçu là de 100 € → −100), sauf la part ventilée sur une tirelire dont le placement
+ *   comprend ce tiers (l'argent y est déjà, ou doit y être).
  * - Virement d'un autre compte vers le tiers : règle la dette (−200 sortant du compte principal → −200),
- *   sauf la part qui alimente une tirelire placée sur le tiers (dotation, pas règlement).
+ *   sauf la part qui alimente une tirelire dont le placement comprend le tiers (dotation, pas règlement).
  * Les virements sont enregistrés côté principal ; une saisie du même virement côté tiers est ignorée.
  * Les écarts de placement (D20) ne sont pas proposés pour un tiers : le règlement les couvre.
  */
@@ -609,7 +657,7 @@ export function settlementBalance(third: Account, ledger: Ledger, idx: LedgerInd
     if (isOnThird && op.transferAccountId) continue;
     const placedHere = (idx.linesByOperation.get(op.id) ?? []).reduce((s, line) => {
       const env = line.tirelireId ? idx.tireliresById.get(line.tirelireId) : undefined;
-      return env && homeAccount(env) === third.id ? s + line.amount : s;
+      return env && env.placement.some((p) => p.accountId === third.id) ? s + line.amount : s;
     }, 0);
     const outside = op.amount - placedHere;
     owes += isOnThird ? -outside : outside;
