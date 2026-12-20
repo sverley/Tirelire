@@ -200,7 +200,7 @@ export class LedgerStore {
   private constructor(
     private readonly db: Database,
     instance: InstanceState,
-    now: () => number,
+    private readonly now: () => number,
   ) {
     this.siteId = instance.siteId;
     this.hlc = new HLC(this.siteId, now);
@@ -352,7 +352,7 @@ export class LedgerStore {
     if (!col) throw new Error(`${t.name} ne supporte pas la suppression logique`);
     const existing = this.readRowState(t.name, id);
     if (!existing || existing.v[col.col]) return;
-    const v = { ...existing.v, [col.col]: new Date().toISOString() };
+    const v = { ...existing.v, [col.col]: new Date(this.now()).toISOString() };
     const problem = rowProblem(t, id, v);
     if (problem) throw new RowRefused(t.name, problem);
     this.transaction(() => this.writeRow({ ...existing, hlc: this.tick(), v }));
