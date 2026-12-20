@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
-  import { alive, runSync, knownPeers, type Device, type SyncResult } from '@tirelire/core';
+  import { alive, deviceRow, runSync, knownPeers, type SyncResult } from '@tirelire/core';
   import { WebRtcPeer } from '../lib/webrtc';
   import { relaySync, newRoomId, type RelayConfig } from '../lib/relay';
   import { isNative } from '../lib/platform';
@@ -19,7 +19,7 @@
     }
   });
   function saveDevice() {
-    const d: Device = { id: app.ledger.settings.siteId, name: deviceName.trim() || 'Appareil', ...(userName.trim() ? { user: userName.trim() } : {}), lastSeen: new Date().toISOString() };
+    const d = deviceRow(app.ledger.settings.siteId, deviceName, userName);
     app.upsert('devices', d);
     try {
       localStorage.setItem('tirelire.deviceName', d.name);

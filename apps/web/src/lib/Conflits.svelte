@@ -5,7 +5,7 @@
    * a été écartée, telles que la synchronisation qui les a détectées les a rendues. Rien n'est
    * écarté en silence ; le conflit n'est gardé nulle part (D58), la liste ne vit que la session.
    */
-  import type { Conflict, RowState, SqlValue } from '@tirelire/core';
+  import { conflictDifferences, conflictName, type Conflict, type SqlValue } from '@tirelire/core';
   import { app } from './state.svelte';
   import { money } from './format';
 
@@ -46,12 +46,6 @@
   };
   const MONTANTS = new Set(['amount', 'opening_balance', 'monthly_amount', 'settlement_threshold']);
 
-  function nom(c: Conflict): string {
-    const pick = (r: RowState) => r.v['name'] ?? r.v['label'];
-    const n = pick(c.kept) ?? pick(c.discarded);
-    return typeof n === 'string' && n ? n : c.rowId;
-  }
-
   function valeur(col: string, v: SqlValue | undefined): string {
     if (v === null || v === undefined || v === '') return '(vide)';
     if (MONTANTS.has(col) && typeof v === 'number') return money(v);
@@ -65,20 +59,11 @@
   }
 
   function ecarts(c: Conflict): Ecart[] {
-    const out: Ecart[] = [];
-    const del = (r: RowState) => !!r.v['deleted_at'];
-    if (del(c.kept) !== del(c.discarded)) {
-      out.push({ label: 'La ligne', kept: del(c.kept) ? 'supprimée' : 'gardée', discarded: del(c.discarded) ? 'supprimée' : 'gardée' });
-    }
-    const cols = new Set([...Object.keys(c.kept.v), ...Object.keys(c.discarded.v)]);
-    for (const col of cols) {
-      if (col === 'deleted_at') continue;
-      const k = c.kept.v[col] ?? null;
-      const d = c.discarded.v[col] ?? null;
-      if (k === d) continue;
-      out.push({ label: COLONNES[col] ?? col, kept: valeur(col, k), discarded: valeur(col, d) });
-    }
-    return out;
+    const d = conflictDifferences(c);
+    return [
+      ...(d.deleted ? [{ label: 'La ligne', kept: d.deleted.kept ? 'supprimée' : 'gardée', discarded: d.deleted.discarded ? 'supprimée' : 'gardée' }] : []),
+      ...d.columns.map((e) => ({ label: COLONNES[e.column] ?? e.column, kept: valeur(e.column, e.kept), discarded: valeur(e.column, e.discarded) })),
+    ];
   }
 </script>
 
@@ -88,7 +73,7 @@
     <p class="small">Ces lignes ont été modifiées sur deux appareils entre deux synchronisations. Tous les appareils retiennent la même version, la plus récente ; l'autre est écartée. Si l'écartée était la bonne, reprenez-la à la main : cette liste n'est pas gardée, elle disparaît à la fermeture de l'application.</p>
     {#each app.conflicts as c (c.id)}
       <div class="conflit">
-        <strong>{TABLES[c.table] ?? c.table} « {nom(c)} »</strong>
+        <strong>{TABLES[c.table] ?? c.table} « {conflictName(c)} »</strong>
         {#each ecarts(c) as e (e.label)}
           <div class="row">
             <div class="label">{e.label}<span class="sub">retenu : <strong>{e.kept}</strong></span><span class="sub">écarté : <span class="ecarte">{e.discarded}</span></span></div>
