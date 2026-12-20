@@ -22,7 +22,6 @@
   import ExplicationVentilation from '../lib/ExplicationVentilation.svelte';
   import ConsigneOrdre from '../lib/ConsigneOrdre.svelte';
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
-  import { ordreAPoser } from '../lib/consigneOrdre';
   import { SectionTirelires as Section } from '../lib/sectionTirelires.svelte';
   import { SectionComptes as SectionDesComptes } from '../lib/sectionComptes.svelte';
   import { SectionCategories as SectionDesCategories } from '../lib/sectionCategories.svelte';
@@ -46,6 +45,7 @@
     budgetSuggestions,
     suggestedOrder,
     standingOrderTarget,
+    orderToPlace,
     MAIN_ACCOUNT_ID,
     type Cents,
     type OrderSuggestion,
@@ -254,13 +254,13 @@
    * Les ordres à poser chez la banque (#13, points 1 à 4) : pour chaque compte d'accueil vers lequel
    * le budget que l'assistant montre demande un ordre, et vers lequel aucun ordre n'est montré, l'ordre
    * que l'écran Plan proposera une fois l'assistant validé — son montant, sa ventilation, son libellé
-   * et son jour, lus sur le même calcul (`ordreAPoser`). Rien ne s'enregistre ici (D43, D60, I10) :
+   * et son jour, lus sur le même calcul, au cœur (`orderToPlace`). Rien ne s'enregistre ici (D43, D60, I10) :
    * l'ordre s'enregistre sur l'écran Plan, une fois posé chez la banque (#394).
    */
   const aPoser = $derived(
     app.assistantPlan.transfers.flatMap((t) => {
       if (t.permanent <= 0 || !t.proposal || t.bankOrder || ordres.some((f) => standingOrderTarget(f, mainAccountId()) === t.accountId)) return [];
-      const ordre = ordreAPoser(app.assistantPlan, t, mainAccountId());
+      const ordre = orderToPlace(app.assistantPlan, t, mainAccountId());
       return ordre ? [{ t, proposal: t.proposal, ordre }] : [];
     }),
   );

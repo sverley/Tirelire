@@ -12,7 +12,7 @@
   import { app } from './state.svelte';
   import { revealed } from './actions';
   import { money, shortDate, centsToInput, inputToCents } from './format';
-  import type { DueDateShortfall, SmoothingPart } from '@tirelire/core';
+  import { readSmoothingParts, shortfallGestures, smoothingTotal, type DueDateShortfall, type SmoothingPart } from '@tirelire/core';
 
   let { manque, repondre = true }: { manque: DueDateShortfall; repondre?: boolean } = $props();
 
@@ -23,7 +23,9 @@
   /** Ce qu'annonce le panneau (D59) : figé à l'ouverture. */
   let titre = $state('');
 
-  const total = (ps: SmoothingPart[]) => ps.reduce((s, p) => s + p.amount, 0);
+  /** Le total d'un lissage, et les réponses que l'échéance offre : au cœur (#545). */
+  const total = smoothingTotal;
+  const gestes = $derived(shortfallGestures(manque));
 
   function accepter(ps: SmoothingPart[]) {
     const e = app.acceptSmoothing(manque.needId, manque.dueDate, ps);
@@ -40,14 +42,9 @@
 
   function enregistrer(e: Event) {
     e.preventDefault();
-    const lues: SmoothingPart[] = [];
-    for (const p of parts) {
-      const amount = inputToCents(p.amount);
-      if (amount === undefined || amount <= 0) return void (erreur = 'Chaque part est un montant positif.');
-      if (!p.date) return void (erreur = 'Chaque part porte une date.');
-      lues.push({ date: p.date, amount });
-    }
-    accepter(lues);
+    const lues = readSmoothingParts(parts.map((p) => ({ date: p.date, amount: inputToCents(p.amount) })));
+    if (!lues.ok) return void (erreur = lues.message);
+    accepter(lues.parts);
   }
 </script>
 
@@ -72,11 +69,11 @@
 </div>
 {#if repondre}
 <div class="actions" style="margin:0 0 6px">
-  {#if manque.answer?.kind === 'smoothing'}
+  {#if gestes.includes('withdrawSmoothing')}
     <button class="btn small" onclick={() => app.withdrawAnswer(manque.answer!.answerId)}>Retirer le lissage</button>
-  {:else if manque.answer?.kind === 'refusal'}
+  {:else if gestes.includes('withdrawRefusal')}
     <button class="btn small" onclick={() => app.withdrawAnswer(manque.answer!.answerId)}>Revenir sur le refus</button>
-  {:else if manque.proposal && !modifie}
+  {:else if manque.proposal && gestes.includes('smooth') && !modifie}
     <button class="btn small primary" onclick={() => accepter(manque.proposal!)}>Lisser</button>
     <button class="btn small" onclick={ouvrirModification}>Modifier</button>
     <button class="btn small" onclick={() => app.refuseSmoothing(manque.needId, manque.dueDate)}>Refuser</button>
