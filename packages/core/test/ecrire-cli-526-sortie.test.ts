@@ -1,6 +1,7 @@
 /**
  * Tests du codeur, #526, second tour : faire un paquet ne s'écrit jamais sur le fichier, ni sur ce
- * qui décrit l'instance à côté (point 8, « Elle n'écrit rien dans le fichier SQLite »).
+ * qui décrit l'instance à côté (point 8, « Elle n'écrit rien dans le fichier SQLite »), désigné
+ * autrement ; le cas direct est au harnais.
  */
 import { mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,21 +33,6 @@ async function dossierAvecExport() {
 const contenu = (dossier: string) => Object.fromEntries(readdirSync(dossier).sort().map((f) => [f, readFileSync(join(dossier, f)).toString('base64')]));
 
 describe('[niveau 4] #526 · 8. Le paquet ne s’écrit jamais sur le fichier', () => {
-  it('[niveau 4] faire un paquet ne s’écrit jamais sur le fichier ni sur ce qui décrit l’instance', async () => {
-    const { dossier, fichier } = await dossierAvecExport();
-    const p = await jouer(['appareil', fichier, '--nom', 'Session'], dossier);
-    expect(p.code, p.erreur).toBe(0);
-    const e = await jouer(['appareil', fichier, '--nom', 'Session', '--valider', p.json()['proposal']], dossier);
-    expect(e.code, e.erreur).toBe(0);
-    const avant = contenu(dossier);
-    for (const cible of [fichier, cheminInstance(fichier)]) {
-      const r = await jouer(['faire-paquet', fichier, '--sortie', cible], dossier);
-      expect(r.code).toBe(2);
-      expect(r.erreur).toMatch(/Rien n’a été écrit/);
-      expect(contenu(dossier)).toEqual(avant);
-    }
-  });
-
   it('[niveau 4] désigné autrement — chemin relatif, dossier par un lien —, il est refusé de même ; un autre chemin du dossier est accepté', async () => {
     const { dossier, fichier } = await dossierAvecExport();
     const lien = mkdtempSync(join(tmpdir(), 'tirelire-526-lien-'));

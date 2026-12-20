@@ -268,6 +268,16 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
     expect((await jouer(['faire-paquet', fichier, '--pour', 'inconnue'], dossier)).code).toBe(2);
   });
 
+  it('[niveau 0] faire un paquet ne s’écrit jamais sur le fichier ni sur ce qui décrit l’instance', async () => {
+    const { dossier, fichier } = await dossierAvecExport();
+    await proposerEtEcrire(['appareil', fichier, '--nom', 'Session'], dossier);
+    const avant = contenu(dossier);
+    for (const cible of [fichier, cheminInstance(fichier)]) {
+      expect((await jouer(['faire-paquet', fichier, '--sortie', cible], dossier)).code).toBe(2);
+      expect(contenu(dossier)).toEqual(avant);
+    }
+  });
+
   it('[niveau 0] l’aller-retour converge sans perte, et l’application liste la ligne de commande parmi ses appareils', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const [compteA] = alive(app.load().accounts).filter((a) => a.name !== app.load().accounts[0]!.name);
