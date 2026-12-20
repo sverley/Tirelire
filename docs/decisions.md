@@ -1792,20 +1792,22 @@ le jour des dates suivantes, comme tout ancrage (D47) ; le format ne sait pas di
 autrement, et ne change pas.
 
 **Une série arrêtée** (#532). Soit L la date de la dernière opération importée vivante du compte de
-la série. La série est **arrêtée** quand la deuxième date de son rythme après celle que réalise sa
-dernière opération — les dates fixées par sa plus ancienne opération, au calendrier de D47 —,
-augmentée de sa tolérance (1 jour pour une semaine, 5 jours sinon), est antérieure à L ; sinon, elle
-est **en cours**. Une série arrêtée ne se propose pas comme un flux en cours : elle ne montre pas de
-date prochaine, le nombre de séries proposées ne la compte pas, et sa liste, à part, ne s'ouvre qu'à
-la demande, avec les mêmes gestes. Gardée, elle donne un flux clos (D50) : sa date de fin, F, est la
-plus tardive de la date de sa dernière opération et de celle de l'occurrence que cette opération
-réalise ; toutes ses opérations sont reprises, et après F le flux ne produit aucune occurrence, ni
-dans le plan ni dans les manques. Être arrêtée ne s'enregistre pas : cela se recalcule, comme la
-série.
+la série. La série est **arrêtée** quand la date de son rythme qui suit celle que réalise sa dernière
+opération — les dates fixées par sa plus ancienne opération, au calendrier de D47 —, augmentée de sa
+tolérance (1 jour pour une semaine, 5 jours sinon), est antérieure à L : une occurrence attendue
+manque. Sinon, elle est **en cours**. Une série arrêtée ne se propose pas comme un flux en cours :
+elle ne montre pas de date prochaine, le nombre de séries proposées ne la compte pas, et sa liste, à
+part, ne s'ouvre qu'à la demande, avec les mêmes gestes. Gardée, elle donne un flux clos (D50) : sa
+date de fin, F, est la plus tardive de la date de sa dernière opération et de celle de l'occurrence
+que cette opération réalise ; toutes ses opérations sont reprises, et après F le flux ne produit
+aucune occurrence, ni dans le plan ni dans les manques. Le panneau qui la garde dit cette fin avant
+tout enregistrement, et offre de la refuser (« La série continue ») : le flux est alors gardé sans
+date de fin, comme celui d'une série en cours. Être arrêtée ne s'enregistre pas : cela se recalcule,
+comme la série.
 
-- **Deux occurrences manquées.** Une seule peut être un paiement reporté ou un mois sauté, non une
-  fin ; et une provision close à tort coûte plus qu'une série proposée un an de plus. Une annuelle ne
-  s'arrête donc qu'au-delà de deux ans et cinq jours.
+- **Une seule occurrence manquée, une fois sa tolérance passée.** L'absence se relève dès la première
+  fois (porteur, 20/12). Et parce qu'être arrêtée ne s'enregistre pas et que la fin présumée
+  s'approuve ou se refuse en gardant la série, un report pris pour une fin ne coûte rien.
 - **La dernière opération importée du compte.** Une série se constate, elle ne se devine pas
   (principe 1.3) : la date du jour arrêterait toutes les séries d'un import ancien, et la dernière
   opération d'un autre compte, celles d'un compte dont l'import s'arrête plus tôt. Le même historique

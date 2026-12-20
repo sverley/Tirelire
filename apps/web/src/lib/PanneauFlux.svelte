@@ -34,7 +34,7 @@
   } from '@tirelire/core';
   import { app } from './state.svelte';
   import { revealed } from './actions';
-  import { UNITS, centsToInput, inputToCents, money, numericDate, shortDate } from './format';
+  import { UNITS, centsToInput, inputToCents, money, shortDate, validityLabel } from './format';
   import ConsigneOrdre from './ConsigneOrdre.svelte';
   import PanneauVentilation from './PanneauVentilation.svelte';
   import VentilationOrdre from './VentilationOrdre.svelte';
@@ -161,9 +161,14 @@
     return { ok: true, flow };
   }
 
-  /** Le flux d'une série arrêtée se clôt à sa date de fin, quelles que soient les corrections (#532, point 3). */
+  /**
+   * « La série continue » : le refus de la fin présumée d'une série arrêtée, qui garde le flux sans date
+   * de fin (#532, point 3). Rien ne s'écrit avant le bouton primaire.
+   */
+  let serieContinue = $state(false);
+  /** Le flux d'une série arrêtée se clôt à sa date de fin, quelles que soient les corrections, sauf si la série continue (#532, point 3). */
   function clos(l: Lecture): Lecture {
-    return l.ok && activeTo ? { ok: true, flow: { ...l.flow, activeTo } } : l;
+    return l.ok && activeTo && !serieContinue ? { ok: true, flow: { ...l.flow, activeTo } } : l;
   }
 
   const lecture = $derived(clos(lire()));
@@ -384,7 +389,17 @@
           </label>
         </div>
       {/if}
-      {#if activeTo}<div class="row fin-flux"><div class="label">Fin du flux<span class="sub">le flux sera actif jusqu’au {numericDate(activeTo)} : la série s’est arrêtée, il ne compte plus ensuite</span></div></div>{/if}
+      {#if activeTo}
+        <div class="row fin-flux">
+          {#if serieContinue}
+            <div class="label">Fin du flux<span class="sub">aucune : la série continue, le flux compte comme celui d’une série en cours</span></div>
+            <button class="btn small" type="button" onclick={() => (serieContinue = false)}>Revenir à la fin du {shortDate(activeTo)}</button>
+          {:else}
+            <div class="label">Fin du flux<span class="sub">le flux sera actif {validityLabel({ activeTo })} : la série s’est arrêtée, il ne compte plus ensuite</span></div>
+            <button class="btn small" type="button" onclick={() => (serieContinue = true)}>La série continue</button>
+          {/if}
+        </div>
+      {/if}
       {#if debut}<div class="row"><div class="label">Début du flux<span class="sub">{shortDate(debut)} : la plus ancienne occurrence cochée{cochees.length ? '' : ', à défaut la plus ancienne des opérations qui le fondent'}</span></div></div>{/if}
       <h4>Ventilation</h4>
       {#if enCorrection}
