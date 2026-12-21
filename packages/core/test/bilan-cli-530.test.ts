@@ -1,0 +1,268 @@
+/**
+ * Tests du codeur de #530 : le Bilan par la ligne de commande — ses lectures, les séries repérées,
+ * « Adopter » une suggestion et supprimer un automatisme —, sur l'exemple et sur un fichier fabriqué de
+ * données inventées (D84). Chaque valeur lue vient de la fonction du cœur que l'écran appelle ; chaque
+ * geste écrit, par la commande, les mêmes lignes que la fonction du cœur que l'écran appelle (principe
+ * 13, D89).
+ */
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
+import { describe, expect, it } from 'vitest';
+import {
+  LEDGER_KEYS,
+  LedgerStore,
+  adoptSuggestion,
+  automationLabel,
+  automationsByRank,
+  exampleLedger,
+  lastPeriods,
+  readBudgetAhead,
+  readDetectedSeries,
+  readReviewAlerts,
+  reviewAverage,
+  reviewCategories,
+  reviewGap,
+  reviewProvisionsAt,
+  reviewReplenishments,
+  reviewRowShown,
+  seriesKey,
+  withIdSource,
+  type Ledger,
+  type Operation,
+} from '../src/index.js';
+import { executer, generateurIds } from '../bin/commandes.js';
+
+const SQL = await initSqlJs();
+const DATE = '2026-10-15';
+/** La date des gestes « Adopter » : dans la période qui finit le 27/09, avant la fin du besoin d'Alimentation de l'exemple. */
+const ADOPTION = '2026-09-15';
+
+async function jouer(args: string[], cwd: string) {
+  let sortie = '';
+  let erreur = '';
+  const code = await executer(args, { cwd, sortie: (t) => (sortie += t + '\n'), erreur: (t) => (erreur += t + '\n') });
+  return { code, sortie, erreur, json: () => JSON.parse(sortie) as Record<string, any> };
+}
+const enJson = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+/** Ce que le cœur rend, que la lecture contient, aux noms près qu'elle ajoute à côté des identifiants. */
+const contient = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(contient) : typeof v === 'object' && v !== null ? expect.objectContaining(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, contient(x)]))) : v;
+
+async function fichier(plus?: (store: LedgerStore) => void): Promise<Uint8Array> {
+  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
+  const ex = exampleLedger();
+  for (const [k, v] of Object.entries(ex.settings)) store.setSetting(k as never, v as never);
+  for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) store.upsert(key, row);
+  plus?.(store);
+  const octets = store.export();
+  store.close();
+  return octets;
+}
+const op = (id: string, date: string, label: string, amount: number, plus: Partial<Operation> = {}): Operation => ({
+  id,
+  accountId: 'acc-principal',
+  origin: 'imported',
+  date,
+  label,
+  normalizedLabel: label.toUpperCase(),
+  amount,
+  state: 'untreated',
+  ...plus,
+});
+
+/**
+ * Le fichier fabriqué : l'exemple ; des courses classées en Alimentation, chaque mois depuis mai, pour
+ * que sa suggestion diffère de sa cible ; un prélèvement d'assurance chaque mois, que le budget ne porte
+ * pas, pour une série repérée ; un automatisme.
+ */
+const FABRIQUE = await fichier((s) => {
+  for (const [i, jour] of ['2026-04-10', '2026-05-10', '2026-06-10', '2026-07-10', '2026-08-10', '2026-09-10', '2026-10-10'].entries()) {
+    s.upsert('operations', op(`op-courses-${i}`, jour, `CARTE HYPER ${i}`, -120000 - i * 1000, { state: 'locked' }));
+    s.upsert('subOperations', { id: `sub-courses-${i}`, operationId: `op-courses-${i}`, share: { kind: 'variable' }, categoryId: 'cat-alim', tirelireId: 'env-alim' });
+    s.upsert('operations', op(`op-assur-${i}`, jour.replace('-10', '-03'), 'PRLV ASSURANCE HABITATION', -3150));
+  }
+  s.upsert('automations', { id: 'auto-hyper', name: 'Hyper', selection: { labelPattern: 'CARTE HYPER' }, action: { categoryId: 'cat-alim', state: 'lock' }, rank: 'm' });
+});
+const EXEMPLE = await fichier();
+const CAS = [
+  { nom: 'l’exemple', octets: EXEMPLE },
+  { nom: 'un fichier fabriqué', octets: FABRIQUE },
+];
+
+async function ledgerDe(octets: Uint8Array): Promise<Ledger> {
+  const s = await LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true });
+  const l = s.load();
+  s.close();
+  return l;
+}
+function poser(octets: Uint8Array) {
+  const dossier = mkdtempSync(join(tmpdir(), 'tirelire-530-'));
+  writeFileSync(join(dossier, 'budget.sqlite'), octets);
+  return { dossier, chemin: join(dossier, 'budget.sqlite') };
+}
+async function lire(octets: Uint8Array, args: string[]) {
+  const { dossier } = poser(octets);
+  const r = await jouer([args[0]!, 'budget.sqlite', '--date', DATE, ...args.slice(1)], dossier);
+  expect(r.code, r.erreur).toBe(0);
+  return r.json();
+}
+async function lignes(octets: Uint8Array): Promise<Map<string, Record<string, unknown>>> {
+  const s = await LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true });
+  const m = new Map(s.rowsNewerThan({}).map((r) => [`${r.t}/${r.id}`, r.v]));
+  s.close();
+  return m;
+}
+
+/** Point 5 : la commande validée et la fonction du cœur que l'écran appelle écrivent les mêmes lignes. */
+async function memesLignes(octets: Uint8Array, args: string[], parLeCoeur: (l: Ledger, s: LedgerStore, nouvelId: () => string) => void) {
+  const { dossier, chemin } = poser(octets);
+  const full = [args[0]!, 'budget.sqlite', ...args.slice(1)];
+  const p = await jouer(full, dossier);
+  expect(p.code, p.erreur).toBe(0);
+  const [at, site] = (p.json()['proposal'] as string).split('.');
+  const e = await jouer([...full, '--valider', p.json()['proposal']], dossier);
+  expect(e.code, e.erreur).toBe(0);
+  const parCommande = await lignes(new Uint8Array(readFileSync(chemin)));
+  const store = await LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true, instance: { siteId: site! }, now: () => Number(at) });
+  const nouvelId = generateurIds(Number(at), site!);
+  withIdSource(nouvelId, () => parLeCoeur(store.load(), store, nouvelId));
+  const parCoeur = await lignes(store.export());
+  store.close();
+  expect(parCommande.size).toBe(parCoeur.size);
+  for (const [k, v] of parCoeur) expect(parCommande.get(k), k).toEqual(v);
+  expect(p.json()['changes'].length).toBeGreaterThan(0);
+  return p.json();
+}
+
+describe('[niveau 4] #530 · 1. Lire le Bilan', () => {
+  for (const k of CAS)
+    it(`${k.nom} : pour 3, 6 ou 12 périodes, avec ou sans les revenus, ce que les fonctions de l’écran rendent`, async () => {
+      const l = await ledgerDe(k.octets);
+      for (const horizon of [3, 6, 12])
+        for (const withIncome of [false, true]) {
+          const d = await lire(k.octets, ['bilan', '--periodes', String(horizon), ...(withIncome ? ['--revenus'] : [])]);
+          const periods = lastPeriods(l, DATE, horizon);
+          const budget = readBudgetAhead(l, DATE, horizon);
+          const alertes = readReviewAlerts(l, DATE, horizon, !!budget);
+          expect(d['horizon']).toBe(horizon);
+          expect(d['withIncome']).toBe(withIncome);
+          expect(d['periods']).toEqual(enJson(periods));
+          expect(d['budget']?.periods).toEqual(budget ? contient(enJson(budget.periods)) : undefined);
+          expect(d['budget']?.shortfalls).toEqual(budget ? contient(enJson(budget.shortfalls)) : undefined);
+          expect(d['budget']?.uncovered.map((a: any) => a.message)).toEqual(budget ? alertes.uncovered.map((a) => a.message) : undefined);
+          expect(d['budget']?.dueDateShortfalls.map((a: any) => a.dueDate)).toEqual(budget ? alertes.dueDateShortfalls.map((a) => a.dueDate) : undefined);
+          const rows = reviewCategories(l, periods, DATE).filter((r) => reviewRowShown(r, withIncome));
+          expect(d['rows'].map((r: any) => [r.name, r.periods, r.average, r.target ?? null, r.gap, r.suggestion ?? null])).toEqual(
+            enJson(rows.map((r) => [r.name, r.periods, reviewAverage(r, horizon), r.target ?? null, reviewGap(r, horizon) ?? null, r.suggestion ?? null])),
+          );
+          expect(d['replenishments']).toEqual(contient(enJson(reviewReplenishments(l, periods))));
+          expect(d['provisions']).toEqual(contient(enJson(reviewProvisionsAt(l, DATE))));
+          expect(d['automations'].map((a: any) => [a.automationId, a.label, a.action])).toEqual(automationsByRank(l).map((a) => [a.id, automationLabel(a), contient(a.action)]));
+        }
+    });
+
+  it('le fichier fabriqué porte une suggestion qui diffère de la cible, un écart, un automatisme, et des revenus avec --revenus seulement', async () => {
+    const d = await lire(FABRIQUE, ['bilan']);
+    const alim = d['rows'].find((r: any) => r.categoryId === 'cat-alim');
+    expect(alim.suggestion).toBeGreaterThan(0);
+    expect(alim.suggestion).not.toBe(alim.target);
+    expect(alim.gap).toBe(alim.average - alim.target);
+    expect(d['automations'][0]).toMatchObject({ automationId: 'auto-hyper', label: 'Hyper', action: { categoryId: 'cat-alim', categoryName: 'Alimentation' } });
+    expect(d['rows'].every((r: any) => r.nature === 'expense')).toBe(true);
+  });
+
+  it('un nombre de périodes que l’écran n’offre pas : mal appelée, code 2', async () => {
+    const { dossier } = poser(EXEMPLE);
+    expect((await jouer(['bilan', 'budget.sqlite', '--periodes', '4'], dossier)).code).toBe(2);
+  });
+});
+
+describe('[niveau 4] #530 · 2. Les séries repérées', () => {
+  for (const k of CAS)
+    it(`${k.nom} : les séries dans l’ordre du Bilan, leur identité, leur flux, leurs opérations, et la profondeur de l’historique`, async () => {
+      const l = await ledgerDe(k.octets);
+      const r = readDetectedSeries(l, DATE);
+      const d = await lire(k.octets, ['series-reperees']);
+      expect(d['series'].map((s: any) => [s.key, s.operationIds])).toEqual(r.series.map((s) => [seriesKey(s), s.operations.map((o) => o.id)]));
+      expect(d['series'].map((s: any) => s.flow)).toEqual(contient(enJson(r.series.map((s) => s.flow))));
+      expect(d['history']).toEqual({ first: r.first ?? null, last: r.last ?? null, tooShortFor: r.tooShortFor });
+    });
+
+  it('la garder : faire-flux sur ses opérations propose le flux que le panneau du Bilan montre pour cette série', async () => {
+    const d = await lire(FABRIQUE, ['series-reperees']);
+    expect(d['series'].length).toBeGreaterThan(0);
+    const s = d['series'][0];
+    const { dossier } = poser(FABRIQUE);
+    const p = await jouer(['faire-flux', 'budget.sqlite', '--date', DATE, '--operations', s.operationIds.join(',')], dossier);
+    expect(p.code, p.erreur).toBe(0);
+    const { id: _a, ...propose } = p.json()['flow'];
+    const { id: _b, ...montre } = s.flow;
+    for (const [cle, v] of Object.entries(montre)) if (!cle.endsWith('Name')) expect(propose[cle], cle).toEqual(v);
+  });
+});
+
+describe('[niveau 4] #530 · 3 et 5. « Adopter » une suggestion', () => {
+  it('clôt le besoin récurrent qui pèse le plus à la fin de la période courante et en ouvre un pareil à la suivante, au montant de l’écran : les mêmes lignes que adoptSuggestion', async () => {
+    const l = await ledgerDe(FABRIQUE);
+    const row = reviewCategories(l, lastPeriods(l, ADOPTION, 6), ADOPTION).find((r) => r.categoryId === 'cat-alim')!;
+    const attendu = adoptSuggestion(l, row, ADOPTION, 'x');
+    if (!attendu.ok) throw new Error(attendu.message);
+    const p = await memesLignes(FABRIQUE, ['adopter-suggestion', '--date', ADOPTION, '--categorie', 'Alimentation'], (ledger, store, nouvelId) => {
+      const r = reviewCategories(ledger, lastPeriods(ledger, ADOPTION, 6), ADOPTION).find((x) => x.categoryId === 'cat-alim')!;
+      const a = adoptSuggestion(ledger, r, ADOPTION, nouvelId());
+      if (!a.ok) throw new Error(a.message);
+      store.upsert('needs', a.closed);
+      store.upsert('needs', a.opened);
+    });
+    expect(p).toMatchObject({ needId: attendu.need.id, amount: attendu.amount, interval: attendu.interval, effectiveFrom: attendu.effectiveFrom, suggestion: row.suggestion, target: row.target });
+    expect(p['effectiveFrom']).toBe('2026-09-28');
+    expect(p['changes'].find((c: any) => c.id === attendu.need.id).columns).toEqual([expect.objectContaining({ column: 'active_to', after: '2026-09-27' })]);
+  });
+
+  it('par la ligne « Budget » d’une tirelire, et pour 3 ou 12 périodes', async () => {
+    const { dossier } = poser(FABRIQUE);
+        for (const n of ['3', '12']) expect((await jouer(['adopter-suggestion', 'budget.sqlite', '--date', ADOPTION, '--tirelire', 'env-alim', '--periodes', n], dossier)).code).toBe(0);
+  });
+
+  it('une ligne sans suggestion, sans tirelire, ou sans besoin récurrent en vigueur : refusée en le disant, code 1, rien n’est écrit', async () => {
+    const sansBesoin = await fichier((s) => {
+      const ex = exampleLedger();
+      for (const [i, jour] of ['2026-06-10', '2026-07-10', '2026-08-10', '2026-09-10'].entries()) {
+        s.upsert('operations', op(`op-c-${i}`, jour, `CARTE HYPER ${i}`, -120000, { state: 'locked' }));
+        s.upsert('subOperations', { id: `sub-c-${i}`, operationId: `op-c-${i}`, share: { kind: 'variable' }, categoryId: 'cat-alim', tirelireId: 'env-alim' });
+      }
+      // Le besoin d'Alimentation n'est plus en vigueur à la date de lecture.
+      for (const n of ex.needs.filter((x) => x.tirelireId === 'env-alim')) s.upsert('needs', { ...n, activeTo: '2026-10-01' });
+    });
+    for (const [octets, args, motif] of [
+      [EXEMPLE, ['--date', DATE, '--categorie', 'cat-alim'], /pas de cible suggérée/],
+      [FABRIQUE, ['--date', '2026-05-15', '--categorie', 'cat-alim'], /pas de cible suggérée/],
+      [FABRIQUE, ['--date', ADOPTION, '--categorie', 'Logement'], /aucune tirelire|ne montre pas/],
+      [sansBesoin, ['--date', DATE, '--categorie', 'cat-alim'], /aucun besoin récurrent en vigueur/],
+    ] as const) {
+      const { dossier, chemin } = poser(octets);
+      const avant = readFileSync(chemin);
+      const r = await jouer(['adopter-suggestion', 'budget.sqlite', ...args], dossier);
+      expect(r.code, r.sortie).toBe(1);
+      expect(r.erreur).toMatch(motif);
+      expect(r.erreur).toContain('Rien n’a été écrit.');
+      expect(readFileSync(chemin).equals(avant)).toBe(true);
+    }
+  });
+});
+
+describe('[niveau 4] #530 · 4 et 5. Supprimer un automatisme', () => {
+  it('retire l’automatisme comme le « × » du Bilan, avec son nom et ce qu’il pose : les mêmes lignes que le magasin, que l’écran appelle', async () => {
+    const p = await memesLignes(FABRIQUE, ['supprimer-automatisme', '--automatisme', 'auto-hyper'], (_l, store) => store.remove('automations', 'auto-hyper'));
+    expect(p['automation']).toMatchObject({ automationId: 'auto-hyper', label: 'Hyper', action: { categoryId: 'cat-alim', categoryName: 'Alimentation', state: 'lock' } });
+  });
+
+  it('un automatisme inconnu : refusé en le disant, code 1', async () => {
+    const { dossier } = poser(FABRIQUE);
+    const r = await jouer(['supprimer-automatisme', 'budget.sqlite', '--automatisme', 'n-existe-pas'], dossier);
+    expect(r.code).toBe(1);
+    expect(r.erreur).toContain('Aucun automatisme n’a l’identifiant « n-existe-pas ».');
+  });
+});

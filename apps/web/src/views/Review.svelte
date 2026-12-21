@@ -3,15 +3,15 @@
   import { money, moneyClass, shortDate } from '../lib/format';
   import Manque from '../lib/Manque.svelte';
   import SeriesReperees from '../lib/SeriesReperees.svelte';
-  import { alive, monthsOf, lastPeriods, reviewCategories, reviewProvisions, reviewReplenishments, addMonths, budgetPeriodContaining, minDate, needActive, needCruise, nextPeriod, automationsByRank, automationLabel, readBudgetAhead, readAlerts, type CategoryReview, type Automation, type Need, type PlanWarningAlert } from '@tirelire/core';
+  import { alive, lastPeriods, reviewCategories, reviewProvisionsAt, reviewReplenishments, automationsByRank, automationLabel, readBudgetAhead, readReviewAlerts, reviewAverage, reviewGap, reviewRowShown, adoptSuggestion, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type Automation, type PlanWarningAlert } from '@tirelire/core';
 
-  let horizon = $state(6);
+  let horizon = $state<number>(DEFAULT_REVIEW_HORIZON);
   let showIncome = $state(false);
   let openKey = $state<string | undefined>(undefined);
 
   const periods = $derived(lastPeriods(app.ledger, app.asOf, horizon));
-  const rows = $derived(reviewCategories(app.ledger, periods, app.asOf).filter((r) => showIncome || r.nature === 'expense'));
-  const provisions = $derived(reviewProvisions(app.ledger, addMonths(app.asOf, -24), app.asOf));
+  const rows = $derived(reviewCategories(app.ledger, periods, app.asOf).filter((r) => reviewRowShown(r, showIncome)));
+  const provisions = $derived(reviewProvisionsAt(app.ledger, app.asOf));
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
   const rules = $derived(automationsByRank(app.ledger));
   const categories = $derived(alive(app.ledger.categories));
@@ -31,9 +31,9 @@
    * revenus ne couvrent pas entièrement, avec ce qui n'en est pas couvert, comme le Plan les signale ;
    * les échéances en manque, ou déjà répondues, dont la date tombe dans l'horizon.
    */
-  const alertes = $derived(budget ? readAlerts(app.ledger, { today: app.asOf, count: horizon }, ['unfunded', 'reduced', 'dueDateShortfall']) : []);
-  const nonCouverts = (cle: string) => alertes.filter((a) => a.code !== 'dueDateShortfall').filter((a) => a.period.key === cle);
-  const echeances = $derived(alertes.filter((a) => a.code === 'dueDateShortfall').filter((a) => a.inReading));
+  const alertes = $derived(readReviewAlerts(app.ledger, app.asOf, horizon, !!budget));
+  const nonCouverts = (cle: string) => alertes.uncovered.filter((a) => a.period.key === cle);
+  const echeances = $derived(alertes.dueDateShortfalls);
   let periodesDepliees = $state<string[]>([]);
   function basculerPeriode(cle: string) {
     periodesDepliees = periodesDepliees.includes(cle) ? periodesDepliees.filter((x) => x !== cle) : [...periodesDepliees, cle];
@@ -45,47 +45,21 @@
   const keyOf = (r: CategoryReview) => `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`;
 
   /**
-   * Adopter une cible : la suggestion porte sur la dotation par période, donc sur les besoins
-   * récurrents de la tirelire (D28). S'il y en a plusieurs, on ajuste celui qui pèse le plus.
-   *
-   * Deux règles héritées de D50. On ne calibre que sur un besoin **en vigueur** à la date de
-   * lecture : un budget clos l'an dernier n'est plus la cible d'aujourd'hui. Et on ne change pas
-   * son montant en place — cela recalculerait les dotations des périodes déjà écoulées au montant
-   * d'aujourd'hui, et le Bilan comparerait le passé à une cible qui n'était pas la sienne. On clôt
-   * donc l'ancien besoin la veille de la période courante, et on en ouvre un nouveau.
+   * « Adopter » une cible suggérée (D50, D51) : le cœur choisit le besoin récurrent à réviser, son
+   * montant et la coupure, la même que « Réviser » de l'écran Tirelires (`adoptSuggestion`).
    */
   function adopt(r: CategoryReview) {
-    if (!r.tirelireId || r.suggestion === undefined) return;
-    const e = tirelires.find((x) => x.id === r.tirelireId);
-    if (!e) return;
-    const recurring = alive(app.ledger.needs)
-      .filter((n) => n.tirelireId === e.id && n.kind === 'recurring' && needActive(n, app.asOf))
-      .sort((a, b) => needCruise(b) - needCruise(a));
-    const need = recurring[0];
-    if (!need) return;
-    const others = recurring.slice(1).reduce((s, n) => s + needCruise(n), 0);
-    const interval = need.periodicity ? monthsOf(need.periodicity) : 1;
-    const amount = Math.max(0, r.suggestion - others) * interval;
-    const rythme = interval === 1 ? 'par période' : `tous les ${interval} mois`;
-    const startDay = app.ledger.settings.periodStartDay;
-    const courante = budgetPeriodContaining(app.asOf, startDay);
-    const suivante = nextPeriod(courante, startDay);
-    if (!confirm(`Réviser « ${need.name ?? e.name} » à ${money(amount)} ${rythme} à partir du ${shortDate(suivante.start)} ?`)) return;
-    // Même coupure que le bouton « Réviser » de l'écran Tirelires (D51) : à la frontière de
-    // période, parce qu'une dotation est un tout (D29) et qu'on ne redote pas une période entamée.
-    app.upsert('needs', { ...need, activeTo: need.activeTo ? minDate(need.activeTo, courante.end) : courante.end });
-    const { activeTo: _fin, ...reste } = need;
-    const suivant: Need = { ...reste, id: app.newId(), amount, activeFrom: suivante.start };
-    app.upsert('needs', suivant);
+    const a = adoptSuggestion(app.ledger, r, app.asOf, app.newId());
+    if (!a.ok) return;
+    const rythme = a.interval === 1 ? 'par période' : `tous les ${a.interval} mois`;
+    if (!confirm(`Réviser « ${a.need.name ?? tirelireName(r.tirelireId)} » à ${money(a.amount)} ${rythme} à partir du ${shortDate(a.effectiveFrom)} ?`)) return;
+    app.upsert('needs', a.closed);
+    app.upsert('needs', a.opened);
   }
 
   /** La moyenne affichée, celle du nombre de périodes choisi. */
-  const average = (r: CategoryReview) => (horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12);
-
-  function gap(r: CategoryReview): number | undefined {
-    if (r.target === undefined) return undefined;
-    return average(r) - r.target;
-  }
+  const average = (r: CategoryReview) => reviewAverage(r, horizon);
+  const gap = (r: CategoryReview) => reviewGap(r, horizon);
 
   function removeRule(rule: Automation) {
     if (confirm(`Supprimer l’automatisme « ${automationLabel(rule)} » ?`)) app.remove('automations', rule.id);
@@ -114,7 +88,7 @@
   </div>
 {:else}
   <div class="actions" style="margin-top:0">
-    {#each [3, 6, 12] as n}
+    {#each REVIEW_HORIZONS as n}
       <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
     {/each}
   </div>

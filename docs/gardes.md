@@ -377,6 +377,20 @@ Chemins : `apps/web/src/views/Wizard.svelte`, `apps/web/src/views/Tirelires.svel
 - **À bâtir** · les deux assistants à venir (domaine assistant et exemple, `docs/domaines/`) ;
   adaptations proposées quand le train de vie ou le budget évoluent (#17, #57, #203 à #206).
 
+## I12 · Tout ce que fait l'application se fait aussi par la ligne de commande
+
+Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/src/**/*.svelte`,
+`apps/web/src/**/*.ts`
+
+- **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
+  la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
+  même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun
+  calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
+  qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
+  documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
+- **À bâtir** · la synchronisation hors du fichier, la sauvegarde et les réglages par la ligne de
+  commande (#555).
+
 ## C1 · Aucun geste technique pour l'utilisateur
 
 Chemins : `apps/web/src/**/*.svelte`, `apps/web/src/**/*.ts`, `apps/web/index.html`,

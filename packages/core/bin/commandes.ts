@@ -14,6 +14,7 @@ import { readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promise
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
+import * as coeur from '../src/index.js';
 import {
   ALERT_CODES,
   FORMAT_VERSION,
@@ -401,6 +402,25 @@ import {
   type RaccourcisDemandes,
   type ResumeDeLAssistant,
   type SectionAssistant,
+  REVIEW_HORIZONS,
+  DEFAULT_REVIEW_HORIZON,
+  adoptSuggestion,
+  readReviewAlerts,
+  reviewAverage,
+  reviewGap,
+  reviewProvisionsAt,
+  reviewRowShown,
+  type ReviewHorizon,
+  lastPeriods,
+  reviewCategories,
+  reviewReplenishments,
+  readBudgetAhead,
+  automationsByRank,
+  automationLabel,
+  readDetectedSeries,
+  seriesKey,
+  type CategoryReview,
+  type Automation,
 } from '../src/index.js';
 /** Où la commande écrit, et d'où elle lit les chemins relatifs. */
 export interface Io {
@@ -2153,6 +2173,51 @@ async function budgetEssai(dossier: string): Promise<string> {
   } finally {
     store.close();
   }
+}
+
+// ── Le Bilan (#530) ───────────────────────────────────────────────────────────────────────────
+
+const PERIODES_BILAN: Argument = { forme: `--periodes ${REVIEW_HORIZONS.join('|')}`, dit: `le nombre de périodes, comme les boutons de l’écran ; ${DEFAULT_REVIEW_HORIZON} par défaut` };
+
+function periodesBilan(lu: Lu): ReviewHorizon {
+  const brut = lu.options.get('--periodes');
+  if (brut === undefined) return DEFAULT_REVIEW_HORIZON;
+  const n = REVIEW_HORIZONS.find((h) => String(h) === brut);
+  if (n === undefined) throw new MalAppelee(`--periodes attend ${REVIEW_HORIZONS.join(', ')} : « ${brut} » n’en est pas un.`);
+  return n;
+}
+
+/** La ligne de « Ce qui a été dépensé » désignée : celle d'une catégorie, ou la ligne « Budget » d'une tirelire. */
+function ligneDuBilan(ledger: Ledger, lu: Lu, today: ISODate): CategoryReview {
+  const parCategorie = lu.options.has('--categorie');
+  if (parCategorie === lu.options.has('--tirelire')) throw new MalAppelee('Désignez la ligne du Bilan : --categorie, ou --tirelire pour sa ligne « Budget ».');
+  const rows = reviewCategories(ledger, lastPeriods(ledger, today, periodesBilan(lu)), today);
+  const r = parCategorie
+    ? (() => { const c = uneCategorie(ledger, lu); return rows.find((x) => x.categoryId === c.id); })()
+    : (() => { const t = uneTirelire(ledger, lu); return rows.find((x) => x.categoryId === undefined && x.tirelireId === t.id); })();
+  if (!r) throw new Arret(1, 'Le Bilan ne montre pas cette ligne sur ces périodes : ni dépense, ni cible. Rien n’a été écrit.');
+  return r;
+}
+
+/**
+ * Pour le test de la table : l'exemple, avec trois périodes de courses classées en Alimentation avant sa
+ * date, pour qu'une suggestion diffère de la cible, et un automatisme, inventés (D84).
+ */
+async function bilanEssai(dossier: string): Promise<{ date: ISODate; automatisme: Id }> {
+  const { date, r } = await exempleEssai(dossier, (store, ledger) => {
+    const compte = alive(ledger.accounts).find((a) => !a.tracksSettlement)!;
+    const ids: Id[] = [];
+    for (const [i, jour] of ['2026-05-10', '2026-06-10', '2026-07-10', '2026-08-10'].entries()) {
+      const o: Operation = { id: uuidv7(), accountId: compte.id, origin: 'imported', date: jour, label: `COURSES ESSAI ${i}`, normalizedLabel: normalizeLabel(`COURSES ESSAI ${i}`), amount: -150000, state: 'untreated' };
+      store.upsert('operations', o);
+      ids.push(o.id);
+    }
+    writeEcriture(store, applyBulkAction(store.load(), ids, { categoryId: 'cat-alim', state: 'lock' }));
+    const automatisme: Automation = { id: uuidv7(), name: 'Courses d’essai', selection: { labelPattern: 'COURSES ESSAI' }, action: { categoryId: 'cat-alim', state: 'lock' }, rank: topRank(store.load()) };
+    store.upsert('automations', automatisme);
+    return automatisme.id;
+  });
+  return { date, automatisme: r! };
 }
 
 export const COMMANDES: readonly Commande[] = [
@@ -4389,6 +4454,201 @@ export const COMMANDES: readonly Commande[] = [
         summary: nommer(resumeRendu(resume), resume.montre),
       };
     }),
+  },
+  // ── Le Bilan (#530) ─────────────────────────────────────────────────────────────────────────
+  {
+    nom: 'bilan',
+    rend:
+      'ce que l’écran Bilan montre, pour un nombre de périodes qu’il offre, avec ou sans les revenus. « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart à la cible, « suggestion », la cible suggérée ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, PERIODES_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, lastPeriods, reviewCategories, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel],
+    lancer: lecture(
+      ['--periodes'],
+      ({ ledger }, lu, today) => {
+        const horizon = periodesBilan(lu);
+        const withIncome = lu.options.has('--revenus');
+        const periods = lastPeriods(ledger, today, horizon);
+        const budget = readBudgetAhead(ledger, today, horizon);
+        const alertes = readReviewAlerts(ledger, today, horizon, !!budget);
+        return {
+          horizon,
+          withIncome,
+          budget: budget ? { ...budget, uncovered: alertes.uncovered, dueDateShortfalls: alertes.dueDateShortfalls } : null,
+          periods,
+          rows: reviewCategories(ledger, periods, today)
+            .filter((r) => reviewRowShown(r, withIncome))
+            .map((r) => ({ ...r, average: reviewAverage(r, horizon), gap: reviewGap(r, horizon) ?? null })),
+          replenishments: reviewReplenishments(ledger, periods),
+          provisions: reviewProvisionsAt(ledger, today),
+          automations: automationsByRank(ledger).map((a) => ({ automationId: a.id, label: automationLabel(a), selection: a.selection, action: a.action, rank: a.rank, ...(a.validFrom ? { validFrom: a.validFrom } : {}), ...(a.validTo ? { validTo: a.validTo } : {}) })),
+        };
+      },
+      ['--revenus'],
+    ),
+  },
+  {
+    nom: 'series-reperees',
+    rend:
+      'les séries que le Bilan propose (#458), dans son ordre, dans « series » : pour chacune, « key », ce qui l’identifie tant que ses opérations ne changent pas, « flow », le flux qu’elle propose, celui que le panneau du Bilan montre pour la garder, et « operationIds », ses opérations ; « history », la profondeur de l’historique importé : « first », sa première date, « last », sa dernière, et « tooShortFor », les rythmes pour lesquels il est trop court (weekly, monthly, quarterly, yearly). Garder une série, c’est faire-flux sur ses opérations ; l’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readDetectedSeries, seriesKey],
+    lancer: lecture([], ({ ledger }, _lu, today) => {
+      const r = readDetectedSeries(ledger, today);
+      return {
+        series: r.series.map((s) => ({ key: seriesKey(s), flow: s.flow, operationIds: s.operations.map((o) => o.id) })),
+        history: { first: r.first ?? null, last: r.last ?? null, tooShortFor: r.tooShortFor },
+      };
+    }),
+  },
+  {
+    nom: 'adopter-suggestion',
+    rend:
+      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--categorie <id|nom>', dit: 'la ligne d’une catégorie' },
+      { forme: '--tirelire <id|nom>', dit: 'ou la ligne « Budget » d’une tirelire' },
+      PERIODES_BILAN,
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, lastPeriods, reviewCategories, adoptSuggestion, reviseNeed],
+    ecrit: { essai: async (dossier) => ['--date', (await bilanEssai(dossier)).date, '--categorie', 'cat-alim'] },
+    lancer: geste(['--categorie', '--tirelire', '--periodes'], ({ store, ledger, lu, today, nouvelId }) => {
+      const r = ligneDuBilan(ledger, lu, today);
+      const a = adoptSuggestion(ledger, r, today, nouvelId());
+      if (!a.ok) throw new Arret(1, `${a.message} Rien n’a été écrit.`);
+      store.upsert('needs', a.closed);
+      store.upsert('needs', a.opened);
+      return { needId: a.need.id, openedNeedId: a.opened.id, amount: a.amount, interval: a.interval, effectiveFrom: a.effectiveFrom, suggestion: r.suggestion, target: r.target ?? null };
+    }),
+  },
+  {
+    nom: 'supprimer-automatisme',
+    rend:
+      'le geste « × » d’un automatisme du Bilan (D23) : l’automatisme se retire ; les opérations qu’il a déjà reprises restent telles qu’elles sont. « automation » : l’automatisme retiré, avec son nom (« label ») et ce qu’il pose (« action »). Un automatisme inconnu : refusé en le disant.',
+    arguments: [FICHIER_ECRIT, { forme: '--automatisme <id>', dit: 'l’automatisme, par son identifiant' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, automationsByRank, automationLabel],
+    ecrit: { essai: async (dossier) => ['--automatisme', (await bilanEssai(dossier)).automatisme] },
+    lancer: geste(['--automatisme'], ({ store, ledger, lu }) => {
+      const id = requis(lu, '--automatisme', 'l’automatisme');
+      const a = automationsByRank(ledger).find((x) => x.id === id);
+      if (!a) throw new Arret(1, `Aucun automatisme n’a l’identifiant « ${id} ». Rien n’a été écrit.`);
+      store.remove('automations', a.id);
+      return { automation: { automationId: a.id, label: automationLabel(a), selection: a.selection, action: a.action } };
+    }),
+  },
+];
+
+// ── Les fonctions internes (#530, I12) ────────────────────────────────────────────────────────
+
+/**
+ * Pourquoi une fonction exportée du cœur n'est faite par aucune commande : elle n'est qu'afficher ou
+ * saisir, ou elle est dans la dette d'I12 (#555) — seules raisons pour une fonction qu'un écran appelle
+ * (#530, point 7) —, ou une autre raison, dite en clair.
+ */
+export type RaisonInterne = 'afficher' | 'saisir' | 'dette' | 'autre';
+
+/** Des fonctions exportées du cœur, déclarées internes pour une même raison. */
+export interface Interne {
+  raison: RaisonInterne;
+  /** La raison, en clair. */
+  dit: string;
+  fonctions: readonly Function[];
+}
+
+/**
+ * Les fonctions exportées du cœur qu'aucune commande ne fait, chacune avec sa raison : le seul endroit
+ * où elles se déclarent (#451, D78). Une fonction exportée est faite par une commande de la table
+ * (`fait`) ou déclarée ici, jamais les deux ; un test le tranche.
+ */
+export const INTERNES: readonly Interne[] = [
+  {
+    raison: 'afficher',
+    dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend)',
+    fonctions: [
+      coeur.emptyLedger, coeur.FormatRefused,
+    ],
+  },
+  {
+    raison: 'saisir',
+    dit: 'l’identifiant d’une ligne que l’écran crée à la saisie ; le retrait d’une ligne du brouillon pendant une étape de l’assistant, une saisie du brouillon que le budget JSON sans cette ligne remplace (#546, point 7)',
+    fonctions: [
+      coeur.uuidv7, coeur.retirerDuBrouillon,
+    ],
+  },
+  {
+    raison: 'dette',
+    dit: 'la synchronisation hors du fichier et la sauvegarde à rappeler, que la ligne de commande ne fait pas encore (#555)',
+    fonctions: [
+      coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.memoryTransportPair,
+      coeur.marqueDesDonnees, coeur.sauvegardeARappeler, coeur.unePeriodeApres,
+    ],
+  },
+  {
+    raison: 'autre',
+    dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
+    fonctions: [
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.FichierRefuse, coeur.RowRefused,
+    ],
+  },
+  {
+    raison: 'autre',
+    dit: 'un outil des calculs du cœur — dates, horloge, identifiants, montants — qui n’est ni une lecture ni un geste d’écran ; aucun écran ne l’appelle',
+    fonctions: [
+      coeur.addDays, coeur.addMonths, coeur.addUnits, coeur.compareDates, coeur.dateInMonth,
+      coeur.daysInMonth, coeur.diffDays, coeur.formatDate, coeur.fromDayNumber, coeur.isLeap, coeur.maxDate,
+      coeur.minDate, coeur.toDayNumber, coeur.HLC, coeur.formatTimestamp, coeur.parseTimestamp,
+      coeur.normalizeLabel, coeur.operationKey, coeur.sha256Hex, coeur.withIdSource, coeur.euros,
+    ],
+  },
+  {
+    raison: 'autre',
+    dit: 'une étape des calculs du cœur, exportée pour ses tests ou pour ses autres modules ; aucun écran ne l’appelle, et elle n’est ni une lecture ni un geste d’écran',
+    fonctions: [
+      coeur.actionAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.rankBetween,
+      coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
+      coeur.lineEffects, coeur.needCruise, coeur.needRoundingIn, coeur.needSnapshots, coeur.openingAccount,
+      coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementShares,
+      coeur.smoothingIn, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
+      coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
+      coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
+      coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
+      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.decodeBytes, coeur.detectDelimiter,
+      coeur.parseCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.nomDeProfil, coeur.emptyEcriture,
+      coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,
+      coeur.seriesFitsBetween, coeur.computeForecast, coeur.isPlannedOperation, coeur.plannedOperationId,
+      coeur.withPlannedOperations, coeur.estHorodatage, coeur.feuillesDe, coeur.problemeDeForme,
+      coeur.referencesDe, coeur.settingProblem, coeur.bankMultiAccountProfile, coeur.guessColumns,
+      coeur.guessDateFormat, coeur.guessHeaderRow, coeur.labelSimilarity, coeur.matchAccountByNumber,
+      coeur.newProfileFromRows, coeur.normalizeAccountNumber, coeur.parseDateCell, coeur.parseRows,
+      coeur.prepareImport, coeur.hasBudget, coeur.readBudgetPeriod, coeur.shortfallsWithin,
+      coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences,
+      coeur.flowOccurrencesThatCount, coeur.flowVentilation, coeur.freeOccurrence, coeur.labelCutScore,
+      coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.matchTirelireTransfers,
+      coeur.missingFlows, coeur.occurrenceIndex, coeur.occurrenceKey, coeur.pairInternalTransfers,
+      coeur.proposeInternalTransfers, coeur.proposeMatches, coeur.readLabelPattern,
+      coeur.refusDeRapprochement, coeur.refusPatch, coeur.resumerOf, coeur.resumersOf,
+      coeur.resumesSomething, coeur.runPipeline, coeur.tracksOperations, coeur.countedOperations,
+      coeur.defaultMainAccount, coeur.dueDateFlowForNeed, coeur.fixedShare, coeur.flowTirelire,
+      coeur.flowTirelireIds, coeur.isLocked, coeur.needActive, coeur.needForDueDateFlow, coeur.needName,
+      coeur.realizedOccurrence, coeur.resumedOperationIds, coeur.shortfallAnswerId, coeur.dateOfx,
+      coeur.decoderEntites, coeur.estOfx, coeur.lireOctetsOfx, coeur.lireOfx, coeur.montantOfx,
+      coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,
+      coeur.resumeFirstOccurrence, coeur.transferTarget, coeur.transfersToOrder, coeur.occurrencesBetween,
+      coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.fundByPriority,
+      coeur.keptOrderHolds, coeur.monthlyEquivalent, coeur.newStandingOrder, coeur.standingOrderFlows,
+      coeur.tirelirePosition, coeur.transferLabel, coeur.cushionProposal, coeur.dateProposals,
+      coeur.canResumeOccurrence, coeur.serveNearest, coeur.historyStart, coeur.recurringPerPeriod,
+      coeur.reviewProvisions, coeur.createTableSQL, coeur.rowProblem, coeur.valueProblem, coeur.seriesWeight,
+      coeur.proposeSmoothing, coeur.knowledgeCovers, coeur.siteOf, coeur.descendantsOf, coeur.divisionOf,
+      coeur.resolveShares, coeur.variableRest, coeur.entrySuggestions, coeur.orderPartsShown, coeur.lireBase,
+      coeur.messageDeRefus, coeur.verifierLiens,
+    ],
   },
 ];
 
