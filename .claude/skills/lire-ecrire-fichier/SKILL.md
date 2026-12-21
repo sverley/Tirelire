@@ -184,6 +184,12 @@ format est décrit dans `docs/format-budget-json.md` ; ce skill n'en recopie rie
   la version retenue et l'écartée ; ce que le Plan dira de la période en cours.
 - Attends la réponse de l'utilisateur ; ne valide que la proposition que tu as montrée.
 
+### Où dort chaque tirelire
+
+- Quand la proposition demande où dort une tirelire, transmets la question à l'utilisateur, avec les
+  comptes qu'elle offre et « Peu importe ». Donne sa réponse à l'application du budget, qui la pose
+  comme l'assistant : n'écris pas toi-même le placement dans le budget JSON.
+
 ### Les ordres
 
 - Un ordre de l'exemple s'enregistre à la validation, comme un ordre déjà posé chez la banque : à son

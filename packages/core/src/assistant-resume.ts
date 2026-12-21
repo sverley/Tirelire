@@ -64,6 +64,11 @@ export function tirelirePlaceeSur(e: Tirelire, accountId: string): Tirelire {
   return { ...e, placement };
 }
 
+/** Les comptes que « Où dort chaque tirelire ? » offre pour cette tirelire : les comptes ouverts, et celui où elle dort déjà. */
+export function comptesOuDort(montre: Ledger, e: Tirelire, asOf: ISODate) {
+  return openAccounts(alive(montre.accounts), asOf, e.placement[0]?.accountId);
+}
+
 /**
  * Les tirelires dont le résumé demande où elles dorment : celles que l'assistant montre, quand plus
  * d'un compte est ouvert ; l'assistant ouvert sur la section Comptes ou Catégories ne le demande pas

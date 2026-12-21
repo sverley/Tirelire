@@ -47,9 +47,10 @@
     brouillonSeSeme,
     semerEtape,
     tirelirePlaceeSur,
+    comptesOuDort,
     type EtapeSemee,
   } from '@tirelire/core';
-  import { money, periodicityLabel, shortDate, centsToInput, openAccounts } from '../lib/format';
+  import { money, periodicityLabel, shortDate, centsToInput } from '../lib/format';
   import { alive, parseDate, todayISO, MAIN_ACCOUNT_ID, type OrderSuggestion, type Tirelire, type PlannedFlow } from '@tirelire/core';
   import { aideCategorie } from '../lib/aides';
 
@@ -649,7 +650,7 @@
         <!-- Borné à sa ligne : un nom de compte long ne fait pas déborder le résumé à 375 px (C9, #13). -->
         <select style="max-width:55%;min-width:0" onchange={(ev) => setPlacement(e, (ev.currentTarget as HTMLSelectElement).value)}>
           <option value="" selected={e.placement.length === 0}>Peu importe</option>
-          {#each openAccounts(accounts, app.asOf, e.placement[0]?.accountId) as a}
+          {#each comptesOuDort(app.assistantLedger, e, app.asOf) as a}
             <option value={a.id} selected={e.placement[0]?.accountId === a.id}>{a.name}</option>
           {/each}
         </select>

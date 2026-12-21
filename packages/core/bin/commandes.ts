@@ -392,6 +392,7 @@ import {
   shortfallsForPeriod,
   suggestedOrder,
   tirelirePlaceeSur,
+  comptesOuDort,
   validerLeBrouillon,
   RaccourciRefuse,
   SECTIONS_ASSISTANT,
@@ -1950,6 +1951,35 @@ function lectureDeBudget(
 const OPTIONS_PROPOSITIONS = ['--section', '--comptes', '--flux', '--tirelires', '--categories', '--ordres'] as const;
 
 /** Les noms d'une liste séparée par des virgules ; absente, rien. */
+/**
+ * Les réponses à « Où dort chaque tirelire ? » (D38), posées dans le brouillon comme le résumé de
+ * l'assistant les pose (`tirelirePlaceeSur`) : seulement pour une tirelire dont il demande où elle
+ * dort, et un compte qu'il offre ; sinon refusé en le disant, rien n'étant écrit.
+ */
+function poserLesPlacements(projet: Ledger, b: Brouillon, today: ISODate, valeur: string | undefined): void {
+  if (valeur === undefined) return;
+  const paires = valeur
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (!paires.length) throw new MalAppelee('--placements attend au moins une réponse : <tirelire>=<compte>, ou <tirelire>= pour « Peu importe ».');
+  const vues = new Set<string>();
+  for (const paire of paires) {
+    const i = paire.indexOf('=');
+    if (i < 0) throw new MalAppelee(`--placements : « ${paire} » n’est pas de la forme <tirelire>=<compte>, ou <tirelire>= pour « Peu importe ».`);
+    const tirelireId = paire.slice(0, i).trim();
+    const compteId = paire.slice(i + 1).trim();
+    if (vues.has(tirelireId)) throw new MalAppelee(`--placements : la tirelire ${tirelireId} a deux réponses.`);
+    vues.add(tirelireId);
+    const montre = montrerLeBrouillon(projet, b);
+    const demandee = placementsDemandes(montre, today, b.section).find((t) => t.id === tirelireId);
+    if (!demandee) throw new Arret(1, `Le résumé ne demande pas où dort la tirelire ${tirelireId}. Rien n’a été écrit.`);
+    if (compteId && !comptesOuDort(montre, demandee, today).some((a) => a.id === compteId))
+      throw new Arret(1, `Le résumé n’offre pas le compte ${compteId} pour la tirelire « ${demandee.name} ». Rien n’a été écrit.`);
+    ecrireDansLeBrouillon(b, 'tirelires', tirelirePlaceeSur(demandee, compteId));
+  }
+}
+
 function nomsDemandes(lu: Lu, option: string): string[] | undefined {
   const v = lu.options.get(option);
   if (v === undefined) return undefined;
@@ -4209,6 +4239,7 @@ export const COMMANDES: readonly Commande[] = [
       comptePrincipalMontre,
       montrerLeBrouillon,
       ecrireDansLeBrouillon,
+      retirerDuBrouillon,
       reglerDansLeBrouillon,
       fichierAEnregistrer,
       fichierInchange,
@@ -4273,7 +4304,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'appliquer-budget',
-    rend: 'l’application d’un budget JSON au fichier par sa différence (D93), par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées, celles qui entrent retirées ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera non affecté ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « plan » (ce que le Plan dira de la période en cours une fois le budget validé : totaux, besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».',
+    rend: 'l’application d’un budget JSON au fichier par sa différence (D93), par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées, celles qui entrent retirées ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera non affecté ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « plan » (ce que le Plan dira de la période en cours une fois le budget validé : totaux, besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4284,6 +4315,10 @@ export const COMMANDES: readonly Commande[] = [
       {
         forme: '--lecture <lecture.json>',
         dit: 'la lecture du budget d’où il vient, gardée telle que la commande budget l’a rendue, hors du clone ; sans elle, l’état lu est le projet du moment, comme pour un budget tenu ailleurs',
+      },
+      {
+        forme: '--placements <tirelire=compte,…>',
+        dit: 'les réponses à « Où dort chaque tirelire ? », que pose « summary.placements » : pour chaque tirelire, par son identifiant, le compte où elle dort, par son identifiant, ou rien après « = » pour « Peu importe » (D38) ; seulement pour une tirelire dont le résumé le demande, et un compte qu’il offre. À redonner avec --valider',
       },
       VALIDER,
     ],
@@ -4324,16 +4359,15 @@ export const COMMANDES: readonly Commande[] = [
       orderToPlace,
       orderInstruction,
       readOrderAllocation,
-      // Les lignes que la session écrit, retire ou règle dans le budget JSON s'appliquent comme ces gestes de l'assistant les écrivent dans son brouillon.
-      ecrireDansLeBrouillon,
-      retirerDuBrouillon,
-      reglerDansLeBrouillon,
+      // « Où dort chaque tirelire ? » : la réponse posée dans le brouillon comme le résumé de l'assistant la pose.
+      comptesOuDort,
       tirelirePlaceeSur,
+      ecrireDansLeBrouillon,
     ],
     ecrit: {
       essai: async (dossier) => ['--budget', await budgetEssai(dossier)],
     },
-    lancer: ecriture(['--date', '--budget', '--lecture'], async ({ store, lu, io }) => {
+    lancer: ecriture(['--date', '--budget', '--lecture', '--placements'], async ({ store, lu, io }) => {
       const today = lireDate(lu, '--date', todayISO());
       const chemin = lu.options.get('--budget');
       if (chemin === undefined) throw new MalAppelee('Donnez le budget JSON à appliquer : --budget <budget.json>.');
@@ -4344,6 +4378,7 @@ export const COMMANDES: readonly Commande[] = [
       const lue = brouillonDUnBudget(projet, source, lecture);
       if (!lue.ok) throw new Arret(1, lue.message);
       const b = lue.brouillon;
+      poserLesPlacements(projet, b, today, lu.options.get('--placements'));
       const resume = resumeDeLAssistant(projet, b, today);
       // « Valider mon budget » : un budget importé garde ses clôtures ; les parts des ordres que le projet ne porte pas s'élaguent.
       avantDeValider(projet, b, today);
