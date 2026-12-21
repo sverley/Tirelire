@@ -172,7 +172,8 @@ personnes concernées, à parts égales par défaut. Un compte peut l'avoir pour
 La décision de répartir un manque sur des périodes : proposée par l'application, calculée, puis
 acceptée, modifiée ou refusée par l'utilisateur. Acceptée, c'est une saisie de montant nul divisée
 en sous-opérations datées ; acceptée ou refusée, elle laisse une **réponse**. Rien ne se lisse
-d'office (D88).
+d'office (D88). Un lissage peut aussi suspendre une dotation, en parts négatives : la dotation de
+chaque période suspendue est nulle, sans que la cible change (D88, D96).
 
 ## Réponse
 
@@ -180,7 +181,10 @@ La réponse de l'utilisateur à une proposition de l'application, enregistrée a
 répond, pour que la proposition ne revienne pas tant que cela ne change pas de fond (principe 1.2).
 Elle a deux formes, et une troisième ne s'invente pas (principe 13) : la réponse au manque d'une
 échéance, lissage retenu ou refus, désignée par le besoin et la date de l'échéance (D88) ; l'ordre
-permanent gardé tel quel, avec ce que le budget en demandait au geste (D60).
+permanent gardé tel quel, avec ce que le budget en demandait au geste (D60). La première couvre aussi
+les propositions d'ajustement (D96) : acceptée ou refusée, désignée par ce qu'elle concerne — le
+besoin, la tirelire en déficit, ou la période lue pour la marge sous le coussin —, avec l'ampleur de
+la proposition au geste, au-delà de laquelle, d'un pas d'arrondi des ordres, la proposition revient.
 
 ## Solde initial
 

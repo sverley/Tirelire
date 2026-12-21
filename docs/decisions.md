@@ -1585,6 +1585,13 @@ catégorie qui valent pour elle ; le compte réel bouge à la date de l'opérati
 passe ainsi, à sa date, du non affecté du compte à la tirelire, sans changer le solde du compte (I2) ;
 elle n'est ni une dépense ni un revenu (#184).
 
+Un lissage peut aussi **suspendre une dotation**, en parts négatives : chacune passe, à sa date, de la
+tirelire au non affecté du compte, et la dotation de la période — la croisière plus la part — est
+nulle, sans toucher la cible ni l'ordre permanent. C'est ainsi que s'accepte la proposition d'une
+provision qui a déjà sa cible (D96). La réponse au manque d'une échéance a la forme de celle des
+propositions d'ajustement : enregistrée, une par ce à quoi elle répond, d'identifiant tiré de là, avec
+les mêmes gestes (#547).
+
 **Plusieurs instances.** Des groupes différents — un couple, une colocation, des amis en vacances
 (U6 à U8) — partagent chacun leurs données par leurs clés. Un même navigateur doit pouvoir tenir
 plusieurs instances, chacune avec ses clés ; l'application n'en tient qu'une aujourd'hui (`DB_NAME`,
@@ -1827,6 +1834,44 @@ période précédente depuis l'ouverture de la tirelire, il ne dure pas. En deç
 montant et le flux variable absorbent déjà les petites
 variations à l'import (D12), et le pas d'arrondi des ordres fait taire les petits écarts d'un ordre
 permanent (I10, D60).
+
+**Ce que chaque acceptation écrit, et la réponse** (#547). Une proposition d'ajustement s'accepte ou
+se refuse ; tant qu'elle attend, les calculs gardent le budget déclaré, et elle n'empêche aucun autre
+geste. Chaque acceptation écrit l'une des deux formes déjà connues, à partir de `from`, le premier
+jour d'une période qui n'a pas commencé (D50) — pour la marge sous le coussin, le premier jour de la
+période lue si elle commence après la date de lecture, sinon celui de la période qui suit la date de
+lecture :
+
+- la **provision à sa cible** : un lissage (D88) en `s` parts de moins la croisière, au premier jour
+  de chacune des `s` périodes à partir de `from` ; sa dotation y est nulle, puis reprend ; sa cible,
+  son échéance et l'ordre permanent demandé ne changent pas ;
+- l'**objectif atteint**, deux gestes : arrêter sa dotation — une nouvelle version de mensualité
+  nulle et de même cible — ou relever sa cible — une nouvelle version de même mensualité et d'une
+  cible qui dépasse celle en vigueur ; un objectif de croisière nulle ne fait plus naître de
+  proposition ;
+- la **réserve qui ne tiendra pas** : une nouvelle version du versement, au montant que donne la part
+  proposée ; une part proposée égale à la part déclarée ne fait pas naître de proposition ;
+- le **déficit** : un lissage d'une part, du déficit, sur la tirelire, au premier jour de la période
+  suivante ;
+- la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
+  croisière proposée ; qui veut couper autrement révise ses besoins (D51).
+
+Chaque geste qui accepte ou refuse enregistre une **réponse** (glossaire), acceptée ou refusée, une
+par proposition et par ce qu'elle concerne — le besoin pour la provision, l'objectif et le versement,
+la tirelire pour le déficit, la période lue pour la marge sous le coussin —, avec l'**ampleur** de la
+proposition au geste : `E` pour la provision, la croisière pour l'objectif, la part déclarée moins la
+part proposée pour le versement, le déficit, `G` pour la marge. Répondre de nouveau remplace la
+réponse ; un refus n'est pas une opération. Tant qu'elle vaut, la proposition reste rendue, marquée
+d'elle, avec ses options, et aucun geste ne l'accepte de nouveau. Elle cesse de valoir quand l'ampleur
+dépasse l'ampleur gardée de plus que le pas d'arrondi des ordres (un pas nul fait revenir toute
+hausse, D60) ; pour la provision, l'objectif, le versement et le déficit, quand la proposition a
+cessé de naître — la même qui renaît attend de nouveau ; quand le besoin concerné n'est plus en
+vigueur à `from` ; pour une acceptation écrite comme un lissage, quand sa saisie n'existe plus. Un
+refus se retire (« Revenir sur le refus ») ; une acceptation écrite comme un lissage aussi, avec sa
+saisie (« Retirer le lissage ») ; une acceptation écrite comme une nouvelle version se révise comme
+toute version (D51). Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
+refuse, la réponse qui vaut et s'il est possible de la retirer — sont rendues par le cœur, de sorte
+que toute interface les montre de même.
 
 L'hypothèse écartée, une dotation qui suit le solde, ne tenait pas : un besoin à échéance ne
 demandait plus rien quand sa tirelire retenait sa cible, un objectif demandait au plus ce qui lui
