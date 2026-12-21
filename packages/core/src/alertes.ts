@@ -432,7 +432,7 @@ function cushionCutAlerts(plan: Plan, r: AdjustmentReading): Alert[] {
       ...adjustmentState(r, { kind: 'cushionCut', periodStart: c.period.start }, adjustmentMagnitude.cushionCut(c), from, c.cuts.length > 0),
       message:
         `La marge déclarée de ${c.period.label}, ${formatCents(c.margin)}, est sous le coussin de ${formatCents(c.cushion)} : il manque ${formatCents(c.gap)}. ` +
-        (baisses ? `Il vous est proposé de baisser ${baisses}, à partir du ${shortDate(c.period.start)}` : `Aucune dotation ne peut être baissée`) +
+        (baisses ? `Il vous est proposé de baisser ${baisses}, à partir du ${shortDate(from)}` : `Aucune dotation ne peut être baissée`) +
         (c.remaining > 0 ? ` ; il resterait ${formatCents(c.remaining)} à trouver.` : '.'),
     },
   ];

@@ -17,7 +17,8 @@
  * rendent ce qu'il faut écrire, et l'appelant l'enregistre, comme `smoothingAnswer`.
  */
 import type { AdjustmentAnswer, AdjustmentKind, AdjustmentResponse, Cents, Id, ISODate, Ledger, Need, Tirelire } from './model.js';
-import { adjustmentAnswerId, alive, monthsOf, needActive, needName } from './model.js';
+import { adjustmentAnswerId, alive, needActive, needName } from './model.js';
+import { needCruise } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { addDays } from './dates.js';
 import { uuidv7 } from './ids.js';
@@ -394,7 +395,7 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
         const need = alive(ledger.needs).find((n) => n.id === cut.needId);
         if (!need || !needActive(need, found.from)) continue;
         const changes: Partial<Need> =
-          need.kind === 'goal' ? { monthlyAmount: cut.proposedCruise } : { amount: cut.proposedCruise * (need.periodicity ? monthsOf(need.periodicity) : 1) };
+          need.kind === 'goal' ? { monthlyAmount: cut.proposedCruise } : { amount: amountForCruise(need, cut.proposedCruise) };
         out.needs.push(...newVersion(need, found.from, changes));
       }
       if (out.needs.length === 0) throw new EditError('Aucune dotation ne peut être baissée : rien n’a été écrit.');
@@ -402,6 +403,28 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
     }
   }
   return out;
+}
+
+/**
+ * Point 15 : le plus grand montant déclaré entier, en centimes (D89), dont la croisière ne dépasse
+ * pas `cruise`. La croisière croît avec le montant ; on cherche par dichotomie, ce qui vaut pour
+ * toute périodicité, y compris en semaines ou en jours, qui ne comptent pas un nombre entier de mois.
+ */
+export function amountForCruise(need: Need, cruise: Cents): Cents {
+  const croisiere = (amount: Cents) => needCruise({ ...need, amount });
+  if (croisiere(0) > cruise) return 0;
+  let lo = 0; // croisière(lo) <= cruise
+  let hi = 1;
+  while (croisiere(hi) <= cruise) {
+    lo = hi;
+    hi *= 2;
+  }
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (croisiere(mid) <= cruise) lo = mid;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** Refuse une proposition d'ajustement (point 7) : une réponse refusée, qui n'est pas une opération et ne change rien au budget. */
