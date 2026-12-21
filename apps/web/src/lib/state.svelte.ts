@@ -169,7 +169,7 @@ class AppState {
    * validation, et ce que l'assistant avait préparé est remplacé. Refusé, rien ne change.
    */
   importerBudget(texte: string): { ok: true } | { ok: false; message: string } {
-    // Lu tout ou rien, au cœur, comme la ligne de commande le lit (#546).
+    // Lu tout ou rien, au cœur, comme les commandes du cœur le lisent (#546).
     const lu = brouillonDUnBudget(this.ledger, texte);
     if (!lu.ok) return { ok: false, message: lu.message };
     this.assistant = brouillonDeLEcran(lu.brouillon);

@@ -293,7 +293,9 @@ describe('[niveau 1] #545 · 14 et 15. Les écrans prennent du cœur, chaque fon
     const manque = lire('apps/web/src/lib/Manque.svelte');
     for (const f of ['smoothingTotal', 'readSmoothingParts(', 'shortfallGestures(']) expect(manque).toContain(f);
     expect(lire('apps/web/src/lib/consigneOrdre.ts')).toContain('orderInstruction(f)');
-    expect(lire('apps/web/src/views/Wizard.svelte')).toContain('orderToPlace(app.assistantPlan');
+    // Les ordres à poser du résumé passent au cœur avec les calculs de l'assistant (#546) : l'assistant les prend de lui, qui les lit par `orderToPlace`.
+    expect(lire('apps/web/src/views/Wizard.svelte')).toContain('ordresAPoserDuResume(app.assistantPlan');
+    expect(lire('packages/core/src/assistant-resume.ts')).toContain('orderToPlace(plan');
   });
 
   it('chaque fonction du cœur qu’ils appellent est faite par une commande ; témoin : une table sans « plan » rougit', () => {

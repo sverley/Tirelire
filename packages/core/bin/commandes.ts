@@ -2023,7 +2023,7 @@ function resumeRendu(r: ResumeDeLAssistant) {
       // Chaque ordre enregistré qu'un retrait touche : il reste enregistré tel quel, et ce qu'il vire reste non affecté sur son compte (#407, point 7).
       registeredOrdersTouched: r.difference.ordres.map((o) => ({
         flowId: o.ordre.id,
-        ...(o.retire.table === 'tirelires' ? { removedTirelireId: o.retire.id } : { removedAccountId: o.retire.id }),
+        ...(o.retrait.table === 'tirelires' ? { removedTirelireId: o.retrait.id } : { removedAccountId: o.retrait.id }),
         unallocatedOnAccountId: o.compte ?? null,
       })),
       conflicts: r.difference.conflits.map((c) => ({
@@ -2063,7 +2063,7 @@ function resumeRendu(r: ResumeDeLAssistant) {
         order: ordre,
         from: o.carte.de,
         to: o.carte.vers,
-        registered: o.enregistre,
+        registered: o.estEnregistre,
         requested: o.demande,
         allocation: ventilation(o.carte.ventilation.montant, o.carte.ventilation.allocation, o.carte.ventilation.noms),
         // Les parts que la validation enregistrera (#395 ; #409, points 5 et 6).

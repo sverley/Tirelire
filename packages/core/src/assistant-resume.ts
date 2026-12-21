@@ -427,7 +427,7 @@ export interface ModificationDite {
 export interface OrdreTouche {
   ordre: PlannedFlow;
   /** La tirelire ou le compte retiré qu'il désigne. */
-  retire: { table: 'tirelires' | 'accounts'; id: Id };
+  retrait: { table: 'tirelires' | 'accounts'; id: Id };
   /** Le compte vers lequel il vire : ce que la part retirée vire y reste non affecté. */
   compte: Id | undefined;
 }
@@ -465,14 +465,14 @@ export function ordresTouches(difference: DifferenceBudget, ordres: PlannedFlow[
     for (const f of ordres.filter((o) => flowTirelireIds(o).includes(t.id)))
       out.push({
         ordre: f,
-        retire: { table: 'tirelires', id: t.id },
+        retrait: { table: 'tirelires', id: t.id },
         compte: standingOrderTarget(f, MAIN_ACCOUNT_ID),
       });
   for (const a of difference.tables.accounts?.retraits ?? [])
     for (const f of ordres.filter((o) => standingOrderTarget(o, MAIN_ACCOUNT_ID) === a.id))
       out.push({
         ordre: f,
-        retire: { table: 'accounts', id: a.id },
+        retrait: { table: 'accounts', id: a.id },
         compte: a.id,
       });
   return out;
@@ -599,7 +599,7 @@ export interface ResumeDeLAssistant {
   ordres: Array<{
     ordre: PlannedFlow;
     carte: CarteDOrdre;
-    enregistre: boolean;
+    estEnregistre: boolean;
     demande: number;
   }>;
   /** Les ordres de l'exemple qui restent à ajouter en un geste. */
@@ -623,7 +623,7 @@ export function resumeDeLAssistant(projet: Ledger, b: Brouillon, asOf: ISODate):
     ordres: ordres.map((f) => ({
       ordre: f,
       carte: carteDeLOrdre(projet, montre, b, f, principal),
-      enregistre: ordreEnregistre(projet, f.id),
+      estEnregistre: ordreEnregistre(projet, f.id),
       demande: demandeVersLeCompte(plan.plan, f.counterpartAccountId),
     })),
     ordresDeLExemple: b.section ? [] : ordresDeLExempleRestants(montre, principal),

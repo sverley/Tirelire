@@ -101,13 +101,13 @@ export interface DifferenceDite {
 /** Les phrases des ordres touchés (#407, point 7) : chacun reste enregistré tel quel. */
 function direTouches(touches: OrdreTouche[], nommer: (prop: string, id: string) => string | undefined): LigneDite[] {
   const nom = (prop: string, id: string) => nommer(prop, id) ?? id;
-  return touches.map(({ ordre: f, retire, compte }) =>
-    retire.table === 'tirelires'
+  return touches.map(({ ordre: f, retrait, compte }) =>
+    retrait.table === 'tirelires'
       ? {
-          texte: `L’ordre permanent « ${f.name} » reste enregistré tel quel : la part de « ${nom('tirelireId', retire.id)} » reste dans l’ordre, ce qu’elle vire restera non affecté sur « ${compte ? nom('accountId', compte) : ''} », et le Plan la signalera.`,
+          texte: `L’ordre permanent « ${f.name} » reste enregistré tel quel : la part de « ${nom('tirelireId', retrait.id)} » reste dans l’ordre, ce qu’elle vire restera non affecté sur « ${compte ? nom('accountId', compte) : ''} », et le Plan la signalera.`,
         }
       : {
-          texte: `L’ordre permanent « ${f.name} » vers « ${nom('accountId', retire.id)} » reste enregistré tel quel : il continue de virer chez votre banque tant que vous ne l’y supprimez pas, et le Plan le signalera comme plus demandé.`,
+          texte: `L’ordre permanent « ${f.name} » vers « ${nom('accountId', retrait.id)} » reste enregistré tel quel : il continue de virer chez votre banque tant que vous ne l’y supprimez pas, et le Plan le signalera comme plus demandé.`,
         },
   );
 }

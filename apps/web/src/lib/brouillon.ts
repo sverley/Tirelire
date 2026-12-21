@@ -1,7 +1,7 @@
 /**
  * Le brouillon de l'assistant (D40, D93, #379), tel que l'écran le tient. Le brouillon, ce qu'il montre
  * et ce que sa validation écrit sont au cœur (`assistant-brouillon.ts`, #546) : l'assistant, « Importer
- * un budget » et la ligne de commande en prennent le même calcul (principe 13, D89). L'interface n'y
+ * un budget » et les commandes du cœur en prennent le même calcul (principe 13, D89). L'interface n'y
  * ajoute que ce qui décrit sa session (D58) — l'étape où l'on revient, les étapes déjà garnies — et
  * le titre de l'assistant.
  *
