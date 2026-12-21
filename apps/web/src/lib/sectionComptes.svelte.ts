@@ -150,14 +150,15 @@ export class SectionComptes {
   }
   /**
    * Le type se choisit ; tant qu'on n'y a pas touché (`undefined`), il est celui de la ligne d'aide
-   * (#214). Un solde laissé vide n'est pas saisi (#535) : le compte naît sans solde initial ni date.
+   * (#214). Un solde laissé vide n'est pas saisi (#535) : le compte naît sans solde initial ni date ;
+   * un solde saisi, 0 compris, prend le début de la période, comme celui d'une ligne d'aide.
    */
   saisie = $state<{ name: string; kind?: Exclude<AccountKind, 'principal'> | undefined; balance: string }>({ name: '', balance: '' });
   saisieError = $state('');
   get typeSaisi(): Exclude<AccountKind, 'principal'> {
     return this.saisie.kind ?? this.aide?.kind ?? 'courant';
   }
-  ajouter(aujourdhui: ISODate) {
+  ajouter() {
     if (!this.saisie.name.trim()) return void (this.saisieError = 'Donnez un nom à ce compte.');
     const saisi = this.saisie.balance.trim() !== '';
     const openingBalance = saisi ? inputToCents(this.saisie.balance) : undefined;
@@ -171,7 +172,7 @@ export class SectionComptes {
         id: this.#d.newId(),
         name: this.saisie.name.trim(),
         kind,
-        ...(openingBalance !== undefined ? { openingBalance, openingDate: aujourdhui } : {}),
+        ...(openingBalance !== undefined ? { openingBalance, openingDate: this.#d.periodStart() } : {}),
       } satisfies Account);
     }
     this.saisie = { name: '', balance: '' };

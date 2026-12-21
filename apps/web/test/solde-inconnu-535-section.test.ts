@@ -42,19 +42,19 @@ describe('[niveau 4] #535 · point 2. saisir, ou laisser vide', () => {
   it('[niveau 4] un compte ajouté avec un solde laissé vide n’a ni solde initial ni date', () => {
     const { s, ledger } = section();
     s.saisie = { name: 'Livret', kind: 'epargne', balance: '' };
-    s.ajouter('2026-06-15');
+    s.ajouter();
     const a = ledger.accounts.find((x) => x.name === 'Livret')!;
     expect(hasOpeningBalance(a)).toBe(false);
     expect('openingBalance' in a || 'openingDate' in a).toBe(false);
   });
 
-  it('[niveau 4] un compte ajouté avec 0 a un solde saisi de 0', () => {
+  it('[niveau 4] un compte ajouté avec 0 a un solde saisi de 0, au début de la période', () => {
     const { s, ledger } = section();
     s.saisie = { name: 'Livret', kind: 'epargne', balance: '0' };
-    s.ajouter('2026-06-15');
+    s.ajouter();
     const a = ledger.accounts.find((x) => x.name === 'Livret')!;
     expect(a.openingBalance).toBe(0);
-    expect(a.openingDate).toBe('2026-06-15');
+    expect(a.openingDate).toBe(DEBUT);
   });
 
   it('[niveau 4] le compte principal naît sans solde ; un solde saisi sur sa ligne lui donne le début de la période', () => {
