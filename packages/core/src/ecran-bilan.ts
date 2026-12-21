@@ -85,7 +85,7 @@ export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate
   if (!r.tirelireId) return { ok: false, message: `« ${r.name} » n’est rattachée à aucune tirelire, ou la partage avec une autre catégorie : le Bilan n’y propose pas de cible.` };
   const tirelire = alive(ledger.tirelires).find((t) => t.id === r.tirelireId);
   if (!tirelire) return { ok: false, message: `La tirelire de « ${r.name} » n’existe plus.` };
-  if (r.suggestion === undefined) return { ok: false, message: `« ${r.name} » n’a pas de cible suggérée : il faut au moins deux périodes terminées et complètes de dépenses.` };
+  if (r.suggestion === undefined) return { ok: false, message: `« ${r.name} » n’a pas de cible suggérée : il faut au moins deux périodes de dépenses terminées, sans historique partiel.` };
   if (r.suggestion === r.target) return { ok: false, message: `La cible suggérée de « ${r.name} » est déjà celle du budget : il n’y a rien à adopter.` };
   const recurring = alive(ledger.needs)
     .filter((n) => n.tirelireId === tirelire.id && n.kind === 'recurring' && needActive(n, asOf))
