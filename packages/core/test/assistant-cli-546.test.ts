@@ -304,6 +304,103 @@ describe('[niveau 4] #546 · 3 à 7. Appliquer un budget JSON', () => {
   });
 });
 
+/** Le même brouillon par les fonctions du cœur que l'assistant appelle pour un budget importé, et par la commande, sur la même base, au même instant (point 7). */
+async function memeGeste(dossier: string, fichier: string, budget: string, lecture?: string) {
+  const copieDuFichier = join(dossier, 'meme-base.sqlite');
+  writeFileSync(copieDuFichier, readFileSync(fichier));
+  const args = ['appliquer-budget', fichier, '--budget', budget, ...(lecture ? ['--lecture', lecture] : []), '--date', DATE];
+  const p = await jouer(args, dossier);
+  expect(p.code, p.erreur).toBe(0);
+  const s = p.json().summary;
+  const { store, ledger } = await charger(copieDuFichier);
+  const lectureLue = lecture ? (JSON.parse(readFileSync(lecture, 'utf8')) as { budget: unknown }).budget : undefined;
+  const doc = JSON.parse(readFileSync(budget, 'utf8')) as Record<string, unknown>;
+  // Le document que rend une lecture se prend par son budget, comme la commande le prend.
+  const lu = brouillonDUnBudget(ledger, 'format' in doc ? readFileSync(budget, 'utf8') : doc['budget'], lectureLue);
+  expect(lu.ok).toBe(true);
+  if (!lu.ok) throw new Error(lu.message);
+  const resume = resumeDeLAssistant(ledger, lu.brouillon, DATE);
+  expect(s.difference.parts.map((x: { part: string }) => x.part)).toEqual(resume.difference.parties.map((x) => x.cle));
+  expect(s.difference.conflicts.map((c: { id: string }) => c.id)).toEqual(resume.difference.conflits.map((c) => c.id));
+  expect(s.difference.registeredOrdersTouched.map((o: { flowId: string }) => o.flowId)).toEqual(resume.difference.ordres.map((o) => o.ordre.id));
+  expect(s.plan.margin).toBe(resume.plan.plan.totals.margin);
+  expect(s.plan.announcements).toBe(resume.plan.annonces);
+  expect(s.standingOrders.map((o: { flowId: string }) => o.flowId)).toEqual(resume.ordres.map((o) => o.ordre.id));
+  expect(s.ordersToPlace.map((o: { amount: number }) => o.amount)).toEqual(resume.aPoser.map((o) => o.proposal.amount));
+  avantDeValider(ledger, lu.brouillon, DATE);
+  validerLeBrouillon(store, ledger, lu.brouillon);
+  const parLAssistant = lignes(store);
+  store.close();
+  const e = await jouer([...args, '--valider', p.json().proposal], dossier);
+  expect(e.code, e.erreur).toBe(0);
+  const apres = await charger(fichier);
+  expect(lignes(apres.store)).toEqual(parLAssistant);
+  apres.store.close();
+  return p.json();
+}
+
+/** Les lignes portées d'une table, sans les retirées, dans un ordre qui ne dépend pas de leur rang. */
+function portees(lignesDeLaTable: Array<{ id: string; deleted_at?: string | null }>): string[] {
+  return lignesDeLaTable.filter((r) => !r.deleted_at).map((r) => JSON.stringify(r)).sort();
+}
+
+describe('[niveau 4] #546 · 6 et 7. Un budget tenu ailleurs ; le même brouillon par l’assistant et par la commande', () => {
+  it('un budget tenu ailleurs, appliqué sans lecture : pour chaque partie qu’il définit, le projet porte ensuite exactement ses lignes', async () => {
+    const { dossier, fichier } = await fichierInvente();
+    const budget = (await jouer(['budget', fichier, '--date', DATE], dossier)).json().budget;
+    budget.accounts[0].name = 'Compte renommé ailleurs';
+    // Une tirelire que seuls ses besoins désignent, retirée avec eux.
+    const sansSesBesoins = (id: string) => JSON.stringify({ ...budget, tirelires: [], needs: budget.needs.filter((n: { tirelire_id: string }) => n.tirelire_id !== id) });
+    const rang = budget.tirelires.findIndex((t: { id: string }) => !sansSesBesoins(t.id).includes(t.id));
+    expect(rang).toBeGreaterThanOrEqual(0);
+    const [retiree] = budget.tirelires.splice(rang, 1);
+    budget.needs = budget.needs.filter((n: { tirelire_id: string }) => n.tirelire_id !== retiree.id);
+    budget.categories.push({ id: uuidv7(), name: 'Catégorie tenue ailleurs', nature: 'expense' });
+    budget.settings.periodStartDay = (budget.settings.periodStartDay % 28) + 1;
+    writeFileSync(join(dossier, 'ailleurs.json'), JSON.stringify(budget));
+    await memeGeste(dossier, fichier, join(dossier, 'ailleurs.json'));
+    const relu = (await jouer(['budget', fichier, '--date', DATE], dossier)).json().budget;
+    for (const t of ['accounts', 'tirelires', 'needs', 'categories', 'planned_flows']) expect(portees(relu[t]), t).toEqual(portees(budget[t]));
+    expect(relu.settings).toEqual(budget.settings);
+  });
+
+  it('un budget lu puis modifié, avec et sans sa lecture, après que le projet a changé : la commande rend ce que le résumé montre et écrit ce qu’écrit l’assistant', async () => {
+    for (const avecLecture of [true, false]) {
+      const { dossier, fichier } = await fichierInvente();
+      const lecture = await jouer(['budget', fichier, '--date', DATE], dossier);
+      writeFileSync(join(dossier, 'lecture.json'), lecture.sortie);
+      const budget = lecture.json().budget;
+      budget.tirelires[0].name = 'Changée par le budget';
+      budget.tirelires[1].name = 'Changée des deux côtés';
+      writeFileSync(join(dossier, 'b.json'), JSON.stringify(budget));
+      const ajout = await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100'], dossier);
+      expect((await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100', '--valider', ajout.json().proposal], dossier)).code).toBe(0);
+      const autre = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+      const tl = autre.load().tirelires.find((t) => t.id === budget.tirelires[1].id)!;
+      autre.upsert('tirelires', { ...tl, name: 'Changée ailleurs' });
+      writeFileSync(join(dossier, 'paquet.json'), JSON.stringify(exportBundle(autre, undefined, 'Ailleurs')));
+      autre.close();
+      const pq = await jouer(['recevoir-paquet', fichier, '--paquet', join(dossier, 'paquet.json')], dossier);
+      expect((await jouer(['recevoir-paquet', fichier, '--paquet', join(dossier, 'paquet.json'), '--valider', pq.json().proposal], dossier)).code).toBe(0);
+      const rendu = await memeGeste(dossier, fichier, join(dossier, 'b.json'), avecLecture ? join(dossier, 'lecture.json') : undefined);
+      expect(rendu.summary.difference.conflicts.length, String(avecLecture)).toBe(avecLecture ? 1 : 0);
+    }
+  });
+
+  it('pour une section, et pour le budget de --tous sur un projet vierge : la même proposition et les mêmes lignes', async () => {
+    const section = await fichierInvente();
+    const b = (await jouer(['budget', section.fichier, '--section', 'comptes', '--date', DATE], section.dossier)).json().budget;
+    b.accounts[0].name = 'Compte renommé';
+    b.settings.principalCushion = (b.settings.principalCushion ?? 0) + 10000;
+    writeFileSync(join(section.dossier, 'b.json'), JSON.stringify(b));
+    const p = await memeGeste(section.dossier, section.fichier, join(section.dossier, 'b.json'));
+    expect(new Set(p.changes.map((c: { table: string }) => c.table))).toEqual(new Set(['accounts', 'settings']));
+    const vierge = await fichierInvente(true);
+    writeFileSync(join(vierge.dossier, 'tous.json'), (await jouer(['propositions-budget', vierge.fichier, '--tous', '--date', DATE], vierge.dossier)).sortie);
+    await memeGeste(vierge.dossier, vierge.fichier, join(vierge.dossier, 'tous.json'));
+  });
+});
+
 describe('[niveau 4] #546 · 10. Rien ne sort, rien d’autre ne s’écrit', () => {
   it('les deux lectures n’écrivent rien et ne créent pas l’instance de la session', async () => {
     const { dossier, fichier } = await fichierInvente();
