@@ -1,9 +1,13 @@
 /**
- * #539 — Le doute sur un rapprochement ne se lève que par l'utilisateur : sans libellé reconnu, aucun
- * candidat d'une dispute ne se distingue (points 1 à 3) ; en attendant, les calculs retiennent une
- * option par doute (points 4 et 5) ; le cœur rend chaque option, la plus probable d'abord (point 6).
- * Tests du codeur, côté cœur (point 9) ; l'écran Opérations se vérifie sous jsdom, dans
- * `apps/web/test/doute-sans-libelle-539-ecran.test.ts`. Données inventées (D84, D89).
+ * Harnais d'audit de #539 — le doute sur un rapprochement ne se lève que par l'utilisateur, côté cœur.
+ * Tests du codeur retenus et complétés ; niveaux de l'auditeur (D83) : 1 pour « aucun d'office » quand un
+ * flux à motif perd la dispute contre un flux sans motif (principe 4.4, I10 : rien ne se rapproche sans
+ * l'utilisateur), 2 pour les règles de D12 amendée (points 1 à 6). Sans libellé reconnu, aucun candidat
+ * d'une dispute ne se distingue (points 1 à 3) ; en attendant, les calculs retiennent une option par doute
+ * (points 4 et 5) ; le cœur rend chaque option, la plus probable d'abord (point 6). Le banc (point 8) est
+ * dans `banc-invente-539-harnais.test.ts`, qui fait les comptes du banc à son chargement ; l'écran
+ * Opérations, sous jsdom, dans `apps/web/test/doute-sans-libelle-539-ecran-harnais.test.ts`. Données
+ * inventées (D84, D89).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -15,10 +19,13 @@ import {
   flowOccurrences,
   missingFlows,
   normalizeLabel,
+  operationsToProcess,
   proposeMatches,
   readAlerts,
+  runPipeline,
   withPlannedOperations,
   type Ledger,
+  type Patch,
   type MatchProposal,
   type Operation,
   type PlannedFlow,
@@ -62,7 +69,7 @@ const virement = op('vir', '2027-01-15', 'VIR SEPA MARIE DUPONT', -11082);
 const prelevement = op('prlv', '2027-01-16', 'PRLV SEPA FOURNISSEUR ELECTRICITE', -12782);
 
 describe('#539 · A. sans libellé reconnu, aucun candidat ne se distingue', () => {
-  it('[niveau 4] point 2 — le constat : les deux opérations se proposent pour l’occurrence du 15/01, aucune d’office ; confirmer le prélèvement le rapproche, la proposition du virement disparaît, l’occurrence n’est ni à confirmer ni non reçue', () => {
+  it('[niveau 2] point 2 — le constat : les deux opérations se proposent pour l’occurrence du 15/01, aucune d’office ; confirmer le prélèvement le rapproche, la proposition du virement disparaît, l’occurrence n’est ni à confirmer ni non reçue', () => {
     const l = base([electricite()], [virement, prelevement]);
     const p = props(l);
     expect(resume(p)).toEqual([
@@ -74,6 +81,14 @@ describe('#539 · A. sans libellé reconnu, aucun candidat ne se distingue', () 
     expect(p.find((x) => x.operationId === 'prlv')!.score).toBeCloseTo(0.6956, 3);
     // Rien n'est rapproché avant d'être confirmé (I10).
     expect(l.operations.every((o) => !o.plannedFlowId)).toBe(true);
+    // Avant confirmation (points 4 à 6, ajouté par l'auditeur) : l'occurrence est à confirmer, ses deux
+    // options rendues la mieux notée d'abord, le virement retenu par les calculs.
+    const avant = occurrence(l, 'flow-electricite', '2027-01-15', '2027-01-25');
+    expect(avant.status).toBe('aConfirmer');
+    expect(avant.proposals!.map((x) => [x.operationId, x.retained])).toEqual([
+      ['vir', true],
+      ['prlv', false],
+    ]);
 
     const apres = confirmer(l, p.find((x) => x.operationId === 'prlv')!);
     expect(apres.operations.find((o) => o.id === 'prlv')).toMatchObject({ plannedFlowId: 'flow-electricite', plannedDate: '2027-01-15' });
@@ -82,7 +97,7 @@ describe('#539 · A. sans libellé reconnu, aucun candidat ne se distingue', () 
     expect(missingFlows(apres, '2027-01-01', '2027-02-15').map((m) => m.expectedDate)).not.toContain('2027-01-15');
   });
 
-  it('[niveau 4] une opération que retiennent deux flux sans motif, de notes 0,72 et 0,60 : chacun se propose', () => {
+  it('[niveau 2] une opération que retiennent deux flux sans motif, de notes 0,72 et 0,60 : chacun se propose', () => {
     const l = base([electricite(), sansMotif('flux-b', euros(-150), '2027-01-17')], [virement]);
     const p = props(l);
     expect(resume(p)).toEqual([
@@ -93,7 +108,7 @@ describe('#539 · A. sans libellé reconnu, aucun candidat ne se distingue', () 
     expect(p.find((x) => x.flowId === 'flux-b')!.score).toBeCloseTo(0.6, 2);
   });
 
-  it('[niveau 4] une opération que retiennent un flux sans motif mieux noté et un flux à motif moins bien noté, de plus de 0,1 : chacun se propose', () => {
+  it('[niveau 2] une opération que retiennent un flux sans motif mieux noté et un flux à motif moins bien noté, de plus de 0,1 : chacun se propose', () => {
     const aMotif: PlannedFlow = { ...sansMotif('flux-motif', euros(-100), '2027-01-19'), labelPattern: 'ABC', amountTolerance: { pct: 60 } };
     const l = base([electricite(), aMotif], [op('o', '2027-01-15', 'PRLV ABC', euros(-150))]);
     const p = props(l);
@@ -105,7 +120,7 @@ describe('#539 · A. sans libellé reconnu, aucun candidat ne se distingue', () 
     expect(sans - avec).toBeGreaterThan(0.1);
   });
 
-  it('[niveau 4] point 3 — une occurrence d’un flux à motif que se disputent deux opérations de notes 0,95 et 0,75 : seule la première la prend, comme aujourd’hui', () => {
+  it('[niveau 2] point 3 — une occurrence d’un flux à motif que se disputent deux opérations de notes 0,95 et 0,75 : seule la première la prend, comme aujourd’hui', () => {
     const f: PlannedFlow = { id: 'flux-f', name: 'Fournisseur', kind: 'fixedCharge', amount: euros(-150), accountId: CC, periodicity: { interval: 1, unit: 'month', anchorDate: '2027-01-15' }, dateWindowDays: 5, amountTolerance: { pct: 40 }, labelPattern: 'FOURNISSEUR' };
     const l = base([f], [op('o1', '2027-01-16', 'PRLV FOURNISSEUR', euros(-150)), op('o2', '2027-01-18', 'PRLV FOURNISSEUR', euros(-100))]);
     const p = props(l);
@@ -120,7 +135,7 @@ describe('#539 · B. en attendant, les calculs retiennent l’option la plus pro
   // Point 5 : −140,00 que retiennent « Électricité » (−150,00) et un second flux de −135,00, sans motif.
   const exemple = () => base([electricite(), sansMotif('flux-135', euros(-135), '2027-01-15')], [op('o140', '2027-01-15', 'PRLV SEPA QUELQUE CHOSE', euros(-140))]);
 
-  it('[niveau 4] point 5 — l’opération se propose pour les deux occurrences ; seule celle où sa note est la plus haute est à confirmer, l’autre compte au solde prévu puis est attendue, non reçue, sa proposition toujours rendue', () => {
+  it('[niveau 2] point 5 — l’opération se propose pour les deux occurrences ; seule celle où sa note est la plus haute est à confirmer, l’autre compte au solde prévu puis est attendue, non reçue, sa proposition toujours rendue', () => {
     const l = exemple();
     const p = props(l);
     expect(resume(p)).toEqual([
@@ -153,7 +168,7 @@ describe('#539 · B. en attendant, les calculs retiennent l’option la plus pro
     ]);
   });
 
-  it('[niveau 4] point 5 — l’opération confirmée pour l’occurrence non retenue : celle-ci est pointée, l’autre redevient sans proposition', () => {
+  it('[niveau 2] point 5 — l’opération confirmée pour l’occurrence non retenue : celle-ci est pointée, l’autre redevient sans proposition', () => {
     const l = exemple();
     const apres = confirmer(l, props(l).find((x) => x.flowId === 'flow-electricite')!);
     expect(occurrence(apres, 'flow-electricite', '2027-01-15', '2027-01-25').status).toBe('pointee');
@@ -164,7 +179,7 @@ describe('#539 · B. en attendant, les calculs retiennent l’option la plus pro
     expect(prevues(apres, '2027-01-17', '2027-01-31')).toContainEqual(['flux-135', '2027-01-15']);
   });
 
-  it('[niveau 4] point 4 — à note égale, l’opération la plus ancienne est retenue pour l’occurrence ; l’autre reste proposée', () => {
+  it('[niveau 2] point 4 — à note égale, l’opération la plus ancienne est retenue pour l’occurrence ; l’autre reste proposée', () => {
     const l = base([electricite()], [op('apres', '2027-01-16', 'CB UN', euros(-150)), op('avant', '2027-01-14', 'CB DEUX', euros(-150))]);
     const p = props(l);
     expect(p).toHaveLength(2);
@@ -178,7 +193,7 @@ describe('#539 · B. en attendant, les calculs retiennent l’option la plus pro
     ]);
   });
 
-  it('[niveau 4] point 4 — à note égale, pour une opération, l’occurrence la plus ancienne est retenue', () => {
+  it('[niveau 2] point 4 — à note égale, pour une opération, l’occurrence la plus ancienne est retenue', () => {
     const l = base([sansMotif('flux-14', euros(-150), '2027-01-14'), sansMotif('flux-16', euros(-150), '2027-01-16')], [op('o', '2027-01-15', 'CB UN', euros(-150))]);
     expect(props(l)).toHaveLength(2);
     expect(occurrence(l, 'flux-14', '2027-01-14', '2027-01-15').status).toBe('aConfirmer');
@@ -188,7 +203,7 @@ describe('#539 · B. en attendant, les calculs retiennent l’option la plus pro
 });
 
 describe('#539 · C. le cœur rend chaque option, la plus probable d’abord', () => {
-  it('[niveau 4] point 6 — readAlerts rend chaque proposition avec sa note ; celles d’une même opération, de la mieux notée à la moins bien notée, à note égale par date', () => {
+  it('[niveau 2] point 6 — readAlerts rend chaque proposition avec sa note ; celles d’une même opération, de la mieux notée à la moins bien notée, à note égale par date', () => {
     const l = base(
       [sansMotif('flux-16', euros(-150), '2027-01-16'), sansMotif('flux-14', euros(-150), '2027-01-14'), sansMotif('flux-loin', euros(-150), '2027-01-18')],
       [op('o', '2027-01-15', 'CB UN', euros(-150))],
@@ -198,9 +213,12 @@ describe('#539 · C. le cœur rend chaque option, la plus probable d’abord', (
     expect(a.every((x) => typeof x.score === 'number')).toBe(true);
     expect(a[0]!.score).toBeCloseTo(a[1]!.score, 9);
     expect(a[1]!.score).toBeGreaterThan(a[2]!.score);
+    // La liste à traiter, que rend la ligne de commande (`operations`), garde cet ordre et la note (ajouté par l'auditeur).
+    const [ligne] = operationsToProcess(l, a);
+    expect(ligne!.matchProposals.map((x) => [x.flowId, x.score])).toEqual(a.map((x) => [x.flowId, x.score]));
   });
 
-  it('[niveau 4] point 6 — le constat dans readAlerts : le virement puis le prélèvement, chacun sur sa ligne, aucun caché', () => {
+  it('[niveau 2] point 6 — le constat dans readAlerts : le virement puis le prélèvement, chacun sur sa ligne, aucun caché', () => {
     const l = base([electricite()], [virement, prelevement]);
     const a = readAlerts(l, { today: '2027-01-20' }, ['matchProposal']);
     expect(a.map((x) => [x.operationId, x.flowId, x.auto])).toEqual(
@@ -210,5 +228,27 @@ describe('#539 · C. le cœur rend chaque option, la plus probable d’abord', (
       ]),
     );
     expect(a).toHaveLength(2);
+  });
+});
+
+describe('[niveau 1] #539 · principe 4.4, I10 : sans libellé reconnu, le doute ne se tranche pas sans l’utilisateur', () => {
+  it('à l’import, une opération qu’un flux sans motif retient mieux qu’un flux à motif, fixe, se propose pour les deux sans s’appliquer ; le constat de même ; les flux ne changent pas', () => {
+    // Ajouté par l'auditeur. Le flux à motif, non variable, prendrait l'opération d'office s'il se distinguait.
+    const abonnement: PlannedFlow = {
+      id: 'flux-abc', name: 'Abonnement', kind: 'fixedCharge', amount: euros(-120), accountId: CC,
+      periodicity: { interval: 1, unit: 'month', anchorDate: '2027-01-19' }, dateWindowDays: 4, amountTolerance: { pct: 30 }, labelPattern: 'ABC',
+    };
+    for (const [flows, ops, attendu] of [
+      [[electricite(), abonnement], [op('o', '2027-01-15', 'PRLV ABC', euros(-150))], [['o', 'flow-electricite', false], ['o', 'flux-abc', false]]],
+      [[electricite()], [virement, prelevement], [['prlv', 'flow-electricite', false], ['vir', 'flow-electricite', false]]],
+    ] as const) {
+      let l = base([...flows], [...ops]);
+      const avant = structuredClone(l.plannedFlows);
+      const report = runPipeline(l, '2027-01-01', '2027-01-31', (p: Patch) => (l = applyPatchToLedger(l, p)));
+      expect(report.proposals.map((p) => [p.operationId, p.flowId, p.auto]).sort()).toEqual(attendu);
+      expect(report.autoMatched).toBe(0);
+      for (const o of ops) expect(l.operations.find((x) => x.id === o.id)!.plannedFlowId, `${o.id} n’est rapprochée de rien sans confirmation`).toBeUndefined();
+      expect(l.plannedFlows).toEqual(avant);
+    }
   });
 });

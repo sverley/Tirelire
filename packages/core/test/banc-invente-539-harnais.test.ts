@@ -1,5 +1,6 @@
 /**
- * #539, point 8 — le cas du constat sur le banc de #515, écart déclaré (`OCCURRENCE_DISPUTEE`) : deux
+ * Harnais d'audit de #539 — point 8, test du codeur retenu au niveau 2 (D83, comme le banc de #515).
+ * Le cas du constat sur le banc de #515, écart déclaré (`OCCURRENCE_DISPUTEE`) : deux
  * opérations du mois conviennent à « Électricité », charge sans motif. Le scénario du point 2, joué
  * comme l'écran Import le joue (`faireLesComptes`) : après l'import du mois, les deux se proposent pour
  * l'occurrence, aucune d'office ; l'utilisateur confirme le prélèvement, qui la reprend ; le virement
@@ -16,11 +17,11 @@ const final = comptes.ledger;
 const idDe = (label: string): Id => [...comptes.attenduDe].find(([, a]) => a.cas?.includes('charge-sans-motif-disputee') && a.label.startsWith(label))![0];
 
 describe('#539 · point 8. le cas du constat sur le banc', () => {
-  it('[niveau 4] l’écart est déclaré, nommé avec la difficulté qu’il sert', () => {
+  it('[niveau 2] l’écart est déclaré, nommé avec la difficulté qu’il sert', () => {
     expect(banc.ecarts.find((e) => e.id === 'charge-sans-motif-disputee')?.difficulte).toMatch(/deux opérations du mois conviennent à une charge sans motif/);
   });
 
-  it('[niveau 4] après l’import du mois, le virement et le prélèvement se proposent pour l’occurrence, aucun d’office ; le prélèvement confirmé la reprend, le virement n’a plus de proposition, l’occurrence n’est ni à confirmer ni non reçue', () => {
+  it('[niveau 2] après l’import du mois, le virement et le prélèvement se proposent pour l’occurrence, aucun d’office ; le prélèvement confirmé la reprend, le virement n’a plus de proposition, l’occurrence n’est ni à confirmer ni non reçue', () => {
     const vir = idDe('VIR SEPA MARIE DUPONT');
     const prlv = idDe('PRLV SEPA ENERGIES DU SUD');
     const mois = comptes.mois.find((m) => m.mois === OCCURRENCE_DISPUTEE.slice(0, 7))!;

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * #539, points 6 et 9 — l'écran Opérations montre, sur la ligne de chaque opération, chacune de ses
+ * Harnais d'audit de #539 — l'écran Opérations (points 6 et 9), tests du codeur retenus au niveau 2 (D83 :
+ * une proposition cachée est un cas faux de D12 amendée). L'écran montre, sur la ligne de chaque opération, chacune de ses
  * propositions, la plus probable d'abord, avec son geste de confirmation. L'application montée sans
  * navigateur (`ecran.ts`), l'issue disant « Navigateur : aucun ».
  *
@@ -44,7 +45,7 @@ async function ouvrir(l: Ledger): Promise<void> {
 }
 
 describe('#539 · les propositions d’un doute sur l’écran Opérations', () => {
-  it('[niveau 4] point 2 — le virement et le prélèvement se proposent chacun pour l’occurrence du 15, chacun avec son geste de confirmation, et rien n’est rapproché', async () => {
+  it('[niveau 2] point 2 — le virement et le prélèvement se proposent chacun pour l’occurrence du 15, chacun avec son geste de confirmation, et rien n’est rapproché', async () => {
     await ouvrir(constat());
     expect(propositions(VIREMENT)).toEqual([expect.stringMatching(/^Proposition : reprendre l’opération prévue « Électricité » du 15 sept\. 2026 \(72 %, date à 0 j/)]);
     expect(propositions(PRELEVEMENT)).toEqual([expect.stringMatching(/^Proposition : reprendre l’opération prévue « Électricité » du 15 sept\. 2026 \(70 %, date à 1 j/)]);
@@ -55,7 +56,7 @@ describe('#539 · les propositions d’un doute sur l’écran Opérations', () 
     expect([de('vir').plannedFlowId, de('prlv').plannedFlowId]).toEqual([undefined, undefined]);
   });
 
-  it('[niveau 4] point 2 — le prélèvement confirmé, il est rapproché de l’occurrence, et le virement n’a plus de proposition', async () => {
+  it('[niveau 2] point 2 — le prélèvement confirmé, il est rapproché de l’occurrence, et le virement n’a plus de proposition', async () => {
     await ouvrir(constat());
     await presser(ligneDe(PRELEVEMENT)!.querySelector<HTMLButtonElement>(':scope > button.label')!);
     await presser(gestes(PRELEVEMENT)[0]!);
@@ -64,7 +65,7 @@ describe('#539 · les propositions d’un doute sur l’écran Opérations', () 
     expect(propositions(VIREMENT)).toEqual([]);
   });
 
-  it('[niveau 4] point 6 — une opération que deux flux sans motif retiennent montre ses deux propositions, la mieux notée d’abord, chacune confirmable', async () => {
+  it('[niveau 2] point 6 — une opération que deux flux sans motif retiennent montre ses deux propositions, la mieux notée d’abord, chacune confirmable', async () => {
     const second: PlannedFlow = {
       id: 'flux-135', name: 'Second', kind: 'fixedCharge', amount: euros(-135), accountId: CC,
       periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-15' }, dateWindowDays: 4, amountTolerance: { pct: 30 }, variable: true,
