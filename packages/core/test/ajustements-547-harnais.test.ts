@@ -8,7 +8,10 @@
  * Niveaux (D83) : 1 pour ce qui tient un invariant ou une contrainte tel qu'il est écrit — I10 (rien ne
  * s'écrit sans le geste), C8 (un fichier sans la table s'ouvre), I8 et D58 (deux
  * instances qui répondent écrivent une seule réponse et ne comptent qu'un lissage), U5 (sans tirelire,
- * aucune réponse) ; 2 pour les règles de D96, D88 et D50 que les points 1 à 9 disent.
+ * aucune réponse) ; 2 pour les règles de D96, D88 et D50 que les points 1 à 9 disent, et pour les
+ * points 14 et 15 (repris du codeur, `ajustements-547-tour2.test.ts`, qui n'existe plus) : un message
+ * qui dirait une autre date que celle qu'écrit le geste, un montant non entier que le dépôt refuserait
+ * (D89), sont des cas faux, l'usage restant possible.
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
@@ -16,11 +19,13 @@ import {
   LEDGER_KEYS,
   LedgerStore,
   acceptAdjustment,
+  amountForCruise,
   computePlan,
   emptyLedger,
   euros,
   exampleLedger,
   memoryTransportPair,
+  needCruise,
   readAlerts,
   refuseAdjustment,
   runSync,
@@ -382,5 +387,49 @@ describe('[niveau 1] #547 · 11. le fichier et deux instances', () => {
       expect(l.operations.filter((o) => !o.deletedAt && o.label.startsWith('Lissage'))).toHaveLength(1);
     }
     expect(computePlan(a.load(), '2026-04-10', LECTURE).totals).toEqual(computePlan(b.load(), '2026-04-10', LECTURE).totals);
+  });
+});
+
+describe('[niveau 2] #547 · 14 et 15. la marge sous le coussin : le message dit `from`, le montant écrit reste entier', () => {
+  it('14. sur l’exemple lu au 20 octobre 2026, coussin de 700 € : « à partir du 28 oct. 2026 », la date d’où le geste écrit', () => {
+    const l = exampleLedger();
+    l.settings.principalCushion = euros(700);
+    const [a] = deGenre(readAlerts(l, { today: '2026-10-20' }, ['cushionCut']), 'cushionCut');
+    expect(a!.from).toBe('2026-10-28');
+    expect(a!.message).toContain('à partir du 28 oct. 2026');
+    expect(acceptAdjustment(l, '2026-10-20', { kind: 'cushionCut', periodStart: a!.period.start }).needs.some((n) => n.activeFrom === a!.from)).toBe(true);
+  });
+
+  const besoin = (periodicity: Need['periodicity'], kind: Need['kind'] = 'recurring'): Need => ({ id: 'n', tirelireId: 't', kind, priority: 40, amount: 0, periodicity }) as Need;
+  const plusGrand = (n: Need, cruise: number) => {
+    const a = amountForCruise(n, cruise);
+    expect(Number.isInteger(a)).toBe(true);
+    expect(needCruise({ ...n, amount: a })).toBeLessThanOrEqual(cruise);
+    expect(needCruise({ ...n, amount: a + 1 })).toBeGreaterThan(cruise);
+    return a;
+  };
+
+  it('15. le plus grand montant entier dont la croisière ne dépasse pas la croisière proposée, pour toute périodicité', () => {
+    expect(plusGrand(besoin(mensuel('2026-01-01')), euros(180))).toBe(euros(180));
+    plusGrand(besoin({ interval: 1, unit: 'week', anchorDate: '2026-01-05' }), euros(100));
+    plusGrand(besoin({ interval: 2, unit: 'week', anchorDate: '2026-01-05' }), 12345);
+    plusGrand(besoin({ interval: 1, unit: 'day', anchorDate: '2026-01-01' }), euros(100));
+    plusGrand(besoin({ interval: 12, unit: 'month', anchorDate: '2026-10-15' }, 'dueDate'), euros(80));
+    plusGrand(besoin(undefined, 'payout'), euros(80));
+    expect(amountForCruise(besoin({ interval: 1, unit: 'week', anchorDate: '2026-01-05' }), 0)).toBe(0);
+  });
+
+  it('15. accepter la marge sous le coussin sur un besoin de 50 € par semaine écrit un montant entier', () => {
+    const l = emptyLedger({ principalCushion: euros(800), periodStartDay: 1 });
+    l.accounts.push({ id: 'acc', name: 'Compte courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2025-12-31' });
+    l.plannedFlows.push({ id: 'sal', name: 'Salaire', kind: 'income', amount: euros(1000), accountId: 'acc', periodicity: mensuel('2026-01-02'), dateWindowDays: 3 });
+    l.tirelires.push({ id: 't', name: 'Courses', placement: [{ accountId: 'acc', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' });
+    l.needs.push({ id: 'n', tirelireId: 't', kind: 'recurring', priority: 40, amount: euros(50), periodicity: { interval: 1, unit: 'week', anchorDate: '2026-01-05' }, activeFrom: '2026-01-01' } as Need);
+    const [a] = deGenre(readAlerts(l, { today: LECTURE }, ['cushionCut']), 'cushionCut');
+    expect(a!.cuts).toHaveLength(1);
+    const nouvelle = acceptAdjustment(l, LECTURE, { kind: 'cushionCut', periodStart: a!.period.start }).needs.find((n) => n.activeFrom === a!.from)!;
+    expect(Number.isInteger(nouvelle.amount)).toBe(true);
+    expect(needCruise(nouvelle)).toBeLessThanOrEqual(a!.cuts[0]!.proposedCruise);
+    expect(needCruise({ ...nouvelle, amount: nouvelle.amount! + 1 })).toBeGreaterThan(a!.cuts[0]!.proposedCruise);
   });
 });
