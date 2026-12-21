@@ -1,9 +1,16 @@
 /**
- * Tests du codeur de #530 : le Bilan par la ligne de commande — ses lectures, les séries repérées,
+ * Harnais d'audit de #530 : le Bilan par la ligne de commande — ses lectures, les séries repérées,
  * « Adopter » une suggestion et supprimer un automatisme —, sur l'exemple et sur un fichier fabriqué de
  * données inventées (D84). Chaque valeur lue vient de la fonction du cœur que l'écran appelle ; chaque
  * geste écrit, par la commande, les mêmes lignes que la fonction du cœur que l'écran appelle (principe
  * 13, D89).
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés ; hors registre (celui d'I12, points 7
+ * et 8, est `couverture-i12-harnais.test.ts`). De niveau 1, comme aux harnais de #527, #544, #545 et
+ * #546 (principe 13, D89, I12) : les lectures des points 1 et 2, les gestes des points 3 et 4, les
+ * mêmes lignes par l'écran et par la commande (point 5), la coupure de « Adopter », celle de « Réviser »
+ * (point 6). De niveau 0 : « Adopter » ne réécrit pas le besoin en place — son montant passé, perdu,
+ * ne reviendrait pas après correction (D50). De niveau 2 : un nombre de périodes que l'écran n'offre pas.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,6 +34,7 @@ import {
   reviewProvisionsAt,
   reviewReplenishments,
   reviewRowShown,
+  reviseNeed,
   seriesKey,
   withIdSource,
   type Ledger,
@@ -136,7 +144,7 @@ async function memesLignes(octets: Uint8Array, args: string[], parLeCoeur: (l: L
   return p.json();
 }
 
-describe('[niveau 4] #530 · 1. Lire le Bilan', () => {
+describe('[niveau 1] #530 · 1. Lire le Bilan', () => {
   for (const k of CAS)
     it(`${k.nom} : pour 3, 6 ou 12 périodes, avec ou sans les revenus, ce que les fonctions de l’écran rendent`, async () => {
       const l = await ledgerDe(k.octets);
@@ -173,13 +181,35 @@ describe('[niveau 4] #530 · 1. Lire le Bilan', () => {
     expect(d['rows'].every((r: any) => r.nature === 'expense')).toBe(true);
   });
 
-  it('un nombre de périodes que l’écran n’offre pas : mal appelée, code 2', async () => {
+  it('la moyenne retenue est celle du nombre de périodes lu : sur 3, 6 ou 12, chacune la sienne', async () => {
+    // Plus de douze mois de courses, de plus en plus chères : les trois moyennes diffèrent.
+    const long = await fichier((s) => {
+      for (let i = 0; i < 14; i++) {
+        const jour = `${i < 4 ? 2025 : 2026}-${String(((8 + i) % 12) + 1).padStart(2, '0')}-10`;
+        s.upsert('operations', op(`op-long-${i}`, jour, `CARTE HYPER L${i}`, -50000 - i * 10000, { state: 'locked' }));
+        s.upsert('subOperations', { id: `sub-long-${i}`, operationId: `op-long-${i}`, share: { kind: 'variable' }, categoryId: 'cat-alim', tirelireId: 'env-alim' });
+      }
+    });
+    const l = await ledgerDe(long);
+    const moyennes: number[] = [];
+    for (const [horizon, cle] of [[3, 'avg3'], [6, 'avg6'], [12, 'avg12']] as const) {
+      const r = reviewCategories(l, lastPeriods(l, DATE, horizon), DATE).find((x) => x.categoryId === 'cat-alim')!;
+      const d = await lire(long, ['bilan', '--periodes', String(horizon)]);
+      const lu = d['rows'].find((x: any) => x.categoryId === 'cat-alim');
+      expect(lu.average, cle).toBe(r[cle]);
+      expect(lu.gap).toBe(r[cle] - r.target!);
+      moyennes.push(lu.average);
+    }
+    expect(new Set(moyennes).size).toBe(3);
+  });
+
+  it('[niveau 2] un nombre de périodes que l’écran n’offre pas : mal appelée, code 2', async () => {
     const { dossier } = poser(EXEMPLE);
     expect((await jouer(['bilan', 'budget.sqlite', '--periodes', '4'], dossier)).code).toBe(2);
   });
 });
 
-describe('[niveau 4] #530 · 2. Les séries repérées', () => {
+describe('[niveau 1] #530 · 2. Les séries repérées', () => {
   for (const k of CAS)
     it(`${k.nom} : les séries dans l’ordre du Bilan, leur identité, leur flux, leurs opérations, et la profondeur de l’historique`, async () => {
       const l = await ledgerDe(k.octets);
@@ -203,7 +233,7 @@ describe('[niveau 4] #530 · 2. Les séries repérées', () => {
   });
 });
 
-describe('[niveau 4] #530 · 3 et 5. « Adopter » une suggestion', () => {
+describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
   it('clôt le besoin récurrent qui pèse le plus à la fin de la période courante et en ouvre un pareil à la suivante, au montant de l’écran : les mêmes lignes que adoptSuggestion', async () => {
     const l = await ledgerDe(FABRIQUE);
     const row = reviewCategories(l, lastPeriods(l, ADOPTION, 6), ADOPTION).find((r) => r.categoryId === 'cat-alim')!;
@@ -219,11 +249,35 @@ describe('[niveau 4] #530 · 3 et 5. « Adopter » une suggestion', () => {
     expect(p).toMatchObject({ needId: attendu.need.id, amount: attendu.amount, interval: attendu.interval, effectiveFrom: attendu.effectiveFrom, suggestion: row.suggestion, target: row.target });
     expect(p['effectiveFrom']).toBe('2026-09-28');
     expect(p['changes'].find((c: any) => c.id === attendu.need.id).columns).toEqual([expect.objectContaining({ column: 'active_to', after: '2026-09-27' })]);
+    // Point 6 : la coupure est celle de « Réviser » (écran Tirelires), au montant près.
+    const revise = reviseNeed(l, attendu.need, ADOPTION, 'x');
+    expect(attendu.closed).toEqual(revise.closed);
+    expect(attendu.opened).toEqual({ ...revise.opened, amount: attendu.amount });
+  });
+
+  it('[niveau 0] le besoin révisé n’est pas réécrit en place : validé, il garde son montant et ses dates, seule sa fin vient à la période courante (D50)', async () => {
+    const l = await ledgerDe(FABRIQUE);
+    const row = reviewCategories(l, lastPeriods(l, ADOPTION, 6), ADOPTION).find((r) => r.categoryId === 'cat-alim')!;
+    const attendu = adoptSuggestion(l, row, ADOPTION, 'x');
+    if (!attendu.ok) throw new Error(attendu.message);
+    expect(attendu.amount).not.toBe(attendu.need.amount);
+    const { dossier, chemin } = poser(FABRIQUE);
+    const args = ['adopter-suggestion', 'budget.sqlite', '--date', ADOPTION, '--categorie', 'cat-alim'];
+    const p = await jouer(args, dossier);
+    expect((await jouer([...args, '--valider', p.json()['proposal']], dossier)).code).toBe(0);
+    const apres = await ledgerDe(new Uint8Array(readFileSync(chemin)));
+    const ancien = apres.needs.find((n) => n.id === attendu.need.id)!;
+    expect(ancien).toEqual({ ...attendu.need, activeTo: '2026-09-27' });
+    const ouvert = apres.needs.find((n) => n.id === p.json()['openedNeedId'])!;
+    expect(ouvert).toMatchObject({ amount: attendu.amount, activeFrom: '2026-09-28' });
+    expect(apres.needs.filter((n) => n.tirelireId === attendu.need.tirelireId && n.id !== ancien.id && n.id !== ouvert.id)).toEqual(
+      l.needs.filter((n) => n.tirelireId === attendu.need.tirelireId && n.id !== ancien.id),
+    );
   });
 
   it('par la ligne « Budget » d’une tirelire, et pour 3 ou 12 périodes', async () => {
     const { dossier } = poser(FABRIQUE);
-        for (const n of ['3', '12']) expect((await jouer(['adopter-suggestion', 'budget.sqlite', '--date', ADOPTION, '--tirelire', 'env-alim', '--periodes', n], dossier)).code).toBe(0);
+    for (const n of ['3', '12']) expect((await jouer(['adopter-suggestion', 'budget.sqlite', '--date', ADOPTION, '--tirelire', 'env-alim', '--periodes', n], dossier)).code).toBe(0);
   });
 
   it('une ligne sans suggestion, sans tirelire, ou sans besoin récurrent en vigueur : refusée en le disant, code 1, rien n’est écrit', async () => {
@@ -253,7 +307,7 @@ describe('[niveau 4] #530 · 3 et 5. « Adopter » une suggestion', () => {
   });
 });
 
-describe('[niveau 4] #530 · 4 et 5. Supprimer un automatisme', () => {
+describe('[niveau 1] #530 · 4 et 5. Supprimer un automatisme', () => {
   it('retire l’automatisme comme le « × » du Bilan, avec son nom et ce qu’il pose : les mêmes lignes que le magasin, que l’écran appelle', async () => {
     const p = await memesLignes(FABRIQUE, ['supprimer-automatisme', '--automatisme', 'auto-hyper'], (_l, store) => store.remove('automations', 'auto-hyper'));
     expect(p['automation']).toMatchObject({ automationId: 'auto-hyper', label: 'Hyper', action: { categoryId: 'cat-alim', categoryName: 'Alimentation', state: 'lock' } });

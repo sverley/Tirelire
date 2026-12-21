@@ -382,6 +382,13 @@ Chemins : `apps/web/src/views/Wizard.svelte`, `apps/web/src/views/Tirelires.svel
 Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/src/**/*.svelte`,
 `apps/web/src/**/*.ts`
 
+- **Harnais** · `packages/core/test/couverture-i12-harnais.test.ts` — chaque fonction que le cœur
+  exporte est faite par une commande de la table ou déclarée interne avec sa raison, au seul endroit
+  du code où elles se déclarent, jamais les deux, ni deux fois, ni sans que le cœur l'exporte ; une
+  fonction qu'un fichier de l'interface appelle n'est déclarée interne que pour afficher ou saisir,
+  ou pour la dette d'I12 ; un fichier de l'interface qui nomme le cœur sous une forme que le harnais
+  ne lit pas le fait rougir.
+  Témoin rouge : « témoin rouge · une fonction exportée sans décision »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun
