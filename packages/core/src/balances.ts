@@ -25,6 +25,7 @@ import { divideCents } from './money.js';
 import { addDays } from './dates.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
 import { operationsAsRead } from './retours-virement.js';
+import { tracksOperations } from './matching.js';
 
 /** Position d'une tirelire : compte → composante (centimes signés). */
 export type Components = Map<Id, Cents>;
@@ -611,23 +612,27 @@ export function spentInPeriod(e: Tirelire, idx: LedgerIndex, period: Period): Ce
  * Le solde initial se lit au début du jour d'ouverture (glossaire, « Solde initial ») : une
  * opération de ce jour-là compte, comme dans les écritures d'une tirelire (`entriesUpTo`). Un virement
  * interne d'un autre compte qui n'a pas d'opération de ce côté-ci compte l'opposé de son montant, à sa
- * date (D88 ; `transferEffectOn`) ; un retour proposé se lit comme virement avec le compte que les
- * calculs retiennent (#533, point 6).
+ * date, sur un compte dont le relevé n'est pas importé (D88 ; `transferEffectOn`) ; un retour proposé
+ * se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
  */
 export function accountBalance(a: Account, ledger: Ledger, asOf: ISODate): Cents {
+  const imported = tracksOperations(ledger, a.id);
   let s = a.openingBalance;
-  for (const o of countedOperations(operationsAsRead(ledger))) if (o.date >= a.openingDate && o.date <= asOf) s += transferEffectOn(o, a.id);
+  for (const o of countedOperations(operationsAsRead(ledger))) if (o.date >= a.openingDate && o.date <= asOf) s += transferEffectOn(o, a.id, imported);
   return s;
 }
 
 /**
  * Ce qu'une opération fait au solde bancaire d'un compte (D88) : son montant sur son propre compte ;
  * l'opposé de son montant sur le compte de l'autre côté d'un virement interne qui n'y a pas
- * d'opération (`transferOperationId` absent) ; rien ailleurs.
+ * d'opération (`transferOperationId` absent), si le relevé de ce compte n'est pas importé
+ * (`imported`, `tracksOperations`) ; rien ailleurs. Le solde d'un compte importé ne bouge que par ses
+ * propres lignes, et reste celui de la banque : sa ligne du virement, si elle n'est pas reliée, ne
+ * compte pas deux fois (#533, hypothèse tranchée).
  */
-export function transferEffectOn(o: Operation, accountId: Id): Cents {
+export function transferEffectOn(o: Operation, accountId: Id, imported: boolean): Cents {
   if (o.accountId === accountId) return o.amount;
-  if (o.transferAccountId === accountId && !o.transferOperationId) return -o.amount;
+  if (!imported && o.transferAccountId === accountId && !o.transferOperationId) return -o.amount;
   return 0;
 }
 

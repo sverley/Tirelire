@@ -208,11 +208,13 @@ export function computeForecast(
     if (a.activeTo && a.activeTo < period.start) continue;
     if (a.activeFrom && a.activeFrom > end) continue;
     const movements: ForecastMovement[] = [];
+    const imported = tracksOperations(ledger, a.id);
     for (const op of idx.operationsById.values()) {
       if (op.date < a.openingDate || !compte(op)) continue;
-      // Un virement d'un autre compte sans opération de ce côté-ci y compte l'opposé de son montant (D88).
+      // Un virement d'un autre compte sans opération de ce côté-ci y compte l'opposé de son montant,
+      // si le relevé de ce compte n'est pas importé (D88 ; #533).
       if (op.accountId === a.id) movements.push(movementOf(op));
-      else if (transferEffectOn(op, a.id) !== 0) movements.push(movementOf(op, transferEffectOn(op, a.id)));
+      else if (transferEffectOn(op, a.id, imported) !== 0) movements.push(movementOf(op, transferEffectOn(op, a.id, imported)));
     }
     const total = accountBalance(a, prevu, end);
     const hosted: ForecastAccount['hosted'] = [];
