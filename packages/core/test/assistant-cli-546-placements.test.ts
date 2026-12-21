@@ -119,15 +119,14 @@ describe('[niveau 4] #546 · 3, 4 et 5. Où dort chaque tirelire, par la command
 });
 
 describe('[niveau 4] #546 · 9. Une commande ne déclare faite que ce qu’elle exécute', () => {
-  it('la commande qui déclare la réponse à « Où dort chaque tirelire ? » l’appelle ; le retrait d’une ligne du brouillon est déclaré par la lecture de ce que l’exemple propose', async () => {
+  it('la commande qui déclare la réponse à « Où dort chaque tirelire ? » l’appelle ; aucune ne déclare fait le retrait d’une ligne du brouillon, qu’aucune n’exécute', async () => {
     const declarent = (f: unknown) => COMMANDES.filter((c) => c.fait.includes(f as never)).map((c) => c.nom);
     expect(declarent(coeur.tirelirePlaceeSur)).toEqual(['appliquer-budget']);
-    expect(declarent(coeur.retirerDuBrouillon)).toEqual(['propositions-budget']);
+    expect(declarent(coeur.retirerDuBrouillon)).toEqual([]);
     const { dossier, fichier, budget, ledger } = await preparer();
     const t = alive(ledger.tirelires)[0]!;
     vi.mocked(coeur.tirelirePlaceeSur).mockClear();
     expect((await jouer(['appliquer-budget', fichier, '--budget', budget, '--placements', `${t.id}=`, '--date', DATE], dossier)).code).toBe(0);
     expect(vi.mocked(coeur.tirelirePlaceeSur)).toHaveBeenCalled();
-    // Le retrait d'une ligne du brouillon : aucune lecture de ce que l'exemple propose ne l'exécute (voir la question à l'architecte, #546).
   });
 });

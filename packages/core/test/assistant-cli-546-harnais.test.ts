@@ -539,6 +539,10 @@ describe('[niveau 1] #546 · 9. Chaque fonction faite', () => {
     }
     // L'écriture du brouillon par l'état de l'application, et la lecture d'un budget pour l'assistant.
     for (const n of ['brouillonDUnBudget', 'ecrireDansLeBrouillon', 'retirerDuBrouillon', 'reglerDansLeBrouillon', 'validerLeBrouillon', 'montrerLeBrouillon', 'nouveauBrouillon', 'fichierInchange']) appelees.add(n);
+    // Écarté nommément (« Tranché », #546) : le retrait d'une ligne du brouillon n'est appelé que par le
+    // retrait d'une ligne pendant une étape de l'assistant, un geste des sections dans le brouillon que la
+    // ligne de commande ne reprend pas ; le budget JSON sans cette ligne donne le même brouillon (point 7).
+    appelees.delete('retirerDuBrouillon');
     const manquentDans = (table: typeof COMMANDES) => {
       const f = new Set<unknown>(table.flatMap((c) => c.fait));
       return [...appelees].filter((n) => typeof (coeur as Record<string, unknown>)[n] === 'function' && !f.has((coeur as Record<string, unknown>)[n]));
