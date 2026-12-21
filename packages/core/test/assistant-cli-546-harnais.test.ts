@@ -8,34 +8,48 @@
  * points 1 et 2, la commande qui écrit des points 3 à 5, le même brouillon par l'assistant et par la
  * commande (point 7) et chaque fonction faite (point 9, avec son témoin). De niveau 0 : l'état lu
  * (point 6) — ce que le projet a changé ailleurs et que le budget ne change pas, écrasé sans le dire,
- * serait perdu — et « rien ne sort, rien d'autre ne s'écrit » (point 10, I7).
+ * serait perdu — et « rien ne sort, rien d'autre ne s'écrit » (point 10, I7). De niveau 1 aussi, les
+ * tests du codeur (tour 2) sur « Où dort chaque tirelire ? » (points 3 à 5) et sur la commande qui la
+ * déclare faite l'appelant (point 9), déplacés ici par l'auditeur.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import initSqlJs from 'sql.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// La fonction que pose la réponse à « Où dort chaque tirelire ? », espionnée sans rien changer à ce qu'elle fait (point 9).
+vi.mock('../src/assistant-resume.js', async (original) => {
+  const m = await original<typeof import('../src/assistant-resume.js')>();
+  return { ...m, tirelirePlaceeSur: vi.fn(m.tirelirePlaceeSur) };
+});
 import {
   ETAPES_SEMEES,
   ETAPES_SEMEES_DES_SECTIONS,
   LEDGER_KEYS,
   LedgerStore,
   PARTIES_DES_SECTIONS,
+  alive,
   avantDeValider,
   brouillonDUnBudget,
   budgetDefiniEnJson,
   cibleDuBrouillon,
+  comptesOuDort,
+  ecrireDansLeBrouillon,
   exampleLedger,
   exportBundle,
   fichierAEnregistrer,
   importerBudgetJson,
   lireBudgetJson,
+  montrerLeBrouillon,
   nomDuBrouillon,
   nouveauBrouillon,
+  placementsDemandes,
   resumeDeLAssistant,
   sectionsDuBrouillon,
   semerEtape,
+  tirelirePlaceeSur,
   uuidv7,
   validerLeBrouillon,
   type Ledger,
@@ -551,5 +565,84 @@ describe('[niveau 1] #546 · 9. Chaque fonction faite', () => {
     expect(manquentDans(COMMANDES)).toEqual([]);
     // Témoin (ajouté par l'auditeur) : une table sans « appliquer-budget » laisse sans commande ce que l'assistant appelle pour valider.
     expect(manquentDans(COMMANDES.filter((c) => c.nom !== 'appliquer-budget'))).toEqual(expect.arrayContaining(['validerLeBrouillon', 'avantDeValider']));
+  });
+
+  it('la commande qui déclare la réponse à « Où dort chaque tirelire ? » l’appelle ; aucune ne déclare fait le retrait d’une ligne du brouillon, qu’aucune n’exécute (test du codeur)', async () => {
+    const coeur = await import('../src/index.js');
+    const declarent = (f: unknown) => COMMANDES.filter((c) => c.fait.includes(f as never)).map((c) => c.nom);
+    expect(declarent(coeur.tirelirePlaceeSur)).toEqual(['appliquer-budget']);
+    expect(declarent(coeur.retirerDuBrouillon)).toEqual([]);
+    const { dossier, fichier, budget, ledger } = await preparerPlacements();
+    const t = alive(ledger.tirelires)[0]!;
+    vi.mocked(coeur.tirelirePlaceeSur).mockClear();
+    expect((await jouer(['appliquer-budget', fichier, '--budget', budget, '--placements', `${t.id}=`, '--date', DATE], dossier)).code).toBe(0);
+    expect(vi.mocked(coeur.tirelirePlaceeSur)).toHaveBeenCalled();
+  });
+});
+
+/** Le budget du projet, gardé comme la lecture que rend la commande, pour y répondre à « Où dort chaque tirelire ? ». */
+async function preparerPlacements() {
+  const { dossier, fichier } = await fichierInvente();
+  const lecture = await jouer(['budget', fichier, '--date', DATE], dossier);
+  expect(lecture.code, lecture.erreur).toBe(0);
+  const budget = join(dossier, 'b.json');
+  writeFileSync(budget, lecture.sortie);
+  const { store, ledger } = await charger(fichier);
+  store.close();
+  return { dossier, fichier, budget, ledger };
+}
+
+describe('[niveau 1] #546 · 3, 4 et 5. Où dort chaque tirelire, par la commande qui applique un budget JSON (tests du codeur)', () => {
+  it('la réponse se pose comme l’assistant la pose : elle se lit dans la proposition, et la validation écrit ce qu’écrit « Valider mon budget »', async () => {
+    const { dossier, fichier, budget, ledger } = await preparerPlacements();
+    const sans = await jouer(['appliquer-budget', fichier, '--budget', budget, '--date', DATE], dossier);
+    expect(sans.code, sans.erreur).toBe(0);
+    expect((sans.json().summary.placements as unknown[]).length).toBeGreaterThan(1);
+    // Une tirelire placée sur un autre compte offert que le sien, une autre sur « Peu importe ».
+    const lu0 = brouillonDUnBudget(ledger, JSON.parse(readFileSync(budget, 'utf8')).budget);
+    if (!lu0.ok) throw new Error(lu0.message);
+    const montre = montrerLeBrouillon(ledger, lu0.brouillon);
+    const [t1, t2] = placementsDemandes(montre, DATE);
+    const compte = comptesOuDort(montre, t1!, DATE).find((a) => a.id !== t1!.placement[0]?.accountId)!;
+    expect(compte).toBeDefined();
+    expect(t2!.placement.length).toBeGreaterThan(0);
+    const args = ['appliquer-budget', fichier, '--budget', budget, '--placements', `${t1!.id}=${compte.id},${t2!.id}=`, '--date', DATE];
+    const p = await jouer(args, dossier);
+    expect(p.code, p.erreur).toBe(0);
+    const placements = p.json().summary.placements as Array<{ tirelireId: string; placement: unknown[] }>;
+    expect(placements.find((x) => x.tirelireId === t1!.id)!.placement).toEqual([{ accountId: compte.id, accountName: compte.name, share: { kind: 'variable' } }]);
+    expect(placements.find((x) => x.tirelireId === t2!.id)!.placement).toEqual([]);
+    // Par l'assistant : les mêmes réponses posées par sa fonction, puis « Valider mon budget ».
+    const copie = join(dossier, 'copie.sqlite');
+    writeFileSync(copie, readFileSync(fichier));
+    const { store, ledger: projet } = await charger(copie);
+    const lu = brouillonDUnBudget(projet, JSON.parse(readFileSync(budget, 'utf8')).budget);
+    if (!lu.ok) throw new Error(lu.message);
+    ecrireDansLeBrouillon(lu.brouillon, 'tirelires', tirelirePlaceeSur(t1!, compte.id));
+    ecrireDansLeBrouillon(lu.brouillon, 'tirelires', tirelirePlaceeSur(t2!, ''));
+    avantDeValider(projet, lu.brouillon, DATE);
+    validerLeBrouillon(store, projet, lu.brouillon);
+    const parLAssistant = lignes(store);
+    store.close();
+    const e = await jouer([...args, '--valider', p.json().proposal], dossier);
+    expect(e.code, e.erreur).toBe(0);
+    const apres = await charger(fichier);
+    expect(lignes(apres.store)).toEqual(parLAssistant);
+    expect(alive(apres.ledger.tirelires).find((t) => t.id === t1!.id)!.placement).toEqual([{ accountId: compte.id, share: { kind: 'variable' } }]);
+    expect(alive(apres.ledger.tirelires).find((t) => t.id === t2!.id)!.placement).toEqual([]);
+    apres.store.close();
+  });
+
+  it('une tirelire dont le résumé ne demande pas où elle dort, ou un compte qu’il n’offre pas, est refusé en le disant, code 1, rien n’étant écrit', async () => {
+    const { dossier, fichier, budget, ledger } = await preparerPlacements();
+    const avant = readFileSync(fichier);
+    const t = alive(ledger.tirelires)[0]!;
+    const compteInconnu = await jouer(['appliquer-budget', fichier, '--budget', budget, '--placements', `${t.id}=inconnu`, '--date', DATE], dossier);
+    expect([compteInconnu.code, compteInconnu.erreur]).toEqual([1, expect.stringContaining('n’offre pas le compte inconnu')]);
+    const inconnue = await jouer(['appliquer-budget', fichier, '--budget', budget, '--placements', 'inconnue=', '--date', DATE], dossier);
+    expect([inconnue.code, inconnue.erreur]).toEqual([1, expect.stringContaining('ne demande pas où dort la tirelire inconnue')]);
+    const malFormee = await jouer(['appliquer-budget', fichier, '--budget', budget, '--placements', t.id, '--date', DATE], dossier);
+    expect(malFormee.code).toBe(2);
+    expect(readFileSync(fichier).equals(avant)).toBe(true);
   });
 });
