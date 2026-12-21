@@ -209,15 +209,16 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
     expect(d.proposals[0]!.otherSideIds).toEqual(['cote']);
     expect(d.proposals[0]!.reasons).toContain('l’autre côté est déjà importé sur ce compte');
     const charges = l.accounts.find((a) => a.id === CHARGES)!;
-    // 1000 + 500 (l'aller, sans autre côté importé) − 180 (le côté importé), une seule fois.
-    expect(accountBalance(charges, l, '2026-01-31')).toBe(euros(1320));
+    // Charges est importé : son solde ne bouge que par ses lignes (hypothèse tranchée, 21/12) — 1000 − 180,
+    // le côté importé compté une seule fois ; ni l'aller sans ligne ni le retour n'y ajoutent rien.
+    expect(accountBalance(charges, l, '2026-01-31')).toBe(euros(820));
     const lu = withRetainedTransfers(l).operations;
     expect(lu.find((o) => o.id === 'retour')!.transferOperationId).toBe('cote');
     expect(lu.find((o) => o.id === 'cote')!.transferOperationId).toBe('retour');
     const apres = applyPatchToLedger(l, confirmTransferAccount(l, 'retour', CHARGES));
     const [r, c] = ['retour', 'cote'].map((id) => apres.operations.find((o) => o.id === id)!);
     expect([r!.state, r!.transferOperationId, c!.state, c!.transferOperationId]).toEqual(['locked', 'cote', 'locked', 'retour']);
-    expect(accountBalance(charges, apres, '2026-01-31')).toBe(euros(1320));
+    expect(accountBalance(charges, apres, '2026-01-31')).toBe(euros(820));
   });
 });
 
@@ -310,13 +311,27 @@ describe('#533 · D. le second compte importé plus tard', () => {
     const releve = importe({ ...designe, operations: [...designe.operations, op('cote', '2026-01-14', 'VIR VERS COMPTE PRINCIPAL', -euros(180), { accountId: CHARGES })] });
     const c = releve.operations.find((o) => o.id === 'cote')!;
     expect(c.transferOperationId).toBe('retour');
-    expect(accountBalance(charges, releve, '2026-01-31')).toBe(euros(320));
+    // Charges désormais importé : ses seules lignes comptent (hypothèse tranchée, 21/12) ; le retour, une fois.
+    expect(accountBalance(charges, releve, '2026-01-31')).toBe(-euros(180));
   });
 
   it('[niveau 2] un retour seulement proposé, puis le relevé de Charges : le point 3 s’applique', () => {
     const l = constat();
     const releve = importe({ ...l, operations: [...l.operations, op('cote', '2026-01-14', 'VIR VERS COMPTE PRINCIPAL', -euros(180), { accountId: CHARGES })] });
     expect(doute(releve, 'retour')!.proposals[0]!.otherSideIds).toEqual(['cote']);
-    expect(accountBalance(releve.accounts.find((a) => a.id === CHARGES)!, releve, '2026-01-31')).toBe(euros(320));
+    expect(accountBalance(releve.accounts.find((a) => a.id === CHARGES)!, releve, '2026-01-31')).toBe(-euros(180));
+  });
+
+  it('[niveau 2] un virement désigné vers un compte importé dont la ligne n’est pas reliée : le solde de ce compte reste celui de ses lignes (hypothèse tranchée, 21/12)', () => {
+    // L'exemple de la question au porteur : 100 € désignés de A vers B le 10, le crédit de B importé le 13,
+    // hors des deux jours, non relié. La banque dit 100 € sur B ; l'application aussi, et non 200 €.
+    const l = emptyLedger();
+    for (const id of ['a', 'b']) l.accounts.push({ id, name: id, kind: 'principal', openingBalance: 0, openingDate: '2025-12-31' });
+    l.operations.push(op('vir', '2026-01-10', 'VIR VERS B', -euros(100), { accountId: 'a', state: 'locked', transferAccountId: 'b' }));
+    l.operations.push(op('credit', '2026-01-13', 'VIR DE A', euros(100), { accountId: 'b', state: 'locked' }));
+    const b = l.accounts.find((a) => a.id === 'b')!;
+    expect(accountBalance(b, l, '2026-01-31')).toBe(euros(100));
+    const f = computeForecast(l, { start: '2026-01-01', end: '2026-01-31', key: 'p', label: 'janvier' }, '2026-01-31');
+    expect(f.accounts.find((a) => a.id === 'b')!.end).toBe(euros(100));
   });
 });
