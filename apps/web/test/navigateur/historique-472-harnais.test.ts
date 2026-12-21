@@ -1,6 +1,6 @@
 /**
- * Test du codeur de #472, dans le navigateur : les seuls points de la ligne « Navigateur » de
- * l'issue. À 375 px, l'écran Opérations avec ses deux points d'entrée, l'écran Saisie et la liste des
+ * Harnais d'audit de #472, composé parmi les tests du codeur, dans le navigateur : les seuls points
+ * de la ligne « Navigateur » de l'issue, au niveau 1 (C9, D54, D55). À 375 px, l'écran Opérations avec ses deux points d'entrée, l'écran Saisie et la liste des
  * opérations avec une correction, une correction masquée et un lissage de trois parts, l'écran
  * Automatismes : le document ne défile pas en largeur, aucun libellé n'y recouvre son montant (D54),
  * les cibles tactiles — les deux points d'entrée, « × » — font 44 px (D55). Le projet est l'exemple,
@@ -101,7 +101,7 @@ describe.skipIf(!navigateur)('#472 · l’historique à 375 px', () => {
     await site?.fermer();
   });
 
-  it('[niveau 4] C9, D54, D55 — Opérations et ses deux points d’entrée, la Saisie et la liste avec une correction, une correction masquée et un lissage de trois parts, les Automatismes : sans défilement en largeur, sans recouvrement, cibles de 44 px', async () => {
+  it('[niveau 1] C9, D54, D55 — Opérations et ses deux points d’entrée, la Saisie et la liste avec une correction, une correction masquée et un lissage de trois parts, les Automatismes : sans défilement en largeur, sans recouvrement, cibles de 44 px', async () => {
     page = await pageAvec(site, projet());
 
     // L'écran Opérations, sur toutes les opérations : les points d'entrée et la liste.

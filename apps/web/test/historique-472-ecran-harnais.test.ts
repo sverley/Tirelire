@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #472 (« L'historique rassemble ses écrans »), sans navigateur : l'application
- * montée sous jsdom (`ecran.ts`). Chaque titre dit le point du « Fait quand » qu'il vérifie.
+ * Harnais d'audit de #472, composé parmi les tests du codeur (« L'historique rassemble ses écrans »),
+ * sans navigateur : l'application montée sous jsdom (`ecran.ts`). Chaque titre dit le point du « Fait quand »
+ * qu'il vérifie. Niveaux (D83) : 1 pour l'accès (I3, I5) et pour « rien n'est écrit à l'ouverture » (I10) ;
+ * 2 pour ce qu'une saisie, une correction, un lissage et un automatisme sont et font (D88, D96) ; 3 pour les mots.
  *
  * Le projet : l'exemple, avec une correction du loyer d'octobre (650 € le 7 au lieu de 700 € le 5),
  * l'internet d'octobre masqué, le virement Livret A d'octobre corrigé (deux côtés), et le lissage de
@@ -54,7 +56,7 @@ async function toutesLesOperations(): Promise<void> {
 const ligne = (libelle: string, motif?: RegExp) => tous('main .row').find((r) => t(r.querySelector('strong')) === libelle && (!motif || motif.test(t(r))));
 
 describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
-  it('[niveau 4] points 1 et 2 — sans opération, l’écran Opérations offre les deux points d’entrée, avec leur phrase, hors du bloc sans opération ; « Plus » n’a plus « Saisie manuelle »', async () => {
+  it('[niveau 1] points 1 et 2 (I3, I5) — sans opération, l’écran Opérations offre les deux points d’entrée, avec leur phrase, hors du bloc sans opération ; « Plus » n’a plus « Saisie manuelle »', async () => {
     await ouvrirLApplication();
     await allerA('Opérations');
     expect(document.querySelector('main [data-sans-operation]')).not.toBeNull();
@@ -66,7 +68,7 @@ describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
     expect(t(document.querySelector('main'))).not.toContain('Saisie manuelle');
   });
 
-  it('[niveau 4] point 1 — avec des opérations, « Saisie manuelle » ouvre la Saisie en deux gestes ; l’onglet Opérations y est marqué ; « ‹ Opérations » ramène à l’écran d’où l’on vient', async () => {
+  it('[niveau 1] point 1 (I5) — avec des opérations, « Saisie manuelle » ouvre la Saisie en deux gestes ; l’onglet Opérations y est marqué ; « ‹ Opérations » ramène à l’écran d’où l’on vient', async () => {
     await ouvrirSur(exampleLedger());
     await allerA('Opérations');
     expect(points().map((p) => p.nom)).toEqual(['Saisie manuelle', 'Automatismes']);
@@ -90,7 +92,7 @@ describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
     expect(app.view).toBe('operations');
   });
 
-  it('[niveau 4] points 2 et 3 — l’écran Automatismes porte la section du Bilan ; le Bilan ne l’a plus', async () => {
+  it('[niveau 2] points 2 et 3 — l’écran Automatismes porte la section du Bilan ; le Bilan ne l’a plus', async () => {
     const l = exampleLedger();
     l.automations.push(
       { id: 'auto-1', name: 'Courses', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } },
@@ -127,7 +129,7 @@ describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
 });
 
 describe('#472 · une correction et un lissage se lisent pour ce qu’ils sont', () => {
-  it('[niveau 4] points 4, 5 et 6 — dans l’écran Saisie : la correction dit ce qu’elle corrige et ce qu’elle en fait, le lissage ses parts sans « 0,00 € » ; ni l’une ni l’autre n’offre « Modifier », toutes deux gardent « × »', async () => {
+  it('[niveau 2] points 4, 5 et 6 — dans l’écran Saisie : la correction dit ce qu’elle corrige et ce qu’elle en fait, le lissage ses parts sans « 0,00 € » ; ni l’une ni l’autre n’offre « Modifier », toutes deux gardent « × »', async () => {
     await ouvrirSur(exempleAvecCorrectionsEtLissage());
     expect(await ecran('Saisie manuelle')).toBe(true);
     const loyer = t(ligne('Loyer locatif'));
@@ -150,7 +152,7 @@ describe('#472 · une correction et un lissage se lisent pour ce qu’ils sont',
     expect(t(dentiste)).not.toMatch(/correction|lissage|se décide au Plan/);
   });
 
-  it('[niveau 4] points 4 et 5 — dans la liste de l’écran Opérations, le même texte ; la correction ne dit pas « reprend », le salaire de l’exemple le dit toujours', async () => {
+  it('[niveau 2] points 4 et 5 — dans la liste de l’écran Opérations, le même texte ; la correction ne dit pas « reprend », le salaire de l’exemple le dit toujours', async () => {
     await ouvrirSur(exempleAvecCorrectionsEtLissage());
     await toutesLesOperations();
     const loyer = t(ligne('Loyer locatif'));
@@ -163,7 +165,7 @@ describe('#472 · une correction et un lissage se lisent pour ce qu’ils sont',
     expect(t(ligne('VIR SALAIRE AOUT'))).toMatch(/reprend l’opération prévue « Salaire » du/);
   });
 
-  it('[niveau 4] point 6 — « × » d’une correction et d’un lissage dans la Saisie : la même question qu’à main, la saisie retirée', async () => {
+  it('[niveau 2] point 6 — « × » d’une correction et d’un lissage dans la Saisie : la même question qu’à main, la saisie retirée', async () => {
     await ouvrirSur(exempleAvecCorrectionsEtLissage());
     expect(await ecran('Saisie manuelle')).toBe(true);
     const questions: string[] = [];
@@ -183,7 +185,7 @@ describe('#472 · une correction et un lissage se lisent pour ce qu’ils sont',
 });
 
 describe('#472 · « sans tirelire » et « reste à ventiler »', () => {
-  it('[niveau 4] point 7 — la Saisie dit « — (sans tirelire) » ; le panneau de ventilation, « — (sans tirelire) » et « reste à ventiler : » ; ni l’un ni l’autre ne dit « non affecté »', async () => {
+  it('[niveau 3] point 7 — la Saisie dit « — (sans tirelire) » ; le panneau de ventilation, « — (sans tirelire) » et « reste à ventiler : » ; ni l’un ni l’autre ne dit « non affecté »', async () => {
     await ouvrirSur(exampleLedger());
     expect(await ecran('Saisie manuelle')).toBe(true);
     expect(await cliquer('Saisir une opération')).toBe(true);
@@ -207,7 +209,7 @@ describe('#472 · « sans tirelire » et « reste à ventiler »', () => {
 });
 
 describe('#472 · rien d’autre ne bouge', () => {
-  it('[niveau 4] point 8 — ouvrir l’écran Opérations, la Saisie, les automatismes et le Bilan n’écrit rien', async () => {
+  it('[niveau 1] point 8 (I10) — ouvrir l’écran Opérations, la Saisie, les automatismes et le Bilan n’écrit rien', async () => {
     await ouvrirSur(exempleAvecCorrectionsEtLissage());
     const avant = JSON.stringify(projet());
     await toutesLesOperations();
