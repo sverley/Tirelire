@@ -1,0 +1,342 @@
+/**
+ * Tests du codeur de #546 : l'assistant par la ligne de commande — lire le budget en JSON, lire ce que
+ * l'exemple propose, appliquer un budget JSON par sa différence —, par le code même de l'assistant
+ * (principe 13, I11). Sur l'exemple et sur un fichier fabriqué de données inventées (D84).
+ */
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import initSqlJs from 'sql.js';
+import { describe, expect, it } from 'vitest';
+import {
+  ETAPES_SEMEES,
+  ETAPES_SEMEES_DES_SECTIONS,
+  LEDGER_KEYS,
+  LedgerStore,
+  PARTIES_DES_SECTIONS,
+  avantDeValider,
+  brouillonDUnBudget,
+  budgetDefiniEnJson,
+  cibleDuBrouillon,
+  exampleLedger,
+  exportBundle,
+  fichierAEnregistrer,
+  importerBudgetJson,
+  lireBudgetJson,
+  nomDuBrouillon,
+  nouveauBrouillon,
+  resumeDeLAssistant,
+  sectionsDuBrouillon,
+  semerEtape,
+  uuidv7,
+  validerLeBrouillon,
+  type Ledger,
+  type RowState,
+  type SectionAssistant,
+} from '../src/index.js';
+import { COMMANDES, executer } from '../bin/commandes.js';
+
+const SQL = await initSqlJs();
+const RACINE = resolve(import.meta.dirname, '../../..');
+const DATE = '2026-09-06';
+
+async function jouer(args: string[], cwd: string) {
+  let sortie = '';
+  let erreur = '';
+  const code = await executer(args, { cwd, sortie: (t) => (sortie += t + '\n'), erreur: (t) => (erreur += t + '\n') });
+  return { code, sortie, erreur, json: () => JSON.parse(sortie) as Record<string, any> };
+}
+
+/** Un fichier fabriqué de données inventées (D84) : les lignes et les réglages de l'exemple, écrits comme l'application les écrit. */
+async function fichierInvente(vierge = false): Promise<{ dossier: string; fichier: string }> {
+  const store = await LedgerStore.create({ sqlJs: SQL });
+  if (!vierge) {
+    const ex = exampleLedger();
+    for (const k of LEDGER_KEYS) for (const r of ex[k] as unknown[]) store.upsert(k, r as never);
+    for (const [k, v] of Object.entries(ex.settings)) if (k !== 'siteId') store.setSetting(k as never, v as never);
+  }
+  const dossier = mkdtempSync(join(tmpdir(), 'tirelire-546-'));
+  const fichier = join(dossier, 'budget.sqlite');
+  writeFileSync(fichier, store.export());
+  store.close();
+  return { dossier, fichier };
+}
+
+async function charger(fichier: string): Promise<{ store: LedgerStore; ledger: Ledger }> {
+  const store = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+  return { store, ledger: store.load() };
+}
+
+/** Les lignes d'un fichier, par table et identifiant, sans horloge ni date de suppression (seulement si elle est posée). */
+function lignes(store: LedgerStore): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const r of store.rowsNewerThan({}) as RowState[]) {
+    const { deleted_at, ...v } = r.v;
+    out[`${r.t}/${r.id}`] = { ...v, retiree: !!deleted_at };
+  }
+  return out;
+}
+
+/** Un budget JSON aux identifiants près : chaque identifiant neuf remplacé par son rang d'apparition. */
+function auxIdentifiantsPres(json: unknown): string {
+  const texte = JSON.stringify(json);
+  const vus = new Map<string, string>();
+  return texte.replace(/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/g, (id) => {
+    if (!vus.has(id)) vus.set(id, `id-${vus.size}`);
+    return vus.get(id)!;
+  });
+}
+
+/** Des lignes aux identifiants neufs près : chacune sans eux, dans un ordre qui n'en dépend pas. */
+function sansIdentifiants(l: Record<string, Record<string, unknown>>): string[] {
+  return Object.entries(l)
+    .map(([cle, v]) => JSON.stringify({ table: cle.split('/')[0], ...v }).replace(/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'id'))
+    .sort();
+}
+
+/** L'assistant parcouru de sa première étape à son résumé, sans autre geste : ce que « Enregistrer ce brouillon (JSON) » enregistre. */
+function parcourir(ledger: Ledger, section?: SectionAssistant): Record<string, unknown> {
+  const b = nouveauBrouillon(ledger, section);
+  const cible = cibleDuBrouillon(ledger, b, DATE, () => uuidv7());
+  const s = sectionsDuBrouillon(cible);
+  for (const e of section ? ETAPES_SEMEES_DES_SECTIONS[section] : ETAPES_SEMEES) semerEtape(b, e, s, cible);
+  return budgetDefiniEnJson(fichierAEnregistrer(ledger, b));
+}
+
+describe('[niveau 4] #546 · 1. Le budget du projet en JSON', () => {
+  it('sur l’exemple et sur un fichier inventé : la version du format, les parties de l’assistant ou d’une section, le nom du brouillon', async () => {
+    const ex = await jouer(['budget', '--exemple', '--date', DATE], RACINE);
+    expect(ex.code, ex.erreur).toBe(0);
+    const d = ex.json();
+    expect(d.budget.format).toBe('tirelire-budget');
+    expect(d.fileName).toBe(nomDuBrouillon(DATE));
+    expect(Object.keys(d.budget).sort()).toEqual(['accounts', 'categories', 'format', 'needs', 'planned_flows', 'settings', 'tirelires', 'version'].sort());
+    expect(Object.keys(d.budget.settings).sort()).toEqual(['periodStartDay', 'principalCushion']);
+    const { dossier, fichier } = await fichierInvente();
+    for (const section of ['comptes', 'revenus', 'tirelires', 'categories'] as const) {
+      const r = await jouer(['budget', fichier, '--section', section, '--date', DATE], dossier);
+      expect(r.code, r.erreur).toBe(0);
+      const lu = lireBudgetJson(r.json().budget);
+      expect(lu.ok).toBe(true);
+      if (lu.ok) expect([...Object.keys(lu.budget.tables), ...Object.keys(lu.budget.settings)].sort()).toEqual([...PARTIES_DES_SECTIONS[section]].sort());
+    }
+  });
+
+  it('enregistré tel quel, il s’importe sans refus ; appliqué au même projet, avec ou sans lui-même pour lecture, il ne donne aucune différence', async () => {
+    const { dossier, fichier } = await fichierInvente();
+    const r = await jouer(['budget', fichier, '--date', DATE], dossier);
+    writeFileSync(join(dossier, 'lecture.json'), r.sortie);
+    writeFileSync(join(dossier, 'budget.json'), JSON.stringify(r.json().budget));
+    const { store, ledger } = await charger(fichier);
+    expect(importerBudgetJson(readFileSync(join(dossier, 'budget.json'), 'utf8'), ledger).ok).toBe(true);
+    store.close();
+    for (const lecture of [[], ['--lecture', join(dossier, 'lecture.json')]]) {
+      const p = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'budget.json'), ...lecture, '--date', DATE], dossier);
+      expect(p.code, p.erreur).toBe(0);
+      expect(p.json().changes).toEqual([]);
+      expect(p.json().summary.difference.empty).toBe(true);
+      expect(p.json().summary.difference.conflicts).toEqual([]);
+    }
+  });
+});
+
+describe('[niveau 4] #546 · 2. Ce que l’exemple propose', () => {
+  it('sur un projet vierge : les réglages et le compte principal, tous les raccourcis, et, avec --tous, le brouillon de l’assistant parcouru sans autre geste', async () => {
+    const { dossier, fichier } = await fichierInvente(true);
+    const r = await jouer(['propositions-budget', fichier, '--date', DATE], dossier);
+    expect(r.code, r.erreur).toBe(0);
+    const d = r.json();
+    expect(d.blankProject).toBe(true);
+    expect(Object.keys(d.settings).sort()).toEqual(['periodStartDay', 'principalCushion']);
+    expect(d.mainAccount.toFill).toEqual({ name: true, balance: true });
+    expect(d.shortcuts.accounts.length).toBeGreaterThan(0);
+    expect(d.shortcuts.orders).toEqual([]); // leurs comptes ne sont pas dans le budget proposé
+    const tous = await jouer(['propositions-budget', fichier, '--tous', '--date', DATE], dossier);
+    expect(tous.code, tous.erreur).toBe(0);
+    const { store, ledger } = await charger(fichier);
+    expect(auxIdentifiantsPres(tous.json().budget)).toBe(auxIdentifiantsPres(parcourir(ledger)));
+    for (const section of ['comptes', 'revenus', 'tirelires', 'categories'] as const) {
+      const t = await jouer(['propositions-budget', fichier, '--section', section, '--tous', '--date', DATE], dossier);
+      expect(t.code, t.erreur).toBe(0);
+      expect(t.json().shortcuts.orders).toEqual([]);
+      expect(auxIdentifiantsPres(t.json().budget)).toBe(auxIdentifiantsPres(parcourir(ledger, section)));
+    }
+    store.close();
+  });
+
+  it('seuls les raccourcis nommés sont posés ; un raccourci qui ne reste plus est refusé, code 1', async () => {
+    const { dossier, fichier } = await fichierInvente(true);
+    const d = (await jouer(['propositions-budget', fichier, '--date', DATE], dossier)).json();
+    const compte = d.shortcuts.accounts[0].name as string;
+    const r = await jouer(['propositions-budget', fichier, '--comptes', compte, '--date', DATE], dossier);
+    expect(r.code, r.erreur).toBe(0);
+    const comptes = r.json().budget.accounts.map((a: { name: string }) => a.name);
+    expect(comptes).toContain(compte);
+    expect(comptes).toHaveLength(2); // le compte principal, renseigné, et celui-là
+    expect(r.json().budget.tirelires ?? []).toEqual([]);
+    expect(r.json().shortcuts.accounts.map((a: { name: string }) => a.name)).not.toContain(compte);
+    const ex = await jouer(['propositions-budget', '--exemple', '--comptes', compte, '--date', DATE], RACINE);
+    expect(ex.code).toBe(1);
+    expect(ex.erreur).toMatch(/ne reste plus/);
+  });
+});
+
+describe('[niveau 4] #546 · 3 à 7. Appliquer un budget JSON', () => {
+  it('un budget que l’assistant refuserait l’est avec le même message, code 1 ; un chemin dans le clone, code 2', async () => {
+    const { dossier, fichier } = await fichierInvente();
+    writeFileSync(join(dossier, 'faux.json'), '{"format":"tirelire-budget","version":5,"accounts":[{"id":"x"}]}');
+    const r = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'faux.json')], dossier);
+    expect(r.code).toBe(1);
+    const { store, ledger } = await charger(fichier);
+    const attendu = brouillonDUnBudget(ledger, readFileSync(join(dossier, 'faux.json'), 'utf8'));
+    store.close();
+    expect(attendu.ok).toBe(false);
+    if (!attendu.ok) expect(r.erreur.trim()).toBe(attendu.message);
+    const clone = await jouer(['appliquer-budget', fichier, '--budget', join(RACINE, 'package.json')], dossier);
+    expect(clone.code).toBe(2);
+  });
+
+  it('le budget d’une section ne change qu’elle ; la proposition rend le résumé de l’assistant, la validation écrit ce qu’écrit « Valider mon budget »', async () => {
+    const { dossier, fichier } = await fichierInvente();
+    const lecture = (await jouer(['budget', fichier, '--section', 'tirelires', '--date', DATE], dossier)).json();
+    const budget = lecture.budget;
+    budget.tirelires[0].name = 'Tirelire renommée';
+    // Une tirelire retirée, avec ses besoins : l'ordre qui la désigne reste tel quel.
+    const [retiree] = budget.tirelires.splice(1, 1);
+    budget.needs = budget.needs.filter((n: { tirelire_id: string }) => n.tirelire_id !== retiree.id);
+    writeFileSync(join(dossier, 'b.json'), JSON.stringify(budget));
+    const p = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'b.json'), '--date', DATE], dossier);
+    expect(p.code, p.erreur).toBe(0);
+    const prop = p.json();
+    expect(new Set(prop.changes.map((c: { table: string }) => c.table))).toEqual(new Set(['tirelires', 'needs']));
+    // Le même geste par les fonctions du cœur que l'assistant appelle pour un budget importé.
+    const { store, ledger } = await charger(fichier);
+    const lu = brouillonDUnBudget(ledger, readFileSync(join(dossier, 'b.json'), 'utf8'));
+    expect(lu.ok).toBe(true);
+    if (!lu.ok) return;
+    const resume = resumeDeLAssistant(ledger, lu.brouillon, DATE);
+    const s = prop.summary;
+    expect(s.difference.parts.map((x: { part: string }) => x.part)).toEqual(resume.difference.parties.map((x) => x.cle));
+    expect(s.difference.registeredOrdersTouched.map((o: { flowId: string }) => o.flowId)).toEqual(resume.difference.ordres.map((o) => o.ordre.id));
+    expect(s.plan.margin).toBe(resume.plan.plan.totals.margin);
+    expect(s.plan.announcements).toBe(resume.plan.annonces);
+    expect(s.standingOrders.map((o: { flowId: string }) => o.flowId)).toEqual(resume.ordres.map((o) => o.ordre.id));
+    expect(s.ordersToPlace.map((o: { amount: number }) => o.amount)).toEqual(resume.aPoser.map((o) => o.proposal.amount));
+    avantDeValider(ledger, lu.brouillon, DATE);
+    validerLeBrouillon(store, ledger, lu.brouillon);
+    const parLAssistant = lignes(store);
+    store.close();
+    const e = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'b.json'), '--date', DATE, '--valider', prop.proposal], dossier);
+    expect(e.code, e.erreur).toBe(0);
+    const apres = await charger(fichier);
+    expect(lignes(apres.store)).toEqual(parLAssistant);
+    apres.store.close();
+  });
+
+  it('sur un projet vierge, le budget de --tous appliqué écrit, aux identifiants près, ce qu’écrit l’assistant parcouru jusqu’à « Valider mon budget »', async () => {
+    const { dossier, fichier } = await fichierInvente(true);
+    writeFileSync(join(dossier, 'tous.json'), (await jouer(['propositions-budget', fichier, '--tous', '--date', DATE], dossier)).sortie);
+    const p = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'tous.json'), '--date', DATE], dossier);
+    expect(p.code, p.erreur).toBe(0);
+    expect(p.json().summary.standingOrders.some((o: { registered: boolean }) => !o.registered)).toBe(true); // l'ordre de l'exemple ne s'enregistre qu'à la validation
+    const { store, ledger } = await charger(fichier);
+    const b = nouveauBrouillon(ledger);
+    const cible = cibleDuBrouillon(ledger, b, DATE, () => uuidv7());
+    const s = sectionsDuBrouillon(cible);
+    for (const etape of ETAPES_SEMEES) semerEtape(b, etape, s, cible);
+    avantDeValider(ledger, b, DATE);
+    validerLeBrouillon(store, ledger, b);
+    const parLAssistant = sansIdentifiants(lignes(store));
+    store.close();
+    const e = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'tous.json'), '--date', DATE, '--valider', p.json().proposal], dossier);
+    expect(e.code, e.erreur).toBe(0);
+    const apres = await charger(fichier);
+    const parLaCommande = sansIdentifiants(lignes(apres.store));
+    apres.store.close();
+    expect(parLaCommande).toEqual(parLAssistant);
+  });
+
+  it('6. l’état lu : la lecture gardée garde ce que le projet a changé depuis, et dit les conflits ; sans elle, la différence le montre', async () => {
+    const { dossier, fichier } = await fichierInvente();
+    const lecture = await jouer(['budget', fichier, '--date', DATE], dossier);
+    writeFileSync(join(dossier, 'lecture.json'), lecture.sortie);
+    const budget = lecture.json().budget;
+    const [t0, t1] = budget.tirelires as Array<{ id: string; name: string }>;
+    t0!.name = 'Changée par le budget';
+    t1!.name = 'Changée des deux côtés';
+    writeFileSync(join(dossier, 'b.json'), JSON.stringify(budget));
+    // Le projet change entre-temps : par une autre commande qui écrit, et par un paquet reçu.
+    const ajout = await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100'], dossier);
+    expect(ajout.code, ajout.erreur).toBe(0);
+    expect((await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100', '--valider', ajout.json().proposal], dossier)).code).toBe(0);
+    const autre = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+    const tl = autre.load().tirelires.find((t) => t.id === t1!.id)!;
+    autre.upsert('tirelires', { ...tl, name: 'Changée ailleurs' });
+    const cat = autre.load().categories.find((c) => !c.deletedAt)!;
+    autre.remove('categories', cat.id);
+    writeFileSync(join(dossier, 'paquet.json'), JSON.stringify(exportBundle(autre, undefined, 'Ailleurs')));
+    autre.close();
+    const pq = await jouer(['recevoir-paquet', fichier, '--paquet', join(dossier, 'paquet.json')], dossier);
+    expect((await jouer(['recevoir-paquet', fichier, '--paquet', join(dossier, 'paquet.json'), '--valider', pq.json().proposal], dossier)).code).toBe(0);
+
+    const sans = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'b.json'), '--date', DATE], dossier);
+    expect(sans.code, sans.erreur).toBe(0);
+    const partsSans = sans.json().summary.difference.parts as Array<{ part: string; removed: Array<{ id: string; name: string }>; added: Array<{ id: string }> }>;
+    // Sans la lecture, ce que le projet a changé depuis et que le budget porte autrement se montre comme différence.
+    expect(partsSans.find((x) => x.part === 'accounts')!.removed.map((r) => r.name)).toContain('Compte venu d’ailleurs');
+    expect(partsSans.find((x) => x.part === 'categories')!.added.map((r) => r.id)).toContain(cat.id);
+
+    const avec = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'b.json'), '--lecture', join(dossier, 'lecture.json'), '--date', DATE], dossier);
+    expect(avec.code, avec.erreur).toBe(0);
+    const s = avec.json().summary;
+    expect(s.difference.conflicts.map((c: { id: string }) => c.id)).toEqual([t1!.id]);
+    expect(s.difference.conflicts[0].kept.name).toBe('Changée des deux côtés');
+    expect(s.difference.conflicts[0].discarded.name).toBe('Changée ailleurs');
+    expect(s.difference.conflicts[0].differences.columns.map((c: { column: string }) => c.column)).toEqual(['name']);
+    const e = await jouer(['appliquer-budget', fichier, '--budget', join(dossier, 'b.json'), '--lecture', join(dossier, 'lecture.json'), '--date', DATE, '--valider', avec.json().proposal], dossier);
+    expect(e.code, e.erreur).toBe(0);
+    const { store, ledger } = await charger(fichier);
+    store.close();
+    expect(ledger.accounts.some((a) => a.name === 'Compte venu d’ailleurs' && !a.deletedAt)).toBe(true);
+    expect(ledger.categories.find((c) => c.id === cat.id)!.deletedAt).toBeDefined();
+    expect(ledger.tirelires.find((t) => t.id === t0!.id)!.name).toBe('Changée par le budget');
+    expect(ledger.tirelires.find((t) => t.id === t1!.id)!.name).toBe('Changée des deux côtés');
+  });
+});
+
+describe('[niveau 4] #546 · 10. Rien ne sort, rien d’autre ne s’écrit', () => {
+  it('les deux lectures n’écrivent rien et ne créent pas l’instance de la session', async () => {
+    const { dossier, fichier } = await fichierInvente();
+    const avant = readdirSync(dossier).sort();
+    expect((await jouer(['budget', fichier], dossier)).code).toBe(0);
+    expect((await jouer(['propositions-budget', fichier, '--tous'], dossier)).code).toBe(0);
+    expect(readdirSync(dossier).sort()).toEqual(avant);
+    expect(existsSync(`${fichier}.instance.json`)).toBe(false);
+  });
+});
+
+describe('[niveau 4] #546 · 9. Chaque fonction faite', () => {
+  it('chaque fonction du cœur que l’assistant, son brouillon, la différence qu’il dit et « Importer un budget » appellent est faite par une commande', async () => {
+    const coeur = await import('../src/index.js');
+    const faites = new Set<unknown>(COMMANDES.flatMap((c) => c.fait));
+    const fichiers = ['apps/web/src/views/Wizard.svelte', 'apps/web/src/views/ImportBudget.svelte', 'apps/web/src/lib/brouillon.ts', 'apps/web/src/lib/differenceAssistant.ts'];
+    const appelees = new Set<string>();
+    for (const f of fichiers) {
+      const texte = readFileSync(join(RACINE, f), 'utf8');
+      for (const m of texte.matchAll(/import\s*\{([^}]*)\}\s*from\s*'@tirelire\/core'/g))
+        for (const n of m[1]!.split(',')) {
+          const nom = n.trim().replace(/\s+as\s+\w+$/, '');
+          if (nom && !nom.startsWith('type ')) appelees.add(nom);
+        }
+      for (const m of texte.matchAll(/export\s*\{([^}]*)\}\s*from\s*'@tirelire\/core'/g))
+        for (const n of m[1]!.split(',')) {
+          const nom = n.trim().replace(/\s+as\s+\w+$/, '');
+          if (nom && !nom.startsWith('type ')) appelees.add(nom);
+        }
+    }
+    // L'écriture du brouillon par l'état de l'application, et la lecture d'un budget pour l'assistant.
+    for (const n of ['brouillonDUnBudget', 'ecrireDansLeBrouillon', 'retirerDuBrouillon', 'reglerDansLeBrouillon', 'validerLeBrouillon', 'montrerLeBrouillon', 'nouveauBrouillon', 'fichierInchange']) appelees.add(n);
+    const manquent = [...appelees].filter((n) => typeof (coeur as Record<string, unknown>)[n] === 'function' && !faites.has((coeur as Record<string, unknown>)[n]));
+    expect(manquent).toEqual([]);
+  });
+});

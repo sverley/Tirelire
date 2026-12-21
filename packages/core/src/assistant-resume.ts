@@ -283,8 +283,8 @@ export class RaccourciRefuse extends Error {}
  * tirelire par défaut (D32), la part d'un ordre vers sa tirelire (#395) —, étape après étape, dans
  * l'ordre de l'assistant. Sur un projet vierge, `tous` sème chaque étape comme l'assistant parcouru
  * de sa première étape à son résumé (`semerEtape`), compte principal compris ; les réglages proposés
- * sont déjà dans le brouillon (`nouveauBrouillon`) ; un raccourci nommé y pose aussi le compte
- * principal, quand le brouillon couvre les comptes. Un raccourci qui ne reste plus est refusé
+ * sont déjà dans le brouillon (`nouveauBrouillon`), et le compte principal s'y renseigne, quand le
+ * brouillon couvre les comptes. Un raccourci qui ne reste plus est refusé
  * (`RaccourciRefuse`), et rien n'est posé.
  */
 export function poserRaccourcis(b: Brouillon, cible: CibleDuBrouillon, demandes: RaccourcisDemandes): void {
@@ -325,8 +325,8 @@ export function poserRaccourcis(b: Brouillon, cible: CibleDuBrouillon, demandes:
   const categories = nomme(demandes.categories);
   const ordres = nomme(demandes.ordres);
   if (ordres.size && b.section) throw new RaccourciRefuse('Ouvert sur une section, l’assistant ne propose aucun ordre permanent.');
-  const quelqueChose = comptes.size + flux.size + tirelires.size + categories.size + ordres.size > 0;
-  if (quelqueChose && brouillonSeSeme(b) && couvre(b, 'comptes')) s.comptes.appliquerPrincipal(s.comptes.propositions.mainAccount);
+  // Sur un projet vierge, le compte principal se renseigne comme l'assistant le pose (D43), qu'un raccourci soit nommé ou non.
+  if (brouillonSeSeme(b) && couvre(b, 'comptes')) s.comptes.appliquerPrincipal(s.comptes.propositions.mainAccount);
   for (const e of etapes) {
     if (e === 'accounts') s.comptes.restantes.filter((p) => comptes.has(p.name)).forEach(s.comptes.appliquer);
     if (e === 'income' || e === 'fixed') {
