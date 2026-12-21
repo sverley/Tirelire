@@ -1,7 +1,10 @@
 /**
+ * Harnais d'audit de #533 — les tests du codeur retenus, au niveau 2 (les cas de D11 amendée), et deux
+ * tests de niveau 1 de l'auditeur : « jamais d'office » (principe 4.4, I10) et I2 avec une proposition retenue.
+ *
  * #533 — un virement reçu (ou émis) dont le libellé désigne un compte du foyer se propose comme virement
  * interne avec ce compte, jamais d'office ; en attendant le choix de l'utilisateur, les calculs retiennent
- * le compte le plus probable. Tests du codeur, tous de niveau 4 (D83). Exemples inventés (D84, D89).
+ * le compte le plus probable. Exemples inventés (D84, D89).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -21,6 +24,7 @@ import {
   settlementBalance,
   transferDoubts,
   unallocated,
+  unallocatedAmount,
   withRetainedTransfers,
   type Account,
   type Ledger,
@@ -80,7 +84,26 @@ const constat = () => importe(base([ordre('o-charges', CHARGES, 'PROVISIONS CHAR
 const doute = (l: Ledger, id: string) => transferDoubts(l).find((d) => d.operationId === id);
 
 describe('#533 · A. ce qui désigne un compte du foyer', () => {
-  it('[niveau 4] le constat — la contrepartie DUPONT de l’aller vers Charges propose le retour depuis Charges, retenu, avec ses raisons, sans rien écrire (points 1, 2, 4)', () => {
+  it('[niveau 1] #533 · I10, principe 4.4 : rien ne s’écrit avant le geste — l’import ne désigne ni n’apparie le retour proposé, et lire les calculs ne modifie pas la base', () => {
+    const cote = op('cote', '2026-01-13', 'VIR VERS COMPTE PRINCIPAL', -euros(180), { accountId: CHARGES });
+    for (const l of [constat(), importe(base([ordre('o-charges', CHARGES, 'PROVISIONS CHARGES')], [aller, retour, cote]))]) {
+      expect(doute(l, 'retour')!.retainedAccountId).toBe(CHARGES);
+      for (const id of ['retour', ...(l.operations.some((o) => o.id === 'cote') ? ['cote'] : [])]) {
+        const o = l.operations.find((x) => x.id === id)!;
+        expect([o.state, o.transferAccountId, o.transferOperationId], id).toEqual(['untreated', undefined, undefined]);
+      }
+      const avant = structuredClone(l);
+      const charges = l.accounts.find((a) => a.id === CHARGES)!;
+      accountBalance(charges, l, '2026-01-31');
+      unallocated(charges, l, indexLedger(l), '2026-01-31');
+      computeForecast(l, { start: '2026-01-01', end: '2026-01-31', key: 'p', label: 'janvier' }, '2026-01-31');
+      operationsToProcess(l, readAlerts(l, { today: '2026-01-31' }));
+      withRetainedTransfers(l);
+      expect(l).toEqual(avant);
+    }
+  });
+
+  it('[niveau 2] le constat — la contrepartie DUPONT de l’aller vers Charges propose le retour depuis Charges, retenu, avec ses raisons, sans rien écrire (points 1, 2, 4)', () => {
     const l = constat();
     const r = l.operations.find((o) => o.id === 'retour')!;
     expect(r.state).toBe('untreated');
@@ -93,7 +116,7 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
     expect(doute(l, 'aller')).toBeUndefined();
   });
 
-  it('[niveau 4] un numéro mémorisé (D18) cité dans le libellé désigne le compte, et l’emporte sur une contrepartie', () => {
+  it('[niveau 2] un numéro mémorisé (D18) cité dans le libellé désigne le compte, et l’emporte sur une contrepartie', () => {
     const l = importe(
       base([ordre('o-charges', CHARGES, 'PROVISIONS CHARGES')], [aller, op('r', '2026-02-10', 'VIR RECU DE: M. DUPONT CPTE 00012345678', euros(40))], {
         [LIVRET]: { accountNumber: 'FR76 3000 4000 0001 2345 678' },
@@ -107,7 +130,7 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
     ]);
   });
 
-  it('[niveau 4] point 2, premier exemple — deux comptes connaissent DUPONT : le retour se propose depuis les deux, aucun n’est retenu', () => {
+  it('[niveau 2] point 2, premier exemple — deux comptes connaissent DUPONT : le retour se propose depuis les deux, aucun n’est retenu', () => {
     const l = importe(
       base(
         [ordre('o-charges', CHARGES, 'PROVISIONS CHARGES'), ordre('o-livret', LIVRET, 'EPARGNE LIVRET', -euros(100))],
@@ -124,7 +147,7 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
     expect(withRetainedTransfers(l).operations.find((o) => o.id === 'retour')!.transferAccountId).toBeUndefined();
   });
 
-  it('[niveau 4] point 2, second exemple — la contrepartie la plus longue, connue par une désignation, l’emporte ; sans elle, le seul Livret A', () => {
+  it('[niveau 2] point 2, second exemple — la contrepartie la plus longue, connue par une désignation, l’emporte ; sans elle, le seul Livret A', () => {
     const flows = [ordre('o-livret', LIVRET, 'EPARGNE LIVRET', -euros(100))];
     const ops = [op('al', '2026-01-02', 'VIR PERM POUR: M. DUPONT MOTIF: EPARGNE LIVRET', -euros(100)), op('vi', '2026-03-10', 'VIR INST MME MARIE DUPONT', euros(60))];
     const sans = importe(base(flows, ops));
@@ -140,14 +163,14 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
     expect(d.proposals[0]!.reasons[0]).toBe('contrepartie MME MARIE DUPONT, comme les virements depuis Compte de Marie');
   });
 
-  it('[niveau 4] un débit qui désigne un compte du foyer, que l’ordre ne reconnaît pas, se propose comme virement vers lui (principe 13)', () => {
+  it('[niveau 2] un débit qui désigne un compte du foyer, que l’ordre ne reconnaît pas, se propose comme virement vers lui (principe 13)', () => {
     const l = importe(base([ordre('o-charges', CHARGES, 'PROVISIONS CHARGES')], [aller, op('d', '2026-01-20', 'VIR POUR: M. DUPONT MOTIF: COMPLEMENT', -euros(70))]));
     const d = doute(l, 'd')!;
     expect(d.proposals.map((p) => [p.accountId, p.direction, p.retained])).toEqual([[CHARGES, 'vers', true]]);
     expect(accountBalance(l.accounts.find((a) => a.id === CHARGES)!, l, '2026-01-31')).toBe(euros(570));
   });
 
-  it('[niveau 4] une opération classée par un automatisme ne se propose pas', () => {
+  it('[niveau 2] une opération classée par un automatisme ne se propose pas', () => {
     const l = base([ordre('o-charges', CHARGES, 'PROVISIONS CHARGES')], [aller, retour]);
     l.automations.push({ id: 'auto-eau', name: 'Eau', rank: 'a', selection: { labelPattern: 'EAU' }, action: { categoryId: 'cat-eau', state: 'reconcile' } } as Ledger['automations'][number]);
     l.categories.push({ id: 'cat-eau', name: 'Eau', nature: 'expense' } as Ledger['categories'][number]);
@@ -156,7 +179,7 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
     expect(doute(apres, 'retour')).toBeUndefined();
   });
 
-  it('[niveau 4] une opération seulement proposée ne fait connaître aucune contrepartie', () => {
+  it('[niveau 2] une opération seulement proposée ne fait connaître aucune contrepartie', () => {
     // Le retour de Charges est proposé ; un crédit de même contrepartie ne se propose pas depuis lui, il se propose depuis Charges.
     const l = constat();
     const autre = importe({ ...l, operations: [...l.operations, op('r2', '2026-02-14', 'VIR RECU DE: M. DUPONT MOTIF: GAZ', euros(50), { accountId: LIVRET })] });
@@ -165,7 +188,7 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
     expect(transferDoubts(importe(base([], [retour])))).toEqual([]);
   });
 
-  it('[niveau 4] confirmer — désignée, verrouillée, les autres propositions disparaissent (point 5)', () => {
+  it('[niveau 2] confirmer — désignée, verrouillée, les autres propositions disparaissent (point 5)', () => {
     const l = importe(
       base(
         [ordre('o-charges', CHARGES, 'PROVISIONS CHARGES'), ordre('o-livret', LIVRET, 'EPARGNE LIVRET', -euros(100))],
@@ -179,7 +202,7 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
     expect(doute(apres, 'retour')).toBeUndefined();
   });
 
-  it('[niveau 4] l’autre côté déjà importé — rien ne s’ajoute sur le compte, et confirmer apparie les deux côtés (point 3)', () => {
+  it('[niveau 2] l’autre côté déjà importé — rien ne s’ajoute sur le compte, et confirmer apparie les deux côtés (point 3)', () => {
     const cote = op('cote', '2026-01-13', 'VIR VERS COMPTE PRINCIPAL', -euros(180), { accountId: CHARGES });
     const l = importe(base([ordre('o-charges', CHARGES, 'PROVISIONS CHARGES')], [aller, retour, cote], { [CHARGES]: { openingBalance: euros(1000) } }));
     const d = doute(l, 'retour')!;
@@ -199,7 +222,7 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
 });
 
 describe('#533 · B. en attendant, les calculs retiennent le plus probable', () => {
-  it('[niveau 4] le constat — le solde de Charges au 14 baisse de 180, son non affecté aussi, et le crédit ne compte pas parmi les recettes (points 6, 7)', () => {
+  it('[niveau 2] le constat — le solde de Charges au 14 baisse de 180, son non affecté aussi, et le crédit ne compte pas parmi les recettes (points 6, 7)', () => {
     const l = constat();
     const charges = l.accounts.find((a) => a.id === CHARGES)!;
     expect(accountBalance(charges, l, '2026-01-13')).toBe(euros(500));
@@ -215,11 +238,13 @@ describe('#533 · B. en attendant, les calculs retiennent le plus probable', () 
     l.categories.push({ id: 'cat-rev', name: 'Revenus', nature: 'income' } as Ledger['categories'][number]);
     const bilan = reviewCategories(l, [{ start: '2026-01-01', end: '2026-01-31', key: 'p', label: 'janvier' }] as never);
     expect(bilan.flatMap((c) => c.periods).reduce((s, p) => s + p.count, 0)).toBe(0);
+    // Les calculs le lisent comme un virement depuis Charges : le bilan l'écarte des recettes et des dépenses.
+    expect(indexLedger(l).operationsById.get('retour')!.transferAccountId).toBe(CHARGES);
     // Rien ne s'écrit.
     expect(l.operations.find((o) => o.id === 'retour')!.transferAccountId).toBeUndefined();
   });
 
-  it('[niveau 4] un compte tiers proposé pèse, en attendant, sur son solde à régler (D04)', () => {
+  it('[niveau 2] un compte tiers proposé pèse, en attendant, sur son solde à régler (D04)', () => {
     const l = constat();
     const tiers: Ledger = { ...l, accounts: l.accounts.map((a) => (a.id === CHARGES ? { ...a, kind: 'tiers' as Account['kind'] } : a)) };
     const t = tiers.accounts.find((a) => a.id === CHARGES)!;
@@ -227,20 +252,34 @@ describe('#533 · B. en attendant, les calculs retiennent le plus probable', () 
     expect(settlementBalance(t, tiers, indexLedger(tiers), '2026-01-31')).toBe(-euros(320));
   });
 
-  it('[niveau 4] I2 tient à chaque date avec une proposition retenue : solde = composantes + non affecté', () => {
+  it('[niveau 1] #533 · I2 : avec une proposition retenue, le solde de chaque compte égale ses tirelires plus son non affecté, compté opération par opération, à chaque date', () => {
+    // Le non affecté se compte ici sans passer par le solde (`unallocated` vaut solde − composantes) :
+    // l'ouverture, la part sans tirelire de chaque opération du compte, moins celle de chaque virement
+    // qui y arrive sans y avoir sa propre ligne (D88), sur les opérations telles que les calculs les lisent.
     const l = constat();
     l.tirelires.push({ id: 'env-eau', name: 'Eau', openingBalance: 0, openingDate: '2025-12-31', placement: [{ accountId: CHARGES, share: { kind: 'variable' } }] } as never);
     const ventile: Ledger = { ...l, subOperations: [...l.subOperations, { id: 's1', operationId: 'aller', share: { kind: 'variable' }, tirelireId: 'env-eau' }] };
     const idx = indexLedger(ventile);
+    const lues = withRetainedTransfers(ventile).operations;
+    const charges = ventile.accounts.find((a) => a.id === CHARGES)!;
+    // Au 14 : Charges a reçu 500 (dans Eau) et rendu 180 (sans tirelire) : 320 = 500 + (−180).
+    expect([accountBalance(charges, ventile, '2026-01-14'), componentsOnAccount(charges, idx, '2026-01-14')]).toEqual([euros(320), euros(500)]);
     for (const a of ventile.accounts)
-      for (const d of ['2026-01-01', '2026-01-13', '2026-01-14', '2026-01-31']) {
-        expect(accountBalance(a, ventile, d)).toBe(componentsOnAccount(a, idx, d) + unallocated(a, ventile, idx, d));
+      for (let j = 1; j <= 31; j++) {
+        const d = `2026-01-${String(j).padStart(2, '0')}`;
+        let nonAffecte = a.openingBalance;
+        for (const o of lues) {
+          if (o.date > d || o.date < a.openingDate) continue;
+          if (o.accountId === a.id) nonAffecte += unallocatedAmount(o, idx);
+          else if (o.transferAccountId === a.id && !o.transferOperationId) nonAffecte -= unallocatedAmount(o, idx);
+        }
+        expect(accountBalance(a, ventile, d), `${a.id} ${d}`).toBe(componentsOnAccount(a, idx, d) + nonAffecte);
       }
   });
 });
 
 describe('#533 · C. les alertes et la liste à traiter', () => {
-  it('[niveau 4] readAlerts nomme l’opération, chaque compte proposé avec ses raisons, et le compte retenu ; operationsToProcess la porte (point 9)', () => {
+  it('[niveau 2] readAlerts nomme l’opération, chaque compte proposé avec ses raisons, et le compte retenu ; operationsToProcess la porte (point 9)', () => {
     const l = constat();
     const alertes = readAlerts(l, { today: '2026-01-31' }, ['transferAccountProposal', 'untreatedOperations']);
     const a = alertes.find((x) => x.code === 'transferAccountProposal')!;
@@ -255,7 +294,7 @@ describe('#533 · C. les alertes et la liste à traiter', () => {
     expect(ligne.transferAccounts?.operationId).toBe('retour');
   });
 
-  it('[niveau 4] le rapport d’import compte les propositions (point 10)', () => {
+  it('[niveau 2] le rapport d’import compte les propositions (point 10)', () => {
     let cur = base([ordre('o-charges', CHARGES, 'PROVISIONS CHARGES')], [aller, retour]);
     const rapport = runPipeline(cur, '2025-12-01', '2026-12-31', (p) => (cur = applyPatchToLedger(cur, p)));
     expect(rapport.transferAccountProposals).toBe(1);
@@ -263,7 +302,7 @@ describe('#533 · C. les alertes et la liste à traiter', () => {
 });
 
 describe('#533 · D. le second compte importé plus tard', () => {
-  it('[niveau 4] un retour désigné depuis Charges, puis le relevé de Charges : les deux côtés s’apparient d’office, et le virement ne compte qu’une fois (point 11)', () => {
+  it('[niveau 2] un retour désigné depuis Charges, puis le relevé de Charges : les deux côtés s’apparient d’office, et le virement ne compte qu’une fois (point 11)', () => {
     const l = constat();
     const designe = applyPatchToLedger(l, confirmTransferAccount(l, 'retour', CHARGES));
     const charges = designe.accounts.find((a) => a.id === CHARGES)!;
@@ -274,7 +313,7 @@ describe('#533 · D. le second compte importé plus tard', () => {
     expect(accountBalance(charges, releve, '2026-01-31')).toBe(euros(320));
   });
 
-  it('[niveau 4] un retour seulement proposé, puis le relevé de Charges : le point 3 s’applique', () => {
+  it('[niveau 2] un retour seulement proposé, puis le relevé de Charges : le point 3 s’applique', () => {
     const l = constat();
     const releve = importe({ ...l, operations: [...l.operations, op('cote', '2026-01-14', 'VIR VERS COMPTE PRINCIPAL', -euros(180), { accountId: CHARGES })] });
     expect(doute(releve, 'retour')!.proposals[0]!.otherSideIds).toEqual(['cote']);

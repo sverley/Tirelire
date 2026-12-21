@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
+ * Harnais d'audit de #533 — l'écran Opérations (point 8), test du codeur retenu au niveau 2 (D83).
+ *
  * #533, point 8 — l'écran Opérations montre chaque compte du foyer proposé pour un retour, le plus
  * probable d'abord, avec ses raisons et son geste, qui désigne l'opération. L'application montée sans
- * navigateur (`ecran.ts`), l'issue disant « Navigateur : aucun ». Test du codeur, niveau 4 (D83).
+ * navigateur (`ecran.ts`), l'issue disant « Navigateur : aucun ».
  *
  * Données inventées (D84) : un compte principal importé, un compte « Charges » et un « Livret A », non
  * importés. Un aller vers Charges, reconnu par l'ordre, fait connaître la contrepartie DUPONT ; un
@@ -41,7 +43,7 @@ const ligneDe = (libelle: string) =>
 const de = (id: string) => projet().operations.find((o) => o.id === id)!;
 
 describe('#533 · 8. les propositions sur l’écran Opérations', () => {
-  it('[niveau 4] la ligne du retour, non traitée, montre chaque compte proposé, le plus probable d’abord, avec ses raisons et son geste', async () => {
+  it('[niveau 2] la ligne du retour, non traitée, montre chaque compte proposé, le plus probable d’abord, avec ses raisons et son geste', async () => {
     await ouvrirLApplication();
     await app.replaceWith(projetDeDepart());
     await rendu();
@@ -55,7 +57,7 @@ describe('#533 · 8. les propositions sur l’écran Opérations', () => {
     expect(de('retour').transferAccountId).toBeUndefined();
   });
 
-  it('[niveau 4] le geste désigne l’opération comme virement depuis ce compte, la verrouille, et les propositions disparaissent', async () => {
+  it('[niveau 2] le geste désigne l’opération comme virement depuis ce compte, la verrouille, et les propositions disparaissent', async () => {
     await ouvrirLApplication();
     await app.replaceWith(projetDeDepart());
     await rendu();
