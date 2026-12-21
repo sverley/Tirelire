@@ -65,8 +65,11 @@ describe('#503 · l’occurrence libre la plus proche, non la plus proche tout c
     ]);
   });
 
-  it('[niveau 2] sens (b) : une occurrence que deux opérations se disputent se tranche avec la note reçue de ce flux', () => {
+  it('[niveau 2] sens (b) : une occurrence que deux opérations se disputent se note avec la note reçue de ce flux ; sans motif, aucune ne se distingue, chacune se propose (#539, point 1)', () => {
     const l = base([poche()], reprise12, op('o9', '2026-01-09'), op('o10', '2026-01-10'));
-    expect(propositions(l)).toEqual([['o9', 'poche', '2026-01-05', 0.6, false]]);
+    expect(propositions(l)).toEqual([
+      ['o9', 'poche', '2026-01-05', 0.6, false],
+      ['o10', 'poche', '2026-01-05', 0.55, false],
+    ]);
   });
 });

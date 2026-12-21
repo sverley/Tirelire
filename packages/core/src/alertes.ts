@@ -563,9 +563,14 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
   const flows = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
   const rang = new Map(ledger.operations.map((o, i) => [o.id, i]));
   // Dans l'ordre de la liste d'Opérations, le seul écran qui les montre (point 4), pas dans celui de
-  // la sélection, par note décroissante.
+  // la sélection ; celles d'une même opération, de la mieux notée à la moins bien notée, à note égale par
+  // date de l'occurrence (#539, point 6).
   const proposees = proposeMatches(ledger, addDays(p.start, -REPRISES_AVANT), addDays(p.end, REPRISES_APRES)).sort(
-    (a, b) => operationListOrder(ops.get(a.operationId)!, ops.get(b.operationId)!) || rang.get(a.operationId)! - rang.get(b.operationId)!,
+    (a, b) =>
+      operationListOrder(ops.get(a.operationId)!, ops.get(b.operationId)!) ||
+      rang.get(a.operationId)! - rang.get(b.operationId)! ||
+      (Math.abs(a.score - b.score) <= 1e-9 ? 0 : b.score - a.score) ||
+      a.expectedDate.localeCompare(b.expectedDate),
   );
   return proposees.map((m) => {
     const op = ops.get(m.operationId)!;
