@@ -1,6 +1,14 @@
 /**
- * Les propositions d'ajustement s'acceptent ou se refusent au cœur, et la réponse s'enregistre (#547).
- * Tests du codeur, tous de niveau 4 : l'auditeur choisit parmi eux le harnais.
+ * Harnais d'audit de #547 — les propositions d'ajustement s'acceptent ou se refusent au cœur, et la
+ * réponse s'enregistre (D96, D88, D50, D58, D60).
+ *
+ * Composé après le codage (auditeur.md, étape 2). Sont repris du codeur (`ajustements.test.ts`, où ils
+ * ne restent plus) les cas des points 1 à 11 et 13, tous : chacun tranche une phrase du « Fait quand ».
+ *
+ * Niveaux (D83) : 1 pour ce qui tient un invariant ou une contrainte tel qu'il est écrit — I10 (rien ne
+ * s'écrit sans le geste), C8 (un fichier sans la table s'ouvre), I8 et D58 (deux
+ * instances qui répondent écrivent une seule réponse et ne comptent qu'un lissage), U5 (sans tirelire,
+ * aucune réponse) ; 2 pour les règles de D96, D88 et D50 que les points 1 à 9 disent.
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
@@ -88,7 +96,7 @@ function retirer(l: Ledger, answerId: string): Ledger {
 const lire = (l: Ledger, today = LECTURE, count = 1) => readAlerts(l, { today, count }, PROPOSITIONS);
 const requested = (l: Ledger, asOf: string, needId: string) => computePlan(l, asOf, LECTURE).lines.find((x) => x.needId === needId)?.requested;
 
-describe('[niveau 4] #547 · 1. les options de chaque proposition', () => {
+describe('[niveau 2] #547 · 1. les options de chaque proposition', () => {
   it('sans réponse : chaque geste qui l’accepte, deux pour l’objectif atteint, puis « Refuser »', () => {
     const alertes = readAlerts(tout(), { today: LECTURE }, PROPOSITIONS);
     const gestes = Object.fromEntries(alertes.map((a) => [a.code, 'options' in a ? a.options.map((o) => o.gesture) : []]));
@@ -113,7 +121,7 @@ describe('[niveau 4] #547 · 1. les options de chaque proposition', () => {
   });
 });
 
-describe('[niveau 4] #547 · 2. accepter la provision à sa cible', () => {
+describe('[niveau 2] #547 · 2. accepter la provision à sa cible', () => {
   it('s parts de moins la croisière ; dotation nulle de avril à novembre, reprise en décembre ; l’ordre permanent ne change pas', () => {
     const l = provision();
     const w = acceptAdjustment(l, LECTURE, { kind: 'provisionAtTarget', needId: 'need-tf' });
@@ -152,7 +160,7 @@ describe('[niveau 4] #547 · 2. accepter la provision à sa cible', () => {
   });
 });
 
-describe('[niveau 4] #547 · 3. accepter l’objectif atteint', () => {
+describe('[niveau 2] #547 · 3. accepter l’objectif atteint', () => {
   it('arrêter : une nouvelle version d’avril, de mensualité nulle et de même cible ; plus de proposition ensuite', () => {
     const l = objectif();
     const w = acceptAdjustment(l, LECTURE, { kind: 'goalReached', needId: 'need-prec' }, { gesture: 'stop' });
@@ -175,7 +183,7 @@ describe('[niveau 4] #547 · 3. accepter l’objectif atteint', () => {
   });
 });
 
-describe('[niveau 4] #547 · 4 et 5. le versement, le déficit', () => {
+describe('[niveau 2] #547 · 4 et 5. le versement, le déficit', () => {
   it('le versement : une nouvelle version au montant que donne la part proposée', () => {
     const l = saison();
     const w = acceptAdjustment(l, LECTURE, { kind: 'payoutAdjustment', needId: 'need-saison' });
@@ -196,7 +204,7 @@ describe('[niveau 4] #547 · 4 et 5. le versement, le déficit', () => {
   });
 });
 
-describe('[niveau 4] #547 · 6 et 8. la marge sous le coussin, sur l’exemple au 20 octobre 2026', () => {
+describe('[niveau 2] #547 · 6 et 8. la marge sous le coussin, sur l’exemple au 20 octobre 2026', () => {
   const exemple = (coussin: number) => {
     const l = exampleLedger();
     l.settings.principalCushion = coussin;
@@ -249,7 +257,7 @@ describe('[niveau 4] #547 · 6 et 8. la marge sous le coussin, sur l’exemple a
   });
 });
 
-describe('[niveau 4] #547 · 8. quand une réponse vaut', () => {
+describe('[niveau 2] #547 · 8. quand une réponse vaut', () => {
   it('une proposition qui a cessé de naître depuis le geste attend de nouveau ; née sans interruption, elle reste refusée', () => {
     // 1 050 € : à la cible au 1er mars, pas au 1er février ; la proposition naît en avril (mars et avril à la cible).
     const l = provision(euros(1050));
@@ -279,7 +287,7 @@ describe('[niveau 4] #547 · 8. quand une réponse vaut', () => {
   });
 });
 
-describe('[niveau 4] #547 · 9. retirer la réponse', () => {
+describe('[niveau 2] #547 · 9. retirer la réponse', () => {
   it('un refus se retire seul ; un lissage, avec sa saisie et ses parts ; la proposition attend de nouveau', () => {
     const l = enfants();
     const refuse = ecrire(l, refuseAdjustment(l, LECTURE, { kind: 'deficitCatchUp', tirelireId: 'enf' }));
@@ -303,7 +311,7 @@ describe('[niveau 4] #547 · 9. retirer la réponse', () => {
   });
 });
 
-describe('[niveau 4] #547 · 10 et 13. rien sans le geste ; sans tirelire, rien', () => {
+describe('[niveau 1] #547 · 10 et 13. rien sans le geste ; sans tirelire, rien', () => {
   it('lire les propositions, leurs options et leurs réponses, et préparer un geste, ne change pas le grand livre', () => {
     const l = ecrire(tout(), refuseAdjustment(tout(), LECTURE, { kind: 'goalReached', needId: 'n-prec' }));
     const avant = JSON.stringify(l);
@@ -320,7 +328,7 @@ describe('[niveau 4] #547 · 10 et 13. rien sans le geste ; sans tirelire, rien'
   });
 });
 
-describe('[niveau 4] #547 · 11. le fichier et deux instances', () => {
+describe('[niveau 1] #547 · 11. le fichier et deux instances', () => {
   async function deposer(l: Ledger, siteId = 'A'): Promise<LedgerStore> {
     const s = await LedgerStore.create({ sqlJs: SQL, siteId });
     for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
