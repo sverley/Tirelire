@@ -998,6 +998,15 @@ surplus des comptes d'accueil — se lit au suivi, à la date de lecture. Pour u
 c'est le solde prévu qui parle : un solde prévu négatif est un **manque** (D88), sur un compte comme
 sur une tirelire.
 
+Amendé le 20 décembre 2026 (#535) : un virement ou un écart tiré du réel — complément exceptionnel,
+non affecté à rapatrier, tirelires non couvertes par le solde, écart entre deux comptes — ne se
+propose qu'entre des comptes au solde connu : un solde initial saisi, 0 compris, ou une opération
+importée sur le compte. Un compte au solde inconnu se dit tel, sans montant ni non affecté ni manque,
+avec la proposition de saisir son solde à une date ou d'importer ses opérations ; un solde inconnu du
+compte principal fait taire aussi ce qui part de lui. Ce que le budget vire vers un compte — l'ordre
+permanent et la part permanente qui reste à virer — ne change pas, et le total net à sortir du compte
+principal la compte, en nommant les comptes au solde inconnu qu'il laisse de côté.
+
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
 Reprise du signalement « le jeu d'exemple ne contient aucun besoin ». Le défaut

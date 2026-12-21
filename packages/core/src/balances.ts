@@ -599,12 +599,21 @@ export function spentInPeriod(e: Tirelire, idx: LedgerIndex, period: Period): Ce
 /**
  * Solde bancaire reconstruit d'un compte réel (principal, accueil) : les opérations qui comptent (D88).
  * Le solde initial se lit au début du jour d'ouverture (glossaire, « Solde initial ») : une
- * opération de ce jour-là compte, comme dans les écritures d'une tirelire (`entriesUpTo`).
+ * opération de ce jour-là compte, comme dans les écritures d'une tirelire (`entriesUpTo`). Sans solde
+ * saisi (#535), chaque opération compte, en partant de zéro : ce n'est un fait que si le compte
+ * porte une opération importée (`hasKnownBalance`) ; sinon, le solde est inconnu, et rien ne s'en
+ * tire.
  */
 export function accountBalance(a: Account, ledger: Ledger, asOf: ISODate): Cents {
+  const from = accountBalanceStart(a);
   return countedOperations(ledger.operations)
-    .filter((o) => o.accountId === a.id && o.date >= a.openingDate && o.date <= asOf)
-    .reduce((s, o) => s + o.amount, a.openingBalance);
+    .filter((o) => o.accountId === a.id && o.date >= from && o.date <= asOf)
+    .reduce((s, o) => s + o.amount, a.openingBalance ?? 0);
+}
+
+/** Le premier jour dont les opérations comptent dans le solde d'un compte : celui de son solde saisi, sinon aucun. */
+export function accountBalanceStart(a: Pick<Account, 'openingDate'>): ISODate {
+  return a.openingDate ?? '1970-01-01';
 }
 
 /** Composantes portées par un compte, toutes tirelires confondues. */

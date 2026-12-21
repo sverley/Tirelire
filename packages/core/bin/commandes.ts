@@ -49,6 +49,8 @@ import {
   operationsToProcess,
   periodReadingDate,
   principalNetOut,
+  principalNetOutLeftAside,
+  hasKnownBalance,
   readAlerts,
   readPeriods,
   remainingToTransfer,
@@ -593,17 +595,19 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'soldes',
     rend:
-      'les soldes à la date de lecture, comme les écrans Comptes et Tirelires les montrent. « accounts » : chaque compte vivant ; pour un compte tiers (« third » vrai), « principalOwes », ce que le compte principal lui doit (négatif : ce qu’il doit au compte principal) ; pour les autres, « balance », le solde reconstruit, et « unallocated », le non affecté. « tirelires » : chaque tirelire vivante, son solde, « balance », et sa position réelle, « position », compte par compte.',
+      'les soldes à la date de lecture, comme les écrans Comptes et Tirelires les montrent. « accounts » : chaque compte vivant ; pour un compte tiers (« third » vrai), « principalOwes », ce que le compte principal lui doit (négatif : ce qu’il doit au compte principal) ; pour les autres, « balance », le solde reconstruit, et « unallocated », le non affecté, tous deux nuls et « unknownBalance » vrai pour un compte au solde inconnu — ni solde initial saisi, ni opération importée (#535). « tirelires » : chaque tirelire vivante, son solde, « balance », et sa position réelle, « position », compte par compte.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, alive, indexLedger, accountBalance, unallocated, settlementBalance, tirelireBalance, tirelireRealPosition],
+    fait: [...OUVERTURE, alive, indexLedger, hasKnownBalance, accountBalance, unallocated, settlementBalance, tirelireBalance, tirelireRealPosition],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const idx = indexLedger(ledger);
       return {
         accounts: alive(ledger.accounts).map((a) =>
           a.tracksSettlement
             ? { accountId: a.id, accountName: a.name, kind: a.kind, third: true, principalOwes: settlementBalance(a, ledger, idx, today) }
-            : { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) },
+            : hasKnownBalance(ledger, a)
+              ? { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }
+              : { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: null, unallocated: null, unknownBalance: true },
         ),
         tirelires: alive(ledger.tirelires).map((e) => ({
           tirelireId: e.id,
@@ -617,10 +621,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'plan',
     rend:
-      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal.',
+      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, remainingToTransfer, gapsBetweenOtherAccounts],
+    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, remainingToTransfer, gapsBetweenOtherAccounts],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
       const planReadingDate = periodReadingDate(period, today);
@@ -630,6 +634,7 @@ export const COMMANDES: readonly Commande[] = [
         planReadingDate,
         plan,
         principalNetOut: principalNetOut(plan),
+        principalNetOutLeftAside: principalNetOutLeftAside(ledger, plan).map((id) => ({ accountId: id, accountName: ledger.accounts.find((a) => a.id === id)?.name ?? id })),
         remainingToTransfer: plan.transfers.flatMap((t) =>
           t.breakdown.map((b) => {
             const reste = remainingToTransfer(t, b.tirelireId);

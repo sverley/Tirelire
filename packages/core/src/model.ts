@@ -68,8 +68,14 @@ export interface Account {
   bank?: string;
   /** Numéro de compte ou IBAN, saisi ou mémorisé depuis un import (voir `matchAccountByNumber`). */
   accountNumber?: string;
-  openingBalance: Cents;
-  openingDate: ISODate;
+  /**
+   * Le solde initial du compte, au début du jour `openingDate` (glossaire, « Solde initial »), et ce
+   * jour : saisis ensemble, ou absents ensemble (#535). Absent, le solde n'est pas saisi : tant que
+   * le compte ne porte pas non plus d'opération importée vivante, son solde est inconnu
+   * (`hasKnownBalance`). Un 0 saisi est un solde saisi de 0.
+   */
+  openingBalance?: Cents;
+  openingDate?: ISODate;
   /**
    * Suivre un **solde à régler** avec le compte principal (D04, D45). Utile quand les dépenses
    * faites depuis ce compte sont réellement à la charge du foyer : elles créent une dette d'un
@@ -102,17 +108,23 @@ export interface Account {
 export const MAIN_ACCOUNT_ID: Id = 'acc-principal';
 
 /**
- * Le compte principal tel qu'il naît avec la base : un nom, un solde nul et une date d'ouverture
- * qui dit « à renseigner », assez ancienne pour qu'aucune opération importée ne lui échappe.
- * L'assistant et l'écran Comptes en renseignent les informations ; ils ne le créent pas.
+ * Le compte principal tel qu'il naît avec la base : un nom, sans solde saisi (D40, #535) — son solde
+ * initial est « à renseigner ». L'assistant et l'écran Comptes en renseignent les informations ; ils
+ * ne le créent pas.
  */
 export const DEFAULT_MAIN_ACCOUNT: Readonly<Account> = Object.freeze({
   id: MAIN_ACCOUNT_ID,
   name: 'Compte principal',
   kind: 'principal' as const,
-  openingBalance: 0,
-  openingDate: '1970-01-01',
 });
+
+/**
+ * Le solde initial d'un compte est saisi (#535) : un montant, 0 compris, à une date. Sans lui, le
+ * solde se lit depuis la première opération, en partant de zéro.
+ */
+export function hasOpeningBalance(a: Pick<Account, 'openingBalance' | 'openingDate'>): a is { openingBalance: Cents; openingDate: ISODate } {
+  return a.openingBalance !== undefined && a.openingDate !== undefined;
+}
 
 /** Une copie du compte principal par défaut, à écrire ou à modifier. */
 export function defaultMainAccount(): Account {

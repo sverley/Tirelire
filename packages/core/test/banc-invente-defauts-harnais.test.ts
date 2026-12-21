@@ -188,7 +188,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     expect(ecarts).toEqual([]);
   });
 
-  it.fails('[niveau 2] T7 · attendu en échec · #535 — à la fin du suivi, le plan ne demande aucun complément exceptionnel vers le « Livret A », dont le solde n’est pas connu, et n’en dit aucune tirelire non couverte par le solde', () => {
+  it('[niveau 2] T7 · #535 — à la fin du suivi, le plan ne demande aucun complément exceptionnel vers le « Livret A », dont le solde n’est pas connu, et n’en dit aucune tirelire non couverte par le solde', () => {
     const t = computePlan(final, FIN).transfers.find((x) => x.accountId === 'acc-livret');
     expect({ complementExceptionnel: t?.exceptional, nonCouvertParLeSolde: Math.max(0, -(t?.surplus ?? 0)) }).toEqual({ complementExceptionnel: 0, nonCouvertParLeSolde: 0 });
   });

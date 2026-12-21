@@ -15,6 +15,7 @@ import {
   DEFAULT_MAIN_ACCOUNT,
   MAIN_ACCOUNT_ID,
   addDays,
+  hasOpeningBalance,
   alive,
   budgetSuggestions,
   standingOrderTarget,
@@ -123,13 +124,13 @@ export class SectionComptes {
   /**
    * Le compte principal arrive avec ce que l'exemple en dit, là où il reste à renseigner : un nom ou
    * un solde que l'utilisateur a déjà posés ne sont pas remplacés (D43 : rouvrir l'assistant ne doit
-   * rien casser). Même règle que le solde saisi : « à renseigner » se lit à la date d'ouverture.
+   * rien casser). Un solde est « à renseigner » tant qu'il n'est pas saisi (#535).
    */
   appliquerPrincipal(p: PropositionDuPrincipal) {
     const principal = this.principal;
     if (!principal) return;
     const nomAFaire = principal.name === DEFAULT_MAIN_ACCOUNT.name;
-    const soldeAFaire = principal.openingDate === DEFAULT_MAIN_ACCOUNT.openingDate;
+    const soldeAFaire = !hasOpeningBalance(principal);
     if (!nomAFaire && !soldeAFaire) return;
     this.#d.upsert('accounts', {
       ...principal,
@@ -147,7 +148,10 @@ export class SectionComptes {
   get aide() {
     return aideCompte(this.restantes, this.propositions.accounts);
   }
-  /** Le type se choisit ; tant qu'on n'y a pas touché (`undefined`), il est celui de la ligne d'aide (#214). Un solde laissé vide est un solde nul. */
+  /**
+   * Le type se choisit ; tant qu'on n'y a pas touché (`undefined`), il est celui de la ligne d'aide
+   * (#214). Un solde laissé vide n'est pas saisi (#535) : le compte naît sans solde initial ni date.
+   */
   saisie = $state<{ name: string; kind?: Exclude<AccountKind, 'principal'> | undefined; balance: string }>({ name: '', balance: '' });
   saisieError = $state('');
   get typeSaisi(): Exclude<AccountKind, 'principal'> {
@@ -155,14 +159,20 @@ export class SectionComptes {
   }
   ajouter(aujourdhui: ISODate) {
     if (!this.saisie.name.trim()) return void (this.saisieError = 'Donnez un nom à ce compte.');
-    const openingBalance = this.saisie.balance.trim() ? inputToCents(this.saisie.balance) : 0;
-    if (openingBalance === undefined) return void (this.saisieError = 'Solde invalide.');
+    const saisi = this.saisie.balance.trim() !== '';
+    const openingBalance = saisi ? inputToCents(this.saisie.balance) : undefined;
+    if (saisi && openingBalance === undefined) return void (this.saisieError = 'Solde invalide.');
     const ligne = this.aide;
     const kind = this.typeSaisi;
-    if (ligne && recopieCompte({ name: this.saisie.name.trim(), kind, balance: openingBalance }, ligne)) {
+    if (ligne && openingBalance !== undefined && recopieCompte({ name: this.saisie.name.trim(), kind, balance: openingBalance }, ligne)) {
       this.appliquer(ligne.ligne);
     } else {
-      this.#d.upsert('accounts', { id: this.#d.newId(), name: this.saisie.name.trim(), kind, openingBalance, openingDate: aujourdhui } satisfies Account);
+      this.#d.upsert('accounts', {
+        id: this.#d.newId(),
+        name: this.saisie.name.trim(),
+        kind,
+        ...(openingBalance !== undefined ? { openingBalance, openingDate: aujourdhui } : {}),
+      } satisfies Account);
     }
     this.saisie = { name: '', balance: '' };
     this.saisieError = '';
@@ -188,15 +198,20 @@ export class SectionComptes {
     if (v !== a.kind) this.#ecrire({ ...a, kind: v as AccountKind });
   }
   /**
-   * Le solde saisi est celui du début de la période. La date d'ouverture n'est jamais retouchée —
-   * elle cale les soldes d'un compte déjà importé —, sauf celle que le compte principal porte à sa
-   * naissance, qui dit « à renseigner » : le solde saisi la renseigne au début de la période.
+   * Le solde saisi, 0 compris, et vidé (#535). Une date d'ouverture déjà posée n'est jamais retouchée
+   * — elle cale les soldes d'un compte déjà importé — ; un compte sans solde saisi n'en a pas, et le
+   * solde saisi lui donne le début de la période. Vider le champ retire le solde et sa date : le
+   * solde initial n'est plus saisi.
    */
   editAccountBalance(a: Account, v: string) {
+    if (!v.trim()) {
+      if (!hasOpeningBalance(a)) return;
+      const { openingBalance: _b, openingDate: _d, ...reste } = a;
+      return this.#ecrire(reste);
+    }
     const c = inputToCents(v);
     if (c === undefined || c === a.openingBalance) return;
-    const openingDate = a.id === MAIN_ACCOUNT_ID && a.openingDate === DEFAULT_MAIN_ACCOUNT.openingDate ? this.#d.periodStart() : a.openingDate;
-    this.#ecrire({ ...a, openingBalance: c, openingDate });
+    this.#ecrire({ ...a, openingBalance: c, openingDate: a.openingDate ?? this.#d.periodStart() });
   }
   /** Le coussin du compte principal (D41) : le même réglage que Réglages, écrit où la section écrit. */
   editCoussin(v: string) {

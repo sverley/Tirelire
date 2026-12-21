@@ -33,12 +33,13 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **9** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `9`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **10** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `10`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 9, et un test le tient juste. La
-version 9 porte le solde initial d'une tirelire par compte (#483) ; un fichier de la version 8 est
-refusé comme toute autre version.
+refusé en le disant (D30, D91) : ce document décrit la version 10, et un test le tient juste. La
+version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
+initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; un fichier de
+la version 9 est refusé comme toute autre version.
 
 ## Les conventions
 
@@ -90,7 +91,9 @@ Chaque table est décrite par un tableau de ses colonnes, dans l'ordre. Les colo
 Les comptes réels que le budget suit : le compte principal, les comptes d'accueil, les comptes tiers
 (glossaire). Le compte principal naît avec toute base ; un fichier fabriqué peut le renseigner. Une
 contrainte de la table, `accounts.principal` : le genre `principal` et l'identifiant `acc-principal`
-vont ensemble, et la ligne du compte principal n'a pas de `deleted_at`.
+vont ensemble, et la ligne du compte principal n'a pas de `deleted_at`. Une autre,
+`accounts.solde_initial` : `opening_balance` et `opening_date` sont vides ensemble ou remplies
+ensemble (#535).
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -99,8 +102,8 @@ vont ensemble, et la ligne du compte principal n'a pas de `deleted_at`.
 | `kind` | TEXT | oui | non | saisie | `principal`, `courant`, `epargne` | — | Nature du compte et rien d'autre (D45). `principal` : le compte par lequel tout transite, un seul ; `epargne` : livret, PEL, assurance-vie, qui héberge des tirelires ; `courant` : tout autre compte courant. |
 | `bank` | TEXT | non | oui | saisie | texte | — | La banque. |
 | `account_number` | TEXT | non | oui | saisie | texte | — | Numéro de compte ou IBAN, qui sert à attribuer à ce compte les lignes d'un relevé (D18). |
-| `opening_balance` | INTEGER | oui | non | saisie | entier | — | Solde initial du compte, au début du jour `opening_date` (glossaire, « Solde initial »), en centimes. |
-| `opening_date` | TEXT | oui | non | saisie | date `AAAA-MM-JJ` | — | Date du solde d'ouverture : on peut commencer à suivre un compte ouvert depuis dix ans. |
+| `opening_balance` | INTEGER | non | oui | saisie | entier | — | Solde initial du compte, au début du jour `opening_date` (glossaire, « Solde initial »), en centimes ; 0 est un solde saisi. Vide, avec `opening_date`, le solde initial n'est pas saisi : chaque opération du compte compte, en partant de zéro, et tant que le compte ne porte aucune opération importée, son solde est inconnu (#535). Le compte principal naît ainsi (D40). |
+| `opening_date` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Date du solde d'ouverture : on peut commencer à suivre un compte ouvert depuis dix ans. Vide avec `opening_balance`, et seulement avec lui. |
 | `tracks_settlement` | INTEGER | non | oui | saisie | `0`, `1` | — | Suivre un solde à régler avec le compte principal (D04, D45) : un compte tiers. |
 | `settlement_threshold` | INTEGER | non | oui | saisie | entier | — | En dessous de ce montant, en centimes, aucun virement de règlement n'est proposé. |
 | `settlement_direction` | TEXT | non | oui | saisie | `both`, `toThird`, `fromThird` | — | Sens autorisé des virements de règlement : dans les deux sens, vers le compte tiers, ou depuis lui. |
@@ -337,7 +340,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `9` | La version du format que ce document décrit, écrite comme le texte `9`. |
+| `format_version` | `10` | La version du format que ce document décrit, écrite comme le texte `10`. |
 
 ## Les formes JSON
 
@@ -636,7 +639,7 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '9');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '10');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

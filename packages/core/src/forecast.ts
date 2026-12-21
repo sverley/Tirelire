@@ -24,9 +24,9 @@
  */
 import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire } from './model.js';
 import { alive, openingTotal } from './model.js';
-import { accountBalance, indexLedger, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
+import { accountBalance, accountBalanceStart, indexLedger, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
-import { flowOccurrencesThatCount, tracksOperations } from './matching.js';
+import { flowOccurrencesThatCount, hasKnownBalance, tracksOperations } from './matching.js';
 import { actionAllocation } from './automations.js';
 
 /** D'où vient un mouvement du solde prévu. */
@@ -70,6 +70,11 @@ export interface ForecastAccount extends ForecastBalance {
   hosted: Array<{ tirelireId: Id; amount: Cents }>;
   /** Non affecté prévu : `end` moins les composantes hébergées (I2). */
   unallocated: Cents;
+  /**
+   * Le solde du compte est inconnu (#535, `hasKnownBalance`) : ni solde saisi, ni opération importée.
+   * Son solde prévu et son non affecté ne se lisent pas, et aucun manque ne s'en dit (D88).
+   */
+  unknownBalance?: true;
 }
 
 export interface Forecast {
@@ -122,7 +127,7 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     const parts = actionAllocation(flow.action, categories) ?? [];
     const counterpart = flow.kind === 'transfer' && flow.counterpartAccountId && accounts.has(flow.counterpartAccountId) ? flow.counterpartAccountId : undefined;
     // Comme le solde du compte (`accountBalance`), une opération compte dès le jour d'ouverture.
-    for (const o of flowOccurrencesThatCount(ledger, flow, account.openingDate, until, today, isTracked(flow.accountId)).counted) {
+    for (const o of flowOccurrencesThatCount(ledger, flow, accountBalanceStart(account), until, today, isTracked(flow.accountId)).counted) {
       const op = plannedOperation(flow, o.date);
       operations.push(op);
       /*
@@ -206,7 +211,7 @@ export function computeForecast(
     if (a.activeFrom && a.activeFrom > end) continue;
     const movements: ForecastMovement[] = [];
     for (const op of idx.operationsById.values()) {
-      if (op.accountId !== a.id || op.date < a.openingDate || !compte(op)) continue;
+      if (op.accountId !== a.id || op.date < accountBalanceStart(a) || !compte(op)) continue;
       movements.push(movementOf(op));
     }
     const total = accountBalance(a, prevu, end);
@@ -216,12 +221,16 @@ export function computeForecast(
       if (amount !== 0) hosted.push({ tirelireId, amount });
     }
     const sumHosted = hosted.reduce((s, h) => s + h.amount, 0);
+    const lu = balance(a.id, a.name, total, movements, period);
+    const connu = hasKnownBalance(ledger, a);
+    if (!connu) delete lu.shortfall;
     accounts.push({
-      ...balance(a.id, a.name, total, movements, period),
+      ...lu,
       kind: a.kind,
       tracked: tracksOperations(ledger, a.id),
       hosted,
       unallocated: total - sumHosted,
+      ...(connu ? {} : { unknownBalance: true as const }),
     });
   }
   return { period, today, accounts, tirelires };

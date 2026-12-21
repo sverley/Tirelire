@@ -215,9 +215,10 @@ export const ECARTS: Ecart[] = [
 /** Le budget du banc, comme grand livre : l'exemple décalé, plus ses écarts (`ECARTS`). */
 export function ledgerDuBanc(): Ledger {
   const l = exempleDecale();
-  // T7 : le solde du « Livret A » n'est pas donné.
+  // T7 : le solde du « Livret A » n'est pas donné : il n'est pas saisi, ni sa date (#535).
   const livret = l.accounts.find((a) => a.id === 'acc-livret')!;
-  livret.openingBalance = 0;
+  delete livret.openingBalance;
+  delete livret.openingDate;
   // T8 : la cantine, de septembre à juin, écrite en flux mensuel.
   l.plannedFlows.push({
     id: 'flow-cantine',

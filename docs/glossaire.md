@@ -189,7 +189,10 @@ solde. Il se lit **au début** du jour d'ouverture : une opération datée de ce
 solde, comme celles des jours suivants ; une opération datée d'avant n'y compte pas (#502). C'est la
 lecture des dotations, datées du début de leur période (D29), et du solde saisi par l'assistant,
 daté du premier jour de la période en cours (D40). Celui d'une tirelire se saisit **par compte** :
-un montant par compte, chacun une composante sur son compte ; il est leur somme (D19, #483).
+un montant par compte, chacun une composante sur son compte ; il est leur somme (D19, #483). Celui
+d'un compte peut ne pas être saisi, ni sa date : tant que le compte ne porte pas non plus d'opération
+importée, son solde est **inconnu**, et rien ne se calcule sur lui (D52, #535). Un 0 saisi est un
+solde saisi.
 
 ## Solde prévu
 

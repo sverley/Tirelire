@@ -310,7 +310,7 @@ describe('#297 · 3. tout ce qui lit la ventilation la lit à tous les niveaux, 
       // Le même non affecté, lu autrement : le solde d'ouverture, plus la part sans tirelire de chaque
       // opération du compte, plus, pour un virement qui y arrive, ce qu'il y déplace des tirelires (le
       // relevé de ce compte n'a pas sa propre ligne : son solde bancaire ne bouge pas).
-      let attendu = a.openingBalance;
+      let attendu = a.openingBalance!;
       for (const op of ledger.operations) {
         if (op.accountId === a.id) attendu += unallocatedAmount(op, idx);
         if (op.transferAccountId === a.id) attendu += op.amount - unallocatedAmount(op, idx);
