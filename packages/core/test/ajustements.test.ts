@@ -138,7 +138,8 @@ describe('[niveau 4] #547 · 2. accepter la provision à sa cible', () => {
       ],
     });
     for (const asOf of [LECTURE, '2026-05-10']) {
-      const [avant, apresOrdre] = [ordre(l), ordre(apres)].map((x) => computePlan(x, asOf, LECTURE));
+      const avant = computePlan(ordre(l), asOf, LECTURE);
+      const apresOrdre = computePlan(ordre(apres), asOf, LECTURE);
       const livret = (p: typeof avant) => p.transfers.find((t) => t.accountId === 'acc-livret');
       expect(livret(apresOrdre)?.permanent, asOf).toBe(euros(100));
       expect(livret(apresOrdre)?.permanent, asOf).toBe(livret(avant)?.permanent);
