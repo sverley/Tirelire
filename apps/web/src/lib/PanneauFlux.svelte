@@ -17,10 +17,12 @@
 -->
 <script lang="ts">
   import {
-    flowFromOperations,
-    historyOccurrences,
+    FLOW_PREVIEW_ID,
     liveSubOperations,
-    recordFlowFromOperations,
+    flowFromOperations,
+    flowPanelOccurrences,
+    readFlowPanel,
+    recordFlowPanel,
     rhythmKnown,
     type AllocationLine,
     type Cents,
@@ -38,7 +40,7 @@
   import ConsigneOrdre from './ConsigneOrdre.svelte';
   import PanneauVentilation from './PanneauVentilation.svelte';
   import VentilationOrdre from './VentilationOrdre.svelte';
-  import { allocationDeSaisie, avecVentilation, enSaisie, validerCorrection, type Noms, type PartEnSaisie } from './ventilationOrdre';
+  import { allocationDeSaisie, enSaisie, lirePartsSaisies, type Noms, type PartEnSaisie } from './ventilationOrdre';
 
   let {
     titre,
@@ -68,7 +70,7 @@
   /** Une tranche de la liste des occurrences (point 8). */
   const TRANCHE = 12;
   /** L'identifiant d'un flux montré, qui ne s'enregistre pas : l'enregistrement lui en donne un nouveau. */
-  const APERCU = 'apercu-flux';
+  const APERCU = FLOW_PREVIEW_ID;
 
   // Le flux que le cœur propose (points 2 à 5), recalculé si le projet change sous le panneau.
   const base = $derived(flowFromOperations(app.ledger, ids, app.asOf, APERCU));
@@ -106,59 +108,28 @@
     return n > 0 ? n : undefined;
   }
 
-  type Lecture = { ok: true; flow: ProposedFlow } | { ok: false; message: string };
-
-  /** Le flux tel que le panneau le montre : la proposition, avec les corrections saisies (point 6), ou le refus qui nomme ce qui ne va pas (D85). */
-  function lire(): Lecture {
-    const b = base;
-    if (!b) return { ok: false, message: '' };
-    if (ordre435 && !b.gap) {
-      // Le bloc de #435 : son montant et ses parts, corrigés par son propre panneau.
-      if (!corrige435) return { ok: true, flow: b.flow };
-      const suivi = flowFromOperations(app.ledger, ids, app.asOf, APERCU, corrige435.montant) ?? b;
-      return { ok: true, flow: avecVentilation(suivi.flow as PlannedFlow, corrige435.montant, corrige435.allocation) };
-    }
-    const m = inputToCents(montant);
-    if (m === undefined || m <= 0) return { ok: false, message: 'Indiquez le montant du flux, en euros, plus grand que zéro.' };
-    const n = nom.trim();
-    if (!n) return { ok: false, message: 'Indiquez le nom du flux.' };
-    // Tant qu'aucune part n'est touchée, la ventilation suit le montant, comme le cœur la propose pour lui (#434, point 3).
-    const suivi = !partsTouchees && m !== Math.abs(b.flow.amount) ? (flowFromOperations(app.ledger, ids, app.asOf, APERCU, m) ?? b) : b;
-    let amountTolerance = tolerance.trim() === pctDepart ? b.flow.amountTolerance : undefined;
-    if (tolerance.trim() !== pctDepart && tolerance.trim()) {
-      const pct = pourcentage(tolerance);
-      if (pct === undefined) return { ok: false, message: 'Indiquez la tolérance du montant en pourcentage, plus grande que zéro.' };
-      amountTolerance = { pct };
-    }
-    if (variable && !amountTolerance) return { ok: false, message: 'Un montant variable demande sa tolérance, en pourcentage.' };
-    const mo = motif.trim();
-    if (!mo) return { ok: false, message: 'Indiquez le motif de libellé : c’est lui qui reconnaît les opérations du flux.' };
-    try {
-      new RegExp(mo, 'i');
-    } catch {
-      return { ok: false, message: 'Motif de libellé invalide (expression régulière).' };
-    }
+  /**
+   * Le flux tel que le panneau le montre : le cœur le compose de la proposition et des corrections
+   * saisies, ou rend le refus qui nomme ce qui ne va pas (`readFlowPanel`, #527 ; points 5 et 6, D85).
+   * L'écran n'en lit que la saisie en texte.
+   */
+  function lire() {
+    const t = tolerance.trim();
     const f = String(fenetre ?? '').trim();
-    if (!/^\d+$/.test(f)) return { ok: false, message: 'Indiquez la fenêtre en jours, un nombre entier.' };
-    const anchorDate = b.flow.periodicity.anchorDate;
-    let periodicity: ProposedFlow['periodicity'];
-    if (String(intervalle ?? '').trim() === '' && unite === '') periodicity = { anchorDate };
-    else {
-      const k = Number(intervalle);
-      if (!Number.isInteger(k) || k < 1 || !unite) return { ok: false, message: 'Indiquez le rythme : tous les combien de jours, de semaines, de mois ou d’années.' };
-      periodicity = { interval: k, unit: unite, anchorDate };
-    }
-    let flow: ProposedFlow = { ...suivi.flow, name: n, amount: sens * m, labelPattern: mo, dateWindowDays: Number(f), periodicity };
-    if (amountTolerance) flow.amountTolerance = amountTolerance;
-    else delete flow.amountTolerance;
-    if (variable) flow.variable = true;
-    else delete flow.variable;
-    if (partsTouchees) {
-      const v = validerCorrection(centsToInput(m), parts, noms);
-      if (!v.ok) return v;
-      flow = avecVentilation(flow as PlannedFlow, m, v.allocation);
-    }
-    return { ok: true, flow };
+    return readFlowPanel(app.ledger, ids, app.asOf, noms, {
+      order: !!ordre435,
+      ...(corrige435 ? { correction: { amount: corrige435.montant, allocation: corrige435.allocation } } : {}),
+      fields: {
+        name: nom,
+        ...(inputToCents(montant) !== undefined ? { amount: inputToCents(montant)! } : {}),
+        variable,
+        tolerance: t === pctDepart ? 'kept' : t === '' ? 'none' : { ...(pourcentage(t) !== undefined ? { pct: pourcentage(t)! } : {}) },
+        labelPattern: motif,
+        ...(/^\d+$/.test(f) ? { windowDays: Number(f) } : {}),
+        rhythm: String(intervalle ?? '').trim() === '' && unite === '' ? null : { interval: Number(intervalle), unit: unite },
+        ...(partsTouchees ? { parts: lirePartsSaisies(parts) } : {}),
+      },
+    });
   }
 
   /**
@@ -167,7 +138,7 @@
    */
   let serieContinue = $state(false);
   /** Le flux d'une série arrêtée se clôt à sa date de fin, quelles que soient les corrections, sauf si la série continue (#532, point 3). */
-  function clos(l: Lecture): Lecture {
+  function clos(l: ReturnType<typeof lire>): ReturnType<typeof lire> {
     return l.ok && activeTo && !serieContinue ? { ok: true, flow: { ...l.flow, activeTo } } : l;
   }
 
@@ -182,16 +153,18 @@
   const estOrdre = $derived(flux?.kind === 'transfer');
 
   // Les occurrences passées (point 8), de la plus récente à la plus ancienne ; les désignées seules cochées à l'ouverture.
-  const occurrences = $derived(flux ? historyOccurrences(app.ledger, flux, ids).reverse() : []);
   // svelte-ignore state_referenced_locally
   let coches = $state<Set<Id>>(new Set(ids));
   let vues = $state(TRANCHE);
+  // Ce que le cœur en dit (#527) : les occurrences, les cochées, le jour où le flux commencera, les décochées avant lui, les reprises qui gardent leur ventilation (points 7 à 9).
+  const passees = $derived(flux ? flowPanelOccurrences(app.ledger, flux, ids, [...coches]) : undefined);
+  const occurrences = $derived(passees?.occurrences ?? []);
   // Une occurrence qui n'est plus proposée sort de la liste, et de ce qui est coché : revenue, elle est nouvelle, donc non cochée.
   $effect(() => {
     const proposees = new Set(occurrences.map((o) => o.operation.id));
     if ([...coches].some((id) => !proposees.has(id))) coches = new Set([...coches].filter((id) => proposees.has(id)));
   });
-  const cochees = $derived(occurrences.filter((o) => coches.has(o.operation.id)));
+  const cochees = $derived(passees?.checked ?? []);
   const toutCoche = $derived(occurrences.length > 0 && cochees.length === occurrences.length);
 
   function basculer(id: Id) {
@@ -204,20 +177,9 @@
     coches = toutCoche ? new Set() : new Set(occurrences.map((o) => o.operation.id));
   }
 
-  // Ce que l'enregistrement ferait (point 9) : de quoi dire le jour où le flux commencera, sans rien écrire.
-  const apercu = $derived(flux && rythmeConnu ? recordFlowFromOperations(app.ledger, flux, [...coches]) : undefined);
-  const debut = $derived.by(() => {
-    if (apercu) return apercu.flow.periodicity.anchorDate;
-    const plusAncienne = cochees[cochees.length - 1];
-    return plusAncienne ? (plusAncienne.expectedDate ?? plusAncienne.operation.date) : flux?.periodicity.anchorDate;
-  });
-  const decocheesAvant = $derived(debut ? occurrences.filter((o) => !coches.has(o.operation.id) && (o.expectedDate ?? o.operation.date) < debut).length : 0);
-
-  // Ce que l'enregistrement fait de la ventilation des opérations cochées (point 7).
-  const avecLaSienne = $derived.by(() => {
-    const ventilees = new Set(liveSubOperations(app.ledger.subOperations).map((s) => s.operationId));
-    return cochees.filter((o) => ventilees.has(o.operation.id)).length;
-  });
+  const debut = $derived(passees?.start);
+  const decocheesAvant = $derived(passees?.uncheckedBefore ?? 0);
+  const avecLaSienne = $derived(passees?.keepOwnAllocation ?? 0);
   const ventilation = $derived(flux?.action?.allocation ?? []);
 
   const genre = $derived(
@@ -255,11 +217,11 @@
     e?.preventDefault();
     const l = clos(lire());
     if (!l.ok) return void (erreur = l.message);
-    if (!rhythmKnown(l.flow)) return void (erreur = 'Choisissez le rythme du flux avant de l’enregistrer.');
+    const r = recordFlowPanel(app.ledger, l.flow, [...coches]);
+    if (!r.ok) return void (erreur = r.message);
     erreur = '';
-    const r = recordFlowFromOperations(app.ledger, { ...l.flow, id: app.newId() }, [...coches]);
-    if (!r) return void (erreur = 'Ce flux ne peut pas s’enregistrer avec ces occurrences.');
-    onenregistrer(r);
+    const { plannedFlows: _flux, ...patch } = r.ecriture;
+    onenregistrer({ flow: r.flow, patch });
   }
 
   const libelleEnregistrer = $derived(estOrdre ? 'Enregistrer mon ordre permanent' : 'Enregistrer ce flux prévu');

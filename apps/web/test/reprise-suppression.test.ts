@@ -14,8 +14,9 @@ describe('[niveau 4] #306 · point 9 — toute suppression d’une opération pa
   it('le garde demande ce qui reprend la saisie, et propose de défaire la reprise avant de supprimer', () => {
     const garde = source('lib/suppression.ts');
     expect(garde).toContain('removalBlockers(app.ledger, ids)');
-    expect(garde).toContain('undoResumption(app.ledger, o.id)');
-    expect(garde.indexOf('undoResumption')).toBeLessThan(garde.indexOf("app.remove('operations'"));
+    // La suppression est composée au cœur (#527) : la reprise défaite d'abord, puis les opérations retirées.
+    expect(garde).toContain('removeOperations(app.ledger, ids, true)');
+    expect(garde.indexOf('confirm(texte)')).toBeLessThan(garde.indexOf('removeOperations(app.ledger, ids, true)'));
   });
 
   it.each(['views/Operations.svelte', 'views/Entries.svelte', 'views/Plan.svelte'])('%s supprime par supprimerOperations, jamais directement', (vue) => {

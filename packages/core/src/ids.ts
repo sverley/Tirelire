@@ -16,8 +16,28 @@ function randomBytes(n: number): Uint8Array {
   return b;
 }
 
+/** La source d'identifiants d'un geste en cours, s'il en a une (`withIdSource`). */
+let idSource: (() => string) | undefined;
+
+/**
+ * Fait `f` en donnant à chaque identifiant neuf qu'il crée sans instant (`uuidv7()`) la valeur que
+ * rend `next` : la ligne de commande refait un geste à sa validation avec les mêmes identifiants
+ * qu'à sa proposition (#526, #527). Rien d'autre ne change.
+ */
+export function withIdSource<T>(next: () => string, f: () => T): T {
+  const before = idSource;
+  idSource = next;
+  try {
+    return f();
+  } finally {
+    idSource = before;
+  }
+}
+
 /** UUID v7 (RFC 9562) : 48 bits de temps en ms, puis aléatoire. */
-export function uuidv7(now: number = Date.now()): string {
+export function uuidv7(now?: number): string {
+  if (now === undefined && idSource) return idSource();
+  now ??= Date.now();
   const b = randomBytes(16);
   const t = BigInt(now);
   b[0] = Number((t >> 40n) & 0xffn);

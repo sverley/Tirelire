@@ -31,6 +31,7 @@ import {
   knownPeers,
   rowName,
   uuidv7,
+  withIdSource,
   type Conflict,
   type InstanceState,
   type RowState,
@@ -61,6 +62,88 @@ import {
   type AlertCode,
   type ISODate,
   type Ledger,
+  FLOW_PREVIEW_ID,
+  OPERATION_FILTERS,
+  acceptInternalTransfer,
+  activeAt,
+  applyAutomations,
+  applyBulkAction,
+  applyBulkOccurrence,
+  applyMatch,
+  automationFromSearch,
+  bulkOccurrencePlan,
+  bulkOccurrenceRefusalMessage,
+  bulkOfferedFlows,
+  bulkPreview,
+  categoryTirelire,
+  checkOrderCorrection,
+  countedLines,
+  designateTransfer,
+  divisionLevel,
+  doublesRapprochements,
+  draftAmounts,
+  editDivision,
+  entryCandidates,
+  entryPart,
+  findCategoryByName,
+  flowForTargets,
+  flowFromOperations,
+  flowPanelDefaults,
+  flowPanelOccurrences,
+  flowTargetsRefusalMessage,
+  historyOccurrences,
+  inferSelection,
+  listedOperations,
+  liveSubOperations,
+  manualEntries,
+  normalizeLabel,
+  offeredFlows,
+  olderTransfersToSameAccount,
+  operationListOrder,
+  operationsOfferedAFlow,
+  readFlowPanel,
+  readOrderAllocation,
+  recordFlowFromOperations,
+  recordFlowPanel,
+  removalBlockers,
+  removeOperations,
+  resetOperation,
+  resumeEntry,
+  resumeOccurrence,
+  resumptionOf,
+  rhythmKnown,
+  saveDivision,
+  saveEntry,
+  searchSelection,
+  selects,
+  subOperationAmount,
+  suggestPattern,
+  topRank,
+  trancherDoubleRapprochement,
+  undoResumption,
+  unlock,
+  unpairTransfer,
+  writeEcriture,
+  previewAutomations,
+  orderPartName,
+  signedAllocation,
+  typedOrderAllocation,
+  withOrderAllocation,
+  type AllocationLine,
+  type AutomationAction,
+  type AutomationSelection,
+  type Ecriture,
+  type Id,
+  type MatchProposalAlert,
+  type Operation,
+  type OrderPartInput,
+  type PartNames,
+  type Patch,
+  type PeriodUnit,
+  type SearchFields,
+  type Share,
+  type SubOperationDraft,
+  type TransferToOrderAlert,
 } from '../src/index.js';
 
 /** Où la commande écrit, et d'où elle lit les chemins relatifs. */
@@ -121,14 +204,20 @@ interface Lu {
   options: Map<string, string>;
 }
 
-/** `fichierSeul` : la commande lit un fichier, jamais l'exemple ; le message qui le demande s'il manque. */
-function lireArguments(args: readonly string[], avecValeur: readonly string[], fichierSeul?: string): Lu {
+/**
+ * `fichierSeul` : la commande lit un fichier, jamais l'exemple ; le message qui le demande s'il manque.
+ * `drapeaux` : les options sans valeur, lues comme une valeur vide.
+ */
+function lireArguments(args: readonly string[], avecValeur: readonly string[], fichierSeul?: string, drapeaux: readonly string[] = []): Lu {
   const sansFichier = fichierSeul !== undefined;
   const lu: Lu = { exemple: false, options: new Map() };
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === '--exemple' && !sansFichier) lu.exemple = true;
-    else if (avecValeur.includes(a)) {
+    else if (drapeaux.includes(a)) {
+      if (lu.options.has(a)) throw new MalAppelee(`L’option ${a} est donnée deux fois.`);
+      lu.options.set(a, '');
+    } else if (avecValeur.includes(a)) {
       const v = args[++i];
       if (v === undefined) throw new MalAppelee(`L’option ${a} attend une valeur.`);
       if (lu.options.has(a)) throw new MalAppelee(`L’option ${a} est donnée deux fois.`);
@@ -478,6 +567,19 @@ export interface Geste {
   nouvelId(): string;
 }
 
+/**
+ * Les identifiants neufs d'un geste fait à l'instant `at` par l'instance `site` : chacun de la forme
+ * d'un UUID v7 daté de `at`, et le même d'un appel à l'autre, dans le même ordre.
+ */
+export function generateurIds(at: number, site: string): () => string {
+  let n = 0;
+  return () => {
+    const t = uuidv7(at);
+    const h = empreinte(`${at}.${site}.${n++}`);
+    return `${t.slice(0, 13)}-7${h.slice(0, 3)}-${(8 | (parseInt(h[3]!, 16) & 3)).toString(16)}${h.slice(4, 7)}-${h.slice(7, 19)}`;
+  };
+}
+
 const VALIDER: Argument = {
   forme: '--valider <proposition>',
   dit: 'écrit la proposition que la commande a rendue sans lui (« proposal »), à relancer avec les mêmes arguments ; sans lui, la commande propose et n’écrit rien',
@@ -495,24 +597,20 @@ const SORTIES_ECRITURE = {
  * et au nom de la même instance, et n'écrit que si ce qui s'écrirait est exactement ce qu'elle a
  * proposé. Ce qu'elle écrit, le magasin l'écrit (D89).
  */
-export function ecriture(options: readonly string[], geste: (g: Geste) => Record<string, unknown> | Promise<Record<string, unknown>>) {
+export function ecriture(options: readonly string[], geste: (g: Geste) => Record<string, unknown> | Promise<Record<string, unknown>>, drapeaux: readonly string[] = []) {
   return async (args: readonly string[], io: Io): Promise<number> => {
-    const lu = lireArguments(args, ['--valider', ...options], 'Donnez le chemin du fichier où écrire.');
+    const lu = lireArguments(args, ['--valider', ...options], 'Donnez le chemin du fichier où écrire.', drapeaux);
     const valider = lu.options.get('--valider');
     const fixe = valider === undefined ? undefined : lireJeton(valider);
     const session = await ouvrirSession(lu.fichier!, io, fixe);
     const { store, at } = session;
     try {
       const avant = etat(store);
-      let n = 0;
-      const nouvelId = () => {
-        const t = uuidv7(at);
-        const h = empreinte(`${at}.${store.siteId}.${n++}`);
-        return `${t.slice(0, 13)}-7${h.slice(0, 3)}-${(8 | (parseInt(h[3]!, 16) & 3)).toString(16)}${h.slice(4, 7)}-${h.slice(7, 19)}`;
-      };
+      const nouvelId = generateurIds(at, store.siteId);
       let rendu: Record<string, unknown>;
       try {
-        rendu = await geste({ store, lu, io, at: new Date(at), nouvelId });
+        // Les identifiants neufs que le cœur crée sont ceux de `nouvelId` : les mêmes à la proposition et à sa validation (#527).
+        rendu = await withIdSource(nouvelId, () => geste({ store, lu, io, at: new Date(at), nouvelId }));
       } catch (err) {
         if (err instanceof RowRefused || err instanceof FormatRefused) throw new Arret(1, err.message);
         throw err;
@@ -561,9 +659,9 @@ const SORTIES_LECTURE = {
 const OUVERTURE = [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, estDate, todayISO] as const;
 
 /** Une lecture : lit ses arguments, ouvre la source, et écrit le document JSON que `lire` compose. */
-function lecture(options: readonly string[], lire: (source: Source, lu: Lu, today: ISODate) => Record<string, unknown>) {
+function lecture(options: readonly string[], lire: (source: Source, lu: Lu, today: ISODate) => Record<string, unknown>, drapeaux: readonly string[] = []) {
   return async (args: readonly string[], io: Io): Promise<number> => {
-    const lu = lireArguments(args, ['--date', ...options]);
+    const lu = lireArguments(args, ['--date', ...options], undefined, drapeaux);
     const today = lireDate(lu, '--date', todayISO());
     const source = await ouvrir(lu, io);
     if (typeof source === 'number') return source;
@@ -571,6 +669,284 @@ function lecture(options: readonly string[], lire: (source: Source, lu: Lu, toda
     io.sortie(JSON.stringify(nommer(document, source.ledger), null, 2));
     return 0;
   };
+}
+
+// ── Les opérations (#527) ─────────────────────────────────────────────────────────────────────
+
+const FICHIER_ECRIT: Argument = { forme: '<fichier.sqlite>', dit: 'le fichier où écrire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' };
+const DATE_ECRITURE: Argument = { forme: '--date AAAA-MM-JJ', dit: 'la date de lecture, celle de l’écran ; sans elle, le jour de la machine' };
+const OPERATION: Argument = { forme: '--operation <id>', dit: 'l’opération, par son identifiant' };
+const OPERATIONS: Argument = { forme: '--operations <id,id>', dit: 'les opérations désignées, par leurs identifiants séparés par des virgules' };
+
+/** Les critères de la recherche d'Opérations, et ses critères de consultation (D36). */
+const CRITERES: readonly Argument[] = [
+  { forme: '--libelle <texte>', dit: 'le libellé contient ce texte, pris littéralement' },
+  { forme: '--regex', dit: 'le libellé est une expression régulière ; invalide, elle ne retient aucune opération' },
+  { forme: '--compte <id>', dit: 'le compte' },
+  { forme: '--montant-min <centimes>', dit: 'le montant minimal, en centimes signés' },
+  { forme: '--montant-max <centimes>', dit: 'le montant maximal, en centimes signés' },
+  { forme: '--du AAAA-MM-JJ', dit: 'la première date' },
+  { forme: '--au AAAA-MM-JJ', dit: 'la dernière date' },
+];
+const CONSULTATION: readonly Argument[] = [
+  { forme: '--filtre <filtre>', dit: `le filtre de la liste : ${OPERATION_FILTERS.join(', ')} (« Non traitées », « Toutes », « Rapprochées », « Verrouillées », « Virements internes ») ; untreated par défaut, comme l’écran` },
+  { forme: '--periode-courante', dit: 'seulement la période courante, celle qui contient la date de lecture' },
+];
+const RECHERCHE: readonly Argument[] = [...CONSULTATION, ...CRITERES];
+const OPTIONS_CRITERES = ['--libelle', '--compte', '--montant-min', '--montant-max', '--du', '--au'] as const;
+const OPTIONS_RECHERCHE = ['--filtre', ...OPTIONS_CRITERES] as const;
+const DRAPEAUX_RECHERCHE = ['--periode-courante', '--regex'] as const;
+
+/** Les actions du panneau des actions groupées (D26), et d'un automatisme. */
+const ACTIONS: readonly Argument[] = [
+  { forme: '--categorie <id>', dit: 'la catégorie à poser' },
+  { forme: '--tirelire <id>', dit: 'la tirelire à poser' },
+  { forme: '--ponctuelle oui|non', dit: '« Dépense ponctuelle », ou non ; sans elle, inchangé' },
+  { forme: '--etat lock|reconcile|none|unlock', dit: '« Verrouiller », « Rapprocher », « Ne rien faire », « Déverrouiller » ; lock par défaut, comme l’écran' },
+];
+const OPTIONS_ACTIONS = ['--categorie', '--tirelire', '--ponctuelle', '--etat'] as const;
+
+function listeIds(lu: Lu, option: string): string[] | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  const ids = v.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!ids.length) throw new MalAppelee(`${option} attend au moins un identifiant.`);
+  return ids;
+}
+
+function centimes(lu: Lu, option: string): number | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  if (!/^-?\d+$/.test(v)) throw new MalAppelee(`${option} attend un montant en centimes entiers : « ${v} » n’en est pas un.`);
+  return Number(v);
+}
+
+function ouiNon(lu: Lu, option: string): boolean | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  if (v !== 'oui' && v !== 'non') throw new MalAppelee(`${option} attend oui ou non : « ${v} » n’est ni l’un ni l’autre.`);
+  return v === 'oui';
+}
+
+function parmi<T extends string>(lu: Lu, option: string, valeurs: readonly T[]): T | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  if (!(valeurs as readonly string[]).includes(v)) throw new MalAppelee(`${option} attend l’une de ces valeurs : ${valeurs.join(', ')} ; « ${v} » n’en est pas une.`);
+  return v as T;
+}
+
+function requis(lu: Lu, option: string, dit: string): string {
+  const v = lu.options.get(option);
+  if (v === undefined || v === '') throw new MalAppelee(`Donnez ${dit} : ${option}.`);
+  return v;
+}
+
+/** Les champs de la recherche, tels que l'écran les lit. */
+function champsRecherche(lu: Lu): SearchFields {
+  return {
+    labelPattern: lu.options.get('--libelle') ?? '',
+    regex: lu.options.has('--regex'),
+    accountId: lu.options.get('--compte') ?? '',
+    amountMin: centimes(lu, '--montant-min'),
+    amountMax: centimes(lu, '--montant-max'),
+    dateFrom: lu.options.has('--du') ? lireDate(lu, '--du', '') : '',
+    dateTo: lu.options.has('--au') ? lireDate(lu, '--au', '') : '',
+  };
+}
+
+/** La recherche et la consultation : la sélection que le cœur en fait, et la liste qu'elle retient. */
+function rechercher(ledger: Ledger, lu: Lu, today: ISODate) {
+  const filter = parmi(lu, '--filtre', OPERATION_FILTERS) ?? 'untreated';
+  const periodOnly = lu.options.has('--periode-courante');
+  const selection = searchSelection(champsRecherche(lu));
+  return { filter, periodOnly, selection, operations: listedOperations(ledger, { filter, periodOnly, selection, today }) };
+}
+
+/** Les opérations visées : celles que `--operations` désigne, sinon tout ce que la recherche retient (D26). */
+function cibles(ledger: Ledger, lu: Lu, today: ISODate): { ids: Id[]; designees: boolean; selection: AutomationSelection } {
+  const ids = listeIds(lu, '--operations');
+  const r = rechercher(ledger, lu, today);
+  if (ids) {
+    for (const id of ids) operationVivante(ledger, id);
+    return { ids, designees: true, selection: r.selection };
+  }
+  const recherche = [...OPTIONS_RECHERCHE, ...DRAPEAUX_RECHERCHE].some((o) => lu.options.has(o));
+  if (!recherche) throw new MalAppelee('Désignez les opérations (--operations) ou donnez une recherche : rien ne se choisit d’office.');
+  return { ids: r.operations.map((o) => o.id), designees: false, selection: r.selection };
+}
+
+/** Une opération vivante, ou un refus qui le dit, code 1. */
+function operationVivante(ledger: Ledger, id: string): Operation {
+  const op = alive(ledger.operations).find((o) => o.id === id);
+  if (!op) throw new Arret(1, `Aucune opération vivante n’a l’identifiant ${id}. Rien n’a été écrit.`);
+  return op;
+}
+
+const operationRendue = (o: Operation) => ({ operationId: o.id, date: o.date, label: o.label, accountId: o.accountId, amount: o.amount, state: o.state, ...(o.origin ? { origin: o.origin } : {}) });
+
+/** Les noms que montre le panneau du flux : tirelires vivantes et retirées, catégories vivantes (comme Opérations). */
+function nomsDuFichier(ledger: Ledger): PartNames {
+  return { tirelires: alive(ledger.tirelires), categories: alive(ledger.categories).sort((a, b) => a.name.localeCompare(b.name, 'fr')), retirees: ledger.tirelires.filter((t) => t.deletedAt) };
+}
+
+/** Un geste que le cœur refuse en entier : son message, code 1, rien d'écrit. */
+function refusEntier(p: Patch): void {
+  if (p.refus?.length && !p.operations.length && !p.subOperations.length && !p.removedSubOperations?.length)
+    throw new Arret(1, `${p.refus.map((r) => r.message).join('\n')}\nRien n’a été écrit.`);
+}
+
+/** Écrit l'écriture d'un geste ; rien à écrire : refus, code 1. */
+function ecrire(store: LedgerStore, e: Ecriture, rien: string): void {
+  if (!writeEcriture(store, e)) throw new Arret(1, `${rien} Rien n’a été écrit.`);
+}
+
+const refusRendus = (p: Patch) => (p.refus ?? []).map((r) => ({ ...(r.operationId ? { operationId: r.operationId } : {}), message: r.message, byOperationId: r.rapprocheuse.id }));
+
+/** Les parts d'une ventilation, en JSON : `[{"kind":"fixed","amount":-1200,"categoryId":"…"}, …]`. */
+function partsVentilation(lu: Lu): SubOperationDraft[] {
+  const brut = requis(lu, '--parts', 'les parts de la ventilation, en JSON');
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee('--parts attend un tableau JSON de parts.');
+  }
+  if (!Array.isArray(v)) throw new MalAppelee('--parts attend un tableau JSON de parts.');
+  return v.map((p: Record<string, unknown>, i) => {
+    const n = `--parts, part ${i + 1}`;
+    if (typeof p !== 'object' || p === null) throw new MalAppelee(`${n} : un objet est attendu.`);
+    const share: Share =
+      p['kind'] === 'fixed' && Number.isInteger(p['amount'])
+        ? { kind: 'fixed', amount: p['amount'] as number }
+        : p['kind'] === 'percent' && typeof p['pct'] === 'number'
+          ? { kind: 'percent', pct: p['pct'] }
+          : p['kind'] === 'variable'
+            ? { kind: 'variable' }
+            : (() => {
+                throw new MalAppelee(`${n} : « kind » vaut fixed (avec « amount », en centimes signés), percent (avec « pct ») ou variable.`);
+              })();
+    const texte = (k: string) => (typeof p[k] === 'string' && p[k] ? { [k]: p[k] as string } : {});
+    if (p['replenishment'] !== undefined && p['replenishment'] !== 'internal' && p['replenishment'] !== 'external') throw new MalAppelee(`${n} : « replenishment » vaut internal ou external.`);
+    return { ...texte('id'), ...texte('categoryId'), ...texte('tirelireId'), ...texte('replenishment'), ...texte('date'), share } as SubOperationDraft;
+  });
+}
+
+/** Les parts d'un ordre, en JSON : `[{"tirelireId":"…","kind":"fixed","amount":5000}, …]`, en positif. */
+function partsOrdre(lu: Lu, option: string): OrderPartInput[] | undefined {
+  const brut = lu.options.get(option);
+  if (brut === undefined) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee(`${option} attend un tableau JSON de parts.`);
+  }
+  if (!Array.isArray(v) || v.some((p) => typeof p !== 'object' || p === null || !['fixed', 'percent', 'variable'].includes((p as { kind?: string }).kind ?? '')))
+    throw new MalAppelee(`${option} attend un tableau JSON de parts, chacune avec « kind » : fixed (et « amount », en centimes), percent (et « pct ») ou variable.`);
+  return (v as Array<Record<string, unknown>>).map((p) => ({
+    kind: p['kind'] as Share['kind'],
+    ...(typeof p['tirelireId'] === 'string' && p['tirelireId'] ? { tirelireId: p['tirelireId'] } : {}),
+    ...(typeof p['categoryId'] === 'string' && p['categoryId'] ? { categoryId: p['categoryId'] } : {}),
+    ...(Number.isInteger(p['amount']) ? { amount: p['amount'] as number } : {}),
+    ...(typeof p['pct'] === 'number' && p['pct'] > 0 ? { pct: p['pct'] } : {}),
+  }));
+}
+
+/** L'action groupée que donnent les options, comme l'écran la compose. */
+function actionDemandee(lu: Lu): AutomationAction {
+  const categoryId = lu.options.get('--categorie');
+  const tirelireId = lu.options.get('--tirelire');
+  const oneOff = ouiNon(lu, '--ponctuelle');
+  return { ...(categoryId ? { categoryId } : {}), ...(tirelireId ? { tirelireId } : {}), ...(oneOff !== undefined ? { oneOff } : {}), state: parmi(lu, '--etat', ['lock', 'reconcile', 'none', 'unlock'] as const) ?? 'lock' };
+}
+
+/** Une commande d'Opérations qui écrit : elle lit le fichier ouvert, fait le geste, et nomme ce qu'elle rend. */
+function geste(options: readonly string[], faire: (g: Geste & { ledger: Ledger; today: ISODate }) => Record<string, unknown>, drapeaux: readonly string[] = []) {
+  return ecriture(
+    ['--date', ...options],
+    (g) => {
+      const ledger = g.store.load();
+      const today = lireDate(g.lu, '--date', todayISO());
+      return nommer(faire({ ...g, ledger, today }), ledger) as Record<string, unknown>;
+    },
+    drapeaux,
+  );
+}
+
+/** Ce que le fichier d'essai porte, pour le test de la table (#526) : les identifiants que chaque commande nomme. */
+interface Essai {
+  fichier: string;
+  /** La date de lecture où les propositions du fichier d'essai se lisent. */
+  date: ISODate;
+  compte: Id;
+  autreCompte: Id;
+  /** Une saisie, verrouillée. */
+  entree: Id;
+  /** Un flux mensuel, et une opération importée qui peut reprendre son occurrence `occurrence`. */
+  flux: Id;
+  occurrence: ISODate;
+  importee: Id;
+  /** Une opération qui reprend une occurrence du flux. */
+  reprise: Id;
+  /** Une opération d'un double rapprochement. */
+  double: Id;
+  /** Une opération importée, et la saisie qu'elle peut reprendre. */
+  carte: Id;
+  marche: Id;
+  /** Les deux côtés d'un virement interne proposé. */
+  debit: Id;
+  credit: Id;
+}
+
+/**
+ * Pour le test de la table (#526), dans un dossier où l'application a posé son export, qui porte des
+ * comptes : y ajoute des opérations et un flux de données inventées (D84), comme l'application les
+ * écrirait, et rend leurs identifiants.
+ */
+async function fichierEssai(dossier: string): Promise<Essai> {
+  const { readdir } = await import('node:fs/promises');
+  const nom = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
+  const fichier = join(dossier, nom);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(fichier)) });
+  try {
+    const comptes = alive(store.load().accounts).filter((a) => !a.tracksSettlement);
+    const [a, b] = comptes;
+    if (!a || !b) throw new Error('Le fichier d’essai demande deux comptes.');
+    const op = (label: string, date: ISODate, amount: number, accountId: Id = a.id, plus: Partial<Operation> = {}): Id => {
+      const o: Operation = { id: uuidv7(), accountId, origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount, state: 'untreated', ...plus };
+      store.upsert('operations', o);
+      return o.id;
+    };
+    const flux = uuidv7();
+    store.upsert('plannedFlows', { id: flux, name: 'Loyer d’essai', kind: 'fixedCharge', amount: -50000, accountId: a.id, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-05' }, dateWindowDays: 5, labelPattern: 'LOYER ESSAI' });
+    const entree = saveEntry(store.load(), { accountId: a.id, date: '2026-01-15', label: 'Essai', nature: 'expense', amount: 1234 });
+    const marche = saveEntry(store.load(), { accountId: a.id, date: '2026-01-12', label: 'Marché', nature: 'expense', amount: 2500 });
+    if (!entree.ok || !marche.ok) throw new Error('Saisie d’essai refusée.');
+    writeEcriture(store, entree.ecriture);
+    writeEcriture(store, marche.ecriture);
+    const essai: Essai = {
+      fichier,
+      date: '2026-01-20',
+      compte: a.id,
+      autreCompte: b.id,
+      entree: entree.operation.id,
+      flux,
+      occurrence: '2026-01-05',
+      importee: op('LOYER ESSAI JANVIER', '2026-01-06', -50000),
+      reprise: op('LOYER ESSAI FEVRIER', '2026-02-05', -50000, a.id, { state: 'reconciled', plannedFlowId: flux, plannedDate: '2026-02-05' }),
+      double: op('LOYER ESSAI MARS', '2026-03-05', -50000, a.id, { state: 'reconciled', plannedFlowId: flux, plannedDate: '2026-03-05' }),
+      carte: op('CARTE MARCHE', '2026-01-12', -2500),
+      marche: marche.operation.id,
+      debit: op('VIR VERS EPARGNE', '2026-01-08', -10000),
+      credit: op('VIR DE COURANT', '2026-01-08', 10000, b.id),
+    };
+    op('LOYER ESSAI MARS BIS', '2026-03-06', -50000, a.id, { state: 'reconciled', plannedFlowId: flux, plannedDate: '2026-03-05' });
+    await writeFile(fichier, store.export());
+    return essai;
+  } finally {
+    store.close();
+  }
 }
 
 export const COMMANDES: readonly Commande[] = [
@@ -666,21 +1042,548 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'operations',
     rend:
-      'la liste que l’écran Opérations montre sous son filtre par défaut, « Non traitées », sans recherche ni période, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir.',
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir. « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période.',
+    arguments: [...SOURCE, DATE, ...RECHERCHE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder],
+    lancer: lecture(
+      OPTIONS_RECHERCHE,
+      ({ ledger }, lu, today) => {
+        const r = rechercher(ledger, lu, today);
+        const pourquoi = new Map(operationsToProcess(ledger, readAlerts(ledger, { today }, PROCESS_ALERT_CODES)).map(({ operation, ...p }) => [operation.id, p]));
+        return {
+          filter: r.filter,
+          periodOnly: r.periodOnly,
+          selection: r.selection,
+          count: r.operations.length,
+          total: alive(ledger.operations).length,
+          operations: r.operations.map((o) => ({
+            operationId: o.id,
+            date: o.date,
+            label: o.label,
+            accountId: o.accountId,
+            amount: o.amount,
+            state: o.state,
+            ...(pourquoi.get(o.id) ?? { untreated: o.state === 'untreated', matchProposals: [], transferPairs: [] }),
+          })),
+        };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
+    nom: 'operation',
+    rend:
+      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « doubles », les doubles rapprochements dont elle est. Ce sont des propositions : rien ne se choisit d’office.',
+    arguments: [...SOURCE, DATE, OPERATION],
+    sorties: { ...SORTIES_LECTURE, 1: 'le fichier est refusé (le verdict de verifier-fichier), ou l’opération est inconnue : le dit, sur la sortie d’erreur' },
+    fait: [
+      ...OUVERTURE,
+      liveSubOperations,
+      divisionLevel,
+      subOperationAmount,
+      countedLines,
+      resumptionOf,
+      readAlerts,
+      olderTransfersToSameAccount,
+      flowFromOperations,
+      operationsOfferedAFlow,
+      offeredFlows,
+      entryCandidates,
+      suggestPattern,
+      doublesRapprochements,
+    ],
+    lancer: lecture(['--operation'], ({ ledger }, lu, today) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const subs = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === op.id);
+      const niveaux = [undefined, ...subs.filter((s) => subs.some((x) => x.parentId === s.id)).map((s) => s.id)];
+      const alerts = readAlerts(ledger, { today }, PROCESS_ALERT_CODES);
+      const ordre = alerts.find((a): a is TransferToOrderAlert => a.code === 'transferToOrder' && a.operationId === op.id);
+      const reprise = resumptionOf(ledger, op);
+      const flux = flowFromOperations(ledger, [op.id], today, FLOW_PREVIEW_ID);
+      return {
+        operation: op,
+        levels: niveaux.map((levelId) => {
+          const n = divisionLevel(ledger, op.id, levelId)!;
+          return {
+            levelId: levelId ?? null,
+            amount: n.amount,
+            inherited: n.inherited,
+            parts: n.division.map((s) => ({ subOperationId: s.id, share: s.share, amount: subOperationAmount(op, subs, s.id) ?? 0, ...(s.categoryId ? { categoryId: s.categoryId } : {}), ...(s.tirelireId ? { tirelireId: s.tirelireId } : {}), ...(s.replenishment ? { replenishment: s.replenishment } : {}), ...(s.date ? { date: s.date } : {}) })),
+          };
+        }),
+        countedLines: countedLines(op, subs),
+        resumption: reprise ? { ...(reprise.flow ? { flowId: reprise.flow.id } : {}), date: reprise.date, ...(reprise.operation ? { operationId: reprise.operation.id } : {}), amount: reprise.amount, gap: reprise.gap } : null,
+        resumedBy: alive(ledger.operations).filter((o) => o.resumedOperationId === op.id).map(operationRendue),
+        matchProposals: alerts.filter((a) => a.code === 'matchProposal' && a.operationId === op.id),
+        transferPairs: alerts.filter((a) => a.code === 'transferPairProposal' && (a.debitId === op.id || a.creditId === op.id)),
+        transferToOrder: ordre ?? null,
+        olderTransfers: ordre ? olderTransfersToSameAccount(ledger, op.id, alerts).map(operationRendue) : [],
+        flowProposal: flux ? { flow: flux.flow, founderIds: flux.founders.map((o) => o.id), ...(flux.gap ? { gap: flux.gap } : {}) } : null,
+        offersOccurrence: operationsOfferedAFlow(ledger).has(op.id),
+        offeredFlows: offeredFlows(ledger, op.id).map((o) => ({ flowId: o.flow.id, amount: o.flow.amount, occurrences: o.occurrences.map(({ entry, ...occ }) => ({ ...occ, ...(entry ? { entry: operationRendue(entry) } : {}) })) })),
+        entryCandidates: entryCandidates(ledger, op.id).map(operationRendue),
+        suggestedPattern: suggestPattern(op),
+        doubles: doublesRapprochements(ledger)
+          .filter((d) => d.operations.some((o) => o.id === op.id))
+          .map((d) => ({ ...(d.occurrence ? { flowId: d.occurrence.flowId, date: d.occurrence.date } : {}), ...(d.entry ? { entry: operationRendue(d.entry) } : {}), operations: d.operations.map(operationRendue) })),
+      };
+    }),
+  },
+  {
+    nom: 'propositions-groupe',
+    rend:
+      'ce que le panneau des actions groupées montre avant d’agir, pour les opérations désignées ou ce que la recherche retient : « targets », les opérations visées ; « occurrenceFlows », les flux dont elles peuvent reprendre une occurrence, ou pourquoi aucun (« refusal », « refusalMessage ») ; « occurrencePlans », pour chacun de ces flux, ce que chaque opération reprendrait (« occurrence ») ou pourquoi rien (« refusal ») ; « flowForTargets », les opérations concernées et le flux prévu qu’elles donnent ensemble, ou pourquoi aucun ; « inferredSearch », la recherche que « Deviner d’après la sélection » en infère. Ce sont des propositions : rien ne se choisit d’office.',
+    arguments: [...SOURCE, DATE, OPERATIONS, ...RECHERCHE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, listedOperations, bulkOfferedFlows, bulkOccurrenceRefusalMessage, bulkOccurrencePlan, flowForTargets, flowTargetsRefusalMessage, inferSelection],
+    lancer: lecture(
+      ['--operations', ...OPTIONS_RECHERCHE],
+      ({ ledger }, lu, today) => {
+        const c = cibles(ledger, lu, today);
+        const offerts = bulkOfferedFlows(ledger, c.ids);
+        const fpt = flowForTargets(ledger, c.ids, today, FLOW_PREVIEW_ID);
+        const visees = new Set(c.ids);
+        return {
+          targets: c.ids,
+          occurrenceFlows: { flowIds: offerts.flows.map((f) => f.id), ...(offerts.refusal ? { refusal: offerts.refusal, refusalMessage: bulkOccurrenceRefusalMessage(offerts.refusal) } : {}) },
+          occurrencePlans: offerts.flows.map((f) => ({ flowId: f.id, outcomes: bulkOccurrencePlan(ledger, c.ids, f.id).map(({ occurrence, ...o }) => ({ ...o, ...(occurrence ? { occurrence: { ...occurrence, entry: occurrence.entry ? operationRendue(occurrence.entry) : undefined } } : {}) })) })),
+          flowForTargets: { concernedIds: fpt.concerned, ...(fpt.proposal ? { flow: fpt.proposal.flow } : {}), ...(fpt.refusal ? { refusal: fpt.refusal, refusalMessage: flowTargetsRefusalMessage(fpt.refusal) } : {}) },
+          inferredSearch: inferSelection(ledger.operations.filter((o) => visees.has(o.id))),
+        };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
+    nom: 'saisies',
+    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part »).',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readAlerts, operationsToProcess],
-    lancer: lecture([], ({ ledger }, _lu, today) => ({
-      operations: operationsToProcess(ledger, readAlerts(ledger, { today }, PROCESS_ALERT_CODES)).map(({ operation: o, ...pourquoi }) => ({
-        operationId: o.id,
-        date: o.date,
-        label: o.label,
-        accountId: o.accountId,
-        amount: o.amount,
-        state: o.state,
-        ...pourquoi,
-      })),
+    fait: [...OUVERTURE, manualEntries, entryPart],
+    lancer: lecture([], ({ ledger }) => ({
+      entries: manualEntries(ledger).map((o) => {
+        const part = entryPart(ledger, o.id);
+        return { ...operationRendue(o), ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}), part: part ? { subOperationId: part.id, ...(part.categoryId ? { categoryId: part.categoryId } : {}), ...(part.tirelireId ? { tirelireId: part.tirelireId } : {}) } : null };
+      }),
     })),
+  },
+  {
+    nom: 'ventiler',
+    rend:
+      'le geste « Enregistrer » de la ventilation d’une opération, à tout niveau de sa division (D27, D88) : les parts données remplacent la division du niveau, la catégorie nouvelle est retrouvée par son nom ou créée et va aux parts qui n’en nomment pas, et, au premier niveau, l’automatisme demandé pose la catégorie et la tirelire de la première part ; l’opération se verrouille (D22). « levelAmount » : le montant du niveau ; « amounts » : ce que vaut chaque part ; « variableRest » : ce que prend la part variable ; « unallocated » : ce que les parts laissent non affecté ; « proposedTirelires » : pour une part qui nomme une catégorie rattachée à une tirelire sans en nommer une, la tirelire que la catégorie propose — elle ne s’écrit pas d’office.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      OPERATION,
+      { forme: '--niveau <id>', dit: 'la sous-opération dont on divise la part ; sans lui, le niveau de l’opération' },
+      { forme: '--parts <json>', dit: 'les parts, en tableau JSON : chacune { "kind": "fixed", "amount": centimes signés comme l’opération } ou { "kind": "percent", "pct": n } ou { "kind": "variable" }, avec, s’il y a lieu, « categoryId », « tirelireId », « replenishment » (internal : « Repris ailleurs chez nous » ; external : « Venu du dehors ») et « id », celui d’une part existante du niveau, qui garde ce qu’elle contient' },
+      { forme: '--ponctuelle oui|non', dit: '« Dépense ponctuelle » ; sans elle, inchangé' },
+      { forme: '--nouvelle-categorie <nom>', dit: 'une catégorie nouvelle, nommée' },
+      { forme: '--automatisme <motif>', dit: 'au premier niveau : « Créer un automatisme pour les prochaines opérations semblables », avec ce motif' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, divisionLevel, draftAmounts, categoryTirelire, saveDivision, editDivision, findCategoryByName, topRank, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operation', (await fichierEssai(dossier)).entree, '--parts', '[{"kind":"fixed","amount":-1000},{"kind":"variable"}]'] },
+    lancer: geste(['--operation', '--niveau', '--parts', '--ponctuelle', '--nouvelle-categorie', '--automatisme'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const level = lu.options.get('--niveau');
+      const niveau = divisionLevel(ledger, op.id, level);
+      if (!niveau) throw new Arret(1, `La sous-opération ${level} n’est pas une part de cette opération. Rien n’a été écrit.`);
+      const drafts = partsVentilation(lu);
+      const m = draftAmounts(niveau.amount, drafts);
+      const r = saveDivision(ledger, op.id, drafts, {
+        oneOff: ouiNon(lu, '--ponctuelle') ?? !!op.oneOff,
+        ...(level !== undefined ? { level } : {}),
+        ...(lu.options.has('--nouvelle-categorie') ? { newCategory: lu.options.get('--nouvelle-categorie')! } : {}),
+        ...(lu.options.has('--automatisme') ? { automationPattern: lu.options.get('--automatisme')! } : {}),
+      });
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.ecriture, 'La ventilation ne change rien.');
+      return {
+        operationId: op.id,
+        levelAmount: niveau.amount,
+        inherited: niveau.inherited,
+        amounts: m.amounts,
+        variableRest: m.variableRest,
+        unallocated: m.unallocated,
+        proposedTirelires: drafts.flatMap((d, i) => {
+          const t = d.tirelireId ? undefined : categoryTirelire(ledger, d.categoryId);
+          return t ? [{ part: i + 1, categoryId: d.categoryId!, tirelireId: t }] : [];
+        }),
+      };
+    }),
+  },
+  {
+    nom: 'deverrouiller',
+    rend: 'le geste « Déverrouiller » d’une opération (D22) : elle repart aux automatismes, sans rien perdre.',
+    arguments: [FICHIER_ECRIT, OPERATION, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, unlock],
+    ecrit: { essai: async (dossier) => ['--operation', (await fichierEssai(dossier)).entree] },
+    lancer: geste(['--operation'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const next = unlock(op);
+      if (next.state === op.state) throw new Arret(1, 'Cette opération n’est pas verrouillée. Rien n’a été écrit.');
+      store.upsert('operations', next);
+      return { operationId: op.id, before: op.state, after: next.state };
+    }),
+  },
+  {
+    nom: 'remettre-a-zero',
+    rend: 'le geste « Tout remettre à zéro » d’une opération : plus de reprise, plus de virement, plus de ventilation ; appariée, l’autre côté ne la désigne plus (#488).',
+    arguments: [FICHIER_ECRIT, OPERATION, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, resetOperation, unpairTransfer, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operation', (await fichierEssai(dossier)).entree] },
+    lancer: geste(['--operation'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      ecrire(store, resetOperation(ledger, op.id), 'L’opération est déjà à zéro.');
+      return { operationId: op.id };
+    }),
+  },
+  {
+    nom: 'supprimer',
+    rend:
+      'le geste « Supprimer » d’une ou plusieurs opérations, avec leurs sous-opérations, l’autre côté d’une paire libéré. Une saisie qu’une opération reprend ne se supprime pas tant que la reprise tient : la commande refuse en nommant l’opération qui la reprend, sauf avec --defaire-reprise, qui défait d’abord cette reprise, comme l’écran le propose. Une opération importée revient au prochain import du même relevé. « undone » : les reprises défaites.',
+    arguments: [FICHIER_ECRIT, OPERATIONS, { forme: '--defaire-reprise', dit: 'défaire d’abord la reprise qui retient une saisie' }, VALIDER],
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou une saisie à supprimer est reprise, sans --defaire-reprise` },
+    fait: [verifierFichier, LedgerStore, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operations', (await fichierEssai(dossier)).entree] },
+    lancer: geste(
+      ['--operations'],
+      ({ store, ledger, lu }) => {
+        const ids = listeIds(lu, '--operations') ?? (() => { throw new MalAppelee('Donnez les opérations à supprimer : --operations.'); })();
+        for (const id of ids) operationVivante(ledger, id);
+        const r = removeOperations(ledger, ids, lu.options.has('--defaire-reprise'));
+        if (!r.ecriture) {
+          const qui = r.blockers.map((o) => `« ${o.label} » du ${o.date} (${o.id})`).join(', ');
+          throw new Arret(1, `Cette saisie est reprise par ${qui} : elle ne se supprime pas tant que la reprise tient. Rien n’a été écrit ; pour défaire d’abord la reprise, puis supprimer, ajoutez --defaire-reprise.`);
+        }
+        ecrire(store, r.ecriture, 'Rien à supprimer.');
+        return { operationIds: ids, undone: r.blockers.map(operationRendue) };
+      },
+      ['--defaire-reprise'],
+    ),
+  },
+  {
+    nom: 'accepter-reprise',
+    rend: 'le geste qui accepte une reprise proposée (D88) : l’opération reprend l’occurrence du flux nommé, ou la saisie qui la corrige déjà. Les reprises proposées se lisent par la commande operation. « refusals » : ce que le cœur refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATION, { forme: '--flux <id>', dit: 'le flux de la reprise proposée' }, { forme: '--occurrence AAAA-MM-JJ', dit: 'la date de l’occurrence, si le flux en propose plusieurs' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, applyMatch, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--date', e.date, '--operation', e.importee, '--flux', e.flux]; } },
+    lancer: geste(['--operation', '--flux', '--occurrence'], ({ store, ledger, lu, today }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const flowId = requis(lu, '--flux', 'le flux de la reprise proposée');
+      const date = lu.options.has('--occurrence') ? lireDate(lu, '--occurrence', today) : undefined;
+      const proposees = readAlerts(ledger, { today }, PROCESS_ALERT_CODES).filter((a): a is MatchProposalAlert => a.code === 'matchProposal' && a.operationId === op.id && a.flowId === flowId && (!date || a.expectedDate === date));
+      if (!proposees.length) throw new Arret(1, 'Aucune reprise de ce flux n’est proposée pour cette opération à cette date de lecture. Rien n’a été écrit.');
+      if (proposees.length > 1) throw new MalAppelee(`Ce flux propose plusieurs occurrences (${proposees.map((p) => p.expectedDate).join(', ')}) : nommez-la, --occurrence.`);
+      const p = applyMatch(ledger, proposees[0]!);
+      refusEntier(p);
+      ecrire(store, p, 'La reprise ne change rien.');
+      return { operationId: op.id, flowId, expectedDate: proposees[0]!.expectedDate, refusals: refusRendus(p) };
+    }),
+  },
+  {
+    nom: 'reprendre-occurrence',
+    rend: 'le geste « Reprendre » une occurrence d’un flux, que la demande nomme par le flux et la date (#445, D88) : l’opération la reprend, et se verrouille. Les flux et les occurrences qu’elle peut reprendre se lisent par la commande operation ; rien ne se choisit d’office.',
+    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--flux <id>', dit: 'le flux' }, { forme: '--occurrence AAAA-MM-JJ', dit: 'la date de l’occurrence' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, offeredFlows, resumeOccurrence, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--operation', e.importee, '--flux', e.flux, '--occurrence', e.occurrence]; } },
+    lancer: geste(['--operation', '--flux', '--occurrence'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const flowId = requis(lu, '--flux', 'le flux dont l’opération reprend une occurrence');
+      const date = lireDate(lu, '--occurrence', requis(lu, '--occurrence', 'la date de l’occurrence'));
+      const p = resumeOccurrence(ledger, op.id, flowId, date);
+      refusEntier(p);
+      ecrire(store, p, 'Cette occurrence n’est pas offerte à cette opération.');
+      return { operationId: op.id, flowId, date, refusals: refusRendus(p) };
+    }),
+  },
+  {
+    nom: 'reprendre-saisie',
+    rend: 'le geste qui fait reprendre à une opération importée la saisie que la demande nomme (D88, principe 4.4). Les saisies qu’elle peut reprendre se lisent par la commande operation.',
+    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--saisie <id>', dit: 'la saisie reprise' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, entryCandidates, resumeEntry, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--operation', e.carte, '--saisie', e.marche]; } },
+    lancer: geste(['--operation', '--saisie'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const entree = operationVivante(ledger, requis(lu, '--saisie', 'la saisie reprise'));
+      const p = resumeEntry(ledger, op.id, entree.id);
+      refusEntier(p);
+      ecrire(store, p, 'Cette saisie ne se reprend pas par cette opération.');
+      return { operationId: op.id, entryId: entree.id, refusals: refusRendus(p) };
+    }),
+  },
+  {
+    nom: 'defaire-reprise',
+    rend: 'le geste qui défait la reprise d’une opération (D88) : ce qu’elle reprenait compte de nouveau.',
+    arguments: [FICHIER_ECRIT, OPERATION, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, undoResumption, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operation', (await fichierEssai(dossier)).reprise] },
+    lancer: geste(['--operation'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      ecrire(store, undoResumption(ledger, op.id), 'Cette opération ne reprend rien.');
+      return { operationId: op.id };
+    }),
+  },
+  {
+    nom: 'trancher-double',
+    rend: 'le geste qui choisit, dans un double rapprochement, l’opération qui garde le rapprochement (#481) ; les autres ne rapprochent plus. Les doubles rapprochements se lisent par la commande operation.',
+    arguments: [FICHIER_ECRIT, { forme: '--garder <id>', dit: 'l’opération qui garde le rapprochement' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, doublesRapprochements, trancherDoubleRapprochement, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--garder', (await fichierEssai(dossier)).double] },
+    lancer: geste(['--garder'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--garder', 'l’opération qui garde le rapprochement'));
+      ecrire(store, trancherDoubleRapprochement(ledger, op.id), 'Cette opération n’est d’aucun double rapprochement.');
+      return { keptOperationId: op.id };
+    }),
+  },
+  {
+    nom: 'reprendre-groupe',
+    rend:
+      'le geste « Appliquer » des actions groupées avec un flux choisi (#445) : pour chaque opération désignée, ou que la recherche retient, l’occurrence du flux nommé que le cœur lui donne, rien d’autre. « outcomes » : ce que chacune reprend, ou pourquoi rien ; « refusals » : chaque reprise que le cœur refuse, avec son message ; le reste s’écrit.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATIONS, ...RECHERCHE, { forme: '--flux <id>', dit: 'le flux dont reprendre une occurrence' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, bulkOfferedFlows, bulkOccurrencePlan, applyBulkOccurrence, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--operations', e.importee, '--flux', e.flux]; } },
+    lancer: geste(
+      ['--operations', ...OPTIONS_RECHERCHE, '--flux'],
+      ({ store, ledger, lu, today }) => {
+        const c = cibles(ledger, lu, today);
+        const flowId = requis(lu, '--flux', 'le flux dont reprendre une occurrence');
+        const offerts = bulkOfferedFlows(ledger, c.ids);
+        if (!offerts.flows.some((f) => f.id === flowId))
+          throw new Arret(1, `Ce flux n’est pas offert à ces opérations${offerts.refusal ? ` : ${bulkOccurrenceRefusalMessage(offerts.refusal) || offerts.refusal}` : '.'} Rien n’a été écrit.`);
+        const plan = bulkOccurrencePlan(ledger, c.ids, flowId);
+        const p = applyBulkOccurrence(ledger, c.ids, flowId, plan);
+        refusEntier(p);
+        ecrire(store, p, 'Aucune opération ne reprend d’occurrence de ce flux.');
+        return { flowId, targets: c.ids, outcomes: plan.map(({ occurrence, ...o }) => ({ ...o, ...(occurrence ? { occurrence: { ...occurrence, entry: occurrence.entry ? operationRendue(occurrence.entry) : undefined } } : {}) })), refusals: refusRendus(p) };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
+    nom: 'apparier',
+    rend: 'le geste « Apparier » d’une paire de virement interne proposée (#488) : les deux côtés se lient et se verrouillent. Les paires proposées se lisent par la commande operation.',
+    arguments: [FICHIER_ECRIT, { forme: '--debit <id>', dit: 'le côté qui sort' }, { forme: '--credit <id>', dit: 'le côté qui entre' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, acceptInternalTransfer, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--debit', e.debit, '--credit', e.credit]; } },
+    lancer: geste(['--debit', '--credit'], ({ store, ledger, lu }) => {
+      const debitId = operationVivante(ledger, requis(lu, '--debit', 'le côté qui sort')).id;
+      const creditId = operationVivante(ledger, requis(lu, '--credit', 'le côté qui entre')).id;
+      ecrire(store, acceptInternalTransfer(ledger, { debitId, creditId }), 'Cette paire de virement interne n’est pas proposée.');
+      return { debitId, creditId };
+    }),
+  },
+  {
+    nom: 'designer-virement',
+    rend: 'le geste qui désigne une opération comme virement vers un compte (#488) : elle se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.',
+    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--compte <id>', dit: 'le compte vers lequel elle vire' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, designateTransfer, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--operation', e.entree, '--compte', e.autreCompte]; } },
+    lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const accountId = requis(lu, '--compte', 'le compte vers lequel elle vire');
+      if (!alive(ledger.accounts).some((a) => a.id === accountId)) throw new Arret(1, `Aucun compte vivant n’a l’identifiant ${accountId}. Rien n’a été écrit.`);
+      const p = designateTransfer(ledger, op.id, accountId);
+      ecrire(store, p, 'Une opération ne vire pas vers son propre compte.');
+      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
+    }),
+  },
+  {
+    nom: 'action-groupee',
+    rend:
+      'le geste « Appliquer » des actions groupées (D26, D36) aux opérations désignées, ou à tout ce que la recherche retient : catégorie, tirelire, ponctuelle ou non, et l’état. « preview » : l’aperçu de l’écran, chaque opération qui change, son libellé, son état avant et après ; « count » : le nombre d’opérations visées.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATIONS, ...RECHERCHE, ...ACTIONS, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, listedOperations, bulkPreview, applyBulkAction, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operations', (await fichierEssai(dossier)).entree, '--etat', 'unlock'] },
+    lancer: geste(
+      ['--operations', ...OPTIONS_RECHERCHE, ...OPTIONS_ACTIONS],
+      ({ store, ledger, lu, today }) => {
+        const c = cibles(ledger, lu, today);
+        const action = actionDemandee(lu);
+        // L'écriture d'abord : l'aperçu refait le même calcul, avec d'autres identifiants neufs, qui ne s'écrivent pas.
+        ecrire(store, applyBulkAction(ledger, c.ids, action), 'Aucune opération n’est visée.');
+        const preview = bulkPreview(ledger, c.ids, action);
+        return { targets: c.ids, count: c.ids.length, action, preview };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
+    nom: 'automatisme',
+    rend:
+      'le geste « Enregistrer comme automatisme » (D23, D39) : la recherche et les actions deviennent un automatisme, au premier rang, avec son nom s’il est donné, qui s’applique aussitôt, et aux opérations qui viendront. « automation » : l’automatisme ; « touched » : le nombre d’opérations qu’il reprend, celui que l’écran affiche ; « preview » : chaque opération qui change, son état avant et après. Sans critère de recherche : refusé avec le message de l’écran. Il ne porte jamais de reprise (D24).',
+    arguments: [FICHIER_ECRIT, ...CRITERES, ...ACTIONS, { forme: '--nom <nom>', dit: 'le nom de l’automatisme' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, searchSelection, automationFromSearch, previewAutomations, applyAutomations, topRank, writeEcriture],
+    ecrit: { essai: async (dossier) => (await fichierEssai(dossier), ['--libelle', 'Essai']) },
+    lancer: geste(
+      [...OPTIONS_CRITERES, ...OPTIONS_ACTIONS, '--nom'],
+      ({ store, ledger, lu }) => {
+        const r = automationFromSearch(ledger, searchSelection(champsRecherche(lu)), actionDemandee(lu), lu.options.get('--nom'));
+        if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+        ecrire(store, r.ecriture, 'L’automatisme ne change rien.');
+        return {
+          automation: r.automation,
+          touched: r.touched,
+          preview: r.changes.map((d) => ({ operationId: d.operation.id, label: d.operation.label, before: d.before.state, after: d.after.state })),
+        };
+      },
+      ['--regex'],
+    ),
+  },
+  {
+    nom: 'faire-flux',
+    rend:
+      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      OPERATIONS,
+      { forme: '--nom <nom>', dit: 'le nom du flux' },
+      { forme: '--montant <centimes>', dit: 'le montant, en positif ; pour l’ordre d’un virement, celui de l’ordre' },
+      { forme: '--variable oui|non', dit: 'montant variable' },
+      { forme: '--tolerance <pourcentage>|aucune', dit: 'la tolérance du montant, en pourcentage' },
+      { forme: '--motif <motif>', dit: 'le motif de libellé, une expression régulière' },
+      { forme: '--fenetre <jours>', dit: 'la fenêtre, en jours' },
+      { forme: '--rythme <n>:day|week|month|year|aucun', dit: 'le rythme : tous les n jours, semaines, mois ou ans' },
+      { forme: '--parts <json>', dit: 'les parts de la ventilation, en positif : un tableau JSON, chacune avec « kind » (fixed et « amount » en centimes, percent et « pct », ou variable), « tirelireId » ou « categoryId »' },
+      { forme: '--reprendre <id,id>', dit: 'les occurrences passées à reprendre ; sans lui, les opérations désignées seules' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--date', e.date, '--operations', e.importee, '--rythme', '1:month']; } },
+    lancer: geste(['--operations', '--nom', '--montant', '--variable', '--tolerance', '--motif', '--fenetre', '--rythme', '--parts', '--reprendre'], ({ store, ledger, lu, today }) => {
+      const ids = listeIds(lu, '--operations') ?? (() => { throw new MalAppelee('Désignez les opérations dont faire le flux : --operations.'); })();
+      for (const id of ids) operationVivante(ledger, id);
+      const names = nomsDuFichier(ledger);
+      const base = flowFromOperations(ledger, ids, today, FLOW_PREVIEW_ID);
+      if (!base) {
+        const r = flowForTargets(ledger, ids, today, FLOW_PREVIEW_ID).refusal;
+        throw new Arret(1, `Ces opérations ne donnent aucun flux prévu${r ? ` : ${flowTargetsRefusalMessage(r)}` : '.'} Rien n’a été écrit.`);
+      }
+      const alerts = readAlerts(ledger, { today }, PROCESS_ALERT_CODES);
+      const ordre = ids.length === 1 && alerts.some((a) => a.code === 'transferToOrder' && a.operationId === ids[0]);
+      const fields = flowPanelDefaults(base.flow);
+      if (lu.options.has('--nom')) fields.name = lu.options.get('--nom')!;
+      const montant = centimes(lu, '--montant');
+      if (montant !== undefined) fields.amount = montant;
+      const variable = ouiNon(lu, '--variable');
+      if (variable !== undefined) fields.variable = variable;
+      const tol = lu.options.get('--tolerance');
+      if (tol !== undefined) fields.tolerance = tol === 'aucune' ? 'none' : /^\d+([.,]\d+)?$/.test(tol) && Number(tol.replace(',', '.')) > 0 ? { pct: Number(tol.replace(',', '.')) } : {};
+      if (lu.options.has('--motif')) fields.labelPattern = lu.options.get('--motif')!;
+      const fen = lu.options.get('--fenetre');
+      if (fen !== undefined) {
+        if (/^\d+$/.test(fen)) fields.windowDays = Number(fen);
+        else delete fields.windowDays;
+      }
+      const rythme = lu.options.get('--rythme');
+      if (rythme !== undefined) {
+        const m = /^(\d+):(day|week|month|year)$/.exec(rythme);
+        if (rythme === 'aucun') fields.rhythm = null;
+        else if (m) fields.rhythm = { interval: Number(m[1]), unit: m[2] as PeriodUnit };
+        else throw new MalAppelee(`--rythme attend n:day, n:week, n:month, n:year ou aucun : « ${rythme} » n’en est pas un.`);
+      }
+      const parts = partsOrdre(lu, '--parts');
+      let correction: { amount: number; allocation: AllocationLine[] } | undefined;
+      if (parts) fields.parts = parts;
+      if (ordre && !base.gap && (parts || montant !== undefined)) {
+        const lue = readOrderAllocation(base.flow.amount, base.flow.action?.allocation, names);
+        const c = checkOrderCorrection(montant ?? Math.abs(base.flow.amount), parts ?? lue.lines.map((l) => ({ kind: l.share.kind, ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}), ...(l.categoryId ? { categoryId: l.categoryId } : {}), ...(l.share.kind === 'fixed' ? { amount: l.share.amount } : l.share.kind === 'percent' ? { pct: l.share.pct } : {}) })), names);
+        if (!c.ok) throw new Arret(1, `${c.message} Rien n’a été écrit.`);
+        correction = { amount: c.amount, allocation: c.allocation };
+      }
+      const lecture = readFlowPanel(ledger, ids, today, names, { fields, order: ordre, ...(correction ? { correction } : {}) });
+      if (!lecture.ok) throw new Arret(1, `${lecture.message || 'Ces opérations ne donnent aucun flux prévu.'} Rien n’a été écrit.`);
+      const demandees = listeIds(lu, '--reprendre') ?? ids;
+      const occ = flowPanelOccurrences(ledger, lecture.flow, ids, demandees);
+      const horsListe = demandees.filter((id) => !occ.occurrences.some((o) => o.operation.id === id));
+      if (lu.options.has('--reprendre') && horsListe.length) throw new Arret(1, `${horsListe.join(', ')} : pas une occurrence passée de ce flux. Rien n’a été écrit.`);
+      const r = recordFlowPanel(ledger, lecture.flow, occ.checked.map((o) => o.operation.id));
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.ecriture, 'Le flux ne s’enregistre pas.');
+      const lue = readOrderAllocation(r.flow.amount, r.flow.action?.allocation, names);
+      return {
+        order: ordre && !base.gap,
+        flow: r.flow,
+        occurrences: occ.occurrences.map((o) => ({ ...operationRendue(o.operation), ...(o.expectedDate ? { expectedDate: o.expectedDate, days: o.days } : {}), gap: o.gap, designated: o.designated })),
+        checkedIds: occ.checked.map((o) => o.operation.id),
+        start: r.flow.periodicity.anchorDate,
+        uncheckedBefore: occ.uncheckedBefore,
+        keepOwnAllocation: occ.keepOwnAllocation,
+        allocation: { lines: lue.lines, unallocated: lue.unallocated },
+        // Les parts données, lues telles qu'elles sont, comme le panneau les dit pendant qu'on les remplit (#408).
+        ...(parts ? { partsAsTyped: readOrderAllocation(montant ?? Math.abs(base.flow.amount), typedOrderAllocation(parts), names) } : {}),
+      };
+    }),
+  },
+  {
+    nom: 'saisir',
+    rend:
+      'le geste « Enregistrer » de l’écran Saisie : une saisie neuve, ou modifiée avec --saisie (les champs non donnés restent ceux de la saisie). Elle naît verrouillée (D22), de signe selon sa nature, avec une seule part, variable ; modifiée, sa seule part garde son identifiant et ce qu’elle porte, et une saisie divisée garde ses parts (#297). Un compte manquant, un libellé vide, un montant absent ou non positif, une contrepartie manquante : le message de l’écran ; un compte clos, que l’écran n’offre pas à une saisie neuve (D56), est refusé en le disant. « operation » : la saisie ; « proposedTirelire » : la tirelire que propose la catégorie, si la demande n’en donne pas — elle ne s’écrit pas d’office.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--saisie <id>', dit: 'la saisie à modifier ; sans lui, une saisie neuve' },
+      { forme: '--compte <id>', dit: 'le compte' },
+      { forme: '--le AAAA-MM-JJ', dit: 'la date de l’opération ; sans elle, la date de lecture' },
+      { forme: '--libelle <libellé>', dit: 'le libellé' },
+      { forme: '--nature expense|income|transfer', dit: 'dépense, revenu, ou virement interne ; expense par défaut' },
+      { forme: '--montant <centimes>', dit: 'le montant, en positif' },
+      { forme: '--contrepartie <id>', dit: 'pour un virement interne : le compte de contrepartie' },
+      { forme: '--categorie <id>', dit: 'la catégorie' },
+      { forme: '--nouvelle-categorie <nom>', dit: 'une catégorie nouvelle, retrouvée par son nom si elle existe' },
+      { forme: '--tirelire <id>', dit: 'la tirelire' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, entryPart, saveEntry, categoryTirelire, findCategoryByName, activeAt, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--compte', e.compte, '--le', '2026-01-20', '--libelle', 'Essai saisi', '--montant', '500']; } },
+    lancer: geste(['--saisie', '--compte', '--le', '--libelle', '--nature', '--montant', '--contrepartie', '--categorie', '--nouvelle-categorie', '--tirelire'], ({ store, ledger, lu, today }) => {
+      const editingId = lu.options.get('--saisie');
+      const avant = editingId !== undefined ? operationVivante(ledger, editingId) : undefined;
+      if (avant && avant.origin !== 'manual') throw new Arret(1, `${editingId} n’est pas une saisie : une opération importée se ventile par la commande ventiler. Rien n’a été écrit.`);
+      const part = entryPart(ledger, avant?.id);
+      const brut = lu.options.get('--montant');
+      const nature = parmi(lu, '--nature', ['expense', 'income', 'transfer'] as const) ?? (avant ? (avant.transferAccountId ? 'transfer' : avant.amount < 0 ? 'expense' : 'income') : 'expense');
+      const categoryId = lu.options.get('--categorie') ?? part?.categoryId ?? '';
+      const tirelireId = lu.options.get('--tirelire') ?? part?.tirelireId ?? '';
+      const r = saveEntry(
+        ledger,
+        {
+          accountId: lu.options.get('--compte') ?? avant?.accountId ?? '',
+          date: lireDate(lu, '--le', avant?.date ?? today),
+          label: lu.options.get('--libelle') ?? avant?.label ?? '',
+          nature,
+          ...(brut !== undefined ? (/^\d+$/.test(brut) ? { amount: Number(brut) } : {}) : avant ? { amount: Math.abs(avant.amount) } : {}),
+          categoryId,
+          newCategory: lu.options.get('--nouvelle-categorie') ?? '',
+          tirelireId,
+          transferAccountId: lu.options.get('--contrepartie') ?? avant?.transferAccountId ?? '',
+        },
+        avant?.id,
+        today,
+      );
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.ecriture, 'La saisie ne change rien.');
+      const propose = tirelireId ? undefined : categoryTirelire(ledger, categoryId);
+      return { operation: r.operation, ...(propose ? { proposedTirelire: { categoryId, tirelireId: propose } } : {}) };
+    }),
   },
   {
     nom: 'appareil',
