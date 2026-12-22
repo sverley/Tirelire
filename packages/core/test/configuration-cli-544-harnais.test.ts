@@ -494,6 +494,10 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
       const t = c.ledger.tirelires.find((x) => x.id === 'f-courses')!;
       c.d.upsert('tirelires', ok(saveTirelirePanel(c.ledger, DATE, t, { ...tirelirePanelFields(t), placement: [{ accountId: 'f-courant', share: { kind: 'percent', pct: 50 } }, { accountId: MAIN_ACCOUNT_ID, share: { kind: 'variable' } }], rollover: 'capped', rolloverMonths: 2 })));
     });
+    await memesLignes(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--solde-initial', JSON.stringify([{ accountId: 'f-courant', amount: 2500 }, { accountId: MAIN_ACCOUNT_ID, amount: 0 }])], (c) => {
+      const t = c.ledger.tirelires.find((x) => x.id === 'f-courses')!;
+      c.d.upsert('tirelires', ok(saveTirelirePanel(c.ledger, DATE, t, { ...tirelirePanelFields(t), openingBalances: [{ accountId: 'f-courant', amount: 2500 }, { accountId: MAIN_ACCOUNT_ID, amount: 0 }] })));
+    });
     await memesLignes(FABRIQUE, ['panneau-besoin', '--besoin', 'Marché', '--priorite', '5', '--fin', '2027-08-31'], (c) => {
       const n = c.ledger.needs.find((x) => x.id === 'f-courses-2')!;
       c.d.upsert('needs', ok(saveNeedPanel(n, { ...needPanelFields(n, DATE), priority: 5, activeTo: '2027-08-31' })));
@@ -505,6 +509,8 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
     await refuse(FABRIQUE, ['panneau-compte', '--compte', 'f-courant', '--ouvert-le', '2027-01-01', '--clos-le', '2026-12-31'], 'La clôture est avant l’ouverture.');
     await refuse(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--placement', JSON.stringify([{ accountId: 'f-courant', kind: 'variable' }, { accountId: MAIN_ACCOUNT_ID, kind: 'variable' }])], 'Une seule ligne « le reste »');
     await refuse(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--placement', JSON.stringify([{ kind: 'variable' }])], 'Chaque ligne de placement vise un compte.');
+    await refuse(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--solde-initial', JSON.stringify([{ accountId: 'f-courant', amount: 1 }, { accountId: 'f-courant', amount: 2 }])], 'Deux lignes du solde initial visent le même compte');
+    await refuse(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--solde-initial', JSON.stringify([{ accountId: 'f-clos', amount: 700 }])], 'est clos');
     await refuse(FABRIQUE, ['panneau-besoin', '--besoin', 'Marché', '--debut', '2027-02-01', '--fin', '2027-01-01'], 'La fin de validité est avant le début.');
     await refuse(FABRIQUE, ['panneau-categorie', '--categorie', 'Maison', '--parente', 'Jardin'], 'Cette parente n’est pas possible');
     await refuse(FABRIQUE, ['panneau-flux', '--flux', 'Paie', '--montant', '1'], 'le panneau d’un revenu ou d’une charge fixe');
