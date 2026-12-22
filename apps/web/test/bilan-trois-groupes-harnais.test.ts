@@ -230,13 +230,16 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
 });
 
 describe('[niveau 2] #473 · points 5 et 6 — ce qui sort du Bilan, ce qui quitte le Plan', () => {
-  it('« Automatismes » reste sous les groupes, quel que soit le groupe affiché, tant que #472 n’est pas fusionnée', async () => {
+  it('« Automatismes » n’est dans aucun groupe : le Bilan le montre sous tous (avant #472) ou sous aucun (après) ; le budget période par période n’y est plus', async () => {
     await ouvrirLExemple();
+    const avec: boolean[] = [];
     for (const g of ['Où j’en suis', 'À ajuster', 'Ce qui a été dépensé']) {
       await allerAuBilan(g);
-      expect(titres(), g).toContain('Automatismes');
+      expect(t(choisi()), g).toMatch(new RegExp(`^${g}`));
+      avec.push(titres().includes('Automatismes'));
       expect(titres(), g).not.toContain('Le budget, période par période');
     }
+    expect(new Set(avec).size, 'un groupe seulement montre « Automatismes »').toBe(1);
   });
 
   it('le Plan ne montre plus aucun solde, quelle que soit la période regardée ; il garde ses ordres et porte le budget période par période au bas', async () => {
