@@ -1098,3 +1098,16 @@ Puis, sur la version en cours, où les dépenses irrégulières entrent dès lor
 Ce qui en est tiré : le catalogue des versions, de `v0.4` à `v0.9` ; D87 amendée ; la matrice des cibles
 (U4). L'ordre des versions `v0.5` à `v0.9` est une proposition que le porteur n'a pas contestée, hors de
 la place de la reconstruction.
+
+## 22 décembre 2026 · un défaut connu se corrige dans la prochaine version
+
+Dans #662, sur les défauts repérés avant qu'une version ne sorte :
+
+> Si tu identifies un disfonctionnement à venir, il faut intégrer le ticket qui le corrige des maintenant dans le jalon a venir
+
+Puis, sur les revenus irréguliers (location saisonnière, crédit d'impôts) que la `v0.4` aurait dits « non reçus » :
+
+> Je parlais notamment de ce défaut
+
+Ce qui en est tiré : D87 amendée ; la `v0.4` porte aussi des revenus irréguliers, que la `v0.5` ne porte
+plus (`docs/versions.md`).
