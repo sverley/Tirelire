@@ -1,5 +1,6 @@
+// Harnais d'audit de #563 — point 10, dans le navigateur.
 /**
- * Test du codeur de #563, niveau 4 — point 10 du « Fait quand » : sur un téléphone, à 320 et 375 px, sur
+ * Le test du codeur, retenu au niveau 1 (C9). Point 10 du « Fait quand » : sur un téléphone, à 320 et 375 px, sur
  * plus de treize périodes d'opérations inventées, « Tout l'historique », détail par période et une
  * catégorie dépliés : rien ne défile en largeur, aucun libellé ne recouvre son montant (D54), les cibles
  * du groupe font 44 px (D55). Ce qui se mesure n'existe que dans un navigateur.
@@ -31,7 +32,7 @@ async function fichier(): Promise<Uint8Array> {
     add(`courses${i}`, d, -87654321);
     l.subOperations.push({ id: `p${i}`, operationId: `courses${i}`, categoryId: 'cat-alim', tirelireId: 'env-alim', share: { kind: 'fixed', amount: -87654321 } });
   }
-  const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'codeur-563' });
+  const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'audit-563' });
   for (const cle of LEDGER_KEYS) for (const r of l[cle]) store.upsert(cle, r as never);
   const octets = store.export();
   store.close();
@@ -61,7 +62,7 @@ async function ouvrir(site: Site, largeur: number): Promise<Page> {
   }
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #563 · la synthèse du Bilan sur un téléphone', () => {
+describe.skipIf(!navigateur)('[niveau 1] #563 · la synthèse du Bilan sur un téléphone', () => {
   let site: Site;
   beforeAll(async () => {
     site = await ouvrirLeSite();
@@ -70,7 +71,7 @@ describe.skipIf(!navigateur)('[niveau 4] #563 · la synthèse du Bilan sur un t�
     await site?.fermer();
   });
 
-  it.each([320, 375])('[niveau 4] à %i px : ni défilement, ni recouvrement, ni cible sous 44 px', async (largeur) => {
+  it.each([320, 375])('[niveau 1] à %i px : ni défilement, ni recouvrement, ni cible sous 44 px', async (largeur) => {
     const page = await ouvrir(site, largeur);
     expect(await cliquer(page, 'Tout l’historique')).toBe(true);
     expect(await cliquer(page, 'Détail par période')).toBe(true);
