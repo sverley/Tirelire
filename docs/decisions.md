@@ -98,6 +98,12 @@ une seconde identité ferait deux opérations de la même, et l'identité d'une 
 calcule de la même façon quelle que soit sa source ; le détecteur reste nécessaire, les libellés et
 les dates changeant d'un export à l'autre.
 
+Amendé le 22 décembre 2026 (#622) : le détecteur de doublons probables ne propose pas, pour une
+ligne, une opération que la date ou le numéro de carte écrits dans les libellés distinguent d'elle
+(chacune en porte, aucun ne leur est commun), ni une opération qui a sa propre ligne, de même
+identité, dans le relevé importé : un relevé n'écrit pas deux fois le même paiement. La clé, elle,
+ne change pas.
+
 Amendé le 22 décembre 2026 (#557) : une part qu'établit l'application à la place de l'utilisateur —
 la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme — a une
 identité calculée depuis l'opération qu'elle ventile et sa place dans la ventilation établie : deux
@@ -182,6 +188,10 @@ du porteur du 20 décembre 2026 (#539) : « le doute sur un rapprochement ne doi
 action de l'utilisateur. En attendant un choix pour la levée de doute, le moteur garde l'opération la plus
 probable dans ses calculs. L'interface (web, llm, cli) [fait] remonter les doutes avec les options
 possibles. » Les retours suivants de même contrepartie se proposent de même, chacun à confirmer.
+
+Amendé le 22 décembre 2026 (#637) : plusieurs propositions vers un même compte peuvent se confirmer par
+une seule action groupée (D26), chacune nommée à l'aperçu et retirable avant le geste ; elle vaut la
+confirmation de chacune.
 
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.

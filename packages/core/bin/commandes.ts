@@ -146,6 +146,8 @@ import {
   checkOrderCorrection,
   countedLines,
   designateTransfer,
+  bulkTransferAccounts,
+  bulkTransferPlan,
   divisionLevel,
   doublesRapprochements,
   draftAmounts,
@@ -2782,6 +2784,42 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'confirmer-virements',
+    rend:
+      'le geste « Appliquer » des actions groupées avec un compte choisi dans « Confirmer les virements avec un compte » (#637) : les opérations désignées, ou que la recherche retient, qui se voient proposer ce compte sont désignées virement avec lui, de la plus ancienne à la plus récente, se verrouillent, et s’apparient à l’autre côté s’il est le seul candidat. Retirer une opération, c’est ne pas la désigner. « lines » : l’aperçu de l’écran, chaque opération concernée, son libellé, sa date, son compte, son montant, le sens, l’opération avec laquelle elle s’apparie et les autres comptes proposés ; « notConcerned » : chaque cible que le compte ne concerne pas, qui ne change pas. Ici, --compte est le compte avec lequel confirmer ; le critère « Compte » de la recherche se donne par --sur-compte.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      OPERATIONS,
+      ...RECHERCHE.filter((a) => !a.forme.startsWith('--compte ')),
+      { forme: '--sur-compte <id>', dit: 'le critère « Compte » de la recherche : le compte des opérations' },
+      { forme: '--compte <id>', dit: 'un compte que la proposition offre à l’une des cibles au moins, avec lequel confirmer' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, bulkTransferAccounts, bulkTransferPlan, writeEcriture],
+    ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operations', d.operation, '--compte', d.compte]; } },
+    lancer: geste(
+      ['--operations', ...OPTIONS_RECHERCHE, '--sur-compte'],
+      ({ store, ledger, lu, today }) => {
+        const accountId = requis(lu, '--compte', 'un compte que la proposition offre');
+        // La recherche lit son critère « Compte » sous --sur-compte : --compte dit ici avec quel compte confirmer.
+        const options = new Map(lu.options);
+        options.delete('--compte');
+        const surCompte = options.get('--sur-compte');
+        options.delete('--sur-compte');
+        if (surCompte !== undefined) options.set('--compte', surCompte);
+        const c = cibles(ledger, { ...lu, options }, today);
+        if (!bulkTransferAccounts(ledger, c.ids).some((a) => a.accountId === accountId))
+          throw new Arret(1, 'Ce compte n’est proposé à aucune de ces opérations. Rien n’a été écrit.');
+        const plan = bulkTransferPlan(ledger, c.ids, accountId);
+        ecrire(store, plan.patch, 'Aucun virement à confirmer.');
+        return { accountId, targets: c.ids, count: plan.lines.length, lines: plan.lines, notConcerned: plan.notConcerned };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
     nom: 'action-groupee',
     rend:
       'le geste « Appliquer » des actions groupées (D26, D36) aux opérations désignées, ou à tout ce que la recherche retient : catégorie, tirelire, ponctuelle ou non, et l’état. « preview » : l’aperçu de l’écran, chaque opération qui change, son libellé, son état avant et après ; « count » : le nombre d’opérations visées.',
@@ -2976,7 +3014,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'importer',
     rend:
-      'le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, hors du clone du dépôt, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), l’import de chaque doublon probable (d’office sous 50 % de ressemblance). Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il s’importera (« import ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.',
+      'le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, hors du clone du dépôt, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), l’import de chaque doublon probable (d’office sous 50 % de ressemblance). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus, au libellé proche, que rien dans les relevés ne distingue : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : retenu, il s’importe comme un nouveau paiement, sinon il ne s’importe pas. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il s’importera (« import ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.',
     arguments: [
       FICHIER_ECRIT,
       { forme: '--releve <chemin>', dit: 'le relevé à importer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
@@ -2984,7 +3022,7 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, au compte de l’application où ranger ses opérations, ou "" pour l’ignorer' },
       { forme: '--compte-cible <id>', dit: 'pour un relevé sans colonne compte : le compte cible' },
       { forme: '--memoriser <json>', dit: 'en objet JSON, de chaque valeur ou numéro à true ou false : mémoriser ce numéro sur le compte choisi (D18) ; sans lui, comme l’écran le coche' },
-      { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : l’importer ou non ; sans lui, comme l’écran le coche' },
+      { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : l’importer ou non, comme sa case à l’écran ; sans lui, comme l’écran le coche' },
       VALIDER,
     ],
     sorties: {
@@ -4800,7 +4838,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.prepareImport, coeur.hasBudget, coeur.readBudgetPeriod, coeur.shortfallsWithin,
       coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences,
       coeur.flowOccurrencesThatCount, coeur.flowVentilation, coeur.freeOccurrence, coeur.labelCutScore,
-      coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.matchTirelireTransfers,
+      coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.matchTirelireTransfers, coeur.recognizedDestinations,
       coeur.missingFlows, coeur.occurrenceIndex, coeur.occurrenceKey, coeur.pairInternalTransfers,
       coeur.proposeInternalTransfers, coeur.proposeMatches, coeur.readLabelPattern,
       coeur.refusDeRapprochement, coeur.refusPatch, coeur.resumerOf, coeur.resumersOf,

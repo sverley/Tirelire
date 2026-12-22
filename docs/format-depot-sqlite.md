@@ -653,7 +653,7 @@ l'application sur le même compte ; l'importer de nouveau la reconnaît comme d�
 n'exige de l'identifiant d'une opération que d'être un texte non vide et unique. Mais l'application ne
 la reconnaît pas comme déjà présente quand elle importe le même relevé : elle compte la ligne comme
 nouvelle, ou la propose comme doublon probable (même compte, même montant, à trois jours près,
-libellé proche, D09) pour que l'utilisateur tranche. Deux instances qui importent ce relevé n'écrivent
+libellé proche, sauf ce que les relevés distinguent, D09) pour que l'utilisateur tranche. Deux instances qui importent ce relevé n'écrivent
 pas la même ligne que celle du fichier.
 
 ## L'identité d'une part établie

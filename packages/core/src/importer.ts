@@ -4,7 +4,7 @@
  */
 import type { Account, Cents, Id, ISODate, Ledger, Operation } from './model.js';
 import { alive } from './model.js';
-import { normalizeLabel, operationKey } from './ids.js';
+import { CARTE_DANS_LIBELLE, DATE_DANS_LIBELLE, NUMERO_CARTE_SEUL, normalizeLabel, operationKey } from './ids.js';
 import { parseCents } from './money.js';
 import { diffDays, formatDate } from './dates.js';
 
@@ -261,7 +261,10 @@ export interface ImportCandidate {
   operation: Operation;
   /** Déjà en base avec la même clé : ignoré. */
   exact: boolean;
-  /** Opération existante qui ressemble (même compte, même montant, ±3 jours, libellé proche). */
+  /**
+   * Opération existante qui ressemble (même compte, même montant, ±3 jours, libellé proche), et que
+   * rien dans les relevés ne distingue de la ligne (#622).
+   */
   probable?: Operation;
   similarity?: number;
 }
@@ -280,6 +283,66 @@ export function labelSimilarity(a: string, b: string): number {
   let common = 0;
   for (const t of ta) if (tb.has(t)) common++;
   return common / Math.min(ta.size, tb.size);
+}
+
+// Ce que les relevés disent pour distinguer deux achats du même montant (#622).
+
+interface DateEcrite {
+  jour: number;
+  mois: number;
+  annee?: number;
+}
+
+interface Marques {
+  dates: DateEcrite[];
+  cartes: string[];
+}
+
+const JOURS_PAR_MOIS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function marquesDunTexte(texte: string): Marques {
+  const dates: DateEcrite[] = [];
+  const cartes: string[] = [];
+  const carte = (trouve: string) => {
+    cartes.push(trouve.replace(/\D/g, ''));
+    return ' ';
+  };
+  texte
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(DATE_DANS_LIBELLE, (trouve) => {
+      const [j = '', m = '', a = ''] = trouve.split(/[\/.-]/);
+      const jour = Number(j);
+      const mois = Number(m);
+      if (jour >= 1 && jour <= (JOURS_PAR_MOIS[mois - 1] ?? 0)) {
+        const annee = a.length === 2 ? 2000 + Number(a) : a.length === 4 ? Number(a) : undefined;
+        dates.push({ jour, mois, ...(annee !== undefined ? { annee } : {}) });
+      }
+      return ' ';
+    })
+    .replace(CARTE_DANS_LIBELLE, carte)
+    .replace(NUMERO_CARTE_SEUL, carte);
+  return { dates, cartes };
+}
+
+/** Chaque marque se lit dans le libellé ; s'il n'en porte pas, dans le libellé complet. */
+function marques(libelle: string, complet: string | undefined): Marques {
+  const court = marquesDunTexte(libelle);
+  const long = marquesDunTexte(complet ?? '');
+  return { dates: court.dates.length ? court.dates : long.dates, cartes: court.cartes.length ? court.cartes : long.cartes };
+}
+
+/** Chacun en porte et aucune ne leur est commune ; sans marque d'un côté, rien ne s'oppose. */
+function opposees<T>(a: T[], b: T[], memes: (x: T, y: T) => boolean): boolean {
+  return a.length > 0 && b.length > 0 && !a.some((x) => b.some((y) => memes(x, y)));
+}
+
+function seDistinguent(a: Marques, b: Marques): boolean {
+  return (
+    opposees(a.dates, b.dates, (x, y) => x.jour === y.jour && x.mois === y.mois && (x.annee === undefined || y.annee === undefined || x.annee === y.annee)) ||
+    opposees(a.cartes, b.cartes, (x, y) => x.endsWith(y) || y.endsWith(x))
+  );
 }
 
 /** Ce que la préparation lit d'un profil : où se trouve le compte de chaque ligne, et à quel compte il correspond. */
@@ -331,25 +394,35 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
     };
     const exact = byKey.has(id) || seenInFile.has(id);
     seenInFile.add(id);
+    candidates.push({ row, operation, exact });
+  }
+
+  // Les doublons probables se cherchent une fois toutes les lignes connues : une opération déjà là qui
+  // a sa propre ligne dans le relevé, où qu'elle soit, n'est le doublon d'aucune autre (#622) — un
+  // relevé n'écrit pas deux fois le même paiement.
+  for (const c of candidates) {
+    if (c.exact) continue;
+    const { row, operation } = c;
+    const lues = marques(row.label, row.fullLabel);
     let probable: Operation | undefined;
-    let similarity: number | undefined;
-    if (!exact) {
-      let best = 0;
-      for (const o of byAccount.get(accountId) ?? []) {
-        if (o.amount !== row.amount) continue;
-        if (Math.abs(diffDays(o.date, row.date)) > 3) continue;
-        if (o.origin !== 'imported') continue;
-        const sim = labelSimilarity(o.normalizedLabel, normalized);
-        const score = sim + (o.date === row.date ? 0.25 : 0);
-        if (score > best) {
-          best = score;
-          probable = o;
-          similarity = sim;
-        }
+    let similarity = 0;
+    let best = 0;
+    for (const o of byAccount.get(operation.accountId) ?? []) {
+      if (o.amount !== row.amount) continue;
+      if (Math.abs(diffDays(o.date, row.date)) > 3) continue;
+      if (o.origin !== 'imported') continue;
+      if (seenInFile.has(o.id)) continue;
+      if (seDistinguent(marques(o.label, o.details), lues)) continue;
+      const sim = labelSimilarity(o.normalizedLabel, operation.normalizedLabel);
+      const score = sim + (o.date === row.date ? 0.25 : 0);
+      if (score > best) {
+        best = score;
+        probable = o;
+        similarity = sim;
       }
-      if (probable && (similarity ?? 0) < 0.34 && probable.date !== row.date) probable = undefined;
     }
-    candidates.push({ row, operation, exact, ...(probable ? { probable, similarity: similarity ?? 0 } : {}) });
+    if (probable && similarity < 0.34 && probable.date !== row.date) probable = undefined;
+    if (probable) Object.assign(c, { probable, similarity });
   }
   const counts = {
     total: parsed.length,
