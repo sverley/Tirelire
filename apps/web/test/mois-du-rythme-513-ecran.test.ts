@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { addMonths, emptyLedger, euros, normalizeLabel, type Ledger, type Periodicity, type PlannedFlow } from '@tirelire/core';
 import { periodicityLabel } from '../src/lib/format';
 import { consigneDe } from '../src/lib/consigneOrdre';
-import { allerA, app, ecran, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { allerAuBilan, app, ecran, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
 const CC = 'acc-principal';
 const MOIS = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12];
@@ -43,7 +43,7 @@ describe('[niveau 4] #513 · 7. les écrans nomment les mois sautés', () => {
     await ouvrirLApplication();
     await app.replaceWith(l);
     await rendu();
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     await presser(document.querySelector<HTMLButtonElement>('.series-reperees .ouvrir-series')!);
     const serie = tous<HTMLElement>('.series-reperees .serie')[0]!;
     expect(t(serie)).toContain('tous les mois sauf août et septembre');
