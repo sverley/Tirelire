@@ -126,9 +126,9 @@ export class TirelireSection {
     const needs = this.needs;
     return this.tirelires.map((t) => ({ t, besoins: needs.filter((n) => n.tirelireId === t.id && n.kind === kind) })).filter((x) => x.besoins.length > 0);
   }
-  /** Les prélèvements attendus pour les échéances d'une tirelire : ses flux d'échéance (D40). */
   /** Le total de l'année d'une charge à montant variable (#624) ; rien pour un autre besoin. */
   annualTotalOf = (n: Need) => variableChargeTotal(this.#d.ledger, n, this.#d.asOf);
+  /** Les prélèvements attendus pour les échéances d'une tirelire : ses flux d'échéance (D40). */
   prelevementsDe = (t: Tirelire) => this.flows.filter((f) => f.kind === 'dueDate' && flowTirelire(f) === t.id);
 
   // --- Raccourcis de l'exemple (D43, D46) ---

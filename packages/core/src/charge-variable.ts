@@ -49,8 +49,9 @@ export function readAnnualTotal(total: Cents | undefined, months: number): Annua
  * Le flux qui paie chaque échéance d'une tirelire à une date : parmi les besoins et les flux en vigueur
  * — à défaut de flux en vigueur, tous, comme `dueDateFlowForNeed` —, du couple le plus proche au plus
  * éloigné, par la date, puis le rythme, puis le montant, chacun une seule fois. Une tirelire porte
- * plusieurs échéances (D28) : un flux n'en paie qu'une, et une échéance que rien ne paie n'en prend pas
- * une autre.
+ * plusieurs échéances (D28) : un flux n'en paie qu'une, et seulement s'il a une occurrence à quinze
+ * jours au plus de l'échéance. Sans cette borne, une échéance que rien ne paie prendrait le flux resté
+ * ouvert d'une charge close, et ses factures.
  */
 function payingFlows(ledger: Ledger, tirelireId: Id, date: ISODate): Map<Id, PlannedFlow> {
   const needs = alive(ledger.needs).filter((n) => n.kind === 'dueDate' && n.tirelireId === tirelireId && !!n.periodicity && activeAt(n, date));
@@ -58,13 +59,11 @@ function payingFlows(ledger: Ledger, tirelireId: Id, date: ISODate): Map<Id, Pla
   const enVigueur = tous.filter((f) => activeAt(f, date));
   const couples = needs.flatMap((n) => {
     const due = nextOccurrence(n.periodicity!, date);
-    return (enVigueur.length ? enVigueur : tous).map((f) => ({
-      n,
-      f,
-      jours: Math.min(NEAR_DAYS + 1, ...occurrencesBetween(f.periodicity, addDays(due, -NEAR_DAYS), addDays(due, NEAR_DAYS)).map((o) => Math.abs(diffDays(o, due)))),
-      rythme: Math.abs(monthsOf(f.periodicity) - monthsOf(n.periodicity!)),
-      montant: Math.abs(Math.abs(f.amount) - (n.amount ?? 0)),
-    }));
+    return (enVigueur.length ? enVigueur : tous).flatMap((f) => {
+      const ecarts = occurrencesBetween(f.periodicity, addDays(due, -NEAR_DAYS), addDays(due, NEAR_DAYS)).map((o) => Math.abs(diffDays(o, due)));
+      if (!ecarts.length) return [];
+      return [{ n, f, jours: Math.min(...ecarts), rythme: Math.abs(monthsOf(f.periodicity) - monthsOf(n.periodicity!)), montant: Math.abs(Math.abs(f.amount) - (n.amount ?? 0)) }];
+    });
   });
   couples.sort((a, b) => a.jours - b.jours || a.rythme - b.rythme || a.montant - b.montant);
   const out = new Map<Id, PlannedFlow>();
