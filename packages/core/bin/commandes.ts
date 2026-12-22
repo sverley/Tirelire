@@ -4733,7 +4733,8 @@ export const INTERNES: readonly Interne[] = [
       coeur.resolveShares, coeur.variableRest, coeur.entrySuggestions, coeur.orderPartsShown, coeur.lireBase,
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
-      coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise,
+      coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
+      coeur.unknownBalanceAccounts,
     ],
   },
   {
