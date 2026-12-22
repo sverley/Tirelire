@@ -268,6 +268,14 @@ soit close ; elle n'est pas « attendue, non reçue », et ne compte pas au sold
 proposée compte déjà, à sa date. Confirmée, elle est pointée ; quand plus aucune opération ne se propose
 pour elle, elle reprend l'état qu'elle aurait sans proposition.
 
+Amendé le 22 décembre 2026 (#600) : sur un compte suivi, une occurrence sans opération qui la reprend, ni
+proposition que les calculs retiennent, n'est « attendue, non reçue » que si sa fenêtre se ferme avant la
+date de la dernière opération importée de son compte, ou avant la date de lecture si elle est antérieure.
+Sinon elle est « attendue », même fenêtre close, et compte au solde prévu, à sa date. Un relevé ne prouve
+une absence que sur les jours qu'il couvre (principe 1.3). Un compte peu actif, dont le relevé peut aller
+plus loin que sa dernière opération, garde donc ses occurrences « attendues » jusqu'à l'opération suivante :
+l'application n'enregistre pas l'étendue d'un relevé ; « Masquer » ou « Corriger » lève le doute (D88).
+
 Ce qu'écarte l'hypothèse d'avant : un ordre que la banque exécute à un autre montant que celui enregistré,
 une allocation que le budget arrondit, une prime sur un salaire : rien ne se reconnaissait, et le flux se
 disait non reçu chaque mois. Et une opération proposée laissait pourtant son occurrence « attendue, non
@@ -1090,7 +1098,8 @@ l'écart depuis la position réelle du jour pendant que le bloc « Tirelires » 
 période, et les deux se contrediraient dès la période suivante (sur l'exemple : 700 € demandés contre
 1 400 € virés en octobre). Aucun virement n'est tenu pour exécuté sans le dire : un virement permanent
 enregistré compte à sa date parce que son flux le prévoit, se montre comme une opération prévue, et,
-sur un compte suivi, cesse de compter s'il n'arrive pas dans sa fenêtre (D12, D88).
+sur un compte suivi, cesse de compter s'il n'arrive pas dans sa fenêtre, une fois que le relevé importé
+va au-delà (D12, D88).
 
 La question « ce virement a-t-il eu lieu ? » se lit sur les opérations : une opération prévue est
 rapprochée par l'opération bancaire qui la réalise, attendue dans sa fenêtre, ou attendue non reçue
@@ -1693,8 +1702,8 @@ solde réel à la date de lecture, plus les opérations saisies à une date futu
 prévues qui comptent jusqu'à cette date ; les dotations d'une tirelire (D29) y comptent comme des
 opérations prévues sur elle. Sur un compte suivi (il porte des opérations importées), une opération
 prévue dont la fenêtre (D12) est passée sans être rapprochée cesse de compter, et se signale «
-attendue, non reçue ». Sur un compte sans suivi (U1), rien ne se confronte : ses opérations prévues
-comptent à leur date. Un **manque** est un solde prévu négatif à une date : la dépense trop proche
+attendue, non reçue », une fois que le relevé importé du compte va au-delà de cette fenêtre (D12).
+Sur un compte sans suivi (U1), rien ne se confronte : ses opérations prévues comptent à leur date. Un **manque** est un solde prévu négatif à une date : la dépense trop proche
 du principe 1.4 comme l'opération attendue qui n'arrive pas se lisent par ce même calcul. Le suivi
 montre, pour une période à venir, le solde prévu des comptes et des tirelires, avec les opérations
 prévues qui le font (D52, D96).
