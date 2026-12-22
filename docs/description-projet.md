@@ -1054,3 +1054,47 @@ un bouton « Détails » quand l'import a rapproché d'office au moins une opér
 d'abord, nomme pour chacune l'opération (date, libellé, montant), le flux et la date prévue de l'occurrence
 qu'elle rapproche. Elle ne nomme que ce que cet import a rapproché d'office ; défaire un rapprochement
 reste un geste de l'opération (`undoResumption`), hors du rapport.
+
+## 22 décembre 2026 · un matelas pour les charges
+
+Parole du porteur, consignée dans #633 :
+
+> Les charges doivent intégrées un "matelas", meme les mensualisés, car il peut y avoir des aléas. Il faut donc toujours prévoir une enveloppe annuelle avec une marge. La marge peut être mutualisée entre les charges par exemple ou par catégorie. L'idée est de prévoir ce qui est nécessaire pour ne pas être pris au dépourvu tout en évitant de trop immobiliser d'argent dans des tirelires qui ne sont pas de l'épargne
+
+Puis, le même jour :
+
+> Ce principe vaut globalement. Il met en évidence la différence entre une provision et de l'épargne. La notion d'enveloppe n'existe pas, c'est le concept des tirelires, sauf si tu identifies un besoin ou un concept séparé
+
+Ce qui en est tiré : D98, le matelas ; D28, D29 et D96 amendées ; le glossaire (besoin, charge fixe,
+matelas) ; les domaines budget et tirelires, rapprochement et bilan. L'application ne connaît pas encore
+le matelas (dette : #633).
+
+## 22 décembre 2026 · des versions tirées par l'usage
+
+Dans #620, sur ce que chaque jalon contient :
+
+> On peut ajouter des tickets à des jalons existants ou créer des nouveaux jalons s'il y a suffisamment d'écart avec les jalons prévus ou passés, et qu'il y a suffisamment de nouveauté pour en faire un jalon. Si rien ne convient, on les attache à v1.0 en attendant de voir si on crée de nouveaux jalons
+
+Puis, sur ce qui les ordonne :
+
+> Il faut que les jalons soient tirés par cet objectif
+
+L'objectif, dit juste avant : « Il faudrait rapidement que je puisse faire mes comptes depuis, et mettre à jour un nouveau plan avec des dépenses et revenus actuels. »
+
+> L'idée des jalons est de proposer un outils' qui soit fonctionel et auquel on ajoute des fonctionnalités à chaque jalon
+
+À la proposition de reconstruire le plan d'après les comptes dès la version suivante :
+
+> Non, refaire le plan d'après les comptes n'est pas une fonction nécessaire rapidement, c'est du bonus
+
+Sur ce que la version suivante doit savoir tenir :
+
+> La v0.5 doit gérer aussi des charges comme celles de l'électricité qui sont prélevées tous les 2 mois et à montant variable. Ainsi que les revenus variables des loyers immobiliers qui peuvent s'arrêter ou être cumulés à de la location saisonnière alors mis en épargne ou provision être annualisées
+
+Puis, sur la version en cours, où les dépenses irrégulières entrent dès lors :
+
+> V0.4 c'est faire ses comptes en tenant compte des budget et dépenses prévisibles mêmes irrégulières. Merge tout ce qui peut l'être meme sis on est en avance sur le jalon. Fini ce qui doit l'être pour v0.4
+
+Ce qui en est tiré : le catalogue des versions, de `v0.4` à `v0.9` ; D87 amendée ; la matrice des cibles
+(U4). L'ordre des versions `v0.5` à `v0.9` est une proposition que le porteur n'a pas contestée, hors de
+la place de la reconstruction.
