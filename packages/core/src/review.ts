@@ -36,6 +36,8 @@ export interface CategoryReview {
   avg3: Cents;
   avg6: Cents;
   avg12: Cents;
+  /** La moyenne de la durée : la même, sur toutes les périodes lues terminées et complètes ayant des données (#560). */
+  average: Cents;
   min: Cents;
   max: Cents;
   last: Cents;
@@ -88,10 +90,11 @@ function roundToTen(c: Cents): Cents {
  * tombe : à sa propre date (#184), hors virement interne, hors lissage décidé, qui compte comme des
  * dotations (D88, #184), et hors renflouement (D49), qui fausserait les moyennes — un cadeau gonflerait le
  * revenu moyen, un virement interne compterait deux fois ; `reviewReplenishments` le compte ailleurs.
+ * Avec `asOf`, une opération datée d'après la date de lecture ne compte pas (#560).
  */
-export function* reviewedLines(idx: LedgerIndex, periods: Period[]): Generator<{ op: Operation; line: CountedLine; period: number }> {
+export function* reviewedLines(idx: LedgerIndex, periods: Period[], asOf?: ISODate): Generator<{ op: Operation; line: CountedLine; period: number }> {
   for (const op of idx.operationsById.values()) {
-    if (op.transferAccountId || idx.smoothingOperations.has(op.id)) continue;
+    if (op.transferAccountId || idx.smoothingOperations.has(op.id) || (asOf !== undefined && op.date > asOf)) continue;
     for (const line of idx.linesByOperation.get(op.id) ?? []) {
       if (line.replenishment) continue;
       const period = periods.findIndex((p) => line.date >= p.start && line.date <= p.end);
@@ -115,10 +118,10 @@ export interface UnattachedCategory {
  * Les dépenses sans tirelire sur ces périodes, par catégorie de dépense vivante (#623) : les parts que
  * « Ce qui a été dépensé » compte, qui portent la catégorie et aucune tirelire, héritage compris (D88).
  */
-export function unattachedByCategory(ledger: Ledger, idx: LedgerIndex, periods: Period[]): Map<Id, UnattachedCategory> {
+export function unattachedByCategory(ledger: Ledger, idx: LedgerIndex, periods: Period[], asOf?: ISODate): Map<Id, UnattachedCategory> {
   const depenses = new Map(alive(ledger.categories).filter((c) => c.nature === 'expense').map((c) => [c.id, c]));
   const out = new Map<Id, UnattachedCategory>();
-  for (const { line } of reviewedLines(idx, periods)) {
+  for (const { line } of reviewedLines(idx, periods, asOf)) {
     const c = line.categoryId && !line.tirelireId ? depenses.get(line.categoryId) : undefined;
     if (!c) continue;
     const u = out.get(c.id) ?? { categoryId: c.id, name: c.name, count: 0, total: 0 };
@@ -175,10 +178,10 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
   const firstKnown = historyStart(ledger);
   const partial = (p: Period) => firstKnown === undefined || p.start < firstKnown;
   const complete = new Set(completePeriods(ledger, periods, asOf));
-  const ensure = (key: string, init: () => Omit<CategoryReview, 'periods' | 'avg3' | 'avg6' | 'avg12' | 'min' | 'max' | 'last' | 'totalSpent'>) => {
+  const ensure = (key: string, init: () => Omit<CategoryReview, 'periods' | 'avg3' | 'avg6' | 'avg12' | 'average' | 'min' | 'max' | 'last' | 'totalSpent'>) => {
     let r = byKey.get(key);
     if (!r) {
-      r = { ...init(), periods: periods.map((p) => ({ key: p.key, label: p.label, spent: 0, oneOff: 0, count: 0, partial: partial(p) })), avg3: 0, avg6: 0, avg12: 0, min: 0, max: 0, last: 0, totalSpent: 0 };
+      r = { ...init(), periods: periods.map((p) => ({ key: p.key, label: p.label, spent: 0, oneOff: 0, count: 0, partial: partial(p) })), avg3: 0, avg6: 0, avg12: 0, average: 0, min: 0, max: 0, last: 0, totalSpent: 0 };
       byKey.set(key, r);
     }
     return r;
@@ -208,7 +211,7 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     const e = tirelires.find((x) => x.id === tirelireId)!;
     ensure(`env:${e.id}`, () => ({ tirelireId: e.id, name: `Budget « ${e.name} »`, nature: 'expense', target }));
   }
-  for (const { op, line, period } of reviewedLines(idx, periods)) {
+  for (const { op, line, period } of reviewedLines(idx, periods, asOf)) {
     const targets: CategoryReview[] = [];
     if (line.categoryId) {
       const c = categories.find((x) => x.id === line.categoryId);
@@ -236,6 +239,7 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     r.avg3 = average(averaged.slice(-3));
     r.avg6 = average(averaged.slice(-6));
     r.avg12 = average(averaged.slice(-12));
+    r.average = average(averaged);
     r.min = series.length ? Math.min(...series) : 0;
     r.max = series.length ? Math.max(...series) : 0;
     r.last = series[series.length - 1] ?? 0;
@@ -266,20 +270,27 @@ export function unclassifiedSpending(ledger: Ledger, periods: Period[], asOf?: I
   return { count: operations.length, total: operations.reduce((s, x) => s - x.amount, 0) };
 }
 
-/** Les dépenses à classer datées dans ces périodes, une par opération, avec la somme signée de ses parts à classer (`unclassifiedSpending`). */
-export function unclassifiedOperations(idx: LedgerIndex, periods: Period[]): Array<{ op: Operation; amount: Cents }> {
+/**
+ * Les dépenses à classer datées dans ces périodes, une par opération, avec la somme signée de ses parts à
+ * classer (`unclassifiedSpending`). Avec `sign` à 1, les entrées à classer, à la même définition ; avec
+ * `asOf`, seules les opérations datées au plus tard de la date de lecture (#560).
+ */
+export function unclassifiedOperations(idx: LedgerIndex, periods: Period[], sign: 1 | -1 = -1, asOf?: ISODate): Array<{ op: Operation; amount: Cents }> {
   const out: Array<{ op: Operation; amount: Cents }> = [];
   for (const op of idx.operationsById.values()) {
-    if (op.transferAccountId || idx.smoothingOperations.has(op.id)) continue;
-    const parts = (idx.linesByOperation.get(op.id) ?? []).filter((l) => !l.categoryId && !l.tirelireId && l.amount < 0 && periods.some((p) => l.date >= p.start && l.date <= p.end));
+    if (op.transferAccountId || idx.smoothingOperations.has(op.id) || (asOf !== undefined && op.date > asOf)) continue;
+    const parts = (idx.linesByOperation.get(op.id) ?? []).filter((l) => !l.categoryId && !l.tirelireId && l.amount * sign > 0 && periods.some((p) => l.date >= p.start && l.date <= p.end));
     if (parts.length) out.push({ op, amount: parts.reduce((s, l) => s + l.amount, 0) });
   }
   return out;
 }
 
-/** La moyenne que le Bilan retient pour un nombre de périodes (#530) : celle sur 3, 6 ou 12 périodes. */
+/**
+ * La moyenne que le Bilan retient pour les `horizon` périodes lues (#530, #560) : la moyenne de la durée,
+ * que les moyennes sur 3, 6 et 12 périodes égalent jusqu'à ce nombre.
+ */
 export function reviewAverage(r: CategoryReview, horizon: number): Cents {
-  return horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12;
+  return horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : horizon <= 12 ? r.avg12 : r.average;
 }
 
 /** L'écart de la moyenne retenue à la cible ; aucun sans cible. Positif : au-dessus du budget. */
@@ -327,9 +338,9 @@ export function isTirelireLine(r: CategoryReview): boolean {
 }
 
 /** Ce qui dit, pour chaque ligne « Budget », pourquoi elle ne se compare pas (`AttachmentGap`) : la première raison qui s'applique. */
-function attachmentGaps(ledger: Ledger, periods: Period[], toClassify: number): (r: CategoryReview) => AttachmentGap | undefined {
+function attachmentGaps(ledger: Ledger, periods: Period[], toClassify: number, asOf?: ISODate): (r: CategoryReview) => AttachmentGap | undefined {
   const idx = indexLedger(ledger);
-  const sansTirelire = unattachedByCategory(ledger, idx, periods);
+  const sansTirelire = unattachedByCategory(ledger, idx, periods, asOf);
   const reliees = new Map<Id, Id[]>();
   for (const c of alive(ledger.categories)) if (c.tirelireId) reliees.set(c.tirelireId, [...(reliees.get(c.tirelireId) ?? []), c.id]);
   const rattachees = new Set<Id>();
@@ -353,7 +364,7 @@ function attachmentGaps(ledger: Ledger, periods: Period[], toClassify: number): 
  */
 export function readBudgetComparison(ledger: Ledger, periods: Period[], horizon: number, asOf?: ISODate): BudgetComparison {
   const classer = unclassifiedSpending(ledger, periods, asOf);
-  const pourquoi = attachmentGaps(ledger, periods, classer.count);
+  const pourquoi = attachmentGaps(ledger, periods, classer.count, asOf);
   const lines = reviewCategories(ledger, periods, asOf).map((r): BudgetLine => {
     const average = reviewAverage(r, horizon);
     const attachment = pourquoi(r);
