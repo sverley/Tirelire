@@ -110,6 +110,10 @@ import {
   operationsToProcess,
   periodReadingDate,
   principalNetOut,
+  principalNetOutLeftAside,
+  hasKnownBalance,
+  hasOpeningBalance,
+  unknownBalanceProposals,
   readAlerts,
   readPeriods,
   remainingToTransfer,
@@ -276,7 +280,6 @@ import {
   flowPanelFields,
   formatCents,
   lastDayOnOrBefore,
-  mainAccountToFill,
   montantAide,
   montantDeLaTirelire,
   monthsOf,
@@ -1906,17 +1909,19 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'soldes',
     rend:
-      'les soldes à la date de lecture, comme les écrans Comptes et Tirelires les montrent. « accounts » : chaque compte vivant ; pour un compte tiers (« third » vrai), « principalOwes », ce que le compte principal lui doit (négatif : ce qu’il doit au compte principal) ; pour les autres, « balance », le solde reconstruit, et « unallocated », le non affecté. « tirelires » : chaque tirelire vivante, son solde, « balance », et sa position réelle, « position », compte par compte.',
+      'les soldes à la date de lecture, comme les écrans Comptes et Tirelires les montrent. « accounts » : chaque compte vivant ; pour un compte tiers (« third » vrai), « principalOwes », ce que le compte principal lui doit (négatif : ce qu’il doit au compte principal) ; pour les autres, « balance », le solde reconstruit, et « unallocated », le non affecté, tous deux nuls et « unknownBalance » vrai pour un compte au solde inconnu — ni solde initial saisi, ni opération importée (#535). « tirelires » : chaque tirelire vivante, son solde, « balance », et sa position réelle, « position », compte par compte.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, alive, indexLedger, accountBalance, unallocated, settlementBalance, tirelireBalance, tirelireRealPosition],
+    fait: [...OUVERTURE, alive, indexLedger, hasKnownBalance, accountBalance, unallocated, settlementBalance, tirelireBalance, tirelireRealPosition],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const idx = indexLedger(ledger);
       return {
         accounts: alive(ledger.accounts).map((a) =>
           a.tracksSettlement
             ? { accountId: a.id, accountName: a.name, kind: a.kind, third: true, principalOwes: settlementBalance(a, ledger, idx, today) }
-            : { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) },
+            : hasKnownBalance(ledger, a)
+              ? { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }
+              : { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: null, unallocated: null, unknownBalance: true },
         ),
         tirelires: alive(ledger.tirelires).map((e) => ({
           tirelireId: e.id,
@@ -1930,10 +1935,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'plan',
     rend:
-      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir, le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une ; « shortfalls », les échéances en manque que le Plan montre pour la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Cette lecture n’écrit rien.',
+      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir, le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une ; « shortfalls », les échéances en manque que le Plan montre pour la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, remainingToTransfer, gapsBetweenOtherAccounts, readAlerts, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
+    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, gapsBetweenOtherAccounts, readAlerts, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
       const planReadingDate = periodReadingDate(period, today);
@@ -1944,6 +1949,8 @@ export const COMMANDES: readonly Commande[] = [
         planReadingDate,
         plan,
         principalNetOut: principalNetOut(plan),
+        principalNetOutLeftAside: principalNetOutLeftAside(ledger, plan).map((id) => ({ accountId: id, accountName: ledger.accounts.find((a) => a.id === id)?.name ?? id })),
+        enterBalance: unknownBalanceProposals(ledger, plan).map((id) => ({ accountId: id, accountName: ledger.accounts.find((a) => a.id === id)?.name ?? id })),
         remainingToTransfer: plan.transfers.flatMap((t) =>
           t.breakdown.map((b) => {
             const reste = remainingToTransfer(t, b.tirelireId);
@@ -2847,10 +2854,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'comptes',
     rend:
-      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (le compte principal encore à renseigner), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore. « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
+      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (son solde initial encore à renseigner : non saisi, #535), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes, nuls et « unknownBalance » vrai pour un compte au solde inconnu, avec « enterBalance » vrai quand l’écran propose d’en saisir le solde ou d’importer ses opérations (#535, point 3) ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore. « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, AccountsSection, alive, indexLedger, accountBalance, unallocated, settlementBalance, validityState, countStates, stateShown, mainAccountToFill, closedAccountUsers, budgetPeriodContaining, budgetSuggestions, aideCompte, todayISO, shortDate, parseCents, formatCents],
+    fait: [...OUVERTURE, AccountsSection, alive, indexLedger, hasOpeningBalance, hasKnownBalance, computePlan, unknownBalanceProposals, accountBalance, unallocated, settlementBalance, validityState, countStates, stateShown, closedAccountUsers, budgetPeriodContaining, budgetSuggestions, aideCompte, todayISO, shortDate, parseCents, formatCents],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { comptes } = sectionsLues(ledger, today);
@@ -2858,6 +2865,7 @@ export const COMMANDES: readonly Commande[] = [
       const tous = comptes.accounts;
       const montres = comptes.rows(tous.filter((a) => stateShown(vis, validityState(a, today))));
       const aFaire = comptes.principalAFaire;
+      const aProposer = new Set(unknownBalanceProposals(ledger, computePlan(ledger, today)));
       return {
         states: vis,
         counts: countStates(tous, (a) => validityState(a, today)),
@@ -2870,9 +2878,13 @@ export const COMMANDES: readonly Commande[] = [
             accountId: id,
             ...champs,
             main: a.kind === 'principal',
-            toFill: mainAccountToFill(a),
+            toFill: !hasOpeningBalance(a),
             state: validityState(a, today),
-            ...(a.tracksSettlement ? { principalOwes: settlementBalance(a, ledger, idx, today) } : { balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }),
+            ...(a.tracksSettlement
+              ? { principalOwes: settlementBalance(a, ledger, idx, today) }
+              : hasKnownBalance(ledger, a)
+                ? { balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }
+                : { balance: null, unallocated: null, unknownBalance: true, ...(aProposer.has(a.id) ? { enterBalance: true } : {}) }),
             ...(retenu.names.length ? { stillUsedBy: [...retenu.tirelires.map((t) => ({ tirelireId: t.id })), ...retenu.flows.map((f) => ({ flowId: f.id }))] } : {}),
           };
         }),
@@ -3077,13 +3089,13 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'ajouter-compte',
-    rend: 'le formulaire « Ajouter un compte » de l’écran Comptes : un compte, ouvert à la date de lecture ; une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Un nom vide : le message de l’écran.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--nom <nom>', dit: 'le nom du compte' }, { forme: '--genre courant|epargne', dit: 'le genre ; sans lui, celui de la ligne d’aide' }, { forme: '--solde <centimes>', dit: 'le solde actuel ; sans lui, nul' }, VALIDER],
+    rend: 'le formulaire « Ajouter un compte » de l’écran Comptes : un compte, avec son solde initial au début de la période s’il est saisi, sans solde initial sinon (#535) ; une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Un nom vide : le message de l’écran.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--nom <nom>', dit: 'le nom du compte' }, { forme: '--genre courant|epargne', dit: 'le genre ; sans lui, celui de la ligne d’aide' }, { forme: '--solde <centimes>', dit: 'le solde initial, au début de la période ; sans lui, non saisi (#535)' }, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, AccountsSection, recopieCompte, writeEcriture],
     ecrit: { essai: async () => ['--nom', 'Compte d’essai', '--solde', '1000'] },
-    lancer: configuration(['--nom', '--genre', '--solde'], ({ cible, lu, today }) => {
-      const shortcut = ajoute(sectionsDe(cible).comptes.ajouter({ name: lu.options.get('--nom') ?? '', kind: genreDeCompte(lu), balance: montantLu(lu, '--solde') ?? 0 }, today));
+    lancer: configuration(['--nom', '--genre', '--solde'], ({ cible, lu }) => {
+      const shortcut = ajoute(sectionsDe(cible).comptes.ajouter({ name: lu.options.get('--nom') ?? '', kind: genreDeCompte(lu), balance: montantLu(lu, '--solde') }));
       return { shortcut };
     }),
   },
@@ -3411,7 +3423,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, accountPanelDefaults, saveAccountPanel, mainAccountToFill, budgetPeriodContaining, writeEcriture],
+    fait: [verifierFichier, LedgerStore, accountPanelDefaults, saveAccountPanel, budgetPeriodContaining, writeEcriture],
     ecrit: { essai: async (dossier) => ['--compte', (await configurationEssai(dossier)).compte, '--clos-le', '2027-12-31'] },
     lancer: configuration(['--compte', '--solde-le', '--suivi', '--seuil', '--sens', '--ouvert-le', '--clos-le'], ({ cible, lu, today }) => {
       const a = unCompte(cible.ledger, lu);

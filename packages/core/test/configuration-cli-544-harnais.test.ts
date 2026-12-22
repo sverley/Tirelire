@@ -261,7 +261,10 @@ describe('[niveau 1] #544 · 1 et 2. Lire ce que les quatre écrans montrent, et
           for (const a of doc['accounts']) {
             const acc = tous.find((x) => x.id === a.accountId)!;
             if (acc.tracksSettlement) expect(a.principalOwes).toBe(coeur.settlementBalance(acc, ledger, idx, DATE));
-            else {
+            else if (!coeur.hasKnownBalance(ledger, acc)) {
+              // Un solde inconnu (#535) : l'écran ne montre ni solde ni non affecté.
+              expect([a.balance, a.unallocated, a.unknownBalance]).toEqual([null, null, true]);
+            } else {
               expect(a.balance).toBe(accountBalance(acc, ledger, DATE));
               expect(a.unallocated).toBe(unallocated(acc, ledger, idx, DATE));
             }
@@ -402,7 +405,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
   });
 
   it('4. ajouter : compte, revenu, charge qui recopie son aide, échéance, virement, trois genres de tirelire, besoin par la carte et par le panneau, catégorie', async () => {
-    await memesLignes(FABRIQUE, ['ajouter-compte', '--nom', 'Compte neuf', '--genre', 'epargne', '--solde', '1200'], (c) => c.comptes.ajouter({ name: 'Compte neuf', kind: 'epargne', balance: 1200 }, DATE));
+    await memesLignes(FABRIQUE, ['ajouter-compte', '--nom', 'Compte neuf', '--genre', 'epargne', '--solde', '1200'], (c) => c.comptes.ajouter({ name: 'Compte neuf', kind: 'epargne', balance: 1200 }));
     const avance = { categoryId: 'f-paie', dateWindowDays: 4, labelPattern: 'PRIME', variable: true, locks: true } as const;
     await memesLignes(FABRIQUE, ['ajouter-flux', '--genre', 'income', '--nom', 'Prime', '--montant', '30000', '--jour', '20', '--categorie', 'f-paie', '--fenetre', '4', '--motif', 'PRIME', '--variable', 'oui', '--verrouille', 'oui'], (c) =>
       c.flux.ajouter('income', { name: 'Prime', amount: 30000, day: 20 }, { ...c.flux.valeursAvancees('income'), ...avance }),

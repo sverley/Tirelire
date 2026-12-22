@@ -2,7 +2,7 @@
  * La section Comptes (#362, D94) et ce que l'écran Comptes calculait lui-même (#544, D89, principe
  * 13) : la ligne d'un compte et sa correction sur place, le retrait de l'assistant, les raccourcis de
  * l'exemple (D46), le formulaire d'ajout et sa ligne d'aide (#214), le garnissage d'un projet vierge ;
- * et, pour l'écran, ce qui désigne encore un compte clos, le compte principal à renseigner, la ligne
+ * et, pour l'écran, ce qui désigne encore un compte clos, la ligne
  * qu'écrit le panneau des champs avancés (D59) et la suppression. L'assistant, l'écran et la ligne de
  * commande les prennent ici ; seule change la destination des écritures.
  */
@@ -13,6 +13,7 @@ import {
   DEFAULT_MAIN_ACCOUNT,
   MAIN_ACCOUNT_ID,
   alive,
+  hasOpeningBalance,
   openingFollowingPlacement,
   standingOrderTarget,
   validityState,
@@ -51,14 +52,14 @@ export interface AccountsTarget extends SectionTarget {
 /** Les genres offerts à un autre compte que le principal. */
 export const OTHER_ACCOUNT_KINDS: Array<Exclude<AccountKind, 'principal'>> = ['courant', 'epargne'];
 
-/** Le compte principal tel qu'il naît avec la base : sa date d'ouverture dit « à renseigner » (`DEFAULT_MAIN_ACCOUNT`). */
-export const mainAccountToFill = (a: Account): boolean => a.kind === 'principal' && a.openingDate === DEFAULT_MAIN_ACCOUNT.openingDate;
-
-/** Ce que l'ajout d'un compte saisit : le genre, tant qu'on n'y a pas touché, est celui de la ligne d'aide ; un solde vide est nul. */
+/**
+ * Ce que l'ajout d'un compte saisit : le genre, tant qu'on n'y a pas touché, est celui de la ligne
+ * d'aide ; un solde laissé vide (`undefined`) n'est pas saisi (#535), 0 est un solde saisi de 0.
+ */
 export interface AccountEntry {
   name: string;
   kind?: Exclude<AccountKind, 'principal'> | undefined;
-  balance: Cents;
+  balance?: Cents | undefined;
 }
 
 export class AccountsSection {
@@ -105,7 +106,7 @@ export class AccountsSection {
   get principalAFaire(): { name: boolean; balance: boolean } | undefined {
     const p = this.principal;
     if (!p) return undefined;
-    const r = { name: p.name === DEFAULT_MAIN_ACCOUNT.name, balance: p.openingDate === DEFAULT_MAIN_ACCOUNT.openingDate };
+    const r = { name: p.name === DEFAULT_MAIN_ACCOUNT.name, balance: !hasOpeningBalance(p) };
     return r.name || r.balance ? r : undefined;
   }
   /** Le compte principal renseigné de l'exemple, là où il reste à l'être : un nom ou un solde déjà posés restent (D43). Rend vrai s'il écrit. */
@@ -133,14 +134,24 @@ export class AccountsSection {
   typeSaisi(kind: Exclude<AccountKind, 'principal'> | undefined): Exclude<AccountKind, 'principal'> {
     return kind ?? this.aide?.kind ?? 'courant';
   }
-  /** Ajoute le compte saisi ; la saisie qui recopie sa ligne d'aide fait ce que fait son raccourci. Rend le refus, ou rien. */
-  ajouter(s: AccountEntry, aujourdhui: ISODate): Added {
+  /**
+   * Ajoute le compte saisi ; la saisie qui recopie sa ligne d'aide fait ce que fait son raccourci. Un
+   * solde laissé vide laisse le compte sans solde initial ni date ; un solde saisi, 0 compris, prend
+   * le début de la période, comme celui d'une ligne d'aide (#535). Rend le refus, ou rien.
+   */
+  ajouter(s: AccountEntry): Added {
     const name = s.name.trim();
     if (!name) return refused('Donnez un nom à ce compte.');
     const ligne = this.aide;
     const kind = this.typeSaisi(s.kind);
-    if (ligne && recopieCompte({ name, kind, balance: s.balance }, ligne)) return this.appliquer(ligne.ligne), added(true);
-    this.#d.upsert('accounts', { id: this.#d.newId(), name, kind, openingBalance: s.balance, openingDate: aujourdhui } satisfies Account);
+    const balance = s.balance;
+    if (ligne && balance !== undefined && recopieCompte({ name, kind, balance }, ligne)) return this.appliquer(ligne.ligne), added(true);
+    this.#d.upsert('accounts', {
+      id: this.#d.newId(),
+      name,
+      kind,
+      ...(balance !== undefined ? { openingBalance: balance, openingDate: this.#d.periodStart() } : {}),
+    } satisfies Account);
     return added(false);
   }
 
@@ -153,11 +164,20 @@ export class AccountsSection {
   editAccountKind(a: Account, kind: AccountKind): void {
     if (kind !== a.kind) this.#d.upsert('accounts', { ...a, kind });
   }
-  /** Le solde saisi est celui du début de la période ; la date d'ouverture ne change pas, sauf celle du compte principal à renseigner. */
-  editAccountBalance(a: Account, c: Cents): void {
+  /**
+   * Le solde saisi, 0 compris, ou vidé (`undefined`, #535). Une date d'ouverture déjà posée n'est
+   * jamais retouchée — elle cale les soldes d'un compte déjà importé — ; un compte sans solde saisi
+   * n'en a pas, et le solde saisi lui donne le début de la période. Vider retire le solde et sa date.
+   */
+  editAccountBalance(a: Account, c: Cents | undefined): void {
+    if (c === undefined) {
+      if (!hasOpeningBalance(a)) return;
+      const { openingBalance: _b, openingDate: _d, ...reste } = a;
+      this.#d.upsert('accounts', reste);
+      return;
+    }
     if (c === a.openingBalance) return;
-    const openingDate = a.id === MAIN_ACCOUNT_ID && a.openingDate === DEFAULT_MAIN_ACCOUNT.openingDate ? this.#d.periodStart() : a.openingDate;
-    this.#d.upsert('accounts', { ...a, openingBalance: c, openingDate });
+    this.#d.upsert('accounts', { ...a, openingBalance: c, openingDate: a.openingDate ?? this.#d.periodStart() });
   }
   /** Le coussin du compte principal (D41). Rend le refus d'un coussin négatif, ou rien. */
   editCoussin(c: Cents): string {
@@ -201,9 +221,14 @@ export function closedAccountUsers(ledger: Ledger, a: Account, asOf: ISODate): {
   return { tirelires, flows, names: [...new Set([...tirelires.map((e) => e.name), ...flows.map((f) => f.name)])] };
 }
 
-/** Les champs du panneau d'un compte (D59) : date du solde, suivi d'un solde à régler, ouverture et clôture. */
+/**
+ * Les champs du panneau d'un compte (D59) : le solde initial, que le panneau saisit seulement pour un
+ * compte qui n'en a pas (`undefined` : laissé vide, #535), sa date, le suivi d'un solde à régler,
+ * l'ouverture et la clôture.
+ */
 export interface AccountPanel {
-  openingDate: ISODate;
+  balance?: Cents | undefined;
+  openingDate: ISODate | '';
   tracksSettlement: boolean;
   settlementThreshold: Cents;
   settlementDirection: SettlementDirection;
@@ -211,10 +236,10 @@ export interface AccountPanel {
   activeTo: ISODate | '';
 }
 
-/** Le panneau ouvert sur un compte : le compte principal à renseigner propose le début de la période. */
+/** Le panneau ouvert sur un compte : un compte sans solde saisi propose le début de la période (#535). */
 export function accountPanelDefaults(a: Account, periodStart: ISODate): AccountPanel {
   return {
-    openingDate: mainAccountToFill(a) ? periodStart : a.openingDate,
+    openingDate: a.openingDate ?? periodStart,
     tracksSettlement: !!a.tracksSettlement,
     settlementThreshold: a.settlementThreshold ?? 1000,
     settlementDirection: a.settlementDirection ?? 'both',
@@ -223,15 +248,21 @@ export function accountPanelDefaults(a: Account, periodStart: ISODate): AccountP
   };
 }
 
-/** La ligne qu'écrit le panneau d'un compte, depuis le compte tel qu'il est ; ou son refus. Le compte principal ne suit pas de solde à régler. */
+/**
+ * La ligne qu'écrit le panneau d'un compte, depuis le compte tel qu'il est ; ou son refus. Le compte
+ * principal ne suit pas de solde à régler. Le solde initial et sa date vont ensemble (#535) : un solde
+ * déjà saisi garde son montant et prend la date du panneau ; un solde laissé vide reste non saisi, sans date.
+ */
 export function saveAccountPanel(current: Account, form: AccountPanel): { ok: true; row: Account } | { ok: false; message: string } {
   if (form.activeFrom && form.activeTo && form.activeFrom > form.activeTo) return { ok: false, message: 'La clôture est avant l’ouverture.' };
-  const { activeFrom: _o, activeTo: _c, tracksSettlement: _t, settlementThreshold: _s, settlementDirection: _d, ...base } = current;
+  const saisi = hasOpeningBalance(current) ? current.openingBalance : form.balance;
+  if (saisi !== undefined && !form.openingDate) return { ok: false, message: 'Donnez la date du solde initial.' };
+  const { activeFrom: _o, activeTo: _c, tracksSettlement: _t, settlementThreshold: _s, settlementDirection: _d, openingBalance: _b, openingDate: _od, ...base } = current;
   return {
     ok: true,
     row: {
       ...base,
-      openingDate: form.openingDate,
+      ...(saisi !== undefined && form.openingDate ? { openingBalance: saisi, openingDate: form.openingDate } : {}),
       ...(form.activeFrom ? { activeFrom: form.activeFrom } : {}),
       ...(form.activeTo ? { activeTo: form.activeTo } : {}),
       ...(form.tracksSettlement && current.kind !== 'principal'

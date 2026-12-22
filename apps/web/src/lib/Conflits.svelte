@@ -51,6 +51,8 @@
   const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name;
 
   function valeur(col: string, v: SqlValue | undefined): string {
+    // Le solde initial d'un compte peut ne pas être saisi (#535) : il se dit tel, ni 0 ni vide.
+    if ((v === null || v === undefined) && (col === 'opening_balance' || col === 'opening_date')) return 'non saisi';
     if (v === null || v === undefined || v === '') return '(vide)';
     // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant en euros avec le nom de son compte.
     if (col === 'opening_balances') {
