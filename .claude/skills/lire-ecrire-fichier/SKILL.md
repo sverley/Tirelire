@@ -1,6 +1,6 @@
 ---
 name: lire-ecrire-fichier
-description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
+description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir, construire et corriger le budget (comptes, revenus et charges fixes, tirelires et besoins, catégories), répondre à ce que le plan propose (ordres permanents, opérations prévues, manque d'une échéance) —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
 ---
 
 # Lire et écrire un fichier de Tirelire
@@ -102,6 +102,85 @@ les compter, les additionner ni les déduire.
   après l'import : ils ne se confirment que s'il le demande.
 - Un même relevé importé de nouveau n'ajoute rien de ce qui est déjà connu : dis-le si l'utilisateur
   craint de l'importer deux fois.
+
+## Construire et corriger le budget
+
+Les comptes, les revenus et charges fixes, les tirelires et leurs besoins, les catégories se
+construisent et se corrigent comme dans les écrans de Configuration, par le code même de ces écrans.
+
+### Ce qui se propose, et ce qui se décide
+
+- Les raccourcis de l'exemple et les aides des formulaires sont des propositions de l'application :
+  montre-les à l'utilisateur tels qu'ils sont rendus ; il garde, corrige ou retire.
+- Ne prends toi-même aucun raccourci, et ne garnis pas le budget de l'exemple : demande à
+  l'utilisateur lesquels il veut, et ne prends que ceux qu'il nomme (principe 4).
+
+### Rien ne se calcule à côté
+
+Les soldes, le non affecté, les montants par période, les dates d'occurrence, le manque d'une
+échéance viennent des commandes : cite-les tels qu'elles les rendent, sans les calculer ni les
+déduire. Le manque d'une échéance que la proposition rend se dit à l'utilisateur avant qu'il valide ;
+y répondre se fait comme au Plan (ci-dessous), seulement si l'utilisateur le demande.
+
+### Changer un budget
+
+Pour changer le montant d'un besoin à partir d'une période, propose la révision : elle clôt le besoin
+à la fin de la période en cours et en ouvre un semblable au début de la suivante, et garde les
+périodes passées telles qu'elles étaient (D50). La correction sur place du montant réécrirait aussi
+les périodes passées : ne la propose que si l'utilisateur veut corriger une erreur de saisie.
+
+### Avant de supprimer une ligne du budget
+
+- Dis ce que la suppression emporte, tel que la proposition le rend : les besoins et les flux
+  d'échéance d'une tirelire, le dernier besoin d'une tirelire qui emporte la tirelire, la catégorie
+  retirée des flux qui la portent.
+- Pour un compte, dis que le clore garde son passé, ses opérations et ses soldes, quand le supprimer
+  l'emporte (D56), et propose de le clore si l'utilisateur veut seulement qu'il quitte les listes.
+- Dis que les opérations ne sont pas touchées : celles déjà classées gardent leur ventilation.
+
+## Répondre au Plan : les ordres permanents et le manque d'une échéance
+
+Ce que l'utilisateur fait à l'écran Plan se fait par le code même de cet écran, et seulement là où
+l'écran l'offre : la lecture du plan dit, pour chaque compte, les gestes que sa carte offre, et une
+échéance en manque, les réponses qu'elle offre.
+
+### Ce qui se propose, et ce qui se décide
+
+- L'ordre que le plan propose, son montant et sa ventilation, et le lissage d'un manque sont des
+  propositions de l'application ; les accepter, les modifier ou non est à l'utilisateur, et ne pas
+  accepter est légitime (domaine plan et flux, hypothèse 5).
+- Ne choisis toi-même ni un montant, ni des parts, ni des dates de lissage : demande-les à
+  l'utilisateur, ou prends la proposition telle qu'elle est rendue s'il la retient.
+
+### Un ordre se pose chez la banque d'abord
+
+- Enregistrer, corriger ou supprimer un ordre, c'est enregistrer un fait, une fois l'ordre posé,
+  modifié ou supprimé chez la banque (principe 4.1, D60).
+- Avant de proposer l'écriture, dis la consigne telle que la lecture la rend — le libellé à recopier
+  caractère pour caractère (ou le motif que l'import reconnaît, qui ne se recopie pas), le jour,
+  l'écart de jours admis —, et demande à l'utilisateur si c'est fait chez sa banque.
+- Dis qu'un ordre supprimé ici mais pas chez la banque continue de virer sans être reconnu.
+
+### Garder un ordre tel quel est une réponse
+
+Garder l'ordre tel quel est une réponse légitime à un écart (D60) : l'écart reste lisible, à
+surveiller, et la proposition revient s'il change de fond.
+
+### Un manque ne se rattrape pas par l'ordre
+
+Un manque se lisse, se refuse, ou reste signalé (principe 1.4, D60) : ne propose jamais de relever un
+ordre permanent pour le couvrir.
+
+### Les choix qui ont cessé
+
+Quand la lecture du plan nomme des ordres dont le choix de les garder tel quels a cessé, montre-les à
+l'utilisateur et propose-lui de les enregistrer ; ne les écris jamais sans sa validation.
+
+### Rien ne se calcule à côté
+
+Les montants, l'arrondi au pas, les parts, le non affecté, le total d'un lissage, le solde prévu et
+ses corrections viennent des commandes : cite-les tels qu'elles les rendent, sans les calculer ni
+les additionner.
 
 ## Avant une action groupée ou un automatisme
 

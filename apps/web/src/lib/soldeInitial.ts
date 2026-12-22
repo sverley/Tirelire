@@ -5,7 +5,7 @@
  * Sans Svelte ni navigateur : l'écran Tirelires, les conflits de synchronisation et la différence de
  * l'assistant s'en servent.
  */
-import { defaultOpeningAccount, type Id, type OpeningPart, type Tirelire } from '@tirelire/core';
+import { defaultOpeningAccount, readOpeningLines, type Id, type OpeningPart, type Tirelire } from '@tirelire/core';
 import { centsToInput, inputToCents, money } from './format';
 
 /** Une ligne du formulaire : un compte et un montant saisi. */
@@ -24,21 +24,13 @@ export function lignesDuSoldeInitial(t: Pick<Tirelire, 'openingBalances' | 'plac
 }
 
 /**
- * Ce qu'enregistrent les lignes du formulaire, ou ce qui l'empêche : une ligne sans compte, deux lignes
- * sur le même compte, un montant illisible. Une ligne à 0,00 € ne s'enregistre pas.
+ * Ce qu'enregistrent les lignes du formulaire, ou ce qui l'empêche : la règle du cœur
+ * (`readOpeningLines`, #544), le montant illisible cité tel que saisi.
  */
 export function lireLignesDuSoldeInitial(lignes: LigneSoldeInitial[]): { ok: true; parts: OpeningPart[] } | { ok: false; erreur: string } {
-  const parts: OpeningPart[] = [];
-  const vus = new Set<string>();
-  for (const l of lignes) {
-    if (!l.accountId) return { ok: false, erreur: 'Chaque ligne du solde initial vise un compte.' };
-    if (vus.has(l.accountId)) return { ok: false, erreur: 'Deux lignes du solde initial visent le même compte : une seule par compte.' };
-    vus.add(l.accountId);
-    const amount = inputToCents(l.value);
-    if (amount === undefined) return { ok: false, erreur: `Solde initial invalide : « ${l.value} ».` };
-    if (amount !== 0) parts.push({ accountId: l.accountId, amount });
-  }
-  return { ok: true, parts };
+  const r = readOpeningLines(lignes.map((l) => ({ accountId: l.accountId, amount: inputToCents(l.value) })));
+  if (r.ok) return r;
+  return { ok: false, erreur: r.message === 'Solde initial invalide.' ? `Solde initial invalide : « ${lignes[r.line]!.value} ».` : r.message };
 }
 
 /** Le solde initial dit en euros, chaque montant avec le nom de son compte ; nul, « 0,00 € ». */

@@ -38,6 +38,66 @@ import {
   type SqlValue,
   type StateBundle,
   PROCESS_ALERT_CODES,
+  LEDGER_KEYS,
+  periodsAround,
+  EditError,
+  PLAN_CARD_GESTURES,
+  SHORTFALL_GESTURES,
+  bankOrderStatus,
+  correctPlannedOperation,
+  correctionRemovalIds,
+  driftProposed,
+  hasOrderInstruction,
+  hasUserData,
+  hidePlannedOperation,
+  isPlainLabel,
+  keepOrder,
+  keepStandingOrder,
+  keepableOrder,
+  lapsedKeptOrders,
+  movementCorrection,
+  newStandingOrder,
+  nextPeriod,
+  orderInstruction,
+  orderPanelStart,
+  orderPartsOf,
+  orderToPlace,
+  plannedCorrection,
+  plannedCorrectionStart,
+  planCardGestures,
+  proposalShown,
+  proposedOrder,
+  proposedOrderAllocation,
+  readSmoothingParts,
+  recordOrderPanel,
+  recordProposedOrder,
+  recordedOrders,
+  refusalAnswer,
+  resumeOrder,
+  resumeStandingOrderProposal,
+  roundOrderUp,
+  shortfallGestures,
+  shortfallsSignaledIn,
+  signaledPartRequests,
+  smoothingAnswer,
+  smoothingTotal,
+  soleOrder,
+  standingTransferFlow,
+  transfersToOrderByAccount,
+  withdrawnAnswer,
+  writeSmoothingAnswer,
+  writeWithdrawnAnswer,
+  type Alert,
+  type AnswerWrite,
+  type DueDateShortfallAlert,
+  type Forecast,
+  type ForecastMovement,
+  type Period,
+  type Plan,
+  type PlanCardGesture,
+  type PlanTransfer,
+  type Settings,
+  type ShortfallGesture,
   accountBalance,
   alive,
   budgetPeriodContaining,
@@ -170,6 +230,117 @@ import {
   type Releve,
 } from '../src/index.js';
 
+import {
+  AccountsSection,
+  CATEGORY_NATURES,
+  CategorySection,
+  DEFAULT_VISIBILITY,
+  IncomeChargesSection,
+  MAIN_ACCOUNT_ID,
+  openingTotal,
+  NEED_KINDS,
+  OTHER_ACCOUNT_KINDS,
+  PLANNED_FLOW_KINDS,
+  TirelireSection,
+  VALIDITY_STATES,
+  accountPanelDefaults,
+  accountRemoval,
+  aideBesoin,
+  aideCategorie,
+  aideCategorieDeNature,
+  aidesDeCategorie,
+  aidesDeSaisie,
+  ligneDAide,
+  aideCompte,
+  aideCourant,
+  aideEpargne,
+  aideFlux,
+  aidePeriodique,
+  aidesDeBesoin,
+  aidesDeFluxPrevu,
+  aidesDeTirelire,
+  besoinMontre,
+  budgetSuggestions,
+  categoryDescendants,
+  categoryDuplicate,
+  categoryRows,
+  closedAccountRefusal,
+  closedAccountUsers,
+  completerAvecLesChampsAvances,
+  countStates,
+  divideCents,
+  dueDatePaidBy,
+  dueDateProvision,
+  flowAdvancedFields,
+  flowGroups,
+  flowPanelFields,
+  formatCents,
+  lastDayOnOrBefore,
+  mainAccountToFill,
+  montantAide,
+  montantDeLaTirelire,
+  monthsOf,
+  needKindDefaults,
+  needPanelFields,
+  newDueDateFlow,
+  newNeedPanel,
+  nextOccurrence,
+  openAccounts,
+  parNom,
+  parseCents,
+  parseDate,
+  possibleParents,
+  recentOrderOccurrences,
+  recopieBesoin,
+  recopieCategorie,
+  recopieCompte,
+  recopieCourant,
+  recopieEpargne,
+  recopieFlux,
+  recopiePeriodique,
+  reviseNeed,
+  saveAccountPanel,
+  saveAdvancedFlowPanel,
+  saveCategoryPanel,
+  saveFlowPanel,
+  saveNeedPanel,
+  saveTirelirePanel,
+  shortDate,
+  standingOrderTarget,
+  stateShown,
+  suggestedCategory,
+  suggestedFlow,
+  suggestedNeed,
+  suggestedTirelire,
+  tirelireFilter,
+  tirelireGenreOf,
+  tirelireNeeds,
+  tirelirePanelFields,
+  tirelireShelfAccount,
+  tirelireShelves,
+  tirelireValidityState,
+  validityState,
+  versionMontree,
+  type AccountsTarget,
+  type Added,
+  type CategoryHelpPicker,
+  type CategoryNature,
+  type CategoryPanel,
+  type Cents,
+  type FlowAdvancedFields,
+  type FlowPanel,
+  type FlowsTarget,
+  type IncomeChargeKind,
+  type Need,
+  type NeedPanel,
+  type PlannedFlow,
+  type StateVisibility,
+  type Tirelire,
+  type TirelireGenre,
+  type TirelirePanel,
+  type TirelireSuggestion,
+  type TirelireTarget,
+} from '../src/index.js';
 /** Où la commande écrit, et d'où elle lit les chemins relatifs. */
 export interface Io {
   /** Le dossier d'où la commande est appelée. */
@@ -1116,6 +1287,605 @@ async function profilEssai(dossier: string): Promise<string[]> {
   }
 }
 
+// ── La configuration : Comptes, Flux prévus, Tirelires, Catégories (#544) ───────────────────
+
+/** Les états que retient une lecture de la Configuration : par défaut, ceux de l'écran à son ouverture (D56). */
+const ETATS: Argument = { forme: '--etats active,upcoming,closed', dit: 'les états retenus, séparés par des virgules ; sans lui, active et upcoming, comme l’écran à son ouverture (D56)' };
+
+function visibilite(lu: Lu): StateVisibility {
+  const v = lu.options.get('--etats');
+  if (v === undefined) return { ...DEFAULT_VISIBILITY };
+  const etats = v.split(',').map((x) => x.trim()).filter(Boolean);
+  const inconnus = etats.filter((e) => !(VALIDITY_STATES as readonly string[]).includes(e));
+  if (inconnus.length) throw new MalAppelee(`--etats attend des états parmi ${VALIDITY_STATES.join(', ')} : « ${inconnus.join(', ')} » n’en est pas un.`);
+  return { active: etats.includes('active'), upcoming: etats.includes('upcoming'), closed: etats.includes('closed') };
+}
+
+/** Un montant en centimes entiers ; illisible, la valeur que l'écran n'écrit pas : refus, code 1 (#544, point 5). */
+function montantLu(lu: Lu, option: string): Cents | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  if (!/^-?\d+$/.test(v)) throw new Arret(1, `${option} : « ${v} » n’est pas un montant en centimes entiers ; l’écran ne l’écrirait pas. Rien n’a été écrit.`);
+  return Number(v);
+}
+
+/** Un nombre entier, ou rien. */
+function entierLu(lu: Lu, option: string): number | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  if (!/^\d+$/.test(v)) throw new MalAppelee(`${option} attend un nombre entier : « ${v} » n’en est pas un.`);
+  return Number(v);
+}
+
+/** Un nombre décimal, ou `aucune` pour vider ; rien s'il n'est pas donné. */
+function decimalLu(lu: Lu, option: string): number | null | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  if (v === 'aucune' || v === 'aucun') return null;
+  if (!/^\d+([.,]\d+)?$/.test(v)) throw new MalAppelee(`${option} attend un nombre, ou aucune : « ${v} » n’en est pas un.`);
+  return Number(v.replace(',', '.'));
+}
+
+/** Une date AAAA-MM-JJ, ou `aucune` pour vider (rend '') ; rien si elle n'est pas donnée. */
+function dateLue(lu: Lu, option: string): ISODate | '' | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  if (v === 'aucune' || v === 'aucun') return '';
+  if (!estDate(v)) throw new MalAppelee(`${option} attend une date AAAA-MM-JJ, ou aucune : « ${v} » n’en est pas une.`);
+  return v;
+}
+
+/** Un texte, ou `aucun` pour vider ; rien s'il n'est pas donné. */
+function texteLu(lu: Lu, option: string): string | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  return v === 'aucun' || v === 'aucune' ? '' : v;
+}
+
+/** Un identifiant de ligne, ou `aucun`/`aucune` pour n'en désigner aucune. */
+function idOuAucun(lu: Lu, option: string): string | undefined {
+  return texteLu(lu, option);
+}
+
+const UNITES = ['day', 'week', 'month', 'year'] as const;
+
+/**
+ * La ligne que la demande désigne, par son identifiant ou par son nom : aucune, ou plusieurs du même
+ * nom, sont refusées en le disant, code 1 (#544).
+ */
+function designer<T extends { id: Id; deletedAt?: string }>(rows: T[], valeur: string, nom: (r: T) => string, quoi: string, option: string): T {
+  const vivantes = alive(rows);
+  const parId = vivantes.find((r) => r.id === valeur);
+  if (parId) return parId;
+  const parNom = vivantes.filter((r) => nom(r) === valeur);
+  if (parNom.length === 1) return parNom[0]!;
+  if (parNom.length > 1)
+    throw new Arret(1, `${parNom.length} ${quoi}s s’appellent « ${valeur} » : désignez-le par son identifiant (${parNom.map((r) => r.id).join(', ')}). Rien n’a été écrit.`);
+  throw new Arret(1, `Aucun(e) ${quoi} vivant(e) n’a l’identifiant ou le nom « ${valeur} » (${option}). Rien n’a été écrit.`);
+}
+
+const nomDuBesoin = (ledger: Ledger) => (n: Need) => n.name ?? ledger.tirelires.find((t) => t.id === n.tirelireId)?.name ?? '';
+const unCompte = (ledger: Ledger, lu: Lu, option = '--compte') => designer(ledger.accounts, requis(lu, option, 'le compte'), (a) => a.name, 'compte', option);
+const unFlux = (ledger: Ledger, lu: Lu) => designer(ledger.plannedFlows, requis(lu, '--flux', 'le flux'), (f) => f.name, 'flux', '--flux');
+const uneTirelire = (ledger: Ledger, lu: Lu) => designer(ledger.tirelires, requis(lu, '--tirelire', 'la tirelire'), (t) => t.name, 'tirelire', '--tirelire');
+const unBesoin = (ledger: Ledger, lu: Lu) => designer(ledger.needs, requis(lu, '--besoin', 'le besoin'), nomDuBesoin(ledger), 'besoin', '--besoin');
+const uneCategorie = (ledger: Ledger, lu: Lu) => designer(ledger.categories, requis(lu, '--categorie', 'la catégorie'), (c) => c.name, 'catégorie', '--categorie');
+/** Une ligne désignée en option, ou `aucune` : son identifiant, ou ''. */
+function idDesigne<T extends { id: Id; deletedAt?: string }>(rows: T[], lu: Lu, option: string, nom: (r: T) => string, quoi: string): Id | '' | undefined {
+  const v = idOuAucun(lu, option);
+  if (v === undefined || v === '') return v;
+  return designer(rows, v, nom, quoi, option).id;
+}
+
+/** Ce que la ligne de commande donne à une section : le fichier ouvert, où elle écrit, à la date de lecture (D94). */
+interface CibleCli extends AccountsTarget, FlowsTarget, TirelireTarget {
+  /** Les besoins qu'un geste a écrits : ceux dont la proposition dit le manque (principe 1.4). */
+  readonly besoinsEcrits: Set<Id>;
+}
+
+function cibleDe(store: LedgerStore, today: ISODate): CibleCli {
+  let ledger: Ledger | undefined;
+  const lire = () => (ledger ??= store.load());
+  const besoinsEcrits = new Set<Id>();
+  return {
+    get ledger() {
+      return lire();
+    },
+    upsert(key, row) {
+      store.upsert(key, row);
+      if (key === 'needs') besoinsEcrits.add((row as Need).id);
+      ledger = undefined;
+    },
+    remove(key, id) {
+      store.remove(key, id);
+      ledger = undefined;
+    },
+    newId: () => uuidv7(),
+    asOf: today,
+    periodStart: () => budgetPeriodContaining(today, lire().settings.periodStartDay).start,
+    mainAccountId: () => alive(lire().accounts).find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID,
+    get coussin() {
+      return lire().settings.principalCushion;
+    },
+    setCoussin(c) {
+      store.setSetting('principalCushion', c);
+      ledger = undefined;
+    },
+    besoinsEcrits,
+  };
+}
+
+/** Un refus du cœur : son message, code 1, rien d'écrit. */
+function refuser(message: string): never {
+  throw new Arret(1, `${message} Rien n’a été écrit.`);
+}
+function siRefus(message: string): void {
+  if (message) refuser(message);
+}
+function ajoute(r: Added): boolean {
+  if (!r.ok) refuser(r.message);
+  return r.shortcut;
+}
+
+/**
+ * Une commande de la Configuration qui écrit (#526, #544) : elle fait le geste par la section ou la
+ * fonction du cœur que l'écran appelle, sur le fichier ouvert ; un geste qui ne change rien est refusé
+ * en le disant. La proposition rend, en plus, le manque des échéances que le geste enregistre, tel que
+ * le cœur le lit (#463, principe 1.4) : aucune réponse au manque ne s'écrit (#545).
+ */
+function configuration(
+  options: readonly string[],
+  faire: (g: Geste & { cible: CibleCli; today: ISODate }) => Record<string, unknown> | void,
+  drapeaux: readonly string[] = [],
+) {
+  return geste(
+    options,
+    ({ store, today, ...g }) => {
+      const avant = etat(store);
+      const cible = cibleDe(store, today);
+      const rendu = faire({ ...g, store, today, cible }) ?? {};
+      if (!changements(avant, etat(store)).length) throw new Arret(1, 'Ce geste ne change rien : rien n’a été écrit.');
+      const ledger = store.load();
+      const shortfalls = readAlerts(ledger, { today }, ['dueDateShortfall']).filter((a) => cible.besoinsEcrits.has(a.needId));
+      return { ...rendu, shortfalls };
+    },
+    drapeaux,
+  );
+}
+
+/** Le genre d'un compte, pour un autre compte que le principal. */
+const genreDeCompte = (lu: Lu) => parmi(lu, '--genre', OTHER_ACCOUNT_KINDS);
+
+/** Les champs avancés d'un flux que la demande donne, sur ceux de `base` (D59). */
+function champsAvancesDemandes(lu: Lu, base: FlowAdvancedFields): FlowAdvancedFields {
+  const v: FlowAdvancedFields = { ...base };
+  const cat = lu.options.get('--categorie');
+  if (cat !== undefined) v.categoryId = cat === 'aucune' || cat === 'aucun' ? '' : cat;
+  const fen = entierLu(lu, '--fenetre');
+  if (fen !== undefined) v.dateWindowDays = fen;
+  const tolAbs = lu.options.get('--tolerance-montant');
+  if (tolAbs !== undefined) {
+    if (tolAbs === 'aucune' || tolAbs === 'aucun') delete v.toleranceAbs;
+    else v.toleranceAbs = montantLu(lu, '--tolerance-montant')!;
+  }
+  const tolPct = decimalLu(lu, '--tolerance-pct');
+  if (tolPct === null) delete v.tolerancePct;
+  else if (tolPct !== undefined) v.tolerancePct = tolPct;
+  const motif = texteLu(lu, '--motif');
+  if (motif !== undefined) v.labelPattern = motif;
+  const debut = dateLue(lu, '--debut');
+  if (debut !== undefined) v.activeFrom = debut;
+  const fin = dateLue(lu, '--fin');
+  if (fin !== undefined) v.activeTo = fin;
+  const variable = ouiNon(lu, '--variable');
+  if (variable !== undefined) v.variable = variable;
+  const verrou = ouiNon(lu, '--verrouille');
+  if (verrou !== undefined) v.locks = verrou;
+  return v;
+}
+const OPTIONS_AVANCEES = ['--categorie', '--fenetre', '--tolerance-montant', '--tolerance-pct', '--motif', '--debut', '--fin', '--variable', '--verrouille'] as const;
+const ARGS_AVANCES: readonly Argument[] = [
+  { forme: '--categorie <id>|aucune', dit: 'la catégorie que le flux pose (D24)' },
+  { forme: '--fenetre <jours>', dit: 'la fenêtre de rapprochement, en jours' },
+  { forme: '--tolerance-montant <centimes>|aucune', dit: 'la tolérance du montant, en centimes' },
+  { forme: '--tolerance-pct <pourcentage>|aucune', dit: 'la tolérance du montant, en pourcentage' },
+  { forme: '--motif <motif>|aucun', dit: 'le motif de libellé, une expression régulière' },
+  { forme: '--debut AAAA-MM-JJ|aucune', dit: 'le début de validité (D23)' },
+  { forme: '--fin AAAA-MM-JJ|aucune', dit: 'la fin de validité (D23)' },
+  { forme: '--variable oui|non', dit: 'montant variable' },
+  { forme: '--verrouille oui|non', dit: 'verrouiller les opérations reprises' },
+];
+
+/** Les champs du panneau d'un flux que la demande donne, sur ceux de `base`. */
+function panneauFluxDemande(ledger: Ledger, lu: Lu, base: FlowPanel): FlowPanel {
+  const v: FlowPanel = { ...base };
+  const nom = lu.options.get('--nom');
+  if (nom !== undefined) v.name = nom;
+  const genre = parmi(lu, '--genre', PLANNED_FLOW_KINDS);
+  if (genre !== undefined) v.kind = genre;
+  if (lu.options.has('--montant')) v.amount = montantLu(lu, '--montant');
+  const compte = idDesigne(ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
+  if (compte !== undefined) v.accountId = compte;
+  const tirelire = idDesigne(ledger.tirelires, lu, '--tirelire', (t) => t.name, 'tirelire');
+  if (tirelire !== undefined) v.tirelireId = tirelire;
+  const contrepartie = idDesigne(ledger.accounts, lu, '--contrepartie', (a) => a.name, 'compte');
+  if (contrepartie !== undefined) v.counterpartAccountId = contrepartie;
+  const tous = entierLu(lu, '--tous-les');
+  if (tous !== undefined) v.interval = tous;
+  const unite = parmi(lu, '--unite', UNITES);
+  if (unite !== undefined) v.unit = unite;
+  const le = dateLue(lu, '--le');
+  if (le) v.anchorDate = le;
+  const av = champsAvancesDemandes(lu, { categoryId: v.categoryId, dateWindowDays: v.dateWindowDays, toleranceAbs: v.toleranceAbs, tolerancePct: v.tolerancePct, labelPattern: v.labelPattern, activeFrom: v.activeFrom, activeTo: v.activeTo, variable: v.variable, locks: v.locks });
+  const { toleranceAbs: _a, tolerancePct: _p, ...sans } = v;
+  return { ...sans, ...av };
+}
+const OPTIONS_PANNEAU_FLUX = ['--nom', '--genre', '--montant', '--compte', '--tirelire', '--contrepartie', '--tous-les', '--unite', '--le', ...OPTIONS_AVANCEES] as const;
+const ARGS_PANNEAU_FLUX: readonly Argument[] = [
+  { forme: '--nom <nom>', dit: 'le nom du flux' },
+  { forme: '--genre income|fixedCharge|dueDate|transfer', dit: 'le genre du flux' },
+  { forme: '--montant <centimes>', dit: 'le montant, en positif ; le sens dépend du genre' },
+  { forme: '--compte <id|nom>', dit: 'le compte du flux' },
+  { forme: '--tirelire <id|nom>', dit: 'la tirelire qui paie une échéance' },
+  { forme: '--contrepartie <id|nom>', dit: 'le compte de contrepartie d’un virement' },
+  { forme: '--tous-les <n>', dit: 'le rythme : tous les n…' },
+  { forme: '--unite day|week|month|year', dit: '… jours, semaines, mois ou ans (D47)' },
+  { forme: '--le AAAA-MM-JJ', dit: 'la date de la première occurrence' },
+  ...ARGS_AVANCES,
+];
+
+/** Les champs du panneau d'un besoin que la demande donne, sur ceux de `base`. */
+function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
+  const v: NeedPanel = { ...base };
+  const genre = parmi(lu, '--genre', NEED_KINDS);
+  if (genre !== undefined && genre !== v.kind) Object.assign(v, { kind: genre }, needKindDefaults(genre));
+  const nom = texteLu(lu, '--nom');
+  if (nom !== undefined) v.name = nom;
+  if (lu.options.has('--montant')) v.amount = lu.options.get('--montant') === 'aucun' ? undefined : montantLu(lu, '--montant');
+  if (lu.options.has('--mensualite')) v.monthlyAmount = montantLu(lu, '--mensualite');
+  const tous = entierLu(lu, '--tous-les');
+  if (tous !== undefined) v.interval = tous;
+  const ancrage = dateLue(lu, '--ancrage');
+  if (ancrage) v.anchorDate = ancrage;
+  const priorite = entierLu(lu, '--priorite');
+  if (priorite !== undefined) v.priority = priorite;
+  const debut = dateLue(lu, '--debut');
+  if (debut !== undefined) v.activeFrom = debut;
+  const fin = dateLue(lu, '--fin');
+  if (fin !== undefined) v.activeTo = fin;
+  return v;
+}
+const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
+const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
+  { forme: '--genre recurring|dueDate|goal|payout', dit: 'le genre du besoin ; le changer pose la priorité et le rythme de ce genre' },
+  { forme: '--nom <nom>|aucun', dit: 'le nom propre du besoin ; sans, celui de sa tirelire' },
+  { forme: '--montant <centimes>|aucun', dit: 'le montant par période, de l’échéance, à reverser, ou la cible d’un objectif' },
+  { forme: '--mensualite <centimes>', dit: 'la mensualité d’un objectif' },
+  { forme: '--tous-les <mois>', dit: 'le rythme, en mois' },
+  { forme: '--ancrage AAAA-MM-JJ', dit: 'l’échéance, ou le début du rythme' },
+  { forme: '--priorite <n>', dit: 'la priorité (plus petite : servie d’abord)' },
+  { forme: '--debut AAAA-MM-JJ|aucune', dit: 'le début de validité (D50)' },
+  { forme: '--fin AAAA-MM-JJ|aucune', dit: 'la fin de validité (D50)' },
+];
+
+/** Le placement voulu d'une tirelire, en JSON : `[{"accountId":"…","kind":"fixed","amount":1000}, {"accountId":"…","kind":"percent","pct":30}, {"accountId":"…","kind":"variable"}]`, ou `aucun`. */
+function placementDemande(lu: Lu): TirelirePanel['placement'] | undefined {
+  const brut = lu.options.get('--placement');
+  if (brut === undefined) return undefined;
+  if (brut === 'aucun') return [];
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee('--placement attend un tableau JSON, ou aucun.');
+  }
+  if (!Array.isArray(v)) throw new MalAppelee('--placement attend un tableau JSON, ou aucun.');
+  return v.map((p: Record<string, unknown>) => {
+    const accountId = typeof p['accountId'] === 'string' ? p['accountId'] : '';
+    if (p['kind'] === 'fixed' && Number.isInteger(p['amount'])) return { accountId, share: { kind: 'fixed', amount: p['amount'] as number } };
+    if (p['kind'] === 'percent' && typeof p['pct'] === 'number') return { accountId, share: { kind: 'percent', pct: p['pct'] } };
+    if (p['kind'] === 'variable') return { accountId, share: { kind: 'variable' } };
+    throw new MalAppelee('--placement : chaque ligne porte « kind » (fixed et « amount » en centimes, percent et « pct », ou variable) et « accountId ».');
+  });
+}
+
+/** Le solde initial d'une tirelire, en JSON : `[{"accountId":"…","amount":1000}]`, ou `aucun` (#483). */
+function soldeInitialDemande(lu: Lu): TirelirePanel['openingBalances'] | undefined {
+  const brut = lu.options.get('--solde-initial');
+  if (brut === undefined) return undefined;
+  if (brut === 'aucun') return [];
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
+  }
+  if (!Array.isArray(v)) throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
+  return v.map((p: Record<string, unknown>) => {
+    if (!Number.isInteger(p['amount'])) throw new MalAppelee('--solde-initial : chaque ligne porte « accountId » et « amount », en centimes entiers.');
+    return { accountId: typeof p['accountId'] === 'string' ? p['accountId'] : '', amount: p['amount'] as number };
+  });
+}
+
+/** Un flux rendu tel que l'écran Flux prévus le montre (#544, point 1). */
+function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: Id) {
+  const provision = dueDateProvision(ledger, f, today);
+  const { id, action, ...champs } = f;
+  return {
+    flowId: id,
+    ...champs,
+    ...(action ? { action: { ...action } } : {}),
+    state: validityState(f, today),
+    nextOccurrence: nextOccurrence(f.periodicity, today),
+    standingOrder: standingOrderTarget(f, principalId) !== undefined,
+    ...(standingOrderTarget(f, principalId) !== undefined ? { recentOccurrences: recentOrderOccurrences(ledger, f, principalId, today).map((o) => ({ date: o.date, status: o.status })) } : {}),
+    ...(provision ? { provision: provision.status === 'none' ? { status: 'none' } : { status: provision.status, tirelireId: provision.tirelire.id } } : {}),
+  };
+}
+
+/** Un besoin rendu tel que la carte le montre. */
+function besoinRendu(ledger: Ledger, n: Need, today: ISODate) {
+  const { id, tirelireId: _t, ...champs } = n;
+  const paidBy = dueDatePaidBy(ledger, n, today);
+  return { needId: id, ...champs, state: validityState(n, today), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
+}
+
+/** Les sections, lues sur l'exemple ou sur un fichier, en lecture seule. */
+function sectionsLues(ledger: Ledger, today: ISODate) {
+  const cible: CibleCli = {
+    ledger,
+    upsert: () => {
+      throw new Error('lecture seule');
+    },
+    remove: () => {
+      throw new Error('lecture seule');
+    },
+    newId: () => uuidv7(),
+    asOf: today,
+    periodStart: () => budgetPeriodContaining(today, ledger.settings.periodStartDay).start,
+    mainAccountId: () => alive(ledger.accounts).find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID,
+    coussin: ledger.settings.principalCushion,
+    setCoussin: () => {
+      throw new Error('lecture seule');
+    },
+    besoinsEcrits: new Set(),
+  };
+  return { cible, ...sectionsDe(cible) };
+}
+
+/** Les quatre sections, sur ce que la ligne de commande leur donne : la même section que l'écran, qui écrit dans le fichier (D94). */
+function sectionsDe(cible: CibleCli) {
+  return {
+    comptes: new AccountsSection(cible),
+    flux: new IncomeChargesSection(cible),
+    tirelires: new TirelireSection(cible),
+    categories: new CategorySection(cible, aideDeCategorie),
+  };
+}
+
+/** Hors de l'assistant, la ligne d'aide d'une catégorie est de la nature choisie (D43), comme à l'écran Catégories. */
+const aideDeCategorie: CategoryHelpPicker = (restantes, toutes, nature) => aideCategorieDeNature(restantes, toutes, nature ?? 'expense');
+
+/** Ce qu'un raccourci de l'exemple créerait : une tirelire, avec ses besoins et le flux de son échéance. */
+function tirelireProposee(p: TirelireSuggestion, today: ISODate) {
+  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, ...(p.rollover ? { rollover: p.rollover } : {}), needs: p.needs, payments: p.payments };
+}
+
+/** Pour le test de la table (#526) : une tirelire, un besoin d'échéance, son flux et une catégorie dans le fichier du dossier. */
+async function configurationEssai(dossier: string): Promise<{ date: ISODate; compte: Id; flux: Id; tirelire: Id; besoin: Id; categorie: Id }> {
+  const e = await fichierEssai(dossier);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(e.fichier)) });
+  try {
+    const tirelire = uuidv7();
+    const besoin = uuidv7();
+    const categorie = uuidv7();
+    store.upsert('tirelires', { id: tirelire, name: 'Tirelire d’essai', placement: [], openingBalances: [], openingDate: '2026-01-01' });
+    store.upsert('needs', { id: besoin, tirelireId: tirelire, kind: 'recurring', amount: 5000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
+    store.upsert('needs', { id: uuidv7(), tirelireId: tirelire, kind: 'recurring', name: 'Autre besoin d’essai', amount: 1000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
+    store.upsert('categories', { id: categorie, name: 'Catégorie d’essai', nature: 'expense' });
+    await writeFile(e.fichier, store.export());
+    return { date: e.date, compte: e.autreCompte, flux: e.flux, tirelire, besoin, categorie };
+  } finally {
+    store.close();
+  }
+}
+
+// ── Le Plan (#545) ────────────────────────────────────────────────────────────────────────────
+
+const PERIODE: Argument = { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période que l’écran Plan regarde ; sans elle, la date de lecture' };
+const COMPTE_CARTE: Argument = { forme: '--compte <id|nom>', dit: 'le compte de la carte, celui vers lequel va l’ordre' };
+
+/** La période que l'écran Plan regarde, et son plan, lus comme l'écran les lit (D52). */
+function planRegarde(ledger: Ledger, lu: Lu, today: ISODate): { period: Period; plan: Plan } {
+  const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
+  return { period, plan: computePlan(ledger, periodReadingDate(period, today), today) };
+}
+
+/** La carte d'un compte sur le Plan regardé ; un compte sans carte est refusé. */
+function carteDe(ledger: Ledger, lu: Lu, today: ISODate): { plan: Plan; t: PlanTransfer } {
+  const compte = unCompte(ledger, lu);
+  const { plan } = planRegarde(ledger, lu, today);
+  const t = plan.transfers.find((x) => x.accountId === compte.id);
+  if (!t) refuser(`Le Plan de cette période n’a pas de carte pour « ${compte.name} » : aucun virement n’y va depuis le compte principal.`);
+  return { plan, t };
+}
+
+/** Refuse un geste que la carte n'offre pas, en disant ceux qu'elle offre (#545, « Tranché »). */
+function gesteOffert(ledger: Ledger, t: PlanTransfer, voulus: readonly PlanCardGesture[]): PlanCardGesture {
+  const offerts = planCardGestures(ledger, t);
+  const g = voulus.find((v) => offerts.includes(v));
+  if (g) return g;
+  const dit = offerts.length ? `elle offre : ${offerts.map((o) => `« ${PLAN_CARD_GESTURES[o]} »`).join(', ')}` : 'elle n’offre aucun geste';
+  return refuser(`La carte de « ${t.accountName} » n’offre pas ${voulus.map((v) => `« ${PLAN_CARD_GESTURES[v]} »`).join(' ni ')} sur cette période ; ${dit}.`);
+}
+
+/** Un ordre tel qu'il s'enregistre ou s'enregistrerait : lui, sa ventilation lue et sa consigne (#545, points 3 et 6). */
+function ordreRendu(f: PlannedFlow, names: PartNames) {
+  const { id, ...ordre } = f;
+  const lue = readOrderAllocation(Math.abs(f.amount), f.action?.allocation, names);
+  return { flowId: id, order: ordre, allocation: { lines: lue.lines, unallocated: lue.unallocated }, instruction: orderInstruction(f) };
+}
+
+/** Ce que la carte d'un compte montre pour décider (#545, point 1), par les fonctions du cœur que l'écran appelle. */
+function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly Alert[]) {
+  const names = nomsDuFichier(ledger);
+  const lire = (montant: Cents, allocation: AllocationLine[] | undefined) => {
+    const l = readOrderAllocation(montant, allocation, names);
+    return { lines: l.lines, unallocated: l.unallocated };
+  };
+  const montre = !!t.proposal && proposalShown(t);
+  const propose = montre ? proposedOrder(ledger, plan, t) : undefined;
+  return {
+    accountId: t.accountId,
+    accountKind: t.accountKind,
+    accountRetired: !!t.accountRetired,
+    net: t.net,
+    requested: t.permanent,
+    breakdown: t.breakdown.map((b) => {
+      const reste = remainingToTransfer(t, b.tirelireId);
+      return { tirelireId: b.tirelireId, cruise: b.cruise, remaining: reste ? { amount: reste.amount, status: reste.status } : null };
+    }),
+    exceptional: t.exceptional,
+    settlement: t.settlement,
+    surplus: t.surplus,
+    bankOrder: t.bankOrder
+      ? { amount: t.bankOrder.amount, drift: t.bankOrder.drift, signaled: t.bankOrder.signaled, kept: !!t.bankOrder.kept, notRequested: t.permanent === 0, status: bankOrderStatus(t, ledger.settings.orderRounding) }
+      : null,
+    signaledParts: [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested })),
+    recordedOrders: recordedOrders(ledger, t).map((f) => ordreRendu(f, names)),
+    proposal:
+      montre && t.proposal
+        ? {
+            amount: t.proposal.amount,
+            allocation: lire(t.proposal.amount, t.proposal.allocation),
+            orderToPlace: propose ? ordreRendu(propose.flow, names) : null,
+            labelAlreadyShown: !!propose?.labelAlreadyShown,
+          }
+        : null,
+    // Sans ordre ni proposition, la carte dit le libellé du virement (#13, points 5 et 6).
+    labels: hasOrderInstruction(ledger, t) ? [] : t.labels.map((l) => (isPlainLabel(l) ? { label: l } : { pattern: l })),
+    transfersToOrder: montre && !t.bankOrder ? (transfersToOrderByAccount(alerts).get(t.accountId) ?? []).map((v) => ({ operationId: v.operationId, date: v.date, amount: v.amount })) : [],
+    occurrences: t.occurrences ?? [],
+    gestures: planCardGestures(ledger, t).map((g) => ({ gesture: g, button: PLAN_CARD_GESTURES[g] })),
+  };
+}
+
+/** Le solde prévu, chaque opération dite corrigeable ou non, et chaque saisie qui corrige avec l'opération prévue qu'elle corrige (#545, point 4). */
+function prevuLu(ledger: Ledger, f: Forecast) {
+  const mouvement = (m: ForecastMovement) => {
+    const c = movementCorrection(ledger, m);
+    return {
+      ...m,
+      correctable: c.correctable,
+      ...(c.correction ? { corrects: { flowId: c.correction.plannedFlowId, plannedDate: c.correction.plannedDate, hidden: c.correction.amount === 0 } } : {}),
+    };
+  };
+  return {
+    period: f.period,
+    today: f.today,
+    accounts: f.accounts.map((a) => ({ ...a, movements: a.movements.map(mouvement) })),
+    tirelires: f.tirelires.map((x) => ({ ...x, movements: x.movements.map(mouvement) })),
+  };
+}
+
+/** Le manque d'une échéance, tel que l'écran le montre (#545, point 5). */
+function manqueLu(a: DueDateShortfallAlert) {
+  return {
+    needId: a.needId,
+    tirelireId: a.tirelireId,
+    dueDate: a.dueDate,
+    cruise: a.cruise,
+    amount: a.amount,
+    proposal: a.proposal ? { parts: a.proposal, total: smoothingTotal(a.proposal), count: a.proposal.length } : null,
+    answer: a.answer
+      ? a.answer.kind === 'smoothing'
+        ? { kind: 'smoothing', answerId: a.answer.answerId, operationId: a.answer.operationId, parts: a.answer.parts, total: smoothingTotal(a.answer.parts) }
+        : { kind: 'refusal', answerId: a.answer.answerId }
+      : null,
+    gestures: shortfallGestures(a).map((g) => ({ gesture: g, button: SHORTFALL_GESTURES[g] })),
+  };
+}
+
+/**
+ * Le solde prévu où se lit une opération prévue ou sa correction : celui de la période regardée
+ * (--periode), sans elle de la période qui contient `date`, ou de la première période à venir quand
+ * celle-ci est en cours — seule une période à venir a un solde prévu (D52).
+ */
+function prevuDe(ledger: Ledger, lu: Lu, today: ISODate, date: ISODate): Forecast {
+  const debut = ledger.settings.periodStartDay;
+  let period = budgetPeriodContaining(lireDate(lu, '--periode', date), debut);
+  if (!lu.options.has('--periode') && period.start <= today) period = nextPeriod(budgetPeriodContaining(today, debut), debut);
+  const f = computePlan(ledger, periodReadingDate(period, today), today).forecast;
+  if (!f) refuser(`La période du ${period.start} au ${period.end} n’a pas de solde prévu : seule une période à venir en a un.`);
+  return f;
+}
+
+const mouvementsDe = (f: Forecast) => [...f.accounts, ...f.tirelires].flatMap((b) => b.movements);
+
+/** L'échéance désignée, telle que le cœur la lit à la date de lecture ; une échéance sans manque ni réponse est refusée. */
+function echeanceDe(ledger: Ledger, lu: Lu, today: ISODate): DueDateShortfallAlert {
+  const besoin = unBesoin(ledger, lu);
+  const dueDate = lireDate(lu, '--echeance', '' as ISODate);
+  if (!dueDate) throw new MalAppelee('Donnez la date de l’échéance : --echeance AAAA-MM-JJ.');
+  const a = readAlerts(ledger, { today }, ['dueDateShortfall']).find((x): x is DueDateShortfallAlert => x.code === 'dueDateShortfall' && x.needId === besoin.id && x.dueDate === dueDate);
+  if (!a) refuser(`L’échéance du ${dueDate} de « ${nomDuBesoin(ledger)(besoin)} » n’est ni en manque ni répondue.`);
+  return a;
+}
+
+/** Refuse une réponse que l'échéance n'offre pas, en disant pourquoi (#545, point 12). */
+function reponseOfferte(a: DueDateShortfallAlert, voulus: readonly ShortfallGesture[]): ShortfallGesture {
+  const offerts = shortfallGestures(a);
+  const g = voulus.find((v) => offerts.includes(v));
+  if (g) return g;
+  const pourquoi = a.answer ? 'elle a déjà sa réponse' : offerts.length ? 'elle n’a pas de réponse' : 'aucun lissage ne lui est proposé';
+  return refuser(`L’échéance du ${a.dueDate} de « ${a.name} » n’offre pas ${voulus.map((v) => `« ${SHORTFALL_GESTURES[v]} »`).join(' ni ')} : ${pourquoi}.`);
+}
+
+/** Les parts d'un lissage données en JSON : chacune une date et un montant. */
+function partsLissage(lu: Lu): Array<{ date: string; amount: Cents | undefined }> | undefined {
+  const brut = lu.options.get('--parts');
+  if (brut === undefined) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee('--parts attend un tableau JSON de parts, chacune avec « date » (AAAA-MM-JJ) et « amount » (en centimes).');
+  }
+  if (!Array.isArray(v) || v.some((p) => typeof p !== 'object' || p === null)) throw new MalAppelee('--parts attend un tableau JSON de parts, chacune avec « date » (AAAA-MM-JJ) et « amount » (en centimes).');
+  return (v as Array<Record<string, unknown>>).map((p) => ({ date: typeof p['date'] === 'string' ? p['date'] : '', amount: Number.isInteger(p['amount']) ? (p['amount'] as number) : undefined }));
+}
+
+/**
+ * Pour le test de la table (#526) : l'exemple, inventé (D84), écrit dans l'export de l'application,
+ * comme « Charger l'exemple » l'écrit, puis ce que `apres` y ajoute ; la date où l'exemple se lit.
+ */
+async function exempleEssai<R>(dossier: string, apres?: (store: LedgerStore, ledger: Ledger) => R): Promise<{ date: ISODate; r: R | undefined }> {
+  const { readdir } = await import('node:fs/promises');
+  const nom = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
+  const fichier = join(dossier, nom);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(fichier)) });
+  try {
+    const l = exampleLedger();
+    for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
+    for (const key of Object.keys(l.settings) as Array<keyof Settings>) if (key !== 'siteId') store.setSetting(key, l.settings[key] as never);
+    const r = apres?.(store, store.load());
+    await writeFile(fichier, store.export());
+    return { date: EXEMPLE_DATE, r };
+  } finally {
+    store.close();
+  }
+}
+const EXEMPLE_DATE: ISODate = '2026-09-06';
+const LIVRET = 'acc-livret';
+
+/** Pour le test de la table : la première opération prévue par un flux, au solde prévu de la période qui suit la date de l'exemple. */
+function premierePrevue(ledger: Ledger): { flowId: Id; date: ISODate } {
+  const p = nextPeriod(budgetPeriodContaining(EXEMPLE_DATE, ledger.settings.periodStartDay), ledger.settings.periodStartDay);
+  const m = mouvementsDe(computePlan(ledger, p.start, EXEMPLE_DATE).forecast!).find((x) => x.origin === 'flux' && !!x.flowId && x.date > EXEMPLE_DATE)!;
+  return { flowId: m.flowId!, date: m.date };
+}
+
 export const COMMANDES: readonly Commande[] = [
   {
     nom: 'verifier-fichier',
@@ -1160,14 +1930,15 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'plan',
     rend:
-      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal.',
+      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir, le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une ; « shortfalls », les échéances en manque que le Plan montre pour la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, remainingToTransfer, gapsBetweenOtherAccounts],
+    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, remainingToTransfer, gapsBetweenOtherAccounts, readAlerts, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
       const planReadingDate = periodReadingDate(period, today);
       const plan = computePlan(ledger, planReadingDate, today);
+      const alertes = readAlerts(ledger, { today, from: period.start }, ['dueDateShortfall', 'transferToOrder']);
       return {
         period,
         planReadingDate,
@@ -1180,6 +1951,13 @@ export const COMMANDES: readonly Commande[] = [
           }),
         ),
         gapsBetweenOtherAccounts: gapsBetweenOtherAccounts(ledger, plan),
+        // Ce que l'écran Plan montre pour décider (#545) : les cartes des comptes, les choix qui ont cessé, le solde prévu et ses corrections, le manque des échéances.
+        hasUserData: hasUserData(ledger),
+        periods: periodsAround(ledger, today, 2, 3),
+        cards: plan.transfers.map((t) => carteLue(ledger, plan, t, alertes)),
+        lapsedKeptOrders: lapsedKeptOrders(ledger, today).map((f) => ({ flowId: f.id })),
+        forecast: plan.forecast ? prevuLu(ledger, plan.forecast) : null,
+        shortfalls: shortfallsSignaledIn(alertes, period.key).map(manqueLu),
       };
     }),
   },
@@ -1324,11 +2102,12 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'saisies',
-    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part »).',
+    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part »). « help » : les aides du formulaire, pour chaque nature (D43, #214).',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, manualEntries, entryPart],
+    fait: [...OUVERTURE, manualEntries, entryPart, aidesDeSaisie],
     lancer: lecture([], ({ ledger }) => ({
+      help: Object.fromEntries((['expense', 'income', 'transfer'] as const).map((n) => [n, aidesDeSaisie(n)])),
       entries: manualEntries(ledger).map((o) => {
         const part = entryPart(ledger, o.id);
         return { ...operationRendue(o), ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}), part: part ? { subOperationId: part.id, ...(part.categoryId ? { categoryId: part.categoryId } : {}), ...(part.tirelireId ? { tirelireId: part.tirelireId } : {}) } : null };
@@ -2062,6 +2841,1079 @@ export const COMMANDES: readonly Commande[] = [
       const r = importBundle(store, bundle as StateBundle);
       const b = bundle as StateBundle;
       return { bundle: { file: p, site: b.site, ...(b.name ? { name: b.name } : {}) }, applied: r.applied, ignored: r.ignored, stale: r.stale, conflicts: r.conflicts.map(conflitRendu) };
+    }),
+  },
+  // ── La configuration (#544) ──
+  {
+    nom: 'comptes',
+    rend:
+      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (le compte principal encore à renseigner), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore. « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
+    arguments: [...SOURCE, DATE, ETATS],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, AccountsSection, alive, indexLedger, accountBalance, unallocated, settlementBalance, validityState, countStates, stateShown, mainAccountToFill, closedAccountUsers, budgetPeriodContaining, budgetSuggestions, aideCompte, todayISO, shortDate, parseCents, formatCents],
+    lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
+      const vis = visibilite(lu);
+      const { comptes } = sectionsLues(ledger, today);
+      const idx = indexLedger(ledger);
+      const tous = comptes.accounts;
+      const montres = comptes.rows(tous.filter((a) => stateShown(vis, validityState(a, today))));
+      const aFaire = comptes.principalAFaire;
+      return {
+        states: vis,
+        counts: countStates(tous, (a) => validityState(a, today)),
+        hidden: tous.length - montres.length,
+        cushion: ledger.settings.principalCushion,
+        accounts: montres.map((a) => {
+          const { id, ...champs } = a;
+          const retenu = closedAccountUsers(ledger, a, today);
+          return {
+            accountId: id,
+            ...champs,
+            main: a.kind === 'principal',
+            toFill: mainAccountToFill(a),
+            state: validityState(a, today),
+            ...(a.tracksSettlement ? { principalOwes: settlementBalance(a, ledger, idx, today) } : { balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }),
+            ...(retenu.names.length ? { stillUsedBy: [...retenu.tirelires.map((t) => ({ tirelireId: t.id })), ...retenu.flows.map((f) => ({ flowId: f.id }))] } : {}),
+          };
+        }),
+        proposals: {
+          shortcuts: comptes.restantes,
+          mainAccount: aFaire ? { toFill: aFaire, ...comptes.propositions.mainAccount } : null,
+          help: comptes.aide ? { name: comptes.aide.name, kind: comptes.aide.kind, balance: comptes.aide.balance } : null,
+          kinds: OTHER_ACCOUNT_KINDS,
+        },
+      };
+    }),
+  },
+  {
+    nom: 'flux-prevus',
+    rend:
+      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence », « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
+    arguments: [...SOURCE, DATE, ETATS],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, openAccounts, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate],
+    lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
+      const vis = visibilite(lu);
+      const { flux, cible } = sectionsLues(ledger, today);
+      const principalId = alive(ledger.accounts).find((a) => a.kind === 'principal')?.id ?? '';
+      const tous = flux.flows;
+      const montres = tous.filter((f) => stateShown(vis, validityState(f, today)));
+      const aide = (genre: IncomeChargeKind) => {
+        const a = flux.aide(genre);
+        return a ? { name: a.name, amount: a.amount, interval: a.interval, unit: a.unit, day: a.day, accountId: flux.compteDuFlux(a.version), advanced: flux.valeursAvancees(genre) } : null;
+      };
+      return {
+        states: vis,
+        counts: countStates(tous, (f) => validityState(f, today)),
+        hidden: tous.length - montres.length,
+        groups: flowGroups(montres).map((g) => ({
+          kind: g.kind,
+          flows: g.flows.map((f) => ({
+            ...fluxRendu(ledger, f, today, principalId),
+            // Ce que les menus de la ligne et de son panneau offrent : les comptes ouverts, plus celui qu'elle désigne déjà (D56).
+            menus: {
+              accounts: flux.comptesDeLaLigne(f).map((a) => ({ accountId: a.id })),
+              counterpartAccounts: openAccounts(flux.accounts, cible.asOf, f.counterpartAccountId)
+                .filter((a) => a.id !== f.accountId)
+                .map((a) => ({ accountId: a.id })),
+            },
+          })),
+        })),
+        proposals: {
+          shortcuts: (['income', 'fixedCharge'] as const).map((genre) => ({ kind: genre, flows: flux.restants(genre).map((g) => ({ name: g.name, amount: flux.montantDuRaccourci(g), versions: g.versions.map((v) => ({ ...v, accountId: flux.compteDuFlux(v) })) })) })),
+          help: { income: aide('income'), fixedCharge: aide('fixedCharge'), dueDate: aidesDeFluxPrevu('dueDate'), transfer: aidesDeFluxPrevu('transfer') },
+          menus: {
+            accounts: openAccounts(alive(ledger.accounts), cible.asOf).map((a) => ({ accountId: a.id })),
+            tirelires: alive(ledger.tirelires).map((t) => ({ tirelireId: t.id })),
+            categories: alive(ledger.categories).map((c) => ({ categoryId: c.id })),
+          },
+        },
+      };
+    }),
+  },
+  {
+    nom: 'tirelires',
+    rend:
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
+    arguments: [...SOURCE, DATE, ETATS],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
+    lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
+      const vis = visibilite(lu);
+      const { tirelires } = sectionsLues(ledger, today);
+      const filtre = tirelireFilter(ledger, vis, today);
+      const rayons = tirelireShelves(ledger, today, filtre.visible);
+      const idx = indexLedger(ledger);
+      const carte = (t: Tirelire) => ({
+        tirelireId: t.id,
+        state: tirelireValidityState(t, idx, today),
+        balance: tirelireBalance(t, idx, today),
+        placement: t.placement,
+        position: tirelireRealPosition(t, idx, today),
+        openingBalances: t.openingBalances,
+        openingTotal: openingTotal(t),
+        openingDate: t.openingDate,
+        rollover: t.rollover ?? { mode: 'unlimited' },
+        needs: filtre.needsShown(t).map((n) => besoinRendu(ledger, n, today)),
+        // Les comptes qu'offre le menu de son placement : les ouverts, plus ceux qu'il désigne déjà (D56).
+        menus: {
+          placementAccounts: openAccounts(alive(ledger.accounts), today, ...t.placement.map((p) => p.accountId)).map((a) => ({ accountId: a.id })),
+          // Ceux qu'offre le menu de son solde initial, au panneau : les ouverts, plus ceux qu'il désigne déjà (D56, #483).
+          openingAccounts: openAccounts(alive(ledger.accounts), today, ...t.openingBalances.map((p) => p.accountId)).map((a) => ({ accountId: a.id })),
+        },
+      });
+      const genres: TirelireGenre[] = ['everyday', 'periodic', 'savings'];
+      return {
+        states: vis,
+        counts: filtre.counts,
+        hidden: filtre.hidden,
+        shelves: rayons.byAccount.map((g) => ({ accountId: g.account.id, tirelires: g.tirelires.map(carte) })),
+        orphans: rayons.orphans.map(carte),
+        proposals: {
+          shortcuts: genres.flatMap((g) => tirelires.restantes(g).map((p) => tirelireProposee(p, today))),
+          help: {
+            everyday: tirelires.aideBudget ? { name: tirelires.aideBudget.name, amount: tirelires.aideBudget.amount, keep: tirelires.aideBudget.keep } : null,
+            periodic: tirelires.aideEcheance ? { ...tirelires.aideEcheance, ligne: undefined, accountId: tirelires.compteNommeOuPrincipal(tirelires.aideEcheance.accountName) } : null,
+            savings: tirelires.aideObjectif ? { name: tirelires.aideObjectif.name, monthly: tirelires.aideObjectif.monthly, target: tirelires.aideObjectif.target } : null,
+            cardNeed: tirelires.aideBesoinAjoute ? { name: tirelires.aideBesoinAjoute.name, amount: tirelires.aideBesoinAjoute.amount } : null,
+            tirelirePanel: aidesDeTirelire(),
+            needPanel: Object.fromEntries(NEED_KINDS.map((k) => [k, aidesDeBesoin(k)])),
+          },
+          menus: { placementAccounts: openAccounts(alive(ledger.accounts), today).map((a) => ({ accountId: a.id })) },
+        },
+      };
+    }),
+  },
+  {
+    nom: 'categories',
+    rend:
+      'ce que l’écran Catégories montre : « natures », les dépenses puis les revenus, chacune par ordre alphabétique, chaque sous-catégorie sous sa parente (« sub ») ; chaque catégorie avec « parentId », « tirelireId », sa tirelire par défaut (D32), et « flows », les flux qui la portent. « proposals » : les raccourcis de l’exemple qui restent (D46, D61), chacun avec sa tirelire par défaut et les flux qu’elle porterait ici ; la ligne d’aide du formulaire, par nature ; ce que les menus offrent : par nature, les parentes possibles d’une catégorie nouvelle, et les tirelires. Chaque catégorie porte aussi « menus » : « parents », ses parentes possibles, de même nature, ni elle-même ni l’une de ses descendantes.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, CategorySection, categoryRows, possibleParents, categoryDescendants, aideCategorieDeNature, aideCategorie, aidesDeCategorie, ligneDAide, findCategoryByName],
+    lancer: lecture([], ({ ledger }, _lu, today) => {
+      const { categories } = sectionsLues(ledger, today);
+      const natures: CategoryNature[] = ['expense', 'income'];
+      return {
+        natures: natures.map((nature) => ({
+          nature,
+          categories: categoryRows(ledger, nature).map(({ c, retrait }) => {
+            const d = categories.details(c);
+            return { categoryId: c.id, sub: retrait, ...(c.parentId ? { parentId: c.parentId } : {}), ...(c.tirelireId ? { tirelireId: c.tirelireId } : {}), flows: d.flows.map((f) => ({ flowId: f.id })), menus: { parents: possibleParents(ledger, nature, c.id).map((p) => ({ categoryId: p.id })) } };
+          }),
+        })),
+        proposals: {
+          shortcuts: categories.restantes.map((p) => ({ ...p, flowsHere: categories.fluxLies(p).map((f) => ({ flowId: f.id })) })),
+          help: Object.fromEntries(natures.map((n) => [n, categories.aideDuFormulaire(n) ? { name: categories.aideDuFormulaire(n)!.name, nature: n } : null])),
+          // Sans nature choisie, la ligne d'aide de l'assistant : le premier raccourci restant, à défaut la première catégorie de l'exemple (D43).
+          helpAnyNature: aideCategorie(categories.restantes, categories.propositions) ?? null,
+          exampleNames: Object.fromEntries(natures.map((n) => [n, aidesDeCategorie(n).name ?? null])),
+          menus: {
+            parents: Object.fromEntries(natures.map((n) => [n, possibleParents(ledger, n).map((c) => ({ categoryId: c.id }))])),
+            tirelires: alive(ledger.tirelires).map((t) => ({ tirelireId: t.id })),
+          },
+        },
+      };
+    }),
+  },
+  {
+    nom: 'prendre-exemple',
+    rend:
+      'le geste d’un raccourci de l’exemple (D46, principe 4) : crée ce que crée à l’écran le raccourci que la demande nomme, avec ses liens — un compte, avec son solde au début de la période et, s’il est clos, sa clôture la veille ; un revenu ou une charge fixe, avec toutes ses versions (D51), sur le compte que l’exemple nomme s’il existe, le compte principal sinon ; une tirelire, avec ses besoins et le flux de son échéance ; une catégorie, posée sur les flux du même nom qui n’en portent pas — ou, avec --principal, renseigne le compte principal sans remplacer un nom ni un solde déjà posés. Un raccourci qui ne reste plus, ou que la demande ne nomme pas, est refusé ; aucun n’est pris d’office. « shortfalls » : le manque des échéances écrites (principe 1.4).',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--ecran comptes|flux-prevus|tirelires|categories', dit: 'l’écran du raccourci' },
+      { forme: '--nom <nom>', dit: 'le nom du raccourci, tel que la lecture de l’écran le rend' },
+      { forme: '--nature expense|income', dit: 'pour une catégorie, si deux raccourcis portent le même nom' },
+      { forme: '--principal', dit: 'renseigner le compte principal (écran comptes), au lieu d’un raccourci nommé' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, AccountsSection, IncomeChargesSection, TirelireSection, CategorySection, suggestedFlow, suggestedTirelire, suggestedNeed, suggestedCategory, readAlerts, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--date', (await configurationEssai(dossier)).date, '--ecran', 'categories', '--nom', budgetSuggestions().categories[0]!.name] },
+    lancer: configuration(
+      ['--ecran', '--nom', '--nature'],
+      ({ cible, lu }) => {
+        const ecran = parmi(lu, '--ecran', ['comptes', 'flux-prevus', 'tirelires', 'categories'] as const) ?? (() => { throw new MalAppelee('Donnez l’écran du raccourci : --ecran.'); })();
+        const s = sectionsDe(cible);
+        if (lu.options.has('--principal')) {
+          if (ecran !== 'comptes') throw new MalAppelee('--principal ne vaut que pour l’écran comptes.');
+          if (!s.comptes.appliquerPrincipal(s.comptes.propositions.mainAccount)) refuser('Le compte principal est déjà renseigné : son nom et son solde restent.');
+          return { mainAccount: true };
+        }
+        const nom = requis(lu, '--nom', 'le nom du raccourci');
+        const plusLa = () => refuser(`Le raccourci « ${nom} » ne reste plus : une ligne du même nom existe déjà.`);
+        const inconnu = () => refuser(`Aucun raccourci de l’exemple ne s’appelle « ${nom} » à l’écran ${ecran}.`);
+        if (ecran === 'comptes') {
+          const p = s.comptes.restantes.find((x) => x.name === nom);
+          if (p) return void s.comptes.appliquer(p);
+          return s.comptes.propositions.accounts.some((x) => x.name === nom) ? plusLa() : inconnu();
+        }
+        if (ecran === 'flux-prevus') {
+          const genres = (['income', 'fixedCharge'] as const).filter((g) => s.flux.exemple(g).some((x) => x.name === nom));
+          if (!genres.length) return inconnu();
+          const genre = genres[0]!;
+          const g = s.flux.restants(genre).find((x) => x.name === nom);
+          if (!g) return plusLa();
+          return void s.flux.appliquer(g, genre);
+        }
+        if (ecran === 'tirelires') {
+          const p = s.tirelires.propositions.tirelires.find((x) => x.name === nom);
+          if (!p) return inconnu();
+          if (s.tirelires.dejaPris(nom)) return plusLa();
+          return void s.tirelires.appliquer(p);
+        }
+        const nature = parmi(lu, '--nature', CATEGORY_NATURES);
+        const toutes = s.categories.propositions.filter((x) => x.name === nom && (!nature || x.nature === nature));
+        if (!toutes.length) return inconnu();
+        if (toutes.length > 1) refuser(`Deux raccourcis s’appellent « ${nom} » : précisez la nature (--nature).`);
+        const p = s.categories.restantes.find((x) => x === toutes[0]);
+        if (!p) return plusLa();
+        s.categories.appliquer(p);
+      },
+      ['--principal'],
+    ),
+  },
+  {
+    nom: 'ajouter-compte',
+    rend: 'le formulaire « Ajouter un compte » de l’écran Comptes : un compte, ouvert à la date de lecture ; une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Un nom vide : le message de l’écran.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--nom <nom>', dit: 'le nom du compte' }, { forme: '--genre courant|epargne', dit: 'le genre ; sans lui, celui de la ligne d’aide' }, { forme: '--solde <centimes>', dit: 'le solde actuel ; sans lui, nul' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, AccountsSection, recopieCompte, writeEcriture],
+    ecrit: { essai: async () => ['--nom', 'Compte d’essai', '--solde', '1000'] },
+    lancer: configuration(['--nom', '--genre', '--solde'], ({ cible, lu, today }) => {
+      const shortcut = ajoute(sectionsDe(cible).comptes.ajouter({ name: lu.options.get('--nom') ?? '', kind: genreDeCompte(lu), balance: montantLu(lu, '--solde') ?? 0 }, today));
+      return { shortcut };
+    }),
+  },
+  {
+    nom: 'ajouter-flux',
+    rend:
+      'l’ajout d’un flux prévu à l’écran Flux prévus : pour un revenu ou une charge fixe, le formulaire de la section, avec ses champs avancés — le montant en positif, la première occurrence au dernier jour passé de ce jour —, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) ; pour une échéance ou un virement, le panneau « Ajouter une échéance ou un virement ». Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, un motif invalide, une échéance sans tirelire, un virement sans contrepartie — : le message de l’écran ; un compte clos, que les menus n’offrent pas, est refusé (D56). « shortcut » : la saisie recopiait la ligne d’aide.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--genre income|fixedCharge|dueDate|transfer', dit: 'le genre du flux' },
+      { forme: '--nom <nom>', dit: 'le nom' },
+      { forme: '--montant <centimes>', dit: 'le montant, en positif' },
+      { forme: '--jour <n>', dit: 'revenu ou charge fixe : le jour de la première occurrence ; sans lui, celui de la ligne d’aide' },
+      { forme: '--tous-les <n>', dit: 'le rythme : tous les n…' },
+      { forme: '--unite day|week|month|year', dit: '… jours, semaines, mois ou ans (D47)' },
+      { forme: '--compte <id|nom>', dit: 'le compte ; sans lui, celui de la ligne d’aide, ou le compte principal' },
+      { forme: '--tirelire <id|nom>', dit: 'échéance : la tirelire qui la paie' },
+      { forme: '--contrepartie <id|nom>', dit: 'virement : le compte de contrepartie' },
+      { forme: '--le AAAA-MM-JJ', dit: 'échéance ou virement : la première occurrence ; sans elle, la date de lecture' },
+      ...ARGS_AVANCES,
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, IncomeChargesSection, lastDayOnOrBefore, completerAvecLesChampsAvances, recopieFlux, newDueDateFlow, flowPanelFields, saveFlowPanel, closedAccountRefusal, writeEcriture],
+    ecrit: { essai: async () => ['--genre', 'fixedCharge', '--nom', 'Charge d’essai', '--montant', '2500', '--jour', '3'] },
+    lancer: configuration(['--genre', '--nom', '--montant', '--jour', '--tous-les', '--unite', '--compte', '--tirelire', '--contrepartie', '--le', ...OPTIONS_AVANCEES], ({ cible, lu, today }) => {
+      const genre = parmi(lu, '--genre', PLANNED_FLOW_KINDS) ?? (() => { throw new MalAppelee('Donnez le genre du flux : --genre.'); })();
+      const ledger = cible.ledger;
+      if (genre === 'income' || genre === 'fixedCharge') {
+        const flux = sectionsDe(cible).flux;
+        const compte = idDesigne(ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
+        const entree = { name: lu.options.get('--nom') ?? '', amount: montantLu(lu, '--montant'), interval: entierLu(lu, '--tous-les'), unit: parmi(lu, '--unite', UNITES), day: entierLu(lu, '--jour'), accountId: compte || undefined };
+        const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre));
+        return { shortcut: ajoute(flux.ajouter(genre, entree, avance)) };
+      }
+      const nouveau = newDueDateFlow(ledger, uuidv7(), today);
+      const form = panneauFluxDemande(ledger, lu, { ...flowPanelFields(nouveau), kind: genre, amount: undefined });
+      const r = saveFlowPanel(ledger, today, nouveau, form);
+      if (!r.ok) refuser(r.message);
+      cible.upsert('plannedFlows', r.row);
+      return { flowId: r.row.id };
+    }),
+  },
+  {
+    nom: 'ajouter-tirelire',
+    rend:
+      'le formulaire « Ajouter une tirelire » de l’écran Tirelires, pour chacun de ses trois genres : un budget par période (montant par période, report), une dépense à échéance (montant de la facture, rythme en mois, prochaine échéance, avec ou sans son flux, son compte), un objectif d’épargne (mensualité, cible). Une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, une échéance sans date — : le message de l’écran ; un compte clos est refusé (D56). « shortfalls » : le manque de l’échéance enregistrée (principe 1.4).',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--genre budget|echeance|objectif', dit: 'le genre de la tirelire' },
+      { forme: '--nom <nom>', dit: 'le nom' },
+      { forme: '--montant <centimes>', dit: 'budget : par période ; échéance : la facture' },
+      { forme: '--garder oui|non', dit: 'budget : garder ce qui n’a pas été dépensé ; sans lui, comme la ligne d’aide' },
+      { forme: '--tous-les-mois <n>', dit: 'échéance : le rythme, en mois' },
+      { forme: '--echeance AAAA-MM-JJ', dit: 'échéance : la prochaine échéance' },
+      { forme: '--prelevement oui|non', dit: 'échéance : attendre un prélèvement (son flux)' },
+      { forme: '--compte <id|nom>', dit: 'échéance : le compte du prélèvement' },
+      { forme: '--mensualite <centimes>', dit: 'objectif : combien mettre de côté par période' },
+      { forme: '--cible <centimes>', dit: 'objectif : la cible' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, TirelireSection, recopieCourant, recopiePeriodique, recopieEpargne, readAlerts, writeEcriture],
+    ecrit: { essai: async () => ['--genre', 'objectif', '--nom', 'Objectif d’essai', '--mensualite', '5000'] },
+    lancer: configuration(
+      ['--genre', '--nom', '--montant', '--garder', '--tous-les-mois', '--echeance', '--prelevement', '--compte', '--mensualite', '--cible'],
+      ({ cible, lu }) => {
+        const genre = parmi(lu, '--genre', ['budget', 'echeance', 'objectif'] as const) ?? (() => { throw new MalAppelee('Donnez le genre de la tirelire : --genre.'); })();
+        const t = sectionsDe(cible).tirelires;
+        const name = lu.options.get('--nom') ?? '';
+        if (genre === 'budget') return { shortcut: ajoute(t.addEveryday({ name, amount: montantLu(lu, '--montant'), keep: ouiNon(lu, '--garder') })) };
+        if (genre === 'objectif') return { shortcut: ajoute(t.addSavings({ name, monthly: montantLu(lu, '--mensualite'), target: montantLu(lu, '--cible') })) };
+        const compte = idDesigne(cible.ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
+        const echeance = dateLue(lu, '--echeance');
+        return {
+          shortcut: ajoute(t.addPeriodic({ name, amount: montantLu(lu, '--montant'), months: entierLu(lu, '--tous-les-mois'), ...(echeance !== undefined ? { dueDate: echeance } : {}), withFlow: ouiNon(lu, '--prelevement'), accountId: compte || undefined })),
+        };
+      },
+    ),
+  },
+  {
+    nom: 'ajouter-besoin',
+    rend:
+      'l’ajout d’un besoin à une tirelire : sans --panneau, le formulaire de sa carte — un besoin par période, en vigueur dès la période en cours, à la priorité par défaut, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) — ; avec --panneau, le panneau « Ajouter un besoin », de tout genre, à la priorité par défaut de son genre. Ce que le formulaire ou le panneau refusent : le message de l’écran. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--panneau', dit: 'par le panneau « Ajouter un besoin » plutôt que par la carte' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, TirelireSection, recopieBesoin, newNeedPanel, needKindDefaults, saveNeedPanel, readAlerts, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--nom', 'Besoin d’essai', '--montant', '1500'] },
+    lancer: configuration(
+      ['--tirelire', ...OPTIONS_PANNEAU_BESOIN],
+      ({ cible, lu, today }) => {
+        const t = uneTirelire(cible.ledger, lu);
+        if (!lu.options.has('--panneau')) {
+          const shortcut = ajoute(sectionsDe(cible).tirelires.addNeedTo(t, { name: lu.options.get('--nom') ?? '', amount: montantLu(lu, '--montant') }));
+          return { tirelireId: t.id, shortcut };
+        }
+        const r = saveNeedPanel({ id: uuidv7(), tirelireId: t.id }, panneauBesoinDemande(lu, newNeedPanel(today)));
+        if (!r.ok) refuser(r.message);
+        cible.upsert('needs', r.row);
+        return { tirelireId: t.id, needId: r.row.id };
+      },
+      ['--panneau'],
+    ),
+  },
+  {
+    nom: 'ajouter-categorie',
+    rend:
+      'le formulaire « Ajouter une catégorie » de l’écran Catégories : une catégorie, de sa nature, avec sa parente et sa tirelire par défaut (que seule une dépense porte, D32) ; avec le nom et la nature de la ligne d’aide, sans rien d’autre, elle crée ce que crée son raccourci, liens compris (#214). Un nom vide, un doublon de même nature (D61), une parente d’une autre nature : le message de l’écran.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--nom <nom>', dit: 'le nom' },
+      { forme: '--nature expense|income', dit: 'la nature ; sans elle, celle de la ligne d’aide' },
+      { forme: '--parente <id|nom>', dit: 'la catégorie parente' },
+      { forme: '--tirelire <id|nom>', dit: 'la tirelire par défaut, pour une dépense (D32)' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, CategorySection, categoryDuplicate, recopieCategorie, writeEcriture],
+    ecrit: { essai: async () => ['--nom', 'Catégorie ajoutée d’essai', '--nature', 'expense'] },
+    lancer: configuration(['--nom', '--nature', '--parente', '--tirelire'], ({ cible, lu }) => {
+      const ledger = cible.ledger;
+      const parentId = idDesigne(ledger.categories, lu, '--parente', (c) => c.name, 'catégorie') || undefined;
+      const tirelireId = idDesigne(ledger.tirelires, lu, '--tirelire', (t) => t.name, 'tirelire') || undefined;
+      const shortcut = ajoute(sectionsDe(cible).categories.ajouter({ name: lu.options.get('--nom') ?? '', nature: parmi(lu, '--nature', CATEGORY_NATURES) }, { parentId, tirelireId }));
+      return { shortcut };
+    }),
+  },
+  {
+    nom: 'corriger-compte',
+    rend:
+      'la correction sur place d’une ligne de l’écran Comptes, avec ses règles : le nom, la banque, le numéro, le genre (pas celui du compte principal) et le solde — celui du début de la période ; la date d’ouverture ne change pas, sauf celle du compte principal encore à renseigner —, et, sur la ligne du compte principal, le coussin (D41). Un coussin négatif est refusé ; une correction qui ne change rien n’écrit rien.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--compte <id|nom>', dit: 'le compte' },
+      { forme: '--nom <nom>', dit: 'le nom' },
+      { forme: '--banque <banque>|aucune', dit: 'la banque' },
+      { forme: '--numero <numéro>|aucun', dit: 'le numéro ou l’IBAN' },
+      { forme: '--genre courant|epargne', dit: 'le genre' },
+      { forme: '--solde <centimes>', dit: 'le solde au début de la période' },
+      { forme: '--coussin <centimes>', dit: 'le coussin du compte principal' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, AccountsSection, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--compte', (await configurationEssai(dossier)).compte, '--banque', 'Banque d’essai'] },
+    lancer: configuration(['--compte', '--nom', '--banque', '--numero', '--genre', '--solde', '--coussin'], ({ cible, lu }) => {
+      const s = sectionsDe(cible).comptes;
+      const id = unCompte(cible.ledger, lu).id;
+      const actuel = () => s.accounts.find((a) => a.id === id)!;
+      const principal = actuel().kind === 'principal';
+      const nom = lu.options.get('--nom');
+      if (nom !== undefined) {
+        if (!nom.trim()) refuser('Le nom d’un compte ne se vide pas.');
+        s.editAccount(actuel(), 'name', nom);
+      }
+      const banque = texteLu(lu, '--banque');
+      if (banque !== undefined) s.editAccount(actuel(), 'bank', banque);
+      const numero = texteLu(lu, '--numero');
+      if (numero !== undefined) s.editAccount(actuel(), 'accountNumber', numero);
+      const genre = genreDeCompte(lu);
+      if (genre !== undefined) {
+        if (principal) refuser('Le genre du compte principal ne se corrige pas (D40).');
+        s.editAccountKind(actuel(), genre);
+      }
+      const solde = montantLu(lu, '--solde');
+      if (solde !== undefined) s.editAccountBalance(actuel(), solde);
+      const coussin = montantLu(lu, '--coussin');
+      if (coussin !== undefined) {
+        if (!principal) refuser('Le coussin se corrige sur la ligne du compte principal (D41).');
+        siRefus(s.editCoussin(coussin));
+      }
+      return { accountId: id };
+    }),
+  },
+  {
+    nom: 'corriger-flux',
+    rend:
+      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Une échéance ou un virement se corrige par son panneau (panneau-flux).',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--flux <id|nom>', dit: 'le revenu ou la charge fixe' },
+      { forme: '--nom <nom>', dit: 'le nom' },
+      { forme: '--montant <centimes>', dit: 'le montant' },
+      { forme: '--jour <n>', dit: 'le jour du mois, pour un rythme mensuel' },
+      { forme: '--le AAAA-MM-JJ', dit: 'la première occurrence, pour un autre rythme' },
+      { forme: '--tous-les <n>', dit: 'tous les n…' },
+      { forme: '--unite day|week|month|year', dit: '… jours, semaines, mois ou ans' },
+      { forme: '--compte <id|nom>', dit: 'le compte' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, IncomeChargesSection, closedAccountRefusal, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--montant', '51000'] },
+    lancer: configuration(['--flux', '--nom', '--montant', '--jour', '--le', '--tous-les', '--unite', '--compte'], ({ cible, lu }) => {
+      const s = sectionsDe(cible).flux;
+      const f0 = unFlux(cible.ledger, lu);
+      if (f0.kind !== 'income' && f0.kind !== 'fixedCharge') refuser('Une échéance ou un virement se corrige par son panneau : panneau-flux.');
+      const actuel = () => s.flows.find((f) => f.id === f0.id)!;
+      const nom = lu.options.get('--nom');
+      if (nom !== undefined) {
+        if (!nom.trim()) refuser('Le nom d’un flux ne se vide pas.');
+        s.renommer(actuel(), nom);
+      }
+      const montant = montantLu(lu, '--montant');
+      if (montant !== undefined) s.changerMontant(actuel(), montant);
+      const tous = entierLu(lu, '--tous-les');
+      if (tous !== undefined) s.changerRythme(actuel(), 'interval', tous);
+      const unite = parmi(lu, '--unite', UNITES);
+      if (unite !== undefined) s.changerRythme(actuel(), 'unit', unite);
+      const mensuel = () => actuel().periodicity.unit === 'month' && actuel().periodicity.interval === 1;
+      const jour = entierLu(lu, '--jour');
+      if (jour !== undefined) {
+        if (!mensuel()) refuser('Le jour se corrige pour un rythme mensuel ; pour un autre rythme, donnez la date (--le).');
+        s.changerJour(actuel(), jour);
+      }
+      const le = dateLue(lu, '--le');
+      if (le) {
+        if (mensuel()) refuser('Un rythme mensuel se corrige par le jour (--jour).');
+        s.changerDate(actuel(), le);
+      }
+      const compte = idDesigne(cible.ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
+      if (compte) siRefus(s.changerCompte(actuel(), compte));
+      return { flowId: f0.id };
+    }),
+  },
+  {
+    nom: 'corriger-tirelire',
+    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, TirelireSection, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--solde-initial', '2000'] },
+    lancer: configuration(['--tirelire', '--nom', '--solde-initial', '--garder'], ({ cible, lu }) => {
+      const s = sectionsDe(cible).tirelires;
+      const id = uneTirelire(cible.ledger, lu).id;
+      const actuelle = () => s.tirelires.find((t) => t.id === id)!;
+      const nom = lu.options.get('--nom');
+      if (nom !== undefined) {
+        if (!nom.trim()) refuser('Le nom d’une tirelire ne se vide pas.');
+        s.editTirelireName(actuelle(), nom);
+      }
+      const solde = montantLu(lu, '--solde-initial');
+      if (solde !== undefined) siRefus(s.editOpeningBalance(actuelle(), solde));
+      const garder = ouiNon(lu, '--garder');
+      if (garder !== undefined) s.editRollover(actuelle(), garder);
+      return { tirelireId: id };
+    }),
+  },
+  {
+    nom: 'corriger-besoin',
+    rend:
+      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire. Un montant négatif est refusé. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--besoin <id|nom>', dit: 'le besoin' },
+      { forme: '--nom <nom>|aucun', dit: 'son nom propre' },
+      { forme: '--montant <centimes>', dit: 'le montant, ou la mensualité d’un objectif' },
+      { forme: '--cible <centimes>', dit: 'la cible d’un objectif' },
+      { forme: '--echeance AAAA-MM-JJ', dit: 'l’échéance d’une dépense à échéance' },
+      { forme: '--prelevement oui|non', dit: 'attendre un prélèvement pour cette échéance' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, TirelireSection, readAlerts, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--montant', '6000'] },
+    lancer: configuration(['--besoin', '--nom', '--montant', '--cible', '--echeance', '--prelevement'], ({ cible, lu }) => {
+      const s = sectionsDe(cible).tirelires;
+      const id = unBesoin(cible.ledger, lu).id;
+      const actuel = () => s.needs.find((n) => n.id === id)!;
+      const nom = texteLu(lu, '--nom');
+      if (nom !== undefined) s.editNeedOwnName(actuel(), nom);
+      const montant = montantLu(lu, '--montant');
+      if (montant !== undefined) siRefus(s.editNeedAmount(actuel(), montant));
+      const cibleMontant = montantLu(lu, '--cible');
+      if (cibleMontant !== undefined) {
+        if (actuel().kind !== 'goal') refuser('Seul un objectif d’épargne porte une cible.');
+        siRefus(s.editNeedTarget(actuel(), cibleMontant));
+      }
+      const echeance = dateLue(lu, '--echeance');
+      if (echeance) {
+        if (actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance porte une échéance.');
+        s.editNeedDueDate(actuel(), echeance);
+      }
+      const prelevement = ouiNon(lu, '--prelevement');
+      if (prelevement !== undefined) {
+        if (actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance attend un prélèvement.');
+        s.editPrelevement(s.tirelires.find((t) => t.id === actuel().tirelireId)!, actuel(), prelevement);
+      }
+      return { needId: id };
+    }),
+  },
+  {
+    nom: 'corriger-categorie',
+    rend: 'la correction sur place du nom d’une catégorie, à l’écran Catégories : un nom vide, ou déjà pris par une catégorie de même nature (D61), est refusé avec le message de l’écran.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--categorie <id|nom>', dit: 'la catégorie' }, { forme: '--nom <nom>', dit: 'son nouveau nom' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, CategorySection, categoryDuplicate, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--categorie', (await configurationEssai(dossier)).categorie, '--nom', 'Catégorie renommée'] },
+    lancer: configuration(['--categorie', '--nom'], ({ cible, lu }) => {
+      const c = uneCategorie(cible.ledger, lu);
+      siRefus(sectionsDe(cible).categories.renommer(c, lu.options.get('--nom') ?? ''));
+      return { categoryId: c.id };
+    }),
+  },
+  {
+    nom: 'panneau-compte',
+    rend:
+      'le panneau « Modifier le compte » de l’écran Comptes (D59), depuis le compte tel qu’il est : la date du solde initial, le suivi d’un solde à régler (pas pour le compte principal), son seuil et son sens, l’ouverture et la clôture (D56). Une clôture avant l’ouverture : le message de l’écran.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--compte <id|nom>', dit: 'le compte' },
+      { forme: '--solde-le AAAA-MM-JJ', dit: 'la date du solde initial' },
+      { forme: '--suivi oui|non', dit: 'suivre un solde à régler avec le compte principal (D45)' },
+      { forme: '--seuil <centimes>', dit: 'le seuil de règlement' },
+      { forme: '--sens both|toThird|fromThird', dit: 'le sens autorisé des virements de règlement' },
+      { forme: '--ouvert-le AAAA-MM-JJ|aucune', dit: 'l’ouverture du compte' },
+      { forme: '--clos-le AAAA-MM-JJ|aucune', dit: 'la clôture du compte' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, accountPanelDefaults, saveAccountPanel, mainAccountToFill, budgetPeriodContaining, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--compte', (await configurationEssai(dossier)).compte, '--clos-le', '2027-12-31'] },
+    lancer: configuration(['--compte', '--solde-le', '--suivi', '--seuil', '--sens', '--ouvert-le', '--clos-le'], ({ cible, lu, today }) => {
+      const a = unCompte(cible.ledger, lu);
+      const form = accountPanelDefaults(a, cible.periodStart());
+      const le = dateLue(lu, '--solde-le');
+      if (le) form.openingDate = le;
+      const suivi = ouiNon(lu, '--suivi');
+      if (suivi !== undefined) {
+        if (suivi && a.kind === 'principal') refuser('Le compte principal ne suit pas de solde à régler avec lui-même (D45).');
+        form.tracksSettlement = suivi;
+      }
+      const seuil = montantLu(lu, '--seuil');
+      if (seuil !== undefined) form.settlementThreshold = seuil;
+      const sens = parmi(lu, '--sens', ['both', 'toThird', 'fromThird'] as const);
+      if (sens !== undefined) form.settlementDirection = sens;
+      const ouvert = dateLue(lu, '--ouvert-le');
+      if (ouvert !== undefined) form.activeFrom = ouvert;
+      const clos = dateLue(lu, '--clos-le');
+      if (clos !== undefined) form.activeTo = clos;
+      const r = saveAccountPanel(a, form);
+      if (!r.ok) refuser(r.message);
+      void today;
+      cible.upsert('accounts', r.row);
+      return { accountId: a.id };
+    }),
+  },
+  {
+    nom: 'panneau-flux',
+    rend:
+      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'le flux' }, ...ARGS_PANNEAU_FLUX, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--fenetre', '9'] },
+    lancer: configuration(['--flux', ...OPTIONS_PANNEAU_FLUX], ({ cible, lu, today }) => {
+      const ledger = cible.ledger;
+      const f = unFlux(ledger, lu);
+      if (f.kind === 'income' || f.kind === 'fixedCharge') {
+        const horsPanneau = ['--nom', '--montant', '--compte', '--tirelire', '--contrepartie', '--tous-les', '--unite', '--le'].filter((o) => lu.options.has(o));
+        if (horsPanneau.length) refuser(`${horsPanneau.join(', ')} : le panneau d’un revenu ou d’une charge fixe ne porte que ses champs avancés et son genre ; le reste se corrige sur la ligne (corriger-flux).`);
+        const genre = parmi(lu, '--genre', ['income', 'fixedCharge'] as const) ?? f.kind;
+        const r = saveAdvancedFlowPanel(f, genre, champsAvancesDemandes(lu, flowAdvancedFields(f)));
+        if (!r.ok) refuser(r.message);
+        cible.upsert('plannedFlows', r.row);
+      } else {
+        const r = saveFlowPanel(ledger, today, f, panneauFluxDemande(ledger, lu, flowPanelFields(f)));
+        if (!r.ok) refuser(r.message);
+        cible.upsert('plannedFlows', r.row);
+      }
+      return { flowId: f.id };
+    }),
+  },
+  {
+    nom: 'panneau-tirelire',
+    rend:
+      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56).',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--tirelire <id|nom>', dit: 'la tirelire' },
+      { forme: '--placement <json>|aucun', dit: 'le placement voulu : un tableau JSON, chaque ligne avec « accountId » et « kind » (fixed et « amount » en centimes, percent et « pct », ou variable : le reste)' },
+      { forme: '--solde-initial <json>|aucun', dit: 'le solde initial, par compte (D19, #483) : un tableau JSON, chaque ligne avec « accountId » et « amount » en centimes' },
+      { forme: '--solde-le AAAA-MM-JJ', dit: 'sa date' },
+      { forme: '--report none|unlimited|capped', dit: 'le report de ce qui n’a pas été dépensé' },
+      { forme: '--report-mois <n>', dit: 'pour un report plafonné, en mois' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, tirelirePanelFields, saveTirelirePanel, closedAccountRefusal, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--report', 'none'] },
+    lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois'], ({ cible, lu, today }) => {
+      const t = uneTirelire(cible.ledger, lu);
+      const form = tirelirePanelFields(t, alive(cible.ledger.accounts).find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID);
+      const placement = placementDemande(lu);
+      if (placement) form.placement = placement;
+      const solde = soldeInitialDemande(lu);
+      if (solde) form.openingBalances = solde;
+      const le = dateLue(lu, '--solde-le');
+      if (le) form.openingDate = le;
+      const report = parmi(lu, '--report', ['none', 'unlimited', 'capped'] as const);
+      if (report !== undefined) form.rollover = report;
+      const mois = entierLu(lu, '--report-mois');
+      if (mois !== undefined) form.rolloverMonths = mois;
+      const r = saveTirelirePanel(cible.ledger, today, t, form);
+      if (!r.ok) refuser(r.message);
+      cible.upsert('tirelires', r.row);
+      return { tirelireId: t.id };
+    }),
+  },
+  {
+    nom: 'panneau-besoin',
+    rend:
+      'le panneau « Modifier le besoin » de l’écran Tirelires, depuis le besoin tel qu’il est : son genre, son nom, ses montants, son rythme, son échéance, sa priorité, sa validité (D50). Une fin de validité avant le début, un montant absent pour son genre : le message de l’écran. Pour changer un budget à partir d’une période, reviser-besoin garde les périodes passées. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, needPanelFields, needKindDefaults, saveNeedPanel, readAlerts, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--priorite', '30'] },
+    lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
+      const n = unBesoin(cible.ledger, lu);
+      const r = saveNeedPanel(n, panneauBesoinDemande(lu, needPanelFields(n, today)));
+      if (!r.ok) refuser(r.message);
+      cible.upsert('needs', r.row);
+      return { needId: n.id };
+    }),
+  },
+  {
+    nom: 'reviser-besoin',
+    rend:
+      'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui n’est pas en vigueur ne se révise pas. « openedNeedId » : le besoin ouvert. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin en vigueur' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, reviseNeed, needPanelFields, saveNeedPanel, activeAt, readAlerts, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await configurationEssai(dossier); return ['--date', e.date, '--besoin', e.besoin, '--montant', '7000']; } },
+    lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
+      const n = unBesoin(cible.ledger, lu);
+      if (!activeAt(n, today)) refuser('Seul un besoin en vigueur se révise : l’écran ne propose « Réviser » que pour lui.');
+      const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
+      const r = saveNeedPanel(opened, panneauBesoinDemande(lu, needPanelFields(opened, today)));
+      if (!r.ok) refuser(r.message);
+      cible.upsert('needs', closed);
+      cible.upsert('needs', r.row);
+      return { needId: n.id, openedNeedId: r.row.id };
+    }),
+  },
+  {
+    nom: 'panneau-categorie',
+    rend:
+      'le panneau « Modifier la catégorie » de l’écran Catégories (D59), depuis la catégorie telle qu’elle est : sa nature, sa parente, sa tirelire par défaut, qu’une autre nature que la dépense ne porte pas (D32). Un doublon dans la nature choisie (D61), une parente qui est la catégorie ou l’une de ses sous-catégories, ou d’une autre nature : refusés en le disant.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--categorie <id|nom>', dit: 'la catégorie' },
+      { forme: '--nature expense|income', dit: 'la nature' },
+      { forme: '--parente <id|nom>|aucune', dit: 'la catégorie parente' },
+      { forme: '--tirelire <id|nom>|aucune', dit: 'la tirelire par défaut' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, saveCategoryPanel, possibleParents, categoryDescendants, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--categorie', (await configurationEssai(dossier)).categorie, '--nature', 'income'] },
+    lancer: configuration(['--categorie', '--nature', '--parente', '--tirelire'], ({ cible, lu }) => {
+      const ledger = cible.ledger;
+      const c = uneCategorie(ledger, lu);
+      const form: CategoryPanel = { nature: parmi(lu, '--nature', CATEGORY_NATURES) ?? c.nature, parentId: c.parentId ?? '', tirelireId: c.tirelireId ?? '' };
+      const parente = idDesigne(ledger.categories, lu, '--parente', (x) => x.name, 'catégorie');
+      if (parente !== undefined) form.parentId = parente;
+      const tirelire = idDesigne(ledger.tirelires, lu, '--tirelire', (t) => t.name, 'tirelire');
+      if (tirelire !== undefined) form.tirelireId = tirelire;
+      const r = saveCategoryPanel(ledger, c, form);
+      if (!r.ok) refuser(r.message);
+      cible.upsert('categories', r.row);
+      return { categoryId: c.id };
+    }),
+  },
+  {
+    nom: 'supprimer-ligne',
+    rend:
+      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories qui la désignaient n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--compte <id|nom>', dit: 'un compte' },
+      { forme: '--flux <id|nom>', dit: 'ou un flux' },
+      { forme: '--tirelire <id|nom>', dit: 'ou une tirelire' },
+      { forme: '--besoin <id|nom>', dit: 'ou un besoin' },
+      { forme: '--categorie <id|nom>', dit: 'ou une catégorie' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, accountRemoval, TirelireSection, CategorySection, IncomeChargesSection, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--categorie', (await configurationEssai(dossier)).categorie] },
+    lancer: configuration(['--compte', '--flux', '--tirelire', '--besoin', '--categorie'], ({ cible, lu }) => {
+      const donnees = ['--compte', '--flux', '--tirelire', '--besoin', '--categorie'].filter((o) => lu.options.has(o));
+      if (donnees.length !== 1) throw new MalAppelee('Désignez une seule ligne à supprimer : --compte, --flux, --tirelire, --besoin ou --categorie.');
+      const ledger = cible.ledger;
+      const s = sectionsDe(cible);
+      switch (donnees[0]) {
+        case '--compte': {
+          const a = unCompte(ledger, lu);
+          siRefus(accountRemoval(a));
+          cible.remove('accounts', a.id);
+          return { accountId: a.id };
+        }
+        case '--flux': {
+          const f = unFlux(ledger, lu);
+          s.flux.retirer(f);
+          return { flowId: f.id };
+        }
+        case '--tirelire': {
+          const t = uneTirelire(ledger, lu);
+          s.tirelires.removeTirelire(t);
+          return { tirelireId: t.id };
+        }
+        case '--besoin': {
+          const n = unBesoin(ledger, lu);
+          s.tirelires.removeNeed(n);
+          return { needId: n.id };
+        }
+        default: {
+          const c = uneCategorie(ledger, lu);
+          siRefus(s.categories.retirer(c));
+          return { categoryId: c.id };
+        }
+      }
+    }),
+  },
+  {
+    nom: 'enregistrer-ordre',
+    rend:
+      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau s’ancre sur la période en cours, et non sur celle qu’on regarde. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, recordProposedOrder, readOrderAllocation, orderInstruction],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteDe(ledger, lu, today);
+      const gesture = gesteOffert(ledger, t, ['record', 'confirm']);
+      const flow = recordProposedOrder(ledger, plan, t, uuidv7());
+      if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
+      store.upsert('plannedFlows', flow);
+      return { gesture, ...ordreRendu(flow, nomsDuFichier(ledger)) };
+    }),
+  },
+  {
+    nom: 'modifier-ordre',
+    rend:
+      'les gestes « Modifier avant d’enregistrer » (sur l’ordre que le plan propose, là où le compte n’a pas d’ordre) et « Corriger mon ordre » (sur l’ordre enregistré du compte) de la carte d’un compte du Plan (D60, #394) : l’ordre au montant donné — sans lui, celui que le panneau montre à son ouverture —, avec les parts données ; sans parts, la ventilation que le plan propose pour ce montant, ou, pour l’ordre enregistré, les siennes. L’ordre enregistré garde son libellé et son ancrage ; le choix de le garder tel quel prend fin. Une correction que le panneau refuse est refusée avec son message. La sortie est celle de enregistrer-ordre, et « partsAsTyped » : les parts données, lues telles qu’elles sont.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      COMPTE_CARTE,
+      PERIODE,
+      { forme: '--montant <centimes>', dit: 'le montant de l’ordre, en positif' },
+      { forme: '--parts <json>', dit: 'les parts de la ventilation, en positif : un tableau JSON, chacune avec « kind » (fixed et « amount » en centimes, percent et « pct », ou variable — une au plus), « tirelireId » ou « categoryId »' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, soleOrder, orderPanelStart, proposedOrderAllocation, orderPartsOf, checkOrderCorrection, typedOrderAllocation, recordOrderPanel, withOrderAllocation, readOrderAllocation, orderInstruction],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET, '--montant', '62000'] },
+    lancer: geste(['--compte', '--periode', '--montant', '--parts'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteDe(ledger, lu, today);
+      const gesture = gesteOffert(ledger, t, ['modifyBeforeRecord', 'correct']);
+      const surProposition = gesture === 'modifyBeforeRecord';
+      const depart = orderPanelStart(ledger, t, surProposition);
+      const montant = centimes(lu, '--montant') ?? depart.amount;
+      const donnees = partsOrdre(lu, '--parts');
+      const parts = donnees ?? orderPartsOf(surProposition ? proposedOrderAllocation(plan, t, montant) : depart.allocation);
+      const names = nomsDuFichier(ledger);
+      const c = checkOrderCorrection(montant, parts, names);
+      if (!c.ok) refuser(c.message);
+      const flow = recordOrderPanel(ledger, plan, t, uuidv7(), c.amount, c.allocation);
+      if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
+      store.upsert('plannedFlows', flow);
+      return { gesture, ...ordreRendu(flow, names), ...(donnees ? { partsAsTyped: readOrderAllocation(montant, typedOrderAllocation(donnees), names) } : {}) };
+    }),
+  },
+  {
+    nom: 'garder-ordre',
+    rend:
+      'le geste « Garder mon ordre tel quel » de la carte d’un compte du Plan (D60, #205) : enregistre avec l’ordre ce que le budget en demande au geste, sans rien changer de son montant ni de sa ventilation. L’écart reste lisible, à surveiller ; la proposition revient s’il change de fond. « kept » : ce qui est enregistré avec l’ordre. Là où la carte ne l’offre pas — un écart qui ne se signale pas, un choix déjà fait —, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, keepOrder, keepStandingOrder],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteDe(ledger, lu, today);
+      gesteOffert(ledger, t, ['keep']);
+      const garde = keepOrder(ledger, t);
+      if (!garde) refuser('L’ordre de ce compte ne se garde pas tel quel.');
+      store.upsert('plannedFlows', garde);
+      return { flowId: garde.id, kept: garde.kept };
+    }),
+  },
+  {
+    nom: 'reprendre-proposition',
+    rend: 'le geste « Reprendre la proposition » de la carte d’un compte du Plan (#205) : retire le choix de garder l’ordre tel quel, sans rien changer d’autre ; l’écart se propose de nouveau. Là où l’ordre n’est pas gardé tel quel, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, resumeOrder, resumeStandingOrderProposal],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => {
+          const t = computePlan(ledger, EXEMPLE_DATE).transfers.find((x) => x.accountId === LIVRET)!;
+          store.upsert('plannedFlows', keepOrder(ledger, t)!);
+        });
+        return ['--date', e.date, '--compte', LIVRET];
+      },
+    },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteDe(ledger, lu, today);
+      gesteOffert(ledger, t, ['resume']);
+      const repris = resumeOrder(ledger, t);
+      if (!repris) refuser('L’ordre de ce compte n’est pas gardé tel quel.');
+      store.upsert('plannedFlows', repris);
+      return { flowId: repris.id };
+    }),
+  },
+  {
+    nom: 'supprimer-ordre',
+    rend: 'le geste « Supprimer l’ordre enregistré » de la carte d’un compte du Plan (D60) : là où le budget ne demande plus d’ordre vers ce compte, l’ordre enregistré se supprime, comme à l’écran. À faire une fois l’ordre supprimé chez la banque : sinon le virement continue d’arriver sans être reconnu. Là où le budget demande encore un ordre, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store) => {
+          store.upsert('plannedFlows', newStandingOrder('acc-principal', { id: 'acc-livret-jeune', name: 'Livret Jeune' }, uuidv7(), 5000, '2026-08-28', [], 'VIR LIVRET JEUNE'));
+        });
+        return ['--date', e.date, '--compte', 'acc-livret-jeune'];
+      },
+    },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteDe(ledger, lu, today);
+      gesteOffert(ledger, t, ['remove']);
+      const id = t.bankOrder!.flowId!;
+      store.remove('plannedFlows', id);
+      return { flowId: id };
+    }),
+  },
+  {
+    nom: 'enregistrer-choix-cesses',
+    rend: 'enregistre, sans le choix de les garder tel quels, les ordres dont ce choix a cessé au plan de la date de lecture — ceux que la lecture plan nomme (« lapsedKeptOrders ») —, ce que l’application écrit à son chargement : un écart qui reviendrait se propose de nouveau. Aucune autre commande ne les écrit. « flowIds » : ces ordres. Sans choix qui ait cessé, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, lapsedKeptOrders],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => {
+          const f = ledger.plannedFlows.find((x) => x.id === 'flow-vir-livret')!;
+          store.upsert('plannedFlows', { ...f, kept: { amount: 10000 } });
+        });
+        return ['--date', e.date];
+      },
+    },
+    lancer: geste([], ({ store, ledger, today }) => {
+      const cesses = lapsedKeptOrders(ledger, today);
+      if (!cesses.length) refuser('Aucun choix de garder un ordre tel quel n’a cessé.');
+      for (const f of cesses) store.upsert('plannedFlows', f);
+      return { flowIds: cesses.map((f) => f.id) };
+    }),
+  },
+  {
+    nom: 'corriger-prevue',
+    rend:
+      'les gestes « Corriger » et « Masquer » d’une opération prévue d’un flux, au solde prévu du Plan (D88) : une saisie qui la reprend, au montant donné, en positif — zéro la masque —, dans le signe du flux, à la date donnée ; « Masquer » : au montant nul, à sa date. L’opération prévue se désigne par son flux et sa date, telle que la lecture plan la rend au solde prévu (« forecast », « correctable » vrai) ; ailleurs, la commande refuse. Les vérifications de l’écran et les refus du cœur — une occurrence déjà rapprochée — sont rendus avec leur message. « operations » : la saisie, et l’autre côté d’un virement corrigé.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--flux <id|nom>', dit: 'le flux de l’opération prévue' },
+      { forme: '--occurrence AAAA-MM-JJ', dit: 'la date de l’opération prévue' },
+      { forme: '--montant <centimes>', dit: 'le montant, en positif ; zéro la masque' },
+      { forme: '--jour AAAA-MM-JJ', dit: 'la date de la saisie ; sans lui, celle de l’opération prévue' },
+      { forme: '--masquer', dit: 'masquer l’opération prévue, au lieu de --montant et --jour' },
+      { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre l’opération ; sans elle, la période qui la contient, ou la première à venir' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, periodReadingDate, computePlan, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctPlannedOperation, writeEcriture],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (_s, ledger) => premierePrevue(ledger));
+        return ['--date', e.date, '--flux', e.r!.flowId, '--occurrence', e.r!.date, '--montant', '1234'];
+      },
+    },
+    lancer: geste(
+      ['--flux', '--occurrence', '--montant', '--jour', '--periode'],
+      ({ store, ledger, lu, today }) => {
+        const flux = unFlux(ledger, lu);
+        const occurrence = lireDate(lu, '--occurrence', '' as ISODate);
+        if (!occurrence) throw new MalAppelee('Donnez la date de l’opération prévue : --occurrence AAAA-MM-JJ.');
+        const masquer = lu.options.has('--masquer');
+        if (masquer && (lu.options.has('--montant') || lu.options.has('--jour'))) throw new MalAppelee('--masquer se donne sans --montant ni --jour.');
+        const prevue = mouvementsDe(prevuDe(ledger, lu, today, occurrence)).find((m) => m.flowId === flux.id && m.date === occurrence && movementCorrection(ledger, m).correctable);
+        if (!prevue) refuser(`Le solde prévu ne montre aucune opération prévue de « ${flux.name} » le ${occurrence}.`);
+        if (masquer) {
+          const r = hidePlannedOperation(ledger, flux.id, occurrence);
+          if (r.message) refuser(r.message);
+          ecrire(store, r.patch, 'Rien à masquer.');
+          return { gesture: 'hide', operations: r.patch.operations.map(operationRendue) };
+        }
+        const depart = plannedCorrectionStart(ledger, flux.id, occurrence)!;
+        if (!lu.options.has('--montant')) throw new MalAppelee('Donnez le montant : --montant, en centimes, en positif (zéro masque l’opération).');
+        const jour = dateLue(lu, '--jour') ?? depart.day;
+        const r = plannedCorrection(ledger, flux.id, occurrence, centimes(lu, '--montant'), jour);
+        if (!r.ok) refuser(r.message);
+        ecrire(store, r.patch, 'Rien à corriger.');
+        return { gesture: 'correct', operations: r.patch.operations.map(operationRendue) };
+      },
+      ['--masquer'],
+    ),
+  },
+  {
+    nom: 'retirer-correction',
+    rend:
+      'les gestes « Retirer la correction » et « Rétablir l’opération prévue » d’une saisie qui corrige ou masque une opération prévue, au solde prévu du Plan (D88) : la saisie, et l’autre côté d’un virement corrigé, par la suppression de toute opération ; l’opération prévue compte de nouveau. Une correction qu’une opération du relevé reprend ne se retire pas tant que la reprise tient : la commande refuse en le disant, sauf avec --defaire-reprise, qui la défait d’abord, comme l’écran le propose. La saisie se désigne telle que la lecture plan la rend au solde prévu (« corrects ») ; ailleurs, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--operation <id>', dit: 'la saisie qui corrige' }, { forme: '--defaire-reprise', dit: 'défaire d’abord la reprise qui la retient' }, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre la saisie ; sans elle, la période qui la contient, ou la première à venir' }, VALIDER],
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou la correction est reprise, sans --defaire-reprise` },
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, periodReadingDate, computePlan, movementCorrection, correctionRemovalIds, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => {
+          const p = premierePrevue(ledger);
+          const r = plannedCorrection(ledger, p.flowId, p.date, 1234, p.date);
+          if (!r.ok) throw new Error(r.message);
+          writeEcriture(store, r.patch);
+          return r.patch.operations[0]!.id;
+        });
+        return ['--date', e.date, '--operation', e.r!];
+      },
+    },
+    lancer: geste(
+      ['--operation', '--periode'],
+      ({ store, ledger, lu, today }) => {
+        const op = operationVivante(ledger, requis(lu, '--operation', 'la saisie'));
+        const montre = mouvementsDe(prevuDe(ledger, lu, today, op.date)).some((m) => m.operationId === op.id && movementCorrection(ledger, m).correction?.id === op.id);
+        if (!montre) refuser(`Le solde prévu ne montre pas « ${op.label} » du ${op.date} comme la correction d’une opération prévue.`);
+        const ids = correctionRemovalIds(ledger, op);
+        const r = removeOperations(ledger, ids, lu.options.has('--defaire-reprise'));
+        if (!r.ecriture) {
+          const qui = r.blockers.map((o) => `« ${o.label} » du ${o.date} (${o.id})`).join(', ');
+          throw new Arret(1, `Cette correction est reprise par ${qui} : elle ne se retire pas tant que la reprise tient. Rien n’a été écrit ; pour défaire d’abord la reprise, ajoutez --defaire-reprise.`);
+        }
+        ecrire(store, r.ecriture, 'Rien à retirer.');
+        return { gesture: op.amount === 0 ? 'restore' : 'withdraw', operationIds: ids, undone: r.blockers.map(operationRendue) };
+      },
+      ['--defaire-reprise'],
+    ),
+  },
+  {
+    nom: 'lisser',
+    rend:
+      'les gestes « Lisser » et « Modifier » du manque d’une échéance (principe 1.4, D88, #184) : sans parts, le lissage que l’application propose ; avec, les parts données, chacune une date et un montant positif. Le lissage est une décision de l’utilisateur. « operation » : l’opération de montant nul qui porte le lissage ; « parts » : ses sous-opérations datées, et « total ». Une échéance qui a déjà sa réponse, ou à qui aucun lissage n’est proposé, ne se lisse pas : la commande refuse ; des parts que l’écran ou le cœur refusent sont refusées avec leur message.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--besoin <id|nom>', dit: 'le besoin de l’échéance' },
+      { forme: '--echeance AAAA-MM-JJ', dit: 'la date de l’échéance' },
+      { forme: '--parts <json>', dit: 'les parts modifiées : un tableau JSON, chacune avec « date » (AAAA-MM-JJ) et « amount » (en centimes, positif)' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, shortfallGestures, readSmoothingParts, smoothingAnswer, writeSmoothingAnswer, smoothingTotal],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => writeWithdrawnAnswer(store, withdrawnAnswer(ledger, 'reponse:need-tf:2026-10-15')));
+        return ['--date', e.date, '--besoin', 'need-tf', '--echeance', '2026-10-15'];
+      },
+    },
+    lancer: geste(['--besoin', '--echeance', '--parts'], ({ store, ledger, lu, today }) => {
+      const a = echeanceDe(ledger, lu, today);
+      const donnees = partsLissage(lu);
+      reponseOfferte(a, [donnees ? 'modify' : 'smooth']);
+      let parts = a.proposal!;
+      if (donnees) {
+        const lues = readSmoothingParts(donnees);
+        if (!lues.ok) refuser(lues.message);
+        parts = lues.parts;
+      }
+      let w: AnswerWrite;
+      try {
+        w = smoothingAnswer(ledger, a.needId, a.dueDate, parts);
+      } catch (err) {
+        if (err instanceof EditError) refuser(err.message);
+        throw err;
+      }
+      writeSmoothingAnswer(store, w);
+      return { answerId: w.answer.id, operation: operationRendue(w.patch.operations[0]!), parts: w.patch.subOperations.map((s) => ({ date: s.date, amount: s.share.kind === 'fixed' ? s.share.amount : 0 })), total: smoothingTotal(parts) };
+    }),
+  },
+  {
+    nom: 'refuser-lissage',
+    rend: 'le geste « Refuser » du manque d’une échéance (D88, #184) : la réponse s’enregistre, sans opération ; le manque reste signalé. Une échéance qui a déjà sa réponse, ou à qui aucun lissage n’est proposé, ne se refuse pas : la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin de l’échéance' }, { forme: '--echeance AAAA-MM-JJ', dit: 'la date de l’échéance' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, shortfallGestures, refusalAnswer],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => writeWithdrawnAnswer(store, withdrawnAnswer(ledger, 'reponse:need-tf:2026-10-15')));
+        return ['--date', e.date, '--besoin', 'need-tf', '--echeance', '2026-10-15'];
+      },
+    },
+    lancer: geste(['--besoin', '--echeance'], ({ store, ledger, lu, today }) => {
+      const a = echeanceDe(ledger, lu, today);
+      reponseOfferte(a, ['refuse']);
+      const r = refusalAnswer(a.needId, a.dueDate);
+      store.upsert('shortfallAnswers', r);
+      return { answerId: r.id };
+    }),
+  },
+  {
+    nom: 'retirer-reponse',
+    rend: 'les gestes « Retirer le lissage » et « Revenir sur le refus » du manque d’une échéance (D88, #184) : la réponse, et, pour un lissage, son opération et ses parts ; la proposition revient. « answerId », « operationId », « subOperationIds » : ce qui se retire. Une échéance sans réponse n’a rien à retirer : la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin de l’échéance' }, { forme: '--echeance AAAA-MM-JJ', dit: 'la date de l’échéance' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, shortfallGestures, withdrawnAnswer, writeWithdrawnAnswer],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--besoin', 'need-tf', '--echeance', '2026-10-15'] },
+    lancer: geste(['--besoin', '--echeance'], ({ store, ledger, lu, today }) => {
+      const a = echeanceDe(ledger, lu, today);
+      const gesture = reponseOfferte(a, ['withdrawSmoothing', 'withdrawRefusal']);
+      const w = withdrawnAnswer(ledger, a.answer!.answerId);
+      writeWithdrawnAnswer(store, w);
+      return { gesture, ...w };
     }),
   },
 ];

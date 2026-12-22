@@ -10,25 +10,14 @@
   import LibelleACopier from '../lib/LibelleACopier.svelte';
   import MotifReconnu from '../lib/MotifReconnu.svelte';
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
-  import { estUnLibelle, ordreAPoser } from '../lib/consigneOrdre';
-  import { avecVentilation } from '../lib/ventilationOrdre';
   import Manque from '../lib/Manque.svelte';
   import { supprimerOperations } from '../lib/suppression';
-  import { alive, applyMatch, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, remainingToTransfer, correctPlannedOperation, periodsAround, periodReadingDate, roundOrderUp, standingTransferFlow, proposedOrderAllocation, keepStandingOrder, resumeStandingOrderProposal, readAlerts, PLAN_WARNING_CODES, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine, type TransferToOrderAlert } from '@tirelire/core';
+  import { alive, applyMatch, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, remainingToTransfer, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, shortfallsSignaledIn, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctionRemovalIds, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
-  /**
-   * La base porte-t-elle quelque chose de l'utilisateur ? Le compte principal naît avec toute base
-   * (D40) : lui seul n'est pas une donnée. Un autre compte, une tirelire, un flux ou une opération
-   * en sont.
-   */
-  const hasData = $derived(
-    alive(app.ledger.accounts).some((a) => a.kind !== 'principal') ||
-      alive(app.ledger.tirelires).length > 0 ||
-      alive(app.ledger.plannedFlows).length > 0 ||
-      alive(app.ledger.operations).length > 0,
-  );
+  /** La base porte-t-elle quelque chose de l'utilisateur ? Au cœur (`hasUserData`, #545). */
+  const hasData = $derived(hasUserData(app.ledger));
 
   /*
    * Deux dates, à ne pas confondre (D52). La **date de lecture** (`app.asOf`) dit jusqu'où les
@@ -58,7 +47,7 @@
    */
   const alertes = $derived(readAlerts(app.ledger, { today: app.asOf, from: periode.start }, [...PLAN_WARNING_CODES, 'dueDateShortfall', 'missingFlow', 'transferToOrder']));
   const avertissements = $derived(alertes.filter((a) => (PLAN_WARNING_CODES as readonly string[]).includes(a.code)));
-  const manques = $derived(alertes.filter((a) => a.code === 'dueDateShortfall').filter((a) => a.signaledIn.includes(periode.key)));
+  const manques = $derived(shortfallsSignaledIn(alertes, periode.key));
 
   const virtualLines = $derived(plan.lines.filter((l) => l.virtual));
   const transferLines = $derived(plan.lines.filter((l) => !l.virtual));
@@ -66,7 +55,6 @@
   const missing = $derived(alertes.filter((a) => a.code === 'missingFlow'));
   // Écarts qui n'impliquent pas le compte principal : ils ne sont dans aucun virement principal ↔ compte.
   const otherGaps = $derived(gapsBetweenOtherAccounts(app.ledger, plan));
-  const principalId = $derived(app.ledger.accounts.find((a) => a.kind === 'principal' && !a.deletedAt)?.id);
   /*
    * Enregistrer un ordre permanent, c'est écrire un **fait** (D57, D60) : le montant que la banque
    * exécute vraiment. L'application ne peut ni le connaître ni le changer là-bas, d'où la saisie —
@@ -108,59 +96,32 @@
   function ouvrirOrdre(t: PlanTransfer, proposition: boolean) {
     ordreEdite = t.accountId;
     surProposition = proposition;
-    const existant = ordreSeul(t);
+    const existant = soleOrder(app.ledger, t);
     titreOrdre = proposition ? `Enregistrer mon ordre permanent — ${t.accountName}` : `Corriger mon ordre — ${existant?.name ?? t.accountName}`;
   }
 
-  /** L'ordre enregistré d'un compte qui en a exactement un. */
-  function ordreSeul(t: PlanTransfer) {
-    const id = t.bankOrder?.flowId;
-    return id ? app.ledger.plannedFlows.find((f) => f.id === id) : undefined;
-  }
-  function ordresDe(t: PlanTransfer) {
-    return (t.bankOrder?.flowIds ?? []).map((id) => app.ledger.plannedFlows.find((f) => f.id === id)).filter((f) => !!f);
-  }
-  /** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire (point 6). */
-  function ecartsDesParts(t: PlanTransfer): Map<string, number> {
-    return new Map((t.bankOrder?.parts ?? []).filter((p) => p.signaled).map((p) => [p.tirelireId, p.requested]));
-  }
-  /** L'écart du montant ou d'une part fixe se signale, et le budget demande encore un ordre (point 5). */
-  function ecartPropose(t: PlanTransfer): boolean {
-    return !!t.proposal && t.permanent > 0 && !!t.bankOrder?.flowId && !t.bankOrder.kept && (t.bankOrder.signaled || t.bankOrder.parts.some((p) => p.signaled));
-  }
-  /** Un ordre au compte seul, dont l'écart se signale et n'est pas gardé : il peut se garder tel quel (#205, point 1). */
-  function gardable(t: PlanTransfer): boolean {
-    return !!t.bankOrder?.flowId && !t.bankOrder.kept && (t.bankOrder.signaled || t.bankOrder.parts.some((p) => p.signaled));
-  }
+  /*
+   * Ce que la carte d'un compte montre et offre vient du cœur (#545) : ses ordres enregistrés, les
+   * parts dont l'écart se signale, l'état de l'ordre chez la banque, l'ordre proposé et sa consigne,
+   * et les gestes qu'elle offre (#545).
+   */
+  const gestes = (t: PlanTransfer) => planCardGestures(app.ledger, t);
+
   /** Garde l'ordre tel quel, en un geste : rien de son montant ni de sa ventilation ne change (#205, points 1 et 2, I10). */
   function garderOrdre(t: PlanTransfer) {
-    const f = ordreSeul(t);
-    const garde = f && keepStandingOrder(t, f);
+    const garde = keepOrder(app.ledger, t);
     if (garde) app.upsert('plannedFlows', garde);
   }
   /** Rend l'écart à faire, avec sa proposition (#205, point 5). */
   function reprendreProposition(t: PlanTransfer) {
-    const f = ordreSeul(t);
-    if (f?.kept) app.upsert('plannedFlows', resumeStandingOrderProposal(f));
+    const repris = resumeOrder(app.ledger, t);
+    if (repris) app.upsert('plannedFlows', repris);
   }
 
   /** Enregistre l'ordre proposé tel qu'il est montré, en un geste (points 2 et 5) ; rien ne s'écrit avant (I10). */
   function validerProposition(t: PlanTransfer) {
-    if (!principalId || !t.proposal) return;
-    const flow = standingTransferFlow(plan, t, principalId, app.newId(), t.proposal.amount, ordreSeul(t));
+    const flow = recordProposedOrder(app.ledger, plan, t, app.newId());
     if (flow) app.upsert('plannedFlows', flow);
-  }
-
-  /**
-   * L'ordre proposé tel qu'il s'enregistrera (#13, point 5) : son libellé et son jour sont ceux que
-   * « Enregistrer mon ordre permanent » ou « Confirmer mon nouvel ordre » écriront.
-   */
-  function ordrePropose(t: PlanTransfer) {
-    return principalId ? ordreAPoser(plan, t, principalId, ordreSeul(t)) : undefined;
-  }
-  /** La carte dit, pour un ordre, son libellé, son jour et la suite (#13, points 5 à 7). */
-  function aUneConsigne(t: PlanTransfer): boolean {
-    return (t.permanent > 0 || t.exceptional > 0 || !!t.bankOrder) && (ordresDe(t).length > 0 || (!!t.proposal && t.permanent > 0 && (!t.bankOrder || ecartPropose(t))));
   }
 
   /*
@@ -168,19 +129,13 @@
    * comme l'écran Opérations les propose (#435, points 1 et 9 ; #463, point 9) : par compte
    * d'accueil, du plus ancien au plus récent, comme le cœur les rend. Rien ne s'écrit (I10).
    */
-  const virementsQuiSeProposent = $derived.by(() => {
-    const parCompte = new Map<string, TransferToOrderAlert[]>();
-    for (const a of alertes) if (a.code === 'transferToOrder') parCompte.set(a.accountId, [...(parCompte.get(a.accountId) ?? []), a]);
-    return parCompte;
-  });
+  const virementsQuiSeProposent = $derived(transfersToOrderByAccount(alertes));
 
   /** Ce que montre le panneau, exactement (point 4). */
   function enregistrerPanneau(t: PlanTransfer, montant: number, allocation: AllocationLine[]) {
-    if (!principalId) return;
-    const existant = ordreSeul(t);
-    const base = existant ?? standingTransferFlow(plan, t, principalId, app.newId(), montant);
-    if (!base) return;
-    app.upsert('plannedFlows', avecVentilation(base, montant, allocation));
+    const flow = recordOrderPanel(app.ledger, plan, t, app.newId(), montant, allocation);
+    if (!flow) return;
+    app.upsert('plannedFlows', flow);
     ordreEdite = undefined;
   }
 
@@ -215,17 +170,17 @@
    * vaudra tel montant, à telle date ; zéro, elle n'aura pas lieu. La retirer fait compter de nouveau
    * l'opération prévue. Rien de cela ne demande d'import.
    */
-  let correction = $state<{ cle: string; flowId: string; date: string; montant: string; jour: string; signe: number } | undefined>(undefined);
+  let correction = $state<{ cle: string; flowId: string; date: string; montant: string; jour: string } | undefined>(undefined);
   let titreCorrection = $state('');
   let erreurCorrection = $state('');
   /** La raison du refus de masquer une occurrence déjà rapprochée (#481, point 1). */
   let refusMasquer = $state<{ cle: string; message: string } | undefined>(undefined);
-  const operationsParId = $derived(new Map(alive(app.ledger.operations).map((o) => [o.id, o])));
 
   function ouvrirCorrection(cle: string, m: ForecastMovement) {
-    const flux = app.ledger.plannedFlows.find((f) => f.id === m.flowId);
-    if (!flux) return;
-    correction = { cle, flowId: flux.id, date: m.date, montant: centsToInput(Math.abs(flux.amount)), jour: m.date, signe: flux.amount < 0 ? -1 : 1 };
+    const depart = m.flowId ? plannedCorrectionStart(app.ledger, m.flowId, m.date) : undefined;
+    const flux = depart && app.ledger.plannedFlows.find((f) => f.id === depart.flowId);
+    if (!depart || !flux) return;
+    correction = { cle, flowId: depart.flowId, date: depart.date, montant: centsToInput(depart.amount), jour: depart.day };
     titreCorrection = `Corriger l’opération prévue — ${flux.name}, ${shortDate(m.date)}`;
     erreurCorrection = '';
   }
@@ -233,26 +188,22 @@
   function enregistrerCorrection(e: Event) {
     e.preventDefault();
     if (!correction) return;
-    const montant = inputToCents(correction.montant);
-    if (montant === undefined || montant < 0) return void (erreurCorrection = 'Montant invalide (en positif ; zéro la masque).');
-    if (!correction.jour) return void (erreurCorrection = 'La date est obligatoire.');
-    const patch = correctPlannedOperation(app.ledger, correction.flowId, correction.date, correction.signe * montant, correction.jour);
-    if (patch.refus?.length) return void (erreurCorrection = patch.refus.map((r) => r.message).join(' '));
-    app.applyPatch(patch);
+    const r = plannedCorrection(app.ledger, correction.flowId, correction.date, inputToCents(correction.montant), correction.jour);
+    if (!r.ok) return void (erreurCorrection = r.message);
+    app.applyPatch(r.patch);
     correction = undefined;
   }
 
   function masquer(cle: string, m: ForecastMovement) {
     if (!m.flowId) return;
-    const patch = correctPlannedOperation(app.ledger, m.flowId, m.date, 0, m.date);
-    refusMasquer = patch.refus?.length ? { cle, message: patch.refus.map((r) => r.message).join(' ') } : undefined;
-    app.applyPatch(patch);
+    const r = hidePlannedOperation(app.ledger, m.flowId, m.date);
+    refusMasquer = r.message ? { cle, message: r.message } : undefined;
+    app.applyPatch(r.patch);
   }
 
-  /** La saisie qui corrige ou masque une opération prévue, s'il s'agit d'elle. */
+  /** La saisie qui corrige ou masque une opération prévue, s'il s'agit d'elle (au cœur). */
   function correctionDe(m: ForecastMovement): Operation | undefined {
-    const op = m.origin === 'saisie' && m.operationId ? operationsParId.get(m.operationId) : undefined;
-    return op?.plannedFlowId && op.plannedDate ? op : undefined;
+    return movementCorrection(app.ledger, m).correction;
   }
 
   /**
@@ -261,9 +212,7 @@
    * défaite (#306, point 9).
    */
   function retirerCorrection(op: Operation) {
-    const jumelle = op.transferOperationId ? operationsParId.get(op.transferOperationId) : undefined;
-    const ids = [op.id, ...(jumelle && jumelle.origin === 'manual' && jumelle.transferOperationId === op.id ? [jumelle.id] : [])];
-    supprimerOperations(ids);
+    supprimerOperations(correctionRemovalIds(app.ledger, op));
   }
 </script>
 
@@ -335,7 +284,7 @@
             </div>
             <div class="{moneyClass(m.amount)}">{money(m.amount)}</div>
           </div>
-          {#if m.origin === 'flux' && m.flowId}
+          {#if movementCorrection(app.ledger, m).correctable}
             <div class="actions" style="margin:0 0 6px">
               <button class="btn small" onclick={() => ouvrirCorrection(cle, m)}>Corriger</button>
               <button class="btn small" onclick={() => masquer(cle, m)}>Masquer</button>
@@ -440,10 +389,11 @@
         <div class="{moneyClass(-t.net)}" style="font-size:18px">{t.net >= 0 ? money(t.net) : `← ${money(-t.net)}`}</div>
       </div>
       <!-- Le libellé se lit avec chaque ordre, sa copie et son jour (#13, points 5 et 6) ; une carte sans ordre ni proposition le dit ici. -->
-      {#if !aUneConsigne(t)}
-        {#each t.labels as l (l)}{#if estUnLibelle(l)}<LibelleACopier libelle={l} />{:else}<MotifReconnu motif={l} />{/if}{/each}
+      {#if !hasOrderInstruction(app.ledger, t)}
+        {#each t.labels as l (l)}{#if isPlainLabel(l)}<LibelleACopier libelle={l} />{:else}<MotifReconnu motif={l} />{/if}{/each}
       {/if}
       {#if t.permanent > 0 || t.exceptional > 0 || t.bankOrder}
+        {@const offerts = gestes(t)}
         <div class="row">
           <div class="label">Virement permanent<span class="sub">somme des dotations des tirelires placées là, recalculée</span></div>
           <div class="num">{money(t.permanent)}</div>
@@ -490,39 +440,32 @@
           {/each}
         {/if}
         {#if t.bankOrder}
+          {@const etat = bankOrderStatus(t, pasArrondi)}
           <div class="row">
             <div class="label">Ordre permanent chez la banque
               <span class="sub">
-                {t.bankOrder.kept
-                  ? (t.permanent === 0
+                {#if etat?.kind === 'kept'}{etat.notRequested
                     ? 'gardé tel quel, à surveiller : le budget ne le demande plus'
-                    : `gardé tel quel, à surveiller : le budget demande ${money(t.permanent)}`)
-                  : t.permanent === 0
-                  ? 'plus demandé par le budget : à supprimer chez la banque, puis ici'
-                  : t.bankOrder.drift === 0
-                    ? 'au montant du budget'
-                    : !t.bankOrder.signaled
-                      ? 'dans le pas d’arrondi du budget : rien à changer'
-                      : `à passer à ${money(roundOrderUp(t.permanent, pasArrondi))} chez la banque, puis à confirmer ici`}
+                    : `gardé tel quel, à surveiller : le budget demande ${money(t.permanent)}`}{:else if etat?.kind === 'notRequested'}plus demandé par le budget : à supprimer chez la banque, puis ici{:else if etat?.kind === 'atBudget'}au montant du budget{:else if etat?.kind === 'withinRounding'}dans le pas d’arrondi du budget : rien à changer{:else if etat?.kind === 'toChange'}à passer à {money(etat.amount)} chez la banque, puis à confirmer ici{/if}
               </span>
             </div>
             <div class="num {t.bankOrder.drift === 0 || t.bankOrder.kept ? '' : 'neg'}">{money(t.bankOrder.amount)}</div>
           </div>
           <!-- Chaque ordre enregistré, son nom, son montant et sa ventilation telle qu'elle est enregistrée (#394, point 3). -->
-          {#each ordresDe(t) as f (f.id)}
+          {#each recordedOrders(app.ledger, t) as f (f.id)}
             <div class="ordre-enregistre">
               <div class="row"><div class="label">{f.name}<span class="sub">enregistré</span></div><div class="num">{money(Math.abs(f.amount))}</div></div>
-              <VentilationOrdre montant={Math.abs(f.amount)} allocation={f.action?.allocation} compte={t.accountName} {noms} ecarts={ecartsDesParts(t)} />
+              <VentilationOrdre montant={Math.abs(f.amount)} allocation={f.action?.allocation} compte={t.accountName} {noms} ecarts={signaledPartRequests(t)} />
               <ConsigneOrdre ordre={f} />
             </div>
           {/each}
         {/if}
-        {#if t.proposal && t.permanent > 0 && (!t.bankOrder || ecartPropose(t))}
+        {#if t.proposal && proposalShown(t)}
           <!-- L'ordre que le plan propose (#394, points 2 et 5) : rien ne s'écrit avant le geste (I10). -->
           <div class="proposition">
             <div class="row"><div class="label">{t.bankOrder ? 'Ordre que le plan propose' : 'Ordre permanent proposé'}<span class="sub">arrondi au pas au-dessus de {money(t.permanent)}</span></div><div class="num">{money(t.proposal.amount)}</div></div>
             <VentilationOrdre montant={t.proposal.amount} allocation={t.proposal.allocation} compte={t.accountName} {noms} />
-            {#each [ordrePropose(t)].filter((x) => !!x) as aPoser (aPoser.id)}<ConsigneOrdre ordre={aPoser} libelleDejaDit={!!ordreSeul(t) && ordreSeul(t)?.labelPattern === aPoser.labelPattern} />{/each}
+            {#each [proposedOrder(app.ledger, plan, t)].filter((x) => !!x) as aPoser (aPoser.flow.id)}<ConsigneOrdre ordre={aPoser.flow} libelleDejaDit={aPoser.labelAlreadyShown} />{/each}
             {#if !t.bankOrder && virementsQuiSeProposent.get(t.accountId)?.length}
               {@const virements = virementsQuiSeProposent.get(t.accountId)!}
               <!-- Un virement importé vers ce compte peut devenir l'ordre (#435, point 9) : il se lit, avec sa proposition, sur l'écran Opérations. -->
@@ -541,36 +484,39 @@
           </div>
         {/if}
         <div class="actions" style="margin:6px 0 0">
-          {#if t.proposal && t.permanent > 0 && ordreEdite !== t.accountId}
-            {#if !t.bankOrder}
+          {#if ordreEdite !== t.accountId}
+            {#if offerts.includes('record')}
               <button class="btn primary" onclick={() => validerProposition(t)}>Enregistrer mon ordre permanent</button>
+            {/if}
+            {#if offerts.includes('modifyBeforeRecord')}
               <button class="btn small" onclick={() => ouvrirOrdre(t, true)}>Modifier avant d’enregistrer</button>
-            {:else if ecartPropose(t)}
+            {/if}
+            {#if offerts.includes('confirm')}
               <button class="btn primary" onclick={() => validerProposition(t)}>Confirmer mon nouvel ordre</button>
             {/if}
           {/if}
-          {#if gardable(t) && ordreEdite !== t.accountId}
+          {#if offerts.includes('keep') && ordreEdite !== t.accountId}
             <button class="btn small" onclick={() => garderOrdre(t)}>Garder mon ordre tel quel</button>
-          {:else if t.bankOrder?.kept}
+          {:else if offerts.includes('resume')}
             <button class="btn small" onclick={() => reprendreProposition(t)}>Reprendre la proposition</button>
           {/if}
           {#if t.breakdown.length}
             <button class="btn small" onclick={() => basculerDetail(t)}>{detaille.includes(t.accountId) ? 'Masquer le détail' : 'Détail'}</button>
           {/if}
-          {#if t.permanent > 0 && ordreEdite !== t.accountId && t.bankOrder?.flowId}
+          {#if offerts.includes('correct') && ordreEdite !== t.accountId}
             <button class="btn small" onclick={() => ouvrirOrdre(t, false)}>Corriger mon ordre</button>
-          {:else if t.permanent === 0 && t.bankOrder?.flowId}
+          {:else if offerts.includes('remove')}
             <button class="btn small danger" onclick={() => supprimerOrdre(t)}>Supprimer l’ordre enregistré</button>
           {/if}
         </div>
         {#if t.bankOrder || t.proposal}<ExplicationVentilation repliee />{/if}
-        {#if aUneConsigne(t)}<ExplicationSuite repliee />{/if}
+        {#if hasOrderInstruction(app.ledger, t)}<ExplicationSuite repliee />{/if}
         {#if ordreEdite === t.accountId}
-          {@const existant = surProposition ? undefined : ordreSeul(t)}
+          {@const depart = orderPanelStart(app.ledger, t, surProposition)}
           <PanneauVentilation
             titre={titreOrdre}
-            montant={existant ? Math.abs(existant.amount) : (t.proposal?.amount ?? roundOrderUp(t.permanent, pasArrondi))}
-            allocation={existant ? existant.action?.allocation : t.proposal?.allocation}
+            montant={depart.amount}
+            allocation={depart.allocation}
             compte={t.accountName}
             {noms}
             suivre={surProposition ? (m) => proposedOrderAllocation(plan, t, m) : undefined}

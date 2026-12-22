@@ -1,65 +1,23 @@
 /**
- * La section Comptes (#362, règle des sections, D94) : la ligne d'un compte et sa correction sur
- * place, la ligne qui dit qu'un compte est tiers ou clos, le retrait d'un compte, les raccourcis
- * de l'exemple (D46), le formulaire d'ajout avec ses aides (#214) et le garnissage d'un projet
- * vierge — écrits une fois, ici, pour chaque endroit qui les emploie.
+ * La section Comptes (#362, règle des sections, D94), telle que l'interface la saisit : la ligne d'un
+ * compte et sa correction sur place, le retrait de l'assistant, les raccourcis de l'exemple (D46), le
+ * formulaire d'ajout et ses aides (#214), le garnissage d'un projet vierge. Ce qu'elle écrit et ce
+ * qu'elle refuse est au cœur (`AccountsSection`, #544), que les commandes du cœur emploient aussi ; ici
+ * ne restent que la saisie en cours, les montants saisis en texte et les erreurs affichées.
  *
  * Ce qui change d'un endroit à l'autre se donne à la construction, et rien d'autre : la destination
- * des écritures (le brouillon de l'assistant, #210, ou le projet) et le coussin du compte principal,
- * un réglage du foyer qui s'écrit au même endroit. Le garnissage d'office ne se fait que sur demande
- * de l'endroit (`garnir`), que l'assistant seul fait, sur un projet vierge (D46). Le texte
- * d'explication et les champs montrés sont ceux du composant (`SectionComptes.svelte`) et de
- * l'endroit qui l'emploie.
+ * des écritures (le brouillon de l'assistant, #210, ou le projet) et le coussin du compte principal.
+ * Le garnissage d'office ne se fait que sur demande de l'endroit (`garnir`), que l'assistant seul fait
+ * (D46). Le texte d'explication et les champs montrés sont ceux du composant (`SectionComptes.svelte`).
  */
-import {
-  DEFAULT_MAIN_ACCOUNT,
-  MAIN_ACCOUNT_ID,
-  addDays,
-  alive,
-  budgetSuggestions,
-  standingOrderTarget,
-  type Account,
-  type AccountKind,
-  type Cents,
-  type Id,
-  type ISODate,
-  openingFollowingPlacement,
-  type Ledger,
-  type LedgerKey,
-  type SettlementDirection,
-} from '@tirelire/core';
+import { AccountsSection, OTHER_ACCOUNT_KINDS, type Account, type AccountKind, type AccountsTarget, type ISODate, type SettlementDirection, type budgetSuggestions } from '@tirelire/core';
 import { inputToCents } from './format';
-import { aideCompte, recopieCompte } from './aides';
 
 /** Où la section lit et écrit : le brouillon de l'assistant, ou le projet. */
-export interface DestinationDesComptes {
-  readonly ledger: Ledger;
-  upsert<K extends LedgerKey>(key: K, row: Ledger[K][number]): void;
-  remove(key: LedgerKey, id: string): void;
-  newId(): Id;
-  readonly asOf: ISODate;
-  /** Le début de la période en cours : la date du solde que l'exemple donne à un compte, et de la clôture d'un compte clos. */
-  periodStart(): ISODate;
-  /** Le compte principal, sous la même identité partout (D40, D58). */
-  mainAccountId(): Id;
-  /** Le coussin du compte principal (D41) : un réglage du foyer, écrit là où la section écrit. */
-  readonly coussin: Cents;
-  setCoussin(c: Cents): void;
-  /**
-   * L'ordre permanent est-il enregistré, porté par le projet (#407) ? Il reste quand son compte se
-   * retire. Absent : la destination est le projet, où tout ordre l'est.
-   */
-  ordreEnregistre?(id: Id): boolean;
-  /**
-   * La tirelire est-elle enregistrée, portée par le projet (#483) ? Son solde initial reste sur ses
-   * comptes quand un compte de son placement se retire. Absent : la destination est le projet, où
-   * toute tirelire l'est.
-   */
-  tirelireEnregistree?(id: Id): boolean;
-}
+export type DestinationDesComptes = AccountsTarget;
 
-/** Les genres proposés pour un autre compte que le principal. Typée : un genre renommé casse la compilation. */
-export const NATURES_DE_COMPTE: Array<Exclude<AccountKind, 'principal'>> = ['courant', 'epargne'];
+/** Les genres proposés pour un autre compte que le principal. */
+export const NATURES_DE_COMPTE: Array<Exclude<AccountKind, 'principal'>> = OTHER_ACCOUNT_KINDS;
 /** Le sens autorisé des virements de règlement d'un compte tiers, en clair. */
 export const SENS_DE_REGLEMENT: Record<SettlementDirection, string> = {
   both: 'dans les deux sens',
@@ -72,19 +30,21 @@ export type PropositionDuPrincipal = ReturnType<typeof budgetSuggestions>['mainA
 
 export class SectionComptes {
   readonly #d: DestinationDesComptes;
+  readonly #c: AccountsSection;
   constructor(destination: DestinationDesComptes) {
     this.#d = destination;
+    this.#c = new AccountsSection(destination);
   }
 
   // --- Lecture ---
   get accounts() {
-    return alive(this.#d.ledger.accounts);
+    return this.#c.accounts;
   }
   get principal() {
-    return this.accounts.find((a) => a.kind === 'principal');
+    return this.#c.principal;
   }
   get otherAccounts() {
-    return this.accounts.filter((a) => a.kind !== 'principal');
+    return this.#c.otherAccounts;
   }
   get asOf() {
     return this.#d.asOf;
@@ -95,75 +55,38 @@ export class SectionComptes {
   /** Un compte est dit tiers s'il suit un solde à régler (D45) ; la ligne dit alors ce suivi. */
   readonly estTiers = (a: Account) => !!a.tracksSettlement;
 
-  // --- Raccourcis de l'exemple (D43, D46) : toujours offerts ; un raccourci déjà repris disparaît ---
-  readonly propositions = budgetSuggestions();
-  /** Un compte dont le nom existe déjà n'est plus proposé : les comptes se reconnaissent à leur nom (D46). */
+  // --- Raccourcis de l'exemple (D43, D46) ---
+  get propositions() {
+    return this.#c.propositions;
+  }
   get restantes() {
-    return this.propositions.accounts.filter((x) => !this.accounts.some((a) => a.name === x.name));
+    return this.#c.restantes;
   }
-  /** Les comptes de l'exemple, avec ce que l'exemple en dit : son solde, le suivi de son solde à régler s'il est tiers, sa clôture s'il est clos. */
-  readonly appliquer = (p: PropositionDeCompte) => {
-    this.#d.upsert('accounts', {
-      id: this.#d.newId(),
-      name: p.name,
-      kind: p.kind,
-      openingBalance: p.balance,
-      openingDate: this.#d.periodStart(),
-      ...(p.settlement
-        ? { tracksSettlement: true, settlementThreshold: p.settlement.threshold, settlementDirection: p.settlement.direction }
-        : {}),
-      ...(p.closed ? { activeTo: this.clotureDeLExemple() } : {}),
-    } satisfies Account);
-  };
-  /**
-   * La clôture d'un compte clos de l'exemple : la veille du premier jour de la période en cours, de
-   * sorte qu'il ne pèse rien sur le plan (D56).
-   */
-  clotureDeLExemple = () => addDays(this.#d.periodStart(), -1);
-  /**
-   * Le compte principal arrive avec ce que l'exemple en dit, là où il reste à renseigner : un nom ou
-   * un solde que l'utilisateur a déjà posés ne sont pas remplacés (D43 : rouvrir l'assistant ne doit
-   * rien casser). Même règle que le solde saisi : « à renseigner » se lit à la date d'ouverture.
-   */
+  readonly appliquer = (p: PropositionDeCompte) => this.#c.appliquer(p);
+  clotureDeLExemple = () => this.#c.clotureDeLExemple();
   appliquerPrincipal(p: PropositionDuPrincipal) {
-    const principal = this.principal;
-    if (!principal) return;
-    const nomAFaire = principal.name === DEFAULT_MAIN_ACCOUNT.name;
-    const soldeAFaire = principal.openingDate === DEFAULT_MAIN_ACCOUNT.openingDate;
-    if (!nomAFaire && !soldeAFaire) return;
-    this.#d.upsert('accounts', {
-      ...principal,
-      ...(nomAFaire ? { name: p.name } : {}),
-      ...(soldeAFaire ? { openingBalance: p.balance, openingDate: this.#d.periodStart() } : {}),
-    });
+    this.#c.appliquerPrincipal(p);
   }
-  /** Le garnissage d'office : le compte principal renseigné, chaque raccourci restant repris. L'endroit décide s'il le fait (D46). */
   garnir() {
-    this.appliquerPrincipal(this.propositions.mainAccount);
-    this.restantes.forEach(this.appliquer);
+    this.#c.garnir();
   }
 
   // --- Aide du formulaire d'ajout (#214) ---
   get aide() {
-    return aideCompte(this.restantes, this.propositions.accounts);
+    return this.#c.aide;
   }
   /** Le type se choisit ; tant qu'on n'y a pas touché (`undefined`), il est celui de la ligne d'aide (#214). Un solde laissé vide est un solde nul. */
   saisie = $state<{ name: string; kind?: Exclude<AccountKind, 'principal'> | undefined; balance: string }>({ name: '', balance: '' });
   saisieError = $state('');
   get typeSaisi(): Exclude<AccountKind, 'principal'> {
-    return this.saisie.kind ?? this.aide?.kind ?? 'courant';
+    return this.#c.typeSaisi(this.saisie.kind);
   }
   ajouter(aujourdhui: ISODate) {
     if (!this.saisie.name.trim()) return void (this.saisieError = 'Donnez un nom à ce compte.');
-    const openingBalance = this.saisie.balance.trim() ? inputToCents(this.saisie.balance) : 0;
-    if (openingBalance === undefined) return void (this.saisieError = 'Solde invalide.');
-    const ligne = this.aide;
-    const kind = this.typeSaisi;
-    if (ligne && recopieCompte({ name: this.saisie.name.trim(), kind, balance: openingBalance }, ligne)) {
-      this.appliquer(ligne.ligne);
-    } else {
-      this.#d.upsert('accounts', { id: this.#d.newId(), name: this.saisie.name.trim(), kind, openingBalance, openingDate: aujourdhui } satisfies Account);
-    }
+    const balance = this.saisie.balance.trim() ? inputToCents(this.saisie.balance) : 0;
+    if (balance === undefined) return void (this.saisieError = 'Solde invalide.');
+    const r = this.#c.ajouter({ name: this.saisie.name, kind: this.saisie.kind, balance }, aujourdhui);
+    if (!r.ok) return void (this.saisieError = r.message);
     this.saisie = { name: '', balance: '' };
     this.saisieError = '';
   }
@@ -171,62 +94,36 @@ export class SectionComptes {
   // --- Correction sur place : champ par champ, écrite à la volée ---
   /** Ce qu'un geste sur une ligne refuse, dit sous la liste jusqu'au geste suivant. */
   ligneError = $state('');
-  #ecrire(row: Account) {
+  #geste(f: () => void) {
     try {
-      this.#d.upsert('accounts', row);
+      f();
       this.ligneError = '';
     } catch (err) {
       this.ligneError = err instanceof Error ? err.message : String(err);
     }
   }
   editAccount(a: Account, champ: 'name' | 'bank' | 'accountNumber', v: string) {
-    const valeur = v.trim();
-    if (valeur === (a[champ] ?? '')) return;
-    this.#ecrire({ ...a, [champ]: valeur || undefined });
+    if (v.trim() === (a[champ] ?? '')) return;
+    this.#geste(() => this.#c.editAccount(a, champ, v));
   }
   editAccountKind(a: Account, v: string) {
-    if (v !== a.kind) this.#ecrire({ ...a, kind: v as AccountKind });
+    if (v !== a.kind) this.#geste(() => this.#c.editAccountKind(a, v as AccountKind));
   }
-  /**
-   * Le solde saisi est celui du début de la période. La date d'ouverture n'est jamais retouchée —
-   * elle cale les soldes d'un compte déjà importé —, sauf celle que le compte principal porte à sa
-   * naissance, qui dit « à renseigner » : le solde saisi la renseigne au début de la période.
-   */
+  /** Le solde saisi est celui du début de la période (le cœur dit quelle date d'ouverture il garde). */
   editAccountBalance(a: Account, v: string) {
     const c = inputToCents(v);
     if (c === undefined || c === a.openingBalance) return;
-    const openingDate = a.id === MAIN_ACCOUNT_ID && a.openingDate === DEFAULT_MAIN_ACCOUNT.openingDate ? this.#d.periodStart() : a.openingDate;
-    this.#ecrire({ ...a, openingBalance: c, openingDate });
+    this.#geste(() => this.#c.editAccountBalance(a, c));
   }
   /** Le coussin du compte principal (D41) : le même réglage que Réglages, écrit où la section écrit. */
   editCoussin(v: string) {
     const c = inputToCents(v);
-    if (c === undefined || c < 0 || c === this.coussin) return;
-    this.#d.setCoussin(c);
+    if (c === undefined) return;
+    this.#c.editCoussin(c);
   }
 
-  /**
-   * Retire un compte, et ce qui ne tient que par lui : la part du placement d'une tirelire qui y
-   * dort — elle n'a plus de placement, et ne produit aucun écart (D38) — et l'ordre proposé qui y
-   * va, que le projet ne porte pas encore : il ne se propose que si ses deux comptes sont là (#395,
-   * point 5). Un ordre enregistré reste tel que l'utilisateur l'a validé : le plan le signale comme
-   * plus demandé (#407, point 2 ; D60, I10). Le compte principal ne se retire jamais (D40). Le
-   * geste « × » est celui de l'assistant ; l'écran Comptes garde sa suppression, confirmée.
-   */
+  /** Le retrait « × » de l'assistant (le cœur dit ce qu'il emporte) ; l'écran Comptes garde sa suppression, confirmée. */
   retirer(a: Account) {
-    if (a.kind === 'principal') return;
-    this.#d.remove('accounts', a.id);
-    for (const t of alive(this.#d.ledger.tirelires)) {
-      if (t.placement.some((p) => p.accountId === a.id)) {
-        const placement = t.placement.filter((p) => p.accountId !== a.id);
-        // Le solde initial d'une tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi
-        // (D38) ; celui d'une tirelire que l'assistant crée suit le placement qui reste (#483, point 5).
-        const openingBalances = (this.#d.tirelireEnregistree?.(t.id) ?? true) ? t.openingBalances : openingFollowingPlacement(t, placement, this.#d.mainAccountId());
-        this.#d.upsert('tirelires', { ...t, placement, openingBalances });
-      }
-    }
-    for (const f of alive(this.#d.ledger.plannedFlows)) {
-      if (standingOrderTarget(f, MAIN_ACCOUNT_ID) === a.id && !(this.#d.ordreEnregistre?.(f.id) ?? true)) this.#d.remove('plannedFlows', f.id);
-    }
+    this.#c.retirer(a);
   }
 }

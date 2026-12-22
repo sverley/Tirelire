@@ -8,7 +8,7 @@
  * Tout se lit sur l'ordre — l'ordre enregistré, ou celui que le plan enregistrera
  * (`ordreAPoser`) — : le jour dit est celui qui s'enregistre avec lui.
  */
-import { parseDate, readLabelPattern, standingTransferFlow, type Id, type Plan, type PlanTransfer, type PlannedFlow } from '@tirelire/core';
+import { isPlainLabel, orderInstruction, orderToPlace, type PlannedFlow } from '@tirelire/core';
 import { periodicityLabel } from './format';
 
 /**
@@ -19,26 +19,11 @@ import { periodicityLabel } from './format';
 export const EXPLICATION_SUITE =
   'Importer vos relevés n’est pas nécessaire : sans import, le plan compte l’ordre à sa date, parce qu’il est enregistré, et ne le dit jamais manquant. Si vous importez un relevé, la ligne du virement y est reconnue par son libellé et son montant, dans la tolérance de l’ordre ; l’opération prend les parts de la ventilation de l’ordre, et ce que les parts n’absorbent pas reste non affecté sur le compte qui reçoit le virement. Si votre budget change, le Plan vous dit quand modifier l’ordre chez votre banque ; il ne réécrit jamais l’ordre enregistré.';
 
-/**
- * L'ordre que le plan propose vers le compte de `transfer`, tel que l'écran Plan l'enregistrera
- * (`standingTransferFlow`) : son montant, sa ventilation, son libellé et son ancrage. `existant`
- * est l'ordre enregistré du compte qui en a exactement un : il en garde le libellé et l'ancrage.
- * `undefined` sans proposition, ou quand le plan n'enregistrerait rien. Rien ne s'écrit (I10).
- */
-export function ordreAPoser(plan: Plan, transfer: PlanTransfer, principalId: Id, existant?: PlannedFlow): PlannedFlow | undefined {
-  if (!transfer.proposal) return undefined;
-  return standingTransferFlow(plan, transfer, principalId, 'ordre-a-poser', transfer.proposal.amount, existant);
-}
+/** L'ordre que le plan propose vers un compte, tel que l'écran Plan l'enregistrera : au cœur (`orderToPlace`, #545). */
+export const ordreAPoser = orderToPlace;
 
-/**
- * Un motif de libellé se lit-il comme un libellé, un simple texte que la banque peut porter (#435,
- * point 8) ? Un motif qui contient un caractère qu'une expression régulière interprète — « .* »,
- * « | », une parenthèse… — n'est le libellé d'aucun virement : il ne se donne pas à recopier, et se
- * montre comme ce que l'import reconnaît (D11 ; #13, point 6).
- */
-export function estUnLibelle(motif: string): boolean {
-  return !/[.*+?^${}()|[\]\\]/.test(motif);
-}
+/** Un motif se lit-il comme un libellé à recopier ? Au cœur (`isPlainLabel`, #545). */
+export const estUnLibelle = isPlainLabel;
 
 export interface Consigne {
   /** Le libellé à recopier chez la banque, caractère pour caractère ; absent si l'ordre n'en a pas, ou si son motif n'est pas un simple texte. */
@@ -55,20 +40,23 @@ export interface Consigne {
   reconnaissance: string;
 }
 
-/** La consigne d'un ordre : son libellé, tel que sa sélection le lit (#26), son jour et sa fenêtre, lus sur lui. */
+/**
+ * La consigne d'un ordre : ses valeurs lues au cœur (`orderInstruction`, #545) — son libellé, tel que
+ * sa sélection le lit (#26), son jour, sa périodicité et sa fenêtre —, et les phrases qui les disent.
+ */
 export function consigneDe(f: PlannedFlow): Consigne {
-  const { d } = parseDate(f.periodicity.anchorDate);
-  const mensuel = f.periodicity.unit === 'month' && f.periodicity.interval === 1;
+  const c = orderInstruction(f);
+  const d = c.day;
+  const mensuel = c.periodicity.unit === 'month' && c.periodicity.interval === 1;
   const quand = mensuel
     ? `le ${d === 1 ? '1er' : d} de chaque mois${d > 28 ? ', ou le dernier jour du mois quand il est plus court' : ''}`
-    : periodicityLabel(f.periodicity);
-  const fenetre = Math.max(0, f.dateWindowDays);
+    : periodicityLabel(c.periodicity);
+  const fenetre = c.windowDays;
   const reconnaissance =
     fenetre === 0
       ? 'un virement passé un autre jour n’est pas reconnu à l’import'
       : `un virement passé jusqu’à ${fenetre} jour${fenetre > 1 ? 's' : ''} avant ou après est reconnu à l’import ; au-delà, il ne l’est pas`;
-  const lu = readLabelPattern(f.labelPattern);
-  const motif = lu === undefined ? {} : estUnLibelle(lu) ? { libelle: lu } : { motif: lu };
+  const motif = c.label !== undefined ? { libelle: c.label } : c.pattern !== undefined ? { motif: c.pattern } : {};
   return { ...motif, jour: d, quand, fenetre, reconnaissance };
 }
 

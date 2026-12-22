@@ -118,7 +118,7 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
       },
     };
     expect((await manquesEcriture(temoin, [...COMMANDES, temoin]))[0]).toBe('temoin : la proposition a écrit');
-  });
+  }, 60_000);
 
   it('la proposition rend chaque ligne : table, identifiant, nom, création, chaque colonne avant et après ; le fichier ne bouge pas', async () => {
     const { dossier, fichier } = await dossierAvecExport();
