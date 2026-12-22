@@ -51,3 +51,4 @@ export * from './ecran-bilan.js';
 export * from './assistant-brouillon.js';
 export * from './assistant-resume.js';
 export * from './tirelires-proposees.js';
+export * from './relier-categories.js';
