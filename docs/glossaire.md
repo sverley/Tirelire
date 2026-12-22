@@ -106,7 +106,8 @@ Sa récurrence produit les **opérations prévues**, sa représentation concrèt
 lecture ; sa sélection, la seule — son compte, son motif de libellé, sa tolérance de montant et la
 fenêtre de ses occurrences —, reconnaît l'opération bancaire qui réalise chacune, qui la
 **rapproche** (D12, D24, D88) — une opération que son motif reconnaît hors de sa seule tolérance se
-propose, et l'occurrence pour laquelle une opération se propose est « à confirmer » (D12) — ; son
+propose, et l'occurrence pour laquelle les calculs retiennent une opération qui se propose est « à
+confirmer » (D12) — ; son
 action la ventile et la classe. Il s'enregistre à part des
 automatismes, avec cette sélection à lui : seule son action a la forme de celle d'un automatisme
 (D24). Un flux de virement du compte principal vers un compte d'accueil est un **ordre permanent**
@@ -137,8 +138,9 @@ au plus une autre, et n'est rapprochée qu'une fois. L'opération rapprochée ne
 la rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible
 (D12, D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
 automatique quand la sélection d'un flux le permet — le motif du flux reconnaît le libellé, exactement ou souplement — et que le candidat se distingue — entre les flux qui
-retiennent l'opération, comme entre les opérations qui se disputent une occurrence, aucun autre n'a une
-note élevée et proche de la sienne, ni la même (D12) —, validé par l'utilisateur sinon (principe 4.4).
+retiennent l'opération, comme entre les opérations qui se disputent une occurrence, le mieux noté a un
+libellé reconnu, et aucun autre n'a une note élevée et proche de la sienne, ni la même (D12) —, validé par
+l'utilisateur sinon (principe 4.4) ; en attendant, les calculs retiennent l'option la plus probable (D12).
 À ne pas confondre avec l'état *classée* d'une opération (D22).
 
 ## Appariement

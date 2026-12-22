@@ -162,7 +162,8 @@ describe('[niveau 1] #306 · 1. l’opération reprise ne compte plus, celle qui
 
 describe('[niveau 2] #306 · 1. une occurrence se désigne par son flux et sa date, et n’est reprise qu’une fois (D12, D88)', () => {
   it('reprise, l’occurrence ne compte plus ni ne manque, et n’est plus proposée à personne', () => {
-    let l = budget();
+    // Le loyer a un motif : sans libellé reconnu, aucune des deux ne se distinguerait (#539, point 1).
+    let l = avecMotifLoyer(budget());
     l.operations.push(opération({ id: 'loyer-relevé', date: '2026-09-04', amount: -euros(690), label: 'PRLV LOYER SEPT', normalizedLabel: 'PRLV LOYER SEPT' }));
     // Le doublon, au bord de la fenêtre, est retenu par le loyer, mais d'une note qui laisse le relevé se
     // distinguer : une seule opération prend l'occurrence ou se la voit proposer (#488, point 10).
