@@ -41,7 +41,9 @@ describe('[niveau 1] #365 · 1 — une section, écrite une fois', () => {
     expect(lire('src/lib/sectionCategories.svelte.ts')).toContain('Tirelire par défaut : ');
   });
   it('seul l’assistant garnit d’office ; l’écran replie l’explication', () => {
-    expect(wizard).toContain('sectionCategories.garnir()');
+    // Ce que chaque étape sème est au cœur (#546, `semerEtape`), sur les sections que l'assistant lui donne.
+    expect(readFileSync(resolve(__dirname, '../../../packages/core/src/assistant-resume.ts'), 'utf8')).toContain('s.categories.garnir()');
+    expect(wizard).toContain('categories: sectionCategories }');
     expect(ecran).not.toMatch(/\.garnir\(/);
     expect(ecran).toMatch(/<SectionCategories[^>]*explicationRepliee/);
   });

@@ -47,8 +47,10 @@ describe('[niveau 1] #364 · 1 — une section, écrite une fois', () => {
     expect(module).toContain('suggestedFlow');
   });
   it('seul l’assistant garnit d’office ; l’écran replie l’explication, et ne montre pas « Découpage du budget »', () => {
-    expect(wizard).toContain("sectionFlux.garnir('income')");
-    expect(wizard).toContain("sectionFlux.garnir('fixedCharge')");
+    // Ce que chaque étape sème est au cœur (#546, `semerEtape`), sur les sections que l'assistant lui donne.
+    expect(readFileSync(resolve(__dirname, '../../../packages/core/src/assistant-resume.ts'), 'utf8')).toContain("s.flux.garnir('income')");
+    expect(readFileSync(resolve(__dirname, '../../../packages/core/src/assistant-resume.ts'), 'utf8')).toContain("s.flux.garnir('fixedCharge')");
+    expect(wizard).toContain('flux: sectionFlux,');
     expect(ecran).not.toMatch(/\.garnir\(/);
     expect(ecran).toMatch(/<SectionRevenusCharges[^>]*explication=\{false\}/);
     expect(ecran).toContain('<details class="explication');

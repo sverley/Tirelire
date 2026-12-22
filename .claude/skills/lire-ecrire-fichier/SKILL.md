@@ -1,6 +1,6 @@
 ---
 name: lire-ecrire-fichier
-description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir, construire et corriger le budget (comptes, revenus et charges fixes, tirelires et besoins, catégories), répondre à ce que le plan propose (ordres permanents, opérations prévues, manque d'une échéance) —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
+description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir, construire et corriger le budget (comptes, revenus et charges fixes, tirelires et besoins, catégories), le construire ou le reprendre d'ensemble, comme l'assistant, par le budget JSON, répondre à ce que le plan propose (ordres permanents, opérations prévues, manque d'une échéance) —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
 ---
 
 # Lire et écrire un fichier de Tirelire
@@ -137,6 +137,65 @@ les périodes passées : ne la propose que si l'utilisateur veut corriger une er
 - Pour un compte, dis que le clore garde son passé, ses opérations et ses soldes, quand le supprimer
   l'emporte (D56), et propose de le clore si l'utilisateur veut seulement qu'il quitte les listes.
 - Dis que les opérations ne sont pas touchées : celles déjà classées gardent leur ventilation.
+
+## Construire ou reprendre un budget d'ensemble : le budget JSON
+
+Ce que l'utilisateur fait par l'assistant — construire ou reprendre son budget, partie par partie,
+voir ce qui changera, puis valider — se fait par le code même de l'assistant, sur le budget JSON. Son
+format est décrit dans `docs/format-budget-json.md` ; ce skill n'en recopie rien.
+
+### Quand le prendre
+
+- Pour construire ou reprendre un budget d'ensemble, ou une partie entière (les comptes, les revenus
+  et charges fixes, les tirelires, les catégories) : à partir du budget du projet, de ce que
+  l'exemple propose, ou d'un budget que l'utilisateur tient ailleurs.
+- Pour corriger une ligne, prends plutôt les gestes des écrans (ci-dessus) : chacun se propose, puis
+  se valide.
+
+### La lecture, gardée telle quelle
+
+- Le budget JSON porte des données réelles : il se pose **hors du clone du dépôt**, comme le fichier
+  (D84).
+- Garde la lecture du budget du projet telle que la ligne de commande l'a rendue, sans la modifier,
+  hors du clone, à côté de la copie que tu fais évoluer. Donne-la quand tu appliques cette copie : ce
+  que l'application ou une autre écriture a changé entre-temps, et que la copie ne change pas, reste,
+  et les lignes changées des deux côtés se disent comme conflits.
+- Un budget que l'utilisateur tient ailleurs s'applique sans lecture : l'état lu est alors le projet
+  du moment, et la proposition montre comme différence tout ce que ce budget porte autrement.
+
+### Ce que l'exemple propose
+
+- Les raccourcis de l'exemple, les réglages proposés et ce qui reste à renseigner du compte principal
+  sont des propositions : montre-les à l'utilisateur tels qu'ils sont rendus ; il garde, corrige ou
+  retire.
+- Ne pose que les raccourcis qu'il a choisis ; ne garnis rien d'office, et ne prends pas tous les
+  raccourcis sans qu'il l'ait demandé (principe 4, D46).
+
+### La session reporte, elle ne calcule pas
+
+- Dans le budget JSON, ne change que ce que l'utilisateur a dit : une ligne, une valeur, un retrait.
+- Les montants par période, ce que le Plan dira, les manques et les ordres à poser viennent de la
+  proposition : cite-les tels qu'elle les rend, sans les calculer ni les déduire.
+
+### Avant de valider
+
+- Montre ce que la proposition rend : ce qui sera ajouté, modifié — chaque valeur avant et après —,
+  retiré ; les ordres enregistrés qu'un retrait touche, qui restent tels quels ; les conflits, avec
+  la version retenue et l'écartée ; ce que le Plan dira de la période en cours.
+- Attends la réponse de l'utilisateur ; ne valide que la proposition que tu as montrée.
+
+### Où dort chaque tirelire
+
+- Quand la proposition demande où dort une tirelire, transmets la question à l'utilisateur, avec les
+  comptes qu'elle offre et « Peu importe ». Donne sa réponse à l'application du budget, qui la pose
+  comme l'assistant : n'écris pas toi-même le placement dans le budget JSON.
+
+### Les ordres
+
+- Un ordre de l'exemple s'enregistre à la validation, comme un ordre déjà posé chez la banque : à son
+  montant, celui que la banque vire (D60). Demande à l'utilisateur ce montant s'il diffère.
+- Un ordre à poser ne s'enregistre pas par le budget : l'utilisateur le pose chez sa banque, puis
+  l'enregistre par le geste du Plan (ci-dessous).
 
 ## Répondre au Plan : les ordres permanents et le manque d'une échéance
 
