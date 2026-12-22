@@ -441,6 +441,9 @@ import {
   automationLabel,
   readDetectedSeries,
   seriesKey,
+  readTirelireProposals,
+  keepTirelireProposal,
+  type TirelireProposal,
   type CategoryReview,
   type Automation,
 } from '../src/index.js';
@@ -2291,6 +2294,19 @@ async function bilanEssai(dossier: string): Promise<{ date: ISODate; automatisme
   return { date, automatisme: r! };
 }
 
+/** Pour le test de la table : l'exemple, avec une taxe annuelle en charge fixe, inventée (D84), dont la provision se propose. */
+async function tirelireProposeeEssai(dossier: string): Promise<readonly string[]> {
+  const { date, r } = await exempleEssai(dossier, (store) => {
+    const taxe: PlannedFlow = { id: uuidv7(), name: 'Taxe d’essai', kind: 'fixedCharge', amount: -60000, accountId: MAIN_ACCOUNT_ID, periodicity: { interval: 1, unit: 'year', anchorDate: '2025-11-15' }, dateWindowDays: 5 };
+    store.upsert('plannedFlows', taxe);
+    return taxe.id;
+  });
+  return ['--date', date, '--cle', `echeance:${r}`];
+}
+
+/** Une proposition telle que le bloc « Tirelires proposées » la montre, `key` d'abord. */
+const propositionRendue = ({ key, kind, tirelire: { existingId, name }, ...p }: TirelireProposal) => ({ key, kind, tirelire: existingId ? { new: false, tirelireId: existingId, name } : { new: true, name }, ...p });
+
 export const COMMANDES: readonly Commande[] = [
   {
     nom: 'verifier-fichier',
@@ -3003,7 +3019,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'importer',
     rend:
-      'le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, hors du clone du dépôt, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), l’import de chaque doublon probable (d’office sous 50 % de ressemblance). Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il s’importera (« import ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.',
+      'le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, hors du clone du dépôt, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), l’import de chaque doublon probable (d’office sous 50 % de ressemblance). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus, au libellé proche, que rien dans les relevés ne distingue : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : retenu, il s’importe comme un nouveau paiement, sinon il ne s’importe pas. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il s’importera (« import ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.',
     arguments: [
       FICHIER_ECRIT,
       { forme: '--releve <chemin>', dit: 'le relevé à importer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
@@ -3011,7 +3027,7 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, au compte de l’application où ranger ses opérations, ou "" pour l’ignorer' },
       { forme: '--compte-cible <id>', dit: 'pour un relevé sans colonne compte : le compte cible' },
       { forme: '--memoriser <json>', dit: 'en objet JSON, de chaque valeur ou numéro à true ou false : mémoriser ce numéro sur le compte choisi (D18) ; sans lui, comme l’écran le coche' },
-      { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : l’importer ou non ; sans lui, comme l’écran le coche' },
+      { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : l’importer ou non, comme sa case à l’écran ; sans lui, comme l’écran le coche' },
       VALIDER,
     ],
     sorties: {
@@ -4632,16 +4648,18 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'a-ajuster',
     rend:
-      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série n’est écartée (écarter une série ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient ; « proposals » : les propositions que le réel fait au budget, chacune avec son message ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller), « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier (négatif : les tirelires non couvertes par le solde) —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « otherGaps », les écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail). Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient ; « proposals » : les propositions que le réel fait au budget, chacune avec son message ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller), « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier (négatif : les tirelires non couvertes par le solde) —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « otherGaps », les écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, gapsBetweenOtherAccounts, remainingToTransfer, smoothingTotal, shortfallGestures, readDetectedSeries, seriesKey],
+    fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, gapsBetweenOtherAccounts, remainingToTransfer, smoothingTotal, shortfallGestures, readDetectedSeries, seriesKey, readTirelireProposals],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const a = readToAdjust(ledger, today);
-      const { series } = readDetectedSeries(ledger, today);
+      const lues = readDetectedSeries(ledger, today);
+      const { series } = lues;
+      const { proposals } = readTirelireProposals(ledger, today, lues);
       return {
         periods: bilanPeriods(ledger, today),
-        count: a.count + series.length,
+        count: a.count + series.length + proposals.length,
         dueDates: a.dueDates.map(manqueLu),
         shortfalls: a.shortfalls.map(({ id, name, ...s }) => ({ ...s, ...(s.kind === 'account' ? { accountId: id, accountName: name } : { tirelireId: id, tirelireName: name }) })),
         proposals: a.proposals,
@@ -4663,6 +4681,7 @@ export const COMMANDES: readonly Commande[] = [
         },
         warnings: a.warnings,
         series: series.map((s) => ({ key: seriesKey(s), flow: s.flow })),
+        tirelires: proposals.map(propositionRendue).map(({ key, kind, tirelire, amount }) => ({ key, kind, tirelire, amount })),
       };
     }),
   },
@@ -4714,6 +4733,46 @@ export const COMMANDES: readonly Commande[] = [
         stopped: r.stopped.map(rendue),
         history: { first: r.first ?? null, last: r.last ?? null, tooShortFor: r.tooShortFor },
       };
+    }),
+  },
+  {
+    nom: 'tirelires-proposees',
+    rend:
+      'les tirelires et les besoins que le Bilan propose dans « À ajuster », d’après les dépenses observées (#459, #473), dans son ordre, dans « proposals » : pour chacun, « key », ce qui le désigne ; « kind », un budget (recurring) ou une échéance (dueDate) ; « tirelire », nouvelle (« new » vrai) ou existante ; « amount », le montant proposé, et « cruise », ce que la tirelire recevrait par période ; « operations », les opérations qui le fondent, chacune avec ce qui en compte (« amount ») et son montant entier (« operationAmount »). Pour un budget : « categories », « average », la moyenne qui le fonde, « periodsRead », le nombre de périodes lues, « firstPeriod » et « lastPeriod ». Pour une échéance : le flux qui en deviendrait l’échéance (« flowId »), son compte, son rythme, « nextDueDate », la prochaine, et « existingNeed », le besoin de ce flux que sa tirelire porte déjà, au même rythme et à la même date à quinze jours près, s’il y en a un (aucun ne s’ajoute alors ; sinon, un besoin nouveau s’ajoute, même dans une tirelire qui porte d’autres échéances). Ce qui manque : « tooRecent », les catégories qui ont trop peu de périodes pour une moyenne ; « toClassify », les dépenses à classer des six dernières périodes terminées et complètes, leur nombre, leur total et leurs opérations, qui ne comptent dans aucun budget proposé ; « nothingClassified », vrai si aucune dépense n’est classée hors ce qu’un flux porte ; « seriesToKeep », le nombre de séries trimestrielles ou annuelles à garder d’abord (series-reperees) pour que leur provision se propose ; « history » : la première opération connue et le nombre de périodes terminées et complètes lues, 12 au plus. Écarter une proposition ne s’enregistre pas. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readTirelireProposals],
+    lancer: lecture([], ({ ledger }, _lu, today) => {
+      const r = readTirelireProposals(ledger, today);
+      return { ...r, proposals: r.proposals.map(propositionRendue), seriesToKeep: r.seriesToKeep.length, history: { first: r.history.first ?? null, completePeriods: r.history.completePeriods } };
+    }),
+  },
+  {
+    nom: 'garder-tirelire-proposee',
+    rend:
+      'les gestes « Garder » et « Modifier » d’une tirelire proposée au Bilan (#459), désignée par sa clé (tirelires-proposees, « key ») : telle qu’elle se lit, ou avec un autre montant et une autre tirelire, existante ou nouvelle. S’écrivent ensemble : la tirelire si elle est nouvelle, ouverte à zéro au premier jour de la période en cours ; le besoin, en vigueur à partir de ce jour ; pour un budget, la tirelire par défaut de ses catégories (D32) ; pour une échéance, le flux, qui en devient l’échéance et que la tirelire paie (D53). Aucune opération n’est réécrite. « kept » : la proposition gardée ; « tirelireId » et « needId », la tirelire et le besoin, « newTirelire » et « newNeed », s’ils sont nouveaux, « amount », le montant du besoin. Une proposition inconnue ou qui ne se propose plus, un montant nul, négatif ou illisible, une tirelire inconnue ou un nom vide, un autre montant pour une échéance dont la tirelire porte déjà le besoin de ce flux : refusés en le disant.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--cle <clé>', dit: 'la proposition, par sa clé' },
+      { forme: '--montant <centimes>', dit: 'un autre montant, en positif ; sans lui, celui de la proposition' },
+      { forme: '--tirelire <id|nom>', dit: 'une autre tirelire, existante ; sans elle, celle de la proposition' },
+      { forme: '--nouvelle-tirelire <nom>', dit: 'ou une tirelire nouvelle, de ce nom' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, keepTirelireProposal, writeEcriture],
+    ecrit: { essai: tirelireProposeeEssai },
+    lancer: geste(['--cle', '--montant', '--tirelire', '--nouvelle-tirelire'], ({ store, ledger, lu, today, nouvelId }) => {
+      const cle = requis(lu, '--cle', 'la proposition à garder, par sa clé');
+      const nom = lu.options.get('--nouvelle-tirelire');
+      if (nom !== undefined && lu.options.has('--tirelire')) throw new MalAppelee('Donnez une tirelire existante (--tirelire) ou nouvelle (--nouvelle-tirelire), pas les deux.');
+      const tirelire = nom !== undefined ? { name: nom } : lu.options.has('--tirelire') ? { existingId: uneTirelire(ledger, lu).id } : undefined;
+      const r = keepTirelireProposal(ledger, today, cle, { amount: montantLu(lu, '--montant'), tirelire }, nouvelId);
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      writeEcriture(store, r.ecriture);
+      const { operations: _operations, ...kept } = propositionRendue(r.proposal);
+      return { kept, tirelireId: r.tirelire.id, tirelireName: r.tirelire.name, needId: r.need.id, newTirelire: r.newTirelire, newNeed: r.newNeed, amount: r.need.amount };
     }),
   },
   {
@@ -4871,7 +4930,8 @@ export const INTERNES: readonly Interne[] = [
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
-      coeur.unknownBalanceAccounts,
+      coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.completePeriods, coeur.calibrate,
+      coeur.unclassifiedOperations, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
     ],
   },
   {

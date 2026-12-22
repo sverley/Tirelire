@@ -271,6 +271,9 @@ les additionner.
   ni les déduire.
 - N'adopte une suggestion, ne garde une série et ne supprime un automatisme que sur la décision de
   l'utilisateur (principe 4), après lui avoir montré la proposition.
+- Les tirelires proposées d'après les dépenses observées sont, elles aussi, des propositions de
+  l'application : montre chacune avec ce qui la fonde et ce qui manque pour en proposer davantage, et
+  n'en garde une que sur la décision de l'utilisateur, une par une, jamais en bloc (principe 4).
 - Adopter une suggestion révise le budget à partir de la période suivante : le besoin se clôt à la
   fin de la période en cours, un besoin pareil s'ouvre au début de la suivante, et les périodes
   passées ne changent pas (D50). Dis-le avant qu'il décide.

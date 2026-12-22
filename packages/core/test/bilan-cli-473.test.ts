@@ -16,6 +16,7 @@ import {
   movementCorrection,
   readDetectedSeries,
   readSituation,
+  readTirelireProposals,
   readToAdjust,
   remainingToTransfer,
   type Ledger,
@@ -36,7 +37,7 @@ const enJson = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const contient = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(contient) : typeof v === 'object' && v !== null ? expect.objectContaining(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, contient(x)]))) : v;
 
-/** L’exemple, sans la réponse au manque de la taxe foncière, et un prélèvement mensuel que le budget ne porte pas : une série. */
+/** L’exemple, sans la réponse au manque de la taxe foncière, et un prélèvement mensuel que le budget ne porte pas : une série ; une catégorie sans tirelire, dépensée chaque mois : une tirelire proposée. */
 async function fabrique(): Promise<{ dossier: string; ledger: Ledger }> {
   const l = exampleLedger();
   const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
@@ -45,6 +46,11 @@ async function fabrique(): Promise<{ dossier: string; ledger: Ledger }> {
     for (const row of l[key] as Array<{ id: string }>) if (key !== 'shortfallAnswers' && row.id !== 'op-lissage-tf' && (row as { operationId?: string }).operationId !== 'op-lissage-tf') store.upsert(key, row as never);
   for (let m = 3; m <= 9; m++)
     store.upsert('operations', { id: `op-assur-${m}`, accountId: 'acc-principal', origin: 'imported', date: `2026-0${m}-03`, label: 'PRLV ASSURANCE INVENTEE', normalizedLabel: 'PRLV ASSURANCE INVENTEE', amount: -3150, state: 'untreated' });
+  store.upsert('categories', { id: 'cat-jardin', name: 'Jardin inventé', nature: 'expense' });
+  for (let m = 3; m <= 9; m++) {
+    store.upsert('operations', { id: `op-jardin-${m}`, accountId: 'acc-principal', origin: 'imported', date: `2026-0${m}-1${m}`, label: `CARTE JARDIN ${'abcdefghij'[m]}`, normalizedLabel: `CARTE JARDIN ${'ABCDEFGHIJ'[m]}`, amount: -4000 - m * 700, state: 'untreated' });
+    store.upsert('subOperations', { id: `op-jardin-${m}-s`, operationId: `op-jardin-${m}`, categoryId: 'cat-jardin', share: { kind: 'variable' } });
+  }
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-473-'));
   writeFileSync(join(dossier, 'budget.sqlite'), store.export());
   const ledger = store.load();
@@ -86,14 +92,15 @@ describe('[niveau 4] #473 · point 10 — « Où j’en suis » par la ligne de 
 
 describe('[niveau 4] #473 · point 10 — « À ajuster » par la ligne de commande', () => {
   for (const k of CAS)
-    it(`${k.nom} : ce que readToAdjust rend à l’écran, le nombre de points compris, séries proposées comptées`, async () => {
+    it(`${k.nom} : ce que readToAdjust rend à l’écran, le nombre de points compris, séries et tirelires proposées comptées`, async () => {
       for (const date of DATES) {
         const r = await jouer(['a-ajuster', ...k.source, '--date', date], k.cwd);
         expect(r.code, r.erreur).toBe(0);
         const d = r.json();
         const a = readToAdjust(k.ledger, date);
         const series = readDetectedSeries(k.ledger, date).series;
-        expect(d['count']).toBe(a.count + series.length);
+        expect(d['count']).toBe(a.count + series.length + readTirelireProposals(k.ledger, date).proposals.length);
+        expect(d['tirelires'].map((x: any) => [x.key, x.kind, x.tirelire.name, x.amount])).toEqual(readTirelireProposals(k.ledger, date).proposals.map((x) => [x.key, x.kind, x.tirelire.name, x.amount]));
         expect(d['series']).toHaveLength(series.length);
         expect(d['dueDates'].map((x: any) => [x.needId, x.dueDate, x.amount, !!x.answer])).toEqual(a.dueDates.map((x) => [x.needId, x.dueDate, x.amount, !!x.answer]));
         expect(d['shortfalls'].map((x: any) => [x.kind, x.accountId ?? x.tirelireId, x.accountName ?? x.tirelireName, x.period.key, x.amount, x.date, x.recurs])).toEqual(a.shortfalls.map((x) => [x.kind, x.id, x.name, x.period.key, x.amount, x.date, x.recurs]));
@@ -107,9 +114,10 @@ describe('[niveau 4] #473 · point 10 — « À ajuster » par la ligne de comma
       }
     });
 
-  it('le fichier fabriqué porte une série et une échéance sans réponse', async () => {
+  it('le fichier fabriqué porte une série, une échéance sans réponse et une tirelire proposée', async () => {
     const d = (await jouer(['a-ajuster', 'budget.sqlite', '--date', '2026-09-25'], f.dossier)).json();
     expect(d['series'].length).toBeGreaterThan(0);
+    expect(d['tirelires'].length).toBeGreaterThan(0);
     expect(d['dueDates'].some((x: any) => !x.answer && x.gestures.length)).toBe(true);
   });
 });

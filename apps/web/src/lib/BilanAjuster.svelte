@@ -2,7 +2,7 @@
   « À ajuster », le deuxième groupe du Bilan (#473, point 3) : sur la période en cours et les trois
   suivantes, dans cet ordre, les échéances en manque et leur réponse, les manques des soldes prévus, les
   propositions que le réel fait au budget, les virements tirés du réel de la période en cours, les
-  avertissements qui se lisent sur un solde, puis les séries repérées. Le cœur les lit et les compte
+  avertissements qui se lisent sur un solde, puis les séries repérées et les tirelires proposées. Le cœur les lit et les compte
   (`readToAdjust`, D89) ; ce groupe les affiche. Les propositions se montrent sans geste (#547).
 -->
 <script lang="ts">
@@ -10,13 +10,18 @@
   import { money, shortDate } from './format';
   import Manque from './Manque.svelte';
   import SeriesReperees from './SeriesReperees.svelte';
+  import TireliresProposees from './TireliresProposees.svelte';
   import { remainingToTransfer, type PlanTransfer, type ToAdjust } from '@tirelire/core';
 
-  let { aAjuster, nbSeries, hasImported }: { aAjuster: ToAdjust; nbSeries: number; hasImported: boolean } = $props();
+  let { aAjuster, nbPoints, hasImported }: { aAjuster: ToAdjust; nbPoints: number; hasImported: boolean } = $props();
+
+  /** Les deux blocs qui ouvrent un panneau : un seul à la fois sur l'écran (#458, point 8 ; #459, point 9). */
+  let series = $state<ReturnType<typeof SeriesReperees>>();
+  let proposees = $state<ReturnType<typeof TireliresProposees>>();
 
   const v = $derived(aAjuster.transfers);
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
-  const vide = $derived(aAjuster.count + nbSeries === 0);
+  const vide = $derived(nbPoints === 0);
   const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name ?? id;
 
   /** Ce qu'il reste à virer pour cette tirelire dans la période, comme le Plan le disait. */
@@ -29,7 +34,7 @@
 
 {#if vide}
   <div class="empty" data-rien-a-ajuster>
-    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées' : ''}.
+    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées ou que vos dépenses demandent une tirelire' : ''}.
   </div>
 {/if}
 
@@ -131,4 +136,7 @@
   </div>
 {/if}
 
-{#if hasImported}<SeriesReperees />{/if}
+{#if hasImported}
+  <SeriesReperees bind:this={series} onouvrir={() => proposees?.fermerPanneau()} />
+  <TireliresProposees bind:this={proposees} onouvrir={() => series?.fermerPanneau()} />
+{/if}

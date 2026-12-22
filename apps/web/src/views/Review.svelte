@@ -4,7 +4,8 @@
   import BilanSituation from '../lib/BilanSituation.svelte';
   import BilanAjuster from '../lib/BilanAjuster.svelte';
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
-  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, readDetectedSeries, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine } from '@tirelire/core';
+  import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
+  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine } from '@tirelire/core';
 
   /*
    * Les trois groupes du Bilan (#473, point 1, D96) : un seul affiché à la fois, « Où j'en suis » à
@@ -26,14 +27,16 @@
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
   const tirelires = $derived(alive(app.ledger.tirelires));
   const hasOps = $derived(app.ledger.operations.some((o) => !o.deletedAt));
-  /** Le bloc « Séries repérées » (#458, point 1) : dès qu'une opération importée vivante existe. */
+  /** Les blocs « Séries repérées » (#458, point 1) et « Tirelires proposées » (#459, point 1) : dès qu'une opération importée vivante existe. */
   const hasImported = $derived(app.ledger.operations.some((o) => !o.deletedAt && o.origin === 'imported'));
   const budget = $derived(hasBudget(app.ledger));
 
-  /** « À ajuster », lu au cœur (#473, point 3), et son nombre de points, séries proposées comprises (vi). */
+  /** « À ajuster », lu au cœur (#473, point 3), et son nombre de points, séries (vi) et tirelires (vii) proposées comprises. */
   const aAjuster = $derived(readToAdjust(app.ledger, app.asOf));
-  const nbSeries = $derived(hasImported ? seriesProposees(readDetectedSeries(app.ledger, app.asOf).series).length : 0);
-  const nbAAjuster = $derived(aAjuster.count + nbSeries);
+  const seriesLues = $derived(hasImported ? readDetectedSeries(app.ledger, app.asOf) : undefined);
+  const nbSeries = $derived(seriesLues ? seriesProposees(seriesLues.series).length : 0);
+  const nbTirelires = $derived(seriesLues ? propositionsProposees(readTirelireProposals(app.ledger, app.asOf, seriesLues).proposals).length : 0);
+  const nbAAjuster = $derived(aAjuster.count + nbSeries + nbTirelires);
 
   const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`; };
   const tirelireName = (id: string | undefined) => tirelires.find((e) => e.id === id)?.name;
@@ -72,7 +75,7 @@
   {#if groupe === 'situation'}
     <BilanSituation />
   {:else if groupe === 'ajuster'}
-    <BilanAjuster {aAjuster} {nbSeries} {hasImported} />
+    <BilanAjuster {aAjuster} nbPoints={nbAAjuster} {hasImported} />
   {:else if hasOps}
     <div class="actions" style="margin-top:0">
       {#each REVIEW_HORIZONS as n}

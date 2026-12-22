@@ -110,7 +110,7 @@ export interface ToAdjust {
   transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; leftAside: Id[]; otherGaps: PlacementGap[] };
   /** v. Les avertissements qui se lisent sur un solde, avec leur période. */
   warnings: BalanceWarningAlert[];
-  /** Le nombre de points (i à v) ; les séries repérées (vi) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
+  /** Le nombre de points (i à v) ; les séries repérées (vi) et les tirelires proposées (vii) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
   count: number;
 }
 

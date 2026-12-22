@@ -1,7 +1,7 @@
 <!--
-  « Séries repérées » (#458) : en tête du Bilan, les séries que le cœur repère dans l'historique importé
+  « Séries repérées » (#458) : dans « À ajuster », au Bilan (#473), les séries que le cœur repère dans l'historique importé
   (`readDetectedSeries`), lues une par une. Le bloc est fermé à l'arrivée (I4) ; son bouton ouvre la
-  liste (I5 : l'onglet Bilan, puis ce bouton). Chaque série se garde ou se modifie par le panneau de
+  liste (I5 : l'onglet Bilan, « À ajuster », puis ce bouton). Chaque série se garde ou se modifie par le panneau de
   #457 (`PanneauFlux`), le même, monté sous sa ligne ; elle s'écarte le temps de la session, sans rien
   enregistrer (`seriesEcartees`). Le cœur calcule — la liste, l'ordre, l'exclusion, la profondeur —,
   le bloc affiche (D89). Rien ne s'écrit avant le bouton primaire du panneau (I10).
@@ -17,6 +17,9 @@
   import { seriesEcartees, seriesProposees } from './seriesEcartees.svelte';
   import PanneauFlux from './PanneauFlux.svelte';
   import { revealedEntier } from './actions';
+
+  /** `onouvrir` : un panneau s'ouvre ici ; l'écran ferme celui des autres blocs, un seul s'ouvrant à la fois (point 8). */
+  let { onouvrir }: { onouvrir?: () => void } = $props();
 
   /** Une tranche de la liste des séries, et de celle des opérations d'une série (points 5 et 6). */
   const TRANCHE = 12;
@@ -80,6 +83,11 @@
     }
     // En ouvrir un ferme celui qui l'était, sans rien écrire (point 8).
     panneau = { cle, ids: s.operations.map((o) => o.id), titre: `${corriger ? 'Modifier puis garder' : 'Garder'} la série « ${s.flow.name} »`, corriger };
+    onouvrir?.();
+  }
+  /** L'écran ferme le panneau quand un autre bloc ouvre le sien, sans rien écrire. */
+  export function fermerPanneau(): void {
+    panneau = undefined;
   }
 
   function ecarter(s: DetectedSeries) {
