@@ -103,10 +103,10 @@ async function fichier(exemple: boolean, plus?: (store: LedgerStore) => void): P
 const FABRIQUE = await fichier(false, (s) => {
   s.upsert('accounts', { id: 'f-courant', name: 'Compte joint', kind: 'courant', openingBalance: 50000, openingDate: '2026-09-01' });
   s.upsert('accounts', { id: 'f-clos', name: 'Vieux livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01', activeTo: '2026-06-30' });
-  s.upsert('tirelires', { id: 'f-impot', name: 'Impôt local', placement: [{ accountId: 'f-clos', share: { kind: 'variable' } }], openingBalance: 10000, openingDate: '2026-09-01' });
+  s.upsert('tirelires', { id: 'f-impot', name: 'Impôt local', placement: [{ accountId: 'f-clos', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'f-clos', amount: 10000 }], openingDate: '2026-09-01' });
   s.upsert('needs', { id: 'f-impot-n', tirelireId: 'f-impot', kind: 'dueDate', amount: 90000, periodicity: { interval: 12, unit: 'month', anchorDate: '2027-03-15' }, priority: 10 });
   s.upsert('plannedFlows', { id: 'f-impot-f', name: 'Impôt local', kind: 'dueDate', amount: -90000, accountId: MAIN_ACCOUNT_ID, action: { tirelireId: 'f-impot' }, periodicity: { interval: 12, unit: 'month', anchorDate: '2027-03-15' }, dateWindowDays: 7 });
-  s.upsert('tirelires', { id: 'f-courses', name: 'Courses', placement: [], openingBalance: 0, openingDate: '2026-09-01' });
+  s.upsert('tirelires', { id: 'f-courses', name: 'Courses', placement: [], openingBalances: [], openingDate: '2026-09-01' });
   s.upsert('needs', { id: 'f-courses-1', tirelireId: 'f-courses', kind: 'recurring', amount: 40000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-01' }, priority: 20 });
   s.upsert('needs', { id: 'f-courses-2', tirelireId: 'f-courses', kind: 'recurring', name: 'Marché', amount: 8000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-01' }, priority: 25 });
   s.upsert('plannedFlows', { id: 'f-salaire', name: 'Paie', kind: 'income', amount: 210000, accountId: MAIN_ACCOUNT_ID, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-28' }, dateWindowDays: 5 });
@@ -519,7 +519,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
       c.d.upsert('needs', row);
     });
     expect(p['changes']).toHaveLength(2);
-    await refuse(await fichier(false, (s) => { s.upsert('tirelires', { id: 'f', name: 'Ancienne', placement: [], openingBalance: 0, openingDate: '2026-01-01' }); s.upsert('needs', { id: 'vieux', tirelireId: 'f', kind: 'recurring', amount: 1, priority: 1, activeTo: '2026-01-31', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' } }); }), ['reviser-besoin', '--besoin', 'vieux'], 'Seul un besoin en vigueur');
+    await refuse(await fichier(false, (s) => { s.upsert('tirelires', { id: 'f', name: 'Ancienne', placement: [], openingBalances: [], openingDate: '2026-01-01' }); s.upsert('needs', { id: 'vieux', tirelireId: 'f', kind: 'recurring', amount: 1, priority: 1, activeTo: '2026-01-31', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' } }); }), ['reviser-besoin', '--besoin', 'vieux'], 'Seul un besoin en vigueur');
   });
 
   it('8. supprimer, comme l’écran : chaque ligne emporte ce qu’elle emporte ; le compte principal et une catégorie qui porte des sous-catégories sont refusés', async () => {

@@ -13,7 +13,7 @@ const LECTURE = '2026-01-10';
 function cas(): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: 'cc', name: 'Compte courant', kind: 'principal', openingBalance: euros(10000), openingDate: '2025-12-31' });
-  l.tirelires.push({ id: 'tir', name: 'Courses', placement: [{ accountId: 'cc', share: { kind: 'variable' } }], openingBalance: euros(100), openingDate: '2025-12-31' });
+  l.tirelires.push({ id: 'tir', name: 'Courses', placement: [{ accountId: 'cc', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'cc', amount: euros(100) }], openingDate: '2025-12-31' });
   l.needs.push({ id: 'n', tirelireId: 'tir', kind: 'recurring', amount: euros(200), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 10 });
   l.operations.push({ id: 'courses', accountId: 'cc', date: '2025-12-31', amount: -euros(50), origin: 'manual', label: 'courses', normalizedLabel: 'COURSES', state: 'locked' });
   l.subOperations.push({ id: 'courses-v', operationId: 'courses', tirelireId: 'tir', share: { kind: 'variable' } });

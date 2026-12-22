@@ -84,7 +84,7 @@ function budget(): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: CC, name: 'Compte courant', kind: 'principal', openingBalance: euros(1000), openingDate: '2026-08-31' });
   l.accounts.push({ id: LIVRET, name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-31' });
-  l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-31' });
+  l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-31' });
   l.needs.push({ id: 'n-vac', tirelireId: 'vac', kind: 'goal', monthlyAmount: euros(100), priority: 30 });
   l.categories.push(
     { id: 'cat-salaire', name: 'Salaire', nature: 'income' },
@@ -131,7 +131,7 @@ describe('[niveau 1] #306 · 1. l’opération reprise ne compte plus, celle qui
     // Une tirelire « Courses » placée sur le compte courant, dotée de 300 € : elle consomme là où elle sort.
     const avecTirelire = () => {
       const x = budget();
-      x.tirelires.push({ id: 'cour', name: 'Courses', placement: [{ accountId: CC, share: { kind: 'variable' } }], openingBalance: euros(300), openingDate: '2026-08-31' });
+      x.tirelires.push({ id: 'cour', name: 'Courses', placement: [{ accountId: CC, share: { kind: 'variable' } }], openingBalances: [{ accountId: CC, amount: euros(300) }], openingDate: '2026-08-31' });
       return x;
     };
     let l = avecTirelire();
@@ -531,7 +531,7 @@ describe('[niveau 0] #306 · 6. modifier un flux ne réécrit aucune opération 
 
 describe('[niveau 1] #306 · 7. le format change de version, et la précédente est refusée en le disant (D30, C8)', () => {
   it('la version du format est la 7 ; un fichier de la version 6 est refusé, sans rien ouvrir', async () => {
-    expect(FORMAT_VERSION).toBe(8);
+    expect(FORMAT_VERSION).toBe(9);
     const s = await LedgerStore.create({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
     db.run(`UPDATE meta SET value = '6' WHERE key = 'format_version'`);
@@ -598,13 +598,16 @@ describe('[niveau 1] #306 · 9. une saisie qu’une opération reprend ne se sup
     }
   });
 
-  it('la reprise défaite, la saisie se supprime et l’occurrence qu’elle corrigeait compte de nouveau', () => {
+  it('la reprise défaite, la saisie se supprime et l’occurrence qu’elle corrigeait redevient libre : l’opération du relevé se propose pour elle', () => {
     const { l: tenue, correction } = repris(euros(1800));
     expect(salaires(tenue), 'la reprise tenant, l’occurrence de septembre ne compte plus').toEqual(['2026-10-25']);
     const défaite = appliquer(tenue, undoResumption(tenue, 'relevé'));
     expect(removalBlockers(défaite, [correction.id]), 'la reprise défaite, plus rien ne bloque').toEqual([]);
     const supprimé = supprimée(défaite, correction.id);
-    expect(salaires(supprimé)).toEqual(['2026-09-25', '2026-10-25']);
+    // L'occurrence est « à confirmer » : elle ne compte pas au solde prévu, où l'opération du relevé compte déjà (#512, point 6).
+    expect(salaires(supprimé)).toEqual(['2026-10-25']);
+    // Sans l'opération du relevé, l'occurrence que la saisie corrigeait compte de nouveau.
+    expect(salaires(supprimée(supprimé, 'relevé'))).toEqual(['2026-09-25', '2026-10-25']);
     // L'opération du relevé ne reprend plus rien : l'occurrence que la saisie corrigeait lui est de nouveau proposée.
     expect(resumptionOf(supprimé, lire(supprimé, 'relevé'))).toBeUndefined();
     expect(proposeMatches(supprimé, '2026-09-01', '2026-09-30').filter((p) => p.operationId === 'relevé').map((p) => [p.flowId, p.expectedDate])).toEqual([['f-salaire', '2026-09-25']]);

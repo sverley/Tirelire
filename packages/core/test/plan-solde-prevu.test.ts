@@ -80,7 +80,7 @@ function petitBudget(): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: CC, name: 'Compte courant', kind: 'principal', openingBalance: euros(1000), openingDate: '2026-08-31' });
   l.accounts.push({ id: LIVRET, name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-31' });
-  l.tirelires.push({ id: 'tf', name: 'Taxe foncière', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: euros(300), openingDate: '2026-08-31' });
+  l.tirelires.push({ id: 'tf', name: 'Taxe foncière', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [{ accountId: LIVRET, amount: euros(300) }], openingDate: '2026-08-31' });
   l.needs.push({ id: 'n-tf', tirelireId: 'tf', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-11-15' }, priority: 10 });
   l.plannedFlows.push(flux({ id: 'f-salaire', name: 'Salaire', kind: 'income', amount: euros(2000) }));
   l.plannedFlows.push(
@@ -147,7 +147,7 @@ describe('[niveau 2] point 1 — une période à venir montre le solde prévu de
   it('un compte et une tirelire qui n’existent pas encore à la fin de la période n’y figurent pas', () => {
     const l = petitBudget();
     l.accounts.push({ id: 'futur', name: 'Compte futur', kind: 'courant', openingBalance: 0, openingDate: '2026-12-01', activeFrom: '2026-12-01' });
-    l.tirelires.push({ id: 'futur', name: 'Tirelire future', placement: [{ accountId: CC, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-12-01' });
+    l.tirelires.push({ id: 'futur', name: 'Tirelire future', placement: [{ accountId: CC, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-12-01' });
     const octobre = planDe(l, '2026-10-01').forecast!;
     expect(octobre.accounts.map((a) => a.id)).toEqual([CC, LIVRET]);
     expect(octobre.tirelires.map((t) => t.id)).toEqual(['tf']);
@@ -320,7 +320,7 @@ describe('[niveau 1] point 3 — un solde prévu négatif est un manque, au poin
 
   it('une tirelire que l’échéance vide au-delà de ce qu’elle porte est en manque à la date de l’échéance', () => {
     const l = petitBudget();
-    l.tirelires[0]!.openingBalance = 0;
+    l.tirelires[0]!.openingBalances = [];
     l.needs.length = 0;
     const t = tirelire(planDe(l, '2026-11-01'), 'tf');
     expect(t.shortfall).toEqual({ date: '2026-11-15', amount: -euros(1200) });

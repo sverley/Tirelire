@@ -19,8 +19,8 @@ Le fichier est une base SQLite, un **état** (D58) : des tables, une ligne par f
 garde ce qu'une ligne a remplacé. Il porte :
 
 - les tables du format, décrites ci-dessous : `accounts`, `tirelires`, `needs`, `categories`,
-  `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `automations`, `devices`,
-  `import_profiles` ;
+  `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `adjustment_answers`,
+  `automations`, `devices`, `import_profiles` ;
 - `settings`, les réglages du foyer ;
 - `meta`, qui dit que c'est un fichier Tirelire et de quelle version du format.
 
@@ -33,10 +33,12 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **8** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `8`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **9** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `9`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 8, et un test le tient juste.
+refusé en le disant (D30, D91) : ce document décrit la version 9, et un test le tient juste. La
+version 9 porte le solde initial d'une tirelire par compte (#483) ; un fichier de la version 8 est
+refusé comme toute autre version.
 
 ## Les conventions
 
@@ -64,9 +66,11 @@ Chacune est dite ici une fois ; les tableaux de colonnes n'y renvoient que par l
   opération importée d'un relevé porte une clé déterministe, `op_` suivi de 16 hexadécimaux (section
   « La clé d'une opération importée »). **Le fichier admet comme identifiant d'une ligne créée tout
   texte non vide, unique dans sa table** : l'application écrit des UUID v7, mais un fichier fabriqué
-  peut en choisir d'autres, comme les identifiants lisibles de l'exemple minimal. Deux identifiants
-  de ligne sont imposés : celui du compte principal, `acc-principal`, et celui d'une réponse à un
-  manque, `reponse:<besoin>:<échéance>` ; dans `settings`, la clé est le nom du réglage.
+  peut en choisir d'autres, comme les identifiants lisibles de l'exemple minimal. Trois identifiants
+  de ligne sont imposés : celui du compte principal, `acc-principal`, celui d'une réponse à un
+  manque, `reponse:<besoin>:<échéance>`, et celui d'une réponse à une proposition d'ajustement,
+  `ajustement:<proposition>:<besoin, tirelire ou période>` ; dans `settings`, la clé est le nom du
+  réglage.
 
 ## Les tables
 
@@ -117,7 +121,7 @@ un ou plusieurs comptes réels (glossaire). Les besoins qui la font vivre sont d
 | `id` | TEXT | oui | non | établie | texte | — | Identifiant de la tirelire. |
 | `name` | TEXT | oui | non | saisie | texte | — | Nom de la tirelire. |
 | `placement` | TEXT | oui | non | saisie | JSON, forme « placement » | — | Où l'argent de la tirelire devrait dormir (D20, D38) : une répartition entre comptes. Une liste vide ne produit aucun écart. |
-| `opening_balance` | INTEGER | oui | non | saisie | entier | — | Solde initial de la tirelire, au début du jour `opening_date` (glossaire, « Solde initial »), en centimes, réputé sur le premier compte du placement. |
+| `opening_balances` | TEXT | oui | non | saisie | JSON, forme « solde initial » | — | Solde initial de la tirelire, au début du jour `opening_date` (glossaire, « Solde initial »), par compte (D19) : chaque montant est une composante sur son compte. Le solde initial est leur somme ; une liste vide est un solde initial nul. |
 | `opening_date` | TEXT | oui | non | saisie | date `AAAA-MM-JJ` | — | Date du solde d'ouverture. |
 | `rollover` | TEXT | non | oui | saisie | JSON, forme « report » | — | Sort de l'excédent en fin de période (D05, D29). Absent, le report est illimité. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
@@ -256,6 +260,32 @@ de l'échéance, si bien que deux instances qui répondent à la même échéanc
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
+### Table `adjustment_answers`
+
+Les réponses de l'utilisateur aux propositions d'ajustement que le réel tire du budget (glossaire,
+D96) : une par proposition et par ce qu'elle concerne — le besoin pour la provision à sa cible
+(`provisionAtTarget`), l'objectif atteint (`goalReached`) et le versement (`payoutAdjustment`) ; la
+tirelire pour le déficit (`deficitCatchUp`) ; la période lue pour la marge sous le coussin
+(`cushionCut`). Une contrainte de la table, `adjustment_answers.id` : l'identifiant d'une réponse est
+`ajustement:<proposition>:<sujet>`, où le sujet est `need_id`, `tirelire_id` pour un déficit, ou
+`period_start` pour la marge sous le coussin, si bien que deux instances qui répondent à la même
+proposition écrivent la même ligne. Un fichier sans cette table s'ouvre sans réponse à une
+proposition d'ajustement.
+
+| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | oui | non | établie | `ajustement:<proposition>:<sujet>` | — | Identifiant de la réponse. |
+| `kind` | TEXT | oui | non | établie | `provisionAtTarget`, `goalReached`, `payoutAdjustment`, `deficitCatchUp`, `cushionCut` | — | La proposition à laquelle elle répond. |
+| `need_id` | TEXT | non | oui | établie | texte | `needs` | Le besoin concerné ; pour un déficit, le besoin qui le porte, s'il y en a un. |
+| `tirelire_id` | TEXT | non | oui | établie | texte | `tirelires` | La tirelire en déficit. |
+| `period_start` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | Le premier jour de la période lue, pour la marge sous le coussin. |
+| `response` | TEXT | oui | non | saisie | `accepted`, `refused` | — | Acceptée ou refusée. |
+| `magnitude` | INTEGER | oui | non | établie | entier | — | L'ampleur de la proposition au geste, en centimes : la proposition revient quand la sienne la dépasse de plus que le pas d'arrondi des ordres. |
+| `date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | La date de lecture au geste. |
+| `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie d'une acceptation écrite comme un lissage ; vide pour un refus ou une acceptation écrite comme une nouvelle version d'un besoin. |
+| `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
+
 ### Table `automations`
 
 Les automatismes de classement (glossaire, D23) : une sélection et une action, appliquées sans geste
@@ -335,7 +365,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `8` | La version du format que ce document décrit, écrite comme le texte `8`. |
+| `format_version` | `9` | La version du format que ce document décrit, écrite comme le texte `9`. |
 
 ## Les formes JSON
 
@@ -387,6 +417,27 @@ Le placement d'une tirelire : une composante par compte. Colonne : `tirelires.pl
 [
   { "accountId": "acc-livret", "share": { "kind": "fixed", "amount": 50000 } },
   { "accountId": "acc-principal", "share": { "kind": "variable" } }
+]
+```
+
+### Forme « solde initial »
+
+Le solde initial d'une tirelire, par compte (D19, #483) : au plus un élément par compte, chacun un
+montant non nul. Colonne : `tirelires.opening_balances`.
+
+| Champ | Obligatoire | Forme | Désigne | Seulement si |
+| --- | --- | --- | --- | --- |
+| `[].accountId` | oui | identifiant d'un compte, au plus une fois dans la liste | `accounts` | — |
+| `[].amount` | oui | montant entier non nul en centimes : ce qui est déjà de côté sur ce compte | — | — |
+
+```json
+[]
+```
+
+```json
+[
+  { "accountId": "acc-livret", "amount": 40000 },
+  { "accountId": "acc-principal", "amount": 5000 }
 ]
 ```
 
@@ -613,13 +664,13 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '8');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '9');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');
 
-CREATE TABLE tirelires (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, placement TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
-INSERT INTO tirelires (id, name, placement, opening_balance, opening_date) VALUES ('tir-vacances', 'Vacances', '[{"accountId":"acc-livret","share":{"kind":"variable"}}]', 0, '2026-10-01');
+CREATE TABLE tirelires (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, placement TEXT NOT NULL, opening_balances TEXT NOT NULL, opening_date TEXT NOT NULL);
+INSERT INTO tirelires (id, name, placement, opening_balances, opening_date) VALUES ('tir-vacances', 'Vacances', '[{"accountId":"acc-livret","share":{"kind":"variable"}}]', '[]', '2026-10-01');
 
 CREATE TABLE needs (id TEXT PRIMARY KEY NOT NULL, tirelire_id TEXT NOT NULL, kind TEXT NOT NULL, amount INTEGER, priority INTEGER NOT NULL);
 INSERT INTO needs (id, tirelire_id, kind, amount, priority) VALUES ('bes-vacances', 'tir-vacances', 'recurring', 5000, 20);
@@ -646,6 +697,7 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - table operations absente : ouverte vide
   - table sub_operations absente : ouverte vide
   - table shortfall_answers absente : ouverte vide
+  - table adjustment_answers absente : ouverte vide
   - table automations absente : ouverte vide
   - table devices absente : ouverte vide
   - table import_profiles absente : ouverte vide

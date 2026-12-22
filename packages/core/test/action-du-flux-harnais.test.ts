@@ -58,6 +58,7 @@ import {
   FORMAT_VERSION,
   type Ledger,
   type Operation,
+  type Tirelire,
   type PlannedFlow,
 } from '../src/index.js';
 
@@ -75,8 +76,8 @@ function budget(pas = euros(10)): Ledger {
     { id: LIVRET, name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-27' },
   );
   l.tirelires.push(
-    { id: 'taxe', name: 'Taxe', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' },
-    { id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' },
+    { id: 'taxe', name: 'Taxe', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' },
+    { id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' },
   );
   l.needs.push(
     { id: 'n-taxe', tirelireId: 'taxe', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2027-08-15' }, priority: 10 },
@@ -306,7 +307,7 @@ describe('[niveau 2] #393 · 9. ce que le plan propose', () => {
   // plus proche, puis le nom ; un montant court s'arrête là où l'ordre le dit.
   it('dans chaque groupe, par priorité, puis échéance la plus proche, puis nom ; un montant court s’épuise dans cet ordre', () => {
     const l = budget();
-    const sur = (id: string, name: string) => ({ id, name, placement: [{ accountId: LIVRET, share: { kind: 'variable' as const } }], openingBalance: 0, openingDate: '2026-08-28' });
+    const sur = (id: string, name: string): Tirelire => ({ id, name, placement: [{ accountId: LIVRET, share: { kind: 'variable' as const } }], openingBalances: [], openingDate: '2026-08-28' });
     l.tirelires.push(sur('impot', 'Impôt'), sur('auto', 'Auto'), sur('bateau', 'Bateau'));
     l.needs.push(
       // Même priorité que la taxe, échéance plus proche : avant elle.
@@ -377,7 +378,7 @@ describe('[niveau 2] #393 · 12. le dépôt SQLite au format 7', () => {
     // Un fichier fabriqué dehors : la table sans les CHECK que l'application écrit, ses colonnes facultatives absentes.
     db.run(`DROP TABLE planned_flows`);
     db.run(`CREATE TABLE planned_flows (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, amount INTEGER NOT NULL, account_id TEXT NOT NULL, periodicity TEXT NOT NULL, date_window_days INTEGER NOT NULL, action TEXT, hlc TEXT)`);
-    db.run(`INSERT INTO tirelires (id, name, placement, opening_balance, opening_date, hlc) VALUES ('t', 'T', '[]', 0, '2026-09-01', '')`);
+    db.run(`INSERT INTO tirelires (id, name, placement, opening_balances, opening_date, hlc) VALUES ('t', 'T', '[]', '[]', '2026-09-01', '')`);
     db.run(`INSERT INTO categories (id, name, nature, hlc) VALUES ('c', 'C', 'expense', '')`);
     db.run(
       `INSERT INTO planned_flows (id, name, kind, amount, account_id, periodicity, date_window_days, action, hlc) VALUES ('f', 'F', 'fixedCharge', -100, 'acc-principal', '{"interval":1,"unit":"month","anchorDate":"2026-09-01"}', 3, ?, '')`,
@@ -448,8 +449,8 @@ describe('[niveau 3] #393 · 8. le signal d’une part nomme sa tirelire, même 
       { id: 'livret', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-27' },
     );
     l.tirelires.push(
-      { id: 'vac', name: 'Vacances', placement: [{ accountId: 'livret', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' },
-      { id: 'noel', name: 'Noël', placement: [{ accountId: 'livret', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28', deletedAt: '2026-09-01T10:00:00.000Z' },
+      { id: 'vac', name: 'Vacances', placement: [{ accountId: 'livret', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' },
+      { id: 'noel', name: 'Noël', placement: [{ accountId: 'livret', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', deletedAt: '2026-09-01T10:00:00.000Z' },
     );
     l.needs.push({ id: 'n-vac', tirelireId: 'vac', kind: 'goal', amount: euros(5000), monthlyAmount: euros(200), priority: 30 });
     l.plannedFlows.push({
