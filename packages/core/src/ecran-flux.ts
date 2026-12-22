@@ -9,6 +9,7 @@
 import { budgetSuggestions, suggestedFlow, type FlowSuggestion } from './suggestions.js';
 import { aideFlux, parNom, recopieFlux, versionMontree, type AideFlux, type FluxPropose } from './aides.js';
 import { addMonths, dateInMonth, daysInMonth, parseDate, todayISO } from './dates.js';
+import { withRhythm } from './periods.js';
 import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
 import {
   alive,
@@ -230,9 +231,10 @@ export class IncomeChargesSection {
   changerRythme(f: PlannedFlow, champ: 'unit', v: PeriodUnit): void;
   changerRythme(f: PlannedFlow, champ: 'interval' | 'unit', v: number | PeriodUnit): void {
     const actuel = f.periodicity;
-    const suivant = champ === 'interval' ? { ...actuel, interval: Math.max(1, Number(v) || 1) } : { ...actuel, unit: v as PeriodUnit };
-    if (suivant.interval === actuel.interval && suivant.unit === actuel.unit) return;
-    this.#d.upsert('plannedFlows', { ...f, periodicity: { ...suivant, anchorDate: f.periodicity.anchorDate } });
+    const interval = champ === 'interval' ? Math.max(1, Number(v) || 1) : actuel.interval;
+    const unit = champ === 'unit' ? (v as PeriodUnit) : actuel.unit;
+    if (interval === actuel.interval && unit === actuel.unit) return;
+    this.#d.upsert('plannedFlows', { ...f, periodicity: withRhythm(actuel, interval, unit) });
   }
   /** Le compte d'un flux : un compte clos qu'il ne désignait pas est refusé (D56). Rend le refus, ou rien. */
   changerCompte(f: PlannedFlow, v: Id): string {
@@ -450,7 +452,7 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
       kind: form.kind,
       amount: form.kind === 'income' ? abs : -abs,
       accountId: form.accountId,
-      periodicity: { interval: Math.max(1, form.interval || 1), unit: form.unit, anchorDate: form.anchorDate },
+      periodicity: withRhythm({ ...editing.periodicity, anchorDate: form.anchorDate }, Math.max(1, form.interval || 1), form.unit),
       dateWindowDays: Math.max(0, form.dateWindowDays || 0),
       ...(form.counterpartAccountId && form.kind === 'transfer' ? { counterpartAccountId: form.counterpartAccountId } : {}),
       ...(tolAbs !== undefined || tolPct !== undefined ? { amountTolerance: { ...(tolAbs !== undefined ? { abs: tolAbs } : {}), ...(tolPct !== undefined ? { pct: tolPct } : {}) } } : {}),

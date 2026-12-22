@@ -37,6 +37,7 @@ import {
   SOLDE_INITIAL,
   REPORT,
   RYTHME,
+  RYTHME_DE_FLUX,
   SELECTION,
   TABLE_COMPTES,
   TOLERANCE,
@@ -195,7 +196,7 @@ export const TABLES: Record<string, TableDef> = {
       req('amount', 'integer'),
       ref('accountId', 'accounts', true),
       ref('counterpartAccountId', 'accounts'),
-      json('periodicity', RYTHME, true),
+      json('periodicity', RYTHME_DE_FLUX, true),
       req('dateWindowDays', 'integer'),
       json('amountTolerance', TOLERANCE),
       c('labelPattern'),
@@ -451,10 +452,11 @@ export const FILE_FORMAT = 'tirelire';
  * dans la forme « action » des automatismes, et ne distingue plus un flux déclaré d'un flux dérivé
  * (#393) ; la version 8 porte sur le flux le choix de garder un ordre tel quel (#205) ; la version 9 porte
  * le solde initial d'une tirelire par compte, une liste comme son placement (#483) ; la version 10 porte
- * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535).
+ * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la
+ * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 10;
+export const FORMAT_VERSION = 11;
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.

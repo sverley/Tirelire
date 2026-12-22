@@ -1,5 +1,6 @@
 import {
   activeAt,
+  exceptMonths,
   formatCents,
   parseCents,
   shortDate,
@@ -94,7 +95,7 @@ export function periodicityLabel(p: Periodicity | undefined): string {
   const when = shortDate(p.anchorDate);
   const { interval, unit } = p;
   if (interval === 1) {
-    if (unit === 'month') return `chaque mois (dès le ${when})`;
+    if (unit === 'month') return p.months ? `tous les mois${exceptMonths(p)} (dès le ${when})` : `chaque mois (dès le ${when})`;
     if (unit === 'year') return `chaque année le ${when.slice(0, -5)}`;
     return `chaque ${UNITS[unit].un} (dès le ${when})`;
   }

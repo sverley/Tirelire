@@ -199,7 +199,7 @@ export const ECARTS: Ecart[] = [
   },
   {
     id: 'cantine',
-    difficulte: 'T8 · une charge prélevée dix mois sur douze, que le budget écrit en flux mensuel',
+    difficulte: 'T8 · une charge prélevée dix mois sur douze, que le budget écrit avec ses mois (#513)',
     lignes: [{ table: 'plannedFlows', id: 'flow-cantine' }],
   },
   {
@@ -231,14 +231,14 @@ export function ledgerDuBanc(): Ledger {
   const livret = l.accounts.find((a) => a.id === 'acc-livret')!;
   delete livret.openingBalance;
   delete livret.openingDate;
-  // T8 : la cantine, de septembre à juin, écrite en flux mensuel.
+  // T8 : la cantine, de septembre à juin, écrite avec ses mois (#513).
   l.plannedFlows.push({
     id: 'flow-cantine',
     name: 'Cantine',
     kind: 'fixedCharge',
     amount: euros(-118.4),
     accountId: 'acc-principal',
-    periodicity: mensuel('2027-09-08'),
+    periodicity: { ...mensuel('2027-09-08'), months: [1, 2, 3, 4, 5, 6, 9, 10, 11, 12] },
     dateWindowDays: 3,
     labelPattern: 'CANTINE',
   });
@@ -463,11 +463,7 @@ function historique(budget: Ledger, a: Alea): Brouillon[] {
   // ── Les flux des écarts ──
   {
     const f = flux.get('flow-cantine')!;
-    for (const d of occ(f.id)) {
-      const m = parseDate(d).m;
-      if (m === 7 || m === 8) continue;
-      prevu(f, addDays(d, a.entre(0, 1)), `PRLV SEPA MAIRIE CANTINE SCOLAIRE ${a.entre(1000, 9999)}`, f.amount, { cas: ['T8'] });
-    }
+    for (const d of occ(f.id)) prevu(f, addDays(d, a.entre(0, 1)), `PRLV SEPA MAIRIE CANTINE SCOLAIRE ${a.entre(1000, 9999)}`, f.amount, { cas: ['T8'] });
   }
   {
     const f = flux.get('flow-pret-auto')!;

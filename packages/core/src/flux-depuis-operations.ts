@@ -17,7 +17,7 @@
 import type { AllocationLine, Cents, Id, ISODate, Ledger, Operation, Periodicity, PlannedFlow } from './model.js';
 import { alive, monthsOf } from './model.js';
 import { addDays, addMonths, diffDays, parseDate } from './dates.js';
-import { occurrencesBetween } from './periods.js';
+import { monthCarried, occurrencesBetween } from './periods.js';
 import { computePlan, newStandingOrder, proposedOrderAllocation, type Plan, type PlanTransfer } from './plan.js';
 import { amountWithinTolerance, applyMatch, emptyPatch, labelMatcher, readLabelPattern, resumesSomething, type Patch } from './matching.js';
 import { inferSelection, suggestPattern } from './automations.js';
@@ -34,6 +34,8 @@ import { liveSubOperations } from './suboperations.js';
 export interface SeriesGap {
   interval: number;
   unit: 'week' | 'month' | 'year';
+  /** Les mois que porte une série mensuelle qui saute les mêmes mois deux années de suite (#513, D95) ; absente, tous. */
+  months?: number[];
 }
 
 const GAPS: readonly SeriesGap[] = [
@@ -64,6 +66,17 @@ function rhythmDate(anchor: ISODate, p: { interval: number; unit: Periodicity['u
   return addMonths(anchor, k * p.interval * (p.unit === 'year' ? 12 : 1));
 }
 
+/**
+ * La `k`-ième date, `k` ≥ 0, d'une série d'écart `g` dont la plus ancienne opération est du `debut` : la
+ * `k`-ième du rythme, comptée sans les mois qu'elle saute (#513) — le mois du `debut` est porté.
+ */
+function seriesDate(debut: ISODate, g: SeriesGap, k: number): ISODate {
+  if (!g.months) return rhythmDate(debut, g, k);
+  let i = 0;
+  for (let vues = 0; vues < k; ) if (monthCarried(g, rhythmDate(debut, g, ++i))) vues++;
+  return rhythmDate(debut, g, i);
+}
+
 /** Les quatre écarts d'une série, dans l'ordre : une semaine, un mois, trois mois, un an. */
 export const SERIES_GAPS: readonly SeriesGap[] = GAPS;
 
@@ -88,14 +101,14 @@ export function seriesFitsBetween(g: SeriesGap, first: ISODate, last: ISODate): 
 export function stoppedSeriesEnd(s: { operations: readonly Operation[]; gap: SeriesGap }, last: ISODate): ISODate | undefined {
   const n = s.operations.length;
   const debut = s.operations[0]!.date;
-  if (addDays(rhythmDate(debut, s.gap, n), gapTolerance(s.gap)) >= last) return undefined;
+  if (addDays(seriesDate(debut, s.gap, n), gapTolerance(s.gap)) >= last) return undefined;
   const derniere = s.operations[n - 1]!.date;
-  const occurrence = rhythmDate(debut, s.gap, n - 1);
+  const occurrence = seriesDate(debut, s.gap, n - 1);
   return derniere > occurrence ? derniere : occurrence;
 }
 
-/** Les dates d'un rythme qui passe par `anchor`, de `from` à `to` comprises, vers l'arrière comme vers l'avant. */
-function rhythmDates(anchor: ISODate, p: { interval: number; unit: Periodicity['unit'] }, from: ISODate, to: ISODate): ISODate[] {
+/** Les dates d'un rythme qui passe par `anchor`, de `from` à `to` comprises, vers l'arrière comme vers l'avant, sans les mois qu'il saute (#513). */
+function rhythmDates(anchor: ISODate, p: Pick<Periodicity, 'interval' | 'unit' | 'months'>, from: ISODate, to: ISODate): ISODate[] {
   if (p.interval < 1 || from > to) return [];
   let k: number;
   if (p.unit === 'day' || p.unit === 'week') k = Math.floor(diffDays(anchor, from) / (p.interval * (p.unit === 'week' ? 7 : 1))) - 1;
@@ -105,17 +118,23 @@ function rhythmDates(anchor: ISODate, p: { interval: number; unit: Periodicity['
     k = Math.floor(((f.y - a.y) * 12 + (f.m - a.m)) / (p.interval * (p.unit === 'year' ? 12 : 1))) - 1;
   }
   const out: ISODate[] = [];
-  for (let d = rhythmDate(anchor, p, k); d <= to; d = rhythmDate(anchor, p, ++k)) if (d >= from) out.push(d);
+  for (let d = rhythmDate(anchor, p, k); d <= to; d = rhythmDate(anchor, p, ++k)) if (d >= from && monthCarried(p, d)) out.push(d);
   return out;
+}
+
+/** Le nombre de pas du rythme qui contiennent sûrement `n` de ses occurrences : `n`, davantage quand il saute des mois (#513). */
+function stepsFor(p: Pick<Periodicity, 'months'>, n: number): number {
+  return p.months ? 12 * Math.ceil(n / p.months.length) : n;
 }
 
 /**
  * Les dates d'un rythme qui passe par `anchor`, de `marge` pas avant la première des `dates` (dans
  * l'ordre) à `marge` pas après la dernière : `n + 1` de chaque côté suffisent à servir `n` opérations.
  */
-function rhythmAround(anchor: ISODate, p: { interval: number; unit: Periodicity['unit'] }, dates: ISODate[], marge: number): { date: ISODate }[] {
+function rhythmAround(anchor: ISODate, p: Pick<Periodicity, 'interval' | 'unit' | 'months'>, dates: ISODate[], marge: number): { date: ISODate }[] {
   if (!dates.length) return [];
-  return rhythmDates(anchor, p, rhythmDate(dates[0]!, p, -marge), rhythmDate(dates[dates.length - 1]!, p, marge)).map((date) => ({ date }));
+  const pas = stepsFor(p, marge);
+  return rhythmDates(anchor, p, rhythmDate(dates[0]!, p, -pas), rhythmDate(dates[dates.length - 1]!, p, pas)).map((date) => ({ date }));
 }
 
 // ---------------------------------------------------------------------------
@@ -289,8 +308,11 @@ function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { acco
  * pour une semaine, à 5 jours près sinon. Chaque opération fonde au plus une série : les séries se
  * prennent de la plus ancienne opération à la plus récente, la plus longue possible en partant de
  * chacune. Les tolérances des quatre écarts ne se recouvrent pas : la deuxième opération dit l'écart.
+ * Une série mensuelle peut sauter les mêmes mois deux années de suite (`runSkippingMonths`, #513) ; à
+ * longueur égale, un des quatre écarts l'emporte. `autres` : les opérations du groupe hors de la suite,
+ * dont une seule à la date d'un mois manquant dit que ce mois n'est pas sauté.
  */
-function seriesOfRun(members: Member[]): { ops: Operation[]; gap: SeriesGap; target?: Id }[] {
+function seriesOfRun(members: Member[], autres: Operation[] = []): { ops: Operation[]; gap: SeriesGap; target?: Id }[] {
   const out: { ops: Operation[]; gap: SeriesGap; target?: Id }[] = [];
   let i = 0;
   while (i < members.length) {
@@ -310,6 +332,8 @@ function seriesOfRun(members: Member[]): { ops: Operation[]; gap: SeriesGap; tar
       }
       if (run.length >= gapMinimum(gap) && (!best || run.length > best.run.length)) best = { run, gap };
     }
+    const saute = runSkippingMonths(members, i, autres);
+    if (saute && (!best || saute.run.length > best.run.length)) best = saute;
     if (!best) {
       i++;
       continue;
@@ -318,6 +342,47 @@ function seriesOfRun(members: Member[]): { ops: Operation[]; gap: SeriesGap; tar
     i += best.run.length;
   }
   return out;
+}
+
+/**
+ * #513, point 6 : la plus longue série mensuelle qui saute des mois, de la suite `members` à partir de
+ * `i`. Chaque opération tombe à 5 jours près d'une date du rythme mensuel de la première, une date n'en
+ * portant qu'une ; les mois de ces dates sont ceux que la série porte, et chacun est servi à toutes ses
+ * dates, de la première à la dernière ; chaque autre mois y tombe au moins deux fois, deux années de
+ * suite, sans qu'aucune des opérations `autres` ne tombe à sa date — un mois qui ne manque qu'une année
+ * est un trou, qui coupe la série. `undefined` s'il n'y en a pas.
+ */
+function runSkippingMonths(members: Member[], i: number, autres: Operation[]): { run: Operation[]; gap: SeriesGap } | undefined {
+  const start = members[i]!;
+  const mensuel = GAPS[1]!;
+  const tolerance = gapTolerance(mensuel);
+  const debut = parseDate(start.op.date);
+  const pres = (k: number, d: ISODate) => Math.abs(diffDays(rhythmDate(start.op.date, mensuel, k), d)) <= tolerance;
+  const rangs = [0];
+  for (let j = i + 1; j < members.length; j++) {
+    const m = members[j]!;
+    if (!m.founds || m.target !== start.target) break;
+    const d = parseDate(m.op.date);
+    const proche = (d.y - debut.y) * 12 + (d.m - debut.m);
+    const k = [proche - 1, proche, proche + 1].find((x) => pres(x, m.op.date));
+    if (k === undefined || k <= rangs[rangs.length - 1]!) break;
+    rangs.push(k);
+  }
+  const moisDe = (k: number) => ((debut.m - 1 + k) % 12) + 1;
+  const servieAutrement = (k: number) => autres.some((o) => pres(k, o.date));
+  for (let n = rangs.length; n >= gapMinimum(mensuel); n--) {
+    const servis = new Set(rangs.slice(0, n));
+    const months = [...new Set([...servis].map(moisDe))].sort((a, b) => a - b);
+    if (months.length === 12) continue;
+    const manques: number[] = [];
+    for (let k = 1; k < rangs[n - 1]!; k++) if (!servis.has(k)) manques.push(k);
+    if (manques.some((k) => months.includes(moisDe(k)))) continue;
+    const sautes = manques.map(moisDe);
+    if (months.length + new Set(sautes).size < 12 || sautes.some((m) => sautes.indexOf(m) === sautes.lastIndexOf(m))) continue;
+    if (manques.some(servieAutrement)) continue;
+    return { run: members.slice(i, i + n).map((m) => m.op), gap: { ...mensuel, months } };
+  }
+  return undefined;
 }
 
 /** Les montants d'une suite d'opérations, chacun avec ses opérations, dans l'ordre où ils paraissent. */
@@ -336,7 +401,9 @@ function byAmount(members: Member[]): Member[][] {
  * - Les autres : les opérations d'un même montant forment la série qu'elles formeraient seules quand
  *   d'autres opérations du groupe tombent entre leur première et leur dernière, qui ne la coupent pas ;
  *   les séries du reste se cherchent ensuite, sans les opérations déjà prises, qui n'y sont ni membres
- *   ni intrus (point 3).
+ *   ni intrus (point 3). Un montant qui revient sauf aux mois où le groupe en porte un autre ne saute
+ *   pas ces mois : la série varie (#513) — sauf si cet autre montant forme lui-même une telle série,
+ *   comme une prime annuelle entre des paies fixes.
  */
 function seriesOfGroup(g: Group): FoundSeries[] {
   const found: { ops: Operation[]; gap: SeriesGap; target?: Id }[] = [];
@@ -344,12 +411,20 @@ function seriesOfGroup(g: Group): FoundSeries[] {
   for (const meme of byAmount(cartes)) found.push(...seriesOfRun(meme));
   const autres = g.members.filter((m) => !m.card);
   const prises = new Set<Id>();
-  for (const meme of byAmount(autres)) {
-    const montant = meme[0]!.op.amount;
-    for (const s of seriesOfRun(meme)) {
+  const montants = byAmount(autres);
+  /** Les séries de même montant entre lesquelles d'autres montants du groupe tombent. */
+  const entremelees = (meme: Member[], aPart: Set<Id>) => {
+    if (meme.length < 2) return [];
+    const hors = autres.filter((m) => m.op.amount !== meme[0]!.op.amount).map((m) => m.op);
+    return seriesOfRun(meme, hors.filter((o) => !aPart.has(o.id))).filter((s) => {
       const de = s.ops[0]!.date;
       const a = s.ops[s.ops.length - 1]!.date;
-      if (!autres.some((m) => m.op.amount !== montant && m.op.date >= de && m.op.date <= a)) continue;
+      return hors.some((o) => o.date >= de && o.date <= a);
+    });
+  };
+  const aPart = new Set(montants.flatMap((meme) => entremelees(meme, new Set())).flatMap((s) => s.ops.map((o) => o.id)));
+  for (const meme of montants) {
+    for (const s of entremelees(meme, aPart)) {
       found.push(s);
       for (const o of s.ops) prises.add(o.id);
     }
@@ -498,7 +573,7 @@ function buildProposal(ledger: Ledger, d: Designation, founders: Operation[], ga
   const amount = corrected === undefined ? constat.amount : Math.sign(founders[0]!.amount) * corrected;
   const pct = constat.pct;
   const ventilation = () => commonVentilation(d.ops, lines);
-  const rythme = gap ? { interval: gap.interval, unit: gap.unit, anchorDate } : undefined;
+  const rythme = gap ? { interval: gap.interval, unit: gap.unit, anchorDate, ...(gap.months ? { months: [...gap.months] } : {}) } : undefined;
   let flow: ProposedFlow;
   if (d.target && d.principalId) {
     const compte = ledger.accounts.find((a) => a.id === d.target)!;
@@ -757,7 +832,7 @@ export function recordFlowFromOperations(ledger: Ledger, flow: ProposedFlow, res
   if (validees.size !== ops.length) return undefined;
   const anchorDate = [...validees.values()].map((v) => v.slot.date).sort()[0]!;
   const nouveau: PlannedFlow = { ...flow, periodicity: { ...propose, anchorDate } };
-  const dates = occurrencesBetween(nouveau.periodicity, anchorDate, rhythmDate(ops[ops.length - 1]!.date, nouveau.periodicity, ops.length + 1)).map((date) => ({ date }));
+  const dates = occurrencesBetween(nouveau.periodicity, anchorDate, rhythmDate(ops[ops.length - 1]!.date, nouveau.periodicity, stepsFor(nouveau.periodicity, ops.length + 1))).map((date) => ({ date }));
   const sous = new Map<Id, Ledger['subOperations']>();
   for (const s of ledger.subOperations) if (ids.has(s.operationId)) sous.set(s.operationId, [...(sous.get(s.operationId) ?? []), s]);
   const servies = serveNearest(ops, dates);

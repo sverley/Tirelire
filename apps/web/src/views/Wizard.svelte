@@ -51,7 +51,7 @@
     type EtapeSemee,
   } from '@tirelire/core';
   import { money, periodicityLabel, shortDate, centsToInput } from '../lib/format';
-  import { alive, parseDate, todayISO, MAIN_ACCOUNT_ID, type OrderSuggestion, type Tirelire, type PlannedFlow } from '@tirelire/core';
+  import { alive, exceptMonths, parseDate, todayISO, MAIN_ACCOUNT_ID, type OrderSuggestion, type Tirelire, type PlannedFlow } from '@tirelire/core';
   import { aideCategorie } from '../lib/aides';
 
   type Step = 'intro' | 'income' | 'fixed' | 'everyday' | 'periodic' | 'savings' | 'categories' | 'accounts' | 'summary';
@@ -549,7 +549,7 @@
           <div class="label">
             <strong>{f.name}</strong>
             <div class="muted small">
-              {f.periodicity.unit === 'month' && f.periodicity.interval === 1 ? `Le ${parseDate(f.periodicity.anchorDate).d} de chaque mois` : periodicityLabel(f.periodicity)},
+              {f.periodicity.unit === 'month' && f.periodicity.interval === 1 ? `Le ${parseDate(f.periodicity.anchorDate).d} de chaque mois${exceptMonths(f.periodicity)}` : periodicityLabel(f.periodicity)},
               de {c.de} vers {c.vers}{f.labelPattern ? ` · libellé « ${f.labelPattern} »` : ''}.
             </div>
           </div>

@@ -36,7 +36,7 @@ import {
   type SubOperation,
   type Tirelire,
 } from './model.js';
-import { budgetPeriodContaining } from './periods.js';
+import { budgetPeriodContaining, withRhythm } from './periods.js';
 import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
 import type { LedgerStore } from './store.js';
 import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
@@ -564,7 +564,7 @@ export function readFlowPanel(
   else {
     const k = f.rhythm.interval;
     if (!Number.isInteger(k) || k < 1 || !f.rhythm.unit) return { ok: false, message: 'Indiquez le rythme : tous les combien de jours, de semaines, de mois ou d’années.' };
-    periodicity = { interval: k, unit: f.rhythm.unit, anchorDate };
+    periodicity = withRhythm(b.flow.periodicity, k, f.rhythm.unit);
   }
   let flow: ProposedFlow = { ...suivi.flow, name: n, amount: (b.flow.amount < 0 ? -1 : 1) * m, labelPattern: mo, dateWindowDays: f.windowDays, periodicity };
   if (amountTolerance) flow.amountTolerance = amountTolerance;
