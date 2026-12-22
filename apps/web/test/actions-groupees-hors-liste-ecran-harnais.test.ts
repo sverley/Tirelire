@@ -77,17 +77,17 @@ describe('#500 · actions groupées et lignes hors de la liste', () => {
     expect(document.querySelector('.par-proposition')).toBeNull();
   });
 
-  it('[niveau 3] 6 — « non affecté » ne rougit que si les lignes dépassent le montant', async () => {
+  it('[niveau 3] 6 — « reste à ventiler » (« non affecté » avant #472) ne rougit que si les lignes dépassent le montant', async () => {
     await ouvrirSur(base([op('2026-08-01', 'ALPHA', -10000)]));
     await presser(tous<HTMLButtonElement>('main button.label').find((b) => t(b).includes('ALPHA'))!);
-    // La ligne unique prend « le reste » : en la passant en montant fixe, l'écran dit ce qui reste non affecté.
+    // La ligne unique prend « le reste » : en la passant en montant fixe, l'écran dit ce qui reste à ventiler.
     const genre = tous<HTMLSelectElement>('main form.edit select').find((x) => [...x.options].some((o) => t(o) === 'Montant fixe'))!;
     await saisir(genre, 'fixed');
-    const reste = () => tous('main form.edit span.small').find((x) => /non affecté/.test(t(x)));
+    const reste = () => tous('main form.edit span.small').find((x) => /reste à ventiler/.test(t(x)));
     const montant = () => tous<HTMLInputElement>('main form.edit input[inputmode=decimal]').pop()!;
     await saisir(montant(), '-40');
     const bas = reste();
-    expect(t(bas), 'le reste à répartir est affiché').toContain('non affecté');
+    expect(t(bas), 'le reste à répartir est affiché').toContain('reste à ventiler');
     expect(bas!.classList.contains('neg'), 'un reste à répartir est rouge').toBe(false);
     await saisir(montant(), '-140');
     expect(reste()!.classList.contains('neg'), 'un dépassement n’est pas rouge').toBe(true);

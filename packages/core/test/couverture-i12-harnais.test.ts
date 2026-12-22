@@ -1,0 +1,116 @@
+/**
+ * Harnais d'audit de #530 : I12, chaque fonction que le cœur exporte est faite par une commande de la
+ * table, ou déclarée interne avec sa raison, à un seul endroit (`INTERNES`) ; une fonction qu'un fichier
+ * de l'interface appelle n'est déclarée interne que pour afficher ou saisir, ou pour la dette d'I12
+ * (#555) (points 7 et 8 du « Fait quand »).
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. Le registre cite ce fichier en
+ * entier : tout y est de niveau 1, témoins compris (I12 ne serait plus tenu). Les lectures et les gestes
+ * du Bilan par la ligne de commande (points 1 à 5) sont dans `bilan-cli-530-harnais.test.ts`.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import * as coeur from '../src/index.js';
+import { COMMANDES, INTERNES, type Commande, type Interne } from '../bin/commandes.js';
+
+const RACINE = resolve(import.meta.dirname, '../../..');
+const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette']);
+
+/**
+ * Les noms que les fichiers de l'interface importent ou réexportent de `@tirelire/core`, types exclus ;
+ * sous `''`, les fichiers qui nomment le cœur sous une autre forme (import d'espace de noms, dynamique,
+ * chemin sous le paquet), que cette lecture ne sait pas lire : la couverture les dit, au lieu de les taire.
+ */
+function appeleesParLInterface(): Map<string, string[]> {
+  const fichiers = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web/src'], { cwd: RACINE, encoding: 'utf8' })
+    .stdout.split('\n')
+    .filter((f) => /\.(ts|svelte)$/.test(f));
+  const appelees = new Map<string, string[]>();
+  const ajouter = (nom: string, f: string) => appelees.set(nom, [...(appelees.get(nom) ?? []), f]);
+  for (const f of fichiers) {
+    const texte = readFileSync(join(RACINE, f), 'utf8');
+    const lus = [...texte.matchAll(/(?:import|export)\s+(type\s+)?\{([^}]*)\}\s*from\s*['"]@tirelire\/core['"]/g)];
+    if (lus.length !== (texte.match(/['"`]@tirelire\/core/g) ?? []).length) ajouter('', f);
+    for (const m of lus) {
+      if (m[1]) continue;
+      for (const n of m[2]!.split(',')) {
+        const nom = n.trim().replace(/\s+as\s+\w+$/, '');
+        if (nom && !nom.startsWith('type ')) ajouter(nom, f);
+      }
+    }
+  }
+  return appelees;
+}
+
+/** Ce qui manque à la couverture : chaque fonction exportée, faite ou déclarée, jamais les deux ; l'interface. */
+function manques(exportees: Record<string, unknown>, table: readonly Commande[], internes: readonly Interne[], interface_: Map<string, string[]>): string[] {
+  const fonctions = new Map(Object.entries(exportees).filter(([, v]) => typeof v === 'function') as Array<[string, unknown]>);
+  const nomDe = new Map([...fonctions].map(([n, v]) => [v, n]));
+  const faites = new Set<unknown>(table.flatMap((c) => c.fait));
+  const declarees = new Map<unknown, Interne[]>();
+  const out: string[] = [];
+  for (const d of internes) {
+    if (!d.dit.trim()) out.push(`une déclaration « ${d.raison} » sans raison dite`);
+    if (!['afficher', 'saisir', 'dette', 'autre'].includes(d.raison)) out.push(`raison inconnue : ${d.raison}`);
+    for (const f of d.fonctions) {
+      declarees.set(f, [...(declarees.get(f) ?? []), d]);
+      if (!nomDe.has(f)) out.push(`${(f as { name?: string }).name} : déclarée sans que le cœur l’exporte`);
+    }
+  }
+  for (const [n, f] of fonctions) {
+    const d = declarees.get(f) ?? [];
+    if (!faites.has(f) && d.length === 0) out.push(`${n} : ni faite par une commande, ni déclarée interne`);
+    if (faites.has(f) && d.length) out.push(`${n} : faite par une commande et déclarée interne`);
+    if (d.length > 1) out.push(`${n} : déclarée plusieurs fois`);
+  }
+  for (const [n, fichiers] of interface_) {
+    if (n === '') out.push(`${fichiers.join(', ')} : le cœur nommé sous une forme que la couverture ne lit pas`);
+    const f = fonctions.get(n);
+    if (f === undefined || faites.has(f)) continue;
+    const d = declarees.get(f) ?? [];
+    if (d.some((x) => !RAISONS_DE_L_INTERFACE.has(x.raison))) out.push(`${n} : appelée par ${fichiers.join(', ')}, déclarée interne pour une raison autre qu’afficher, saisir ou la dette d’I12`);
+  }
+  return out;
+}
+
+describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une commande ou déclarée interne', () => {
+  const interface_ = appeleesParLInterface();
+
+  it('le cœur, la table et l’interface tels qu’ils sont : rien ne manque', () => {
+    expect(interface_.size).toBeGreaterThan(50);
+    expect(manques(coeur, COMMANDES, INTERNES, interface_)).toEqual([]);
+  });
+
+  it.fails('témoin rouge · une fonction exportée sans décision', () => {
+    expect(manques({ ...coeur, fonctionTemoin: () => 0 }, COMMANDES, INTERNES, interface_)).toEqual([]);
+  });
+
+  it('8. une fonction exportée sans décision ; à la fois faite et déclarée ; déclarée sans être exportée, ou deux fois ; une déclaration sans raison dite : chacune nommée', () => {
+    expect(manques({ ...coeur, fonctionTemoin: () => 0 }, COMMANDES, INTERNES, interface_)).toEqual(['fonctionTemoin : ni faite par une commande, ni déclarée interne']);
+    expect(manques(coeur, COMMANDES, [...INTERNES, { raison: 'autre', dit: 'témoin', fonctions: [coeur.readAlerts] }], interface_)).toEqual(['readAlerts : faite par une commande et déclarée interne']);
+    function horsDuCoeur() {}
+    expect(manques(coeur, COMMANDES, [...INTERNES, { raison: 'autre', dit: 'témoin', fonctions: [horsDuCoeur] }], interface_)).toEqual(['horsDuCoeur : déclarée sans que le cœur l’exporte']);
+    expect(manques(coeur, COMMANDES, [...INTERNES, { raison: 'autre', dit: 'témoin', fonctions: [coeur.addDays] }], interface_)).toEqual(['addDays : déclarée plusieurs fois']);
+    expect(manques(coeur, COMMANDES, [...INTERNES.slice(0, -1), { ...INTERNES.at(-1)!, dit: ' ' }], interface_)).toEqual(['une déclaration « autre » sans raison dite']);
+  });
+
+  it('7. une fonction que l’interface appelle, déclarée pour une autre raison qu’afficher, saisir ou la dette, est nommée ; une commande qui ne la fait plus, aussi', () => {
+    const interne = INTERNES.map((d) => (d.fonctions.includes(coeur.runSync) ? { ...d, fonctions: d.fonctions.filter((f) => f !== coeur.runSync) } : d));
+    expect(manques(coeur, COMMANDES, [...interne, { raison: 'autre', dit: 'témoin', fonctions: [coeur.runSync] }], interface_)).toEqual([
+      'runSync : appelée par apps/web/src/views/Sync.svelte, déclarée interne pour une raison autre qu’afficher, saisir ou la dette d’I12',
+    ]);
+    const sansBilan = COMMANDES.filter((c) => c.nom !== 'adopter-suggestion');
+    expect(manques(coeur, sansBilan, INTERNES, interface_)).toEqual(['adoptSuggestion : ni faite par une commande, ni déclarée interne']);
+  });
+
+  it('7. l’interface lue : un appel du cœur sur plusieurs lignes, renommé, ou réexporté, compte ; un import de types seuls, non', () => {
+    const lus = appeleesParLInterface();
+    expect(lus.get('adoptSuggestion')).toEqual(['apps/web/src/views/Review.svelte']);
+    expect(lus.get('runSync')).toContain('apps/web/src/views/Sync.svelte');
+    expect([...lus.keys()].some((n) => n.startsWith('type ') || /\s/.test(n))).toBe(false);
+    const autreForme = new Map([...interface_, ['', ['apps/web/src/lib/temoin.ts']]]);
+    expect(manques(coeur, COMMANDES, INTERNES, autreForme)).toEqual(['apps/web/src/lib/temoin.ts : le cœur nommé sous une forme que la couverture ne lit pas']);
+  });
+});

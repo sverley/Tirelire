@@ -59,6 +59,8 @@ const lireLÉcran = (page: Page) =>
       boutons: [...(main?.querySelectorAll('button') ?? [])].map(t),
       champs: main?.querySelectorAll('input, select, textarea').length ?? 0,
       texte: t(main),
+      // Le bloc sans opération (#321) : l'écran porte aussi, hors de lui, la Saisie et les automatismes (#472).
+      bloc: { texte: t(main?.querySelector('[data-sans-operation]')), boutons: [...(main?.querySelectorAll('[data-sans-operation] button') ?? [])].map(t) },
       ongletActif: t(document.querySelector('.tabbar button.active')),
       deborde: document.documentElement.scrollWidth > window.innerWidth,
     };
@@ -140,12 +142,12 @@ async function vérifierLÉcranSansOpération(page: Page, où: string) {
   await allerÀ(page, 'Opérations');
   await attendreTitre(page, 'Opérations');
   const é = await lireLÉcran(page);
-  const phrase = é.texte.replace(é.h1, '').replace('Importer un relevé', '').replace('Saisir une opération', '').trim();
+  const phrase = é.bloc.texte.replace('Importer un relevé', '').replace('Saisir une opération', '').trim();
   expect(idéesAbsentes(phrase, IDÉES_DE_LA_PHRASE), `${où} : la phrase ne dit pas tout (« ${phrase} »)`).toEqual([]);
   expect((phrase.match(/[.!?](?=\s|$)/g) ?? []).length, `${où} : en une phrase (« ${phrase} »)`).toBe(1);
-  expect(é.boutons, `${où} : les deux moyens, et rien d'autre`).toEqual(['Importer un relevé', 'Saisir une opération']);
+  expect(é.bloc.boutons, `${où} : les deux moyens, et rien d'autre`).toEqual(['Importer un relevé', 'Saisir une opération']);
   const rang = await page.evaluate(() => {
-    const [a, b] = [...document.querySelectorAll('main button')] as HTMLElement[];
+    const [a, b] = [...document.querySelectorAll('main [data-sans-operation] button')] as HTMLElement[];
     return { classes: [a?.className, b?.className], mêmeRangée: !!a && a.parentElement === b?.parentElement };
   });
   expect(rang.classes[0], `${où} : les deux moyens au même rang`).toBe(rang.classes[1]);

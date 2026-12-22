@@ -20,7 +20,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowserContext, Page } from 'puppeteer-core';
-import { allerÀ, navigateur, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, ouvrirLeSite, type Site } from '../harnais.js';
 
 /** Visée du porteur (#71, 13 septembre 2026), en gestes, depuis l'écran Opérations. */
 const VISÉE = {
@@ -158,11 +158,12 @@ async function remettreÀZéro(page: Page, libellé: string) {
   await filtrer(page, 'Non traitées');
 }
 
-/** Combien d'automatismes le Bilan affiche : lu avant et après, pour voir celui qu'on vient de créer. */
+/** Combien d'automatismes l'écran Automatismes affiche (#472 : il a quitté le Bilan) : lu avant et après, pour voir celui qu'on vient de créer. */
 async function automatismes(page: Page) {
-  await allerÀ(page, 'Bilan');
+  await allerÀ(page, 'Opérations');
+  await cliquer(page, 'Automatismes');
   const n = await page.evaluate(() => {
-    const h = [...document.querySelectorAll('h2')].find((x) => (x.textContent ?? '').trim() === 'Automatismes');
+    const h = [...document.querySelectorAll('main h1')].find((x) => (x.textContent ?? '').trim() === 'Automatismes');
     let e = h?.nextElementSibling ?? null;
     while (e && !e.classList.contains('card')) e = e.nextElementSibling;
     return e ? e.querySelectorAll(':scope > .row').length : -1;

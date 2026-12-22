@@ -217,6 +217,16 @@ export function unclassifiedSpending(ledger: Ledger, periods: Period[], asOf?: I
   return { count, total };
 }
 
+/** La moyenne que le Bilan retient pour un nombre de périodes (#530) : celle sur 3, 6 ou 12 périodes. */
+export function reviewAverage(r: CategoryReview, horizon: number): Cents {
+  return horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12;
+}
+
+/** L'écart de la moyenne retenue à la cible ; aucun sans cible. Positif : au-dessus du budget. */
+export function reviewGap(r: CategoryReview, horizon: number): Cents | undefined {
+  return r.target === undefined ? undefined : reviewAverage(r, horizon) - r.target;
+}
+
 /** Ce qu'une ligne de « Ce qui a été dépensé » peut conclure de la comparaison au budget. */
 export type BudgetVerdict = 'over' | 'under' | 'none-classified' | undefined;
 
@@ -246,10 +256,10 @@ export interface BudgetComparison {
 export function readBudgetComparison(ledger: Ledger, periods: Period[], horizon: number, asOf?: ISODate): BudgetComparison {
   const classer = unclassifiedSpending(ledger, periods, asOf);
   const lines = reviewCategories(ledger, periods, asOf).map((r): BudgetLine => {
-    const average = horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12;
+    const average = reviewAverage(r, horizon);
     if (r.target === undefined) return { review: r, average, verdict: undefined, ...(classer.count === 0 && r.suggestion !== undefined ? { suggestion: r.suggestion } : {}) };
     if (r.periods.every((p) => p.count === 0)) return { review: r, average, verdict: 'none-classified' };
-    const gap = average - r.target;
+    const gap = reviewGap(r, horizon)!;
     const verdict: BudgetVerdict = gap >= 1000 ? 'over' : gap <= -1000 && classer.count === 0 ? 'under' : undefined;
     return { review: r, average, gap, verdict, ...(classer.count === 0 && r.suggestion !== undefined ? { suggestion: r.suggestion } : {}) };
   });
