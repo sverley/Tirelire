@@ -26,6 +26,7 @@ export * from './reprise-occurrence.js';
 export * from './contrepartie.js';
 export * from './flux-depuis-operations.js';
 export * from './series-reperees.js';
+export * from './automatismes-proposes.js';
 export * from './review.js';
 export * from './charge-variable.js';
 export * from './lecture-budget.js';
