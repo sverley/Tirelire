@@ -75,6 +75,23 @@ describe('[niveau 2] #592 — les écrans', () => {
     expect(projet().plannedFlows[0]).toMatchObject({ activeTo: '2027-08-15' });
   });
 
+  it('point 6 — le type changé puis remis à « Échéance », le panneau s’enregistre comme s’il n’avait pas bougé, priorité comprise', async () => {
+    const ouvrir = () => presser(bouton('Modifier', carte().querySelector('.par-besoin')!)!);
+    const besoin = () => ({ ...projet().needs[0]!, updatedAt: undefined });
+    await ouvrir();
+    await mettre('Priorité', '7', formulaire());
+    await envoyer();
+    const avant = besoin();
+    expect(avant).toMatchObject({ priority: 7, activeTo: '2027-08-15', periodicity: { interval: 8 } });
+    await ouvrir();
+    await mettre('Type', 'recurring', formulaire());
+    await mettre('En vigueur jusqu', '2027-12-31', formulaire());
+    await mettre('Type', 'dueDate', formulaire());
+    await envoyer();
+    expect(document.querySelector('main form.edit')).toBeNull();
+    expect(besoin()).toEqual(avant);
+  });
+
   it('point 4 — décoché puis recoché, le prélèvement revient unique', async () => {
     const coche = () => carte().querySelector<HTMLInputElement>('.prelevement input')!;
     for (const attendu of [false, true]) {
