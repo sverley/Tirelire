@@ -5,7 +5,7 @@
   import BilanAjuster from '../lib/BilanAjuster.svelte';
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
-  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine } from '@tirelire/core';
+  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine } from '@tirelire/core';
 
   /*
    * Les trois groupes du Bilan (#473, point 1, D96) : un seul affiché à la fois, « Où j'en suis » à
@@ -27,8 +27,8 @@
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
   const tirelires = $derived(alive(app.ledger.tirelires));
   const hasOps = $derived(app.ledger.operations.some((o) => !o.deletedAt));
-  /** Les blocs « Séries repérées » (#458, point 1) et « Tirelires proposées » (#459, point 1) : dès qu'une opération importée vivante existe. */
-  const hasImported = $derived(app.ledger.operations.some((o) => !o.deletedAt && o.origin === 'imported'));
+  /** Les blocs « Séries repérées » (#458, point 1) et « Tirelires proposées » (#459, point 1) : la condition est lue au cœur. */
+  const hasImported = $derived(hasImportedOperations(app.ledger));
   const budget = $derived(hasBudget(app.ledger));
 
   /** « À ajuster », lu au cœur (#473, point 3), et son nombre de points, séries (vi) et tirelires (vii) proposées comprises. */
