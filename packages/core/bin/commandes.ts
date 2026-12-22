@@ -126,6 +126,7 @@ import {
   OPERATION_FILTERS,
   acceptInternalTransfer,
   activeAt,
+  confirmTransferAccount,
   applyAutomations,
   applyBulkAction,
   applyBulkOccurrence,
@@ -1137,6 +1138,26 @@ async function fichierEssai(dossier: string): Promise<Essai> {
     op('LOYER ESSAI MARS BIS', '2026-03-06', -50000, a.id, { state: 'reconciled', plannedFlowId: flux, plannedDate: '2026-03-05' });
     await writeFile(fichier, store.export());
     return essai;
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * Le fichier d'essai, avec un doute de virement (#533) : l'autre compte porte un numéro mémorisé (D18),
+ * et un crédit importé du compte le cite dans son libellé ; il se propose comme virement depuis lui.
+ */
+async function fichierEssaiDoute(dossier: string): Promise<{ operation: Id; compte: Id }> {
+  const e = await fichierEssai(dossier);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(e.fichier)) });
+  try {
+    const autre = store.load().accounts.find((a) => a.id === e.autreCompte)!;
+    store.upsert('accounts', { ...autre, accountNumber: 'FR7612345000019876543210' });
+    const label = 'VIR RECU 9876543210 RETOUR';
+    const operation = uuidv7();
+    store.upsert('operations', { id: operation, accountId: e.compte, origin: 'imported', date: '2026-01-18', label, normalizedLabel: normalizeLabel(label), amount: 7000, state: 'untreated' });
+    await writeFile(e.fichier, store.export());
+    return { operation, compte: e.autreCompte };
   } finally {
     store.close();
   }
@@ -2323,6 +2344,21 @@ export const COMMANDES: readonly Commande[] = [
       if (!alive(ledger.accounts).some((a) => a.id === accountId)) throw new Arret(1, `Aucun compte vivant n’a l’identifiant ${accountId}. Rien n’a été écrit.`);
       const p = designateTransfer(ledger, op.id, accountId);
       ecrire(store, p, 'Une opération ne vire pas vers son propre compte.');
+      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
+    }),
+  },
+  {
+    nom: 'confirmer-virement',
+    rend: 'le geste « Virement depuis … » ou « Virement vers … » (#533) : l’utilisateur lève le doute d’une opération proposée comme virement avec un compte du foyer ; elle est désignée virement avec ce compte, se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.',
+    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--compte <id>', dit: 'un compte que la proposition offre' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, confirmTransferAccount, writeEcriture],
+    ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operation', d.operation, '--compte', d.compte]; } },
+    lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const accountId = requis(lu, '--compte', 'un compte que la proposition offre');
+      const p = confirmTransferAccount(ledger, op.id, accountId);
+      ecrire(store, p, 'Ce compte n’est pas proposé pour cette opération.');
       return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
     }),
   },

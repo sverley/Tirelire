@@ -14,6 +14,7 @@ import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { actionAllocation, applyAutomations } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
+import { transferDoubts } from './retours-virement.js';
 
 export interface Patch {
   operations: Operation[];
@@ -1361,6 +1362,8 @@ export interface PipelineReport {
   transfersPaired: number;
   /** Les paires de virement interne à confirmer, après cet import (#488, points 3 et 7). */
   transferProposals: number;
+  /** Les opérations proposées comme virement avec un compte du foyer que leur libellé désigne, après cet import (#533, point 10). */
+  transferAccountProposals: number;
   tirelireTransfers: number;
   autoMatched: number;
   /** Ce que compte `autoMatched`, opération par opération (#510). */
@@ -1398,6 +1401,7 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
   return {
     transfersPaired: (t.operations.length + t2.operations.length) / 2,
     transferProposals: proposeInternalTransfers(l).length,
+    transferAccountProposals: transferDoubts(l).length,
     tirelireTransfers: e.operations.length,
     autoMatched: autoMatchedList.length,
     autoMatchedList,

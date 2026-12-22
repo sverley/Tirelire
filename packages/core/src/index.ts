@@ -35,6 +35,7 @@ export * from './sync.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
 export * from './budget-json.js';
+export * from './retours-virement.js';
 export * from './ventilation-ordre.js';
 export * from './ecran-operations.js';
 export * from './ecran-import.js';

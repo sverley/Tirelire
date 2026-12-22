@@ -184,7 +184,9 @@ seulement ceux dont la destination est connue (D11, `pairInternalTransfers`) →
 (libellé de l'ordre ou TIRELIRE, reconnus sans ventilation) → rapprochement automatique des occurrences
 sûres (D12) → second appariement, pour ce que les étapes précédentes ont fait connaître → moteur de
 règles → file de tri (interface). Les autres paires de virement interne se proposent sur l'écran
-Opérations (`proposeInternalTransfers`), et le rapport d'import les compte.
+Opérations (`proposeInternalTransfers`), et le rapport d'import les compte. Une opération dont le libellé
+désigne un compte du foyer se propose aussi comme virement avec lui (D11, `transferDoubts`), et le
+rapport la compte.
 Le rapport d'import compte aussi les rapprochements faits d'office et, derrière le bouton « Détails »,
 nomme chacun : l'opération, le flux et l'occurrence qu'elle rapproche (`autoMatchedList` de `PipelineReport`).
 
