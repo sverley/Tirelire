@@ -1822,6 +1822,36 @@ série. Seul bord : un ancrage qu'un mois plus court a ramené (le 30 novembre d
 le jour des dates suivantes, comme tout ancrage (D47) ; le format ne sait pas dire « le 31 »
 autrement, et ne change pas.
 
+**Une série arrêtée** (#532). Soit L la date de la dernière opération importée vivante du compte de
+la série. La série est **arrêtée** quand la date de son rythme qui suit celle que réalise sa dernière
+opération — les dates fixées par sa plus ancienne opération, au calendrier de D47 —, augmentée de sa
+tolérance (1 jour pour une semaine, 5 jours sinon), est antérieure à L : une occurrence attendue
+manque. Sinon, elle est **en cours**. Une série arrêtée ne se propose pas comme un flux en cours :
+elle ne montre pas de date prochaine, le nombre de séries proposées ne la compte pas, et sa liste, à
+part, ne s'ouvre qu'à la demande, avec les mêmes gestes. Gardée, elle donne un flux clos (D50) : sa
+date de fin, F, est la plus tardive de la date de sa dernière opération et de celle de l'occurrence
+que cette opération réalise ; toutes ses opérations sont reprises, et après F le flux ne produit
+aucune occurrence, ni dans le plan ni dans les manques. Le panneau qui la garde dit cette fin avant
+tout enregistrement, et offre de la refuser (« La série continue ») : le flux est alors gardé sans
+date de fin, comme celui d'une série en cours. Être arrêtée ne s'enregistre pas : cela se recalcule,
+comme la série.
+
+- **Une seule occurrence manquée, une fois sa tolérance passée.** L'absence se relève dès la première
+  fois (porteur, 20/12). Et parce qu'être arrêtée ne s'enregistre pas et que la fin présumée
+  s'approuve ou se refuse en gardant la série, un report pris pour une fin ne coûte rien.
+- **La dernière opération importée du compte.** Une série se constate, elle ne se devine pas
+  (principe 1.3) : la date du jour arrêterait toutes les séries d'un import ancien, et la dernière
+  opération d'un autre compte, celles d'un compte dont l'import s'arrête plus tôt. Le même historique
+  lu à toute date donne les mêmes séries arrêtées.
+- **F, la plus tardive des deux dates.** Une occurrence se désigne par son flux et sa date (D88) :
+  ainsi la dernière reprise tient, que l'opération soit en avance ou en retard sur sa date, et
+  l'occurrence suivante tombe après F.
+- **Un trou coupe toujours la série.** Une série interrompue puis reprise en donne deux : le tronçon
+  ancien, arrêté, se range avec les séries arrêtées, et le vivant se propose en cours. Quand le flux du
+  tronçon vivant est gardé et que son motif reconnaît les opérations du tronçon ancien, celui-ci est
+  porté par le budget et sort de la liste, comme toute série que le budget porte (#458, point 7) ;
+  aucune règle de rassemblement ne s'ajoute (principe 13).
+
 ### D96 · Le budget se déclare, le réel propose
 
 Précise D29, D52 et D57 (#468). L'application a trois parties, chacune avec sa grandeur :

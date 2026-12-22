@@ -25,6 +25,7 @@
     type AllocationLine,
     type Cents,
     type Id,
+    type ISODate,
     type Operation,
     type Patch,
     type PeriodUnit,
@@ -33,7 +34,7 @@
   } from '@tirelire/core';
   import { app } from './state.svelte';
   import { revealed } from './actions';
-  import { UNITS, centsToInput, inputToCents, money, shortDate } from './format';
+  import { UNITS, centsToInput, inputToCents, money, shortDate, validityLabel } from './format';
   import ConsigneOrdre from './ConsigneOrdre.svelte';
   import PanneauVentilation from './PanneauVentilation.svelte';
   import VentilationOrdre from './VentilationOrdre.svelte';
@@ -45,6 +46,7 @@
     noms,
     ordre435,
     corriger = false,
+    activeTo,
     onenregistrer,
     onfermer,
   }: {
@@ -57,6 +59,8 @@
     ordre435?: { compte: string; anciens: Operation[] } | undefined;
     /** Ouvert avec ses corrections ouvertes (point 6) : « Modifier » d'une série repérée (#458, point 8). */
     corriger?: boolean;
+    /** La date de fin du flux (`activeTo`, D50) : celle d'une série arrêtée qu'on garde (#532, point 3). */
+    activeTo?: ISODate | undefined;
     onenregistrer: (r: { flow: PlannedFlow; patch: Patch }) => void;
     onfermer?: (() => void) | undefined;
   } = $props();
@@ -157,7 +161,17 @@
     return { ok: true, flow };
   }
 
-  const lecture = $derived(lire());
+  /**
+   * « La série continue » : le refus de la fin présumée d'une série arrêtée, qui garde le flux sans date
+   * de fin (#532, point 3). Rien ne s'écrit avant le bouton primaire.
+   */
+  let serieContinue = $state(false);
+  /** Le flux d'une série arrêtée se clôt à sa date de fin, quelles que soient les corrections, sauf si la série continue (#532, point 3). */
+  function clos(l: Lecture): Lecture {
+    return l.ok && activeTo && !serieContinue ? { ok: true, flow: { ...l.flow, activeTo } } : l;
+  }
+
+  const lecture = $derived(clos(lire()));
   /** Le dernier flux valable : la liste ne se refait pas sur une saisie refusée. */
   let valable = $state<ProposedFlow | undefined>(undefined);
   $effect(() => {
@@ -239,7 +253,7 @@
   /** Le bouton primaire : le flux tel que le panneau le montre et les reprises cochées, ensemble (point 9). */
   function enregistrer(e?: Event) {
     e?.preventDefault();
-    const l = lire();
+    const l = clos(lire());
     if (!l.ok) return void (erreur = l.message);
     if (!rhythmKnown(l.flow)) return void (erreur = 'Choisissez le rythme du flux avant de l’enregistrer.');
     erreur = '';
@@ -373,6 +387,17 @@
               {#each Object.entries(UNITS) as [u, l] (u)}<option value={u}>{Number(intervalle) > 1 ? l.pluriel : l.un}</option>{/each}
             </select>
           </label>
+        </div>
+      {/if}
+      {#if activeTo}
+        <div class="row fin-flux">
+          {#if serieContinue}
+            <div class="label">Fin du flux<span class="sub">aucune : la série continue, le flux compte comme celui d’une série en cours</span></div>
+            <button class="btn small" type="button" onclick={() => (serieContinue = false)}>Revenir à la fin du {shortDate(activeTo)}</button>
+          {:else}
+            <div class="label">Fin du flux<span class="sub">le flux sera actif {validityLabel({ activeTo })} : la série s’est arrêtée, il ne compte plus ensuite</span></div>
+            <button class="btn small" type="button" onclick={() => (serieContinue = true)}>La série continue</button>
+          {/if}
         </div>
       {/if}
       {#if debut}<div class="row"><div class="label">Début du flux<span class="sub">{shortDate(debut)} : la plus ancienne occurrence cochée{cochees.length ? '' : ', à défaut la plus ancienne des opérations qui le fondent'}</span></div></div>{/if}
