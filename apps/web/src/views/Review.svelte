@@ -138,7 +138,7 @@
         {#if l.attachment && r.tirelireId}
           {@const a = l.attachment}
           {@const id = r.tirelireId}
-          <div class="small" data-attache={a.reason}>
+          <div class="small" style="padding-bottom:6px" data-attache={a.reason}>
             {#if a.reason === 'unattached'}
               <p style="margin:2px 0">{a.count} dépense{a.count > 1 ? 's' : ''} de ces périodes, pour {money(a.total)}, {a.count > 1 ? 'sont classées' : 'est classée'} dans {noms(a.categories)} et ne {a.count > 1 ? 'sont pas rattachées' : 'est pas rattachée'} à cette tirelire.</p>
               <button class="btn small" type="button" aria-expanded={relier?.tirelireId === id && relier.rattacher} onclick={() => ouvrirRelier(id, true)}>Les rattacher</button>

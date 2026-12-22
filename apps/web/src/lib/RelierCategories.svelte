@@ -17,13 +17,13 @@
   const offertes = $derived(rattacher ? categoriesToAttach(app.ledger, tirelireId) : categoriesToLink(app.ledger));
   /** Ce que l'utilisateur a coché ou décoché ; d'avance, tout est coché pour rattacher, rien pour relier. */
   let choix = $state<Record<Id, boolean>>({});
-  let passe = $state(true);
+  let reprendre = $state(true);
   let ouverte = $state(false);
   let vues = $state(TRANCHE);
   let refus = $state<string | undefined>(undefined);
 
   const cochees = $derived(offertes.filter((c) => choix[c.categoryId] ?? rattacher).map((c) => c.categoryId));
-  const lien = $derived(cochees.length ? linkCategories(app.ledger, app.asOf, { tirelireId, categoryIds: cochees, past: rattacher || passe }, () => app.newId()) : undefined);
+  const lien = $derived(cochees.length ? linkCategories(app.ledger, app.asOf, { tirelireId, categoryIds: cochees, past: rattacher || reprendre }, () => app.newId()) : undefined);
   const apercu = $derived(lien?.ok ? lien : undefined);
   const s = (n: number) => (n > 1 ? 's' : '');
 
@@ -57,7 +57,7 @@
     <p class="small muted" style="margin:0" data-partager>Une catégorie n’a qu’une tirelire par défaut. Pour en partager une entre plusieurs tirelires : créez une sous-catégorie par tirelire, faites un automatisme qui donne la tirelire, ou choisissez la tirelire sur l’opération.</p>
     {#if apercu?.concerned}
       {#if !rattacher}
-        <label class="choix"><input type="checkbox" class="passe" bind:checked={passe} /> <span>Rattacher aussi les opérations déjà classées</span></label>
+        <label class="choix"><input type="checkbox" class="reprendre" bind:checked={reprendre} /> <span>Rattacher aussi les opérations déjà classées</span></label>
       {/if}
       <div class="small apercu" data-apercu>
         {#if apercu.count}

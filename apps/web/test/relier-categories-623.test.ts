@@ -47,9 +47,9 @@ describe('[niveau 4] #623 — relier une tirelire depuis le Bilan', () => {
     expect(tous('.choix-categories label', panneau()!).map(t)).toEqual(['Abriaucune dépense sans tirelire', expect.stringContaining('Alimentation15 dépenses sans tirelire')]);
     expect(cases().map((c) => c.checked)).toEqual([false, false]);
     expect(bouton('Valider', panneau()!)!.disabled).toBe(true);
-    expect(panneau()!.querySelector('.passe')).toBeNull();
+    expect(panneau()!.querySelector('.reprendre')).toBeNull();
     await presser(cases()[1]!);
-    const passe = panneau()!.querySelector<HTMLInputElement>('.passe')!;
+    const passe = panneau()!.querySelector<HTMLInputElement>('.reprendre')!;
     expect(passe.checked).toBe(true);
     expect(t(panneau()!.querySelector('[data-apercu]'))).toContain('15 opérations seront rattachées');
     await presser(bouton('Voir les opérations', panneau()!)!);
@@ -66,7 +66,7 @@ describe('[niveau 4] #623 — relier une tirelire depuis le Bilan', () => {
     expect(t(ligne())).toContain('15 dépenses de ces périodes');
     await presser(bouton('Les rattacher')!);
     expect(cases().map((c) => c.checked)).toEqual([true]);
-    expect(panneau()!.querySelector('.passe')).toBeNull();
+    expect(panneau()!.querySelector('.reprendre')).toBeNull();
     await valider();
     expect(ligne().querySelector('[data-attache]')).toBeNull();
     expect(t(ligne())).toMatch(/en moyenne 50,00 € au-dessus du budget/);
