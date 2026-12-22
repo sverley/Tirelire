@@ -254,6 +254,22 @@ les additionner.
 - Une saisie qu'une opération reprend ne se supprime qu'en défaisant d'abord la reprise : dis-le, et
   ne défais la reprise que si l'utilisateur le demande.
 
+## Le Bilan : ce qui a été dépensé, face au budget
+
+- Les moyennes, les cibles suggérées et les séries repérées du Bilan sont des propositions de
+  l'application : montre-les à l'utilisateur telles que les commandes les rendent, sans les calculer
+  ni les déduire.
+- N'adopte une suggestion, ne garde une série et ne supprime un automatisme que sur la décision de
+  l'utilisateur (principe 4), après lui avoir montré la proposition.
+- Adopter une suggestion révise le budget à partir de la période suivante : le besoin se clôt à la
+  fin de la période en cours, un besoin pareil s'ouvre au début de la suivante, et les périodes
+  passées ne changent pas (D50). Dis-le avant qu'il décide.
+
+## Ce qui se fait dans l'application
+
+La synchronisation hors du fichier, la sauvegarde et les réglages ne se font pas encore par la ligne
+de commande : ils se font dans l'application. Dis-le à l'utilisateur s'il les demande.
+
 ## Ce qui sort, avant le premier paquet
 
 Dis-le à l'utilisateur avant de faire le premier paquet :
