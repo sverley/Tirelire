@@ -1,4 +1,7 @@
-/** Test du codeur, #637, ligne « Navigateur : » : l'aperçu de la confirmation groupée à 375 px. */
+/**
+ * Harnais d'audit de #637 — la ligne « Navigateur : » : l'aperçu de la confirmation groupée à 375 px.
+ * Un fichier à part : un navigateur ne se joue pas avec les deux autres fichiers du harnais.
+ */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +15,7 @@ import { CHARGES, grandLivre, mois, operation } from '../../../../packages/core/
 const LONG = 'VIR RECU DE: M. DUPONT MOTIF: EAU REF 0000000000000000000000000000000000 REGULARISATION ANNUELLE';
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe.runIf(navigateur)('[niveau 4] #637 — l’aperçu à 375 px', () => {
+describe.runIf(navigateur)('#637 — l’aperçu à 375 px', () => {
   let site: Site;
   let page: Page;
   beforeAll(async () => {
@@ -41,7 +44,7 @@ describe.runIf(navigateur)('[niveau 4] #637 — l’aperçu à 375 px', () => {
   }, 120_000);
   afterAll(async () => site?.fermer());
 
-  it('[niveau 4] le document ne défile pas en largeur, aucun libellé ne recouvre son montant (D54), chaque case offre 44 px (D55)', async () => {
+  it('[niveau 3] le document ne défile pas en largeur, aucun libellé ne recouvre son montant (D54), chaque case offre 44 px (D55)', async () => {
     const vu = await page.evaluate(() => {
       const lignes = [...document.querySelectorAll('.apercu-virements .row')].map((r) => {
         const libelle = r.querySelector('.label')!.getBoundingClientRect();

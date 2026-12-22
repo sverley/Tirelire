@@ -1,4 +1,7 @@
-/** Tests du codeur, #637 : confirmer ensemble les virements proposés vers un même compte, au cœur et par la ligne de commande. */
+/**
+ * Harnais d'audit de #637 — confirmer ensemble les virements proposés : le cœur et la ligne de commande.
+ * L'écran : `apps/web/test/virements-groupes-637-ecran-harnais.test.ts`.
+ */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,8 +29,8 @@ function unAUn(l: Ledger, ids: string[], compte: string): Ledger {
   return [...ids].sort((a, b) => dates[a]!.date.localeCompare(dates[b]!.date)).reduce((x, id) => applyPatchToLedger(x, confirmTransferAccount(x, id, compte)), l);
 }
 
-describe('[niveau 4] #637 — au cœur', () => {
-  it('[niveau 4] point 1 : chaque compte proposé avec son nombre, le plus concernant d’abord, puis par ordre alphabétique ; aucun compte sans cible concernée', () => {
+describe('#637 — au cœur', () => {
+  it('[niveau 2] point 1 : chaque compte proposé avec son nombre, le plus concernant d’abord, puis par ordre alphabétique ; aucun compte sans cible concernée', () => {
     const l = grandLivre();
     expect(bulkTransferAccounts(l, ['connu-charges', ...douze])).toEqual([
       { accountId: CHARGES, accountName: 'Charges', count: 12 },
@@ -36,7 +39,7 @@ describe('[niveau 4] #637 — au cœur', () => {
     expect(bulkTransferAccounts(l, ['connu-charges'])).toEqual([]);
   });
 
-  it('[niveau 4] points 3 et 4 : l’aperçu nomme toutes les concernées dans l’ordre de la liste, décochées comprises, et compte les autres', () => {
+  it('[niveau 2] points 3 et 4 : l’aperçu nomme toutes les concernées dans l’ordre de la liste, décochées comprises, et compte les autres', () => {
     const l = grandLivre();
     const plan = bulkTransferPlan(l, ['connu-charges', ...douze], CHARGES, new Set([mois(3)]));
     expect(plan.lines.map((x) => x.operationId)).toEqual([...douze].reverse());
@@ -45,7 +48,7 @@ describe('[niveau 4] #637 — au cœur', () => {
     expect(plan.patch.operations.map((o) => o.id).sort()).toEqual(douze.filter((id) => id !== mois(3)));
   });
 
-  it('[niveau 4] point 5 : le grand livre est celui des confirmations une à une ; un seul crédit en face, apparié au plus ancien, et l’aperçu le dit', () => {
+  it('[niveau 0] point 5 : le grand livre est celui des confirmations une à une ; un seul crédit en face, apparié au plus ancien, et l’aperçu le dit', () => {
     const l = grandLivre();
     l.operations.push(operation('d4', '2025-06-04', -5000), operation('d3', '2025-06-03', -5000), operation('c4', '2025-06-04', 5000, 'VERSEMENT', CHARGES));
     const cibles = ['d4', 'd3'];
@@ -57,12 +60,36 @@ describe('[niveau 4] #637 — au cœur', () => {
     expect(parId(apres)['d4']!.transferOperationId).toBeUndefined();
   });
 
-  it('[niveau 4] point 5 : de même sur les douze, et point 8 : chacune se défait seule', () => {
+  it('[niveau 0] point 5 : de même sur les douze', () => {
     const l = grandLivre();
     const apres = applyPatchToLedger(l, bulkTransferPlan(l, douze, LIVRET).patch);
     expect(parId(apres)).toEqual(parId(unAUn(l, douze, LIVRET)));
-    const defait = applyPatchToLedger(apres, resetOperation(apres, mois(5)));
-    expect(defait.operations.filter((o) => o.transferAccountId === LIVRET && o.id !== 'connu-livret')).toHaveLength(11);
+  });
+
+  it('[niveau 2] point 8 : « Tout remettre à zéro » délie les deux côtés d’une paire, sans toucher aux autres du groupe', () => {
+    const l = grandLivre();
+    l.operations.push(operation('en-face', '2025-05-10', -5000, 'PRLV', CHARGES));
+    const apres = applyPatchToLedger(l, bulkTransferPlan(l, douze, CHARGES).patch);
+    expect(parId(apres)[mois(5)]!.transferOperationId).toBe('en-face');
+    const defait = parId(applyPatchToLedger(apres, resetOperation(apres, mois(5))));
+    for (const id of [mois(5), 'en-face']) {
+      expect(defait[id]!.transferOperationId, id).toBeUndefined();
+      expect(defait[id]!.transferAccountId, id).toBeUndefined();
+    }
+    for (const id of douze.filter((x) => x !== mois(5))) expect(defait[id], id).toEqual(parId(apres)[id]);
+  });
+
+  it('[niveau 2] point 1 : le compte qui concerne le plus de cibles vient d’abord, avant l’ordre alphabétique, le plus probable ou non', () => {
+    const l = grandLivre();
+    const autre = 'VIR RECU DE: MME MARTIN MOTIF: LOYER';
+    l.operations.push(operation('connu-autre', '2025-01-06', 7000, autre, PRINCIPAL, { state: 'locked', transferAccountId: LIVRET }), operation('x', '2025-12-28', 7000, autre));
+    expect(bulkTransferAccounts(l, [...douze, 'x']).map((c) => [c.accountName, c.count])).toEqual([['Livret A', 13], ['Charges', 12]]);
+  });
+
+  it('[niveau 2] point 3 : un débit se lit « vers », avec son compte, sa date et son montant', () => {
+    const l = grandLivre();
+    l.operations.push(operation('debit', '2025-06-15', -5000));
+    expect(bulkTransferPlan(l, ['debit'], CHARGES).lines).toMatchObject([{ operationId: 'debit', direction: 'vers', date: '2025-06-15', accountId: PRINCIPAL, amount: -5000 }]);
   });
 });
 
@@ -90,8 +117,8 @@ async function operations(chemin: string) {
   return ops;
 }
 
-describe('[niveau 4] #637 — la ligne de commande (point 9)', () => {
-  it('[niveau 4] sans --valider rien ne s’écrit ; avec, elle écrit ce que le cœur donne à l’écran, et rend l’aperçu et les non concernées', async () => {
+describe('#637 — la ligne de commande (point 9)', () => {
+  it('[niveau 0] sans --valider rien ne s’écrit ; avec, elle écrit ce que le cœur donne à l’écran, et rend l’aperçu et les non concernées', async () => {
     const l = grandLivre();
     const { dossier, chemin } = await fichier(l);
     const avant = await operations(chemin);
@@ -99,17 +126,19 @@ describe('[niveau 4] #637 — la ligne de commande (point 9)', () => {
     const args = ['confirmer-virements', chemin, '--operations', ids.join(','), '--compte', CHARGES];
     const essai = await jouer(args, dossier);
     expect(essai.code, essai.erreur).toBe(0);
+    // La commande rend ce que dit l'aperçu (point 3), ligne pour ligne.
+    expect(essai.json()['lines']).toMatchObject(JSON.parse(JSON.stringify(bulkTransferPlan(l, ids, CHARGES).lines)));
     expect(essai.json()['lines']).toHaveLength(11);
     expect(essai.json()['notConcerned']).toEqual(['connu-livret']);
     expect(await operations(chemin)).toEqual(avant);
     const r = await jouer([...args, '--valider', essai.json()['proposal']], dossier);
     expect(r.code, r.erreur).toBe(0);
     const apres = await operations(chemin);
-    expect(apres).toEqual(parId(applyPatchToLedger(l, bulkTransferPlan(l, ids, CHARGES).patch)));
+    expect(apres).toEqual(parId(unAUn(l, ids.slice(1), CHARGES)));
     expect(apres[mois(3)]!.state).toBe('untreated');
   });
 
-  it('[niveau 4] retenues par une recherche ; un compte qu’aucune cible ne se voit proposer est refusé sans rien écrire', async () => {
+  it('[niveau 1] retenues par une recherche ; un compte qu’aucune cible ne se voit proposer est refusé sans rien écrire', async () => {
     const { dossier, chemin } = await fichier(grandLivre());
     const recherche = ['confirmer-virements', chemin, '--libelle', 'DUPONT MOTIF: EAU', '--filtre', 'all', '--compte', CHARGES];
     for (const args of [recherche, [...recherche, '--sur-compte', PRINCIPAL]]) {
