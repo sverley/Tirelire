@@ -125,12 +125,5 @@ export function validityBadge(x: { activeFrom?: string; activeTo?: string }, asO
   return state === 'active' ? '' : STATE_LABELS[state].toLowerCase();
 }
 
-/**
- * Comptes proposés dans un menu : ceux en vigueur, plus celui déjà choisi (D56). Un compte clos ne
- * doit plus recevoir de flux ni de placement neuf, mais il doit rester lisible là où il est déjà
- * désigné — sinon le menu s'ouvrirait vide sur une ligne existante et l'enregistrement suivant
- * effacerait le compte sans l'avoir dit.
- */
-export function openAccounts(accounts: Account[], asOf: string, ...selected: Array<string | undefined>): Account[] {
-  return accounts.filter((a) => activeAt(a, asOf) || selected.includes(a.id));
-}
+/** Les comptes qu'offre un menu (D56) : au cœur depuis #544, et ce que les commandes du cœur refusent. */
+export { openAccounts } from '@tirelire/core';
