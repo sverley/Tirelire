@@ -15,7 +15,7 @@
  * Calculer un manque ne modifie rien (I10) : seules les fonctions qui rendent une réponse écrivent,
  * et seulement ce que l'appelant enregistre.
  */
-import type { Cents, Id, ISODate, Ledger, Need, Operation, ShortfallAnswer, SubOperation } from './model.js';
+import type { Cents, Id, ISODate, Ledger, Need, Operation, ShortfallAnswer, SubOperation, Tirelire } from './model.js';
 import { alive, dueDateFlowForNeed, needName, realizedOccurrence, shortfallAnswerId } from './model.js';
 import { dotationAccount, indexLedger, needCruise, tirelireBalance } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, type Period } from './periods.js';
@@ -188,8 +188,20 @@ export function smoothingAnswer(ledger: Ledger, needId: Id, dueDate: ISODate, pa
     if (p.date > dueDate) throw new EditError('Une part d’un lissage tombe au plus tard à la date de l’échéance.');
     if (p.date < e.openingDate) throw new EditError(`Une part d’un lissage tombe au plus tôt à l’ouverture de la tirelire, le ${e.openingDate}.`);
   }
+  const { patch, operationId } = smoothingPatch(ledger, e, `Lissage — ${needName(need, e)}`, parts);
+  return { patch, answer: { id: shortfallAnswerId(needId, dueDate), needId, dueDate, operationId } };
+}
+
+/**
+ * La saisie d'un lissage décidé (D88) : de montant nul, verrouillée, sur le compte qui reçoit les
+ * dotations de la tirelire, divisée en une sous-opération datée par part, sur la tirelire. Une part
+ * positive passe, à sa date, du non affecté du compte à la tirelire ; une part négative, de la
+ * tirelire au non affecté — elle suspend une dotation (#547). Rien n'est écrit : l'appelant enregistre
+ * le patch.
+ */
+export function smoothingPatch(ledger: Ledger, e: Tirelire, label: string, parts: SmoothingPart[]): { patch: Patch; operationId: Id } {
+  const idx = indexLedger(ledger);
   const sorted = [...parts].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const label = `Lissage — ${needName(need, e)}`;
   const op: Operation = {
     id: uuidv7(),
     accountId: dotationAccount(e, idx),
@@ -211,7 +223,7 @@ export function smoothingAnswer(ledger: Ledger, needId: Id, dueDate: ISODate, pa
   const patch = emptyPatch();
   patch.operations.push(op);
   patch.subOperations.push(...subs);
-  return { patch, answer: { id: shortfallAnswerId(needId, dueDate), needId, dueDate, operationId: op.id } };
+  return { patch, operationId: op.id };
 }
 
 /** Enregistre le refus de lisser l'échéance (#184, point 5) : une réponse sans opération. */

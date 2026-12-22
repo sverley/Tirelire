@@ -179,8 +179,11 @@ describe('[niveau 1] harnais du registre · I3 (U3, U5)', () => {
       const sal = byFlow.get('flow-salaire');
       expect(sal).toBeDefined();
       expect(sal!.auto).toBe(false);
+      // Le virement « TIRELIRE LIVRET A » de 100 €, que le motif de l'ordre de 600 € reconnaît hors de sa
+      // tolérance : proposé, jamais d'office (D12 amendée, #512).
+      expect(byFlow.get('flow-vir-livret')).toMatchObject({ auto: false });
       // Une occurrence par opération : les deux courses ne sont pas des flux
-      expect(proposals.length).toBe(3);
+      expect(proposals.length).toBe(4);
     });
 
     it('applyMatch pose le statut, le flux et la ventilation', () => {
@@ -214,7 +217,8 @@ describe('[niveau 1] harnais du registre · I3 (U3, U5)', () => {
       expect(report.tirelireTransfers).toBe(2);
       expect(report.autoMatched).toBe(2);
       expect(report.ruled).toBe(2);
-      expect(report.proposals.map((p) => p.flowId)).toEqual(['flow-salaire']);
+      // Le salaire, variable, et le virement vers le « Livret A », hors de la tolérance de l'ordre (#512) : à confirmer.
+      expect(report.proposals.map((p) => p.flowId)).toEqual(['flow-salaire', 'flow-vir-livret']);
       const pending = l.operations.filter((o) => o.state === 'untreated');
       // Restent : salaire (à confirmer) et l'eau (aucune règle)
       expect(pending.length).toBe(2);
