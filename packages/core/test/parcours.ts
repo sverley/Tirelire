@@ -62,9 +62,9 @@ export function ecrireLeBudget(store: LedgerStore): void {
   store.upsert('plannedFlows', { id: 'flux-salaire', name: 'Salaire', kind: 'income', amount: euros(2400), accountId: PRINCIPAL, periodicity: mensuel(DEBUT), dateWindowDays: 5 });
   store.upsert('plannedFlows', { id: 'flux-loyer', name: 'Loyer', kind: 'fixedCharge', amount: euros(-750), accountId: PRINCIPAL, periodicity: mensuel('2026-09-05'), dateWindowDays: 5 });
 
-  store.upsert('tirelires', { id: 'tir-courses', name: 'Courses', placement: [{ accountId: PRINCIPAL, share: { kind: 'variable' } }], openingBalance: 0, openingDate: DEBUT, rollover: { mode: 'none' } });
-  store.upsert('tirelires', { id: 'tir-taxe', name: 'Taxe foncière', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: DEBUT, rollover: { mode: 'unlimited' } });
-  store.upsert('tirelires', { id: 'tir-vacances', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: DEBUT, rollover: { mode: 'unlimited' } });
+  store.upsert('tirelires', { id: 'tir-courses', name: 'Courses', placement: [{ accountId: PRINCIPAL, share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT, rollover: { mode: 'none' } });
+  store.upsert('tirelires', { id: 'tir-taxe', name: 'Taxe foncière', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT, rollover: { mode: 'unlimited' } });
+  store.upsert('tirelires', { id: 'tir-vacances', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT, rollover: { mode: 'unlimited' } });
 
   store.upsert('needs', { id: 'bes-courses', tirelireId: 'tir-courses', kind: 'recurring', amount: euros(500), periodicity: mensuel(DEBUT), priority: 20 });
   store.upsert('needs', { id: 'bes-taxe', tirelireId: 'tir-taxe', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month' as const, anchorDate: '2026-10-15' }, priority: 10 });

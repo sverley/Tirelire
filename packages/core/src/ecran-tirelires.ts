@@ -15,10 +15,14 @@ import { indexLedger, tirelireValidityState } from './balances.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
 import {
   DEFAULT_PRIORITY,
+  MAIN_ACCOUNT_ID,
   activeAt,
   alive,
+  defaultOpeningAccount,
   dueDateFlowForNeed,
   flowTirelire,
+  openingTotal,
+  singleOpening,
   stateShown,
   validityState,
   type Account,
@@ -29,6 +33,7 @@ import {
   type Ledger,
   type Need,
   type NeedKind,
+  type OpeningPart,
   type PlacementPart,
   type PlannedFlow,
   type StateVisibility,
@@ -158,7 +163,7 @@ export class TirelireSection {
   // --- Création ---
   #nouvelleTirelire(nom: string, garde: boolean): Id {
     const id = this.#d.newId();
-    this.#d.upsert('tirelires', { id, name: nom, placement: [], openingBalance: 0, openingDate: this.#d.periodStart(), rollover: { mode: garde ? 'unlimited' : 'none' } } satisfies Tirelire);
+    this.#d.upsert('tirelires', { id, name: nom, placement: [], openingBalances: [], openingDate: this.#d.periodStart(), rollover: { mode: garde ? 'unlimited' : 'none' } } satisfies Tirelire);
     return id;
   }
   /** Ajoute un budget par période ; la saisie qui recopie sa ligne d'aide fait ce que fait son raccourci. Rend le refus, ou rien. */
@@ -276,11 +281,23 @@ export class TirelireSection {
     const { name: _ancien, ...sans } = n;
     this.#d.upsert('needs', nom ? { ...n, name: nom } : sans);
   }
-  /** Ce qui y est déjà mis de côté : jamais négatif. Rend le refus, ou rien. */
+  /**
+   * Ce qui y est déjà mis de côté, jamais négatif (#483, point 4) : tant que le solde initial porte
+   * sur un seul compte au plus, le montant s'écrit sur ce compte, ou sur le compte par défaut s'il
+   * n'en porte aucun ; sur plusieurs comptes, il ne se modifie pas ici, mais par le panneau de la
+   * tirelire. Rend le refus, ou rien.
+   */
   editOpeningBalance(t: Tirelire, c: Cents): string {
     if (c < 0) return 'Le solde initial d’une tirelire ne peut pas être négatif.';
-    if (c !== t.openingBalance) this.#d.upsert('tirelires', { ...t, openingBalance: c });
+    if (c === openingTotal(t)) return '';
+    const openingBalances = singleOpening(t, c, this.#d.mainAccountId());
+    if (!openingBalances) return 'Déjà de côté sur plusieurs comptes : il se modifie par le panneau de la tirelire (« Modifier »).';
+    this.#d.upsert('tirelires', { ...t, openingBalances });
     return '';
+  }
+  /** Le solde initial porte sur plusieurs comptes : la carte le montre sans le laisser modifier (#483, point 4). */
+  openingOnSeveralAccounts(t: Tirelire): boolean {
+    return t.openingBalances.length > 1;
   }
   /** Le montant d'un besoin — la mensualité d'un objectif. Rend le refus d'un montant négatif, ou rien. */
   editNeedAmount(n: Need, c: Cents): string {
@@ -382,20 +399,45 @@ export function tirelireShelves(ledger: Ledger, asOf: ISODate, visible: (t: Tire
   };
 }
 
-/** Le panneau d'une tirelire (D20, D29) : placement voulu, solde initial et sa date, report. */
+/** Une ligne du solde initial d'une tirelire, telle qu'un panneau la saisit (D19, #483) : un compte et un montant, `undefined` s'il est illisible. */
+export interface OpeningLine {
+  accountId: Id | '';
+  amount: Cents | undefined;
+}
+
+/**
+ * Ce qu'enregistrent les lignes du solde initial, ou ce qui l'empêche, avec la ligne fautive : une
+ * ligne sans compte, deux lignes sur le même compte, un montant illisible (#483). Une ligne à 0 ne
+ * s'enregistre pas.
+ */
+export function readOpeningLines(lines: OpeningLine[]): { ok: true; parts: OpeningPart[] } | { ok: false; message: string; line: number } {
+  const parts: OpeningPart[] = [];
+  const vus = new Set<string>();
+  for (const [line, l] of lines.entries()) {
+    if (!l.accountId) return { ok: false, message: 'Chaque ligne du solde initial vise un compte.', line };
+    if (vus.has(l.accountId)) return { ok: false, message: 'Deux lignes du solde initial visent le même compte : une seule par compte.', line };
+    vus.add(l.accountId);
+    if (l.amount === undefined) return { ok: false, message: 'Solde initial invalide.', line };
+    if (l.amount !== 0) parts.push({ accountId: l.accountId, amount: l.amount });
+  }
+  return { ok: true, parts };
+}
+
+/** Le panneau d'une tirelire (D20, D29) : placement voulu, solde initial par compte (#483) et sa date, report. */
 export interface TirelirePanel {
   placement: Array<{ accountId: Id | ''; share: PlacementPart['share'] }>;
-  /** `undefined` : illisible. */
-  openingBalance: Cents | undefined;
+  /** Le solde initial, une ligne par compte. */
+  openingBalances: OpeningLine[];
   openingDate: ISODate;
   rollover: 'none' | 'unlimited' | 'capped';
   rolloverMonths: number;
 }
 
-export function tirelirePanelFields(e: Tirelire): TirelirePanel {
+/** Le panneau tel qu'il s'ouvre : sans solde initial, une ligne à 0 sur le compte par défaut (`defaultOpeningAccount`) du compte principal `principalId`. */
+export function tirelirePanelFields(e: Tirelire, principalId: Id = MAIN_ACCOUNT_ID): TirelirePanel {
   return {
     placement: e.placement.map((p) => ({ accountId: p.accountId, share: { ...p.share } })),
-    openingBalance: e.openingBalance,
+    openingBalances: e.openingBalances.length ? e.openingBalances.map((p) => ({ accountId: p.accountId, amount: p.amount })) : [{ accountId: defaultOpeningAccount(e.placement, principalId), amount: 0 }],
     openingDate: e.openingDate,
     rollover: e.rollover?.mode ?? 'unlimited',
     rolloverMonths: e.rollover?.mode === 'capped' ? e.rollover.months : 3,
@@ -407,10 +449,16 @@ export function saveTirelirePanel(ledger: Ledger, asOf: ISODate, current: Tireli
   const non = (message: string) => ({ ok: false as const, message });
   if (form.placement.filter((p) => p.share.kind === 'variable').length > 1) return non('Une seule ligne « le reste » : les autres doivent porter un montant ou un pourcentage.');
   if (form.placement.some((p) => !p.accountId)) return non('Chaque ligne de placement vise un compte.');
-  if (form.openingBalance === undefined) return non('Solde initial invalide.');
+  const solde = readOpeningLines(form.openingBalances);
+  if (!solde.ok) return non(solde.message);
   const deja = current.placement.map((p) => p.accountId);
   for (const p of form.placement) {
     const clos = closedAccountRefusal(ledger, asOf, p.accountId, ...deja);
+    if (clos) return non(clos);
+  }
+  const dejaSolde = current.openingBalances.map((p) => p.accountId);
+  for (const p of solde.parts) {
+    const clos = closedAccountRefusal(ledger, asOf, p.accountId, ...dejaSolde);
     if (clos) return non(clos);
   }
   return {
@@ -418,7 +466,7 @@ export function saveTirelirePanel(ledger: Ledger, asOf: ISODate, current: Tireli
     row: {
       ...current,
       placement: form.placement.map((p) => ({ accountId: p.accountId as Id, share: p.share })),
-      openingBalance: form.openingBalance,
+      openingBalances: solde.parts,
       openingDate: form.openingDate,
       rollover: form.rollover === 'capped' ? { mode: 'capped', months: Math.max(1, form.rolloverMonths || 1) } : { mode: form.rollover },
     },

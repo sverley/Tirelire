@@ -13,6 +13,7 @@ import {
   ecrireDansLeBrouillon,
   montrerLeBrouillon,
   ordreEnregistre,
+  tirelireEnregistree,
   partsDeLOrdre,
   preparerValidation,
   reglerDansLeBrouillon,
@@ -31,7 +32,7 @@ import { openAccounts } from './ecran-configuration.js';
 import { orderToPlace } from './ecran-plan.js';
 import { aideCategorie, type FluxPropose } from './aides.js';
 import { addDays, parseDate } from './dates.js';
-import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
+import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, openingFollowingPlacement, standingOrderTarget, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
 import { budgetPeriodContaining, type Period } from './periods.js';
 import { computePlan, type Plan, type PlanTransfer } from './plan.js';
 import { TABLES, type LedgerKey } from './schema.js';
@@ -58,10 +59,16 @@ export function jourDuPlusGrosRevenu(montre: Ledger): number | undefined {
   return principal ? parseDate(principal.periodicity.anchorDate).d : undefined;
 }
 
-/** La ligne qu'écrit « Où dort chaque tirelire ? » : son placement voulu (D38), tout sur un compte, ou rien de déclaré. */
-export function tirelirePlaceeSur(e: Tirelire, accountId: string): Tirelire {
+/**
+ * La ligne qu'écrit « Où dort chaque tirelire ? » : son placement voulu (D38), tout sur un compte, ou
+ * rien de déclaré. Le montant « Déjà de côté » d'une tirelire que l'assistant crée (`nouvelle`, avec le
+ * compte principal) suit le compte par défaut du placement préparé (#483, point 5) ; celui d'une
+ * tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi (D38).
+ */
+export function tirelirePlaceeSur(e: Tirelire, accountId: string, nouvelle?: { principalId: Id }): Tirelire {
   const placement = accountId ? [{ accountId, share: { kind: 'variable' as const } }] : [];
-  return { ...e, placement };
+  const openingBalances = nouvelle ? openingFollowingPlacement(e, placement, nouvelle.principalId) : e.openingBalances;
+  return { ...e, placement, openingBalances };
 }
 
 /** Les comptes que « Où dort chaque tirelire ? » offre pour cette tirelire : les comptes ouverts, et celui où elle dort déjà. */
@@ -228,6 +235,7 @@ export function cibleDuBrouillon(projet: Ledger, b: Brouillon, asOf: ISODate, ne
       montre = undefined;
     },
     ordreEnregistre: (id) => ordreEnregistre(projet, id),
+    tirelireEnregistree: (id) => tirelireEnregistree(projet, id),
   };
 }
 

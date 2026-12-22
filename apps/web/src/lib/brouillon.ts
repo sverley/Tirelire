@@ -25,6 +25,7 @@ export {
   fichierAEnregistrer,
   montrerLeBrouillon as montrer,
   ordreEnregistre,
+  tirelireEnregistree,
   partsDeLOrdre,
   preparerValidation,
   projetEstVierge,

@@ -103,10 +103,10 @@ async function fichier(exemple: boolean, plus?: (store: LedgerStore) => void): P
 const FABRIQUE = await fichier(false, (s) => {
   s.upsert('accounts', { id: 'f-courant', name: 'Compte joint', kind: 'courant', openingBalance: 50000, openingDate: '2026-09-01' });
   s.upsert('accounts', { id: 'f-clos', name: 'Vieux livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01', activeTo: '2026-06-30' });
-  s.upsert('tirelires', { id: 'f-impot', name: 'Impôt local', placement: [{ accountId: 'f-clos', share: { kind: 'variable' } }], openingBalance: 10000, openingDate: '2026-09-01' });
+  s.upsert('tirelires', { id: 'f-impot', name: 'Impôt local', placement: [{ accountId: 'f-clos', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'f-clos', amount: 10000 }], openingDate: '2026-09-01' });
   s.upsert('needs', { id: 'f-impot-n', tirelireId: 'f-impot', kind: 'dueDate', amount: 90000, periodicity: { interval: 12, unit: 'month', anchorDate: '2027-03-15' }, priority: 10 });
   s.upsert('plannedFlows', { id: 'f-impot-f', name: 'Impôt local', kind: 'dueDate', amount: -90000, accountId: MAIN_ACCOUNT_ID, action: { tirelireId: 'f-impot' }, periodicity: { interval: 12, unit: 'month', anchorDate: '2027-03-15' }, dateWindowDays: 7 });
-  s.upsert('tirelires', { id: 'f-courses', name: 'Courses', placement: [], openingBalance: 0, openingDate: '2026-09-01' });
+  s.upsert('tirelires', { id: 'f-courses', name: 'Courses', placement: [], openingBalances: [], openingDate: '2026-09-01' });
   s.upsert('needs', { id: 'f-courses-1', tirelireId: 'f-courses', kind: 'recurring', amount: 40000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-01' }, priority: 20 });
   s.upsert('needs', { id: 'f-courses-2', tirelireId: 'f-courses', kind: 'recurring', name: 'Marché', amount: 8000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-01' }, priority: 25 });
   s.upsert('plannedFlows', { id: 'f-salaire', name: 'Paie', kind: 'income', amount: 210000, accountId: MAIN_ACCOUNT_ID, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-28' }, dateWindowDays: 5 });
@@ -494,6 +494,10 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
       const t = c.ledger.tirelires.find((x) => x.id === 'f-courses')!;
       c.d.upsert('tirelires', ok(saveTirelirePanel(c.ledger, DATE, t, { ...tirelirePanelFields(t), placement: [{ accountId: 'f-courant', share: { kind: 'percent', pct: 50 } }, { accountId: MAIN_ACCOUNT_ID, share: { kind: 'variable' } }], rollover: 'capped', rolloverMonths: 2 })));
     });
+    await memesLignes(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--solde-initial', JSON.stringify([{ accountId: 'f-courant', amount: 2500 }, { accountId: MAIN_ACCOUNT_ID, amount: 0 }])], (c) => {
+      const t = c.ledger.tirelires.find((x) => x.id === 'f-courses')!;
+      c.d.upsert('tirelires', ok(saveTirelirePanel(c.ledger, DATE, t, { ...tirelirePanelFields(t), openingBalances: [{ accountId: 'f-courant', amount: 2500 }, { accountId: MAIN_ACCOUNT_ID, amount: 0 }] })));
+    });
     await memesLignes(FABRIQUE, ['panneau-besoin', '--besoin', 'Marché', '--priorite', '5', '--fin', '2027-08-31'], (c) => {
       const n = c.ledger.needs.find((x) => x.id === 'f-courses-2')!;
       c.d.upsert('needs', ok(saveNeedPanel(n, { ...needPanelFields(n, DATE), priority: 5, activeTo: '2027-08-31' })));
@@ -505,6 +509,8 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
     await refuse(FABRIQUE, ['panneau-compte', '--compte', 'f-courant', '--ouvert-le', '2027-01-01', '--clos-le', '2026-12-31'], 'La clôture est avant l’ouverture.');
     await refuse(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--placement', JSON.stringify([{ accountId: 'f-courant', kind: 'variable' }, { accountId: MAIN_ACCOUNT_ID, kind: 'variable' }])], 'Une seule ligne « le reste »');
     await refuse(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--placement', JSON.stringify([{ kind: 'variable' }])], 'Chaque ligne de placement vise un compte.');
+    await refuse(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--solde-initial', JSON.stringify([{ accountId: 'f-courant', amount: 1 }, { accountId: 'f-courant', amount: 2 }])], 'Deux lignes du solde initial visent le même compte');
+    await refuse(FABRIQUE, ['panneau-tirelire', '--tirelire', 'Courses', '--solde-initial', JSON.stringify([{ accountId: 'f-clos', amount: 700 }])], 'est clos');
     await refuse(FABRIQUE, ['panneau-besoin', '--besoin', 'Marché', '--debut', '2027-02-01', '--fin', '2027-01-01'], 'La fin de validité est avant le début.');
     await refuse(FABRIQUE, ['panneau-categorie', '--categorie', 'Maison', '--parente', 'Jardin'], 'Cette parente n’est pas possible');
     await refuse(FABRIQUE, ['panneau-flux', '--flux', 'Paie', '--montant', '1'], 'le panneau d’un revenu ou d’une charge fixe');
@@ -519,7 +525,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
       c.d.upsert('needs', row);
     });
     expect(p['changes']).toHaveLength(2);
-    await refuse(await fichier(false, (s) => { s.upsert('tirelires', { id: 'f', name: 'Ancienne', placement: [], openingBalance: 0, openingDate: '2026-01-01' }); s.upsert('needs', { id: 'vieux', tirelireId: 'f', kind: 'recurring', amount: 1, priority: 1, activeTo: '2026-01-31', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' } }); }), ['reviser-besoin', '--besoin', 'vieux'], 'Seul un besoin en vigueur');
+    await refuse(await fichier(false, (s) => { s.upsert('tirelires', { id: 'f', name: 'Ancienne', placement: [], openingBalances: [], openingDate: '2026-01-01' }); s.upsert('needs', { id: 'vieux', tirelireId: 'f', kind: 'recurring', amount: 1, priority: 1, activeTo: '2026-01-31', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' } }); }), ['reviser-besoin', '--besoin', 'vieux'], 'Seul un besoin en vigueur');
   });
 
   it('8. supprimer, comme l’écran : chaque ligne emporte ce qu’elle emporte ; le compte principal et une catégorie qui porte des sous-catégories sont refusés', async () => {

@@ -79,8 +79,8 @@ function comptes(): Ledger {
 function budget(): Ledger {
   const l = comptes();
   l.tirelires.push(
-    { id: 'taxe', name: 'Taxe', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' },
-    { id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' },
+    { id: 'taxe', name: 'Taxe', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' },
+    { id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' },
   );
   l.needs.push(
     { id: 'n-taxe', tirelireId: 'taxe', kind: 'dueDate', amount: euros(4800), periodicity: { interval: 12, unit: 'month', anchorDate: '2027-08-15' }, priority: 10 },
@@ -696,7 +696,7 @@ describe('[niveau 2] #456 · 10. un flux comme les autres', () => {
 
   it('un ordre fait d’une série trimestrielle est comparé par son équivalent mensuel (sa non-réécriture : niveau 0, plus bas)', () => {
     const l = comptes();
-    l.tirelires.push({ id: 'pre', name: 'Précaution', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' });
+    l.tirelires.push({ id: 'pre', name: 'Précaution', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' });
     l.needs.push({ id: 'n-pre', tirelireId: 'pre', kind: 'goal', amount: euros(90000), monthlyAmount: euros(300), priority: 10 });
     const h = avec(l, vir('v1', '2026-01-02', euros(900)), vir('v2', '2026-04-02', euros(900)), vir('v3', '2026-07-02', euros(900)));
     const { flow } = proposer(h, ['v1'])!;
@@ -710,7 +710,7 @@ describe('[niveau 2] #456 · 10. un flux comme les autres', () => {
     for (const pas of [euros(10), euros(200)]) {
       const l = comptes();
       l.settings.orderRounding = pas;
-      l.tirelires.push({ id: 'pre', name: 'Précaution', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' });
+      l.tirelires.push({ id: 'pre', name: 'Précaution', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' });
       l.needs.push({ id: 'n-pre', tirelireId: 'pre', kind: 'goal', amount: euros(90000), monthlyAmount: euros(400), priority: 10 });
       const h = avec(l, vir('v1', '2026-01-02', euros(900)), vir('v2', '2026-04-02', euros(900)), vir('v3', '2026-07-02', euros(900)));
       const { ledger } = enregistrer(h, proposer(h, ['v1'])!.flow, ['v1', 'v2', 'v3']);

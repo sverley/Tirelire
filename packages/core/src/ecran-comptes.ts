@@ -13,6 +13,7 @@ import {
   DEFAULT_MAIN_ACCOUNT,
   MAIN_ACCOUNT_ID,
   alive,
+  openingFollowingPlacement,
   standingOrderTarget,
   validityState,
   type Account,
@@ -39,6 +40,12 @@ export interface AccountsTarget extends SectionTarget {
   setCoussin(c: Cents): void;
   /** L'ordre permanent est-il enregistré, porté par le projet (#407) ? Absent : la destination est le projet, où tout ordre l'est. */
   ordreEnregistre?(id: Id): boolean;
+  /**
+   * La tirelire est-elle enregistrée, portée par le projet (#483) ? Son solde initial reste sur ses
+   * comptes quand un compte de son placement se retire. Absent : la destination est le projet, où
+   * toute tirelire l'est.
+   */
+  tirelireEnregistree?(id: Id): boolean;
 }
 
 /** Les genres offerts à un autre compte que le principal. */
@@ -160,7 +167,8 @@ export class AccountsSection {
   }
 
   /**
-   * Le retrait « × » de l'assistant : le compte, la part du placement d'une tirelire qui y dort, et
+   * Le retrait « × » de l'assistant : le compte, la part du placement d'une tirelire qui y dort (son
+   * solde initial suit, pour une tirelire que l'assistant crée, #483), et
    * l'ordre proposé qui y va, que le projet ne porte pas encore (#395, #407). Le compte principal ne
    * se retire jamais (D40). L'écran Comptes garde sa suppression (`accountRemoval`).
    */
@@ -168,7 +176,13 @@ export class AccountsSection {
     if (a.kind === 'principal') return;
     this.#d.remove('accounts', a.id);
     for (const t of alive(this.#d.ledger.tirelires)) {
-      if (t.placement.some((p) => p.accountId === a.id)) this.#d.upsert('tirelires', { ...t, placement: t.placement.filter((p) => p.accountId !== a.id) });
+      if (t.placement.some((p) => p.accountId === a.id)) {
+        const placement = t.placement.filter((p) => p.accountId !== a.id);
+        // Le solde initial d'une tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi
+        // (D38) ; celui d'une tirelire que l'assistant crée suit le placement qui reste (#483, point 5).
+        const openingBalances = (this.#d.tirelireEnregistree?.(t.id) ?? true) ? t.openingBalances : openingFollowingPlacement(t, placement, this.#d.mainAccountId());
+        this.#d.upsert('tirelires', { ...t, placement, openingBalances });
+      }
     }
     for (const f of alive(this.#d.ledger.plannedFlows)) {
       if (standingOrderTarget(f, MAIN_ACCOUNT_ID) === a.id && !(this.#d.ordreEnregistre?.(f.id) ?? true)) this.#d.remove('plannedFlows', f.id);

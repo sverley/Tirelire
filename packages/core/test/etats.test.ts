@@ -61,7 +61,7 @@ describe('[niveau 2] état d’une tirelire (D56)', () => {
       id: 'tir',
       name: 'Piano',
       placement: [{ accountId: 'acc', share: { kind: 'variable' } }],
-      openingBalance: 0,
+      openingBalances: [],
       openingDate: '2025-01-01',
       rollover: { mode: rollover },
     });

@@ -26,7 +26,7 @@
   import { SectionComptes as SectionDesComptes } from '../lib/sectionComptes.svelte';
   import { SectionCategories as SectionDesCategories } from '../lib/sectionCategories.svelte';
   import { SectionRevenusCharges as SectionDesFlux } from '../lib/sectionRevenusCharges.svelte';
-  import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
+  import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, tirelireEnregistree, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
   import { direDifference } from '../lib/differenceAssistant';
   import { saveFile } from '../lib/platform';
   import {
@@ -214,6 +214,7 @@
     },
     setCoussin: (c) => app.assistantSetSetting('principalCushion', c),
     ordreEnregistre: (id) => enregistre(id),
+    tirelireEnregistree: (id) => tirelireEnregistree(app.ledger, id),
   });
 
   // --- Catégories : la section, écrite une fois (#365), qui écrit ici dans le brouillon (#210) ---
@@ -233,7 +234,7 @@
   // --- Placement des réserves ---
   /** Placement voulu d'une tirelire (D38) : tout sur un compte, ou rien de déclaré. */
   function setPlacement(e: Tirelire, accountId: string) {
-    app.assistantUpsert('tirelires', tirelirePlaceeSur(e, accountId));
+    app.assistantUpsert('tirelires', tirelirePlaceeSur(e, accountId, tirelireEnregistree(app.ledger, e.id) ? undefined : { principalId: mainAccountId() }));
   }
   // --- Ordres permanents déjà posés chez la banque (D60) : ce qu'ils exécutent est un fait, le seul montant qui s'enregistre ---
   const ordres = $derived(ordresMontres(app.assistantLedger, mainAccountId()));
