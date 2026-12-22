@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * #537 : la section « Automatismes proposés » de l'écran « Automatismes » (points 4 à 9), l'application
- * montée sous jsdom (`ecran.ts`). Données inventées (D84).
+ * Harnais d'audit de #537, composé parmi les tests du codeur : la section
+ * « Automatismes proposés » de l'écran « Automatismes » (points 4 à 9), l'application montée sous jsdom (`ecran.ts`). Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
-import { applyBulkAction, applyPatchToLedger, emptyLedger, normalizeLabel, type Ledger } from '@tirelire/core';
+import { applyBulkAction, applyPatchToLedger, automationProposals, emptyLedger, normalizeLabel, type Ledger } from '@tirelire/core';
 import { allerA, app, cliquer, cliquerExactement, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, t, tous } from './ecran';
 
 /** Chaque contrepartie : ses achats classés à la main, ceux classés autrement, ceux à classer. */
@@ -41,8 +41,8 @@ const bouton = (e: Element, texte: string) => tous<HTMLButtonElement>('button', 
 
 const DEUX: Array<[string, number, number, number]> = [['SUPERMARCHE DU CENTRE', 3, 0, 14], ['EPICERIE BLEUE', 4, 1, 2]];
 
-describe('[niveau 4] #537 · l’écran « Automatismes »', () => {
-  it('[niveau 4] point 6 : sans proposition, la section dit ce qui en ferait naître, et le point d’entrée reste celui de #472', async () => {
+describe('[niveau 2] #537 · l’écran « Automatismes »', () => {
+  it('[niveau 1] point 6 : sans proposition, la section dit ce qui en ferait naître, et le point d’entrée reste celui de #472', async () => {
     await ouvrirSur(fabrique([['EPICERIE', 2, 0, 1]]));
     expect(t(entree())).not.toContain('proposé');
     await presser(entree());
@@ -50,7 +50,7 @@ describe('[niveau 4] #537 · l’écran « Automatismes »', () => {
     expect(propositions()).toEqual([]);
   });
 
-  it('[niveau 4] points 4, 6 et 8 : ce que dit chaque proposition, ses trois listes ; « Garder » absent quand elle est contredite ; la section vient avant les automatismes enregistrés', async () => {
+  it('[niveau 2] points 4, 6 et 8 : ce que dit chaque proposition, ses trois listes ; « Garder » absent quand elle est contredite ; la section vient avant les automatismes enregistrés', async () => {
     await ouvrirSur(fabrique(DEUX));
     expect(t(entree())).toContain('2 automatismes proposés');
     await presser(entree());
@@ -75,7 +75,7 @@ describe('[niveau 4] #537 · l’écran « Automatismes »', () => {
     expect(tous('.operations .row', marche).length).toBe(14);
   });
 
-  it('[niveau 4] point 7 : « Garder » enregistre en un geste, classe, et la proposition devient un automatisme de la liste ; rien avant', async () => {
+  it('[niveau 1] point 7 : « Garder » enregistre en un geste, classe, et la proposition devient un automatisme de la liste ; rien avant', async () => {
     await ouvrirSur(fabrique(DEUX));
     await presser(entree());
     expect(projet().automations).toEqual([]);
@@ -88,7 +88,7 @@ describe('[niveau 4] #537 · l’écran « Automatismes »', () => {
     expect(tous('main .card').at(-1)!.textContent).toContain('SUPERMARCHE DU CENTRE');
   });
 
-  it('[niveau 4] point 8 : « Modifier » remplit la recherche et les actions de l’écran Opérations, sans rien enregistrer ; enregistré, l’automatisme est celui de la proposition', async () => {
+  it('[niveau 1] point 8 : « Modifier » remplit la recherche et les actions de l’écran Opérations, sans rien enregistrer ; enregistré, l’automatisme est celui de la proposition', async () => {
     await ouvrirSur(fabrique(DEUX));
     await presser(entree());
     await presser(bouton(propositions()[0]!, 'Modifier')!);
@@ -100,7 +100,9 @@ describe('[niveau 4] #537 · l’écran « Automatismes »', () => {
     expect(projet().automations).toEqual([]);
     expect(await cliquer('Enregistrer l’automatisme')).toBe(true);
     const [a] = projet().automations;
-    expect(a).toMatchObject({ selection: { accountId: 'acc-principal', amountMax: -1 }, action: { categoryId: 'courses', state: 'reconcile' } });
+    const propose = automationProposals(fabrique(DEUX))[0]!;
+    expect(a!.selection).toEqual(propose.selection);
+    expect(a!.action).toEqual(propose.action);
     expect(projet().operations.filter((o) => o.state === 'reconciled')).toHaveLength(14);
     // L'écran ne s'en souvient pas à l'ouverture suivante.
     await allerA('Plan');
@@ -108,7 +110,7 @@ describe('[niveau 4] #537 · l’écran « Automatismes »', () => {
     expect(recherche('Libellé contient').value).toBe('');
   });
 
-  it('[niveau 4] point 9 : « Écarter » retire la proposition le temps de la session, sans rien enregistrer', async () => {
+  it('[niveau 2] point 9 : « Écarter » retire la proposition le temps de la session, sans rien enregistrer', async () => {
     await ouvrirSur(fabrique(DEUX));
     await presser(entree());
     const avant = JSON.stringify(projet());
@@ -122,7 +124,7 @@ describe('[niveau 4] #537 · l’écran « Automatismes »', () => {
     expect(t(entree())).toContain('2 automatismes proposés');
   });
 
-  it('[niveau 4] point 6 : par tranches de douze', async () => {
+  it('[niveau 3] point 6 : par tranches de douze', async () => {
     const lettres = 'ABCDEFGHIJKLMN'.split('');
     await ouvrirSur(fabrique(lettres.map((x) => [`MAGASIN ${x}${x}`, 3, 0, 0])));
     await presser(entree());

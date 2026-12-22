@@ -1,5 +1,5 @@
 /**
- * #537, point 10 : la mesure des automatismes proposés sur le banc inventé (#515, but 3). Apprendre sur
+ * Harnais d'audit de #537, point 10, composé parmi les tests du codeur : la mesure des automatismes proposés sur le banc inventé (#515, but 3). Apprendre sur
  * les dix premières périodes de l'apprentissage, classées à la main d'après le banc ; garder à la fin de la
  * dixième toutes les propositions sans contradiction ; mesurer sur les trois suivantes.
  */
@@ -16,6 +16,7 @@ import {
   emptyLedger,
   keepAutomationProposal,
   runPipeline,
+  selects,
   type Id,
   type Ledger,
 } from '../src/index.js';
@@ -79,6 +80,16 @@ function mesurer(depart: Ledger) {
   const vus = new Set([...categoriesDe].filter(([, cs]) => cs.length >= 3 && new Set(cs).size === 1).map(([k]) => k));
 
   const proposes = automationProposals(ledger);
+  // Points 3, 4 et 7, sur chaque proposition : sa sélection reconnaît celles qui la fondent et aucune d'un flux ou
+  // d'un virement interne ; gardée seule, elle change exactement les opérations qu'elle annonce.
+  for (const p of proposes) {
+    const retenues = alive(ledger.operations).filter((o) => selects(p.selection, o));
+    expect(p.founders.filter((f) => !retenues.some((o) => o.id === f.operationId)), p.key).toEqual([]);
+    expect(retenues.filter((o) => o.plannedFlowId || o.resumedOperationId || o.transferAccountId), p.key).toEqual([]);
+    const r = keepAutomationProposal(ledger, p.key);
+    expect(r.ok, p.key).toBe(!p.contradictions.length);
+    if (r.ok) expect(r.ecriture.operations.map((o) => o.id).sort(), p.key).toEqual(p.wouldClassify.map((o) => o.operationId).sort());
+  }
   const gardes = new Set<Id>();
   for (const p of proposes.filter((x) => !x.contradictions.length)) {
     const r = keepAutomationProposal(ledger, p.key);
@@ -115,11 +126,11 @@ function mesurer(depart: Ledger) {
   return { proposes: proposes.length, gardes: gardes.size, classees, justes, attendues, couvertes, reclassees, manquees };
 }
 
-describe('[niveau 4] #537 · point 10 : la mesure sur le banc inventé', () => {
+describe('[niveau 2] #537 · point 10 : la mesure sur le banc inventé', () => {
   it.each([
     ['budget appliqué, comptes réels', () => projetDuBudget(banc.budget)],
     ['sans budget (U5)', async () => sansBudget()],
-  ] as const)('[niveau 4] %s : 95 % au moins de justes, 80 %% au moins de classées, aucune opération d’un flux reclassée', async (_nom, depart) => {
+  ] as const)('[niveau 2] %s : 95 % au moins de justes, 80 %% au moins de classées, aucune opération d’un flux reclassée', async (_nom, depart) => {
     expect(PERIODES[12]!.fin).toBe(FIN_APPRENTISSAGE);
     const m = mesurer(await depart());
     if (process.env.MESURE) console.log(JSON.stringify(m, null, 1));

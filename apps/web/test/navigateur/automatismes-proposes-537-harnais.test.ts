@@ -1,5 +1,5 @@
 /**
- * #537, ligne « Navigateur » de l'issue (C9, D54, D55) : à 375 px, l'écran « Automatismes » avec deux
+ * Harnais d'audit de #537, composé parmi les tests du codeur : ligne « Navigateur » de l'issue (C9, D54, D55) : à 375 px, l'écran « Automatismes » avec deux
  * propositions, dont une avec contradictions, leurs trois listes dépliées : le document ne défile pas en
  * largeur, aucun libellé n'y recouvre son montant, et ses boutons font 44 px. Données inventées (D84).
  */
@@ -57,7 +57,7 @@ async function pageAvec(site: Site, l: Ledger): Promise<Page> {
   }
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #537 · les automatismes proposés à 375 px', () => {
+describe.skipIf(!navigateur)('[niveau 1] #537 · les automatismes proposés à 375 px', () => {
   let site: Site;
   let page: Page;
   beforeAll(async () => {
@@ -68,7 +68,7 @@ describe.skipIf(!navigateur)('[niveau 4] #537 · les automatismes proposés à 3
     await site?.fermer();
   });
 
-  it('[niveau 4] C9, D54, D55 — deux propositions, leurs listes dépliées : sans défilement en largeur, sans recouvrement, boutons de 44 px', async () => {
+  it('[niveau 1] C9, D54, D55 — deux propositions, leurs listes dépliées : sans défilement en largeur, sans recouvrement, boutons de 44 px', async () => {
     page = await pageAvec(site, projet());
     await allerÀ(page, 'Opérations');
     expect(await cliquer(page, 'Automatismes')).toBe(true);

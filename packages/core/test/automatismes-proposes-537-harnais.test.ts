@@ -1,5 +1,5 @@
 /**
- * #537 : les automatismes proposés, sur un grand livre construit à la main (points 1 à 5, 7, 9 et 11), et
+ * Harnais d'audit de #537, composé parmi les tests du codeur : les automatismes proposés, sur un grand livre construit à la main (points 1 à 5, 7, 9 et 11), et
  * la ligne de commande qui fait ce que fait l'écran (point 14). Données inventées (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -72,8 +72,8 @@ function figer<T>(v: T): T {
   return v;
 }
 
-describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
-  it('[niveau 4] points 2, 3, 4, 11 : trois opérations classées à la main dans une même catégorie ; ce que la proposition dit', () => {
+describe('[niveau 2] #537 · ce qui fonde un automatisme proposé', () => {
+  it('[niveau 2] points 2, 3, 4, 11 : trois opérations classées à la main dans une même catégorie ; ce que la proposition dit', () => {
     const l = projet();
     const ops = achats(l, 3, 4);
     const [p, ...reste] = automationProposals(l);
@@ -86,7 +86,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     expect(p!.founders[0]).toEqual({ operationId: ops[0]!.id, date: ops[0]!.date, label: ops[0]!.label, amount: ops[0]!.amount });
   });
 
-  it('[niveau 4] point 11 : deux n’en fondent pas ; deux et deux non plus ; ni trois et trois', () => {
+  it('[niveau 2] point 11 : deux n’en fondent pas ; deux et deux non plus ; ni trois et trois', () => {
     for (const [a, b] of [[2, 0], [2, 2], [3, 3]] as const) {
       const l = projet();
       achats(l, a, 5);
@@ -95,7 +95,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     }
   });
 
-  it('[niveau 4] points 2, 8, 11 : une autre catégorie, sa parente ou plusieurs parts contredisent ; la proposition ne se garde pas', () => {
+  it('[niveau 2] points 2, 8, 11 : une autre catégorie, sa parente ou plusieurs parts contredisent ; la proposition ne se garde pas', () => {
     for (const cat of ['loisirs', 'alim', ['courses', 'loisirs']]) {
       const l = projet();
       achats(l, 3, 2);
@@ -106,7 +106,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     }
   });
 
-  it('[niveau 4] points 2, 11 : ni un classement non verrouillé, ni la catégorie de la banque ne fondent, n’appuient ou ne contredisent', () => {
+  it('[niveau 2] points 2, 11 : ni un classement non verrouillé, ni la catégorie de la banque ne fondent, n’appuient ou ne contredisent', () => {
     const l = projet();
     for (const o of achats(l, 5)) o.state = 'reconciled';
     for (let i = 0; i < 10; i++) ajouter(l, 'CARTE LIBRAIRIE DU PORT', { suggestedCategory: 'Loisirs' });
@@ -115,7 +115,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     expect(automationProposals(l)).toMatchObject([{ action: { categoryId: 'loisirs' }, contradictions: [] }]);
   });
 
-  it('[niveau 4] point 2 : le compte et le sens séparent les groupes ; une opération dont rien ne se lit ne fonde rien', () => {
+  it('[niveau 2] point 2 : le compte et le sens séparent les groupes ; une opération dont rien ne se lit ne fonde rien', () => {
     const l = projet();
     achats(l, 2);
     achats(l, 2, 0, 'courses', { accountId: 'acc-autre' });
@@ -124,7 +124,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     expect(automationProposals(l)).toEqual([]);
   });
 
-  it('[niveau 4] point 3 : la tirelire seulement quand toutes la portent ; une recette se borne au moins à un centime', () => {
+  it('[niveau 2] point 3 : la tirelire seulement quand toutes la portent ; une recette se borne au moins à un centime', () => {
     const l = projet();
     achats(l, 3, 0, 'courses', { tir: 'tir-courses' });
     expect(automationProposals(l)[0]!.action).toEqual({ categoryId: 'courses', tirelireId: 'tir-courses', state: 'reconcile' });
@@ -136,7 +136,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     expect(automationProposals(r)[0]!.selection).not.toHaveProperty('amountMax');
   });
 
-  it('[niveau 4] points 3, 11 : rien quand la sélection retiendrait une opération reprise par un flux, ou un virement interne', () => {
+  it('[niveau 0] points 3, 11 : rien quand la sélection retiendrait une opération reprise par un flux, ou un virement interne', () => {
     for (const plus of [{ plannedFlowId: 'flux', plannedDate: '2026-02-03' }, { transferAccountId: 'acc-autre', transferOperationId: 'x' }, { resumedOperationId: 'x' }]) {
       const l = projet();
       l.plannedFlows.push(flux('SUPERMARCHE'));
@@ -147,7 +147,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     }
   });
 
-  it('[niveau 4] points 3, 11 : rien quand un automatisme de même catégorie retient déjà celles qui la fondent ; d’une autre catégorie, ou qui n’en retient qu’une partie, il ne l’empêche pas', () => {
+  it('[niveau 2] points 3, 11 : rien quand un automatisme de même catégorie retient déjà celles qui la fondent ; d’une autre catégorie, ou qui n’en retient qu’une partie, il ne l’empêche pas', () => {
     const l = projet();
     achats(l, 3, 2);
     const a: Automation = { id: 'a', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'courses' }, rank: 'm' };
@@ -158,7 +158,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     expect(automationProposals({ ...l, automations: [{ ...a, action: { categoryId: 'loisirs' } }] })).toMatchObject([{ wouldClassify: [] }]);
   });
 
-  it('[niveau 4] point 4 : la catégorie de la banque se montre quand toutes celles qui en portent une portent la même', () => {
+  it('[niveau 2] point 4 : la catégorie de la banque se montre quand toutes celles qui en portent une portent la même', () => {
     const l = projet();
     achats(l, 3, 1);
     ajouter(l, marche(1), { suggestedCategory: 'Alimentation' });
@@ -167,7 +167,7 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
     expect(automationProposals(l)[0]).not.toHaveProperty('bankCategory');
   });
 
-  it('[niveau 4] points 1, 5, 11 : l’ordre — à classer, puis fondatrices, puis contrepartie, puis compte — ; le grand livre ne change pas, deux lectures rendent la même liste', () => {
+  it('[niveau 2] points 1, 5, 11 : l’ordre — à classer, puis fondatrices, puis contrepartie, puis compte — ; le grand livre ne change pas, deux lectures rendent la même liste', () => {
     const l = projet();
     const poser = (nom: string, k: number, reste: number, accountId = CC) => {
       for (let i = 0; i < k + reste; i++) ajouter(l, `CARTE ${nom}`, { accountId, ...(i < k ? { cat: 'courses' } : {}) });
@@ -186,8 +186,8 @@ describe('[niveau 4] #537 · ce qui fonde un automatisme proposé', () => {
   });
 });
 
-describe('[niveau 4] #537 · « Garder » (point 7)', () => {
-  it('[niveau 4] l’automatisme prend le dernier rang et classe exactement ce que la proposition annonce ; elle quitte la liste ; retiré, tout revient à l’état d’avant', () => {
+describe('[niveau 2] #537 · « Garder » (point 7)', () => {
+  it('[niveau 0] l’automatisme prend le dernier rang et classe exactement ce que la proposition annonce ; elle quitte la liste ; retiré, tout revient à l’état d’avant', () => {
     const l = projet();
     l.automations.push({ id: 'a', selection: { labelPattern: 'BOULANGERIE' }, action: { categoryId: 'loisirs', state: 'reconcile' }, rank: 'h' });
     achats(l, 3, 4, 'courses', { tir: 'tir-courses' });
@@ -219,7 +219,7 @@ describe('[niveau 4] #537 · « Garder » (point 7)', () => {
     expect(alive(rendu.subOperations)).toEqual(alive(base.subOperations));
   });
 
-  it('[niveau 4] le dernier rang se trouve toujours, aussi souvent qu’on garde', () => {
+  it('[niveau 2] le dernier rang se trouve toujours, aussi souvent qu’on garde', () => {
     const l = projet();
     let dernier: string | undefined;
     for (let i = 0; i < 200; i++) {
@@ -233,7 +233,7 @@ describe('[niveau 4] #537 · « Garder » (point 7)', () => {
   });
 });
 
-describe('[niveau 4] #537 · la ligne de commande (point 14, I12)', () => {
+describe('[niveau 2] #537 · la ligne de commande (point 14, I12)', () => {
   async function fichier(l: Ledger): Promise<Uint8Array> {
     const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
     for (const [k, v] of Object.entries(l.settings)) s.setSetting(k as never, v as never);
@@ -268,7 +268,7 @@ describe('[niveau 4] #537 · la ligne de commande (point 14, I12)', () => {
     return l;
   }
 
-  it('[niveau 4] la lecture rend la liste de l’écran, et n’écrit rien', async () => {
+  it('[niveau 1] la lecture rend la liste de l’écran, et n’écrit rien', async () => {
     const octets = await fichier(fabrique());
     const s = await ouvrir(octets);
     const attendus = automationProposals(s.load());
@@ -287,7 +287,7 @@ describe('[niveau 4] #537 · la ligne de commande (point 14, I12)', () => {
     expect(new Uint8Array(readFileSync(chemin))).toEqual(octets);
   });
 
-  it('[niveau 4] garder écrit, une fois validé, les mêmes lignes que le geste ; refuse une proposition contredite, ou qui ne se propose plus', async () => {
+  it('[niveau 1] garder écrit, une fois validé, les mêmes lignes que le geste ; refuse une proposition contredite, ou qui ne se propose plus', async () => {
     const octets = await fichier(fabrique());
     const { chemin, jouer } = poser(octets);
     const [bonne, contredite] = (await jouer('automatismes-proposes')).json()['proposals'].map((p: any) => p.key);
@@ -306,6 +306,14 @@ describe('[niveau 4] #537 · la ligne de commande (point 14, I12)', () => {
       if (r.ok) writeEcriture(store, r.ecriture);
     });
     expect(lignes(await ouvrir(new Uint8Array(readFileSync(chemin))))).toEqual(lignes(store));
+
+    // « Modifier » : la commande automatisme, avec la sélection et l'action lues, enregistre le même automatisme, au premier rang.
+    const { selection, action } = (await poser(octets).jouer('automatismes-proposes')).json()['proposals'][0];
+    const m = await poser(octets).jouer('automatisme', '--libelle', selection.labelPattern, '--regex', '--compte', selection.accountId, '--montant-max', String(selection.amountMax), '--categorie', action.categoryId, '--etat', action.state);
+    expect(m.code, m.erreur).toBe(0);
+    expect(m.json()).toMatchObject({ touched: 4 });
+    expect(m.json()['automation'].selection).toEqual(selection);
+    expect(m.json()['automation'].action).toEqual(action);
 
     for (const [cle, dit] of [[contredite, 'contredisent'], [bonne, 'ne se propose plus']]) {
       const refus = await jouer('garder-automatisme', '--proposition', cle);
