@@ -40,7 +40,6 @@ import {
   runPipeline,
   saveFlowPanel,
   seriesWeight,
-  skippedMonths,
   stoppedSeriesEnd,
   verifierFichier,
   type Ledger,
@@ -253,7 +252,6 @@ describe('[niveau 4] #513 · 6. une série constate les mois sautés', () => {
 
 describe('[niveau 4] #513 · 7. modifier un flux garde la liste, changer son rythme la retire', () => {
   it('les mois sautés, en mots', () => {
-    expect(skippedMonths(RYTHME)).toEqual(['août', 'septembre']);
     expect(exceptMonths(RYTHME)).toBe(' sauf août et septembre');
     expect(exceptMonths({ months: [1, 2, 3, 4, 5, 6, 7, 11, 12] })).toBe(' sauf août, septembre et octobre');
     expect(exceptMonths({})).toBe('');
@@ -318,7 +316,7 @@ describe('[niveau 4] #513 · 11. la ligne de commande dit et garde la liste', ()
   it('flux-prevus rend la liste et les mois sautés ; corriger-flux et panneau-flux la gardent, puis la retirent', async () => {
     const d = await dossierDe(projet([], [SCOLARITE]));
     const lire = async () => fluxDe(await lance(d, 'flux-prevus', 'budget.sqlite', '--date', '2027-07-10'));
-    expect(await lire()).toMatchObject({ periodicity: { ...RYTHME, skippedMonths: ['août', 'septembre'] }, nextOccurrence: '2027-10-05' });
+    expect(await lire()).toMatchObject({ periodicity: { ...RYTHME, exceptMonths: 'sauf août et septembre' }, nextOccurrence: '2027-10-05' });
     await ecrit(d, 'corriger-flux', 'budget.sqlite', '--date', '2027-07-10', '--flux', SCOLARITE.id, '--montant', '45000', '--jour', '7');
     await ecrit(d, 'panneau-flux', 'budget.sqlite', '--date', '2027-07-10', '--flux', SCOLARITE.id, '--fenetre', '4');
     expect((await lire()).periodicity).toMatchObject({ anchorDate: '2026-10-07', months: MOIS });
@@ -329,9 +327,9 @@ describe('[niveau 4] #513 · 11. la ligne de commande dit et garde la liste', ()
     const l = projet(dates('2024-06', '2026-07').map((x) => op(x)));
     const d = await dossierDe(l);
     const s = await lance(d, 'series-reperees', 'budget.sqlite', '--date', '2026-07-31');
-    expect(s.series[0].flow.periodicity).toMatchObject({ months: MOIS, skippedMonths: ['août', 'septembre'] });
+    expect(s.series[0].flow.periodicity).toMatchObject({ months: MOIS, exceptMonths: 'sauf août et septembre' });
     const r = await ecrit(d, 'faire-flux', 'budget.sqlite', '--date', '2026-07-31', '--operations', l.operations.map((o) => o.id).join(','), '--nom', 'École');
-    expect(JSON.stringify(r)).toContain('"skippedMonths"');
+    expect(JSON.stringify(r)).toContain('"exceptMonths"');
     const f = await lance(d, 'flux-prevus', 'budget.sqlite', '--date', '2026-07-31');
     expect(f.groups.flatMap((g: { flows: Array<{ periodicity: Periodicity }> }) => g.flows)[0].periodicity.months).toEqual(MOIS);
   });

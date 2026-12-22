@@ -16,42 +16,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { navigateur, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
-
-/** Ce que le test mesure dans la page, exécuté dans le navigateur. */
-function mesurer() {
-  const de = document.documentElement;
-  /** Bord droit de l'encre d'un élément, et non de sa boîte : c'est le texte qui déborde. */
-  const encre = (el: Element) => {
-    const plage = document.createRange();
-    plage.selectNodeContents(el);
-    const bords = [...plage.getClientRects()].map((r) => r.right);
-    return bords.length ? Math.max(...bords) : el.getBoundingClientRect().left;
-  };
-  const chevauchements: string[] = [];
-  for (const ligne of document.querySelectorAll('.row')) {
-    const libellé = ligne.querySelector(':scope > .label');
-    if (!libellé) continue;
-    const droite = encre(libellé);
-    for (const voisin of [...ligne.children].filter((c) => c !== libellé)) {
-      const gauche = voisin.getBoundingClientRect().left;
-      // Une demi-pixel de marge : les arrondis de rendu ne sont pas un chevauchement.
-      if (droite > gauche + 0.5) {
-        chevauchements.push(`« ${(libellé.textContent ?? '').trim().slice(0, 40)} » ${Math.round(droite)} > ${Math.round(gauche)}`);
-      }
-    }
-  }
-  const barre = document.querySelector('.tabbar');
-  const onglets = barre ? [...barre.querySelectorAll('button')] : [];
-  return {
-    scrollWidth: de.scrollWidth,
-    clientWidth: de.clientWidth,
-    chevauchements,
-    // Chaque onglet doit être entièrement dans la fenêtre : sinon « Plus » est hors d'atteinte.
-    ongletsHorsÉcran: onglets
-      .filter((b) => b.getBoundingClientRect().right > de.clientWidth + 0.5)
-      .map((b) => b.getAttribute('aria-label') ?? '?'),
-  };
-}
+import { mesurer } from './mesures.js';
 
 /** Ce que les mesures doivent dire d'un écran qui tient dans la largeur qu'on lui donne. */
 function vérifier(r: ReturnType<typeof mesurer>, largeur: number) {

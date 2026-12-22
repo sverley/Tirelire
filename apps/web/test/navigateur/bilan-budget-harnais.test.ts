@@ -27,13 +27,7 @@ import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } f
 const SQL = await initSqlJs();
 const pause = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 
-async function allerAuBilan(page: Page) {
-  await allerÀ(page, 'Bilan');
-  await page.waitForFunction(() => document.querySelector('main h1')?.textContent?.trim() === 'Bilan');
-  await pause();
-}
-
-/** Importe un grand livre par le champ « Importer un fichier… » de Réglages, sur une page neuve, puis va au Bilan. */
+/** Importe un grand livre par le champ « Importer un fichier… » de Réglages, sur une page neuve, puis va au Plan. */
 async function pageAvec(site: Site, l: Ledger): Promise<Page> {
   const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'audit-320' });
   for (const clé of LEDGER_KEYS) for (const r of l[clé]) store.upsert(clé, r as never);
@@ -57,7 +51,9 @@ async function pageAvec(site: Site, l: Ledger): Promise<Page> {
     expect(champ, 'aucun champ pour importer un fichier SQLite dans Réglages').not.toBeNull();
     await (champ as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(chemin);
     await pause(1_500);
-    await allerAuBilan(page);
+    // Depuis #473 (point 5), « Le budget, période par période » est au bas du Plan.
+    await allerÀ(page, 'Plan');
+    await pause();
     return page;
   } finally {
     rmSync(dossier, { recursive: true, force: true });
@@ -98,7 +94,7 @@ describe.skipIf(!navigateur)('#320 · le Bilan à l’écran', () => {
       for (let i = 0; i < 3; i++) expect(await cliquer(page, 'Détail ·')).toBe(true);
       const r = await page.evaluate(() => ({ largeur: document.documentElement.clientWidth, defile: document.documentElement.scrollWidth }));
       expect(r.largeur).toBe(375);
-      expect(r.defile, `le Bilan défile en largeur : ${r.defile} px pour ${r.largeur} px`).toBeLessThanOrEqual(r.largeur);
+      expect(r.defile, `le Plan défile en largeur : ${r.defile} px pour ${r.largeur} px`).toBeLessThanOrEqual(r.largeur);
     });
   });
 });

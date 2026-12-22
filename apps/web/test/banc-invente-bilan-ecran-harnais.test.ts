@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { alive, formatCents, readPeriods, type Ledger } from '@tirelire/core';
 import { bancInvente, DEBUT_SUIVI, FIN, GRAINE } from '../../../packages/core/test/banc-invente';
 import { faireLesComptes } from '../../../packages/core/test/banc-invente-comptes';
-import { allerA, app, attendre, fixerLeJour, ouvrirLApplication, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, fixerLeJour, ouvrirLApplication, rendu, t, tous } from './ecran';
 
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
 const comptes = await faireLesComptes(bancInvente(GRAINE));
@@ -26,7 +26,7 @@ async function bilanDuBanc(): Promise<void> {
   await ouvrirLApplication();
   await app.replaceWith(structuredClone(comptes.ledger) as Ledger);
   await rendu();
-  await allerA('Bilan');
+  await allerAuBilan('Ce qui a été dépensé');
   await attendre(() => ligne('Alimentation') !== '', 'la ligne « Budget « Alimentation » »');
 }
 

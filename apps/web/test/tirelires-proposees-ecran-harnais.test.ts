@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, readTirelireProposals, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, app, JOUR, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, JOUR, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 
 const CC = 'acc-principal';
 let n = 0;
@@ -38,7 +38,7 @@ async function bilanSur(l: Ledger): Promise<void> {
   await ouvrirLApplication();
   await app.replaceWith(l);
   await rendu();
-  await allerA('Bilan');
+  await allerAuBilan('À ajuster');
 }
 const bloc = () => document.querySelector<HTMLElement>('.tirelires-proposees')!;
 const lignes = () => tous<HTMLElement>('.proposition', bloc());
@@ -63,12 +63,14 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(texte).toMatch(/1 dépense des six dernières périodes terminées et entières reste à classer, pour 12,00/);
     expect(texte).toContain('1 série trimestrielle ou annuelle attend dans « Séries repérées »');
     expect(lignes()).toHaveLength(0);
+    await allerAuBilan('Ce qui a été dépensé');
     await presser(tous<HTMLButtonElement>('main button').find((x) => t(x) === '3 périodes')!);
+    await allerAuBilan('À ajuster');
     expect(t(bloc())).toBe(texte);
     await ouvrir();
     expect(lignes()).toHaveLength(2);
     await allerA('Opérations');
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     expect(lignes()).toHaveLength(0);
   });
 
@@ -107,7 +109,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     await presser(bouton(ligne('Taxe'), 'Écarter'));
     expect(t(bloc())).toContain('1 proposition · 1 écartée.');
     await allerA('Opérations');
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     expect(t(bloc())).toContain('1 proposition · 1 écartée.');
     await presser(bouton(bloc(), 'Remettre'));
     expect(t(bloc())).toContain('2 propositions.');
@@ -115,7 +117,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     await presser(bouton(ligne('Taxe'), 'Écarter'));
     expect(ecrit()).toBe(avant);
     await rouvrirLApplication();
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     expect(t(bloc())).toContain('2 propositions.');
   });
 
@@ -162,7 +164,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(projet().tirelires).toHaveLength(1);
     expect(projet().plannedFlows[0]).toMatchObject({ kind: 'dueDate', amount: -euros(1200), action: { tirelireId: tirelire.id } });
     await rouvrirLApplication();
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     expect(t(bloc())).toContain('Aucune proposition.');
     expect(projet().needs).toHaveLength(2);
   });

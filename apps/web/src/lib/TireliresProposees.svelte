@@ -1,7 +1,7 @@
 <!--
-  « Tirelires proposées » (#459) : sur le Bilan, sous « Séries repérées », les tirelires et les besoins que
+  « Tirelires proposées » (#459) : dans « À ajuster », au Bilan (#473), sous « Séries repérées », les tirelires et les besoins que
   les dépenses observées demanderaient (`readTirelireProposals`), un par un. Le bloc est fermé à l'arrivée
-  (I4) ; son bouton ouvre la liste (I5 : l'onglet Bilan, puis ce bouton). Une proposition se garde telle
+  (I4) ; son bouton ouvre la liste (I5 : l'onglet Bilan, « À ajuster », puis ce bouton). Une proposition se garde telle
   qu'elle se lit, se modifie dans un panneau sous sa ligne (D59), ou s'écarte le temps de la session, sans
   rien enregistrer (`propositionsEcartees`). Le cœur calcule — les propositions, leur ordre, ce qui manque,
   ce que garder écrit (`keepTirelireProposal`) —, le bloc affiche (D89). Rien ne s'écrit avant « Garder »
@@ -11,7 +11,7 @@
   import { alive, keepTirelireProposal, readTirelireProposals, type Id, type ProposalChoice, type ProposalOperation, type TirelireProposal } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, periodicityLabel, shortDate } from './format';
-  import { propositionsEcartees } from './propositionsEcartees.svelte';
+  import { propositionsEcartees, propositionsProposees } from './propositionsEcartees.svelte';
   import { seriesEcartees } from './seriesEcartees.svelte';
   import { revealedEntier } from './actions';
 
@@ -23,8 +23,7 @@
   const NOUVELLE = '';
 
   const lecture = $derived(readTirelireProposals(app.ledger, app.asOf));
-  const ecartees = $derived(new Set(propositionsEcartees.cles));
-  const proposees = $derived(lecture.proposals.filter((p) => !ecartees.has(p.key)));
+  const proposees = $derived(propositionsProposees(lecture.proposals));
   const nbEcartees = $derived(lecture.proposals.length - proposees.length);
   const seriesAGarder = $derived(lecture.seriesToKeep.filter((cle) => !seriesEcartees.cles.includes(cle)).length);
   const aClasser = $derived(lecture.toClassify);
@@ -196,7 +195,7 @@
                   <span class="sub">La tirelire recevra {money(p.cruise)} par période pour cette échéance. Le flux « {p.flowName} » deviendra l’échéance de cette tirelire.</span>
                 {/if}
                 {#if !p.tirelire.existingId}
-                  <span class="sub">Elle part de zéro : ce qui ne sera pas réuni avant la prochaine échéance s’annoncera au Plan comme un manque.</span>
+                  <span class="sub">Elle part de zéro : ce qui ne sera pas réuni avant la prochaine échéance s’annoncera ici, dans « À ajuster », comme un manque.</span>
                 {/if}
               {/if}
             </div>

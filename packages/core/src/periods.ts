@@ -85,12 +85,12 @@ export function monthCarried(p: { months?: number[] }, date: ISODate): boolean {
 }
 
 /** Les mois que saute un rythme qui porte une liste (#513), en toutes lettres, dans l'ordre de l'année ; aucun sans liste. */
-export function skippedMonths(p: { months?: number[] }): string[] {
+function skippedMonths(p: { months?: number[] }): string[] {
   const { months } = p;
   return months ? MONTHS_FR.filter((_, i) => !months.includes(i + 1)) : [];
 }
 
-/** Ce que les écrans ajoutent aux mots d'un rythme mensuel qui saute des mois (#513) : « sauf août et septembre », précédé d'une espace ; vide sinon. */
+/** Ce que les écrans et la ligne de commande ajoutent aux mots d'un rythme mensuel qui saute des mois (#513) : « sauf août et septembre », précédé d'une espace ; vide sinon. */
 export function exceptMonths(p: { months?: number[] }): string {
   const s = skippedMonths(p);
   return s.length ? ` sauf ${s.length > 1 ? `${s.slice(0, -1).join(', ')} et ` : ''}${s[s.length - 1]}` : '';

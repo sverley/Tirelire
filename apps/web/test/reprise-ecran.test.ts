@@ -34,7 +34,7 @@ import {
   type Ledger,
   type Operation,
 } from '@tirelire/core';
-import { JOUR, allerA, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 
 /** Un montant tel que l'écran l'écrit, espaces resserrés comme `t` les resserre. */
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
@@ -152,7 +152,8 @@ describe('#420 · #306 points 2, 4 et 5 — la reprise à l’écran, sur l’ex
     expect(new Set([initial, corrige, masque]).size, 'corriger ou masquer le salaire ne change rien : ce test ne vérifie rien').toBe(3);
 
     await ouvrirLExemple();
-    await allerA('Plan');
+    // Le solde prévu et ses corrections sont dans « Où j’en suis » du Bilan depuis #473 (point 2).
+    await allerAuBilan('Où j’en suis');
     expect(await cliquer(OCTOBRE)).toBe(true);
     expect(soldePrevu(), 'le solde prévu d’octobre n’est pas celui du cœur').toBe(initial);
     expect(await deplier()).toBe(true);
@@ -268,9 +269,9 @@ function repriseDefaiteSaisieSupprimee(l: Ledger, saisie: Operation, releve: Ope
   return { ...defaite, operations: defaite.operations.map((o) => (o.id === saisie.id ? { ...o, deletedAt: '2026-09-20T12:00:00.000Z' } : o)) };
 }
 
-/** Le solde prévu d'octobre, lu sur le Plan. */
+/** Le solde prévu d'octobre, lu dans « Où j’en suis » du Bilan depuis #473 (point 2). */
 async function soldeAuPlan(): Promise<string | null> {
-  await allerA('Plan');
+  await allerAuBilan('Où j’en suis');
   expect(await cliquer(OCTOBRE), 'bouton de la période octobre 2026 introuvable').toBe(true);
   return soldePrevu();
 }

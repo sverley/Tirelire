@@ -15,10 +15,11 @@ describe('[niveau 4] #320 · tour 2 — le Plan et le Bilan partagent la règle 
     expect(plan).not.toMatch(/periode\.start <= app\.asOf/);
   });
 
-  it('le Bilan annonce un manque par le composant du Plan, sans la proposition ni les gestes de la réponse', () => {
-    const bilan = source('views/Review.svelte');
-    expect(bilan).toContain("import Manque from '../lib/Manque.svelte'");
-    expect(bilan).toContain('<Manque manque={m} repondre={false} />');
+  it('le Bilan annonce un manque par le composant du Plan, avec la proposition et les gestes de la réponse (#473)', () => {
+    // Depuis #473 (point 3, i), « À ajuster » montre le manque avec sa proposition et ses gestes : le composant, entier.
+    const bilan = source('lib/BilanAjuster.svelte');
+    expect(bilan).toContain("import Manque from './Manque.svelte'");
+    expect(bilan).toContain('<Manque manque={m} />');
     expect(bilan).not.toContain('Il manquera');
     const manque = source('lib/Manque.svelte');
     expect(manque).toMatch(/\{#if repondre\}\s*<div class="actions"/);
