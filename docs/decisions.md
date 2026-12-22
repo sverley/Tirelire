@@ -766,7 +766,9 @@ Tirelires, Flux prévus, Catégories, Saisie —, les aides d'un formulaire vien
 l'exemple du même genre, et un champ que l'exemple ne renseigne pas n'a pas d'aide qui en invente une.
 Un texte qui nomme le champ ou son formulaire sans proposer de valeur (« Nom du compte », « Banque »,
 « FR76 … ») reste permis. Un test échoue si une aide qui propose une valeur n'est pas celle que
-l'exemple désigne.
+l'exemple désigne. Les dates de validité d'une ligne de l'exemple ne sont jamais des valeurs de
+départ : un formulaire d'ajout les laisse vides, et elles n'arrivent qu'avec la ligne elle-même, par
+son raccourci ou en recopiant ses aides (#655).
 
 **Rouvrir l'assistant ne doit rien casser.** Les propositions ne s'offrent que sur un projet vierge —
 aucune tirelire, aucun besoin, aucun flux, aucun compte en plus du principal. Les opérations ne
@@ -957,6 +959,9 @@ Les **intérêts d'un compte d'épargne ne relèvent pas de ce mécanisme**, mal
 restent sur le compte au lieu d'alimenter le budget, et un livret ne s'épuise pas — l'avertissement
 d'épuisement n'aurait aucun sens. Ce sont des opérations qu'on affecte à leur arrivée, et qu'on peut
 anticiper, si on y tient, par un flux de revenu annuel `variable` sur le compte d'épargne.
+
+Amendé le 22 décembre 2026 (#585) : le revenu qui alimente la réserve ne compte pas en plus dans le
+budget ; la règle est à D96, « Ce qu'un flux ventile sur une tirelire ».
 
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
@@ -2018,6 +2023,15 @@ versement, sa part déclarée (D29, D48). Le placement voulu (D38) dit seulement
 une part fixe y restant un plafond de position : c'est la seule lecture d'un solde dans ce que le
 budget demande ; elle change l'ordre demandé, jamais la dotation, et l'écart avec un ordre enregistré
 se propose sans réécriture (I10, D60).
+
+**Ce qu'un flux ventile sur une tirelire** — amendé le 22 décembre 2026 (#585). Ce qu'un revenu ou une
+charge fixe ventile sur une tirelire passe par cette tirelire, et ne compte dans le budget que par ce
+qu'elle demande ou verse : ses dotations et ses versements. Le reste compte directement, en revenu ou
+en charge fixe. La part en réserve est, pour chaque occurrence, ce que l'opération prévue du flux
+apporte aux tirelires ou y prend, par le même calcul que les soldes (D24, D27, D88), tirelire par
+défaut de la catégorie comprise (D32) ; la part directe est le reste, au centime. Une part qui vise
+une tirelire retirée, ou pas encore ouverte à la date de l'occurrence, est directe. La règle est la
+même quels que soient les besoins de la tirelire, et un revenu mis en réserve reste un revenu prévu.
 
 **Le réel propose.** Ce que le réel dit du budget — une provision qui a déjà sa cible, un objectif
 atteint, un déficit, une réserve qui ne tiendra pas, une marge sous le coussin, un manque — devient

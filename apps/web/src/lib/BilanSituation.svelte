@@ -12,6 +12,7 @@
   import { money, moneyClass, shortDate } from './format';
   import { revealed } from './actions';
   import { centsToInput, inputToCents } from './format';
+  import AttendusNonRecus from './AttendusNonRecus.svelte';
   import { supprimerOperations } from './suppression';
   import { applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readSituation, type ForecastMovement, type Operation } from '@tirelire/core';
 
@@ -226,14 +227,7 @@
   <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
 {/if}
 
-{#if situation.missing.length}
-  <h2>Attendus, non reçus</h2>
-  <div class="card warn">
-    {#each situation.missing as m (m.flowId + m.expectedDate)}
-      <div class="row"><div class="label">{m.name}<span class="sub">attendu le {shortDate(m.expectedDate)}, fenêtre close le {shortDate(m.windowEnd)}</span></div><div class="num">{money(m.amount)}</div></div>
-    {/each}
-  </div>
-{/if}
+<AttendusNonRecus missing={situation.missing} />
 
 {#if ordres.length}
   <h2>Ordres permanents</h2>

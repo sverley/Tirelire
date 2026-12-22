@@ -14,7 +14,7 @@ import { automationProposals, type AutomationProposal } from './automatismes-pro
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
-import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, undoResumption, unpairTransfer, type Patch } from './matching.js';
 import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
@@ -37,7 +37,9 @@ import {
   type SubOperation,
   type Tirelire,
 } from './model.js';
-import { budgetPeriodContaining, checkedMonths, withCheckedMonths } from './periods.js';
+import { budgetPeriodContaining, checkedMonths, withCheckedMonths, type Period } from './periods.js';
+import { unclassifiedOperations } from './review.js';
+import { indexLedger } from './balances.js';
 import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
 import type { LedgerStore } from './store.js';
 import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
@@ -143,6 +145,16 @@ export interface ListingOptions {
   alerts?: readonly Alert[];
   /** Les opérations sur lesquelles l'utilisateur vient d'agir : elles restent, quel que soit le filtre (#435). */
   keep?: ReadonlySet<Id>;
+  /**
+   * Seulement les opérations non classées de ce sens (1 : entrées, -1 : sorties) sur ces périodes, celles
+   * que compte la synthèse du Bilan (#560, #563). Critère de consultation : jamais dans un automatisme (D36).
+   */
+  unclassified?: UnclassifiedRestriction | undefined;
+}
+
+export interface UnclassifiedRestriction {
+  sign: 1 | -1;
+  periods: Period[];
 }
 
 /**
@@ -154,8 +166,11 @@ export function listedOperations(ledger: Ledger, o: ListingOptions): Operation[]
   const aTraiter = o.filter === 'untreated' ? new Set(operationsToProcess(ledger, alerts).map((x) => x.operation.id)) : undefined;
   const period = budgetPeriodContaining(o.today, ledger.settings.periodStartDay);
   const sel = o.selection ?? {};
+  const u = o.unclassified;
+  const restreintes = u ? new Set(unclassifiedOperations(indexLedger(ledger), u.periods, u.sign, o.today).map((x) => x.op.id)) : undefined;
   return alive(ledger.operations)
     .filter((op) => selects(sel, op))
+    .filter((op) => !restreintes || o.keep?.has(op.id) || restreintes.has(op.id))
     .filter((op) => o.keep?.has(op.id) || (o.filter === 'all' ? true : o.filter === 'transfer' ? !!op.transferAccountId : o.filter === 'untreated' ? aTraiter!.has(op.id) : op.state === o.filter))
     .filter((op) => !o.periodOnly || (op.date >= period.start && op.date <= period.end))
     .sort(operationListOrder);
@@ -302,11 +317,13 @@ export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
 
 /**
  * Supprimer des opérations, avec leurs sous-opérations, l'autre côté d'une paire libéré (#488, point
- * 5). Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
+ * 5) — sauf celui d'une saisie qui corrige un virement prévu, supprimé avec elle (`removalScope`, #549,
+ * point 8). Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
  * sans `undoResumptions`, rien ne s'écrit et `blockers` nomme les opérations qui la reprennent ; avec,
  * ces reprises se défont d'abord.
  */
-export function removeOperations(ledger: Ledger, ids: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
+export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
+  const ids = removalScope(ledger, operationIds);
   const blockers = removalBlockers(ledger, ids);
   if (blockers.length && !undoResumptions) return { blockers };
   let e = emptyEcriture();

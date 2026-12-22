@@ -15,6 +15,7 @@
  */
 import {
   addDays,
+  budgetPeriodContaining,
   addMonths,
   CLES_TABLES_BUDGET,
   daysInMonth,
@@ -108,14 +109,22 @@ export interface Ecart {
   lignes: Array<{ table: CleTableBudget; id: Id }>;
 }
 
-/** Ce qui est entré, sorti, mis de côté et laissé sans classement, sur un mois ou sur tout l'historique (#536). */
+/**
+ * Ce qui est entré, sorti, mis de côté, repris et laissé sans classement, sur une période budgétaire ou sur
+ * tout l'historique (#536, définitions de #560) : les virements internes ne sont ni des entrées ni des
+ * sorties.
+ */
 export interface Synthese {
   entre: Cents;
   sorti: Cents;
-  /** Virements vers un compte d'accueil (« Livret A », « Carte enfants »), en positif. */
+  solde: Cents;
+  /** Virements vers un compte d'accueil (le « Livret A » ; « Carte enfants » et « Compte de Marie » sont des comptes tiers), en positif. */
   misDeCote: Cents;
-  /** Somme, en valeur absolue, des opérations ni prévues, ni classées à la main, ni internes. */
-  nonClasse: Cents;
+  /** Virements venus d'un compte d'accueil, en positif. */
+  repris: Cents;
+  /** Les opérations ni prévues, ni classées à la main, ni internes : leur nombre et leur somme, en positif. */
+  nonClasseEntrees: { nombre: number; somme: Cents };
+  nonClasseSorties: { nombre: number; somme: Cents };
 }
 
 export interface BancInvente {
@@ -133,8 +142,8 @@ export interface BancInvente {
   ecarts: Ecart[];
   /** Un mois du même compte, exporté par un agrégateur : UTF-16 avec marque d'ordre, tabulations, « Notes » (T1, T2). */
   agregateur: { mois: string; octets: Uint8Array };
-  /** Les sommes de #536, par mois civil et pour tout l'historique. */
-  syntheses: { mois: Array<Synthese & { mois: string }>; total: Synthese };
+  /** Les sommes de #536, par période budgétaire (du 28 au 27) et pour tout l'historique. */
+  syntheses: { periodes: Array<Synthese & { periode: string }>; total: Synthese };
 }
 
 // ---------------------------------------------------------------------------
@@ -664,17 +673,38 @@ export const MOIS_AGREGATEUR = '2028-10';
 // Le banc
 // ---------------------------------------------------------------------------
 
-const COMPTES_D_ACCUEIL = new Set(['Livret A', 'Carte enfants']);
+const COMPTES_D_ACCUEIL = new Set(['Livret A']);
 
 function synthese(ops: Attendu[]): Synthese {
-  const s: Synthese = { entre: 0, sorti: 0, misDeCote: 0, nonClasse: 0 };
+  const s: Synthese = { entre: 0, sorti: 0, solde: 0, misDeCote: 0, repris: 0, nonClasseEntrees: { nombre: 0, somme: 0 }, nonClasseSorties: { nombre: 0, somme: 0 } };
   for (const o of ops) {
+    if (o.mouvementInterne) {
+      if (o.compte && COMPTES_D_ACCUEIL.has(o.compte)) {
+        if (o.amount < 0) s.misDeCote -= o.amount;
+        else s.repris += o.amount;
+      }
+      continue;
+    }
     if (o.amount > 0) s.entre += o.amount;
     else s.sorti -= o.amount;
-    if (o.mouvementInterne && o.amount < 0 && o.compte && COMPTES_D_ACCUEIL.has(o.compte)) s.misDeCote -= o.amount;
-    if (!o.fluxAttendu && !o.categorie && !o.mouvementInterne) s.nonClasse += Math.abs(o.amount);
+    if (!o.fluxAttendu && !o.categorie) {
+      const nonClasse = o.amount > 0 ? s.nonClasseEntrees : s.nonClasseSorties;
+      nonClasse.nombre++;
+      nonClasse.somme += Math.abs(o.amount);
+    }
   }
+  s.solde = s.entre - s.sorti;
   return s;
+}
+
+/** Les sommes de #536, période budgétaire par période budgétaire, et sur tout l'historique. */
+function syntheses(attendus: Attendu[], jour: number): BancInvente['syntheses'] {
+  const parPeriode = new Map<string, Attendu[]>();
+  for (const o of attendus) {
+    const { key } = budgetPeriodContaining(o.date, jour);
+    parPeriode.set(key, [...(parPeriode.get(key) ?? []), o]);
+  }
+  return { periodes: [...parPeriode].map(([periode, ops]) => ({ periode, ...synthese(ops) })), total: synthese(attendus) };
 }
 
 /** Les évolutions qui durent (#512) : l'ordre exécuté à un autre montant (T4), « Allocations » (T6). */
@@ -705,6 +735,6 @@ export function bancInvente(graine: number): BancInvente {
     evolutions: evolutions(attendus),
     ecarts: ECARTS,
     agregateur: { mois: MOIS_AGREGATEUR, octets: exportAgregateur(parMois(MOIS_AGREGATEUR)) },
-    syntheses: { mois: mois.map((m) => ({ mois: m, ...synthese(parMois(m)) })), total: synthese(attendus) },
+    syntheses: syntheses(attendus, budget.settings.periodStartDay),
   };
 }

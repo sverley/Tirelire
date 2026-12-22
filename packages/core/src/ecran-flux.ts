@@ -74,7 +74,7 @@ export interface FlowAdvancedFields {
   months?: number[] | undefined;
 }
 
-/** Ce que l'ajout d'un genre pose de ses champs avancés tant qu'on n'y a pas touché : la valeur de la ligne d'aide. */
+/** Ce que l'ajout d'un genre pose de ses champs avancés tant qu'on n'y a pas touché : la valeur de la ligne d'aide, sauf les dates de validité, qui restent vides (#655). */
 export interface FlowAdvancedEntry {
   categoryId?: Id | '' | undefined;
   dateWindowDays?: number | undefined;
@@ -145,7 +145,10 @@ export class IncomeChargesSection {
       accountId: s.accountId ?? this.compteNommeOuPrincipal(a?.version.accountName),
     };
   };
-  /** Ce que valent les champs avancés (D59) : ce qu'on y a posé, sinon la valeur de la ligne d'aide. */
+  /**
+   * Ce que valent les champs avancés (D59) : ce qu'on y a posé, sinon la valeur de la ligne d'aide ;
+   * les dates de validité ne sont que celles qu'on a posées (D43, #655).
+   */
   readonly valeursAvancees = (genre: IncomeChargeKind, s: FlowAdvancedEntry = {}): FlowAdvancedFields => {
     const v = this.aide(genre)?.version;
     const tolPct = 'tolerancePct' in s ? s.tolerancePct : v?.amountTolerance?.pct;
@@ -155,14 +158,14 @@ export class IncomeChargesSection {
       ...(s.toleranceAbs !== undefined ? { toleranceAbs: s.toleranceAbs } : {}),
       ...(tolPct !== undefined ? { tolerancePct: tolPct } : {}),
       labelPattern: s.labelPattern ?? '',
-      activeFrom: s.activeFrom ?? v?.activeFrom ?? '',
-      activeTo: s.activeTo ?? v?.activeTo ?? '',
+      activeFrom: s.activeFrom ?? '',
+      activeTo: s.activeTo ?? '',
       variable: s.variable ?? !!v?.variable,
       locks: s.locks ?? false,
       months: [...(s.months ?? ALL_MONTHS)],
     };
   };
-  /** Les champs avancés recopient ceux de la ligne d'aide : ni catégorie ni verrouillage, et les valeurs de la ligne. */
+  /** Les champs avancés recopient ceux de la ligne d'aide : ni catégorie ni verrouillage, et les valeurs de la ligne ; une date de validité vide ne pose rien (#655). */
   #recopieAvancee(v: FlowAdvancedFields, a: AideFlux): boolean {
     const x = a.version;
     const motif = v.labelPattern.trim();
@@ -173,8 +176,8 @@ export class IncomeChargesSection {
       (v.toleranceAbs === undefined || v.toleranceAbs === x.amountTolerance?.abs) &&
       v.tolerancePct === x.amountTolerance?.pct &&
       (motif === '' || motif === x.labelPattern) &&
-      v.activeFrom === (x.activeFrom ?? '') &&
-      v.activeTo === (x.activeTo ?? '') &&
+      (v.activeFrom === '' || v.activeFrom === x.activeFrom) &&
+      (v.activeTo === '' || v.activeTo === x.activeTo) &&
       v.variable === !!x.variable
     );
   }
