@@ -1,6 +1,14 @@
 /**
- * Tests du codeur de #513 : un flux mensuel dit les mois qui portent une occurrence. Chaque titre dit le
- * point du « Fait quand » qu'il vérifie. L'exemple de référence, « Scolarité », est inventé.
+ * Harnais d'audit de #513 — un flux mensuel dit les mois qui portent une occurrence. Composé des tests
+ * du codeur, complétés (« ajouté par l'auditeur »). Chaque titre dit le point du « Fait quand » qu'il
+ * tranche ; l'exemple de référence, « Scolarité », est inventé.
+ *
+ * Niveaux (D83), par le besoin couvert :
+ * - 0 · l'irréparable : la liste, écrite, relue, reçue d'un paquet ou portée par un flux que l'on
+ *   modifie, reste telle quelle (points 5, 7 et 11) — sinon ce que l'utilisateur a validé se perd.
+ * - 1 · une promesse tombe : une autre version du format est refusée en le disant (C8, point 5) ; la
+ *   ligne de commande rend la liste comme l'écran (I12, point 11).
+ * - 2 · un cas est faux : les occurrences, ce qui les lit, les formes refusées, les séries (D47, D95).
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +19,6 @@ import { executer } from '../bin/commandes.js';
 import {
   BUDGET_JSON_FORMAT,
   BUDGET_JSON_VERSION,
-  FORMAT_VERSION,
   IncomeChargesSection,
   LedgerStore,
   addMonths,
@@ -22,11 +29,13 @@ import {
   detectSeries,
   ecrireBudgetJson,
   emptyLedger,
+  exportBundle,
   euros,
   exceptMonths,
   flowPanelDefaults,
   flowPanelFields,
   flowFromOperations,
+  importBundle,
   lireBudgetJson,
   missingFlows,
   monthlyEquivalent,
@@ -76,7 +85,7 @@ function chaine(l: Ledger, de: string, a: string): Ledger {
   return courant;
 }
 
-describe('[niveau 4] #513 · 1. le rythme dit ses mois', () => {
+describe('[niveau 2] #513 · 1. le rythme dit ses mois', () => {
   it('dix occurrences, aucune en août ni en septembre ; la prochaine et la précédente sautent ces mois', () => {
     expect(occurrencesBetween(RYTHME, '2026-10-01', '2027-09-30')).toEqual(DIX);
     expect(DIX).toHaveLength(10);
@@ -98,7 +107,7 @@ describe('[niveau 4] #513 · 1. le rythme dit ses mois', () => {
   });
 });
 
-describe('[niveau 4] #513 · 2 et 5. une seule forme, vérifiée, écrite et relue', () => {
+describe('[niveau 2] #513 · 2 et 5. une seule forme, vérifiée, écrite et relue', () => {
   const mauvais: Array<[string, unknown]> = [
     ['vide', { ...RYTHME, months: [] }],
     ['douze mois', { ...RYTHME, months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }],
@@ -141,7 +150,7 @@ describe('[niveau 4] #513 · 2 et 5. une seule forme, vérifiée, écrite et rel
     expect(await verifierFichier(await octets(RYTHME, 'needs'), { sqlJs: SQL })).toMatchObject({ ouvre: false, message: expect.stringMatching(/months/) });
     expect((await verifierFichier(await octets(RYTHME), { sqlJs: SQL })).ouvre).toBe(true);
   });
-  it('un flux écrit puis relu garde sa liste, par le fichier et par le budget JSON ; sans liste, aucune clé', async () => {
+  it('[niveau 0] un flux écrit puis relu garde sa liste, par le fichier et par le budget JSON ; sans liste, aucune clé', async () => {
     const s = await LedgerStore.create({ sqlJs: SQL });
     s.upsert('plannedFlows', SCOLARITE);
     s.upsert('plannedFlows', { ...SCOLARITE, id: 'loyer', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-10-05' } });
@@ -153,18 +162,52 @@ describe('[niveau 4] #513 · 2 et 5. une seule forme, vérifiée, écrite et rel
     expect(json.planned_flows.find((f) => f.id === 'loyer')!.periodicity).not.toHaveProperty('months');
     expect(lireBudgetJson(json).ok).toBe(true);
   });
-  it('un fichier et un budget JSON de la version précédente sont refusés', async () => {
+  it('[niveau 0] un paquet reçu garde la liste ; la retirer se synchronise aussi (ajouté par l’auditeur)', async () => {
+    const a = await LedgerStore.create({ sqlJs: SQL });
+    const b = await LedgerStore.create({ sqlJs: SQL });
+    a.upsert('plannedFlows', SCOLARITE);
+    importBundle(b, exportBundle(a));
+    expect(b.load().plannedFlows[0]!.periodicity).toEqual(RYTHME);
+    a.upsert('plannedFlows', { ...SCOLARITE, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-10-05' } });
+    importBundle(b, exportBundle(a, b.getKnowledge()));
+    expect(b.load().plannedFlows[0]!.periodicity).not.toHaveProperty('months');
+  });
+  it('un paquet reçu qui porte une liste fautive est refusé en entier, sans rien écrire, en nommant la table et la colonne (D58 ; ajouté par l’auditeur)', async () => {
+    for (const [cas, p] of mauvais) {
+      const a = await LedgerStore.create({ sqlJs: SQL });
+      const b = await LedgerStore.create({ sqlJs: SQL });
+      a.upsert('tirelires', { id: 't', name: 'Vacances', placement: [], openingBalances: [], openingDate: '2026-01-01' });
+      a.upsert('plannedFlows', SCOLARITE);
+      const paquet = exportBundle(a);
+      const ligne = paquet.rows.find((x) => x.id === SCOLARITE.id)!;
+      ligne.v = { ...ligne.v, periodicity: JSON.stringify(p) };
+      expect(() => importBundle(b, paquet), cas).toThrow(/planned_flows\.periodicity[\s\S]*Rien n’a été écrit/);
+      expect([b.load().plannedFlows, b.load().tirelires], cas).toEqual([[], []]);
+    }
+  });
+  it('le budget JSON refuse la liste sur le rythme d’un besoin (ajouté par l’auditeur)', () => {
+    const json = (periodicity: unknown) => ({
+      ...budget({ interval: 1, unit: 'month', anchorDate: '2026-10-05' }),
+      tirelires: [{ id: 't', name: 'Vacances', placement: [], opening_balances: [], opening_date: '2026-01-01' }],
+      needs: [{ id: 'besoin-1', tirelire_id: 't', kind: 'recurring', amount: 100, periodicity, priority: 1 }],
+    });
+    expect(lireBudgetJson(json({ interval: 1, unit: 'month', anchorDate: '2026-10-05' })).ok).toBe(true);
+    const lu = lireBudgetJson(json(RYTHME));
+    expect(lu.ok).toBe(false);
+    if (!lu.ok) expect(lu.message).toMatch(/besoin-1[\s\S]*months/);
+  });
+  it('[niveau 1] un fichier de la version précédente, 10, et un budget JSON de la version précédente, 7, sont refusés', async () => {
     const s = await LedgerStore.create({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
-    db.run(`UPDATE meta SET value = ? WHERE key = 'format_version'`, [String(FORMAT_VERSION - 1)]);
+    db.run(`UPDATE meta SET value = ? WHERE key = 'format_version'`, ['10']);
     await expect(LedgerStore.create({ sqlJs: SQL, bytes: db.export() })).rejects.toMatchObject({ reason: 'ancien' });
-    const lu = lireBudgetJson(budget(RYTHME, BUDGET_JSON_VERSION - 1));
+    const lu = lireBudgetJson(budget(RYTHME, 7));
     expect(lu.ok).toBe(false);
     if (!lu.ok) expect(lu.message).toMatch(/version/);
   });
 });
 
-describe('[niveau 4] #513 · 3 et 4. ce qui lit les occurrences ne compte que ces mois', () => {
+describe('[niveau 2] #513 · 3 et 4. ce qui lit les occurrences ne compte que ces mois', () => {
   it('chacun des dix prélèvements rapproche son occurrence, et rien n’est dit non reçu sur l’année', () => {
     const l = chaine(projet(DIX.map((d) => op(d)), [SCOLARITE]), '2026-10-01', '2027-09-30');
     expect(l.operations.map((o) => [o.plannedFlowId, o.plannedDate])).toEqual(DIX.map((d) => [SCOLARITE.id, d]));
@@ -202,7 +245,7 @@ describe('[niveau 4] #513 · 3 et 4. ce qui lit les occurrences ne compte que ce
   });
 });
 
-describe('[niveau 4] #513 · 6. une série constate les mois sautés', () => {
+describe('[niveau 2] #513 · 6. une série constate les mois sautés', () => {
   const historique = [...dates('2024-06', '2024-07'), ...dates('2024-10', '2025-07'), ...dates('2025-10', '2026-07')];
   it('vingt-deux prélèvements : une série, dont le flux porte les dix mois et pèse 366,67', () => {
     const s = detectSeries(projet(historique.map((d) => op(d))), '2026-07-31');
@@ -244,14 +287,14 @@ describe('[niveau 4] #513 · 6. une série constate les mois sautés', () => {
     expect(detectSeries(projet(trimestre.map((d) => op(d))), '2026-12-31').map((x) => x.gap)).toEqual([{ interval: 3, unit: 'month' }]);
     expect(detectSeries(projet(an.map((d) => op(d))), '2026-12-31').map((x) => x.gap)).toEqual([{ interval: 1, unit: 'year' }]);
   });
-  it('deux charges du même jour, l’une toute l’année, l’autre dix mois : chacune sa série', () => {
+  it('[niveau 4] deux charges du même jour, l’une toute l’année, l’autre dix mois : chacune sa série', () => {
     const s = detectSeries(projet([...Array.from({ length: 26 }, (_, k) => op(addMonths('2024-06-05', k), euros(-100))), ...historique.map((d) => op(d))]), '2026-07-31');
     expect(s.map((x) => [x.operations.length, x.flow.periodicity.months?.length]).sort()).toEqual([[22, 10], [26, undefined]]);
   });
 });
 
-describe('[niveau 4] #513 · 7. modifier un flux garde la liste, changer son rythme la retire', () => {
-  it('les mois sautés, en mots', () => {
+describe('[niveau 0] #513 · 7. modifier un flux garde la liste, changer son rythme la retire', () => {
+  it('[niveau 2] les mois sautés, en mots', () => {
     expect(exceptMonths(RYTHME)).toBe(' sauf août et septembre');
     expect(exceptMonths({ months: [1, 2, 3, 4, 5, 6, 7, 11, 12] })).toBe(' sauf août, septembre et octobre');
     expect(exceptMonths({})).toBe('');
@@ -288,7 +331,7 @@ describe('[niveau 4] #513 · 7. modifier un flux garde la liste, changer son ryt
   });
 });
 
-describe('[niveau 4] #513 · 11. la ligne de commande dit et garde la liste', () => {
+describe('[niveau 1] #513 · 11. la ligne de commande dit et garde la liste', () => {
   async function dossierDe(l: Ledger): Promise<string> {
     const s = await LedgerStore.create({ sqlJs: SQL });
     for (const o of l.operations) s.upsert('operations', o);
@@ -313,7 +356,7 @@ describe('[niveau 4] #513 · 11. la ligne de commande dit et garde la liste', ()
   }
   const fluxDe = (doc: { groups: Array<{ flows: Array<{ flowId: string; periodicity: unknown; nextOccurrence: string }> }> }) => doc.groups.flatMap((g) => g.flows).find((f) => f.flowId === SCOLARITE.id)!;
 
-  it('flux-prevus rend la liste et les mois sautés ; corriger-flux et panneau-flux la gardent, puis la retirent', async () => {
+  it('[niveau 0] flux-prevus rend la liste et les mois sautés ; corriger-flux et panneau-flux la gardent, puis la retirent', async () => {
     const d = await dossierDe(projet([], [SCOLARITE]));
     const lire = async () => fluxDe(await lance(d, 'flux-prevus', 'budget.sqlite', '--date', '2027-07-10'));
     expect(await lire()).toMatchObject({ periodicity: { ...RYTHME, exceptMonths: 'sauf août et septembre' }, nextOccurrence: '2027-10-05' });
