@@ -1,17 +1,23 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
-  import Manque from '../lib/Manque.svelte';
-  import SeriesReperees from '../lib/SeriesReperees.svelte';
-  import TireliresProposees from '../lib/TireliresProposees.svelte';
-  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, readBudgetAhead, readReviewAlerts, reviewRowShown, adoptSuggestion, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine, type PlanWarningAlert } from '@tirelire/core';
+  import BilanSituation from '../lib/BilanSituation.svelte';
+  import BilanAjuster from '../lib/BilanAjuster.svelte';
+  import { seriesProposees } from '../lib/seriesEcartees.svelte';
+  import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
+  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine } from '@tirelire/core';
+
+  /*
+   * Les trois groupes du Bilan (#473, point 1, D96) : un seul affiché à la fois, « Où j'en suis » à
+   * chaque ouverture de l'écran. Le choix est un curseur de l'écran : il ne change pas la date de
+   * lecture et ne se garde pas d'une visite à l'autre.
+   */
+  type Groupe = 'situation' | 'ajuster' | 'depense';
+  let groupe = $state<Groupe>('situation');
 
   let horizon = $state<number>(DEFAULT_REVIEW_HORIZON);
   let showIncome = $state(false);
   let openKey = $state<string | undefined>(undefined);
-  /** Les deux blocs qui ouvrent un panneau : un seul à la fois sur l'écran (#458, point 8 ; #459, point 9). */
-  let series = $state<ReturnType<typeof SeriesReperees>>();
-  let proposees = $state<ReturnType<typeof TireliresProposees>>();
 
   const periods = $derived(lastPeriods(app.ledger, app.asOf, horizon));
   /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
@@ -21,30 +27,16 @@
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
   const tirelires = $derived(alive(app.ledger.tirelires));
   const hasOps = $derived(app.ledger.operations.some((o) => !o.deletedAt));
-  /** Le bloc « Séries repérées » (#458, point 1) : dès qu'une opération importée vivante existe. */
-  const hasImported = $derived(app.ledger.operations.some((o) => !o.deletedAt && o.origin === 'imported'));
+  /** Les blocs « Séries repérées » (#458, point 1) et « Tirelires proposées » (#459, point 1) : la condition est lue au cœur. */
+  const hasImported = $derived(hasImportedOperations(app.ledger));
+  const budget = $derived(hasBudget(app.ledger));
 
-  /*
-   * La lecture du budget (#320, D57 : le budget d'abord) : la période en cours et les suivantes,
-   * autant que le choix du nombre de périodes en demande, chacune telle que le Plan la dit (D06, D29,
-   * D52). Sans moyenne : les montants du budget, période par période. Absente sans besoin (U5).
-   */
-  const budget = $derived(readBudgetAhead(app.ledger, app.asOf, horizon));
-  /*
-   * Ses alertes, lues au cœur sur le même horizon (#463) : dans chaque période, les besoins que les
-   * revenus ne couvrent pas entièrement, avec ce qui n'en est pas couvert, comme le Plan les signale ;
-   * les échéances en manque, ou déjà répondues, dont la date tombe dans l'horizon.
-   */
-  const alertes = $derived(readReviewAlerts(app.ledger, app.asOf, horizon, !!budget));
-  const nonCouverts = (cle: string) => alertes.uncovered.filter((a) => a.period.key === cle);
-  const echeances = $derived(alertes.dueDateShortfalls);
-  let periodesDepliees = $state<string[]>([]);
-  function basculerPeriode(cle: string) {
-    periodesDepliees = periodesDepliees.includes(cle) ? periodesDepliees.filter((x) => x !== cle) : [...periodesDepliees, cle];
-  }
-  /** Ce que le Plan dit d'un besoin que les revenus ne couvrent pas entièrement. */
-  const nonCouvert = (n: Extract<PlanWarningAlert, { code: 'unfunded' | 'reduced' }>) =>
-    n.code === 'unfunded' ? `« ${n.needName} » n’est pas couverte par les revenus` : `« ${n.needName} » n’est couverte qu’en partie par les revenus`;
+  /** « À ajuster », lu au cœur (#473, point 3), et son nombre de points, séries (vi) et tirelires (vii) proposées comprises. */
+  const aAjuster = $derived(readToAdjust(app.ledger, app.asOf));
+  const seriesLues = $derived(hasImported ? readDetectedSeries(app.ledger, app.asOf) : undefined);
+  const nbSeries = $derived(seriesLues ? seriesProposees(seriesLues.series).length : 0);
+  const nbTirelires = $derived(seriesLues ? propositionsProposees(readTirelireProposals(app.ledger, app.asOf, seriesLues).proposals).length : 0);
+  const nbAAjuster = $derived(aAjuster.count + nbSeries + nbTirelires);
 
   const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`; };
   const tirelireName = (id: string | undefined) => tirelires.find((e) => e.id === id)?.name;
@@ -66,11 +58,6 @@
 
 <h1>Bilan</h1>
 
-{#if hasImported}
-  <SeriesReperees bind:this={series} onouvrir={() => proposees?.fermerPanneau()} />
-  <TireliresProposees bind:this={proposees} onouvrir={() => series?.fermerPanneau()} />
-{/if}
-
 {#if !budget && !hasOps}
   <div class="card accent">
     <p style="margin-top:0">Le Bilan lira votre budget, période par période, dès qu’il y en aura un ; et ce que vous avez dépensé dès qu’il y aura des opérations, importées ou saisies.</p>
@@ -79,76 +66,22 @@
     </div>
   </div>
 {:else}
-  <div class="actions" style="margin-top:0">
-    {#each REVIEW_HORIZONS as n}
-      <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
-    {/each}
+  <div class="actions groupes" style="margin-top:0" data-groupes>
+    <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => (groupe = 'situation')}>Où j’en suis</button>
+    <button class="btn" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => (groupe = 'ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
+    <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => (groupe = 'depense')}>Ce qui a été dépensé</button>
   </div>
 
-  {#if budget}
-    <h2>Le budget, période par période</h2>
-    <p class="muted small">La période en cours et les suivantes : ce que le budget demande, ce que les revenus prévus en couvrent et la marge, comme le Plan le dit pour chacune. Des montants du budget, pas des moyennes.</p>
-    {#each budget.periods as p, i (p.period.key)}
-      {@const cle = p.period.key}
-      {@const signales = nonCouverts(cle)}
-      <div class="card" class:warn={signales.length > 0} data-periode={cle}>
-        <div class="row">
-          <div class="label">
-            <strong>Du {shortDate(p.period.start)} au {shortDate(p.period.end)}</strong>{#if i === 0}<span class="sub"> · période en cours</span>{/if}
-          </div>
-          <div style="text-align:right">
-            <div class="{moneyClass(p.totals.margin)}" style="font-size:17px">{money(p.totals.margin)}</div>
-            <div class="sub">marge</div>
-          </div>
-        </div>
-        <div class="small">
-          {#each [['Revenus prévus', p.totals.incomes], ['Charges fixes', p.totals.fixedCharges], ['Demandé', p.totals.requested], ['Couvert par les revenus', p.totals.funded]] as [k, v] (k)}
-            <div style="display:flex;justify-content:space-between;gap:8px"><span class="muted">{k}</span><span class="num">{money(v as number)}</span></div>
-          {/each}
-        </div>
-        {#each signales as n (n.needId)}
-          <div class="row">
-            <div class="label neg">{nonCouvert(n)}</div>
-            <div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>
-          </div>
-        {/each}
-        {#if p.needs.length}
-          <div class="actions" style="margin:6px 0 0">
-            <button class="btn small" aria-expanded={periodesDepliees.includes(cle)} onclick={() => basculerPeriode(cle)}>{periodesDepliees.includes(cle) ? 'Masquer le détail' : `Détail · ${p.needs.length} besoin${p.needs.length > 1 ? 's' : ''}`}</button>
-          </div>
-        {/if}
-        {#if periodesDepliees.includes(cle)}
-          <div class="orders">
-            {#each p.needs as n (n.needId)}
-              <div class="row">
-                <div class="label">
-                  {n.name}{#if n.name !== n.tirelireName}<span class="sub"> dans {n.tirelireName}</span>{/if}
-                  <span class="sub">{n.kind === 'payout' ? `verse au budget ${money(-n.requested)}` : `demandé ${money(n.requested)} · couvert ${money(n.funded)}`}</span>
-                </div>
-                {#if n.uncovered > 0}<div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>{:else if n.kind !== 'payout'}<div class="sub">couvert</div>{/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/each}
-
-    {#if echeances.length}
-      <h2>Échéances en manque</h2>
-      <p class="muted small">Ce que les virements permanents ne réuniront pas à temps, sur ces périodes. Vous y répondez dans le Plan : lisser ou refuser.</p>
-      <div class="card warn">
-        {#each echeances as m (m.needId + m.dueDate)}
-          <Manque manque={m} repondre={false} />
-        {/each}
-        <div class="actions" style="margin:6px 0 0">
-          <button class="btn small" onclick={() => app.go('plan')}>Répondre dans le Plan</button>
-        </div>
-      </div>
-    {/if}
-  {/if}
-
-  {#if hasOps}
-    {#if budget}<h2>Ce qui a été dépensé</h2>{/if}
+  {#if groupe === 'situation'}
+    <BilanSituation />
+  {:else if groupe === 'ajuster'}
+    <BilanAjuster {aAjuster} nbPoints={nbAAjuster} {hasImported} />
+  {:else if hasOps}
+    <div class="actions" style="margin-top:0">
+      {#each REVIEW_HORIZONS as n}
+        <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
+      {/each}
+    </div>
     <p class="muted small">Dépensé par période de paie et par catégorie, hors virements internes ; les dépenses ponctuelles sont exclues des moyennes. Une période « partielle » commence avant la première opération connue : la comparer aux autres serait trompeur.</p>
     {#if comparaison.toClassify}
       <p class="small" data-a-classer>Il reste {comparaison.toClassify.count} opération{comparaison.toClassify.count > 1 ? 's' : ''} à classer sur ces périodes, pour {money(comparaison.toClassify.total)} : la comparaison au budget attend leur classement.</p>

@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, computePlan, emptyLedger, euros, normalizeLabel, standingTransferFlow, type Ledger, type Operation } from '@tirelire/core';
-import { JOUR, allerA, app, attendre, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const PRINCIPAL = 'acc-principal';
 
@@ -52,7 +52,8 @@ function lignesDuPlan() {
 describe('#512 · point 7. l’occurrence à confirmer, sur les écrans Plan et Flux', () => {
   it('[niveau 3] Plan : la ligne de l’occurrence dit « à confirmer », nomme l’opération, porte « Confirmer », et n’est pas dans les attendus non reçus', async () => {
     await ouvrirSur(grandLivre());
-    await allerA('Plan');
+    // L'état des occurrences et les attendus non reçus sont dans « Où j’en suis » du Bilan (#473, point 2).
+    await allerAuBilan('Où j’en suis');
     const { lignes, attendus } = lignesDuPlan();
     expect(lignes).toHaveLength(1);
     const texte = t(lignes[0]);

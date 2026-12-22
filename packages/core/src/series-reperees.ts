@@ -103,6 +103,14 @@ function compareSeries(a: DetectedSeries, b: DetectedSeries): number {
 }
 
 /**
+ * Le Bilan ne propose ses séries (#458, point 1) et ses tirelires (#459, point 1), et ne les compte
+ * au bouton « À ajuster » (#473, point 3), que dès qu'une opération importée vivante existe.
+ */
+export function hasImportedOperations(ledger: Ledger): boolean {
+  return alive(ledger.operations).some((o) => o.origin === 'imported');
+}
+
+/**
  * #458 : les séries que le Bilan propose, lues à `today` (le plan d'un ordre, D52). Toute
  * l'histoire importée est lue, quelle que soit la date de lecture (#456, point 7). La profondeur va de
  * la première à la dernière opération importée vivante, saisies exclues : elle est trop courte pour un

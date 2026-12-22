@@ -1,7 +1,7 @@
 <!--
-  « Séries repérées » (#458) : en tête du Bilan, les séries que le cœur repère dans l'historique importé
+  « Séries repérées » (#458) : dans « À ajuster », au Bilan (#473), les séries que le cœur repère dans l'historique importé
   (`readDetectedSeries`), lues une par une. Le bloc est fermé à l'arrivée (I4) ; son bouton ouvre la
-  liste (I5 : l'onglet Bilan, puis ce bouton). Chaque série se garde ou se modifie par le panneau de
+  liste (I5 : l'onglet Bilan, « À ajuster », puis ce bouton). Chaque série se garde ou se modifie par le panneau de
   #457 (`PanneauFlux`), le même, monté sous sa ligne ; elle s'écarte le temps de la session, sans rien
   enregistrer (`seriesEcartees`). Le cœur calcule — la liste, l'ordre, l'exclusion, la profondeur —,
   le bloc affiche (D89). Rien ne s'écrit avant le bouton primaire du panneau (I10).
@@ -14,7 +14,7 @@
   import { alive, nextOccurrence, readDetectedSeries, seriesKey, type DetectedSeries, type Id, type Patch, type PlannedFlow, type SeriesRhythm } from '@tirelire/core';
   import { app } from './state.svelte';
   import { money, periodicityLabel, shortDate } from './format';
-  import { seriesEcartees } from './seriesEcartees.svelte';
+  import { seriesEcartees, seriesProposees } from './seriesEcartees.svelte';
   import PanneauFlux from './PanneauFlux.svelte';
   import { revealedEntier } from './actions';
 
@@ -26,7 +26,7 @@
 
   const lecture = $derived(readDetectedSeries(app.ledger, app.asOf));
   const ecartees = $derived(new Set(seriesEcartees.cles));
-  const proposees = $derived(lecture.series.filter((s) => !ecartees.has(seriesKey(s))));
+  const proposees = $derived(seriesProposees(lecture.series));
   const arretees = $derived(lecture.stopped.filter((s) => !ecartees.has(seriesKey(s))));
   // Les séries écartées qui seraient encore proposées, en cours ou arrêtées : celles dont les opérations n'ont pas changé.
   const nbEcartees = $derived(lecture.series.length + lecture.stopped.length - proposees.length - arretees.length);

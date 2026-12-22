@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, app, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const CC = 'acc-principal';
 const SPORT = 'PRLV SEPA SALLE DE SPORT';
@@ -41,7 +41,7 @@ async function panneauSport(geste: 'Garder' | 'Modifier'): Promise<void> {
   await ouvrirLApplication();
   await app.replaceWith(historique());
   await rendu();
-  await allerA('Bilan');
+  await allerAuBilan('À ajuster');
   await presser(bouton(bloc(), 'Voir les séries arrêtées')!);
   await presser(bouton(sport(), geste)!);
 }

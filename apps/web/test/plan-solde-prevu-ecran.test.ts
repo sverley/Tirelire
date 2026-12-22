@@ -17,7 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, computePlan, exampleLedger, formatCents, type ForecastMovement } from '@tirelire/core';
-import { allerA, app, attendre, cliquer, cliquerExactement, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 import { shortDate } from '../src/lib/format';
 
 /** Un montant tel que l'écran l'écrit, espaces resserrés comme `t` les resserre. */
@@ -78,12 +78,12 @@ async function deplier(nom: string): Promise<boolean> {
   return false;
 }
 
-/** Ouvre l'application, charge l'exemple, et va au Plan. */
+/** Ouvre l'application, charge l'exemple, et va au groupe « Où j’en suis » du Bilan, où le solde prévu se lit depuis #473. */
 async function ouvrirLExemple(): Promise<void> {
   await ouvrirLApplication();
   expect(await cliquer('Charger l\'exemple')).toBe(true);
   await attendre(() => alive(app.ledger.accounts).some((a) => a.name === 'Livret A') && app.asOf === LECTURE, 'l’exemple');
-  await allerA('Plan');
+  await allerAuBilan('Où j’en suis');
   await rendu();
 }
 
@@ -110,10 +110,15 @@ describe('#419 · #296 — le solde prévu à l’écran Plan, sur l’exemple, 
 
   it('[niveau 2] #296 point 6 (table #419, solde prévu 1) — la période où l’on lit ne montre pas de solde prévu', async () => {
     await ouvrirLExemple();
-    // La période où l'on lit est bien affichée : son plan est là, sans bloc « Soldes prévus ».
+    // #473, points 2 et 6 : le Plan ne montre plus aucun solde prévu, ni dans la période où l'on lit, ni en octobre ;
+    // « Où j’en suis » le montre pour la période en cours comme pour une période à venir (D88).
+    expect(soldesPrevus()).not.toBeNull();
+    await allerA('Plan');
     expect(tous('main h2').map(t)).toContain('Tirelires');
     expect(soldesPrevus()).toBeNull();
-    // Le bloc vient avec la période à venir : son absence n'est pas celle de tout le bloc.
+    await ouvrirOctobre();
+    expect(soldesPrevus()).toBeNull();
+    await allerAuBilan('Où j’en suis');
     await ouvrirOctobre();
     expect(soldesPrevus()).not.toBeNull();
   });

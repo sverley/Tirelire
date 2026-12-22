@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { exampleLedger, type Ledger } from '@tirelire/core';
-import { allerA, app, attendre, ecran, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, ecran, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
 const LECTURE = '2026-09-06';
 
@@ -47,6 +47,8 @@ describe('[niveau 1] #535 · point 3. l’application dit « Solde inconnu »', 
     expect(t(carte)).not.toContain('Complément exceptionnel');
     expect(t(carte)).not.toContain('Tirelires non couvertes par le solde');
     expect(t(carte)).not.toContain('à rapatrier');
+    // Le total net est dans « À ajuster » du Bilan depuis #473 (point 3, iv).
+    await allerAuBilan('À ajuster');
     const total = tous('main .row.total').find((r) => t(r).startsWith('Total net à sortir du compte principal'));
     expect(total, 'le total net, l’exemple ayant plusieurs virements').toBeDefined();
     expect(t(total)).toContain('Livret A');

@@ -21,7 +21,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, dueDateShortfalls, euros, exampleLedger, formatCents, liveSubOperations, periodsAround } from '@tirelire/core';
-import { allerA, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 
 /** Un montant tel que l'écran l'écrit, espaces resserrés comme `t` les resserre. */
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
@@ -68,7 +68,8 @@ const manque = (() => {
 describe('#419 · #184 — le manque d’une échéance à l’écran, sur l’exemple, sans navigateur', () => {
   it('[niveau 1] #184 points 1 et 2 (table #419, manque-lissage 1) — le Plan annonce le manque, montant et date, à côté de ce que l’ordre permanent demande, avec la proposition de lisser ; rien ne s’écrit sans le geste de l’utilisateur', async () => {
     await ouvrirLExemple();
-    await allerA('Plan');
+    // Les échéances en manque et leur réponse sont dans « À ajuster » du Bilan depuis #473 (point 3, i).
+    await allerAuBilan('À ajuster');
     // L'exemple porte le lissage décidé de la taxe foncière : le bloc le dit, et se retire d'un geste.
     expect((await leBlocDit(/Lissage décidé/)).boutons).toContain('Retirer le lissage');
     expect(reponsesDeLaTaxe()).toHaveLength(1);
@@ -86,6 +87,7 @@ describe('#419 · #184 — le manque d’une échéance à l’écran, sur l’e
     // Rien ne s'est lissé de soi-même : le projet ne porte aucune réponse, et le plan de la période ne demande que la croisière.
     await rendu();
     expect(reponsesDeLaTaxe(), 'une réponse s’est enregistrée sans geste').toEqual([]);
+    await allerA('Plan');
     const ligne = ligneDeLaTaxe();
     expect(ligne).toContain(`croisière ${fmt(manque.cruise)}`);
     expect(ligne).not.toMatch(/demandé|lissage décidé/);
@@ -93,7 +95,8 @@ describe('#419 · #184 — le manque d’une échéance à l’écran, sur l’e
 
   it('[niveau 2] #184 point 5 (table #419, manque-lissage 2) — refuser, revenir sur le refus, puis lisser : la réponse se lit, la proposition ne revient pas, le manque qui reste se dit toujours', async () => {
     await ouvrirLExemple();
-    await allerA('Plan');
+    // Les échéances en manque et leur réponse sont dans « À ajuster » du Bilan depuis #473 (point 3, i).
+    await allerAuBilan('À ajuster');
     expect(await cliquerExactement('Retirer le lissage')).toBe(true);
     await leBlocDit(/Il manquera/);
 
@@ -117,6 +120,7 @@ describe('#419 · #184 — le manque d’une échéance à l’écran, sur l’e
     const [enCours] = periodsAround(exampleLedger(), LECTURE, 0, 0);
     const part = manque.proposal!.find((p) => p.date >= enCours!.start && p.date <= enCours!.end);
     expect(part, 'le cœur ne propose aucune part pour la période où l’on lit : ce test ne vérifie rien').toBeTruthy();
+    await allerA('Plan');
     expect(t(document.querySelector('main'))).toContain(`dont lissage décidé ${fmt(part!.amount)}`);
   });
 
