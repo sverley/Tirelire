@@ -19,6 +19,7 @@ import {
   correctPlannedOperation,
   countedLines,
   ecrireImport,
+  editDivision,
   ecritureImport,
   exampleLedger,
   exportBundleFor,
@@ -32,6 +33,7 @@ import {
   runSync,
   tirelireBalance,
   resetOperation,
+  unlock,
   uuidv7,
   type Automation,
   type Ledger,
@@ -256,6 +258,33 @@ describe('[niveau 0] #557 · 4. une part retirée puis établie de nouveau', () 
     expect(parts(b.load()).get(pret.id)).toHaveLength(2);
     a.close();
     b.close();
+  });
+});
+
+describe('[niveau 0] #557 · 9. une part nouvelle ne prend pas l\'identité d\'une part gardée', () => {
+  it('part fixe retirée à l\'éditeur, opération déverrouillée, automatismes appliqués : deux parts distinctes, la gardée garde son identifiant, fichier accepté', async () => {
+    const s = await LedgerStore.create({ sqlJs: SQL, bytes: await base(), siteId: 'appareil-a' });
+    s.upsert('operations', { id: 'op_x', accountId: 'acc-principal', origin: 'imported', date: '2026-11-15', label: 'CARTE LIBRAIRIE', normalizedLabel: 'LIBRAIRIE', amount: -2490, state: 'untreated' });
+    poser(s, applyAutomations(s.load()));
+    const vivantes = () => liveSubOperations(s.load().subOperations).filter((p) => p.operationId === 'op_x');
+    const variable = vivantes().find((p) => p.share.kind === 'variable')!;
+    expect(variable.id).toBe(partKey('op_x', 1));
+    // L'utilisateur retire la part fixe à l'éditeur, en gardant la variable.
+    poser(s, editDivision(s.load(), 'op_x', [{ id: variable.id, categoryId: 'cat-alim', share: { kind: 'variable' } }]));
+    expect(vivantes().map((p) => p.id)).toEqual([variable.id]);
+    // « Déverrouiller » (D22), puis les automatismes.
+    s.upsert('operations', unlock(s.load().operations.find((o) => o.id === 'op_x')!));
+    const p = applyAutomations(s.load());
+    const ids = p.subOperations.filter((x) => x.operationId === 'op_x').map((x) => x.id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).toContain(variable.id);
+    poser(s, p);
+    const apres = vivantes();
+    expect(apres.map((x) => x.share.kind).sort()).toEqual(['fixed', 'variable']);
+    expect(apres.find((x) => x.share.kind === 'fixed')!.categoryId).toBe('cat-enfants');
+    await verifie(s);
+    s.close();
   });
 });
 
