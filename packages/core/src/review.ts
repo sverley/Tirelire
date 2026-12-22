@@ -2,9 +2,10 @@
  * Bilan et calibrage : budget vs réel par période, moyennes glissantes,
  * suggestions de cibles, provisions provisionné vs payé.
  */
-import type { Cents, Tirelire, Id, ISODate, Ledger, Need } from './model.js';
+import type { Cents, Tirelire, Id, ISODate, Ledger, Need, Operation } from './model.js';
+import type { CountedLine } from './suboperations.js';
 import { alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
-import { tirelireBalance, indexLedger, needCruise, needSnapshots } from './balances.js';
+import { tirelireBalance, indexLedger, needCruise, needSnapshots, type LedgerIndex } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, diffDays } from './dates.js';
 
@@ -83,6 +84,54 @@ function roundToTen(c: Cents): Cents {
 }
 
 /**
+ * Les parts que « Ce qui a été dépensé » compte, chacune avec la période, parmi celles données, où elle
+ * tombe : à sa propre date (#184), hors virement interne, hors lissage décidé, qui compte comme des
+ * dotations (D88, #184), et hors renflouement (D49), qui fausserait les moyennes — un cadeau gonflerait le
+ * revenu moyen, un virement interne compterait deux fois ; `reviewReplenishments` le compte ailleurs.
+ */
+export function* reviewedLines(idx: LedgerIndex, periods: Period[]): Generator<{ op: Operation; line: CountedLine; period: number }> {
+  for (const op of idx.operationsById.values()) {
+    if (op.transferAccountId || idx.smoothingOperations.has(op.id)) continue;
+    for (const line of idx.linesByOperation.get(op.id) ?? []) {
+      if (line.replenishment) continue;
+      const period = periods.findIndex((p) => line.date >= p.start && line.date <= p.end);
+      if (period >= 0) yield { op, line, period };
+    }
+  }
+}
+
+/**
+ * Les périodes qu'une moyenne peut lire, par leur rang : terminées à `asOf` (sans `asOf`, toutes) et
+ * complètes — la période partielle, qui commence avant la première opération connue, n'y entre pas (D25).
+ */
+export function completePeriods(ledger: Ledger, periods: Period[], asOf?: ISODate): number[] {
+  const firstKnown = historyStart(ledger);
+  return periods.flatMap((p, i) => (firstKnown !== undefined && p.start >= firstKnown && (asOf === undefined || p.end < asOf) ? [i] : []));
+}
+
+/** Le nombre de périodes terminées et complètes qu'il faut pour suggérer une cible ou proposer un budget (#459). */
+export const MIN_CALIBRATION_PERIODS = 2;
+
+/** Ce qu'une suite de dépenses par période demande : le montant suggéré, la moyenne qui le fonde, et combien des dernières périodes elle lit. */
+export interface Calibration {
+  amount: Cents;
+  average: Cents;
+  periods: number;
+}
+
+/**
+ * La seule règle de calibrage (#459, principe 13), de la cible suggérée du Bilan comme d'un budget
+ * proposé : la moyenne des six dernières périodes, des trois dernières s'il y en a moins de six, des deux
+ * s'il n'y en a que deux, plus 5 %, arrondie à la dizaine d'euros. Rien avec moins de deux périodes.
+ */
+export function calibrate(perPeriod: Cents[]): Calibration | undefined {
+  if (perPeriod.length < MIN_CALIBRATION_PERIODS) return undefined;
+  const read = perPeriod.slice(perPeriod.length >= 6 ? -6 : -3);
+  const mean = average(read);
+  return { amount: roundToTen(Math.round(mean * 1.05)), average: mean, periods: read.length };
+}
+
+/**
  * Bilan par catégorie (et par tirelire budget) sur les périodes données.
  * Une opération compte dans la période de sa date. Les virements internes sont exclus.
  * Les moyennes et la cible suggérée ne lisent que des périodes terminées à `asOf` (la période
@@ -96,7 +145,7 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
   const byKey = new Map<string, CategoryReview>();
   const firstKnown = historyStart(ledger);
   const partial = (p: Period) => firstKnown === undefined || p.start < firstKnown;
-  const periodOf = (date: ISODate): Period | undefined => periods.find((p) => date >= p.start && date <= p.end);
+  const complete = new Set(completePeriods(ledger, periods, asOf));
   const ensure = (key: string, init: () => Omit<CategoryReview, 'periods' | 'avg3' | 'avg6' | 'avg12' | 'min' | 'max' | 'last' | 'totalSpent'>) => {
     let r = byKey.get(key);
     if (!r) {
@@ -130,35 +179,22 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     const e = tirelires.find((x) => x.id === tirelireId)!;
     ensure(`env:${e.id}`, () => ({ tirelireId: e.id, name: `Budget « ${e.name} »`, nature: 'expense', target }));
   }
-  for (const op of idx.operationsById.values()) {
-    if (op.transferAccountId) continue;
-    // Un lissage décidé n'est ni une dépense ni un revenu : il compte comme des dotations (D88, #184).
-    if (idx.smoothingOperations.has(op.id)) continue;
-    for (const line of idx.linesByOperation.get(op.id) ?? []) {
-      // Une ligne compte dans sa catégorie à sa propre date (#184).
-      const p = periodOf(line.date);
-      if (!p) continue;
-      const pi = periods.indexOf(p);
-      // Un renflouement (D49) fausserait les moyennes : un cadeau gonflerait le revenu moyen, un
-      // virement interne compterait deux fois. Il est compté ailleurs, par `reviewReplenishments`.
-      if (line.replenishment) continue;
-      const targets: CategoryReview[] = [];
-      if (line.categoryId) {
-        const c = categories.find((x) => x.id === line.categoryId);
-        if (c) targets.push(ensure(`cat:${c.id}`, () => ({ categoryId: c.id, name: c.name, nature: c.nature })));
-      }
-      if (line.tirelireId && budgetOf.has(line.tirelireId)) {
-        const e = tirelires.find((x) => x.id === line.tirelireId)!;
-        targets.push(ensure(`env:${e.id}`, () => ({ tirelireId: e.id, name: `Budget « ${e.name} »`, nature: 'expense', target: budgetOf.get(e.id)! })));
-      }
-      for (const t of targets) {
-        const ps = t.periods[pi]!;
-        const amount = line.amount;
-        const spent = t.nature === 'income' ? amount : -amount;
-        ps.spent += spent;
-        ps.count++;
-        if (op.oneOff) ps.oneOff += spent;
-      }
+  for (const { op, line, period } of reviewedLines(idx, periods)) {
+    const targets: CategoryReview[] = [];
+    if (line.categoryId) {
+      const c = categories.find((x) => x.id === line.categoryId);
+      if (c) targets.push(ensure(`cat:${c.id}`, () => ({ categoryId: c.id, name: c.name, nature: c.nature })));
+    }
+    if (line.tirelireId && budgetOf.has(line.tirelireId)) {
+      const e = tirelires.find((x) => x.id === line.tirelireId)!;
+      targets.push(ensure(`env:${e.id}`, () => ({ tirelireId: e.id, name: `Budget « ${e.name} »`, nature: 'expense', target: budgetOf.get(e.id)! })));
+    }
+    for (const t of targets) {
+      const ps = t.periods[period]!;
+      const spent = t.nature === 'income' ? line.amount : -line.amount;
+      ps.spent += spent;
+      ps.count++;
+      if (op.oneOff) ps.oneOff += spent;
     }
   }
   const out: CategoryReview[] = [];
@@ -167,7 +203,7 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     // On ignore les périodes sans aucune opération en tête de série (avant le début de l'historique).
     const firstIdx = r.periods.findIndex((p) => p.count > 0);
     const series = firstIdx < 0 ? [] : regular.slice(firstIdx);
-    const averaged = firstIdx < 0 ? [] : regular.filter((_, i) => i >= firstIdx && !r.periods[i]!.partial && (asOf === undefined || periods[i]!.end < asOf));
+    const averaged = firstIdx < 0 ? [] : regular.filter((_, i) => i >= firstIdx && complete.has(i));
     r.avg3 = average(averaged.slice(-3));
     r.avg6 = average(averaged.slice(-6));
     r.avg12 = average(averaged.slice(-12));
@@ -175,10 +211,8 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     r.max = series.length ? Math.max(...series) : 0;
     r.last = series[series.length - 1] ?? 0;
     r.totalSpent = r.periods.reduce((s, p) => s + p.spent, 0);
-    if (r.tirelireId && averaged.length >= 2 && r.nature === 'expense') {
-      const base = averaged.length >= 6 ? r.avg6 : r.avg3;
-      r.suggestion = roundToTen(Math.round(base * 1.05));
-    }
+    const suggested = r.tirelireId && r.nature === 'expense' ? calibrate(averaged) : undefined;
+    if (suggested) r.suggestion = suggested.amount;
     if (series.length > 0 || r.target !== undefined) out.push(r);
   }
   return out.sort((a, b) => b.totalSpent - a.totalSpent);
@@ -198,23 +232,20 @@ export interface ToClassify {
  * à `asOf` et complètes (D25).
  */
 export function unclassifiedSpending(ledger: Ledger, periods: Period[], asOf?: ISODate): ToClassify {
-  const idx = indexLedger(ledger);
-  const firstKnown = historyStart(ledger);
-  const read = periods.filter((p) => firstKnown !== undefined && p.start >= firstKnown && (asOf === undefined || p.end < asOf));
-  let count = 0;
-  let total = 0;
+  const read = completePeriods(ledger, periods, asOf).map((i) => periods[i]!);
+  const operations = unclassifiedOperations(indexLedger(ledger), read);
+  return { count: operations.length, total: operations.reduce((s, x) => s - x.amount, 0) };
+}
+
+/** Les dépenses à classer datées dans ces périodes, une par opération, avec la somme signée de ses parts à classer (`unclassifiedSpending`). */
+export function unclassifiedOperations(idx: LedgerIndex, periods: Period[]): Array<{ op: Operation; amount: Cents }> {
+  const out: Array<{ op: Operation; amount: Cents }> = [];
   for (const op of idx.operationsById.values()) {
     if (op.transferAccountId || idx.smoothingOperations.has(op.id)) continue;
-    let counted = false;
-    for (const line of idx.linesByOperation.get(op.id) ?? []) {
-      if (line.categoryId || line.tirelireId || line.amount >= 0) continue;
-      if (!read.some((p) => line.date >= p.start && line.date <= p.end)) continue;
-      total += -line.amount;
-      counted = true;
-    }
-    if (counted) count++;
+    const parts = (idx.linesByOperation.get(op.id) ?? []).filter((l) => !l.categoryId && !l.tirelireId && l.amount < 0 && periods.some((p) => l.date >= p.start && l.date <= p.end));
+    if (parts.length) out.push({ op, amount: parts.reduce((s, l) => s + l.amount, 0) });
   }
-  return { count, total };
+  return out;
 }
 
 /** La moyenne que le Bilan retient pour un nombre de périodes (#530) : celle sur 3, 6 ou 12 périodes. */

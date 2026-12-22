@@ -81,6 +81,11 @@ export interface SavingsEntry {
   target?: Cents | undefined;
 }
 
+/** La tirelire que le formulaire d'ajout crée : ouverte à cette date, sans solde initial (D19, #483) ni placement (D38), gardant ou non ce qui n'est pas dépensé. */
+export function newTirelire(id: Id, name: string, openingDate: ISODate, keep: boolean): Tirelire {
+  return { id, name, placement: [], openingBalances: [], openingDate, rollover: { mode: keep ? 'unlimited' : 'none' } };
+}
+
 export class TirelireSection {
   readonly #d: TirelireTarget;
   readonly #echeance: (id: Id | undefined) => void;
@@ -163,7 +168,7 @@ export class TirelireSection {
   // --- Création ---
   #nouvelleTirelire(nom: string, garde: boolean): Id {
     const id = this.#d.newId();
-    this.#d.upsert('tirelires', { id, name: nom, placement: [], openingBalances: [], openingDate: this.#d.periodStart(), rollover: { mode: garde ? 'unlimited' : 'none' } } satisfies Tirelire);
+    this.#d.upsert('tirelires', newTirelire(id, nom, this.#d.periodStart(), garde));
     return id;
   }
   /** Ajoute un budget par période ; la saisie qui recopie sa ligne d'aide fait ce que fait son raccourci. Rend le refus, ou rien. */

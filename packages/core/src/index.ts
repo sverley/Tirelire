@@ -49,3 +49,4 @@ export * from './ecran-plan.js';
 export * from './assistant-brouillon.js';
 export * from './assistant-resume.js';
 export * from './ecran-bilan.js';
+export * from './tirelires-proposees.js';

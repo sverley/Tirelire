@@ -56,6 +56,15 @@ export function uuidv7(now?: number): string {
 }
 
 /**
+ * Ce qu'un libellé bancaire porte de propre à un achat : la date écrite et le numéro de carte masqué.
+ * `normalizeLabel` les retire, donc la clé les ignore (D09) ; le détecteur de doublons probables les
+ * lit (`importer.ts`). Les motifs s'appliquent au libellé en majuscules, sans accents.
+ */
+export const DATE_DANS_LIBELLE = /\b\d{2}[\/.-]\d{2}(?:[\/.-]\d{2,4})?\b/g; // 02/09, 04/08/26
+export const CARTE_DANS_LIBELLE = /\b(?:CARTE|CB|CARD)\s*[X*]+\d{2,}\b/g; // « CARTE X2009 »
+export const NUMERO_CARTE_SEUL = /\bX\d{4}\b/g;
+
+/**
  * Normalisation d'un libellé bancaire pour la clé et le rapprochement :
  * majuscules sans accents, numéros de carte et dates incluses retirés,
  * espaces réduits.
@@ -65,9 +74,9 @@ export function normalizeLabel(label: string): string {
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toUpperCase()
-    .replace(/\b\d{2}[\/.-]\d{2}(?:[\/.-]\d{2,4})?\b/g, ' ') // dates incluses (02/09, 04/08/26)
-    .replace(/\b(?:CARTE|CB|CARD)\s*[X*]+\d{2,}\b/g, ' ') // « CARTE X2009 »
-    .replace(/\bX\d{4}\b/g, ' ')
+    .replace(DATE_DANS_LIBELLE, ' ')
+    .replace(CARTE_DANS_LIBELLE, ' ')
+    .replace(NUMERO_CARTE_SEUL, ' ')
     .replace(/\b\d{6,}[A-Z]?\b/g, ' ') // numéros de référence
     .replace(/[^A-Z0-9 ]+/g, ' ')
     .replace(/\s+/g, ' ')
