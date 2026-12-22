@@ -131,14 +131,14 @@ describe('[niveau 2] #515 · point 13. les préalables des tests de défaut, ver
 });
 
 describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec', () => {
-  it.fails('[niveau 2] T1 · attendu en échec · #531 — lu depuis ses octets, sans encodage choisi, l’export de l’agrégateur rend les mêmes opérations que le fichier du même mois', () => {
+  it('[niveau 2] T1 — lu depuis ses octets, sans encodage choisi, l’export de l’agrégateur rend les mêmes opérations que le fichier du même mois', () => {
     const rows = parseCsv(decodeBytes(banc.agregateur.octets));
     const lu = parseRows(rows, { ...newProfileFromRows('agregateur', 'Agrégateur', rows), accountId: 'acc-principal' });
     const banque = banc.attendus.filter((o) => o.date.startsWith(MOIS_AGREGATEUR)).map((o) => [o.date, o.amount]);
     expect(lu.rows.map((r) => [r.date, r.amount])).toEqual(banque);
   });
 
-  it.fails('[niveau 2] T2 · attendu en échec · #531 — les colonnes devinées de l’export de l’agrégateur proposent « Notes » en libellé complet', () => {
+  it('[niveau 2] T2 — les colonnes devinées de l’export de l’agrégateur proposent « Notes » en libellé complet', () => {
     const rows = parseCsv(new TextDecoder('utf-16le').decode(banc.agregateur.octets));
     expect(newProfileFromRows('agregateur', 'Agrégateur', rows).columns.fullLabel).toBe('Notes');
   });
