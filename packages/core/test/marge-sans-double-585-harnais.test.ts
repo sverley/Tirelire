@@ -1,6 +1,11 @@
 /**
- * Tests du codeur de #585 : ce qu'un flux ventile sur une tirelire ne compte qu'une fois. Chaque titre
- * dit le point du « Fait quand » qu'il vérifie. Montants et noms inventés (D84, D89).
+ * Harnais d'audit de #585 — ce qu'un flux ventile sur une tirelire ne compte qu'une fois. Composé des
+ * tests du codeur, complétés (« ajouté par l'auditeur »). Chaque titre dit le point du « Fait quand »
+ * qu'il tranche. Montants et noms inventés (D84, D89).
+ *
+ * Niveaux (D83), par le besoin couvert :
+ * - 1 · une promesse tombe : la ligne de commande rend les mêmes montants (I12, point 8) ;
+ * - 2 · un cas est faux : la règle de D96 sur le plan, le résumé et les soldes (points 1 à 5, 7, 9, 10).
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +23,9 @@ import {
   ecrireBudgetJson,
   emptyLedger,
   euros,
+  exampleLedger,
+  periodsAround,
+  periodReadingDate,
   planDuResume,
   type Ledger,
   type Need,
@@ -49,7 +57,7 @@ const MOIS = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart
 const annee = (l: Ledger) => MOIS.map((m) => computePlan(l, m, '2026-01-01'));
 const codes = (p: ReturnType<typeof computePlan>) => p.warnings.map((w) => w.code);
 
-describe('[niveau 4] #585 · 1. un revenu mis en réserve ne compte qu’une fois', () => {
+describe('[niveau 2] #585 · 1. un revenu mis en réserve ne compte qu’une fois', () => {
   for (const [titre, action, categories] of [
     ['action sur la tirelire', { tirelireId: 'prime' }, []],
     ['action sur une catégorie dont la tirelire est celle par défaut', { categoryId: 'cat' }, [{ id: 'cat', name: 'Primes', nature: 'income' as const, tirelireId: 'prime' }]],
@@ -69,7 +77,7 @@ describe('[niveau 4] #585 · 1. un revenu mis en réserve ne compte qu’une foi
   }
 });
 
-describe('[niveau 4] #585 · 2. une charge payée par une tirelire', () => {
+describe('[niveau 2] #585 · 2. une charge payée par une tirelire', () => {
   it('charges fixes à zéro, marge de 2 200 €', () => {
     const l = projet([SALAIRE, flux('c', 'Crédit', 'fixedCharge', -800, '2026-01-05', { action: { tirelireId: 'credit' } })], [tirelire('credit', 'Crédit')], [credit]);
     for (const p of annee(l)) {
@@ -80,7 +88,7 @@ describe('[niveau 4] #585 · 2. une charge payée par une tirelire', () => {
   });
 });
 
-describe('[niveau 4] #585 · 3. ventilation en partie, occurrence par occurrence', () => {
+describe('[niveau 2] #585 · 3. ventilation en partie, occurrence par occurrence', () => {
   it('prime ventilée à 1 500 €', () => {
     const l = projet([SALAIRE, prime({ action: { allocation: [{ tirelireId: 'prime', share: { kind: 'fixed', amount: euros(1500) } }] } })], [tirelire('prime', 'Prime')], [versement(1500)]);
     const plans = annee(l);
@@ -108,7 +116,7 @@ describe('[niveau 4] #585 · 3. ventilation en partie, occurrence par occurrence
   });
 });
 
-describe('[niveau 4] #585 · 4 et 5. sans versement ; un revenu en réserve reste prévu', () => {
+describe('[niveau 2] #585 · 4 et 5. sans versement ; un revenu en réserve reste prévu', () => {
   const projetEnObjectif = () =>
     projet([SALAIRE, prime({ action: { tirelireId: 'projet' } })], [tirelire('projet', 'Projet')], [{ id: 'o', tirelireId: 'projet', kind: 'goal', monthlyAmount: euros(100), priority: 1 }]);
   it('la prime n’entre dans les revenus d’aucun mois ; marge de 2 900 € chaque mois', () => {
@@ -130,7 +138,7 @@ describe('[niveau 4] #585 · 4 et 5. sans versement ; un revenu en réserve rest
   });
 });
 
-describe('[niveau 4] #585 · 7. le résumé de l’assistant', () => {
+describe('[niveau 2] #585 · 7. le résumé de l’assistant', () => {
   it('les totaux en réserve, en positif, seulement quand il y en a', () => {
     const l = projet([SALAIRE, prime(), flux('c', 'Crédit', 'fixedCharge', -800, '2026-06-05', { action: { tirelireId: 'credit' } })], [tirelire('prime', 'Prime'), tirelire('credit', 'Crédit')]);
     const r = planDuResume(l, '2026-06-01');
@@ -142,7 +150,7 @@ describe('[niveau 4] #585 · 7. le résumé de l’assistant', () => {
   });
 });
 
-describe('[niveau 4] #585 · 9 et 10. les soldes et le reste ne changent pas', () => {
+describe('[niveau 2] #585 · 9 et 10. les soldes et le reste ne changent pas', () => {
   it('la prime arrive en entier sur le compte et dans sa tirelire ; les dotations ne changent pas', () => {
     const l = projet([SALAIRE, prime()], [tirelire('prime', 'Prime')], [versement(2400)]);
     const f = computeForecast(l, computePlan(l, '2026-06-01', '2026-01-01').period, '2026-01-01');
@@ -156,7 +164,37 @@ describe('[niveau 4] #585 · 9 et 10. les soldes et le reste ne changent pas', (
   });
 });
 
-describe('[niveau 4] #585 · 8. la ligne de commande rend les mêmes montants', () => {
+describe('[niveau 2] #585 · 9 et 10, ajouté par l’auditeur', () => {
+  it('9 · une charge qu’une tirelire ne peut pas payer s’annonce par son solde prévu négatif', () => {
+    const l = projet([flux('c', 'Crédit', 'fixedCharge', -800, '2026-01-05', { action: { tirelireId: 'credit' } })], [tirelire('credit', 'Crédit')]);
+    const f = computeForecast(l, computePlan(l, '2026-02-01', '2026-01-01').period, '2026-01-01');
+    expect(f.tirelires[0]!.end).toBe(euros(-1600));
+  });
+  it('un flux dont le compte est retiré n’a pas d’opération prévue : il est entièrement direct', () => {
+    const l = projet([SALAIRE, prime({ accountId: 'ancien' })], [tirelire('prime', 'Prime')]);
+    l.accounts.push({ id: 'ancien', name: 'Ancien compte', kind: 'savings', openingBalance: 0, openingDate: '2026-01-01', deletedAt: '2026-01-01T00:00:00.000Z' });
+    const ligne = computePlan(l, '2026-06-01', '2026-01-01').incomes.find((f) => f.flowId === 'prime')!;
+    expect(ligne.amount).toBe(euros(2400));
+    expect(ligne).not.toHaveProperty('reserve');
+  });
+  it('10 · l’exemple embarqué : aucune part en réserve, chaque ligne vaut son flux, les totaux leurs lignes', () => {
+    const l = exampleLedger();
+    let lignes = 0;
+    for (const periode of periodsAround(l, '2026-09-06', 0, 12)) {
+      const plan = computePlan(l, periodReadingDate(periode, '2026-09-06'), '2026-09-06');
+      for (const x of [...plan.incomes, ...plan.fixedCharges]) {
+        lignes++;
+        expect(x).not.toHaveProperty('reserve');
+        expect(x.amount).toBe(l.plannedFlows.find((f) => f.id === x.flowId)!.amount * x.dates.length);
+      }
+      expect(plan.totals.incomes).toBe(plan.incomes.reduce((s, x) => s + x.amount, 0));
+      expect(plan.totals.fixedCharges + 0).toBe(-plan.fixedCharges.reduce((s, x) => s + x.amount, 0) + 0);
+    }
+    expect(lignes).toBeGreaterThan(0);
+  });
+});
+
+describe('[niveau 1] #585 · 8. la ligne de commande rend les mêmes montants', () => {
   it('plan et appliquer-budget', async () => {
     const l = projet([SALAIRE, prime(), flux('c', 'Crédit', 'fixedCharge', -800, '2026-01-05', { action: { tirelireId: 'credit' } })], [tirelire('prime', 'Prime'), tirelire('credit', 'Crédit')], [versement(2400), credit]);
     const s = await LedgerStore.create({ sqlJs: SQL });
