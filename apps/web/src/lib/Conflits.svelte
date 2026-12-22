@@ -8,6 +8,7 @@
   import { conflictDifferences, conflictName, type Conflict, type SqlValue } from '@tirelire/core';
   import { app } from './state.svelte';
   import { money } from './format';
+  import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 
   const TABLES: Record<string, string> = {
     accounts: 'Compte',
@@ -27,6 +28,7 @@
     label: 'Libellé',
     amount: 'Montant',
     opening_balance: 'Solde d’ouverture',
+    opening_balances: 'Solde initial',
     opening_date: 'Date d’ouverture',
     date: 'Date',
     kind: 'Genre',
@@ -46,8 +48,15 @@
   };
   const MONTANTS = new Set(['amount', 'opening_balance', 'monthly_amount', 'settlement_threshold']);
 
+  const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name;
+
   function valeur(col: string, v: SqlValue | undefined): string {
     if (v === null || v === undefined || v === '') return '(vide)';
+    // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant en euros avec le nom de son compte.
+    if (col === 'opening_balances') {
+      const parts = commeSoldeInitial(v);
+      if (parts) return soldeInitialLisible(parts, nomDuCompte);
+    }
     if (MONTANTS.has(col) && typeof v === 'number') return money(v);
     return String(v);
   }

@@ -76,6 +76,24 @@ export function seriesFitsBetween(g: SeriesGap, first: ISODate, last: ISODate): 
   return addDays(rhythmDate(first, g, gapMinimum(g) - 1), -gapTolerance(g)) <= last;
 }
 
+/**
+ * #532 : une série d'écart `gap` est-elle arrêtée, lue à `last`, la dernière opération importée vivante
+ * de son compte ? Ses dates sont celles que fixe sa plus ancienne opération (D95), au calendrier de D47 :
+ * sa `k`-ième opération réalise la `k`-ième. Elle est arrêtée quand la date qui suit celle que réalise
+ * sa dernière opération, augmentée de sa tolérance, est antérieure à `last` : une occurrence attendue
+ * manque, et l'absence se relève dès la première fois (porteur, 20/12). Arrêtée, la date de fin de son flux, F : la plus tardive de la date de sa dernière
+ * opération et de celle de l'occurrence qu'elle réalise, pour que la dernière reprise tienne (D50, D88) ;
+ * en cours, `undefined`. La date de lecture n'y entre pas : une série se constate (D95). Rien ne s'écrit.
+ */
+export function stoppedSeriesEnd(s: { operations: readonly Operation[]; gap: SeriesGap }, last: ISODate): ISODate | undefined {
+  const n = s.operations.length;
+  const debut = s.operations[0]!.date;
+  if (addDays(rhythmDate(debut, s.gap, n), gapTolerance(s.gap)) >= last) return undefined;
+  const derniere = s.operations[n - 1]!.date;
+  const occurrence = rhythmDate(debut, s.gap, n - 1);
+  return derniere > occurrence ? derniere : occurrence;
+}
+
 /** Les dates d'un rythme qui passe par `anchor`, de `from` à `to` comprises, vers l'arrière comme vers l'avant. */
 function rhythmDates(anchor: ISODate, p: { interval: number; unit: Periodicity['unit'] }, from: ISODate, to: ISODate): ISODate[] {
   if (p.interval < 1 || from > to) return [];

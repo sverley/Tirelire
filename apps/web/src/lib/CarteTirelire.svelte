@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { divideCents, monthsOf, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
+  import { divideCents, monthsOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
   import { money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
@@ -92,7 +92,12 @@
   <div class="ligne-tirelire">
     <input class="nom" value={t.name} aria-label="Nom de la tirelire" onchange={(e) => s.editTirelireName(t, e.currentTarget.value)} />
     <label class="deja small">Déjà de côté
-      <input class="mt" value={centsToInput(t.openingBalance)} inputmode="decimal" onchange={(e) => s.editOpeningBalance(t, e.currentTarget.value)} />
+      {#if s.soldeSurPlusieursComptes(t)}
+        <!-- Sur plusieurs comptes, la somme se lit ici et se modifie par le formulaire de la tirelire (#483, point 4). -->
+        <input class="mt" value={centsToInput(openingTotal(t))} readonly aria-describedby={`plusieurs-${t.id}`} />
+      {:else}
+        <input class="mt" value={centsToInput(openingTotal(t))} inputmode="decimal" onchange={(e) => s.editOpeningBalance(t, e.currentTarget.value)} />
+      {/if}
     </label>
     {#if reliquat}
       <label class="garde small" title="Garder ce qui n'a pas été dépensé">
@@ -101,6 +106,9 @@
     {/if}
     <button class="btn small danger" title="Retirer cette tirelire" onclick={retirerTirelire}>×</button>
   </div>
+  {#if s.soldeSurPlusieursComptes(t)}
+    <p class="muted small" id={`plusieurs-${t.id}`}>Déjà de côté sur plusieurs comptes : il se modifie par le formulaire de la tirelire, dans l’écran Tirelires (« Modifier »).</p>
+  {/if}
   {#if enTete}{@render enTete(t)}{/if}
   {#each groupes as { kind, lignes } (kind)}
     {#if entetes}<EnTeteDesBesoins {kind} />{/if}

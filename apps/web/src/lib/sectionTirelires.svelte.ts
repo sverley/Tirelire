@@ -170,6 +170,8 @@ export class SectionTirelires {
     const c = inputToCents(v);
     if (c !== undefined) this.#c.editOpeningBalance(t, c);
   }
+  /** Le solde initial porte sur plusieurs comptes : la carte le montre sans le laisser modifier (#483). */
+  soldeSurPlusieursComptes = (t: Tirelire) => this.#c.openingOnSeveralAccounts(t);
   editNeedAmount(n: Need, v: string) {
     const c = inputToCents(v);
     if (c !== undefined) this.#c.editNeedAmount(n, c);

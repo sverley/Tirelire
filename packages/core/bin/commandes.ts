@@ -236,6 +236,7 @@ import {
   DEFAULT_VISIBILITY,
   IncomeChargesSection,
   MAIN_ACCOUNT_ID,
+  openingTotal,
   NEED_KINDS,
   OTHER_ACCOUNT_KINDS,
   PLANNED_FLOW_KINDS,
@@ -1567,6 +1568,24 @@ function placementDemande(lu: Lu): TirelirePanel['placement'] | undefined {
   });
 }
 
+/** Le solde initial d'une tirelire, en JSON : `[{"accountId":"…","amount":1000}]`, ou `aucun` (#483). */
+function soldeInitialDemande(lu: Lu): TirelirePanel['openingBalances'] | undefined {
+  const brut = lu.options.get('--solde-initial');
+  if (brut === undefined) return undefined;
+  if (brut === 'aucun') return [];
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
+  }
+  if (!Array.isArray(v)) throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
+  return v.map((p: Record<string, unknown>) => {
+    if (!Number.isInteger(p['amount'])) throw new MalAppelee('--solde-initial : chaque ligne porte « accountId » et « amount », en centimes entiers.');
+    return { accountId: typeof p['accountId'] === 'string' ? p['accountId'] : '', amount: p['amount'] as number };
+  });
+}
+
 /** Un flux rendu tel que l'écran Flux prévus le montre (#544, point 1). */
 function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: Id) {
   const provision = dueDateProvision(ledger, f, today);
@@ -1639,7 +1658,7 @@ async function configurationEssai(dossier: string): Promise<{ date: ISODate; com
     const tirelire = uuidv7();
     const besoin = uuidv7();
     const categorie = uuidv7();
-    store.upsert('tirelires', { id: tirelire, name: 'Tirelire d’essai', placement: [], openingBalance: 0, openingDate: '2026-01-01' });
+    store.upsert('tirelires', { id: tirelire, name: 'Tirelire d’essai', placement: [], openingBalances: [], openingDate: '2026-01-01' });
     store.upsert('needs', { id: besoin, tirelireId: tirelire, kind: 'recurring', amount: 5000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     store.upsert('needs', { id: uuidv7(), tirelireId: tirelire, kind: 'recurring', name: 'Autre besoin d’essai', amount: 1000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     store.upsert('categories', { id: categorie, name: 'Catégorie d’essai', nature: 'expense' });
@@ -2879,10 +2898,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires',
     rend:
-      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalance », « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts », les comptes qu’offre le menu de son placement, les ouverts plus ceux qu’il désigne déjà (D56).',
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, dueDatePaidBy, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
+    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { tirelires } = sectionsLues(ledger, today);
@@ -2895,12 +2914,17 @@ export const COMMANDES: readonly Commande[] = [
         balance: tirelireBalance(t, idx, today),
         placement: t.placement,
         position: tirelireRealPosition(t, idx, today),
-        openingBalance: t.openingBalance,
+        openingBalances: t.openingBalances,
+        openingTotal: openingTotal(t),
         openingDate: t.openingDate,
         rollover: t.rollover ?? { mode: 'unlimited' },
         needs: filtre.needsShown(t).map((n) => besoinRendu(ledger, n, today)),
         // Les comptes qu'offre le menu de son placement : les ouverts, plus ceux qu'il désigne déjà (D56).
-        menus: { placementAccounts: openAccounts(alive(ledger.accounts), today, ...t.placement.map((p) => p.accountId)).map((a) => ({ accountId: a.id })) },
+        menus: {
+          placementAccounts: openAccounts(alive(ledger.accounts), today, ...t.placement.map((p) => p.accountId)).map((a) => ({ accountId: a.id })),
+          // Ceux qu'offre le menu de son solde initial, au panneau : les ouverts, plus ceux qu'il désigne déjà (D56, #483).
+          openingAccounts: openAccounts(alive(ledger.accounts), today, ...t.openingBalances.map((p) => p.accountId)).map((a) => ({ accountId: a.id })),
+        },
       });
       const genres: TirelireGenre[] = ['everyday', 'periodic', 'savings'];
       return {
@@ -3256,7 +3280,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'corriger-tirelire',
-    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif) et son report (garder ce qui n’a pas été dépensé).',
+    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, TirelireSection, writeEcriture],
@@ -3407,13 +3431,13 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-tirelire',
     rend:
-      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56).',
+      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
       { forme: '--tirelire <id|nom>', dit: 'la tirelire' },
       { forme: '--placement <json>|aucun', dit: 'le placement voulu : un tableau JSON, chaque ligne avec « accountId » et « kind » (fixed et « amount » en centimes, percent et « pct », ou variable : le reste)' },
-      { forme: '--solde-initial <centimes>', dit: 'le solde initial' },
+      { forme: '--solde-initial <json>|aucun', dit: 'le solde initial, par compte (D19, #483) : un tableau JSON, chaque ligne avec « accountId » et « amount » en centimes' },
       { forme: '--solde-le AAAA-MM-JJ', dit: 'sa date' },
       { forme: '--report none|unlimited|capped', dit: 'le report de ce qui n’a pas été dépensé' },
       { forme: '--report-mois <n>', dit: 'pour un report plafonné, en mois' },
@@ -3424,10 +3448,11 @@ export const COMMANDES: readonly Commande[] = [
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--report', 'none'] },
     lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois'], ({ cible, lu, today }) => {
       const t = uneTirelire(cible.ledger, lu);
-      const form = tirelirePanelFields(t);
+      const form = tirelirePanelFields(t, alive(cible.ledger.accounts).find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID);
       const placement = placementDemande(lu);
       if (placement) form.placement = placement;
-      if (lu.options.has('--solde-initial')) form.openingBalance = montantLu(lu, '--solde-initial');
+      const solde = soldeInitialDemande(lu);
+      if (solde) form.openingBalances = solde;
       const le = dateLue(lu, '--solde-le');
       if (le) form.openingDate = le;
       const report = parmi(lu, '--report', ['none', 'unlimited', 'capped'] as const);
