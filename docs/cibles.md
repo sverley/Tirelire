@@ -125,3 +125,7 @@ partout (il sert I8).
 | U6 · Couple aux revenus inégaux | à venir | à venir | sans objet |
 | U7 · Colocation | à venir | à venir | sans objet |
 | U8 · Vacances entre amis | à venir | à venir | sans objet |
+| U10 · Un LLM aide dans l'application | à venir | à venir | sans objet |
+
+U9 n'a pas de ligne : il s'exerce par la ligne de commande du cœur, un outil et non une cible
+(#464), qui avance avec chaque version, sans version à elle (porteur, 22/12, #609).
