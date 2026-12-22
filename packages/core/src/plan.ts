@@ -765,8 +765,13 @@ export function standingOrderFlows(flows: PlannedFlow[], principalId: Id, accoun
     .sort((x, y) => x.id.localeCompare(y.id));
 }
 
-/** L'équivalent mensuel d'un montant d'un flux (D47) : divisé par l'équivalent en mois de son rythme, au centime, en positif. */
+/**
+ * L'équivalent mensuel d'un montant d'un flux (D47) : divisé par l'équivalent en mois de son rythme, au
+ * centime, en positif ; pour un rythme de `n` mois sur douze, le montant × n ÷ 12 (#513).
+ */
 export function monthlyEquivalent(amount: Cents, f: PlannedFlow): Cents {
+  const { months } = f.periodicity;
+  if (months) return Math.round((Math.abs(amount) * months.length) / 12);
   return Math.round(Math.abs(amount) / monthsOf(f.periodicity));
 }
 

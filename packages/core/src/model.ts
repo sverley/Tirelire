@@ -25,12 +25,19 @@ export interface Periodicity {
   interval: number;
   unit: PeriodUnit;
   anchorDate: ISODate;
+  /**
+   * Les mois (1 à 12) qui portent une occurrence, en ordre croissant (#513) : seulement sur le rythme d'un
+   * flux prévu, mensuel d'intervalle 1. De 1 à 11 mois ; absente, tous les mois. Elle ne fait que
+   * retirer des dates au calendrier de l'ancrage, qui n'est une occurrence que si son mois y est.
+   */
+  months?: number[];
 }
 
 /**
  * Équivalent en mois d'un rythme, pour les calculs de croisière. Approché pour les jours et les
  * semaines — un mois ne fait pas un nombre entier de semaines — ce qui suffit à répartir une
- * dotation, jamais à dater une occurrence (`nextOccurrence` fait, lui, du calendrier exact).
+ * dotation, jamais à dater une occurrence (`nextOccurrence` fait, lui, du calendrier exact). Un rythme
+ * mensuel qui ne porte que `n` mois compte `n` occurrences par an, soit 12 ÷ n mois entre deux (#513).
  */
 export function monthsOf(p: Periodicity): number {
   const { interval, unit } = p;
@@ -38,7 +45,7 @@ export function monthsOf(p: Periodicity): number {
   if (unit === 'day') return interval / JOURS_PAR_MOIS;
   if (unit === 'week') return (interval * 7) / JOURS_PAR_MOIS;
   if (unit === 'year') return interval * 12;
-  return interval;
+  return p.months ? 12 / p.months.length : interval;
 }
 
 // ---------------------------------------------------------------------------

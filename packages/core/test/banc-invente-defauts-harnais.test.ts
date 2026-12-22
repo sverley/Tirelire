@@ -55,12 +55,6 @@ const ditesNonRecues = new Set(suivi.flatMap((m) => m.manques.filter((x) => x.ex
 const estSalaire = (id: Id) => id === 'flow-salaire' || id === 'flow-salaire-apres';
 const moisDeLOccurrence = (d: ISODate) => parseDate(d).m;
 
-/** Les cas du tableau C que le but 2 ne tient pas aujourd'hui : T8 (la cantine en juillet et en août) ; T4 et T6 le sont depuis #512. */
-function casDuTableauC(flowId: Id, date: ISODate): boolean {
-  if (flowId === 'flow-cantine' && [7, 8].includes(moisDeLOccurrence(date))) return true;
-  return false;
-}
-
 /** L'historique entier, importé sans budget (U4) : le compte principal par défaut, et les opérations. */
 function sansBudget(): { ledger: Ledger; derniere: ISODate } {
   let ledger: Ledger = { ...emptyLedger(), accounts: [defaultMainAccount()] };
@@ -83,19 +77,18 @@ describe('[niveau 2] #515 · point 10. les buts 1 et 2 sur le banc', () => {
     expect(() => computePlan(projet, FIN)).not.toThrow();
   });
 
-  it('[niveau 2] but 2 : importées mois après mois, les opérations prévues au plan sont rapprochées de leur flux, d’office ou sur confirmation (hors cas du tableau C)', () => {
+  it('[niveau 2] but 2 : importées mois après mois, les opérations prévues au plan sont rapprochées de leur flux, d’office ou sur confirmation', () => {
     const ecarts: string[] = [];
     for (const [a, id] of opDe) {
       const op = opsFinales.get(id)!;
-      if (a.fluxAttendu && op.plannedFlowId !== a.fluxAttendu && !casDuTableauC(a.fluxAttendu, op.plannedDate ?? a.date)) ecarts.push(`${a.date} ${a.label} → ${op.plannedFlowId ?? 'rien'}`);
+      if (a.fluxAttendu && op.plannedFlowId !== a.fluxAttendu) ecarts.push(`${a.date} ${a.label} → ${op.plannedFlowId ?? 'rien'}`);
       if (!a.fluxAttendu && op.plannedFlowId) ecarts.push(`${a.date} ${a.label} : repris à tort par ${op.plannedFlowId}`);
     }
     expect(ecarts).toEqual([]);
   });
 
-  it('[niveau 2] but 2 : les propositions confirmées, aucun manque n’est signalé à tort (hors cas du tableau C)', () => {
+  it('[niveau 2] but 2 : les propositions confirmées, aucun manque n’est signalé à tort', () => {
     const dits = missingFlows(final, DEBUT, FIN)
-      .filter((x) => !casDuTableauC(x.flowId, x.expectedDate))
       .map((x) => `${x.flowId} ${x.expectedDate}`);
     expect(dits).toEqual([]);
   });
@@ -190,7 +183,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     expect({ complementExceptionnel: t?.exceptional, nonCouvertParLeSolde: Math.max(0, -(t?.surplus ?? 0)) }).toEqual({ complementExceptionnel: 0, nonCouvertParLeSolde: 0 });
   });
 
-  it.fails('[niveau 2] T8 · attendu en échec · #513 — la cantine, prélevée de septembre à juin, n’est dite « attendue, non reçue » ni en juillet ni en août', () => {
+  it('[niveau 2] T8 · #513 — la cantine, prélevée de septembre à juin, n’est dite « attendue, non reçue » ni en juillet ni en août', () => {
     expect([...ditesNonRecues].filter((k) => k.startsWith('flow-cantine|'))).toEqual([]);
   });
 
@@ -204,8 +197,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     for (const [id, a] of attenduDe) if (a.fluxAttendu) parFlux.set(a.fluxAttendu, [...(parFlux.get(a.fluxAttendu) ?? []), id]);
     const ecarts: string[] = [];
     for (const [flowId, ids] of parFlux) {
-      // La cantine saute juillet et août : son rythme est celui de #513 (T8), non de #511.
-      if (ids.length < 6 || flowId === 'flow-cantine') continue;
+      if (ids.length < 6) continue;
       const meilleure = Math.max(0, ...series.map((s) => s.operations.filter((o) => ids.includes(o.id)).length));
       if (meilleure < 0.8 * ids.length) ecarts.push(`${flowId} : ${meilleure} opérations sur ${ids.length} dans une même série`);
     }

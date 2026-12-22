@@ -50,16 +50,16 @@ async function projetExemple(): Promise<LedgerStore> {
 }
 const vivantes = <T extends { deletedAt?: string }>(l: T[]) => l.filter((x) => !x.deletedAt);
 
-describe('[niveau 2] #378 · 1 — la version 2, devenue 3 (#393), puis 4 (#205), puis 5 (#409), puis 6 (#483), puis 7 (#535)', () => {
-  it('la version 7 se lit ; les versions 1 à 6 sont refusées en le disant', () => {
-    expect(BUDGET_JSON_VERSION).toBe(7);
+describe('[niveau 2] #378 · 1 — la version 2, devenue 3 (#393), puis 4 (#205), puis 5 (#409), puis 6 (#483), puis 7 (#535), puis 8 (#513)', () => {
+  it('la version 8 se lit ; les versions 1 à 7 sont refusées en le disant', () => {
+    expect(BUDGET_JSON_VERSION).toBe(8);
     expect(lireBudgetJson(v2({})).ok).toBe(true);
     const deux = lireBudgetJson({ ...exemple(), version: 2 });
     expect(deux.ok).toBe(false);
-    if (!deux.ok) expect(deux.message).toMatch(/version vaut 2.*version 7/);
+    if (!deux.ok) expect(deux.message).toMatch(/version vaut 2.*version 8/);
     const lu = lireBudgetJson({ ...exemple(), version: 1 });
     expect(lu.ok).toBe(false);
-    if (!lu.ok) expect(lu.message).toMatch(/version vaut 1.*version 7/);
+    if (!lu.ok) expect(lu.message).toMatch(/version vaut 1.*version 8/);
   });
 });
 

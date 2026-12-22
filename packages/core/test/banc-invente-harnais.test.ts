@@ -302,9 +302,9 @@ describe('[niveau 2] #515 · point 8. les difficultés du réel sont dans l’hi
     expect(A.filter((o) => o.mouvementInterne && o.compte === 'Livret A' && o.amount < 0).length).toBe(52);
   });
 
-  it('[niveau 2] T8 : une charge prélevée dix mois sur douze, la cantine, de septembre à juin, que le budget écrit en flux mensuel', () => {
+  it('[niveau 2] T8 : une charge prélevée dix mois sur douze, la cantine, de septembre à juin, que le budget écrit avec ses mois (#513)', () => {
     const f = flux.get('flow-cantine')!;
-    expect(f.periodicity).toMatchObject({ interval: 1, unit: 'month' });
+    expect(f.periodicity).toMatchObject({ interval: 1, unit: 'month', months: [1, 2, 3, 4, 5, 6, 9, 10, 11, 12] });
     const ops = de('flow-cantine');
     const mois = ops.map((o) => parseDate(o.date).m);
     expect(mois.filter((m) => m === 7 || m === 8)).toEqual([]);

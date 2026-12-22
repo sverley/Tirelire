@@ -33,13 +33,14 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **10** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `10`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **11** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `11`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 10, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 11, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
-initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; un fichier de
-la version 9 est refusé comme toute autre version.
+initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
+porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; un fichier de la version 10 est
+refusé comme toute autre version.
 
 ## Les conventions
 
@@ -181,7 +182,7 @@ permanent (D57, D60). Une contrainte de la table, `planned_flows.action` : l'ét
 | `amount` | INTEGER | oui | non | saisie | entier | — | Montant signé, en centimes : positif = crédit sur `account_id`, négatif = débit. Sur un ordre permanent, ce qu'il exécute chez la banque. |
 | `account_id` | TEXT | oui | non | saisie | texte | `accounts` | Le compte du flux. |
 | `counterpart_account_id` | TEXT | non | oui | saisie | texte | `accounts` | `transfer` : le compte de contrepartie. |
-| `periodicity` | TEXT | oui | non | saisie | JSON, forme « rythme » | — | Le rythme des occurrences (D47). |
+| `periodicity` | TEXT | oui | non | saisie | JSON, forme « rythme d'un flux » | — | Le rythme des occurrences (D47). |
 | `date_window_days` | INTEGER | oui | non | saisie | entier | — | Fenêtre de ses occurrences, en jours autour de la date attendue (D12). |
 | `amount_tolerance` | TEXT | non | oui | saisie | JSON, forme « tolérance » | — | Tolérance sur le montant de l'opération qui réalise une occurrence. |
 | `label_pattern` | TEXT | non | oui | saisie | texte | — | Motif de libellé, une expression régulière insensible à la casse ; sans lui, aucun libellé n'est reconnu. |
@@ -368,7 +369,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `10` | La version du format que ce document décrit, écrite comme le texte `10`. |
+| `format_version` | `11` | La version du format que ce document décrit, écrite comme le texte `11`. |
 
 ## Les formes JSON
 
@@ -463,8 +464,8 @@ Ce que devient l'excédent d'une tirelire en fin de période. Colonne : `tirelir
 
 ### Forme « rythme »
 
-Un rythme (D47) : tous les `interval` `unit`, à partir de la date d'ancrage. Colonnes :
-`needs.periodicity` et `planned_flows.periodicity`.
+Un rythme (D47) : tous les `interval` `unit`, à partir de la date d'ancrage. Colonne :
+`needs.periodicity`.
 
 | Champ | Obligatoire | Forme | Désigne | Seulement si |
 | --- | --- | --- | --- | --- |
@@ -474,6 +475,29 @@ Un rythme (D47) : tous les `interval` `unit`, à partir de la date d'ancrage. Co
 
 ```json
 { "interval": 1, "unit": "month", "anchorDate": "2026-10-05" }
+```
+
+### Forme « rythme d'un flux »
+
+Le rythme d'un flux prévu (D47) : comme la forme « rythme », et, pour un flux mensuel qui ne tombe pas
+tous les mois, les mois qui portent une occurrence. Colonne : `planned_flows.periodicity`.
+
+| Champ | Obligatoire | Forme | Désigne | Seulement si |
+| --- | --- | --- | --- | --- |
+| `interval` | oui | nombre entier d'au moins 1 : le nombre d'unités entre deux occurrences | — | — |
+| `unit` | oui | `day`, `week`, `month` ou `year` | — | — |
+| `anchorDate` | oui | date `AAAA-MM-JJ` de référence du rythme, qui fixe ses dates ; une occurrence, sauf si `months` ne porte pas son mois | — | — |
+| `months` | non | liste de 1 à 11 mois, des entiers de 1 à 12, distincts, en ordre croissant : les mois qui portent une occurrence ; absente, tous les mois | — | un rythme mensuel d'intervalle 1 |
+
+Tous les mois s'écrivent sans `months` : une liste vide ou de douze mois est refusée, comme une liste sur
+un rythme d'une autre unité ou d'un autre intervalle.
+
+```json
+{ "interval": 1, "unit": "month", "anchorDate": "2026-10-05" }
+```
+
+```json
+{ "interval": 1, "unit": "month", "anchorDate": "2026-10-05", "months": [1, 2, 3, 4, 5, 6, 7, 10, 11, 12] }
 ```
 
 ### Forme « tolérance »
@@ -698,7 +722,7 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '10');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '11');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

@@ -32,18 +32,22 @@ export interface Champ {
   requis?: boolean;
 }
 
+/** Ce qui ne va pas dans une valeur, nommée `nom`, dont chaque champ ou élément a déjà sa forme ; `undefined` si tout va. */
+type Regle = (nom: string, v: unknown) => string | undefined;
+
 /**
  * La forme d'une valeur JSON :
- * - `objet` : des champs nommés, aucun autre ;
+ * - `objet` : des champs nommés, aucun autre ; `regle`, ce qui lie ses champs entre eux (#513) ;
  * - `liste` : des éléments de même forme ; `parts`, des éléments à part (`share`), une seule variable (D27, D38) ;
- *   `unique`, le champ qu'aucun élément ne partage avec un autre (un compte, #483) ;
+ *   `unique`, le champ qu'aucun élément ne partage avec un autre (un compte, #483) ; `regle`, ce que la
+ *   liste entière doit être (#513) ;
  * - `table` : des clés libres, des valeurs de même forme ;
  * - `choix` : selon la valeur d'une clé (`kind`, `mode`), une forme parmi plusieurs ;
  * - `valeur` : une valeur simple.
  */
 export type Description =
-  | { genre: 'objet'; champs: Record<string, Champ> }
-  | { genre: 'liste'; de: Description; parts?: boolean; unique?: string }
+  | { genre: 'objet'; champs: Record<string, Champ>; regle?: Regle }
+  | { genre: 'liste'; de: Description; parts?: boolean; unique?: string; regle?: Regle }
   | { genre: 'table'; de: Description }
   | { genre: 'choix'; cle: string; cas: Record<string, Record<string, Champ>> }
   | Feuille;
@@ -114,13 +118,35 @@ export const REPORT: Description = {
   cas: { none: {}, unlimited: {}, capped: { months: requis(valeur((x) => estEntier(x) && (x as number) >= 0, 'un nombre entier de mois')) } },
 };
 
-/** Un rythme (D47). */
-export const RYTHME: Description = {
+const CHAMPS_RYTHME: Record<string, Champ> = {
+  interval: requis(valeur((x) => estEntier(x) && (x as number) >= 1, 'un nombre entier d’au moins 1')),
+  unit: requis(parmi(PERIOD_UNITS, 'une unité')),
+  anchorDate: requis(date),
+};
+
+/** Le rythme d'un besoin (D47). */
+export const RYTHME: Description = { genre: 'objet', champs: CHAMPS_RYTHME };
+
+/** Les mois d'un rythme mensuel (#513) : de 1 à 11, distincts, en ordre croissant ; tous les mois s'écrivent sans liste. */
+const MOIS_DU_RYTHME: Description = {
+  genre: 'liste',
+  de: valeur((x) => estEntier(x) && (x as number) >= 1 && (x as number) <= 12, 'un mois, un entier de 1 à 12'),
+  regle: (nom, v) => {
+    const mois = v as number[];
+    if (mois.length === 0) return `${nom} est vide : un rythme porte au moins un mois.`;
+    if (mois.some((m, i) => i > 0 && m <= mois[i - 1]!)) return `${nom} vaut ${vu(mois)} : les mois sont distincts et en ordre croissant.`;
+    if (mois.length === 12) return `${nom} porte les douze mois : tous les mois s’écrivent sans liste.`;
+    return undefined;
+  },
+};
+
+/** Le rythme d'un flux prévu (D47) : mensuel d'intervalle 1, il peut ne porter que certains mois (#513). */
+export const RYTHME_DE_FLUX: Description = {
   genre: 'objet',
-  champs: {
-    interval: requis(valeur((x) => estEntier(x) && (x as number) >= 1, 'un nombre entier d’au moins 1')),
-    unit: requis(parmi(PERIOD_UNITS, 'une unité')),
-    anchorDate: requis(date),
+  champs: { ...CHAMPS_RYTHME, months: facultatif(MOIS_DU_RYTHME) },
+  regle: (nom, v) => {
+    const { months, unit, interval } = v as Record<string, unknown>;
+    return months !== undefined && (unit !== 'month' || interval !== 1) ? `${nom}.months ne se dit que d’un rythme mensuel d’intervalle 1 (ici tous les ${vu(interval)} « ${vu(unit)} »).` : undefined;
   },
 };
 
@@ -176,7 +202,7 @@ export function problemeDeForme(nom: string, v: unknown, d: Description): string
     case 'valeur':
       return d.test(v) ? undefined : `${nom} vaut ${vu(v)}, qui n’est pas ${d.attendu}.`;
     case 'objet':
-      return champs(nom, v, d.champs, 'un objet');
+      return champs(nom, v, d.champs, 'un objet') ?? d.regle?.(nom, v);
     case 'choix': {
       if (!estObjet(v) || typeof v[d.cle] !== 'string' || !Object.hasOwn(d.cas, v[d.cle] as string))
         return `${nom} vaut ${vu(v)} : ${d.cle} doit valoir ${Object.keys(d.cas)
@@ -210,7 +236,7 @@ export function problemeDeForme(nom: string, v: unknown, d: Description): string
           vus.add(k);
         }
       }
-      return undefined;
+      return d.regle?.(nom, v);
     }
   }
 }
