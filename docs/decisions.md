@@ -913,6 +913,17 @@ comparer et à classer, jamais à lisser : le plan d'une période compte les occ
 (D96), et lisser une charge sur l'année reste le rôle d'une tirelire et de son besoin (D29). Changer
 l'intervalle ou l'unité du rythme retire la liste ; toute autre modification du flux la garde.
 
+Amendé le 22 décembre 2026 (#550) : ces mois se choisissent à l'écran Flux prévus — dans le formulaire
+d'ajout, dans le panneau « Modifier » et dans celui d'une échéance ou d'un virement — et dans le panneau
+d'un flux proposé, là où il laisse changer le rythme ; ni sur la ligne, ni dans l'assistant, qui les
+montrent et les gardent. Le champ n'est là que pour un rythme « tous les 1 mois », replié, tous les mois
+cochés par défaut (I4) : douze mois ne tiennent pas sur la ligne d'un téléphone (C9), et peu de flux en
+ont besoin. Douze mois cochés s'écrivent sans liste ; aucun est refusé. Dans le panneau d'un flux proposé,
+une opération est du mois de la date la plus proche du même rythme, lu sans liste ; si ce mois est décoché,
+elle n'a pas d'occurrence à reprendre, et ne reprend jamais celle d'un autre mois (D88). Désignée, elle
+reste montrée en le disant, et l'enregistrement est refusé tant qu'elle est cochée ; non désignée, elle
+n'est pas proposée. Modifier les mois d'un flux ne réécrit aucune opération déjà reprise (D24).
+
 ### D48 · Une tirelire peut verser au budget au lieu de le consommer
 
 Certains revenus tombent par à-coups sur trois ou quatre mois puis cessent — une saison touristique,

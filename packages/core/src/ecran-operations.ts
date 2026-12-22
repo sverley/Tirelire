@@ -12,7 +12,7 @@ import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlert
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
 import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
-import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
+import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
 import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, undoResumption, unpairTransfer, type Patch } from './matching.js';
 import { transferDoubts } from './retours-virement.js';
@@ -37,7 +37,7 @@ import {
   type SubOperation,
   type Tirelire,
 } from './model.js';
-import { budgetPeriodContaining, withRhythm } from './periods.js';
+import { budgetPeriodContaining, checkedMonths, withCheckedMonths } from './periods.js';
 import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
 import type { LedgerStore } from './store.js';
 import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
@@ -512,7 +512,8 @@ export const FLOW_PREVIEW_ID = 'apercu-flux';
  * Les corrections du panneau du flux, lues de la saisie (#457, point 6). `amount` et `windowDays`
  * absents : la valeur manque ou ne se lit pas ; `tolerance` : `'kept'`, celle que le cœur propose,
  * `'none'`, aucune, ou un pourcentage (`pct` absent : il ne se lit pas) ; `rhythm` nul : aucun ;
- * `parts` : présentes si une part a été touchée.
+ * `months` : les mois cochés, lus d'un rythme « tous les 1 mois » seulement (#550) ; absents, ceux que le
+ * cœur propose ; `parts` : présentes si une part a été touchée.
  */
 export interface FlowPanelFields {
   name: string;
@@ -522,6 +523,7 @@ export interface FlowPanelFields {
   labelPattern: string;
   windowDays?: number;
   rhythm: { interval: number; unit: PeriodUnit | '' } | null;
+  months?: number[];
   parts?: OrderPartInput[];
 }
 
@@ -535,6 +537,7 @@ export function flowPanelDefaults(flow: ProposedFlow): FlowPanelFields {
     labelPattern: flow.labelPattern ?? '',
     windowDays: flow.dateWindowDays,
     rhythm: 'unit' in flow.periodicity ? { interval: flow.periodicity.interval, unit: flow.periodicity.unit } : null,
+    months: checkedMonths(flow.periodicity),
   };
 }
 
@@ -586,7 +589,9 @@ export function readFlowPanel(
   else {
     const k = f.rhythm.interval;
     if (!Number.isInteger(k) || k < 1 || !f.rhythm.unit) return { ok: false, message: 'Indiquez le rythme : tous les combien de jours, de semaines, de mois ou d’années.' };
-    periodicity = withRhythm(b.flow.periodicity, k, f.rhythm.unit);
+    const r = withCheckedMonths(b.flow.periodicity, k, f.rhythm.unit, f.months);
+    if (!r.ok) return r;
+    periodicity = r.periodicity;
   }
   let flow: ProposedFlow = { ...suivi.flow, name: n, amount: (b.flow.amount < 0 ? -1 : 1) * m, labelPattern: mo, dateWindowDays: f.windowDays, periodicity };
   if (amountTolerance) flow.amountTolerance = amountTolerance;
@@ -613,6 +618,8 @@ export interface FlowPanelOccurrences {
   uncheckedBefore: number;
   /** Les opérations cochées qui ont leur propre ventilation, qu'elles gardent. */
   keepOwnAllocation: number;
+  /** Pourquoi l'enregistrement est refusé : une opération cochée d'un mois que le flux ne porte pas (#550, point 5) ; vide sinon. */
+  refusal: string;
 }
 
 /** Les occurrences passées du panneau, cochées `checkedIds` — par défaut, les opérations désignées seules. */
@@ -620,22 +627,27 @@ export function flowPanelOccurrences(ledger: Ledger, flow: ProposedFlow, designa
   const occurrences = historyOccurrences(ledger, flow, designatedIds).reverse();
   const coches = new Set(checkedIds.filter((id) => occurrences.some((o) => o.operation.id === id)));
   const checked = occurrences.filter((o) => coches.has(o.operation.id));
-  const apercu = rhythmKnown(flow) ? recordFlowFromOperations(ledger, flow, [...coches]) : undefined;
-  const plusAncienne = checked[checked.length - 1];
+  // Une opération d'un mois que le flux ne porte pas n'a pas d'occurrence : le début se lit sur les autres (#550).
+  const reprises = checked.filter((o) => o.uncheckedMonth === undefined);
+  const apercu = rhythmKnown(flow) ? recordFlowFromOperations(ledger, flow, reprises.map((o) => o.operation.id)) : undefined;
+  const plusAncienne = reprises[reprises.length - 1];
   const start = apercu ? apercu.flow.periodicity.anchorDate : plusAncienne ? (plusAncienne.expectedDate ?? plusAncienne.operation.date) : flow.periodicity.anchorDate;
   const ventilees = new Set(liveSubOperations(ledger.subOperations).map((s) => s.operationId));
   return {
     occurrences,
     checked,
     start,
-    uncheckedBefore: start ? occurrences.filter((o) => !coches.has(o.operation.id) && (o.expectedDate ?? o.operation.date) < start).length : 0,
+    uncheckedBefore: start ? occurrences.filter((o) => !coches.has(o.operation.id) && o.uncheckedMonth === undefined && (o.expectedDate ?? o.operation.date) < start).length : 0,
     keepOwnAllocation: checked.filter((o) => ventilees.has(o.operation.id)).length,
+    refusal: uncheckedMonthRefusal(ledger, flow, [...coches]),
   };
 }
 
 /** Le bouton primaire du panneau : le flux et les reprises cochées, ensemble (#457, point 9), ou le message de l'écran. */
 export function recordFlowPanel(ledger: Ledger, flow: ProposedFlow, checkedIds: Id[]): { ok: true; flow: PlannedFlow; ecriture: Ecriture } | Refused {
   if (!rhythmKnown(flow)) return { ok: false, message: 'Choisissez le rythme du flux avant de l’enregistrer.' };
+  const mois = uncheckedMonthRefusal(ledger, flow, checkedIds);
+  if (mois) return { ok: false, message: mois };
   const r = recordFlowFromOperations(ledger, { ...flow, id: uuidv7() }, checkedIds);
   if (!r) return { ok: false, message: 'Ce flux ne peut pas s’enregistrer avec ces occurrences.' };
   return { ok: true, flow: r.flow, ecriture: { plannedFlows: [r.flow], ...r.patch } };
