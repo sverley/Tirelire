@@ -146,6 +146,8 @@ import {
   checkOrderCorrection,
   countedLines,
   designateTransfer,
+  bulkTransferAccounts,
+  bulkTransferPlan,
   divisionLevel,
   doublesRapprochements,
   draftAmounts,
@@ -2766,6 +2768,42 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'confirmer-virements',
+    rend:
+      'le geste « Appliquer » des actions groupées avec un compte choisi dans « Confirmer les virements avec un compte » (#637) : les opérations désignées, ou que la recherche retient, qui se voient proposer ce compte sont désignées virement avec lui, de la plus ancienne à la plus récente, se verrouillent, et s’apparient à l’autre côté s’il est le seul candidat. Retirer une opération, c’est ne pas la désigner. « lines » : l’aperçu de l’écran, chaque opération concernée, son libellé, sa date, son compte, son montant, le sens, l’opération avec laquelle elle s’apparie et les autres comptes proposés ; « notConcerned » : chaque cible que le compte ne concerne pas, qui ne change pas. Ici, --compte est le compte avec lequel confirmer ; le critère « Compte » de la recherche se donne par --sur-compte.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      OPERATIONS,
+      ...RECHERCHE.filter((a) => !a.forme.startsWith('--compte ')),
+      { forme: '--sur-compte <id>', dit: 'le critère « Compte » de la recherche : le compte des opérations' },
+      { forme: '--compte <id>', dit: 'un compte que la proposition offre à l’une des cibles au moins, avec lequel confirmer' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, bulkTransferAccounts, bulkTransferPlan, writeEcriture],
+    ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operations', d.operation, '--compte', d.compte]; } },
+    lancer: geste(
+      ['--operations', ...OPTIONS_RECHERCHE, '--sur-compte'],
+      ({ store, ledger, lu, today }) => {
+        const accountId = requis(lu, '--compte', 'un compte que la proposition offre');
+        // La recherche lit son critère « Compte » sous --sur-compte : --compte dit ici avec quel compte confirmer.
+        const options = new Map(lu.options);
+        options.delete('--compte');
+        const surCompte = options.get('--sur-compte');
+        options.delete('--sur-compte');
+        if (surCompte !== undefined) options.set('--compte', surCompte);
+        const c = cibles(ledger, { ...lu, options }, today);
+        if (!bulkTransferAccounts(ledger, c.ids).some((a) => a.accountId === accountId))
+          throw new Arret(1, 'Ce compte n’est proposé à aucune de ces opérations. Rien n’a été écrit.');
+        const plan = bulkTransferPlan(ledger, c.ids, accountId);
+        ecrire(store, plan.patch, 'Aucun virement à confirmer.');
+        return { accountId, targets: c.ids, count: plan.lines.length, lines: plan.lines, notConcerned: plan.notConcerned };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
     nom: 'action-groupee',
     rend:
       'le geste « Appliquer » des actions groupées (D26, D36) aux opérations désignées, ou à tout ce que la recherche retient : catégorie, tirelire, ponctuelle ou non, et l’état. « preview » : l’aperçu de l’écran, chaque opération qui change, son libellé, son état avant et après ; « count » : le nombre d’opérations visées.',
@@ -4744,7 +4782,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.prepareImport, coeur.hasBudget, coeur.readBudgetPeriod, coeur.shortfallsWithin,
       coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences,
       coeur.flowOccurrencesThatCount, coeur.flowVentilation, coeur.freeOccurrence, coeur.labelCutScore,
-      coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.matchTirelireTransfers,
+      coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.matchTirelireTransfers, coeur.recognizedDestinations,
       coeur.missingFlows, coeur.occurrenceIndex, coeur.occurrenceKey, coeur.pairInternalTransfers,
       coeur.proposeInternalTransfers, coeur.proposeMatches, coeur.readLabelPattern,
       coeur.refusDeRapprochement, coeur.refusPatch, coeur.resumerOf, coeur.resumersOf,

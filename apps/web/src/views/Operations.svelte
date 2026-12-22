@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { money, shortDate, centsToInput, inputToCents } from '../lib/format';
   import { supprimerOperations } from '../lib/suppression';
@@ -14,6 +15,9 @@
     trancherDoubleRapprochement,
     bulkOccurrencePlan,
     bulkOfferedFlows,
+    bulkTransferAccounts,
+    bulkTransferPlan,
+    type BulkTransferLine,
     entryCandidates,
     offeredFlows,
     operationsOfferedAFlow,
@@ -119,6 +123,10 @@
   }
   /** Le flux dont les cibles reprendraient une occurrence (#445, point 6) ; vide : l'action habituelle. */
   let bulkFlow = $state('');
+  /** Le compte avec lequel confirmer les virements proposés (#637) ; vide : aucun n'est choisi d'office. */
+  let bulkAccount = $state('');
+  /** Les opérations que l'utilisateur a retirées du groupe (#637, point 4). Ne se conserve pas. */
+  let retirees = $state<Set<string>>(new Set());
   /**
    * Le panneau ouvert sous une ligne pour y reprendre une occurrence d'un flux, sans ouvrir
    * l'opération (#445, point 5) ; son titre, figé à l'ouverture, nomme l'opération (D59).
@@ -484,6 +492,29 @@
    */
   const bulkFlux = $derived(bulkOpen ? bulkOfferedFlows(app.ledger, targets) : { flows: [] as PlannedFlow[] });
   const bulkFlowChoisi = $derived(bulkFlux.flows.some((f) => f.id === bulkFlow) ? bulkFlow : '');
+  /*
+   * Confirmer ensemble les virements proposés (#637) : les comptes proposés aux cibles, le compte choisi
+   * s'il l'est encore, et l'aperçu calculé au cœur, qu'« Appliquer » écrit tel quel (I10, point 6).
+   */
+  const bulkComptes = $derived(bulkOpen ? bulkTransferAccounts(app.ledger, targets) : []);
+  const bulkCompteChoisi = $derived(!bulkFlowChoisi && bulkComptes.some((c) => c.accountId === bulkAccount) ? bulkAccount : '');
+  // Changer de compte ou de cibles recoche tout.
+  const groupeVise = $derived(`${bulkCompteChoisi} ${targets.join(' ')}`);
+  $effect(() => {
+    void groupeVise;
+    untrack(() => {
+      if (retirees.size) retirees = new Set();
+    });
+  });
+  const bulkVirements = $derived(bulkCompteChoisi ? bulkTransferPlan(app.ledger, targets, bulkCompteChoisi, retirees) : undefined);
+  const aConfirmer = $derived(bulkVirements ? bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).length : 0);
+  function retirerDuGroupe(id: string) {
+    const next = new Set(retirees);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    retirees = next;
+  }
+  const sensVirement = (l: BulkTransferLine) => `Virement ${l.direction} ${bulkVirements?.accountName ?? ''}`;
   const bulkReprises = $derived<BulkOccurrenceOutcome[]>(bulkOpen && bulkFlowChoisi ? bulkOccurrencePlan(app.ledger, targets, bulkFlowChoisi) : []);
   // Aucune cible concernée, ou un projet sans flux : le panneau ne parle pas de la reprise (U1, U5).
   const bulkRefus = $derived(bulkOccurrenceRefusalMessage(bulkFlux.refusal));
@@ -499,10 +530,29 @@
 
   /** Aperçu obligatoire (D26) : ce que l'action changerait, avant de l'appliquer. */
   const bulkPreview = $derived(
-    !bulkOpen || bulkFlowChoisi ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({ label: p.label, from: stateLabel(p.before), to: stateLabel(p.after) })),
+    !bulkOpen || bulkFlowChoisi || bulkCompteChoisi ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({ label: p.label, from: stateLabel(p.before), to: stateLabel(p.after) })),
   );
 
+  /** « Appliquer » avec un compte choisi : les virements que montre l'aperçu, cochés, et eux seuls (#637). */
+  function applyBulkVirements() {
+    if (!bulkVirements || !aConfirmer) return;
+    const n = aConfirmer;
+    const nom = bulkVirements.accountName;
+    if (n > 20 && !confirm(`Confirmer ${n} virements avec « ${nom} » ?`)) return;
+    const confirmes = bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).map((l) => l.operationId);
+    const patch = bulkVirements.patch;
+    restent = new Set([...restent, ...confirmes]);
+    app.applyPatch(patch);
+    saved = `${n} virement(s) confirmé(s) avec « ${nom} ».`;
+    bulkAccount = '';
+    clearSelection();
+  }
+
   function applyBulk() {
+    if (bulkCompteChoisi) {
+      applyBulkVirements();
+      return;
+    }
     if (bulkFlowChoisi) {
       applyBulkReprise();
       return;
@@ -543,7 +593,7 @@
    * #445, point 6).
    */
   function saveAutomation() {
-    if (bulkFlowChoisi) return;
+    if (bulkFlowChoisi || bulkCompteChoisi) return;
     const r = automationFromSearch(app.ledger, selection, bulkActionValue(), automationName);
     if (!r.ok) {
       error = r.message;
@@ -776,7 +826,7 @@
 </div>
 
 <div class="actions" style="margin-top:0">
-  <button class="btn small primary" onclick={() => (bulkOpen = !bulkOpen)}>
+  <button class="btn small primary" onclick={() => { bulkOpen = !bulkOpen; bulkAccount = ''; }}>
     {bulkOpen ? 'Masquer les actions' : `Actions sur ${targets.length} opération(s)${dontHorsListe}`}
   </button>
   <button class="btn small" onclick={selectAllVisible}>Tout cocher ({matching.length}{pasEncoreAffichees ? `, dont ${pasEncoreAffichees} pas encore affichée(s)` : ''})</button>
@@ -821,7 +871,9 @@
       {selected.size ? `${selected.size} opération(s) cochée(s)` : `les ${matching.length} opération(s) trouvée(s)`}{dontHorsListe}
       {#if selected.size && horsListe}<button class="btn small retirer-hors-liste" type="button" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
     </p>
-    {#if bulkFlux.flows.length}
+    {#if bulkCompteChoisi}
+      <!-- Un compte choisi : un seul geste à la fois (#637, point 2). -->
+    {:else if bulkFlux.flows.length}
       <label class="f">Reprendre une occurrence d’un flux
         <select bind:value={bulkFlow}>
           <option value="">— (ne pas reprendre)</option>
@@ -831,7 +883,17 @@
     {:else if bulkRefus}
       <p class="sub reprise-refus" style="margin:0">Reprendre une occurrence d’un flux : {bulkRefus}</p>
     {/if}
-    {#if bulkFlowChoisi}
+    {#if bulkComptes.length && !bulkFlowChoisi}
+      <label class="f compte-virements">Confirmer les virements avec un compte
+        <select bind:value={bulkAccount}>
+          <option value="">— (ne pas confirmer)</option>
+          {#each bulkComptes as c (c.accountId)}<option value={c.accountId}>{c.accountName} · {c.count} opération(s)</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if bulkCompteChoisi}
+      <p class="sub" style="margin:0">Chaque opération cochée devient un virement avec « {bulkVirements!.accountName} » et se verrouille. Seules ces confirmations s’appliquent : ni catégorie, ni tirelire, ni état.</p>
+    {:else if bulkFlowChoisi}
       <p class="sub" style="margin:0">Chaque opération reprend l’occurrence libre de « {flowName(bulkFlowChoisi)} » la plus proche de sa date, et se verrouille. Seules ces reprises s’appliquent : ni catégorie, ni tirelire, ni état.</p>
     {:else}
     <div class="grid">
@@ -873,7 +935,27 @@
       <p class="sub flux-refus" style="margin:0">En faire un flux prévu : aucun flux, {fluxRefus} ({fluxDesCibles.concerned.length} opération(s) concernée(s) sur {targets.length} visée(s))</p>
     {/if}
     <h3>Aperçu</h3>
-    {#if bulkFlowChoisi}
+    {#if bulkVirements}
+      <!-- Chaque opération concernée, nommée et retirable avant le geste (#637, points 3 et 4). -->
+      <div class="card apercu-virements">
+        {#each bulkVirements.lines as l (l.operationId)}
+          <div class="row">
+            <label class="cocher" aria-label="Confirmer l’opération {l.label}">
+              <input type="checkbox" checked={!retirees.has(l.operationId)} onchange={() => retirerDuGroupe(l.operationId)} />
+            </label>
+            <div class="label">{l.label}
+              <span class="sub">{shortDate(l.date)} · {l.accountName} · {sensVirement(l)}</span>
+              {#if l.pairedWith}<span class="sub appariement">S’appariera avec « {l.pairedWith.label} » du {shortDate(l.pairedWith.date)}</span>{/if}
+              {#if l.otherAccounts.length}<span class="sub autres-comptes">Aussi proposée : {l.otherAccounts.map((a) => a.accountName).join(', ')}</span>{/if}
+            </div>
+            <div class="num {l.amount > 0 ? 'pos' : ''}">{money(l.amount)}</div>
+          </div>
+        {/each}
+        {#if bulkVirements.notConcerned.length}
+          <p class="sub non-concernees" style="margin-bottom:0">{bulkVirements.notConcerned.length} opération(s) non concernée(s) par ce compte : elles ne changent pas.</p>
+        {/if}
+      </div>
+    {:else if bulkFlowChoisi}
       <!-- Pour chaque cible, l'occurrence qu'elle prendra, avec l'écart, ou pourquoi elle n'en prend aucune (#445, point 6). -->
       <div class="card apercu-reprises">
         {#each bulkReprises as r (r.operationId)}
@@ -904,11 +986,11 @@
     <label class="f">Nom de l’automatisme (facultatif) <input bind:value={automationName} placeholder="Courses du supermarché" /></label>
     {/if}
     <div class="actions" style="margin:0">
-      <button class="btn primary" type="submit">Appliquer maintenant</button>
-      {#if !bulkFlowChoisi}<button class="btn primary" type="button" onclick={saveAutomation} disabled={!selectionActive}>Enregistrer l’automatisme</button>{/if}
-      <button class="btn" type="button" onclick={() => (bulkOpen = false)}>Fermer</button>
+      <button class="btn primary" type="submit" disabled={!!bulkCompteChoisi && !aConfirmer}>Appliquer maintenant{bulkCompteChoisi ? ` : confirmer ${aConfirmer} virement(s)` : ''}</button>
+      {#if !bulkFlowChoisi && !bulkCompteChoisi}<button class="btn primary" type="button" onclick={saveAutomation} disabled={!selectionActive}>Enregistrer l’automatisme</button>{/if}
+      <button class="btn" type="button" onclick={() => { bulkOpen = false; bulkAccount = ''; }}>Fermer</button>
     </div>
-    {#if !selectionActive && !bulkFlowChoisi}
+    {#if !selectionActive && !bulkFlowChoisi && !bulkCompteChoisi}
       <p class="sub">Pour enregistrer un automatisme, renseignez au moins un critère de recherche : c’est lui qui dira à quelles opérations futures ces actions s’appliquent.</p>
     {/if}
   </form>
