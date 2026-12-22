@@ -91,7 +91,8 @@ budget**, la partie de l'application qui déclare les montants de chaque périod
 Prélèvement ou virement régulier de montant connu — loyer, crédit, abonnements. Ce n'est pas une
 tirelire : c'est un flux prévu, directement sur un compte. Rattachée à une tirelire, elle le reste :
 seul ce qui dépasse son montant prévu se prend sur le **matelas** de cette tirelire (D98), que l'application ne connaît
-pas encore (dette : #633).
+pas encore (dette : #633). La part que son action ventile sur une tirelire est payée par cette
+tirelire, et ne compte pas en charge fixe (D96) : ventiler n'est pas rattacher.
 
 ## Matelas
 

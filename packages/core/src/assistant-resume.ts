@@ -586,12 +586,38 @@ export interface PlanDuResume {
   besoinsEnVigueur: number;
   /** Le plan signale-t-il le non affecté du compte principal ? */
   nonAffecteSignale: boolean;
+  /** Le total des revenus de la période mis en réserve, et ses tirelires (#585) ; absent s'il n'y en a pas. */
+  revenusEnReserve?: ReserveDuResume;
+  /** Le total des charges fixes de la période payé par des tirelires (#585) ; absent s'il n'y en a pas. */
+  chargesPayeesParTirelires?: ReserveDuResume;
+}
+
+/** Un total en réserve, en positif, et ce qu'il en est pour chaque tirelire (#585). */
+export interface ReserveDuResume {
+  total: number;
+  tirelires: Array<{ tirelireId: string; tirelireName: string; amount: number }>;
+}
+
+/** La part en réserve des lignes d'un bloc, additionnée par tirelire ; `sens` vaut -1 pour des charges. */
+function reserveDuBloc(lignes: Plan['incomes'], sens: 1 | -1): ReserveDuResume | undefined {
+  const parTirelire = new Map<string, ReserveDuResume['tirelires'][number]>();
+  for (const p of lignes.flatMap((l) => l.reserve ?? [])) {
+    const somme = parTirelire.get(p.tirelireId);
+    if (somme) somme.amount += sens * p.amount;
+    else parTirelire.set(p.tirelireId, { ...p, amount: sens * p.amount });
+  }
+  const tirelires = [...parTirelire.values()];
+  return tirelires.length ? { total: tirelires.reduce((s, t) => s + t.amount, 0), tirelires } : undefined;
 }
 
 /** Ce que le résumé dit du plan, lu sur ce que l'assistant montre comme le Plan le lit (`Plan.svelte`). */
 export function planDuResume(montre: Ledger, asOf: ISODate, plan: Plan = computePlan(montre, asOf)): PlanDuResume {
   const manques = shortfallsForPeriod(dueDateShortfalls(montre, asOf), plan.period, asOf);
+  const revenusEnReserve = reserveDuBloc(plan.incomes, 1);
+  const chargesPayeesParTirelires = reserveDuBloc(plan.fixedCharges, -1);
   return {
+    ...(revenusEnReserve ? { revenusEnReserve } : {}),
+    ...(chargesPayeesParTirelires ? { chargesPayeesParTirelires } : {}),
     plan,
     period: plan.period,
     manques,
