@@ -27,7 +27,7 @@
   import { SectionComptes as SectionDesComptes } from '../lib/sectionComptes.svelte';
   import { SectionCategories as SectionDesCategories } from '../lib/sectionCategories.svelte';
   import { SectionRevenusCharges as SectionDesFlux } from '../lib/sectionRevenusCharges.svelte';
-  import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, partsDeLOrdre, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
+  import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, partsDeLOrdre, tirelireEnregistree, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
   import { direDifference } from '../lib/differenceAssistant';
   import { saveFile } from '../lib/platform';
   import { budgetDefiniEnJson } from '@tirelire/core';
@@ -47,6 +47,7 @@
     suggestedOrder,
     standingOrderTarget,
     MAIN_ACCOUNT_ID,
+    openingFollowingPlacement,
     type Cents,
     type OrderSuggestion,
     type Tirelire,
@@ -220,6 +221,7 @@
     },
     setCoussin: (c) => app.assistantSetSetting('principalCushion', c),
     ordreEnregistre: (id) => enregistre(id),
+    tirelireEnregistree: (id) => tirelireEnregistree(app.ledger, id),
   });
 
   // --- Catégories : la section, écrite une fois (#365), qui écrit ici dans le brouillon (#210) ---
@@ -240,7 +242,11 @@
   /** Placement voulu d'une tirelire (D38) : tout sur un compte, ou rien de déclaré. */
   function setPlacement(e: Tirelire, accountId: string) {
     const placement = accountId ? [{ accountId, share: { kind: 'variable' as const } }] : [];
-    app.assistantUpsert('tirelires', { ...e, placement });
+    // Le montant « Déjà de côté » d'une tirelire que l'assistant crée suit le compte par défaut du
+    // placement préparé (#483, point 5) ; celui d'une tirelire enregistrée reste sur ses comptes, l'écart
+    // se lit au suivi (D38).
+    const openingBalances = tirelireEnregistree(app.ledger, e.id) ? e.openingBalances : openingFollowingPlacement(e, placement, mainAccountId());
+    app.assistantUpsert('tirelires', { ...e, placement, openingBalances });
   }
   // --- Ordres permanents déjà posés chez la banque (D60) : ce qu'ils exécutent est un fait, le seul montant qui s'enregistre ---
   const ordres = $derived(flows.filter((f) => standingOrderTarget(f, mainAccountId()) !== undefined));

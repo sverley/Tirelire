@@ -156,7 +156,9 @@ le **rapprochement**, le lien entre deux opérations qui désignent le même mou
 Ce que l'historique montre d'un flux qui n'existe pas encore : des opérations de même compte, même sens
 et même contrepartie qui se suivent à un écart régulier. Elle se constate, elle ne se devine pas ; elle propose
 un flux (D95). Ce n'est pas une **récurrence**, la règle d'un flux, qui produit ses opérations prévues
-(D88).
+(D88). Une série dont une occurrence attendue manque, à la dernière opération
+importée de son compte, est **arrêtée** ; elle ne se propose pas comme un flux en cours, et le flux
+qu'elle donne est clos (D95).
 
 ## Étiquette
 
@@ -176,7 +178,8 @@ personnes concernées, à parts égales par défaut. Un compte peut l'avoir pour
 La décision de répartir un manque sur des périodes : proposée par l'application, calculée, puis
 acceptée, modifiée ou refusée par l'utilisateur. Acceptée, c'est une saisie de montant nul divisée
 en sous-opérations datées ; acceptée ou refusée, elle laisse une **réponse**. Rien ne se lisse
-d'office (D88).
+d'office (D88). Un lissage peut aussi suspendre une dotation, en parts négatives : la dotation de
+chaque période suspendue est nulle, sans que la cible change (D88, D96).
 
 ## Réponse
 
@@ -184,7 +187,10 @@ La réponse de l'utilisateur à une proposition de l'application, enregistrée a
 répond, pour que la proposition ne revienne pas tant que cela ne change pas de fond (principe 1.2).
 Elle a deux formes, et une troisième ne s'invente pas (principe 13) : la réponse au manque d'une
 échéance, lissage retenu ou refus, désignée par le besoin et la date de l'échéance (D88) ; l'ordre
-permanent gardé tel quel, avec ce que le budget en demandait au geste (D60).
+permanent gardé tel quel, avec ce que le budget en demandait au geste (D60). La première couvre aussi
+les propositions d'ajustement (D96) : acceptée ou refusée, désignée par ce qu'elle concerne — le
+besoin, la tirelire en déficit, ou la période lue pour la marge sous le coussin —, avec l'ampleur de
+la proposition au geste, au-delà de laquelle, d'un pas d'arrondi des ordres, la proposition revient.
 
 ## Solde initial
 
@@ -192,7 +198,8 @@ Le solde d'un compte ou d'une tirelire à sa date d'ouverture, saisi : le point 
 solde. Il se lit **au début** du jour d'ouverture : une opération datée de ce jour-là compte dans le
 solde, comme celles des jours suivants ; une opération datée d'avant n'y compte pas (#502). C'est la
 lecture des dotations, datées du début de leur période (D29), et du solde saisi par l'assistant,
-daté du premier jour de la période en cours (D40).
+daté du premier jour de la période en cours (D40). Celui d'une tirelire se saisit **par compte** :
+un montant par compte, chacun une composante sur son compte ; il est leur somme (D19, #483).
 
 ## Solde prévu
 

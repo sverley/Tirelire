@@ -10,6 +10,7 @@
   import { SectionTirelires as Section, type GenreDeLaSection } from '../lib/sectionTirelires.svelte';
   import { money, centsToInput, inputToCents, openAccounts, NEED_KINDS, NEED_KINDS_SHORT, ROLLOVER_LABELS } from '../lib/format';
   import { aidesDeBesoin } from '../lib/aides';
+  import { lignesDuSoldeInitial, lireLignesDuSoldeInitial, type LigneSoldeInitial } from '../lib/soldeInitial';
   import {
     alive,
     activeAt,
@@ -42,7 +43,7 @@
   type PlacementForm = { accountId: string; kind: 'fixed' | 'percent' | 'variable'; value: string };
   let form = $state({
     placement: [] as PlacementForm[],
-    openingBalance: '0,00',
+    openingBalance: [] as LigneSoldeInitial[],
     openingDate: app.asOf,
     rollover: 'unlimited' as 'none' | 'unlimited' | 'capped',
     rolloverMonths: '3',
@@ -82,8 +83,9 @@
       return app.asOf;
     },
     periodStart: () => budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay).start,
-    mainAccountId: () => accounts.find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID,
+    mainAccountId: () => principalId(),
   });
+  const principalId = () => accounts.find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID;
   /** L'ajout d'une tirelire : le formulaire de la section, ouvert à la demande, pour le genre choisi. */
   let ajout = $state(false);
   let genreAjout = $state<GenreDeLaSection>('everyday');
@@ -145,6 +147,8 @@
   const orphans = $derived(tirelires.filter((e) => sansCompte.has(e.id) && visible(e)));
   /** Comptes offerts au placement : les vivants, plus ceux que la tirelire désigne déjà (D56). */
   const comptesPlacement = $derived(openAccounts(accounts, app.asOf, ...form.placement.map((p) => p.accountId)));
+  /** Comptes offerts au solde initial : les vivants, plus ceux qu'il désigne déjà (D56). */
+  const comptesSolde = $derived(openAccounts(accounts, app.asOf, ...form.openingBalance.map((p) => p.accountId)));
 
   function placementText(e: Tirelire): string {
     if (e.placement.length === 0) return 'libre, aucun écart proposé';
@@ -166,7 +170,7 @@
         kind: p.share.kind,
         value: p.share.kind === 'fixed' ? centsToInput(p.share.amount) : p.share.kind === 'percent' ? String(p.share.pct) : '',
       })),
-      openingBalance: centsToInput(e.openingBalance),
+      openingBalance: lignesDuSoldeInitial(e, principalId()),
       openingDate: e.openingDate,
       rollover: e.rollover?.mode ?? 'unlimited',
       rolloverMonths: String(e.rollover?.mode === 'capped' ? e.rollover.months : 3),
@@ -181,8 +185,9 @@
     if (form.placement.filter((p) => p.kind === 'variable').length > 1)
       return void (error = 'Une seule ligne « le reste » : les autres doivent porter un montant ou un pourcentage.');
     if (form.placement.some((p) => !p.accountId)) return void (error = 'Chaque ligne de placement vise un compte.');
-    const openingBalance = inputToCents(form.openingBalance);
-    if (openingBalance === undefined) return void (error = 'Solde initial invalide.');
+    const solde = lireLignesDuSoldeInitial(form.openingBalance);
+    if (!solde.ok) return void (error = solde.erreur);
+    const openingBalance = solde.parts;
     // La carte corrige le nom sur place : le panneau repart de la tirelire telle qu'elle est maintenant.
     const row: Tirelire = {
       ...(tirelires.find((x) => x.id === editing!.id) ?? editing),
@@ -195,7 +200,7 @@
               ? ({ kind: 'percent', pct: Number(p.value.replace(',', '.')) || 0 } as const)
               : ({ kind: 'variable' } as const),
       })),
-      openingBalance,
+      openingBalances: openingBalance,
       openingDate: form.openingDate,
       rollover:
         form.rollover === 'capped'
@@ -386,7 +391,24 @@
           Ajouter un compte
         </button>
       </div>
-      <label class="f">Solde initial <input bind:value={form.openingBalance} inputmode="decimal" /></label>
+      <div class="f solde-initial" style="grid-column:1/-1">
+        <span class="sub">Solde initial — ce qui est déjà de côté, compte par compte, là où l'argent est.</span>
+        {#each form.openingBalance as l, i (i)}
+          <div class="grid" style="align-items:end">
+            <label class="f">Compte
+              <select value={l.accountId} onchange={(ev) => (form.openingBalance[i]!.accountId = (ev.currentTarget as HTMLSelectElement).value)}>
+                <option value="">—</option>
+                {#each comptesSolde as a}<option value={a.id}>{a.name}</option>{/each}
+              </select>
+            </label>
+            <label class="f">Montant
+              <input value={l.value} inputmode="decimal" oninput={(ev) => (form.openingBalance[i]!.value = (ev.currentTarget as HTMLInputElement).value)} />
+            </label>
+            <button class="btn small danger" type="button" onclick={() => form.openingBalance.splice(i, 1)}>Retirer</button>
+          </div>
+        {/each}
+        <button class="btn small" type="button" onclick={() => form.openingBalance.push({ accountId: '', value: '' })}>Ajouter un compte au solde initial</button>
+      </div>
       <label class="f">Date du solde initial <input type="date" bind:value={form.openingDate} /></label>
       <label class="f">Excédent en fin de période
         <select bind:value={form.rollover}>

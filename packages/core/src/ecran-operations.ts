@@ -1,0 +1,573 @@
+/**
+ * Ce que les écrans Opérations et Saisie calculaient eux-mêmes, et que la ligne de commande fait aussi
+ * (#527, D89, principe 13) : la recherche et la liste, le niveau de ventilation ouvert et ce que ses
+ * parts laissent, l'enregistrement d'une ventilation, « Tout remettre à zéro », la suppression,
+ * l'aperçu d'une action groupée, l'automatisme né d'une recherche, le panneau du flux, la saisie. Les
+ * écrans n'en gardent que ce qui est afficher ou saisir.
+ *
+ * Un geste rend une `Ecriture` : les lignes à écrire, dans l'ordre où l'écran les écrivait, que
+ * `writeEcriture` pose sur le magasin, pour l'écran comme pour la ligne de commande.
+ */
+import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlerts, type Alert, type TransferToOrderAlert } from './alertes.js';
+import { applyAutomations, applyBulkAction, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
+import { EditError, editDivision, type SubOperationDraft } from './edit.js';
+import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
+import { normalizeLabel, uuidv7 } from './ids.js';
+import { applyPatchToLedger, removalBlockers, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import {
+  activeAt,
+  alive,
+  findCategoryByName,
+  type AllocationLine,
+  type Automation,
+  type AutomationAction,
+  type AutomationSelection,
+  type Category,
+  type Cents,
+  type Id,
+  type ISODate,
+  type Ledger,
+  type Operation,
+  type OperationState,
+  type PeriodUnit,
+  type PlannedFlow,
+  type SubOperation,
+} from './model.js';
+import { budgetPeriodContaining } from './periods.js';
+import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
+import type { LedgerStore } from './store.js';
+import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
+import { checkOrderCorrection, withOrderAllocation, type OrderPartInput, type PartNames } from './ventilation-ordre.js';
+
+// ── L'écriture d'un geste ─────────────────────────────────────────────────────────────────────
+
+/** Ce qu'un geste écrit : un patch, et les lignes d'autres tables qu'il crée ou retire. */
+export interface Ecriture extends Patch {
+  categories?: Category[];
+  plannedFlows?: PlannedFlow[];
+  automations?: Automation[];
+  /** Les opérations à retirer. */
+  removedOperations?: Id[];
+}
+
+/** Rien à écrire. */
+export function emptyEcriture(): Ecriture {
+  return { operations: [], subOperations: [], removedSubOperations: [] };
+}
+
+/** Pose une écriture sur le magasin, dans l'ordre où l'écran l'écrivait ; rend vrai si elle écrit quelque chose. */
+export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
+  let n = 0;
+  for (const c of e.categories ?? []) (store.upsert('categories', c), n++);
+  for (const f of e.plannedFlows ?? []) (store.upsert('plannedFlows', f), n++);
+  for (const o of e.operations) (store.upsert('operations', o), n++);
+  for (const s of e.subOperations) (store.upsert('subOperations', s), n++);
+  for (const id of e.removedSubOperations ?? []) (store.remove('subOperations', id), n++);
+  for (const id of e.removedOperations ?? []) (store.remove('operations', id), n++);
+  for (const a of e.automations ?? []) (store.upsert('automations', a), n++);
+  return n > 0;
+}
+
+/** Deux écritures, l'une après l'autre : la dernière version de chaque ligne. */
+function suite(a: Ecriture, b: Ecriture): Ecriture {
+  const par = <T extends { id: Id }>(x: T[] = [], y: T[] = []) => [...new Map([...x, ...y].map((r) => [r.id, r])).values()];
+  const retireesB = new Set(b.removedSubOperations ?? []);
+  return {
+    operations: par(a.operations, b.operations),
+    subOperations: par(a.subOperations, b.subOperations).filter((s) => !retireesB.has(s.id)),
+    removedSubOperations: [...new Set([...(a.removedSubOperations ?? []), ...(b.removedSubOperations ?? [])])],
+    ...(a.categories || b.categories ? { categories: par(a.categories, b.categories) } : {}),
+    ...(a.plannedFlows || b.plannedFlows ? { plannedFlows: par(a.plannedFlows, b.plannedFlows) } : {}),
+    ...(a.automations || b.automations ? { automations: par(a.automations, b.automations) } : {}),
+    ...(a.removedOperations || b.removedOperations ? { removedOperations: [...new Set([...(a.removedOperations ?? []), ...(b.removedOperations ?? [])])] } : {}),
+    ...(a.refus?.length || b.refus?.length ? { refus: [...(a.refus ?? []), ...(b.refus ?? [])] } : {}),
+  };
+}
+
+/** Un refus, avec le message de l'écran (D85). */
+export type Refused = { ok: false; message: string };
+
+// ── La recherche et la liste ──────────────────────────────────────────────────────────────────
+
+/** Les filtres de la liste d'Opérations. */
+export const OPERATION_FILTERS = ['untreated', 'all', 'reconciled', 'locked', 'transfer'] as const;
+export type OperationFilter = (typeof OPERATION_FILTERS)[number];
+
+/** Les champs de la recherche d'Opérations, les montants lus en centimes. Vide = critère absent. */
+export interface SearchFields {
+  labelPattern?: string | undefined;
+  /** Le libellé est une expression régulière ; sans elle, un texte littéral. */
+  regex?: boolean | undefined;
+  accountId?: Id | undefined;
+  amountMin?: Cents | undefined;
+  amountMax?: Cents | undefined;
+  dateFrom?: ISODate | undefined;
+  dateTo?: ISODate | undefined;
+}
+
+/**
+ * La recherche convertie en sélection d'automatisme (D36, D39). Sans « expression régulière », le
+ * texte se cherche littéralement : ses caractères spéciaux sont échappés, pour que « CAFÉ (2) » ne soit
+ * pas lu comme un motif.
+ */
+export function searchSelection(f: SearchFields): AutomationSelection {
+  const out: AutomationSelection = {};
+  const pattern = (f.labelPattern ?? '').trim();
+  if (pattern) out.labelPattern = f.regex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (f.accountId) out.accountId = f.accountId;
+  if (f.amountMin !== undefined) out.amountMin = f.amountMin;
+  if (f.amountMax !== undefined) out.amountMax = f.amountMax;
+  if (f.dateFrom) out.dateFrom = f.dateFrom;
+  if (f.dateTo) out.dateTo = f.dateTo;
+  return out;
+}
+
+/** Ce que la liste d'Opérations montre. */
+export interface ListingOptions {
+  filter: OperationFilter;
+  /** Seulement la période courante, celle qui contient `today`. */
+  periodOnly?: boolean;
+  selection?: AutomationSelection;
+  today: ISODate;
+  /** Les alertes de l'écran à `today` (`PROCESS_ALERT_CODES`), si elles sont déjà lues. */
+  alerts?: readonly Alert[];
+  /** Les opérations sur lesquelles l'utilisateur vient d'agir : elles restent, quel que soit le filtre (#435). */
+  keep?: ReadonlySet<Id>;
+}
+
+/**
+ * La liste d'Opérations, dans son ordre : la recherche (`selects`), le filtre — « Non traitées » est la
+ * liste à traiter du cœur (#435, #488, #464) —, et la période courante.
+ */
+export function listedOperations(ledger: Ledger, o: ListingOptions): Operation[] {
+  const alerts = o.alerts ?? readAlerts(ledger, { today: o.today }, PROCESS_ALERT_CODES);
+  const aTraiter = o.filter === 'untreated' ? new Set(operationsToProcess(ledger, alerts).map((x) => x.operation.id)) : undefined;
+  const period = budgetPeriodContaining(o.today, ledger.settings.periodStartDay);
+  const sel = o.selection ?? {};
+  return alive(ledger.operations)
+    .filter((op) => selects(sel, op))
+    .filter((op) => o.keep?.has(op.id) || (o.filter === 'all' ? true : o.filter === 'transfer' ? !!op.transferAccountId : o.filter === 'untreated' ? aTraiter!.has(op.id) : op.state === o.filter))
+    .filter((op) => !o.periodOnly || (op.date >= period.start && op.date <= period.end))
+    .sort(operationListOrder);
+}
+
+/** Les virements importés plus anciens vers le même compte qui se proposent aussi comme ordre (#434, point 7). */
+export function olderTransfersToSameAccount(ledger: Ledger, operationId: Id, alerts: readonly Alert[]): Operation[] {
+  const ordres = new Map(alerts.filter((a): a is TransferToOrderAlert => a.code === 'transferToOrder').map((a) => [a.operationId, a.accountId]));
+  const vers = ordres.get(operationId);
+  const op = ledger.operations.find((o) => o.id === operationId);
+  if (!op) return [];
+  return alive(ledger.operations).filter((o) => o.id !== operationId && ordres.get(o.id) === vers && o.date < op.date);
+}
+
+// ── La ventilation d'une opération ────────────────────────────────────────────────────────────
+
+/** Un niveau de la division d'une opération : le sien (`levelId` absent) ou celui d'une sous-opération. */
+export interface DivisionLevel {
+  /** Le montant du niveau. */
+  amount: Cents;
+  /** Ce qui vaut pour lui, pris des niveaux qui le contiennent, de proche en proche (D88). */
+  inherited: { categoryId?: Id; tirelireId?: Id };
+  /** Les niveaux qui y mènent, du premier sous l'opération jusqu'à lui. */
+  chain: SubOperation[];
+  /** Les sous-opérations qu'il contient. */
+  division: SubOperation[];
+}
+
+/** Le niveau `levelId` de l'opération ; `undefined` si l'opération ou la sous-opération n'existe pas. */
+export function divisionLevel(ledger: Ledger, operationId: Id, levelId?: Id): DivisionLevel | undefined {
+  const op = alive(ledger.operations).find((o) => o.id === operationId);
+  if (!op) return undefined;
+  const subs = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === operationId);
+  if (levelId !== undefined && !subs.some((s) => s.id === levelId)) return undefined;
+  const chain: SubOperation[] = [];
+  for (let s = subs.find((x) => x.id === levelId); s; s = subs.find((x) => x.id === s!.parentId)) chain.unshift(s);
+  const inherited: DivisionLevel['inherited'] = {};
+  for (const s of chain) {
+    if (s.categoryId) inherited.categoryId = s.categoryId;
+    if (s.tirelireId) inherited.tirelireId = s.tirelireId;
+  }
+  return {
+    amount: levelId === undefined ? op.amount : (subOperationAmount(op, subs, levelId) ?? 0),
+    inherited,
+    chain,
+    division: subs.filter((s) => (s.parentId ?? undefined) === levelId),
+  };
+}
+
+/**
+ * Ce que valent des parts sur un niveau de `levelAmount` : chacune, ce que prend la part variable
+ * (D27), et ce qu'elles laissent non affecté — de signe contraire à celui du niveau quand elles le
+ * dépassent.
+ */
+export function draftAmounts(levelAmount: Cents, drafts: Array<Pick<SubOperationDraft, 'share'>>): { amounts: Cents[]; variableRest: Cents; unallocated: Cents } {
+  const rest = variableRest(levelAmount, drafts);
+  const amounts = drafts.map((d) => (d.share.kind === 'fixed' ? d.share.amount : d.share.kind === 'percent' ? Math.round((levelAmount * d.share.pct) / 100) : rest));
+  return { amounts, variableRest: rest, unallocated: levelAmount - amounts.reduce((s, a) => s + a, 0) };
+}
+
+/** La tirelire qu'une catégorie propose à une part (D32) : l'écran la remplit d'avance, l'utilisateur la garde ou non. */
+export function categoryTirelire(ledger: Ledger, categoryId: Id | undefined): Id | undefined {
+  return categoryId ? ledger.categories.find((c) => c.id === categoryId && !c.deletedAt)?.tirelireId : undefined;
+}
+
+/** La catégorie d'un nom, retrouvée parmi les vivantes, ou créée : rien si le nom est vide. */
+function categoryNamed(ledger: Ledger, name: string | undefined, nature: Category['nature']): { category?: Category; created?: Category } {
+  if (!name?.trim()) return {};
+  const categories = alive(ledger.categories).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const found = findCategoryByName(categories, name, nature);
+  if (found) return { category: found };
+  const created: Category = { id: uuidv7(), name: name.trim(), nature };
+  return { category: created, created };
+}
+
+export interface DivisionSave {
+  oneOff: boolean;
+  /** Le niveau divisé ; absent, celui de l'opération. */
+  level?: Id;
+  /** Une catégorie nouvelle, nommée : retrouvée par son nom si elle existe, créée sinon ; elle va aux parts qui n'en nomment pas. */
+  newCategory?: string;
+  /** Au premier niveau : le motif de l'automatisme à créer pour les prochaines opérations semblables (D23). */
+  automationPattern?: string;
+}
+
+/**
+ * « Enregistrer » la ventilation (D27, D88) : la division du niveau, la catégorie nouvelle, et, au
+ * premier niveau, l'automatisme qui pose la catégorie et la tirelire de la première part. L'opération se
+ * verrouille (D22). Des parts que le cœur refuse : son message.
+ */
+export function saveDivision(ledger: Ledger, operationId: Id, drafts: SubOperationDraft[], o: DivisionSave): { ok: true; ecriture: Ecriture } | Refused {
+  const op = alive(ledger.operations).find((x) => x.id === operationId);
+  if (!op) return { ok: false, message: 'Opération introuvable.' };
+  const { category, created } = categoryNamed(ledger, o.newCategory, op.amount < 0 ? 'expense' : 'income');
+  const drafted = drafts.map((d) => (category && !d.categoryId ? { ...d, categoryId: category.id } : d));
+  let patch: Patch;
+  try {
+    patch = editDivision(ledger, op.id, drafted, { oneOff: o.oneOff }, o.level);
+  } catch (err) {
+    if (err instanceof EditError || err instanceof Error) return { ok: false, message: err.message };
+    throw err;
+  }
+  const ecriture: Ecriture = { ...patch, ...(created ? { categories: [created] } : {}) };
+  if (o.level === undefined && o.automationPattern?.trim()) {
+    const first = drafted[0];
+    ecriture.automations = [
+      {
+        id: uuidv7(),
+        selection: { labelPattern: o.automationPattern.trim() },
+        action: { state: 'reconcile', ...(first?.categoryId ? { categoryId: first.categoryId } : {}), ...(first?.tirelireId ? { tirelireId: first.tirelireId } : {}) },
+        rank: topRank(ledger),
+      },
+    ];
+  }
+  return { ok: true, ecriture };
+}
+
+/**
+ * « Tout remettre à zéro » : plus de reprise, plus de virement, plus de ventilation. Appariée,
+ * l'opération défait l'appariement des deux côtés : l'autre côté ne la désigne plus (#488, point 5).
+ */
+export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
+  const op = alive(ledger.operations).find((o) => o.id === operationId);
+  if (!op) return emptyEcriture();
+  const autres = unpairTransfer(ledger, op.id).operations.filter((o) => o.id !== op.id);
+  const next: Operation = { ...op, state: 'untreated' };
+  delete next.plannedFlowId;
+  delete next.plannedDate;
+  delete next.resumedOperationId;
+  delete next.transferAccountId;
+  delete next.transferOperationId;
+  const subs = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === op.id);
+  return { operations: [...autres, next], subOperations: [], removedSubOperations: subs.map((s) => s.id) };
+}
+
+/**
+ * Supprimer des opérations, avec leurs sous-opérations, l'autre côté d'une paire libéré (#488, point
+ * 5). Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
+ * sans `undoResumptions`, rien ne s'écrit et `blockers` nomme les opérations qui la reprennent ; avec,
+ * ces reprises se défont d'abord.
+ */
+export function removeOperations(ledger: Ledger, ids: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
+  const blockers = removalBlockers(ledger, ids);
+  if (blockers.length && !undoResumptions) return { blockers };
+  let e = emptyEcriture();
+  let l = ledger;
+  for (const o of blockers) {
+    const p = undoResumption(l, o.id);
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
+  const cibles = new Set(ids);
+  for (const id of ids) {
+    const p = { ...emptyEcriture(), operations: unpairTransfer(l, id).operations.filter((o) => !cibles.has(o.id)) };
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
+  const subs = liveSubOperations(l.subOperations).filter((s) => cibles.has(s.operationId)).map((s) => s.id);
+  e = suite(e, { ...emptyEcriture(), removedSubOperations: subs, removedOperations: ids.filter((id) => l.operations.some((o) => o.id === id && !o.deletedAt)) });
+  return { blockers, ecriture: e };
+}
+
+// ── L'action groupée et l'automatisme ─────────────────────────────────────────────────────────
+
+/** L'aperçu d'une action groupée (D26) : chaque opération qui change, son libellé, son état avant et après. */
+export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAction): Array<{ operationId: Id; label: string; before: OperationState; after: OperationState }> {
+  return applyBulkAction(ledger, targets, action).operations.map((next) => {
+    const before = ledger.operations.find((o) => o.id === next.id)!;
+    return { operationId: next.id, label: before.label, before: before.state, after: next.state };
+  });
+}
+
+/**
+ * La recherche et les actions deviennent un automatisme, au premier rang (D23, D39), qui s'applique
+ * aussitôt : son écriture, le nombre d'opérations qu'il reprend, et ce qui change sur chacune. Sans
+ * critère de recherche : le message de l'écran. Il ne porte jamais de reprise (D24).
+ */
+export function automationFromSearch(
+  ledger: Ledger,
+  selection: AutomationSelection,
+  action: AutomationAction,
+  name?: string,
+): { ok: true; automation: Automation; touched: number; changes: AutomationDiff[]; ecriture: Ecriture } | Refused {
+  if (Object.keys(selection).length === 0) return { ok: false, message: 'Renseignez au moins un critère de recherche avant d’enregistrer.' };
+  const automation: Automation = { id: uuidv7(), selection, action, rank: topRank(ledger), ...(name?.trim() ? { name: name.trim() } : {}) };
+  const changes = previewAutomations(ledger, automation).filter((d) => d.changed);
+  const patch = applyAutomations({ ...ledger, automations: [...ledger.automations, automation] });
+  return { ok: true, automation, touched: changes.length, changes, ecriture: { automations: [automation], ...patch } };
+}
+
+/** Pourquoi aucun flux n'est offert aux cibles d'une reprise groupée, comme le panneau le dit ; vide : il n'en parle pas. */
+export function bulkOccurrenceRefusalMessage(r: BulkOccurrenceRefusal | undefined): string {
+  return r === 'mixed'
+    ? 'aucun flux n’est offert, les opérations visées ne partagent pas un même compte et un même sens.'
+    : r === 'noFree'
+      ? 'aucun flux de ce compte et de ce sens n’a d’occurrence libre.'
+      : '';
+}
+
+/** Pourquoi les cibles ne donnent aucun flux prévu, comme le panneau le dit ; vide : il n'en parle pas. */
+export function flowTargetsRefusalMessage(r: FlowTargetsRefusal | undefined): string {
+  return r === 'accountOrSign'
+    ? 'les opérations concernées ne sont pas toutes du même compte et du même sens.'
+    : r === 'transfers'
+      ? 'les opérations concernées mêlent des virements vers des comptes d’accueil et d’autres opérations, ou des virements vers plusieurs comptes.'
+      : r === 'pattern'
+        ? 'aucun motif de libellé ne reconnaît toutes les opérations concernées.'
+        : '';
+}
+
+// ── Le panneau du flux ────────────────────────────────────────────────────────────────────────
+
+/** L'identifiant d'un flux montré, qui ne s'enregistre pas : l'enregistrement lui en donne un nouveau. */
+export const FLOW_PREVIEW_ID = 'apercu-flux';
+
+/**
+ * Les corrections du panneau du flux, lues de la saisie (#457, point 6). `amount` et `windowDays`
+ * absents : la valeur manque ou ne se lit pas ; `tolerance` : `'kept'`, celle que le cœur propose,
+ * `'none'`, aucune, ou un pourcentage (`pct` absent : il ne se lit pas) ; `rhythm` nul : aucun ;
+ * `parts` : présentes si une part a été touchée.
+ */
+export interface FlowPanelFields {
+  name: string;
+  amount?: Cents;
+  variable: boolean;
+  tolerance: 'kept' | 'none' | { pct?: number };
+  labelPattern: string;
+  windowDays?: number;
+  rhythm: { interval: number; unit: PeriodUnit | '' } | null;
+  parts?: OrderPartInput[];
+}
+
+/** Les champs du panneau à son ouverture : ceux du flux que le cœur propose. */
+export function flowPanelDefaults(flow: ProposedFlow): FlowPanelFields {
+  return {
+    name: flow.name,
+    amount: Math.abs(flow.amount),
+    variable: !!flow.variable,
+    tolerance: 'kept',
+    labelPattern: flow.labelPattern ?? '',
+    windowDays: flow.dateWindowDays,
+    rhythm: 'unit' in flow.periodicity ? { interval: flow.periodicity.interval, unit: flow.periodicity.unit } : null,
+  };
+}
+
+/**
+ * Le flux tel que le panneau le montre (points 5 et 6 de #457) : la proposition du cœur pour les
+ * opérations désignées, avec les corrections saisies, ou le refus qui nomme ce qui ne va pas (D85).
+ * `order` : le bloc de l'ordre permanent de #435, pour un virement vers un compte où le budget demande
+ * un ordre (point 11) ; sans série qui le fonde, son montant et ses parts sont ceux de `correction`,
+ * corrigés par son propre panneau, s'il y en a, et les champs ne comptent pas.
+ */
+export function readFlowPanel(
+  ledger: Ledger,
+  ids: Id[],
+  today: ISODate,
+  names: PartNames,
+  input: { fields: FlowPanelFields; order?: boolean; correction?: { amount: Cents; allocation: AllocationLine[] } },
+): { ok: true; flow: ProposedFlow } | Refused {
+  const b = flowFromOperations(ledger, ids, today, FLOW_PREVIEW_ID);
+  if (!b) return { ok: false, message: '' };
+  if (input.order && !b.gap) {
+    if (!input.correction) return { ok: true, flow: b.flow };
+    const suivi = flowFromOperations(ledger, ids, today, FLOW_PREVIEW_ID, input.correction.amount) ?? b;
+    return { ok: true, flow: withOrderAllocation(suivi.flow as PlannedFlow, input.correction.amount, input.correction.allocation) };
+  }
+  const f = input.fields;
+  const m = f.amount;
+  if (m === undefined || m <= 0) return { ok: false, message: 'Indiquez le montant du flux, en euros, plus grand que zéro.' };
+  const n = f.name.trim();
+  if (!n) return { ok: false, message: 'Indiquez le nom du flux.' };
+  // Tant qu'aucune part n'est touchée, la ventilation suit le montant, comme le cœur la propose pour lui (#434, point 3).
+  const suivi = !f.parts && m !== Math.abs(b.flow.amount) ? (flowFromOperations(ledger, ids, today, FLOW_PREVIEW_ID, m) ?? b) : b;
+  let amountTolerance = f.tolerance === 'kept' ? b.flow.amountTolerance : undefined;
+  if (typeof f.tolerance === 'object') {
+    if (f.tolerance.pct === undefined || !(f.tolerance.pct > 0)) return { ok: false, message: 'Indiquez la tolérance du montant en pourcentage, plus grande que zéro.' };
+    amountTolerance = { pct: f.tolerance.pct };
+  }
+  if (f.variable && !amountTolerance) return { ok: false, message: 'Un montant variable demande sa tolérance, en pourcentage.' };
+  const mo = f.labelPattern.trim();
+  if (!mo) return { ok: false, message: 'Indiquez le motif de libellé : c’est lui qui reconnaît les opérations du flux.' };
+  try {
+    new RegExp(mo, 'i');
+  } catch {
+    return { ok: false, message: 'Motif de libellé invalide (expression régulière).' };
+  }
+  if (f.windowDays === undefined || !Number.isInteger(f.windowDays) || f.windowDays < 0) return { ok: false, message: 'Indiquez la fenêtre en jours, un nombre entier.' };
+  const anchorDate = b.flow.periodicity.anchorDate;
+  let periodicity: ProposedFlow['periodicity'];
+  if (f.rhythm === null) periodicity = { anchorDate };
+  else {
+    const k = f.rhythm.interval;
+    if (!Number.isInteger(k) || k < 1 || !f.rhythm.unit) return { ok: false, message: 'Indiquez le rythme : tous les combien de jours, de semaines, de mois ou d’années.' };
+    periodicity = { interval: k, unit: f.rhythm.unit, anchorDate };
+  }
+  let flow: ProposedFlow = { ...suivi.flow, name: n, amount: (b.flow.amount < 0 ? -1 : 1) * m, labelPattern: mo, dateWindowDays: f.windowDays, periodicity };
+  if (amountTolerance) flow.amountTolerance = amountTolerance;
+  else delete flow.amountTolerance;
+  if (f.variable) flow.variable = true;
+  else delete flow.variable;
+  if (f.parts) {
+    const v = checkOrderCorrection(m, f.parts, names);
+    if (!v.ok) return v;
+    flow = withOrderAllocation(flow as PlannedFlow, m, v.allocation);
+  }
+  return { ok: true, flow };
+}
+
+/** Ce que le panneau dit de ses occurrences passées, pour un flux et les occurrences cochées (#457, points 7 et 8). */
+export interface FlowPanelOccurrences {
+  /** Les occurrences passées que le flux reconnaîtrait, de la plus récente à la plus ancienne. */
+  occurrences: HistoryOccurrence[];
+  /** Celles qui sont cochées, parmi elles : chacune reprendra une occurrence du flux. */
+  checked: HistoryOccurrence[];
+  /** Le jour où le flux commencera. */
+  start?: ISODate;
+  /** Les occurrences décochées plus anciennes que ce jour : elles ne seront pas reprises. */
+  uncheckedBefore: number;
+  /** Les opérations cochées qui ont leur propre ventilation, qu'elles gardent. */
+  keepOwnAllocation: number;
+}
+
+/** Les occurrences passées du panneau, cochées `checkedIds` — par défaut, les opérations désignées seules. */
+export function flowPanelOccurrences(ledger: Ledger, flow: ProposedFlow, designatedIds: Id[], checkedIds: Id[] = designatedIds): FlowPanelOccurrences {
+  const occurrences = historyOccurrences(ledger, flow, designatedIds).reverse();
+  const coches = new Set(checkedIds.filter((id) => occurrences.some((o) => o.operation.id === id)));
+  const checked = occurrences.filter((o) => coches.has(o.operation.id));
+  const apercu = rhythmKnown(flow) ? recordFlowFromOperations(ledger, flow, [...coches]) : undefined;
+  const plusAncienne = checked[checked.length - 1];
+  const start = apercu ? apercu.flow.periodicity.anchorDate : plusAncienne ? (plusAncienne.expectedDate ?? plusAncienne.operation.date) : flow.periodicity.anchorDate;
+  const ventilees = new Set(liveSubOperations(ledger.subOperations).map((s) => s.operationId));
+  return {
+    occurrences,
+    checked,
+    start,
+    uncheckedBefore: start ? occurrences.filter((o) => !coches.has(o.operation.id) && (o.expectedDate ?? o.operation.date) < start).length : 0,
+    keepOwnAllocation: checked.filter((o) => ventilees.has(o.operation.id)).length,
+  };
+}
+
+/** Le bouton primaire du panneau : le flux et les reprises cochées, ensemble (#457, point 9), ou le message de l'écran. */
+export function recordFlowPanel(ledger: Ledger, flow: ProposedFlow, checkedIds: Id[]): { ok: true; flow: PlannedFlow; ecriture: Ecriture } | Refused {
+  if (!rhythmKnown(flow)) return { ok: false, message: 'Choisissez le rythme du flux avant de l’enregistrer.' };
+  const r = recordFlowFromOperations(ledger, { ...flow, id: uuidv7() }, checkedIds);
+  if (!r) return { ok: false, message: 'Ce flux ne peut pas s’enregistrer avec ces occurrences.' };
+  return { ok: true, flow: r.flow, ecriture: { plannedFlows: [r.flow], ...r.patch } };
+}
+
+// ── La Saisie ─────────────────────────────────────────────────────────────────────────────────
+
+/** La liste de la Saisie : les opérations saisies, la plus récente d'abord. */
+export function manualEntries(ledger: Ledger): Operation[] {
+  return alive(ledger.operations)
+    .filter((o) => o.origin === 'manual')
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+/** La seule part d'une saisie, si elle n'en a qu'une : celle dont la Saisie règle la catégorie et la tirelire (#297). */
+export function entryPart(ledger: Ledger, operationId: Id | undefined): SubOperation | undefined {
+  const top = operationId ? liveSubOperations(ledger.subOperations).filter((s) => s.operationId === operationId && !s.parentId) : [];
+  return top.length === 1 ? top[0] : undefined;
+}
+
+export type EntryNature = 'expense' | 'income' | 'transfer';
+
+/** Les champs de la Saisie, le montant lu en centimes, en positif (absent : il manque ou ne se lit pas). */
+export interface EntryFields {
+  accountId?: Id;
+  date: ISODate;
+  label: string;
+  nature: EntryNature;
+  amount?: Cents;
+  categoryId?: Id;
+  newCategory?: string;
+  tirelireId?: Id;
+  transferAccountId?: Id;
+}
+
+/**
+ * « Enregistrer » de la Saisie : l'opération saisie, verrouillée (D22), de signe selon sa nature, et sa
+ * seule part, variable, qui garde son identifiant et ce qu'elle porte ; une saisie divisée garde ses
+ * parts (#297). `editingId` : la saisie modifiée. Ce qui manque : le message de l'écran. `closedOn` : une
+ * saisie neuve ne vise pas un compte clos à cette date (D56) — l'écran ne lui en offre pas —, refusée en
+ * le disant.
+ */
+export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, closedOn?: ISODate): { ok: true; operation: Operation; ecriture: Ecriture } | Refused {
+  const abs = form.amount;
+  if (!form.accountId) return { ok: false, message: 'Choisissez le compte.' };
+  const compte = ledger.accounts.find((a) => a.id === form.accountId && !a.deletedAt);
+  if (closedOn !== undefined && editingId === undefined && (!compte || !activeAt(compte, closedOn)))
+    return { ok: false, message: compte ? `Le compte « ${compte.name} » est clos : une saisie neuve ne vise pas un compte clos.` : 'Ce compte n’existe pas : choisissez un compte ouvert.' };
+  if (!form.label.trim()) return { ok: false, message: 'Le libellé est obligatoire.' };
+  if (abs === undefined || abs <= 0) return { ok: false, message: 'Montant invalide (en positif).' };
+  if (form.nature === 'transfer' && !form.transferAccountId) return { ok: false, message: 'Choisissez le compte de contrepartie.' };
+  const { category, created } = categoryNamed(ledger, form.newCategory, form.nature === 'income' ? 'income' : 'expense');
+  const categoryId = category?.id ?? form.categoryId;
+  const id = editingId ?? uuidv7();
+  const operation: Operation = {
+    id,
+    accountId: form.accountId,
+    origin: 'manual',
+    date: form.date,
+    label: form.label.trim(),
+    normalizedLabel: normalizeLabel(form.label),
+    amount: form.nature === 'income' ? abs : -abs,
+    // Une saisie manuelle est de la vérité : elle naît verrouillée (D22).
+    state: 'locked',
+    ...(form.nature === 'transfer' ? { transferAccountId: form.transferAccountId! } : {}),
+  };
+  const ecriture: Ecriture = { operations: [operation], subOperations: [], ...(created ? { categories: [created] } : {}) };
+  const top = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === id && !s.parentId);
+  if (top.length <= 1) {
+    // La seule part garde son identifiant, donc ce qu'elle contient, et redevient « le reste » (D27, #297 point 11).
+    const existing = top[0];
+    ecriture.subOperations.push({
+      id: existing?.id ?? uuidv7(),
+      operationId: id,
+      share: { kind: 'variable' },
+      ...(categoryId ? { categoryId } : {}),
+      ...(form.tirelireId ? { tirelireId: form.tirelireId } : {}),
+      ...(existing?.replenishment ? { replenishment: existing.replenishment } : {}),
+    });
+  }
+  return { ok: true, operation, ecriture };
+}

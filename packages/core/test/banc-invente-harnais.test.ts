@@ -126,10 +126,10 @@ describe('[niveau 4] #515 · A. le foyer du banc est celui de l’exemple', () =
     expect(banc.ecarts.map((e) => e.id)).toEqual(expect.arrayContaining(['livret-sans-solde', 'ordre-livret-execute-autrement', 'cantine', 'second-pret', 'second-ordre-livret']));
   });
 
-  it('[niveau 4] point 5 : le budget, en comptes réels comme en tirelires, est un budget JSON v5', () => {
+  it('[niveau 4] point 5 : le budget, en comptes réels comme en tirelires, est un budget JSON v6', () => {
     for (const j of [banc.budget, banc.budgetTirelires]) {
       expect(j.format).toBe('tirelire-budget');
-      expect(j.version).toBe(5);
+      expect(j.version).toBe(6);
     }
   });
 });

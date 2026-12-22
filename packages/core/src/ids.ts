@@ -3,6 +3,9 @@
  *  - `uuidv7()` pour tout ce que l'utilisateur crée : aléatoire mais ordonné dans le temps.
  *  - `operationKey()` pour les opérations importées : déterministe à partir des données
  *    de la banque, donc identique sur tous les appareils qui importent le même relevé.
+ *  - `partKey()` pour les parts que l'application établit à la place de l'utilisateur : déterministe
+ *    à partir de l'opération et de la place de la part, donc identique sur toutes les instances qui
+ *    établissent la même ventilation de la même opération (D09, amendé par #557).
  */
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
@@ -16,8 +19,28 @@ function randomBytes(n: number): Uint8Array {
   return b;
 }
 
+/** La source d'identifiants d'un geste en cours, s'il en a une (`withIdSource`). */
+let idSource: (() => string) | undefined;
+
+/**
+ * Fait `f` en donnant à chaque identifiant neuf qu'il crée sans instant (`uuidv7()`) la valeur que
+ * rend `next` : la ligne de commande refait un geste à sa validation avec les mêmes identifiants
+ * qu'à sa proposition (#526, #527). Rien d'autre ne change.
+ */
+export function withIdSource<T>(next: () => string, f: () => T): T {
+  const before = idSource;
+  idSource = next;
+  try {
+    return f();
+  } finally {
+    idSource = before;
+  }
+}
+
 /** UUID v7 (RFC 9562) : 48 bits de temps en ms, puis aléatoire. */
-export function uuidv7(now: number = Date.now()): string {
+export function uuidv7(now?: number): string {
+  if (now === undefined && idSource) return idSource();
+  now ??= Date.now();
   const b = randomBytes(16);
   const t = BigInt(now);
   b[0] = Number((t >> 40n) & 0xffn);
@@ -65,6 +88,20 @@ export function operationKey(
 ): string {
   const material = [accountId, date, String(amount), normalizedLabel, String(rank)].join('');
   return 'op_' + bytesToHex(sha256(new TextEncoder().encode(material))).slice(0, 16);
+}
+
+/**
+ * Identité d'une part qu'établit l'application à la place de l'utilisateur (D09, amendé par #557) :
+ * la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme. `part_`
+ * suivi des 16 premiers hexadécimaux du SHA-256 de l'identifiant de l'opération et de la place de la
+ * part, séparés par U+001F. La place est le rang de la part dans la ventilation calculée (0, 1, 2…),
+ * ou, pour une ventilation recopiée d'une saisie, l'identifiant de la part recopiée. Deux instances
+ * qui établissent la même ventilation de la même opération écrivent ainsi les mêmes lignes, que la
+ * fusion reconnaît sans conflit (D58). Ce que l'utilisateur saisit ou décide garde `uuidv7()`.
+ */
+export function partKey(operationId: string, place: number | string): string {
+  const material = [operationId, String(place)].join('\u001f');
+  return 'part_' + bytesToHex(sha256(new TextEncoder().encode(material))).slice(0, 16);
 }
 
 export function sha256Hex(s: string): string {

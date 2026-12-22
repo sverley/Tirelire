@@ -37,6 +37,7 @@ import {
   type PayoutAdjustmentProposal,
   type ProvisionAtTargetProposal,
 } from './propositions.js';
+import { adjustmentMagnitude, adjustmentReading, adjustmentState, cushionFrom, type AdjustmentReading, type AdjustmentState } from './ajustements.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
 const JOURS_AVANT_RETARD = 15;
@@ -176,22 +177,22 @@ export interface DueDateShortfallAlert extends Said, DueDateShortfall {
 }
 
 /** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation (#478, point 3, D96). */
-export interface ProvisionAtTargetAlert extends Said, ProvisionAtTargetProposal {
+export interface ProvisionAtTargetAlert extends Said, ProvisionAtTargetProposal, AdjustmentState {
   code: 'provisionAtTarget';
 }
 
 /** Un objectif atteint deux périodes de suite : l'arrêter, ou en relever la cible (#478, point 4, D60, D96). */
-export interface GoalReachedAlert extends Said, GoalReachedProposal {
+export interface GoalReachedAlert extends Said, GoalReachedProposal, AdjustmentState {
   code: 'goalReached';
 }
 
 /** Une réserve qui ne tiendra pas : ajuster la part du versement (#478, point 5, D48, D96). */
-export interface PayoutAdjustmentAlert extends Said, PayoutAdjustmentProposal {
+export interface PayoutAdjustmentAlert extends Said, PayoutAdjustmentProposal, AdjustmentState {
   code: 'payoutAdjustment';
 }
 
 /** Le déficit d'une tirelire, qui gêne ou qui dure : le rattraper (#478, point 6, D53, D88, D96). */
-export interface DeficitCatchUpAlert extends Said, DeficitProposal {
+export interface DeficitCatchUpAlert extends Said, DeficitProposal, AdjustmentState {
   code: 'deficitCatchUp';
 }
 
@@ -284,8 +285,10 @@ export type ForecastShortfallAlert = Said &
   } & ({ accountId: Id; accountName: string } | { tirelireId: Id; tirelireName: string });
 
 /** La marge déclarée d'une période sous le coussin : baisser des dotations (#478, point 7, D06, D96). */
-export interface CushionCutAlert extends Said, CushionProposal {
+export interface CushionCutAlert extends Said, CushionProposal, AdjustmentState {
   code: 'cushionCut';
+  /** Le début de ce qu'elle change : la période lue si elle commence après la date de lecture, sinon la période qui suit la date de lecture (#547). */
+  from: ISODate;
 }
 
 // ── Sur l'ensemble de la lecture ─────────────────────────────────────────────────────────────
@@ -380,13 +383,15 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('transferAccountProposal')) out.push(...transferAccountProposals(ledger));
   if (voulu('transferToOrder')) out.push(...transfersToOrderAlerts(ledger, today));
   if (voulu('dueDateShortfall')) out.push(...dueDateShortfallAlerts(ledger, today, periods));
-  if (PROPOSAL_CODES.some(voulu)) out.push(...proposalAlerts(ledger, today).filter((a) => voulu(a.code)));
+  // Les réponses aux propositions d'ajustement, lues une fois pour toutes les propositions (#547).
+  const reponses = adjustmentReading(ledger, today);
+  if (PROPOSAL_CODES.some(voulu)) out.push(...proposalAlerts(ledger, today, reponses).filter((a) => voulu(a.code)));
   if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
       const { plan, reading: lu } = readBudgetPeriod(ledger, p, today);
       for (const w of plan.warnings) if (voulu(w.code)) out.push(planWarningAlert(ledger, plan, lu, w));
       if (voulu('forecastShortfall')) out.push(...forecastShortfalls(plan));
-      if (voulu('cushionCut')) out.push(...cushionCutAlerts(plan));
+      if (voulu('cushionCut')) out.push(...cushionCutAlerts(plan, reponses));
     }
   if (voulu('missingFlow'))
     for (const m of missingFlows(ledger, addDays(periods[0]!.start, -ATTENDUS_AVANT), today))
@@ -397,7 +402,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
 const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp'] as const;
 
 /** Les propositions qui se lisent à la date de lecture (#478, points 3 à 6), une fois chacune, quelles que soient les périodes lues. */
-function proposalAlerts(ledger: Ledger, today: ISODate): Alert[] {
+function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): Alert[] {
   const p = dateProposals(ledger, today);
   const quoi = (needName: string, tirelireName: string) => `« ${needName} »${needName !== tirelireName ? ` dans « ${tirelireName} »` : ''}`;
   const out: Alert[] = [];
@@ -405,18 +410,21 @@ function proposalAlerts(ledger: Ledger, today: ISODate): Alert[] {
     out.push({
       code: 'provisionAtTarget',
       ...x,
+      ...adjustmentState(r, { kind: 'provisionAtTarget', needId: x.needId }, adjustmentMagnitude.provisionAtTarget(x), x.from),
       message: `La provision ${quoi(x.needName, x.tirelireName)} retient déjà ${formatCents(x.held)} pour une cible de ${formatCents(x.target)} : à son échéance du ${shortDate(x.dueDate)}, elle aurait ${formatCents(x.excess)} de trop. Il vous est proposé de suspendre sa dotation de ${formatCents(x.cruise)} pendant ${x.periods} période${x.periods > 1 ? 's' : ''}, à partir du ${shortDate(x.from)} ; elle reprendrait le ${shortDate(x.resumesOn)}.`,
     });
   for (const x of p.goalReached)
     out.push({
       code: 'goalReached',
       ...x,
+      ...adjustmentState(r, { kind: 'goalReached', needId: x.needId }, adjustmentMagnitude.goalReached(x), x.from),
       message: `L’objectif ${quoi(x.needName, x.tirelireName)} est atteint : il retient ${formatCents(x.held)} pour une cible de ${formatCents(x.target)}. Il vous est proposé d’arrêter sa dotation de ${formatCents(x.cruise)} à partir du ${shortDate(x.from)}, ou d’en relever la cible.`,
     });
   for (const x of p.payoutAdjustment)
     out.push({
       code: 'payoutAdjustment',
       ...x,
+      ...adjustmentState(r, { kind: 'payoutAdjustment', needId: x.needId }, adjustmentMagnitude.payoutAdjustment(x), x.from),
       message:
         `La réserve de ${quoi(x.needName, x.tirelireName)} ne tiendra pas : son solde prévu passe sous zéro le ${shortDate(x.shortfallDate)}, et descend à ${formatCents(x.lowest.amount)} le ${shortDate(x.lowest.date)}. ` +
         (x.shortfallRemains
@@ -427,25 +435,37 @@ function proposalAlerts(ledger: Ledger, today: ISODate): Alert[] {
     out.push({
       code: 'deficitCatchUp',
       ...x,
+      ...adjustmentState(r, { kind: 'deficitCatchUp', tirelireId: x.tirelireId }, adjustmentMagnitude.deficitCatchUp(x), x.date),
       message: `La tirelire « ${x.tirelireName} » est en déficit de ${formatCents(x.deficit)}${x.reason === 'lasts' ? ' depuis deux périodes' : ', que ses dotations de la période ne comblent pas'}. Il vous est proposé de le rattraper par une part de lissage de ${formatCents(x.deficit)} le ${shortDate(x.date)}${x.needName ? `, sur « ${x.needName} »` : ''}.`,
     });
-  return out;
+  return out.map(markAnswer);
 }
 
-function cushionCutAlerts(plan: Plan): CushionCutAlert[] {
+/** Une proposition à laquelle une réponse vaut le dit à la fin de son message (#547, point 1). */
+function markAnswer<A extends Alert>(a: A): A {
+  if (!('subject' in a) || !a.answer) return a;
+  const rep = (a as AdjustmentState).answer!;
+  return { ...a, message: `${a.message} Vous avez ${rep.response === 'accepted' ? 'accepté' : 'refusé'} cette proposition le ${shortDate(rep.date)}.` };
+}
+
+function cushionCutAlerts(plan: Plan, r: AdjustmentReading): Alert[] {
   const c = cushionProposal(plan);
   if (!c) return [];
+  const from = cushionFrom(c.period, r.today, r.ledger.settings.periodStartDay);
   const baisses = c.cuts.map((x) => `« ${x.needName} » de ${formatCents(x.cruise)} à ${formatCents(x.proposedCruise)}`).join(', ');
-  return [
+  const alerts: CushionCutAlert[] = [
     {
       code: 'cushionCut',
       ...c,
+      from,
+      ...adjustmentState(r, { kind: 'cushionCut', periodStart: c.period.start }, adjustmentMagnitude.cushionCut(c), from, c.cuts.length > 0),
       message:
         `La marge déclarée de ${c.period.label}, ${formatCents(c.margin)}, est sous le coussin de ${formatCents(c.cushion)} : il manque ${formatCents(c.gap)}. ` +
-        (baisses ? `Il vous est proposé de baisser ${baisses}, à partir du ${shortDate(c.period.start)}` : `Aucune dotation ne peut être baissée`) +
+        (baisses ? `Il vous est proposé de baisser ${baisses}, à partir du ${shortDate(from)}` : `Aucune dotation ne peut être baissée`) +
         (c.remaining > 0 ? ` ; il resterait ${formatCents(c.remaining)} à trouver.` : '.'),
     },
   ];
+  return alerts.map(markAnswer);
 }
 
 function staleHistory(ledger: Ledger, today: ISODate): StaleHistoryAlert[] {

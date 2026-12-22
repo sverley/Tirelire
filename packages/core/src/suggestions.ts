@@ -27,6 +27,8 @@ import {
   type AmountTolerance,
   type Category,
   type CategoryNature,
+  defaultOpeningAccount,
+  openingTotal,
   type Cents,
   type Id,
   type ISODate,
@@ -103,7 +105,10 @@ export interface TirelireSuggestion {
   name: string;
   /** Le sort du reliquat en fin de période, tel que l'exemple le dit (D05) ; absent, il est gardé. */
   rollover?: Rollover;
-  /** Ce qui y est déjà mis de côté : son solde d'ouverture dans l'exemple, réputé sur le premier compte du placement. */
+  /**
+   * Ce qui y est déjà mis de côté : le solde initial de la tirelire de l'exemple, sa somme. La
+   * tirelire créée le porte sur le compte par défaut de son placement (#483, point 5).
+   */
   openingBalance: Cents;
   /** Où elle dort (D38) : une part par compte, le compte par son nom, absent pour le compte principal. */
   placement: Array<{ accountName?: string; share: Share }>;
@@ -239,7 +244,7 @@ function tirelireSuggestions(l: Ledger): TirelireSuggestion[] {
   return alive(l.tirelires).map((t) => ({
     name: t.name,
     ...(t.rollover ? { rollover: { ...t.rollover } } : {}),
-    openingBalance: t.openingBalance,
+    openingBalance: openingTotal(t),
     placement: t.placement.map((p) => ({ ...nomDuCompte(p.accountId), share: { ...p.share } })),
     needs: alive(l.needs).filter((n) => n.tirelireId === t.id).map(needSuggestion),
     payments: alive(l.plannedFlows)
@@ -352,7 +357,7 @@ export function suggestedTirelire(
       id: ids.id,
       name: p.name,
       placement,
-      openingBalance: p.openingBalance,
+      openingBalances: p.openingBalance === 0 ? [] : [{ accountId: defaultOpeningAccount(placement, ids.principalId), amount: p.openingBalance }],
       openingDate: ids.openingDate,
       ...(p.rollover ? { rollover: { ...p.rollover } } : {}),
     },

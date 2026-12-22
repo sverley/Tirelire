@@ -1,6 +1,6 @@
 ---
 name: lire-ecrire-fichier
-description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations à traiter —, et y écrit aussi, comme une instance de l'application, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
+description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
 ---
 
 # Lire et écrire un fichier de Tirelire
@@ -47,6 +47,74 @@ L'application propose, l'utilisateur décide (principe 4) ; la session ne décid
 - N'écris rien que l'utilisateur n'a pas validé, même s'il a demandé le geste d'avance.
 - Un refus — le cœur refuse la ligne, ou la proposition ne correspond plus au fichier — se dit à
   l'utilisateur tel que la commande le rend ; rien n'a été écrit.
+
+## Ce qui se propose, et ce qui se décide
+
+Sur les opérations, l'application propose ; l'utilisateur décide (principe 4.4) :
+
+- les reprises proposées, les occurrences d'un flux et les saisies qu'une opération peut reprendre,
+  le flux prévu qu'elle ou plusieurs opérations proposent, le motif proposé pour un automatisme, la
+  tirelire qu'une catégorie propose à une part et la recherche devinée d'après une sélection sont des
+  propositions de l'application ;
+- montre-les à l'utilisateur telles qu'elles sont rendues, et demande-lui : ne choisis toi-même ni un
+  flux, ni une occurrence, ni une saisie à reprendre, ni une ventilation, même quand une seule
+  proposition se présente ;
+- une tirelire proposée par une catégorie ne s'écrit que si l'utilisateur la garde.
+
+Les montants des parts d'une ventilation, ce que prend la part qui prend le reste, le non affecté,
+les nombres d'opérations visées viennent des commandes : cite-les tels qu'elles les rendent, sans les
+recalculer ni les additionner.
+
+## Importer un relevé
+
+### Le relevé
+
+- Le relevé de la banque porte des données bancaires réelles : il se pose **hors du clone du dépôt**,
+  comme le fichier, et ne se versionne jamais (D84). Un relevé posé dans le clone est refusé sans
+  être lu.
+- Les formats sont ceux de l'écran Import : CSV, TSV ou texte délimité, Excel, OFX. Le relevé se lit
+  sur la machine, et rien n'en est copié.
+
+### Ce qui se propose, et ce qui se décide
+
+L'application propose ; l'utilisateur décide (principe 4) :
+
+- le profil deviné ou repris (les colonnes, le format de date, la ligne d'en-tête), le compte de
+  chaque valeur de la colonne compte ou de chaque compte d'un OFX, la mémorisation d'un numéro de
+  compte (D18) et l'import d'un doublon probable sont des propositions de l'application ;
+- montre-les à l'utilisateur telles qu'elles sont rendues ; pour chaque doublon probable, montre
+  l'opération connue à laquelle il ressemble et demande-lui s'il s'agit bien d'une nouvelle
+  opération ;
+- ne choisis rien seul : ni un compte, ni un numéro à mémoriser, ni un doublon à importer ou à
+  laisser, même quand la proposition de l'application te semble évidente.
+
+### Rien ne se calcule à côté
+
+Les nombres de l'aperçu (nouvelles, déjà connues, doublons probables, comptes ignorés), ceux du bilan
+et les opérations rapprochées d'office viennent de la commande : cite-les tels qu'elle les rend, sans
+les compter, les additionner ni les déduire.
+
+### Avant d'importer
+
+- Montre le bilan tel qu'il serait, les rapprochements faits d'office compris, chacun avec son
+  opération et le flux qu'il reprend.
+- Dis que les rapprochements de flux et les paires de virements à confirmer restent à l'utilisateur,
+  après l'import : ils ne se confirment que s'il le demande.
+- Un même relevé importé de nouveau n'ajoute rien de ce qui est déjà connu : dis-le si l'utilisateur
+  craint de l'importer deux fois.
+
+## Avant une action groupée ou un automatisme
+
+- Montre l'aperçu tel que la commande le rend : combien d'opérations sont visées, et ce qui change sur
+  chacune, avant et après.
+- Pour un automatisme, dis aussi qu'il s'applique aussitôt aux opérations déjà là qu'il reconnaît, et
+  aux opérations qui viendront, à chaque import.
+
+## Avant de supprimer
+
+- Dis qu'une opération importée revient au prochain import du même relevé.
+- Une saisie qu'une opération reprend ne se supprime qu'en défaisant d'abord la reprise : dis-le, et
+  ne défais la reprise que si l'utilisateur le demande.
 
 ## Ce qui sort, avant le premier paquet
 

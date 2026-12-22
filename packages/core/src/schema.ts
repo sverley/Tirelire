@@ -12,6 +12,8 @@
  */
 import {
   ACCOUNT_KINDS,
+  ADJUSTMENT_KINDS,
+  ADJUSTMENT_RESPONSES,
   CATEGORY_NATURES,
   FLOW_STATE_ACTIONS,
   MAIN_ACCOUNT_ID,
@@ -32,6 +34,7 @@ import {
   PART,
   PLACEMENT,
   problemeDeForme,
+  SOLDE_INITIAL,
   REPORT,
   RYTHME,
   SELECTION,
@@ -148,7 +151,7 @@ export const TABLES: Record<string, TableDef> = {
   },
   tirelires: {
     name: 'tirelires',
-    columns: [ID, req('name'), json('placement', PLACEMENT, true), req('openingBalance', 'integer'), date('openingDate', true), json('rollover', REPORT), DELETED_AT],
+    columns: [ID, req('name'), json('placement', PLACEMENT, true), json('openingBalances', SOLDE_INITIAL, true), date('openingDate', true), json('rollover', REPORT), DELETED_AT],
   },
   needs: {
     name: 'needs',
@@ -288,6 +291,39 @@ export const TABLES: Record<string, TableDef> = {
       },
     ],
   },
+  /**
+   * Réponse à une proposition d'ajustement (D96, #547) : une par proposition et par ce qu'elle
+   * concerne, d'identifiant tiré de là ; acceptée ou refusée, avec l'ampleur de la proposition au
+   * geste, et la saisie d'une acceptation écrite comme un lissage.
+   */
+  adjustmentAnswers: {
+    name: 'adjustment_answers',
+    columns: [
+      ID,
+      oneOf('kind', ADJUSTMENT_KINDS, true),
+      ref('needId', 'needs'),
+      ref('tirelireId', 'tirelires'),
+      date('periodStart'),
+      oneOf('response', ADJUSTMENT_RESPONSES, true),
+      req('magnitude', 'integer'),
+      date('date', true),
+      ref('operationId', 'operations'),
+      DELETED_AT,
+    ],
+    constraints: [
+      {
+        name: 'adjustment_answers.id',
+        sql: "id IS ('ajustement:' || kind || ':' || CASE kind WHEN 'deficitCatchUp' THEN tirelire_id WHEN 'cushionCut' THEN period_start ELSE need_id END)",
+        problem: (id, v) => {
+          const kind = String(v['kind']);
+          const sujet = kind === 'deficitCatchUp' ? v['tirelire_id'] : kind === 'cushionCut' ? v['period_start'] : v['need_id'];
+          return sujet != null && id === `ajustement:${kind}:${String(sujet)}`
+            ? undefined
+            : `adjustment_answers.id vaut « ${id} » : une réponse se désigne par sa proposition et ce qu’elle concerne, « ajustement:<proposition>:<besoin, tirelire ou période> ».`;
+        },
+      },
+    ],
+  },
   automations: {
     name: 'automations',
     columns: [ID, c('name'), json('selection', SELECTION, true), json('action', ACTION, true), req('rank'), date('validFrom'), date('validTo'), DELETED_AT],
@@ -316,7 +352,7 @@ export const TABLES: Record<string, TableDef> = {
 };
 
 /** Clé de `Ledger` correspondant à chaque table. */
-export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles', 'devices'] as const;
+export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles', 'devices'] as const;
 export type LedgerKey = (typeof LEDGER_KEYS)[number];
 
 /** Colonne de chaque table, réglages compris : l'horloge logique de la dernière écriture (D58). */
@@ -400,9 +436,11 @@ export const FILE_FORMAT = 'tirelire';
  * l'opération prévue reprise par son flux et sa date, ajoute la reprise d'une saisie, et donne au flux
  * sa seule sélection, sans automatisme engendré à part (#306) ; la version 7 porte l'action d'un flux
  * dans la forme « action » des automatismes, et ne distingue plus un flux déclaré d'un flux dérivé
- * (#393) ; la version 8 porte sur le flux le choix de garder un ordre tel quel (#205). Aucune version antérieure n'est plus lue.
+ * (#393) ; la version 8 porte sur le flux le choix de garder un ordre tel quel (#205) ; la version 9 porte
+ * le solde initial d'une tirelire par compte, une liste comme son placement (#483). Aucune version
+ * antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 8;
+export const FORMAT_VERSION = 9;
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.

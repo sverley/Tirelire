@@ -22,7 +22,7 @@ function grandLivre(): Ledger {
     { id: PRINCIPAL, name: 'Compte courant', kind: 'principal', openingBalance: euros(3000), openingDate: '2026-08-27' },
     { id: 'liv-a', name: 'Livret A', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-27' },
   );
-  l.tirelires.push({ id: 'tir-a', name: 'Projet A', placement: [{ accountId: 'liv-a', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' });
+  l.tirelires.push({ id: 'tir-a', name: 'Projet A', placement: [{ accountId: 'liv-a', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' });
   l.needs.push({ id: 'bes-a', tirelireId: 'tir-a', kind: 'goal', amount: euros(5000), monthlyAmount: euros(100), priority: 30 } as never);
   const plan = computePlan(l, JOUR);
   const v = plan.transfers.find((x) => x.accountId === 'liv-a');

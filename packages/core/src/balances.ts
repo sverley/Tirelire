@@ -2,8 +2,8 @@
  * Soldes reconstruits : jamais stockés, toujours recalculés.
  *
  * Une tirelire a une position par compte (D19) : ses **composantes**. Elles viennent
- *  - du solde initial, réputé sur le premier compte du placement, sinon sur le compte principal, au début du jour
- *    d'ouverture (glossaire, « Solde initial ») ;
+ *  - du solde initial, saisi par compte (#483) : chaque montant est une composante sur son compte, dès le
+ *    début du jour d'ouverture (glossaire, « Solde initial ») ;
  *  - des sous-opérations qui ne se divisent plus (`countedLines`, D88) : une dépense ou un revenu pèse sur le compte de l'opération,
  *    un virement interne déplace une composante d'un compte vers l'autre sans changer le solde ;
  *  - des **dotations** calculées (D29) : au début de chaque période, chaque besoin reçoit ce
@@ -19,7 +19,7 @@
  */
 import type { Account, SubOperation, Cents, Tirelire, Id, ISODate, Ledger, Need, Operation, ValidityState } from './model.js';
 import {
-  monthsOf, alive, countedOperations, needActive, validityState } from './model.js';
+  monthsOf, alive, openingTotal, countedOperations, needActive, validityState } from './model.js';
 import { nextOccurrence, occurrencesBetween, budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { divideCents } from './money.js';
 import { addDays } from './dates.js';
@@ -170,6 +170,18 @@ export function indexLedger(ledger: Ledger): LedgerIndex {
     for (const line of linesByOperation.get(op.id) ?? []) if (line.tirelireId === need.tirelireId) parts.push({ date: line.date, amount: line.amount });
     idx.smoothingByNeed.set(need.id, parts);
   }
+  // Une proposition d'ajustement acceptée comme un lissage (#547) : ses parts sont celles d'un lissage
+  // décidé, sur le besoin qu'elle concerne, s'il y en a un.
+  for (const answer of alive(ledger.adjustmentAnswers ?? [])) {
+    const op = answer.operationId ? operationsById.get(answer.operationId) : undefined;
+    if (!op) continue;
+    idx.smoothingOperations.add(op.id);
+    const need = answer.needId ? needsById.get(answer.needId) : undefined;
+    if (!need) continue;
+    const parts = idx.smoothingByNeed.get(need.id) ?? [];
+    for (const line of linesByOperation.get(op.id) ?? []) if (line.tirelireId === need.tirelireId) parts.push({ date: line.date, amount: line.amount });
+    idx.smoothingByNeed.set(need.id, parts);
+  }
   for (const [opId, lines] of linesByOperation) {
     const op = operationsById.get(opId)!;
     for (const line of lines) {
@@ -229,14 +241,6 @@ export function smoothingIn(idx: LedgerIndex, needId: Id, p: Period): Cents {
 /** Compte de repli d'une tirelire : le premier compte de son placement voulu (D38). */
 export function homeAccount(e: Tirelire): Id | undefined {
   return e.placement[0]?.accountId;
-}
-
-/**
- * Compte où est le solde initial : le premier compte du placement ; sans placement déclaré, le
- * compte principal, où sont ses dotations (D29, D40).
- */
-export function openingAccount(e: Tirelire, idx: LedgerIndex): Id {
-  return homeAccount(e) ?? dotationAccount(e, idx);
 }
 
 /** Compte qui reçoit les dotations : le compte principal, sinon le premier compte du placement. */
@@ -412,7 +416,7 @@ export function tirelireTimeline(e: Tirelire, idx: LedgerIndex, until: ISODate):
   }
   while (p.start <= target.start) {
     const prior = tl.reduce((s, x) => s + x.dotation - x.release, 0);
-    const balanceBefore = e.openingBalance + prior + entriesEffect(e, idx, e.openingDate, addDays(p.start, -1));
+    const balanceBefore = openingTotal(e) + prior + entriesEffect(e, idx, e.openingDate, addDays(p.start, -1));
     // Seuls les besoins en vigueur le premier jour de la période sont dotés (D50) : un budget
     // clos en juin ne réclame plus rien en juillet, et un budget ouvert en juin ne rétroagit pas.
     const actifs = needs.filter((n) => needActive(n, p.start));
@@ -459,7 +463,7 @@ export function tirelireComponents(e: Tirelire, idx: LedgerIndex, asOf: ISODate)
 /** Les composantes au `asOf`, sur les périodes `tl` de la chronologie : celles dont la libération n'est pas encore calculée y sont comptées sans elle. */
 function composeComponents(e: Tirelire, idx: LedgerIndex, tl: PeriodSnapshot[], asOf: ISODate): Components {
   const c: Components = new Map();
-  if (e.openingDate <= asOf) add(c, openingAccount(e, idx), e.openingBalance);
+  if (e.openingDate <= asOf) for (const o of e.openingBalances) add(c, o.accountId, o.amount);
   for (const entry of entriesUpTo(e, idx, asOf)) for (const eff of entry.effects) add(c, eff.accountId, eff.amount);
   const dot = dotationAccount(e, idx);
   for (const s of tl) {

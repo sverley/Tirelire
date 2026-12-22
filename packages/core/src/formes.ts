@@ -36,13 +36,14 @@ export interface Champ {
  * La forme d'une valeur JSON :
  * - `objet` : des champs nommés, aucun autre ;
  * - `liste` : des éléments de même forme ; `parts`, des éléments à part (`share`), une seule variable (D27, D38) ;
+ *   `unique`, le champ qu'aucun élément ne partage avec un autre (un compte, #483) ;
  * - `table` : des clés libres, des valeurs de même forme ;
  * - `choix` : selon la valeur d'une clé (`kind`, `mode`), une forme parmi plusieurs ;
  * - `valeur` : une valeur simple.
  */
 export type Description =
   | { genre: 'objet'; champs: Record<string, Champ> }
-  | { genre: 'liste'; de: Description; parts?: boolean }
+  | { genre: 'liste'; de: Description; parts?: boolean; unique?: string }
   | { genre: 'table'; de: Description }
   | { genre: 'choix'; cle: string; cas: Record<string, Record<string, Champ>> }
   | Feuille;
@@ -98,6 +99,13 @@ export const PART: Description = {
 
 /** Le placement d'une tirelire (D38) : une composante par compte, une seule variable. */
 export const PLACEMENT: Description = { genre: 'liste', parts: true, de: { genre: 'objet', champs: { accountId: requis(ident('accounts')), share: requis(PART) } } };
+
+/** Le solde initial d'une tirelire (D19, #483) : un montant non nul par compte, au plus un par compte. */
+export const SOLDE_INITIAL: Description = {
+  genre: 'liste',
+  unique: 'accountId',
+  de: { genre: 'objet', champs: { accountId: requis(ident('accounts')), amount: requis(valeur((x) => estEntier(x) && x !== 0, 'un montant entier non nul en centimes')) } },
+};
 
 /** Le report d'une tirelire. */
 export const REPORT: Description = {
@@ -193,6 +201,14 @@ export function problemeDeForme(nom: string, v: unknown, d: Description): string
       if (d.parts) {
         const variables = v.filter((e) => ((e as Record<string, unknown>)['share'] as Record<string, unknown>)['kind'] === 'variable').length;
         if (variables > 1) return `${nom} porte ${variables} parts variables : une seule est permise.`;
+      }
+      if (d.unique) {
+        const vus = new Set<unknown>();
+        for (const e of v) {
+          const k = (e as Record<string, unknown>)[d.unique];
+          if (vus.has(k)) return `${nom} porte deux fois ${d.unique} « ${vu(k)} » : un seul élément par valeur.`;
+          vus.add(k);
+        }
       }
       return undefined;
     }

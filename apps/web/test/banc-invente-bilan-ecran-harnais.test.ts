@@ -6,8 +6,7 @@
  * (`faireLesComptes`) : le budget JSON, puis les vingt-six mois du compte principal importés, les
  * achats par carte du suivi restant à classer.
  *
- * Le test de défaut tourne à chaque lancement (`it.fails`) : tant que #534 n'est pas fait, son échec
- * est le résultat attendu ; le préalable, ordinaire, vérifie que le Bilan montre bien ces lignes et
+ * T11 est un test ordinaire depuis #534 ; le préalable vérifie que le Bilan montre bien ces lignes et
  * que des dépenses de la période restent à classer (point 13).
  */
 import { describe, expect, it } from 'vitest';
@@ -47,7 +46,7 @@ describe('[niveau 2] #515 · T11, sur le banc', () => {
     expect(classeesIci).toEqual([]);
   });
 
-  it.fails('[niveau 2] T11 · attendu en échec · #534 — le Bilan ne dit, pour « Alimentation » et « Essence », ni « 0 € dépensé » ni « sous le budget », tant qu’aucune de leurs dépenses n’est classée et que des dépenses de la période restent à classer', async () => {
+  it('[niveau 2] T11 — le Bilan ne dit, pour « Alimentation » et « Essence », ni « 0 € dépensé » ni « sous le budget », tant qu’aucune de leurs dépenses n’est classée et que des dépenses de la période restent à classer', async () => {
     await bilanDuBanc();
     const dit = ['Alimentation', 'Essence'].flatMap((nom) => {
       const l = ligne(nom);

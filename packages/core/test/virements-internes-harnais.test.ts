@@ -239,7 +239,7 @@ describe('#488 · 2. l’appariement automatique ne se fait qu’avec la destina
 
   it('[niveau 0] une désignation à la main, verrouillée, s’apparie à l’import qui apporte l’autre côté ; elle reste verrouillée, sa ventilation ne change pas', () => {
     let l = avec(comptes(false), op('vers', CC, '2026-04-02', 'VIR SEPA MISE DE COTE', -euros(80), { state: 'locked', transferAccountId: LIVRET }));
-    l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' });
+    l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' });
     l.subOperations.push({ id: 's1', operationId: 'vers', tirelireId: 'vac', share: { kind: 'variable' } });
     l = avec(l, op('recu', LIVRET, '2026-04-03', 'VIR RECU', euros(80)));
     runPipeline(l, '2026-04-03', '2026-04-04', (p) => (l = appliquer(l, p)));
@@ -320,7 +320,7 @@ describe('#488 · 3. une proposition, sinon', () => {
 
 describe('#488 · 4. désigner à la main un virement', () => {
   const ventile = (l: Ledger) => {
-    l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' });
+    l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' });
     l.subOperations.push({ id: 's-d', operationId: 'd', tirelireId: 'vac', share: { kind: 'variable' } }, { id: 's-c', operationId: 'c', tirelireId: 'vac', share: { kind: 'variable' } });
     return l;
   };
@@ -399,7 +399,7 @@ describe('#488 · 5. défaire un appariement ne laisse pas un côté pointer dan
 
 describe('#488 · 6. un ordre ne se propose que sur une paire sûre', () => {
   const budget = (l: Ledger) => {
-    l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' });
+    l.tirelires.push({ id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' });
     l.needs.push({ id: 'n-vac', tirelireId: 'vac', kind: 'goal', amount: euros(9000), monthlyAmount: euros(250), priority: 30 });
     l.plannedFlows.push({ id: 'salaire', name: 'Salaire', kind: 'income', amount: euros(2500), accountId: CC, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-28' }, dateWindowDays: 3 });
     return l;
