@@ -6,7 +6,8 @@
   import RelierCategories from '../lib/RelierCategories.svelte';
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
-  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine } from '@tirelire/core';
+  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
+  import BilanSynthese from '../lib/BilanSynthese.svelte';
 
   /*
    * Les trois groupes du Bilan (#473, point 1, D96) : un seul affiché à la fois, « Où j'en suis » à
@@ -14,15 +15,63 @@
    * lecture et ne se garde pas d'une visite à l'autre.
    */
   type Groupe = 'situation' | 'ajuster' | 'depense';
-  let groupe = $state<Groupe>('situation');
+  // Sauf au retour de la liste qu'une ligne « non classé » a ouverte (#563, point 9) : la même durée, au même groupe.
+  const auRetour = app.bilanAuRetour;
+  app.bilanAuRetour = undefined;
+  let groupe = $state<Groupe>(auRetour ? 'depense' : 'situation');
 
-  let horizon = $state<number>(DEFAULT_REVIEW_HORIZON);
-  let showIncome = $state(false);
+  /*
+   * La durée lue par « Ce qui a été dépensé » (#563) : ses périodes sont celles du cœur (#560). Une durée
+   * que le cœur ne lit pas ne remplace jamais la précédente ; si la date de lecture change et la rend
+   * illisible, les 6 périodes par défaut sont lues.
+   */
+  let duree = $state.raw<Duration>(auRetour?.duree ?? { periods: DEFAULT_REVIEW_HORIZON });
+  let showIncome = $state(auRetour?.showIncome ?? false);
   let openKey = $state<string | undefined>(undefined);
 
-  const periods = $derived(lastPeriods(app.ledger, app.asOf, horizon));
+  const periods = $derived.by(() => {
+    try {
+      return durationPeriods(app.ledger, app.asOf, duree);
+    } catch {
+      return durationPeriods(app.ledger, app.asOf, { periods: DEFAULT_REVIEW_HORIZON });
+    }
+  });
+  const totaux = $derived(readDurationTotals(app.ledger, periods, app.asOf));
+
+  /** Les champs « du » et « au », montrés par « Dates… » et préremplis par la durée lue à cet instant. */
+  let du = $state('from' in (auRetour?.duree ?? {}) ? (auRetour!.duree as { from: string }).from : '');
+  let au = $state('from' in (auRetour?.duree ?? {}) ? (auRetour!.duree as { to: string }).to : '');
+  let erreurDates = $state('');
+  const parDates = $derived('from' in duree);
+  function choisirDuree(d: Duration) {
+    duree = d;
+    erreurDates = '';
+  }
+  function choisirDates() {
+    du = periods[0]!.start;
+    au = periods.at(-1)!.end;
+    choisirDuree({ from: du, to: au });
+  }
+  function saisirDates() {
+    // Pendant la frappe de l'année, le champ ne porte pas encore une date.
+    if (!du || !au || du < '1900' || au < '1900') return;
+    try {
+      durationPeriods(app.ledger, app.asOf, { from: du, to: au });
+    } catch (e) {
+      erreurDates = (e as Error).message;
+      return;
+    }
+    choisirDuree({ from: du, to: au });
+  }
+
+  /** La ligne « non classé » mène aux opérations qu'elle compte (#563, point 8). */
+  function voirNonClassees(sign: 1 | -1) {
+    app.nonClassees = { sign, periods };
+    app.bilanAuRetour = { duree, showIncome };
+    app.go('operations');
+  }
   /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
-  const comparaison = $derived(readBudgetComparison(app.ledger, periods, horizon, app.asOf));
+  const comparaison = $derived(readBudgetComparison(app.ledger, periods, periods.length, app.asOf));
   const rows = $derived(comparaison.lines.filter((l) => reviewRowShown(l.review, showIncome)));
   const provisions = $derived(reviewProvisionsAt(app.ledger, app.asOf));
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
@@ -105,13 +154,21 @@
   {:else if hasOps}
     <div class="actions" style="margin-top:0">
       {#each REVIEW_HORIZONS as n}
-        <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
+        {@const choisi = 'periods' in duree && duree.periods === n}
+        <button class="btn small" class:primary={choisi} aria-pressed={choisi} onclick={() => choisirDuree({ periods: n })}>{n} périodes</button>
       {/each}
+      <button class="btn small" class:primary={'all' in duree} aria-pressed={'all' in duree} onclick={() => choisirDuree({ all: true })}>Tout l’historique</button>
+      <button class="btn small" class:primary={parDates} aria-pressed={parDates} onclick={choisirDates}>Dates…</button>
     </div>
-    <p class="muted small">Dépensé par période de paie et par catégorie, hors virements internes ; les dépenses ponctuelles sont exclues des moyennes. Une période « partielle » commence avant la première opération connue : la comparer aux autres serait trompeur.</p>
-    {#if comparaison.toClassify}
-      <p class="small" data-a-classer>Il reste {comparaison.toClassify.count} opération{comparaison.toClassify.count > 1 ? 's' : ''} à classer sur ces périodes, pour {money(comparaison.toClassify.total)} : la comparaison au budget attend leur classement.</p>
+    {#if parDates}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:10px;margin-bottom:12px" data-dates>
+        <label class="f">du <input type="date" bind:value={du} onchange={saisirDates} /></label>
+        <label class="f">au <input type="date" bind:value={au} onchange={saisirDates} /></label>
+      </div>
+      {#if erreurDates}<p class="err" role="alert">{erreurDates}</p>{/if}
     {/if}
+    <BilanSynthese {totaux} {periods} attendLeClassement={!!comparaison.toClassify} onnonclasse={voirNonClassees} />
+    <p class="muted small">Dépensé par période de paie et par catégorie, hors virements internes ; les dépenses ponctuelles sont exclues des moyennes. Une période « partielle » commence avant la première opération connue : la comparer aux autres serait trompeur.</p>
     <div class="actions" style="margin-top:0">
       <label class="btn small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" bind:checked={showIncome} /> revenus</label>
     </div>

@@ -429,6 +429,7 @@ import {
   durationPeriods,
   readDurationTotals,
   type Duration,
+  type UnclassifiedRestriction,
   unclassifiedSpending,
   reviewProvisionsAt,
   reviewRowShown,
@@ -1065,12 +1066,39 @@ function champsRecherche(lu: Lu): SearchFields {
   };
 }
 
+/** La restriction que pose une ligne « non classé » du Bilan (#563), avec sa durée : elle ne part dans aucun automatisme (D36). */
+const NON_CLASSEES: readonly Argument[] = [
+  { forme: '--non-classees entrees|sorties', dit: 'seulement les opérations non classées de ce sens sur une durée, celles qu’une ligne « non classé » du Bilan ouvre (#563) ; le filtre est alors « all » par défaut' },
+  { forme: '--periodes N', dit: 'avec --non-classees : la durée, en périodes jusqu’à celle de la date de lecture ; 6 par défaut' },
+  { forme: '--tout', dit: 'avec --non-classees : la durée est tout l’historique' },
+  { forme: '--duree-du AAAA-MM-JJ', dit: 'avec --non-classees et --duree-au : la durée de date à date, les périodes qui contiennent ces deux dates' },
+  { forme: '--duree-au AAAA-MM-JJ', dit: 'avec --duree-du : la seconde date' },
+];
+const OPTIONS_NON_CLASSEES = ['--non-classees', '--periodes', '--duree-du', '--duree-au'] as const;
+
+function restrictionNonClasse(ledger: Ledger, lu: Lu, today: ISODate): UnclassifiedRestriction | undefined {
+  const sens = parmi(lu, '--non-classees', ['entrees', 'sorties'] as const);
+  const options = new Map(lu.options);
+  for (const [ici, bilan] of [['--du', undefined], ['--au', undefined], ['--duree-du', '--du'], ['--duree-au', '--au']] as const) {
+    options.delete(ici);
+    const valeur = lu.options.get(ici);
+    if (bilan && valeur !== undefined) options.set(bilan, valeur);
+  }
+  const duree = dureeBilan({ ...lu, options }, today);
+  if (!sens) {
+    if (duree) throw new MalAppelee('Une durée (--periodes, --tout, --duree-du et --duree-au) accompagne --non-classees.');
+    return undefined;
+  }
+  return { sign: sens === 'entrees' ? 1 : -1, periods: periodesDeLaDuree(ledger, today, duree ?? { periods: DEFAULT_REVIEW_HORIZON }) };
+}
+
 /** La recherche et la consultation : la sélection que le cœur en fait, et la liste qu'elle retient. */
 function rechercher(ledger: Ledger, lu: Lu, today: ISODate) {
-  const filter = parmi(lu, '--filtre', OPERATION_FILTERS) ?? 'untreated';
+  const unclassified = lu.options.has('--non-classees') ? restrictionNonClasse(ledger, lu, today) : undefined;
+  const filter = parmi(lu, '--filtre', OPERATION_FILTERS) ?? (unclassified ? 'all' : 'untreated');
   const periodOnly = lu.options.has('--periode-courante');
   const selection = searchSelection(champsRecherche(lu));
-  return { filter, periodOnly, selection, operations: listedOperations(ledger, { filter, periodOnly, selection, today }) };
+  return { filter, periodOnly, selection, unclassified, operations: listedOperations(ledger, { filter, periodOnly, selection, today, unclassified }) };
 }
 
 /** Les opérations visées : celles que `--operations` désigne, sinon tout ce que la recherche retient (D26). */
@@ -2485,19 +2513,21 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'operations',
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période.',
-    arguments: [...SOURCE, DATE, ...RECHERCHE],
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
+    arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading],
+    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods],
     lancer: lecture(
-      OPTIONS_RECHERCHE,
+      [...OPTIONS_RECHERCHE, ...OPTIONS_NON_CLASSEES],
       ({ ledger }, lu, today) => {
+        if (!lu.options.has('--non-classees')) restrictionNonClasse(ledger, lu, today);
         const r = rechercher(ledger, lu, today);
         const pourquoi = new Map(operationsToProcess(ledger, readAlerts(ledger, { today }, PROCESS_ALERT_CODES)).map(({ operation, ...p }) => [operation.id, p]));
         return {
           filter: r.filter,
           periodOnly: r.periodOnly,
           selection: r.selection,
+          ...(r.unclassified ? { unclassified: { sens: r.unclassified.sign === 1 ? 'entrees' : 'sorties', from: r.unclassified.periods[0]!.start, to: r.unclassified.periods.at(-1)!.end } } : {}),
           count: r.operations.length,
           total: alive(ledger.operations).length,
           operations: r.operations.map((o) => ({
@@ -2512,7 +2542,7 @@ export const COMMANDES: readonly Commande[] = [
           })),
         };
       },
-      DRAPEAUX_RECHERCHE,
+      [...DRAPEAUX_RECHERCHE, '--tout'],
     ),
   },
   {
