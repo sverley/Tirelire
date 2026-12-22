@@ -13,6 +13,7 @@ import { addDays, addMonths, diffDays } from './dates.js';
 import { nextOccurrence, occurrencesBetween } from './periods.js';
 import { divideCents } from './money.js';
 import { indexLedger } from './balances.js';
+import { isOnce } from './depense-unique.js';
 
 /** L'écart, en jours, au-delà duquel une occurrence du flux n'est plus celle d'une échéance (D53). */
 const NEAR_DAYS = 15;
@@ -65,9 +66,10 @@ function payingFlows(ledger: Ledger, tirelireId: Id, date: ISODate): Map<Id, Pla
     // L'année entière, pas la seule prochaine échéance : un rythme corrigé sans son flux ne doit pas changer la réponse d'un mois à l'autre.
     const prochaine = nextOccurrence(n.periodicity!, date);
     const unAn = addMonths(date, 12);
-    const dues = occurrencesBetween(n.periodicity!, date, prochaine > unAn ? prochaine : unAn);
+    // Une dépense unique n'a que la sienne (#592).
+    const dues = isOnce(n) ? [n.periodicity!.anchorDate] : occurrencesBetween(n.periodicity!, date, prochaine > unAn ? prochaine : unAn);
     return (enVigueur.length ? enVigueur : tous).flatMap((f) => {
-      const ecarts = dues.flatMap((due) => occurrencesBetween(f.periodicity, addDays(due, -NEAR_DAYS), addDays(due, NEAR_DAYS)).map((o) => Math.abs(diffDays(o, due))));
+      const ecarts = dues.flatMap((due) => occurrencesBetween(f.periodicity, addDays(due, -NEAR_DAYS), addDays(due, NEAR_DAYS)).filter((o) => !isOnce(f) || o === f.activeTo).map((o) => Math.abs(diffDays(o, due))));
       if (!ecarts.length) return [];
       return [{ n, f, jours: Math.min(...ecarts), rythme: Math.abs(monthsOf(f.periodicity) - monthsOf(n.periodicity!)), close: activeAt(n, date) ? 0 : 1, montant: Math.abs(Math.abs(f.amount) - (n.amount ?? 0)) }];
     });
@@ -94,9 +96,9 @@ export function isVariableCharge(ledger: Ledger, n: Need, date: ISODate): boolea
   return !!payingFlow(ledger, n, date)?.variable;
 }
 
-/** Le total de l'année d'une charge à montant variable ; rien pour tout autre besoin. */
+/** Le total de l'année d'une charge à montant variable ; rien pour tout autre besoin, ni pour une dépense unique, qui n'a pas d'année (#592). */
 export function variableChargeTotal(ledger: Ledger, n: Need, date: ISODate): Cents | undefined {
-  return isVariableCharge(ledger, n, date) ? annualTotalOf(n.amount ?? 0, n.periodicity) : undefined;
+  return !isOnce(n) && isVariableCharge(ledger, n, date) ? annualTotalOf(n.amount ?? 0, n.periodicity) : undefined;
 }
 
 /** Une charge à montant variable, sur les douze mois qui finissent à la date de lecture. */
@@ -131,7 +133,7 @@ export function reviewVariableCharges(ledger: Ledger, asOf: ISODate): VariableCh
   const from = addDays(addMonths(asOf, -12), 1);
   const out: VariableChargeReview[] = [];
   for (const e of idx.tireliresById.values()) {
-    const needs = alive(ledger.needs).filter((n) => n.tirelireId === e.id && n.kind === 'dueDate' && !!n.periodicity);
+    const needs = alive(ledger.needs).filter((n) => n.tirelireId === e.id && n.kind === 'dueDate' && !!n.periodicity && !isOnce(n));
     if (!needs.length || !alive(ledger.plannedFlows).some((f) => f.variable && f.kind === 'dueDate' && flowTirelire(f) === e.id)) continue;
 
     // Les versions d'une même charge se réunissent par le flux qui les paie, ou parce qu'elles se suivent.

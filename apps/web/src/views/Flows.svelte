@@ -29,6 +29,7 @@
     saveAdvancedFlowPanel,
     saveFlowPanel,
     standingOrderTarget,
+    isOnce,
     nextOccurrence,
     stateShown,
     validityState,
@@ -220,6 +221,9 @@
     if (avance?.id === f.id && !flows.some((x) => x.id === f.id)) avance = undefined;
   }
 
+  /** Un flux unique dont le rythme n'a pas été touché le reste (#592, point 7) : sa fin de validité est sa date. */
+  const resteUnique = $derived(!!editing && isOnce(editing) && Number(form.interval) === editing.periodicity.interval && form.unit === editing.periodicity.unit);
+
   function startEdit(f: PlannedFlow) {
     fermer();
     editing = f;
@@ -387,7 +391,11 @@
       <label class="f">Tolérance de montant (%) <input type="number" min="0" bind:value={form.tolerancePct} /></label>
       <label class="f">Motif de libellé (regex) <input bind:value={form.labelPattern} placeholder={aides.labelPattern} /></label>
       <label class="f">Actif à partir du <input type="date" bind:value={form.activeFrom} /></label>
-      <label class="f">Actif jusqu'au <input type="date" bind:value={form.activeTo} /></label>
+      {#if resteUnique}
+        <p class="muted small" style="grid-column:1/-1;margin:0">Ce flux arrive une seule fois, à sa première date. Changer son rythme le fait se répéter.</p>
+      {:else}
+        <label class="f">Actif jusqu'au <input type="date" value={editing && isOnce(editing) && form.activeTo === editing.activeTo ? '' : form.activeTo} oninput={(e) => (form.activeTo = e.currentTarget.value)} /></label>
+      {/if}
       <label class="f check"><input type="checkbox" bind:checked={form.variable} /> Montant variable (reprise à confirmer)</label>
       <label class="f check"><input type="checkbox" bind:checked={form.locks} /> Verrouiller les opérations que ce flux reprend</label>
     </div>
@@ -424,7 +432,7 @@
             <strong>{f.name}</strong>{f.variable ? ' (variable)' : ''}{f.action?.state === 'lock' ? ' · verrouille' : ''}
             {#if badge}<span class="pill dim">{badge}</span>{/if}
             {#if estOrdre(f)}<span class="pill dim">ordre permanent</span>{/if}
-            <span class="sub">{accountName(f.accountId)} · {periodicityLabel(f.periodicity)} · prochaine : {shortDate(nextOccurrence(f.periodicity, app.asOf))}{validite ? ` · ${validite}` : ''}</span>
+            <span class="sub">{accountName(f.accountId)} · {isOnce(f) ? validite : `${periodicityLabel(f.periodicity)} · prochaine : ${shortDate(nextOccurrence(f.periodicity, app.asOf))}`}{validite && !isOnce(f) ? ` · ${validite}` : ''}</span>
             {#if provision}<span class="sub">{provision}</span>{/if}
             {#if estOrdre(f)}<span class="sub">montant de l’ordre permanent chez la banque</span>{/if}
             {#if estOrdre(f)}

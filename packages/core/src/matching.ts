@@ -10,6 +10,7 @@ import { alive, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderT
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { occurrencesBetween } from './periods.js';
+import { isOnce, lastMatchDate } from './depense-unique.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { actionAllocation, applyAutomations } from './automations.js';
@@ -712,6 +713,8 @@ export function labelMatcher(motif: string): (op: Operation) => boolean {
  * montant et la fenêtre de ses occurrences (D12). Ce qu'elle ne reconnaît pas, le flux ne le reprend
  * ni ne le classe.
  *
+ * Un flux unique retient encore une opération après sa date, dans la fenêtre de sa seule occurrence (#592).
+ *
  * Automatique selon D12 amendée (#501) — flux non variable, montant exact ou dans la tolérance, date dans
  * la fenêtre, libellé reconnu par le motif du flux, exactement ou souplement ; un flux sans motif ne
  * rapproche rien d'office —, proposée sinon. Une reprise automatique n'a qu'un candidat sérieux (#488, point 8 : dans
@@ -771,14 +774,14 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
     for (const f of flows) {
       if (f.accountId !== op.accountId) continue;
       if (f.activeFrom && op.date < f.activeFrom) continue;
-      if (f.activeTo && op.date > f.activeTo) continue;
+      if (op.date > (lastMatchDate(f) ?? op.date)) continue;
       const vers = f.kind === 'transfer' ? f.counterpartAccountId : undefined;
       if (vers !== undefined && destination !== undefined && vers !== destination) continue;
       const amt = amountWithinTolerance(f, op.amount);
       if (!amt.ok) continue;
       const label = lecteurs.has(f.id) ? lecteurs.get(f.id)!(op) !== undefined : undefined;
       if (label === false) continue;
-      const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays));
+      const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays)).filter((d) => !isOnce(f) || d === f.activeTo);
       if (occ.length === 0) continue;
       // La plus proche des occurrences libres de la fenêtre, à égale distance la plus ancienne ; aucune
       // n'étant libre, la plus proche, dont la note seule compte : le flux retient l'opération sans rien offrir.
@@ -883,12 +886,12 @@ function horsToleranceDe(op: Operation, flows: PlannedFlow[], lecteurs: Map<Id, 
     const lire = lecteurs.get(f.id);
     if (!lire || f.accountId !== op.accountId) continue;
     if (f.activeFrom && op.date < f.activeFrom) continue;
-    if (f.activeTo && op.date > f.activeTo) continue;
+    if (op.date > (lastMatchDate(f) ?? op.date)) continue;
     if (op.amount === 0 || Math.sign(f.amount) !== Math.sign(op.amount)) continue;
     if (destination !== undefined && (f.kind !== 'transfer' || f.counterpartAccountId !== destination)) continue;
     if (lire(op) === undefined) continue;
     const amt = amountWithinTolerance(f, op.amount);
-    const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays));
+    const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays)).filter((d) => !isOnce(f) || d === f.activeTo);
     if (occ.length === 0) continue;
     occ.sort((a, b) => Math.abs(diffDays(a, op.date)) - Math.abs(diffDays(b, op.date)) || (a < b ? -1 : a > b ? 1 : 0));
     let expectedDate = occ[0]!;

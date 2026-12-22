@@ -31,6 +31,7 @@ import {
 import { indexLedger, needCruise, type LedgerIndex } from './balances.js';
 import { addDays, diffDays } from './dates.js';
 import { budgetPeriodContaining, nextOccurrence, occurrencesBetween, type Period } from './periods.js';
+import { isOnce } from './depense-unique.js';
 import { occurrenceProposals } from './matching.js';
 import { calibrate, completePeriods, historyStart, lastPeriods, reviewedLines, unclassifiedOperations, type ToClassify } from './review.js';
 import { flowMatchers, readDetectedSeries, recognizedByFlow, seriesKey, type SeriesReading } from './series-reperees.js';
@@ -257,7 +258,7 @@ function besoinsPropres(besoins: Need[], rangs: PlannedFlow[][], today: ISODate)
   return propres;
 }
 
-/** Les échéances proposées (point 6) : les charges fixes et les échéances que rien ne provisionne, à un rythme d'au moins deux mois — un rythme mensuel qui saute des mois reste mensuel (#513). */
+/** Les échéances proposées (point 6) : les charges fixes et les échéances que rien ne provisionne, à un rythme d'au moins deux mois — un rythme mensuel qui saute des mois reste mensuel (#513), et un flux unique ne se répète pas (#592). */
 function echeances(ledger: Ledger, today: ISODate, realises: Map<Id, Id>): DueDateProposal[] {
   const tirelires = new Map(alive(ledger.tirelires).map((t) => [t.id, t]));
   const reprises = new Map<Id, ProposalOperation[]>();
@@ -269,7 +270,7 @@ function echeances(ledger: Ledger, today: ISODate, realises: Map<Id, Id>): DueDa
   const dejaEcheances = enVigueur.filter((f) => f.kind === 'dueDate');
   const lisibles = enVigueur.filter((f) => {
     const { unit } = f.periodicity;
-    return (f.kind === 'fixedCharge' || f.kind === 'dueDate') && (unit === 'month' || unit === 'year') && !f.periodicity.months && monthsOf(f.periodicity) >= 2 && flowTirelireIds(f).length <= 1;
+    return (f.kind === 'fixedCharge' || f.kind === 'dueDate') && (unit === 'month' || unit === 'year') && !f.periodicity.months && !isOnce(f) && monthsOf(f.periodicity) >= 2 && flowTirelireIds(f).length <= 1;
   });
   const besoins = alive(ledger.needs).filter((n) => n.kind === 'dueDate' && activeAt(n, today));
   const propres = besoinsPropres(besoins, [dejaEcheances, lisibles.filter((f) => f.kind === 'fixedCharge')], today);

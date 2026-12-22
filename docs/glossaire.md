@@ -73,7 +73,8 @@ Un besoin à échéance (D28) : une charge plurimensuelle ou annuelle — taxe f
 vacances —, pour laquelle sa tirelire accumule ; elle se vide à l'échéance et repart. Sa croisière
 est la charge répartie sur sa périodicité ; ce qui ne sera pas réuni à temps s'annonce comme un
 **manque**, et ne se répartit sur les périodes restantes que par un **lissage** décidé par
-l'utilisateur (D88).
+l'utilisateur (D88). Elle peut n'arriver qu'**une fois** — un mariage, des travaux : sa croisière est
+alors son montant réparti sur les périodes jusqu'à sa date, et la tirelire ne repart pas (D50).
 
 Une **charge à montant variable** est une provision dont le prélèvement — son flux — est marqué
 « montant variable » (D12) : l'électricité, prélevée tous les deux mois et jamais au même montant. Elle
