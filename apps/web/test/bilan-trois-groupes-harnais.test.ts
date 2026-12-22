@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { alive, bilanPeriods, computeForecast, computePlan, emptyLedger, euros, exampleLedger, formatCents, periodReadingDate, readAlerts, readToAdjust, refuseAdjustment, shortDate, type Forecast, type ForecastBalance, type Ledger } from '@tirelire/core';
+import { alive, bilanPeriods, computeForecast, computePlan, emptyLedger, euros, exampleLedger, formatCents, periodReadingDate, normalizeLabel, readAlerts, readDetectedSeries, readTirelireProposals, readToAdjust, refuseAdjustment, shortDate, type Forecast, type ForecastBalance, type Ledger } from '@tirelire/core';
 import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const LECTURE_EXEMPLE = '2026-09-06';
@@ -218,6 +218,42 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     expect(t(groupes()[1])).toBe(`À ajuster · ${sansReponse - 1}`);
   });
 
+  it('vii. les tirelires proposées se lisent sous les séries, dans leur groupe seul, et comptent chacune un point dès l’ouverture ; écartée ou gardée, elle ne compte plus', async () => {
+    // Un foyer sans budget (U4) : deux catégories de dépense classées chaque mois, et un prélèvement mensuel : une série.
+    const l = emptyLedger({ periodStartDay: 1 });
+    l.accounts.push({ id: 'acc-principal', name: 'Compte principal', kind: 'principal', openingBalance: euros(3000), openingDate: '2020-01-01' });
+    for (const [c, nom] of ['Marché', 'Essence'].entries()) l.categories.push({ id: `c${c}`, name: nom, nature: 'expense' });
+    for (let k = 0; k < 12; k++) {
+      const mois = new Date(Date.UTC(2025, 8 + k, 1)).toISOString().slice(0, 7);
+      const poser = (id: string, jour: string, label: string, amount: number, categoryId?: string) => {
+        l.operations.push({ id, accountId: 'acc-principal', origin: 'imported', date: `${mois}-${jour}`, label, normalizedLabel: normalizeLabel(label), amount, state: 'untreated' });
+        if (categoryId) l.subOperations.push({ id: `${id}-s`, operationId: id, categoryId, share: { kind: 'variable' } });
+      };
+      for (const c of [0, 1]) poser(`o${c}-${k}`, `1${c + (k % 7)}`, `CARTE ${c} ${'abcdefghijkl'[k]}`, -euros(200 - c * 50), `c${c}`);
+      poser(`p-${k}`, '05', 'PRLV TELEPHONE INVENTE', -euros(20));
+    }
+    await ouvrirSur(l);
+    await allerA('Bilan');
+    const nombre = () => Number(t(groupes()[1]).split('·')[1] ?? 0);
+    const bloc = () => document.querySelector<HTMLElement>('main .tirelires-proposees');
+    const bouton = (debut: string) => tous<HTMLButtonElement>('button', bloc()!).find((b) => t(b).startsWith(debut))!;
+    const points = () => readToAdjust(app.ledger, JOUR).count + readDetectedSeries(app.ledger, JOUR).series.length + readTirelireProposals(app.ledger, JOUR).proposals.length;
+    expect(readTirelireProposals(app.ledger, JOUR).proposals).toHaveLength(2);
+    const total = points();
+    expect(nombre()).toBe(total);
+    expect(bloc()).toBeNull();
+    await allerAuBilan('À ajuster');
+    expect(document.querySelector('main .series-reperees')!.nextElementSibling).toBe(bloc());
+    await presser(bouton('Voir les propositions'));
+    await presser(bouton('Écarter'));
+    expect(nombre()).toBe(total - 1);
+    await presser(bouton('Remettre'));
+    expect(nombre()).toBe(total);
+    await presser(bouton('Garder'));
+    expect(readTirelireProposals(app.ledger, JOUR).proposals).toHaveLength(1);
+    expect(nombre()).toBe(points());
+  });
+
   it('[niveau 1] sans aucun point, le groupe le dit, et dit ce qui le remplirait, sans inviter à importer (I3, I5)', async () => {
     // Un budget tranquille : un salaire, une tirelire sur le compte principal, un besoin récurrent qu'il couvre.
     const l = emptyLedger({ periodStartDay: 1 });
@@ -275,7 +311,7 @@ describe('[niveau 1] #473 · point 10 — la ligne de commande dit ce que l’é
       execFileSync(process.execPath, ['--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', nom, join(dossier, 'export.sqlite'), '--date', app.asOf, ...args], { cwd: COEUR, encoding: 'utf8', maxBuffer: 1 << 26 }),
     );
 
-  it('« Où j’en suis », pour chacune des quatre périodes, et « À ajuster », son nombre de points et ses séries compris', async () => {
+  it('« Où j’en suis », pour chacune des quatre périodes, et « À ajuster », son nombre de points, ses séries et ses tirelires proposées compris', async () => {
     // L'exemple, l'échéance en manque sans réponse, et un prélèvement mensuel importé que le budget ne porte pas : une série.
     const l = exampleLedger();
     const lissages = new Set(l.shortfallAnswers.flatMap((a) => ('operationId' in a && a.operationId ? [a.operationId] : [])));
@@ -284,6 +320,12 @@ describe('[niveau 1] #473 · point 10 — la ligne de commande dit ce que l’é
     l.subOperations = l.subOperations.filter((x) => !lissages.has(x.operationId));
     for (let m = 3; m <= 9; m++)
       l.operations.push({ id: `op-assur-${m}`, accountId: 'acc-principal', origin: 'imported', date: `2026-0${m}-03`, label: 'PRLV ASSURANCE INVENTEE', normalizedLabel: 'PRLV ASSURANCE INVENTEE', amount: -3150, state: 'untreated' });
+    // Une catégorie sans tirelire, dépensée chaque mois : une tirelire proposée.
+    l.categories.push({ id: 'cat-jardin', name: 'Jardin inventé', nature: 'expense' });
+    for (let m = 3; m <= 8; m++) {
+      l.operations.push({ id: `op-jardin-${m}`, accountId: 'acc-principal', origin: 'imported', date: `2026-0${m}-14`, label: `CARTE JARDIN ${m}`, normalizedLabel: `CARTE JARDIN ${m}`, amount: -4000 - m * 700, state: 'untreated' });
+      l.subOperations.push({ id: `op-jardin-${m}-s`, operationId: `op-jardin-${m}`, categoryId: 'cat-jardin', share: { kind: 'variable' } });
+    }
     // Le compte principal à découvert : un avertissement qui se lit sur un solde.
     const principal = l.accounts.find((a) => a.kind === 'principal')!;
     principal.openingBalance = (principal.openingBalance ?? 0) - euros(9000);
@@ -342,6 +384,30 @@ describe('[niveau 1] #473 · point 10 — la ligne de commande dit ce que l’é
       expect(a.warnings.length, 'aucun avertissement : ce test ne vérifie pas leur lecture').toBeGreaterThan(0);
       expect(tous('main [data-periode-avertie]').map((r) => r.getAttribute('data-periode-avertie'))).toEqual(a.warnings.map((w: any) => w.period.key));
       expect(texte()).toContain(`Voir les séries (${a.series.length})`);
+      expect(a.tirelires.length, 'aucune tirelire proposée : ce test ne vérifie pas leur compte').toBeGreaterThan(0);
+      await presser(document.querySelector<HTMLButtonElement>('main .ouvrir-propositions')!);
+      expect(tous('main .proposition').map((x) => x.getAttribute('data-proposition'))).toEqual(a.tirelires.map((x: any) => x.key));
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('sans opération importée, l’écran ne propose ni série ni tirelire : la commande n’en compte pas', async () => {
+    // Un flux annuel gardé, sans relevé : le cœur en proposerait une provision, que l'écran ne montre pas (#459, point 1).
+    const l = emptyLedger({ periodStartDay: 1 });
+    l.accounts.push({ id: 'acc-principal', name: 'Compte principal', kind: 'principal', openingBalance: euros(3000), openingDate: '2020-01-01' });
+    l.plannedFlows.push({ id: 'taxe', name: 'Taxe foncière', kind: 'fixedCharge', amount: -euros(1200), accountId: 'acc-principal', periodicity: { interval: 1, unit: 'year', anchorDate: '2025-10-15' }, dateWindowDays: 5, labelPattern: 'TAXE' });
+    l.operations.push({ id: 'saisie', accountId: 'acc-principal', origin: 'manual', date: '2026-09-01', label: 'Courses', normalizedLabel: 'COURSES', amount: -euros(5), state: 'untreated' });
+    await ouvrirSur(l);
+    const dossier = mkdtempSync(join(tmpdir(), 'tirelire-473-harnais-'));
+    try {
+      writeFileSync(join(dossier, 'export.sqlite'), app.store.export());
+      await allerAuBilan('À ajuster');
+      expect(groupes()).toHaveLength(3);
+      expect(document.querySelector('main .tirelires-proposees')).toBeNull();
+      const a = commande(dossier, 'a-ajuster');
+      expect(t(groupes()[1])).toBe(a.count ? `À ajuster · ${a.count}` : 'À ajuster');
+      expect(a.tirelires).toEqual([]);
     } finally {
       rmSync(dossier, { recursive: true, force: true });
     }

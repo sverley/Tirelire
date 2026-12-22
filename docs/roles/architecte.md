@@ -103,7 +103,8 @@ chaque session reprend là où le jalon en est.
    que l'utilisateur franchit, sans en sauter. Pour le socle, passe chaque contrainte intégrée sur
    chacune des cibles, et repère les choix structurels qui demandent une issue de conception. Dans
    les deux cas, repère ce qui manque ou ce qui casse.
-3. Rattache au jalon les tâches existantes qui y répondent. Pour ce qui manque, ouvre le besoin,
+3. Rattache au jalon les tâches existantes qui y répondent ; celles dont son critère de fin n'a pas
+   besoin vont au jalon qu'elles concernent, à défaut à celui de `v1` (D87). Pour ce qui manque, ouvre le besoin,
    étiqueté de son domaine (D86), ou de sa nature s'il est hors produit.
 4. Pour le socle, ne garde que ce qu'aucune version d'usage ne peut éviter d'avoir avant elle, pour
    qu'il ne soit pas énorme à coder sans pouvoir confronter ses choix aux usages (D87) ; une
