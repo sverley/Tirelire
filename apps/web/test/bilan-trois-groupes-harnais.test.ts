@@ -10,7 +10,7 @@
  * Bilan qu'elles vérifient.
  */
 import { describe, expect, it } from 'vitest';
-import { alive, bilanPeriods, computeForecast, computePlan, emptyLedger, euros, formatCents, periodReadingDate, readAlerts, readToAdjust, shortDate, type Forecast, type Ledger } from '@tirelire/core';
+import { alive, bilanPeriods, computeForecast, computePlan, emptyLedger, euros, formatCents, periodReadingDate, readAlerts, readToAdjust, refuseAdjustment, shortDate, type Forecast, type ForecastBalance, type Ledger } from '@tirelire/core';
 import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const LECTURE_EXEMPLE = '2026-09-06';
@@ -41,10 +41,23 @@ function lignesSous(titre: string): Array<[string, string]> {
   if (!carte) return [];
   return tous(':scope > .row', carte).map((r) => [t(r.querySelector('.label')), t(r.lastElementChild)]);
 }
-/** Le solde prévu d'une période, relu dans le cœur : celui du plan de la période à venir, comme le Plan le montrait ; celui de la période en cours par `computeForecast` (D88). */
+/**
+ * Le solde prévu d'une période, relu dans le cœur : celui du plan de la période à venir, comme le Plan le montrait ; pour
+ * la période en cours, celui de `computeForecast`, dont le manque se recompte ici à partir du réel à la date de lecture
+ * (D88) : le point le plus bas des soldes de fin de journée, du jour de lecture à la fin de la période.
+ */
 function soldePrevu(l: Ledger, i: number): Forecast {
   const p = bilanPeriods(l, app.asOf)[i]!;
-  return i === 0 ? computeForecast(l, p, app.asOf) : computePlan(l, periodReadingDate(p, app.asOf), app.asOf).forecast!;
+  if (i > 0) return computePlan(l, periodReadingDate(p, app.asOf), app.asOf).forecast!;
+  const f = computeForecast(l, p, app.asOf);
+  const depuisLaLecture = <T extends ForecastBalance>(b: T): T => {
+    const { shortfall: _, ...reste } = b;
+    const jours = [app.asOf, ...new Set(b.movements.map((m) => m.date).filter((d) => d > app.asOf))].sort();
+    const soldes = jours.map((date) => ({ date, amount: b.movements.filter((m) => m.date <= date).reduce((s, m) => s + m.amount, b.start) }));
+    const bas = soldes.reduce((min, x) => (x.amount < min.amount ? x : min));
+    return { ...reste, ...(bas.amount < 0 && !('unknownBalance' in b) ? { shortfall: bas } : {}) } as T;
+  };
+  return { ...f, accounts: f.accounts.map(depuisLaLecture), tirelires: f.tirelires.map(depuisLaLecture) };
 }
 
 describe('[niveau 2] #473 · point 1 — trois groupes', () => {
@@ -87,11 +100,12 @@ describe('[niveau 2] #473 · point 2 — Où j’en suis', () => {
     expect(lignes).toEqual(['Comptes', 'Tirelires']);
   });
 
-  it('[niveau 1] dans chacune des quatre périodes, chaque compte et chaque tirelire montrent leur solde prévu et leur manque, montant et date, tels que le cœur les calcule (principe 1.4, D88, point 7)', async () => {
+  it('[niveau 1] dans chacune des quatre périodes, chaque compte et chaque tirelire montrent leur solde prévu et leur manque, montant et date, tels que le cœur les calcule, jamais datés d’avant la lecture (principe 1.4, D88, point 7)', async () => {
     await ouvrirLExemple();
     await allerAuBilan('Où j’en suis');
     const boutons = () => tous<HTMLButtonElement>('main .actions button').filter((b) => /^\S+ \d{4}/.test(t(b)));
     let manques = 0;
+    let manquesEnCours = 0;
     for (let i = 0; i < 4; i++) {
       await presser(boutons()[i]!);
       const f = soldePrevu(projet(), i);
@@ -103,12 +117,15 @@ describe('[niveau 2] #473 · point 2 — Où j’en suis', () => {
           if (!('unknownBalance' in x && x.unknownBalance)) expect(montant, `${x.name}, ${t(boutons()[i])}`).toBe(fmt(x.end));
           if (x.shortfall) {
             manques++;
+            expect(x.shortfall.date >= LECTURE_EXEMPLE, `${x.name}, ${t(boutons()[i])}`).toBe(true);
+            if (i === 0) manquesEnCours++;
             expect(label, `${x.name}, ${t(boutons()[i])}`).toContain(`Manque : ${fmt(x.shortfall.amount)} le ${shortDate(x.shortfall.date)}`);
           } else expect(label).not.toContain('Manque');
         });
       }
     }
     expect(manques, 'l’exemple n’a aucun manque : ce test ne vérifie pas le manque').toBeGreaterThan(0);
+    expect(manquesEnCours, 'aucun manque dans la période en cours : ce test ne vérifie pas sa date').toBeGreaterThan(0);
   });
 });
 
@@ -123,24 +140,29 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     expect(tous('main button').map(t)).not.toContain('Répondre dans le Plan');
   });
 
-  it('[niveau 1] chaque manque d’un solde prévu, compte ou tirelire, avec son montant et sa date : ceux de la période en cours, et les `forecastShortfall` des trois suivantes (principe 1.4, point 7)', async () => {
+  it('[niveau 1] chaque manque d’un solde prévu, compte ou tirelire, une seule fois : le montant et la date de sa première période, et le nombre des autres périodes où il revient (principe 1.4, point 7)', async () => {
     await ouvrirLExemple();
     await allerAuBilan('À ajuster');
     const l = projet();
     const enCours = soldePrevu(l, 0);
-    const attendus = [
-      ...[...enCours.accounts, ...enCours.tirelires].filter((x) => x.shortfall).map((x) => [x.id, enCours.period.label, x.shortfall!.amount, x.shortfall!.date] as const),
-      ...readAlerts(l, { today: app.asOf, count: 4 }, ['forecastShortfall']).map((a) => [a.code === 'forecastShortfall' && 'accountId' in a ? a.accountId : (a as { tirelireId: string }).tirelireId, a.period.label, a.amount, a.date] as const),
+    // Tous les manques, période par période : ceux de la période en cours, puis les `forecastShortfall` des trois suivantes.
+    const tousLesManques = [
+      ...[...enCours.accounts, ...enCours.tirelires].filter((x) => x.shortfall).map((x) => ({ id: x.id, periode: enCours.period.label, montant: x.shortfall!.amount, date: x.shortfall!.date })),
+      ...readAlerts(l, { today: app.asOf, count: 4 }, ['forecastShortfall']).map((a) => ({ id: 'accountId' in a ? a.accountId : a.tirelireId, periode: a.period.label, montant: a.amount, date: a.date })),
     ];
-    expect(attendus.length, 'l’exemple n’a aucun manque prévu : ce test ne vérifie rien').toBeGreaterThan(0);
-    const lus = tous('main [data-manque-solde]').map((r) => [r.getAttribute('data-manque-solde'), t(r.querySelector('.label'))] as const);
-    const cle = (x: readonly unknown[]) => JSON.stringify(x);
-    const vus = attendus.map(([id, periode, montant, date]) => {
-      const ligne = lus.find(([i, label]) => i === id && label.includes(periode) && label.includes(`Manque : ${fmt(montant)} le ${shortDate(date)}`));
-      expect(ligne, `${id}, ${periode}`).toBeTruthy();
-      return cle(ligne!);
-    });
-    expect(new Set(vus).size).toBe(lus.length);
+    const ids = [...new Set(tousLesManques.map((m) => m.id))];
+    expect(ids.length, 'l’exemple n’a aucun manque prévu : ce test ne vérifie rien').toBeGreaterThan(0);
+    expect(ids.length, 'aucun manque ne revient : ce test ne vérifie pas qu’il se montre une seule fois').toBeLessThan(tousLesManques.length);
+    const lignes = tous('main [data-manque-solde]');
+    expect(lignes.map((r) => r.getAttribute('data-manque-solde')).sort()).toEqual([...ids].sort());
+    for (const id of ids) {
+      const [premier, ...autres] = tousLesManques.filter((m) => m.id === id);
+      const label = t(lignes.find((r) => r.getAttribute('data-manque-solde') === id)!.querySelector('.label'));
+      expect(label).toContain(premier!.periode);
+      expect(label).toContain(`Manque : ${fmt(premier!.montant)} le ${shortDate(premier!.date)}`);
+      if (autres.length === 0) expect(label).not.toContain('Revient');
+      else expect(label).toContain(autres.length === 1 ? 'Revient dans une autre période' : `Revient dans ${autres.length} autres périodes`);
+    }
   });
 
   it('le nombre du bouton : un point par échéance sans réponse, par manque, par proposition sans réponse, par compte à virement tiré du réel, par écart, par avertissement, comptés sur ce que le groupe montre', async () => {
@@ -160,7 +182,7 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     expect(t(tous<HTMLButtonElement>('main [data-groupes] button')[1])).toBe(`À ajuster · ${n}`);
   });
 
-  it('iii. chaque proposition que le réel fait au budget, avec le message que le cœur lui donne, sans geste (#547)', async () => {
+  it('iii. chaque proposition que le réel fait au budget, avec le message que le cœur lui donne et lui seul, répondue ou non, sans geste (#547)', async () => {
     // Un foyer dont chaque tirelire appelle une proposition (décor de #547) : une provision à sa cible, un objectif
     // dépassé, une enveloppe à verser qui ne suffit pas, une tirelire en déficit ; la marge sous le coussin.
     const mensuel = (anchorDate: string) => ({ interval: 1, unit: 'month' as const, anchorDate });
@@ -177,13 +199,18 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     l.needs.push({ id: 'n-saison', tirelireId: 'saison', kind: 'payout', amount: euros(1200), priority: 5 });
     tirelire('enf', -700);
     l.needs.push({ id: 'n-enf', tirelireId: 'enf', kind: 'recurring', amount: euros(200), periodicity: mensuel('2026-01-01'), priority: 20 });
+    // L'une d'elles est déjà refusée : son message le dit, l'écran ne le répète pas, et elle ne compte pas.
+    l.adjustmentAnswers.push(refuseAdjustment(l, JOUR, { kind: 'provisionAtTarget', needId: 'n-tf' }).answer);
     await ouvrirSur(l);
     const attendues = readAlerts(projet(), { today: app.asOf, count: 4 }, ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut']);
     expect(attendues.length, 'le décor n’appelle aucune proposition : ce test ne vérifie rien').toBeGreaterThan(0);
+    expect(attendues.filter((a) => 'answer' in a && a.answer), 'aucune proposition répondue : ce test ne vérifie pas son texte').toHaveLength(1);
     await allerAuBilan('À ajuster');
     const lues = tous('main [data-proposition]');
     expect(lues.map((r) => [r.getAttribute('data-proposition'), t(r)])).toEqual(attendues.map((a) => [a.code, a.message.replace(/[\s  ]+/g, ' ').trim()]));
     for (const r of lues) expect(tous('button', r)).toEqual([]);
+    const sansReponse = readToAdjust({ ...app.ledger, adjustmentAnswers: [] }, app.asOf).count;
+    expect(t(groupes()[1])).toBe(`À ajuster · ${sansReponse - 1}`);
   });
 
   it('[niveau 1] sans aucun point, le groupe le dit, et dit ce qui le remplirait, sans inviter à importer (I3, I5)', async () => {
