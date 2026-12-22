@@ -10,30 +10,34 @@
   import { SectionTirelires as Section, type GenreDeLaSection } from '../lib/sectionTirelires.svelte';
   import { money, centsToInput, inputToCents, openAccounts, NEED_KINDS, NEED_KINDS_SHORT, ROLLOVER_LABELS } from '../lib/format';
   import { aidesDeBesoin } from '../lib/aides';
-  import { lignesDuSoldeInitial, lireLignesDuSoldeInitial, type LigneSoldeInitial } from '../lib/soldeInitial';
+  import type { LigneSoldeInitial } from '../lib/soldeInitial';
   import {
     alive,
     activeAt,
     budgetPeriodContaining,
-    minDate,
-    nextPeriod,
     tirelireBalance,
     tirelireRealPosition,
-    tirelireValidityState,
-    stateShown,
     indexLedger,
-    dueDateFlowForNeed,
+    dueDatePaidBy,
+    needKindDefaults,
+    needPanelFields,
+    newNeedPanel,
     readAlerts,
-    tirelireShelfAccount,
-    validityState,
+    reviseNeed as reviser,
+    saveNeedPanel,
+    saveTirelirePanel,
+    tirelireFilter,
+    tirelireNeeds,
+    tirelirePanelFields,
+    tirelireShelves,
     DEFAULT_PRIORITY,
     DEFAULT_VISIBILITY,
     MAIN_ACCOUNT_ID,
     type Tirelire,
     type Need,
     type NeedKind,
+    type NeedPanel,
     type StateVisibility,
-    type ValidityState,
   } from '@tirelire/core';
 
   // Tirelire : placement voulu (D20), solde initial, report (D05/D29) — ce que la carte ne corrige pas sur place.
@@ -96,29 +100,19 @@
   const needs = $derived(alive(app.ledger.needs));
   const idx = $derived(indexLedger(app.ledger));
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? '?';
-  /** En vigueur d'abord, puis ce qui vient, puis ce qui est clos : on lit le budget d'aujourd'hui en haut. */
-  const rangValidite = (n: Need) => (activeAt(n, app.asOf) ? 0 : n.activeFrom && app.asOf < n.activeFrom ? 1 : 2);
-  const needsOf = (e: Tirelire) =>
-    needs
-      .filter((n) => n.tirelireId === e.id)
-      .sort((a, b) => rangValidite(a) - rangValidite(b) || a.priority - b.priority || (a.activeFrom ?? '').localeCompare(b.activeFrom ?? ''));
+  /** En vigueur d'abord, puis ce qui vient, puis ce qui est clos : le cœur les range (#544). */
+  const needsOf = (e: Tirelire) => tirelireNeeds(app.ledger, e, app.asOf);
 
   // Filtre d'état (D56). Une tirelire n'a pas de dates : elle est retenue si son propre état est
   // allumé, ou si l'un de ses besoins l'est — sans cette seconde branche, allumer « Clos » ne
   // montrerait rien, puisque le budget clos d'hier vit sur une tirelire bien en vigueur.
   let etatsVisibles = $state<StateVisibility>({ ...DEFAULT_VISIBILITY });
-  const porte = (e: Tirelire, s: ValidityState) =>
-    tirelireValidityState(e, idx, app.asOf) === s || needsOf(e).some((n) => validityState(n, app.asOf) === s);
-  const besoinsVisibles = (e: Tirelire) => needsOf(e).filter((n) => stateShown(etatsVisibles, validityState(n, app.asOf)));
-  const visible = (e: Tirelire) =>
-    stateShown(etatsVisibles, tirelireValidityState(e, idx, app.asOf)) || besoinsVisibles(e).length > 0;
+  const filtre = $derived(tirelireFilter(app.ledger, etatsVisibles, app.asOf));
+  const besoinsVisibles = (e: Tirelire) => filtre.needsShown(e);
+  const visible = (e: Tirelire) => filtre.visible(e);
   // Le compte d'un interrupteur = les cartes qu'il fait apparaître à lui seul.
-  const états = $derived({
-    active: tirelires.filter((e) => porte(e, 'active')).length,
-    upcoming: tirelires.filter((e) => porte(e, 'upcoming')).length,
-    closed: tirelires.filter((e) => porte(e, 'closed')).length,
-  } as Record<ValidityState, number>);
-  const masquées = $derived(tirelires.length - tirelires.filter(visible).length);
+  const états = $derived(filtre.counts);
+  const masquées = $derived(filtre.hidden);
 
   /** Ce qu'on écrit quand une tirelire n'affiche aucun besoin : le vide du filtre n'est pas le vide. */
   const sansBesoin = (e: Tirelire) =>
@@ -131,20 +125,15 @@
    * placement voulu, le compte principal, où restent ses dotations (D29) — un budget entier tient
    * sans placement, qui ne produit aucun écart (D40, D38).
    */
-  const rangéeSous = (e: Tirelire) => tirelireShelfAccount(app.ledger, e);
-  const byPlacement = $derived(
-    accounts
-      .map((a) => ({ account: a, tirelires: tirelires.filter((e) => rangéeSous(e) === a.id && visible(e)) }))
-      .filter((g) => g.tirelires.length > 0),
-  );
+  const rayons = $derived(tirelireShelves(app.ledger, app.asOf, visible));
+  const byPlacement = $derived(rayons.byAccount);
   /*
    * Les alertes de l'écran, lues au cœur à la date de lecture (#463) : à part, en alerte, la tirelire
    * dont le compte où elle se range n'existe plus, que le filtre d'état laisse voir (D56) ; et
    * l'échéance en manque, ou déjà répondue, qu'on vient d'enregistrer (plus bas).
    */
   const alertes = $derived(readAlerts(app.ledger, { today: app.asOf }, ['orphanTirelire', 'dueDateShortfall']));
-  const sansCompte = $derived(new Set(alertes.filter((a) => a.code === 'orphanTirelire').map((a) => a.tirelireId)));
-  const orphans = $derived(tirelires.filter((e) => sansCompte.has(e.id) && visible(e)));
+  const orphans = $derived(rayons.orphans);
   /** Comptes offerts au placement : les vivants, plus ceux que la tirelire désigne déjà (D56). */
   const comptesPlacement = $derived(openAccounts(accounts, app.asOf, ...form.placement.map((p) => p.accountId)));
   /** Comptes offerts au solde initial : les vivants, plus ceux qu'il désigne déjà (D56). */
@@ -164,16 +153,17 @@
 
   function startEdit(e: Tirelire) {
     editing = e;
+    const c = tirelirePanelFields(e, principalId());
     form = {
-      placement: e.placement.map((p) => ({
+      placement: c.placement.map((p) => ({
         accountId: p.accountId,
         kind: p.share.kind,
         value: p.share.kind === 'fixed' ? centsToInput(p.share.amount) : p.share.kind === 'percent' ? String(p.share.pct) : '',
       })),
-      openingBalance: lignesDuSoldeInitial(e, principalId()),
-      openingDate: e.openingDate,
-      rollover: e.rollover?.mode ?? 'unlimited',
-      rolloverMonths: String(e.rollover?.mode === 'capped' ? e.rollover.months : 3),
+      openingBalance: c.openingBalances.map((l) => ({ accountId: l.accountId, value: centsToInput(l.amount ?? 0) })),
+      openingDate: c.openingDate,
+      rollover: c.rollover,
+      rolloverMonths: String(c.rolloverMonths),
     };
     titre = `Modifier la tirelire — ${e.name}`;
     error = '';
@@ -182,15 +172,8 @@
   function save(ev: Event) {
     ev.preventDefault();
     if (!editing) return;
-    if (form.placement.filter((p) => p.kind === 'variable').length > 1)
-      return void (error = 'Une seule ligne « le reste » : les autres doivent porter un montant ou un pourcentage.');
-    if (form.placement.some((p) => !p.accountId)) return void (error = 'Chaque ligne de placement vise un compte.');
-    const solde = lireLignesDuSoldeInitial(form.openingBalance);
-    if (!solde.ok) return void (error = solde.erreur);
-    const openingBalance = solde.parts;
     // La carte corrige le nom sur place : le panneau repart de la tirelire telle qu'elle est maintenant.
-    const row: Tirelire = {
-      ...(tirelires.find((x) => x.id === editing!.id) ?? editing),
+    const r = saveTirelirePanel(app.ledger, app.asOf, tirelires.find((x) => x.id === editing!.id) ?? editing, {
       placement: form.placement.map((p) => ({
         accountId: p.accountId,
         share:
@@ -200,13 +183,13 @@
               ? ({ kind: 'percent', pct: Number(p.value.replace(',', '.')) || 0 } as const)
               : ({ kind: 'variable' } as const),
       })),
-      openingBalances: openingBalance,
+      openingBalances: form.openingBalance.map((l) => ({ accountId: l.accountId, amount: inputToCents(l.value) })),
       openingDate: form.openingDate,
-      rollover:
-        form.rollover === 'capped'
-          ? { mode: 'capped', months: Math.max(1, Number(form.rolloverMonths) || 1) }
-          : { mode: form.rollover },
-    };
+      rollover: form.rollover,
+      rolloverMonths: Number(form.rolloverMonths),
+    });
+    if (!r.ok) return void (error = r.message);
+    const row = r.row;
     app.upsert('tirelires', row);
     editing = undefined;
   }
@@ -214,24 +197,17 @@
   /** L'ajout d'un besoin de tout type — échéance, objectif, versement — sur une tirelire existante, par un panneau nommé (D59). */
   function startNewNeed(e: Tirelire) {
     editingNeed = { need: { id: app.newId(), tirelireId: e.id, kind: 'recurring', priority: DEFAULT_PRIORITY.recurring }, isNew: true };
-    needForm = { name: '', kind: 'recurring', amount: '', interval: '1', anchorDate: app.asOf, monthlyAmount: '', priority: String(DEFAULT_PRIORITY.recurring), activeFrom: '', activeTo: '' };
+    needForm = needFormDe(newNeedPanel(app.asOf));
     needTitre = `Ajouter un besoin — ${e.name}`;
     needError = '';
   }
 
+  /** Les champs du panneau d'un besoin, mis en texte pour leur saisie. */
+  const needFormDe = (c: NeedPanel) => ({ ...c, amount: centsToInput(c.amount), interval: String(c.interval), monthlyAmount: centsToInput(c.monthlyAmount), priority: String(c.priority) });
+
   function startEditNeed(n: Need) {
     editingNeed = { need: n, isNew: false };
-    needForm = {
-      name: n.name ?? '',
-      kind: n.kind,
-      amount: centsToInput(n.amount),
-      interval: String(n.periodicity ? n.periodicity.interval : n.kind === 'dueDate' ? 12 : 1),
-      anchorDate: n.periodicity?.anchorDate ?? app.asOf,
-      monthlyAmount: centsToInput(n.monthlyAmount),
-      priority: String(n.priority),
-      activeFrom: n.activeFrom ?? '',
-      activeTo: n.activeTo ?? '',
-    };
+    needForm = needFormDe(needPanelFields(n, app.asOf));
     // Une tirelire peut porter plusieurs besoins (D28) : le panneau nomme les deux.
     const tirelire = tirelires.find((t) => t.id === n.tirelireId);
     const lequel = n.name && n.name !== tirelire?.name ? ` « ${n.name} »` : '';
@@ -245,57 +221,31 @@
    * d'aujourd'hui. La coupure tombe à la frontière de période, parce qu'une dotation est un tout.
    */
   function reviseNeed(n: Need) {
-    const startDay = app.ledger.settings.periodStartDay;
-    const courante = budgetPeriodContaining(app.asOf, startDay);
-    const suivante = nextPeriod(courante, startDay);
-    app.upsert('needs', { ...n, activeTo: n.activeTo ? minDate(n.activeTo, courante.end) : courante.end });
-    const { activeTo: _fin, ...reste } = n;
-    const copie: Need = { ...reste, id: app.newId(), activeFrom: suivante.start };
+    const { closed, opened: copie } = reviser(app.ledger, n, app.asOf, app.newId());
+    app.upsert('needs', closed);
     app.upsert('needs', copie);
     startEditNeed(copie);
     needTitre = needTitre.replace('Modifier le besoin', 'Réviser le besoin');
   }
 
   function onNeedKindChange() {
-    needForm.priority = String(DEFAULT_PRIORITY[needForm.kind]);
-    needForm.interval = needForm.kind === 'dueDate' || needForm.kind === 'payout' ? '12' : '1';
+    const d = needKindDefaults(needForm.kind);
+    needForm.priority = String(d.priority);
+    needForm.interval = String(d.interval);
   }
 
   function saveNeed(ev: Event) {
     ev.preventDefault();
     if (!editingNeed) return;
-    const amount = inputToCents(needForm.amount);
-    const monthly = inputToCents(needForm.monthlyAmount);
-    const interval = Math.max(1, Number(needForm.interval) || 1);
-    const row: Need = {
-      id: editingNeed.need.id,
-      tirelireId: editingNeed.need.tirelireId,
-      kind: needForm.kind,
-      priority: Number(needForm.priority) || DEFAULT_PRIORITY[needForm.kind],
-    };
-    if (needForm.name.trim()) row.name = needForm.name.trim();
-    if (needForm.activeFrom) row.activeFrom = needForm.activeFrom;
-    if (needForm.activeTo) row.activeTo = needForm.activeTo;
-    if (row.activeFrom && row.activeTo && row.activeFrom > row.activeTo)
-      return void (needError = 'La fin de validité est avant le début.');
-    if (needForm.kind === 'dueDate') {
-      if (amount === undefined) return void (needError = 'Montant de l’échéance invalide.');
-      row.amount = amount;
-      row.periodicity = { interval, unit: 'month', anchorDate: needForm.anchorDate };
-    } else if (needForm.kind === 'recurring') {
-      if (amount === undefined) return void (needError = 'Montant par période invalide.');
-      row.amount = amount;
-      row.periodicity = { interval, unit: 'month', anchorDate: needForm.anchorDate };
-    } else if (needForm.kind === 'payout') {
-      // Ce que la réserve rapporte sur la périodicité (l'année, en général) et qu'elle reversera.
-      if (amount === undefined) return void (needError = 'Montant à reverser invalide.');
-      row.amount = amount;
-      row.periodicity = { interval, unit: 'month', anchorDate: needForm.anchorDate };
-    } else {
-      if (monthly === undefined) return void (needError = 'Mensualité invalide.');
-      row.monthlyAmount = monthly;
-      if (amount !== undefined) row.amount = amount;
-    }
+    const r = saveNeedPanel(editingNeed.need, {
+      ...needForm,
+      amount: inputToCents(needForm.amount),
+      interval: Number(needForm.interval),
+      monthlyAmount: inputToCents(needForm.monthlyAmount),
+      priority: Number(needForm.priority),
+    });
+    if (!r.ok) return void (needError = r.message);
+    const row = r.row;
     app.upsert('needs', row);
     editingNeed = undefined;
     // Une échéance enregistrée trop près de sa date se dit aussitôt (principe 1.4, #184).
@@ -317,8 +267,8 @@
    * prélèvement attendu — et signale l'échéance provisionnée que rien ne viendra payer.
    */
   function paidByText(n: Need): string {
-    if (n.kind !== 'dueDate') return '';
-    const f = dueDateFlowForNeed(n, app.ledger.plannedFlows, app.asOf);
+    const f = dueDatePaidBy(app.ledger, n, app.asOf);
+    if (f === undefined) return '';
     return f ? `payée par le flux « ${f.name} »` : 'aucun flux ne paie cette échéance';
   }
 

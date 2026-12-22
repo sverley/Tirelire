@@ -19,6 +19,10 @@
     hasOpeningBalance,
     unknownBalanceProposals,
     DEFAULT_VISIBILITY,
+    accountPanelDefaults,
+    accountRemoval,
+    closedAccountUsers,
+    saveAccountPanel,
     MAIN_ACCOUNT_ID,
     type Account,
     type SettlementDirection,
@@ -70,7 +74,7 @@
   const accounts = $derived(alive(app.ledger.accounts));
   const idx = $derived(indexLedger(app.ledger));
   /** Le compte principal existe dans toute base, unique (D40) : l'écran n'en crée pas, il le renseigne. */
-  const isMain = (a: Account) => a.kind === 'principal';
+  const isMain = (a: Account) => accountRemoval(a) !== '';
   /**
    * Les comptes au solde inconnu à qui l'écran propose de saisir le solde ou d'importer les opérations
    * (#535, point 3) : ceux qui hébergent une tirelire ou vers lesquels le plan propose un virement.
@@ -91,34 +95,13 @@
   const visibles = $derived(accounts.filter((a) => stateShown(etatsVisibles, validityState(a, app.asOf))));
   const masqués = $derived(accounts.length - visibles.length);
 
-  /**
-   * Ce qui retient encore un compte clos : les tirelires qui veulent y dormir et les flux qui y
-   * tombent. Clore n'efface rien, et la liste doit dire ce qui reste à débrancher — sans quoi le
-   * plan continue de proposer des virements vers un compte qui n'existe plus.
-   */
-  function stillUsed(a: Account): string[] {
-    if (validityState(a, app.asOf) !== 'closed') return [];
-    const noms = [
-      ...alive(app.ledger.tirelires).filter((e) => e.placement.some((p) => p.accountId === a.id)).map((e) => e.name),
-      ...alive(app.ledger.plannedFlows)
-        .filter((f) => f.accountId === a.id || f.counterpartAccountId === a.id)
-        .map((f) => f.name),
-    ];
-    return [...new Set(noms)];
-  }
+  /** Ce qui retient encore un compte clos (D56) : le cœur le lit (#544). */
+  const stillUsed = (a: Account): string[] => closedAccountUsers(app.ledger, a, app.asOf).names;
 
   function startEdit(a: Account) {
     editing = a;
-    form = {
-      balance: '',
-      // Pas encore renseigné : le solde à saisir est celui du début de la période, comme dans l'assistant.
-      openingDate: a.openingDate ?? budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay).start,
-      tracksSettlement: !!a.tracksSettlement,
-      settlementThreshold: centsToInput(a.settlementThreshold ?? 1000),
-      settlementDirection: a.settlementDirection ?? 'both',
-      activeFrom: a.activeFrom ?? '',
-      activeTo: a.activeTo ?? '',
-    };
+    const champs = accountPanelDefaults(a, budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay).start);
+    form = { ...champs, balance: '', settlementThreshold: centsToInput(champs.settlementThreshold) };
     titre = `Modifier le compte — ${a.name}`;
     error = '';
   }
@@ -126,29 +109,14 @@
   function save(e: Event) {
     e.preventDefault();
     if (!editing) return;
-    if (form.activeFrom && form.activeTo && form.activeFrom > form.activeTo)
-      return void (error = 'La clôture est avant l’ouverture.');
     // Le compte tel qu'il est maintenant : une correction faite sur la ligne, panneau ouvert, ne se perd pas.
     const courant = accounts.find((a) => a.id === editing?.id) ?? editing;
-    const { activeFrom: _o, activeTo: _c, tracksSettlement: _t, settlementThreshold: _s, settlementDirection: _d, openingBalance: _b, openingDate: _od, ...base } = courant;
-    // Le solde initial et sa date vont ensemble (#535) : un solde déjà saisi garde son montant et prend
-    // la date du formulaire ; un solde laissé vide reste non saisi, sans date.
-    const saisi = hasOpeningBalance(courant) ? courant.openingBalance : form.balance.trim() ? inputToCents(form.balance) : undefined;
-    if (form.balance.trim() && saisi === undefined) return void (error = 'Solde invalide.');
-    if (saisi !== undefined && !form.openingDate) return void (error = 'Donnez la date du solde initial.');
-    const row: Account = {
-      ...base,
-      ...(saisi !== undefined ? { openingBalance: saisi, openingDate: form.openingDate } : {}),
-      ...(form.activeFrom ? { activeFrom: form.activeFrom } : {}),
-      ...(form.activeTo ? { activeTo: form.activeTo } : {}),
-      ...(form.tracksSettlement
-        ? {
-            tracksSettlement: true,
-            settlementThreshold: inputToCents(form.settlementThreshold) ?? 0,
-            settlementDirection: form.settlementDirection,
-          }
-        : {}),
-    };
+    // Le solde initial, offert au seul compte qui n'en a pas (#535) : vide, il le reste ; le cœur dit ce que le panneau écrit.
+    const balance = form.balance.trim() ? inputToCents(form.balance) : undefined;
+    if (form.balance.trim() && balance === undefined) return void (error = 'Solde invalide.');
+    const r = saveAccountPanel(courant, { ...form, balance, settlementThreshold: inputToCents(form.settlementThreshold) ?? 0 });
+    if (!r.ok) return void (error = r.message);
+    const row = r.row;
     try {
       app.upsert('accounts', row);
     } catch (err) {

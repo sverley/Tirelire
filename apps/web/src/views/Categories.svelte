@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { revealed } from '../lib/actions';
-  import { alive, findCategoryByName, type Category, type CategoryNature } from '@tirelire/core';
+  import { alive, categoryRows, possibleParents, saveCategoryPanel, type Category, type CategoryNature } from '@tirelire/core';
   import { aideCategorieDeNature } from '../lib/aides';
   import SectionCategories from '../lib/SectionCategories.svelte';
   import FormulaireCategorie from '../lib/FormulaireCategorie.svelte';
@@ -30,7 +30,6 @@
 
   const categories = $derived(alive(app.ledger.categories));
   const tirelires = $derived(alive(app.ledger.tirelires));
-  const byId = $derived(new Map(categories.map((c) => [c.id, c])));
 
   /** Le panneau des champs avancés (D59), ouvert par « Modifier » sur une catégorie. */
   let editing = $state<Category | undefined>(undefined);
@@ -44,41 +43,11 @@
   let avances = $state({ parentId: '', tirelireId: '' });
   const titreAjout = (nature: CategoryNature) => `Ajouter une catégorie de ${nature === 'expense' ? 'dépense' : 'revenu'}`;
 
-  /** Une catégorie et ses descendantes : on ne la range pas sous l'une d'elles. */
-  function descendantsOf(id: string): Set<string> {
-    const out = new Set<string>([id]);
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const c of categories) {
-        if (c.parentId && out.has(c.parentId) && !out.has(c.id)) {
-          out.add(c.id);
-          grew = true;
-        }
-      }
-    }
-    return out;
-  }
-  const parentsPossibles = (nature: CategoryNature, sauf?: string) => {
-    const exclues = sauf ? descendantsOf(sauf) : new Set<string>();
-    return categories.filter((c) => c.nature === nature && !exclues.has(c.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  };
+  /** Les parentes possibles : de même nature, ni elle-même ni l'une de ses descendantes (le cœur les lit, #544). */
+  const parentsPossibles = (nature: CategoryNature, sauf?: string) => possibleParents(app.ledger, nature, sauf);
 
   /** Le rangement de l'écran : par ordre alphabétique, chaque sous-catégorie en retrait sous sa parente. */
-  function ranger(nature: CategoryNature): Array<{ c: Category; retrait: boolean }> {
-    const toutes = categories.filter((c) => c.nature === nature);
-    const alpha = (a: Category, b: Category) => a.name.localeCompare(b.name, 'fr');
-    const sortie: Array<{ c: Category; retrait: boolean }> = [];
-    const vues = new Set<string>();
-    const poser = (c: Category, profondeur: number) => {
-      if (vues.has(c.id)) return;
-      vues.add(c.id);
-      sortie.push({ c, retrait: profondeur > 0 });
-      for (const sous of toutes.filter((x) => x.parentId === c.id).sort(alpha)) poser(sous, profondeur + 1);
-    };
-    for (const racine of toutes.filter((c) => !c.parentId || !byId.has(c.parentId) || byId.get(c.parentId)!.nature !== nature).sort(alpha)) poser(racine, 0);
-    return sortie;
-  }
+  const ranger = (nature: CategoryNature): Array<{ c: Category; retrait: boolean }> => categoryRows(app.ledger, nature);
 
   function ouvrirAjout(nature: CategoryNature) {
     editing = undefined;
@@ -107,15 +76,9 @@
     e.preventDefault();
     if (!editing) return;
     const actuelle = categories.find((c) => c.id === editing!.id) ?? editing;
-    const clash = findCategoryByName(categories, actuelle.name, form.nature);
-    if (clash && clash.id !== actuelle.id) return void (error = `Une catégorie « ${clash.name} » existe déjà pour cette nature.`);
-    const { parentId: _p, tirelireId: _t, ...reste } = actuelle;
-    app.upsert('categories', {
-      ...reste,
-      nature: form.nature,
-      ...(form.parentId ? { parentId: form.parentId } : {}),
-      ...(form.nature === 'expense' && form.tirelireId ? { tirelireId: form.tirelireId } : {}),
-    });
+    const r = saveCategoryPanel(app.ledger, actuelle, form);
+    if (!r.ok) return void (error = r.message);
+    app.upsert('categories', r.row);
     editing = undefined;
   }
 

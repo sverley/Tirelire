@@ -1,6 +1,6 @@
 ---
 name: lire-ecrire-fichier
-description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
+description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir, construire et corriger le budget (comptes, revenus et charges fixes, tirelires et besoins, catégories) —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
 ---
 
 # Lire et écrire un fichier de Tirelire
@@ -102,6 +102,41 @@ les compter, les additionner ni les déduire.
   après l'import : ils ne se confirment que s'il le demande.
 - Un même relevé importé de nouveau n'ajoute rien de ce qui est déjà connu : dis-le si l'utilisateur
   craint de l'importer deux fois.
+
+## Construire et corriger le budget
+
+Les comptes, les revenus et charges fixes, les tirelires et leurs besoins, les catégories se
+construisent et se corrigent comme dans les écrans de Configuration, par le code même de ces écrans.
+
+### Ce qui se propose, et ce qui se décide
+
+- Les raccourcis de l'exemple et les aides des formulaires sont des propositions de l'application :
+  montre-les à l'utilisateur tels qu'ils sont rendus ; il garde, corrige ou retire.
+- Ne prends toi-même aucun raccourci, et ne garnis pas le budget de l'exemple : demande à
+  l'utilisateur lesquels il veut, et ne prends que ceux qu'il nomme (principe 4).
+
+### Rien ne se calcule à côté
+
+Les soldes, le non affecté, les montants par période, les dates d'occurrence, le manque d'une
+échéance viennent des commandes : cite-les tels qu'elles les rendent, sans les calculer ni les
+déduire. Le manque d'une échéance que la proposition rend se dit à l'utilisateur avant qu'il valide ;
+y répondre n'est pas fait ici.
+
+### Changer un budget
+
+Pour changer le montant d'un besoin à partir d'une période, propose la révision : elle clôt le besoin
+à la fin de la période en cours et en ouvre un semblable au début de la suivante, et garde les
+périodes passées telles qu'elles étaient (D50). La correction sur place du montant réécrirait aussi
+les périodes passées : ne la propose que si l'utilisateur veut corriger une erreur de saisie.
+
+### Avant de supprimer une ligne du budget
+
+- Dis ce que la suppression emporte, tel que la proposition le rend : les besoins et les flux
+  d'échéance d'une tirelire, le dernier besoin d'une tirelire qui emporte la tirelire, la catégorie
+  retirée des flux qui la portent.
+- Pour un compte, dis que le clore garde son passé, ses opérations et ses soldes, quand le supprimer
+  l'emporte (D56), et propose de le clore si l'utilisateur veut seulement qu'il quitte les listes.
+- Dis que les opérations ne sont pas touchées : celles déjà classées gardent leur ventilation.
 
 ## Avant une action groupée ou un automatisme
 
