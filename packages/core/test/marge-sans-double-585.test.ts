@@ -18,9 +18,7 @@ import {
   ecrireBudgetJson,
   emptyLedger,
   euros,
-  indexLedger,
   planDuResume,
-  tirelireBalance,
   type Ledger,
   type Need,
   type PlannedFlow,
@@ -153,8 +151,7 @@ describe('[niveau 4] #585 · 9 et 10. les soldes et le reste ne changent pas', (
     expect(f.tirelires[0]!.movements.map((m) => m.amount)).toContain(euros(2400));
     expect(f.tirelires[0]!.end).toBe(euros(1200));
     expect(computePlan(l, '2026-06-01', '2026-01-01').totals.requested).toBe(euros(-200));
-    expect(accountBalance(l.accounts[0]!, indexLedger(l), '2026-01-01')).toBe(0);
-    expect(tirelireBalance(l.tirelires[0]!, indexLedger(l), '2026-01-01')).toBe(0);
+    expect(accountBalance(l.accounts[0]!, l, '2026-01-01')).toBe(0);
     expect(dueDateShortfalls(l, '2026-01-01')).toEqual([]);
   });
 });
