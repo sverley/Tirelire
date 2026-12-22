@@ -295,16 +295,6 @@ export function hidePlannedOperation(ledger: Ledger, flowId: Id, date: ISODate):
   return patch.refus?.length ? { patch, message: patch.refus.map((r) => r.message).join(' ') } : { patch };
 }
 
-/**
- * Ce que « Retirer la correction » retire : la saisie, et l'autre côté d'un virement corrigé ;
- * l'opération prévue compte de nouveau. La suppression elle-même est celle de toute opération
- * (`removeOperations`), qui ne retire pas une saisie reprise tant que la reprise tient (#306, point 9).
- */
-export function correctionRemovalIds(ledger: Ledger, op: Operation): Id[] {
-  const jumelle = op.transferOperationId ? alive(ledger.operations).find((o) => o.id === op.transferOperationId) : undefined;
-  return [op.id, ...(jumelle && jumelle.origin === 'manual' && jumelle.transferOperationId === op.id ? [jumelle.id] : [])];
-}
-
 // ── Le manque d'une échéance (principe 1.4, D88, #184) ────────────────────────────────────────
 
 /** Les échéances que le plan de la période `periodKey` signale (#184, point 2). */
