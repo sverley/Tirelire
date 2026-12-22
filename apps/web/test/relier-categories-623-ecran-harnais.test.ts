@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #623 : la ligne d'une tirelire, dans « Ce qui a été dépensé », dit pourquoi elle ne se
+ * Harnais d'audit de #623 — l'écran, sans navigateur : la ligne d'une tirelire dit pourquoi elle ne se
  * compare pas, et le panneau relie des catégories, passé compris ou non. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, type Ledger } from '@tirelire/core';
-import { allerAuBilan, app, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { allerAuBilan, app, centimes, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 function donnees(): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
@@ -35,14 +35,17 @@ async function ouvrir(l = donnees()) {
   await allerAuBilan('Ce qui a été dépensé');
 }
 
-describe('[niveau 4] #623 — relier une tirelire depuis le Bilan', () => {
-  it('dit pourquoi, relie sans le passé, puis rattache ; rien ne s’écrit avant « Valider »', async () => {
+describe('[niveau 2] #623 — relier une tirelire depuis le Bilan', () => {
+  it('[niveau 1] points 1 à 6, I10 — dit pourquoi, relie sans le passé, puis rattache ; rien ne s’écrit avant « Valider »', async () => {
     await ouvrir();
     const avant = JSON.stringify(projet());
     expect(t(ligne())).toContain('aucune dépense classée');
     expect(t(ligne())).toContain('Aucune dépense n’est rattachée à cette tirelire : aucune catégorie ne lui est reliée.');
     await presser(bouton('Relier une catégorie')!);
     expect(t(panneau()!.querySelector('.titre-panneau'))).toContain('« Courses »');
+    expect(ligne().contains(panneau())).toBe(true);
+    expect(t(panneau()!.querySelector('[data-prochaines]'))).toMatch(/prochaines opérations .* sauf si un automatisme, un flux ou vous-même/);
+    expect(t(panneau()!.querySelector('[data-partager]'))).toMatch(/qu’une tirelire par défaut.*sous-catégorie.*automatisme.*sur l’opération/);
     const cases = () => tous<HTMLInputElement>('.choix-categories input', panneau()!);
     expect(tous('.choix-categories label', panneau()!).map(t)).toEqual(['Abriaucune dépense sans tirelire', expect.stringContaining('Alimentation15 dépenses sans tirelire')]);
     expect(cases().map((c) => c.checked)).toEqual([false, false]);
@@ -51,11 +54,15 @@ describe('[niveau 4] #623 — relier une tirelire depuis le Bilan', () => {
     await presser(cases()[1]!);
     const passe = panneau()!.querySelector<HTMLInputElement>('.reprendre')!;
     expect(passe.checked).toBe(true);
-    expect(t(panneau()!.querySelector('[data-apercu]'))).toContain('15 opérations seront rattachées');
+    expect(t(panneau()!.querySelector('[data-apercu]'))).toMatch(/15 opérations seront rattachées, pour 1 950,00 €/);
+    const [soldeAvant, soldeApres] = tous('[data-solde] .num', panneau()!).map((e) => centimes(t(e)));
+    expect(soldeApres! - soldeAvant!).toBe(-euros(1950));
     await presser(bouton('Voir les opérations', panneau()!)!);
     expect(tous('.operation-rattachee', panneau()!)).toHaveLength(12);
     await presser(bouton('Afficher', panneau()!)!);
     expect(tous('.operation-rattachee', panneau()!)).toHaveLength(15);
+    expect(t(tous('.operation-rattachee', panneau()!)[0])).toMatch(/^ACHAT o084.*[−-]130,00 €$/);
+    expect(t(tous('.operation-rattachee', panneau()!)[14])).toContain('ACHAT o060');
     await presser(passe);
     expect(t(panneau()!.querySelector('[data-laissees]'))).toBe('15 opérations déjà classées resteront sans tirelire.');
     expect(JSON.stringify(projet())).toBe(avant);
@@ -64,6 +71,11 @@ describe('[niveau 4] #623 — relier une tirelire depuis le Bilan', () => {
     expect(panneau()).toBeNull();
     expect(projet().categories.find((c) => c.id === 'ca')!.tirelireId).toBe('tir');
     expect(t(ligne())).toContain('15 dépenses de ces périodes');
+    const relie = JSON.stringify(projet());
+    await presser(bouton('Les rattacher')!);
+    await presser(bouton('Fermer', panneau()!)!);
+    expect(panneau()).toBeNull();
+    expect(JSON.stringify(projet())).toBe(relie);
     await presser(bouton('Les rattacher')!);
     expect(cases().map((c) => c.checked)).toEqual([true]);
     expect(panneau()!.querySelector('.reprendre')).toBeNull();
@@ -74,7 +86,26 @@ describe('[niveau 4] #623 — relier une tirelire depuis le Bilan', () => {
     expect(bouton('Relier une catégorie')).toBeDefined();
   });
 
-  it('sans catégorie à relier, le dit et mène à l’écran Catégories ; sans tirelire, rien n’en paraît', async () => {
+  it('points 1.3 et 3 — « Rien n’a été dépensé », sans bouton que dans la ligne dépliée ; ce que les automatismes classent se dit à part', async () => {
+    const l = donnees();
+    l.categories.find((c) => c.id === 'cb')!.tirelireId = 'tir';
+    l.automations.push({ id: 'a', name: 'Marché', selection: { labelPattern: 'MARCHE' }, action: { categoryId: 'ca' }, rank: 'm' });
+    l.operations.push({ id: 'auto', accountId: 'acc-principal', origin: 'imported', date: '2026-08-20', label: 'MARCHE', normalizedLabel: 'MARCHE', amount: -euros(30), state: 'untreated' });
+    l.subOperations.push({ id: 'auto-s', operationId: 'auto', categoryId: 'ca', share: { kind: 'variable' } });
+    await ouvrir(l);
+    expect(t(ligne().querySelector('[data-attache]'))).toBe('Rien n’a été dépensé sur ces périodes.');
+    expect(bouton('Relier une catégorie')).toBeUndefined();
+    await presser(ligne().querySelector('button')!);
+    await presser(bouton('Relier une catégorie')!);
+    await presser(tous<HTMLInputElement>('.choix-categories input', panneau()!)[0]!);
+    expect(t(panneau()!.querySelector('[data-automatismes]'))).toMatch(/^1 est classée par vos automatismes : elle sera rattachée, que la case soit cochée ou non/);
+    await presser(panneau()!.querySelector<HTMLInputElement>('.reprendre')!);
+    await valider();
+    expect(projet().subOperations.filter((s) => s.tirelireId === 'tir').map((s) => s.id)).toEqual(['auto-s']);
+    expect(projet().operations.find((o) => o.id === 'auto')!.state).toBe('untreated');
+  });
+
+  it('[niveau 1] points 2 et 8, U5 et I3 — sans catégorie à relier, le dit et mène à l’écran Catégories ; sans tirelire, rien n’en paraît', async () => {
     const l = donnees();
     l.categories = l.categories.filter((c) => c.id === 'cs');
     await ouvrir(l);

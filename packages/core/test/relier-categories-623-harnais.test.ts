@@ -1,6 +1,7 @@
 /**
- * Tests du codeur de #623 : pourquoi la ligne d'une tirelire ne se compare pas, l'aperçu de ce que relier
- * des catégories rattache, ce qui s'écrit, et la ligne de commande. Données inventées (D84).
+ * Harnais d'audit de #623 — le cœur et la ligne de commande : pourquoi la ligne d'une tirelire ne se
+ * compare pas, l'aperçu de ce que relier des catégories rattache, ce qui s'écrit. Données inventées (D84).
+ * L'écran : `apps/web/test/relier-categories-623-ecran-harnais.test.ts`.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,6 @@ import {
   LEDGER_KEYS,
   LedgerStore,
   accountBalance,
-  alive,
   applyAutomations,
   applyPatchToLedger,
   categoriesToAttach,
@@ -31,7 +31,9 @@ import {
   reviewCategories,
   tirelireBalance,
   unallocated,
+  shortfallAnswerId,
   uuidv7,
+  writeEcriture,
   type CategoryLink,
   type Ledger,
   type Operation,
@@ -39,6 +41,7 @@ import {
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 
+const SQL = await initSqlJs();
 const JOUR = '2026-09-06';
 const T = 'tir-courses';
 const ALIM = 'cat-alim';
@@ -76,7 +79,7 @@ const appliquer = (l: Ledger, r: CategoryLink): Ledger => {
 const ligne = (l: Ledger, horizon = 6) => readBudgetComparison(l, lastPeriods(l, JOUR, horizon), horizon, JOUR).lines.find((x) => isTirelireLine(x.review))!;
 const lignesDe = (l: Ledger, id: string) => countedLines(l.operations.find((o) => o.id === id)!, liveSubOperations(l.subOperations));
 
-describe('[niveau 4] #623 · points 1 et 5 — la ligne dit pourquoi, puis se compare', () => {
+describe('[niveau 2] #623 · points 1 et 5 — la ligne dit pourquoi, puis se compare', () => {
   it('sans catégorie reliée : 1.2 ; reliée, passé compris : 650 € de moyenne, 50 € au-dessus ; sans le passé : 1.1', () => {
     const l = pointCinq();
     expect(ligne(l)).toMatchObject({ verdict: 'none-classified', attachment: { reason: 'no-category' } });
@@ -116,17 +119,28 @@ describe('[niveau 4] #623 · points 1 et 5 — la ligne dit pourquoi, puis se co
     expect(ligne(vieille).attachment).toEqual({ reason: 'no-spending' });
   });
 
-  it('le nombre de points d’« À ajuster » ne compte pas la phrase ; les lignes des catégories n’en portent pas', () => {
+  it('[niveau 1] point 8, U5 et I3 — les lignes des catégories ne portent rien, et sans tirelire aucune ligne', () => {
     const l = pointCinq();
     const r = readBudgetComparison(l, lastPeriods(l, JOUR, 6), 6, JOUR);
     expect(r.lines.filter((x) => x.attachment).every((x) => isTirelireLine(x.review))).toBe(true);
     const sans = { ...l, tirelires: [], needs: [] };
     expect(readBudgetComparison(sans, lastPeriods(sans, JOUR, 6), 6, JOUR).lines.some((x) => x.attachment || isTirelireLine(x.review))).toBe(false);
-    expect(readToAdjust(l, JOUR)).not.toHaveProperty('attachment');
   });
 });
 
-describe('[niveau 4] #623 · points 2 à 4 — les catégories offertes, l’aperçu, ce qui s’écrit', () => {
+describe('[niveau 2] #623 · point 1 — « À ajuster » et les périodes lues', () => {
+  it('relier ou non ne change pas les points d’« À ajuster » ; 1.1 compte les périodes affichées, le panneau toute date', () => {
+    const l = pointCinq();
+    poser(l, 'vieux', '2025-01-10', -euros(7));
+    const relie = appliquer(l, lier(l, false));
+    expect(readToAdjust(relie, JOUR)).toEqual(readToAdjust(l, JOUR));
+    expect(ligne(relie, 3).attachment).toMatchObject({ reason: 'unattached', count: 2, total: euros(1300) });
+    expect(ligne(relie, 6).attachment).toMatchObject({ reason: 'unattached', count: 3, total: euros(1950) });
+    expect(categoriesToAttach(relie, T)).toMatchObject([{ count: 4, total: euros(1957) }]);
+  });
+});
+
+describe('[niveau 2] #623 · points 2 à 4 — les catégories offertes, l’aperçu, ce qui s’écrit', () => {
   it('offre les catégories de dépense sans tirelire vivante, par nom, avec leurs dépenses sans tirelire à toute date', () => {
     const l = pointCinq();
     poser(l, 'vieux', '2021-02-03', -euros(7));
@@ -142,7 +156,7 @@ describe('[niveau 4] #623 · points 2 à 4 — les catégories offertes, l’ape
     expect(categoriesToLink(relie).map((c) => c.categoryId)).toEqual(['cat-abri', 'cat-divers']);
   });
 
-  it('les automatismes : rattachées dans tous les cas, sans se verrouiller, et leur passage ne change plus rien', () => {
+  it('[niveau 0] points 3, 4 et 5, I2 — les automatismes : rattachées dans tous les cas, sans se verrouiller, et leur passage ne change plus rien', () => {
     const l = pointCinq();
     l.automations.push({ id: 'a', name: 'Marché', selection: { labelPattern: 'MARCHE' }, action: { categoryId: ALIM }, rank: 'm' });
     poser(l, 'auto', '2026-08-20', -euros(30), { state: 'untreated', label: 'MARCHE' });
@@ -175,7 +189,7 @@ describe('[niveau 4] #623 · points 2 à 4 — les catégories offertes, l’ape
     }
   });
 
-  it('une opération que le passage changerait encore autrement se verrouille telle qu’elle est, ou reste', () => {
+  it('[niveau 0] point 4, hypothèse 1 — une opération que le passage changerait encore autrement se verrouille telle qu’elle est, ou reste', () => {
     const l = base();
     l.automations.push({ id: 'a', name: 'Marché', selection: { labelPattern: 'MARCHE' }, action: { categoryId: ALIM, oneOff: true }, rank: 'm' });
     poser(l, 'x', '2026-08-20', -euros(30), { state: 'untreated', label: 'MARCHE' });
@@ -185,7 +199,7 @@ describe('[niveau 4] #623 · points 2 à 4 — les catégories offertes, l’ape
     expect(op.oneOff).toBeUndefined();
   });
 
-  it('n’écrit que les parts sans tirelire de ces catégories, à tous les niveaux et le reste d’une division compris', () => {
+  it('[niveau 0] point 4 — n’écrit que les parts sans tirelire de ces catégories, à tous les niveaux et le reste d’une division compris', () => {
     const l = base();
     poser(l, 'parts', '2026-08-01', -euros(100), {}, [
       { categoryId: ALIM, share: { kind: 'fixed', amount: -euros(60) } },
@@ -207,6 +221,42 @@ describe('[niveau 4] #623 · points 2 à 4 — les catégories offertes, l’ape
       expect(lignesDe(apres, id)).toEqual(lignesDe(l, id));
     }
     expect(lignesDe(apres, 'remb')[0]!.tirelireId).toBe(T);
+  });
+
+  it('[niveau 0] point 4 — écrit et relu, le reste du projet est identique : lissage, saisie reprise, flux, besoin, automatisme, autres catégories, supprimées', async () => {
+    const l = pointCinq();
+    l.categories[0]!.parentId = 'cat-divers';
+    l.automations.push({ id: 'a', name: 'Marché', selection: { labelPattern: 'MARCHE' }, action: { categoryId: ALIM }, rank: 'm' });
+    l.plannedFlows.push({ id: 'f', name: 'Panier', kind: 'fixedCharge', amount: -euros(40), accountId: 'acc-principal', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-15' }, dateWindowDays: 5, action: { categoryId: ALIM } });
+    poser(l, 'auto', '2026-08-20', -euros(30), { state: 'untreated', label: 'MARCHE' });
+    poser(l, 'flux', '2026-08-15', -euros(40), { state: 'reconciled', plannedFlowId: 'f', plannedDate: '2026-08-15', oneOff: true });
+    poser(l, 'ailleurs', '2026-08-02', -euros(20), {}, [{ categoryId: ALIM, tirelireId: 'autre' }]);
+    l.tirelires.push({ id: 'autre', name: 'Autre', placement: [], openingBalances: [], openingDate: '2020-01-01' });
+    poser(l, 'divers', '2026-08-02', -euros(21), {}, [{ categoryId: 'cat-divers' }]);
+    poser(l, 'lissage', '2026-08-02', -euros(22), { origin: 'manual' });
+    l.shortfallAnswers.push({ id: shortfallAnswerId('n', '2026-08-31'), needId: 'n', dueDate: '2026-08-31', operationId: 'lissage' });
+    poser(l, 'saisie', '2026-08-02', -euros(23), { origin: 'manual' });
+    poser(l, 'banque', '2026-08-03', -euros(23), { resumedOperationId: 'saisie' }, [{ categoryId: 'cat-divers' }]);
+    poser(l, 'morte', '2026-08-03', -euros(24), { deletedAt: '2026-08-04T10:00:00.000Z' });
+
+    const store = await LedgerStore.create({ sqlJs: SQL });
+    for (const k of LEDGER_KEYS) for (const row of l[k]) store.upsert(k, row as never);
+    store.setSetting('periodStartDay', 1);
+    const avant = store.load();
+    writeEcriture(store, lier(avant).ecriture);
+    const apres = store.load();
+    store.close();
+
+    const parts = ['auto-s0', 'flux-s0', 'o06-s0', 'o07-s0', 'o08-s0'];
+    const attendu: Ledger = {
+      ...avant,
+      categories: avant.categories.map((c) => (c.id === ALIM ? { ...c, tirelireId: T } : c)),
+      operations: avant.operations.map((o) => (o.id === 'flux' ? { ...o, state: 'locked' } : o)),
+      subOperations: avant.subOperations.map((s) => (parts.includes(s.id) ? { ...s, tirelireId: T } : s)),
+    };
+    const trie = (x: Ledger) => LEDGER_KEYS.map((k) => [k, [...(x[k] as Array<{ id: string }>)].sort((p, q) => p.id.localeCompare(q.id))]);
+    expect(trie(apres)).toEqual(trie(attendu));
+    expect(applyAutomations(apres).operations).toEqual([]);
   });
 
   it('refuse, en le disant, une tirelire ou une catégorie inconnue ou supprimée, un revenu, une catégorie reliée ailleurs', () => {
@@ -231,7 +281,6 @@ describe('[niveau 4] #623 · points 2 à 4 — les catégories offertes, l’ape
   });
 });
 
-const SQL = await initSqlJs();
 async function jouer(args: string[]) {
   let sortie = '';
   let erreur = '';
@@ -239,7 +288,7 @@ async function jouer(args: string[]) {
   return { code, erreur, json: code === 0 ? JSON.parse(sortie) : undefined };
 }
 
-describe('[niveau 4] #623 · point 7 — la ligne de commande', () => {
+describe('[niveau 1] #623 · point 7, I10 et I12 — la ligne de commande', () => {
   it('la lecture du Bilan rend la raison ; le geste propose sans écrire, écrit sur validation, et refuse', async () => {
     const l = pointCinq();
     const store = await LedgerStore.create({ sqlJs: SQL });
@@ -265,7 +314,7 @@ describe('[niveau 4] #623 · point 7 — la ligne de commande', () => {
     expect(rangee(await bilan()).attachment).toMatchObject({ reason: 'unattached', count: 3, total: euros(1950), toAttach: [{ categoryId: ALIM, count: 3 }] });
 
     const q = await jouer([...demande, '--passe', 'oui']);
-    expect(q.json).toMatchObject({ count: 3, total: euros(1950) });
+    expect(q.json).toMatchObject({ count: 3, total: euros(1950), byAutomations: 0, first: '2026-06-10', last: '2026-08-10' });
     expect(q.json.balanceAfter - q.json.balanceBefore).toBe(-euros(1950));
     expect((await jouer([...demande, '--passe', 'oui', '--valider', q.json.proposal])).code).toBe(0);
     expect(rangee(await bilan())).toMatchObject({ attachment: null, verdict: 'over', gap: euros(50) });
@@ -273,6 +322,5 @@ describe('[niveau 4] #623 · point 7 — la ligne de commande', () => {
     const refus = await jouer([...demande.slice(0, -1), 'Salaire', '--passe', 'oui']);
     expect(refus.code).toBe(1);
     expect(refus.erreur).toContain('revenu');
-    expect(alive(l.categories)).toHaveLength(3);
   });
 });
