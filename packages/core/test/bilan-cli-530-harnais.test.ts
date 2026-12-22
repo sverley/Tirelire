@@ -10,7 +10,8 @@
  * #546 (principe 13, D89, I12) : les lectures des points 1 et 2, les gestes des points 3 et 4, les
  * mêmes lignes par l'écran et par la commande (point 5), la coupure de « Adopter », celle de « Réviser »
  * (point 6). De niveau 0 : « Adopter » ne réécrit pas le besoin en place — son montant passé, perdu,
- * ne reviendrait pas après correction (D50). De niveau 2 : un nombre de périodes que l'écran n'offre pas.
+ * ne reviendrait pas après correction (D50). De niveau 2 : un nombre de périodes qui n'est pas un entier d'au moins 1
+ * (#560).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
