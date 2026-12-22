@@ -540,11 +540,17 @@ const noteEgale = (a: number, b: number) => Math.abs(a - b) <= 1e-9;
  * au plus, bornes comprises. Une seule règle, dans les deux sens (principe 13) : entre les flux qui
  * retiennent une opération, et entre les opérations qui se disputent une occurrence. À égalité au plus
  * haut, même sous `MATCH_SCORE_HIGH`, aucun n'est « le mieux noté » : on ne peut pas déterminer qu'un seul
- * correspond vraiment (porteur, 16/10).
+ * correspond vraiment (porteur, 16/10). Une dispute dont le mieux noté n'a pas de libellé reconnu — son
+ * flux n'a pas de motif — n'a aucun candidat qui se distingue, quelles que soient les notes des autres :
+ * les seuils ne départagent que celles dont le mieux noté a un libellé reconnu ; un candidat seul n'est
+ * pas une dispute (#539, point 1 ; porteur, 20/12 : « le doute sur un rapprochement ne doit être levé que
+ * par une action de l'utilisateur »).
  */
-function seDistingue<T extends { score: number }>(notes: T[]): { meilleur: T | undefined; distingue: boolean } {
+function seDistingue<T extends { score: number }>(notes: T[], libelleReconnu: (t: T) => boolean = () => true): { meilleur: T | undefined; distingue: boolean } {
   const meilleur = notes.reduce<T | undefined>((m, r) => (!m || r.score > m.score ? r : m), undefined);
   if (!meilleur) return { meilleur, distingue: false };
+  // Sans libellé reconnu, le mieux noté d'une dispute ne se distingue pas, quelles que soient les notes (#539, point 1).
+  if (notes.length > 1 && !libelleReconnu(meilleur)) return { meilleur, distingue: false };
   const eleve = (n: number) => n >= MATCH_SCORE_HIGH || noteEgale(n, MATCH_SCORE_HIGH);
   const proche = (n: number) => meilleur.score - n <= MATCH_SCORE_CLOSE || noteEgale(meilleur.score - n, MATCH_SCORE_CLOSE);
   const rival = (r: T) => r !== meilleur && (noteEgale(r.score, meilleur.score) || (eleve(r.score) && proche(r.score)));
@@ -712,7 +718,9 @@ export function labelMatcher(motif: string): (op: Operation) => boolean {
  * proposer, son flux étant l'un de ceux qui se proposent ensemble —, la mieux notée, avec la note qu'elle
  * reçoit de ce flux, la prend, d'office quand elle le peut par ailleurs, ou se la voit seule proposer, si
  * elle se distingue (`seDistingue`) ; les autres ne se la voient pas proposer. Sinon, aucune ne la prend
- * d'office, et la reprise se propose avec chacune. Une occurrence déjà reprise ne se dispute pas : elle
+ * d'office, et la reprise se propose avec chacune. Dans un sens comme dans l'autre, une dispute dont le
+ * mieux noté n'a pas de libellé reconnu — son flux n'a pas de motif — n'a aucun candidat qui se distingue :
+ * chacun se propose, aucun d'office (#539, point 1). Une occurrence déjà reprise ne se dispute pas : elle
  * n'est plus proposée à personne. Une opération en reprend toujours au plus une : celle qui n'est pas
  * douteuse ne prétend qu'à une occurrence, celle de son mieux noté ; la douteuse ne reprend rien d'office.
  * Une occurrence qu'une saisie corrige ou masque déjà se reprend par cette saisie (D88).
@@ -738,7 +746,7 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
     const sansDestination = !op.transferAccountId && reconnus.has(op.id) && destination === undefined;
     // Les flux qui retiennent l'opération, leur sélection entière (D24), motif ou non, avec leur note ; la
     // reprise de chacun, si son occurrence est libre.
-    const retenus: { score: number; reprise?: MatchProposal }[] = [];
+    const retenus: { score: number; libelle: boolean; reprise?: MatchProposal }[] = [];
     for (const f of flows) {
       if (f.accountId !== op.accountId) continue;
       if (f.activeFrom && op.date < f.activeFrom) continue;
@@ -768,7 +776,7 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
       const score = 0.3 * dateScore + 0.3 * amt.ratio + 0.4 * (label ? 1 : 0.5);
       // Reprise par une opération bancaire, ou par une saisie déjà reprise : l'occurrence est servie.
       if (!libre) {
-        retenus.push({ score });
+        retenus.push({ score, libelle: label === true });
         continue;
       }
       const taker = libre.entry;
@@ -781,6 +789,7 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
       const auto = !f.variable && label === true && (destination === undefined || vers === destination);
       retenus.push({
         score,
+        libelle: label === true,
         reprise: {
           operationId: op.id,
           flowId: f.id,
@@ -796,7 +805,7 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
     // Aucun flux ne la retient : les flux dont le motif la reconnaît, hors de leur tolérance seule, se proposent (#512).
     if (retenus.length === 0) horsTolerance.push(...horsToleranceDe(op, flows, lecteurs, index, destination));
     // Le mieux noté, s'il se distingue ; sinon, dans le doute, chacun se propose (#488, point 8).
-    const { meilleur, distingue } = seDistingue(retenus);
+    const { meilleur, distingue } = seDistingue(retenus, (r) => r.libelle);
     const douteuse = sansDestination || (retenus.length > 0 && !distingue);
     if (douteuse) {
       douteuses.add(op.id);
@@ -814,7 +823,8 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
   const pris: MatchProposal[] = [];
   const proposes: MatchProposal[] = [];
   for (const ceux of pretendants.values()) {
-    const { meilleur, distingue } = seDistingue(ceux);
+    // Les prétendants d'une occurrence ont tous son flux : un libellé reconnu, s'il a un motif (#539, point 1).
+    const { meilleur, distingue } = seDistingue(ceux, (c) => lecteurs.has(c.flowId));
     if (distingue) (douteuses.has(meilleur!.operationId) ? proposes : pris).push(meilleur!);
     else proposes.push(...ceux.map((c) => ({ ...c, auto: false })));
   }
@@ -1209,6 +1219,54 @@ export type OccurrenceStatus = 'pointee' | 'aConfirmer' | 'attendue' | 'nonRecue
 export interface OccurrenceProposal extends MatchProposal {
   operationDate: ISODate;
   operationAmount: Cents;
+  /**
+   * Les calculs la retiennent, en attendant la décision de l'utilisateur (#539, point 4) : au plus une
+   * par occurrence, au plus une par opération (`propositionsRetenues`).
+   */
+  retained: boolean;
+}
+
+/**
+ * Les propositions que les calculs retiennent, en attendant la décision de l'utilisateur (#539, points 4
+ * et 5 ; porteur, 20/12 : « le moteur garde l'opération la plus probable dans ses calculs ») : au plus une
+ * opération par occurrence et au plus une occurrence par opération (D12, D88). Une reprise d'office est
+ * retenue d'abord ; puis, de la mieux notée à la moins bien notée, une proposition l'est si ni son
+ * opération ni son occurrence ne le sont déjà ; à note égale, l'opération la plus ancienne d'abord, puis
+ * l'occurrence la plus ancienne. Rien ne se lie (principe 4.4, I10) : cela ne fait qu'éviter de compter
+ * deux fois, ou pas du tout, une opération dans le solde prévu. Rend les propositions retenues, par leur
+ * opération et leur occurrence (`occurrenceKey`).
+ */
+function propositionsRetenues(propositions: OccurrenceProposal[]): Set<OccurrenceProposal> {
+  const ordre = [...propositions].sort(
+    (a, b) =>
+      Number(b.auto) - Number(a.auto) ||
+      parNote(a, b) ||
+      a.operationDate.localeCompare(b.operationDate) ||
+      a.expectedDate.localeCompare(b.expectedDate) ||
+      a.operationId.localeCompare(b.operationId) ||
+      a.flowId.localeCompare(b.flowId),
+  );
+  const ops = new Set<Id>();
+  const occurrences = new Set<string>();
+  const retenues = new Set<OccurrenceProposal>();
+  for (const p of ordre) {
+    const key = occurrenceKey(p.flowId, p.expectedDate);
+    if (ops.has(p.operationId) || occurrences.has(key)) continue;
+    ops.add(p.operationId);
+    occurrences.add(key);
+    retenues.add(p);
+  }
+  return retenues;
+}
+
+/** L'ordre des options d'un doute (#539, point 6) : de la mieux notée à la moins bien notée, à note égale par date. */
+function parNoteDecroissante(a: { score: number; operationDate: ISODate; operationId: Id }, b: { score: number; operationDate: ISODate; operationId: Id }): number {
+  return parNote(a, b) || a.operationDate.localeCompare(b.operationDate) || a.operationId.localeCompare(b.operationId);
+}
+
+/** De la mieux notée à la moins bien notée, deux notes égales aux arrondis près ne se départageant pas (`noteEgale`). */
+function parNote(a: { score: number }, b: { score: number }): number {
+  return noteEgale(a.score, b.score) ? 0 : b.score - a.score;
 }
 
 const toutesDates = { from: '0000-01-01' as ISODate, to: '9999-12-31' as ISODate };
@@ -1225,23 +1283,30 @@ function empreinteDesPropositions(ledger: Ledger): string {
 /**
  * Les opérations qui se proposent pour chaque occurrence (#512, point 5), quelle que soit la raison de
  * la proposition — hors tolérance, flux sans motif, flux variable, doute de D12 —, quelle que soit leur
- * date : `proposeMatches` sur tout le grand livre, rangé par occurrence (`occurrenceKey`). Une proposition
- * qui reprendrait la saisie corrigeant l'occurrence n'en dit rien : l'occurrence est déjà reprise par la
- * saisie. Lu une fois par état du grand livre.
+ * date : `proposeMatches` sur tout le grand livre, rangé par occurrence (`occurrenceKey`), de la mieux
+ * notée à la moins bien notée, à note égale par date (#539, point 6), chacune disant si les calculs la
+ * retiennent (`propositionsRetenues`, #539, point 4). Une proposition qui reprendrait la saisie corrigeant
+ * l'occurrence n'en dit rien : l'occurrence est déjà reprise par la saisie. Lu une fois par état du grand
+ * livre.
  */
 export function occurrenceProposals(ledger: Ledger): Map<string, OccurrenceProposal[]> {
   const empreinte = empreinteDesPropositions(ledger);
   const c = proposalsCache.get(ledger.operations);
   if (c && c.empreinte === empreinte) return c.byKey;
   const ops = new Map(ledger.operations.map((o) => [o.id, o]));
-  const byKey = new Map<string, OccurrenceProposal[]>();
+  const toutes: OccurrenceProposal[] = [];
   for (const m of proposeMatches(ledger, toutesDates.from, toutesDates.to)) {
     if (m.resumedOperationId) continue;
     const op = ops.get(m.operationId)!;
-    const key = occurrenceKey(m.flowId, m.expectedDate);
-    byKey.set(key, [...(byKey.get(key) ?? []), { ...m, operationDate: op.date, operationAmount: op.amount }]);
+    toutes.push({ ...m, operationDate: op.date, operationAmount: op.amount, retained: false });
   }
-  for (const l of byKey.values()) l.sort((a, b) => a.operationDate.localeCompare(b.operationDate) || a.operationId.localeCompare(b.operationId));
+  const retenues = propositionsRetenues(toutes);
+  const byKey = new Map<string, OccurrenceProposal[]>();
+  for (const p of toutes) {
+    const key = occurrenceKey(p.flowId, p.expectedDate);
+    byKey.set(key, [...(byKey.get(key) ?? []), { ...p, retained: retenues.has(p) }]);
+  }
+  for (const l of byKey.values()) l.sort(parNoteDecroissante);
   proposalsCache.set(ledger.operations, { empreinte, byKey });
   return byKey;
 }
@@ -1252,14 +1317,19 @@ export interface FlowOccurrence {
   /** Fin de sa fenêtre de rapprochement. */
   windowEnd: ISODate;
   /**
-   * `pointee` : une opération la reprend (D88) ; `aConfirmer` : sans reprise, une opération au moins se
-   * propose pour elle, que sa fenêtre coure encore ou soit close (#512, point 5) ; `attendue` : sa
-   * fenêtre court encore à `asOf` ; `nonRecue` : la fenêtre est passée sans reprise ni proposition (D12).
+   * `pointee` : une opération la reprend (D88) ; `aConfirmer` : sans reprise, les calculs retiennent pour
+   * elle une opération qui se propose, que sa fenêtre coure encore ou soit close (#512, point 5 ; #539,
+   * points 4 et 5) ; `attendue` : sa fenêtre court encore à `asOf` ; `nonRecue` : la fenêtre est passée
+   * sans reprise ni proposition retenue (D12).
    */
   status: OccurrenceStatus;
   /** L'opération qui la reprend, s'il y en a une. */
   operationId?: Id;
-  /** À confirmer : les opérations qui se proposent pour elle, par date (#512, point 7). */
+  /**
+   * Sans reprise, les opérations qui se proposent pour elle, de la mieux notée à la moins bien notée, à
+   * note égale par date (#512, point 7 ; #539, point 6) ; une occurrence pour laquelle aucune n'est
+   * retenue les garde, et reste attendue ou attendue non reçue (#539, point 5).
+   */
   proposals?: OccurrenceProposal[];
 }
 
@@ -1274,7 +1344,8 @@ export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
 
 /**
  * Les occurrences d'un flux entre `from` et `to`, chacune avec ce qu'elle est devenue à `asOf`
- * (D12) : reprise, à confirmer quand une opération se propose pour elle (#512, point 5), attendue dans
+ * (D12) : reprise, à confirmer quand les calculs retiennent pour elle une opération qui se propose (#512,
+ * point 5 ; #539, point 4), attendue dans
  * sa fenêtre, ou attendue non reçue. Une opération reprend
  * l'occurrence que désignent son flux et sa date (D88) : saisie qui la corrige ou la masque, ou
  * opération bancaire qui la réalise.
@@ -1291,8 +1362,8 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
     const op = takers.get(d);
     const proposees = proposals.get(occurrenceKey(flow.id, d));
     if (op) out.push({ date: d, windowEnd, status: 'pointee', operationId: op.id });
-    else if (proposees?.length) out.push({ date: d, windowEnd, status: 'aConfirmer', proposals: proposees });
-    else out.push({ date: d, windowEnd, status: windowEnd >= asOf ? 'attendue' : 'nonRecue' });
+    else if (proposees?.some((p) => p.retained)) out.push({ date: d, windowEnd, status: 'aConfirmer', proposals: proposees });
+    else out.push({ date: d, windowEnd, status: windowEnd >= asOf ? 'attendue' : 'nonRecue', ...(proposees?.length ? { proposals: proposees } : {}) });
   }
   return out;
 }
@@ -1302,9 +1373,10 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
  * (`withPlannedOperations`) comme pour le bloc « Attendus, non reçus » (`missingFlows`) :
  * - une occurrence reprise par une opération (son flux et sa date, `Operation.plannedFlowId` et
  *   `plannedDate`) ne compte plus, l'opération compte à sa place ;
- * - une occurrence à confirmer, pour laquelle une opération se propose (`occurrenceProposals`), ne compte
- *   pas non plus, l'opération proposée compte déjà à sa date, et n'est pas « attendue, non reçue » (#512,
- *   points 5 et 6) ;
+ * - une occurrence à confirmer, pour laquelle les calculs retiennent une opération qui se propose
+ *   (`occurrenceProposals`), ne compte pas non plus, l'opération proposée compte déjà à sa date, et n'est
+ *   pas « attendue, non reçue » (#512, points 5 et 6) ; une occurrence pour laquelle des opérations se
+ *   proposent sans qu'aucune ne soit retenue pour elle compte comme sans proposition (#539, point 5) ;
  * - sur un compte suivi (`tracksOperations`), une occurrence dont la fenêtre est passée sans reprise
  *   est « attendue, non reçue », et ne compte plus ;
  * - sur un compte sans suivi (U1), rien ne se confronte : toute autre occurrence compte à sa date.

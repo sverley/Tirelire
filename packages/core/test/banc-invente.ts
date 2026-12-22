@@ -55,6 +55,13 @@ export const CHANGEMENT_CAF: ISODate = '2029-01-01';
 /** Le mois où la banque change la forme du libellé des virements permanents vers le « Livret A » (#511). */
 export const CHANGEMENT_LIBELLE_ORDRE: ISODate = '2029-02-01';
 
+/**
+ * L'occurrence de « Électricité » que deux opérations du mois se disputent (#539, point 8) : un virement
+ * à un proche, `VIR SEPA MARIE DUPONT`, −110,82 le jour même, et le prélèvement du fournisseur, −127,82 le
+ * lendemain — le cas du constat de #539, sur un mois du suivi.
+ */
+export const OCCURRENCE_DISPUTEE: ISODate = '2029-03-15';
+
 /** Le montant que la banque exécute pour l'ordre vers le « Livret A », hors de sa tolérance de 20 % sur 600 € (T4). */
 export const ORDRE_LIVRET_EXECUTE: Cents = euros(-450);
 /** « Allocations » : versée avec des centimes que le budget arrondit (100 €), puis à un autre montant (T6). */
@@ -204,6 +211,11 @@ export const ECARTS: Ecart[] = [
     id: 'second-ordre-livret',
     difficulte: 'T9 · deux ordres de même libellé le même jour : un second ordre permanent vers le « Livret A », le même jour que le premier',
     lignes: [{ table: 'plannedFlows', id: 'flow-vir-livret-2' }],
+  },
+  {
+    id: 'charge-sans-motif-disputee',
+    difficulte: 'deux opérations du mois conviennent à une charge sans motif : un virement à un proche et le prélèvement du fournisseur se disputent l’occurrence de « Électricité » (#539)',
+    lignes: [],
   },
   {
     id: 'flux-de-la-part-prevue',
@@ -409,7 +421,15 @@ function historique(budget: Ledger, a: Alea): Brouillon[] {
     for (const d of occ(f.id)) {
       const janvier = parseDate(d).m === 1;
       const facteur = janvier ? 1.22 + a.r() * 0.05 : 0.82 + a.r() * 0.3;
-      prevu(f, addDays(d, a.entre(0, 2)), `PRLV SEPA ENERGIES DU SUD ECH ${a.entre(1000, 9999)}`, Math.round(f.amount * facteur), janvier ? { cas: ['majoration-annuelle'] } : {});
+      const date = addDays(d, a.entre(0, 2));
+      const label = `PRLV SEPA ENERGIES DU SUD ECH ${a.entre(1000, 9999)}`;
+      if (d === OCCURRENCE_DISPUTEE) {
+        // #539, point 8 : le cas du constat, l'aléa tiré comme les autres mois pour que rien d'autre ne change.
+        push({ date: d, label: 'VIR SEPA MARIE DUPONT', amount: euros(-110.82), mouvementInterne: true, compte: 'Compte de Marie', contrepartie: 'Marie Dupont', cas: ['charge-sans-motif-disputee'] });
+        prevu(f, addDays(d, 1), label, euros(-127.82), { cas: ['charge-sans-motif-disputee'] });
+        continue;
+      }
+      prevu(f, date, label, Math.round(f.amount * facteur), janvier ? { cas: ['majoration-annuelle'] } : {});
     }
   }
   {
