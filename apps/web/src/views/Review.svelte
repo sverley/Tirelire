@@ -3,9 +3,10 @@
   import { money, moneyClass, shortDate } from '../lib/format';
   import BilanSituation from '../lib/BilanSituation.svelte';
   import BilanAjuster from '../lib/BilanAjuster.svelte';
+  import RelierCategories from '../lib/RelierCategories.svelte';
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
-  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine } from '@tirelire/core';
+  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine } from '@tirelire/core';
 
   /*
    * Les trois groupes du Bilan (#473, point 1, D96) : un seul affiché à la fois, « Où j'en suis » à
@@ -42,6 +43,27 @@
   const tirelireName = (id: string | undefined) => tirelires.find((e) => e.id === id)?.name;
 
   /**
+   * Le panneau qui relie des catégories à une tirelire, ou lui rattache des dépenses (#623, point 2) : un
+   * seul à la fois, sous sa ligne ; son titre est figé à l'ouverture (D59). Puis ce que le dernier a enregistré.
+   */
+  let relier = $state<{ tirelireId: string; nom: string; titre: string; rattacher: boolean } | undefined>(undefined);
+  let relie = $state<{ tirelireId: string; message: string } | undefined>(undefined);
+  function ouvrirRelier(tirelireId: string, rattacher: boolean) {
+    relie = undefined;
+    if (relier?.tirelireId === tirelireId && relier.rattacher === rattacher) {
+      relier = undefined;
+      return;
+    }
+    const nom = tirelireName(tirelireId) ?? '';
+    relier = { tirelireId, nom, rattacher, titre: rattacher ? `Rattacher des dépenses à la tirelire « ${nom} »` : `Relier une catégorie à la tirelire « ${nom} »` };
+  }
+  function fermerRelier(message?: string) {
+    relie = relier && message ? { tirelireId: relier.tirelireId, message } : undefined;
+    relier = undefined;
+  }
+  const noms = (liste: { name: string }[]) => liste.map((c) => `« ${c.name} »`).join(', ');
+
+  /**
    * « Adopter » une cible suggérée (D50, D51) : le cœur choisit le besoin récurrent à réviser, son
    * montant et la coupure, la même que « Réviser » de l'écran Tirelires (`adoptSuggestion`).
    */
@@ -55,6 +77,10 @@
   }
 
 </script>
+
+{#snippet boutonRelier(id: string)}
+  <button class="btn small" type="button" aria-expanded={relier?.tirelireId === id && !relier.rattacher} onclick={() => ouvrirRelier(id, false)}>Relier une catégorie</button>
+{/snippet}
 
 <h1>Bilan</h1>
 
@@ -109,6 +135,21 @@
           </div>
           {#if l.verdict !== 'none-classified'}<div class="num" style="font-size:17px">{money(r.last)}</div>{/if}
         </button>
+        {#if l.attachment && r.tirelireId}
+          {@const a = l.attachment}
+          {@const id = r.tirelireId}
+          <div class="small" data-attache={a.reason}>
+            {#if a.reason === 'unattached'}
+              <p style="margin:2px 0">{a.count} dépense{a.count > 1 ? 's' : ''} de ces périodes, pour {money(a.total)}, {a.count > 1 ? 'sont classées' : 'est classée'} dans {noms(a.categories)} et ne {a.count > 1 ? 'sont pas rattachées' : 'est pas rattachée'} à cette tirelire.</p>
+              <button class="btn small" type="button" aria-expanded={relier?.tirelireId === id && relier.rattacher} onclick={() => ouvrirRelier(id, true)}>Les rattacher</button>
+            {:else if a.reason === 'no-category'}
+              <p style="margin:2px 0">Aucune dépense n’est rattachée à cette tirelire : aucune catégorie ne lui est reliée. Si elle sert à épargner ou à alimenter un virement, rien n’est à faire.</p>
+              {@render boutonRelier(id)}
+            {:else}
+              <p style="margin:2px 0">Rien n’a été dépensé sur ces périodes.</p>
+            {/if}
+          </div>
+        {/if}
         {#if openKey === keyOf(l)}
           <div class="tbl" style="margin-top:8px">
             <table>
@@ -125,6 +166,18 @@
               <span class="small">Cible suggérée (moyenne + 5 %, arrondie) : <strong class="num">{money(l.suggestion)}</strong></span>
               {#if l.suggestion !== r.target}<button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>{/if}
             </div>
+          {/if}
+          {#if isTirelireLine(r) && l.attachment?.reason !== 'no-category'}
+            <div class="actions" style="margin:8px 0 0">{@render boutonRelier(r.tirelireId!)}</div>
+          {/if}
+        {/if}
+        {#if isTirelireLine(r)}
+          {#if relie?.tirelireId === r.tirelireId}<p class="small saved" role="status" style="margin:4px 0">{relie!.message}</p>{/if}
+          {#if relier && relier.tirelireId === r.tirelireId}
+            {@const p = relier}
+            {#key p}
+              <RelierCategories {...p} onfermer={fermerRelier} />
+            {/key}
           {/if}
         {/if}
       </div>
