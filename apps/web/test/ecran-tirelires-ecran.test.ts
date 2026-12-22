@@ -25,7 +25,7 @@
  * résultat faux, l'usage restant possible) ; 3 pour 3 (l'explication, moins lisible si elle manque).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { alive, type Need } from '@tirelire/core';
+import { alive, openingTotal, type Need } from '@tirelire/core';
 import { cliquer, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 
 /** Ouvre l'écran Tirelires, par le menu Plus. */
@@ -128,7 +128,7 @@ describe('#421 · #369 — l’écran Tirelires emploie la section Tirelires, su
     const besoinNomme = !!premiereCarte().querySelector('.ligne input.besoin');
     // Une correction à la fois, comme au doigt : la carte se redessine entre deux champs.
     expect(await corriger('.deja input.mt', '45,00')).toBe(true);
-    expect(tireliresEnregistrees().find((x) => x.id === tirelire.id)?.openingBalance, 'le déjà de côté corrigé ne s’écrit pas').toBe(4500);
+    expect(openingTotal(tireliresEnregistrees().find((x) => x.id === tirelire.id)!), 'le déjà de côté corrigé ne s’écrit pas').toBe(4500);
     expect(await corriger('.ligne input.mt', '123,00')).toBe(true);
     expect(
       besoinsEnregistres(tirelire.id).some((n) => n.amount === 12300 || n.monthlyAmount === 12300),

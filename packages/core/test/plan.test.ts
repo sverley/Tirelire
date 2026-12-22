@@ -145,7 +145,7 @@ describe('[niveau 2] plan de période, sur l’exemple de l’analyse (D02, D28,
 
   it('échéance entièrement provisionnée : elle demande sa croisière, et se dit en avance (D29, #477)', () => {
     const l = exampleLedger();
-    l.tirelires.find((e) => e.id === 'env-tf')!.openingBalance = euros(1200);
+    l.tirelires.find((e) => e.id === 'env-tf')!.openingBalances = [{ accountId: 'acc-livret', amount: euros(1200) }];
     // Sans lissage décidé (#184) : celui de l'exemple n'a plus de raison d'être.
     l.shortfallAnswers = [];
     l.operations = l.operations.filter((o) => o.id !== 'op-lissage-tf');
@@ -237,7 +237,7 @@ describe('[niveau 2] besoins multiples dans une tirelire (D28)', () => {
   it('le solde est attribué dans l’ordre des priorités ; le plancher de l’échéance passe avant le courant', () => {
     const l = exampleLedger();
     // Une seule tirelire « Charges » : taxe foncière (échéance, priorité 10) + courant 100/mois (priorité 20).
-    l.tirelires.push({ id: 'env-charges', name: 'Charges', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalance: euros(500), openingDate: '2026-08-27' });
+    l.tirelires.push({ id: 'env-charges', name: 'Charges', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(500) }], openingDate: '2026-08-27' });
     l.needs.push(
       { id: 'need-charges-tf', tirelireId: 'env-charges', kind: 'dueDate', name: 'Taxe foncière', amount: euros(1200), periodicity: { interval: 12, unit: 'month' as const, anchorDate: '2026-10-15' }, priority: 10 },
       { id: 'need-charges-courant', tirelireId: 'env-charges', kind: 'recurring', name: 'Courant', amount: euros(100), priority: 20 },

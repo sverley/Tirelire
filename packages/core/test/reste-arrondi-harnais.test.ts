@@ -36,7 +36,7 @@ function avec(need: Omit<Need, 'id' | 'tirelireId' | 'priority'>, opts: { livret
     id: 'env',
     name: 'tf',
     placement: opts.livret ? [{ accountId: 'acc-livret', share: { kind: 'variable' } }] : [],
-    openingBalance: 0,
+    openingBalances: [],
     openingDate: OUVERTURE,
   });
   l.needs.push({ id: 'need', tirelireId: 'env', priority: 10, ...need });
@@ -121,7 +121,7 @@ describe('[niveau 2] #496 · 1 et 3. le récurrent trimestriel, reste positif ou
 
   it('un versement de 1 000 € par an verse exactement son montant sur un cycle', () => {
     const l = avec({ kind: 'payout', amount: euros(1000), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-12-01' } });
-    l.tirelires[0]!.openingBalance = euros(1000);
+    l.tirelires[0]!.openingBalances = [{ accountId: 'acc-principal', amount: euros(1000) }];
     const d = dotations(l, '2026-12-31');
     expect(d).toEqual([...Array(11).fill(-8333), -8337]);
     expect(d.reduce((s, x) => s + x, 0)).toBe(euros(-1000));

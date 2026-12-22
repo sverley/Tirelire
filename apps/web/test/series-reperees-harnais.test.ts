@@ -362,7 +362,7 @@ describe('#458 · cœur · 3 — la profondeur, sur les opérations importées',
     expect(readDetectedSeries(entre(['2025-03-10', '2026-09-20']), LECTURE).tooShortFor).toEqual([]);
   });
   it('[niveau 2] sans opération importée, ni liste ni profondeur', () => {
-    expect(readDetectedSeries(entre([], ['2026-01-01', '2026-02-01']), LECTURE)).toEqual({ series: [], tooShortFor: [] });
+    expect(readDetectedSeries(entre([], ['2026-01-01', '2026-02-01']), LECTURE)).toEqual({ series: [], stopped: [], tooShortFor: [] });
   });
 });
 

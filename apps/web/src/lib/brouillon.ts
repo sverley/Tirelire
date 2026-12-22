@@ -407,6 +407,16 @@ export function ordreEnregistre(projet: Ledger, id: string): boolean {
 }
 
 /**
+ * Une tirelire enregistrée : le projet la porte (#483). Son solde initial dit où est déjà l'argent
+ * qu'elle comptabilise : l'assistant qui change son placement, ou retire un compte, ne le déplace
+ * pas ; l'écart avec le placement voulu se lit au suivi (D38). La tirelire que l'assistant crée ne
+ * l'est pas encore : son montant « Déjà de côté » suit le placement qu'il prépare (point 5).
+ */
+export function tirelireEnregistree(projet: Ledger, id: string): boolean {
+  return projet.tirelires.some((t) => t.id === id && !t.deletedAt);
+}
+
+/**
  * Les parts d'un ordre que montre sa carte et que la validation enregistre (#395 ; #407, point 8 ;
  * #409, points 5 et 6). Un ordre enregistré les garde toutes, telles qu'elles sont enregistrées :
  * rien ne réécrit ce que l'utilisateur a validé (D60, I10). L'ordre que le projet ne porte pas ne
