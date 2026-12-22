@@ -26,6 +26,8 @@ import {
   type Settings,
   type DerniereSauvegarde,
   type SmoothingPart,
+  type AutomationAction,
+  type AutomationSelection,
   type Ecriture,
   writeEcriture,
 } from '@tirelire/core';
@@ -87,6 +89,11 @@ class AppState {
   sauvegarde = $state<DerniereSauvegarde | undefined>(undefined);
   /** La dernière synchronisation de cette instance, et par où (C5). */
   synchronisation = $state<DerniereSynchronisation | undefined>(undefined);
+  /**
+   * Un automatisme proposé que l'utilisateur modifie (#537, point 8) : l'écran Opérations s'ouvre avec sa
+   * sélection dans la recherche et son action dans le bloc d'actions, puis l'oublie. Rien ne s'enregistre.
+   */
+  automatismeAModifier = $state.raw<{ selection: AutomationSelection; action: AutomationAction } | undefined>(undefined);
   private opened: OpenedStore | undefined;
 
   /** La marque de l'état des données, relue à chaque changement ; vide tant que rien n'est saisi. */

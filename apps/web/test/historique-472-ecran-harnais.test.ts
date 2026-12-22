@@ -106,7 +106,7 @@ describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
     expect(ongletActif()).toBe('☰Opérations');
     expect(t(lienRetour())).toBe('‹ Opérations');
     expect(t(document.querySelector('main p.muted'))).toBe('Rejoués sur les opérations non verrouillées, du rang le plus élevé au rang 1 : le plus haut écrit en dernier. On les crée depuis l\'écran Opérations : on cherche, on ajoute des actions, on enregistre.');
-    const carte = document.querySelector('main h1 ~ .card')!;
+    const carte = document.querySelector('main h1 ~ .card:not(.automatismes-proposes)')!;
     const lignes = tous(':scope > .row', carte);
     expect(lignes.map(t)).toHaveLength(n);
     expect(lignes.every((r) => /→ /.test(t(r)))).toBe(true);

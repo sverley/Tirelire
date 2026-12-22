@@ -2052,3 +2052,31 @@ sont pas écrits au clic : « Montant fixe » et « Pourcentage », qui vont ave
 « Ajouter une ligne ». La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
 proposé ; tant que le panneau reste ouvert, il suit la catégorie et la tirelire de la première ligne,
 le motif corrigé s'écrit à « Enregistrer », et décocher la case le supprime.
+
+### D99 · Un automatisme proposé se constate sur ce qui est classé à la main
+
+Les opérations que l'utilisateur a classées lui-même montrent des automatismes qui n'existent pas
+encore (#537). Un automatisme proposé se constate comme une série (D95) : il se recalcule à chaque
+lecture, ne s'enregistre jamais, et l'écarter, le temps de la session, n'enregistre rien.
+
+**Ce qui le fonde.** Seules comptent les opérations vivantes et verrouillées (D22), qui n'en rapprochent
+aucune autre et ne sont pas un virement interne : une proposition apprend de ce que l'utilisateur a
+décidé, jamais d'un classement malléable, ni de la catégorie de la banque, qui reste un indice affiché.
+Elles se groupent par le groupement des séries : compte, sens, contrepartie et motif de paiement stable
+(D95). Dans un groupe, la catégorie que portent le plus d'opérations fonde une proposition si trois au
+moins la portent, chacune en une seule ligne de ventilation, et si aucune autre n'est portée par
+autant. Celles qui portent une autre catégorie, ou plusieurs lignes, la contredisent ; une
+sous-catégorie et sa parente sont deux catégories.
+
+**Ce qu'il retient.** Le compte et le sens du groupe, et un motif de libellé formé comme celui du flux
+d'une série (D95), qui reconnaît chacune des opérations qui le fondent ; ni date, ni autre borne de
+montant. Rien ne se propose quand aucun motif ne les reconnaît toutes, quand un automatisme vivant de
+même catégorie les retient déjà toutes, ni quand la sélection retiendrait une opération qui en rapproche
+une autre — l'occurrence d'un flux, une saisie — ou un virement interne : les automatismes écrivent
+par-dessus ce que le flux ou l'appariement a établi (D33), et le flux, qui classe déjà (D24), l'emporte.
+
+**Ce qu'il fait.** Il classe sans verrouiller (D22, D23), dans la catégorie, et dans la tirelire quand
+toutes les opérations qui le fondent portent la même ; sinon, celle de la catégorie s'applique (D32).
+« Garder » l'enregistre tel quel, au dernier rang : les automatismes existants l'emportent sur lui.
+Une proposition contredite ne se garde pas d'un geste : elle se modifie, par le chemin de création de
+tout automatisme (D36, D39), ou s'écarte.
