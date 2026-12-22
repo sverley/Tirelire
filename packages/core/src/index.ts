@@ -29,6 +29,7 @@ export * from './series-reperees.js';
 export * from './automatismes-proposes.js';
 export * from './review.js';
 export * from './charge-variable.js';
+export * from './bilan-duree.js';
 export * from './lecture-budget.js';
 export * from './propositions.js';
 export * from './ajustements.js';
