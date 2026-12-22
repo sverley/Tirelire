@@ -8,8 +8,11 @@ cibles actives, par incréments, chacun placé juste avant la première version 
 (D87). Le premier est `v0.0 · Données sûres`.
 
 Les versions `v0.x` sont des bêtas ; `v1`, la première version publique, pose le verrou du format
-(D91, D30). Le socle est `v0.0`, les versions d'usage `v0.1` à `v0.5` ; U6, U7 et U8 n'ont pas
-encore de version (#300).
+(D91, D30). Le socle est `v0.0`, les versions d'usage `v0.1` à `v0.7` ; U6, U7 et U8 n'ont pas
+encore de version (#300). U9 n'aura pas de version à lui : « L'utilisation cli llm est conservée au
+fur et a mesure car tu l'utilises pour valider aussi. Tout ce qui est du llm interne ou de chose non
+nécessaire à un jalon est reporté au jalon qui le concerne » (porteur, 22/12, #609) ; ce que la
+ligne de commande ajoute se range dans le jalon de la version qu'elle sert.
 
 Une version se termine quand son critère de fin est atteint et que le porteur a fait ses
 vérifications manuelles ; elle se publie alors par le tag de son nom (D83). Une version livrée ne
@@ -74,6 +77,15 @@ de travail : une version prévue attend que les précédentes soient publiées (
 - **Fin** · le parcours U5 d'I3 (`packages/core/test/parcours-u5.test.ts`) est vert, et le porteur a
   fait `VM-I3-u5-sans-tirelire` sur chacune des deux cibles.
 - **Tag** · `v0.5`.
+
+## v0.7 · Un LLM dans l'application
+
+- **Usage** · U10 · Un LLM aide dans l'application.
+- **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
+- **Fin** · le parcours U10 d'I3 est vert — son harnais reste à bâtir (dette d'I3 au registre) —,
+  et le porteur a fait la vérification manuelle d'U10 que ce harnais ajoute au registre, sur chacune
+  des deux cibles.
+- **Tag** · `v0.7`.
 
 ## v1 · Format figé
 

@@ -53,8 +53,9 @@ formulation. Du plus général au plus précis.
 
 ## Usages
 
-Les usages du principe 2, dans les paroles du porteur du 11 septembre 2026 (#29), et U6 à U8
-dans celles du 30 septembre 2026 (#291) ; seuls l'identifiant et le titre sont ajoutés. U1, l'usage
+Les usages du principe 2, dans les paroles du porteur du 11 septembre 2026 (#29), U6 à U8
+dans celles du 30 septembre 2026 (#291), et U9 et U10 dans celles du 22 décembre 2026 (#609) ;
+seuls l'identifiant et le titre sont ajoutés. U1, l'usage
 prioritaire (principe 2.1), vient en tête.
 
 1. **U1 · Budget seul.** « L'application doit pouvoir servir a simplement construire un budget et une ventilation mais sans suivi ni importation. »
@@ -65,6 +66,8 @@ prioritaire (principe 2.1), vient en tête.
 6. **U6 · Couple aux revenus inégaux.** « il manque un but primordial : le budget doit permettre de différencier les revenus du foyer avec un concept de répartition de dépense par personne. L'usage serait un couple avec enfants qui a des revenus avec de gros écarts nécessitant de gérer une répartition égalitaire. »
 7. **U7 · Colocation.** « Il faut s'assurer que tout ce concept tient meme si plusieurs utilisateur partage la meme instance (couple, collocation, vacances entre amis) »
 8. **U8 · Vacances entre amis.** « Il faut s'assurer que tout ce concept tient meme si plusieurs utilisateur partage la meme instance (couple, collocation, vacances entre amis) »
+9. **U9 · Un LLM se sert du moteur.** « Il y a 2 usages llm différents, et qui peuvent ne pas utiliser l'outil de la même manière (meme si on doit toujours essayer de factoriser ce qu'on peut) : l'usage externe qui est en fait la meme interface que cli. Il faut que l'outil puisse servir de l'extérieur pour fournir un moteur de calcul déterministe à un llm qui l'utiliserait. »
+10. **U10 · Un LLM aide dans l'application.** « Il faut aussi prévoir d'inclure un llm en interne du moteur et de l'interface (web ou plateforme) pour que le llm puisse aider à détecter des opérations, investigue les comptes à partir des calculs et des tris auto de l'appli, créer ou mette à jour des flux/plans/comptes... Comme une aide à la gestion et à la synthetisation des calculs du moteur »
 
 ## 6 septembre 2026 · le besoin d'origine
 
