@@ -161,9 +161,11 @@ confirmer.~~ — amendé le 6 décembre 2026 (#501) : un flux prévu est pointé
 si, ensemble, il n'est pas marqué variable, le montant est exact ou dans la tolérance, la date est dans
 la fenêtre de l'occurrence et le libellé est reconnu par le motif du flux, exactement ou souplement (le
 score de D11) ; un flux sans motif ne pointe rien d'office. Sinon c'est une proposition à confirmer. Ce que la sélection du flux ne reconnaît pas — son compte, son motif de libellé, sa
-tolérance de montant, la fenêtre de ses occurrences (D24) — n'est ni pointé ni proposé. Une
+tolérance de montant, la fenêtre de ses occurrences (D24) — n'est ni pointé ni proposé, sauf
+l'exception du montant (#512, ci-dessous). Une
 occurrence d'un flux se désigne par son flux et sa date (D88), et n'est pointée qu'une fois. Les
-flux dont la fenêtre est passée sans opération remontent en « attendus, non reçus ».
+flux dont la fenêtre est passée sans opération remontent en « attendus, non reçus », sauf
+l'occurrence pour laquelle une opération se propose, qui est « à confirmer » (#512, ci-dessous).
 
 Ce que l'hypothèse du pointage exact cachait : un prélèvement du 5 passe le 7 quand le 5 tombe un
 samedi, une facture varie, un salaire varie avec les heures supplémentaires, et deux abonnements
@@ -198,6 +200,34 @@ qu'elle reçoit de ce flux, quand elle le peut par ailleurs, si aucune autre n'a
 de la sienne, ni la même : elle est alors seule à la pointer ou à se la voir proposer. Sinon, aucune ne la
 pointe automatiquement, et le pointage se propose avec chacune ; dès que l'une la pointe, la proposition
 des autres disparaît. Mêmes seuils, même note : une seule règle, dans les deux sens (principe 13).
+
+Amendé le 20 décembre 2026 (#512 ; porteur, 16 octobre 2026 : « Dans le doute, on propose » ; 7 décembre
+2026 : « faire vivre le plan afin qu'il s'adapte intelligemment à des évolutions de revenus ou de
+dépense ») : une opération bancaire que la sélection d'aucun flux ne retient se propose pour l'occurrence
+d'un flux, jamais d'office, quand, ensemble : le flux a un motif de libellé, et ce motif la reconnaît,
+exactement ou souplement (le score de D11) ; elle est datée dans la fenêtre d'une occurrence de ce flux,
+dans sa période de validité ; elle est sur le compte du flux, et son montant est du même signe que le sien ;
+pour un virement dont la destination est connue (D11), le flux est un ordre vers ce compte. Seul le montant
+sort de la tolérance ; les raisons de la proposition le disent, en nommant le montant du flux. Un flux sans
+motif ne propose rien hors de sa tolérance. Une proposition hors tolérance ne compte jamais parmi les
+candidats de ce qui précède : elle n'empêche aucun flux qui retient une opération de la pointer d'office ou
+de se proposer seul, et ne se fait pas pour une occurrence qu'une autre opération pointe déjà, prend
+d'office, ou se voit proposer par la sélection entière du flux — la parole du 16 octobre, « un flux que le
+montant ou la fenêtre écarte n'est pas un candidat et ne compte pas », tient pour la reprise, la seule
+question qu'elle tranchait. Entre elles, les propositions hors tolérance se départagent par la même règle,
+dans les deux sens, sans jamais pointer d'office. Confirmée, la proposition pointe comme toute autre (D88) ;
+le flux n'est pas modifié (principe 4, I10).
+
+Une occurrence pour laquelle une opération se propose — quelle que soit la raison de la proposition : hors
+tolérance, flux sans motif, flux variable, ou doute — est « à confirmer », que sa fenêtre coure encore ou
+soit close ; elle n'est pas « attendue, non reçue », et ne compte pas au solde prévu, où l'opération
+proposée compte déjà, à sa date. Confirmée, elle est pointée ; quand plus aucune opération ne se propose
+pour elle, elle reprend l'état qu'elle aurait sans proposition.
+
+Ce qu'écarte l'hypothèse d'avant : un ordre que la banque exécute à un autre montant que celui enregistré,
+une allocation que le budget arrondit, une prime sur un salaire : rien ne se reconnaissait, et le flux se
+disait non reçu chaque mois. Et une opération proposée laissait pourtant son occurrence « attendue, non
+reçue ».
 
 ### D13 · Nom de code « Tirelire »
 
@@ -309,7 +339,8 @@ son motif de libellé, sa tolérance de montant et la fenêtre de ses occurrence
 l'opération qui réalise chaque occurrence, qui la rapproche ; ses actions, facultatives, la classent
 : sa ventilation, que l'opération prend si elle n'en a pas, et le verrouillage, s'il le demande.
 Aucun automatisme n'est engendré à part d'un flux : une opération que sa sélection ne reconnaît pas
-ne rapproche aucune de ses occurrences et n'est pas classée par lui. Modifier le flux ne réécrit
+ne rapproche aucune de ses occurrences et n'est pas classée par lui, sauf sur confirmation de la
+proposition hors tolérance de D12 (#512). Modifier le flux ne réécrit
 aucune opération qui a déjà rapproché une occurrence : elle a pris, en la rapprochant, ce que le
 flux lui donnait, et le moteur d'automatismes repart de ce que le rapprochement a établi (D33).
 L'action d'un flux a la forme de celle d'un automatisme (D23) : une ventilation en parts, chacune
