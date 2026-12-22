@@ -12,7 +12,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { nextOccurrence, parseDate, type PlannedFlow } from '@tirelire/core';
+  import { exceptMonths, nextOccurrence, parseDate, type PlannedFlow } from '@tirelire/core';
   import { UNITS, centsToInput, money, shortDate, validityBadge, validityLabel } from './format';
   import FormulaireFlux from './FormulaireFlux.svelte';
   import { GENRES_DE_FLUX, type GenreDeFlux, type SectionRevenusCharges } from './sectionRevenusCharges.svelte';
@@ -89,6 +89,8 @@
     {/if}
     {#if f.periodicity.unit !== 'month' || f.periodicity.interval !== 1}
       <p class="muted small suite">Prochaine : {shortDate(nextOccurrence(f.periodicity, s.asOf))}</p>
+    {:else if f.periodicity.months}
+      <p class="muted small suite">Tous les mois{exceptMonths(f.periodicity)} · prochaine : {shortDate(nextOccurrence(f.periodicity, s.asOf))}</p>
     {/if}
     {#if validityLabel(f)}
       <!-- Une ligne que l'exemple borne le dit, avec sa date : deux versions d'un flux sont deux lignes du même nom (D51). -->

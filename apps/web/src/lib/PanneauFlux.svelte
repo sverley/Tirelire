@@ -19,6 +19,7 @@
   import {
     FLOW_PREVIEW_ID,
     liveSubOperations,
+    exceptMonths,
     flowFromOperations,
     flowPanelOccurrences,
     readFlowPanel,
@@ -186,8 +187,8 @@
     !flux ? '' : flux.kind === 'transfer' ? `Ordre permanent de « ${compteDe(flux.accountId)} » vers « ${compteDe(flux.counterpartAccountId)} »` : `${flux.kind === 'income' ? 'Revenu' : 'Charge fixe'} sur « ${compteDe(flux.accountId)} »`,
   );
 
-  function rythmeEnMots(p: { interval: number; unit: PeriodUnit }): string {
-    if (p.interval === 1) return { day: 'tous les jours', week: 'toutes les semaines', month: 'tous les mois', year: 'tous les ans' }[p.unit];
+  function rythmeEnMots(p: { interval: number; unit: PeriodUnit; months?: number[] }): string {
+    if (p.interval === 1) return { day: 'tous les jours', week: 'toutes les semaines', month: `tous les mois${exceptMonths(p)}`, year: 'tous les ans' }[p.unit];
     return `tous les ${p.interval} ${UNITS[p.unit].pluriel}`;
   }
   const origineDuRythme = $derived(

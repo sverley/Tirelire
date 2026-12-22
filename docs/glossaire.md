@@ -114,7 +114,8 @@ flux est un automatisme au sens du concept (**flux prévu**).
 
 Un automatisme au sens du concept — une sélection, une action (D24) —, doté d'une récurrence : la
 représentation abstraite d'opérations attendues : salaire, loyer perçu, prélèvement, virement
-interne, échéance de provision. Décrit par un montant, une périodicité, une date et une tolérance.
+interne, échéance de provision. Décrit par un montant, une périodicité, une date et une tolérance ;
+mensuelle, sa périodicité peut ne porter que certains mois — des frais prélevés d'octobre à juillet (D47).
 Sa récurrence produit les **opérations prévues**, sa représentation concrète, calculées à chaque
 lecture ; sa sélection, la seule — son compte, son motif de libellé, sa tolérance de montant et la
 fenêtre de ses occurrences —, reconnaît l'opération bancaire qui réalise chacune, qui la

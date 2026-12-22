@@ -305,6 +305,7 @@ import {
   newDueDateFlow,
   newNeedPanel,
   nextOccurrence,
+  exceptMonths,
   openAccounts,
   parNom,
   parseCents,
@@ -628,7 +629,8 @@ async function ouvrir(lu: Lu, io: Io): Promise<Source | number> {
  * (`operationId` → `operationLabel`, `debitId` → `debitLabel`). Une liste d'identifiants porte, à côté,
  * la liste de leurs noms, de même longueur et dans le même ordre (`flowIds` → `flowNames`,
  * `operationIds` → `operationLabels`). Aucun calcul : une recherche par
- * identifiant, dans tout le grand livre, retirés compris.
+ * identifiant, dans tout le grand livre, retirés compris. Un rythme mensuel qui ne porte que certains
+ * mois (`months`) dit aussi ceux qu'il saute, dans les mots de l'écran (`exceptMonths`, #513).
  */
 function nommer(valeur: unknown, ledger: Ledger): unknown {
   const noms = (rows: ReadonlyArray<{ id: string; name: string }>) => new Map(rows.map((r) => [r.id, r.name]));
@@ -663,6 +665,7 @@ function nommer(valeur: unknown, ledger: Ledger): unknown {
         }
       }
     }
+    if (Array.isArray(o['months']) && 'interval' in o && !('exceptMonths' in o)) out['exceptMonths'] = exceptMonths({ months: o['months'] as number[] }).trim();
     return out;
   };
   return parcourir(valeur);
@@ -973,7 +976,7 @@ const SORTIES_LECTURE = {
 } as const;
 
 /** Les fonctions du cœur que fait toute lecture : ouvrir le fichier ou l'exemple, à une date de lecture. */
-const OUVERTURE = [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, estDate, todayISO] as const;
+const OUVERTURE = [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, estDate, todayISO, exceptMonths] as const;
 
 /** Une lecture : lit ses arguments, ouvre la source, et écrit le document JSON que `lire` compose. */
 function lecture(options: readonly string[], lire: (source: Source, lu: Lu, today: ISODate) => Record<string, unknown>, drapeaux: readonly string[] = []) {
@@ -5143,7 +5146,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.decoderEntites, coeur.estOfx, coeur.lireOctetsOfx, coeur.lireOfx, coeur.montantOfx,
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,
       coeur.resumeFirstOccurrence, coeur.transferTarget, coeur.transfersToOrder, coeur.occurrencesBetween,
-      coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.fundByPriority,
+      coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.monthCarried, coeur.withRhythm, coeur.fundByPriority,
       coeur.keptOrderHolds, coeur.monthlyEquivalent, coeur.newStandingOrder, coeur.standingOrderFlows,
       coeur.tirelirePosition, coeur.transferLabel, coeur.cushionProposal, coeur.dateProposals,
       coeur.canResumeOccurrence, coeur.serveNearest, coeur.historyStart, coeur.recurringPerPeriod,
@@ -5184,7 +5187,7 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
     `Appel, depuis la racine d’un clone du dépôt : ${APPEL} <commande> [arguments]`,
     `Cette aide : ${APPEL} aide`,
     '',
-    'Les lectures rendent un document JSON sur la sortie standard : les montants en centimes entiers signés, les dates en AAAA-MM-JJ ; chaque compte, tirelire, besoin, catégorie, flux et opération porte son identifiant et, à côté, le nom que l’application lui montre (pour une opération, son libellé). « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.',
+    'Les lectures rendent un document JSON sur la sortie standard : les montants en centimes entiers signés, les dates en AAAA-MM-JJ ; chaque compte, tirelire, besoin, catégorie, flux et opération porte son identifiant et, à côté, le nom que l’application lui montre (pour une opération, son libellé). Un rythme mensuel qui ne porte que certains mois, « months », dit à côté ceux qu’il saute, dans les mots de l’écran, « exceptMonths » (« sauf août et septembre »). « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.',
     '',
     'Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : « changes », chaque ligne, avec sa table (« table »), son identifiant (« id »), le nom que l’application lui montre (« name »), si elle est créée, modifiée ou supprimée (« change » : created, modified, deleted), l’horloge qui la date (« hlc »), et chaque colonne qui change, avec sa valeur avant (« before ») et après (« after ») ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition.',
     '',

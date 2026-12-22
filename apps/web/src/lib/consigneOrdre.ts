@@ -8,7 +8,7 @@
  * Tout se lit sur l'ordre — l'ordre enregistré, ou celui que le plan enregistrera
  * (`ordreAPoser`) — : le jour dit est celui qui s'enregistre avec lui.
  */
-import { isPlainLabel, orderInstruction, orderToPlace, type PlannedFlow } from '@tirelire/core';
+import { exceptMonths, isPlainLabel, orderInstruction, orderToPlace, type PlannedFlow } from '@tirelire/core';
 import { periodicityLabel } from './format';
 
 /**
@@ -49,7 +49,7 @@ export function consigneDe(f: PlannedFlow): Consigne {
   const d = c.day;
   const mensuel = c.periodicity.unit === 'month' && c.periodicity.interval === 1;
   const quand = mensuel
-    ? `le ${d === 1 ? '1er' : d} de chaque mois${d > 28 ? ', ou le dernier jour du mois quand il est plus court' : ''}`
+    ? `le ${d === 1 ? '1er' : d} de chaque mois${exceptMonths(c.periodicity)}${d > 28 ? ', ou le dernier jour du mois quand il est plus court' : ''}`
     : periodicityLabel(c.periodicity);
   const fenetre = c.windowDays;
   const reconnaissance =

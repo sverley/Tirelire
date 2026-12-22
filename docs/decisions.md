@@ -904,6 +904,17 @@ Dans l'interface, revenus et charges portent « tous les [N] [unité] », modifi
 le reste. Les tirelires gardent le mois : un besoin s'exprime naturellement par période budgétaire,
 et rien ne demandait autre chose.
 
+Amendé le 22 décembre 2026 (#513) : le rythme d'un flux prévu, mensuel d'intervalle 1, peut porter une
+liste de mois, `months` — de 1 à 11 mois, en ordre croissant ; sans elle, tous les mois. Des frais
+prélevés d'octobre à juillet ne tombent ni en août ni en septembre. Ses occurrences sont les dates du
+rythme mensuel, au même calendrier depuis l'ancrage, dont le mois est dans la liste : elle ne fait que
+retirer des dates, sans changer celles qui restent, et l'ancrage, date de référence du rythme, n'est une
+occurrence que si son mois y est. Un autre rythme, et celui d'un besoin, n'en portent pas. L'équivalent
+mensuel d'un tel flux est son montant × le nombre de ses mois ÷ 12, au centime le plus proche ; il sert à
+comparer et à classer, jamais à lisser : le plan d'une période compte les occurrences qui y tombent
+(D96), et lisser une charge sur l'année reste le rôle d'une tirelire et de son besoin (D29). Changer
+l'intervalle ou l'unité du rythme retire la liste ; toute autre modification du flux la garde.
+
 ### D48 · Une tirelire peut verser au budget au lieu de le consommer
 
 Certains revenus tombent par à-coups sur trois ou quatre mois puis cessent — une saison touristique,
@@ -1967,6 +1978,16 @@ comme la série.
   tronçon vivant est gardé et que son motif reconnaît les opérations du tronçon ancien, celui-ci est
   porté par le budget et sort de la liste, comme toute série que le budget porte (#458, point 7) ;
   aucune règle de rassemblement ne s'ajoute (principe 13).
+
+Amendé le 22 décembre 2026 (#513) : une série mensuelle peut sauter les mêmes mois deux années de suite.
+Ses opérations tombent chacune, à 5 jours près, à la date suivante du rythme mensuel restreint aux mois
+que portent les dates qu'elles rapprochent, et chaque mois sauté tombe au moins deux fois entre la
+première et la dernière. Le flux qu'elle propose porte ces mois (D47). Un mois qui ne manque qu'une année
+est un trou, qui coupe la série : une fois ne dit pas que le mois est sauté (principe 1.3). À longueur
+égale, l'écart d'une semaine, d'un mois, de trois mois ou d'un an l'emporte. Un mois où le groupe porte
+une opération d'un autre montant à la date du rythme n'est pas sauté, sauf si cette opération est d'une
+série de son propre montant : un montant qui varie certains mois reste celui d'une seule série, variable.
+L'arrêt (#532) se lit sur ces mêmes dates : un mois sauté n'est pas une occurrence manquante.
 
 ### D96 · Le budget se déclare, le réel propose
 
