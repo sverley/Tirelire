@@ -22,14 +22,15 @@
  *   présente pas comme un fait (principe 1.3, I2 ; points 1, 4, 6, 7, 12) ; les ordres permanents ne
  *   changent pas (D96, U2 ; point 5).
  *
- * La dernière puce du point 7 — « le Livret a un solde connu de 2 900 €, un non affecté nul, aucune
- * tirelire non couverte » — n'est pas jouée : le plan lit 2 000 €, un non affecté de −900 € et une
- * tirelire non couverte de 900 € sur ce cas, au solde saisi, comme avant #535 (point 12). La question
- * est posée dans l'issue ; seul « le complément exceptionnel revient » est joué.
+ * Le cas au solde du Livret saisi (dernière puce du point 7) se lit avec les chiffres tranchés dans
+ * l'issue le 22/12 (option A) : depuis #533 (son point 6), les virements vus depuis le compte principal
+ * comptent sur le Livret, dont le relevé n'est pas importé ; il a 2 900 €, un non affecté nul, aucune
+ * tirelire non couverte, et le complément exceptionnel de 1 100 € revient.
  */
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  accountBalance,
   computePlan,
   defaultMainAccount,
   ecrireBudgetJson,
@@ -205,9 +206,12 @@ describe('[niveau 1] #535 · points 4 à 7. le cas du point 7, lu le 15/06/2026'
     expect(principalNetOutLeftAside(connu, pConnu)).toEqual([]);
   });
 
-  it('point 7 : le même cas au solde du Livret saisi à 2 000 € au 31/12/2025 : solde connu, et le complément exceptionnel revient', () => {
+  it('point 7 : le même cas au solde du Livret saisi à 2 000 € au 31/12/2025 : solde connu de 2 900 €, non affecté nul, aucune tirelire non couverte, et le complément exceptionnel de 1 100 € revient', () => {
     expect(pConnu.unknownBalances).toBeUndefined();
-    expect(tConnu.exceptional).toBeGreaterThan(0);
+    expect(accountBalance(livretDe(connu), connu, LECTURE)).toBe(euros(2900));
+    // Non affecté (positif) et « Tirelires non couvertes par le solde » (négatif) se lisent sur `surplus`.
+    expect(tConnu.surplus).toBe(0);
+    expect(tConnu.exceptional).toBe(euros(1100));
     expect(principalNetOut(pConnu)).toBeGreaterThan(principalNetOut(pInconnu));
   });
 
