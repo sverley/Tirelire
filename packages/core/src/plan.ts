@@ -27,8 +27,9 @@ import {
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
 import { flowOccurrences, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
-import { computeForecast, withPlannedOperations, type Forecast } from './forecast.js';
-import { resolveShares } from './suboperations.js';
+import { computeForecast, plannedOperation, plannedSubOperations, withPlannedOperations, type Forecast } from './forecast.js';
+import { actionAllocation } from './automations.js';
+import { countedLines, resolveShares } from './suboperations.js';
 
 export interface PlanFlowLine {
   flowId: Id;
@@ -36,9 +37,24 @@ export interface PlanFlowLine {
   accountId: Id;
   /** Dates d'occurrence dans la période (souvent une seule). */
   dates: ISODate[];
-  /** Montant total sur la période, signé. */
+  /**
+   * Part directe sur la période, signée : ce qui compte en revenu ou en charge fixe (D96). C'est le
+   * montant du flux, moins sa part en réserve (`reserve`) ; les deux le font, au centime.
+   */
   amount: Cents;
   variable: boolean;
+  /**
+   * Part en réserve (D96, #585) : ce que les opérations prévues du flux apportent aux tirelires ou y
+   * prennent, signé comme le flux, par tirelire ; absent quand il n'y en a pas.
+   */
+  reserve?: PlanReservePart[];
+}
+
+/** La part en réserve d'un flux sur une tirelire (#585). */
+export interface PlanReservePart {
+  tirelireId: Id;
+  tirelireName: string;
+  amount: Cents;
 }
 
 export type LineStatus = 'ok' | 'ahead' | 'catchUp' | 'reduced' | 'unfunded';
@@ -327,11 +343,14 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   const principalInconnu = principal !== undefined && soldeInconnu(principal.id);
 
   const flows = alive(ledger.plannedFlows).filter((f) => isActive(f, period));
-  const incomes = flowLines(flows.filter((f) => f.kind === 'income'), period);
-  const fixedCharges = flowLines(flows.filter((f) => f.kind === 'fixedCharge'), period);
+  const inReserve = reserveReader(ledger, idx);
+  const incomes = flowLines(flows.filter((f) => f.kind === 'income'), period, inReserve);
+  const fixedCharges = flowLines(flows.filter((f) => f.kind === 'fixedCharge'), period, inReserve);
   const totalIncomes = incomes.reduce((s, l) => s + l.amount, 0);
   const totalFixed = -fixedCharges.reduce((s, l) => s + l.amount, 0);
-  if (totalIncomes <= 0) warnings.push({ code: 'noIncome', message: 'Aucun revenu prévu sur la période.' });
+  // Un revenu mis en réserve reste un revenu prévu (#585, point 5).
+  const revenusPrevus = incomes.reduce((s, l) => s + (l.reserve ?? []).reduce((t, p) => t + p.amount, l.amount), 0);
+  if (revenusPrevus <= 0) warnings.push({ code: 'noIncome', message: 'Aucun revenu prévu sur la période.' });
 
   // Une ligne par besoin, d'après l'instantané de la période (dotations D29).
   const lines: PlanLine[] = [];
@@ -718,16 +737,45 @@ function isActive(f: PlannedFlow, p: Period): boolean {
   return true;
 }
 
-function flowLines(flows: PlannedFlow[], p: Period): PlanFlowLine[] {
+/**
+ * La part en réserve d'une occurrence d'un flux (D96, #585) : les lignes comptées de son opération
+ * prévue, ventilée comme le solde prévu la ventile (D24, D27, D32, D88), qui visent une tirelire
+ * ouverte à sa date. Une tirelire retirée, ou pas encore ouverte, ne reçoit rien : la part est directe.
+ */
+function reserveReader(ledger: Ledger, idx: LedgerIndex): (f: PlannedFlow, date: ISODate) => PlanReservePart[] {
+  const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
+  return (f, date) => {
+    const parts = actionAllocation(f.action, categories);
+    if (!parts || !idx.accountsById.has(f.accountId)) return [];
+    const op = plannedOperation(f, date);
+    return countedLines(op, plannedSubOperations(op, parts)).flatMap((l) => {
+      const t = l.tirelireId ? idx.tireliresById.get(l.tirelireId) : undefined;
+      return t && date >= t.openingDate ? [{ tirelireId: t.id, tirelireName: t.name, amount: l.amount }] : [];
+    });
+  };
+}
+
+function flowLines(flows: PlannedFlow[], p: Period, inReserve: ReturnType<typeof reserveReader>): PlanFlowLine[] {
   const out: PlanFlowLine[] = [];
   for (const f of flows) {
     const dates = occurrencesBetween(f.periodicity, p.start, p.end).filter(
       (d) => (!f.activeFrom || d >= f.activeFrom) && (!f.activeTo || d <= f.activeTo),
     );
     if (dates.length === 0) continue;
-    out.push({ flowId: f.id, name: f.name, accountId: f.accountId, dates, amount: f.amount * dates.length, variable: !!f.variable });
+    // Occurrence par occurrence : une tirelire peut s'ouvrir entre deux.
+    const byTirelire = new Map<Id, PlanReservePart>();
+    for (const part of dates.flatMap((d) => inReserve(f, d))) {
+      const sum = byTirelire.get(part.tirelireId);
+      if (sum) sum.amount += part.amount;
+      else byTirelire.set(part.tirelireId, { ...part });
+    }
+    const reserve = [...byTirelire.values()].filter((x) => x.amount !== 0);
+    const amount = reserve.reduce((s, x) => s - x.amount, f.amount * dates.length);
+    out.push({ flowId: f.id, name: f.name, accountId: f.accountId, dates, amount, variable: !!f.variable, ...(reserve.length ? { reserve } : {}) });
   }
-  return out.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+  // Du plus gros flux au plus petit, part en réserve comprise.
+  const whole = (l: PlanFlowLine) => Math.abs((l.reserve ?? []).reduce((s, x) => s + x.amount, l.amount));
+  return out.sort((a, b) => whole(b) - whole(a));
 }
 
 /**

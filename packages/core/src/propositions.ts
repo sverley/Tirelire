@@ -311,7 +311,9 @@ function withPart(ledger: Ledger, n: Need, part: Cents, suivante: Period, months
  */
 export function cushionProposal(plan: Plan): CushionProposal | undefined {
   const { incomes, fixedCharges, requested, cushion } = plan.totals;
-  if (plan.lines.length === 0 || incomes <= 0) return undefined;
+  // Un revenu mis en réserve reste un revenu prévu (#585, point 5).
+  const prevus = plan.incomes.reduce((s, l) => s + (l.reserve ?? []).reduce((t, p) => t + p.amount, l.amount), 0);
+  if (plan.lines.length === 0 || prevus <= 0) return undefined;
   const margin = incomes - fixedCharges - requested;
   if (margin >= cushion) return undefined;
   const gap = cushion - margin;

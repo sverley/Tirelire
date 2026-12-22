@@ -506,8 +506,8 @@
   {/if}
 
   <div class="card">
-    <div class="row"><div class="label">Revenus prévus</div><div class="num pos">{money(totals.incomes)}</div></div>
-    <div class="row"><div class="label">Charges fixes</div><div class="num">{money(totals.fixedCharges)}</div></div>
+    <div class="row"><div class="label">Revenus prévus{#if resume.revenusEnReserve}<span class="sub num">Mis en réserve : {money(resume.revenusEnReserve.total)} ({resume.revenusEnReserve.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num pos">{money(totals.incomes)}</div></div>
+    <div class="row"><div class="label">Charges fixes{#if resume.chargesPayeesParTirelires}<span class="sub num">Payé par des tirelires : {money(resume.chargesPayeesParTirelires.total)} ({resume.chargesPayeesParTirelires.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num">{money(totals.fixedCharges)}</div></div>
     <div class="row"><div class="label">Dotations demandées ({resume.besoinsEnVigueur})</div><div class="num">{money(totals.requested)}</div></div>
     <div class="row"><div class="label">Couvert par les revenus</div><div class="num">{money(totals.funded)}</div></div>
     {#if resume.nonAffecteSignale}
