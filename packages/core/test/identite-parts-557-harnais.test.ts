@@ -1,8 +1,11 @@
+// Harnais d'audit de #557 : niveaux 0 et 1, cité en entier par le registre (I8, docs/gardes.md).
+// Tests du codeur retenus et complétés par l'auditeur ; le niveau 2 est dans
+// identite-parts-557-harnais-2.test.ts.
 /**
  * #557 — L'identité des parts que l'application établit à la place de l'utilisateur (D09, amendé par
  * #557) : deux instances qui importent le même relevé, ou appliquent le même automatisme à la même
  * opération, écrivent les mêmes parts, et convergent sans conflit ni part en double (D27, D58, I8).
- * Tests du codeur ; données inventées (D84).
+ * Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
@@ -11,14 +14,12 @@ import {
   LedgerStore,
   alive,
   applyAutomations,
-  applyBulkAction,
   applyMatch,
   comptesOfx,
   correctPlannedOperation,
   countedLines,
   ecrireImport,
   ecritureImport,
-  editDivision,
   exampleLedger,
   exportBundleFor,
   importBundle,
@@ -30,7 +31,8 @@ import {
   preparerReleve,
   runSync,
   tirelireBalance,
-  undoResumption,
+  resetOperation,
+  uuidv7,
   type Automation,
   type Ledger,
   type Operation,
@@ -40,7 +42,6 @@ import {
 
 const SQL = await initSqlJs();
 const COMPTE = '0001234567';
-const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** L'automatisme du point 1, c : la librairie, une part fixe pour les enfants, le reste à l'alimentation. */
 const LIBRAIRIE: Automation = {
@@ -169,7 +170,7 @@ async function convergent(a: LedgerStore, b: LedgerStore, echange: (a: LedgerSto
 
 const opDe = (l: Ledger, label: RegExp) => alive(l.operations).find((o) => o.origin === 'imported' && label.test(o.label))!;
 
-describe('[niveau 4] #557 · 1. le même relevé, importé sur deux instances', () => {
+describe('[niveau 0] #557 · 1. le même relevé, importé sur deux instances', () => {
   for (const [nom, echange] of [
     ['par fichier', parFichier],
     ['en direct, par le protocole', enDirect],
@@ -201,7 +202,7 @@ describe('[niveau 4] #557 · 1. le même relevé, importé sur deux instances', 
   }
 });
 
-describe('[niveau 4] #557 · 2. un automatisme appliqué des deux côtés', () => {
+describe('[niveau 0] #557 · 2. un automatisme appliqué des deux côtés', () => {
   it('une opération sans part et l\'automatisme, reçus des deux côtés, appliqués sans se voir : les constats du point 1', async () => {
     const s = await LedgerStore.create({ sqlJs: SQL, bytes: await base({ automatisme: false }), siteId: 'fabrique' });
     s.upsert('operations', { id: 'op_librairie', accountId: 'acc-principal', origin: 'imported', date: '2026-11-15', label: 'CARTE LIBRAIRIE', normalizedLabel: 'LIBRAIRIE', amount: -2490, state: 'untreated' });
@@ -216,7 +217,7 @@ describe('[niveau 4] #557 · 2. un automatisme appliqué des deux côtés', () =
   });
 });
 
-describe('[niveau 4] #557 · 3. rien ne se réécrit après la convergence', () => {
+describe('[niveau 1] #557 · 3. rien ne se réécrit après la convergence', () => {
   it('appliquer de nouveau les automatismes après l\'échange n\'écrit aucune ligne', async () => {
     const { a, b } = await deuxInstances(await base());
     await importer(a);
@@ -232,17 +233,15 @@ describe('[niveau 4] #557 · 3. rien ne se réécrit après la convergence', () 
   });
 });
 
-describe('[niveau 4] #557 · 4. une part retirée puis établie de nouveau', () => {
+describe('[niveau 0] #557 · 4. une part retirée puis établie de nouveau', () => {
   it('défaire le rapprochement puis rapprocher de nouveau la même occurrence : accepté, la ventilation entière, sans double, et la synchronisation converge', async () => {
     const { a, b } = await deuxInstances(await base());
     await importer(a);
     await importer(b);
     const pret = opDe(a.load(), /PRET/);
     const ventilation = sansHorloge(new Map([[pret.id, parts(a.load()).get(pret.id)!]]));
-    // Défaire : l'opération repart de ce que l'import a établi ; ses parts, retirées s'il le faut.
-    poser(a, undoResumption(a.load(), pret.id));
-    // Les parts du flux, retirées : la reprise suivante les établit de nouveau, sous la même identité.
-    for (const sub of parts(a.load()).get(pret.id) ?? []) a.remove('subOperations', sub.id);
+    // Défaire, par le geste de l'écran Opérations (« Tout remettre à zéro ») : plus de reprise, ses parts retirées.
+    poser(a, resetOperation(a.load(), pret.id));
     expect(parts(a.load()).get(pret.id)).toBeUndefined();
     await verifie(a);
     poser(a, applyMatch(a.load(), { operationId: pret.id, flowId: 'flow-credit', expectedDate: '2026-11-05', expectedAmount: -95000, score: 1, auto: false, reasons: [] }));
@@ -260,34 +259,25 @@ describe('[niveau 4] #557 · 4. une part retirée puis établie de nouveau', () 
   });
 });
 
-describe('[niveau 4] #557 · 5. ce que l\'utilisateur saisit garde son identité', () => {
-  const sansPart = (): Ledger => {
-    const l = exampleLedger();
-    l.operations.push({ id: 'op_librairie', accountId: 'acc-principal', origin: 'imported', date: '2026-11-15', label: 'CARTE LIBRAIRIE', normalizedLabel: 'LIBRAIRIE', amount: -2490, state: 'untreated' });
-    return l;
-  };
-  it('une action groupée qui ventile une opération sans part : des UUID v7', () => {
-    const p = applyBulkAction(sansPart(), ['op_librairie'], LIBRAIRIE.action);
-    expect(p.subOperations).toHaveLength(2);
-    for (const s of p.subOperations) expect(s.id).toMatch(UUID_V7);
-  });
-  it('une ventilation saisie à l\'éditeur : des UUID v7', () => {
-    const p = editDivision(sansPart(), 'op_librairie', [{ categoryId: 'cat-enfants', share: { kind: 'fixed', amount: -1000 } }, { categoryId: 'cat-alim', share: { kind: 'variable' } }]);
-    expect(p.subOperations).toHaveLength(2);
-    for (const s of p.subOperations) expect(s.id).toMatch(UUID_V7);
-  });
-});
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// Témoin rouge de la ligne Harnais de I8 (docs/gardes.md) : les constats du point 1 rejoués sur une
+// version volontairement cassée du besoin, où chaque instance tire au hasard les parts établies.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
 
-describe('[niveau 4] #557 · l\'identité établie', () => {
-  it('déterministe, propre à l\'opération et à la place, et reproductible depuis le format', async () => {
-    expect(partKey('op_80faca5193193b26', 0)).toBe(partKey('op_80faca5193193b26', 0));
-    expect(partKey('op_80faca5193193b26', 0)).not.toBe(partKey('op_80faca5193193b26', 1));
-    expect(partKey('op_80faca5193193b26', 0)).not.toBe(partKey('op_80faca5193193b27', 0));
-    expect(partKey('op_80faca5193193b26', 0)).toMatch(/^part_[0-9a-f]{16}$/);
-    // La recette de `docs/format-depot-sqlite.md`, refaite à la main.
-    const { createHash } = await import('node:crypto');
-    const h = (s: string) => 'part_' + createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex').slice(0, 16);
-    expect(partKey('op_80faca5193193b26', 0)).toBe(h('op_80faca5193193b26\u001f0'));
-    expect(partKey('op_80faca5193193b26', 'sub-caf')).toBe(h('op_80faca5193193b26\u001fsub-caf'));
+describe('[niveau 0] #557 · témoin', () => {
+  it.fails('témoin rouge · des parts établies sous un identifiant que chaque instance tire au hasard', async () => {
+    const { a, b } = await deuxInstances(await base());
+    for (const s of [a, b]) {
+      await importer(s);
+      // Version cassée : chaque part établie par l'import change d'identité, propre à l'instance (D09 avant #557).
+      const etablies = liveSubOperations(s.load().subOperations).filter((x) => x.id.startsWith('part_'));
+      const tire = new Map(etablies.map((x) => [x.id, uuidv7()]));
+      for (const sub of etablies) s.remove('subOperations', sub.id);
+      for (const sub of etablies) s.upsert('subOperations', { ...sub, id: tire.get(sub.id)!, ...(sub.parentId ? { parentId: tire.get(sub.parentId) ?? sub.parentId } : {}) });
+      await verifie(s);
+    }
+    parFichier(a, b);
+    await verifie(a);
+    await verifie(b);
   });
 });
