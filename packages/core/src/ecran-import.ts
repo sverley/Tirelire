@@ -27,6 +27,8 @@ import type { LedgerStore } from './store.js';
 
 /** Le refus d'un fichier vide ou illisible, tel que l'écran le dit. */
 export const RELEVE_ILLISIBLE = 'Fichier vide ou illisible.';
+/** Le refus d'un fichier qui ne se lit comme du texte dans aucun encodage reconnu (octets nuls restants). */
+export const RELEVE_ENCODAGE_INCONNU = 'Ce fichier ne se lit pas comme un texte : son encodage n’est pas reconnu.';
 /** Le refus d'un OFX qui ne porte aucun relevé de compte lisible, tel que l'écran le dit. */
 export const OFX_SANS_RELEVE = 'Ce fichier est un OFX sans relevé de compte lisible : aucune opération n’est importée.';
 /** Le refus d'un import sans compte cible ni colonne compte, tel que l'écran le dit. */
@@ -69,7 +71,13 @@ export async function lireReleve(octets: Uint8Array, nomFichier: string): Promis
     return { format: 'ofx', lecture, parsed: { rows: lecture.rows, errors: lecture.errors, headers: [] } };
   }
   const excel = estExcel(nomFichier);
-  const rows = excel ? await lireExcel(octets) : parseCsv(decodeBytes(octets));
+  let rows: string[][];
+  if (excel) rows = await lireExcel(octets);
+  else {
+    const texte = decodeBytes(octets);
+    if (texte.includes('\u0000')) throw new ReleveRefuse(RELEVE_ENCODAGE_INCONNU);
+    rows = parseCsv(texte);
+  }
   if (rows.length < 2) throw new ReleveRefuse(RELEVE_ILLISIBLE);
   return { format: excel ? 'excel' : 'delimited', rows };
 }
