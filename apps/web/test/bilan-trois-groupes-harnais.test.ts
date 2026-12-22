@@ -160,6 +160,32 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     expect(t(tous<HTMLButtonElement>('main [data-groupes] button')[1])).toBe(`À ajuster · ${n}`);
   });
 
+  it('iii. chaque proposition que le réel fait au budget, avec le message que le cœur lui donne, sans geste (#547)', async () => {
+    // Un foyer dont chaque tirelire appelle une proposition (décor de #547) : une provision à sa cible, un objectif
+    // dépassé, une enveloppe à verser qui ne suffit pas, une tirelire en déficit ; la marge sous le coussin.
+    const mensuel = (anchorDate: string) => ({ interval: 1, unit: 'month' as const, anchorDate });
+    const l = emptyLedger({ principalCushion: euros(3000), periodStartDay: 1 });
+    l.accounts.push({ id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(10000), openingDate: '2025-12-31' });
+    l.accounts.push({ id: 'acc-livret', name: 'Livret', kind: 'epargne', openingBalance: euros(10000), openingDate: '2025-12-31' });
+    l.plannedFlows.push({ id: 'flow-salaire', name: 'Salaire', kind: 'income', amount: euros(3000), accountId: 'acc-principal', periodicity: mensuel('2026-01-02'), dateWindowDays: 3, amountTolerance: { pct: 0 } });
+    const tirelire = (id: string, solde: number) => l.tirelires.push({ id, name: id, placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(solde) }], openingDate: '2026-01-01' });
+    tirelire('tf', 1200);
+    l.needs.push({ id: 'n-tf', tirelireId: 'tf', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-10-15' }, priority: 10 });
+    tirelire('prec', 600);
+    l.needs.push({ id: 'n-prec', tirelireId: 'prec', kind: 'goal', amount: euros(500), monthlyAmount: euros(50), priority: 30 });
+    tirelire('saison', 900);
+    l.needs.push({ id: 'n-saison', tirelireId: 'saison', kind: 'payout', amount: euros(1200), priority: 5 });
+    tirelire('enf', -700);
+    l.needs.push({ id: 'n-enf', tirelireId: 'enf', kind: 'recurring', amount: euros(200), periodicity: mensuel('2026-01-01'), priority: 20 });
+    await ouvrirSur(l);
+    const attendues = readAlerts(projet(), { today: app.asOf, count: 4 }, ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut']);
+    expect(attendues.length, 'le décor n’appelle aucune proposition : ce test ne vérifie rien').toBeGreaterThan(0);
+    await allerAuBilan('À ajuster');
+    const lues = tous('main [data-proposition]');
+    expect(lues.map((r) => [r.getAttribute('data-proposition'), t(r)])).toEqual(attendues.map((a) => [a.code, a.message.replace(/[\s  ]+/g, ' ').trim()]));
+    for (const r of lues) expect(tous('button', r)).toEqual([]);
+  });
+
   it('[niveau 1] sans aucun point, le groupe le dit, et dit ce qui le remplirait, sans inviter à importer (I3, I5)', async () => {
     // Un budget tranquille : un salaire, une tirelire sur le compte principal, un besoin récurrent qu'il couvre.
     const l = emptyLedger({ periodStartDay: 1 });
