@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #459 : le bloc « Tirelires proposées » du Bilan, l'application montée sous jsdom sur un
- * projet inventé sans budget (U4). Chaque titre dit le point du « Fait quand ». Le cœur et la ligne de
- * commande sont dans `packages/core/test/tirelires-proposees.test.ts`, les mesures à 375 px dans
- * `navigateur/tirelires-proposees.test.ts`.
+ * Harnais d'audit de #459 : le bloc « Tirelires proposées » du Bilan, l'application montée sous jsdom sur un
+ * projet inventé sans budget (U4). Chaque titre dit le point du « Fait quand » qu'il tranche.
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. De niveau 1 : où le bloc se lit (I3, I4,
+ * I5), rien ne s'écrit avant le geste (I10), garder (point 12). De niveau 2 : les panneaux et leurs refus, ce
+ * qui manque. Le cœur et la ligne de commande sont dans
+ * `packages/core/test/tirelires-proposees-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, readTirelireProposals, type Ledger, type Operation } from '@tirelire/core';
@@ -46,7 +49,7 @@ const ecrit = () => JSON.stringify(projet());
 const ouvrir = () => presser(bouton(bloc(), 'Voir les propositions'));
 
 describe('#459 · le bloc « Tirelires proposées »', () => {
-  it('[niveau 4] 1, 2 · absent sans opération importée ; sinon juste sous « Séries repérées », fermé, avec ce qu’il propose et ce qui manque, quel que soit le nombre de périodes', async () => {
+  it('[niveau 1] 1, 2 · absent sans opération importée ; sinon juste sous « Séries repérées », fermé, avec ce qu’il propose et ce qui manque, quel que soit le nombre de périodes', async () => {
     const vide = historique(0);
     vide.operations = [op('2026-09-01', 'Courses', -euros(5), { origin: 'manual' })];
     await bilanSur(vide);
@@ -69,7 +72,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(lignes()).toHaveLength(0);
   });
 
-  it('[niveau 4] 7, 8, 11 · une ligne dit sa sorte, sa tirelire, ce qui la fonde et ses opérations ; 12 d’abord ; lire n’écrit rien', async () => {
+  it('[niveau 1] 7, 8, 11 · une ligne dit sa sorte, sa tirelire, ce qui la fonde et ses opérations ; 12 d’abord ; lire n’écrit rien', async () => {
     await bilanSur(historique(14));
     const avant = ecrit();
     await ouvrir();
@@ -97,7 +100,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(ecrit()).toBe(avant);
   });
 
-  it('[niveau 4] 10 · écarter n’enregistre rien, tient d’un écran à l’autre, se remet d’un geste, et revient à l’ouverture suivante', async () => {
+  it('[niveau 1] 10 · écarter n’enregistre rien, tient d’un écran à l’autre, se remet d’un geste, et revient à l’ouverture suivante', async () => {
     await bilanSur(historique());
     const avant = ecrit();
     await ouvrir();
@@ -116,7 +119,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(t(bloc())).toContain('2 propositions.');
   });
 
-  it('[niveau 4] 9 · un seul panneau à la fois sur l’écran, au titre figé, « Séries repérées » compris ; un refus se dit sans rien écrire', async () => {
+  it('[niveau 2] 9 · un seul panneau à la fois sur l’écran, au titre figé, « Séries repérées » compris ; un refus se dit sans rien écrire', async () => {
     await bilanSur(historique());
     const avant = ecrit();
     await ouvrir();
@@ -139,7 +142,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(ecrit()).toBe(avant);
   });
 
-  it('[niveau 4] 12 · garder un budget en un geste, puis une échéance modifiée dans la tirelire créée : les lignes sortent, le bloc le dit, tout se relit après un redémarrage', async () => {
+  it('[niveau 1] 12 · garder un budget en un geste, puis une échéance modifiée dans la tirelire créée : les lignes sortent, le bloc le dit, tout se relit après un redémarrage', async () => {
     await bilanSur(historique());
     await ouvrir();
     const attendu = readTirelireProposals(app.ledger, JOUR).proposals.find((p) => p.kind === 'recurring')!;
@@ -162,5 +165,52 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     await allerA('Bilan');
     expect(t(bloc())).toContain('Aucune proposition.');
     expect(projet().needs).toHaveLength(2);
+  });
+
+  it('[niveau 2] 2, 11 · ce qui manque se dit : historique trop court, rien de classé, catégorie trop récente ; les échéances se proposent quand même', async () => {
+    const court = historique(0);
+    court.operations = [op('2026-07-20', 'CARTE A', -euros(8)), op('2026-08-20', 'CARTE B', -euros(9))];
+    await bilanSur(court);
+    const texte = t(bloc());
+    expect(texte).toMatch(/Votre historique remonte au 20.*il faut deux périodes terminées et entières pour proposer un budget/);
+    expect(texte).toContain('Aucune dépense n’est classée');
+    expect(texte).toContain('1 proposition.');
+    const recent = historique();
+    recent.categories.push({ id: 'neuve', name: 'Jardin', nature: 'expense' });
+    const o = op('2026-08-14', 'CARTE JARDIN', -euros(40));
+    recent.operations.push(o);
+    recent.subOperations.push({ id: 's-jardin', operationId: o.id, categoryId: 'neuve', share: { kind: 'variable' } });
+    await bilanSur(recent);
+    expect(t(bloc())).toMatch(/il faut deux périodes terminées et entières : « Jardin »/);
+    expect(t(bloc())).not.toContain('Votre historique remonte');
+    expect(t(bloc())).not.toContain('Aucune dépense n’est classée');
+  });
+
+  it('[niveau 2] 6, 7, 9, 11 · une tirelire qui porte déjà l’échéance, ou celle de deux catégories, se lit comme existante ; les opérations viennent par 12 ; garder relie sans ajouter de besoin', async () => {
+    const l = historique(2);
+    l.tirelires.push({ id: 'tir', name: 'Foyer', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: { mode: 'unlimited' } });
+    l.needs.push({ id: 'besoin', tirelireId: 'tir', kind: 'dueDate', name: 'Impôts', amount: euros(1200), periodicity: { interval: 1, unit: 'year', anchorDate: '2025-10-15' }, priority: 10 });
+    l.plannedFlows[0]!.action = { tirelireId: 'tir' };
+    for (const c of l.categories) c.tirelireId = 'tir';
+    for (let k = 0; k < 13; k++) l.operations.push(op('2026-08-13', `CARTE VRAC ${k}`, -euros(1)));
+    await bilanSur(l);
+    await ouvrir();
+    const budget = ligne('Budget');
+    expect(t(budget)).toContain('Budget · dans la tirelire « Foyer »');
+    expect(t(budget)).toContain('dans « Courses 0 » et « Courses 1 » iront dans cette tirelire');
+    expect(t(budget)).toMatch(/moyenne de 599,00/);
+    await presser(bouton(budget, 'Ses opérations (12)'));
+    expect(tous('.operation-proposition', budget)).toHaveLength(12);
+    await presser(bouton(bloc(), 'Voir les dépenses à classer (14)'));
+    const aClasser = () => tous('.operation-proposition', bloc()).filter((x) => /VRAC|INCONNUE/.test(t(x)));
+    expect(aClasser()).toHaveLength(12);
+    await presser(bouton(bloc(), 'Afficher 2 de plus'));
+    expect(aClasser()).toHaveLength(14);
+    expect(t(ligne('Échéance'))).toContain('La tirelire porte déjà l’échéance « Impôts »');
+    expect(t(ligne('Échéance'))).not.toContain('Elle part de zéro');
+    await presser(bouton(ligne('Échéance'), 'Garder'));
+    expect(projet().needs).toHaveLength(1);
+    expect(projet().tirelires).toHaveLength(1);
+    expect(projet().plannedFlows[0]).toMatchObject({ kind: 'dueDate', action: { tirelireId: 'tir' } });
   });
 });

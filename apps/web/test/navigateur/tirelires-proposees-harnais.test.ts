@@ -1,9 +1,10 @@
 /**
- * Test du codeur de #459 : le bloc « Tirelires proposées » du Bilan à 375 px, dans le navigateur, pour les
+ * Harnais d'audit de #459 : le bloc « Tirelires proposées » du Bilan à 375 px, dans le navigateur, pour les
  * seuls points de la ligne « Navigateur » de l'issue — plus de 12 propositions, une ligne aux opérations
  * dépliées (plus de 12), le panneau « Modifier » ouvert : pas de défilement en largeur, aucun libellé sur
  * son montant (D54), des cibles de 44 px (D55), le panneau dans le champ de vision (D59). Le reste se
- * vérifie sous jsdom (`../tirelires-proposees-ecran.test.ts`) et au cœur.
+ * vérifie sous jsdom (`../tirelires-proposees-ecran-harnais.test.ts`) et au cœur.
+ * Repris du test du codeur ; niveau 1, par C9.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,7 +36,7 @@ function historique(): Ledger {
 }
 
 async function pageAvec(site: Site, l: Ledger): Promise<Page> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-459' });
+  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'harnais-459' });
   for (const clé of LEDGER_KEYS) for (const r of l[clé]) store.upsert(clé, r as never);
   const octets = store.export();
   store.close();
@@ -114,7 +115,7 @@ describe.skipIf(!navigateur)('#459 · les tirelires proposées à 375 px', () =>
     await site?.fermer();
   });
 
-  it('[niveau 4] C9 · plus de 12 propositions, une ligne dépliée, le panneau « Modifier » ouvert : sans défilement en largeur, sans recouvrement, cibles de 44 px, panneau dans le champ de vision', async () => {
+  it('[niveau 1] C9 · plus de 12 propositions, une ligne dépliée, le panneau « Modifier » ouvert : sans défilement en largeur, sans recouvrement, cibles de 44 px, panneau dans le champ de vision', async () => {
     page = await pageAvec(site, historique());
     expect(await cliquer(page, 'Voir les propositions')).toBe(true);
     await pause();

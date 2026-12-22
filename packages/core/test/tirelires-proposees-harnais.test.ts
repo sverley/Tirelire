@@ -1,7 +1,12 @@
 /**
- * Tests du codeur de #459 : les tirelires proposées, lues et gardées au cœur et par la ligne de commande,
- * sur des données inventées (D84). Chaque titre dit le point du « Fait quand » qu'il vérifie. L'écran est
- * dans `apps/web/test/tirelires-proposees-ecran.test.ts`.
+ * Harnais d'audit de #459 : les tirelires proposées, lues et gardées au cœur et par la ligne de commande,
+ * sur des données inventées (D84). Chaque titre dit le point du « Fait quand » qu'il tranche.
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés ; hors registre (le parcours d'U4 est
+ * #461). De niveau 1 : ce que garder écrit et n'écrit pas (point 12 ; I10, D50, D24, principe 13) et la ligne
+ * de commande (point 18 ; I12). De niveau 2 : ce que chaque proposition lit et exclut. De niveau 3 : l'ordre
+ * et la durée. L'écran est dans `apps/web/test/tirelires-proposees-ecran-harnais.test.ts`, les mesures à
+ * 375 px dans `apps/web/test/navigateur/tirelires-proposees-harnais.test.ts`.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LEDGER_KEYS,
   LedgerStore,
+  TirelireSection,
   applyMatch,
   calibrate,
   computePlan,
@@ -78,15 +84,37 @@ const echeanceDe = (l: Ledger, id: string, today = JOUR) => lire(l, today).propo
 function chaqueMois(l: Ledger, categoryId: string, montants: number[], extra: Partial<Operation> = {}, tirelireId?: string): void {
   montants.forEach((m, i) => depense(l, new Date(Date.UTC(2026, 8 - montants.length + i, 10)).toISOString().slice(0, 10), categoryId, euros(m), extra, tirelireId));
 }
+/** Tout le projet, sauf cette tirelire, ce besoin et la tirelire par défaut de ces catégories. */
+function sansCeQuiSEcrit(l: Ledger, tirelireId: string, besoinId: string, categories: string[]) {
+  const reste = Object.fromEntries(LEDGER_KEYS.map((k) => [k, l[k] as unknown[]]));
+  return {
+    ...reste,
+    settings: l.settings,
+    tirelires: l.tirelires.filter((t) => t.id !== tirelireId),
+    needs: l.needs.filter((b) => b.id !== besoinId),
+    categories: l.categories.map((c) => (categories.includes(c.id) ? { ...c, tirelireId: undefined } : c)),
+  };
+}
+/** La tirelire que le formulaire d'ajout de l'écran Tirelires écrit pour cette saisie, lue à `JOUR`. */
+function auFormulaire(ledger: Ledger, name: string, amount: number, genre: 'budget' | 'echeance'): unknown {
+  const ecrites: unknown[] = [];
+  const section = new TirelireSection({
+    ledger, asOf: JOUR, upsert: (table: string, x: unknown) => void (table === 'tirelires' && ecrites.push(x)), remove: () => {}, newId: () => 'formulaire', periodStart: () => '2026-09-01', mainAccountId: () => CC,
+  } as unknown as ConstructorParameters<typeof TirelireSection>[0]);
+  if (genre === 'budget') section.addEveryday({ name, amount });
+  else section.addPeriodic({ name, amount, dueDate: '2026-09-20', withFlow: false } as Parameters<typeof section.addPeriodic>[0]);
+  expect(ecrites).toHaveLength(1);
+  return ecrites[0];
+}
 async function magasin(l: Ledger): Promise<LedgerStore> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-459' });
+  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'harnais-459' });
   for (const k of LEDGER_KEYS) for (const r of l[k]) store.upsert(k, r as never);
   store.setSetting('periodStartDay', 1);
   return store;
 }
 
 describe('#459 · 4 : un budget, ce qu’il lit', () => {
-  it('[niveau 4] la moyenne des six dernières périodes, des trois dernières de trois à cinq, des deux s’il n’y en a que deux, plus 5 %, à la dizaine', () => {
+  it('[niveau 2] la moyenne des six dernières périodes, des trois dernières de trois à cinq, des deux s’il n’y en a que deux, plus 5 %, à la dizaine', () => {
     const l = projet();
     categorie(l, 'Huit');
     chaqueMois(l, 'Huit', [900, 900, 100, 200, 300, 400, 500, 600]);
@@ -105,7 +133,7 @@ describe('#459 · 4 : un budget, ce qu’il lit', () => {
     expect(calibrate([euros(10)])).toBeUndefined();
   });
 
-  it('[niveau 4] hors ponctuelles, virements, périodes partielles ; une moyenne nulle ou négative ne propose rien ; les opérations de la plus récente à la plus ancienne', () => {
+  it('[niveau 2] hors ponctuelles, virements, périodes partielles ; une moyenne nulle ou négative ne propose rien ; les opérations de la plus récente à la plus ancienne', () => {
     const l = projet('2026-06-10'); // juin est partiel
     categorie(l, 'Courses');
     chaqueMois(l, 'Courses', [9000, 100, 300]);
@@ -121,7 +149,7 @@ describe('#459 · 4 : un budget, ce qu’il lit', () => {
     expect(lire(l).tooRecent).toEqual([]);
   });
 
-  it('[niveau 4] ce qu’un flux porte n’y compte pas : rapproché, reconnu par son motif hors montant et dates, ou retenu « à confirmer » ; un flux supprimé ne porte rien', () => {
+  it('[niveau 2] ce qu’un flux porte n’y compte pas : rapproché, reconnu par son motif hors montant et dates, ou retenu « à confirmer » ; un flux supprimé ne porte rien', () => {
     const l = projet();
     categorie(l, 'Maison');
     chaqueMois(l, 'Maison', [100, 100, 100]);
@@ -141,7 +169,7 @@ describe('#459 · 4 : un budget, ce qu’il lit', () => {
 });
 
 describe('#459 · 5 : sa tirelire, ce qu’il ne propose pas', () => {
-  it('[niveau 4] les catégories d’une même tirelire par défaut font une proposition, sur leur somme ; déjà portées par un besoin récurrent, elles n’en font pas', () => {
+  it('[niveau 2] les catégories d’une même tirelire par défaut font une proposition, sur leur somme ; déjà portées par un besoin récurrent, elles n’en font pas', () => {
     const l = projet();
     tirelire(l, 'Table', 'dueDate');
     tirelire(l, 'Tenu', 'recurring');
@@ -164,7 +192,7 @@ describe('#459 · 5 : sa tirelire, ce qu’il ne propose pas', () => {
 });
 
 describe('#459 · 6 : une échéance, ce qu’elle lit', () => {
-  it('[niveau 4] les charges fixes et les échéances sans provision, d’au moins deux mois ; ni un mensuel, ni une échéance provisionnée, ni un flux clos, à plusieurs tirelires, ou un revenu', () => {
+  it('[niveau 2] les charges fixes et les échéances sans provision, d’au moins deux mois ; ni un mensuel, ni une échéance provisionnée, ni un flux clos, à plusieurs tirelires, ou un revenu', () => {
     const l = projet();
     tirelire(l, 'Vide');
     tirelire(l, 'Impots', 'dueDate');
@@ -186,7 +214,7 @@ describe('#459 · 6 : une échéance, ce qu’elle lit', () => {
     expect(echeanceDe(l, 'Rattachee')).toMatchObject({ existingNeed: { needId: 'b-Impots' }, cruise: euros(10) });
   });
 
-  it('[niveau 4] les séries annuelles non gardées ne sont pas proposées, mais comptées', () => {
+  it('[niveau 2] les séries annuelles non gardées ne sont pas proposées, mais comptées', () => {
     const l = projet('2024-10-01');
     for (const d of ['2024-11-15', '2025-11-15']) l.operations.push(op(d, 'PRLV TAXE FONCIERE', -euros(900)));
     for (const k of [5, 6, 7, 8]) l.operations.push(op(`2026-0${k}-05`, 'PRLV TELEPHONE', -euros(20)));
@@ -200,7 +228,7 @@ describe('#459 · 6 : une échéance, ce qu’elle lit', () => {
 });
 
 describe('#459 · 8, 11 : l’ordre, ce qui n’est pas classé', () => {
-  it('[niveau 4] du plus lourd au plus léger par période, puis par nom ; le même projet rend la même liste, sans rien changer', () => {
+  it('[niveau 3] du plus lourd au plus léger par période, puis par nom ; le même projet rend la même liste, sans rien changer', () => {
     const l = projet();
     for (const [c, m] of [['Zoo', 100], ['Bus', 100], ['Gros', 300]] as const) categorie(l, c), chaqueMois(l, c, [m, m]);
     flux(l, 'Taxe', { amount: -euros(2400) });
@@ -211,7 +239,7 @@ describe('#459 · 8, 11 : l’ordre, ce qui n’est pas classé', () => {
     expect(JSON.stringify(l)).toBe(avant);
   });
 
-  it('[niveau 4] les dépenses à classer des six dernières périodes complètes, hors ce qu’un flux porte ; la profondeur', () => {
+  it('[niveau 2] les dépenses à classer des six dernières périodes complètes, hors ce qu’un flux porte ; la profondeur', () => {
     const l = projet();
     flux(l, 'Loyer', { labelPattern: 'LOYER', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-05' } });
     l.operations.push(op('2026-08-05', 'PRLV LOYER', -euros(700)));
@@ -225,7 +253,7 @@ describe('#459 · 8, 11 : l’ordre, ce qui n’est pas classé', () => {
 });
 
 describe('#459 · 12, 14 : garder', () => {
-  it('[niveau 4] un budget : la tirelire, le besoin, les catégories, rien d’autre ; il ne revient pas ; le Bilan suggère le même montant ; les périodes passées sont inchangées', async () => {
+  it('[niveau 1] un budget : la tirelire, le besoin, les catégories, rien d’autre ; il ne revient pas ; le Bilan suggère le même montant ; les périodes passées sont inchangées', async () => {
     const l = projet();
     categorie(l, 'Courses');
     chaqueMois(l, 'Courses', [310, 295, 322, 301, 333, 340, 328]);
@@ -250,14 +278,20 @@ describe('#459 · 12, 14 : garder', () => {
     const periodes = lastPeriods(apres, JOUR, 12);
     expect(readBudgetComparison(apres, periodes, 12, JOUR).lines.find((x) => x.review.categoryId === 'Courses')!.suggestion).toBe(p.amount);
     expect(computePlan(apres, JOUR).lines.find((b) => b.needId === r.need.id)!.requested).toBe(p.amount);
+    // Les périodes passées : le même plan, au besoin nouveau près, qui n'y demande rien (D50).
     expect(computePlan(apres, '2026-08-15').totals).toEqual(planAvant.totals);
+    expect(computePlan(apres, '2026-08-15').lines.filter((b) => b.requested !== 0)).toEqual(planAvant.lines.filter((b) => b.requested !== 0));
+    // Rien d'autre : hors la tirelire, le besoin et la catégorie, tout le projet se relit identique.
+    expect(sansCeQuiSEcrit(apres, r.tirelire.id, r.need.id, ['Courses'])).toEqual(sansCeQuiSEcrit(avant, '', '', ['Courses']));
+    // Le même geste au formulaire d'ajout de l'écran Tirelires écrit la même tirelire.
+    expect(auFormulaire(avant, 'Courses', p.amount, 'budget')).toEqual({ ...r.tirelire, id: 'formulaire' });
     store.close();
   });
 
-  it('[niveau 4] une échéance : le flux garde sa sélection et sa catégorie, sort des charges fixes, se relie à la tirelire dans les deux sens, et son occurrence suivante va toute dans la tirelire', async () => {
+  it('[niveau 1] une échéance : le flux garde sa sélection et sa catégorie, sort des charges fixes, se relie à la tirelire dans les deux sens, et son occurrence suivante va toute dans la tirelire', async () => {
     const l = projet();
     categorie(l, 'Impôts');
-    const f = flux(l, 'Taxe', { labelPattern: 'TAXE', periodicity: { interval: 1, unit: 'year', anchorDate: '2025-09-20' }, action: { state: 'lock', allocation: [{ categoryId: 'Impôts', share: { kind: 'fixed', amount: -euros(500) } }] } });
+    const f = flux(l, 'Taxe', { labelPattern: 'TAXE', periodicity: { interval: 1, unit: 'year', anchorDate: '2025-09-20' }, action: { state: 'lock', allocation: [{ categoryId: 'Impôts', share: { kind: 'variable' } }] } });
     const passee = depense(l, '2025-09-20', 'Impôts', euros(1200), { plannedFlowId: f.id, plannedDate: '2025-09-20' });
     const store = await magasin(l);
     const avant = store.load();
@@ -269,7 +303,13 @@ describe('#459 · 12, 14 : garder', () => {
     expect(r.need).toMatchObject({ name: 'Taxe', kind: 'dueDate', amount: euros(1300), activeFrom: '2026-09-01', periodicity: f.periodicity, priority: 10 });
     expect(r.tirelire).toMatchObject({ name: 'Impôts locaux', rollover: { mode: 'unlimited' } });
     expect(r.ecriture.plannedFlows).toEqual([{ ...f, kind: 'dueDate', action: { state: 'lock', categoryId: 'Impôts', tirelireId: r.tirelire.id } }]);
+    expect(auFormulaire(avant, 'Impôts locaux', euros(1300), 'echeance')).toEqual({ ...r.tirelire, id: 'formulaire' });
     writeEcriture(store, r.ecriture);
+    const garde = store.load();
+    expect({ ...sansCeQuiSEcrit(garde, r.tirelire.id, r.need.id, []), plannedFlows: [] }).toEqual({ ...sansCeQuiSEcrit(avant, '', '', []), plannedFlows: [] });
+    // Le Plan dote le besoin de sa croisière dès la période en cours, et rien avant (D29, D50).
+    expect(computePlan(garde, JOUR).lines.find((b) => b.needId === r.need.id)!.cruise).toBe(Math.round(euros(1300) / 12));
+    expect(computePlan(garde, '2026-08-15').lines.filter((b) => b.needId === r.need.id && b.requested !== 0)).toEqual([]);
     store.upsert('operations', op('2026-09-20', 'PRLV TAXE', -euros(1200), { id: 'suivante' }));
     let apres = store.load();
     expect(echeanceDe(apres, 'Taxe')).toBeUndefined();
@@ -284,7 +324,7 @@ describe('#459 · 12, 14 : garder', () => {
     store.close();
   });
 
-  it('[niveau 4] la tirelire du flux porte déjà le besoin : aucun ne s’ajoute, son montant ne se change pas ici ; dans une autre tirelire, le besoin s’ajoute', () => {
+  it('[niveau 2] la tirelire du flux porte déjà le besoin : aucun ne s’ajoute, son montant ne se change pas ici ; dans une autre tirelire, le besoin s’ajoute', () => {
     const l = projet();
     tirelire(l, 'Impots', 'dueDate');
     tirelire(l, 'Autre');
@@ -299,8 +339,33 @@ describe('#459 · 12, 14 : garder', () => {
   });
 });
 
+describe('#459 · 14 : une règle, un calcul', () => {
+  it('[niveau 2] sur une à onze périodes, le montant proposé est la cible que le Bilan montre une fois le budget gardé, et rien avec une seule', () => {
+    for (let mois = 1; mois <= 11; mois++) {
+      const l = projet();
+      categorie(l, 'Courses');
+      chaqueMois(l, 'Courses', Array.from({ length: mois }, (_, i) => 101 + ((i * 37) % 90)));
+      const p = budgetDe(l, 'Courses');
+      if (mois === 1) {
+        expect(p).toBeUndefined();
+        l.categories[0]!.tirelireId = 'T';
+        tirelire(l, 'T', 'recurring');
+        expect(cible(l)).toBeUndefined();
+        continue;
+      }
+      const r = keepTirelireProposal(l, JOUR, p!.key, {}, () => `neuf-${++n}`);
+      if (!r.ok) throw new Error(r.message);
+      const apres: Ledger = { ...l, tirelires: [r.tirelire], needs: [r.need], categories: r.ecriture.categories! };
+      expect(cible(apres), `${mois} périodes`).toBe(p!.amount);
+    }
+    function cible(l: Ledger) {
+      return readBudgetComparison(l, lastPeriods(l, JOUR, 12), 12, JOUR).lines.find((x) => x.review.categoryId === 'Courses')?.suggestion;
+    }
+  });
+});
+
 describe('#459 · 15 : sans attente', () => {
-  it('[niveau 4] 5 000 opérations, 200 flux, 100 catégories : moins d’une seconde, les propositions de rapprochement déjà lues', () => {
+  it('[niveau 3] 5 000 opérations, 200 flux, 100 catégories : moins d’une seconde, les propositions de rapprochement déjà lues', () => {
     const l = projet('2025-10-01');
     for (let c = 0; c < 100; c++) categorie(l, `C${c}`);
     for (let k = 0; k < 200; k++) flux(l, `F${k}`, { labelPattern: `PRLV FOURNISSEUR${k}.*CONTRAT`, periodicity: { interval: k % 2 ? 1 : 12, unit: 'month', anchorDate: '2025-10-05' } });
@@ -330,8 +395,12 @@ describe('#459 · 18 : par la ligne de commande', () => {
     const l = projet();
     categorie(l, 'Courses');
     chaqueMois(l, 'Courses', [300, 310, 320]);
+    categorie(l, 'Sorties');
+    chaqueMois(l, 'Sorties', [40, 50, 60]);
     depense(l, '2026-08-02', undefined, euros(12));
     tirelire(l, 'Impots');
+    categorie(l, 'Cantine', { tirelireId: 'Impots' });
+    chaqueMois(l, 'Cantine', [30, 30, 30]);
     flux(l, 'Taxe');
     const store = await magasin(l);
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-459-'));
@@ -341,16 +410,18 @@ describe('#459 · 18 : par la ligne de commande', () => {
     store.close();
     return { dossier, chemin, ledger };
   }
-  const lignes = (l: Ledger) => Object.fromEntries((['tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations'] as const).map((k) => [k, l[k]]));
+  const lignes = (l: Ledger) => Object.fromEntries(LEDGER_KEYS.map((k) => [k, l[k]]));
 
-  it('[niveau 4] la lecture rend les valeurs du cœur, sans rien écrire ; un geste refusé sort en 1, sans rien écrire', async () => {
+  it('[niveau 1] la lecture rend les valeurs du cœur, sans rien écrire ; un geste refusé sort en 1, sans rien écrire', async () => {
     const { dossier, chemin, ledger } = await fichier();
     const octets = readFileSync(chemin);
     const r = await jouer(['tirelires-proposees', 'f.sqlite', '--date', JOUR], dossier);
     const attendu = lire(ledger);
     expect(r.code).toBe(0);
-    expect(r.json().proposals.map((p: any) => [p.key, p.kind, p.tirelire.new, p.amount, p.operations.map((o: any) => o.operationId)])).toEqual(
-      attendu.proposals.map((p) => [p.key, p.kind, !p.tirelire.existingId, p.amount, p.operations.map((o) => o.operationId)]),
+    expect(attendu.proposals.map((p) => !!p.tirelire.existingId)).toContain(true);
+    // La commande ajoute à chaque identifiant le nom qu'il désigne ; toutes les autres valeurs sont celles du cœur.
+    expect(r.json().proposals).toMatchObject(
+      JSON.parse(JSON.stringify(attendu.proposals.map((p) => ({ ...p, tirelire: p.tirelire.existingId ? { new: false, tirelireId: p.tirelire.existingId, name: p.tirelire.name } : { new: true, name: p.tirelire.name } })))),
     );
     expect(r.json()).toMatchObject({ toClassify: { count: 1, total: euros(12) }, seriesToKeep: 0, tooRecent: [], history: { completePeriods: 11 } });
     const cle = attendu.proposals[0]!.key;
@@ -362,9 +433,10 @@ describe('#459 · 18 : par la ligne de commande', () => {
     expect(readFileSync(chemin).equals(octets)).toBe(true);
   });
 
-  it('[niveau 4] le même geste, les mêmes lignes : un budget, puis une échéance dans une autre tirelire, par la fonction de l’écran et par la commande', async () => {
+  it('[niveau 1] le même geste, les mêmes lignes : un budget, puis une échéance, tels quels ou modifiés, par la fonction de l’écran et par la commande', async () => {
     const { dossier, chemin } = await fichier();
     for (const [cle, choix, args] of [
+      ['budget:categorie:Sorties', { amount: euros(55), tirelire: { name: 'Loisirs' } }, ['--montant', String(euros(55)), '--nouvelle-tirelire', 'Loisirs']],
       ['budget:categorie:Courses', {}, []],
       ['echeance:Taxe', { amount: euros(1100), tirelire: { existingId: 'Impots' } }, ['--montant', String(euros(1100)), '--tirelire', 'Impots']],
     ] as const) {
