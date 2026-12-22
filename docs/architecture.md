@@ -89,8 +89,8 @@ Dans le fichier, chaque table et chaque colonne porte le nom du domaine, la prop
    de `balances.ts` ; les dotations d'une tirelire (D29) y comptent comme des opérations prévues sur
    elle. Ce qui compte se décide par `flowOccurrencesThatCount` (`matching.ts`) : une occurrence
    rapprochée — son flux et sa date, `Operation.plannedFlowId` et `plannedDate` — ne compte plus ; une
-   occurrence à confirmer, pour laquelle une opération se propose (`occurrenceProposals`, D12), non
-   plus, et elle n'est pas « attendue, non reçue » ; sur un compte suivi, une occurrence dont la
+   occurrence à confirmer, pour laquelle les calculs retiennent une opération qui se propose
+   (`occurrenceProposals`, D12), non plus, et elle n'est pas « attendue, non reçue » ; sur un compte suivi, une occurrence dont la
    fenêtre (D12) est passée sans être rapprochée non plus ; sur un compte sans suivi, chaque occurrence
    compte à sa date. Le même calcul fait le bloc « Attendus, non reçus » (`missingFlows`), seul
    endroit où une occurrence non reçue se signale. Un virement proposé mais non enregistré n'a pas
@@ -161,7 +161,7 @@ totaux lisent `countedOperations` (`model.ts`), par `indexLedger` et `accountBal
 occurrence rapprochée sort du solde prévu et d'« Attendus, non reçus » (`flowOccurrences`).
 
 - La sélection d'un flux, la seule (D24, `proposeMatches`) : compte, motif de libellé, tolérance de
-  montant, fenêtre de ses occurrences ; automatique selon D12 amendée (libellé reconnu par le motif, exactement ou souplement ; sans motif, rien d'office), proposée sinon ; hors de la seule tolérance, le motif reconnu propose encore, sans compter parmi les candidats (D12, #512). Une occurrence
+  montant, fenêtre de ses occurrences ; automatique selon D12 amendée (libellé reconnu par le motif, exactement ou souplement ; sans motif, rien d'office), proposée sinon ; hors de la seule tolérance, le motif reconnu propose encore, sans compter parmi les candidats (D12, #512) ; une dispute dont le mieux noté n'a pas de libellé reconnu n'a aucun candidat qui se distingue (D12, #539). Une occurrence
   qu'une saisie corrige ou masque est rapprochée par cette saisie.
 - `applyMatch` : le rapprochement d'une occurrence (ou de la saisie qui la corrige), l'opération
   classée, verrouillée si l'action du flux le demande (`PlannedFlow.action`), avec la ventilation de

@@ -12,7 +12,7 @@
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
   import Manque from '../lib/Manque.svelte';
   import { supprimerOperations } from '../lib/suppression';
-  import { alive, applyMatch, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, remainingToTransfer, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, shortfallsSignaledIn, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctionRemovalIds, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
+  import { alive, applyMatch, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, shortfallsSignaledIn, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctionRemovalIds, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -52,9 +52,16 @@
   const virtualLines = $derived(plan.lines.filter((l) => l.virtual));
   const transferLines = $derived(plan.lines.filter((l) => !l.virtual));
   const netOut = $derived(principalNetOut(plan));
+  /** Les comptes au solde inconnu que le total net laisse de côté, par leur nom (#535, point 6). */
+  const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name ?? id;
+  const laissesDeCote = $derived(principalNetOutLeftAside(app.ledger, plan).map(nomDuCompte));
+  const soldeInconnu = (id: string) => (plan.unknownBalances ?? []).includes(id);
+  /** Une proposition par compte au solde inconnu qui héberge une tirelire ou reçoit un virement du plan (#535, point 3). */
+  const aSaisir = $derived(unknownBalanceProposals(app.ledger, plan));
   const missing = $derived(alertes.filter((a) => a.code === 'missingFlow'));
   // Écarts qui n'impliquent pas le compte principal : ils ne sont dans aucun virement principal ↔ compte.
   const otherGaps = $derived(gapsBetweenOtherAccounts(app.ledger, plan));
+  const principalId = $derived(app.ledger.accounts.find((a) => a.kind === 'principal' && !a.deletedAt)?.id);
   /*
    * Enregistrer un ordre permanent, c'est écrire un **fait** (D57, D60) : le montant que la banque
    * exécute vraiment. L'application ne peut ni le connaître ni le changer là-bas, d'où la saisie —
@@ -321,10 +328,14 @@
         <div class="row">
           <div class="label">
             {a.name}
-            <span class="sub">au {shortDate(f.today)} : <span class="num">{money(a.start)}</span>{a.hosted.length ? ` · non affecté prévu ${money(a.unallocated)}` : ''}</span>
+            {#if a.unknownBalance}
+              <span class="sub">Solde inconnu : ni solde saisi, ni opération importée</span>
+            {:else}
+              <span class="sub">au {shortDate(f.today)} : <span class="num">{money(a.start)}</span>{a.hosted.length ? ` · non affecté prévu ${money(a.unallocated)}` : ''}</span>
+            {/if}
             {#if a.shortfall}<span class="sub neg">Manque : <span class="num">{money(a.shortfall.amount)}</span> le {shortDate(a.shortfall.date)}</span>{/if}
           </div>
-          <div class="{moneyClass(a.end)}" style="font-size:17px">{money(a.end)}</div>
+          {#if a.unknownBalance}<div class="muted">Solde inconnu</div>{:else}<div class="{moneyClass(a.end)}" style="font-size:17px">{money(a.end)}</div>{/if}
         </div>
         {#if a.movements.length || a.hosted.length}
           <div class="actions" style="margin:0 0 6px">
@@ -338,7 +349,7 @@
               {#each a.hosted as h (h.tirelireId)}
                 <div class="row"><div class="label">{tirelireNom.get(h.tirelireId) ?? '?'}<span class="sub">part de la tirelire sur ce compte, prévue</span></div><div class="num">{money(h.amount)}</div></div>
               {/each}
-              <div class="row"><div class="label">Non affecté prévu</div><div class="num">{money(a.unallocated)}</div></div>
+              {#if !a.unknownBalance}<div class="row"><div class="label">Non affecté prévu</div><div class="num">{money(a.unallocated)}</div></div>{/if}
             </div>
           {/if}
         {/if}
@@ -375,6 +386,18 @@
     </div>
   {/if}
 
+  {#if aSaisir.length}
+    <!-- Les comptes au solde inconnu (#535, point 3) : une proposition par compte, qui ne bloque rien. -->
+    <div class="card solde-inconnu">
+      {#each aSaisir as id (id)}
+        <div class="row">
+          <div class="label">{nomDuCompte(id)} · Solde inconnu<span class="sub">Saisissez le solde de ce compte à une date, ou importez ses opérations : sans lui, rien ne se calcule sur son solde.</span></div>
+          <div class="actions" style="margin:0"><button class="btn small" onclick={() => app.saisirSoldeDuCompte(id)}>Saisir le solde</button></div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
   <h2>Virements à faire depuis le compte principal</h2>
   {#if plan.transfers.length === 0}
     <div class="empty">Aucun virement : toutes les tirelires sont sur le compte principal.</div>
@@ -384,7 +407,7 @@
       <div class="row">
         <div class="label">
           <strong>{t.accountName}</strong>
-          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{/if}</span>
+          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{/if}{#if !plan.simulated && soldeInconnu(t.accountId)} · Solde inconnu{/if}</span>
         </div>
         <div class="{moneyClass(-t.net)}" style="font-size:18px">{t.net >= 0 ? money(t.net) : `← ${money(-t.net)}`}</div>
       </div>
@@ -550,7 +573,10 @@
     </div>
   {/each}
   {#if plan.transfers.length > 1}
-    <div class="row total"><div class="label">Total net à sortir du compte principal</div><div class="num">{money(netOut)}</div></div>
+    <div class="row total">
+      <div class="label">Total net à sortir du compte principal{#if laissesDeCote.length}<span class="sub">sans ce qui se lirait sur le solde de {laissesDeCote.join(', ')}, inconnu : seule la part permanente y est comptée</span>{/if}</div>
+      <div class="num">{money(netOut)}</div>
+    </div>
   {/if}
   {#if otherGaps.length}
     <h2>Écarts entre deux comptes</h2>
@@ -617,6 +643,10 @@
   </div>
 
   {#if !plan.simulated}
-    <p class="muted small">Non affecté sur le compte principal au {shortDate(plan.today)} : <span class="num">{money(plan.totals.principalUnallocated)}</span>.</p>
+    {#if principalId && soldeInconnu(principalId)}
+      <p class="muted small">Non affecté sur le compte principal au {shortDate(plan.today)} : solde inconnu.</p>
+    {:else}
+      <p class="muted small">Non affecté sur le compte principal au {shortDate(plan.today)} : <span class="num">{money(plan.totals.principalUnallocated)}</span>.</p>
+    {/if}
   {/if}
 {/if}

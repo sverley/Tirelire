@@ -479,7 +479,8 @@ export function budgetSuggestions(_asOf?: ISODate): BudgetSuggestions {
   const main = alive(l.accounts).find((a) => a.kind === 'principal')!;
   const mainAccount: MainAccountSuggestion = {
     name: main.name,
-    balance: main.openingBalance,
+    // L'exemple porte un solde saisi pour chaque compte (#535, point 12).
+    balance: main.openingBalance ?? 0,
     cushion: l.settings.principalCushion,
   };
   const accounts: AccountSuggestion[] = alive(l.accounts)
@@ -487,7 +488,7 @@ export function budgetSuggestions(_asOf?: ISODate): BudgetSuggestions {
     .map((a) => ({
       name: a.name,
       kind: a.kind,
-      balance: a.openingBalance,
+      balance: a.openingBalance ?? 0,
       ...(a.tracksSettlement
         ? { settlement: { threshold: a.settlementThreshold ?? 0, direction: a.settlementDirection ?? ('both' as const) } }
         : {}),

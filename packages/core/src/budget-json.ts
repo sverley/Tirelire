@@ -29,7 +29,7 @@ import { messageDeRefus, verifierLiens, type LigneLue, type Probleme } from './v
 /** Le nom du format, que porte la clé `format` du JSON. */
 export const BUDGET_JSON_FORMAT = 'tirelire-budget';
 /** La version du format que cette application lit et écrit, que porte la clé `version` (D30). */
-export const BUDGET_JSON_VERSION = 6;
+export const BUDGET_JSON_VERSION = 7;
 
 /** Les tables du budget, dans l'ordre où elles se lisent, par clé de `Ledger`. */
 export const CLES_TABLES_BUDGET = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows'] as const;
@@ -391,7 +391,7 @@ export function etatDuProjet(projet: Ledger, parties: readonly PartieBudget[] = 
 }
 
 /**
- * Le budget JSON, en version 6, des parties choisies d'un projet — toutes par défaut : une valeur JSON,
+ * Le budget JSON, en version 7, des parties choisies d'un projet — toutes par défaut : une valeur JSON,
  * prête à `JSON.stringify`. Une colonne vide n'est pas écrite. Relu, il redonne les mêmes lignes.
  */
 export function ecrireBudgetJson(projet: Ledger, parties: readonly PartieBudget[] = TOUTES_PARTIES): Record<string, unknown> {
@@ -399,7 +399,7 @@ export function ecrireBudgetJson(projet: Ledger, parties: readonly PartieBudget[
 }
 
 /**
- * Le budget JSON, en version 6, d'un budget défini — ses parties, et elles seules : une valeur JSON,
+ * Le budget JSON, en version 7, d'un budget défini — ses parties, et elles seules : une valeur JSON,
  * prête à `JSON.stringify` (#379 : le brouillon de l'assistant s'enregistre ainsi). Il porte, dans
  * chaque table, les lignes vivantes et les lignes retirées qu'une ligne portée désigne (#409, point 1).
  */

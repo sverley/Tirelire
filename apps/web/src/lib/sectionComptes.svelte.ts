@@ -75,17 +75,22 @@ export class SectionComptes {
   get aide() {
     return this.#c.aide;
   }
-  /** Le type se choisit ; tant qu'on n'y a pas touché (`undefined`), il est celui de la ligne d'aide (#214). Un solde laissé vide est un solde nul. */
+  /**
+   * Le type se choisit ; tant qu'on n'y a pas touché (`undefined`), il est celui de la ligne d'aide
+   * (#214). Un solde laissé vide n'est pas saisi (#535) : le compte naît sans solde initial ni date ;
+   * un solde saisi, 0 compris, prend le début de la période, comme celui d'une ligne d'aide (le cœur).
+   */
   saisie = $state<{ name: string; kind?: Exclude<AccountKind, 'principal'> | undefined; balance: string }>({ name: '', balance: '' });
   saisieError = $state('');
   get typeSaisi(): Exclude<AccountKind, 'principal'> {
     return this.#c.typeSaisi(this.saisie.kind);
   }
-  ajouter(aujourdhui: ISODate) {
+  ajouter() {
     if (!this.saisie.name.trim()) return void (this.saisieError = 'Donnez un nom à ce compte.');
-    const balance = this.saisie.balance.trim() ? inputToCents(this.saisie.balance) : 0;
-    if (balance === undefined) return void (this.saisieError = 'Solde invalide.');
-    const r = this.#c.ajouter({ name: this.saisie.name, kind: this.saisie.kind, balance }, aujourdhui);
+    const saisi = this.saisie.balance.trim() !== '';
+    const balance = saisi ? inputToCents(this.saisie.balance) : undefined;
+    if (saisi && balance === undefined) return void (this.saisieError = 'Solde invalide.');
+    const r = this.#c.ajouter({ name: this.saisie.name, kind: this.saisie.kind, balance });
     if (!r.ok) return void (this.saisieError = r.message);
     this.saisie = { name: '', balance: '' };
     this.saisieError = '';
@@ -109,8 +114,12 @@ export class SectionComptes {
   editAccountKind(a: Account, v: string) {
     if (v !== a.kind) this.#geste(() => this.#c.editAccountKind(a, v as AccountKind));
   }
-  /** Le solde saisi est celui du début de la période (le cœur dit quelle date d'ouverture il garde). */
+  /**
+   * Le solde saisi, 0 compris, ou vidé (#535) : vider le champ retire le solde et sa date. Le cœur dit
+   * quelle date d'ouverture il garde.
+   */
   editAccountBalance(a: Account, v: string) {
+    if (!v.trim()) return this.#geste(() => this.#c.editAccountBalance(a, undefined));
     const c = inputToCents(v);
     if (c === undefined || c === a.openingBalance) return;
     this.#geste(() => this.#c.editAccountBalance(a, c));
