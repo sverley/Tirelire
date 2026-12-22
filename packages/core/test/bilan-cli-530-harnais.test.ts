@@ -221,9 +221,9 @@ describe('[niveau 1] #530 · 1. Lire le Bilan', () => {
     expect(new Set(moyennes).size).toBe(3);
   });
 
-  it('[niveau 2] un nombre de périodes que l’écran n’offre pas : mal appelée, code 2', async () => {
+  it('[niveau 2] un nombre de périodes qui n’est pas un entier d’au moins 1 : mal appelée, code 2', async () => {
     const { dossier } = poser(EXEMPLE);
-    expect((await jouer(['bilan', 'budget.sqlite', '--periodes', '4'], dossier)).code).toBe(2);
+    expect((await jouer(['bilan', 'budget.sqlite', '--periodes', '0'], dossier)).code).toBe(2);
   });
 });
 
