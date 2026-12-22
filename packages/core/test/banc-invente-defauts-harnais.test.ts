@@ -216,7 +216,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     expect(ecarts).toEqual([]);
   });
 
-  it.fails('[niveau 2] T10 · attendu en échec · #533 — chaque retour du « Livret A » vers le compte principal est proposé comme virement interne depuis le « Livret A », sans rien écrire d’office', () => {
+  it('[niveau 2] T10 — chaque retour du « Livret A » vers le compte principal est proposé comme virement interne depuis le « Livret A », sans rien écrire d’office', () => {
     const alertes = readAlerts(final, { today: FIN }).map((x) => JSON.stringify(x));
     const ecarts: string[] = [];
     for (const [a, id] of opDe) {

@@ -24,6 +24,8 @@ import { nextOccurrence, occurrencesBetween, budgetPeriodContaining, nextPeriod,
 import { divideCents } from './money.js';
 import { addDays } from './dates.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
+import { operationsAsRead } from './retours-virement.js';
+import { tracksOperations } from './matching.js';
 
 /** Position d'une tirelire : compte → composante (centimes signés). */
 export type Components = Map<Id, Cents>;
@@ -132,8 +134,9 @@ export function indexLedger(ledger: Ledger): LedgerIndex {
     else needsByTirelire.set(n.tirelireId, [n]);
   }
   for (const arr of needsByTirelire.values()) arr.sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
-  // Ce qui compte : une opération reprise ne compte plus, celle qui la reprend compte à sa place (D88).
-  const operationsById = new Map(countedOperations(ledger.operations).map((o) => [o.id, o]));
+  // Ce qui compte : une opération reprise ne compte plus, celle qui la reprend compte à sa place (D88) ;
+  // un retour proposé se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
+  const operationsById = new Map(countedOperations(operationsAsRead(ledger)).map((o) => [o.id, o]));
   const subOperationsByOperation = new Map<Id, SubOperation[]>();
   for (const sub of liveSubOperations(ledger.subOperations, new Set(operationsById.keys()))) {
     const arr = subOperationsByOperation.get(sub.operationId);
@@ -611,12 +614,30 @@ export function spentInPeriod(e: Tirelire, idx: LedgerIndex, period: Period): Ce
 /**
  * Solde bancaire reconstruit d'un compte réel (principal, accueil) : les opérations qui comptent (D88).
  * Le solde initial se lit au début du jour d'ouverture (glossaire, « Solde initial ») : une
- * opération de ce jour-là compte, comme dans les écritures d'une tirelire (`entriesUpTo`).
+ * opération de ce jour-là compte, comme dans les écritures d'une tirelire (`entriesUpTo`). Un virement
+ * interne d'un autre compte qui n'a pas d'opération de ce côté-ci compte l'opposé de son montant, à sa
+ * date, sur un compte dont le relevé n'est pas importé (D88 ; `transferEffectOn`) ; un retour proposé
+ * se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
  */
 export function accountBalance(a: Account, ledger: Ledger, asOf: ISODate): Cents {
-  return countedOperations(ledger.operations)
-    .filter((o) => o.accountId === a.id && o.date >= a.openingDate && o.date <= asOf)
-    .reduce((s, o) => s + o.amount, a.openingBalance);
+  const imported = tracksOperations(ledger, a.id);
+  let s = a.openingBalance;
+  for (const o of countedOperations(operationsAsRead(ledger))) if (o.date >= a.openingDate && o.date <= asOf) s += transferEffectOn(o, a.id, imported);
+  return s;
+}
+
+/**
+ * Ce qu'une opération fait au solde bancaire d'un compte (D88) : son montant sur son propre compte ;
+ * l'opposé de son montant sur le compte de l'autre côté d'un virement interne qui n'y a pas
+ * d'opération (`transferOperationId` absent), si le relevé de ce compte n'est pas importé
+ * (`imported`, `tracksOperations`) ; rien ailleurs. Le solde d'un compte importé ne bouge que par ses
+ * propres lignes, et reste celui de la banque : sa ligne du virement, si elle n'est pas reliée, ne
+ * compte pas deux fois (#533, hypothèse tranchée).
+ */
+export function transferEffectOn(o: Operation, accountId: Id, imported: boolean): Cents {
+  if (o.accountId === accountId) return o.amount;
+  if (!imported && o.transferAccountId === accountId && !o.transferOperationId) return -o.amount;
+  return 0;
 }
 
 /** Composantes portées par un compte, toutes tirelires confondues. */
