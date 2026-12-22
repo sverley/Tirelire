@@ -45,27 +45,35 @@ export function readAnnualTotal(total: Cents | undefined, months: number): Annua
   return { amount, perMonth: divideCents(amount, m), annualTotal: Math.round((amount * 12) / m) };
 }
 
+/** Deux versions d'une même échéance (D50) : l'une s'ouvre le lendemain de la clôture de l'autre, sous le même nom. */
+const suit = (a: Need, b: Need): boolean => a.tirelireId === b.tirelireId && b.kind === 'dueDate' && !!a.activeTo && b.activeFrom === addDays(a.activeTo, 1) && a.name === b.name;
+
 /**
  * Le flux qui paie chaque échéance d'une tirelire à une date : parmi les besoins et les flux en vigueur
  * — à défaut de flux en vigueur, tous, comme `dueDateFlowForNeed` —, du couple le plus proche au plus
  * éloigné, par la date, puis le rythme, puis le montant, chacun une seule fois. Une tirelire porte
- * plusieurs échéances (D28) : un flux n'en paie qu'une, et seulement s'il a une occurrence à quinze
- * jours au plus de l'échéance. Sans cette borne, une échéance que rien ne paie prendrait le flux resté
- * ouvert d'une charge close, et ses factures.
+ * plusieurs échéances (D28) : un flux n'en paie qu'une. Une échéance que rien ne paie n'en prend pas
+ * une autre : le flux doit avoir, dans l'année qui vient, une occurrence à quinze jours au plus d'une
+ * des siennes ; et une échéance close sans suite garde le flux resté ouvert qui lui ressemble le plus.
  */
 function payingFlows(ledger: Ledger, tirelireId: Id, date: ISODate): Map<Id, PlannedFlow> {
-  const needs = alive(ledger.needs).filter((n) => n.kind === 'dueDate' && n.tirelireId === tirelireId && !!n.periodicity && activeAt(n, date));
+  const echeances = alive(ledger.needs).filter((n) => n.kind === 'dueDate' && n.tirelireId === tirelireId && !!n.periodicity);
+  const needs = echeances.filter((n) => activeAt(n, date) || (!!n.activeTo && n.activeTo < date && !echeances.some((b) => suit(n, b))));
   const tous = alive(ledger.plannedFlows).filter((f) => f.kind === 'dueDate' && flowTirelire(f) === tirelireId);
   const enVigueur = tous.filter((f) => activeAt(f, date));
   const couples = needs.flatMap((n) => {
-    const due = nextOccurrence(n.periodicity!, date);
+    // L'année entière, pas la seule prochaine échéance : un rythme corrigé sans son flux ne doit pas changer la réponse d'un mois à l'autre.
+    const prochaine = nextOccurrence(n.periodicity!, date);
+    const unAn = addMonths(date, 12);
+    const dues = occurrencesBetween(n.periodicity!, date, prochaine > unAn ? prochaine : unAn);
     return (enVigueur.length ? enVigueur : tous).flatMap((f) => {
-      const ecarts = occurrencesBetween(f.periodicity, addDays(due, -NEAR_DAYS), addDays(due, NEAR_DAYS)).map((o) => Math.abs(diffDays(o, due)));
+      const ecarts = dues.flatMap((due) => occurrencesBetween(f.periodicity, addDays(due, -NEAR_DAYS), addDays(due, NEAR_DAYS)).map((o) => Math.abs(diffDays(o, due))));
       if (!ecarts.length) return [];
-      return [{ n, f, jours: Math.min(...ecarts), rythme: Math.abs(monthsOf(f.periodicity) - monthsOf(n.periodicity!)), montant: Math.abs(Math.abs(f.amount) - (n.amount ?? 0)) }];
+      return [{ n, f, jours: Math.min(...ecarts), rythme: Math.abs(monthsOf(f.periodicity) - monthsOf(n.periodicity!)), close: activeAt(n, date) ? 0 : 1, montant: Math.abs(Math.abs(f.amount) - (n.amount ?? 0)) }];
     });
   });
-  couples.sort((a, b) => a.jours - b.jours || a.rythme - b.rythme || a.montant - b.montant);
+  // À date et rythme égaux, l'échéance en vigueur passe avant celle qui est close.
+  couples.sort((a, b) => a.jours - b.jours || a.rythme - b.rythme || a.close - b.close || a.montant - b.montant);
   const out = new Map<Id, PlannedFlow>();
   const pris = new Set<Id>();
   for (const { n, f } of couples) {
@@ -136,7 +144,6 @@ export function reviewVariableCharges(ledger: Ledger, asOf: ISODate): VariableCh
       const [ra, rb] = [racine(a), racine(b)];
       if (ra !== rb) parent.set(ra, rb);
     };
-    const suit = (a: Need, b: Need) => !!a.activeTo && b.activeFrom === addDays(a.activeTo, 1) && a.name === b.name;
     for (const a of needs) {
       const suites = needs.filter((b) => suit(a, b));
       if (suites.length === 1 && needs.filter((x) => suit(x, suites[0]!)).length === 1) unir(a.id, suites[0]!.id);
