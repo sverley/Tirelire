@@ -27,7 +27,8 @@ import {
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
 import { flowOccurrences, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
-import { computeForecast, plannedOperation, plannedSubOperations, withPlannedOperations, type Forecast } from './forecast.js';
+import { computeForecast, withPlannedOperations, type Forecast } from './forecast.js';
+import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { actionAllocation } from './automations.js';
 import { countedLines, resolveShares } from './suboperations.js';
 

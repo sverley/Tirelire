@@ -22,7 +22,8 @@
  * (`computePlan`) : la dotation qu'une tirelire reçoit dans son solde prévu est celle que sa ligne
  * demande.
  */
-import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire, AllocationLine } from './model.js';
+import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire } from './model.js';
+import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { alive, openingTotal } from './model.js';
 import { accountBalance, accountBalanceStart, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
@@ -156,32 +157,6 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
 
   // Un retour proposé se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
   return { ledger: { ...ledger, operations: markAsRead([...operationsAsRead(ledger), ...operations]), subOperations: [...ledger.subOperations, ...subOperations] } };
-}
-
-/** Les sous-opérations d'une opération prévue : les parts de l'action de son flux (`actionAllocation`). */
-export function plannedSubOperations(op: Operation, parts: AllocationLine[]): SubOperation[] {
-  return parts.map((l, i) => ({
-    id: `${op.id}:part-${i}`,
-    operationId: op.id,
-    share: l.share,
-    ...(l.categoryId ? { categoryId: l.categoryId } : {}),
-    ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}),
-  }));
-}
-
-export function plannedOperation(flow: PlannedFlow, date: ISODate): Operation {
-  return {
-    id: plannedOperationId(flow.id, date),
-    accountId: flow.accountId,
-    origin: 'manual',
-    date,
-    label: flow.name,
-    normalizedLabel: '',
-    amount: flow.amount,
-    state: 'reconciled',
-    plannedFlowId: flow.id,
-    plannedDate: date,
-  };
 }
 
 /**
