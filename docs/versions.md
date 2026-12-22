@@ -72,9 +72,10 @@ de travail : une version prévue attend que les précédentes soient publiées (
 - **Fin** · trois conditions :
   1. le parcours de la version est vert — son harnais reste à bâtir (#644) : sur une année et un
      exemple inventé, un plan qui porte des dépenses irrégulières (une charge à montant variable tous
-     les deux mois, un prélèvement dix mois sur douze, une échéance annuelle, une dépense unique),
-     des relevés importés et classés, des soldes justes, chaque tirelire comparée à ce qui a été
-     dépensé, et aucune fausse alerte ;
+     les deux mois, un prélèvement dix mois sur douze, une échéance annuelle, une dépense unique) et
+     des revenus irréguliers (un revenu ponctuel, un revenu saisonnier), des relevés
+     importés et classés, des soldes justes, chaque tirelire comparée à ce qui a été dépensé, et
+     aucune fausse alerte ;
   2. le porteur fait ses comptes avec son plan et ses relevés, et les chiffres de ses classeurs sont
      retrouvés, ou chaque écart est expliqué ; cette confrontation se joue hors du dépôt (D17, D84) ;
   3. le porteur a fait `VM-I3-u3-rapprochement` sur chacune des deux cibles.
@@ -82,8 +83,8 @@ de travail : une version prévue attend que les précédentes soient publiées (
 
 ## v0.5 · Tenir son plan sur l'année
 
-- **Usage** · U1 et U2, prolongés : mettre son plan à jour, y prévoir les revenus irréguliers ou
-  saisonniers et de quoi absorber les aléas des charges, et savoir quoi virer.
+- **Usage** · U1 et U2, prolongés : mettre son plan à jour, y prévoir de quoi absorber les aléas
+  des charges, et savoir quoi virer.
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
 - **Fin** · à préciser quand elle se travaille.
 - **Tag** · `v0.5`.
