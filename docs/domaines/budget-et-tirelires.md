@@ -42,4 +42,5 @@ possible, sans immobiliser plus que nécessaire hors de l'épargne (description,
    réserve qui ne tiendra pas — se lit au suivi (domaine rapprochement et bilan) et devient une
    proposition d'ajustement, au-delà du seuil de D96 : un écart qui gêne, ou qui dure.
 3. Le matelas est un besoin de la tirelire qui porte les charges ; mettre en commun, c'est réunir les
-   charges dans une même tirelire (D28, D98). Il n'est pas encore dans l'application (dette : #633).
+   charges dans une même tirelire (D28, D98). Ce n'est ni le coussin du compte principal, ni la marge du
+   budget, ni de l'épargne (D98). Il n'est pas encore dans l'application (dette : #633).

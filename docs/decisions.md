@@ -466,7 +466,7 @@ passent par l'arbre des catégories, et le seul apport propre d'un groupe — ar
 entre ses membres — s'obtient en fusionnant les tirelires plutôt qu'en les coiffant.
 
 Amendé le 22 décembre 2026 (#633) : un genre de plus, le matelas, qui couvre les charges de sa
-tirelire (D98).
+tirelire (D98). L'application ne le connaît pas encore (dette : #633).
 
 ### D29 · Dotation calculée, virements neutres, report par libération
 
@@ -521,7 +521,7 @@ s'attribue d'abord aux échéances, chacune jusqu'à sa réserve attendue (D98) 
 entière, dans l'ordre des priorités ; puis au matelas, jusqu'à son plafond ; puis aux autres besoins
 dans l'ordre des priorités, les échéances jusqu'à leur cible. Le plafond du matelas compte dans la
 réserve qu'un report `none` ou `capped` ne libère pas. Une tirelire sans matelas s'attribue comme
-avant.
+avant. L'application ne connaît pas encore le matelas (dette : #633).
 
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
@@ -2020,7 +2020,9 @@ lecture :
   version à la croisière que donne son montant.
 
 Pour ces deux dernières, la réponse concerne le besoin, et l'ampleur gardée au geste est la part pour
-le matelas plein, ce qui manque au plafond pour le matelas entamé.
+le matelas plein, ce qui manque au plafond pour le matelas entamé. La réponse à l'une ou à l'autre cesse
+de valoir, comme pour la provision, quand la proposition a cessé de naître. L'application ne connaît pas
+encore le matelas (dette : #633).
 
 Chaque geste qui accepte ou refuse enregistre une **réponse** (glossaire), acceptée ou refusée, une
 par proposition et par ce qu'elle concerne — le besoin pour la provision, l'objectif et le versement,
@@ -2080,8 +2082,8 @@ de quoi absorber leurs aléas, sans immobiliser plus que nécessaire hors de l'�
 tirelire à une date donnée. Il se déclare par un montant pour l'année. Ce montant est aussi son
 **plafond** : le matelas ne retient jamais davantage, d'une année sur l'autre. Sa croisière, sa
 **part**, est ce montant réparti sur douze mois ; elle compte au budget et dans l'ordre permanent
-comme celle de tout besoin annuel, reste d'arrondi compris (D29, D60), sur une ligne distincte de
-celles des charges.
+comme celle de tout besoin annuel (D29, D60) — le reste d'arrondi compte au budget, hors de l'ordre
+permanent —, sur une ligne distincte de celles des charges.
 
 **Il couvre les charges de sa tirelire**, et le groupe n'est rien d'autre que la tirelire : une
 tirelire qui porte une seule charge a un matelas pour elle seule ; une tirelire qui en porte
