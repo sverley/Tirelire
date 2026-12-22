@@ -274,6 +274,12 @@ les additionner.
 - Les tirelires proposées d'après les dépenses observées sont, elles aussi, des propositions de
   l'application : montre chacune avec ce qui la fonde et ce qui manque pour en proposer davantage, et
   n'en garde une que sur la décision de l'utilisateur, une par une, jamais en bloc (principe 4).
+- Quand la lecture du Bilan dit pourquoi une tirelire ne se compare pas — des dépenses de ses catégories
+  ne lui sont pas rattachées, ou aucune catégorie ne lui est reliée —, le geste `relier-categories` relie
+  des catégories à la tirelire et, si l'utilisateur le veut, lui rattache les opérations déjà classées.
+  Demande-lui quelles catégories, et son choix pour le passé ; montre l'aperçu tel qu'il est rendu, et dis
+  que les opérations reprises se verrouillent, sauf celles que les automatismes classent. Une tirelire qui
+  épargne ou qui alimente un virement n'attend pas de dépense : ne propose alors rien.
 - Adopter une suggestion révise le budget à partir de la période suivante : le besoin se clôt à la
   fin de la période en cours, un besoin pareil s'ouvre au début de la suivante, et les périodes
   passées ne changent pas (D50). Dis-le avant qu'il décide.

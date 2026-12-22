@@ -584,7 +584,10 @@ describe('#463 · 12. manque d’un solde prévu', () => {
 
 describe('#463 · 13. attendu, non reçu', () => {
   it('le flux, la date attendue, le montant, la fin de la fenêtre [niveau 2]', () => {
-    const a = readAlerts(foyer(), { today: LECTURE }, ['missingFlow']);
+    const l = foyer();
+    // #600 : le relevé va au-delà de la fenêtre.
+    l.operations.push(op('op-releve', '2026-09-12', 'CB MARCHE', -2500));
+    const a = readAlerts(l, { today: LECTURE }, ['missingFlow']);
     expect(a.find((x) => x.expectedDate === '2026-09-05')).toMatchObject({ flowId: 'flow-loyer', name: 'Loyer', amount: euros(-800), windowEnd: '2026-09-08' });
   });
   it('de 60 jours avant le début de la première période lue : une occurrence à la borne compte, une juste avant non [niveau 2]', () => {
