@@ -86,7 +86,7 @@
     if (id === undefined) return;
     app.compteASaisir = undefined;
     const a = accounts.find((x) => x.id === id);
-    if (a) startEdit(a);
+    if (a) startEdit(a, 'Saisir le solde');
   });
 
   // Un compte n'a pas de besoins : son état est celui de ses propres dates d'ouverture et de
@@ -98,11 +98,12 @@
   /** Ce qui retient encore un compte clos (D56) : le cœur le lit (#544). */
   const stillUsed = (a: Account): string[] => closedAccountUsers(app.ledger, a, app.asOf).names;
 
-  function startEdit(a: Account) {
+  /** `annonce` : ce que l'action qui ouvre le panneau annonce ; deux actions ne s'annoncent pas pareil (D59). */
+  function startEdit(a: Account, annonce: 'Modifier le compte' | 'Saisir le solde' = 'Modifier le compte') {
     editing = a;
     const champs = accountPanelDefaults(a, budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay).start);
     form = { ...champs, balance: '', settlementThreshold: centsToInput(champs.settlementThreshold) };
-    titre = `Modifier le compte — ${a.name}`;
+    titre = `${annonce} — ${a.name}`;
     error = '';
   }
 
@@ -208,7 +209,7 @@
     {#if aProposer.has(a.id)}
       <div class="row solde-inconnu">
         <div class="label sub">Saisissez le solde de ce compte à une date, ou importez ses opérations.</div>
-        <div class="actions" style="margin:0"><button class="btn small" onclick={() => startEdit(a)}>Saisir le solde</button></div>
+        <div class="actions" style="margin:0"><button class="btn small" onclick={() => startEdit(a, 'Saisir le solde')}>Saisir le solde</button></div>
       </div>
     {/if}
   {/if}
