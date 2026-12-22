@@ -13,7 +13,8 @@ import { applyAutomations, applyBulkAction, previewAutomations, selects, topRank
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
-import { applyPatchToLedger, removalBlockers, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
   alive,
@@ -325,6 +326,113 @@ export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAct
     const before = ledger.operations.find((o) => o.id === next.id)!;
     return { operationId: next.id, label: before.label, before: before.state, after: next.state };
   });
+}
+
+// ── La confirmation groupée de virements proposés (#637) ─────────────────────────────────────
+
+/** Un compte proposé à l'une des cibles au moins, avec le nombre de cibles qu'il concerne. */
+export interface BulkTransferAccount {
+  accountId: Id;
+  accountName: string;
+  count: number;
+}
+
+/**
+ * Les comptes avec lesquels les cibles peuvent se confirmer : ceux que l'application propose à l'une
+ * d'elles (`transferDoubts`, D11), qu'ils soient ou non les plus probables. Celui qui en concerne le
+ * plus d'abord, puis par ordre alphabétique ; vide : aucune cible n'est concernée.
+ */
+export function bulkTransferAccounts(ledger: Ledger, targets: Id[]): BulkTransferAccount[] {
+  const cibles = new Set(targets);
+  const comptes = new Map<Id, number>();
+  for (const d of transferDoubts(ledger)) {
+    if (!cibles.has(d.operationId)) continue;
+    for (const p of d.proposals) comptes.set(p.accountId, (comptes.get(p.accountId) ?? 0) + 1);
+  }
+  const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
+  return [...comptes]
+    .map(([accountId, count]) => ({ accountId, accountName: noms.get(accountId) ?? accountId, count }))
+    .sort((a, b) => b.count - a.count || a.accountName.localeCompare(b.accountName, 'fr'));
+}
+
+/** Une opération concernée par le compte choisi, telle que l'aperçu la nomme. */
+export interface BulkTransferLine {
+  operationId: Id;
+  label: string;
+  date: ISODate;
+  /** Le compte de l'opération. */
+  accountId: Id;
+  accountName: string;
+  amount: Cents;
+  /** `depuis` pour un crédit, `vers` pour un débit : « Virement depuis X », « Virement vers X ». */
+  direction: 'depuis' | 'vers';
+  /** L'opération avec laquelle elle s'appariera ; absente sans appariement, ou décochée. */
+  pairedWith?: { operationId: Id; label: string; date: ISODate };
+  /** Les autres comptes qui lui sont proposés, le plus probable d'abord. */
+  otherAccounts: Array<{ accountId: Id; accountName: string }>;
+}
+
+export interface BulkTransferPlan {
+  accountId: Id;
+  accountName: string;
+  /** Les opérations concernées, décochées comprises, dans l'ordre de la liste. */
+  lines: BulkTransferLine[];
+  /** Les cibles que le compte ne concerne pas : elles ne changent pas. */
+  notConcerned: Id[];
+  /** Ce qu'« Appliquer » écrit : les opérations concernées et non décochées. */
+  patch: Patch;
+}
+
+/**
+ * La confirmation de plusieurs virements proposés vers un même compte (#637), sans rien écrire : ce que
+ * l'aperçu nomme et ce qu'« Appliquer » écrit, d'un même calcul. Le grand livre est celui qu'on obtient
+ * en confirmant une à une (`confirmTransferAccount`) les opérations non décochées, de la plus ancienne à
+ * la plus récente : chacune désignée virement avec le compte, verrouillée (D22), appariée à l'autre côté
+ * s'il est seul candidat (D11). `excluded` : les opérations retirées du groupe.
+ */
+export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, excluded: ReadonlySet<Id> = new Set()): BulkTransferPlan {
+  const cibles = new Set(targets);
+  const doutes = new Map(transferDoubts(ledger).filter((d) => cibles.has(d.operationId) && d.proposals.some((p) => p.accountId === accountId)).map((d) => [d.operationId, d]));
+  const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
+  const nom = (id: Id) => noms.get(id) ?? id;
+  const concernees = ledger.operations.filter((o) => doutes.has(o.id)).sort(operationListOrder);
+  // De la plus ancienne à la plus récente ; à date égale, dans l'ordre de la liste (tri stable).
+  const retenues = concernees.filter((o) => !excluded.has(o.id)).sort((a, b) => a.date.localeCompare(b.date));
+  // Confirmer ne retire aucune proposition aux opérations qui restent : la concernée l'est jusqu'au bout.
+  const reconnues = retenues.length ? recognizedDestinations(ledger) : new Map<Id, Id>();
+  const ecrites = new Map<Id, Operation>();
+  // La suite relit le grand livre à chaque désignation : sur des copies simples, l'écran n'attend pas (#637).
+  let courant: Ledger = { ...ledger, operations: ledger.operations.map((o) => ({ ...o })), subOperations: ledger.subOperations.map((s) => ({ ...s })) };
+  for (const o of retenues) {
+    const patch = designateTransfer(courant, o.id, accountId, undefined, reconnues);
+    for (const x of patch.operations) ecrites.set(x.id, x);
+    courant = applyPatchToLedger(courant, patch);
+  }
+  const parId = new Map(ledger.operations.map((o) => [o.id, o]));
+  const lines = concernees.map((o) => {
+    const autre = parId.get(ecrites.get(o.id)?.transferOperationId ?? '');
+    return {
+      operationId: o.id,
+      label: o.label,
+      date: o.date,
+      accountId: o.accountId,
+      accountName: nom(o.accountId),
+      amount: o.amount,
+      direction: o.amount > 0 ? ('depuis' as const) : ('vers' as const),
+      ...(autre ? { pairedWith: { operationId: autre.id, label: autre.label, date: autre.date } } : {}),
+      otherAccounts: doutes
+        .get(o.id)!
+        .proposals.filter((p) => p.accountId !== accountId)
+        .map((p) => ({ accountId: p.accountId, accountName: nom(p.accountId) })),
+    };
+  });
+  return {
+    accountId,
+    accountName: nom(accountId),
+    lines,
+    notConcerned: [...cibles].filter((id) => !doutes.has(id)),
+    patch: { ...emptyPatch(), operations: [...ecrites.values()] },
+  };
 }
 
 /**
