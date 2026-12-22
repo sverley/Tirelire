@@ -477,10 +477,11 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
       if (patch) expect(ventilation(patch)).toEqual(partsDe(ordre(l)));
     });
 
-    it('même hors tolérance, le libellé reconnaît le virement, sans le ventiler : son montant reste non affecté', () => {
+    it('même hors tolérance, le libellé reconnaît le virement, sans le ventiler d’office : il se propose pour l’ordre, à confirmer (#512), et son montant reste non affecté', () => {
       const l = enregistrerOrdre(exampleLedger(), euros(650));
       const op = ligneBancaire(l, euros(1000));
-      expect(importer(l, op).proposition?.flowId).not.toBe(ordre(l).id);
+      // Hors de la tolérance de l'ordre, le motif reconnu propose, jamais d'office (D12 amendée, #512) : rien ne s'applique sans l'utilisateur (I10).
+      expect(importer(l, op).proposition).toMatchObject({ flowId: ordre(l).id, auto: false });
       const avec: Ledger = { ...l, operations: [...l.operations, op] };
       const patch = matchTirelireTransfers(avec);
       expect(patch.operations.find((o) => o.id === op.id)?.transferAccountId).toBe(LIVRET);
