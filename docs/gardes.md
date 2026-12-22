@@ -199,6 +199,12 @@ de son test.
   ce que chacun doit aux autres (#291, D88).
 - **À bâtir** · (U8) le parcours complet, des dépenses d'un séjour entre amis, réparties entre les
   amis concernés, à ce que chacun doit aux autres (#291, D88).
+- **À bâtir** · (U9) le parcours complet par la seule ligne de commande, sans écran : d'une base vide
+  au budget et au plan, puis un relevé importé, classé et rapproché, chaque geste qui écrit proposé
+  puis validé, ce que le moteur rend cité sans rien recalculer (#609).
+- **À bâtir** · (U10) le parcours complet dans l'application, un LLM renseigné : il lit ce que le
+  moteur calcule, propose de classer des opérations ou de créer un flux, et rien ne s'écrit sans la
+  validation de l'utilisateur ; sans LLM renseigné, rien ne part (#609).
 
 ## I4 · Simple par défaut, souple sur demande
 
