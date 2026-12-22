@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { euros, exampleLedger, formatCents, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, app, attendre, fixerLeJour, ouvrirLApplication, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, fixerLeJour, ouvrirLApplication, rendu, t, tous } from './ecran';
 
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
 
@@ -43,7 +43,7 @@ describe('[niveau 2] #534 · le Bilan et ce qui reste à classer', () => {
     await ouvrirLApplication();
     await app.replaceWith(courses());
     await rendu();
-    await allerA('Bilan');
+    await allerAuBilan('Ce qui a été dépensé');
     await attendre(() => ligne() !== '', 'la ligne « Budget »');
     expect(phrase()).toContain(`2 opérations à classer sur ces périodes, pour ${fmt(euros(150))}`);
     expect(ligne()).not.toContain('sous le budget');

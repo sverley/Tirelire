@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { exampleLedger } from '@tirelire/core';
-import { allerA, app, attendre, ecran, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, ecran, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
 async function ouvrir(): Promise<void> {
   const l = structuredClone(exampleLedger());
@@ -49,7 +49,7 @@ describe('[niveau 2] #605 · le panneau de solde et le Bilan', () => {
 
   it('[niveau 2] point 2 : toucher une ligne du Bilan ouvre son détail, la toucher encore le ferme', async () => {
     await ouvrir();
-    await allerA('Bilan');
+    await allerAuBilan('Ce qui a été dépensé');
     const ligne = () => tous('main button.row')[0]!;
     await attendre(() => !!ligne(), 'les lignes du Bilan');
     const avant = tous('main table').length;

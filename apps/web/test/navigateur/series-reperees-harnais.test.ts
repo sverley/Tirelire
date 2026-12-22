@@ -56,6 +56,8 @@ async function pageAvec(site: Site, l: Ledger): Promise<Page> {
     await (champ as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(chemin);
     await pause(1_500);
     await allerÀ(page, 'Bilan');
+    // Depuis #473 (point 3, vi), le bloc est dans le groupe « À ajuster » du Bilan.
+    expect(await cliquer(page, 'À ajuster')).toBe(true);
     await pause(300);
     return page;
   } finally {

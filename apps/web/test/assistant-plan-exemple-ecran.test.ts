@@ -19,7 +19,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { computePlan, dueDateShortfalls, exampleLedger, periodReadingDate, periodsAround, shortfallsForPeriod, type Ledger } from '@tirelire/core';
-import { allerA, app, arriverAuxComptes, avancer, cliquer, ecran, fixerLeJour, lire, ouvrirLApplication, presser, projet, saisir, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, arriverAuxComptes, avancer, cliquer, ecran, fixerLeJour, lire, ouvrirLApplication, presser, projet, saisir, t, tous } from './ecran';
 
 const JOUR = '2026-09-06';
 fixerLeJour(JOUR);
@@ -37,14 +37,25 @@ const lireLeResume = () => ({
     .map((r): [string, string, string] => [t(r.querySelector('.label strong')), t(r.querySelector('.sub.neg')), t(r.querySelector(':scope > .num'))]),
 });
 
-/** Ce que le Plan de la période en cours dit : les montants, les annonces, les échéances en manque. */
-const lireLePlan = () => ({
-  montants: tous('main .stats .stat').map((s): [string, string] => [t(s.querySelector('.k')), t(s.querySelector('.v'))]),
-  annonces: tous('main .warnings > div').map(t),
-  manques: tous('main .card.warn .row')
+/**
+ * Ce que le Plan de la période en cours dit : les montants, les annonces, les échéances en manque. Depuis #473, les
+ * annonces qui se lisent sur un solde et les échéances en manque sont dans « À ajuster » du Bilan : les premières y
+ * portent leur période, les secondes y sont celles de la période en cours et des trois suivantes. On part du Plan,
+ * à la période en cours, et l'on y revient.
+ */
+async function lireLePlan() {
+  const montants = tous('main .stats .stat').map((s): [string, string] => [t(s.querySelector('.k')), t(s.querySelector('.v'))]);
+  const enCours = t(tous('main .actions .btn.small.primary').find((b) => /^\S+ \d{4}$/.test(t(b))) ?? null);
+  const annoncesDuPlan = tous('main .warnings > div').map(t);
+  await allerAuBilan('À ajuster');
+  const suffixe = ` · ${enCours}`;
+  const annoncesDuBilan = tous('main .warnings > div').map(t).filter((x) => x.endsWith(suffixe)).map((x) => x.slice(0, -suffixe.length));
+  const manques = tous('main .card.warn .row')
     .filter((r) => t(r.querySelector('.label')).includes('échéance du'))
-    .map((r): [string, string, string] => [t(r.querySelector('.label strong')), t(r.querySelector('.sub.neg')), t(r.querySelector(':scope > .num'))]),
-});
+    .map((r): [string, string, string] => [t(r.querySelector('.label strong')), t(r.querySelector('.sub.neg')), t(r.querySelector(':scope > .num'))]);
+  await allerA('Plan');
+  return { montants, annonces: [...annoncesDuPlan, ...annoncesDuBilan], manques };
+}
 
 /** Le coussin que montre l'écran Réglages (Plus → Réglages). */
 async function coussinDeReglages(): Promise<string> {
@@ -123,7 +134,7 @@ async function resumeEtPlan(gestes: Geste[]) {
   const resume = lireLeResume();
   expect(await cliquer('Valider mon budget')).toBe(true);
   await allerA('Plan');
-  return { resume, plan: lireLePlan(), projet: projet() };
+  return { resume, plan: await lireLePlan(), projet: projet() };
 }
 
 /** Les centimes d'un montant écrit à la française : « −1 234,50 € » dit −123450. */
@@ -140,8 +151,10 @@ function leResumeEstLePlan({ resume, plan, projet: l }: Awaited<ReturnType<typeo
     expect(dans, `le résumé ne dit pas « ${libelle} »`).toBeDefined();
     expect(dans![1], libelle).toBe(valeur);
   }
-  expect(resume.annonces).toEqual(plan.annonces);
-  expect(resume.manques).toEqual(plan.manques);
+  // Les annonces se lisent sur deux écrans depuis #473 : leur ordre se vérifie contre le cœur, plus bas.
+  expect([...resume.annonces].sort()).toEqual([...plan.annonces].sort());
+  // Le Bilan dit les échéances en manque de la période en cours et des trois suivantes (#473, point 3, i).
+  for (const m of resume.manques) expect(plan.manques).toContainEqual(m);
   const [courante] = lirePlans(l);
   const dit = (debut: string | RegExp) => resume.montants.find(([x]) => (typeof debut === 'string' ? x === debut : debut.test(x)));
   expect(centimes(dit('Revenus prévus')![1]), 'revenus').toBe(courante!.totaux.incomes);
@@ -161,7 +174,7 @@ function leResumeEstLePlan({ resume, plan, projet: l }: Awaited<ReturnType<typeo
 }
 
 describe('#418 · #324 — un projet vierge, accepté tel quel par les seuls boutons primaires, au 6 septembre 2026, sans navigateur', () => {
-  const vus: { periode?: string; propositions?: string[]; coussin?: string; coussinReglages?: string; resume?: ReturnType<typeof lireLeResume>; plan?: ReturnType<typeof lireLePlan>; projet?: Ledger } = {};
+  const vus: { periode?: string; propositions?: string[]; coussin?: string; coussinReglages?: string; resume?: ReturnType<typeof lireLeResume>; plan?: Awaited<ReturnType<typeof lireLePlan>>; projet?: Ledger } = {};
 
   // Le parcours se fait une fois, avant les tests : chacun se joue seul à son seuil (D83), le niveau 1 sans le 2.
   beforeAll(async () => {
@@ -208,7 +221,7 @@ describe('#418 · #324 — un projet vierge, accepté tel quel par les seuls bou
 
   it('[niveau 1] #324 point 3 (table #418, plan 5) — le résumé dit ce que dit le Plan de la période en cours une fois validé', async () => {
     await allerA('Plan');
-    vus.plan = lireLePlan();
+    vus.plan = await lireLePlan();
     leResumeEstLePlan({ resume: vus.resume!, plan: vus.plan, projet: vus.projet! });
   });
 });

@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, readDetectedSeries, recordFlowFromOperations, seriesKey, seriesWeight, shortDate, type Ledger, type Operation, type Patch, type PlannedFlow } from '@tirelire/core';
-import { allerA, app, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 
 const CC = 'acc-principal';
 const LIVRET = 'livret';
@@ -48,7 +48,7 @@ async function bilanSur(l: Ledger): Promise<void> {
   await ouvrirLApplication();
   await app.replaceWith(l);
   await rendu();
-  await allerA('Bilan');
+  await allerAuBilan('À ajuster');
 }
 
 const bloc = () => document.querySelector<HTMLElement>('.series-reperees');
@@ -74,20 +74,15 @@ describe('#458 · 1, 2 — le bloc, en tête du Bilan, fermé à l’arrivée', 
     const b = bloc()!;
     expect(b).not.toBeNull();
     expect(t(b.querySelector('h2'))).toBe('Séries repérées');
-    const h1 = document.querySelector('main h1')!;
-    expect(h1.nextElementSibling).toBe(b);
-    const periodes = tous<HTMLButtonElement>('main button').find((x) => t(x) === '6 périodes')!;
-    expect(b.compareDocumentPosition(periodes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Depuis #473 (point 3, vi), le bloc est dans le groupe « À ajuster » du Bilan, et nulle part ailleurs.
+    expect(tous<HTMLButtonElement>('main [data-groupes] button').find((x) => x.getAttribute('aria-pressed') === 'true')?.textContent).toMatch(/^À ajuster/);
     expect(t(b)).toContain('rien ne s’enregistre ni ne compte avant');
     expect(t(b)).toContain('3 séries proposées');
     expect(t(b)).toContain(`remonte au ${shortDate(mois(3, 5))}`);
     expect(t(b)).toContain('trop court pour repérer les séries annuelles.');
     expect(series()).toHaveLength(0);
-    // Le choix du nombre de périodes ne change pas la liste (point 1).
-    await presser(tous<HTMLButtonElement>('main button').find((x) => t(x) === '12 périodes')!);
-    expect(t(bloc())).toContain('3 séries proposées');
-    await presser(tous<HTMLButtonElement>('main button').find((x) => t(x) === '3 périodes')!);
-    expect(t(bloc())).toContain('3 séries proposées');
+    await allerAuBilan('Où j’en suis');
+    expect(bloc()).toBeNull();
   });
 
   it('[niveau 1] I4, I5 · la liste s’ouvre et se referme par le bouton du bloc, et est fermée à chaque arrivée', async () => {
@@ -98,7 +93,7 @@ describe('#458 · 1, 2 — le bloc, en tête du Bilan, fermé à l’arrivée', 
     expect(series()).toHaveLength(0);
     await ouvrirListe();
     await allerA('Opérations');
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     expect(series()).toHaveLength(0);
   });
 });
@@ -189,7 +184,7 @@ describe('#458 · 8, 9, 11 — garder, modifier', () => {
     // Le flux et ses reprises se relisent après un redémarrage (point 9).
     expect(projet().plannedFlows.map((f) => f.id)).toEqual([flux.id]);
     expect(projet().operations.filter((o) => JSON.stringify(o).includes(flux.id))).toHaveLength(4);
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     expect(t(bloc())).toContain('2 séries proposées');
     expect(t(bloc())).not.toContain('enregistré');
     // Il se lit sur l'écran Flux prévus (point 9).
@@ -220,7 +215,7 @@ describe('#458 · 10, 11 — écarter', () => {
     expect(series()).toHaveLength(2);
     expect(t(bloc())).toContain('2 séries proposées · 1 écartée.');
     await allerA('Opérations');
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     expect(t(bloc())).toContain('2 séries proposées · 1 écartée.');
     await presser(bouton(bloc()!, 'Remettre les séries écartées'));
     expect(t(bloc())).toContain('3 séries proposées.');
@@ -232,7 +227,7 @@ describe('#458 · 10, 11 — écarter', () => {
     expect(bloc()!.querySelector('.ouvrir-series')).toBeNull();
     expect(ecrit()).toBe(avant);
     await rouvrirLApplication();
-    await allerA('Bilan');
+    await allerAuBilan('À ajuster');
     expect(t(bloc())).toContain('3 séries proposées.');
   });
 });

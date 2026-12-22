@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { exampleLedger, type Ledger, type Operation, type SubOperation, euros } from '@tirelire/core';
-import { allerA, app, ouvrirLApplication, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, ouvrirLApplication, rendu, t, tous } from './ecran';
 
 /** L'exemple, où « Hygiène » s'ajoute à « Alimentation » sur la tirelire `env-alim`. */
 function ledgerPartage(): Ledger {
@@ -39,7 +39,7 @@ describe('bilan : catégories qui partagent leur tirelire (#498)', () => {
     await ouvrirLApplication();
     await app.replaceWith(ledgerPartage());
     await rendu();
-    await allerA('Bilan');
+    await allerAuBilan('Ce qui a été dépensé');
     for (const nom of ['Alimentation', 'Hygiène']) {
       const [ligne] = await ouvrirLesLignes(nom);
       expect(ligne!.ligne, nom).not.toContain('cible');

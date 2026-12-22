@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, shortDate, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, app, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const CC = 'acc-principal';
 const SALLE = 'PRLV SEPA SALLE DE SPORT';
@@ -38,7 +38,7 @@ async function bilanSur(l: Ledger): Promise<void> {
   await ouvrirLApplication();
   await app.replaceWith(l);
   await rendu();
-  await allerA('Bilan');
+  await allerAuBilan('À ajuster');
 }
 
 const bloc = () => document.querySelector<HTMLElement>('.series-reperees')!;

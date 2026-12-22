@@ -14,8 +14,8 @@
  * dernière opération. Ce que montrent les écrans se relit dans le cœur, sur le projet enregistré, à la même date.
  */
 import { describe, expect, it } from 'vitest';
-import { alive, euros, exampleLedger, formatCents, normalizeLabel, readAlerts, shortDate, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, app, attendre, cliquerExactement, ecran, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { alive, BALANCE_WARNING_CODES, euros, exampleLedger, formatCents, normalizeLabel, readAlerts, shortDate, type Ledger, type Operation } from '@tirelire/core';
+import { allerA, allerAuBilan, app, attendre, cliquerExactement, ecran, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 
 const LECTURE = '2026-09-25';
 fixerLeJour(LECTURE);
@@ -83,19 +83,9 @@ describe('#463 · 15. ce que les écrans montrent, pris de la fonction', () => {
     const codes = new Set(lues.map((a) => a.code));
     for (const c of ['negativeMargin', 'unfunded', 'reduced', 'bankOrderDrift', 'dueDateShortfall', 'missingFlow', 'transferToOrder'] as const) expect(codes.has(c), c).toBe(true);
 
-    // Ses avertissements, dans l'ordre, avec le message du plan.
-    expect(tous('main .warnings > div').map(t)).toEqual(lues.filter((a) => 'period' in a && a.code !== 'forecastShortfall' && a.code !== 'cushionCut').map((a) => serre(a.message)));
-
-    // Les échéances que son plan signale : le besoin, ce qui manquera, sa date.
-    const echeances = t(sousLeTitre(/^Échéances en manque$/)[1] ?? null);
-    for (const a of lues) if (a.code === 'dueDateShortfall' && a.signaledIn.includes('2026-09')) {
-      expect(echeances).toContain(a.name);
-      expect(echeances).toContain(`Il manquera ${fmt(a.amount)} le ${shortDate(a.dueDate)}`);
-    }
-
-    // Les attendus non reçus : le flux, la date attendue, la fin de la fenêtre, le montant.
-    const attendus = tous('.row', sousLeTitre(/^Attendus, non reçus$/)[0]).map((r) => [t(r.querySelector('.label')), t(r.querySelector('.num'))]);
-    expect(attendus).toEqual(lues.filter((a) => a.code === 'missingFlow').map((a) => [`${a.name}attendu le ${shortDate(a.expectedDate)}, fenêtre close le ${shortDate(a.windowEnd)}`, fmt(a.amount)]));
+    // Ses avertissements, dans l'ordre, avec le message du plan, sauf les trois qui se lisent sur un solde et vont au Bilan (#473, point 6).
+    const auBilan = BALANCE_WARNING_CODES as readonly string[];
+    expect(tous('main .warnings > div').map(t)).toEqual(lues.filter((a) => 'period' in a && a.code !== 'forecastShortfall' && a.code !== 'cushionCut' && !auBilan.includes(a.code)).map((a) => serre(a.message)));
 
     // Sur la carte du compte d'accueil sans ordre : les virements qui peuvent en devenir l'ordre.
     const virement = lues.find((a) => a.code === 'transferToOrder')!;
@@ -104,7 +94,25 @@ describe('#463 · 15. ce que les écrans montrent, pris de la fonction', () => {
     const lignesVirement = tous('.row', document.querySelector('main .virements-ordre')!).map((r) => [t(r.querySelector('.label')), t(r.querySelector('.num'))]);
     expect(lignesVirement).toEqual([[`${virement.operationLabel}du ${shortDate(virement.date)}`, fmt(-virement.amount)]]);
 
-    // Une période à venir : le manque de chaque solde prévu, son montant et sa date.
+    // #473 : les échéances en manque et les avertissements qui se lisent sur un solde sont dans « À ajuster » du Bilan.
+    expect(sousLeTitre(/^Échéances en manque$/)).toEqual([]);
+    await allerAuBilan('À ajuster');
+    const quatre = readAlerts(projet(), { today: app.asOf, count: 4 });
+    expect(tous('main .warnings > div').map(t)).toEqual(quatre.filter((a) => auBilan.includes(a.code)).map((a) => `${serre(a.message)} · ${'period' in a ? a.period.label : ''}`));
+
+    // Les échéances que son plan signale : le besoin, ce qui manquera, sa date.
+    const echeances = t(sousLeTitre(/^Échéances en manque$/)[1] ?? null);
+    for (const a of lues) if (a.code === 'dueDateShortfall' && a.signaledIn.includes('2026-09')) {
+      expect(echeances).toContain(a.name);
+      expect(echeances).toContain(`Il manquera ${fmt(a.amount)} le ${shortDate(a.dueDate)}`);
+    }
+
+    // Les attendus non reçus, dans « Où j’en suis » (#473, point 2) : le flux, la date attendue, la fin de la fenêtre, le montant.
+    await allerAuBilan('Où j’en suis');
+    const attendus = tous('.row', sousLeTitre(/^Attendus, non reçus$/)[0]).map((r) => [t(r.querySelector('.label')), t(r.querySelector('.num'))]);
+    expect(attendus).toEqual(lues.filter((a) => a.code === 'missingFlow').map((a) => [`${a.name}attendu le ${shortDate(a.expectedDate)}, fenêtre close le ${shortDate(a.windowEnd)}`, fmt(a.amount)]));
+
+    // Une période à venir, choisie dans « Où j’en suis » : le manque de chaque solde prévu, son montant et sa date.
     const octobre = tous<HTMLButtonElement>('main .actions button').find((b) => t(b) === 'octobre 2026');
     await presser(octobre!);
     const aVenir = readAlerts(projet(), { today: app.asOf, from: '2026-10-01' }, ['forecastShortfall']);
@@ -162,7 +170,8 @@ describe('#463 · 15. ce que les écrans montrent, pris de la fonction', () => {
 
   it('le Bilan, dans chaque période de son horizon : les besoins non couverts et ce qui n’en est pas couvert ; les échéances de l’horizon [niveau 2]', async () => {
     await ouvrirLeFichier();
-    await allerA('Bilan');
+    // #473, point 5 : « Le budget, période par période » est au bas du Plan.
+    await allerA('Plan');
     const horizon = 6;
     expect(tous<HTMLButtonElement>('main .actions button.primary').map(t)).toContain(`${horizon} périodes`);
     const lues = readAlerts(projet(), { today: app.asOf, count: horizon }, ['unfunded', 'reduced', 'dueDateShortfall']);
@@ -180,8 +189,10 @@ describe('#463 · 15. ce que les écrans montrent, pris de la fonction', () => {
       vus += attendus.length;
     }
     expect(vus, 'le fichier ne porte aucun besoin non couvert : ce test ne vérifie rien').toBeGreaterThan(0);
+    // #473, point 3 (i) : les échéances signalées dans la période en cours ou l'une des trois suivantes, dans « À ajuster ».
+    await allerAuBilan('À ajuster');
     const echeances = t(sousLeTitre(/^Échéances en manque$/)[1] ?? null);
-    const dansLHorizon = lues.filter((a) => a.code === 'dueDateShortfall' && a.inReading);
+    const dansLHorizon = readAlerts(projet(), { today: app.asOf, count: 4 }, ['dueDateShortfall']).filter((a) => a.signaledIn.length > 0);
     expect(dansLHorizon.length).toBeGreaterThan(0);
     for (const a of dansLHorizon) if (a.code === 'dueDateShortfall') {
       expect(echeances).toContain(a.name);

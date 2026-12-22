@@ -37,7 +37,7 @@ import {
   type Ledger,
   type Operation,
 } from '@tirelire/core';
-import { JOUR, allerA, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, rendu, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, rendu, t, tous } from './ecran';
 
 const COMPTE = 'Livret A';
 const LECTURE_EXEMPLE = '2026-09-06';
@@ -247,7 +247,12 @@ function etats(textes: string[]) {
 
 /** Ce que disent d'un virement le Plan de septembre et sa ligne à l'écran Flux prévus. */
 async function lecture(compte: string) {
-  const surLePlan = passages(compte);
+  // L'état des occurrences et les attendus non reçus se lisent dans « Où j’en suis » du Bilan, pour la même période (#473, point 2).
+  const periode = lireLEcran().periode;
+  const surLePlanSeul = passages(compte);
+  await allerAuBilan('Où j’en suis');
+  if (periode) await cliquer(periode);
+  const surLePlan = [...surLePlanSeul, ...passages(compte)];
   expect(await ecran('Flux prévus')).toBe(true);
   const surLesFlux = passages(`Virement ${compte}`, false);
   expect(surLesFlux.length, `aucune ligne de « Virement ${compte} » à l’écran Flux prévus`).toBeGreaterThan(0);
