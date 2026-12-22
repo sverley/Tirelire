@@ -247,7 +247,9 @@ describe('[niveau 1] #535 · point 4. le compte principal au solde inconnu, et l
 
 describe('[niveau 1] #535 · point 12. rien ne change ailleurs', () => {
   it('un projet dont chaque compte a un solde saisi n’a aucun compte au solde inconnu, et son plan garde son complément', () => {
-    const l = cas(SAISI);
+    // Un solde saisi de 0 : les virements du compte principal comptent aussi sur le Livret, dont le
+    // relevé n'est pas importé (#533), et SAISI le porterait juste à ce que Travaux y a.
+    const l = cas({ openingBalance: 0, openingDate: '2025-12-31' });
     const p = computePlan(l, LECTURE);
     expect(unknownBalanceAccounts(l)).toEqual([]);
     expect(p.unknownBalances).toBeUndefined();

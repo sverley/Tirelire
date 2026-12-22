@@ -15,6 +15,8 @@ import {
   sauvegardeARappeler,
   smoothingAnswer,
   withdrawnAnswer,
+  writeSmoothingAnswer,
+  writeWithdrawnAnswer,
   todayISO,
   uuidv7,
   type Ledger,
@@ -442,9 +444,7 @@ class AppState {
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
-    for (const o of w.patch.operations) this.store.upsert('operations', o);
-    for (const a of w.patch.subOperations) this.store.upsert('subOperations', a);
-    this.store.upsert('shortfallAnswers', w.answer);
+    writeSmoothingAnswer(this.store, w);
     this.reload();
     return undefined;
   }
@@ -457,9 +457,7 @@ class AppState {
   /** Retire le lissage décidé, ou revient sur le refus (#184) : la proposition revient. */
   withdrawAnswer(answerId: string): void {
     const w = withdrawnAnswer(this.ledger, answerId);
-    for (const id of w.subOperationIds) this.store.remove('subOperations', id);
-    if (w.operationId) this.store.remove('operations', w.operationId);
-    this.store.remove('shortfallAnswers', w.answerId);
+    writeWithdrawnAnswer(this.store, w);
     this.reload();
   }
 

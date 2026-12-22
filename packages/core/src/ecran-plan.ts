@@ -1,0 +1,367 @@
+/**
+ * Ce que l'écran Plan, le manque d'une échéance et la consigne d'un ordre calculaient eux-mêmes, et
+ * que la ligne de commande fait aussi (#545, D89, principe 13) : la base qui porte quelque chose de
+ * l'utilisateur ; les ordres enregistrés d'un compte, leurs parts dont l'écart se signale, l'état de
+ * l'ordre chez la banque ; les gestes qu'une carte offre et ce qu'ils écrivent ; l'ordre à poser et
+ * les valeurs de sa consigne ; la correction d'une opération prévue ; le total d'un lissage, ses parts
+ * modifiées et les réponses qu'une échéance offre. Les écrans n'en gardent que ce qui est afficher ou
+ * saisir : les textes, la saisie d'un montant en texte, les panneaux ouverts, la période regardée.
+ *
+ * Rien ne s'écrit ici sans qu'on le demande (I10) : chaque geste rend ce qu'il écrirait, que l'écran
+ * et la ligne de commande posent sur le magasin.
+ */
+import type { Alert, DueDateShortfallAlert, TransferToOrderAlert } from './alertes.js';
+import { parseDate } from './dates.js';
+import type { ForecastMovement } from './forecast.js';
+import { correctPlannedOperation, readLabelPattern, type Patch } from './matching.js';
+import { alive, type AllocationLine, type Cents, type Id, type ISODate, type Ledger, type Operation, type Periodicity, type PlannedFlow } from './model.js';
+import { keepStandingOrder, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
+import { withdrawnAnswer, type AnswerWrite, type DueDateShortfall, type SmoothingPart } from './shortfall.js';
+import type { LedgerStore } from './store.js';
+import { withOrderAllocation, type OrderPartInput } from './ventilation-ordre.js';
+
+// ── La base ───────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * La base porte-t-elle quelque chose de l'utilisateur ? Le compte principal naît avec toute base
+ * (D40) : lui seul n'est pas une donnée. Un autre compte, une tirelire, un flux ou une opération en
+ * sont.
+ */
+export function hasUserData(ledger: Ledger): boolean {
+  return (
+    alive(ledger.accounts).some((a) => a.kind !== 'principal') ||
+    alive(ledger.tirelires).length > 0 ||
+    alive(ledger.plannedFlows).length > 0 ||
+    alive(ledger.operations).length > 0
+  );
+}
+
+/** Le compte principal vivant, s'il y en a un. */
+function principalId(ledger: Ledger): Id | undefined {
+  return ledger.accounts.find((a) => a.kind === 'principal' && !a.deletedAt)?.id;
+}
+
+// ── La consigne d'un ordre (#13) ──────────────────────────────────────────────────────────────
+
+/**
+ * Un motif de libellé se lit-il comme un libellé, un simple texte que la banque peut porter (#435,
+ * point 8) ? Un motif qui contient un caractère qu'une expression régulière interprète — « .* »,
+ * « | », une parenthèse… — n'est le libellé d'aucun virement : il ne se donne pas à recopier, et se
+ * montre comme ce que l'import reconnaît (D11 ; #13, point 6).
+ */
+export function isPlainLabel(pattern: string): boolean {
+  return !/[.*+?^${}()|[\]\\]/.test(pattern);
+}
+
+/** Ce qui se lit sur un ordre pour le poser chez la banque (#13) ; les phrases qui le disent sont à l'interface. */
+export interface OrderInstruction {
+  /** Le libellé à recopier, caractère pour caractère ; absent si l'ordre n'en a pas, ou si son motif n'est pas un simple texte. */
+  label?: string;
+  /** Le motif que l'import reconnaît, quand il n'est pas un simple texte (`isPlainLabel`) : il ne se recopie pas. */
+  pattern?: string;
+  /** Le jour du mois de l'ancrage de l'ordre. */
+  day: number;
+  /** Sa périodicité. */
+  periodicity: Periodicity;
+  /** L'écart de jours que la reconnaissance admet autour de ce jour (D12). */
+  windowDays: number;
+}
+
+/** La consigne d'un ordre : son libellé, tel que sa sélection le lit (#26), son jour, sa périodicité et sa fenêtre, lus sur lui. */
+export function orderInstruction(f: PlannedFlow): OrderInstruction {
+  const { d } = parseDate(f.periodicity.anchorDate);
+  const lu = readLabelPattern(f.labelPattern);
+  const motif = lu === undefined ? {} : isPlainLabel(lu) ? { label: lu } : { pattern: lu };
+  return { ...motif, day: d, periodicity: f.periodicity, windowDays: Math.max(0, f.dateWindowDays) };
+}
+
+/**
+ * L'ordre que le plan propose vers le compte de `transfer`, tel que l'écran Plan l'enregistrera
+ * (`standingTransferFlow`) : son montant, sa ventilation, son libellé et son ancrage. `existing` est
+ * l'ordre enregistré du compte qui en a exactement un : il en garde le libellé et l'ancrage.
+ * `undefined` sans proposition, ou quand le plan n'enregistrerait rien. Rien ne s'écrit (I10).
+ */
+export function orderToPlace(plan: Plan, transfer: PlanTransfer, principal: Id, existing?: PlannedFlow): PlannedFlow | undefined {
+  if (!transfer.proposal) return undefined;
+  return standingTransferFlow(plan, transfer, principal, 'ordre-a-poser', transfer.proposal.amount, existing);
+}
+
+// ── La carte d'un compte ──────────────────────────────────────────────────────────────────────
+
+/** L'ordre enregistré d'un compte qui en a exactement un. */
+export function soleOrder(ledger: Ledger, t: PlanTransfer): PlannedFlow | undefined {
+  const id = t.bankOrder?.flowId;
+  return id ? ledger.plannedFlows.find((f) => f.id === id) : undefined;
+}
+
+/** Les ordres enregistrés vers le compte, dans l'ordre du plan. */
+export function recordedOrders(ledger: Ledger, t: PlanTransfer): PlannedFlow[] {
+  return (t.bankOrder?.flowIds ?? []).map((id) => ledger.plannedFlows.find((f) => f.id === id)).filter((f): f is PlannedFlow => !!f);
+}
+
+/** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire (#394, point 6). */
+export function signaledPartRequests(t: PlanTransfer): Map<Id, Cents> {
+  return new Map((t.bankOrder?.parts ?? []).filter((p) => p.signaled).map((p) => [p.tirelireId, p.requested]));
+}
+
+/** L'écart de l'ordre — montant ou part fixe — se signale-t-il ? */
+function ecartSignale(t: PlanTransfer): boolean {
+  return !!t.bankOrder && (t.bankOrder.signaled || t.bankOrder.parts.some((p) => p.signaled));
+}
+
+/** L'écart du montant ou d'une part fixe se signale, et le budget demande encore un ordre (#394, point 5). */
+export function driftProposed(t: PlanTransfer): boolean {
+  return !!t.proposal && t.permanent > 0 && !!t.bankOrder?.flowId && !t.bankOrder.kept && ecartSignale(t);
+}
+
+/** Un ordre au compte seul, dont l'écart se signale et n'est pas gardé : il peut se garder tel quel (#205, point 1). */
+export function keepableOrder(t: PlanTransfer): boolean {
+  return !!t.bankOrder?.flowId && !t.bankOrder.kept && ecartSignale(t);
+}
+
+/** La carte montre l'ordre que le plan propose : sans ordre enregistré, ou quand son écart se propose (#394, points 2 et 5). */
+export function proposalShown(t: PlanTransfer): boolean {
+  return !!t.proposal && t.permanent > 0 && (!t.bankOrder || driftProposed(t));
+}
+
+/** La carte dit, pour un ordre, son libellé, son jour et la suite (#13, points 5 à 7). */
+export function hasOrderInstruction(ledger: Ledger, t: PlanTransfer): boolean {
+  return (t.permanent > 0 || t.exceptional > 0 || !!t.bankOrder) && (recordedOrders(ledger, t).length > 0 || proposalShown(t));
+}
+
+/** Ce que la ligne « Ordre permanent chez la banque » dit de l'ordre ; les mots sont à l'interface. */
+export type BankOrderStatus =
+  | { kind: 'kept'; notRequested: boolean }
+  | { kind: 'notRequested' }
+  | { kind: 'atBudget' }
+  | { kind: 'withinRounding' }
+  /** L'écart se signale : le montant auquel passer l'ordre chez la banque, au pas d'arrondi au-dessus de ce que le budget demande. */
+  | { kind: 'toChange'; amount: Cents };
+
+/** L'état de l'ordre chez la banque, comparé à ce que le budget demande (D60, #205). `undefined` sans ordre. */
+export function bankOrderStatus(t: PlanTransfer, step: Cents): BankOrderStatus | undefined {
+  const b = t.bankOrder;
+  if (!b) return undefined;
+  if (b.kept) return { kind: 'kept', notRequested: t.permanent === 0 };
+  if (t.permanent === 0) return { kind: 'notRequested' };
+  if (b.drift === 0) return { kind: 'atBudget' };
+  if (!b.signaled) return { kind: 'withinRounding' };
+  return { kind: 'toChange', amount: roundOrderUp(t.permanent, step) };
+}
+
+/** Les gestes qu'une carte du Plan offre, par leurs boutons. */
+export const PLAN_CARD_GESTURES = {
+  record: 'Enregistrer mon ordre permanent',
+  modifyBeforeRecord: 'Modifier avant d’enregistrer',
+  confirm: 'Confirmer mon nouvel ordre',
+  keep: 'Garder mon ordre tel quel',
+  resume: 'Reprendre la proposition',
+  correct: 'Corriger mon ordre',
+  remove: 'Supprimer l’ordre enregistré',
+} as const;
+export type PlanCardGesture = keyof typeof PLAN_CARD_GESTURES;
+
+/**
+ * Les gestes que la carte du compte de `t` offre (#545, « Tranché ») : ce que l'écran montre comme
+ * boutons, et ce que la ligne de commande fait ; ailleurs, elle refuse. Un compte qui a plusieurs
+ * ordres ne se voit proposer aucun enregistrement (#393, point 10).
+ */
+export function planCardGestures(ledger: Ledger, t: PlanTransfer): PlanCardGesture[] {
+  if (!(t.permanent > 0 || t.exceptional > 0 || t.bankOrder)) return [];
+  const out: PlanCardGesture[] = [];
+  const enregistrable = !!principalId(ledger) && !!t.proposal && t.permanent > 0;
+  if (enregistrable && !t.bankOrder) out.push('record', 'modifyBeforeRecord');
+  else if (enregistrable && driftProposed(t)) out.push('confirm');
+  if (keepableOrder(t)) out.push('keep');
+  else if (t.bankOrder?.kept) out.push('resume');
+  if (t.permanent > 0 && t.bankOrder?.flowId) out.push('correct');
+  else if (t.permanent === 0 && t.bankOrder?.flowId) out.push('remove');
+  return out;
+}
+
+/**
+ * L'ordre que la carte propose, tel qu'il s'enregistrera (#13, point 5), et si son libellé est déjà
+ * dit par l'ordre enregistré dont il est l'évolution (domaine plan et flux, hypothèse 3).
+ */
+export function proposedOrder(ledger: Ledger, plan: Plan, t: PlanTransfer): { flow: PlannedFlow; labelAlreadyShown: boolean } | undefined {
+  const principal = principalId(ledger);
+  const seul = soleOrder(ledger, t);
+  const flow = principal ? orderToPlace(plan, t, principal, seul) : undefined;
+  return flow ? { flow, labelAlreadyShown: !!seul && seul.labelPattern === flow.labelPattern } : undefined;
+}
+
+/**
+ * « Enregistrer mon ordre permanent », « Confirmer mon nouvel ordre » (D57, D60) : l'ordre au montant
+ * que le plan propose, avec la ventilation proposée ; l'ordre seul du compte garde son libellé et son
+ * ancrage. `undefined` quand le plan n'enregistrerait rien.
+ */
+export function recordProposedOrder(ledger: Ledger, plan: Plan, t: PlanTransfer, id: Id): PlannedFlow | undefined {
+  const principal = principalId(ledger);
+  if (!principal || !t.proposal) return undefined;
+  return standingTransferFlow(plan, t, principal, id, t.proposal.amount, soleOrder(ledger, t));
+}
+
+/**
+ * Ce que le panneau de l'ordre montre à son ouverture : sur la proposition, son montant — à défaut, ce
+ * que le budget demande arrondi au pas au-dessus — et sa ventilation ; sur l'ordre enregistré, les
+ * siens.
+ */
+export function orderPanelStart(ledger: Ledger, t: PlanTransfer, onProposal: boolean): { amount: Cents; allocation: AllocationLine[] | undefined } {
+  const existant = onProposal ? undefined : soleOrder(ledger, t);
+  if (existant) return { amount: Math.abs(existant.amount), allocation: existant.action?.allocation };
+  return { amount: t.proposal?.amount ?? roundOrderUp(t.permanent, ledger.settings.orderRounding), allocation: t.proposal?.allocation };
+}
+
+/**
+ * « Modifier avant d'enregistrer », « Corriger mon ordre » (D60, #394) : l'ordre avec exactement le
+ * montant et les parts du panneau — l'ordre seul du compte, qui garde son libellé et son ancrage, ou
+ * l'ordre nouveau que le plan enregistrerait. Le choix de le garder tel quel prend fin.
+ */
+export function recordOrderPanel(ledger: Ledger, plan: Plan, t: PlanTransfer, id: Id, amount: Cents, allocation: AllocationLine[]): PlannedFlow | undefined {
+  const principal = principalId(ledger);
+  if (!principal) return undefined;
+  const base = soleOrder(ledger, t) ?? standingTransferFlow(plan, t, principal, id, amount);
+  return base ? withOrderAllocation(base, amount, allocation) : undefined;
+}
+
+/** Des parts d'une ventilation, en positif, telles que le panneau les saisit. */
+export function orderPartsOf(allocation: AllocationLine[] | undefined): OrderPartInput[] {
+  return (allocation ?? []).map((l) => ({
+    kind: l.share.kind,
+    ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}),
+    ...(l.categoryId ? { categoryId: l.categoryId } : {}),
+    ...(l.share.kind === 'fixed' ? { amount: Math.abs(l.share.amount) } : l.share.kind === 'percent' ? { pct: l.share.pct } : {}),
+  }));
+}
+
+/** « Garder mon ordre tel quel » (#205, points 1 et 2, I10) : rien de son montant ni de sa ventilation ne change. */
+export function keepOrder(ledger: Ledger, t: PlanTransfer): PlannedFlow | undefined {
+  const f = soleOrder(ledger, t);
+  return f && keepStandingOrder(t, f);
+}
+
+/** « Reprendre la proposition » (#205, point 5) : le choix retiré, rien d'autre. */
+export function resumeOrder(ledger: Ledger, t: PlanTransfer): PlannedFlow | undefined {
+  const f = soleOrder(ledger, t);
+  return f?.kept ? resumeStandingOrderProposal(f) : undefined;
+}
+
+/**
+ * Les virements importés qui peuvent devenir l'ordre d'un compte (#435, points 1 et 9 ; #463,
+ * point 9) : par compte d'accueil, du plus ancien au plus récent, comme le cœur les rend.
+ */
+export function transfersToOrderByAccount(alerts: readonly Alert[]): Map<Id, TransferToOrderAlert[]> {
+  const parCompte = new Map<Id, TransferToOrderAlert[]>();
+  for (const a of alerts) if (a.code === 'transferToOrder') parCompte.set(a.accountId, [...(parCompte.get(a.accountId) ?? []), a]);
+  return parCompte;
+}
+
+// ── Le solde prévu et ses corrections (D52, D88) ──────────────────────────────────────────────
+
+/**
+ * Une opération du solde prévu : se corrige-t-elle et se masque-t-elle — une opération prévue par un
+ * flux —, et, pour une saisie qui corrige ou masque une opération prévue, cette saisie.
+ */
+export function movementCorrection(ledger: Ledger, m: ForecastMovement): { correctable: boolean; correction?: Operation } {
+  if (m.origin === 'flux' && m.flowId) return { correctable: true };
+  const op = m.origin === 'saisie' && m.operationId ? alive(ledger.operations).find((o) => o.id === m.operationId) : undefined;
+  return op?.plannedFlowId && op.plannedDate ? { correctable: false, correction: op } : { correctable: false };
+}
+
+/** Ce que le panneau « Corriger » montre à son ouverture : le montant du flux, en positif, et la date de l'opération prévue. */
+export function plannedCorrectionStart(ledger: Ledger, flowId: Id, date: ISODate): { flowId: Id; date: ISODate; amount: Cents; day: ISODate } | undefined {
+  const flux = ledger.plannedFlows.find((f) => f.id === flowId);
+  return flux ? { flowId: flux.id, date, amount: Math.abs(flux.amount), day: date } : undefined;
+}
+
+/**
+ * « Corriger » une opération prévue (D88) : un montant, en positif — zéro la masque —, et une date ;
+ * la saisie prend le signe du flux. Les vérifications du panneau et les refus du cœur rendent leur
+ * message ; `amount` absent : un montant qui ne se lit pas.
+ */
+export function plannedCorrection(ledger: Ledger, flowId: Id, date: ISODate, amount: Cents | undefined, day: string): { ok: true; patch: Patch } | { ok: false; message: string } {
+  if (amount === undefined || amount < 0) return { ok: false, message: 'Montant invalide (en positif ; zéro la masque).' };
+  if (!day) return { ok: false, message: 'La date est obligatoire.' };
+  const flux = ledger.plannedFlows.find((f) => f.id === flowId);
+  const signe = flux && flux.amount < 0 ? -1 : 1;
+  const patch = correctPlannedOperation(ledger, flowId, date, signe * amount, day);
+  if (patch.refus?.length) return { ok: false, message: patch.refus.map((r) => r.message).join(' ') };
+  return { ok: true, patch };
+}
+
+/** « Masquer » une opération prévue (D88) : une saisie de montant nul ; le refus du cœur, s'il y en a un, rend son message. */
+export function hidePlannedOperation(ledger: Ledger, flowId: Id, date: ISODate): { patch: Patch; message?: string } {
+  const patch = correctPlannedOperation(ledger, flowId, date, 0, date);
+  return patch.refus?.length ? { patch, message: patch.refus.map((r) => r.message).join(' ') } : { patch };
+}
+
+/**
+ * Ce que « Retirer la correction » retire : la saisie, et l'autre côté d'un virement corrigé ;
+ * l'opération prévue compte de nouveau. La suppression elle-même est celle de toute opération
+ * (`removeOperations`), qui ne retire pas une saisie reprise tant que la reprise tient (#306, point 9).
+ */
+export function correctionRemovalIds(ledger: Ledger, op: Operation): Id[] {
+  const jumelle = op.transferOperationId ? alive(ledger.operations).find((o) => o.id === op.transferOperationId) : undefined;
+  return [op.id, ...(jumelle && jumelle.origin === 'manual' && jumelle.transferOperationId === op.id ? [jumelle.id] : [])];
+}
+
+// ── Le manque d'une échéance (principe 1.4, D88, #184) ────────────────────────────────────────
+
+/** Les échéances que le plan de la période `periodKey` signale (#184, point 2). */
+export function shortfallsSignaledIn(alerts: readonly Alert[], periodKey: string): DueDateShortfallAlert[] {
+  return alerts.filter((a): a is DueDateShortfallAlert => a.code === 'dueDateShortfall' && a.signaledIn.includes(periodKey));
+}
+
+/** Le total des parts d'un lissage. */
+export function smoothingTotal(parts: readonly SmoothingPart[]): Cents {
+  return parts.reduce((s, p) => s + p.amount, 0);
+}
+
+/**
+ * Les parts d'un lissage modifié, telles que le panneau les vérifie : chacune un montant positif et
+ * une date. `amount` absent : un montant qui ne se lit pas. Le cœur vérifie le reste à l'écriture
+ * (`smoothingAnswer`).
+ */
+export function readSmoothingParts(parts: ReadonlyArray<{ date: string; amount: Cents | undefined }>): { ok: true; parts: SmoothingPart[] } | { ok: false; message: string } {
+  const lues: SmoothingPart[] = [];
+  for (const p of parts) {
+    if (p.amount === undefined || p.amount <= 0) return { ok: false, message: 'Chaque part est un montant positif.' };
+    if (!p.date) return { ok: false, message: 'Chaque part porte une date.' };
+    lues.push({ date: p.date, amount: p.amount });
+  }
+  return { ok: true, parts: lues };
+}
+
+/** Les réponses au manque d'une échéance, par leurs boutons. */
+export const SHORTFALL_GESTURES = {
+  smooth: 'Lisser',
+  modify: 'Modifier',
+  refuse: 'Refuser',
+  withdrawSmoothing: 'Retirer le lissage',
+  withdrawRefusal: 'Revenir sur le refus',
+} as const;
+export type ShortfallGesture = keyof typeof SHORTFALL_GESTURES;
+
+/**
+ * Ce que le manque d'une échéance offre : une échéance qui a sa réponse se retire, une qui n'en a pas
+ * se lisse, se modifie ou se refuse tant que le plan propose un lissage.
+ */
+export function shortfallGestures(s: DueDateShortfall): ShortfallGesture[] {
+  if (s.answer?.kind === 'smoothing') return ['withdrawSmoothing'];
+  if (s.answer?.kind === 'refusal') return ['withdrawRefusal'];
+  return s.proposal ? ['smooth', 'modify', 'refuse'] : [];
+}
+
+/** Écrit un lissage accepté (#184) : la saisie divisée en parts datées, puis la réponse qui la désigne. */
+export function writeSmoothingAnswer(store: LedgerStore, w: AnswerWrite): void {
+  for (const o of w.patch.operations) store.upsert('operations', o);
+  for (const a of w.patch.subOperations) store.upsert('subOperations', a);
+  store.upsert('shortfallAnswers', w.answer);
+}
+
+/** Retire une réponse (#184) : les parts du lissage, sa saisie, puis la réponse ; la proposition revient. */
+export function writeWithdrawnAnswer(store: LedgerStore, w: ReturnType<typeof withdrawnAnswer>): void {
+  for (const id of w.subOperationIds) store.remove('subOperations', id);
+  if (w.operationId) store.remove('operations', w.operationId);
+  store.remove('shortfallAnswers', w.answerId);
+}

@@ -160,6 +160,32 @@ libellé, exactement ou souplement, en est la destination. Un virement n'est rep
 par un ordre du compte qui en est la destination connue (D12) : le flux qui reprend un virement et le
 compte qui en est la destination ne divergent pas.
 
+Amendé le 20 décembre 2026 (#533) : un nom ou un numéro de compte cité dans un libellé ne fait pas une
+destination connue, mais **propose** un virement. Une opération importée, non traitée (D22), qui ne
+rapproche rien, n'est ni désignée ni reconnue comme virement et n'a pas d'autre côté, se propose comme
+virement interne avec un autre compte de l'application — depuis lui pour un crédit, vers lui pour un
+débit —, jamais d'office, quand son libellé le désigne : par son numéro mémorisé, comparé comme le dit
+D18 à un mot du libellé ; ou par sa contrepartie, lue comme pour les séries (D95), quand la contrepartie
+d'une opération importée déjà reconnue comme virement avec ce compte — par le libellé d'un ordre, par un
+appariement ou par une désignation —, prise pour motif, la reconnaît exactement ou souplement (le score
+ci-dessus) ; une opération seulement proposée ne fait connaître aucune contrepartie. Tous les comptes
+désignés se proposent ; le plus probable est le compte seul désigné par son numéro, sinon le compte seul
+désigné par sa contrepartie, et, entre plusieurs comptes désignés par leur seule contrepartie, la règle
+des ordres ci-dessus : toutes exactes, la plus longue si elle est seule ; une souple, ou une égalité,
+aucun ; plusieurs comptes désignés par leur numéro, aucun (`transferDoubts`). Seul un geste de
+l'utilisateur lève le doute : confirmer une proposition désigne l'opération comme virement avec ce
+compte, et la verrouille ; la classer autrement, à la main ou par un automatisme qu'il a validé, la
+sort des opérations non traitées. En attendant, les calculs lisent l'opération comme désignée virement
+avec le compte le plus probable (`withRetainedTransfers`), sans rien écrire (I10, D89) ; quand ce compte a
+déjà l'autre côté importé, les deux côtés se lisent appariés et rien ne s'ajoute sur lui. C'est la règle
+du porteur du 20 décembre 2026 (#539) : « le doute sur un rapprochement ne doit être levé que par une
+action de l'utilisateur. En attendant un choix pour la levée de doute, le moteur garde l'opération la plus
+probable dans ses calculs. L'interface (web, llm, cli) [fait] remonter les doutes avec les options
+possibles. » Les retours suivants de même contrepartie se proposent de même, chacun à confirmer.
+
+Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
+catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
+
 ### D12 · Pointage prudent
 
 ~~Un flux prévu est pointé automatiquement seulement si le montant est exact (ou dans la tolérance

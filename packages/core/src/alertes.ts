@@ -27,6 +27,7 @@ import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
 import { missingFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow } from './matching.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
+import { transferDoubts } from './retours-virement.js';
 import {
   cushionProposal,
   dateProposals,
@@ -127,6 +128,31 @@ export interface TransferPairProposalAlert extends Said {
   creditId: Id;
   debit: AlertOperation;
   credit: AlertOperation;
+}
+
+/** Un compte du foyer proposé pour une opération (#533, point 9) : son identifiant, son nom, ce qui le désigne. */
+export interface TransferAccountOption {
+  accountId: Id;
+  accountName: string;
+  /** `depuis` pour un crédit, `vers` pour un débit. */
+  direction: 'depuis' | 'vers';
+  /** Ce qui désigne le compte, puis si les calculs le retiennent (point 4). */
+  reasons: string[];
+  /** Les calculs le retiennent en attendant votre choix (point 6). */
+  retained: boolean;
+}
+
+/**
+ * Une opération importée dont le libellé désigne un ou plusieurs comptes du foyer, proposée comme
+ * virement interne avec chacun (#533, points 1 à 4, 9 ; `transferDoubts`) : le doute, ses options, la
+ * plus probable d'abord, et le compte que les calculs retiennent en attendant le choix, s'il y en a un.
+ */
+export interface TransferAccountProposalAlert extends Said {
+  code: 'transferAccountProposal';
+  operationId: Id;
+  operation: AlertOperation;
+  options: TransferAccountOption[];
+  retainedAccountId?: Id;
 }
 
 /** Une opération qui peut devenir l'ordre permanent d'un compte d'accueil (point 9, #434, #435). */
@@ -278,6 +304,7 @@ export type Alert =
   | UntreatedOperationsAlert
   | MatchProposalAlert
   | TransferPairProposalAlert
+  | TransferAccountProposalAlert
   | TransferToOrderAlert
   | DueDateShortfallAlert
   | ProvisionAtTargetAlert
@@ -301,6 +328,7 @@ export const ALERT_CODES = [
   'untreatedOperations',
   'matchProposal',
   'transferPairProposal',
+  'transferAccountProposal',
   'transferToOrder',
   'dueDateShortfall',
   'provisionAtTarget',
@@ -352,6 +380,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('untreatedOperations')) out.push(...untreatedOperations(ledger));
   if (voulu('matchProposal')) out.push(...matchProposals(ledger, today));
   if (voulu('transferPairProposal')) out.push(...transferPairProposals(ledger));
+  if (voulu('transferAccountProposal')) out.push(...transferAccountProposals(ledger));
   if (voulu('transferToOrder')) out.push(...transfersToOrderAlerts(ledger, today));
   if (voulu('dueDateShortfall')) out.push(...dueDateShortfallAlerts(ledger, today, periods));
   // Les réponses aux propositions d'ajustement, lues une fois pour toutes les propositions (#547).
@@ -499,7 +528,7 @@ export function operationListOrder(a: Pick<Operation, 'date' | 'amount'>, b: Pic
 }
 
 /** Les genres d'alerte qui font la liste « Non traitées » d'Opérations (#435, point 2 ; #488, point 3 ; #464). */
-export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'transferToOrder'] as const;
+export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'transferAccountProposal', 'transferToOrder'] as const;
 
 /** Une opération de la liste « Non traitées », avec ce qui l'y met (#464, point 14). */
 export interface OperationToProcess {
@@ -510,6 +539,8 @@ export interface OperationToProcess {
   matchProposals: MatchProposalAlert[];
   /** Les paires de virement interne dont elle est un côté. */
   transferPairs: TransferPairProposalAlert[];
+  /** Les comptes du foyer que son libellé désigne, proposés comme l'autre côté de son virement (#533, point 9). */
+  transferAccounts?: TransferAccountProposalAlert;
   /** Le virement qu'elle peut devenir en ordre permanent, avec son compte d'accueil. */
   transferToOrder?: TransferToOrderAlert;
 }
@@ -526,7 +557,9 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
   const reprises = new Map<Id, MatchProposalAlert[]>();
   const paires = new Map<Id, TransferPairProposalAlert[]>();
   const ordres = new Map<Id, TransferToOrderAlert>();
+  const comptes = new Map<Id, TransferAccountProposalAlert>();
   for (const a of alerts) {
+    if (a.code === 'transferAccountProposal') comptes.set(a.operationId, a);
     if (a.code === 'matchProposal') reprises.set(a.operationId, [...(reprises.get(a.operationId) ?? []), a]);
     else if (a.code === 'transferPairProposal') for (const id of [a.debitId, a.creditId]) paires.set(id, [...(paires.get(id) ?? []), a]);
     else if (a.code === 'transferToOrder') ordres.set(a.operationId, a);
@@ -539,6 +572,7 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
       untreated: o.state === 'untreated',
       matchProposals: reprises.get(o.id) ?? [],
       transferPairs: paires.get(o.id) ?? [],
+      ...(comptes.has(o.id) ? { transferAccounts: comptes.get(o.id)! } : {}),
       ...(ordres.has(o.id) ? { transferToOrder: ordres.get(o.id)! } : {}),
     }));
 }
@@ -592,6 +626,37 @@ function transferPairProposals(ledger: Ledger): TransferPairProposalAlert[] {
       message: `Le débit « ${d.label} » du ${shortDate(d.date)} sur « ${comptes.get(d.accountId) ?? d.accountId} » et le crédit « ${c.label} » du ${shortDate(c.date)} sur « ${comptes.get(c.accountId) ?? c.accountId} », de ${formatCents(c.amount)}, peuvent être les deux côtés d’un même virement interne : à confirmer.`,
     };
   });
+}
+
+/**
+ * Les opérations proposées comme virement avec un compte du foyer (#533, point 9), quelles que soient
+ * leurs dates, comme les opérations non traitées, dans l'ordre de la liste d'Opérations.
+ */
+function transferAccountProposals(ledger: Ledger): TransferAccountProposalAlert[] {
+  const doutes = transferDoubts(ledger);
+  if (!doutes.length) return [];
+  const ops = new Map(ledger.operations.map((o) => [o.id, o]));
+  const comptes = new Map(ledger.accounts.map((a) => [a.id, a.name]));
+  const rang = new Map(ledger.operations.map((o, i) => [o.id, i]));
+  return [...doutes]
+    .sort((a, b) => operationListOrder(ops.get(a.operationId)!, ops.get(b.operationId)!) || rang.get(a.operationId)! - rang.get(b.operationId)!)
+    .map((d) => {
+      const o = ops.get(d.operationId)!;
+      const options = d.proposals.map((p) => ({ accountId: p.accountId, accountName: comptes.get(p.accountId) ?? p.accountId, direction: p.direction, reasons: p.reasons, retained: p.retained }));
+      const sens = o.amount > 0 ? 'depuis' : 'vers';
+      const liste = options.map((x) => `« ${x.accountName} »`).join(' ou ');
+      const retenu = options.find((x) => x.retained);
+      return {
+        code: 'transferAccountProposal' as const,
+        operationId: o.id,
+        operation: { id: o.id, label: o.label, accountId: o.accountId, date: o.date, amount: o.amount },
+        options,
+        ...(d.retainedAccountId ? { retainedAccountId: d.retainedAccountId } : {}),
+        message:
+          `L’opération « ${o.label} » du ${shortDate(o.date)}, de ${formatCents(o.amount)}, peut être un virement ${sens} ${liste} : à confirmer. ` +
+          (retenu ? `En attendant, les calculs la comptent comme un virement ${sens} « ${retenu.accountName} ».` : 'En attendant, aucun compte ne se distingue : les calculs la comptent sur son seul compte.'),
+      };
+    });
 }
 
 function transfersToOrderAlerts(ledger: Ledger, today: ISODate): TransferToOrderAlert[] {
