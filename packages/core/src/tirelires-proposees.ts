@@ -11,6 +11,7 @@ import {
   activeAt,
   alive,
   countedOperations,
+  flowTirelire,
   flowTirelireIds,
   monthsOf,
   needName,
@@ -28,7 +29,8 @@ import {
   type Tirelire,
 } from './model.js';
 import { indexLedger, needCruise, type LedgerIndex } from './balances.js';
-import { budgetPeriodContaining, nextOccurrence, type Period } from './periods.js';
+import { addDays, diffDays } from './dates.js';
+import { budgetPeriodContaining, nextOccurrence, occurrencesBetween, type Period } from './periods.js';
 import { occurrenceProposals } from './matching.js';
 import { calibrate, completePeriods, historyStart, lastPeriods, reviewedLines, unclassifiedOperations, type ToClassify } from './review.js';
 import { flowMatchers, readDetectedSeries, recognizedByFlow, seriesKey, type SeriesReading } from './series-reperees.js';
@@ -41,6 +43,8 @@ import type { CountedLine } from './suboperations.js';
 const HORIZON = 12;
 /** Ce qui reste à classer se lit sur les six dernières périodes terminées et complètes (point 11). */
 const PERIODES_A_CLASSER = 6;
+/** Écart, en jours, entre la prochaine échéance d'un besoin et une occurrence du flux dont il est le besoin (point 6). */
+const ECART_DU_BESOIN = 15;
 
 /** Une opération qui fonde une proposition, ou une dépense à classer. */
 export interface ProposalOperation {
@@ -86,7 +90,7 @@ export interface DueDateProposal extends ProposalBase {
   periodicity: Periodicity;
   /** La première date de son rythme à partir de la date de lecture. */
   nextDueDate: ISODate;
-  /** Le besoin à échéance que la tirelire du flux porte déjà : aucun ne s'ajoute, le flux devient son échéance. */
+  /** Le besoin de ce flux, que sa tirelire porte déjà (même rythme, même date à quinze jours près) : aucun ne s'ajoute, le flux devient son échéance. */
   existingNeed?: { needId: Id; name: string };
 }
 
@@ -225,6 +229,34 @@ function besoinDuFlux(f: PlannedFlow, id: Id, tirelireId: Id, amount: Cents, act
   return { id, tirelireId, kind: 'dueDate', name: f.name, amount, periodicity: { ...f.periodicity }, priority: DEFAULT_PRIORITY.dueDate, activeFrom };
 }
 
+/**
+ * Le besoin propre à chaque flux (point 6), par l'identifiant du flux : un besoin à échéance en vigueur de
+ * sa tirelire, de même rythme, dont la prochaine échéance tombe à quinze jours au plus d'une de ses
+ * occurrences. Un besoin n'est celui que d'un flux, et un flux n'en a qu'un : les flux de `rangs` sont
+ * servis rang par rang, chaque fois la date la plus proche, puis le montant, puis les identifiants.
+ */
+function besoinsPropres(besoins: Need[], rangs: PlannedFlow[][], today: ISODate): Map<Id, Need> {
+  const propres = new Map<Id, Need>();
+  const pris = new Set<Id>();
+  for (const flux of rangs) {
+    const paires = flux.flatMap((f) =>
+      besoins.flatMap((n) => {
+        if (n.tirelireId !== flowTirelire(f) || !n.periodicity || monthsOf(n.periodicity) !== monthsOf(f.periodicity)) return [];
+        const due = nextOccurrence(n.periodicity, today);
+        const ecarts = occurrencesBetween(f.periodicity, addDays(due, -ECART_DU_BESOIN), addDays(due, ECART_DU_BESOIN)).map((o) => Math.abs(diffDays(o, due)));
+        return ecarts.length ? [{ f, n, jours: Math.min(...ecarts), montant: Math.abs(-f.amount - (n.amount ?? 0)) }] : [];
+      }),
+    );
+    paires.sort((a, b) => a.jours - b.jours || a.montant - b.montant || (a.f.id + a.n.id < b.f.id + b.n.id ? -1 : 1));
+    for (const { f, n } of paires) {
+      if (propres.has(f.id) || pris.has(n.id)) continue;
+      propres.set(f.id, n);
+      pris.add(n.id);
+    }
+  }
+  return propres;
+}
+
 /** Les échéances proposées (point 6) : les charges fixes et les échéances que rien ne provisionne, à un rythme d'au moins deux mois. */
 function echeances(ledger: Ledger, today: ISODate, realises: Map<Id, Id>): DueDateProposal[] {
   const tirelires = new Map(alive(ledger.tirelires).map((t) => [t.id, t]));
@@ -233,22 +265,37 @@ function echeances(ledger: Ledger, today: ISODate, realises: Map<Id, Id>): DueDa
     const flowId = realises.get(o.id);
     if (flowId) reprises.set(flowId, [...(reprises.get(flowId) ?? []), operationLue(o)]);
   }
-  const out: DueDateProposal[] = [];
-  for (const f of alive(ledger.plannedFlows)) {
-    if ((f.kind !== 'fixedCharge' && f.kind !== 'dueDate') || f.amount >= 0 || !activeAt(f, today)) continue;
+  const enVigueur = alive(ledger.plannedFlows).filter((f) => f.amount < 0 && activeAt(f, today));
+  const dejaEcheances = enVigueur.filter((f) => f.kind === 'dueDate');
+  const lisibles = enVigueur.filter((f) => {
     const { unit } = f.periodicity;
-    if ((unit !== 'month' && unit !== 'year') || monthsOf(f.periodicity) < 2) continue;
-    const ids = flowTirelireIds(f);
-    if (ids.length > 1 || dueDateProvision(ledger, f, today)?.status === 'provided') continue;
-    const tirelire = ids[0] ? tirelires.get(ids[0]) : undefined;
-    const porte = tirelire && alive(ledger.needs).find((n) => n.tirelireId === tirelire.id && n.kind === 'dueDate' && activeAt(n, today));
+    return (f.kind === 'fixedCharge' || f.kind === 'dueDate') && (unit === 'month' || unit === 'year') && monthsOf(f.periodicity) >= 2 && flowTirelireIds(f).length <= 1;
+  });
+  const besoins = alive(ledger.needs).filter((n) => n.kind === 'dueDate' && activeAt(n, today));
+  const propres = besoinsPropres(besoins, [dejaEcheances, lisibles.filter((f) => f.kind === 'fixedCharge')], today);
+  const pris = new Set([...propres.values()].map((n) => n.id));
+  const croisiere = (f: PlannedFlow) => needCruise(besoinDuFlux(f, '', '', -f.amount, today));
+  // Une échéance que l'écran Flux dit provisionnée ne l'est que par le besoin d'un autre flux : ceux de sa
+  // tirelire sont tous à d'autres, et ne suffisent pas à ses échéances réunies.
+  const masquee = (f: PlannedFlow) => {
+    const id = flowTirelire(f);
+    const portes = besoins.filter((n) => n.tirelireId === id);
+    if (propres.has(f.id) || !portes.length || portes.some((n) => !pris.has(n.id))) return false;
+    return portes.reduce((s, n) => s + needCruise(n), 0) < dejaEcheances.filter((x) => flowTirelire(x) === id).reduce((s, x) => s + croisiere(x), 0);
+  };
+  const out: DueDateProposal[] = [];
+  for (const f of lisibles) {
+    if (dueDateProvision(ledger, f, today)?.status === 'provided' && !masquee(f)) continue;
+    const nommee = flowTirelire(f);
+    const tirelire = nommee ? tirelires.get(nommee) : undefined;
+    const porte = tirelire && propres.get(f.id);
     const amount = -f.amount;
     out.push({
       key: `echeance:${f.id}`,
       kind: 'dueDate',
       tirelire: tirelire ? { existingId: tirelire.id, name: tirelire.name } : { name: f.name },
       amount,
-      cruise: needCruise(porte ?? besoinDuFlux(f, '', '', amount, today)),
+      cruise: porte ? needCruise(porte) : croisiere(f),
       flowId: f.id,
       flowName: f.name,
       accountId: f.accountId,
@@ -309,7 +356,7 @@ export interface KeptProposal {
   ok: true;
   proposal: TirelireProposal;
   tirelire: Tirelire;
-  /** Le besoin enregistré, ou celui que la tirelire portait déjà. */
+  /** Le besoin enregistré, ou celui du flux, que la tirelire portait déjà. */
   need: Need;
   /** La tirelire et le besoin sont nouveaux. */
   newTirelire: boolean;
@@ -372,7 +419,7 @@ export function keepTirelireProposal(ledger: Ledger, today: ISODate, key: string
 
   const flux = alive(ledger.plannedFlows).find((f) => f.id === p.flowId)!;
   const porte = p.existingNeed && tirelire.id === p.tirelire.existingId ? alive(ledger.needs).find((n) => n.id === p.existingNeed!.needId) : undefined;
-  if (porte && amount !== p.amount) return non(`La tirelire « ${tirelire.name} » porte déjà l’échéance « ${needName(porte, tirelire)} » : aucun besoin ne s’ajoute, et son montant se modifie sur l’écran Tirelires.`);
+  if (porte && amount !== p.amount) return non(`La tirelire « ${tirelire.name} » porte déjà le besoin de ce flux, « ${needName(porte, tirelire)} » : aucun besoin ne s’ajoute, et son montant se modifie sur l’écran Tirelires.`);
   const need = porte ?? besoinDuFlux(flux, newId(), tirelire.id, amount, debut);
   if (!porte) ecriture.needs = [need];
   ecriture.plannedFlows = [{ ...flux, kind: 'dueDate', action: actionSurLaTirelire(flux.action, tirelire.id) }];

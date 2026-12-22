@@ -74,7 +74,7 @@
     onouvrir?.();
   }
 
-  /** La tirelire du flux porte déjà le besoin, et le panneau la garde : aucun besoin ne s'ajoute, donc aucun montant ne s'enregistre. */
+  /** La tirelire du flux porte déjà le besoin de ce flux, et le panneau la garde : aucun besoin ne s'ajoute, donc aucun montant ne s'enregistre. */
   const besoinDejaLa = (p: TirelireProposal) => p.kind === 'dueDate' && !!p.existingNeed && panneau?.tirelireId === p.tirelire.existingId;
 
   function garder(p: TirelireProposal, choix: ProposalChoice) {
@@ -191,9 +191,9 @@
               {:else}
                 <span class="sub">{periodicityLabel(p.periodicity)} · sur « {compteDe(p.accountId)} » · prochaine le {shortDate(p.nextDueDate)}</span>
                 {#if p.existingNeed}
-                  <span class="sub">La tirelire porte déjà l’échéance « {p.existingNeed.name} » et reçoit {money(p.cruise)} par période : aucun besoin ne s’ajoute. Le flux « {p.flowName} » deviendra l’échéance de cette tirelire.</span>
+                  <span class="sub">La tirelire porte déjà l’échéance « {p.existingNeed.name} », au rythme et à la date de ce flux, et reçoit pour elle {money(p.cruise)} par période : aucun besoin ne s’ajoute. Le flux « {p.flowName} » deviendra l’échéance de cette tirelire.</span>
                 {:else}
-                  <span class="sub">La tirelire recevra {money(p.cruise)} par période. Le flux « {p.flowName} » deviendra l’échéance de cette tirelire.</span>
+                  <span class="sub">La tirelire recevra {money(p.cruise)} par période pour cette échéance. Le flux « {p.flowName} » deviendra l’échéance de cette tirelire.</span>
                 {/if}
                 {#if !p.tirelire.existingId}
                   <span class="sub">Elle part de zéro : ce qui ne sera pas réuni avant la prochaine échéance s’annoncera au Plan comme un manque.</span>
@@ -225,7 +225,7 @@
                 </label>
                 {#if panneau.tirelireId === NOUVELLE}<label class="f">Nom de la nouvelle tirelire <input class="nom" bind:value={panneau.nom} /></label>{/if}
               </div>
-              {#if besoinDejaLa(p)}<p class="small muted" style="margin:0">Cette tirelire porte déjà le besoin : son montant se modifie sur l’écran Tirelires.</p>{/if}
+              {#if besoinDejaLa(p)}<p class="small muted" style="margin:0">Cette tirelire porte déjà le besoin de ce flux : son montant se modifie sur l’écran Tirelires.</p>{/if}
               {#if refus?.cle === p.key}<div class="err" role="alert">{refus.message}</div>{/if}
               <div class="actions" style="margin:6px 0 0">
                 <button class="btn primary" type="submit">Enregistrer</button>

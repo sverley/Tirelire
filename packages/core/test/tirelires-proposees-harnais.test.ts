@@ -211,7 +211,9 @@ describe('#459 · 6 : une échéance, ce qu’elle lit', () => {
     expect(echeanceDe(l, 'Taxe')).toMatchObject({ tirelire: { name: 'Taxe' }, amount: euros(1200), cruise: euros(100), nextDueDate: '2026-11-15', operations: [] });
     expect(echeanceDe(l, 'Eau')).toMatchObject({ cruise: euros(45), nextDueDate: '2026-09-30' });
     expect(echeanceDe(l, 'SansBesoin')).toMatchObject({ tirelire: { existingId: 'Vide' } });
-    expect(echeanceDe(l, 'Rattachee')).toMatchObject({ existingNeed: { needId: 'b-Impots' }, cruise: euros(10) });
+    // Le besoin d'« Impots » tombe le 1er janvier, pas le 15 novembre : ce n'est pas celui de ce flux.
+    expect(echeanceDe(l, 'Rattachee')).toMatchObject({ tirelire: { existingId: 'Impots' }, cruise: euros(100) });
+    expect(echeanceDe(l, 'Rattachee')).not.toHaveProperty('existingNeed');
   });
 
   it('[niveau 2] les séries annuelles non gardées ne sont pas proposées, mais comptées', () => {
@@ -329,6 +331,7 @@ describe('#459 · 12, 14 : garder', () => {
     tirelire(l, 'Impots', 'dueDate');
     tirelire(l, 'Autre');
     const f = flux(l, 'Taxe', { action: { tirelireId: 'Impots' } });
+    l.needs[0]!.periodicity = { ...f.periodicity };
     const cle = echeanceDe(l, 'Taxe')!.key;
     const garder = (c: Parameters<typeof keepTirelireProposal>[3]) => keepTirelireProposal(l, JOUR, cle, c, () => 'neuf');
     expect(garder({})).toMatchObject({ ok: true, newNeed: false, need: { id: 'b-Impots' }, ecriture: { plannedFlows: [{ ...f, kind: 'dueDate' }] } });
