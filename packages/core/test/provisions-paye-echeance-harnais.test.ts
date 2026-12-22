@@ -20,7 +20,7 @@ function deuxEcheances(): Ledger {
   l.shortfallAnswers = [];
   const e = l.tirelires.find((x) => x.id === 'env-tf')!;
   e.openingDate = '2026-01-01';
-  e.openingBalance = euros(2000);
+  e.openingBalances = [{ accountId: 'acc-livret', amount: euros(2000) }];
   const per = (anchorDate: string) => ({ interval: 12, unit: 'month' as const, anchorDate });
   l.needs.push(
     { id: 'need-a', tirelireId: e.id, kind: 'dueDate', name: 'Taxe A', amount: euros(1200), periodicity: per('2026-10-15'), priority: 1 },

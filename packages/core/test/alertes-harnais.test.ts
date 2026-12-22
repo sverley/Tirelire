@@ -62,7 +62,7 @@ function foyer(): Ledger {
     { id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(3000), openingDate: '2025-01-01' },
     { id: 'acc-livret', name: 'Livret A', kind: 'epargne', openingBalance: 0, openingDate: '2025-01-01' },
   );
-  l.tirelires.push({ id: 'tir-vac', name: 'Vacances', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' });
+  l.tirelires.push({ id: 'tir-vac', name: 'Vacances', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' });
   l.needs.push({ id: 'need-vac', tirelireId: 'tir-vac', kind: 'recurring', amount: euros(150), periodicity: mensuel('2026-01-01'), priority: 20 });
   l.plannedFlows.push(
     { id: 'flow-salaire', name: 'Salaire', kind: 'income', amount: euros(2000), accountId: 'acc-principal', periodicity: mensuel('2026-01-28'), dateWindowDays: 3, labelPattern: 'SALAIRE' },
@@ -187,7 +187,7 @@ function fichiersDeTousLesGenres(): Array<{ nom: string; l: Ledger; today: strin
   const marie = exampleLedger();
   Object.assign(marie.accounts.find((a) => a.id === 'acc-marie')!, { settlementDirection: 'toThird', settlementThreshold: 0 });
   const saison = exampleLedger();
-  saison.tirelires.push({ id: 'env-saison', name: 'Saison', placement: [], openingBalance: euros(50), openingDate: '2026-08-28' });
+  saison.tirelires.push({ id: 'env-saison', name: 'Saison', placement: [], openingBalances: [{ accountId: 'acc-principal', amount: euros(50) }], openingDate: '2026-08-28' });
   saison.needs.push({ id: 'need-saison', tirelireId: 'env-saison', kind: 'payout', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 5 });
   const livretRetire = exampleLedger();
   livretRetire.accounts.find((a) => a.id === 'acc-livret')!.deletedAt = '2026-09-01T00:00:00.000Z';
@@ -346,9 +346,9 @@ describe('#463 · 6. tirelire sans compte de placement', () => {
     const l = foyer();
     l.accounts.push({ id: 'acc-clos', name: 'Ancien livret', kind: 'epargne', openingBalance: 0, openingDate: '2025-01-01', deletedAt: '2026-06-01T00:00:00.000Z' });
     l.tirelires.push(
-      { id: 'tir-orpheline', name: 'Orpheline', placement: [{ accountId: 'acc-clos', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' },
-      { id: 'tir-libre', name: 'Libre', placement: [], openingBalance: 0, openingDate: '2026-01-01' },
-      { id: 'tir-retiree', name: 'Retirée', placement: [{ accountId: 'acc-clos', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01', deletedAt: '2026-06-01T00:00:00.000Z' },
+      { id: 'tir-orpheline', name: 'Orpheline', placement: [{ accountId: 'acc-clos', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' },
+      { id: 'tir-libre', name: 'Libre', placement: [], openingBalances: [], openingDate: '2026-01-01' },
+      { id: 'tir-retiree', name: 'Retirée', placement: [{ accountId: 'acc-clos', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01', deletedAt: '2026-06-01T00:00:00.000Z' },
     );
     expect(readAlerts(l, { today: LECTURE }, ['orphanTirelire']).map((a) => [a.tirelireId, a.tirelireName, a.accountId])).toEqual([['tir-orpheline', 'Orpheline', 'acc-clos']]);
     // Sans placement ni compte principal : aucun compte visé.
@@ -513,7 +513,7 @@ describe('#463 · 11. avertissements du plan, selon leur code', () => {
 
   it('payoutShort : le besoin et sa tirelire, ce que la réserve retient au début de la période et la part déclarée [niveau 2]', () => {
     const l = exampleLedger();
-    l.tirelires.push({ id: 'env-saison', name: 'Saison', placement: [], openingBalance: euros(50), openingDate: '2026-08-28' });
+    l.tirelires.push({ id: 'env-saison', name: 'Saison', placement: [], openingBalances: [{ accountId: 'acc-principal', amount: euros(50) }], openingDate: '2026-08-28' });
     l.needs.push({ id: 'need-saison', tirelireId: 'env-saison', kind: 'payout', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 5 });
     const [a] = readAlerts(l, septembre, ['payoutShort']);
     expect(a && [a.needId, a.needName, a.tirelireId, a.tirelireName, a.held, a.cruise]).toEqual(['need-saison', 'Saison', 'env-saison', 'Saison', euros(50), euros(100)]);

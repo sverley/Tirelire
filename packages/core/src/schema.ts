@@ -34,6 +34,7 @@ import {
   PART,
   PLACEMENT,
   problemeDeForme,
+  SOLDE_INITIAL,
   REPORT,
   RYTHME,
   SELECTION,
@@ -150,7 +151,7 @@ export const TABLES: Record<string, TableDef> = {
   },
   tirelires: {
     name: 'tirelires',
-    columns: [ID, req('name'), json('placement', PLACEMENT, true), req('openingBalance', 'integer'), date('openingDate', true), json('rollover', REPORT), DELETED_AT],
+    columns: [ID, req('name'), json('placement', PLACEMENT, true), json('openingBalances', SOLDE_INITIAL, true), date('openingDate', true), json('rollover', REPORT), DELETED_AT],
   },
   needs: {
     name: 'needs',
@@ -435,9 +436,11 @@ export const FILE_FORMAT = 'tirelire';
  * l'opération prévue reprise par son flux et sa date, ajoute la reprise d'une saisie, et donne au flux
  * sa seule sélection, sans automatisme engendré à part (#306) ; la version 7 porte l'action d'un flux
  * dans la forme « action » des automatismes, et ne distingue plus un flux déclaré d'un flux dérivé
- * (#393) ; la version 8 porte sur le flux le choix de garder un ordre tel quel (#205). Aucune version antérieure n'est plus lue.
+ * (#393) ; la version 8 porte sur le flux le choix de garder un ordre tel quel (#205) ; la version 9 porte
+ * le solde initial d'une tirelire par compte, une liste comme son placement (#483). Aucune version
+ * antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 8;
+export const FORMAT_VERSION = 9;
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.

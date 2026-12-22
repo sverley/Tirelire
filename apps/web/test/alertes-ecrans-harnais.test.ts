@@ -46,7 +46,7 @@ function fichier(): Ledger {
     importee('op-vir-carte', '2026-09-03', 'VIR CARTE ENFANTS', euros(-200), { transferAccountId: 'acc-enfants', state: 'locked' }),
   );
   l.accounts.push({ id: 'acc-ancien', name: 'Ancien livret', kind: 'epargne', openingBalance: 0, openingDate: '2025-01-01', deletedAt: '2026-06-01T00:00:00.000Z' });
-  l.tirelires.push({ id: 'env-orpheline', name: 'Projet jardin', placement: [{ accountId: 'acc-ancien', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' });
+  l.tirelires.push({ id: 'env-orpheline', name: 'Projet jardin', placement: [{ accountId: 'acc-ancien', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' });
   return l;
 }
 

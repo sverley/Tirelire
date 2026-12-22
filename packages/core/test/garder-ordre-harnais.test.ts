@@ -36,8 +36,8 @@ function budget(vac = 200, pas = euros(10)): Ledger {
     { id: LIVRET, name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-27' },
   );
   l.tirelires.push(
-    { id: 'taxe', name: 'Taxe', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' },
-    { id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' },
+    { id: 'taxe', name: 'Taxe', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' },
+    { id: 'vac', name: 'Vacances', placement: [{ accountId: LIVRET, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' },
   );
   l.needs.push(
     { id: 'n-taxe', tirelireId: 'taxe', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2027-08-15' }, priority: 10 },

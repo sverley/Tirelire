@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeAt, alive, budgetSuggestions, exampleLedger, euros } from '../src/index.js';
+import { activeAt, alive, budgetSuggestions, exampleLedger, euros, openingTotal } from '../src/index.js';
 
 /**
  * Les propositions de l'assistant (D43) n'ont pas de contenu propre : elles sont une lecture du jeu
@@ -50,7 +50,7 @@ describe("[niveau 2] propositions de l'assistant (D43)", () => {
     };
     const tirelire = (nom: string, reliquat: unknown, deCote: number, placement: unknown) => JSON.stringify([nom, reliquat ?? null, deCote, placement]);
     expect(s.tirelires.map((t) => tirelire(t.name, t.rollover, t.openingBalance, t.placement.map((p) => [p.accountName ?? null, p.share]))).sort()).toEqual(
-      alive(l.tirelires).map((t) => tirelire(t.name, t.rollover, t.openingBalance, t.placement.map((p) => [nomDe(p.accountId) ?? null, p.share]))).sort(),
+      alive(l.tirelires).map((t) => tirelire(t.name, t.rollover, openingTotal(t), t.placement.map((p) => [nomDe(p.accountId) ?? null, p.share]))).sort(),
     );
 
     const besoin = (tirelireNom: string, n: { kind: string; name?: string; amount?: number; monthlyAmount?: number; periodicity?: unknown; priority: number; activeFrom?: string; activeTo?: string }) =>
