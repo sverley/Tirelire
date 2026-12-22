@@ -1220,6 +1220,53 @@ export function correctPlannedOperation(ledger: Ledger, flowId: Id, occurrenceDa
   return patch;
 }
 
+/**
+ * La saisie qui corrige ou masque une opération prévue (D88), lue sur l'un ou l'autre de ses côtés :
+ * l'opération elle-même, ou, pour l'autre côté d'un virement corrigé (`correctPlannedOperation`), la
+ * saisie appariée avec lui qui porte l'occurrence ; `undefined` pour toute autre opération.
+ */
+export function plannedCorrectionOf(ledger: Ledger, op: Operation): Operation | undefined {
+  if (op.origin !== 'manual') return undefined;
+  if (op.plannedFlowId && op.plannedDate) return op;
+  const jumelle = otherManualSide(ledger, op);
+  return jumelle?.plannedFlowId && jumelle.plannedDate ? jumelle : undefined;
+}
+
+/** L'autre côté saisi d'un virement, apparié dans les deux sens. */
+function otherManualSide(ledger: Ledger, op: Operation): Operation | undefined {
+  return op.transferOperationId ? alive(ledger.operations).find((o) => o.id === op.transferOperationId && o.origin === 'manual' && o.transferOperationId === op.id) : undefined;
+}
+
+/**
+ * Ce que « Retirer la correction » retire, d'un côté comme de l'autre : la saisie, et l'autre côté d'un
+ * virement corrigé — nés d'un seul geste, ils se retirent ensemble (#549, point 8) ; l'opération prévue
+ * compte de nouveau. Pour toute autre opération, elle seule : une autre paire garde sa règle, l'autre
+ * côté est libéré (#488, point 5).
+ */
+export function correctionRemovalIds(ledger: Ledger, op: Operation): Id[] {
+  const jumelle = plannedCorrectionOf(ledger, op) ? otherManualSide(ledger, op) : undefined;
+  return [op.id, ...(jumelle ? [jumelle.id] : [])];
+}
+
+/** Ce que supprime « Supprimer » ces opérations : elles, et l'autre côté de celles qui corrigent un virement prévu (`correctionRemovalIds`). */
+export function removalScope(ledger: Ledger, operationIds: Id[]): Id[] {
+  const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  return [...new Set([...operationIds, ...operationIds.flatMap((id) => (ops.has(id) ? correctionRemovalIds(ledger, ops.get(id)!) : []))])];
+}
+
+/** Ce que l'utilisateur a répondu à une occurrence attendue : une opération bancaire la reprend, une saisie la corrige, ou une saisie de zéro la masque (D88). */
+export interface OccurrenceAnswer {
+  gesture: 'resumed' | 'entered' | 'hidden';
+  operation: Operation;
+}
+
+/** La réponse que porte l'occurrence du flux à cette date (#549, point 7), ou rien. */
+export function occurrenceAnswer(ledger: Ledger, flowId: Id, date: ISODate): OccurrenceAnswer | undefined {
+  const operation = occurrenceTakers(ledger).get(occurrenceKey(flowId, date))?.[0];
+  if (!operation) return undefined;
+  return { gesture: operation.origin !== 'manual' ? 'resumed' : operation.amount === 0 ? 'hidden' : 'entered', operation };
+}
+
 // ---------------------------------------------------------------------------
 // Flux attendus non reçus
 // ---------------------------------------------------------------------------
@@ -1231,6 +1278,8 @@ export interface MissingFlow {
   amount: Cents;
   /** Fin de la fenêtre de rapprochement. */
   windowEnd: ISODate;
+  /** Les opérations qui se proposent encore pour elle sans être retenues (#539, point 5), dans leur ordre ; absent sans proposition. */
+  proposals?: OccurrenceProposal[];
 }
 
 /** Ce qu'est devenue une occurrence attendue d'un flux, au pointage de D12. */
@@ -1340,10 +1389,13 @@ export interface FlowOccurrence {
   /**
    * `pointee` : une opération la reprend (D88) ; `aConfirmer` : sans reprise, les calculs retiennent pour
    * elle une opération qui se propose, que sa fenêtre coure encore ou soit close (#512, point 5 ; #539,
-   * points 4 et 5) ; `attendue` : sa fenêtre court encore à `asOf` ; `nonRecue` : la fenêtre est passée
-   * sans reprise ni proposition retenue (D12).
+   * points 4 et 5) ; `attendue` : sans reprise ni proposition retenue, le compte du flux n'est pas connu
+   * au-delà de sa fenêtre (`knownUntil`, #600 ; sans opération importée, la fenêtre court encore à
+   * `asOf`) ; `nonRecue` : la fenêtre s'est fermée avant (D12).
    */
   status: OccurrenceStatus;
+  /** Sur une occurrence `attendue` dont la fenêtre est close à `asOf` : la date jusqu'à laquelle le compte de son flux est connu (#600). */
+  knownUntil?: ISODate;
   /** L'opération qui la reprend, s'il y en a une. */
   operationId?: Id;
   /**
@@ -1361,6 +1413,17 @@ export interface FlowOccurrence {
  */
 export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
   return alive(ledger.operations).some((o) => o.accountId === accountId && o.origin === 'imported');
+}
+
+/**
+ * La date jusqu'à laquelle un compte suivi est connu, lue à `asOf` (#600) : celle de sa dernière
+ * opération importée vivante, ou `asOf` si elle est antérieure ; rien pour un compte sans opération
+ * importée. Une saisie, ou une opération d'un autre compte, n'y change rien.
+ */
+export function knownUntil(ledger: Ledger, accountId: Id, asOf: ISODate): ISODate | undefined {
+  let last: ISODate | undefined;
+  for (const o of alive(ledger.operations)) if (o.accountId === accountId && o.origin === 'imported' && (last === undefined || o.date > last)) last = o.date;
+  return last === undefined || last < asOf ? last : asOf;
 }
 
 /**
@@ -1390,6 +1453,8 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
   const takers = new Map<ISODate, Operation>();
   // Deux opérations qui reprennent la même occurrence (un double rapprochement, #481) : la plus petite par son identifiant, quel que soit l'ordre des lignes.
   for (const o of [...alive(ledger.operations)].sort(parId).reverse()) if (o.plannedFlowId === flow.id && o.plannedDate) takers.set(o.plannedDate, o);
+  // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
+  const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const out: FlowOccurrence[] = [];
   for (const d of occurrencesBetween(flow.periodicity, from, to)) {
     if (flow.activeFrom && d < flow.activeFrom) continue;
@@ -1399,7 +1464,10 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
     const proposees = proposals.get(occurrenceKey(flow.id, d));
     if (op) out.push({ date: d, windowEnd, status: 'pointee', operationId: op.id });
     else if (proposees?.some((p) => p.retained)) out.push({ date: d, windowEnd, status: 'aConfirmer', proposals: proposees });
-    else out.push({ date: d, windowEnd, status: windowEnd >= asOf ? 'attendue' : 'nonRecue', ...(proposees?.length ? { proposals: proposees } : {}) });
+    else {
+      const status = windowEnd >= connu ? 'attendue' : 'nonRecue';
+      out.push({ date: d, windowEnd, status, ...(status === 'attendue' && windowEnd < asOf ? { knownUntil: connu } : {}), ...(proposees?.length ? { proposals: proposees } : {}) });
+    }
   }
   return out;
 }
@@ -1413,8 +1481,9 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
  *   (`occurrenceProposals`), ne compte pas non plus, l'opération proposée compte déjà à sa date, et n'est
  *   pas « attendue, non reçue » (#512, points 5 et 6) ; une occurrence pour laquelle des opérations se
  *   proposent sans qu'aucune ne soit retenue pour elle compte comme sans proposition (#539, point 5) ;
- * - sur un compte suivi (`tracksOperations`), une occurrence dont la fenêtre est passée sans reprise
- *   est « attendue, non reçue », et ne compte plus ;
+ * - sur un compte suivi (`tracksOperations`), une occurrence sans reprise dont la fenêtre se ferme avant
+ *   la date jusqu'à laquelle le compte est connu (`knownUntil`, #600) est « attendue, non reçue », et ne
+ *   compte plus ;
  * - sur un compte sans suivi (U1), rien ne se confronte : toute autre occurrence compte à sa date.
  */
 export function flowOccurrencesThatCount(
@@ -1444,7 +1513,7 @@ export function missingFlows(ledger: Ledger, from: ISODate, asOf: ISODate): Miss
   for (const f of alive(ledger.plannedFlows)) {
     if (!accounts.has(f.accountId)) continue;
     for (const o of flowOccurrencesThatCount(ledger, f, from, asOf, asOf, undefined, proposals).notReceived)
-      out.push({ flowId: f.id, name: f.name, expectedDate: o.date, amount: f.amount, windowEnd: o.windowEnd });
+      out.push({ flowId: f.id, name: f.name, expectedDate: o.date, amount: f.amount, windowEnd: o.windowEnd, ...(o.proposals?.length ? { proposals: o.proposals } : {}) });
   }
   return out.sort((a, b) => (a.expectedDate < b.expectedDate ? 1 : -1));
 }

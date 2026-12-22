@@ -25,7 +25,7 @@ import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { PLAN_WARNING_CODES, type Plan, type PlanWarning } from './plan.js';
 import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './lecture-budget.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
-import { missingFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow } from './matching.js';
+import { missingFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal } from './matching.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
 import { transferDoubts } from './retours-virement.js';
 import {
@@ -293,9 +293,15 @@ export interface CushionCutAlert extends Said, CushionProposal, AdjustmentState 
 
 // ── Sur l'ensemble de la lecture ─────────────────────────────────────────────────────────────
 
-/** Une occurrence d'un flux attendue, non reçue (point 13, D12, D88). */
+/** Une opération qui se propose encore pour un attendu non reçu, avec sa note et son libellé (#549, point 10). */
+export interface MissingFlowOption extends OccurrenceProposal {
+  operationLabel: string;
+}
+
+/** Une occurrence d'un flux attendue, non reçue (point 13, D12, D88), avec les opérations qui se proposent encore pour elle, s'il y en a. */
 export interface MissingFlowAlert extends Said, MissingFlow {
   code: 'missingFlow';
+  proposals?: MissingFlowOption[];
 }
 
 export type Alert =
@@ -393,9 +399,20 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
       if (voulu('forecastShortfall')) out.push(...forecastShortfalls(plan));
       if (voulu('cushionCut')) out.push(...cushionCutAlerts(plan, reponses));
     }
-  if (voulu('missingFlow'))
-    for (const m of missingFlows(ledger, addDays(periods[0]!.start, -ATTENDUS_AVANT), today))
-      out.push({ code: 'missingFlow', ...m, message: `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, n’est pas reçu : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` });
+  if (voulu('missingFlow')) {
+    const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
+    for (const { proposals, ...m } of missingFlows(ledger, addDays(periods[0]!.start, -ATTENDUS_AVANT), today)) {
+      const n = proposals?.length ?? 0;
+      out.push({
+        code: 'missingFlow',
+        ...m,
+        ...(proposals ? { proposals: proposals.map((p) => ({ ...p, operationLabel: libelles.get(p.operationId) ?? '' })) } : {}),
+        message:
+          `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, n’est pas reçu : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` +
+          (n ? ` ${n > 1 ? `${n} opérations se proposent` : '1 opération se propose'} encore pour lui.` : ''),
+      });
+    }
+  }
   return out as Array<Extract<Alert, { code: C }>>;
 }
 
@@ -479,7 +496,7 @@ function staleHistory(ledger: Ledger, today: ISODate): StaleHistoryAlert[] {
       code: 'staleHistory',
       lastOperationDate: last,
       days,
-      message: `Dernière opération connue le ${shortDate(last)}, il y a ${days} jours : les soldes et le plan supposent qu’il ne s’est rien passé depuis. Mettez vos opérations à jour, en important un relevé ou en les saisissant.`,
+      message: `Dernière opération connue le ${shortDate(last)}, il y a ${days} jours : les soldes s’arrêtent à cette opération, et les opérations prévues depuis restent attendues. Mettez vos opérations à jour, en important un relevé ou en les saisissant.`,
     },
   ];
 }

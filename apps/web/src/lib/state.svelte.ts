@@ -26,6 +26,10 @@ import {
   type Settings,
   type DerniereSauvegarde,
   type SmoothingPart,
+  type AutomationAction,
+  type AutomationSelection,
+  type Duration,
+  type UnclassifiedRestriction,
   type Ecriture,
   writeEcriture,
 } from '@tirelire/core';
@@ -92,6 +96,18 @@ class AppState {
   sauvegarde = $state<DerniereSauvegarde | undefined>(undefined);
   /** La dernière synchronisation de cette instance, et par où (C5). */
   synchronisation = $state<DerniereSynchronisation | undefined>(undefined);
+  /**
+   * Un automatisme proposé que l'utilisateur modifie (#537, point 8) : l'écran Opérations s'ouvre avec sa
+   * sélection dans la recherche et son action dans le bloc d'actions, puis l'oublie. Rien ne s'enregistre.
+   */
+  automatismeAModifier = $state.raw<{ selection: AutomationSelection; action: AutomationAction } | undefined>(undefined);
+  /**
+   * La restriction qu'une ligne « non classé » du Bilan pose sur l'écran Opérations (#563, point 8). Elle
+   * tient tant que l'utilisateur ne l'ôte pas et ne quitte pas ce parcours.
+   */
+  nonClassees = $state.raw<UnclassifiedRestriction | undefined>(undefined);
+  /** Ce que le Bilan reprend au retour depuis cette liste (#563, point 9) : la durée lue et la case « revenus ». */
+  bilanAuRetour = $state.raw<{ duree: Duration; showIncome: boolean } | undefined>(undefined);
   private opened: OpenedStore | undefined;
 
   /** La marque de l'état des données, relue à chaque changement ; vide tant que rien n'est saisi. */
@@ -389,6 +405,8 @@ class AppState {
 
   /** Change d'onglet principal : repart d'une pile vide (nouveau contexte de navigation). */
   switchTab(view: View): void {
+    this.nonClassees = undefined;
+    this.bilanAuRetour = undefined;
     this.history = [];
     this.view = view;
   }
@@ -409,6 +427,7 @@ class AppState {
     const rest = this.history.slice(0, -1);
     const previous = this.history.at(-1);
     if (previous === undefined) return false;
+    if (this.view === 'operations' && previous === 'review') this.nonClassees = undefined;
     this.history = rest;
     this.view = previous;
     return true;

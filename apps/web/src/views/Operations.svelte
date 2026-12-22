@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
+  import { automatismesProposes } from '../lib/automatismesProposes.svelte';
   import { money, shortDate, centsToInput, inputToCents } from '../lib/format';
   import { supprimerOperations } from '../lib/suppression';
   import PanneauFlux from '../lib/PanneauFlux.svelte';
@@ -72,6 +73,12 @@
   type Filter = 'untreated' | 'all' | 'reconciled' | 'locked' | 'transfer';
   let filter = $state<Filter>('untreated');
   let periodOnly = $state(false);
+  // Arrivé depuis une ligne « non classé » du Bilan (#563) : toutes les opérations qu'elle compte, quel que soit leur état.
+  if (app.nonClassees) filter = 'all';
+  function oterRestriction() {
+    app.nonClassees = undefined;
+    filter = 'untreated';
+  }
 
   /**
    * Recherche = sélection d'un automatisme (D36, D39) : ces champs sont exactement ceux d'une
@@ -198,7 +205,7 @@
   );
 
   /** Ce que la recherche retourne, sous le filtre et la période : la liste du cœur (#527), où restent les opérations sur lesquelles on vient d'agir (#435). */
-  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
+  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, unclassified: app.nonClassees, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
   /**
    * La liste se coupait à 300 lignes sans le dire : après l'import de plusieurs années, on voyait
    * les 300 plus récentes et rien n'indiquait que le reste existait. On affiche par tranches, on
@@ -209,12 +216,14 @@
   const operations = $derived(matching.slice(0, shown));
   const selectionActive = $derived(Object.keys(selection).length > 0);
   const totalOps = $derived(alive(app.ledger.operations).length);
+  const nbProposes = $derived(automatismesProposes().length);
   const untreatedCount = $derived(alertes.find((a) => a.code === 'untreatedOperations')?.count ?? 0);
   // Changer de critère repart de la première tranche : sinon on hérite du « voir plus » d'avant.
   $effect(() => {
     void selection;
     void filter;
     void periodOnly;
+    void app.nonClassees;
     shown = PAGE;
   });
 
@@ -618,6 +627,20 @@
     searchOpen = true;
   }
 
+  /** « Modifier » un automatisme proposé (#537, point 8) : la recherche et les actions en sont remplies, l'aperçu ouvert. */
+  const aModifier = app.automatismeAModifier;
+  if (aModifier) {
+    app.automatismeAModifier = undefined;
+    app.nonClassees = undefined;
+    filter = 'untreated';
+    const s = aModifier.selection;
+    sel = { labelPattern: s.labelPattern ?? '', regex: true, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: '', dateTo: '' };
+    bulkCategory = aModifier.action.categoryId ?? '';
+    bulkTirelire = aModifier.action.tirelireId ?? '';
+    bulkState = aModifier.action.state ?? 'reconcile';
+    bulkOpen = true;
+  }
+
   function resetSearch() {
     sel = { labelPattern: '', regex: false, accountId: '', amountMin: '', amountMax: '', dateFrom: '', dateTo: '' };
   }
@@ -759,7 +782,7 @@
 <!-- L'historique rassemble ses écrans (#472, D96) : la Saisie et les automatismes s'ouvrent d'ici, avec
      comme sans opération, à côté du bloc `data-sans-operation`. -->
 <div class="card entrees-historique" style="padding:0;margin-top:8px">
-  {#each [{ vue: 'entries' as const, nom: 'Saisie manuelle', dit: 'Les opérations que vous entrez à la main : comptes tiers, espèces, virements faits' }, { vue: 'automations' as const, nom: 'Automatismes', dit: 'Ce qui classe vos opérations : les relire, en supprimer' }] as e (e.vue)}
+  {#each [{ vue: 'entries' as const, nom: 'Saisie manuelle', dit: 'Les opérations que vous entrez à la main : comptes tiers, espèces, virements faits' }, { vue: 'automations' as const, nom: 'Automatismes', dit: `Ce qui classe vos opérations : les relire, en supprimer${nbProposes ? ` · ${nbProposes} automatisme${nbProposes > 1 ? 's' : ''} proposé${nbProposes > 1 ? 's' : ''}` : ''}` }] as e (e.vue)}
     <button class="row" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:12px 16px" onclick={() => app.go(e.vue)}>
       <div class="label"><strong>{e.nom}</strong><span class="sub">{e.dit}</span></div>
       <div class="muted">›</div>
@@ -782,6 +805,14 @@
 </div>
 {:else}
 <!-- Recherche = sélection d'un automatisme (D36, D39) : ces champs partent tels quels. -->
+{#if app.nonClassees}
+  {@const n = app.nonClassees}
+  <div class="card accent" style="margin-top:8px" role="status" data-restriction>
+    <p style="margin:0 0 8px">Seulement les opérations non classées en {n.sign === 1 ? 'entrées' : 'sorties'}, du {shortDate(n.periods[0]!.start)} au {shortDate(n.periods.at(-1)!.end)}.</p>
+    <button class="btn small" type="button" onclick={oterRestriction}>Ôter cette restriction</button>
+  </div>
+{/if}
+
 <div class="card" style="margin-top:8px">
   <div class="row">
     <button class="label" style="text-align:left;border:0;background:none;padding:0;cursor:pointer;color:inherit;font:inherit" onclick={() => (searchOpen = !searchOpen)}>
