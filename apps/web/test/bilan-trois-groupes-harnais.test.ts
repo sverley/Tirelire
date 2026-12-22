@@ -4,13 +4,18 @@
  * `navigateur/bilan-trois-groupes-harnais.test.ts`. Composé des tests du codeur, complétés par l'auditeur.
  * Points tranchés ici : 1 (trois groupes), 2 (soldes prévus et manques de « Où j’en suis »), 3 (manques, ordre, nombre
  * et vide de « À ajuster »), 5 et 6 (ce qui sort du Bilan, ce qui quitte le Plan), 7 (les valeurs montrées viennent
- * des fonctions du cœur que le Plan appelait). Décors : l'exemple chargé par « Charger l'exemple », lu au 6 septembre
+ * des fonctions du cœur que le Plan appelait), 10 (la ligne de commande, sur le fichier que l'application exporte, dit ce
+ * que l'écran montre). Décors : l'exemple chargé par « Charger l'exemple », lu au 6 septembre
  * 2026 ; un budget sans opération, posé comme l'application pose l'exemple (`replaceWith`) ; une base vide. Les valeurs
  * attendues se relisent dans le cœur, par `computePlan`, `computeForecast` et `readAlerts`, non par les fonctions du
  * Bilan qu'elles vérifient.
  */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { alive, bilanPeriods, computeForecast, computePlan, emptyLedger, euros, formatCents, periodReadingDate, readAlerts, readToAdjust, refuseAdjustment, shortDate, type Forecast, type ForecastBalance, type Ledger } from '@tirelire/core';
+import { alive, bilanPeriods, computeForecast, computePlan, emptyLedger, euros, exampleLedger, formatCents, periodReadingDate, readAlerts, readToAdjust, refuseAdjustment, shortDate, type Forecast, type ForecastBalance, type Ledger } from '@tirelire/core';
 import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const LECTURE_EXEMPLE = '2026-09-06';
@@ -260,4 +265,85 @@ describe('[niveau 2] #473 · points 5 et 6 — ce qui sort du Bilan, ce qui quit
     expect(plan.transfers.some((tr) => tr.accountName === 'Livret A')).toBe(true);
     expect(texte()).toContain('Virement permanent');
   });
+});
+
+describe('[niveau 1] #473 · point 10 — la ligne de commande dit ce que l’écran montre (I12)', () => {
+  const COEUR = resolve(process.cwd(), '../../packages/core');
+  /** La commande, lancée comme `pnpm run tirelire` la lance, sur une copie du fichier que l'application exporte, à la date de lecture de l'écran. */
+  const commande = (dossier: string, nom: string, ...args: string[]): any =>
+    JSON.parse(
+      execFileSync(process.execPath, ['--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', nom, join(dossier, 'export.sqlite'), '--date', app.asOf, ...args], { cwd: COEUR, encoding: 'utf8', maxBuffer: 1 << 26 }),
+    );
+
+  it('« Où j’en suis », pour chacune des quatre périodes, et « À ajuster », son nombre de points et ses séries compris', async () => {
+    // L'exemple, l'échéance en manque sans réponse, et un prélèvement mensuel importé que le budget ne porte pas : une série.
+    const l = exampleLedger();
+    const lissages = new Set(l.shortfallAnswers.flatMap((a) => ('operationId' in a && a.operationId ? [a.operationId] : [])));
+    l.shortfallAnswers = [];
+    l.operations = l.operations.filter((o) => !lissages.has(o.id));
+    l.subOperations = l.subOperations.filter((x) => !lissages.has(x.operationId));
+    for (let m = 3; m <= 9; m++)
+      l.operations.push({ id: `op-assur-${m}`, accountId: 'acc-principal', origin: 'imported', date: `2026-0${m}-03`, label: 'PRLV ASSURANCE INVENTEE', normalizedLabel: 'PRLV ASSURANCE INVENTEE', amount: -3150, state: 'untreated' });
+    // Le compte principal à découvert : un avertissement qui se lit sur un solde.
+    const principal = l.accounts.find((a) => a.kind === 'principal')!;
+    principal.openingBalance = (principal.openingBalance ?? 0) - euros(9000);
+    await ouvrirSur(l);
+    const dossier = mkdtempSync(join(tmpdir(), 'tirelire-473-harnais-'));
+    try {
+      writeFileSync(join(dossier, 'export.sqlite'), app.store.export());
+      await allerAuBilan('Où j’en suis');
+      const boutons = () => tous<HTMLButtonElement>('main .actions button').filter((b) => /^\S+ \d{4}/.test(t(b)));
+      const periodes = commande(dossier, 'situation').periods as Array<{ start: string; label: string }>;
+      expect(boutons().map((b) => t(b).replace(' · en cours', ''))).toEqual(periodes.map((p) => p.label));
+      let deplies = 0;
+      for (const [i, p] of periodes.entries()) {
+        await presser(boutons()[i]!);
+        const d = commande(dossier, 'situation', ...(i ? ['--periode', p.start] : []));
+        const manque = (x: any) => (x.shortfall ? ` Manque : ${fmt(x.shortfall.amount)} le ${shortDate(x.shortfall.date)}` : '');
+        for (const [titre, soldes] of [['Comptes', d.forecast.accounts], ['Tirelires', d.forecast.tirelires]] as const) {
+          const lignes = lignesSous(titre);
+          expect(lignes.map(([, m]) => m), `${titre}, ${p.label}`).toEqual(soldes.map((x: any) => (x.unknownBalance ? 'Solde inconnu' : fmt(x.end))));
+          soldes.forEach((x: any, k: number) => {
+            const label = lignes[k]![0];
+            expect(label).toContain(x.name);
+            if (!x.unknownBalance) expect(label).toContain(`au ${shortDate(app.asOf)} : ${fmt(x.start)}`);
+            expect(label.includes('Manque')).toBe(!!x.shortfall);
+            expect(label).toContain(manque(x).trim());
+          });
+        }
+        // Le détail de chaque solde : autant d'opérations, de gestes « Corriger » et de « retenu » que la commande en rend.
+        for (;;) {
+          const b = tous<HTMLButtonElement>('main button[aria-expanded="false"]').find((x) => t(x).startsWith('Détail · '));
+          if (!b) break;
+          deplies++;
+          await presser(b);
+        }
+        const mouvements = [...d.forecast.accounts, ...d.forecast.tirelires].flatMap((x: any) => x.movements);
+        const combien = (texteDuBouton: string) => tous('main button').filter((b) => t(b) === texteDuBouton).length;
+        expect(combien('Corriger'), p.label).toBe(mouvements.filter((m: any) => m.correctable).length);
+        expect(tous('main .orders .row .num').map(t).filter((x) => x.startsWith('retenu ')).sort(), p.label).toEqual(d.held.map((h: any) => `retenu ${fmt(h.held)}`).sort());
+        expect(texte()).toContain(`Non affecté sur le compte principal au ${shortDate(app.asOf)} : ${fmt(d.principalUnallocated)}`);
+        const attendus = tous('main h2').find((h) => t(h) === 'Attendus, non reçus')?.nextElementSibling;
+        expect(attendus ? tous('.row', attendus).map((r) => t(r.querySelector('.num'))) : []).toEqual(d.missing.map((m: any) => fmt(m.amount)));
+        expect(tous('main [data-ordres-compte]').map((c) => c.getAttribute('data-ordres-compte'))).toEqual(d.standingOrders.map((o: any) => o.accountId));
+      }
+      expect(deplies, 'aucun détail déplié : ce test ne vérifie pas les opérations').toBeGreaterThan(0);
+
+      await allerAuBilan('À ajuster');
+      const a = commande(dossier, 'a-ajuster');
+      expect(t(groupes()[1])).toBe(`À ajuster · ${a.count}`);
+      expect(a.series.length, 'aucune série : ce test ne vérifie pas leur compte').toBeGreaterThan(0);
+      expect(a.dueDates.length, 'aucune échéance en manque : ce test ne vérifie pas leur lecture').toBeGreaterThan(0);
+      for (const x of a.dueDates) expect(texte()).toContain(fmt(x.amount));
+      expect(tous('main [data-manque-solde]').map((r) => r.getAttribute('data-manque-solde'))).toEqual(a.shortfalls.map((x: any) => x.accountId ?? x.tirelireId));
+      expect(tous('main [data-proposition]').map((r) => r.getAttribute('data-proposition'))).toEqual(a.proposals.map((x: any) => x.code));
+      expect(tous('main [data-virements-compte]').map((r) => r.getAttribute('data-virements-compte'))).toEqual(a.transfers.accounts.map((x: any) => x.accountId));
+      if (a.transfers.accounts.length) expect(t(document.querySelector('main .row.total .num'))).toBe(fmt(a.transfers.netOut));
+      expect(a.warnings.length, 'aucun avertissement : ce test ne vérifie pas leur lecture').toBeGreaterThan(0);
+      expect(tous('main [data-periode-avertie]').map((r) => r.getAttribute('data-periode-avertie'))).toEqual(a.warnings.map((w: any) => w.period.key));
+      expect(texte()).toContain(`Voir les séries (${a.series.length})`);
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
