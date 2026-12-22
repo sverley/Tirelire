@@ -129,6 +129,12 @@ Pour changer le montant d'un besoin à partir d'une période, propose la révisi
 périodes passées telles qu'elles étaient (D50). La correction sur place du montant réécrirait aussi
 les périodes passées : ne la propose que si l'utilisateur veut corriger une erreur de saisie.
 
+### Une charge à montant variable
+
+Pour une charge dont les factures varient, comme l'électricité, demande le total de l'année et le rythme,
+et donne ce total à la commande : elle rend la facture moyenne et ce qu'il faut mettre de côté par mois.
+Ne divise pas le total toi-même. Quand le total rendu diffère de celui donné, dis-le à l'utilisateur.
+
 ### Avant de supprimer une ligne du budget
 
 - Dis ce que la suppression emporte, tel que la proposition le rend : les besoins et les flux
