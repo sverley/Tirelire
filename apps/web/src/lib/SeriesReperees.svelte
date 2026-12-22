@@ -14,7 +14,7 @@
   import { alive, nextOccurrence, readDetectedSeries, seriesKey, type DetectedSeries, type Id, type Patch, type PlannedFlow, type SeriesRhythm } from '@tirelire/core';
   import { app } from './state.svelte';
   import { money, periodicityLabel, shortDate } from './format';
-  import { seriesEcartees } from './seriesEcartees.svelte';
+  import { seriesEcartees, seriesProposees } from './seriesEcartees.svelte';
   import PanneauFlux from './PanneauFlux.svelte';
   import { revealedEntier } from './actions';
 
@@ -23,7 +23,7 @@
 
   const lecture = $derived(readDetectedSeries(app.ledger, app.asOf));
   const ecartees = $derived(new Set(seriesEcartees.cles));
-  const proposees = $derived(lecture.series.filter((s) => !ecartees.has(seriesKey(s))));
+  const proposees = $derived(seriesProposees(lecture.series));
   const arretees = $derived(lecture.stopped.filter((s) => !ecartees.has(seriesKey(s))));
   // Les séries écartées qui seraient encore proposées, en cours ou arrêtées : celles dont les opérations n'ont pas changé.
   const nbEcartees = $derived(lecture.series.length + lecture.stopped.length - proposees.length - arretees.length);

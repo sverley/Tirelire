@@ -1,0 +1,81 @@
+<!--
+  « Le budget, période par période » (#320, D57 : le budget d'abord), au bas du Plan depuis #473 (point 5),
+  tel qu'il se montrait au Bilan : la période en cours et les suivantes, autant que son propre choix du
+  nombre de périodes en demande, chacune telle que le Plan la dit (D06, D29, D52). Sans moyenne : les
+  montants du budget, période par période. Absent sans besoin (U5).
+-->
+<script lang="ts">
+  import { app } from './state.svelte';
+  import { money, moneyClass, shortDate } from './format';
+  import { readAlerts, readBudgetAhead, type PlanWarningAlert } from '@tirelire/core';
+
+  let horizon = $state(6);
+  const budget = $derived(readBudgetAhead(app.ledger, app.asOf, horizon));
+  /*
+   * Ses alertes, lues au cœur sur le même horizon (#463) : dans chaque période, les besoins que les
+   * revenus ne couvrent pas entièrement, avec ce qui n'en est pas couvert, comme le Plan les signale.
+   */
+  const alertes = $derived(budget ? readAlerts(app.ledger, { today: app.asOf, count: horizon }, ['unfunded', 'reduced']) : []);
+  const nonCouverts = (cle: string) => alertes.filter((a) => a.period.key === cle);
+  let periodesDepliees = $state<string[]>([]);
+  function basculerPeriode(cle: string) {
+    periodesDepliees = periodesDepliees.includes(cle) ? periodesDepliees.filter((x) => x !== cle) : [...periodesDepliees, cle];
+  }
+  /** Ce que le Plan dit d'un besoin que les revenus ne couvrent pas entièrement. */
+  const nonCouvert = (n: Extract<PlanWarningAlert, { code: 'unfunded' | 'reduced' }>) =>
+    n.code === 'unfunded' ? `« ${n.needName} » n’est pas couverte par les revenus` : `« ${n.needName} » n’est couverte qu’en partie par les revenus`;
+</script>
+
+{#if budget}
+  <h2>Le budget, période par période</h2>
+  <p class="muted small">La période en cours et les suivantes : ce que le budget demande, ce que les revenus prévus en couvrent et la marge, comme le Plan le dit pour chacune. Des montants du budget, pas des moyennes.</p>
+  <div class="actions" style="margin-top:0">
+    {#each [3, 6, 12] as n}
+      <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
+    {/each}
+  </div>
+  {#each budget.periods as p, i (p.period.key)}
+    {@const cle = p.period.key}
+    {@const signales = nonCouverts(cle)}
+    <div class="card" class:warn={signales.length > 0} data-periode={cle}>
+      <div class="row">
+        <div class="label">
+          <strong>Du {shortDate(p.period.start)} au {shortDate(p.period.end)}</strong>{#if i === 0}<span class="sub"> · période en cours</span>{/if}
+        </div>
+        <div style="text-align:right">
+          <div class="{moneyClass(p.totals.margin)}" style="font-size:17px">{money(p.totals.margin)}</div>
+          <div class="sub">marge</div>
+        </div>
+      </div>
+      <div class="small">
+        {#each [['Revenus prévus', p.totals.incomes], ['Charges fixes', p.totals.fixedCharges], ['Demandé', p.totals.requested], ['Couvert par les revenus', p.totals.funded]] as [k, v] (k)}
+          <div style="display:flex;justify-content:space-between;gap:8px"><span class="muted">{k}</span><span class="num">{money(v as number)}</span></div>
+        {/each}
+      </div>
+      {#each signales as n (n.needId)}
+        <div class="row">
+          <div class="label neg">{nonCouvert(n)}</div>
+          <div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>
+        </div>
+      {/each}
+      {#if p.needs.length}
+        <div class="actions" style="margin:6px 0 0">
+          <button class="btn small" aria-expanded={periodesDepliees.includes(cle)} onclick={() => basculerPeriode(cle)}>{periodesDepliees.includes(cle) ? 'Masquer le détail' : `Détail · ${p.needs.length} besoin${p.needs.length > 1 ? 's' : ''}`}</button>
+        </div>
+      {/if}
+      {#if periodesDepliees.includes(cle)}
+        <div class="orders">
+          {#each p.needs as n (n.needId)}
+            <div class="row">
+              <div class="label">
+                {n.name}{#if n.name !== n.tirelireName}<span class="sub"> dans {n.tirelireName}</span>{/if}
+                <span class="sub">{n.kind === 'payout' ? `verse au budget ${money(-n.requested)}` : `demandé ${money(n.requested)} · couvert ${money(n.funded)}`}</span>
+              </div>
+              {#if n.uncovered > 0}<div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>{:else if n.kind !== 'payout'}<div class="sub">couvert</div>{/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/each}
+{/if}

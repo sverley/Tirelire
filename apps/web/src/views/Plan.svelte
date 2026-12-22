@@ -10,9 +10,8 @@
   import LibelleACopier from '../lib/LibelleACopier.svelte';
   import MotifReconnu from '../lib/MotifReconnu.svelte';
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
-  import Manque from '../lib/Manque.svelte';
-  import { supprimerOperations } from '../lib/suppression';
-  import { alive, applyMatch, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, remainingToTransfer, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, shortfallsSignaledIn, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctionRemovalIds, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
+  import BudgetParPeriode from '../lib/BudgetParPeriode.svelte';
+  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, BALANCE_WARNING_CODES, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -40,21 +39,21 @@
 
   /*
    * Les alertes de la période regardée, lues au cœur (#463) : la date de lecture, et la période
-   * regardée pour seule période lue. Ses avertissements, dans l'ordre du plan ; les échéances en
-   * manque, ou qui ont reçu leur réponse, que son plan signale (#184), avec la proposition de lisser
-   * tant qu'elles n'ont pas de réponse ; les attendus non reçus ; les virements qui peuvent devenir un
-   * ordre. Le manque d'un solde prévu se lit ligne à ligne sur le plan affiché (point 14).
+   * regardée pour seule période lue. Ses avertissements, dans l'ordre du plan, sauf les trois qui se
+   * lisent sur un solde et que le Bilan montre (#473, point 6) ; les virements qui peuvent devenir un
+   * ordre. Les échéances en manque, les soldes prévus et les attendus non reçus sont au Bilan (#473).
    */
-  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf, from: periode.start }, [...PLAN_WARNING_CODES, 'dueDateShortfall', 'missingFlow', 'transferToOrder']));
-  const avertissements = $derived(alertes.filter((a) => (PLAN_WARNING_CODES as readonly string[]).includes(a.code)));
-  const manques = $derived(shortfallsSignaledIn(alertes, periode.key));
+  const auPlan = PLAN_WARNING_CODES.filter((c) => !(BALANCE_WARNING_CODES as readonly string[]).includes(c));
+  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf, from: periode.start }, [...auPlan, 'transferToOrder']));
+  const avertissements = $derived(alertes.filter((a) => (auPlan as readonly string[]).includes(a.code)));
 
   const virtualLines = $derived(plan.lines.filter((l) => l.virtual));
   const transferLines = $derived(plan.lines.filter((l) => !l.virtual));
-  const netOut = $derived(principalNetOut(plan));
-  const missing = $derived(alertes.filter((a) => a.code === 'missingFlow'));
-  // Écarts qui n'impliquent pas le compte principal : ils ne sont dans aucun virement principal ↔ compte.
-  const otherGaps = $derived(gapsBetweenOtherAccounts(app.ledger, plan));
+  /*
+   * Une carte de compte qui ne porterait plus que ce qui part au Bilan — ce qu'il reste à virer, le
+   * complément, le règlement, le non affecté à rapatrier — ne se montre pas (#473, point 6).
+   */
+  const cartes = $derived(plan.transfers.filter((t) => t.permanent > 0 || t.bankOrder || t.proposal));
   /*
    * Enregistrer un ordre permanent, c'est écrire un **fait** (D57, D60) : le montant que la banque
    * exécute vraiment. L'application ne peut ni le connaître ni le changer là-bas, d'où la saisie —
@@ -79,13 +78,6 @@
 
   function basculerDetail(t: PlanTransfer) {
     detaille = detaille.includes(t.accountId) ? detaille.filter((x) => x !== t.accountId) : [...detaille, t.accountId];
-  }
-
-  /** Ce qu'il reste à virer pour cette tirelire dans la période, la dotation étant déjà affichée. */
-  function aVirer(t: PlanTransfer, tirelireId: string): string {
-    const reste = remainingToTransfer(t, tirelireId);
-    if (!reste) return 'rien à virer ce mois-ci';
-    return `à virer : ${money(reste.amount)}${reste.status === 'watch' ? ' · petit écart, à surveiller' : ''}`;
   }
 
   /** L'ordre ouvert dans le panneau de correction : sur la proposition, ou l'ordre enregistré du compte. */
@@ -146,74 +138,6 @@
     app.remove('plannedFlows', id);
   }
 
-  /*
-   * Le solde prévu d'une période à venir (D52, D88) : un chiffre par compte et par tirelire, et,
-   * sur demande seulement, les opérations qui le font — repliées par défaut, sans quoi quatre mois
-   * de flux noieraient le chiffre qu'on vient chercher.
-   */
-  let deplies = $state<string[]>([]);
-  function basculerSolde(cle: string) {
-    deplies = deplies.includes(cle) ? deplies.filter((x) => x !== cle) : [...deplies, cle];
-  }
-  const ORIGINES: Record<ForecastMovement['origin'], string> = {
-    flux: 'opération prévue par ce flux',
-    dotation: 'dotation de la tirelire',
-    liberation: 'reliquat rendu au non affecté',
-    saisie: 'saisie',
-    releve: 'relevé',
-    ouverture: 'solde initial',
-  };
-  const tirelireNom = $derived(new Map(app.ledger.tirelires.map((t) => [t.id, t.name])));
-
-  /*
-   * Corriger ou masquer une opération prévue (D88, porteur, 30/09) : une saisie qui la reprend — elle
-   * vaudra tel montant, à telle date ; zéro, elle n'aura pas lieu. La retirer fait compter de nouveau
-   * l'opération prévue. Rien de cela ne demande d'import.
-   */
-  let correction = $state<{ cle: string; flowId: string; date: string; montant: string; jour: string } | undefined>(undefined);
-  let titreCorrection = $state('');
-  let erreurCorrection = $state('');
-  /** La raison du refus de masquer une occurrence déjà rapprochée (#481, point 1). */
-  let refusMasquer = $state<{ cle: string; message: string } | undefined>(undefined);
-
-  function ouvrirCorrection(cle: string, m: ForecastMovement) {
-    const depart = m.flowId ? plannedCorrectionStart(app.ledger, m.flowId, m.date) : undefined;
-    const flux = depart && app.ledger.plannedFlows.find((f) => f.id === depart.flowId);
-    if (!depart || !flux) return;
-    correction = { cle, flowId: depart.flowId, date: depart.date, montant: centsToInput(depart.amount), jour: depart.day };
-    titreCorrection = `Corriger l’opération prévue — ${flux.name}, ${shortDate(m.date)}`;
-    erreurCorrection = '';
-  }
-
-  function enregistrerCorrection(e: Event) {
-    e.preventDefault();
-    if (!correction) return;
-    const r = plannedCorrection(app.ledger, correction.flowId, correction.date, inputToCents(correction.montant), correction.jour);
-    if (!r.ok) return void (erreurCorrection = r.message);
-    app.applyPatch(r.patch);
-    correction = undefined;
-  }
-
-  function masquer(cle: string, m: ForecastMovement) {
-    if (!m.flowId) return;
-    const r = hidePlannedOperation(app.ledger, m.flowId, m.date);
-    refusMasquer = r.message ? { cle, message: r.message } : undefined;
-    app.applyPatch(r.patch);
-  }
-
-  /** La saisie qui corrige ou masque une opération prévue, s'il s'agit d'elle (au cœur). */
-  function correctionDe(m: ForecastMovement): Operation | undefined {
-    return movementCorrection(app.ledger, m).correction;
-  }
-
-  /**
-   * Retirer la correction : la saisie, et l'autre côté d'un virement corrigé ; l'opération prévue
-   * compte de nouveau. Reprise par une opération du relevé, elle ne se retire qu'une fois la reprise
-   * défaite (#306, point 9).
-   */
-  function retirerCorrection(op: Operation) {
-    supprimerOperations(correctionRemovalIds(app.ledger, op));
-  }
 </script>
 
 {#if !hasData}
@@ -256,130 +180,11 @@
     </div>
   {/if}
 
-  {#if manques.length}
-    <h2>Échéances en manque</h2>
-    <p class="muted small">Ce qui ne sera pas réuni à temps par les virements permanents. Rien ne se lisse sans vous : acceptez, modifiez ou refusez la proposition.</p>
-    <div class="card warn">
-      {#each manques as m (m.needId + m.dueDate)}
-        <Manque manque={m} />
-      {/each}
-    </div>
-  {/if}
-
-  {#if plan.forecast}
-    {@const f = plan.forecast}
-    <h2>Soldes prévus au {shortDate(f.period.end)}</h2>
-    <p class="muted small">
-      Le solde au {shortDate(f.today)}, plus les opérations saisies et les opérations prévues par les flux enregistrés, jusqu’à la fin de la période. Un virement proposé ici mais pas enregistré ne compte pas. Une opération prévue se corrige ou se masque depuis le détail.
-    </p>
-    {#snippet mouvements(liste: ForecastMovement[], contexte: string)}
-      <div class="orders">
-        {#each liste as m, i (i)}
-          {@const corrigee = correctionDe(m)}
-          {@const cle = `${contexte}|${m.flowId}|${m.date}`}
-          <div class="row">
-            <div class="label">
-              {m.label}<span class="sub">{shortDate(m.date)} · {ORIGINES[m.origin]}</span>
-              {#if corrigee}<span class="sub">{corrigee.amount === 0 ? 'masque' : 'corrige'} l’opération prévue du {shortDate(corrigee.plannedDate!)}</span>{/if}
-            </div>
-            <div class="{moneyClass(m.amount)}">{money(m.amount)}</div>
-          </div>
-          {#if movementCorrection(app.ledger, m).correctable}
-            <div class="actions" style="margin:0 0 6px">
-              <button class="btn small" onclick={() => ouvrirCorrection(cle, m)}>Corriger</button>
-              <button class="btn small" onclick={() => masquer(cle, m)}>Masquer</button>
-            </div>
-            {#if refusMasquer?.cle === cle}<div class="err">{refusMasquer.message}</div>{/if}
-          {:else if corrigee}
-            <div class="actions" style="margin:0 0 6px">
-              <button class="btn small" onclick={() => retirerCorrection(corrigee)}>{corrigee.amount === 0 ? 'Rétablir l’opération prévue' : 'Retirer la correction'}</button>
-            </div>
-          {/if}
-          {#if correction?.cle === cle}
-            <form class="edit attached" use:revealed onsubmit={enregistrerCorrection}>
-              <p class="titre-panneau">{titreCorrection}</p>
-              <div class="grid">
-                <label class="f">Montant <input bind:value={correction.montant} inputmode="decimal" /></label>
-                <label class="f">Date <input type="date" bind:value={correction.jour} /></label>
-              </div>
-              {#if erreurCorrection}<div class="err">{erreurCorrection}</div>{/if}
-              <div class="actions" style="margin:0">
-                <button class="btn primary" type="submit">Enregistrer</button>
-                <button class="btn" type="button" onclick={() => (correction = undefined)}>Annuler</button>
-              </div>
-            </form>
-          {/if}
-        {:else}
-          <div class="muted small">Aucune opération d’ici la fin de la période.</div>
-        {/each}
-      </div>
-    {/snippet}
-    <h3>Comptes</h3>
-    <div class="card">
-      {#each f.accounts as a (a.id)}
-        {@const cle = `compte:${a.id}`}
-        <div class="row">
-          <div class="label">
-            {a.name}
-            <span class="sub">au {shortDate(f.today)} : <span class="num">{money(a.start)}</span>{a.hosted.length ? ` · non affecté prévu ${money(a.unallocated)}` : ''}</span>
-            {#if a.shortfall}<span class="sub neg">Manque : <span class="num">{money(a.shortfall.amount)}</span> le {shortDate(a.shortfall.date)}</span>{/if}
-          </div>
-          <div class="{moneyClass(a.end)}" style="font-size:17px">{money(a.end)}</div>
-        </div>
-        {#if a.movements.length || a.hosted.length}
-          <div class="actions" style="margin:0 0 6px">
-            <button class="btn small" aria-expanded={deplies.includes(cle)} onclick={() => basculerSolde(cle)}>{deplies.includes(cle) ? 'Masquer le détail' : `Détail · ${a.movements.length} opération${a.movements.length > 1 ? 's' : ''}`}</button>
-          </div>
-        {/if}
-        {#if deplies.includes(cle)}
-          {@render mouvements(a.movements, cle)}
-          {#if a.hosted.length}
-            <div class="orders">
-              {#each a.hosted as h (h.tirelireId)}
-                <div class="row"><div class="label">{tirelireNom.get(h.tirelireId) ?? '?'}<span class="sub">part de la tirelire sur ce compte, prévue</span></div><div class="num">{money(h.amount)}</div></div>
-              {/each}
-              <div class="row"><div class="label">Non affecté prévu</div><div class="num">{money(a.unallocated)}</div></div>
-            </div>
-          {/if}
-        {/if}
-      {/each}
-    </div>
-    <h3>Tirelires</h3>
-    <div class="card">
-      {#each f.tirelires as t (t.id)}
-        {@const cle = `tirelire:${t.id}`}
-        <div class="row">
-          <div class="label">
-            {t.name}
-            <span class="sub">au {shortDate(f.today)} : <span class="num">{money(t.start)}</span></span>
-            {#if t.shortfall}<span class="sub neg">Manque : <span class="num">{money(t.shortfall.amount)}</span> le {shortDate(t.shortfall.date)}</span>{/if}
-          </div>
-          <div class="{moneyClass(t.end)}" style="font-size:17px">{money(t.end)}</div>
-        </div>
-        {#if t.movements.length}
-          <div class="actions" style="margin:0 0 6px">
-            <button class="btn small" aria-expanded={deplies.includes(cle)} onclick={() => basculerSolde(cle)}>{deplies.includes(cle) ? 'Masquer le détail' : `Détail · ${t.movements.length} opération${t.movements.length > 1 ? 's' : ''}`}</button>
-          </div>
-        {/if}
-        {#if deplies.includes(cle)}{@render mouvements(t.movements, cle)}{/if}
-      {/each}
-    </div>
-  {/if}
-
-  {#if missing.length}
-    <h2>Attendus, non reçus</h2>
-    <div class="card warn">
-      {#each missing as m (m.flowId + m.expectedDate)}
-        <div class="row"><div class="label">{m.name}<span class="sub">attendu le {shortDate(m.expectedDate)}, fenêtre close le {shortDate(m.windowEnd)}</span></div><div class="num">{money(m.amount)}</div></div>
-      {/each}
-    </div>
-  {/if}
-
-  <h2>Virements à faire depuis le compte principal</h2>
+  {#if cartes.length || plan.transfers.length === 0}<h2>Virements à faire depuis le compte principal</h2>{/if}
   {#if plan.transfers.length === 0}
     <div class="empty">Aucun virement : toutes les tirelires sont sur le compte principal.</div>
   {/if}
-  {#each plan.transfers as t (t.accountId)}
+  {#each cartes as t (t.accountId)}
     <div class="card">
       <div class="row">
         <div class="label">
@@ -392,7 +197,7 @@
       {#if !hasOrderInstruction(app.ledger, t)}
         {#each t.labels as l (l)}{#if isPlainLabel(l)}<LibelleACopier libelle={l} />{:else}<MotifReconnu motif={l} />{/if}{/each}
       {/if}
-      {#if t.permanent > 0 || t.exceptional > 0 || t.bankOrder}
+      {#if t.permanent > 0 || t.bankOrder}
         {@const offerts = gestes(t)}
         <div class="row">
           <div class="label">Virement permanent<span class="sub">somme des dotations des tirelires placées là, recalculée</span></div>
@@ -402,42 +207,11 @@
           <div class="orders">
             {#each t.breakdown as b (b.tirelireId)}
               <div class="row">
-                <div class="label">{b.tirelireName}<span class="sub">{aVirer(t, b.tirelireId)}</span></div>
+                <div class="label">{b.tirelireName}</div>
                 <div class="num">{money(b.cruise)}</div>
               </div>
             {/each}
           </div>
-        {/if}
-        {#if t.occurrences}
-          <!-- Chaque occurrence de chaque ordre, lue sur son flux et nommée par lui (D12, #183, #393) :
-               seulement avec suivi des opérations ; sans suivi, rien ne se pointe et le plan n'en dit rien. -->
-          {#each t.occurrences as o (`${o.flowId}|${o.date}`)}
-            {#if o.status === 'aConfirmer' && o.proposals}
-              <!-- À confirmer (#512, point 7) : une ligne par opération qui se propose, avec son geste. -->
-              {#each o.proposals as p (p.operationId)}
-                <div class="row">
-                  <div class="label">{o.flowName} du {shortDate(o.date)}
-                    <span class="sub">à confirmer : l’opération du {shortDate(p.operationDate)} de {money(p.operationAmount)} se propose ({p.reasons.join(', ')})</span>
-                  </div>
-                  <div class="num">?</div>
-                  <div class="actions" style="margin:0">
-                    <button class="btn small" onclick={() => app.applyPatch(applyMatch(app.ledger, p))}>Confirmer</button>
-                  </div>
-                </div>
-              {/each}
-            {:else}
-            <div class="row">
-              <div class="label">{o.flowName} du {shortDate(o.date)}
-                <span class="sub">{o.status === 'pointee'
-                  ? 'pointé sur le relevé'
-                  : o.status === 'attendue'
-                    ? `attendu, jusqu'au ${shortDate(o.windowEnd)}`
-                    : `attendu, non reçu : fenêtre close le ${shortDate(o.windowEnd)}`}</span>
-              </div>
-              <div class="num {o.status === 'nonRecue' ? 'neg' : ''}">{o.status === 'pointee' ? '✓' : o.status === 'attendue' ? '…' : '!'}</div>
-            </div>
-            {/if}
-          {/each}
         {/if}
         {#if t.bankOrder}
           {@const etat = bankOrderStatus(t, pasArrondi)}
@@ -532,40 +306,8 @@
           </PanneauVentilation>
         {/if}
       {/if}
-      {#if t.exceptional > 0}
-        <div class="row"><div class="label">Complément exceptionnel ce mois</div><div class="num neg">{money(t.exceptional)}</div></div>
-      {/if}
-      {#if t.settlement !== 0}
-        <div class="row">
-          <div class="label">{t.settlement > 0 ? `Règlement : le compte principal doit à ${t.accountName}` : `Règlement : ${t.accountName} doit au compte principal`}</div>
-          <div class="num">{money(Math.abs(t.settlement))}</div>
-        </div>
-      {/if}
-      {#if t.surplus !== 0}
-        <div class="row">
-          <div class="label">{t.surplus > 0 ? 'Non affecté sur ce compte, à rapatrier' : 'Tirelires non couvertes par le solde'}</div>
-          <div class="num">{money(Math.abs(t.surplus))}</div>
-        </div>
-      {/if}
     </div>
   {/each}
-  {#if plan.transfers.length > 1}
-    <div class="row total"><div class="label">Total net à sortir du compte principal</div><div class="num">{money(netOut)}</div></div>
-  {/if}
-  {#if otherGaps.length}
-    <h2>Écarts entre deux comptes</h2>
-    <div class="card">
-      {#each otherGaps as g (g.tirelireId + g.fromAccountId)}
-        <div class="row">
-          <div class="label">
-            {g.tirelireName}
-            <span class="sub">{accountsById.get(g.fromAccountId)?.name ?? '?'} → {accountsById.get(g.toAccountId)?.name ?? '?'} · {g.status === 'watch' ? 'à surveiller' : 'à faire'}</span>
-          </div>
-          <div class="num">{money(g.amount)}</div>
-        </div>
-      {/each}
-    </div>
-  {/if}
 
   <h2>Tirelires</h2>
   {#if plan.lines.length === 0}
@@ -580,7 +322,7 @@
             {NEED_KINDS_SHORT[l.kind]} · {accountsById.get(l.accountId)?.name ?? '?'}{l.virtual ? ' (réservé sur place)' : ''}{l.dueDate ? ` · échéance ${shortDate(l.dueDate)}` : ''}{l.target !== undefined && l.kind !== 'recurring' ? ` · cible ${money(l.target)}` : ''}
           </span>
           <span class="sub num">
-            retenu <span class={l.held < 0 ? 'neg' : ''}>{money(l.held)}</span> · croisière {money(l.cruise)}{l.requested !== l.cruise ? ` · demandé ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}
+            croisière {money(l.cruise)}{l.requested !== l.cruise ? ` · demandé ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}
           </span>
         </div>
         <div class="num" style="font-size:17px">{money(l.funded)}</div>
@@ -616,7 +358,5 @@
     <div class="row total"><div class="label">Total</div><div class="num">{money(-plan.totals.fixedCharges)}</div></div>
   </div>
 
-  {#if !plan.simulated}
-    <p class="muted small">Non affecté sur le compte principal au {shortDate(plan.today)} : <span class="num">{money(plan.totals.principalUnallocated)}</span>.</p>
-  {/if}
+  <BudgetParPeriode />
 {/if}

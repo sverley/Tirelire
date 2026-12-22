@@ -1,0 +1,130 @@
+<!--
+  « À ajuster », le deuxième groupe du Bilan (#473, point 3) : sur la période en cours et les trois
+  suivantes, dans cet ordre, les échéances en manque et leur réponse, les manques des soldes prévus, les
+  propositions que le réel fait au budget, les virements tirés du réel de la période en cours, les
+  avertissements qui se lisent sur un solde, puis les séries repérées. Le cœur les lit et les compte
+  (`readToAdjust`, D89) ; ce groupe les affiche. Les propositions se montrent sans geste (#547).
+-->
+<script lang="ts">
+  import { app } from './state.svelte';
+  import { money, shortDate } from './format';
+  import Manque from './Manque.svelte';
+  import SeriesReperees from './SeriesReperees.svelte';
+  import { remainingToTransfer, type PlanTransfer, type ToAdjust } from '@tirelire/core';
+
+  let { aAjuster, nbSeries, hasImported }: { aAjuster: ToAdjust; nbSeries: number; hasImported: boolean } = $props();
+
+  const v = $derived(aAjuster.transfers);
+  const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
+  const vide = $derived(aAjuster.count + nbSeries === 0);
+
+  /** Ce qu'il reste à virer pour cette tirelire dans la période, comme le Plan le disait. */
+  function aVirer(t: PlanTransfer, tirelireId: string): string | undefined {
+    const reste = remainingToTransfer(t, tirelireId);
+    if (!reste) return undefined;
+    return `à virer : ${money(reste.amount)}${reste.status === 'watch' ? ' · petit écart, à surveiller' : ''}`;
+  }
+</script>
+
+{#if vide}
+  <div class="empty" data-rien-a-ajuster>
+    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées' : ''}.
+  </div>
+{/if}
+
+{#if aAjuster.dueDates.length}
+  <h2>Échéances en manque</h2>
+  <p class="muted small">Ce qui ne sera pas réuni à temps par les virements permanents, sur la période en cours et les trois suivantes. Rien ne se lisse sans vous : acceptez, modifiez ou refusez la proposition.</p>
+  <div class="card warn">
+    {#each aAjuster.dueDates as m (m.needId + m.dueDate)}
+      <Manque manque={m} />
+    {/each}
+  </div>
+{/if}
+
+{#if aAjuster.shortfalls.length}
+  <h2>Soldes prévus en manque</h2>
+  <div class="card warn">
+    {#each aAjuster.shortfalls as s (`${s.period.key}|${s.kind}|${s.id}`)}
+      <div class="row" data-manque-solde={s.id}>
+        <div class="label">
+          {s.name}<span class="sub">{s.kind === 'account' ? 'compte' : 'tirelire'} · {s.period.label}</span>
+          <span class="sub neg">Manque : <span class="num">{money(s.amount)}</span> le {shortDate(s.date)}</span>
+        </div>
+        <div class="num neg">{money(s.amount)}</div>
+      </div>
+    {/each}
+  </div>
+{/if}
+
+{#if aAjuster.proposals.length}
+  <h2>Propositions sur le budget</h2>
+  <div class="card">
+    {#each aAjuster.proposals as p, i (i)}
+      <div class="row" data-proposition={p.code}>
+        <div class="label">
+          {p.message}
+          {#if p.answer}<span class="sub">{p.answer.response === 'accepted' ? 'Acceptée' : 'Refusée'} le {shortDate(p.answer.date)}.</span>{/if}
+        </div>
+      </div>
+    {/each}
+  </div>
+{/if}
+
+{#if v.accounts.length || v.otherGaps.length}
+  <h2>Virements à faire ce mois-ci</h2>
+  <p class="muted small">Lus sur les soldes au {shortDate(app.asOf)}, pour la période en cours : à faire chez votre banque.</p>
+  {#each v.accounts as t (t.accountId)}
+    <div class="card" data-virements-compte={t.accountId}>
+      <div class="row"><div class="label"><strong>{t.accountName}</strong></div></div>
+      {#each t.breakdown as b (b.tirelireId)}
+        {@const texte = aVirer(t, b.tirelireId)}
+        {#if texte}
+          <div class="row"><div class="label">{b.tirelireName}<span class="sub">{texte}</span></div></div>
+        {/if}
+      {/each}
+      {#if t.exceptional > 0}
+        <div class="row"><div class="label">Complément exceptionnel ce mois</div><div class="num neg">{money(t.exceptional)}</div></div>
+      {/if}
+      {#if t.settlement !== 0}
+        <div class="row">
+          <div class="label">{t.settlement > 0 ? `Règlement : le compte principal doit à ${t.accountName}` : `Règlement : ${t.accountName} doit au compte principal`}</div>
+          <div class="num">{money(Math.abs(t.settlement))}</div>
+        </div>
+      {/if}
+      {#if t.surplus !== 0}
+        <div class="row">
+          <div class="label">{t.surplus > 0 ? 'Non affecté sur ce compte, à rapatrier' : 'Tirelires non couvertes par le solde'}</div>
+          <div class="num">{money(Math.abs(t.surplus))}</div>
+        </div>
+      {/if}
+    </div>
+  {/each}
+  {#if v.accounts.length}
+    <div class="row total"><div class="label">Total net à sortir du compte principal</div><div class="num">{money(v.netOut)}</div></div>
+  {/if}
+  {#if v.otherGaps.length}
+    <h3>Écarts entre deux comptes</h3>
+    <div class="card">
+      {#each v.otherGaps as g (g.tirelireId + g.fromAccountId)}
+        <div class="row">
+          <div class="label">
+            {g.tirelireName}
+            <span class="sub">{accountsById.get(g.fromAccountId)?.name ?? '?'} → {accountsById.get(g.toAccountId)?.name ?? '?'} · {g.status === 'watch' ? 'à surveiller' : 'à faire'}</span>
+          </div>
+          <div class="num">{money(g.amount)}</div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/if}
+
+{#if aAjuster.warnings.length}
+  <div class="warnings">
+    {#each aAjuster.warnings as w, i (i)}
+      <div>{w.message}<span class="sub"> · {w.period.label}</span></div>
+    {/each}
+  </div>
+{/if}
+
+{#if hasImported}<SeriesReperees />{/if}
