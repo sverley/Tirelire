@@ -294,7 +294,12 @@ describe('#420 · #306 point 9 — une saisie qu’une opération reprend ne se 
     const { l, saisie, releve } = avecReprise();
     const tenue = soldeDuCoeur(l);
     const defaite = soldeDuCoeur(repriseDefaiteSaisieSupprimee(l, saisie, releve));
-    expect(tenue, 'défaire la reprise ne change rien au solde prévu : ce test ne vérifie rien').not.toBe(defaite);
+    // La reprise défaite et la saisie supprimée, l'opération du relevé se propose pour l'occurrence, qui est « à
+    // confirmer » et ne compte pas : le solde prévu est celui de la reprise tenue (#512, point 6). La reprise défaite
+    // sans que la saisie se supprime, il change : c'est ce que « refuser ne change rien » attrape.
+    expect(defaite, 'la reprise défaite et la saisie supprimée, l’occurrence à confirmer ne compte pas (#512)').toBe(tenue);
+    const defaiteSeule = soldeDuCoeur(applyPatchToLedger(l, undoResumption(l, releve.id)));
+    expect(tenue, 'défaire la reprise ne change rien au solde prévu : ce test ne vérifie rien').not.toBe(defaiteSeule);
 
     await ouvrirSur(l);
     expect(app.asOf).toBe(JOUR);

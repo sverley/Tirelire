@@ -42,6 +42,7 @@ import {
   RYTHME,
   SELECTION,
   settingProblem,
+  SOLDE_INITIAL,
   SYSTEM_SQL,
   TABLE_COMPTES,
   TABLES,
@@ -288,6 +289,7 @@ describe('[niveau 2] #199 · 8. les réglages, les clés de meta et la version d
 const NOMMEES = new Map<string, Description>([
   ['part', PART],
   ['placement', PLACEMENT],
+  ['solde initial', SOLDE_INITIAL],
   ['report', REPORT],
   ['rythme', RYTHME],
   ['tolérance', TOLERANCE],

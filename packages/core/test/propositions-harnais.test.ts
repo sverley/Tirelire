@@ -47,8 +47,10 @@ function foyer(cushion = 0): Ledger {
   return l;
 }
 
-function avec(l: Ledger, t: Partial<Tirelire> & { id: string }, ...needs: Array<Partial<Need> & { id: string; kind: Need['kind'] }>): Ledger {
-  l.tirelires.push({ name: t.id, placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01', ...t });
+/** `openingBalance` : le solde initial, un seul montant, sur le compte principal où la tirelire est placée (#483). */
+function avec(l: Ledger, t: Partial<Omit<Tirelire, 'openingBalance'>> & { id: string; openingBalance?: number }, ...needs: Array<Partial<Need> & { id: string; kind: Need['kind'] }>): Ledger {
+  const { openingBalance = 0, ...reste } = t;
+  l.tirelires.push({ name: t.id, placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingDate: '2026-01-01', ...reste, openingBalances: openingBalance ? [{ accountId: 'acc-principal', amount: openingBalance }] : [] });
   for (const n of needs) l.needs.push({ tirelireId: t.id, priority: 20, ...n } as Need);
   return l;
 }

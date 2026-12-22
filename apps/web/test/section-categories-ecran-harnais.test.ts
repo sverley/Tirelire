@@ -261,7 +261,7 @@ describe('[niveau 0] #365 · 7 — l’assistant ouvert sur la section Catégori
     await ouvrirLApplication();
     app.upsert('plannedFlows', { id: 'f-sal', name: 'Salaire', kind: 'income', amount: euros(2000), accountId: MAIN_ACCOUNT_ID, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-28' }, dateWindowDays: 3 });
     app.upsert('plannedFlows', { id: 'f-edf', name: 'Électricité', kind: 'fixedCharge', amount: -euros(90), accountId: MAIN_ACCOUNT_ID, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-05' }, dateWindowDays: 3 });
-    app.upsert('tirelires', { id: 't-ali', name: 'Alimentation', placement: [], openingBalance: 0, openingDate: '2026-09-01' });
+    app.upsert('tirelires', { id: 't-ali', name: 'Alimentation', placement: [], openingBalances: [], openingDate: '2026-09-01' });
     const avant = projet();
     await ouvrir();
     await completerAvecLAssistant();

@@ -23,6 +23,7 @@ import initSqlJs from 'sql.js';
 import {
   appliquerBudget,
   BUDGET_JSON_FORMAT,
+  BUDGET_JSON_VERSION,
   computePlan,
   differenceBudget,
   differenceVide,
@@ -76,7 +77,7 @@ describe('[niveau 2] #409 · 1 — le fichier écrit porte la ligne retirée dé
     const j = ecrireBudgetJson(l);
     expect(retirees(j, 'tirelires')).toEqual(['env-auto']);
     const auto = lignes(j, 'tirelires').find((t) => t['id'] === 'env-auto')!;
-    expect(auto).toMatchObject({ name: 'Assurance auto', opening_balance: 30000, deleted_at: RETIRE });
+    expect(auto).toMatchObject({ name: 'Assurance auto', opening_balances: [{ accountId: 'acc-livret', amount: 30000 }], deleted_at: RETIRE });
     expect(ids(j, 'tirelires')).not.toContain('env-sante');
   });
 
@@ -140,9 +141,9 @@ describe('[niveau 2] #409 · 2 — il se relit', () => {
 });
 
 describe('[niveau 2] #409 · 3 — ce que la lecture accepte et refuse', () => {
-  const v5 = (parties: Record<string, unknown>) => ({ format: BUDGET_JSON_FORMAT, version: 5, ...parties });
+  const v5 = (parties: Record<string, unknown>) => ({ format: BUDGET_JSON_FORMAT, version: BUDGET_JSON_VERSION, ...parties });
   const compte = { id: 'acc-x', name: 'X', kind: 'courant', opening_balance: 0, opening_date: '2026-01-01' };
-  const tirelire = { id: 'env-x', name: 'T', placement: [], opening_balance: 0, opening_date: '2026-01-01' };
+  const tirelire = { id: 'env-x', name: 'T', placement: [], opening_balances: [], opening_date: '2026-01-01' };
 
   it('deleted_at s’accepte sur une ligne de chacune des cinq tables', () => {
     const lu = lireBudgetJson(
@@ -179,7 +180,7 @@ describe('[niveau 2] #409 · 3 — ce que la lecture accepte et refuse', () => {
     const lu = lireBudgetJson(v5({ tirelires: [], needs: [{ id: 'need-x', tirelire_id: 'env-absente', kind: 'recurring', priority: 1, deleted_at: RETIRE }] }));
     expect(lu.ok).toBe(false);
     if (!lu.ok) expect(lu.problemes[0]).toMatchObject({ table: 'needs', id: 'need-x', colonne: 'tirelire_id' });
-    const valeur = lireBudgetJson(v5({ tirelires: [{ ...tirelire, opening_balance: 'beaucoup', deleted_at: RETIRE }] }));
+    const valeur = lireBudgetJson(v5({ tirelires: [{ ...tirelire, opening_balances: 'beaucoup', deleted_at: RETIRE }] }));
     expect(valeur.ok).toBe(false);
   });
 
@@ -205,7 +206,7 @@ describe('[niveau 0] #409 · 4 — une ligne que le projet porte déjà retirée
     const fichier = ecrireBudgetJson(exemple({ tirelires: ['env-auto'] }));
     const auto = lignes(fichier, 'tirelires').find((t) => t['id'] === 'env-auto')!;
     auto['name'] = 'Autre nom';
-    auto['opening_balance'] = 99900;
+    auto['opening_balances'] = [{ accountId: 'acc-livret', amount: 99900 }];
     auto['deleted_at'] = '2025-01-01T00:00:00.000Z';
     const r = importerBudgetJson(fichier, s.load());
     if (!r.ok) throw new Error(r.message);
@@ -308,19 +309,19 @@ describe('[niveau 1] #409 · 6 — après la validation', () => {
   });
 });
 
-describe('[niveau 2] #409 · 7 et 8 — rien d’autre ne change ; la version 5', () => {
-  it('un projet sans ligne retirée désignée s’écrit sans deleted_at, en version 5', () => {
+describe('[niveau 2] #409 · 7 et 8 — rien d’autre ne change ; la version 5, devenue 6 (#483)', () => {
+  it('un projet sans ligne retirée désignée s’écrit sans deleted_at, en version 6', () => {
     const j = ecrireBudgetJson(exemple({ categories: ['cat-transfert'] }));
-    expect(j['version']).toBe(5);
+    expect(j['version']).toBe(6);
     for (const t of ['accounts', 'tirelires', 'needs', 'categories', 'planned_flows']) expect(retirees(j, t)).toEqual([]);
   });
 
-  it('les versions 1 à 4 sont refusées en le disant, sans rien lire', () => {
-    for (const version of [1, 2, 3, 4]) {
+  it('les versions 1 à 5 sont refusées en le disant, sans rien lire', () => {
+    for (const version of [1, 2, 3, 4, 5]) {
       const j = { ...ecrireBudgetJson(exemple()), version };
       const lu = lireBudgetJson(j);
       expect(lu.ok).toBe(false);
-      if (!lu.ok) expect(lu.message).toMatch(new RegExp(`version vaut ${version}.*version 5`));
+      if (!lu.ok) expect(lu.message).toMatch(new RegExp(`version vaut ${version}.*version 6`));
     }
   });
 });

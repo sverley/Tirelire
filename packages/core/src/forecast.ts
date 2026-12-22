@@ -23,11 +23,12 @@
  * demande.
  */
 import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire } from './model.js';
-import { alive } from './model.js';
-import { accountBalance, indexLedger, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
+import { alive, openingTotal } from './model.js';
+import { accountBalance, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
-import { flowOccurrencesThatCount, tracksOperations } from './matching.js';
+import { flowOccurrencesThatCount, occurrenceProposals, tracksOperations } from './matching.js';
 import { actionAllocation } from './automations.js';
+import { markAsRead, operationsAsRead } from './retours-virement.js';
 
 /** D'où vient un mouvement du solde prévu. */
 export type ForecastOrigin = 'flux' | 'dotation' | 'liberation' | 'saisie' | 'releve' | 'ouverture';
@@ -109,6 +110,7 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
 
   const operations: Operation[] = [];
   const subOperations: SubOperation[] = [];
+  const proposals = occurrenceProposals(ledger);
 
   for (const flow of alive(ledger.plannedFlows)) {
     const account = accounts.get(flow.accountId);
@@ -122,7 +124,7 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     const parts = actionAllocation(flow.action, categories) ?? [];
     const counterpart = flow.kind === 'transfer' && flow.counterpartAccountId && accounts.has(flow.counterpartAccountId) ? flow.counterpartAccountId : undefined;
     // Comme le solde du compte (`accountBalance`), une opération compte dès le jour d'ouverture.
-    for (const o of flowOccurrencesThatCount(ledger, flow, account.openingDate, until, today, isTracked(flow.accountId)).counted) {
+    for (const o of flowOccurrencesThatCount(ledger, flow, account.openingDate, until, today, isTracked(flow.accountId), proposals).counted) {
       const op = plannedOperation(flow, o.date);
       operations.push(op);
       /*
@@ -155,7 +157,8 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     }
   }
 
-  return { ledger: { ...ledger, operations: [...ledger.operations, ...operations], subOperations: [...ledger.subOperations, ...subOperations] } };
+  // Un retour proposé se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
+  return { ledger: { ...ledger, operations: markAsRead([...operationsAsRead(ledger), ...operations]), subOperations: [...ledger.subOperations, ...subOperations] } };
 }
 
 function plannedOperation(flow: PlannedFlow, date: ISODate): Operation {
@@ -205,9 +208,13 @@ export function computeForecast(
     if (a.activeTo && a.activeTo < period.start) continue;
     if (a.activeFrom && a.activeFrom > end) continue;
     const movements: ForecastMovement[] = [];
+    const imported = tracksOperations(ledger, a.id);
     for (const op of idx.operationsById.values()) {
-      if (op.accountId !== a.id || op.date < a.openingDate || !compte(op)) continue;
-      movements.push(movementOf(op));
+      if (op.date < a.openingDate || !compte(op)) continue;
+      // Un virement d'un autre compte sans opération de ce côté-ci y compte l'opposé de son montant,
+      // si le relevé de ce compte n'est pas importé (D88 ; #533).
+      if (op.accountId === a.id) movements.push(movementOf(op));
+      else if (transferEffectOn(op, a.id, imported) !== 0) movements.push(movementOf(op, transferEffectOn(op, a.id, imported)));
     }
     const total = accountBalance(a, prevu, end);
     const hosted: ForecastAccount['hosted'] = [];
@@ -239,8 +246,8 @@ function movementOf(op: Operation, amount: Cents = op.amount): ForecastMovement 
  */
 function tirelireMovements(e: Tirelire, idx: LedgerIndex, today: ISODate, end: ISODate, compte: (op: Operation) => boolean): ForecastMovement[] {
   const out: ForecastMovement[] = [];
-  if (e.openingDate > today && e.openingDate <= end && e.openingBalance !== 0)
-    out.push({ date: e.openingDate, label: 'Solde initial', amount: e.openingBalance, origin: 'ouverture' });
+  if (e.openingDate > today && e.openingDate <= end && openingTotal(e) !== 0)
+    out.push({ date: e.openingDate, label: 'Solde initial', amount: openingTotal(e), origin: 'ouverture' });
   for (const entry of idx.entriesByTirelire.get(e.id) ?? []) {
     // Une ligne compte dans la tirelire à sa propre date (#184), qui peut différer de celle de l'opération.
     if (entry.date < e.openingDate || !compte({ ...entry.operation, date: entry.date }) || entry.effect === 0) continue;

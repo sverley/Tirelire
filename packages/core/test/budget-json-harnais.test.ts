@@ -145,7 +145,7 @@ describe('[niveau 2] #366 · 3 — les références', () => {
     j['needs'] = [{ ...(j['needs'] as Array<Record<string, unknown>>)[0]!, tirelire_id: 'env-absente' }];
     expect(importerBudgetJson(j, emptyLedger()).ok).toBe(false);
     const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
-    s.upsert('tirelires', { id: 'env-absente', name: 'Déjà là', placement: [{ accountId: MAIN_ACCOUNT_ID, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' });
+    s.upsert('tirelires', { id: 'env-absente', name: 'Déjà là', placement: [{ accountId: MAIN_ACCOUNT_ID, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' });
     expect(importerBudgetJson(j, s.load()).ok).toBe(true);
   });
   it('l’identifiant du compte principal du JSON peut nommer une ligne d’une autre table : elle garde le sien', async () => {

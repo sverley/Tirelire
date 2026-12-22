@@ -35,4 +35,12 @@ Lu pour ce qu'il contient, quelle que soit l'extension : l'utilisateur ne décri
 
 ## Linxo (historique)
 
-À documenter au premier fichier : encodage, colonnes, ventilation par compte, catégories Linxo à importer comme suggestion.
+Forme de l'export, sans aucune donnée réelle (D84) :
+
+- Encodage **UTF-16 avec marque d'ordre d'octets** (petit-boutiste), colonnes séparées par des **tabulations**. L'application le lit seule, comme un UTF-16 sans marque ou gros-boutiste : l'utilisateur ne choisit aucun encodage (C1).
+- Colonnes : une date, un libellé court, une catégorie, un montant et « Notes » ; les noms exacts, la ligne d'en-tête et les colonnes éventuelles de compte sont **à vérifier au prochain fichier**.
+- **Notes** porte le libellé entier de la banque (références, motifs) : elle se propose en libellé complet ; la clé de l'opération reste calculée sur le libellé court (D09).
+- Dates `JJ/MM/AAAA` et montant signé à virgule décimale : forme **à vérifier au prochain fichier**.
+- Compte par ligne : quand l'export en porte un, la colonne compte se ventile comme pour la banque (D18) ; **à vérifier au prochain fichier**.
+- Catégorie : importée comme **catégorie suggérée** (#230, #487), pas toujours juste.
+- Un fichier dont l'encodage n'est pas reconnu (octets nuls restants : PDF, image, UTF-32) est refusé avec : « Ce fichier ne se lit pas comme un texte : son encodage n’est pas reconnu. »

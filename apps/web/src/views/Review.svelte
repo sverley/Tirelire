@@ -3,14 +3,16 @@
   import { money, moneyClass, shortDate } from '../lib/format';
   import Manque from '../lib/Manque.svelte';
   import SeriesReperees from '../lib/SeriesReperees.svelte';
-  import { alive, monthsOf, lastPeriods, reviewCategories, reviewProvisions, reviewReplenishments, addMonths, budgetPeriodContaining, minDate, needActive, needCruise, nextPeriod, readBudgetAhead, readAlerts, type CategoryReview, type Need, type PlanWarningAlert } from '@tirelire/core';
+  import { alive, monthsOf, lastPeriods, readBudgetComparison, reviewProvisions, reviewReplenishments, addMonths, budgetPeriodContaining, minDate, needActive, needCruise, nextPeriod, readBudgetAhead, readAlerts, type CategoryReview, type BudgetLine, type Need, type PlanWarningAlert } from '@tirelire/core';
 
   let horizon = $state(6);
   let showIncome = $state(false);
   let openKey = $state<string | undefined>(undefined);
 
   const periods = $derived(lastPeriods(app.ledger, app.asOf, horizon));
-  const rows = $derived(reviewCategories(app.ledger, periods, app.asOf).filter((r) => showIncome || r.nature === 'expense'));
+  /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
+  const comparaison = $derived(readBudgetComparison(app.ledger, periods, horizon, app.asOf));
+  const rows = $derived(comparaison.lines.filter((l) => showIncome || l.review.nature === 'expense'));
   const provisions = $derived(reviewProvisions(app.ledger, addMonths(app.asOf, -24), app.asOf));
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
   const tirelires = $derived(alive(app.ledger.tirelires));
@@ -40,7 +42,7 @@
   const nonCouvert = (n: Extract<PlanWarningAlert, { code: 'unfunded' | 'reduced' }>) =>
     n.code === 'unfunded' ? `« ${n.needName} » n’est pas couverte par les revenus` : `« ${n.needName} » n’est couverte qu’en partie par les revenus`;
 
-  const keyOf = (r: CategoryReview) => `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`;
+  const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`; };
 
   /**
    * Adopter une cible : la suggestion porte sur la dotation par période, donc sur les besoins
@@ -52,8 +54,8 @@
    * d'aujourd'hui, et le Bilan comparerait le passé à une cible qui n'était pas la sienne. On clôt
    * donc l'ancien besoin la veille de la période courante, et on en ouvre un nouveau.
    */
-  function adopt(r: CategoryReview) {
-    if (!r.tirelireId || r.suggestion === undefined) return;
+  function adopt(r: CategoryReview, suggestion: number) {
+    if (!r.tirelireId) return;
     const e = tirelires.find((x) => x.id === r.tirelireId);
     if (!e) return;
     const recurring = alive(app.ledger.needs)
@@ -63,7 +65,7 @@
     if (!need) return;
     const others = recurring.slice(1).reduce((s, n) => s + needCruise(n), 0);
     const interval = need.periodicity ? monthsOf(need.periodicity) : 1;
-    const amount = Math.max(0, r.suggestion - others) * interval;
+    const amount = Math.max(0, suggestion - others) * interval;
     const rythme = interval === 1 ? 'par période' : `tous les ${interval} mois`;
     const startDay = app.ledger.settings.periodStartDay;
     const courante = budgetPeriodContaining(app.asOf, startDay);
@@ -75,14 +77,6 @@
     const { activeTo: _fin, ...reste } = need;
     const suivant: Need = { ...reste, id: app.newId(), amount, activeFrom: suivante.start };
     app.upsert('needs', suivant);
-  }
-
-  /** La moyenne affichée, celle du nombre de périodes choisi. */
-  const average = (r: CategoryReview) => (horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12);
-
-  function gap(r: CategoryReview): number | undefined {
-    if (r.target === undefined) return undefined;
-    return average(r) - r.target;
   }
 
 </script>
@@ -170,27 +164,33 @@
   {#if hasOps}
     {#if budget}<h2>Ce qui a été dépensé</h2>{/if}
     <p class="muted small">Dépensé par période de paie et par catégorie, hors virements internes ; les dépenses ponctuelles sont exclues des moyennes. Une période « partielle » commence avant la première opération connue : la comparer aux autres serait trompeur.</p>
+    {#if comparaison.toClassify}
+      <p class="small" data-a-classer>Il reste {comparaison.toClassify.count} opération{comparaison.toClassify.count > 1 ? 's' : ''} à classer sur ces périodes, pour {money(comparaison.toClassify.total)} : la comparaison au budget attend leur classement.</p>
+    {/if}
     <div class="actions" style="margin-top:0">
       <label class="btn small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" bind:checked={showIncome} /> revenus</label>
     </div>
 
   <div class="card" style="padding:0">
-    {#each rows as r (keyOf(r))}
-      {@const g = gap(r)}
+    {#each rows as l (keyOf(l))}
+      {@const r = l.review}
+      {@const g = l.gap}
       <div style="padding:10px 16px;border-bottom:1px solid var(--line)">
-        <button class="row" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(r) ? undefined : keyOf(r))}>
+        <button class="row" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(l) ? undefined : keyOf(l))}>
           <div class="label">
             <strong>{r.name}</strong>
             <span class="sub num">
-              {#if r.target !== undefined}cible {money(r.target)} · {/if}moy. {money(average(r))} · de {money(r.min)} à {money(r.max)}
+              {#if r.target !== undefined}cible {money(r.target)} · {/if}{#if l.verdict === 'none-classified'}aucune dépense classée{:else}moy. {money(l.average)} · de {money(r.min)} à {money(r.max)}{/if}
             </span>
-            {#if g !== undefined && Math.abs(g) >= 1000}
-              <span class="sub {g > 0 ? 'neg' : 'pos'}">{g > 0 ? `en moyenne ${money(g)} au-dessus du budget` : `en moyenne ${money(-g)} sous le budget`}</span>
+            {#if g !== undefined && l.verdict === 'over'}
+              <span class="sub neg">{`en moyenne ${money(g)} au-dessus du budget`}</span>
+            {:else if g !== undefined && l.verdict === 'under'}
+              <span class="sub pos">{`en moyenne ${money(-g)} sous le budget`}</span>
             {/if}
           </div>
-          <div class="num" style="font-size:17px">{money(r.last)}</div>
+          {#if l.verdict !== 'none-classified'}<div class="num" style="font-size:17px">{money(r.last)}</div>{/if}
         </button>
-        {#if openKey === keyOf(r)}
+        {#if openKey === keyOf(l)}
           <div class="tbl" style="margin-top:8px">
             <table>
               <thead><tr><th>Période</th><th class="n">Dépensé</th><th class="n">dont ponctuel</th><th class="n">Opérations</th></tr></thead>
@@ -201,10 +201,10 @@
               </tbody>
             </table>
           </div>
-          {#if r.suggestion !== undefined && r.tirelireId}
+          {#if l.suggestion !== undefined && r.tirelireId}
             <div class="actions" style="margin:8px 0 0">
-              <span class="small">Cible suggérée (moyenne + 5 %, arrondie) : <strong class="num">{money(r.suggestion)}</strong></span>
-              {#if r.suggestion !== r.target}<button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>{/if}
+              <span class="small">Cible suggérée (moyenne + 5 %, arrondie) : <strong class="num">{money(l.suggestion)}</strong></span>
+              {#if l.suggestion !== r.target}<button class="btn small primary" onclick={() => adopt(r, l.suggestion!)}>Adopter</button>{/if}
             </div>
           {/if}
         {/if}

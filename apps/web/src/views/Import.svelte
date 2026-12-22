@@ -338,6 +338,7 @@
     <div class="row"><div class="label">Opérations importées</div><div class="num">{report.inserted}</div></div>
     <div class="row"><div class="label">Virements internes appariés</div><div class="num">{report.transfersPaired}</div></div>
     <div class="row"><div class="label">Virements internes à confirmer</div><div class="num">{report.transferProposals}</div></div>
+    <div class="row"><div class="label">Virements avec un compte du foyer à confirmer</div><div class="num">{report.transferAccountProposals}</div></div>
     <div class="row"><div class="label">Virements vers des tirelires reconnus</div><div class="num">{report.tirelireTransfers}</div></div>
     <div class="row"><div class="label">Flux prévus rapprochés automatiquement</div><div class="num">{report.autoMatched}</div>{#if report.autoMatched > 0}<button class="btn small" data-detail-rapproches aria-expanded={detailRapproches} onclick={() => (detailRapproches = !detailRapproches)}>Détails</button>{/if}</div>
     {#if detailRapproches}

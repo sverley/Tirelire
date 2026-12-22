@@ -102,7 +102,7 @@ const proposition = () => taxe(sansReponse())!.proposal!;
 /** Une tirelire « Contrôle technique » de 120 € tous les 24 mois, au 10 novembre, ouverte le `ouverture`. */
 function avecControleTechnique(ouverture: string): Ledger {
   const l = sansReponse();
-  l.tirelires.push({ id: 'env-ct', name: 'Contrôle technique', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalance: 0, openingDate: ouverture });
+  l.tirelires.push({ id: 'env-ct', name: 'Contrôle technique', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [], openingDate: ouverture });
   l.needs.push({ id: 'need-ct', tirelireId: 'env-ct', kind: 'dueDate', amount: euros(120), periodicity: { interval: 24, unit: 'month', anchorDate: '2026-11-10' }, priority: 10 });
   return l;
 }
@@ -174,7 +174,7 @@ describe('[niveau 2] #184 · 2. une échéance est en manque quand le solde pré
 
   it('une échéance suffisamment provisionnée n’est pas en manque', () => {
     const l = sansReponse();
-    l.tirelires.find((e) => e.id === 'env-tf')!.openingBalance = euros(1000);
+    l.tirelires.find((e) => e.id === 'env-tf')!.openingBalances = [{ accountId: 'acc-livret', amount: euros(1000) }];
     expect(taxe(l)).toBeUndefined();
   });
 
