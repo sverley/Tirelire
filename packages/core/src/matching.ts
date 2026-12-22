@@ -72,6 +72,14 @@ export interface TransferPairProposal {
 }
 
 /**
+ * Les destinations que les libellés des ordres et des comptes font reconnaître (`matchTirelireTransfers`).
+ * Une désignation ne les change pas : qui en désigne plusieurs à la suite les lit une seule fois (#637).
+ */
+export function recognizedDestinations(ledger: Ledger): Map<Id, Id> {
+  return new Map(matchTirelireTransfers(ledger).operations.map((o) => [o.id, o.transferAccountId!]));
+}
+
+/**
  * La destination connue de chaque opération qui en a une (#488, point 1 ; D11) : le compte vers lequel
  * (ou, pour un crédit, depuis lequel) elle est désignée comme virement, à la main ou par une
  * désignation déjà posée (`transferAccountId`) ; pour un débit, le compte que reconnaît le libellé
@@ -79,9 +87,8 @@ export interface TransferPairProposal {
  * (`matchTirelireTransfers`). Rien d'autre : ni le nom ni le numéro d'un compte cités dans un libellé,
  * ni un montant égal.
  */
-function knownDestinations(ledger: Ledger): Map<Id, Id> {
-  const out = new Map<Id, Id>();
-  for (const o of matchTirelireTransfers(ledger).operations) out.set(o.id, o.transferAccountId!);
+function knownDestinations(ledger: Ledger, reconnues = recognizedDestinations(ledger)): Map<Id, Id> {
+  const out = new Map<Id, Id>(reconnues);
   for (const o of alive(ledger.operations)) if (o.transferAccountId) out.set(o.id, o.transferAccountId);
   return out;
 }
@@ -255,7 +262,7 @@ export function unpairTransfer(ledger: Ledger, operationId: Id): Patch {
  * verrouillés. À plusieurs candidats, elle est désignée sans être appariée, et les candidats se
  * proposent ; sans candidat, elle est désignée seule, et l'import qui apporte l'autre côté l'apparie.
  */
-export function designateTransfer(ledger: Ledger, operationId: Id, accountId: Id, windowDays = 2): Patch {
+export function designateTransfer(ledger: Ledger, operationId: Id, accountId: Id, windowDays = 2, reconnues?: Map<Id, Id>): Patch {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op || accountId === op.accountId) return emptyPatch();
   if (op.transferOperationId && op.transferAccountId === accountId) return { ...emptyPatch(), operations: [{ ...op, state: 'locked' }] };
@@ -265,7 +272,7 @@ export function designateTransfer(ledger: Ledger, operationId: Id, accountId: Id
   delete next.transferOperationId;
   const avec = applyPatchToLedger(apres, { ...emptyPatch(), operations: [next] });
   const patch: Patch = { ...emptyPatch(), operations: defait.operations.filter((o) => o.id !== op.id) };
-  const dest = knownDestinations(avec);
+  const dest = knownDestinations(avec, reconnues);
   const candidats =
     op.origin === 'imported'
       ? alive(avec.operations).filter((o) => o.accountId === accountId && sansAutreCote(o) && cotesOpposes(next, o, windowDays) && parDestination(next, o, dest))
@@ -570,6 +577,17 @@ function labelWords(s: string): string[] {
     .filter(Boolean);
 }
 
+/** Les mots des derniers libellés lus : une opération se lit contre beaucoup de motifs à la suite, et ses mots ne se découpent qu'une fois. */
+const motsLus = new Map<string, string[]>();
+function motsDuTexte(texte: string): string[] {
+  let mots = motsLus.get(texte);
+  if (!mots) {
+    if (motsLus.size >= 64) motsLus.clear();
+    motsLus.set(texte, (mots = labelWords(texte)));
+  }
+  return mots;
+}
+
 /**
  * La part des mots du motif que le texte contient, dans l'ordre, entre 0 et 1 (#488, point 8) : casse,
  * accents, ponctuation et blancs ignorés ; un préfixe ou un suffixe ajouté par la source ignoré ; au
@@ -611,8 +629,11 @@ function wordRecognizes(mot: string, t: string[], ti: number): boolean {
  * ou absent au début ou au milieu, n'est pas une coupure.
  */
 export function labelCutScore(motif: string, texte: string): number {
-  const m = labelWords(motif);
-  const t = labelWords(texte);
+  return cutScore(labelWords(motif), motsDuTexte(texte));
+}
+
+/** `labelCutScore`, sur les mots déjà découpés du motif et du texte. */
+function cutScore(m: string[], t: string[]): number {
   if (!m.length) return 0;
   const memo = new Map<number, number>();
   // Le meilleur score quand les `mi` premiers mots du motif sont reconnus, et que le suivant se cherche
@@ -669,12 +690,12 @@ export function labelRecognizer(motif: string): (op: Operation) => LabelRecognit
   } catch {
     return () => undefined;
   }
-  const parts = literalParts(motif);
+  const parts = literalParts(motif)?.map(labelWords);
   return (op) => {
     if (re.test(op.label) || re.test(op.normalizedLabel) || re.test(op.details ?? '')) return 'exact';
     if (!parts) return undefined;
     // Chaque partie, sur le libellé ou le libellé complet, sa fin seule pouvant manquer ; la plus faible décide.
-    const score = Math.min(...parts.map((p) => Math.max(labelCutScore(p, op.label), op.details ? labelCutScore(p, op.details) : 0)));
+    const score = Math.min(...parts.map((p) => Math.max(cutScore(p, motsDuTexte(op.label)), op.details ? cutScore(p, motsDuTexte(op.details)) : 0)));
     return score >= LABEL_SCORE_MIN ? 'souple' : undefined;
   };
 }

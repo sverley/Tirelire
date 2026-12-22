@@ -19,11 +19,6 @@ import { join, resolve } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it, vi } from 'vitest';
 
-// La fonction que pose la réponse à « Où dort chaque tirelire ? », espionnée sans rien changer à ce qu'elle fait (point 9).
-vi.mock('../src/assistant-resume.js', async (original) => {
-  const m = await original<typeof import('../src/assistant-resume.js')>();
-  return { ...m, tirelirePlaceeSur: vi.fn(m.tirelirePlaceeSur) };
-});
 import {
   ETAPES_SEMEES,
   ETAPES_SEMEES_DES_SECTIONS,
@@ -574,9 +569,20 @@ describe('[niveau 1] #546 · 9. Chaque fonction faite', () => {
     expect(declarent(coeur.retirerDuBrouillon)).toEqual([]);
     const { dossier, fichier, budget, ledger } = await preparerPlacements();
     const t = alive(ledger.tirelires)[0]!;
-    vi.mocked(coeur.tirelirePlaceeSur).mockClear();
-    expect((await jouer(['appliquer-budget', fichier, '--budget', budget, '--placements', `${t.id}=`, '--date', DATE], dossier)).code).toBe(0);
-    expect(vi.mocked(coeur.tirelirePlaceeSur)).toHaveBeenCalled();
+    // Espionnée sans rien changer à ce qu'elle fait, sur des modules rechargés pour ce seul test : sous
+    // « --no-isolate », un fichier joué avant a déjà chargé le cœur, et l'espion n'y prendrait pas.
+    const espion = vi.fn(coeur.tirelirePlaceeSur);
+    vi.resetModules();
+    vi.doMock('../src/assistant-resume.js', async (original) => ({ ...(await original<typeof import('../src/assistant-resume.js')>()), tirelirePlaceeSur: espion }));
+    try {
+      const { executer: executerEspionne } = await import('../bin/commandes.js');
+      const args = ['appliquer-budget', fichier, '--budget', budget, '--placements', `${t.id}=`, '--date', DATE];
+      expect(await executerEspionne(args, { cwd: dossier, sortie: () => {}, erreur: () => {} })).toBe(0);
+      expect(espion).toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('../src/assistant-resume.js');
+      vi.resetModules();
+    }
   });
 });
 

@@ -146,6 +146,8 @@ import {
   checkOrderCorrection,
   countedLines,
   designateTransfer,
+  bulkTransferAccounts,
+  bulkTransferPlan,
   divisionLevel,
   doublesRapprochements,
   draftAmounts,
@@ -434,6 +436,9 @@ import {
   automationLabel,
   readDetectedSeries,
   seriesKey,
+  readTirelireProposals,
+  keepTirelireProposal,
+  type TirelireProposal,
   type CategoryReview,
   type Automation,
 } from '../src/index.js';
@@ -2284,6 +2289,19 @@ async function bilanEssai(dossier: string): Promise<{ date: ISODate; automatisme
   return { date, automatisme: r! };
 }
 
+/** Pour le test de la table : l'exemple, avec une taxe annuelle en charge fixe, inventée (D84), dont la provision se propose. */
+async function tirelireProposeeEssai(dossier: string): Promise<readonly string[]> {
+  const { date, r } = await exempleEssai(dossier, (store) => {
+    const taxe: PlannedFlow = { id: uuidv7(), name: 'Taxe d’essai', kind: 'fixedCharge', amount: -60000, accountId: MAIN_ACCOUNT_ID, periodicity: { interval: 1, unit: 'year', anchorDate: '2025-11-15' }, dateWindowDays: 5 };
+    store.upsert('plannedFlows', taxe);
+    return taxe.id;
+  });
+  return ['--date', date, '--cle', `echeance:${r}`];
+}
+
+/** Une proposition telle que le bloc « Tirelires proposées » la montre, `key` d'abord. */
+const propositionRendue = ({ key, kind, tirelire: { existingId, name }, ...p }: TirelireProposal) => ({ key, kind, tirelire: existingId ? { new: false, tirelireId: existingId, name } : { new: true, name }, ...p });
+
 export const COMMANDES: readonly Commande[] = [
   {
     nom: 'verifier-fichier',
@@ -2766,6 +2784,42 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'confirmer-virements',
+    rend:
+      'le geste « Appliquer » des actions groupées avec un compte choisi dans « Confirmer les virements avec un compte » (#637) : les opérations désignées, ou que la recherche retient, qui se voient proposer ce compte sont désignées virement avec lui, de la plus ancienne à la plus récente, se verrouillent, et s’apparient à l’autre côté s’il est le seul candidat. Retirer une opération, c’est ne pas la désigner. « lines » : l’aperçu de l’écran, chaque opération concernée, son libellé, sa date, son compte, son montant, le sens, l’opération avec laquelle elle s’apparie et les autres comptes proposés ; « notConcerned » : chaque cible que le compte ne concerne pas, qui ne change pas. Ici, --compte est le compte avec lequel confirmer ; le critère « Compte » de la recherche se donne par --sur-compte.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      OPERATIONS,
+      ...RECHERCHE.filter((a) => !a.forme.startsWith('--compte ')),
+      { forme: '--sur-compte <id>', dit: 'le critère « Compte » de la recherche : le compte des opérations' },
+      { forme: '--compte <id>', dit: 'un compte que la proposition offre à l’une des cibles au moins, avec lequel confirmer' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, bulkTransferAccounts, bulkTransferPlan, writeEcriture],
+    ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operations', d.operation, '--compte', d.compte]; } },
+    lancer: geste(
+      ['--operations', ...OPTIONS_RECHERCHE, '--sur-compte'],
+      ({ store, ledger, lu, today }) => {
+        const accountId = requis(lu, '--compte', 'un compte que la proposition offre');
+        // La recherche lit son critère « Compte » sous --sur-compte : --compte dit ici avec quel compte confirmer.
+        const options = new Map(lu.options);
+        options.delete('--compte');
+        const surCompte = options.get('--sur-compte');
+        options.delete('--sur-compte');
+        if (surCompte !== undefined) options.set('--compte', surCompte);
+        const c = cibles(ledger, { ...lu, options }, today);
+        if (!bulkTransferAccounts(ledger, c.ids).some((a) => a.accountId === accountId))
+          throw new Arret(1, 'Ce compte n’est proposé à aucune de ces opérations. Rien n’a été écrit.');
+        const plan = bulkTransferPlan(ledger, c.ids, accountId);
+        ecrire(store, plan.patch, 'Aucun virement à confirmer.');
+        return { accountId, targets: c.ids, count: plan.lines.length, lines: plan.lines, notConcerned: plan.notConcerned };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
     nom: 'action-groupee',
     rend:
       'le geste « Appliquer » des actions groupées (D26, D36) aux opérations désignées, ou à tout ce que la recherche retient : catégorie, tirelire, ponctuelle ou non, et l’état. « preview » : l’aperçu de l’écran, chaque opération qui change, son libellé, son état avant et après ; « count » : le nombre d’opérations visées.',
@@ -2812,7 +2866,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'faire-flux',
     rend:
-      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
+      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. Quand les opérations désignées sont exactement celles d’une série arrêtée que series-reperees rend, dans « stopped », c’est le geste « Garder » du Bilan (#532) : le flux porte pour date de fin la fin présumée de la série, quelles que soient les corrections, et « presumedEnd » la rend ; avec --serie-continue, « La série continue », le flux n’a pas de date de fin, et « presumedEnd » rend encore la fin refusée. Pour toute autre sélection, le flux n’a pas de date de fin, « presumedEnd » est absent, et --serie-continue est refusé. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -2826,10 +2880,11 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--rythme <n>:day|week|month|year|aucun', dit: 'le rythme : tous les n jours, semaines, mois ou ans' },
       { forme: '--parts <json>', dit: 'les parts de la ventilation, en positif : un tableau JSON, chacune avec « kind » (fixed et « amount » en centimes, percent et « pct », ou variable), « tirelireId » ou « categoryId »' },
       { forme: '--reprendre <id,id>', dit: 'les occurrences passées à reprendre ; sans lui, les opérations désignées seules' },
+      { forme: '--serie-continue', dit: '« La série continue » : pour une série arrêtée, garder le flux sans date de fin' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, writeEcriture],
+    fait: [verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, readDetectedSeries, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--date', e.date, '--operations', e.importee, '--rythme', '1:month']; } },
     lancer: geste(['--operations', '--nom', '--montant', '--variable', '--tolerance', '--motif', '--fenetre', '--rythme', '--parts', '--reprendre'], ({ store, ledger, lu, today }) => {
       const ids = listeIds(lu, '--operations') ?? (() => { throw new MalAppelee('Désignez les opérations dont faire le flux : --operations.'); })();
@@ -2840,6 +2895,11 @@ export const COMMANDES: readonly Commande[] = [
         const r = flowForTargets(ledger, ids, today, FLOW_PREVIEW_ID).refusal;
         throw new Arret(1, `Ces opérations ne donnent aucun flux prévu${r ? ` : ${flowTargetsRefusalMessage(r)}` : '.'} Rien n’a été écrit.`);
       }
+      // La fin présumée d'une série arrêtée, désignée telle que le Bilan la propose : mêmes opérations, ni plus ni moins (#596).
+      const designees = new Set(ids);
+      const presumedEnd = readDetectedSeries(ledger, today).stopped.find((s) => s.operations.length === designees.size && s.operations.every((o) => designees.has(o.id)))?.flow.activeTo;
+      const serieContinue = lu.options.has('--serie-continue');
+      if (serieContinue && !presumedEnd) throw new Arret(1, '« La série continue » ne se dit que d’une série arrêtée, désignée par toutes ses opérations et elles seules. Rien n’a été écrit.');
       const alerts = readAlerts(ledger, { today }, PROCESS_ALERT_CODES);
       const ordre = ids.length === 1 && alerts.some((a) => a.code === 'transferToOrder' && a.operationId === ids[0]);
       const fields = flowPanelDefaults(base.flow);
@@ -2874,17 +2934,19 @@ export const COMMANDES: readonly Commande[] = [
       }
       const lecture = readFlowPanel(ledger, ids, today, names, { fields, order: ordre, ...(correction ? { correction } : {}) });
       if (!lecture.ok) throw new Arret(1, `${lecture.message || 'Ces opérations ne donnent aucun flux prévu.'} Rien n’a été écrit.`);
+      const flux = presumedEnd && !serieContinue ? { ...lecture.flow, activeTo: presumedEnd } : lecture.flow;
       const demandees = listeIds(lu, '--reprendre') ?? ids;
-      const occ = flowPanelOccurrences(ledger, lecture.flow, ids, demandees);
+      const occ = flowPanelOccurrences(ledger, flux, ids, demandees);
       const horsListe = demandees.filter((id) => !occ.occurrences.some((o) => o.operation.id === id));
       if (lu.options.has('--reprendre') && horsListe.length) throw new Arret(1, `${horsListe.join(', ')} : pas une occurrence passée de ce flux. Rien n’a été écrit.`);
-      const r = recordFlowPanel(ledger, lecture.flow, occ.checked.map((o) => o.operation.id));
+      const r = recordFlowPanel(ledger, flux, occ.checked.map((o) => o.operation.id));
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       ecrire(store, r.ecriture, 'Le flux ne s’enregistre pas.');
       const lue = readOrderAllocation(r.flow.amount, r.flow.action?.allocation, names);
       return {
         order: ordre && !base.gap,
         flow: r.flow,
+        ...(presumedEnd ? { presumedEnd } : {}),
         occurrences: occ.occurrences.map((o) => ({ ...operationRendue(o.operation), ...(o.expectedDate ? { expectedDate: o.expectedDate, days: o.days } : {}), gap: o.gap, designated: o.designated })),
         checkedIds: occ.checked.map((o) => o.operation.id),
         start: r.flow.periodicity.anchorDate,
@@ -2894,7 +2956,7 @@ export const COMMANDES: readonly Commande[] = [
         // Les parts données, lues telles qu'elles sont, comme le panneau les dit pendant qu'on les remplit (#408).
         ...(parts ? { partsAsTyped: readOrderAllocation(montant ?? Math.abs(base.flow.amount), typedOrderAllocation(parts), names) } : {}),
       };
-    }),
+    }, ['--serie-continue']),
   },
   {
     nom: 'saisir',
@@ -2952,7 +3014,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'importer',
     rend:
-      'le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, hors du clone du dépôt, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), l’import de chaque doublon probable (d’office sous 50 % de ressemblance). Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il s’importera (« import ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.',
+      'le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, hors du clone du dépôt, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), l’import de chaque doublon probable (d’office sous 50 % de ressemblance). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus, au libellé proche, que rien dans les relevés ne distingue : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : retenu, il s’importe comme un nouveau paiement, sinon il ne s’importe pas. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il s’importera (« import ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.',
     arguments: [
       FICHIER_ECRIT,
       { forme: '--releve <chemin>', dit: 'le relevé à importer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
@@ -2960,7 +3022,7 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, au compte de l’application où ranger ses opérations, ou "" pour l’ignorer' },
       { forme: '--compte-cible <id>', dit: 'pour un relevé sans colonne compte : le compte cible' },
       { forme: '--memoriser <json>', dit: 'en objet JSON, de chaque valeur ou numéro à true ou false : mémoriser ce numéro sur le compte choisi (D18) ; sans lui, comme l’écran le coche' },
-      { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : l’importer ou non ; sans lui, comme l’écran le coche' },
+      { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : l’importer ou non, comme sa case à l’écran ; sans lui, comme l’écran le coche' },
       VALIDER,
     ],
     sorties: {
@@ -4588,16 +4650,58 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'series-reperees',
     rend:
-      'les séries que le Bilan propose (#458), dans son ordre, dans « series » : pour chacune, « key », ce qui l’identifie tant que ses opérations ne changent pas, « flow », le flux qu’elle propose, celui que le panneau du Bilan montre pour la garder, et « operationIds », ses opérations ; « history », la profondeur de l’historique importé : « first », sa première date, « last », sa dernière, et « tooShortFor », les rythmes pour lesquels il est trop court (weekly, monthly, quarterly, yearly). Garder une série, c’est faire-flux sur ses opérations ; l’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
+      'les séries que le Bilan propose (#458), dans son ordre, dans « series » : pour chacune, « key », ce qui l’identifie tant que ses opérations ne changent pas, « flow », le flux qu’elle propose, celui que le panneau du Bilan montre pour la garder, et « operationIds », ses opérations ; « stopped » : à part, les séries arrêtées que le Bilan propose (#532), dans son ordre, chacune avec les mêmes champs, son flux portant pour date de fin (« activeTo ») sa fin présumée, la plus tardive de la date de sa dernière opération et de celle de l’occurrence qu’elle réalise ; « history », la profondeur de l’historique importé : « first », sa première date, « last », sa dernière, et « tooShortFor », les rythmes pour lesquels il est trop court (weekly, monthly, quarterly, yearly). Garder une série, c’est faire-flux sur ses opérations ; l’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readDetectedSeries, seriesKey],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const r = readDetectedSeries(ledger, today);
+      const rendue = (s: (typeof r.series)[number]) => ({ key: seriesKey(s), flow: s.flow, operationIds: s.operations.map((o) => o.id) });
       return {
-        series: r.series.map((s) => ({ key: seriesKey(s), flow: s.flow, operationIds: s.operations.map((o) => o.id) })),
+        series: r.series.map(rendue),
+        stopped: r.stopped.map(rendue),
         history: { first: r.first ?? null, last: r.last ?? null, tooShortFor: r.tooShortFor },
       };
+    }),
+  },
+  {
+    nom: 'tirelires-proposees',
+    rend:
+      'les tirelires et les besoins que le Bilan propose d’après les dépenses observées (#459), dans son ordre, dans « proposals » : pour chacun, « key », ce qui le désigne ; « kind », un budget (recurring) ou une échéance (dueDate) ; « tirelire », nouvelle (« new » vrai) ou existante ; « amount », le montant proposé, et « cruise », ce que la tirelire recevrait par période ; « operations », les opérations qui le fondent, chacune avec ce qui en compte (« amount ») et son montant entier (« operationAmount »). Pour un budget : « categories », « average », la moyenne qui le fonde, « periodsRead », le nombre de périodes lues, « firstPeriod » et « lastPeriod ». Pour une échéance : le flux qui en deviendrait l’échéance (« flowId »), son compte, son rythme, « nextDueDate », la prochaine, et « existingNeed », le besoin de ce flux que sa tirelire porte déjà, au même rythme et à la même date à quinze jours près, s’il y en a un (aucun ne s’ajoute alors ; sinon, un besoin nouveau s’ajoute, même dans une tirelire qui porte d’autres échéances). Ce qui manque : « tooRecent », les catégories qui ont trop peu de périodes pour une moyenne ; « toClassify », les dépenses à classer des six dernières périodes terminées et complètes, leur nombre, leur total et leurs opérations, qui ne comptent dans aucun budget proposé ; « nothingClassified », vrai si aucune dépense n’est classée hors ce qu’un flux porte ; « seriesToKeep », le nombre de séries trimestrielles ou annuelles à garder d’abord (series-reperees) pour que leur provision se propose ; « history » : la première opération connue et le nombre de périodes terminées et complètes lues, 12 au plus. Écarter une proposition ne s’enregistre pas. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readTirelireProposals],
+    lancer: lecture([], ({ ledger }, _lu, today) => {
+      const r = readTirelireProposals(ledger, today);
+      return { ...r, proposals: r.proposals.map(propositionRendue), seriesToKeep: r.seriesToKeep.length, history: { first: r.history.first ?? null, completePeriods: r.history.completePeriods } };
+    }),
+  },
+  {
+    nom: 'garder-tirelire-proposee',
+    rend:
+      'les gestes « Garder » et « Modifier » d’une tirelire proposée au Bilan (#459), désignée par sa clé (tirelires-proposees, « key ») : telle qu’elle se lit, ou avec un autre montant et une autre tirelire, existante ou nouvelle. S’écrivent ensemble : la tirelire si elle est nouvelle, ouverte à zéro au premier jour de la période en cours ; le besoin, en vigueur à partir de ce jour ; pour un budget, la tirelire par défaut de ses catégories (D32) ; pour une échéance, le flux, qui en devient l’échéance et que la tirelire paie (D53). Aucune opération n’est réécrite. « kept » : la proposition gardée ; « tirelireId » et « needId », la tirelire et le besoin, « newTirelire » et « newNeed », s’ils sont nouveaux, « amount », le montant du besoin. Une proposition inconnue ou qui ne se propose plus, un montant nul, négatif ou illisible, une tirelire inconnue ou un nom vide, un autre montant pour une échéance dont la tirelire porte déjà le besoin de ce flux : refusés en le disant.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--cle <clé>', dit: 'la proposition, par sa clé' },
+      { forme: '--montant <centimes>', dit: 'un autre montant, en positif ; sans lui, celui de la proposition' },
+      { forme: '--tirelire <id|nom>', dit: 'une autre tirelire, existante ; sans elle, celle de la proposition' },
+      { forme: '--nouvelle-tirelire <nom>', dit: 'ou une tirelire nouvelle, de ce nom' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, keepTirelireProposal, writeEcriture],
+    ecrit: { essai: tirelireProposeeEssai },
+    lancer: geste(['--cle', '--montant', '--tirelire', '--nouvelle-tirelire'], ({ store, ledger, lu, today, nouvelId }) => {
+      const cle = requis(lu, '--cle', 'la proposition à garder, par sa clé');
+      const nom = lu.options.get('--nouvelle-tirelire');
+      if (nom !== undefined && lu.options.has('--tirelire')) throw new MalAppelee('Donnez une tirelire existante (--tirelire) ou nouvelle (--nouvelle-tirelire), pas les deux.');
+      const tirelire = nom !== undefined ? { name: nom } : lu.options.has('--tirelire') ? { existingId: uneTirelire(ledger, lu).id } : undefined;
+      const r = keepTirelireProposal(ledger, today, cle, { amount: montantLu(lu, '--montant'), tirelire }, nouvelId);
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      writeEcriture(store, r.ecriture);
+      const { operations: _operations, ...kept } = propositionRendue(r.proposal);
+      return { kept, tirelireId: r.tirelire.id, tirelireName: r.tirelire.name, needId: r.need.id, newTirelire: r.newTirelire, newNeed: r.newNeed, amount: r.need.amount };
     }),
   },
   {
@@ -4734,7 +4838,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.prepareImport, coeur.hasBudget, coeur.readBudgetPeriod, coeur.shortfallsWithin,
       coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences,
       coeur.flowOccurrencesThatCount, coeur.flowVentilation, coeur.freeOccurrence, coeur.labelCutScore,
-      coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.matchTirelireTransfers,
+      coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.matchTirelireTransfers, coeur.recognizedDestinations,
       coeur.missingFlows, coeur.occurrenceIndex, coeur.occurrenceKey, coeur.pairInternalTransfers,
       coeur.proposeInternalTransfers, coeur.proposeMatches, coeur.readLabelPattern,
       coeur.refusDeRapprochement, coeur.refusPatch, coeur.resumerOf, coeur.resumersOf,
@@ -4755,7 +4859,8 @@ export const INTERNES: readonly Interne[] = [
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
-      coeur.unknownBalanceAccounts,
+      coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.completePeriods, coeur.calibrate,
+      coeur.unclassifiedOperations, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
     ],
   },
   {

@@ -98,6 +98,12 @@ une seconde identité ferait deux opérations de la même, et l'identité d'une 
 calcule de la même façon quelle que soit sa source ; le détecteur reste nécessaire, les libellés et
 les dates changeant d'un export à l'autre.
 
+Amendé le 22 décembre 2026 (#622) : le détecteur de doublons probables ne propose pas, pour une
+ligne, une opération que la date ou le numéro de carte écrits dans les libellés distinguent d'elle
+(chacune en porte, aucun ne leur est commun), ni une opération qui a sa propre ligne, de même
+identité, dans le relevé importé : un relevé n'écrit pas deux fois le même paiement. La clé, elle,
+ne change pas.
+
 Amendé le 22 décembre 2026 (#557) : une part qu'établit l'application à la place de l'utilisateur —
 la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme — a une
 identité calculée depuis l'opération qu'elle ventile et sa place dans la ventilation établie : deux
@@ -182,6 +188,10 @@ du porteur du 20 décembre 2026 (#539) : « le doute sur un rapprochement ne doi
 action de l'utilisateur. En attendant un choix pour la levée de doute, le moteur garde l'opération la plus
 probable dans ses calculs. L'interface (web, llm, cli) [fait] remonter les doutes avec les options
 possibles. » Les retours suivants de même contrepartie se proposent de même, chacun à confirmer.
+
+Amendé le 22 décembre 2026 (#637) : plusieurs propositions vers un même compte peuvent se confirmer par
+une seule action groupée (D26), chacune nommée à l'aperçu et retirable avant le geste ; elle vaut la
+confirmation de chacune.
 
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
@@ -2036,6 +2046,29 @@ validation, au fil du réel, et mêlait à des montants par période des soldes 
 affecté du compte principal en est venu à se lire dans le budget, alors que c'est un solde (I2). La
 même information, une provision pleine ou une réserve qui s'épuise, devient ici une proposition :
 l'utilisateur la voit et décide (#468).
+
+### D97 · Ranger écrit au clic, composer attend Enregistrer
+
+Deux sortes de panneaux (#81), selon le porteur (13 septembre 2026) :
+
+> L'idée est que l'enregistrement des actions utilisateurs se fait au clic du choix quand il y a une
+> liste ou un bouton avec le choix et avec un bouton enregistrer quand c'est un champs libre
+
+> Attention, je vois une différence entre un panneau dans un assistant ou d'une catégorie / comptes /
+> tirelire / automatisme / flux et un panneau d'édition d'une opération
+
+**Composer** — assistant, catégorie, compte, tirelire, automatisme, flux prévu, saisie manuelle, qui
+crée une opération : les champs se tiennent ensemble, le panneau est un brouillon, « Enregistrer »
+écrit et « Annuler » rend l'état d'avant. **Ranger** — le panneau d'une opération, à l'écran
+Opérations : l'opération existe avant le panneau et après, et chaque choix y est un acte complet.
+
+Dans le panneau d'une opération, un choix fermé écrit aussitôt la division du niveau ouvert, telle
+que le panneau la montre, et l'opération se verrouille au premier choix écrit (D22) ; un choix que le
+cœur refuse n'écrit rien. Un champ libre attend « Enregistrer » ; « Fermer » n'a rien à défaire. Ne
+sont pas écrits au clic : « Montant fixe » et « Pourcentage », qui vont avec la valeur à taper, et
+« Ajouter une ligne ». La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
+proposé ; tant que le panneau reste ouvert, il suit la catégorie et la tirelire de la première ligne,
+le motif corrigé s'écrit à « Enregistrer », et décocher la case le supprime.
 
 ### D98 · Un matelas absorbe les aléas des charges
 

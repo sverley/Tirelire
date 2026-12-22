@@ -13,7 +13,8 @@ import { applyAutomations, applyBulkAction, previewAutomations, selects, topRank
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
-import { applyPatchToLedger, removalBlockers, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
   alive,
@@ -27,11 +28,13 @@ import {
   type Id,
   type ISODate,
   type Ledger,
+  type Need,
   type Operation,
   type OperationState,
   type PeriodUnit,
   type PlannedFlow,
   type SubOperation,
+  type Tirelire,
 } from './model.js';
 import { budgetPeriodContaining } from './periods.js';
 import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
@@ -43,6 +46,8 @@ import { checkOrderCorrection, withOrderAllocation, type OrderPartInput, type Pa
 
 /** Ce qu'un geste écrit : un patch, et les lignes d'autres tables qu'il crée ou retire. */
 export interface Ecriture extends Patch {
+  tirelires?: Tirelire[];
+  needs?: Need[];
   categories?: Category[];
   plannedFlows?: PlannedFlow[];
   automations?: Automation[];
@@ -58,6 +63,8 @@ export function emptyEcriture(): Ecriture {
 /** Pose une écriture sur le magasin, dans l'ordre où l'écran l'écrivait ; rend vrai si elle écrit quelque chose. */
 export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
   let n = 0;
+  for (const t of e.tirelires ?? []) (store.upsert('tirelires', t), n++);
+  for (const b of e.needs ?? []) (store.upsert('needs', b), n++);
   for (const c of e.categories ?? []) (store.upsert('categories', c), n++);
   for (const f of e.plannedFlows ?? []) (store.upsert('plannedFlows', f), n++);
   for (const o of e.operations) (store.upsert('operations', o), n++);
@@ -76,6 +83,8 @@ function suite(a: Ecriture, b: Ecriture): Ecriture {
     operations: par(a.operations, b.operations),
     subOperations: par(a.subOperations, b.subOperations).filter((s) => !retireesB.has(s.id)),
     removedSubOperations: [...new Set([...(a.removedSubOperations ?? []), ...(b.removedSubOperations ?? [])])],
+    ...(a.tirelires || b.tirelires ? { tirelires: par(a.tirelires, b.tirelires) } : {}),
+    ...(a.needs || b.needs ? { needs: par(a.needs, b.needs) } : {}),
     ...(a.categories || b.categories ? { categories: par(a.categories, b.categories) } : {}),
     ...(a.plannedFlows || b.plannedFlows ? { plannedFlows: par(a.plannedFlows, b.plannedFlows) } : {}),
     ...(a.automations || b.automations ? { automations: par(a.automations, b.automations) } : {}),
@@ -229,6 +238,12 @@ export interface DivisionSave {
   newCategory?: string;
   /** Au premier niveau : le motif de l'automatisme à créer pour les prochaines opérations semblables (D23). */
   automationPattern?: string;
+  /**
+   * L'automatisme que la case du panneau vient de créer (#81), tant que ce panneau reste ouvert : au
+   * premier niveau, il suit la catégorie et la tirelire de la première part, et prend `automationPattern`
+   * s'il est donné ; aucun autre ne se crée.
+   */
+  automationId?: Id;
 }
 
 /**
@@ -249,16 +264,19 @@ export function saveDivision(ledger: Ledger, operationId: Id, drafts: SubOperati
     throw err;
   }
   const ecriture: Ecriture = { ...patch, ...(created ? { categories: [created] } : {}) };
-  if (o.level === undefined && o.automationPattern?.trim()) {
+  if (o.level === undefined) {
     const first = drafted[0];
-    ecriture.automations = [
-      {
-        id: uuidv7(),
-        selection: { labelPattern: o.automationPattern.trim() },
-        action: { state: 'reconcile', ...(first?.categoryId ? { categoryId: first.categoryId } : {}), ...(first?.tirelireId ? { tirelireId: first.tirelireId } : {}) },
-        rank: topRank(ledger),
-      },
-    ];
+    const pattern = o.automationPattern?.trim();
+    const action: AutomationAction = { state: 'reconcile', ...(first?.categoryId ? { categoryId: first.categoryId } : {}), ...(first?.tirelireId ? { tirelireId: first.tirelireId } : {}) };
+    if (o.automationId) {
+      const kept = alive(ledger.automations).find((a) => a.id === o.automationId);
+      if (kept) {
+        const next = { ...kept, selection: pattern ? { labelPattern: pattern } : kept.selection, action };
+        if (JSON.stringify(next) !== JSON.stringify(kept)) ecriture.automations = [next];
+      }
+    } else if (pattern) {
+      ecriture.automations = [{ id: uuidv7(), selection: { labelPattern: pattern }, action, rank: topRank(ledger) }];
+    }
   }
   return { ok: true, ecriture };
 }
@@ -316,6 +334,113 @@ export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAct
     const before = ledger.operations.find((o) => o.id === next.id)!;
     return { operationId: next.id, label: before.label, before: before.state, after: next.state };
   });
+}
+
+// ── La confirmation groupée de virements proposés (#637) ─────────────────────────────────────
+
+/** Un compte proposé à l'une des cibles au moins, avec le nombre de cibles qu'il concerne. */
+export interface BulkTransferAccount {
+  accountId: Id;
+  accountName: string;
+  count: number;
+}
+
+/**
+ * Les comptes avec lesquels les cibles peuvent se confirmer : ceux que l'application propose à l'une
+ * d'elles (`transferDoubts`, D11), qu'ils soient ou non les plus probables. Celui qui en concerne le
+ * plus d'abord, puis par ordre alphabétique ; vide : aucune cible n'est concernée.
+ */
+export function bulkTransferAccounts(ledger: Ledger, targets: Id[]): BulkTransferAccount[] {
+  const cibles = new Set(targets);
+  const comptes = new Map<Id, number>();
+  for (const d of transferDoubts(ledger)) {
+    if (!cibles.has(d.operationId)) continue;
+    for (const p of d.proposals) comptes.set(p.accountId, (comptes.get(p.accountId) ?? 0) + 1);
+  }
+  const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
+  return [...comptes]
+    .map(([accountId, count]) => ({ accountId, accountName: noms.get(accountId) ?? accountId, count }))
+    .sort((a, b) => b.count - a.count || a.accountName.localeCompare(b.accountName, 'fr'));
+}
+
+/** Une opération concernée par le compte choisi, telle que l'aperçu la nomme. */
+export interface BulkTransferLine {
+  operationId: Id;
+  label: string;
+  date: ISODate;
+  /** Le compte de l'opération. */
+  accountId: Id;
+  accountName: string;
+  amount: Cents;
+  /** `depuis` pour un crédit, `vers` pour un débit : « Virement depuis X », « Virement vers X ». */
+  direction: 'depuis' | 'vers';
+  /** L'opération avec laquelle elle s'appariera ; absente sans appariement, ou décochée. */
+  pairedWith?: { operationId: Id; label: string; date: ISODate };
+  /** Les autres comptes qui lui sont proposés, le plus probable d'abord. */
+  otherAccounts: Array<{ accountId: Id; accountName: string }>;
+}
+
+export interface BulkTransferPlan {
+  accountId: Id;
+  accountName: string;
+  /** Les opérations concernées, décochées comprises, dans l'ordre de la liste. */
+  lines: BulkTransferLine[];
+  /** Les cibles que le compte ne concerne pas : elles ne changent pas. */
+  notConcerned: Id[];
+  /** Ce qu'« Appliquer » écrit : les opérations concernées et non décochées. */
+  patch: Patch;
+}
+
+/**
+ * La confirmation de plusieurs virements proposés vers un même compte (#637), sans rien écrire : ce que
+ * l'aperçu nomme et ce qu'« Appliquer » écrit, d'un même calcul. Le grand livre est celui qu'on obtient
+ * en confirmant une à une (`confirmTransferAccount`) les opérations non décochées, de la plus ancienne à
+ * la plus récente : chacune désignée virement avec le compte, verrouillée (D22), appariée à l'autre côté
+ * s'il est seul candidat (D11). `excluded` : les opérations retirées du groupe.
+ */
+export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, excluded: ReadonlySet<Id> = new Set()): BulkTransferPlan {
+  const cibles = new Set(targets);
+  const doutes = new Map(transferDoubts(ledger).filter((d) => cibles.has(d.operationId) && d.proposals.some((p) => p.accountId === accountId)).map((d) => [d.operationId, d]));
+  const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
+  const nom = (id: Id) => noms.get(id) ?? id;
+  const concernees = ledger.operations.filter((o) => doutes.has(o.id)).sort(operationListOrder);
+  // De la plus ancienne à la plus récente ; à date égale, dans l'ordre de la liste (tri stable).
+  const retenues = concernees.filter((o) => !excluded.has(o.id)).sort((a, b) => a.date.localeCompare(b.date));
+  // Confirmer ne retire aucune proposition aux opérations qui restent : la concernée l'est jusqu'au bout.
+  const reconnues = retenues.length ? recognizedDestinations(ledger) : new Map<Id, Id>();
+  const ecrites = new Map<Id, Operation>();
+  // La suite relit le grand livre à chaque désignation : sur des copies simples, l'écran n'attend pas (#637).
+  let courant: Ledger = { ...ledger, operations: ledger.operations.map((o) => ({ ...o })), subOperations: ledger.subOperations.map((s) => ({ ...s })) };
+  for (const o of retenues) {
+    const patch = designateTransfer(courant, o.id, accountId, undefined, reconnues);
+    for (const x of patch.operations) ecrites.set(x.id, x);
+    courant = applyPatchToLedger(courant, patch);
+  }
+  const parId = new Map(ledger.operations.map((o) => [o.id, o]));
+  const lines = concernees.map((o) => {
+    const autre = parId.get(ecrites.get(o.id)?.transferOperationId ?? '');
+    return {
+      operationId: o.id,
+      label: o.label,
+      date: o.date,
+      accountId: o.accountId,
+      accountName: nom(o.accountId),
+      amount: o.amount,
+      direction: o.amount > 0 ? ('depuis' as const) : ('vers' as const),
+      ...(autre ? { pairedWith: { operationId: autre.id, label: autre.label, date: autre.date } } : {}),
+      otherAccounts: doutes
+        .get(o.id)!
+        .proposals.filter((p) => p.accountId !== accountId)
+        .map((p) => ({ accountId: p.accountId, accountName: nom(p.accountId) })),
+    };
+  });
+  return {
+    accountId,
+    accountName: nom(accountId),
+    lines,
+    notConcerned: [...cibles].filter((id) => !doutes.has(id)),
+    patch: { ...emptyPatch(), operations: [...ecrites.values()] },
+  };
 }
 
 /**

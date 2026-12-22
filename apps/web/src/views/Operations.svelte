@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { money, shortDate, centsToInput, inputToCents } from '../lib/format';
   import { supprimerOperations } from '../lib/suppression';
@@ -14,6 +15,9 @@
     trancherDoubleRapprochement,
     bulkOccurrencePlan,
     bulkOfferedFlows,
+    bulkTransferAccounts,
+    bulkTransferPlan,
+    type BulkTransferLine,
     entryCandidates,
     offeredFlows,
     operationsOfferedAFlow,
@@ -89,6 +93,10 @@
   let oneOff = $state(false);
   let makeRule = $state(false);
   let rulePattern = $state('');
+  /** L'automatisme que la case a créé, tant que le panneau reste ouvert (#81, point 5). */
+  let ruleId = $state<string | undefined>(undefined);
+  /** L'opération dont le panneau a écrit au clic : sa ligne reste listée tant qu'il est ouvert (#81, point 2). */
+  let ecrite = $state<string | undefined>(undefined);
   let error = $state('');
 
   // Sélection pour action groupée (D26) : ne se conserve pas, seuls ses effets restent.
@@ -115,6 +123,10 @@
   }
   /** Le flux dont les cibles reprendraient une occurrence (#445, point 6) ; vide : l'action habituelle. */
   let bulkFlow = $state('');
+  /** Le compte avec lequel confirmer les virements proposés (#637) ; vide : aucun n'est choisi d'office. */
+  let bulkAccount = $state('');
+  /** Les opérations que l'utilisateur a retirées du groupe (#637, point 4). Ne se conserve pas. */
+  let retirees = $state<Set<string>>(new Set());
   /**
    * Le panneau ouvert sous une ligne pour y reprendre une occurrence d'un flux, sans ouvrir
    * l'opération (#445, point 5) ; son titre, figé à l'ouverture, nomme l'opération (D59).
@@ -186,7 +198,7 @@
   );
 
   /** Ce que la recherche retourne, sous le filtre et la période : la liste du cœur (#527), où restent les opérations sur lesquelles on vient d'agir (#435). */
-  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, keep: restent }));
+  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
   /**
    * La liste se coupait à 300 lignes sans le dire : après l'import de plusieurs années, on voyait
    * les 300 plus récentes et rien n'indiquait que le reste existait. On affiche par tranches, on
@@ -240,6 +252,8 @@
     oneOff = !!op.oneOff;
     makeRule = false;
     rulePattern = suggestPattern(op);
+    ruleId = undefined;
+    ecrite = undefined;
   }
 
   /** Ouvre la division d'un niveau : celle de l'opération (`undefined`) ou d'une sous-opération. */
@@ -373,22 +387,58 @@
     if (t && !lines[i]!.tirelireId) lines[i]!.tirelireId = t;
   }
 
-  /** « Enregistrer » : le cœur compose la division, la catégorie nouvelle et l'automatisme, et verrouille l'opération (#527, D22). */
-  function save(op: Operation) {
+  /**
+   * Compose par le cœur la division du niveau ouvert, telle que le panneau la montre, et l'écrit ;
+   * l'opération se verrouille (#527, D22). Refusée, rien ne s'écrit et le panneau dit pourquoi.
+   */
+  function ecrireDivision(op: Operation, newCategoryName: string, pattern: string | undefined): boolean {
     error = '';
     const r = saveDivision(app.ledger, op.id, drafts(), {
       oneOff,
       ...(level !== undefined ? { level } : {}),
-      newCategory,
-      ...(makeRule ? { automationPattern: rulePattern } : {}),
+      newCategory: newCategoryName,
+      ...(pattern !== undefined ? { automationPattern: pattern } : {}),
+      ...(ruleId ? { automationId: ruleId } : {}),
     });
     if (!r.ok) {
       error = r.message;
-      return;
+      return false;
     }
     app.applyEcriture(r.ecriture);
+    if (!ruleId && level === undefined) ruleId = r.ecriture.automations?.[0]?.id;
+    return true;
+  }
+
+  /** Un choix fermé écrit aussitôt ; le panneau reste ouvert au même niveau (#81). Un champ libre attend « Enregistrer ». */
+  function choisir(op: Operation, pattern?: string): boolean {
+    ecrite = op.id;
+    if (!ecrireDivision(op, '', pattern)) return false;
+    openLevel(op, level);
+    return true;
+  }
+
+  /** « Enregistrer » : avec la catégorie nouvelle et le motif, puis le panneau se referme au premier niveau. */
+  function save(op: Operation) {
+    if (!ecrireDivision(op, newCategory, makeRule ? rulePattern : undefined)) return;
     if (level === undefined) editingId = undefined;
     else openLevel(op, level);
+  }
+
+  /** La case crée aussitôt l'automatisme, avec le motif proposé ; décochée, elle le supprime (#81, point 5). */
+  function cocherAutomatisme(op: Operation) {
+    if (makeRule) {
+      if (!choisir(op, rulePattern)) makeRule = false;
+      return;
+    }
+    if (ruleId) app.remove('automations', ruleId);
+    ruleId = undefined;
+    rulePattern = suggestPattern(op);
+  }
+
+  /** La première ligne écrite porte-t-elle ce qu'un automatisme pose ? */
+  function automatisable(op: Operation): boolean {
+    const premiere = division(op, undefined)[0];
+    return !!(premiere?.categoryId || premiere?.tirelireId);
   }
 
   function toggle(id: string) {
@@ -442,6 +492,29 @@
    */
   const bulkFlux = $derived(bulkOpen ? bulkOfferedFlows(app.ledger, targets) : { flows: [] as PlannedFlow[] });
   const bulkFlowChoisi = $derived(bulkFlux.flows.some((f) => f.id === bulkFlow) ? bulkFlow : '');
+  /*
+   * Confirmer ensemble les virements proposés (#637) : les comptes proposés aux cibles, le compte choisi
+   * s'il l'est encore, et l'aperçu calculé au cœur, qu'« Appliquer » écrit tel quel (I10, point 6).
+   */
+  const bulkComptes = $derived(bulkOpen ? bulkTransferAccounts(app.ledger, targets) : []);
+  const bulkCompteChoisi = $derived(!bulkFlowChoisi && bulkComptes.some((c) => c.accountId === bulkAccount) ? bulkAccount : '');
+  // Changer de compte ou de cibles recoche tout.
+  const groupeVise = $derived(`${bulkCompteChoisi} ${targets.join(' ')}`);
+  $effect(() => {
+    void groupeVise;
+    untrack(() => {
+      if (retirees.size) retirees = new Set();
+    });
+  });
+  const bulkVirements = $derived(bulkCompteChoisi ? bulkTransferPlan(app.ledger, targets, bulkCompteChoisi, retirees) : undefined);
+  const aConfirmer = $derived(bulkVirements ? bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).length : 0);
+  function retirerDuGroupe(id: string) {
+    const next = new Set(retirees);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    retirees = next;
+  }
+  const sensVirement = (l: BulkTransferLine) => `Virement ${l.direction} ${bulkVirements?.accountName ?? ''}`;
   const bulkReprises = $derived<BulkOccurrenceOutcome[]>(bulkOpen && bulkFlowChoisi ? bulkOccurrencePlan(app.ledger, targets, bulkFlowChoisi) : []);
   // Aucune cible concernée, ou un projet sans flux : le panneau ne parle pas de la reprise (U1, U5).
   const bulkRefus = $derived(bulkOccurrenceRefusalMessage(bulkFlux.refusal));
@@ -457,10 +530,29 @@
 
   /** Aperçu obligatoire (D26) : ce que l'action changerait, avant de l'appliquer. */
   const bulkPreview = $derived(
-    !bulkOpen || bulkFlowChoisi ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({ label: p.label, from: stateLabel(p.before), to: stateLabel(p.after) })),
+    !bulkOpen || bulkFlowChoisi || bulkCompteChoisi ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({ label: p.label, from: stateLabel(p.before), to: stateLabel(p.after) })),
   );
 
+  /** « Appliquer » avec un compte choisi : les virements que montre l'aperçu, cochés, et eux seuls (#637). */
+  function applyBulkVirements() {
+    if (!bulkVirements || !aConfirmer) return;
+    const n = aConfirmer;
+    const nom = bulkVirements.accountName;
+    if (n > 20 && !confirm(`Confirmer ${n} virements avec « ${nom} » ?`)) return;
+    const confirmes = bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).map((l) => l.operationId);
+    const patch = bulkVirements.patch;
+    restent = new Set([...restent, ...confirmes]);
+    app.applyPatch(patch);
+    saved = `${n} virement(s) confirmé(s) avec « ${nom} ».`;
+    bulkAccount = '';
+    clearSelection();
+  }
+
   function applyBulk() {
+    if (bulkCompteChoisi) {
+      applyBulkVirements();
+      return;
+    }
     if (bulkFlowChoisi) {
       applyBulkReprise();
       return;
@@ -501,7 +593,7 @@
    * #445, point 6).
    */
   function saveAutomation() {
-    if (bulkFlowChoisi) return;
+    if (bulkFlowChoisi || bulkCompteChoisi) return;
     const r = automationFromSearch(app.ledger, selection, bulkActionValue(), automationName);
     if (!r.ok) {
       error = r.message;
@@ -734,7 +826,7 @@
 </div>
 
 <div class="actions" style="margin-top:0">
-  <button class="btn small primary" onclick={() => (bulkOpen = !bulkOpen)}>
+  <button class="btn small primary" onclick={() => { bulkOpen = !bulkOpen; bulkAccount = ''; }}>
     {bulkOpen ? 'Masquer les actions' : `Actions sur ${targets.length} opération(s)${dontHorsListe}`}
   </button>
   <button class="btn small" onclick={selectAllVisible}>Tout cocher ({matching.length}{pasEncoreAffichees ? `, dont ${pasEncoreAffichees} pas encore affichée(s)` : ''})</button>
@@ -779,7 +871,9 @@
       {selected.size ? `${selected.size} opération(s) cochée(s)` : `les ${matching.length} opération(s) trouvée(s)`}{dontHorsListe}
       {#if selected.size && horsListe}<button class="btn small retirer-hors-liste" type="button" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
     </p>
-    {#if bulkFlux.flows.length}
+    {#if bulkCompteChoisi}
+      <!-- Un compte choisi : un seul geste à la fois (#637, point 2). -->
+    {:else if bulkFlux.flows.length}
       <label class="f">Reprendre une occurrence d’un flux
         <select bind:value={bulkFlow}>
           <option value="">— (ne pas reprendre)</option>
@@ -789,7 +883,17 @@
     {:else if bulkRefus}
       <p class="sub reprise-refus" style="margin:0">Reprendre une occurrence d’un flux : {bulkRefus}</p>
     {/if}
-    {#if bulkFlowChoisi}
+    {#if bulkComptes.length && !bulkFlowChoisi}
+      <label class="f compte-virements">Confirmer les virements avec un compte
+        <select bind:value={bulkAccount}>
+          <option value="">— (ne pas confirmer)</option>
+          {#each bulkComptes as c (c.accountId)}<option value={c.accountId}>{c.accountName} · {c.count} opération(s)</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if bulkCompteChoisi}
+      <p class="sub" style="margin:0">Chaque opération cochée devient un virement avec « {bulkVirements!.accountName} » et se verrouille. Seules ces confirmations s’appliquent : ni catégorie, ni tirelire, ni état.</p>
+    {:else if bulkFlowChoisi}
       <p class="sub" style="margin:0">Chaque opération reprend l’occurrence libre de « {flowName(bulkFlowChoisi)} » la plus proche de sa date, et se verrouille. Seules ces reprises s’appliquent : ni catégorie, ni tirelire, ni état.</p>
     {:else}
     <div class="grid">
@@ -831,7 +935,27 @@
       <p class="sub flux-refus" style="margin:0">En faire un flux prévu : aucun flux, {fluxRefus} ({fluxDesCibles.concerned.length} opération(s) concernée(s) sur {targets.length} visée(s))</p>
     {/if}
     <h3>Aperçu</h3>
-    {#if bulkFlowChoisi}
+    {#if bulkVirements}
+      <!-- Chaque opération concernée, nommée et retirable avant le geste (#637, points 3 et 4). -->
+      <div class="card apercu-virements">
+        {#each bulkVirements.lines as l (l.operationId)}
+          <div class="row">
+            <label class="cocher" aria-label="Confirmer l’opération {l.label}">
+              <input type="checkbox" checked={!retirees.has(l.operationId)} onchange={() => retirerDuGroupe(l.operationId)} />
+            </label>
+            <div class="label">{l.label}
+              <span class="sub">{shortDate(l.date)} · {l.accountName} · {sensVirement(l)}</span>
+              {#if l.pairedWith}<span class="sub appariement">S’appariera avec « {l.pairedWith.label} » du {shortDate(l.pairedWith.date)}</span>{/if}
+              {#if l.otherAccounts.length}<span class="sub autres-comptes">Aussi proposée : {l.otherAccounts.map((a) => a.accountName).join(', ')}</span>{/if}
+            </div>
+            <div class="num {l.amount > 0 ? 'pos' : ''}">{money(l.amount)}</div>
+          </div>
+        {/each}
+        {#if bulkVirements.notConcerned.length}
+          <p class="sub non-concernees" style="margin-bottom:0">{bulkVirements.notConcerned.length} opération(s) non concernée(s) par ce compte : elles ne changent pas.</p>
+        {/if}
+      </div>
+    {:else if bulkFlowChoisi}
       <!-- Pour chaque cible, l'occurrence qu'elle prendra, avec l'écart, ou pourquoi elle n'en prend aucune (#445, point 6). -->
       <div class="card apercu-reprises">
         {#each bulkReprises as r (r.operationId)}
@@ -862,11 +986,11 @@
     <label class="f">Nom de l’automatisme (facultatif) <input bind:value={automationName} placeholder="Courses du supermarché" /></label>
     {/if}
     <div class="actions" style="margin:0">
-      <button class="btn primary" type="submit">Appliquer maintenant</button>
-      {#if !bulkFlowChoisi}<button class="btn primary" type="button" onclick={saveAutomation} disabled={!selectionActive}>Enregistrer l’automatisme</button>{/if}
-      <button class="btn" type="button" onclick={() => (bulkOpen = false)}>Fermer</button>
+      <button class="btn primary" type="submit" disabled={!!bulkCompteChoisi && !aConfirmer}>Appliquer maintenant{bulkCompteChoisi ? ` : confirmer ${aConfirmer} virement(s)` : ''}</button>
+      {#if !bulkFlowChoisi && !bulkCompteChoisi}<button class="btn primary" type="button" onclick={saveAutomation} disabled={!selectionActive}>Enregistrer l’automatisme</button>{/if}
+      <button class="btn" type="button" onclick={() => { bulkOpen = false; bulkAccount = ''; }}>Fermer</button>
     </div>
-    {#if !selectionActive && !bulkFlowChoisi}
+    {#if !selectionActive && !bulkFlowChoisi && !bulkCompteChoisi}
       <p class="sub">Pour enregistrer un automatisme, renseignez au moins un critère de recherche : c’est lui qui dira à quelles opérations futures ces actions s’appliquent.</p>
     {/if}
   </form>
@@ -1012,20 +1136,20 @@
             {@const contenu = l.id ? division(op, l.id).length : 0}
             <div class="grid">
               <label class="f">Catégorie
-                <select bind:value={l.categoryId} onchange={() => onCategory(i)}>
+                <select bind:value={l.categoryId} onchange={() => { onCategory(i); choisir(op); }}>
                   <option value="">{herite.categoryId ? `— (${categoryName(herite.categoryId)})` : '—'}</option>
                   {#each categories as c}<option value={c.id}>{c.name}</option>{/each}
                 </select>
               </label>
               <label class="f">Tirelire
-                <select bind:value={l.tirelireId}>
+                <select bind:value={l.tirelireId} onchange={() => choisir(op)}>
                   <option value="">{herite.tirelireId ? `— (${tirelireName(herite.tirelireId)})` : '— (sans tirelire)'}</option>
                   {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
                 </select>
               </label>
               {#if l.tirelireId}
                 <label class="f">Renflouement
-                  <select bind:value={l.replenishment}>
+                  <select bind:value={l.replenishment} onchange={() => choisir(op)}>
                     <option value="">Non (mouvement normal)</option>
                     <option value="internal">Repris ailleurs chez nous</option>
                     <option value="external">Venu du dehors (cadeau, remboursement)</option>
@@ -1033,7 +1157,8 @@
                 </label>
               {/if}
               <label class="f">Part
-                <select bind:value={l.kind}>
+                <!-- « Montant fixe » et « Pourcentage » vont avec la valeur à taper : seul « Le reste » écrit (#81, point 3). -->
+                <select bind:value={l.kind} onchange={() => { if (l.kind === 'variable') choisir(op); }}>
                   <option value="variable">Le reste</option>
                   <option value="fixed">Montant fixe</option>
                   <option value="percent">Pourcentage</option>
@@ -1049,7 +1174,7 @@
               {/if}
               <div class="f"><span class="sub">soit {money(lineAmount(op, l))}{#if contenu} · divisée en {contenu}{/if}</span></div>
               {#if l.id}<button class="btn small" type="button" style="align-self:end" onclick={() => divide(op, l.id!)}>{contenu ? 'Voir sa division' : 'Diviser'}</button>{/if}
-              {#if lines.length > 1}<button class="btn small danger" type="button" style="align-self:end" onclick={() => lines.splice(i, 1)}>{contenu ? 'Retirer, avec sa division' : 'Retirer'}</button>{/if}
+              {#if lines.length > 1}<button class="btn small danger" type="button" style="align-self:end" onclick={() => { lines.splice(i, 1); choisir(op); }}>{contenu ? 'Retirer, avec sa division' : 'Retirer'}</button>{/if}
             </div>
           {/each}
           <div class="actions" style="margin:0">
@@ -1062,9 +1187,9 @@
           </div>
           <div class="grid">
             <label class="f">Nouvelle catégorie (si absente) <input bind:value={newCategory} /></label>
-            <label class="f check"><input type="checkbox" bind:checked={oneOff} /> Dépense ponctuelle (hors moyennes de budget)</label>
+            <label class="f check"><input type="checkbox" bind:checked={oneOff} onchange={() => choisir(op)} /> Dépense ponctuelle (hors moyennes de budget)</label>
           </div>
-          {#if level === undefined}<label class="f check"><input type="checkbox" bind:checked={makeRule} /> Créer un automatisme pour les prochaines opérations semblables</label>{/if}
+          {#if level === undefined && (makeRule || automatisable(op))}<label class="f check"><input type="checkbox" bind:checked={makeRule} onchange={() => cocherAutomatisme(op)} /> Créer un automatisme pour les prochaines opérations semblables</label>{/if}
           {#if level === undefined && makeRule}<label class="f">Motif (regex, insensible à la casse) <input bind:value={rulePattern} /></label>{/if}
           {#if error}<div class="err">{error}</div>{/if}
           <div class="actions" style="margin:0">

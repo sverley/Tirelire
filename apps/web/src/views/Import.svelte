@@ -312,7 +312,7 @@
   {/if}
   {#if prep.counts.probable}
     <h2>Doublons probables</h2>
-    <p class="small muted">Même compte, même montant, à trois jours près, libellé proche. Cochez celles qui sont bien de nouvelles opérations.</p>
+    <p class="small muted">Même compte, même montant, à trois jours près, libellé proche : rien, dans les relevés, ne permet de savoir s’il s’agit du même paiement ou d’un autre. Une ligne cochée s’importe comme un nouveau paiement ; une ligne non cochée ne s’importe pas.</p>
     <div class="card">
       {#each apercu?.probables ?? [] as { candidate: c, resembles, similarityPct } (c.row.line)}
         <div class="row">

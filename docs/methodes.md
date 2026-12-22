@@ -508,7 +508,7 @@ choix réversibles se reprennent au fil des versions ; les choix structurels, qu
 usages et toutes les cibles, se posent avant, dans le socle (`v0.0`).
 
 Chaque spécification porte une ligne « Usages » : ce que la tâche fait à chaque usage de la
-description, U1 à U8 —
+description, U1 à U10 —
 sert, indifférent, ou à surveiller. C'est ce qui garde les autres usages dans le regard quand une
 version en sert un seul.
 

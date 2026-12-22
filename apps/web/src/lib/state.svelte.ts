@@ -51,7 +51,12 @@ import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 export type View = 'plan' | 'operations' | 'import' | 'review' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
 
 class AppState {
-  ledger = $state<Ledger>(emptyLedger());
+  /**
+   * Le projet tel que le dépôt l'a rendu, sans enveloppe (#640) : le cœur le lit directement. Il se
+   * remplace en entier à chaque relecture (`reload`) et ne se modifie jamais en place : une écriture
+   * passe par le dépôt, puis le projet se relit.
+   */
+  ledger = $state.raw<Ledger>(emptyLedger());
   /** Date de lecture : jusqu'où les soldes sont connus (D52). Tous les écrans la suivent. */
   asOf = $state<string>(todayISO());
   view = $state<View>('plan');
