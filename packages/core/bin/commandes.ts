@@ -57,6 +57,10 @@ import {
   keepableOrder,
   lapsedKeptOrders,
   movementCorrection,
+  occurrenceAnswer,
+  offeredOperations,
+  plannedCorrectionOf,
+  removalScope,
   newStandingOrder,
   nextPeriod,
   orderInstruction,
@@ -208,6 +212,7 @@ import {
   type Ecriture,
   type Id,
   type MatchProposalAlert,
+  type MissingFlowAlert,
   type Operation,
   type OrderPartInput,
   type PartNames,
@@ -1970,6 +1975,11 @@ function prevuDe(ledger: Ledger, lu: Lu, today: ISODate, date: ISODate): Forecas
   return forecastFromReading(ledger, period, today);
 }
 
+/** L'attendu non reçu de ce flux à cette date, tel que le bloc du Bilan le montre à la date de lecture (#549, point 11) ; rien sinon. */
+function attenduNonRecu(ledger: Ledger, today: ISODate, flowId: Id, date: ISODate): MissingFlowAlert | undefined {
+  return readAlerts(ledger, { today }, ['missingFlow']).find((m) => m.flowId === flowId && m.expectedDate === date);
+}
+
 const mouvementsDe = (f: Forecast) => [...f.accounts, ...f.tirelires].flatMap((b) => b.movements);
 
 /** L'échéance désignée, telle que le cœur la lit à la date de lecture ; une échéance sans manque ni réponse est refusée. */
@@ -2721,10 +2731,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'supprimer',
     rend:
-      'le geste « Supprimer » d’une ou plusieurs opérations, avec leurs sous-opérations, l’autre côté d’une paire libéré. Une saisie qu’une opération reprend ne se supprime pas tant que la reprise tient : la commande refuse en nommant l’opération qui la reprend, sauf avec --defaire-reprise, qui défait d’abord cette reprise, comme l’écran le propose. Une opération importée revient au prochain import du même relevé. « undone » : les reprises défaites.',
+      'le geste « Supprimer » d’une ou plusieurs opérations, avec leurs sous-opérations, l’autre côté d’une paire libéré ; pour une saisie qui corrige un virement prévu, désignée par l’un ou l’autre de ses côtés, les deux sont supprimés, et l’opération prévue compte de nouveau. « operationIds » : les opérations supprimées. Une saisie qu’une opération reprend ne se supprime pas tant que la reprise tient : la commande refuse en nommant l’opération qui la reprend, sauf avec --defaire-reprise, qui défait d’abord cette reprise, comme l’écran le propose. Une opération importée revient au prochain import du même relevé. « undone » : les reprises défaites.',
     arguments: [FICHIER_ECRIT, OPERATIONS, { forme: '--defaire-reprise', dit: 'défaire d’abord la reprise qui retient une saisie' }, VALIDER],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou une saisie à supprimer est reprise, sans --defaire-reprise` },
-    fait: [verifierFichier, LedgerStore, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
+    fait: [verifierFichier, LedgerStore, removalBlockers, removalScope, removeOperations, undoResumption, unpairTransfer, writeEcriture],
     ecrit: { essai: async (dossier) => ['--operations', (await fichierEssai(dossier)).entree] },
     lancer: geste(
       ['--operations'],
@@ -2737,7 +2747,7 @@ export const COMMANDES: readonly Commande[] = [
           throw new Arret(1, `Cette saisie est reprise par ${qui} : elle ne se supprime pas tant que la reprise tient. Rien n’a été écrit ; pour défaire d’abord la reprise, puis supprimer, ajoutez --defaire-reprise.`);
         }
         ecrire(store, r.ecriture, 'Rien à supprimer.');
-        return { operationIds: ids, undone: r.blockers.map(operationRendue) };
+        return { operationIds: removalScope(ledger, ids), undone: r.blockers.map(operationRendue) };
       },
       ['--defaire-reprise'],
     ),
@@ -4332,9 +4342,40 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'attendu-non-recu',
+    rend:
+      'ce que le Bilan offre pour un attendu non reçu, désigné par son flux et sa date, tel que la lecture situation le rend dans « missing » à la même date de lecture (#549). « missing » : l’attendu, avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals ») ; « offered » : toutes les opérations que « Reprendre une opération » offre, dans l’ordre de l’écran — celles qui se proposent d’abord, puis de la plus proche en montant à la plus éloignée —, chacune avec sa date, son libellé, son montant, l’écart avec le montant du flux (« gap »), l’écart en jours (« days »), si elle se propose (« proposed », avec « score » et « reasons »), et la commande qui la reprend (« command ») : accepter-reprise pour une opération qui se propose, reprendre-occurrence pour une autre. Les deux autres gestes, « Saisir l’opération » et « N’aura pas lieu », se font par corriger-prevue. Une occurrence qui a eu sa réponse : « missing » nul, « offered » vide, et « answer », ce qui a été fait — resumed, une opération la reprend ; entered, une saisie la corrige ; hidden, elle n’aura pas lieu —, l’opération qui le porte, et la commande inverse (« undo ») : defaire-reprise ou retirer-correction. Une occurrence ni non reçue ni répondue est refusée, code 1. Rien ne se choisit d’office, et cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, { forme: '--flux <id|nom>', dit: 'le flux de l’attendu' }, { forme: '--occurrence AAAA-MM-JJ', dit: 'la date attendue' }],
+    sorties: { ...SORTIES_LECTURE, 1: `${SORTIES_LECTURE[1]} ; ou cette occurrence n’est ni attendue non reçue, ni répondue` },
+    fait: [...OUVERTURE, readAlerts, offeredOperations, occurrenceAnswer],
+    lancer: lecture(['--flux', '--occurrence'], ({ ledger }, lu, today) => {
+      const flux = unFlux(ledger, lu);
+      const date = lireDate(lu, '--occurrence', '' as ISODate);
+      if (!date) throw new MalAppelee('Donnez la date attendue : --occurrence AAAA-MM-JJ.');
+      const missing = attenduNonRecu(ledger, today, flux.id, date);
+      const answer = occurrenceAnswer(ledger, flux.id, date);
+      if (!missing && !answer) throw new Arret(1, `L’occurrence de « ${flux.name} » du ${date} n’est pas un attendu non reçu au ${today}.`);
+      return {
+        flowId: flux.id,
+        date,
+        amount: flux.amount,
+        missing: missing ?? null,
+        offered: (missing ? offeredOperations(ledger, flux.id, date) : []).map((o) => ({
+          ...operationRendue(o.operation),
+          gap: o.gap,
+          days: o.days,
+          proposed: !!o.proposal,
+          ...(o.proposal ? { score: o.proposal.score, reasons: o.proposal.reasons } : {}),
+          command: o.proposal ? 'accepter-reprise' : 'reprendre-occurrence',
+        })),
+        ...(answer ? { answer: { gesture: answer.gesture, operation: operationRendue(answer.operation), undo: answer.gesture === 'resumed' ? 'defaire-reprise' : 'retirer-correction' } } : {}),
+      };
+    }),
+  },
+  {
     nom: 'corriger-prevue',
     rend:
-      'les gestes « Corriger » et « Masquer » d’une opération prévue d’un flux, au solde prévu que le Bilan montre dans « Où j’en suis » (D88, #473) : une saisie qui la reprend, au montant donné, en positif — zéro la masque —, dans le signe du flux, à la date donnée ; « Masquer » : au montant nul, à sa date. L’opération prévue se désigne par son flux et sa date, telle que la lecture situation la rend au solde prévu (« forecast », « correctable » vrai) ; ailleurs, la commande refuse. Les vérifications de l’écran et les refus du cœur — une occurrence déjà rapprochée — sont rendus avec leur message. « operations » : la saisie, et l’autre côté d’un virement corrigé.',
+      'les gestes « Corriger » et « Masquer » d’une opération prévue d’un flux, au solde prévu que le Bilan montre dans « Où j’en suis » (D88, #473) : une saisie qui la reprend, au montant donné, en positif — zéro la masque —, dans le signe du flux, à la date donnée ; « Masquer » : au montant nul, à sa date. L’opération prévue se désigne par son flux et sa date, telle que la lecture situation la rend au solde prévu (« forecast », « correctable » vrai), ou parmi les attendus non reçus (« missing »), où ces gestes se nomment « Saisir l’opération » et « N’aura pas lieu » (#549) ; ailleurs, la commande refuse. Les vérifications de l’écran et les refus du cœur — une occurrence déjà rapprochée — sont rendus avec leur message. « operations » : la saisie, et l’autre côté d’un virement corrigé.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4343,11 +4384,11 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--montant <centimes>', dit: 'le montant, en positif ; zéro la masque' },
       { forme: '--jour AAAA-MM-JJ', dit: 'la date de la saisie ; sans lui, celle de l’opération prévue' },
       { forme: '--masquer', dit: 'masquer l’opération prévue, au lieu de --montant et --jour' },
-      { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre l’opération ; sans elle, la période qui la contient, ou la première à venir' },
+      { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre l’opération ; sans elle, la période qui la contient, ou la première à venir ; sans objet pour un attendu non reçu' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, forecastFromReading, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctPlannedOperation, writeEcriture],
+    fait: [verifierFichier, LedgerStore, readAlerts, budgetPeriodContaining, nextPeriod, forecastFromReading, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctPlannedOperation, writeEcriture],
     ecrit: {
       essai: async (dossier) => {
         const e = await exempleEssai(dossier, (_s, ledger) => premierePrevue(ledger));
@@ -4362,8 +4403,10 @@ export const COMMANDES: readonly Commande[] = [
         if (!occurrence) throw new MalAppelee('Donnez la date de l’opération prévue : --occurrence AAAA-MM-JJ.');
         const masquer = lu.options.has('--masquer');
         if (masquer && (lu.options.has('--montant') || lu.options.has('--jour'))) throw new MalAppelee('--masquer se donne sans --montant ni --jour.');
-        const prevue = mouvementsDe(prevuDe(ledger, lu, today, occurrence)).find((m) => m.flowId === flux.id && m.date === occurrence && movementCorrection(ledger, m).correctable);
-        if (!prevue) refuser(`Le solde prévu ne montre aucune opération prévue de « ${flux.name} » le ${occurrence}.`);
+        const offerte =
+          !!attenduNonRecu(ledger, today, flux.id, occurrence) ||
+          mouvementsDe(prevuDe(ledger, lu, today, occurrence)).some((m) => m.flowId === flux.id && m.date === occurrence && movementCorrection(ledger, m).correctable);
+        if (!offerte) refuser(`Ni le solde prévu ni les attendus non reçus ne montrent une opération prévue de « ${flux.name} » le ${occurrence}.`);
         if (masquer) {
           const r = hidePlannedOperation(ledger, flux.id, occurrence);
           if (r.message) refuser(r.message);
@@ -4384,10 +4427,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'retirer-correction',
     rend:
-      'les gestes « Retirer la correction » et « Rétablir l’opération prévue » d’une saisie qui corrige ou masque une opération prévue, au solde prévu que le Bilan montre dans « Où j’en suis » (D88, #473) : la saisie, et l’autre côté d’un virement corrigé, par la suppression de toute opération ; l’opération prévue compte de nouveau. Une correction qu’une opération du relevé reprend ne se retire pas tant que la reprise tient : la commande refuse en le disant, sauf avec --defaire-reprise, qui la défait d’abord, comme l’écran le propose. La saisie se désigne telle que la lecture situation la rend au solde prévu (« corrects ») ; ailleurs, la commande refuse.',
+      'les gestes « Retirer la correction » et « Rétablir l’opération prévue » d’une saisie qui corrige ou masque une opération prévue, au solde prévu que le Bilan montre dans « Où j’en suis » (D88, #473) : la saisie, et l’autre côté d’un virement corrigé, par la suppression de toute opération ; l’opération prévue compte de nouveau. Une correction qu’une opération du relevé reprend ne se retire pas tant que la reprise tient : la commande refuse en le disant, sauf avec --defaire-reprise, qui la défait d’abord, comme l’écran le propose. La saisie se désigne telle que la lecture situation la rend au solde prévu (« corrects »), ou, datée au plus tard de la date de lecture — déjà dans le solde réel, elle n’est plus au solde prévu —, telle que les lectures saisies et attendu-non-recu la rendent, par l’un ou l’autre de ses côtés pour un virement (#549) ; ailleurs, la commande refuse. « operationIds » : la saisie, et l’autre côté d’un virement.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--operation <id>', dit: 'la saisie qui corrige' }, { forme: '--defaire-reprise', dit: 'défaire d’abord la reprise qui la retient' }, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre la saisie ; sans elle, la période qui la contient, ou la première à venir' }, VALIDER],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou la correction est reprise, sans --defaire-reprise` },
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, forecastFromReading, movementCorrection, correctionRemovalIds, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, forecastFromReading, movementCorrection, plannedCorrectionOf, correctionRemovalIds, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
     ecrit: {
       essai: async (dossier) => {
         const e = await exempleEssai(dossier, (store, ledger) => {
@@ -4404,8 +4447,11 @@ export const COMMANDES: readonly Commande[] = [
       ['--operation', '--periode'],
       ({ store, ledger, lu, today }) => {
         const op = operationVivante(ledger, requis(lu, '--operation', 'la saisie'));
-        const montre = mouvementsDe(prevuDe(ledger, lu, today, op.date)).some((m) => m.operationId === op.id && movementCorrection(ledger, m).correction?.id === op.id);
-        if (!montre) refuser(`Le solde prévu ne montre pas « ${op.label} » du ${op.date} comme la correction d’une opération prévue.`);
+        // Datée au plus tard de la date de lecture, la saisie est dans le solde réel : elle se retire là où elle se lit (#549, points 8 et 11).
+        const retirable =
+          (op.date <= today && !!plannedCorrectionOf(ledger, op)) ||
+          mouvementsDe(prevuDe(ledger, lu, today, op.date)).some((m) => m.operationId === op.id && movementCorrection(ledger, m).correction?.id === op.id);
+        if (!retirable) refuser(`« ${op.label} » du ${op.date} n’est ni montrée au solde prévu comme la correction d’une opération prévue, ni une telle correction datée au plus tard de la date de lecture.`);
         const ids = correctionRemovalIds(ledger, op);
         const r = removeOperations(ledger, ids, lu.options.has('--defaire-reprise'));
         if (!r.ecriture) {
@@ -4725,7 +4771,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'situation',
     rend:
-      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin (sans besoin ni opération, l’écran montre son accueil au lieu de ses groupes) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « held » : ce que chaque besoin d’une tirelire retient dans la période ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « missing » : les attendus non reçus ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin (sans besoin ni opération, l’écran montre son accueil au lieu de ses groupes) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « held » : ce que chaque besoin d’une tirelire retient dans la période ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « missing » : les attendus non reçus, chacun avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals », #549 ; ses gestes : attendu-non-recu) ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire, l’une des quatre de l’écran ; sans elle, la période en cours' }],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, hasBudget, bilanPeriods, readSituation, forecastFromReading, computePlan, readAlerts, movementCorrection],
