@@ -98,6 +98,13 @@ une seconde identité ferait deux opérations de la même, et l'identité d'une 
 calcule de la même façon quelle que soit sa source ; le détecteur reste nécessaire, les libellés et
 les dates changeant d'un export à l'autre.
 
+Amendé le 22 décembre 2026 (#557) : une part qu'établit l'application à la place de l'utilisateur —
+la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme — a une
+identité calculée depuis l'opération qu'elle ventile et sa place dans la ventilation établie : deux
+instances qui établissent la même ventilation de la même opération écrivent les mêmes lignes, et
+convergent sans conflit (D58). Ce que l'utilisateur saisit ou décide lui-même — une ventilation à
+l'éditeur, une action groupée, un lissage accepté — garde l'UUID v7.
+
 Ce que l'hypothèse de l'import propre cachait : les exports bancaires se chevauchent, les libellés
 changent d'un export à l'autre, certaines banques exportent les opérations en attente. Sans
 déduplication, chaque import double les dépenses.

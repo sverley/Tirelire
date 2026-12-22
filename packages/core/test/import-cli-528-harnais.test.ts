@@ -398,10 +398,9 @@ describe('[niveau 1] #528 · 5. les profils enregistrés', () => {
 
 describe('[niveau 0] #528 · 7. entre instances', () => {
   it('l’application et la session importent le même relevé ; après l’échange des paquets, chaque opération n’existe qu’une fois, sous la même identité', async () => {
-    // Un relevé dont l'enchaînement ne ventile rien : les parts qu'il crée naissent sous un UUID v7 propre à
-    // chaque instance (D09), et deux instances qui ventilent la même opération en auraient deux parts
-    // variables (hypothèse écrite dans l'issue).
-    const releve = ofx(undefined, LIGNES.filter((l) => !/LOYER|PRET|BOULANGERIE/.test(l[1])));
+    // Le relevé entier, dont l'enchaînement rapproche d'office et ventile le loyer et l'échéance du prêt :
+    // leurs parts ont la même identité des deux côtés (D09, amendé par #557).
+    const releve = ofx();
     const { dossier, chemin } = poser(BASE, { 'r.ofx': releve });
     // L'application, sur la même base exportée avant : elle importe le relevé par les fonctions de l'écran.
     const app = await LedgerStore.create({ sqlJs: SQL, bytes: BASE, verifier: true });
@@ -420,17 +419,23 @@ describe('[niveau 0] #528 · 7. entre instances', () => {
     const pq = fait.json();
     importBundle(app, JSON.parse(readFileSync(pq['bundle'], 'utf8')) as StateBundle);
     const session = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true });
+    const ventilees = (s: LedgerStore) => coeur.liveSubOperations(s.load().subOperations).filter((x) => /LOYER|PRET/.test(coeur.alive(s.load().operations).find((o) => o.id === x.operationId)?.label ?? ''));
     for (const s of [app, session]) {
       const ops = coeur.alive(s.load().operations).filter((o) => o.date >= '2026-11-05' && o.origin === 'imported' && !o.id.startsWith('op-connue'));
       const ids = ops.map((o) => o.id);
       expect(new Set(ids).size).toBe(ids.length);
-      expect(ops).toHaveLength(4);
+      // La boulangerie, doublon probable d'une opération connue, n'est pas retenue (point 3).
+      expect(ops).toHaveLength(LIGNES.length - 1);
+      // Le loyer et le prêt, rapprochés d'office, chacun d'une seule part, la même des deux côtés.
+      expect(ventilees(s).map((x) => x.share.kind)).toEqual(['variable', 'variable']);
+      (await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true })).close();
     }
+    expect(ventilees(session).map((x) => x.id).sort()).toEqual(ventilees(app).map((x) => x.id).sort());
     expect(coeur.alive(session.load().operations).map((o) => o.id).sort()).toEqual(coeur.alive(app.load().operations).map((o) => o.id).sort());
     session.close();
     app.close();
     const encore = await jouer(args, dossier);
-    expect([encore.code, encore.erreur]).toEqual([1, expect.stringMatching(/Rien n’est à importer : 0 nouvelle\(s\), 4 déjà connue\(s\), 0 doublon/)]);
+    expect([encore.code, encore.erreur]).toEqual([1, expect.stringContaining('Rien n’est à importer : 0 nouvelle(s), 6 déjà connue(s), 1 doublon(s) probable(s) non retenu(s)')]);
   });
 });
 
