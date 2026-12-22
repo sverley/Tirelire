@@ -12,6 +12,8 @@
  */
 import {
   ACCOUNT_KINDS,
+  ADJUSTMENT_KINDS,
+  ADJUSTMENT_RESPONSES,
   CATEGORY_NATURES,
   FLOW_STATE_ACTIONS,
   MAIN_ACCOUNT_ID,
@@ -288,6 +290,39 @@ export const TABLES: Record<string, TableDef> = {
       },
     ],
   },
+  /**
+   * Réponse à une proposition d'ajustement (D96, #547) : une par proposition et par ce qu'elle
+   * concerne, d'identifiant tiré de là ; acceptée ou refusée, avec l'ampleur de la proposition au
+   * geste, et la saisie d'une acceptation écrite comme un lissage.
+   */
+  adjustmentAnswers: {
+    name: 'adjustment_answers',
+    columns: [
+      ID,
+      oneOf('kind', ADJUSTMENT_KINDS, true),
+      ref('needId', 'needs'),
+      ref('tirelireId', 'tirelires'),
+      date('periodStart'),
+      oneOf('response', ADJUSTMENT_RESPONSES, true),
+      req('magnitude', 'integer'),
+      date('date', true),
+      ref('operationId', 'operations'),
+      DELETED_AT,
+    ],
+    constraints: [
+      {
+        name: 'adjustment_answers.id',
+        sql: "id IS ('ajustement:' || kind || ':' || CASE kind WHEN 'deficitCatchUp' THEN tirelire_id WHEN 'cushionCut' THEN period_start ELSE need_id END)",
+        problem: (id, v) => {
+          const kind = String(v['kind']);
+          const sujet = kind === 'deficitCatchUp' ? v['tirelire_id'] : kind === 'cushionCut' ? v['period_start'] : v['need_id'];
+          return sujet != null && id === `ajustement:${kind}:${String(sujet)}`
+            ? undefined
+            : `adjustment_answers.id vaut « ${id} » : une réponse se désigne par sa proposition et ce qu’elle concerne, « ajustement:<proposition>:<besoin, tirelire ou période> ».`;
+        },
+      },
+    ],
+  },
   automations: {
     name: 'automations',
     columns: [ID, c('name'), json('selection', SELECTION, true), json('action', ACTION, true), req('rank'), date('validFrom'), date('validTo'), DELETED_AT],
@@ -316,7 +351,7 @@ export const TABLES: Record<string, TableDef> = {
 };
 
 /** Clé de `Ledger` correspondant à chaque table. */
-export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles', 'devices'] as const;
+export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles', 'devices'] as const;
 export type LedgerKey = (typeof LEDGER_KEYS)[number];
 
 /** Colonne de chaque table, réglages compris : l'horloge logique de la dernière écriture (D58). */

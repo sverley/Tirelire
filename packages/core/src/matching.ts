@@ -949,7 +949,7 @@ export function entryCandidates(ledger: Ledger, operationId: Id): Operation[] {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op || op.origin !== 'imported' || resumesSomething(op) || op.amount === 0) return [];
   const resumed = resumedOperationIds(ledger.operations);
-  const smoothing = new Set(alive(ledger.shortfallAnswers ?? []).flatMap((a) => (a.operationId ? [a.operationId] : [])));
+  const smoothing = new Set([...alive(ledger.shortfallAnswers ?? []), ...alive(ledger.adjustmentAnswers ?? [])].flatMap((a) => (a.operationId ? [a.operationId] : [])));
   const distance = (e: Operation) => [Math.abs(diffDays(e.date, op.date)), Math.abs(e.amount - op.amount)] as const;
   return alive(ledger.operations)
     .filter(

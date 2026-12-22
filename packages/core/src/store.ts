@@ -540,12 +540,13 @@ export class LedgerStore {
    * synchronisation garde la plus récente et montre l'autre comme un conflit. Le lissage de la
    * réponse écartée ne répond plus à rien : sa saisie et ses sous-opérations sont retirées, datées de
    * la réponse retenue, si bien que les deux instances qui voient le conflit écrivent les mêmes lignes
-   * (D58) et qu'aucune part ne compte deux fois.
+   * (D58) et qu'aucune part ne compte deux fois. Une réponse à une proposition d'ajustement acceptée
+   * comme un lissage se traite de même (#547).
    */
   private retireDiscardedSmoothings(conflicts: Conflict[]): void {
-    const answers = TABLES.shortfallAnswers!.name;
+    const answers = new Set([TABLES.shortfallAnswers!.name, TABLES.adjustmentAnswers!.name]);
     for (const c of conflicts) {
-      if (c.table !== answers) continue;
+      if (!answers.has(c.table)) continue;
       const discarded = c.discarded.v['operation_id'];
       if (typeof discarded !== 'string' || discarded === c.kept.v['operation_id']) continue;
       const deletedAt = new Date(parseTimestamp(c.kept.hlc).wall).toISOString();
