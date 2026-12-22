@@ -26,7 +26,7 @@ import {
 } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
-import { flowOccurrences, readLabelPattern, tracksOperations, type FlowOccurrence } from './matching.js';
+import { flowOccurrences, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
 import { computeForecast, withPlannedOperations, type Forecast } from './forecast.js';
 import { resolveShares } from './suboperations.js';
 
@@ -253,8 +253,18 @@ export interface Plan {
   incomes: PlanFlowLine[];
   fixedCharges: PlanFlowLine[];
   lines: PlanLine[];
-  /** Écarts de placement, y compris entre deux comptes hors principal. */
+  /**
+   * Écarts de placement, y compris entre deux comptes hors principal. Dans la période où l'on lit,
+   * aucun ne touche un compte au solde inconnu (#535, point 4).
+   */
   gaps: PlacementGap[];
+  /**
+   * Les comptes vivants au solde inconnu (#535, `unknownBalanceAccounts`), dans l'ordre du grand
+   * livre ; absent quand chaque compte a un solde connu. Sur eux, rien ne se tire du réel : ni
+   * complément exceptionnel, ni non affecté à rapatrier, ni écart entre deux comptes, ni manque ; le
+   * total net à sortir du compte principal les laisse de côté (`principalNetOutLeftAside`).
+   */
+  unknownBalances?: Id[];
   transfers: PlanTransfer[];
   totals: {
     incomes: Cents;
@@ -306,6 +316,15 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   // Au-delà d'aujourd'hui, aucun relevé ne dit ce que les comptes portent : ce qui se lit sur le
   // réel se lit à la dernière date connue, pas à une date inventée.
   const known = upcoming ? today : asOf;
+  /*
+   * Les comptes au solde inconnu (#535) : rien de ce qui se lit sur le réel ne s'y propose ni ne
+   * s'y compte (D52 amendée) — ni complément exceptionnel, ni non affecté à rapatrier, ni écart
+   * entre deux comptes —, ni sur aucun compte quand c'est le solde du compte principal qui est
+   * inconnu. Ce que le budget demande (l'ordre permanent, D60) ne change pas.
+   */
+  const inconnus = unknownBalanceAccounts(ledger).map((a) => a.id);
+  const soldeInconnu = (id: Id) => inconnus.includes(id);
+  const principalInconnu = principal !== undefined && soldeInconnu(principal.id);
 
   const flows = alive(ledger.plannedFlows).filter((f) => isActive(f, period));
   const incomes = flowLines(flows.filter((f) => f.kind === 'income'), period);
@@ -511,6 +530,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   };
   for (const a of idx.accountsById.values()) {
     if (principal && a.id === principal.id) continue;
+    const sansReel = !upcoming && (principalInconnu || soldeInconnu(a.id));
     const orders: StandingOrder[] = [];
     for (const e of idx.tireliresById.values()) {
       const gapsHere = gaps.filter(
@@ -520,15 +540,19 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       );
       if (gapsHere.length === 0) continue;
       // Positif = principal → compte.
-      const amount = gapsHere.reduce((s, g) => s + (g.toAccountId === a.id ? g.amount : -g.amount), 0);
-      if (amount === 0) continue;
+      const ecart = gapsHere.reduce((s, g) => s + (g.toAccountId === a.id ? g.amount : -g.amount), 0);
+      if (ecart === 0) continue;
       const cruise = (idx.needsByTirelire.get(e.id) ?? []).filter((n) => needActive(n, asOf)).reduce((s, n) => s + needCruise(n), 0);
-      const standing = amount > 0 ? Math.min(amount, cruise) : 0;
+      const standing = ecart > 0 ? Math.min(ecart, cruise) : 0;
+      // Sur un solde inconnu, seule la part permanente reste à virer : le complément se lirait sur le réel (#535).
+      const exceptional = sansReel ? 0 : ecart - standing;
+      const amount = standing + exceptional;
+      if (amount === 0) continue;
       orders.push({
         tirelireId: e.id,
         tirelireName: e.name,
         standing,
-        exceptional: amount - standing,
+        exceptional,
         amount,
         status: gapsHere.some((g) => g.status === 'todo') ? 'todo' : 'watch',
       });
@@ -555,7 +579,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
             amount: owes,
           });
       }
-    } else if (!upcoming && a.kind === 'epargne') {
+    } else if (!upcoming && a.kind === 'epargne' && !sansReel) {
       surplus = unallocated(a, ledger, idx, known);
     }
     const breakdown = wantedByAccount.get(a.id) ?? [];
@@ -617,7 +641,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   transfers.sort((x, y) => Math.abs(y.net) - Math.abs(x.net));
 
   const principalUnallocated = principal ? unallocated(principal, ledger, upcoming ? indexLedger(ledger) : idx, known) : 0;
-  if (principal && principalUnallocated < 0 && !upcoming)
+  if (principal && principalUnallocated < 0 && !upcoming && !principalInconnu)
     warnings.push({
       code: 'principalOverdrawn',
       message: 'Les dotations dépassent ce que le compte principal contient : le non affecté est négatif.',
@@ -632,7 +656,9 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     incomes,
     fixedCharges,
     lines,
-    gaps,
+    // Un écart qui touche un compte au solde inconnu se lirait sur le réel : il ne se propose pas (#535, point 4).
+    gaps: upcoming ? gaps : gaps.filter((g) => !soldeInconnu(g.fromAccountId) && !soldeInconnu(g.toAccountId)),
+    ...(inconnus.length ? { unknownBalances: inconnus } : {}),
     transfers,
     totals: {
       incomes: totalIncomes,
@@ -969,6 +995,20 @@ export function principalNetOut(plan: Plan): Cents {
 }
 
 /**
+ * Les comptes au solde inconnu que le total net à sortir du compte principal laisse de côté (#535,
+ * point 6), dans l'ordre des virements : chaque compte d'un virement de la période où l'on lit dont
+ * le solde est inconnu — le total n'y compte que la part permanente qui reste à virer, et le
+ * règlement s'il est tiers —, et le compte principal lui-même quand c'est le sien. Vide sinon.
+ */
+export function principalNetOutLeftAside(ledger: Ledger, plan: Plan): Id[] {
+  const inconnus = plan.unknownBalances ?? [];
+  if (plan.simulated || inconnus.length === 0) return [];
+  const principalId = alive(ledger.accounts).find((a) => a.kind === 'principal')?.id;
+  const comptes = plan.transfers.filter((t) => inconnus.includes(t.accountId)).map((t) => t.accountId);
+  return principalId && inconnus.includes(principalId) ? [principalId, ...comptes] : comptes;
+}
+
+/**
  * Ce qu'il reste à virer pour une tirelire vers le compte d'un virement, la dotation étant déjà
  * affichée : sa part permanente et son complément exceptionnel, avec le statut de l'ordre (#464).
  * `undefined` quand le virement n'a rien pour elle : l'écran Plan dit « rien à virer ce mois-ci ».
@@ -1028,3 +1068,23 @@ export function tirelirePosition(ledger: Ledger, tirelireId: Id, asOf: ISODate):
 }
 
 export type { LedgerIndex };
+
+/**
+ * Les comptes au solde inconnu auxquels l'application propose de saisir le solde à une date, ou
+ * d'importer les opérations (#535, point 3), dans l'ordre du grand livre, chacun une fois : ceux qui
+ * hébergent une composante de tirelire à la date du plan, ou vers lesquels le plan propose un
+ * virement — un ordre que le budget demande, ou un montant à virer dans la période. La proposition
+ * ne bloque rien.
+ */
+export function unknownBalanceProposals(ledger: Ledger, plan: Plan): Id[] {
+  const inconnus = plan.unknownBalances ?? [];
+  if (inconnus.length === 0) return [];
+  const idx = indexLedger(ledger);
+  const lu = plan.simulated ? plan.today : plan.asOf;
+  const vise = new Set(plan.transfers.filter((t) => t.permanent > 0 || t.net !== 0 || t.proposal).map((t) => t.accountId));
+  return inconnus.filter((id) => {
+    if (vise.has(id)) return true;
+    const a = idx.accountsById.get(id);
+    return a !== undefined && [...idx.tireliresById.values()].some((e) => (tirelireComponents(e, idx, lu).get(id) ?? 0) !== 0);
+  });
+}

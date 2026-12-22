@@ -74,6 +74,8 @@ const MONTANTS = new Set(['amount', 'openingBalance', 'monthlyAmount', 'settleme
 
 /** Une valeur, lisible : un montant en euros, une date, un nom ; une valeur composée se dit « réglée ». */
 function valeurLisible(prop: string, v: unknown, nommer: (prop: string, id: string) => string | undefined): string {
+  // Le solde initial d'un compte peut ne pas être saisi (#535) : il se dit tel.
+  if ((v === undefined || v === null) && (prop === 'openingBalance' || prop === 'openingDate')) return 'non saisi';
   if (v === undefined || v === null || v === '') return 'vide';
   if (MONTANTS.has(prop) && typeof v === 'number') return money(v);
   // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant avec le nom de son compte.

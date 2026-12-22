@@ -17,6 +17,7 @@
   const v = $derived(aAjuster.transfers);
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const vide = $derived(aAjuster.count + nbSeries === 0);
+  const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name ?? id;
 
   /** Ce qu'il reste à virer pour cette tirelire dans la période, comme le Plan le disait. */
   function aVirer(t: PlanTransfer, tirelireId: string): string | undefined {
@@ -101,7 +102,10 @@
     </div>
   {/each}
   {#if v.accounts.length}
-    <div class="row total"><div class="label">Total net à sortir du compte principal</div><div class="num">{money(v.netOut)}</div></div>
+    <div class="row total">
+      <div class="label">Total net à sortir du compte principal{#if v.leftAside.length}<span class="sub">sans ce qui se lirait sur le solde de {v.leftAside.map(nomDuCompte).join(', ')}, inconnu : seule la part permanente y est comptée</span>{/if}</div>
+      <div class="num">{money(v.netOut)}</div>
+    </div>
   {/if}
   {#if v.otherGaps.length}
     <h3>Écarts entre deux comptes</h3>

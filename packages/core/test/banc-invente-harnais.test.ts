@@ -12,6 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  BUDGET_JSON_VERSION,
   addDays,
   addMonths,
   amountWithinTolerance,
@@ -126,10 +127,10 @@ describe('[niveau 4] #515 · A. le foyer du banc est celui de l’exemple', () =
     expect(banc.ecarts.map((e) => e.id)).toEqual(expect.arrayContaining(['livret-sans-solde', 'ordre-livret-execute-autrement', 'cantine', 'second-pret', 'second-ordre-livret']));
   });
 
-  it('[niveau 4] point 5 : le budget, en comptes réels comme en tirelires, est un budget JSON v6', () => {
+  it('[niveau 4] point 5 : le budget, en comptes réels comme en tirelires, est un budget JSON de la version en cours (v5 à #515, v7 depuis #535)', () => {
     for (const j of [banc.budget, banc.budgetTirelires]) {
       expect(j.format).toBe('tirelire-budget');
-      expect(j.version).toBe(6);
+      expect(j.version).toBe(BUDGET_JSON_VERSION);
     }
   });
 });
@@ -292,7 +293,9 @@ describe('[niveau 2] #515 · point 8. les difficultés du réel sont dans l’hi
 
   it('[niveau 2] T7 : le « Livret A » n’a pas de solde dans le budget, porte des tirelires, et aucune de ses opérations n’est exportée ; les virements partis vers lui le sont', () => {
     const b = tables(banc.budget);
-    expect(b.accounts!.find((a) => a.id === 'acc-livret')!.opening_balance).toBe(0);
+    const livret = b.accounts!.find((a) => a.id === 'acc-livret')!;
+    expect(livret.opening_balance).toBeUndefined();
+    expect(livret.opening_date).toBeUndefined();
     expect(exampleLedger().accounts.find((a) => a.id === 'acc-livret')!.openingBalance).toBeGreaterThan(0);
     expect(ledgerDuBanc().tirelires.filter((t) => t.placement.some((p) => p.accountId === 'acc-livret')).length).toBeGreaterThanOrEqual(4);
     for (const f of banc.fichiers) expect(parseCsv(f.csv)[0]).not.toContain('Compte');

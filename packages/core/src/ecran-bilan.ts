@@ -9,9 +9,9 @@
  */
 import { readAlerts, readPeriods, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert } from './alertes.js';
 import { computeForecast, type Forecast } from './forecast.js';
-import type { Cents, Id, ISODate, Ledger } from './model.js';
+import { alive, type Cents, type Id, type ISODate, type Ledger } from './model.js';
 import type { Period } from './periods.js';
-import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
+import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
 
 /** Les périodes que le Bilan lit (#473, points 2 et 3) : la période en cours et les trois suivantes. */
 export const BILAN_PERIODS = 4;
@@ -36,17 +36,21 @@ export interface Situation {
   missing: MissingFlowAlert[];
   /** Le non affecté du compte principal à la date de lecture, quelle que soit la période choisie. */
   principalUnallocated: Cents;
+  /** Le solde du compte principal est inconnu à la date de lecture (#535) : son non affecté ne se dit pas. */
+  principalUnknown: boolean;
 }
 
 /** « Où j'en suis » pour la période choisie (#473, point 2). */
 export function readSituation(ledger: Ledger, period: Period, today: ISODate): Situation {
   const plan = computePlan(ledger, periodReadingDate(period, today), today);
+  const principal = alive(ledger.accounts).find((a) => a.kind === 'principal')?.id;
   const enCours = plan.simulated ? computePlan(ledger, today, today) : plan;
   return {
     plan,
     forecast: plan.forecast ?? computeForecast(ledger, period, today),
     missing: readAlerts(ledger, { today, from: period.start }, ['missingFlow']),
     principalUnallocated: enCours.totals.principalUnallocated,
+    principalUnknown: !!principal && (enCours.unknownBalances ?? []).includes(principal),
   };
 }
 
@@ -79,7 +83,7 @@ export interface ToAdjust {
   /** iii. Les propositions que le réel fait au budget. */
   proposals: RealProposal[];
   /** iv. Pour la période en cours : son plan, les comptes qui ont un virement tiré du réel, le total net, les écarts entre deux comptes. */
-  transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; otherGaps: PlacementGap[] };
+  transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; leftAside: Id[]; otherGaps: PlacementGap[] };
   /** v. Les avertissements qui se lisent sur un solde, avec leur période. */
   warnings: BalanceWarningAlert[];
   /** Le nombre de points (i à v) ; les séries repérées (vi) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
@@ -109,6 +113,6 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const warnings = readAlerts(ledger, reading, BALANCE_WARNING_CODES);
   const count =
     dueDates.filter((d) => !d.answer).length + shortfalls.length + proposals.filter((p) => !p.answer).length + accounts.length + otherGaps.length + warnings.length;
-  return { dueDates, shortfalls, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), otherGaps }, warnings, count };
+  return { dueDates, shortfalls, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), otherGaps }, warnings, count };
 }
 

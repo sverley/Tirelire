@@ -288,8 +288,12 @@ describe('[niveau 1] #545 · 14 et 15. Les écrans prennent du cœur, chaque fon
   const lire = (f: string) => readFileSync(join(RACINE, f), 'utf8');
   it('le Plan, le manque, la consigne et l’assistant appellent le cœur', () => {
     const plan = lire('apps/web/src/views/Plan.svelte');
-    for (const f of ['hasUserData(', 'planCardGestures(', 'recordProposedOrder(', 'recordOrderPanel(', 'orderPanelStart(', 'plannedCorrection(', 'hidePlannedOperation(', 'correctionRemovalIds(', 'bankOrderStatus(', 'proposedOrder(']) expect(plan).toContain(f);
+    for (const f of ['hasUserData(', 'planCardGestures(', 'recordProposedOrder(', 'recordOrderPanel(', 'orderPanelStart(', 'bankOrderStatus(', 'proposedOrder(']) expect(plan).toContain(f);
     expect(plan).not.toMatch(/correctPlannedOperation|standingTransferFlow|keepStandingOrder|roundOrderUp/);
+    // La correction d'une opération prévue a suivi le solde prévu dans « Où j’en suis » du Bilan (#473, point 2).
+    const situation = lire('apps/web/src/lib/BilanSituation.svelte');
+    for (const f of ['plannedCorrection(', 'hidePlannedOperation(', 'correctionRemovalIds(']) expect(situation).toContain(f);
+    expect(situation).not.toMatch(/correctPlannedOperation/);
     const manque = lire('apps/web/src/lib/Manque.svelte');
     for (const f of ['smoothingTotal', 'readSmoothingParts(', 'shortfallGestures(']) expect(manque).toContain(f);
     expect(lire('apps/web/src/lib/consigneOrdre.ts')).toContain('orderInstruction(f)');

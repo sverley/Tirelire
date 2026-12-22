@@ -11,7 +11,7 @@
   import MotifReconnu from '../lib/MotifReconnu.svelte';
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
   import BudgetParPeriode from '../lib/BudgetParPeriode.svelte';
-  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, BALANCE_WARNING_CODES, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
+  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, unknownBalanceProposals, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, BALANCE_WARNING_CODES, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -54,6 +54,10 @@
    * complément, le règlement, le non affecté à rapatrier — ne se montre pas (#473, point 6).
    */
   const cartes = $derived(plan.transfers.filter((t) => t.permanent > 0 || t.bankOrder || t.proposal));
+  const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name ?? id;
+  const soldeInconnu = (id: string) => (plan.unknownBalances ?? []).includes(id);
+  /** Une proposition par compte au solde inconnu qui héberge une tirelire ou reçoit un virement du plan (#535, point 3). */
+  const aSaisir = $derived(unknownBalanceProposals(app.ledger, plan));
   /*
    * Enregistrer un ordre permanent, c'est écrire un **fait** (D57, D60) : le montant que la banque
    * exécute vraiment. L'application ne peut ni le connaître ni le changer là-bas, d'où la saisie —
@@ -180,6 +184,18 @@
     </div>
   {/if}
 
+  {#if aSaisir.length}
+    <!-- Les comptes au solde inconnu (#535, point 3) : une proposition par compte, qui ne bloque rien. -->
+    <div class="card solde-inconnu">
+      {#each aSaisir as id (id)}
+        <div class="row">
+          <div class="label">{nomDuCompte(id)} · Solde inconnu<span class="sub">Saisissez le solde de ce compte à une date, ou importez ses opérations : sans lui, rien ne se calcule sur son solde.</span></div>
+          <div class="actions" style="margin:0"><button class="btn small" onclick={() => app.saisirSoldeDuCompte(id)}>Saisir le solde</button></div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
   {#if cartes.length || plan.transfers.length === 0}<h2>Virements à faire depuis le compte principal</h2>{/if}
   {#if plan.transfers.length === 0}
     <div class="empty">Aucun virement : toutes les tirelires sont sur le compte principal.</div>
@@ -189,7 +205,7 @@
       <div class="row">
         <div class="label">
           <strong>{t.accountName}</strong>
-          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{/if}</span>
+          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{/if}{#if !plan.simulated && soldeInconnu(t.accountId)} · Solde inconnu{/if}</span>
         </div>
         <div class="{moneyClass(-t.net)}" style="font-size:18px">{t.net >= 0 ? money(t.net) : `← ${money(-t.net)}`}</div>
       </div>

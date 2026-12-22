@@ -153,10 +153,14 @@
     <div class="row">
       <div class="label">
         {a.name}
-        <span class="sub">au {shortDate(f.today)} : <span class="num">{money(a.start)}</span>{a.hosted.length ? ` · non affecté prévu ${money(a.unallocated)}` : ''}</span>
+        {#if a.unknownBalance}
+          <span class="sub">Solde inconnu : ni solde saisi, ni opération importée</span>
+        {:else}
+          <span class="sub">au {shortDate(f.today)} : <span class="num">{money(a.start)}</span>{a.hosted.length ? ` · non affecté prévu ${money(a.unallocated)}` : ''}</span>
+        {/if}
         {#if a.shortfall}<span class="sub neg">Manque : <span class="num">{money(a.shortfall.amount)}</span> le {shortDate(a.shortfall.date)}</span>{/if}
       </div>
-      <div class="{moneyClass(a.end)}" style="font-size:17px">{money(a.end)}</div>
+      {#if a.unknownBalance}<div class="muted">Solde inconnu</div>{:else}<div class="{moneyClass(a.end)}" style="font-size:17px">{money(a.end)}</div>{/if}
     </div>
     {#if a.movements.length || a.hosted.length}
       <div class="actions" style="margin:0 0 6px">
@@ -170,7 +174,7 @@
           {#each a.hosted as h (h.tirelireId)}
             <div class="row"><div class="label">{tirelireNom.get(h.tirelireId) ?? '?'}<span class="sub">part de la tirelire sur ce compte, prévue</span></div><div class="num">{money(h.amount)}</div></div>
           {/each}
-          <div class="row"><div class="label">Non affecté prévu</div><div class="num">{money(a.unallocated)}</div></div>
+          {#if !a.unknownBalance}<div class="row"><div class="label">Non affecté prévu</div><div class="num">{money(a.unallocated)}</div></div>{/if}
         </div>
       {/if}
     {/if}
@@ -209,7 +213,11 @@
 </div>
 {/if}
 
-<p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
+{#if situation.principalUnknown}
+  <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : solde inconnu.</p>
+{:else}
+  <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
+{/if}
 
 {#if situation.missing.length}
   <h2>Attendus, non reçus</h2>

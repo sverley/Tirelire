@@ -162,7 +162,8 @@ describe('[niveau 1] #306 · 1. l’opération reprise ne compte plus, celle qui
 
 describe('[niveau 2] #306 · 1. une occurrence se désigne par son flux et sa date, et n’est reprise qu’une fois (D12, D88)', () => {
   it('reprise, l’occurrence ne compte plus ni ne manque, et n’est plus proposée à personne', () => {
-    let l = budget();
+    // Le loyer a un motif : sans libellé reconnu, aucune des deux ne se distinguerait (#539, point 1).
+    let l = avecMotifLoyer(budget());
     l.operations.push(opération({ id: 'loyer-relevé', date: '2026-09-04', amount: -euros(690), label: 'PRLV LOYER SEPT', normalizedLabel: 'PRLV LOYER SEPT' }));
     // Le doublon, au bord de la fenêtre, est retenu par le loyer, mais d'une note qui laisse le relevé se
     // distinguer : une seule opération prend l'occurrence ou se la voit proposer (#488, point 10).
@@ -531,7 +532,7 @@ describe('[niveau 0] #306 · 6. modifier un flux ne réécrit aucune opération 
 
 describe('[niveau 1] #306 · 7. le format change de version, et la précédente est refusée en le disant (D30, C8)', () => {
   it('la version du format est la 7 ; un fichier de la version 6 est refusé, sans rien ouvrir', async () => {
-    expect(FORMAT_VERSION).toBe(9);
+    expect(FORMAT_VERSION).toBe(10);
     const s = await LedgerStore.create({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
     db.run(`UPDATE meta SET value = '6' WHERE key = 'format_version'`);
