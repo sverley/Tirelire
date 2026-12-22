@@ -18,6 +18,9 @@
   import PanneauFlux from './PanneauFlux.svelte';
   import { revealedEntier } from './actions';
 
+  /** `onouvrir` : un panneau s'ouvre ici ; l'écran ferme celui des autres blocs, un seul s'ouvrant à la fois (point 8). */
+  let { onouvrir }: { onouvrir?: () => void } = $props();
+
   /** Une tranche de la liste des séries, et de celle des opérations d'une série (points 5 et 6). */
   const TRANCHE = 12;
 
@@ -80,6 +83,11 @@
     }
     // En ouvrir un ferme celui qui l'était, sans rien écrire (point 8).
     panneau = { cle, ids: s.operations.map((o) => o.id), titre: `${corriger ? 'Modifier puis garder' : 'Garder'} la série « ${s.flow.name} »`, corriger };
+    onouvrir?.();
+  }
+  /** L'écran ferme le panneau quand un autre bloc ouvre le sien, sans rien écrire. */
+  export function fermerPanneau(): void {
+    panneau = undefined;
   }
 
   function ecarter(s: DetectedSeries) {

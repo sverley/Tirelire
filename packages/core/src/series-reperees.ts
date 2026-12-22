@@ -3,7 +3,7 @@
  * moins ce que le budget porte déjà, dans l'ordre de ce qui pèse le plus par mois, avec la profondeur de
  * l'historique importé (D25). Le cœur calcule, l'écran affiche (D89) ; rien ne s'écrit ici (I10).
  */
-import type { ISODate, Ledger, PlannedFlow } from './model.js';
+import type { ISODate, Ledger, Operation, PlannedFlow } from './model.js';
 import { alive } from './model.js';
 import { monthlyEquivalent } from './plan.js';
 import { labelMatcher, readLabelPattern } from './matching.js';
@@ -43,15 +43,38 @@ function senseOf(f: PlannedFlow): number {
   return f.kind === 'income' ? 1 : -1;
 }
 
+/** Un flux enregistré vivant et la reconnaissance de son motif de libellé (D24). */
+export interface FlowMatcher {
+  f: PlannedFlow;
+  reconnait: ReturnType<typeof labelMatcher>;
+}
+
+/** Les flux enregistrés vivants qui ont un motif de libellé, chacun avec sa reconnaissance, compilée une fois. */
+export function flowMatchers(ledger: Ledger): FlowMatcher[] {
+  return alive(ledger.plannedFlows).flatMap((f) => {
+    const motif = readLabelPattern(f.labelPattern);
+    return motif ? [{ f, reconnait: labelMatcher(motif) }] : [];
+  });
+}
+
+/**
+ * Un de ces flux reconnaît toutes ces opérations, d'un même compte et d'un même sens : il est de leur
+ * compte et de leur sens, et son motif reconnaît chaque libellé — quels que soient le montant, les dates
+ * et la tolérance (#458, point 7 ; #459, point 4).
+ */
+export function recognizedByFlow(operations: Operation[], matchers: FlowMatcher[]): boolean {
+  const { accountId, amount } = operations[0]!;
+  const sens = Math.sign(amount);
+  return matchers.some(({ f, reconnait }) => f.accountId === accountId && senseOf(f) === sens && operations.every(reconnait));
+}
+
 /**
  * Point 7 : un flux enregistré vivant, de son compte et de son sens, dont le motif de libellé reconnaît
  * toutes les opérations de la série, comme sa sélection reconnaît un libellé (D24) — quels que soient le
  * montant, les dates et la tolérance, qu'il en ait repris ou non.
  */
-function carriedByBudget(s: DetectedSeries, matchers: Array<{ f: PlannedFlow; reconnait: ReturnType<typeof labelMatcher> }>): boolean {
-  const sens = Math.sign(s.operations[0]!.amount);
-  const compte = s.operations[0]!.accountId;
-  return matchers.some(({ f, reconnait }) => f.accountId === compte && senseOf(f) === sens && s.operations.every(reconnait));
+function carriedByBudget(s: DetectedSeries, matchers: FlowMatcher[]): boolean {
+  return recognizedByFlow(s.operations, matchers);
 }
 
 /** L'identité d'une série, tant que les opérations qui la fondent ne changent pas (point 10). */
@@ -101,10 +124,7 @@ export function readDetectedSeries(ledger: Ledger, today: ISODate): SeriesReadin
     if (!d || o.date > d) dernieres.set(o.accountId, o.date);
   }
   const tooShortFor = SERIES_GAPS.filter((g) => !seriesFitsBetween(g, first, last)).map(rhythmOf);
-  const matchers = alive(ledger.plannedFlows).flatMap((f) => {
-    const motif = readLabelPattern(f.labelPattern);
-    return motif ? [{ f, reconnait: labelMatcher(motif) }] : [];
-  });
+  const matchers = flowMatchers(ledger);
   const series: DetectedSeries[] = [];
   const stopped: DetectedSeries[] = [];
   for (const s of detectSeries(ledger, today).filter((x) => !carriedByBudget(x, matchers)).sort(compareSeries)) {

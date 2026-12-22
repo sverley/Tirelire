@@ -3,11 +3,15 @@
   import { money, moneyClass, shortDate } from '../lib/format';
   import Manque from '../lib/Manque.svelte';
   import SeriesReperees from '../lib/SeriesReperees.svelte';
+  import TireliresProposees from '../lib/TireliresProposees.svelte';
   import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, readBudgetAhead, readReviewAlerts, reviewRowShown, adoptSuggestion, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine, type PlanWarningAlert } from '@tirelire/core';
 
   let horizon = $state<number>(DEFAULT_REVIEW_HORIZON);
   let showIncome = $state(false);
   let openKey = $state<string | undefined>(undefined);
+  /** Les deux blocs qui ouvrent un panneau : un seul à la fois sur l'écran (#458, point 8 ; #459, point 9). */
+  let series = $state<ReturnType<typeof SeriesReperees>>();
+  let proposees = $state<ReturnType<typeof TireliresProposees>>();
 
   const periods = $derived(lastPeriods(app.ledger, app.asOf, horizon));
   /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
@@ -62,7 +66,10 @@
 
 <h1>Bilan</h1>
 
-{#if hasImported}<SeriesReperees />{/if}
+{#if hasImported}
+  <SeriesReperees bind:this={series} onouvrir={() => proposees?.fermerPanneau()} />
+  <TireliresProposees bind:this={proposees} onouvrir={() => series?.fermerPanneau()} />
+{/if}
 
 {#if !budget && !hasOps}
   <div class="card accent">
