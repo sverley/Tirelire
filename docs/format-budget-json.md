@@ -20,7 +20,7 @@ Un objet JSON, encodé en UTF-8 :
 | Clé | Obligatoire | Forme |
 | --- | --- | --- |
 | `format` | oui | `"tirelire-budget"` |
-| `version` | oui | `7`, la seule version lue aujourd'hui ; les versions 1 à 6 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535) |
+| `version` | oui | `8`, la seule version lue aujourd'hui ; les versions 1 à 7 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513) |
 | `accounts`, `tirelires`, `needs`, `categories`, `planned_flows` | non | une liste de lignes : présente, la table entière ; absente, la table n'est pas définie |
 | `settings` | non | un objet, une clé par réglage : présente, le réglage est défini ; absente, il ne l'est pas |
 
@@ -128,7 +128,7 @@ principal. Une seule faute refuse le tout ; le refus nomme le premier problème 
 ligne, la colonne — et dit combien d'autres il y a. Rien n'est écrit. Une ligne qui entre retirée est
 présente dans le projet qui en résulte : une ligne qui la désigne n'y fait pas faute.
 
-**Écrire un état.** Le cœur écrit en version 7 les parties choisies d'un projet, toutes par défaut :
+**Écrire un état.** Le cœur écrit en version 8 les parties choisies d'un projet, toutes par défaut :
 ses lignes vivantes et les lignes retirées qu'elles désignent (« Les lignes retirées »), sans les
 colonnes vides, et ses réglages. Relire ce qu'il a écrit redonne les mêmes lignes, colonne pour
 colonne, retirées comprises.
@@ -209,7 +209,7 @@ enregistrés.
 | `amount` | oui | montant signé : positif crédite `account_id`, négatif le débite ; pour un ordre permanent, ce que la banque exécute (D60) |
 | `account_id` | oui | le compte du flux |
 | `counterpart_account_id` | non | le compte de contrepartie d'un virement |
-| `periodicity` | oui | rythme, comme pour `needs` |
+| `periodicity` | oui | rythme, comme pour `needs`, qui peut porter en plus `"months": [<mois>, …]` : les mois où tombe un flux mensuel qui n'a pas d'occurrence tous les mois (D47) — de 1 à 11 entiers de 1 à 12, distincts, en ordre croissant, seulement avec `"interval": 1` et `"unit": "month"` ; sans elle, tous les mois. L'ancrage n'est une occurrence que si son mois y est |
 | `date_window_days` | oui | entier : la fenêtre, en jours, autour de la date attendue (D12) |
 | `amount_tolerance` | non | objet `{ "abs": <montant>, "pct": <nombre> }`, chaque clé facultative |
 | `label_pattern` | non | texte : expression régulière qui reconnaît le libellé à l'import |
@@ -239,7 +239,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
 ```json
 {
   "format": "tirelire-budget",
-  "version": 7,
+  "version": 8,
   "accounts": [
     {
       "id": "acc-principal",

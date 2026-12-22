@@ -79,8 +79,45 @@ export function periodsUntil(from: Period, date: ISODate, startDay: number): num
 // Périodicités
 // ---------------------------------------------------------------------------
 
+/** Le mois de cette date porte-t-il une occurrence du rythme (#513) ? Sans liste de mois, tous. */
+export function monthCarried(p: { months?: number[] }, date: ISODate): boolean {
+  return !p.months || p.months.includes(parseDate(date).m);
+}
+
+/** Les mois que saute un rythme qui porte une liste (#513), en toutes lettres, dans l'ordre de l'année ; aucun sans liste. */
+function skippedMonths(p: { months?: number[] }): string[] {
+  const { months } = p;
+  return months ? MONTHS_FR.filter((_, i) => !months.includes(i + 1)) : [];
+}
+
+/** Ce que les écrans et la ligne de commande ajoutent aux mots d'un rythme mensuel qui saute des mois (#513) : « sauf août et septembre », précédé d'une espace ; vide sinon. */
+export function exceptMonths(p: { months?: number[] }): string {
+  const s = skippedMonths(p);
+  return s.length ? ` sauf ${s.length > 1 ? `${s.slice(0, -1).join(', ')} et ` : ''}${s[s.length - 1]}` : '';
+}
+
+/**
+ * Le rythme `p` avec cet intervalle et cette unité, à la même date d'ancrage : sa liste de mois reste
+ * quand ils ne changent pas, et disparaît sinon (#513). Une seule règle pour tout ce qui modifie un flux.
+ */
+export function withRhythm(p: { anchorDate: ISODate } | Periodicity, interval: number, unit: Periodicity['unit']): Periodicity {
+  const months = 'months' in p && p.interval === interval && p.unit === unit ? p.months : undefined;
+  return { interval, unit, anchorDate: p.anchorDate, ...(months ? { months: [...months] } : {}) };
+}
+
 /** Première occurrence de `p` à une date ≥ `from`. */
 export function nextOccurrence(p: Periodicity, from: ISODate): ISODate {
+  let d = nextRhythmDate(p, from);
+  // Une liste porte au moins un mois : douze dates mensuelles suffisent à le trouver (#513).
+  for (let i = 0; !monthCarried(p, d); i++) {
+    if (i >= 12) throw new Error('la liste de mois ne porte aucun mois');
+    d = nextRhythmDate(p, addDays(d, 1));
+  }
+  return d;
+}
+
+/** Première date ≥ `from` du calendrier de `p` depuis son ancrage, sa liste de mois non lue. */
+function nextRhythmDate(p: Periodicity, from: ISODate): ISODate {
   const { interval, unit } = p;
   if (interval < 1) throw new Error('interval doit être ≥ 1');
   if (p.anchorDate >= from) return p.anchorDate;
@@ -118,8 +155,13 @@ export function occurrencesBetween(p: Periodicity, start: ISODate, end: ISODate)
 
 /** Dernière occurrence strictement avant `date` (ou undefined). */
 export function previousOccurrence(p: Periodicity, date: ISODate): ISODate | undefined {
-  const next = nextOccurrence(p, date);
   const { interval, unit } = p;
-  const prev = nextOccurrence(p, addUnits(next, -interval, unit));
-  return prev < date ? prev : undefined;
+  let d = nextRhythmDate(p, date);
+  for (;;) {
+    const prev = nextRhythmDate(p, addUnits(d, -interval, unit));
+    // Avant l'ancrage, il n'y a plus de date.
+    if (prev >= d || prev >= date) return undefined;
+    if (monthCarried(p, prev)) return prev;
+    d = prev;
+  }
 }
