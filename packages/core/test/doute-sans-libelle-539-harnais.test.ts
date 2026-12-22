@@ -133,7 +133,7 @@ describe('#539 · A. sans libellé reconnu, aucun candidat ne se distingue', () 
 
 describe('#539 · B. en attendant, les calculs retiennent l’option la plus probable', () => {
   // Point 5 : −140,00 que retiennent « Électricité » (−150,00) et un second flux de −135,00, sans motif.
-  const exemple = () => base([electricite(), sansMotif('flux-135', euros(-135), '2027-01-15')], [op('o140', '2027-01-15', 'PRLV SEPA QUELQUE CHOSE', euros(-140))]);
+  const exemple = () => base([electricite(), sansMotif('flux-135', euros(-135), '2027-01-15')], [op('o140', '2027-01-15', 'PRLV SEPA QUELQUE CHOSE', euros(-140)), op('releve', '2027-01-22', 'CB AUTRE', -100)]);
 
   it('[niveau 2] point 5 — l’opération se propose pour les deux occurrences ; seule celle où sa note est la plus haute est à confirmer, l’autre compte au solde prévu puis est attendue, non reçue, sa proposition toujours rendue', () => {
     const l = exemple();

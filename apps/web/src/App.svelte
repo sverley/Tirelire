@@ -128,8 +128,8 @@
           <div class="label">
             <strong>Dernière opération connue le {shortDate(enRetard.lastOperationDate)}</strong>
             <span class="sub">
-              Il y a {enRetard.days} jours. Les soldes et le plan au {shortDate(app.asOf)} supposent
-              qu'il ne s'est rien passé depuis : mettez vos opérations à jour, en important un relevé
+              Il y a {enRetard.days} jours. Les soldes s'arrêtent à cette opération, et les opérations
+              prévues depuis restent attendues : mettez vos opérations à jour, en important un relevé
               ou en les saisissant, ou lisez à cette date.
             </span>
           </div>

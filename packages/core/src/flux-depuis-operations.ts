@@ -231,9 +231,10 @@ interface Member {
   card: boolean;
 }
 
-/** Un groupe : sa contrepartie, s'il en a une, et ses opérations, dans l'ordre des dates. */
+/** Un groupe : sa contrepartie, s'il en a une, son motif de paiement stable, s'il en a un, et ses opérations, dans l'ordre des dates. */
 interface Group {
   counterpart?: string;
+  payment?: string;
   members: Member[];
 }
 
@@ -290,7 +291,7 @@ function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { acco
       if (seules?.size === 1) counterpart = [...seules][0]!;
     }
     const key = JSON.stringify([l.op.accountId, l.sign, counterpart ?? null, l.payment ?? null]);
-    const g = groups.get(key) ?? { ...(counterpart ? { counterpart } : {}), members: [] };
+    const g = groups.get(key) ?? { ...(counterpart ? { counterpart } : {}), ...(l.payment ? { payment: l.payment } : {}), members: [] };
     const op = l.op;
     const target = op.transferAccountId && principalId ? transferTarget(ledger, op, principalId) : undefined;
     g.members.push({ op, founds: op.origin === 'imported' && !op.oneOff && (!op.transferAccountId || !!target), ...(target ? { target } : {}), card: isCardOperation(op) });
@@ -298,6 +299,19 @@ function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { acco
   }
   for (const g of groups.values()) g.members.sort((a, b) => byDate(a.op, b.op));
   return [...groups.values()];
+}
+
+/** Des opérations de même compte, même sens, même contrepartie et même motif de paiement stable (D95). */
+export interface CounterpartGroup {
+  counterpart?: string;
+  payment?: string;
+  /** Dans l'ordre des dates. */
+  operations: Operation[];
+}
+
+/** Le groupement des séries (`seriesGroups`, D95), pour ce qui se constate d'autre des mêmes opérations : les automatismes proposés (#537). */
+export function counterpartGroups(ledger: Ledger): CounterpartGroup[] {
+  return seriesGroups(ledger, undefined).map(({ members, ...lu }) => ({ ...lu, operations: members.map((m) => m.op) }));
 }
 
 /**
@@ -443,14 +457,15 @@ function seriesOf(groups: Group[]): FoundSeries[] {
  * (`commonLabelPattern`), et son nom, fait des mots de ce motif — pourvu que la sélection du flux
  * reconnaisse chacune d'elles (D12, D24). Sinon, le motif que propose un automatisme créé depuis
  * chacune, quand c'est le même pour toutes (D39), ou le motif commun d'une sélection (D26), s'il les
- * reconnaît toutes ; `undefined` si aucun ne les reconnaît.
+ * reconnaît toutes ; `undefined` si aucun ne les reconnaît. `matcher` : comment la sélection lit un
+ * motif, celle d'un flux par défaut ; celle d'un automatisme pour un automatisme proposé (#537).
  */
-function seriesPattern(ops: Operation[]): { pattern: string; name?: string } | undefined {
+export function seriesPattern(ops: Operation[], matcher: (pattern: string) => (op: Operation) => boolean = labelMatcher): { pattern: string; name?: string } | undefined {
   const commun = commonLabelPattern(ops);
-  if (commun && ops.every(labelMatcher(commun))) return { pattern: commun, name: nameFromCommonPattern(commun) };
+  if (commun && ops.every(matcher(commun))) return { pattern: commun, name: nameFromCommonPattern(commun) };
   const propres = ops.map((o) => readLabelPattern(suggestPattern(o)));
   const pattern = propres.every((p) => p && p === propres[0]) ? propres[0] : readLabelPattern(inferSelection(ops).labelPattern);
-  return pattern && ops.every(labelMatcher(pattern)) ? { pattern } : undefined;
+  return pattern && ops.every(matcher(pattern)) ? { pattern } : undefined;
 }
 
 // ---------------------------------------------------------------------------

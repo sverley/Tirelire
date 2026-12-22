@@ -95,6 +95,7 @@ import {
   type ForecastMovement,
   type Period,
   type BudgetLine,
+  type Category,
   type Plan,
   type PlanCardGesture,
   type PlanTransfer,
@@ -138,6 +139,7 @@ import {
   applyBulkOccurrence,
   applyMatch,
   automationFromSearch,
+  automationProposals,
   bulkOccurrencePlan,
   bulkOccurrenceRefusalMessage,
   bulkOfferedFlows,
@@ -437,6 +439,10 @@ import {
   reviewReplenishments,
   readBudgetAhead,
   bilanPeriods,
+  categoriesToAttach,
+  categoriesToLink,
+  isTirelireLine,
+  linkCategories,
   forecastFromReading,
   hasBudget,
   readSituation,
@@ -446,6 +452,7 @@ import {
   hasImportedOperations,
   readDetectedSeries,
   seriesKey,
+  keepAutomationProposal,
   readTirelireProposals,
   keepTirelireProposal,
   type TirelireProposal,
@@ -2325,6 +2332,22 @@ async function bilanEssai(dossier: string): Promise<{ date: ISODate; automatisme
   return { date, automatisme: r! };
 }
 
+/** Pour le test de la table : l'exemple, avec trois achats inventés (D84) classés à la main en Alimentation ; rend ce qui désigne l'automatisme qu'ils proposent. */
+async function propositionEssai(dossier: string): Promise<string> {
+  const { r } = await exempleEssai(dossier, (store, ledger) => {
+    const compte = alive(ledger.accounts).find((a) => !a.tracksSettlement)!;
+    const ids = ['2026-05-10', '2026-06-10', '2026-07-10'].map((date) => {
+      const label = 'CARTE EPICERIE ESSAI';
+      const o: Operation = { id: uuidv7(), accountId: compte.id, origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount: -2500, state: 'untreated' };
+      store.upsert('operations', o);
+      return o.id;
+    });
+    writeEcriture(store, applyBulkAction(store.load(), ids, { categoryId: 'cat-alim', state: 'lock' }));
+    return automationProposals(store.load()).find((p) => p.counterpart === 'EPICERIE ESSAI')!.key;
+  });
+  return r!;
+}
+
 /** Pour le test de la table : l'exemple, avec une taxe annuelle en charge fixe, inventée (D84), dont la provision se propose. */
 async function tirelireProposeeEssai(dossier: string): Promise<readonly string[]> {
   const { date, r } = await exempleEssai(dossier, (store) => {
@@ -2333,6 +2356,19 @@ async function tirelireProposeeEssai(dossier: string): Promise<readonly string[]
     return taxe.id;
   });
   return ['--date', date, '--cle', `echeance:${r}`];
+}
+
+/** Pour le test de la table : l'exemple, avec une catégorie sans tirelire et une dépense qui y est classée, inventées (D84). */
+async function relierEssai(dossier: string): Promise<readonly string[]> {
+  const { date, r } = await exempleEssai(dossier, (store, ledger) => {
+    const categorie: Category = { id: uuidv7(), name: 'Catégorie d’essai à relier', nature: 'expense' };
+    store.upsert('categories', categorie);
+    const o: Operation = { id: uuidv7(), accountId: MAIN_ACCOUNT_ID, origin: 'imported', date: '2026-08-10', label: 'ACHAT ESSAI', normalizedLabel: normalizeLabel('ACHAT ESSAI'), amount: -4200, state: 'untreated' };
+    store.upsert('operations', o);
+    writeEcriture(store, applyBulkAction(store.load(), [o.id], { categoryId: categorie.id, state: 'lock' }));
+    return { tirelire: alive(ledger.tirelires)[0]!.id, categorie: categorie.id };
+  });
+  return ['--date', date, '--tirelire', r!.tirelire, '--categories', r!.categorie, '--passe', 'oui'];
 }
 
 /** Une proposition telle que le bloc « Tirelires proposées » la montre, `key` d'abord. */
@@ -2384,7 +2420,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'plan',
     rend:
-      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
+      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, gapsBetweenOtherAccounts, readAlerts, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
@@ -4657,7 +4693,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'situation',
     rend:
-      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin (sans besoin ni opération, l’écran montre son accueil au lieu de ses groupes) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu ; « held » : ce que chaque besoin d’une tirelire retient dans la période ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « missing » : les attendus non reçus ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent). Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin (sans besoin ni opération, l’écran montre son accueil au lieu de ses groupes) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « held » : ce que chaque besoin d’une tirelire retient dans la période ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « missing » : les attendus non reçus ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire, l’une des quatre de l’écran ; sans elle, la période en cours' }],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, hasBudget, bilanPeriods, readSituation, forecastFromReading, computePlan, readAlerts, movementCorrection],
@@ -4724,10 +4760,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'bilan',
     rend:
-      'ce que l’écran Bilan montre dans « Ce qui a été dépensé », pour un nombre de périodes qu’il offre, avec ou sans les revenus ; et, pour le même nombre de périodes, le budget période par période, que l’écran Plan montre en bas (#473), et les automatismes, que l’onglet Opérations montre (#472). Les deux autres groupes du Bilan se lisent par situation (« Où j’en suis ») et a-ajuster (« À ajuster »). « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon, qu’aucun écran ne montre sur cet horizon (« À ajuster » les montre sur ses quatre périodes) ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « Ce qui a été dépensé », pour un nombre de périodes qu’il offre, avec ou sans les revenus ; et, pour le même nombre de périodes, le budget période par période, que l’écran Plan montre en bas (#473), et les automatismes, que l’onglet Opérations montre (#472). Les deux autres groupes du Bilan se lisent par situation (« Où j’en suis ») et a-ajuster (« À ajuster »). « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon, qu’aucun écran ne montre sur cet horizon (« À ajuster » les montre sur ses quatre périodes) ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534), ou à rattacher à la tirelire de la ligne (#623) —, et, pour la ligne « Budget » d’une tirelire seulement, « attachment », pourquoi elle ne se compare pas (#623), null si rien n’est à en dire : « reason » unattached, des dépenses de ces périodes, sans tirelire, sont dans une catégorie qui lui est reliée, avec leur nombre (« count »), leur somme (« total ») et leurs catégories (« categories »), et « toAttach », les mêmes catégories comptées à toute date, celles que « Les rattacher » offre ; no-category, aucune catégorie ne lui est reliée et aucune dépense ne lui est rattachée, à aucune date (rien n’est à faire si elle sert à épargner ou à alimenter un virement) ; no-spending, rien n’a été dépensé sur ces périodes ; « categoriesToLink » : les catégories de dépense qui ne sont reliées à aucune tirelire, celles que « Relier une catégorie » offre, chacune avec le nombre et la somme de ses dépenses sans tirelire, à toute date (relier-categories fait le geste) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, PERIODES_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, lastPeriods, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel],
+    fait: [...OUVERTURE, lastPeriods, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel, isTirelireLine, categoriesToLink, categoriesToAttach],
     lancer: lecture(
       ['--periodes'],
       ({ ledger }, lu, today) => {
@@ -4744,7 +4780,15 @@ export const COMMANDES: readonly Commande[] = [
           periods,
           rows: comparaison.lines
             .filter((l) => reviewRowShown(l.review, withIncome))
-            .map(({ review: { suggestion: _calculee, ...r }, average, gap, verdict, suggestion }) => ({ ...r, average, gap: gap ?? null, verdict: verdict ?? null, ...(suggestion !== undefined ? { suggestion } : {}) })),
+            .map(({ review: { suggestion: _calculee, ...r }, average, gap, verdict, suggestion, attachment }) => ({
+              ...r,
+              average,
+              gap: gap ?? null,
+              verdict: verdict ?? null,
+              ...(suggestion !== undefined ? { suggestion } : {}),
+              ...(isTirelireLine(r) ? { attachment: attachment?.reason === 'unattached' ? { ...attachment, toAttach: categoriesToAttach(ledger, r.tirelireId!) } : attachment ?? null } : {}),
+            })),
+          categoriesToLink: categoriesToLink(ledger),
           toClassify: comparaison.toClassify ?? null,
           replenishments: reviewReplenishments(ledger, periods),
           provisions: reviewProvisionsAt(ledger, today),
@@ -4812,6 +4856,33 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'relier-categories',
+    rend:
+      'le geste « Valider » du panneau « Relier une catégorie » ou « Les rattacher » d’une tirelire, au Bilan (#623) : chaque catégorie prend cette tirelire par défaut (D32) ; les opérations que les automatismes classent dans ces catégories la prennent aussitôt, comme à leur prochain passage, sans se verrouiller (D23) ; avec --passe oui, les autres dépenses de ces catégories, sans tirelire, à toute date, la prennent aussi, et leur opération se verrouille (D22). Aucune part qui porte déjà une tirelire, aucun virement interne, lissage, renflouement, flux ni automatisme n’est réécrit. « tirelireId », « categories » ; « concerned » : le nombre d’opérations de ces catégories qui ont une dépense sans tirelire ; « count », « total », « first », « last » : les opérations rattachées, leur nombre, leur somme (dépensé en positif), la date de la première et de la dernière ; « parts » : leurs parts, de la plus récente à la plus ancienne, chacune avec son montant (« amount ») et celui de l’opération (« operationAmount ») ; « byAutomations » : parmi elles, le nombre de celles que les automatismes classent, rattachées quel que soit le choix pour le passé ; « left » : le nombre de celles qui restent sans tirelire ; « balanceBefore », « balanceAfter » : le solde de la tirelire à la date de lecture, avant et après. Une tirelire ou une catégorie inconnue ou supprimée, une catégorie de revenu, une catégorie reliée à une autre tirelire : refusées en le disant.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--tirelire <id|nom>', dit: 'la tirelire' },
+      { forme: '--categories <id|nom,id|nom>', dit: 'les catégories de dépense, par leur identifiant ou leur nom, séparées par des virgules ; un nom qui porte une virgule se désigne par son identifiant' },
+      { forme: '--passe oui|non', dit: 'rattacher aussi les opérations déjà classées, ou non ; à donner, le choix est à l’utilisateur' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, linkCategories, writeEcriture],
+    ecrit: { essai: relierEssai },
+    lancer: geste(['--tirelire', '--categories', '--passe'], ({ store, ledger, lu, today, nouvelId }) => {
+      const past = ouiNon(lu, '--passe');
+      if (past === undefined) throw new MalAppelee('Donnez le choix pour les opérations déjà classées : --passe oui ou --passe non.');
+      const tirelireId = uneTirelire(ledger, lu).id;
+      const categoryIds = requis(lu, '--categories', 'les catégories à relier').split(',').map((x) => x.trim()).filter(Boolean).map((x) => designer(ledger.categories, x, (c) => c.name, 'catégorie', '--categories').id);
+      const r = linkCategories(ledger, today, { tirelireId, categoryIds, past }, nouvelId);
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.ecriture, 'Ces catégories sont déjà reliées à cette tirelire, et rien n’est à y rattacher.');
+      const { ok: _ok, tirelire: _tirelire, categories, ecriture: _ecriture, ...apercu } = r;
+      return { tirelireId, categories: categories.map((c) => ({ categoryId: c.id })), past, ...apercu };
+    }),
+  },
+  {
     nom: 'adopter-suggestion',
     rend:
       'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion — dont celle que l’écran tait tant que des dépenses restent à classer sur ces périodes, avec leur nombre et leur somme —, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
@@ -4830,6 +4901,9 @@ export const COMMANDES: readonly Commande[] = [
       const { ligne, periods } = ligneDuBilan(ledger, lu, today);
       const r = ligne.review;
       if (ligne.suggestion === undefined && r.suggestion !== undefined) {
+        // Elle la tait aussi tant que des dépenses de ses catégories ne lui sont pas rattachées (#623).
+        const a = ligne.attachment;
+        if (a?.reason === 'unattached') throw new Arret(1, `Le Bilan ne propose pas de cible suggérée pour « ${r.name} » : ${a.count} dépense${a.count > 1 ? 's' : ''} de ses catégories, pour ${formatCents(a.total)}, ne ${a.count > 1 ? 'lui sont pas rattachées' : 'lui est pas rattachée'} sur ces périodes. Rien n’a été écrit.`);
         // L'écran tait la suggestion tant qu'une dépense reste à classer sur ces périodes (#534).
         const classer = unclassifiedSpending(ledger, periods, today);
         throw new Arret(1, `Le Bilan ne propose pas de cible suggérée pour « ${r.name} » : il reste ${classer.count} dépense${classer.count > 1 ? 's' : ''} à classer sur ces périodes, pour ${formatCents(classer.total)}. Rien n’a été écrit.`);
@@ -4839,6 +4913,39 @@ export const COMMANDES: readonly Commande[] = [
       store.upsert('needs', a.closed);
       store.upsert('needs', a.opened);
       return { needId: a.need.id, openedNeedId: a.opened.id, amount: a.amount, interval: a.interval, effectiveFrom: a.effectiveFrom, suggestion: r.suggestion, target: r.target ?? null };
+    }),
+  },
+  {
+    nom: 'automatismes-proposes',
+    rend:
+      'les automatismes que l’écran « Automatismes » propose d’après les opérations classées à la main (#537), dans son ordre, de celui qui classerait le plus d’opérations à celui qui en classerait le moins, dans « proposals » : pour chacun, « key », ce qui l’identifie d’une lecture à l’autre ; « counterpart », la contrepartie lue, à défaut le motif de paiement ; « accountId » ; « sense », le sens (expense, income) ; « categoryId », la catégorie, et « parentCategoryId », sa parente, pour une sous-catégorie ; « selection » et « action », celles de l’automatisme, à passer à la commande automatisme pour le modifier avant de l’enregistrer (avec --regex, et --etat reconcile) ; « founders », les opérations qui le fondent ; « contradictions », celles classées autrement à la main, chacune avec ce qu’elle porte (« categoryIds ») ; « wouldClassify », celles qu’il classerait ; « bankCategory », la catégorie de la banque de celles-ci, si toutes celles qui en portent une portent la même : un indice, qui ne vaut pas classement. L’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, automationProposals],
+    lancer: lecture([], ({ ledger }) => ({
+      proposals: automationProposals(ledger).map(({ key, counterpart, accountId, sense, ...p }) => {
+        const parentCategoryId = ledger.categories.find((c) => c.id === p.action.categoryId)?.parentId;
+        return { key, counterpart, accountId, sense, categoryId: p.action.categoryId, ...(parentCategoryId ? { parentCategoryId } : {}), ...p };
+      }),
+    })),
+  },
+  {
+    nom: 'garder-automatisme',
+    rend:
+      'le geste « Garder » d’un automatisme proposé (#537) : il s’enregistre tel quel, au dernier rang — les automatismes existants l’emportent sur lui —, et s’applique aussitôt, et aux opérations qui viendront. « automation » : l’automatisme ; « classified » : le nombre d’opérations qu’il classe ; « preview » : chaque opération qui change, son état avant et après. Une proposition que des opérations classées à la main contredisent, ou qui ne se propose plus : refusée en le disant.',
+    arguments: [FICHIER_ECRIT, { forme: '--proposition <key>', dit: 'l’automatisme proposé, par la « key » que rend automatismes-proposes' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, keepAutomationProposal, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--proposition', await propositionEssai(dossier)] },
+    lancer: geste(['--proposition'], ({ store, ledger, lu }) => {
+      const r = keepAutomationProposal(ledger, requis(lu, '--proposition', 'l’automatisme proposé'));
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.ecriture, 'L’automatisme ne change rien.');
+      return {
+        automation: r.automation,
+        classified: r.proposal.wouldClassify.length,
+        preview: r.changes.map((d) => ({ operationId: d.operation.id, label: d.operation.label, before: d.before.state, after: d.after.state })),
+      };
     }),
   },
   {
@@ -4934,7 +5041,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
       coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
-      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.decodeBytes, coeur.detectDelimiter,
+      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
       coeur.parseCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.nomDeProfil, coeur.emptyEcriture,
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,
       coeur.seriesFitsBetween, coeur.computeForecast, coeur.isPlannedOperation, coeur.plannedOperationId,
@@ -4943,7 +5050,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.guessDateFormat, coeur.guessHeaderRow, coeur.labelSimilarity, coeur.matchAccountByNumber,
       coeur.newProfileFromRows, coeur.normalizeAccountNumber, coeur.parseDateCell, coeur.parseRows,
       coeur.prepareImport, coeur.readBudgetPeriod, coeur.hasRealTransfer, coeur.shortfallsWithin,
-      coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences,
+      coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences, coeur.knownUntil,
       coeur.flowOccurrencesThatCount, coeur.flowVentilation, coeur.freeOccurrence, coeur.labelCutScore,
       coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.matchTirelireTransfers, coeur.recognizedDestinations,
       coeur.missingFlows, coeur.occurrenceIndex, coeur.occurrenceKey, coeur.pairInternalTransfers,
@@ -4966,7 +5073,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
-      coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.completePeriods, coeur.calibrate,
+      coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate,
       coeur.unclassifiedOperations, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
     ],
   },

@@ -9,7 +9,8 @@
  * `writeEcriture` pose sur le magasin, pour l'écran comme pour la ligne de commande.
  */
 import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlerts, type Alert, type TransferToOrderAlert } from './alertes.js';
-import { applyAutomations, applyBulkAction, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
+import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
+import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
@@ -456,9 +457,30 @@ export function automationFromSearch(
 ): { ok: true; automation: Automation; touched: number; changes: AutomationDiff[]; ecriture: Ecriture } | Refused {
   if (Object.keys(selection).length === 0) return { ok: false, message: 'Renseignez au moins un critère de recherche avant d’enregistrer.' };
   const automation: Automation = { id: uuidv7(), selection, action, rank: topRank(ledger), ...(name?.trim() ? { name: name.trim() } : {}) };
+  return { ok: true, automation, ...recordAutomation(ledger, automation) };
+}
+
+/** Enregistrer un automatisme, à son rang, puis rejouer les automatismes : ce qui change, et ce qui s'écrit. */
+function recordAutomation(ledger: Ledger, automation: Automation): { touched: number; changes: AutomationDiff[]; ecriture: Ecriture } {
   const changes = previewAutomations(ledger, automation).filter((d) => d.changed);
   const patch = applyAutomations({ ...ledger, automations: [...ledger.automations, automation] });
-  return { ok: true, automation, touched: changes.length, changes, ecriture: { automations: [automation], ...patch } };
+  return { touched: changes.length, changes, ecriture: { automations: [automation], ...patch } };
+}
+
+/**
+ * « Garder » un automatisme proposé (#537, point 7) : la proposition que `key` désigne s'enregistre telle
+ * quelle, au dernier rang — tous les automatismes existants l'emportent sur elle —, puis les automatismes
+ * se rejouent. Refusé quand elle ne se propose plus, ou qu'elle a des contradictions (point 8).
+ */
+export function keepAutomationProposal(
+  ledger: Ledger,
+  key: string,
+): { ok: true; proposal: AutomationProposal; automation: Automation; touched: number; changes: AutomationDiff[]; ecriture: Ecriture } | Refused {
+  const proposal = automationProposals(ledger).find((p) => p.key === key);
+  if (!proposal) return { ok: false, message: 'Cet automatisme ne se propose plus.' };
+  if (proposal.contradictions.length) return { ok: false, message: 'Des opérations classées à la main contredisent cet automatisme : il ne se garde pas tel quel, modifiez-le.' };
+  const automation: Automation = { id: uuidv7(), selection: proposal.selection, action: proposal.action, rank: bottomRank(ledger) };
+  return { ok: true, proposal, automation, ...recordAutomation(ledger, automation) };
 }
 
 /** Pourquoi aucun flux n'est offert aux cibles d'une reprise groupée, comme le panneau le dit ; vide : il n'en parle pas. */

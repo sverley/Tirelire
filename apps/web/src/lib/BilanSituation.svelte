@@ -158,10 +158,17 @@
         {:else}
           <span class="sub">au {shortDate(f.today)} : <span class="num">{money(a.start)}</span>{a.hosted.length ? ` · non affecté prévu ${money(a.unallocated)}` : ''}</span>
         {/if}
+        {#if a.knownUntil}<span class="sub">relevé importé jusqu'au {shortDate(a.knownUntil)}</span>{/if}
+        {#if a.awaited}<span class="sub">{a.awaited > 1 ? `${a.awaited} opérations prévues depuis, encore attendues` : '1 opération prévue depuis, encore attendue'}</span>{/if}
         {#if a.shortfall}<span class="sub neg">Manque : <span class="num">{money(a.shortfall.amount)}</span> le {shortDate(a.shortfall.date)}</span>{/if}
       </div>
       {#if a.unknownBalance}<div class="muted">Solde inconnu</div>{:else}<div class="{moneyClass(a.end)}" style="font-size:17px">{money(a.end)}</div>{/if}
     </div>
+    {#if a.awaited}
+      <div class="actions" style="margin:0 0 6px">
+        <button class="btn small" onclick={() => app.switchTab('import')}>Importer la suite</button>
+      </div>
+    {/if}
     {#if a.movements.length || a.hosted.length}
       <div class="actions" style="margin:0 0 6px">
         <button class="btn small" aria-expanded={deplies.includes(cle)} onclick={() => basculerSolde(cle)}>{deplies.includes(cle) ? 'Masquer le détail' : `Détail · ${a.movements.length} opération${a.movements.length > 1 ? 's' : ''}`}</button>
@@ -256,7 +263,9 @@
               <span class="sub">{o.status === 'pointee'
                 ? 'pointé sur le relevé'
                 : o.status === 'attendue'
-                  ? `attendu, jusqu'au ${shortDate(o.windowEnd)}`
+                  ? o.knownUntil
+                    ? `attendu : relevé importé jusqu'au ${shortDate(o.knownUntil)}`
+                    : `attendu, jusqu'au ${shortDate(o.windowEnd)}`
                   : `attendu, non reçu : fenêtre close le ${shortDate(o.windowEnd)}`}</span>
             </div>
             <div class="num {o.status === 'nonRecue' ? 'neg' : ''}">{o.status === 'pointee' ? '✓' : o.status === 'attendue' ? '…' : '!'}</div>

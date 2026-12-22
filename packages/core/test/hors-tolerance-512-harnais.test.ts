@@ -189,7 +189,9 @@ describe('#512 · B. une occurrence proposée est « à confirmer », pas « non
 
   it('[niveau 2] point 5 — confirmée, l’occurrence est rapprochée ; la proposition disparue, elle redevient « attendue, non reçue »', () => {
     const autre = flux({ id: 'autre', amount: euros(141), labelPattern: 'ALLOCATION', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-07' }, variable: true });
-    const l = base([allocation, autre], [op('a1', '2026-01-06', 'VIR ALLOCATION', 14061)]);
+    // #600 : le relevé va au-delà des fenêtres.
+    const releve = op('z', '2026-01-20', 'CB AUTRE', -100);
+    const l = base([allocation, autre], [op('a1', '2026-01-06', 'VIR ALLOCATION', 14061), releve]);
     // Le flux variable la retient dans sa tolérance : elle se propose pour lui, pas pour « caf » hors tolérance.
     expect(resume(props(l))).toEqual([['a1', 'autre', '2026-01-07', false]]);
     expect(statuts(l, 'caf')).toEqual([['2026-01-05', 'nonRecue']]);
@@ -199,7 +201,7 @@ describe('#512 · B. une occurrence proposée est « à confirmer », pas « non
     const confirme = applyPatchToLedger(seul, applyMatch(seul, props(seul)[0]!));
     expect(statuts(confirme, 'caf')).toEqual([['2026-01-05', 'pointee']]);
     // L'opération rapproche autre chose (une occurrence d'un autre flux) : la proposition disparaît, l'occurrence redevient non reçue.
-    const ailleurs = base([allocation, autre], [op('a1', '2026-01-06', 'VIR ALLOCATION', 14061)]);
+    const ailleurs = base([allocation, autre], [op('a1', '2026-01-06', 'VIR ALLOCATION', 14061), releve]);
     const p = props(ailleurs)[0]!;
     const fait = applyPatchToLedger(ailleurs, applyMatch(ailleurs, p));
     expect(statuts(fait, 'caf')).toEqual([['2026-01-05', 'nonRecue']]);

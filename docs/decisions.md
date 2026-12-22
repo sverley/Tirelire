@@ -268,6 +268,14 @@ soit close ; elle n'est pas « attendue, non reçue », et ne compte pas au sold
 proposée compte déjà, à sa date. Confirmée, elle est pointée ; quand plus aucune opération ne se propose
 pour elle, elle reprend l'état qu'elle aurait sans proposition.
 
+Amendé le 22 décembre 2026 (#600) : sur un compte suivi, une occurrence sans opération qui la reprend, ni
+proposition que les calculs retiennent, n'est « attendue, non reçue » que si sa fenêtre se ferme avant la
+date de la dernière opération importée de son compte, ou avant la date de lecture si elle est antérieure.
+Sinon elle est « attendue », même fenêtre close, et compte au solde prévu, à sa date. Un relevé ne prouve
+une absence que sur les jours qu'il couvre (principe 1.3). Un compte peu actif, dont le relevé peut aller
+plus loin que sa dernière opération, garde donc ses occurrences « attendues » jusqu'à l'opération suivante :
+l'application n'enregistre pas l'étendue d'un relevé ; « Masquer » ou « Corriger » lève le doute (D88).
+
 Ce qu'écarte l'hypothèse d'avant : un ordre que la banque exécute à un autre montant que celui enregistré,
 une allocation que le budget arrondit, une prime sur un salaire : rien ne se reconnaissait, et le flux se
 disait non reçu chaque mois. Et une opération proposée laissait pourtant son occurrence « attendue, non
@@ -1112,7 +1120,8 @@ l'écart depuis la position réelle du jour pendant que le bloc « Tirelires » 
 période, et les deux se contrediraient dès la période suivante (sur l'exemple : 700 € demandés contre
 1 400 € virés en octobre). Aucun virement n'est tenu pour exécuté sans le dire : un virement permanent
 enregistré compte à sa date parce que son flux le prévoit, se montre comme une opération prévue, et,
-sur un compte suivi, cesse de compter s'il n'arrive pas dans sa fenêtre (D12, D88).
+sur un compte suivi, cesse de compter s'il n'arrive pas dans sa fenêtre, une fois que le relevé importé
+va au-delà (D12, D88).
 
 La question « ce virement a-t-il eu lieu ? » se lit sur les opérations : une opération prévue est
 rapprochée par l'opération bancaire qui la réalise, attendue dans sa fenêtre, ou attendue non reçue
@@ -1715,8 +1724,8 @@ solde réel à la date de lecture, plus les opérations saisies à une date futu
 prévues qui comptent jusqu'à cette date ; les dotations d'une tirelire (D29) y comptent comme des
 opérations prévues sur elle. Sur un compte suivi (il porte des opérations importées), une opération
 prévue dont la fenêtre (D12) est passée sans être rapprochée cesse de compter, et se signale «
-attendue, non reçue ». Sur un compte sans suivi (U1), rien ne se confronte : ses opérations prévues
-comptent à leur date. Un **manque** est un solde prévu négatif à une date : la dépense trop proche
+attendue, non reçue », une fois que le relevé importé du compte va au-delà de cette fenêtre (D12).
+Sur un compte sans suivi (U1), rien ne se confronte : ses opérations prévues comptent à leur date. Un **manque** est un solde prévu négatif à une date : la dépense trop proche
 du principe 1.4 comme l'opération attendue qui n'arrive pas se lisent par ce même calcul. Le suivi
 montre, pour une période à venir, le solde prévu des comptes et des tirelires, avec les opérations
 prévues qui le font (D52, D96).
@@ -2165,3 +2174,31 @@ Les hypothèses écartées :
 - **Une part qui s'arrête d'elle-même quand le matelas est plein** : le budget suivrait le réel (D96).
 
 L'application ne connaît pas encore le matelas (dette : #633).
+
+### D99 · Un automatisme proposé se constate sur ce qui est classé à la main
+
+Les opérations que l'utilisateur a classées lui-même montrent des automatismes qui n'existent pas
+encore (#537). Un automatisme proposé se constate comme une série (D95) : il se recalcule à chaque
+lecture, ne s'enregistre jamais, et l'écarter, le temps de la session, n'enregistre rien.
+
+**Ce qui le fonde.** Seules comptent les opérations vivantes et verrouillées (D22), qui n'en rapprochent
+aucune autre et ne sont pas un virement interne : une proposition apprend de ce que l'utilisateur a
+décidé, jamais d'un classement malléable, ni de la catégorie de la banque, qui reste un indice affiché.
+Elles se groupent par le groupement des séries : compte, sens, contrepartie et motif de paiement stable
+(D95). Dans un groupe, la catégorie que portent le plus d'opérations fonde une proposition si trois au
+moins la portent, chacune en une seule ligne de ventilation, et si aucune autre n'est portée par
+autant. Celles qui portent une autre catégorie, ou plusieurs lignes, la contredisent ; une
+sous-catégorie et sa parente sont deux catégories.
+
+**Ce qu'il retient.** Le compte et le sens du groupe, et un motif de libellé formé comme celui du flux
+d'une série (D95), qui reconnaît chacune des opérations qui le fondent ; ni date, ni autre borne de
+montant. Rien ne se propose quand aucun motif ne les reconnaît toutes, quand un automatisme vivant de
+même catégorie les retient déjà toutes, ni quand la sélection retiendrait une opération qui en rapproche
+une autre — l'occurrence d'un flux, une saisie — ou un virement interne : les automatismes écrivent
+par-dessus ce que le flux ou l'appariement a établi (D33), et le flux, qui classe déjà (D24), l'emporte.
+
+**Ce qu'il fait.** Il classe sans verrouiller (D22, D23), dans la catégorie, et dans la tirelire quand
+toutes les opérations qui le fondent portent la même ; sinon, celle de la catégorie s'applique (D32).
+« Garder » l'enregistre tel quel, au dernier rang : les automatismes existants l'emportent sur lui.
+Une proposition contredite ne se garde pas d'un geste : elle se modifie, par le chemin de création de
+tout automatisme (D36, D39), ou s'écarte.
