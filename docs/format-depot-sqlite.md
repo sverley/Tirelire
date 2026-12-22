@@ -622,7 +622,10 @@ qui établit la même ventilation de la même opération. Une part que l'utilisa
 5. **La troncature** : les 16 premiers hexadécimaux du condensé, en minuscules, préfixés de `part_`.
 
 Un automatisme qui réécrit une ventilation garde, dans l'ordre, les identifiants des parts qu'il
-réécrit (D23) ; seules ses parts nouvelles prennent la clé de leur rang.
+réécrit (D23) ; seules ses parts nouvelles prennent la clé de leur rang, ou, si une part gardée porte
+déjà cette clé, celle du premier rang suivant qu'aucune part gardée ni nouvelle ne porte : deux parts
+de la même opération n'ont jamais le même identifiant, et la règle, qui ne lit que les lignes
+partagées, reste la même sur toute instance (#557, point 9).
 
 **Ce que la clé garantit** : un fichier fabriqué qui ventile ainsi une opération importée écrit les
 mêmes lignes que l'application qui établirait la même ventilation ; la synchronisation les reconnaît

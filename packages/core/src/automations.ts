@@ -232,20 +232,31 @@ function subOperationsByOperation(ledger: Ledger): Map<Id, SubOperation[]> {
   return out;
 }
 
+/** La clé établie du rang `rank`, ou, si une part gardée la porte, celle du premier rang suivant libre. */
+function freePartKey(operationId: Id, rank: number, taken: Set<Id>): Id {
+  for (let r = rank; ; r++) {
+    const id = partKey(operationId, r);
+    if (!taken.has(id)) return id;
+  }
+}
+
 /**
  * Remplace la ventilation d'une opération, à tous ses niveaux, par une seule division (D23,
  * #297) : les identifiants de la division de l'opération sont réutilisés dans l'ordre, pour ne
  * réécrire que ce qui bouge quand seule la catégorie change ; tout le reste est retiré, ce que
  * contiennent les sous-opérations réutilisées compris. Une part nouvelle prend l'identité établie de
- * son rang si un automatisme l'établit (`partKey` ; D09, amendé par #557), un UUID v7 si c'est un
+ * son rang si un automatisme l'établit (`partKey` ; D09, amendé par #557) — du premier rang suivant
+ * libre si une part gardée porte celle-là —, un UUID v7 si c'est un
  * geste de l'utilisateur, une action groupée (D26).
  */
 function replaceVentilation(patch: Patch, operationId: Id, existing: SubOperation[], lines: Outcome['allocation'], by: 'automation' | 'user'): void {
   const reuse = existing.filter((s) => !s.parentId);
-  const kept = new Set<Id>();
+  // Les parts réutilisées gardent leur identifiant : une part nouvelle ne doit pas le prendre (#557,
+  // point 9), sans quoi elle écraserait la part gardée.
+  const kept = new Set<Id>(reuse.slice(0, lines.length).map((s) => s.id));
   for (const [i, line] of lines.entries()) {
     const old = reuse.shift();
-    const id = old?.id ?? (by === 'automation' ? partKey(operationId, i) : uuidv7());
+    const id = old?.id ?? (by === 'automation' ? freePartKey(operationId, i, kept) : uuidv7());
     kept.add(id);
     patch.subOperations.push({
       id,
