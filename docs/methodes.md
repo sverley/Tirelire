@@ -514,7 +514,8 @@ version en sert un seul.
 
 ### D87 · Une version : un usage garanti sur des cibles
 
-Une version garantit un usage sur un ensemble de cibles ; elle se définit dans `docs/versions.md` :
+Chaque version livre un outil fonctionnel, auquel la suivante ajoute des fonctionnalités (porteur, 22
+décembre 2026). Une version garantit un usage, nouveau ou prolongé, sur un ensemble de cibles ; elle se définit dans `docs/versions.md` :
 son usage, ses cibles, son critère de fin, son tag. Une version se travaille quand sa case de la
 matrice des cibles devient « prioritaire » ; elle peut être prévue avant, et l'ordre du catalogue
 est l'ordre de travail : une version prévue attend que les précédentes soient publiées. La fin d'une
@@ -539,7 +540,10 @@ Ce que promet un numéro de version, bêta ou publique, est dans D91.
 Le travail est tiré par les versions : une tâche appartient au jalon de la version qui en a besoin,
 quel que soit son domaine (D86), et son ordre de traitement se résout dans cette version. Sur GitHub,
 un jalon du même nom que la version regroupe ces tâches ; son architecte les ordonne
-(`docs/roles/architecte.md`, « Suivre une version »).
+(`docs/roles/architecte.md`, « Suivre une version »). Une tâche dont le critère de fin d'une version
+n'a pas besoin va au jalon qu'elle concerne. Un jalon nouveau se crée quand l'écart avec les jalons
+prévus et la nouveauté le justifient ; à défaut, la tâche attend dans celui de `v1` (porteur, 22
+décembre 2026).
 
 ### D90 · La langue du travail, et la lecture sur téléphone
 
