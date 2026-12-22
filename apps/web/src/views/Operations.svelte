@@ -73,6 +73,12 @@
   type Filter = 'untreated' | 'all' | 'reconciled' | 'locked' | 'transfer';
   let filter = $state<Filter>('untreated');
   let periodOnly = $state(false);
+  // Arrivé depuis une ligne « non classé » du Bilan (#563) : toutes les opérations qu'elle compte, quel que soit leur état.
+  if (app.nonClassees) filter = 'all';
+  function oterRestriction() {
+    app.nonClassees = undefined;
+    filter = 'untreated';
+  }
 
   /**
    * Recherche = sélection d'un automatisme (D36, D39) : ces champs sont exactement ceux d'une
@@ -199,7 +205,7 @@
   );
 
   /** Ce que la recherche retourne, sous le filtre et la période : la liste du cœur (#527), où restent les opérations sur lesquelles on vient d'agir (#435). */
-  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
+  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, unclassified: app.nonClassees, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
   /**
    * La liste se coupait à 300 lignes sans le dire : après l'import de plusieurs années, on voyait
    * les 300 plus récentes et rien n'indiquait que le reste existait. On affiche par tranches, on
@@ -217,6 +223,7 @@
     void selection;
     void filter;
     void periodOnly;
+    void app.nonClassees;
     shown = PAGE;
   });
 
@@ -624,6 +631,8 @@
   const aModifier = app.automatismeAModifier;
   if (aModifier) {
     app.automatismeAModifier = undefined;
+    app.nonClassees = undefined;
+    filter = 'untreated';
     const s = aModifier.selection;
     sel = { labelPattern: s.labelPattern ?? '', regex: true, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: '', dateTo: '' };
     bulkCategory = aModifier.action.categoryId ?? '';
@@ -796,6 +805,14 @@
 </div>
 {:else}
 <!-- Recherche = sélection d'un automatisme (D36, D39) : ces champs partent tels quels. -->
+{#if app.nonClassees}
+  {@const n = app.nonClassees}
+  <div class="card accent" style="margin-top:8px" role="status" data-restriction>
+    <p style="margin:0 0 8px">Seulement les opérations non classées en {n.sign === 1 ? 'entrées' : 'sorties'}, du {shortDate(n.periods[0]!.start)} au {shortDate(n.periods.at(-1)!.end)}.</p>
+    <button class="btn small" type="button" onclick={oterRestriction}>Ôter cette restriction</button>
+  </div>
+{/if}
+
 <div class="card" style="margin-top:8px">
   <div class="row">
     <button class="label" style="text-align:left;border:0;background:none;padding:0;cursor:pointer;color:inherit;font:inherit" onclick={() => (searchOpen = !searchOpen)}>
