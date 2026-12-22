@@ -143,7 +143,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     expect(newProfileFromRows('agregateur', 'Agrégateur', rows).columns.fullLabel).toBe('Notes');
   });
 
-  it.fails('[niveau 2] T3 · attendu en échec · #532 — sans budget, aucune série dont la dernière opération a plus d’un an ne se propose avec une date prochaine', () => {
+  it('[niveau 2] T3 · #532 — sans budget, aucune série dont la dernière opération a plus d’un an ne se propose avec une date prochaine', () => {
     const { ledger, derniere } = sansBudget();
     const ilYAUnAn = addMonths(derniere, -12);
     const enCours = readDetectedSeries(ledger, derniere)

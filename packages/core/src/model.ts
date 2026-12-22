@@ -142,6 +142,54 @@ export interface PlacementPart {
   share: Share;
 }
 
+/** Le solde initial d'une tirelire : la somme de ses montants, un par compte (#483). */
+export function openingTotal(t: Pick<Tirelire, 'openingBalances'>): Cents {
+  return t.openingBalances.reduce((s, p) => s + p.amount, 0);
+}
+
+/**
+ * Le compte par défaut d'un solde initial de tirelire (#483) : le seul compte de son placement quand
+ * le placement n'en compte qu'un ; le compte principal sinon (placement vide, ou sur plusieurs
+ * comptes). Il ne sert qu'à la saisie : aucun calcul ne le lit.
+ */
+export function defaultOpeningAccount(placement: PlacementPart[], principalId: Id): Id {
+  const comptes = new Set(placement.map((p) => p.accountId));
+  return comptes.size === 1 ? placement[0]!.accountId : principalId;
+}
+
+/**
+ * Le solde initial d'une tirelire, ramené à un seul montant `amount` (#483, point 4) : sur le compte
+ * qu'il porte déjà, ou sur le compte par défaut s'il n'en porte aucun ; nul, aucun montant.
+ * `undefined` quand il porte sur plusieurs comptes : il ne se ramène pas à un montant.
+ */
+export function singleOpening(t: Pick<Tirelire, 'openingBalances' | 'placement'>, amount: Cents, principalId: Id): OpeningPart[] | undefined {
+  if (t.openingBalances.length > 1) return undefined;
+  const accountId = t.openingBalances[0]?.accountId ?? defaultOpeningAccount(t.placement, principalId);
+  return amount === 0 ? [] : [{ accountId, amount }];
+}
+
+/**
+ * Le solde initial d'une tirelire que l'assistant crée, dont le placement devient `placement` : un
+ * montant unique posé sur le compte par défaut de l'ancien placement suit le compte par défaut du
+ * nouveau ; un montant posé ailleurs, ou un solde initial sur plusieurs comptes, reste tel quel (#483,
+ * point 5). Une tirelire enregistrée n'y passe pas : son solde initial reste sur ses comptes (D38).
+ */
+export function openingFollowingPlacement(t: Pick<Tirelire, 'openingBalances' | 'placement'>, placement: PlacementPart[], principalId: Id): OpeningPart[] {
+  const [seul, ...autres] = t.openingBalances;
+  if (!seul || autres.length || seul.accountId !== defaultOpeningAccount(t.placement, principalId)) return t.openingBalances;
+  return [{ accountId: defaultOpeningAccount(placement, principalId), amount: seul.amount }];
+}
+
+/**
+ * Un montant du solde initial d'une tirelire (D19, #483) : ce qui est déjà de côté sur ce compte au
+ * début du jour d'ouverture, une composante sur ce compte. Jamais nul : un solde initial nul n'a aucun
+ * montant.
+ */
+export interface OpeningPart {
+  accountId: Id;
+  amount: Cents;
+}
+
 export interface Tirelire {
   id: Id;
   name: string;
@@ -150,8 +198,11 @@ export interface Tirelire {
    * elle ne produit aucun écart — l'argent est bien là où il est.
    */
   placement: PlacementPart[];
-  /** Solde à `openingDate`, réputé sur le premier compte du placement. */
-  openingBalance: Cents;
+  /**
+   * Le solde à `openingDate`, par compte (D19, #483) : au plus un montant par compte, chacun une
+   * composante sur son compte. Le solde initial de la tirelire est leur somme (`openingTotal`).
+   */
+  openingBalances: OpeningPart[];
   openingDate: ISODate;
   /** Sort de l'excédent en fin de période ; `unlimited` par défaut. */
   rollover?: Rollover;
@@ -667,6 +718,52 @@ export function shortfallAnswerId(needId: Id, dueDate: ISODate): Id {
 }
 
 // ---------------------------------------------------------------------------
+// Réponse à une proposition d'ajustement (D96, #547)
+// ---------------------------------------------------------------------------
+
+/** Les propositions d'ajustement que le réel tire du budget (D96, #478), chacune par son code d'alerte. */
+export const ADJUSTMENT_KINDS = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut'] as const;
+export type AdjustmentKind = (typeof ADJUSTMENT_KINDS)[number];
+/** Ce qu'une réponse dit de sa proposition : acceptée ou refusée. */
+export const ADJUSTMENT_RESPONSES = ['accepted', 'refused'] as const;
+export type AdjustmentResponse = (typeof ADJUSTMENT_RESPONSES)[number];
+
+/**
+ * La réponse de l'utilisateur à une proposition d'ajustement (D96, #547) : la première forme de la
+ * réponse (glossaire), étendue. Une par proposition et par ce qu'elle concerne — le besoin pour la
+ * provision à sa cible, l'objectif atteint et le versement ; la tirelire pour le déficit ; la période
+ * lue pour la marge sous le coussin —, d'identifiant tiré de là (`adjustmentAnswerId`), si bien que
+ * deux instances qui répondent à la même proposition écrivent la même ligne (D58). Elle garde, comme
+ * l'ordre gardé tel quel (D60), l'ampleur de la proposition au geste.
+ *
+ * Une acceptation écrite comme un lissage (D88) désigne sa saisie (`operationId`) ; une acceptation
+ * écrite comme une nouvelle version d'un besoin (D50) n'en a pas ; un refus n'est pas une opération.
+ */
+export interface AdjustmentAnswer {
+  id: Id;
+  kind: AdjustmentKind;
+  /** Le besoin concerné : provision, objectif, versement ; pour un déficit, le besoin qui le porte, s'il y en a un. */
+  needId?: Id;
+  /** La tirelire en déficit. */
+  tirelireId?: Id;
+  /** Le premier jour de la période lue, pour la marge sous le coussin. */
+  periodStart?: ISODate;
+  response: AdjustmentResponse;
+  /** L'ampleur de la proposition au geste. */
+  magnitude: Cents;
+  /** La date de lecture au geste (D52). */
+  date: ISODate;
+  /** La saisie d'une acceptation écrite comme un lissage. */
+  operationId?: Id;
+  deletedAt?: string;
+}
+
+/** Identifiant de la réponse à une proposition d'ajustement : le même sur toutes les instances. */
+export function adjustmentAnswerId(kind: AdjustmentKind, subject: Id | ISODate): Id {
+  return `ajustement:${kind}:${subject}`;
+}
+
+// ---------------------------------------------------------------------------
 // Règles (D23)
 // ---------------------------------------------------------------------------
 
@@ -794,6 +891,8 @@ export interface Ledger {
   subOperations: SubOperation[];
   /** Réponses aux manques des échéances (D88, #184). */
   shortfallAnswers: ShortfallAnswer[];
+  /** Réponses aux propositions d'ajustement (D96, #547). */
+  adjustmentAnswers: AdjustmentAnswer[];
   automations: Automation[];
   importProfiles: ImportProfile[];
   devices: Device[];
@@ -810,6 +909,7 @@ export function emptyLedger(settings: Partial<Settings> = {}): Ledger {
     operations: [],
     subOperations: [],
     shortfallAnswers: [],
+    adjustmentAnswers: [],
     automations: [],
     importProfiles: [],
     devices: [],

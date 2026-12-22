@@ -258,7 +258,7 @@ describe('#533 · B. en attendant, les calculs retiennent le plus probable', () 
     // l'ouverture, la part sans tirelire de chaque opération du compte, moins celle de chaque virement
     // qui y arrive sans y avoir sa propre ligne (D88), sur les opérations telles que les calculs les lisent.
     const l = constat();
-    l.tirelires.push({ id: 'env-eau', name: 'Eau', openingBalance: 0, openingDate: '2025-12-31', placement: [{ accountId: CHARGES, share: { kind: 'variable' } }] } as never);
+    l.tirelires.push({ id: 'env-eau', name: 'Eau', openingBalances: [], openingDate: '2025-12-31', placement: [{ accountId: CHARGES, share: { kind: 'variable' } }] } as never);
     const ventile: Ledger = { ...l, subOperations: [...l.subOperations, { id: 's1', operationId: 'aller', share: { kind: 'variable' }, tirelireId: 'env-eau' }] };
     const idx = indexLedger(ventile);
     const lues = withRetainedTransfers(ventile).operations;

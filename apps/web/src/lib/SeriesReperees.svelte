@@ -5,6 +5,10 @@
   #457 (`PanneauFlux`), le même, monté sous sa ligne ; elle s'écarte le temps de la session, sans rien
   enregistrer (`seriesEcartees`). Le cœur calcule — la liste, l'ordre, l'exclusion, la profondeur —,
   le bloc affiche (D89). Rien ne s'écrit avant le bouton primaire du panneau (I10).
+
+  Les séries arrêtées (#532) ne se proposent pas comme des flux en cours : le bloc ne les compte pas, et
+  leur liste, à part, ne s'ouvre qu'à la demande (I4). Leurs gestes sont les mêmes ; gardée, une série
+  arrêtée donne un flux clos à la date de fin que le cœur lui donne (`activeTo`, D50).
 -->
 <script lang="ts">
   import { alive, nextOccurrence, readDetectedSeries, seriesKey, type DetectedSeries, type Id, type Patch, type PlannedFlow, type SeriesRhythm } from '@tirelire/core';
@@ -20,11 +24,15 @@
   const lecture = $derived(readDetectedSeries(app.ledger, app.asOf));
   const ecartees = $derived(new Set(seriesEcartees.cles));
   const proposees = $derived(lecture.series.filter((s) => !ecartees.has(seriesKey(s))));
-  // Les séries écartées qui seraient encore proposées : celles dont les opérations n'ont pas changé.
-  const nbEcartees = $derived(lecture.series.length - proposees.length);
+  const arretees = $derived(lecture.stopped.filter((s) => !ecartees.has(seriesKey(s))));
+  // Les séries écartées qui seraient encore proposées, en cours ou arrêtées : celles dont les opérations n'ont pas changé.
+  const nbEcartees = $derived(lecture.series.length + lecture.stopped.length - proposees.length - arretees.length);
 
   let ouverte = $state(false);
   let vues = $state(TRANCHE);
+  /** La liste des séries arrêtées, ouverte à la demande seulement (#532, point 2). */
+  let ouverteArretees = $state(false);
+  let vuesArretees = $state(TRANCHE);
   /** Les séries dont les opérations sont dépliées, et combien de leurs opérations se voient. */
   let operationsVues = $state<Record<string, number>>({});
   /** Le seul panneau ouvert sur l'écran (point 8) : sa série, son titre figé, et s'il s'ouvre en correction. */
@@ -97,6 +105,67 @@
   }
 </script>
 
+{#snippet liste(series: DetectedSeries[], n: number, plus: () => void)}
+  {#each series.slice(0, n) as s (seriesKey(s))}
+    {@const cle = seriesKey(s)}
+    {@const f = s.flow}
+    {@const derniere = s.operations[s.operations.length - 1]!}
+    {@const arretee = !!f.activeTo}
+    <div class="serie" class:arretee data-serie={cle}>
+      <div class="row">
+        <div class="label">{f.name}
+          <span class="sub">{genre(f)} · sur « {compteDe(f.accountId)} »</span>
+          <span class="sub">{periodicityLabel(f.periodicity)} · {montant(f)}</span>
+          {#if arretee}
+            <span class="sub">arrêtée · {s.operations.length} opérations · dernière le {shortDate(derniere.date)}</span>
+          {:else}
+            <span class="sub">{s.operations.length} opérations · dernière le {shortDate(derniere.date)} · prochaine le {shortDate(nextOccurrence(f.periodicity, app.asOf))}</span>
+          {/if}
+        </div>
+        <div class="num {f.amount > 0 ? 'pos' : ''}">{money(f.amount)}</div>
+      </div>
+      <div class="actions" style="margin:4px 0 0">
+        <button class="btn small primary garder" type="button" onclick={() => ouvrirPanneau(s, false)}>Garder</button>
+        <button class="btn small modifier" type="button" onclick={() => ouvrirPanneau(s, true)}>Modifier</button>
+        <button class="btn small voir-operations" type="button" aria-expanded={operationsVues[cle] !== undefined} onclick={() => basculerOperations(cle)}>
+          {operationsVues[cle] !== undefined ? 'Masquer les opérations' : `Ses opérations (${s.operations.length})`}
+        </button>
+        <button class="btn small ecarter" type="button" onclick={() => ecarter(s)}>Écarter</button>
+      </div>
+      {#if operationsVues[cle] !== undefined}
+        {@const nb = operationsVues[cle]!}
+        <div class="operations-serie">
+          {#each s.operations.slice(0, nb) as o (o.id)}
+            <div class="row operation-serie">
+              <div class="label">{o.label}<span class="sub">{shortDate(o.date)}</span></div>
+              <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
+            </div>
+          {/each}
+          {#if s.operations.length > nb}
+            <div class="row">
+              <div class="label sub">{nb} affichée(s) sur {s.operations.length}</div>
+              <button class="btn small" type="button" onclick={() => (operationsVues = { ...operationsVues, [cle]: nb + TRANCHE })}>Afficher {Math.min(TRANCHE, s.operations.length - nb)} de plus</button>
+            </div>
+          {/if}
+        </div>
+      {/if}
+      {#if panneau?.cle === cle}
+        {#key panneau}
+          <div use:revealedEntier>
+            <PanneauFlux titre={panneau.titre} ids={panneau.ids} {noms} corriger={panneau.corriger} activeTo={f.activeTo} onenregistrer={ecrireFlux} onfermer={() => (panneau = undefined)} />
+          </div>
+        {/key}
+      {/if}
+    </div>
+  {/each}
+  {#if series.length > n}
+    <div class="row">
+      <div class="label sub">{n} série(s) affichée(s) sur {series.length}</div>
+      <button class="btn small" type="button" onclick={plus}>Afficher {Math.min(TRANCHE, series.length - n)} de plus</button>
+    </div>
+  {/if}
+{/snippet}
+
 <div class="card series-reperees">
   <h2 style="margin-top:0">Séries repérées</h2>
   <p class="small" style="margin:4px 0">
@@ -111,6 +180,11 @@
         {ouverte ? 'Masquer les séries' : `Voir les séries (${proposees.length})`}
       </button>
     {/if}
+    {#if arretees.length}
+      <button class="btn small ouvrir-arretees" type="button" aria-expanded={ouverteArretees} onclick={() => (ouverteArretees = !ouverteArretees)}>
+        {ouverteArretees ? 'Masquer les séries arrêtées' : `Voir les séries arrêtées (${arretees.length})`}
+      </button>
+    {/if}
     {#if nbEcartees}
       <button class="btn small remettre" type="button" onclick={remettre}>Remettre les séries écartées ({nbEcartees})</button>
     {/if}
@@ -118,59 +192,14 @@
 
   {#if ouverte && proposees.length}
     <div class="liste-series">
-      {#each proposees.slice(0, vues) as s (seriesKey(s))}
-        {@const cle = seriesKey(s)}
-        {@const f = s.flow}
-        {@const derniere = s.operations[s.operations.length - 1]!}
-        <div class="serie" data-serie={cle}>
-          <div class="row">
-            <div class="label">{f.name}
-              <span class="sub">{genre(f)} · sur « {compteDe(f.accountId)} »</span>
-              <span class="sub">{periodicityLabel(f.periodicity)} · {montant(f)}</span>
-              <span class="sub">{s.operations.length} opérations · dernière le {shortDate(derniere.date)} · prochaine le {shortDate(nextOccurrence(f.periodicity, app.asOf))}</span>
-            </div>
-            <div class="num {f.amount > 0 ? 'pos' : ''}">{money(f.amount)}</div>
-          </div>
-          <div class="actions" style="margin:4px 0 0">
-            <button class="btn small primary garder" type="button" onclick={() => ouvrirPanneau(s, false)}>Garder</button>
-            <button class="btn small modifier" type="button" onclick={() => ouvrirPanneau(s, true)}>Modifier</button>
-            <button class="btn small voir-operations" type="button" aria-expanded={operationsVues[cle] !== undefined} onclick={() => basculerOperations(cle)}>
-              {operationsVues[cle] !== undefined ? 'Masquer les opérations' : `Ses opérations (${s.operations.length})`}
-            </button>
-            <button class="btn small ecarter" type="button" onclick={() => ecarter(s)}>Écarter</button>
-          </div>
-          {#if operationsVues[cle] !== undefined}
-            {@const nb = operationsVues[cle]!}
-            <div class="operations-serie">
-              {#each s.operations.slice(0, nb) as o (o.id)}
-                <div class="row operation-serie">
-                  <div class="label">{o.label}<span class="sub">{shortDate(o.date)}</span></div>
-                  <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
-                </div>
-              {/each}
-              {#if s.operations.length > nb}
-                <div class="row">
-                  <div class="label sub">{nb} affichée(s) sur {s.operations.length}</div>
-                  <button class="btn small" type="button" onclick={() => (operationsVues = { ...operationsVues, [cle]: nb + TRANCHE })}>Afficher {Math.min(TRANCHE, s.operations.length - nb)} de plus</button>
-                </div>
-              {/if}
-            </div>
-          {/if}
-          {#if panneau?.cle === cle}
-            {#key panneau}
-              <div use:revealedEntier>
-                <PanneauFlux titre={panneau.titre} ids={panneau.ids} {noms} corriger={panneau.corriger} onenregistrer={ecrireFlux} onfermer={() => (panneau = undefined)} />
-              </div>
-            {/key}
-          {/if}
-        </div>
-      {/each}
-      {#if proposees.length > vues}
-        <div class="row">
-          <div class="label sub">{vues} série(s) affichée(s) sur {proposees.length}</div>
-          <button class="btn small" type="button" onclick={() => (vues += TRANCHE)}>Afficher {Math.min(TRANCHE, proposees.length - vues)} de plus</button>
-        </div>
-      {/if}
+      {@render liste(proposees, vues, () => (vues += TRANCHE))}
+    </div>
+  {/if}
+  {#if ouverteArretees && arretees.length}
+    <div class="liste-series-arretees">
+      <h3 style="margin:8px 0 2px; font-size:15px">Séries arrêtées</h3>
+      <p class="small" style="margin:4px 0">Leurs dernières occurrences attendues manquent : elles ne courent plus. En garder une en fait un flux clos à sa dernière occurrence.</p>
+      {@render liste(arretees, vuesArretees, () => (vuesArretees += TRANCHE))}
     </div>
   {/if}
 </div>

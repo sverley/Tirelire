@@ -175,7 +175,7 @@ function grandLivreAvecTroisVirements(): Ledger {
   ];
   for (const { cle, nom } of livrets) {
     l.accounts.push({ id: `liv-${cle}`, name: nom, kind: 'epargne', openingBalance: 0, openingDate: '2026-08-27' });
-    l.tirelires.push({ id: `tir-${cle}`, name: `Projet ${cle.toUpperCase()}`, placement: [{ accountId: `liv-${cle}`, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-28' });
+    l.tirelires.push({ id: `tir-${cle}`, name: `Projet ${cle.toUpperCase()}`, placement: [{ accountId: `liv-${cle}`, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28' });
     l.needs.push({ id: `bes-${cle}`, tirelireId: `tir-${cle}`, kind: 'goal', amount: euros(5000), monthlyAmount: euros(100), priority: 30 } as never);
   }
   l.plannedFlows.push({

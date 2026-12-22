@@ -291,6 +291,12 @@ un vecteur, plus un scalaire, et `Tirelire.accountId` disparaît au profit d'un 
 Ce que l'hypothèse « une tirelire vit sur un compte » cachait : une même réserve peut dormir sur
 plusieurs comptes, et le suivi par objectif doit rester indépendant du compte qui héberge l'argent.
 
+Amendé le 20 décembre 2026 (#483) : le solde initial d'une tirelire se saisit par compte, au plus un
+montant par compte, et chaque montant est une composante sur son compte dès le début du jour
+d'ouverture ; le solde initial est leur somme, et aucun calcul ne le lit sur le premier compte du
+placement. Sans montant choisi, la saisie propose le compte par défaut : le seul compte du placement
+quand le placement n'en compte qu'un, le compte principal sinon.
+
 ### D20 · Placement voulu et écart
 
 Chaque tirelire déclare **où son argent devrait dormir**. L'écart entre position réelle et position
@@ -1642,6 +1648,13 @@ catégorie qui valent pour elle ; le compte réel bouge à la date de l'opérati
 passe ainsi, à sa date, du non affecté du compte à la tirelire, sans changer le solde du compte (I2) ;
 elle n'est ni une dépense ni un revenu (#184).
 
+Un lissage peut aussi **suspendre une dotation**, en parts négatives : chacune passe, à sa date, de la
+tirelire au non affecté du compte, et la dotation de la période — la croisière plus la part — est
+nulle, sans toucher la cible ni l'ordre permanent. C'est ainsi que s'accepte la proposition d'une
+provision qui a déjà sa cible (D96). La réponse au manque d'une échéance a la forme de celle des
+propositions d'ajustement : enregistrée, une par ce à quoi elle répond, d'identifiant tiré de là, avec
+les mêmes gestes (#547).
+
 **Plusieurs instances.** Des groupes différents — un couple, une colocation, des amis en vacances
 (U6 à U8) — partagent chacun leurs données par leurs clés. Un même navigateur doit pouvoir tenir
 plusieurs instances, chacune avec ses clés ; l'application n'en tient qu'une aujourd'hui (`DB_NAME`,
@@ -1848,6 +1861,36 @@ série. Seul bord : un ancrage qu'un mois plus court a ramené (le 30 novembre d
 le jour des dates suivantes, comme tout ancrage (D47) ; le format ne sait pas dire « le 31 »
 autrement, et ne change pas.
 
+**Une série arrêtée** (#532). Soit L la date de la dernière opération importée vivante du compte de
+la série. La série est **arrêtée** quand la date de son rythme qui suit celle que réalise sa dernière
+opération — les dates fixées par sa plus ancienne opération, au calendrier de D47 —, augmentée de sa
+tolérance (1 jour pour une semaine, 5 jours sinon), est antérieure à L : une occurrence attendue
+manque. Sinon, elle est **en cours**. Une série arrêtée ne se propose pas comme un flux en cours :
+elle ne montre pas de date prochaine, le nombre de séries proposées ne la compte pas, et sa liste, à
+part, ne s'ouvre qu'à la demande, avec les mêmes gestes. Gardée, elle donne un flux clos (D50) : sa
+date de fin, F, est la plus tardive de la date de sa dernière opération et de celle de l'occurrence
+que cette opération réalise ; toutes ses opérations sont reprises, et après F le flux ne produit
+aucune occurrence, ni dans le plan ni dans les manques. Le panneau qui la garde dit cette fin avant
+tout enregistrement, et offre de la refuser (« La série continue ») : le flux est alors gardé sans
+date de fin, comme celui d'une série en cours. Être arrêtée ne s'enregistre pas : cela se recalcule,
+comme la série.
+
+- **Une seule occurrence manquée, une fois sa tolérance passée.** L'absence se relève dès la première
+  fois (porteur, 20/12). Et parce qu'être arrêtée ne s'enregistre pas et que la fin présumée
+  s'approuve ou se refuse en gardant la série, un report pris pour une fin ne coûte rien.
+- **La dernière opération importée du compte.** Une série se constate, elle ne se devine pas
+  (principe 1.3) : la date du jour arrêterait toutes les séries d'un import ancien, et la dernière
+  opération d'un autre compte, celles d'un compte dont l'import s'arrête plus tôt. Le même historique
+  lu à toute date donne les mêmes séries arrêtées.
+- **F, la plus tardive des deux dates.** Une occurrence se désigne par son flux et sa date (D88) :
+  ainsi la dernière reprise tient, que l'opération soit en avance ou en retard sur sa date, et
+  l'occurrence suivante tombe après F.
+- **Un trou coupe toujours la série.** Une série interrompue puis reprise en donne deux : le tronçon
+  ancien, arrêté, se range avec les séries arrêtées, et le vivant se propose en cours. Quand le flux du
+  tronçon vivant est gardé et que son motif reconnaît les opérations du tronçon ancien, celui-ci est
+  porté par le budget et sort de la liste, comme toute série que le budget porte (#458, point 7) ;
+  aucune règle de rassemblement ne s'ajoute (principe 13).
+
 ### D96 · Le budget se déclare, le réel propose
 
 Précise D29, D52 et D57 (#468). L'application a trois parties, chacune avec sa grandeur :
@@ -1884,6 +1927,44 @@ période précédente depuis l'ouverture de la tirelire, il ne dure pas. En deç
 montant et le flux variable absorbent déjà les petites
 variations à l'import (D12), et le pas d'arrondi des ordres fait taire les petits écarts d'un ordre
 permanent (I10, D60).
+
+**Ce que chaque acceptation écrit, et la réponse** (#547). Une proposition d'ajustement s'accepte ou
+se refuse ; tant qu'elle attend, les calculs gardent le budget déclaré, et elle n'empêche aucun autre
+geste. Chaque acceptation écrit l'une des deux formes déjà connues, à partir de `from`, le premier
+jour d'une période qui n'a pas commencé (D50) — pour la marge sous le coussin, le premier jour de la
+période lue si elle commence après la date de lecture, sinon celui de la période qui suit la date de
+lecture :
+
+- la **provision à sa cible** : un lissage (D88) en `s` parts de moins la croisière, au premier jour
+  de chacune des `s` périodes à partir de `from` ; sa dotation y est nulle, puis reprend ; sa cible,
+  son échéance et l'ordre permanent demandé ne changent pas ;
+- l'**objectif atteint**, deux gestes : arrêter sa dotation — une nouvelle version de mensualité
+  nulle et de même cible — ou relever sa cible — une nouvelle version de même mensualité et d'une
+  cible qui dépasse celle en vigueur ; un objectif de croisière nulle ne fait plus naître de
+  proposition ;
+- la **réserve qui ne tiendra pas** : une nouvelle version du versement, au montant que donne la part
+  proposée ; une part proposée égale à la part déclarée ne fait pas naître de proposition ;
+- le **déficit** : un lissage d'une part, du déficit, sur la tirelire, au premier jour de la période
+  suivante ;
+- la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
+  croisière proposée ; qui veut couper autrement révise ses besoins (D51).
+
+Chaque geste qui accepte ou refuse enregistre une **réponse** (glossaire), acceptée ou refusée, une
+par proposition et par ce qu'elle concerne — le besoin pour la provision, l'objectif et le versement,
+la tirelire pour le déficit, la période lue pour la marge sous le coussin —, avec l'**ampleur** de la
+proposition au geste : `E` pour la provision, la croisière pour l'objectif, la part déclarée moins la
+part proposée pour le versement, le déficit, `G` pour la marge. Répondre de nouveau remplace la
+réponse ; un refus n'est pas une opération. Tant qu'elle vaut, la proposition reste rendue, marquée
+d'elle, avec ses options, et aucun geste ne l'accepte de nouveau. Elle cesse de valoir quand l'ampleur
+dépasse l'ampleur gardée de plus que le pas d'arrondi des ordres (un pas nul fait revenir toute
+hausse, D60) ; pour la provision, l'objectif, le versement et le déficit, quand la proposition a
+cessé de naître — la même qui renaît attend de nouveau ; quand le besoin concerné n'est plus en
+vigueur à `from` ; pour une acceptation écrite comme un lissage, quand sa saisie n'existe plus. Un
+refus se retire (« Revenir sur le refus ») ; une acceptation écrite comme un lissage aussi, avec sa
+saisie (« Retirer le lissage ») ; une acceptation écrite comme une nouvelle version se révise comme
+toute version (D51). Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
+refuse, la réponse qui vaut et s'il est possible de la retirer — sont rendues par le cœur, de sorte
+que toute interface les montre de même.
 
 L'hypothèse écartée, une dotation qui suit le solde, ne tenait pas : un besoin à échéance ne
 demandait plus rien quand sa tirelire retenait sa cible, un objectif demandait au plus ce qui lui

@@ -24,7 +24,7 @@ const SQL = await initSqlJs();
 const ECHEANCE = { interval: 1, unit: 'month', anchorDate: '2026-09-05' } as const;
 
 const livretA = (): Account => ({ id: 'livret', name: 'Livret A', kind: 'epargne', openingBalance: 0, openingDate: '2026-09-01' });
-const vacances = (): Tirelire => ({ id: 't-vacances', name: 'Vacances', placement: [], openingBalance: 0, openingDate: '2026-09-01' });
+const vacances = (): Tirelire => ({ id: 't-vacances', name: 'Vacances', placement: [], openingBalances: [], openingDate: '2026-09-01' });
 const besoin = (): Need => ({ id: 'n-vacances', tirelireId: 't-vacances', kind: 'recurring', amount: 5000, periodicity: ECHEANCE, priority: 1 });
 const salaire = (): PlannedFlow => ({ id: 'f-salaire', name: 'Salaire', kind: 'income', amount: 200000, accountId: MAIN_ACCOUNT_ID, periodicity: ECHEANCE, dateWindowDays: 3 });
 

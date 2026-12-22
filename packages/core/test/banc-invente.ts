@@ -269,10 +269,18 @@ export function ledgerDuBanc(): Ledger {
   return l;
 }
 
-/** Le même budget, en tirelires d'un seul compte (#514) : les tirelires du « Livret A » sur le compte principal, sans le livret ni ses ordres. */
+/**
+ * Le même budget, en tirelires d'un seul compte (#514) : les tirelires du « Livret A » sur le compte
+ * principal, leur placement comme leur solde initial, compté par compte depuis #483, sans le livret
+ * ni ses ordres.
+ */
 export function ledgerDuBancEnTirelires(): Ledger {
   const l = ledgerDuBanc();
-  for (const t of l.tirelires) t.placement = t.placement.map((p) => (p.accountId === 'acc-livret' ? { ...p, accountId: 'acc-principal' } : p));
+  const surPrincipal = <T extends { accountId: string }>(p: T): T => (p.accountId === 'acc-livret' ? { ...p, accountId: 'acc-principal' } : p);
+  for (const t of l.tirelires) {
+    t.placement = t.placement.map(surPrincipal);
+    t.openingBalances = t.openingBalances.map(surPrincipal);
+  }
   l.plannedFlows = l.plannedFlows.filter((f) => f.counterpartAccountId !== 'acc-livret');
   l.accounts = l.accounts.filter((a) => a.id !== 'acc-livret');
   return l;

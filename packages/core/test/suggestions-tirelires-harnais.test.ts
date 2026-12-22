@@ -218,7 +218,11 @@ describe('#336 · 7 et 10 — validé tel quel, le plan montre l’ordre et son 
   it('[niveau 2] le projet porte les neuf tirelires, leurs treize besoins, le prélèvement et l’ordre, comme l’exemple (identités et ouverture mises à part)', () => {
     const l = valideTelQuel();
     const cle = (x: Ledger) => ({
-      tirelires: alive(x.tirelires).map(({ id: _i, openingDate: _d, placement, ...t }) => ({ ...t, placement: placement.map((p) => [nomDuCompte(x, p.accountId), p.share]) })),
+      tirelires: alive(x.tirelires).map(({ id: _i, openingDate: _d, placement, openingBalances, ...t }) => ({
+        ...t,
+        placement: placement.map((p) => [nomDuCompte(x, p.accountId), p.share]),
+        openingBalances: openingBalances.map((o) => [nomDuCompte(x, o.accountId), o.amount]),
+      })),
       besoins: alive(x.needs).map(({ id: _i, tirelireId, ...n }) => ({ ...n, tirelire: nomDeLaTirelire(x, tirelireId) })),
       flux: alive(x.plannedFlows)
         .filter((f) => f.kind === 'dueDate' || f.kind === 'transfer')

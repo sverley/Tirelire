@@ -217,6 +217,8 @@ describe('[niveau 2] #407 · 4 — la validation de l’assistant accepte ce qu�
       f.tables.accounts = f.tables.accounts!.filter((a) => a.id !== 'acc-livret');
       // Le placement d'une tirelire sur le compte retiré est un autre lien : il se retire avec le compte.
       f.tables.tirelires = f.tables.tirelires!.map((t) => (String(t.v['placement']).includes('acc-livret') ? { ...t, v: { ...t.v, placement: '[]' } } : t));
+      // Le solde initial posé sur lui suit le compte par défaut du placement qui reste, le compte principal (#483).
+      f.tables.tirelires = f.tables.tirelires.map((t) => ({ ...t, v: { ...t.v, opening_balances: String(t.v['opening_balances']).replaceAll('"acc-livret"', '"acc-principal"') } }));
     });
     if (!prep.ok) throw new Error(prep.message);
     appliquerBudget(s, prep);

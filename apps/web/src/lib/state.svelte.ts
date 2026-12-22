@@ -25,6 +25,8 @@ import {
   type Settings,
   type DerniereSauvegarde,
   type SmoothingPart,
+  type Ecriture,
+  writeEcriture,
 } from '@tirelire/core';
 import type { LedgerKey } from '@tirelire/core';
 import { lireSauvegarde, lireSynchronisation, noterSauvegarde, noterSynchronisation, type DerniereSynchronisation, type Moyen } from './sauvegarde';
@@ -404,6 +406,11 @@ class AppState {
     for (const a of patch.subOperations) this.store.upsert('subOperations', a);
     for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
     if (patch.operations.length || patch.subOperations.length || patch.removedSubOperations?.length) this.reload();
+  }
+
+  /** Écrit ce qu'un geste du cœur compose (`Ecriture`, #527), puis relit. */
+  applyEcriture(e: Ecriture): void {
+    if (writeEcriture(this.store, e)) this.reload();
   }
 
   /** Applique un patch sans recharger (pour enchaîner), puis rend le grand livre relu. */
