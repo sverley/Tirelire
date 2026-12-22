@@ -1,6 +1,6 @@
 /**
  * Harnais d'audit de #515 — ce que l'application fait du banc. Niveau 2 (D83, point 14) : les buts 1
- * et 2, les préalables et les tests de défaut ; niveau 4 : la part reconnue (point 11), sans seuil.
+ * et 2, les préalables et les tests de défaut ; niveau 4 : la part reconnue (point 11), au seuil mesuré avec #512.
  *
  * #515 — Les buts 1 et 2 sur le banc inventé (point 10), la part reconnue (point 11), et un test par
  * défaut constaté le 19/12, attendu en échec (tableau C, points 12 à 15) ; T11, qui se décide à
@@ -55,10 +55,8 @@ const ditesNonRecues = new Set(suivi.flatMap((m) => m.manques.filter((x) => x.ex
 const estSalaire = (id: Id) => id === 'flow-salaire' || id === 'flow-salaire-apres';
 const moisDeLOccurrence = (d: ISODate) => parseDate(d).m;
 
-/** Les cas du tableau C que le but 2 ne tient pas aujourd'hui : T4 (l'ordre du « Livret A »), T6 (« Allocations », les primes), T8 (la cantine en juillet et en août). */
+/** Les cas du tableau C que le but 2 ne tient pas aujourd'hui : T8 (la cantine en juillet et en août) ; T4 et T6 le sont depuis #512. */
 function casDuTableauC(flowId: Id, date: ISODate): boolean {
-  if (flowId === 'flow-vir-livret' || flowId === 'flow-caf') return true;
-  if (estSalaire(flowId) && [6, 12].includes(moisDeLOccurrence(date))) return true;
   if (flowId === 'flow-cantine' && [7, 8].includes(moisDeLOccurrence(date))) return true;
   return false;
 }
@@ -89,8 +87,7 @@ describe('[niveau 2] #515 · point 10. les buts 1 et 2 sur le banc', () => {
     const ecarts: string[] = [];
     for (const [a, id] of opDe) {
       const op = opsFinales.get(id)!;
-      if (a.fluxAttendu && op.plannedFlowId !== a.fluxAttendu && !casDuTableauC(a.fluxAttendu, op.plannedDate ?? a.date))
-        if (!(estSalaire(a.fluxAttendu) && a.cas?.includes('prime'))) ecarts.push(`${a.date} ${a.label} → ${op.plannedFlowId ?? 'rien'}`);
+      if (a.fluxAttendu && op.plannedFlowId !== a.fluxAttendu && !casDuTableauC(a.fluxAttendu, op.plannedDate ?? a.date)) ecarts.push(`${a.date} ${a.label} → ${op.plannedFlowId ?? 'rien'}`);
       if (!a.fluxAttendu && op.plannedFlowId) ecarts.push(`${a.date} ${a.label} : repris à tort par ${op.plannedFlowId}`);
     }
     expect(ecarts).toEqual([]);
@@ -105,12 +102,12 @@ describe('[niveau 2] #515 · point 10. les buts 1 et 2 sur le banc', () => {
 });
 
 describe('[niveau 4] #515 · point 11. la part des entrées et des sorties que les flux et les ordres reconnaissent', () => {
-  it('[niveau 4] le banc la rend, pour le suivi, en sommes, sans seuil', () => {
+  it('[niveau 4] le banc la rend, pour le suivi, en sommes, au moins la part mesurée avec #512 : 0,91 des entrées, 0,35 des sorties', () => {
+    // Mesurée avec #512, arrondie au centième inférieur : avant, 0,7346 des entrées et 0,3520 des sorties ; après, 0,9136 et 0,3520.
     const p = partsReconnues(final);
-    for (const v of [p.entrees, p.sorties]) {
-      expect(v).toBeGreaterThan(0);
-      expect(v).toBeLessThan(1);
-    }
+    expect(p.entrees).toBeGreaterThanOrEqual(0.91);
+    expect(p.sorties).toBeGreaterThanOrEqual(0.35);
+    for (const v of [p.entrees, p.sorties]) expect(v).toBeLessThan(1);
   });
 });
 
@@ -156,7 +153,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     expect(enCours).toEqual([]);
   });
 
-  it.fails('[niveau 2] T4 · attendu en échec · #512 (cas 2 et 6) — chaque mois du suivi, l’exécution de l’ordre vers le « Livret A » est rapprochée de l’ordre ou proposée pour lui, et l’ordre n’est pas dit « attendu, non reçu »', () => {
+  it('[niveau 2] T4 · #512 (cas 2 et 6) — chaque mois du suivi, l’exécution de l’ordre vers le « Livret A » est rapprochée de l’ordre ou proposée pour lui, et l’ordre n’est pas dit « attendu, non reçu »', () => {
     const ecarts: string[] = [];
     for (const [a, id] of opDe) {
       if (a.fluxAttendu !== 'flow-vir-livret' || a.periode !== 'suivi') continue;
@@ -166,7 +163,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     expect(ecarts).toEqual([]);
   });
 
-  it.fails('[niveau 2] T5 · attendu en échec · #512 (cas 5) — tant qu’une opération se propose pour une occurrence de « Assurance habitation », cette occurrence n’est pas dite « attendue, non reçue »', () => {
+  it('[niveau 2] T5 · #512 (cas 5) — tant qu’une opération se propose pour une occurrence de « Assurance habitation », cette occurrence n’est pas dite « attendue, non reçue »', () => {
     const dites: string[] = [];
     for (const m of suivi) {
       const proposees = new Set(m.propositions.filter((p) => p.flowId === 'flow-assur-hab').map((p) => p.expectedDate));
@@ -175,7 +172,7 @@ describe('[niveau 2] #515 · C. un test par défaut constaté, attendu en échec
     expect(dites).toEqual([]);
   });
 
-  it.fails('[niveau 2] T6 · attendu en échec · #512 (cas 1, 3, 4) — les recettes que leur flux reconnaît hors tolérance (le salaire et sa prime, « Allocations ») sont proposées pour leur flux, et l’occurrence n’est pas dite non reçue', () => {
+  it('[niveau 2] T6 · #512 (cas 1, 3, 4) — les recettes que leur flux reconnaît hors tolérance (le salaire et sa prime, « Allocations ») sont proposées pour leur flux, et l’occurrence n’est pas dite non reçue', () => {
     const ecarts: string[] = [];
     for (const [a, id] of opDe) {
       if (a.periode !== 'suivi' || !a.cas?.includes('T6')) continue;
