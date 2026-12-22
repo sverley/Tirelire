@@ -26,7 +26,7 @@ import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, Plan
 import { alive } from './model.js';
 import { accountBalance, indexLedger, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
-import { flowOccurrencesThatCount, tracksOperations } from './matching.js';
+import { flowOccurrencesThatCount, occurrenceProposals, tracksOperations } from './matching.js';
 import { actionAllocation } from './automations.js';
 
 /** D'où vient un mouvement du solde prévu. */
@@ -109,6 +109,7 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
 
   const operations: Operation[] = [];
   const subOperations: SubOperation[] = [];
+  const proposals = occurrenceProposals(ledger);
 
   for (const flow of alive(ledger.plannedFlows)) {
     const account = accounts.get(flow.accountId);
@@ -122,7 +123,7 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     const parts = actionAllocation(flow.action, categories) ?? [];
     const counterpart = flow.kind === 'transfer' && flow.counterpartAccountId && accounts.has(flow.counterpartAccountId) ? flow.counterpartAccountId : undefined;
     // Comme le solde du compte (`accountBalance`), une opération compte dès le jour d'ouverture.
-    for (const o of flowOccurrencesThatCount(ledger, flow, account.openingDate, until, today, isTracked(flow.accountId)).counted) {
+    for (const o of flowOccurrencesThatCount(ledger, flow, account.openingDate, until, today, isTracked(flow.accountId), proposals).counted) {
       const op = plannedOperation(flow, o.date);
       operations.push(op);
       /*
