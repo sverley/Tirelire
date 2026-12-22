@@ -72,62 +72,64 @@
   }
 </script>
 
-<div class="card automatismes-proposes">
-  <h2 style="margin-top:0">Automatismes proposés</h2>
-  {#if message}<p class="small saved" role="status" style="margin:4px 0">{message}</p>{/if}
-  {#if proposes.length}
-    <p class="small" style="margin:4px 0">
-      Ils viennent des opérations que vous avez classées à la main. Rien ne s’applique sans « Garder ».
-    </p>
-  {:else}
-    <p class="small" style="margin:4px 0">
-      Aucun automatisme proposé. Pour en faire naître un, classez à la main au moins trois opérations d’une même contrepartie dans une même catégorie.
-    </p>
-  {/if}
-  {#each proposes.slice(0, vus) as p (p.key)}
-    <div class="proposition" data-proposition={p.key}>
-      <div class="label"><strong>{p.counterpart}</strong> → {categorie(p.action.categoryId)}
-        <span class="sub">{p.sense === 'expense' ? 'Dépenses' : 'Recettes'} de « {compte(p.accountId)} »{p.action.tirelireId ? ` · tirelire ${tirelire(p.action.tirelireId)}` : ''}{p.bankCategory ? ` · banque : ${p.bankCategory}` : ''}</span>
-        <span class="sub">{compter(p)}</span>
-      </div>
-      <div class="actions" style="margin:4px 0 0">
-        {#if !p.contradictions.length}<button class="btn small primary garder" type="button" onclick={() => garder(p)}>Garder</button>{/if}
-        <button class="btn small modifier" type="button" onclick={() => modifier(p)}>Modifier</button>
-        <button class="btn small ecarter" type="button" onclick={() => ecarter(p)}>Écarter</button>
-      </div>
-      <div class="actions" style="margin:4px 0 0">
+<section class="automatismes-proposes">
+  <div class="card">
+    <h2 style="margin-top:0">Automatismes proposés</h2>
+    {#if message}<p class="small saved" role="status" style="margin:4px 0">{message}</p>{/if}
+    {#if proposes.length}
+      <p class="small" style="margin:4px 0">
+        Ils viennent des opérations que vous avez classées à la main. Rien ne s’applique sans « Garder ».
+      </p>
+    {:else}
+      <p class="small" style="margin:4px 0">
+        Aucun automatisme proposé. Pour en faire naître un, classez à la main au moins trois opérations d’une même contrepartie dans une même catégorie.
+      </p>
+    {/if}
+    {#each proposes.slice(0, vus) as p (p.key)}
+      <div class="proposition" data-proposition={p.key}>
+        <div class="label"><strong>{p.counterpart}</strong> → {categorie(p.action.categoryId)}
+          <span class="sub">{p.sense === 'expense' ? 'Dépenses' : 'Recettes'} de « {compte(p.accountId)} »{p.action.tirelireId ? ` · tirelire ${tirelire(p.action.tirelireId)}` : ''}{p.bankCategory ? ` · banque : ${p.bankCategory}` : ''}</span>
+          <span class="sub">{compter(p)}</span>
+        </div>
+        <div class="actions" style="margin:4px 0 0">
+          {#if !p.contradictions.length}<button class="btn small primary garder" type="button" onclick={() => garder(p)}>Garder</button>{/if}
+          <button class="btn small modifier" type="button" onclick={() => modifier(p)}>Modifier</button>
+          <button class="btn small ecarter" type="button" onclick={() => ecarter(p)}>Écarter</button>
+        </div>
+        <div class="actions" style="margin:4px 0 0">
+          {#each LISTES as { liste, nom } (liste)}
+            {#if p[liste].length}
+              <button class="btn small deplier" type="button" aria-expanded={depliees[`${p.key}|${liste}`] !== undefined} onclick={() => basculer(`${p.key}|${liste}`)}>{nom} ({p[liste].length})</button>
+            {/if}
+          {/each}
+        </div>
         {#each LISTES as { liste, nom } (liste)}
-          {#if p[liste].length}
-            <button class="btn small deplier" type="button" aria-expanded={depliees[`${p.key}|${liste}`] !== undefined} onclick={() => basculer(`${p.key}|${liste}`)}>{nom} ({p[liste].length})</button>
+          {@const cle = `${p.key}|${liste}`}
+          {@const nb = depliees[cle]}
+          {#if nb !== undefined && p[liste].length}
+            <div class="operations" data-liste={liste}>
+              <div class="sub">{nom}</div>
+              {#each p[liste].slice(0, nb) as o (o.operationId)}
+                <div class="row">
+                  <div class="label">{o.label}<span class="sub">{shortDate(o.date)}{porte(o)}</span></div>
+                  <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
+                </div>
+              {/each}
+              {#if p[liste].length > nb}
+                <button class="btn small" type="button" onclick={() => (depliees = { ...depliees, [cle]: nb + TRANCHE })}>Afficher {Math.min(TRANCHE, p[liste].length - nb)} de plus</button>
+              {/if}
+            </div>
           {/if}
         {/each}
       </div>
-      {#each LISTES as { liste, nom } (liste)}
-        {@const cle = `${p.key}|${liste}`}
-        {@const nb = depliees[cle]}
-        {#if nb !== undefined && p[liste].length}
-          <div class="operations" data-liste={liste}>
-            <div class="sub">{nom}</div>
-            {#each p[liste].slice(0, nb) as o (o.operationId)}
-              <div class="row">
-                <div class="label">{o.label}<span class="sub">{shortDate(o.date)}{porte(o)}</span></div>
-                <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
-              </div>
-            {/each}
-            {#if p[liste].length > nb}
-              <button class="btn small" type="button" onclick={() => (depliees = { ...depliees, [cle]: nb + TRANCHE })}>Afficher {Math.min(TRANCHE, p[liste].length - nb)} de plus</button>
-            {/if}
-          </div>
-        {/if}
-      {/each}
-    </div>
-  {/each}
-  {#if proposes.length > vus}
-    <div class="actions" style="margin:6px 0 0">
-      <button class="btn small suivants" type="button" onclick={() => (vus += TRANCHE)}>Afficher {Math.min(TRANCHE, proposes.length - vus)} automatismes proposés de plus</button>
-    </div>
-  {/if}
-</div>
+    {/each}
+    {#if proposes.length > vus}
+      <div class="actions" style="margin:6px 0 0">
+        <button class="btn small suivants" type="button" onclick={() => (vus += TRANCHE)}>Afficher {Math.min(TRANCHE, proposes.length - vus)} automatismes proposés de plus</button>
+      </div>
+    {/if}
+  </div>
+</section>
 
 <style>
   .proposition { border-top: 1px solid var(--line, #ddd); padding: 6px 0; }
