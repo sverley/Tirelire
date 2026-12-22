@@ -258,7 +258,7 @@ describe('[niveau 1] point 5 — le virement permanent se lit sur son flux, le p
 
   it('attendue non reçue : la fenêtre est close sans opération, et le plan de sa période le montre', () => {
     // Une ligne d'un autre libellé : celui de l'ordre la proposerait hors tolérance, et l'occurrence serait à confirmer (#512).
-    const l = avecLignes({ ...ligneDeRelevé('o2', '2026-09-01', -euros(40)), label: 'CB BOULANGERIE', normalizedLabel: normalizeLabel('CB BOULANGERIE') });
+    const l = avecLignes({ ...ligneDeRelevé('o2', '2026-09-03', -euros(40)), label: 'CB BOULANGERIE', normalizedLabel: normalizeLabel('CB BOULANGERIE') });
     expect(virementLivret(l, SEPTEMBRE).occurrences).toEqual([{ date: '2026-08-28', windowEnd: '2026-09-02', status: 'nonRecue', flowId: 'flow-vir-livret', flowName: 'Virement Livret A' }]);
   });
 

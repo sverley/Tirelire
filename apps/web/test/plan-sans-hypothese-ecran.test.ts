@@ -200,6 +200,8 @@ function grandLivreAvecTroisVirements(): Ledger {
   const ligne = (id: string, date: string, libelle: string, montant: number): Operation => ({ id, accountId: PRINCIPAL, origin: 'imported', date, label: libelle, normalizedLabel: normalizeLabel(libelle), amount: montant, state: 'untreated' });
   let suivi = pointer(l, ligne('op-salaire', '2026-08-28', 'VIR SALAIRE ACME', euros(2000)));
   suivi = pointer(suivi, ligne('op-vir-a', '2026-08-29', 'VIR PERMANENT TIRELIRE LIVRET A', -euros(100)));
+  // #600 : le relevé va au-delà de la fenêtre du Livret C.
+  suivi.operations.push(ligne('op-cb', '2026-09-10', 'CB BOULANGERIE', -350));
 
   // Les états attendus, vérifiés ici pour que le projet du test ne se trompe pas.
   const manque = missingFlows(suivi, '2026-07-01', JOUR).map((m) => m.name);

@@ -78,6 +78,8 @@ function budget(): Ledger {
 const lire = (l: Ledger, id: string) => l.operations.find((o) => o.id === id)!;
 const dates = (l: Ledger, opId: string, flowId: string) => offeredFlows(l, opId).find((o) => o.flow.id === flowId)?.occurrences.map((o) => o.date);
 const instantané = (l: Ledger) => JSON.stringify(l);
+/** Le relevé va au-delà de la fenêtre du 25 décembre (#600). */
+const avecRelevé = (l: Ledger): Ledger => ({ ...l, operations: [...l.operations, opération({ id: 'releve', date: '2026-12-30', amount: -100 })] });
 
 describe('[niveau 2] #445 · 1. les opérations concernées', () => {
   it('une opération importée qui ne reprend rien, quel que soit son état ; ni une saisie, ni une opération qui reprend déjà', () => {
@@ -296,9 +298,9 @@ describe('[niveau 2] #445 · 7. ce que fait la reprise', () => {
     expect(proposeMatches(après, '2026-12-01', '2026-12-31').some((p) => p.operationId === 'salaire-dec')).toBe(false);
     // Sans opération, le 25 décembre serait attendu, non reçu au 31 ; repris, il ne l'est plus.
     const sans = budget();
-    expect(missingFlows(sans, '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie' && m.expectedDate === '2026-12-25')).toBe(true);
+    expect(missingFlows(avecRelevé(sans), '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie' && m.expectedDate === '2026-12-25')).toBe(true);
     const repris = applyPatchToLedger(sans, resumeOccurrence(sans, 'salaire-dec', 'f-paie', '2026-12-25'));
-    expect(missingFlows(repris, '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie')).toBe(false);
+    expect(missingFlows(avecRelevé(repris), '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie')).toBe(false);
   });
 
   it('l’opération compte à sa place dans le solde prévu (D88)', () => {
@@ -352,7 +354,7 @@ describe('[niveau 2] #445 · 8. la défaire : l’occurrence redevient libre', (
     const repris = applyPatchToLedger(l, resumeOccurrence(l, 'salaire-dec', 'f-paie', '2026-12-25'));
     const défait = applyPatchToLedger(repris, undoResumption(repris, 'salaire-dec'));
     expect(soldePrévu(défait), 'elle ne compte pas de nouveau dans le solde prévu').toBe(soldePrévu(l));
-    expect(missingFlows(défait, '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie' && m.expectedDate === '2026-12-25')).toBe(true);
+    expect(missingFlows(avecRelevé(défait), '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie' && m.expectedDate === '2026-12-25')).toBe(true);
     expect(dates(défait, 'salaire-dec', 'f-paie')).toEqual(['2026-12-25']);
     // Une opération que la sélection du flux reconnaît se la voit proposer de nouveau ; reprise, elle ne l'était pas.
     const reconnue = opération({ id: 'salaire-24', date: '2026-12-24', amount: euros(2500), label: 'SALAIRE', normalizedLabel: 'SALAIRE' });
