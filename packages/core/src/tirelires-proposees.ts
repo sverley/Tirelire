@@ -323,8 +323,10 @@ function actionSurLaTirelire(action: FlowAction | undefined, tirelireId: Id): Fl
   if (!allocation?.length) return { ...reste, tirelireId };
   const categories = new Set(allocation.map((l) => l.categoryId));
   const seule = [...categories][0];
-  if (categories.size === 1) return { ...reste, tirelireId, ...(seule ? { categoryId: seule } : {}) };
-  // Plusieurs catégories : la division reste, chaque part dans la tirelire, et le reste aussi.
+  // La catégorie seule ne remplace la division que si les parts absorbent tout montant (une part
+  // variable) : sinon le reste, que rien n'a classé, prendrait cette catégorie.
+  if (categories.size === 1 && allocation.some((l) => l.share.kind === 'variable')) return { ...reste, tirelireId, ...(seule ? { categoryId: seule } : {}) };
+  // Sinon la division reste, chaque part dans la tirelire, et le reste aussi, sans catégorie.
   const parts = allocation.map((l) => ({ ...l, tirelireId }));
   return { ...reste, tirelireId, allocation: parts.some((l) => l.share.kind === 'variable') ? parts : [...parts, { tirelireId, share: { kind: 'variable' } }] };
 }
