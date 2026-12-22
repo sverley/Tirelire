@@ -13,8 +13,8 @@
  * Ce qui compte, occurrence par occurrence d'un flux enregistré (virements permanents compris), se
  * décide par `flowOccurrencesThatCount` (`matching.ts`), le calcul même du bloc « Attendus, non
  * reçus » : une occurrence reprise ne compte plus ; sur un compte suivi, une occurrence dont la
- * fenêtre est passée sans reprise non plus ; sur un compte sans suivi (U1), chaque occurrence compte
- * à sa date, depuis l'ouverture du compte. Le détail d'un solde prévu ne liste que ce qui compte ;
+ * fenêtre se ferme sans reprise avant la date jusqu'à laquelle le compte est connu (#600) non plus ;
+ * sur un compte sans suivi (U1), chaque occurrence compte à sa date, depuis l'ouverture du compte. Le détail d'un solde prévu ne liste que ce qui compte ;
  * l'occurrence non reçue se signale dans ce bloc seulement (D78).
  * Un virement que le plan propose sans qu'il soit enregistré n'a pas de flux : il ne compte pas.
  *
@@ -27,7 +27,8 @@ import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { alive, openingTotal } from './model.js';
 import { accountBalance, accountBalanceStart, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
-import { flowOccurrencesThatCount, hasKnownBalance, occurrenceProposals, tracksOperations } from './matching.js';
+import { addDays } from './dates.js';
+import { flowOccurrencesThatCount, hasKnownBalance, knownUntil, occurrenceProposals, tracksOperations } from './matching.js';
 import { actionAllocation } from './automations.js';
 import { markAsRead, operationsAsRead } from './retours-virement.js';
 
@@ -68,6 +69,10 @@ export interface ForecastAccount extends ForecastBalance {
   kind: Account['kind'];
   /** Suivi des opérations : le compte porte une opération importée. */
   tracked: boolean;
+  /** La date jusqu'à laquelle un compte suivi est connu (#600, `knownUntil`). */
+  knownUntil?: ISODate;
+  /** Sur un compte suivi, le nombre d'opérations prévues qui y comptent alors que leur fenêtre est close à la date de lecture : le relevé ne les montre pas encore (#600). */
+  awaited?: number;
   /** Composantes prévues des tirelires que le compte héberge, à la fin de la période (I2). */
   hosted: Array<{ tirelireId: Id; amount: Cents }>;
   /** Non affecté prévu : `end` moins les composantes hébergées (I2). */
@@ -187,6 +192,7 @@ export function computeForecast(
   }
 
   const accounts: ForecastAccount[] = [];
+  const flows = new Map(alive(ledger.plannedFlows).map((f) => [f.id, f]));
   for (const a of idx.accountsById.values()) {
     if (a.activeTo && a.activeTo < period.start) continue;
     if (a.activeFrom && a.activeFrom > end) continue;
@@ -212,7 +218,16 @@ export function computeForecast(
     accounts.push({
       ...lu,
       kind: a.kind,
-      tracked: tracksOperations(ledger, a.id),
+      tracked: imported,
+      ...(imported
+        ? {
+            knownUntil: knownUntil(ledger, a.id, today)!,
+            awaited: movements.filter((m) => {
+              const flow = m.origin === 'flux' ? flows.get(m.flowId!) : undefined;
+              return !!flow && tracksOperations(ledger, flow.accountId) && addDays(m.date, flow.dateWindowDays) < today;
+            }).length,
+          }
+        : {}),
       hosted,
       unallocated: total - sumHosted,
       ...(connu ? {} : { unknownBalance: true as const }),

@@ -479,7 +479,7 @@ function staleHistory(ledger: Ledger, today: ISODate): StaleHistoryAlert[] {
       code: 'staleHistory',
       lastOperationDate: last,
       days,
-      message: `Dernière opération connue le ${shortDate(last)}, il y a ${days} jours : les soldes et le plan supposent qu’il ne s’est rien passé depuis. Mettez vos opérations à jour, en important un relevé ou en les saisissant.`,
+      message: `Dernière opération connue le ${shortDate(last)}, il y a ${days} jours : les soldes s’arrêtent à cette opération, et les opérations prévues depuis restent attendues. Mettez vos opérations à jour, en important un relevé ou en les saisissant.`,
     },
   ];
 }

@@ -100,6 +100,35 @@ export function* reviewedLines(idx: LedgerIndex, periods: Period[]): Generator<{
   }
 }
 
+/** Toute date, pour lire `reviewedLines` sans se borner à des périodes. */
+export const ANY_DATE: Period[] = [{ key: 'any', label: '', start: '0000-01-01', end: '9999-12-31' }];
+
+/** Les dépenses d'une catégorie qu'aucune tirelire ne porte : leur nombre, une par part, et leur somme, dépensé en positif. */
+export interface UnattachedCategory {
+  categoryId: Id;
+  name: string;
+  count: number;
+  total: Cents;
+}
+
+/**
+ * Les dépenses sans tirelire sur ces périodes, par catégorie de dépense vivante (#623) : les parts que
+ * « Ce qui a été dépensé » compte, qui portent la catégorie et aucune tirelire, héritage compris (D88).
+ */
+export function unattachedByCategory(ledger: Ledger, idx: LedgerIndex, periods: Period[]): Map<Id, UnattachedCategory> {
+  const depenses = new Map(alive(ledger.categories).filter((c) => c.nature === 'expense').map((c) => [c.id, c]));
+  const out = new Map<Id, UnattachedCategory>();
+  for (const { line } of reviewedLines(idx, periods)) {
+    const c = line.categoryId && !line.tirelireId ? depenses.get(line.categoryId) : undefined;
+    if (!c) continue;
+    const u = out.get(c.id) ?? { categoryId: c.id, name: c.name, count: 0, total: 0 };
+    u.count++;
+    u.total -= line.amount;
+    out.set(c.id, u);
+  }
+  return out;
+}
+
 /**
  * Les périodes qu'une moyenne peut lire, par leur rang : terminées à `asOf` (sans `asOf`, toutes) et
  * complètes — la période partielle, qui commence avant la première opération connue, n'y entre pas (D25).
@@ -261,16 +290,29 @@ export function reviewGap(r: CategoryReview, horizon: number): Cents | undefined
 /** Ce qu'une ligne de « Ce qui a été dépensé » peut conclure de la comparaison au budget. */
 export type BudgetVerdict = 'over' | 'under' | 'none-classified' | undefined;
 
+/**
+ * Pourquoi la ligne « Budget » d'une tirelire ne se compare pas, ou pas en entier (#623, point 1) :
+ * « unattached » : des dépenses des périodes affichées, sans tirelire, sont dans une catégorie qui lui est
+ * reliée (D32) ; « no-category » : aucune catégorie ne lui est reliée, et aucune dépense, à aucune date, ne
+ * lui est rattachée ; « no-spending » : rien n'a été dépensé, et rien ne reste à classer.
+ */
+export type AttachmentGap =
+  | { reason: 'unattached'; count: number; total: Cents; categories: UnattachedCategory[] }
+  | { reason: 'no-category' }
+  | { reason: 'no-spending' };
+
 export interface BudgetLine {
   review: CategoryReview;
   /** Moyenne du nombre de périodes choisi. */
   average: Cents;
   /** Écart de la moyenne à la cible (positif : au-dessus), pour une ligne qui a une cible et des dépenses classées. */
   gap?: Cents;
-  /** « over » : au moins 10 € au-dessus ; « under » : au moins 10 € dessous, et rien à classer ; « none-classified » : cible sans aucune dépense classée. */
+  /** « over » : au moins 10 € au-dessus ; « under » : au moins 10 € dessous, et rien à classer ni à rattacher ; « none-classified » : cible sans aucune dépense classée. */
   verdict: BudgetVerdict;
-  /** Cible suggérée, seulement quand rien ne reste à classer. */
+  /** Cible suggérée, seulement quand rien ne reste à classer ni à rattacher. */
   suggestion?: Cents;
+  /** Pour la ligne « Budget » d'une tirelire seulement : pourquoi elle ne se compare pas ; absent si rien n'est à en dire. */
+  attachment?: AttachmentGap;
 }
 
 export interface BudgetComparison {
@@ -279,20 +321,49 @@ export interface BudgetComparison {
   toClassify?: ToClassify;
 }
 
+/** Une ligne « Budget « tirelire » » de « Ce qui a été dépensé », et non celle d'une catégorie. */
+export function isTirelireLine(r: CategoryReview): boolean {
+  return r.categoryId === undefined && r.tirelireId !== undefined;
+}
+
+/** Ce qui dit, pour chaque ligne « Budget », pourquoi elle ne se compare pas (`AttachmentGap`) : la première raison qui s'applique. */
+function attachmentGaps(ledger: Ledger, periods: Period[], toClassify: number): (r: CategoryReview) => AttachmentGap | undefined {
+  const idx = indexLedger(ledger);
+  const sansTirelire = unattachedByCategory(ledger, idx, periods);
+  const reliees = new Map<Id, Id[]>();
+  for (const c of alive(ledger.categories)) if (c.tirelireId) reliees.set(c.tirelireId, [...(reliees.get(c.tirelireId) ?? []), c.id]);
+  const rattachees = new Set<Id>();
+  for (const { line } of reviewedLines(idx, ANY_DATE)) if (line.tirelireId) rattachees.add(line.tirelireId);
+  return (r) => {
+    if (!isTirelireLine(r)) return undefined;
+    const siennes = reliees.get(r.tirelireId!) ?? [];
+    const categories = siennes.flatMap((id) => sansTirelire.get(id) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    if (categories.length) return { reason: 'unattached', count: categories.reduce((s, c) => s + c.count, 0), total: categories.reduce((s, c) => s + c.total, 0), categories };
+    if (!siennes.length && !rattachees.has(r.tirelireId!)) return { reason: 'no-category' };
+    if (toClassify === 0 && r.periods.every((p) => p.count === 0)) return { reason: 'no-spending' };
+    return undefined;
+  };
+}
+
 /**
  * La comparaison au budget, ce que chaque ligne peut en conclure (D89, #534) : tant qu'une dépense
  * reste à classer sur les périodes lues, aucune ligne ne conclut « sous le budget » ni ne suggère
  * de cible ; « au-dessus » reste vrai, puisque ce qui reste à classer ne peut qu'ajouter à la dépense.
+ * De même pour la ligne d'une tirelire à qui des dépenses de ses catégories ne sont pas rattachées (#623).
  */
 export function readBudgetComparison(ledger: Ledger, periods: Period[], horizon: number, asOf?: ISODate): BudgetComparison {
   const classer = unclassifiedSpending(ledger, periods, asOf);
+  const pourquoi = attachmentGaps(ledger, periods, classer.count);
   const lines = reviewCategories(ledger, periods, asOf).map((r): BudgetLine => {
     const average = reviewAverage(r, horizon);
-    if (r.target === undefined) return { review: r, average, verdict: undefined, ...(classer.count === 0 && r.suggestion !== undefined ? { suggestion: r.suggestion } : {}) };
-    if (r.periods.every((p) => p.count === 0)) return { review: r, average, verdict: 'none-classified' };
+    const attachment = pourquoi(r);
+    const complet = classer.count === 0 && attachment?.reason !== 'unattached';
+    const suite = { ...(complet && r.suggestion !== undefined ? { suggestion: r.suggestion } : {}), ...(attachment ? { attachment } : {}) };
+    if (r.target === undefined) return { review: r, average, verdict: undefined, ...suite };
+    if (r.periods.every((p) => p.count === 0)) return { review: r, average, verdict: 'none-classified', ...(attachment ? { attachment } : {}) };
     const gap = reviewGap(r, horizon)!;
-    const verdict: BudgetVerdict = gap >= 1000 ? 'over' : gap <= -1000 && classer.count === 0 ? 'under' : undefined;
-    return { review: r, average, gap, verdict, ...(classer.count === 0 && r.suggestion !== undefined ? { suggestion: r.suggestion } : {}) };
+    const verdict: BudgetVerdict = gap >= 1000 ? 'over' : gap <= -1000 && complet ? 'under' : undefined;
+    return { review: r, average, gap, verdict, ...suite };
   });
   const aCible = lines.some((l) => l.review.target !== undefined);
   return { lines, ...(classer.count > 0 && aCible ? { toClassify: classer } : {}) };

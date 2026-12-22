@@ -1340,10 +1340,13 @@ export interface FlowOccurrence {
   /**
    * `pointee` : une opération la reprend (D88) ; `aConfirmer` : sans reprise, les calculs retiennent pour
    * elle une opération qui se propose, que sa fenêtre coure encore ou soit close (#512, point 5 ; #539,
-   * points 4 et 5) ; `attendue` : sa fenêtre court encore à `asOf` ; `nonRecue` : la fenêtre est passée
-   * sans reprise ni proposition retenue (D12).
+   * points 4 et 5) ; `attendue` : sans reprise ni proposition retenue, le compte du flux n'est pas connu
+   * au-delà de sa fenêtre (`knownUntil`, #600 ; sans opération importée, la fenêtre court encore à
+   * `asOf`) ; `nonRecue` : la fenêtre s'est fermée avant (D12).
    */
   status: OccurrenceStatus;
+  /** Sur une occurrence `attendue` dont la fenêtre est close à `asOf` : la date jusqu'à laquelle le compte de son flux est connu (#600). */
+  knownUntil?: ISODate;
   /** L'opération qui la reprend, s'il y en a une. */
   operationId?: Id;
   /**
@@ -1361,6 +1364,17 @@ export interface FlowOccurrence {
  */
 export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
   return alive(ledger.operations).some((o) => o.accountId === accountId && o.origin === 'imported');
+}
+
+/**
+ * La date jusqu'à laquelle un compte suivi est connu, lue à `asOf` (#600) : celle de sa dernière
+ * opération importée vivante, ou `asOf` si elle est antérieure ; rien pour un compte sans opération
+ * importée. Une saisie, ou une opération d'un autre compte, n'y change rien.
+ */
+export function knownUntil(ledger: Ledger, accountId: Id, asOf: ISODate): ISODate | undefined {
+  let last: ISODate | undefined;
+  for (const o of alive(ledger.operations)) if (o.accountId === accountId && o.origin === 'imported' && (last === undefined || o.date > last)) last = o.date;
+  return last === undefined || last < asOf ? last : asOf;
 }
 
 /**
@@ -1390,6 +1404,8 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
   const takers = new Map<ISODate, Operation>();
   // Deux opérations qui reprennent la même occurrence (un double rapprochement, #481) : la plus petite par son identifiant, quel que soit l'ordre des lignes.
   for (const o of [...alive(ledger.operations)].sort(parId).reverse()) if (o.plannedFlowId === flow.id && o.plannedDate) takers.set(o.plannedDate, o);
+  // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
+  const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const out: FlowOccurrence[] = [];
   for (const d of occurrencesBetween(flow.periodicity, from, to)) {
     if (flow.activeFrom && d < flow.activeFrom) continue;
@@ -1399,7 +1415,10 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
     const proposees = proposals.get(occurrenceKey(flow.id, d));
     if (op) out.push({ date: d, windowEnd, status: 'pointee', operationId: op.id });
     else if (proposees?.some((p) => p.retained)) out.push({ date: d, windowEnd, status: 'aConfirmer', proposals: proposees });
-    else out.push({ date: d, windowEnd, status: windowEnd >= asOf ? 'attendue' : 'nonRecue', ...(proposees?.length ? { proposals: proposees } : {}) });
+    else {
+      const status = windowEnd >= connu ? 'attendue' : 'nonRecue';
+      out.push({ date: d, windowEnd, status, ...(status === 'attendue' && windowEnd < asOf ? { knownUntil: connu } : {}), ...(proposees?.length ? { proposals: proposees } : {}) });
+    }
   }
   return out;
 }
@@ -1413,8 +1432,9 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
  *   (`occurrenceProposals`), ne compte pas non plus, l'opération proposée compte déjà à sa date, et n'est
  *   pas « attendue, non reçue » (#512, points 5 et 6) ; une occurrence pour laquelle des opérations se
  *   proposent sans qu'aucune ne soit retenue pour elle compte comme sans proposition (#539, point 5) ;
- * - sur un compte suivi (`tracksOperations`), une occurrence dont la fenêtre est passée sans reprise
- *   est « attendue, non reçue », et ne compte plus ;
+ * - sur un compte suivi (`tracksOperations`), une occurrence sans reprise dont la fenêtre se ferme avant
+ *   la date jusqu'à laquelle le compte est connu (`knownUntil`, #600) est « attendue, non reçue », et ne
+ *   compte plus ;
  * - sur un compte sans suivi (U1), rien ne se confronte : toute autre occurrence compte à sa date.
  */
 export function flowOccurrencesThatCount(
