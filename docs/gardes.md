@@ -237,7 +237,8 @@ est une frappe sur un bouton ou une ligne, un choix dans une liste, une case coc
 
 Le harnais mesure à la visée plus **1 geste** de marge, accordée par le porteur : il fait échouer
 à 4, 5, 5 et 6 gestes : c'est la valeur d'I6. Mesure de #71 : 3, 3, 4 et 4 gestes — la visée de 2
-reste devant le produit, et le seuil interdit la hausse.
+reste devant le produit, et le seuil interdit la hausse. Mesure de #81 (22 décembre 2026), le panneau
+d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregistrer ».
 
 - **Harnais** · `packages/core/test/automations.test.ts` — une règle classe toutes les opérations
   semblables, se rejoue sans effet de bord, et son aperçu ne modifie rien.

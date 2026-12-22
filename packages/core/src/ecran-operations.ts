@@ -229,6 +229,12 @@ export interface DivisionSave {
   newCategory?: string;
   /** Au premier niveau : le motif de l'automatisme à créer pour les prochaines opérations semblables (D23). */
   automationPattern?: string;
+  /**
+   * L'automatisme que la case du panneau vient de créer (#81), tant que ce panneau reste ouvert : au
+   * premier niveau, il suit la catégorie et la tirelire de la première part, et prend `automationPattern`
+   * s'il est donné ; aucun autre ne se crée.
+   */
+  automationId?: Id;
 }
 
 /**
@@ -249,16 +255,19 @@ export function saveDivision(ledger: Ledger, operationId: Id, drafts: SubOperati
     throw err;
   }
   const ecriture: Ecriture = { ...patch, ...(created ? { categories: [created] } : {}) };
-  if (o.level === undefined && o.automationPattern?.trim()) {
+  if (o.level === undefined) {
     const first = drafted[0];
-    ecriture.automations = [
-      {
-        id: uuidv7(),
-        selection: { labelPattern: o.automationPattern.trim() },
-        action: { state: 'reconcile', ...(first?.categoryId ? { categoryId: first.categoryId } : {}), ...(first?.tirelireId ? { tirelireId: first.tirelireId } : {}) },
-        rank: topRank(ledger),
-      },
-    ];
+    const pattern = o.automationPattern?.trim();
+    const action: AutomationAction = { state: 'reconcile', ...(first?.categoryId ? { categoryId: first.categoryId } : {}), ...(first?.tirelireId ? { tirelireId: first.tirelireId } : {}) };
+    if (o.automationId) {
+      const kept = alive(ledger.automations).find((a) => a.id === o.automationId);
+      if (kept) {
+        const next = { ...kept, selection: pattern ? { labelPattern: pattern } : kept.selection, action };
+        if (JSON.stringify(next) !== JSON.stringify(kept)) ecriture.automations = [next];
+      }
+    } else if (pattern) {
+      ecriture.automations = [{ id: uuidv7(), selection: { labelPattern: pattern }, action, rank: topRank(ledger) }];
+    }
   }
   return { ok: true, ecriture };
 }
