@@ -7,10 +7,12 @@
  *       réunie à celle du dépôt distant (`<branche>--attestation`), lue sans bloquer ; sans dépôt
  *       distant, à ce que le dernier crochet en a lu. Écrit la liste en JSON dans `<sortie>`. Une autre session a son propre clone : ce qu'elle a trouvé vert
  *       arrive ainsi par le dépôt distant.
- *   node attestation.mjs plan <arbre> <seuil> <verts> <harnais> <main|-> <navigateur : oui|non> <sortie> <moment>
+ *   node attestation.mjs plan <arbre> <seuil> <verts> <harnais> <main|-> <navigateur : oui|non> <sortie> <moment> [<tests de l'issue>]
  *       Ce qu'un crochet joue ou saute : les empreintes de l'arbre, comparées aux vertes et à celles
  *       de `<main>` (la base commune avec `main`). Écrit une ligne par ensemble dans `<sortie>` :
  *       `id<TAB>1|0<TAB>seuil<TAB>empreinte<TAB>raison`, et dit ce qui ne se joue pas, et pourquoi.
+ *       `<tests de l'issue>` : la liste des tests navigateur de l'issue, joués à part comme le harnais ;
+ *       un ensemble trouvé vert sans un fichier qui ne se joue pas à part se joue (#648).
  *   node attestation.mjs couverture <arbre> <verts> <harnais> <main|-> <sortie>
  *       Ce qui couvre les lancements de la livraison (#302) : le fichier qu'elle passe au lanceur
  *       (`--attestation`), qui y saute, fichier par fichier, ce qui est vert sur son empreinte — attesté
@@ -20,7 +22,9 @@
  *       ensemble joué, son seuil et son verdict, et redit ce que le lanceur a dit de ses fichiers, joués
  *       ou sautés. Avec `--enregistrer`, ajoute à l'attestation locale les empreintes jouées vertes ; un
  *       ensemble rouge, ou dont un test s'est sauté faute d'outil, n'y entre pas, mais ses fichiers
- *       joués verts y entrent un à un (`<journaux>/<nom>.bilan`, écrit par le lanceur, #302). Seul
+ *       joués verts y entrent un à un (`<journaux>/<nom>.bilan`, écrit par le lanceur, #302). Un ensemble
+ *       joué sans des fichiers joués à part (`<journaux>/<nom>.sauf`, un par ligne) y entre sans eux :
+ *       son vert ne les couvre pas, seul celui de leur propre lancement les couvre (#648). Seul
  *       l'outillage l'appelle ; aucune session ne l'écrit.
  *   node attestation.mjs envoyer <dépôt distant> <branche> [<branche distante>]
  *       Envoie l'attestation locale sur `<branche>--attestation`, ou sur `<branche distante>`. Un échec se dit sans bloquer : la CI
@@ -56,6 +60,7 @@ import {
   couvertureLocale,
   empreintes,
   empreintesDesFichiers,
+  ensembleDuFichier,
   estUnFichierDeTest,
   etatDuStatut,
   fusionner,
@@ -158,12 +163,12 @@ if (commande === 'verts') {
   writeFileSync(sortie, `${JSON.stringify(verts)}\n`);
   console.log(`attestation : ${verts.length} empreinte(s) verte(s) connue(s) pour ${branche} — locale ${local ? 'lue' : 'absente'}, distante ${lointain ? 'lue' : distant ? 'absente' : 'non lue (sans réseau)'}${pourquoi}.`);
 } else if (commande === 'plan') {
-  const [arbre, seuil, fichierVerts, fichierHarnais, main, nav, sortie, moment] = args;
+  const [arbre, seuil, fichierVerts, fichierHarnais, main, nav, sortie, moment, fichierIssue] = args;
   const harnais = lire(fichierHarnais).split('\n').filter(Boolean);
   const e = empreintesDe(arbre, harnais);
   const references = main && main !== '-' ? [{ empreintes: empreintesDe(main), seuil: SEUIL_DE_MAIN, raison: `rien de ce qu'il lit n'a changé depuis main (${main.slice(0, 10)})` }] : [];
   const verts = essaie(() => JSON.parse(lire(fichierVerts))) ?? [];
-  const plan = planifier({ empreintes: e, seuil: Number(seuil), verts, references, navigateur: nav === 'oui', harnais });
+  const plan = planifier({ empreintes: e, seuil: Number(seuil), verts, references, navigateur: nav === 'oui', harnais, issue: fichierIssue ? lire(fichierIssue).split('\n').filter(Boolean) : [] });
   writeFileSync(sortie, `${plan.map((p) => [p.id, p.jouer ? 1 : 0, p.seuil, p.empreinte ?? '-', p.raison].join('\t')).join('\n')}\n`);
   for (const p of plan) if (!p.jouer) console.log(`${moment} : ${p.nom} : non joué — ${p.raison}.`);
 } else if (commande === 'couverture') {
@@ -198,6 +203,8 @@ if (commande === 'verts') {
     }
     return r;
   };
+  /** Les fichiers de l'ensemble que ces lancements n'ont pas joués, joués à part (`<nom>.sauf`, #648). */
+  const joueSans = (id, siens) => [...new Set(siens.flatMap(([, nom]) => lire(join(journaux, `${nom}.sauf`)).split('\n').filter(Boolean)))].filter((f) => ensembleDuFichier(f) === id).sort();
   for (const p of plan) {
     if (!p.jouer) continue;
     const siens = lances.filter(([id]) => id === p.id);
@@ -213,6 +220,7 @@ if (commande === 'verts') {
     if (!verdicts.length) texte = `non joué — ${retenu || 'aucun test à lancer'}`;
     else if (verdicts.some((v) => v.etat === 'retenu')) texte = `non joué en entier — ${verdicts.find((v) => v.etat === 'retenu').retenu}`;
     else if (verdicts.some((v) => v.etat === 'rouge')) texte = `joué au seuil ${p.seuil} : rouge`;
+    else if (verdicts.length < siens.length) texte = `non joué en entier — un lancement n'a rien rendu, donc pas vert sur son empreinte`;
     else if (verdicts.some((v) => v.etat === 'sauté')) {
       const n = verdicts.reduce((s, v) => s + (v.sautes ?? 0), 0);
       texte = `joué au seuil ${p.seuil} : ${n} test(s) sauté(s) faute d'outil, donc pas vert sur son empreinte`;
@@ -230,7 +238,8 @@ if (commande === 'verts') {
     const { comptes, autres } = comptesDesDits(dits);
     console.log(ligneDEnsemble(moment, nomDe(p.id), comptes ? (court ?? texte) : texte, comptes));
     for (const l of autres) console.log(`${moment} : ${l.slice('attestation : '.length)}`);
-    if (vert && p.empreinte !== '-') nouveaux.push({ ensemble: p.id, empreinte: p.empreinte, seuil: p.seuil, par: moment, commit: commit === '-' ? null : commit, arbre, date });
+    const sauf = joueSans(p.id, siens);
+    if (vert && p.empreinte !== '-') nouveaux.push({ ensemble: p.id, empreinte: p.empreinte, ...(sauf.length ? { sauf } : {}), seuil: p.seuil, par: moment, commit: commit === '-' ? null : commit, arbre, date });
     // L'ensemble n'est pas vert : ses fichiers joués verts s'attestent un à un, chacun sur
     // l'empreinte de ce qu'il lit dans l'arbre jugé (#304).
     else if (verdicts.length) nouveaux.push(...fichiersVerts(siens));
@@ -257,7 +266,7 @@ if (commande === 'verts') {
     ajouterALAttestation({ branche, nouveaux, anciens, cwd: process.cwd() });
     const ensembles = nouveaux.filter((v) => v.fichier === undefined);
     const fichiers = nouveaux.filter((v) => v.fichier !== undefined);
-    const dit = [...ensembles.map((v) => `${nomDe(v.ensemble)} (seuil ${v.seuil})`), ...(fichiers.length ? [`${fichiers.length} fichier(s) d'un ensemble qui n'est pas vert`] : [])];
+    const dit = [...ensembles.map((v) => `${nomDe(v.ensemble)} (seuil ${v.seuil}${v.sauf ? `, sans ${v.sauf.length} fichier(s) joué(s) à part` : ''})`), ...(fichiers.length ? [`${fichiers.length} fichier(s) d'un ensemble qui n'est pas vert`] : [])];
     console.log(`${moment} : attestation locale de ${branche} : ${dit.join(', ')} vert(s) sur leur empreinte.`);
   }
 } else if (commande === 'envoyer') {
