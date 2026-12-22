@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
-/** #592, points 1, 6 et 7 : la case, la carte, le panneau et l'écran Flux, sans navigateur. Données inventées (D84). */
+/**
+ * Harnais d'audit de #592, côté écran — composé des tests du codeur, complétés (« ajouté par
+ * l'auditeur ») : la case, la carte, le panneau et l'écran Flux, sans navigateur. Données inventées (D84).
+ *
+ * Niveaux (D83) : 2, ce que chaque écran déclare, corrige, refuse et dit (points 1, 4, 6 et 7).
+ */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ecran, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { arriverAuxComptes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const etiquette = (libelle: string, dans: ParentNode) => tous('label', dans).find((l) => t(l).startsWith(libelle));
 async function mettre(libelle: string, valeur: string | boolean, dans: ParentNode) {
@@ -20,7 +25,7 @@ async function envoyer() {
   await rendu();
 }
 
-describe('[niveau 4] #592 — les écrans', () => {
+describe('[niveau 2] #592 — les écrans', () => {
   beforeAll(async () => {
     fixerLeJour('2027-01-20');
     await ouvrirLApplication();
@@ -107,5 +112,27 @@ describe('[niveau 4] #592 — les écrans', () => {
     await envoyer();
     expect(projet().plannedFlows.find((f) => !f.deletedAt)).toMatchObject({ activeTo: '2027-08-20', periodicity: { anchorDate: '2027-08-20' } });
     expect(t(ligne())).toContain('une seule fois, le 20 août 2027');
+  });
+});
+
+describe('[niveau 2] #592 — à l’étape de l’assistant (point 1, ajouté par l’auditeur)', () => {
+  it('la case y est, décochée ; cochée, elle déclare la même dépense, et la carte de l’étape la dit pareil', async () => {
+    fixerLeJour('2027-01-20');
+    await ouvrirLApplication();
+    await arriverAuxComptes();
+    expect(await etape('Pas tous les mois')).toBe(true);
+    const f = () => tous('main form').find((x) => etiquette('Une seule fois', x))!;
+    expect(etiquette('Une seule fois', f())!.querySelector('input')!.checked).toBe(false);
+    await mettre('Une seule fois', true, f());
+    expect(etiquette('Elle revient', f())).toBeUndefined();
+    await mettre('Quoi', 'Mariage', f());
+    await mettre('Montant de la dépense', '3000', f());
+    await mettre('Date de la dépense', '2027-08-15', f());
+    expect(t(f())).toContain('Soit 375,00 € à mettre de côté par période, sur 8 périodes');
+    f().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await rendu();
+    const posee = tous('main .card.tirelire').find((c) => c.querySelector<HTMLInputElement>('input.nom')?.value === 'Mariage')!;
+    expect(t(posee)).toContain('une seule fois, le 15 août 2027');
+    expect(t(posee)).toContain('375,00 € à mettre de côté par période, sur 8 périodes');
   });
 });

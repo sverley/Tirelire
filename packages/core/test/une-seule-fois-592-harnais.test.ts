@@ -1,6 +1,11 @@
 /**
- * #592 : déclarer une dépense qui n'arrive qu'une fois — au cœur et par la ligne de commande. Données
- * inventées (D84) : l'exemple de référence de l'issue.
+ * Harnais d'audit de #592 — déclarer une dépense qui n'arrive qu'une fois : le cœur et la ligne de
+ * commande. Composé des tests du codeur, complétés (« ajouté par l'auditeur »). Données inventées
+ * (D84) : l'exemple de référence de l'issue.
+ *
+ * Niveaux (D83), par le besoin couvert :
+ * - 1 · une promesse tombe : la ligne de commande déclare, corrige et refuse comme l'écran (I12, point 9) ;
+ * - 2 · un cas est faux : la répartition, le paiement, la clôture et la correction (points 1 à 8, 11).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +17,7 @@ import {
   LEDGER_KEYS,
   LedgerStore,
   TirelireSection,
+  acceptAdjustment,
   budgetPeriodContaining,
   computePlan,
   dateProposals,
@@ -20,6 +26,7 @@ import {
   emptyLedger,
   euros,
   exampleLedger,
+  flowAdvancedFields,
   flowPanelFields,
   indexLedger,
   isOnce,
@@ -30,10 +37,13 @@ import {
   readAlerts,
   readTirelireProposals,
   revisable,
+  resumeOccurrence,
+  saveAdvancedFlowPanel,
   saveFlowPanel,
   saveNeedPanel,
   tirelireTimeline,
   tirelireValidityState,
+  validityState,
   withPlannedOperations,
   type Ledger,
   type Need,
@@ -80,7 +90,7 @@ const dotations = (l: Ledger, a: string, i = 0) => tirelireTimeline(l.tirelires[
 const payer = (l: Ledger, date: string, amount = -euros(3000), reprise?: PlannedFlow) =>
   l.operations.push({ id: `op-${date}`, accountId: 'c', origin: 'imported', date, label: 'TRAITEUR', normalizedLabel: 'TRAITEUR', amount, state: 'classified', ...(reprise ? { plannedFlowId: reprise.id, plannedDate: reprise.periodicity.anchorDate, state: 'reconciled' } : {}) } as Ledger['operations'][number]);
 
-describe('[niveau 4] #592 · déclarer et répartir (points 1, 2, 8)', () => {
+describe('[niveau 2] #592 · déclarer et répartir (points 1, 2, 8)', () => {
   it('« Mariage » : 375,00 de janvier à août, plus rien ensuite, aucun manque, un flux d’une seule occurrence', () => {
     const { l, besoin, flux, s } = mariage();
     expect(s.lectureUnique({ amount: euros(3000), date: '2027-08-15' })).toEqual({ from: '2027-01-01', periods: 8, perPeriod: euros(375) });
@@ -132,7 +142,7 @@ describe('[niveau 4] #592 · déclarer et répartir (points 1, 2, 8)', () => {
   });
 });
 
-describe('[niveau 4] #592 · propositions, paiement et clôture (points 3 à 5)', () => {
+describe('[niveau 2] #592 · propositions, paiement et clôture (points 3 à 5)', () => {
   it('déjà de quoi payer : la suspension ne porte que sur les périodes qui la dotent encore', () => {
     const { l, s, t } = mariage();
     s.editOpeningBalance(t(), euros(4000));
@@ -141,6 +151,17 @@ describe('[niveau 4] #592 · propositions, paiement et clôture (points 3 à 5)'
     expect(x!.resumesOn).toBeUndefined();
     expect(readAlerts(l, { today: '2027-03-05' }, ['provisionAtTarget'])[0]!.message).toContain('n’arrive qu’une fois');
     expect(dateProposals(l, '2027-08-05').provisionAtTarget).toEqual([]);
+  });
+
+  it('suspension acceptée : plus de dotation avant la date, et toujours rien après (ajouté par l’auditeur)', () => {
+    const { l, s, t, besoin } = mariage();
+    s.editOpeningBalance(t(), euros(4000));
+    const { patch, answer } = acceptAdjustment(l, '2027-03-05', { kind: 'provisionAtTarget', needId: besoin().id });
+    l.operations.push(...patch.operations);
+    l.subOperations.push(...patch.subOperations);
+    l.adjustmentAnswers.push(answer);
+    const demande = (m: string) => computePlan(l, `2027-${m}-01`, '2027-03-05').lines.map((x) => x.requested);
+    expect(['03', '04', '08', '09', '12'].map(demande)).toEqual([[euros(375)], [0], [0], [], []]);
   });
 
   it('aucune tirelire ne se propose pour un flux unique que rien ne provisionne', () => {
@@ -201,7 +222,8 @@ describe('[niveau 4] #592 · propositions, paiement et clôture (points 3 à 5)'
   });
 
   it('payée, elle est close dès le lendemain, et sa tirelire aussi à zéro ; avec un solde, la tirelire reste', () => {
-    const { l, t, flux } = mariage();
+    const { l, t, flux, besoin } = mariage();
+    expect(['2027-08-15', '2027-08-16'].map((j) => validityState(besoin(), j))).toEqual(['active', 'closed']);
     expect(tirelireValidityState(t(), indexLedger(l), '2027-08-15')).toBe('active');
     expect(tirelireValidityState(t(), indexLedger(l), '2027-08-16')).toBe('active');
     payer(l, '2027-08-15', -euros(3000), flux());
@@ -210,7 +232,24 @@ describe('[niveau 4] #592 · propositions, paiement et clôture (points 3 à 5)'
   });
 });
 
-describe('[niveau 4] #592 · la corriger (points 6 et 7)', () => {
+describe('[niveau 2] #592 · payée hors de sa date (points 3 à 5, ajouté par l’auditeur)', () => {
+  it.each(['2027-08-10', '2027-08-18'])('repris le %s : aucun manque, aucune opération prévue de plus, et close une fois payée', (jour) => {
+    const { l, t, flux } = mariage();
+    payer(l, jour);
+    const p = resumeOccurrence(l, `op-${jour}`, flux().id, '2027-08-15');
+    expect(p.operations).toMatchObject([{ plannedFlowId: flux().id, plannedDate: '2027-08-15' }]);
+    l.operations.splice(0, 1, ...p.operations);
+    l.subOperations.push(...p.subOperations);
+    for (const lu of ['2027-08-11', '2027-08-16', '2027-08-19', '2027-09-02']) {
+      expect(dueDateShortfalls(l, lu), lu).toEqual([]);
+      expect(withPlannedOperations(l, lu, '2028-12-31').ledger.operations, lu).toHaveLength(1);
+      expect(missingFlows(l, '2027-06-01', lu), lu).toEqual([]);
+    }
+    expect(tirelireValidityState(t(), indexLedger(l), '2027-08-19')).toBe('closed');
+  });
+});
+
+describe('[niveau 2] #592 · la corriger (points 6 et 7)', () => {
   it('repoussée au 15 octobre : 300,00 de janvier à octobre, le flux suit, aucun manque', () => {
     const { l, s, besoin, flux } = mariage();
     expect(s.editNeedDueDate(besoin(), '2027-10-15')).toBe('');
@@ -273,6 +312,9 @@ describe('[niveau 4] #592 · la corriger (points 6 et 7)', () => {
     l.plannedFlows.push({ id: 'ch', name: 'Notaire', kind: 'fixedCharge', amount: -100, accountId: 'c', periodicity: { interval: 12, unit: 'month', anchorDate: '2027-05-03' }, activeTo: '2027-05-03', dateWindowDays: 5 });
     f.changerDate(l.plannedFlows[1]!, '2027-06-03');
     expect(l.plannedFlows[1]!.activeTo).toBe('2027-06-03');
+    // Ajouté par l'auditeur : le panneau de ses champs avancés, enregistré tel quel, le laisse unique.
+    const charge = l.plannedFlows[1]!;
+    expect(saveAdvancedFlowPanel(charge, 'fixedCharge', flowAdvancedFields(charge))).toEqual({ ok: true, row: charge });
   });
 
   it('point 11 — l’exemple n’a aucune dépense unique', () => {
@@ -281,7 +323,7 @@ describe('[niveau 4] #592 · la corriger (points 6 et 7)', () => {
   });
 });
 
-describe('[niveau 4] #592 · la ligne de commande (point 9)', () => {
+describe('[niveau 1] #592 · la ligne de commande (point 9)', () => {
   async function fichier() {
     const { l } = banc();
     const store = await LedgerStore.create({ sqlJs: SQL });
@@ -313,6 +355,7 @@ describe('[niveau 4] #592 · la ligne de commande (point 9)', () => {
     const base = [f, '--date', LE_20];
     const ajout = ['ajouter-tirelire', ...base, '--genre', 'echeance', '--nom', 'Mariage', '--montant', '300000', '--echeance', '2027-08-15', '--une-seule-fois'];
     expect((await jouer(...ajout, '--tous-les-mois', '12')).code).not.toBe(0);
+    expect((await jouer(...ajout.map((a) => (a === '2027-08-15' ? '2027-01-19' : a)))).code).not.toBe(0);
     const r = await jouer(...ajout, '--valider');
     expect(r.erreur).toBe('');
     expect(r.json()).toMatchObject({ once: { periods: 8, perPeriod: 37500 } });
@@ -323,6 +366,10 @@ describe('[niveau 4] #592 · la ligne de commande (point 9)', () => {
     expect((await jouer('corriger-besoin', ...base, '--besoin', id, '--echeance', '2027-10-15', '--valider')).json()).toMatchObject({ once: { periods: 10, perPeriod: 30000 }, shortfalls: [] });
     let l = await lire(f);
     expect(l.plannedFlows[0]).toMatchObject({ activeTo: '2027-10-15' });
+    // Ajouté par l'auditeur : par le panneau du besoin, le prélèvement suit aussi.
+    expect((await jouer('panneau-besoin', ...base, '--besoin', id, '--ancrage', '2027-09-15', '--valider')).json()).toMatchObject({ once: { periods: 9 } });
+    l = await lire(f);
+    expect(l.plannedFlows[0]).toMatchObject({ activeTo: '2027-09-15', periodicity: { anchorDate: '2027-09-15' } });
     expect((await jouer('panneau-flux', ...base, '--flux', l.plannedFlows[0]!.id, '--le', '2027-10-20', '--valider')).code).toBe(0);
     l = await lire(f);
     expect(l.plannedFlows[0]).toMatchObject({ activeTo: '2027-10-20', periodicity: { anchorDate: '2027-10-20' } });
