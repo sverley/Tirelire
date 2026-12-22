@@ -43,7 +43,9 @@ export function rankBetween(before: string | undefined, after: string | undefine
     }
     const aIdx = a === undefined ? -1 : RANK_ALPHABET.indexOf(a);
     const bIdx = b === undefined ? RANK_ALPHABET.length : RANK_ALPHABET.indexOf(b);
-    if (bIdx - aIdx > 1) return prefix + RANK_ALPHABET[Math.floor((aIdx + bIdx) / 2)]!;
+    const mid = Math.floor((aIdx + bIdx) / 2);
+    // Une clé ne finit jamais par le premier signe : rien ne passerait plus avant elle (`bottomRank`).
+    if (bIdx - aIdx > 1 && mid > 0) return prefix + RANK_ALPHABET[mid]!;
     // Pas de place entre les deux : on descend d'un cran en gardant la borne basse.
     prefix += a ?? RANK_ALPHABET[0]!;
     i++;
@@ -61,9 +63,17 @@ export function topRank(ledger: Ledger): string {
   return rankBetween(highest?.rank, undefined);
 }
 
+/** Rang à donner à une nouvelle règle pour qu'elle passe après toutes les autres : elles l'emportent sur elle (#537). */
+export function bottomRank(ledger: Ledger): string {
+  return rankBetween(undefined, automationsByRank(ledger).at(-1)?.rank);
+}
+
 // ---------------------------------------------------------------------------
 // Sélection
 // ---------------------------------------------------------------------------
+
+/** Le dernier motif lu : une sélection s'éprouve sur toutes les opérations à la suite. */
+let lu: { motif: string; re: RegExp } | undefined;
 
 /** L'opération remplit-elle tous les critères renseignés ? */
 export function selects(sel: AutomationSelection, op: Operation): boolean {
@@ -75,7 +85,8 @@ export function selects(sel: AutomationSelection, op: Operation): boolean {
   const motif = readLabelPattern(sel.labelPattern);
   if (motif) {
     try {
-      const re = new RegExp(motif, 'i');
+      if (lu?.motif !== motif) lu = { motif, re: new RegExp(motif, 'i') };
+      const { re } = lu;
       if (!re.test(op.label) && !re.test(op.normalizedLabel) && !(op.details && re.test(op.details))) return false;
     } catch {
       return false;
