@@ -105,7 +105,9 @@ interne, échéance de provision. Décrit par un montant, une périodicité, une
 Sa récurrence produit les **opérations prévues**, sa représentation concrète, calculées à chaque
 lecture ; sa sélection, la seule — son compte, son motif de libellé, sa tolérance de montant et la
 fenêtre de ses occurrences —, reconnaît l'opération bancaire qui réalise chacune, qui la
-**rapproche** (D12, D24, D88) ; son action la ventile et la classe. Il s'enregistre à part des
+**rapproche** (D12, D24, D88) — une opération que son motif reconnaît hors de sa seule tolérance se
+propose, et l'occurrence pour laquelle une opération se propose est « à confirmer » (D12) — ; son
+action la ventile et la classe. Il s'enregistre à part des
 automatismes, avec cette sélection à lui : seule son action a la forme de celle d'un automatisme
 (D24). Un flux de virement du compte principal vers un compte d'accueil est un **ordre permanent**
 (D57, D60).
@@ -152,7 +154,9 @@ le **rapprochement**, le lien entre deux opérations qui désignent le même mou
 Ce que l'historique montre d'un flux qui n'existe pas encore : des opérations de même compte, même sens
 et même contrepartie qui se suivent à un écart régulier. Elle se constate, elle ne se devine pas ; elle propose
 un flux (D95). Ce n'est pas une **récurrence**, la règle d'un flux, qui produit ses opérations prévues
-(D88).
+(D88). Une série dont une occurrence attendue manque, à la dernière opération
+importée de son compte, est **arrêtée** ; elle ne se propose pas comme un flux en cours, et le flux
+qu'elle donne est clos (D95).
 
 ## Étiquette
 
