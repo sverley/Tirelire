@@ -2019,3 +2019,26 @@ validation, au fil du réel, et mêlait à des montants par période des soldes 
 affecté du compte principal en est venu à se lire dans le budget, alors que c'est un solde (I2). La
 même information, une provision pleine ou une réserve qui s'épuise, devient ici une proposition :
 l'utilisateur la voit et décide (#468).
+
+### D97 · Ranger écrit au clic, composer attend Enregistrer
+
+Deux sortes de panneaux (#81), selon le porteur (13 septembre 2026) :
+
+> L'idée est que l'enregistrement des actions utilisateurs se fait au clic du choix quand il y a une
+> liste ou un bouton avec le choix et avec un bouton enregistrer quand c'est un champs libre
+
+> Attention, je vois une différence entre un panneau dans un assistant ou d'une catégorie / comptes /
+> tirelire / automatisme / flux et un panneau d'édition d'une opération
+
+**Composer** — assistant, catégorie, compte, tirelire, automatisme, flux prévu, saisie manuelle, qui
+crée une opération : les champs se tiennent ensemble, le panneau est un brouillon, « Enregistrer »
+écrit et « Annuler » rend l'état d'avant. **Ranger** — le panneau d'une opération, à l'écran
+Opérations : l'opération existe avant le panneau et après, et chaque choix y est un acte complet.
+
+Dans le panneau d'une opération, un choix fermé écrit aussitôt la division du niveau ouvert, telle
+que le panneau la montre, et l'opération se verrouille au premier choix écrit (D22) ; un choix que le
+cœur refuse n'écrit rien. Un champ libre attend « Enregistrer » ; « Fermer » n'a rien à défaire. Ne
+sont pas écrits au clic : « Montant fixe » et « Pourcentage », qui vont avec la valeur à taper, et
+« Ajouter une ligne ». La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
+proposé ; tant que le panneau reste ouvert, il suit la catégorie et la tirelire de la première ligne,
+le motif corrigé s'écrit à « Enregistrer », et décocher la case le supprime.
