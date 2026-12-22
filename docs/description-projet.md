@@ -1055,6 +1055,20 @@ d'abord, nomme pour chacune l'opération (date, libellé, montant), le flux et l
 qu'elle rapproche. Elle ne nomme que ce que cet import a rapproché d'office ; défaire un rapprochement
 reste un geste de l'opération (`undoResumption`), hors du rapport.
 
+## 22 décembre 2026 · un matelas pour les charges
+
+Parole du porteur, consignée dans #633 :
+
+> Les charges doivent intégrées un "matelas", meme les mensualisés, car il peut y avoir des aléas. Il faut donc toujours prévoir une enveloppe annuelle avec une marge. La marge peut être mutualisée entre les charges par exemple ou par catégorie. L'idée est de prévoir ce qui est nécessaire pour ne pas être pris au dépourvu tout en évitant de trop immobiliser d'argent dans des tirelires qui ne sont pas de l'épargne
+
+Puis, le même jour :
+
+> Ce principe vaut globalement. Il met en évidence la différence entre une provision et de l'épargne. La notion d'enveloppe n'existe pas, c'est le concept des tirelires, sauf si tu identifies un besoin ou un concept séparé
+
+Ce qui en est tiré : D98, le matelas ; D28, D29 et D96 amendées ; le glossaire (besoin, charge fixe,
+matelas) ; les domaines budget et tirelires, rapprochement et bilan. L'application ne connaît pas encore
+le matelas (dette : #633).
+
 ## 22 décembre 2026 · des versions tirées par l'usage
 
 Dans #620, sur ce que chaque jalon contient :

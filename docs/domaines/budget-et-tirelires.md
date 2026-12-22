@@ -29,6 +29,11 @@ L'application permet de créer le budget à partir des opérations.
 Le budget reste ce que l'utilisateur a déclaré et validé ; le réel n'en change rien de lui-même, il
 propose.
 
+### Un matelas pour les charges (22 décembre 2026, #633)
+
+Le budget prévoit les charges de l'année et de quoi absorber leurs aléas, en commun autant que
+possible, sans immobiliser plus que nécessaire hors de l'épargne (description, 22 décembre 2026).
+
 ## Hypothèses
 
 1. La dotation est déclarée : un besoin compte, chaque période, sa croisière, plus la part d'un
@@ -36,3 +41,6 @@ propose.
 2. Ce que le réel en dit — une provision qui a déjà sa cible, un objectif atteint, un déficit, une
    réserve qui ne tiendra pas — se lit au suivi (domaine rapprochement et bilan) et devient une
    proposition d'ajustement, au-delà du seuil de D96 : un écart qui gêne, ou qui dure.
+3. Le matelas est un besoin de la tirelire qui porte les charges ; mettre en commun, c'est réunir les
+   charges dans une même tirelire (D28, D98). Ce n'est ni le coussin du compte principal, ni la marge du
+   budget, ni de l'épargne (D98). Il n'est pas encore dans l'application (dette : #633).
