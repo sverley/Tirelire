@@ -11,7 +11,7 @@ import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { occurrencesBetween } from './periods.js';
 import { transferLabel } from './plan.js';
-import { uuidv7, normalizeLabel } from './ids.js';
+import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { actionAllocation, applyAutomations } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
 
@@ -821,11 +821,12 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
  * Les parts en pourcentage et la part variable se calculent sur le montant de l'opération ; ce que
  * les parts n'absorbent pas reste sans tirelire, le non affecté du compte (D21, D29). Aucune
  * ventilation ne se calcule depuis l'état du plan ou des tirelires au jour de l'opération (D27).
+ * Chaque part a l'identité établie de son rang (`partKey` ; D09, amendé par #557).
  */
 export function flowVentilation(ledger: Ledger, f: PlannedFlow, operationId: Id): SubOperation[] {
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
-  return (actionAllocation(f.action, categories) ?? []).map((l) => ({
-    id: uuidv7(),
+  return (actionAllocation(f.action, categories) ?? []).map((l, i) => ({
+    id: partKey(operationId, i),
     operationId,
     share: l.share,
     ...(l.categoryId ? { categoryId: l.categoryId } : {}),
@@ -924,9 +925,10 @@ function resumeEntryWith(ledger: Ledger, op: Operation, entryId: Id, flow: Plann
   patch.operations.push(next);
   if (subOperationsOf(ledger, op.id).length > 0) return patch;
   // La ventilation de la saisie, à tous ses niveaux, recopiée sur l'opération qui la reprend (D88) :
-  // celle qu'une saisie qui corrige une occurrence a prise du flux à sa création compris.
+  // celle qu'une saisie qui corrige une occurrence a prise du flux à sa création compris. Chaque
+  // copie a l'identité établie de la part qu'elle recopie (`partKey` ; D09, amendé par #557).
   const subs = subOperationsOf(ledger, entry.id);
-  const ids = new Map(subs.map((s) => [s.id, uuidv7()]));
+  const ids = new Map(subs.map((s) => [s.id, partKey(op.id, s.id)]));
   for (const s of subs) {
     const copy: SubOperation = { ...s, id: ids.get(s.id)!, operationId: op.id };
     if (s.parentId) copy.parentId = ids.get(s.parentId)!;

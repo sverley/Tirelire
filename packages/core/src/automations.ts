@@ -15,7 +15,7 @@ import { liveSubOperations } from './suboperations.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction } from './model.js';
 import { alive, isLocked } from './model.js';
 import { emptyPatch, readLabelPattern, type Patch } from './matching.js';
-import { uuidv7 } from './ids.js';
+import { partKey, uuidv7 } from './ids.js';
 
 // ---------------------------------------------------------------------------
 // Rangs : clés triables plutôt qu'index (D31)
@@ -236,14 +236,16 @@ function subOperationsByOperation(ledger: Ledger): Map<Id, SubOperation[]> {
  * Remplace la ventilation d'une opération, à tous ses niveaux, par une seule division (D23,
  * #297) : les identifiants de la division de l'opération sont réutilisés dans l'ordre, pour ne
  * réécrire que ce qui bouge quand seule la catégorie change ; tout le reste est retiré, ce que
- * contiennent les sous-opérations réutilisées compris.
+ * contiennent les sous-opérations réutilisées compris. Une part nouvelle prend l'identité établie de
+ * son rang si un automatisme l'établit (`partKey` ; D09, amendé par #557), un UUID v7 si c'est un
+ * geste de l'utilisateur, une action groupée (D26).
  */
-function replaceVentilation(patch: Patch, operationId: Id, existing: SubOperation[], lines: Outcome['allocation']): void {
+function replaceVentilation(patch: Patch, operationId: Id, existing: SubOperation[], lines: Outcome['allocation'], by: 'automation' | 'user'): void {
   const reuse = existing.filter((s) => !s.parentId);
   const kept = new Set<Id>();
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
     const old = reuse.shift();
-    const id = old?.id ?? uuidv7();
+    const id = old?.id ?? (by === 'automation' ? partKey(operationId, i) : uuidv7());
     kept.add(id);
     patch.subOperations.push({
       id,
@@ -293,7 +295,7 @@ export function applyAutomations(ledger: Ledger): Patch {
     patch.operations.push(next);
     // Gardée, la division de l'opération se réécrit à l'identique, et ce qu'elle contient reste.
     if (d.after.keepsVentilation) patch.subOperations.push(...d.before.allocation);
-    else replaceVentilation(patch, d.operation.id, d.before.subOperations, d.after.allocation);
+    else replaceVentilation(patch, d.operation.id, d.before.subOperations, d.after.allocation, 'automation');
   }
   return patch;
 }
@@ -322,7 +324,7 @@ export function applyBulkAction(ledger: Ledger, operationIds: Id[], action: Auto
     patch.operations.push(next);
     const lines = actionAllocation(action, categories);
     if (!lines) continue;
-    replaceVentilation(patch, op.id, subsByOp.get(op.id) ?? [], lines);
+    replaceVentilation(patch, op.id, subsByOp.get(op.id) ?? [], lines, 'user');
   }
   return patch;
 }
