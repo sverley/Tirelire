@@ -214,7 +214,7 @@ describe('#420 · #297 points 6 et 11 — les sous-opérations à l’écran, su
 
   it('[niveau 2] #297 point 11 (table #420, sous-opérations 3) — changer dans la Saisie le montant d’une opération qui n’a qu’une part remet cette part à « le reste »', async () => {
     await ouvrirLExemple();
-    // L'exemple : une seule part « montant fixe » de −146 €. Portée à 200 €, elle vaut 200 €, et rien ne tombe dans le non affecté.
+    // L'exemple : une seule part « montant fixe » de −146 €. Portée à 200 €, elle vaut 200 €, et rien ne reste à ventiler.
     await saisieModifier(OPERATION, { montant: '200,00' });
     const { subs } = enregistree();
     expect(subs.map((s) => s.share), 'la seule part n’est pas « le reste »').toEqual([{ kind: 'variable' }]);
@@ -222,7 +222,7 @@ describe('#420 · #297 points 6 et 11 — les sous-opérations à l’écran, su
     await ouvrirLaLigne(OPERATION);
     expect(choixDeLaLigne(0)).toEqual({ part: 'Le reste', categorie: 'Enfants', tirelire: 'Enfants et loisirs' });
     expect(ligne(0).soit).toBe('soit −200,00 €');
-    expect(panneau()).not.toMatch(/non affecté\s*:/);
+    expect(panneau()).not.toMatch(/reste à ventiler\s*:/);
   });
 
   it('[niveau 2] #297 point 11 (table #420, sous-opérations 4) — … sans toucher à ce que contient cette part : ses moitiés suivent le nouveau montant', async () => {

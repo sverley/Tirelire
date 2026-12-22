@@ -161,6 +161,8 @@ import {
   listedOperations,
   liveSubOperations,
   manualEntries,
+  entryReading,
+  type EntryReading,
   normalizeLabel,
   offeredFlows,
   olderTransfersToSameAccount,
@@ -1043,6 +1045,11 @@ function operationVivante(ledger: Ledger, id: string): Operation {
   return op;
 }
 
+/** Ce qu'est une saisie, quand elle est une correction ou un lissage (#472) ; rien pour une autre. */
+function lectureSaisie(ledger: Ledger, o: Operation): { entry?: Exclude<EntryReading, { kind: 'entry' }> } {
+  const lue = entryReading(ledger, o);
+  return lue.kind === 'entry' ? {} : { entry: lue };
+}
 const operationRendue = (o: Operation) => ({ operationId: o.id, date: o.date, label: o.label, accountId: o.accountId, amount: o.amount, state: o.state, ...(o.origin ? { origin: o.origin } : {}) });
 
 /** Les noms que montre le panneau du flux : tirelires vivantes et retirées, catégories vivantes (comme Opérations). */
@@ -2304,10 +2311,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'operations',
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir. « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période.',
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période.',
     arguments: [...SOURCE, DATE, ...RECHERCHE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder],
+    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading],
     lancer: lecture(
       OPTIONS_RECHERCHE,
       ({ ledger }, lu, today) => {
@@ -2327,6 +2334,7 @@ export const COMMANDES: readonly Commande[] = [
             amount: o.amount,
             state: o.state,
             ...(pourquoi.get(o.id) ?? { untreated: o.state === 'untreated', matchProposals: [], transferPairs: [] }),
+            ...lectureSaisie(ledger, o),
           })),
         };
       },
@@ -2419,15 +2427,15 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'saisies',
-    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part »). « help » : les aides du formulaire, pour chaque nature (D43, #214).',
+    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part ») ; « entry », pour une correction d’opération prévue (« correction » : le flux, la date de l’occurrence, le montant et la date de la saisie, « masked » si elle masque l’occurrence) ou un lissage décidé (« smoothing » : le libellé, les parts et leur somme), ce qu’elle est — l’une et l’autre se décident au Plan (#472). « help » : les aides du formulaire, pour chaque nature (D43, #214).',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, manualEntries, entryPart, aidesDeSaisie],
+    fait: [...OUVERTURE, manualEntries, entryPart, entryReading, aidesDeSaisie],
     lancer: lecture([], ({ ledger }) => ({
       help: Object.fromEntries((['expense', 'income', 'transfer'] as const).map((n) => [n, aidesDeSaisie(n)])),
       entries: manualEntries(ledger).map((o) => {
         const part = entryPart(ledger, o.id);
-        return { ...operationRendue(o), ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}), part: part ? { subOperationId: part.id, ...(part.categoryId ? { categoryId: part.categoryId } : {}), ...(part.tirelireId ? { tirelireId: part.tirelireId } : {}) } : null };
+        return { ...operationRendue(o), ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}), part: part ? { subOperationId: part.id, ...(part.categoryId ? { categoryId: part.categoryId } : {}), ...(part.tirelireId ? { tirelireId: part.tirelireId } : {}) } : null, ...lectureSaisie(ledger, o) };
       }),
     })),
   },
