@@ -92,8 +92,9 @@ Dans le fichier, chaque table et chaque colonne porte le nom du domaine, la prop
    rapprochée — son flux et sa date, `Operation.plannedFlowId` et `plannedDate` — ne compte plus ; une
    occurrence à confirmer, pour laquelle les calculs retiennent une opération qui se propose
    (`occurrenceProposals`, D12), non plus, et elle n'est pas « attendue, non reçue » ; sur un compte suivi, une occurrence dont la
-   fenêtre (D12) est passée sans être rapprochée non plus ; sur un compte sans suivi, chaque occurrence
-   compte à sa date. Le même calcul fait le bloc « Attendus, non reçus » (`missingFlows`), seul
+   fenêtre (D12) se ferme sans être rapprochée avant la dernière opération importée de son compte (ou
+   la date de lecture, si elle est antérieure ; `knownUntil`) non plus ; sur un compte sans suivi,
+   chaque occurrence compte à sa date. Le même calcul fait le bloc « Attendus, non reçus » (`missingFlows`), seul
    endroit où une occurrence non reçue se signale. Un virement proposé mais non enregistré n'a pas
    de flux et ne compte pas. Les lignes d'une période à venir et leurs écarts de placement (étapes
    2 à 4) se calculent sur ce même grand livre prévu : la dotation qu'une tirelire reçoit dans son

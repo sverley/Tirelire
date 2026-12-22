@@ -223,7 +223,9 @@ describe('[niveau 1] harnais du registre · I3 (U3, U5)', () => {
       // Restent : salaire (à confirmer) et l'eau (aucune règle)
       expect(pending.length).toBe(2);
       // Le loyer locatif du 5 septembre n'est pas arrivé (fenêtre 5 j écoulée au 20 septembre)
-      const missing = missingFlows(l, '2026-08-01', '2026-09-20');
+      // #600 : le relevé du compte va au-delà de la fenêtre.
+      const releve = { ...l.operations.find((o) => o.origin === 'imported' && o.accountId === 'acc-principal')!, id: 'op-releve', date: '2026-09-15', label: 'CB', normalizedLabel: 'CB', amount: -100 };
+      const missing = missingFlows({ ...l, operations: [...l.operations, releve] }, '2026-08-01', '2026-09-20');
       expect(missing.map((m) => m.flowId)).toContain('flow-loyer');
       expect(missing.map((m) => m.flowId)).not.toContain('flow-credit');
       // Non affecté du compte principal : solde bancaire − composantes portées, dotations non encore virées comprises

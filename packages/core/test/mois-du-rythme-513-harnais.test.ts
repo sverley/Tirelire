@@ -218,7 +218,8 @@ describe('[niveau 2] #513 · 3 et 4. ce qui lit les occurrences ne compte que ce
     expect(l.operations[0]!.plannedFlowId).toBeUndefined();
   });
   it('les opérations et le solde prévus n’en portent aucune en août ni en septembre', () => {
-    const l = projet([op('2026-09-30', euros(-1), 'CAFE')], [SCOLARITE]);
+    // Le relevé va jusqu'à la date de lecture : les occurrences d'avant sont « non reçues » (#600), et ne comptent plus.
+    const l = projet([op('2027-06-30', euros(-1), 'CAFE')], [SCOLARITE]);
     const prevues = (date: string) => computeForecast(l, budgetPeriodContaining(date, 1), '2027-06-30').accounts[0]!;
     expect(prevues('2027-07-10').movements.filter((m) => m.flowId).map((m) => m.date)).toEqual(['2027-07-05']);
     expect(prevues('2027-09-10').movements.filter((m) => m.flowId).map((m) => m.date)).toEqual(['2027-07-05']);
