@@ -183,6 +183,10 @@ action de l'utilisateur. En attendant un choix pour la levée de doute, le moteu
 probable dans ses calculs. L'interface (web, llm, cli) [fait] remonter les doutes avec les options
 possibles. » Les retours suivants de même contrepartie se proposent de même, chacun à confirmer.
 
+Amendé le 22 décembre 2026 (#637) : plusieurs propositions vers un même compte peuvent se confirmer par
+une seule action groupée (D26), chacune nommée à l'aperçu et retirable avant le geste ; elle vaut la
+confirmation de chacune.
+
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
 
