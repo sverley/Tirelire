@@ -12,7 +12,7 @@
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
   import Manque from '../lib/Manque.svelte';
   import { supprimerOperations } from '../lib/suppression';
-  import { alive, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, remainingToTransfer, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, shortfallsSignaledIn, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctionRemovalIds, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
+  import { alive, applyMatch, budgetPeriodContaining, computePlan, gapsBetweenOtherAccounts, principalNetOut, remainingToTransfer, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, shortfallsSignaledIn, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctionRemovalIds, type ForecastMovement, type Operation, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -412,6 +412,20 @@
           <!-- Chaque occurrence de chaque ordre, lue sur son flux et nommée par lui (D12, #183, #393) :
                seulement avec suivi des opérations ; sans suivi, rien ne se pointe et le plan n'en dit rien. -->
           {#each t.occurrences as o (`${o.flowId}|${o.date}`)}
+            {#if o.status === 'aConfirmer' && o.proposals}
+              <!-- À confirmer (#512, point 7) : une ligne par opération qui se propose, avec son geste. -->
+              {#each o.proposals as p (p.operationId)}
+                <div class="row">
+                  <div class="label">{o.flowName} du {shortDate(o.date)}
+                    <span class="sub">à confirmer : l’opération du {shortDate(p.operationDate)} de {money(p.operationAmount)} se propose ({p.reasons.join(', ')})</span>
+                  </div>
+                  <div class="num">?</div>
+                  <div class="actions" style="margin:0">
+                    <button class="btn small" onclick={() => app.applyPatch(applyMatch(app.ledger, p))}>Confirmer</button>
+                  </div>
+                </div>
+              {/each}
+            {:else}
             <div class="row">
               <div class="label">{o.flowName} du {shortDate(o.date)}
                 <span class="sub">{o.status === 'pointee'
@@ -422,6 +436,7 @@
               </div>
               <div class="num {o.status === 'nonRecue' ? 'neg' : ''}">{o.status === 'pointee' ? '✓' : o.status === 'attendue' ? '…' : '!'}</div>
             </div>
+            {/if}
           {/each}
         {/if}
         {#if t.bankOrder}

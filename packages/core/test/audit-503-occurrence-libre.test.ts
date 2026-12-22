@@ -39,7 +39,9 @@ describe('#503 · l’occurrence libre la plus proche, non la plus proche tout c
     const l2 = applyPatchToLedger(l, applyMatch(l, proposeMatches(l, '2026-01-01', '2026-01-31')[0]!));
     expect(l2.operations.find((o) => o.id === 'o9')).toMatchObject({ plannedFlowId: 'poche', plannedDate: '2026-01-05' });
     expect(missingFlows(l2, '2026-01-01', '2026-01-25').map((m) => m.expectedDate)).not.toContain('2026-01-05');
-    const avant = missingFlows(base([poche()], reprise12, op('o9', '2026-01-09', { state: 'reconciled' })), '2026-01-01', '2026-01-25');
+    // Tant que le 9 se propose pour le 5, celui-ci est « à confirmer », pas « attendu, non reçu » (#512, point 5) ; sans lui, il l'est.
+    expect(missingFlows(l, '2026-01-01', '2026-01-25').map((m) => m.expectedDate)).not.toContain('2026-01-05');
+    const avant = missingFlows(base([poche()], reprise12), '2026-01-01', '2026-01-25');
     expect(avant.map((m) => m.expectedDate)).toContain('2026-01-05');
   });
 

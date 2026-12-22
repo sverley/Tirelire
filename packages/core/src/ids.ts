@@ -3,6 +3,9 @@
  *  - `uuidv7()` pour tout ce que l'utilisateur crée : aléatoire mais ordonné dans le temps.
  *  - `operationKey()` pour les opérations importées : déterministe à partir des données
  *    de la banque, donc identique sur tous les appareils qui importent le même relevé.
+ *  - `partKey()` pour les parts que l'application établit à la place de l'utilisateur : déterministe
+ *    à partir de l'opération et de la place de la part, donc identique sur toutes les instances qui
+ *    établissent la même ventilation de la même opération (D09, amendé par #557).
  */
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
@@ -85,6 +88,20 @@ export function operationKey(
 ): string {
   const material = [accountId, date, String(amount), normalizedLabel, String(rank)].join('');
   return 'op_' + bytesToHex(sha256(new TextEncoder().encode(material))).slice(0, 16);
+}
+
+/**
+ * Identité d'une part qu'établit l'application à la place de l'utilisateur (D09, amendé par #557) :
+ * la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme. `part_`
+ * suivi des 16 premiers hexadécimaux du SHA-256 de l'identifiant de l'opération et de la place de la
+ * part, séparés par U+001F. La place est le rang de la part dans la ventilation calculée (0, 1, 2…),
+ * ou, pour une ventilation recopiée d'une saisie, l'identifiant de la part recopiée. Deux instances
+ * qui établissent la même ventilation de la même opération écrivent ainsi les mêmes lignes, que la
+ * fusion reconnaît sans conflit (D58). Ce que l'utilisateur saisit ou décide garde `uuidv7()`.
+ */
+export function partKey(operationId: string, place: number | string): string {
+  const material = [operationId, String(place)].join('\u001f');
+  return 'part_' + bytesToHex(sha256(new TextEncoder().encode(material))).slice(0, 16);
 }
 
 export function sha256Hex(s: string): string {

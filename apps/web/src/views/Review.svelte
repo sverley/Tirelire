@@ -3,14 +3,16 @@
   import { money, moneyClass, shortDate } from '../lib/format';
   import Manque from '../lib/Manque.svelte';
   import SeriesReperees from '../lib/SeriesReperees.svelte';
-  import { alive, lastPeriods, reviewCategories, reviewProvisionsAt, reviewReplenishments, automationsByRank, automationLabel, readBudgetAhead, readReviewAlerts, reviewAverage, reviewGap, reviewRowShown, adoptSuggestion, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type Automation, type PlanWarningAlert } from '@tirelire/core';
+  import { alive, lastPeriods, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, automationsByRank, automationLabel, readBudgetAhead, readReviewAlerts, reviewRowShown, adoptSuggestion, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, type CategoryReview, type BudgetLine, type Automation, type PlanWarningAlert } from '@tirelire/core';
 
   let horizon = $state<number>(DEFAULT_REVIEW_HORIZON);
   let showIncome = $state(false);
   let openKey = $state<string | undefined>(undefined);
 
   const periods = $derived(lastPeriods(app.ledger, app.asOf, horizon));
-  const rows = $derived(reviewCategories(app.ledger, periods, app.asOf).filter((r) => reviewRowShown(r, showIncome)));
+  /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
+  const comparaison = $derived(readBudgetComparison(app.ledger, periods, horizon, app.asOf));
+  const rows = $derived(comparaison.lines.filter((l) => reviewRowShown(l.review, showIncome)));
   const provisions = $derived(reviewProvisionsAt(app.ledger, app.asOf));
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
   const rules = $derived(automationsByRank(app.ledger));
@@ -42,7 +44,7 @@
   const nonCouvert = (n: Extract<PlanWarningAlert, { code: 'unfunded' | 'reduced' }>) =>
     n.code === 'unfunded' ? `« ${n.needName} » n’est pas couverte par les revenus` : `« ${n.needName} » n’est couverte qu’en partie par les revenus`;
 
-  const keyOf = (r: CategoryReview) => `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`;
+  const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`; };
 
   /**
    * « Adopter » une cible suggérée (D50, D51) : le cœur choisit le besoin récurrent à réviser, son
@@ -56,10 +58,6 @@
     app.upsert('needs', a.closed);
     app.upsert('needs', a.opened);
   }
-
-  /** La moyenne affichée, celle du nombre de périodes choisi. */
-  const average = (r: CategoryReview) => reviewAverage(r, horizon);
-  const gap = (r: CategoryReview) => reviewGap(r, horizon);
 
   function removeRule(rule: Automation) {
     if (confirm(`Supprimer l’automatisme « ${automationLabel(rule)} » ?`)) app.remove('automations', rule.id);
@@ -158,27 +156,33 @@
   {#if hasOps}
     {#if budget}<h2>Ce qui a été dépensé</h2>{/if}
     <p class="muted small">Dépensé par période de paie et par catégorie, hors virements internes ; les dépenses ponctuelles sont exclues des moyennes. Une période « partielle » commence avant la première opération connue : la comparer aux autres serait trompeur.</p>
+    {#if comparaison.toClassify}
+      <p class="small" data-a-classer>Il reste {comparaison.toClassify.count} opération{comparaison.toClassify.count > 1 ? 's' : ''} à classer sur ces périodes, pour {money(comparaison.toClassify.total)} : la comparaison au budget attend leur classement.</p>
+    {/if}
     <div class="actions" style="margin-top:0">
       <label class="btn small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" bind:checked={showIncome} /> revenus</label>
     </div>
 
   <div class="card" style="padding:0">
-    {#each rows as r (keyOf(r))}
-      {@const g = gap(r)}
+    {#each rows as l (keyOf(l))}
+      {@const r = l.review}
+      {@const g = l.gap}
       <div style="padding:10px 16px;border-bottom:1px solid var(--line)">
-        <button class="row" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(r) ? undefined : keyOf(r))}>
+        <button class="row" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(l) ? undefined : keyOf(l))}>
           <div class="label">
             <strong>{r.name}</strong>
             <span class="sub num">
-              {#if r.target !== undefined}cible {money(r.target)} · {/if}moy. {money(average(r))} · de {money(r.min)} à {money(r.max)}
+              {#if r.target !== undefined}cible {money(r.target)} · {/if}{#if l.verdict === 'none-classified'}aucune dépense classée{:else}moy. {money(l.average)} · de {money(r.min)} à {money(r.max)}{/if}
             </span>
-            {#if g !== undefined && Math.abs(g) >= 1000}
-              <span class="sub {g > 0 ? 'neg' : 'pos'}">{g > 0 ? `en moyenne ${money(g)} au-dessus du budget` : `en moyenne ${money(-g)} sous le budget`}</span>
+            {#if g !== undefined && l.verdict === 'over'}
+              <span class="sub neg">{`en moyenne ${money(g)} au-dessus du budget`}</span>
+            {:else if g !== undefined && l.verdict === 'under'}
+              <span class="sub pos">{`en moyenne ${money(-g)} sous le budget`}</span>
             {/if}
           </div>
-          <div class="num" style="font-size:17px">{money(r.last)}</div>
+          {#if l.verdict !== 'none-classified'}<div class="num" style="font-size:17px">{money(r.last)}</div>{/if}
         </button>
-        {#if openKey === keyOf(r)}
+        {#if openKey === keyOf(l)}
           <div class="tbl" style="margin-top:8px">
             <table>
               <thead><tr><th>Période</th><th class="n">Dépensé</th><th class="n">dont ponctuel</th><th class="n">Opérations</th></tr></thead>
@@ -189,10 +193,10 @@
               </tbody>
             </table>
           </div>
-          {#if r.suggestion !== undefined && r.tirelireId}
+          {#if l.suggestion !== undefined && r.tirelireId}
             <div class="actions" style="margin:8px 0 0">
-              <span class="small">Cible suggérée (moyenne + 5 %, arrondie) : <strong class="num">{money(r.suggestion)}</strong></span>
-              {#if r.suggestion !== r.target}<button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>{/if}
+              <span class="small">Cible suggérée (moyenne + 5 %, arrondie) : <strong class="num">{money(l.suggestion)}</strong></span>
+              {#if l.suggestion !== r.target}<button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>{/if}
             </div>
           {/if}
         {/if}

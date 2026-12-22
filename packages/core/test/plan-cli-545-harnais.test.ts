@@ -264,7 +264,7 @@ describe('[niveau 1] #545 · 1 à 5. Lire ce que l’écran Plan montre pour dé
   it('sur un fichier fabriqué : un compte sans ordre offre « Enregistrer » et « Modifier avant d’enregistrer » ; l’ordre nouveau s’ancre sur la période en cours', async () => {
     const { d, fichier } = await dossier();
     const store = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
-    store.upsert('tirelires', { id: 'tir-essai', name: 'Projet inventé', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-01' });
+    store.upsert('tirelires', { id: 'tir-essai', name: 'Projet inventé', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-01' });
     store.upsert('needs', { id: 'bes-essai', tirelireId: 'tir-essai', kind: 'recurring', amount: 12345, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-08-01' }, priority: 20 });
     writeFileSync(fichier, store.export());
     store.close();
@@ -338,8 +338,8 @@ async function ecrireDans(fichier: string, faire: (store: LedgerStore, ledger: L
 async function fabrique() {
   const f = await dossier();
   await ecrireDans(f.fichier, (store) => {
-    store.upsert('tirelires', { id: 'tir-essai', name: 'Projet inventé', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-01' });
-    store.upsert('tirelires', { id: 'tir-autre', name: 'Autre inventée', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-08-01' });
+    store.upsert('tirelires', { id: 'tir-essai', name: 'Projet inventé', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-01' });
+    store.upsert('tirelires', { id: 'tir-autre', name: 'Autre inventée', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-01' });
     store.upsert('needs', { id: 'bes-essai', tirelireId: 'tir-essai', kind: 'recurring', amount: 12345, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-08-01' }, priority: 20 });
     store.upsert('needs', { id: 'bes-autre', tirelireId: 'tir-autre', kind: 'recurring', amount: 4000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-08-01' }, priority: 30 });
   });

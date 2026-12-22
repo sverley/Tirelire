@@ -16,16 +16,6 @@ export const REVIEW_HORIZONS = [3, 6, 12] as const;
 export type ReviewHorizon = (typeof REVIEW_HORIZONS)[number];
 export const DEFAULT_REVIEW_HORIZON: ReviewHorizon = 6;
 
-/** La moyenne que l'écran retient pour un nombre de périodes : celle sur 3, 6 ou 12 périodes. */
-export function reviewAverage(r: CategoryReview, horizon: number): Cents {
-  return horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12;
-}
-
-/** L'écart de la moyenne retenue à la cible ; aucun sans cible. Positif : au-dessus du budget. */
-export function reviewGap(r: CategoryReview, horizon: number): Cents | undefined {
-  return r.target === undefined ? undefined : reviewAverage(r, horizon) - r.target;
-}
-
 /** Une ligne de « Ce qui a été dépensé » se montre : une dépense toujours, un revenu avec les revenus. */
 export function reviewRowShown(r: CategoryReview, withIncome: boolean): boolean {
   return withIncome || r.nature === 'expense';

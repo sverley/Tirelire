@@ -303,6 +303,13 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/c
 - **Harnais** · `apps/relay/server.test.mjs`, `apps/hebergement/relais.test.mjs` — relais Node et
   PHP : dépôt, puis retrait filtré par appareil.
   Témoin rouge : « témoin rouge · un relais qui rend à chaque appareil ce qu’il a lui-même déposé »
+- **Harnais** · `packages/core/test/identite-parts-557-harnais.test.ts` — deux instances qui
+  importent le même relevé, dont l'enchaînement ventile des opérations (le rapprochement d'un flux, la
+  reprise d'une saisie, un automatisme), ou qui appliquent le même automatisme à la même opération,
+  convergent par fichier et en direct, sans conflit, chaque ventilation acceptée par la vérification
+  du cœur et sans part en double ; rien ne se réécrit après, et une part retirée puis établie de
+  nouveau reprend son identité (#557).
+  Témoin rouge : « témoin rouge · des parts établies sous un identifiant que chaque instance tire au hasard »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes

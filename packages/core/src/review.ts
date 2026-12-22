@@ -184,6 +184,89 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
   return out.sort((a, b) => b.totalSpent - a.totalSpent);
 }
 
+/** Ce qui reste à classer sur les périodes lues : le nombre d'opérations et la somme de leurs parts. */
+export interface ToClassify {
+  count: number;
+  /** Somme des parts, en positif. */
+  total: Cents;
+}
+
+/**
+ * Les dépenses à classer (D22, #534) : les opérations de débit dont une part, à sa date dans une
+ * période lue, n'est portée ni par une catégorie ni par une tirelire — hors virement interne et hors
+ * lissage décidé (D88), comme `reviewCategories`. Les périodes lues sont celles des moyennes : terminées
+ * à `asOf` et complètes (D25).
+ */
+export function unclassifiedSpending(ledger: Ledger, periods: Period[], asOf?: ISODate): ToClassify {
+  const idx = indexLedger(ledger);
+  const firstKnown = historyStart(ledger);
+  const read = periods.filter((p) => firstKnown !== undefined && p.start >= firstKnown && (asOf === undefined || p.end < asOf));
+  let count = 0;
+  let total = 0;
+  for (const op of idx.operationsById.values()) {
+    if (op.transferAccountId || idx.smoothingOperations.has(op.id)) continue;
+    let counted = false;
+    for (const line of idx.linesByOperation.get(op.id) ?? []) {
+      if (line.categoryId || line.tirelireId || line.amount >= 0) continue;
+      if (!read.some((p) => line.date >= p.start && line.date <= p.end)) continue;
+      total += -line.amount;
+      counted = true;
+    }
+    if (counted) count++;
+  }
+  return { count, total };
+}
+
+/** La moyenne que le Bilan retient pour un nombre de périodes (#530) : celle sur 3, 6 ou 12 périodes. */
+export function reviewAverage(r: CategoryReview, horizon: number): Cents {
+  return horizon <= 3 ? r.avg3 : horizon <= 6 ? r.avg6 : r.avg12;
+}
+
+/** L'écart de la moyenne retenue à la cible ; aucun sans cible. Positif : au-dessus du budget. */
+export function reviewGap(r: CategoryReview, horizon: number): Cents | undefined {
+  return r.target === undefined ? undefined : reviewAverage(r, horizon) - r.target;
+}
+
+/** Ce qu'une ligne de « Ce qui a été dépensé » peut conclure de la comparaison au budget. */
+export type BudgetVerdict = 'over' | 'under' | 'none-classified' | undefined;
+
+export interface BudgetLine {
+  review: CategoryReview;
+  /** Moyenne du nombre de périodes choisi. */
+  average: Cents;
+  /** Écart de la moyenne à la cible (positif : au-dessus), pour une ligne qui a une cible et des dépenses classées. */
+  gap?: Cents;
+  /** « over » : au moins 10 € au-dessus ; « under » : au moins 10 € dessous, et rien à classer ; « none-classified » : cible sans aucune dépense classée. */
+  verdict: BudgetVerdict;
+  /** Cible suggérée, seulement quand rien ne reste à classer. */
+  suggestion?: Cents;
+}
+
+export interface BudgetComparison {
+  lines: BudgetLine[];
+  /** Ce qui reste à classer, quand au moins une ligne a une cible ; sinon absent. */
+  toClassify?: ToClassify;
+}
+
+/**
+ * La comparaison au budget, ce que chaque ligne peut en conclure (D89, #534) : tant qu'une dépense
+ * reste à classer sur les périodes lues, aucune ligne ne conclut « sous le budget » ni ne suggère
+ * de cible ; « au-dessus » reste vrai, puisque ce qui reste à classer ne peut qu'ajouter à la dépense.
+ */
+export function readBudgetComparison(ledger: Ledger, periods: Period[], horizon: number, asOf?: ISODate): BudgetComparison {
+  const classer = unclassifiedSpending(ledger, periods, asOf);
+  const lines = reviewCategories(ledger, periods, asOf).map((r): BudgetLine => {
+    const average = reviewAverage(r, horizon);
+    if (r.target === undefined) return { review: r, average, verdict: undefined, ...(classer.count === 0 && r.suggestion !== undefined ? { suggestion: r.suggestion } : {}) };
+    if (r.periods.every((p) => p.count === 0)) return { review: r, average, verdict: 'none-classified' };
+    const gap = reviewGap(r, horizon)!;
+    const verdict: BudgetVerdict = gap >= 1000 ? 'over' : gap <= -1000 && classer.count === 0 ? 'under' : undefined;
+    return { review: r, average, gap, verdict, ...(classer.count === 0 && r.suggestion !== undefined ? { suggestion: r.suggestion } : {}) };
+  });
+  const aCible = lines.some((l) => l.review.target !== undefined);
+  return { lines, ...(classer.count > 0 && aCible ? { toClassify: classer } : {}) };
+}
+
 export interface ProvisionReview {
   needId: Id;
   tirelireId: Id;

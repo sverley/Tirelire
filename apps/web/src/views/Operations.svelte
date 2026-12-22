@@ -45,6 +45,7 @@
     PROCESS_ALERT_CODES,
     acceptInternalTransfer,
     designateTransfer,
+    confirmTransferAccount,
     type TransferPairProposalAlert,
     type Patch,
     type PlannedFlow,
@@ -162,6 +163,8 @@
   const proposals = $derived(
     alertes.reduce((m, a) => (a.code === 'matchProposal' ? m.set(a.operationId, [...(m.get(a.operationId) ?? []), a]) : m), new Map<string, MatchProposal[]>()),
   );
+  /** Les comptes du foyer que le libellé de chaque opération désigne, le plus probable d'abord (#533, point 8). */
+  const comptesProposes = $derived(new Map(alertes.flatMap((a) => (a.code === 'transferAccountProposal' ? [[a.operationId, a.options] as const] : []))));
   const ordresProposes = $derived(new Map(alertes.filter((a) => a.code === 'transferToOrder').map((a) => [a.operationId, a.accountId])));
   /** Les opérations dont la ligne porte le geste « Reprendre une occurrence » (#445, point 5) ; dans un projet sans flux, aucune (U5). */
   const avecGeste = $derived(operationsOfferedAFlow(app.ledger));
@@ -537,6 +540,12 @@
     app.applyPatch(designateTransfer(app.ledger, op.id, accountId));
   }
 
+  /** « Virement depuis … » : l'utilisateur lève le doute, l'opération est désignée et se verrouille (#533, point 5 ; D22). Elle reste à l'écran. */
+  function confirmerCompte(op: Operation, accountId: string) {
+    garderALEcran(op.id);
+    app.applyPatch(confirmTransferAccount(app.ledger, op.id, accountId));
+  }
+
   /** « Apparier » : les deux côtés se lient et se verrouillent (#488, point 3 ; D22). Ils restent à l'écran. */
   function apparier(p: TransferPairProposalAlert) {
     garderALEcran(p.debitId);
@@ -878,6 +887,9 @@
         {#if ordresProposes.has(op.id)}
           <span class="sub proposition-ordre" style="color:var(--accent)">Proposition : en faire votre ordre permanent vers « {accountName(ordresProposes.get(op.id))} »</span>
         {/if}
+        {#each comptesProposes.get(op.id) ?? [] as c (c.accountId)}
+          <span class="sub proposition-compte" style="color:var(--accent)">Virement {c.direction} {c.accountName} ? ({c.reasons.join(', ')})</span>
+        {/each}
         {#each pairesProposees.get(op.id) ?? [] as { autre } (autre.id)}
           <span class="sub proposition-virement" style="color:var(--accent)">Virement avec {accountName(autre.accountId)} du {shortDate(autre.date)} ?</span>
         {/each}
@@ -888,6 +900,10 @@
         {/if}
       </button>
       <div class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</div>
+      {#each comptesProposes.get(op.id) ?? [] as c (c.accountId)}
+        <!-- Un compte du foyer que le libellé désigne (#533, point 8) : un bouton par compte, le plus probable d'abord. -->
+        <button class="btn small confirmer-compte" type="button" onclick={() => confirmerCompte(op, c.accountId)}>Virement {c.direction} {c.accountName}</button>
+      {/each}
       {#each pairesProposees.get(op.id) ?? [] as { p, autre } (autre.id)}
         <!-- Une paire de virement interne à confirmer (#488, point 3) : un bouton par candidat, à part du bouton de la ligne. -->
         <button class="btn small apparier" type="button" aria-label="Apparier avec « {autre.label} » du {shortDate(autre.date)} sur {accountName(autre.accountId)}" onclick={() => apparier(p)}>Apparier</button>

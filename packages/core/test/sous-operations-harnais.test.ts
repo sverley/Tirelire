@@ -238,7 +238,7 @@ describe('#297 · 3. tout ce qui lit la ventilation la lit à tous les niveaux, 
     const choisir = <T>(xs: T[]): T => xs[Math.floor(hasard() * xs.length)]!;
     const compte = (id: string, kind: Account['kind']): Account => ({ id, name: id, kind, openingBalance: euros(1000), openingDate: '2026-01-01' });
     // Sans besoin ni libération en fin de période : seules les opérations font bouger composantes et non affecté.
-    const pot = (id: string, compteId: string): Tirelire => ({ id, name: id, placement: [{ accountId: compteId, share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+    const pot = (id: string, compteId: string): Tirelire => ({ id, name: id, placement: [{ accountId: compteId, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
     const ledger = emptyLedger();
     ledger.accounts.push(compte('cc', 'principal'), compte('livret', 'epargne'));
     ledger.tirelires.push(pot('t1', 'cc'), pot('t2', 'livret'), pot('t3', 'cc'));
@@ -308,12 +308,13 @@ describe('#297 · 3. tout ce qui lit la ventilation la lit à tous les niveaux, 
     for (const a of idx.accountsById.values()) {
       expect(componentsOnAccount(a, idx, asOf) + unallocated(a, ledger, idx, asOf), a.id).toBe(accountBalance(a, ledger, asOf));
       // Le même non affecté, lu autrement : le solde d'ouverture, plus la part sans tirelire de chaque
-      // opération du compte, plus, pour un virement qui y arrive, ce qu'il y déplace des tirelires (le
-      // relevé de ce compte n'a pas sa propre ligne : son solde bancaire ne bouge pas).
+      // opération du compte, moins celle de chaque virement qui y arrive sans y avoir sa propre ligne :
+      // son solde bancaire bouge de l'opposé du montant (D88 ; #533, point 6), et ses tirelires de
+      // l'opposé de leur part.
       let attendu = a.openingBalance;
       for (const op of ledger.operations) {
         if (op.accountId === a.id) attendu += unallocatedAmount(op, idx);
-        if (op.transferAccountId === a.id) attendu += op.amount - unallocatedAmount(op, idx);
+        if (op.transferAccountId === a.id) attendu -= unallocatedAmount(op, idx);
       }
       expect(unallocated(a, ledger, idx, asOf), a.id).toBe(attendu);
     }

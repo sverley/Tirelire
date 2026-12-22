@@ -633,6 +633,34 @@ describe('[niveau 1] #546 · 3, 4 et 5. Où dort chaque tirelire, par la command
     apres.store.close();
   });
 
+  it('le « Déjà de côté » d’une tirelire que le budget crée suit le compte de la réponse, comme dans l’assistant (#483, point 5) ; celui d’une tirelire enregistrée reste sur ses comptes', async () => {
+    const { dossier, fichier, budget, ledger } = await preparerPlacements();
+    const json = JSON.parse(readFileSync(budget, 'utf8'));
+    const modele = json.budget.tirelires.find((t: { opening_balances: unknown[] }) => t.opening_balances.length === 1)!;
+    const surLeCompte = modele.opening_balances[0].accountId as string;
+    const neuve = { ...modele, id: uuidv7(), name: 'Tirelire neuve 546', placement: [{ accountId: surLeCompte, share: { kind: 'variable' } }] };
+    json.budget.tirelires.push(neuve);
+    writeFileSync(budget, JSON.stringify(json));
+    const lu = brouillonDUnBudget(ledger, json.budget);
+    if (!lu.ok) throw new Error(lu.message);
+    const montre = montrerLeBrouillon(ledger, lu.brouillon);
+    const demandees = placementsDemandes(montre, DATE);
+    const t = demandees.find((x) => x.id === neuve.id)!;
+    const enregistree = demandees.find((x) => x.id === modele.id)!;
+    const compte = comptesOuDort(montre, t, DATE).find((a) => a.id !== surLeCompte)!;
+    expect(compte).toBeDefined();
+    const args = ['appliquer-budget', fichier, '--budget', budget, '--placements', `${t.id}=${compte.id},${enregistree.id}=${compte.id}`, '--date', DATE];
+    const p = await jouer(args, dossier);
+    expect(p.code, p.erreur).toBe(0);
+    const e = await jouer([...args, '--valider', p.json().proposal], dossier);
+    expect(e.code, e.erreur).toBe(0);
+    const apres = await charger(fichier);
+    const vivantes = alive(apres.ledger.tirelires);
+    expect(vivantes.find((x) => x.id === t.id)!.openingBalances).toEqual([{ accountId: compte.id, amount: t.openingBalances[0]!.amount }]);
+    expect(vivantes.find((x) => x.id === enregistree.id)!.openingBalances).toEqual(alive(ledger.tirelires).find((x) => x.id === enregistree.id)!.openingBalances);
+    apres.store.close();
+  });
+
   it('une tirelire dont le résumé ne demande pas où elle dort, ou un compte qu’il n’offre pas, est refusé en le disant, code 1, rien n’étant écrit', async () => {
     const { dossier, fichier, budget, ledger } = await preparerPlacements();
     const avant = readFileSync(fichier);

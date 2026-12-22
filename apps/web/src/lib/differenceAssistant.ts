@@ -9,6 +9,7 @@
  */
 import { TABLES, differenceDeLAssistant, ordresTouches, type CleTableBudget, type ConflitBudget, type DifferenceBudget, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
 import { money } from './format';
+import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 
 /** Le nom de chaque partie, tel que l'assistant l'emploie. */
 export const NOMS_DES_PARTIES: Record<CleTableBudget, string> = {
@@ -26,6 +27,7 @@ const CHAMPS: Record<string, string> = {
   bank: 'banque',
   accountNumber: 'numéro de compte',
   openingBalance: 'solde de départ',
+  openingBalances: 'solde de départ',
   openingDate: 'date du solde de départ',
   tracksSettlement: 'suivi du solde',
   settlementThreshold: 'seuil du solde',
@@ -65,6 +67,8 @@ const MONTANTS = new Set(['amount', 'openingBalance', 'monthlyAmount', 'settleme
 function valeurLisible(prop: string, v: unknown, nommer: (prop: string, id: string) => string | undefined): string {
   if (v === undefined || v === null || v === '') return 'vide';
   if (MONTANTS.has(prop) && typeof v === 'number') return money(v);
+  // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant avec le nom de son compte.
+  if (prop === 'openingBalances' && Array.isArray(v)) return soldeInitialLisible(commeSoldeInitial(v) ?? [], (id) => nommer('accountId', id));
   if (typeof v === 'boolean') return v ? 'oui' : 'non';
   if (typeof v === 'string' && prop.endsWith('Id')) return nommer(prop, v) ?? v;
   if (typeof v === 'object') return 'réglé';

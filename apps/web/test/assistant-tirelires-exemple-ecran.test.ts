@@ -18,7 +18,7 @@
  * (8). 2 pour les autres : D43, D46, D51, D40, D38 et D60 sont des décisions.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { alive, euros, MAIN_ACCOUNT_ID, standingOrderTarget } from '@tirelire/core';
+import { alive, euros, MAIN_ACCOUNT_ID, openingTotal, standingOrderTarget } from '@tirelire/core';
 import { allerA, arriverAuxComptes, cliquer, ecran, etape, ouvrirLApplication, presser, projet, saisir, t, tous } from './ecran';
 
 /** Le texte de l'écran, les noms des champs compris (la carte de l'assistant et de Tirelires, #369, les écrit dans des champs). */
@@ -231,7 +231,7 @@ describe('#417 · #336 — corrigé sur place, sans navigateur', () => {
     expect(await cliquer('Valider mon budget')).toBe(true);
     const p = projet();
     const vac = alive(p.tirelires).find((e) => e.name === 'Vacances')!;
-    expect(vac.openingBalance).toBe(euros(500));
+    expect(openingTotal(vac)).toBe(euros(500));
     expect(placementDuProjet('Santé')).toEqual(['Livret A']);
     expect(ordresDuProjet()).toEqual([{ nom: 'Virement Livret A', vers: 'Livret A', montant: euros(620) }]);
 

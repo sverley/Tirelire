@@ -7,7 +7,7 @@ import type { ISODate, Ledger, PlannedFlow } from './model.js';
 import { alive } from './model.js';
 import { monthlyEquivalent } from './plan.js';
 import { labelMatcher, readLabelPattern } from './matching.js';
-import { detectSeries, SERIES_GAPS, seriesFitsBetween, type DetectedSeries, type SeriesGap } from './flux-depuis-operations.js';
+import { detectSeries, SERIES_GAPS, seriesFitsBetween, stoppedSeriesEnd, type DetectedSeries, type SeriesGap } from './flux-depuis-operations.js';
 
 /** Un rythme de série, par son écart : une semaine, un mois, trois mois, un an (D47). */
 export type SeriesRhythm = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
@@ -20,8 +20,17 @@ function rhythmOf(g: SeriesGap): SeriesRhythm {
 
 /** Ce que le bloc « Séries repérées » lit (#458). */
 export interface SeriesReading {
-  /** Les séries proposées, de la plus lourde à la plus légère (point 6), sans celles que le budget porte (point 7). */
+  /**
+   * Les séries proposées en cours, de la plus lourde à la plus légère (point 6), sans celles que le budget
+   * porte (point 7) ni les séries arrêtées (#532).
+   */
   series: DetectedSeries[];
+  /**
+   * Les séries arrêtées (#532, point 1), dans le même ordre, sans celles que le budget porte : leur flux
+   * porte sa date de fin (`activeTo`, D50), la plus tardive de la date de leur dernière opération et de
+   * celle de l'occurrence qu'elle réalise (point 3). Rien ne l'enregistre : elle se recalcule.
+   */
+  stopped: DetectedSeries[];
   /** La première et la dernière opération importée vivante ; absentes sans opération importée. */
   first?: ISODate;
   last?: ISODate;
@@ -74,24 +83,34 @@ function compareSeries(a: DetectedSeries, b: DetectedSeries): number {
  * #458 : les séries que le Bilan propose, lues à `today` (le plan d'un ordre, D52). Toute
  * l'histoire importée est lue, quelle que soit la date de lecture (#456, point 7). La profondeur va de
  * la première à la dernière opération importée vivante, saisies exclues : elle est trop courte pour un
- * rythme quand aucune série de ce rythme n'y tiendrait (point 3). Rien ne s'écrit (I10).
+ * rythme quand aucune série de ce rythme n'y tiendrait (point 3). Les séries arrêtées se rangent à part
+ * (#532), mesurées chacune à la dernière opération importée de son compte, non à `today`. Rien ne
+ * s'écrit (I10).
  */
 export function readDetectedSeries(ledger: Ledger, today: ISODate): SeriesReading {
   const importees = alive(ledger.operations).filter((o) => o.origin === 'imported');
-  if (!importees.length) return { series: [], tooShortFor: [] };
+  if (!importees.length) return { series: [], stopped: [], tooShortFor: [] };
   let first = importees[0]!.date;
   let last = first;
+  // #532, point 1 : une série se mesure à la dernière opération importée vivante de son compte.
+  const dernieres = new Map<string, ISODate>();
   for (const o of importees) {
     if (o.date < first) first = o.date;
     if (o.date > last) last = o.date;
+    const d = dernieres.get(o.accountId);
+    if (!d || o.date > d) dernieres.set(o.accountId, o.date);
   }
   const tooShortFor = SERIES_GAPS.filter((g) => !seriesFitsBetween(g, first, last)).map(rhythmOf);
   const matchers = alive(ledger.plannedFlows).flatMap((f) => {
     const motif = readLabelPattern(f.labelPattern);
     return motif ? [{ f, reconnait: labelMatcher(motif) }] : [];
   });
-  const series = detectSeries(ledger, today)
-    .filter((s) => !carriedByBudget(s, matchers))
-    .sort(compareSeries);
-  return { series, first, last, tooShortFor };
+  const series: DetectedSeries[] = [];
+  const stopped: DetectedSeries[] = [];
+  for (const s of detectSeries(ledger, today).filter((x) => !carriedByBudget(x, matchers)).sort(compareSeries)) {
+    const fin = stoppedSeriesEnd(s, dernieres.get(s.operations[0]!.accountId)!);
+    if (fin) stopped.push({ ...s, flow: { ...s.flow, activeTo: fin } });
+    else series.push(s);
+  }
+  return { series, stopped, first, last, tooShortFor };
 }

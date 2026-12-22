@@ -127,6 +127,7 @@ import {
   OPERATION_FILTERS,
   acceptInternalTransfer,
   activeAt,
+  confirmTransferAccount,
   applyAutomations,
   applyBulkAction,
   applyBulkOccurrence,
@@ -237,6 +238,7 @@ import {
   DEFAULT_VISIBILITY,
   IncomeChargesSection,
   MAIN_ACCOUNT_ID,
+  openingTotal,
   NEED_KINDS,
   OTHER_ACCOUNT_KINDS,
   PLANNED_FLOW_KINDS,
@@ -392,6 +394,7 @@ import {
   shortfallsForPeriod,
   suggestedOrder,
   tirelirePlaceeSur,
+  tirelireEnregistree,
   comptesOuDort,
   validerLeBrouillon,
   RaccourciRefuse,
@@ -408,6 +411,8 @@ import {
   readReviewAlerts,
   reviewAverage,
   reviewGap,
+  readBudgetComparison,
+  unclassifiedSpending,
   reviewProvisionsAt,
   reviewRowShown,
   type ReviewHorizon,
@@ -1224,6 +1229,26 @@ async function fichierEssai(dossier: string): Promise<Essai> {
   }
 }
 
+/**
+ * Le fichier d'essai, avec un doute de virement (#533) : l'autre compte porte un numéro mémorisé (D18),
+ * et un crédit importé du compte le cite dans son libellé ; il se propose comme virement depuis lui.
+ */
+async function fichierEssaiDoute(dossier: string): Promise<{ operation: Id; compte: Id }> {
+  const e = await fichierEssai(dossier);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(e.fichier)) });
+  try {
+    const autre = store.load().accounts.find((a) => a.id === e.autreCompte)!;
+    store.upsert('accounts', { ...autre, accountNumber: 'FR7612345000019876543210' });
+    const label = 'VIR RECU 9876543210 RETOUR';
+    const operation = uuidv7();
+    store.upsert('operations', { id: operation, accountId: e.compte, origin: 'imported', date: '2026-01-18', label, normalizedLabel: normalizeLabel(label), amount: 7000, state: 'untreated' });
+    await writeFile(e.fichier, store.export());
+    return { operation, compte: e.autreCompte };
+  } finally {
+    store.close();
+  }
+}
+
 // ── L'import d'un relevé (#528) ───────────────────────────────────────────────────────────────
 
 /** Les colonnes d'un profil, telles que l'écran les laisse choisir. */
@@ -1650,6 +1675,24 @@ function placementDemande(lu: Lu): TirelirePanel['placement'] | undefined {
   });
 }
 
+/** Le solde initial d'une tirelire, en JSON : `[{"accountId":"…","amount":1000}]`, ou `aucun` (#483). */
+function soldeInitialDemande(lu: Lu): TirelirePanel['openingBalances'] | undefined {
+  const brut = lu.options.get('--solde-initial');
+  if (brut === undefined) return undefined;
+  if (brut === 'aucun') return [];
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
+  }
+  if (!Array.isArray(v)) throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
+  return v.map((p: Record<string, unknown>) => {
+    if (!Number.isInteger(p['amount'])) throw new MalAppelee('--solde-initial : chaque ligne porte « accountId » et « amount », en centimes entiers.');
+    return { accountId: typeof p['accountId'] === 'string' ? p['accountId'] : '', amount: p['amount'] as number };
+  });
+}
+
 /** Un flux rendu tel que l'écran Flux prévus le montre (#544, point 1). */
 function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: Id) {
   const provision = dueDateProvision(ledger, f, today);
@@ -1722,7 +1765,7 @@ async function configurationEssai(dossier: string): Promise<{ date: ISODate; com
     const tirelire = uuidv7();
     const besoin = uuidv7();
     const categorie = uuidv7();
-    store.upsert('tirelires', { id: tirelire, name: 'Tirelire d’essai', placement: [], openingBalance: 0, openingDate: '2026-01-01' });
+    store.upsert('tirelires', { id: tirelire, name: 'Tirelire d’essai', placement: [], openingBalances: [], openingDate: '2026-01-01' });
     store.upsert('needs', { id: besoin, tirelireId: tirelire, kind: 'recurring', amount: 5000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     store.upsert('needs', { id: uuidv7(), tirelireId: tirelire, kind: 'recurring', name: 'Autre besoin d’essai', amount: 1000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     store.upsert('categories', { id: categorie, name: 'Catégorie d’essai', nature: 'expense' });
@@ -1995,7 +2038,7 @@ function poserLesPlacements(projet: Ledger, b: Brouillon, today: ISODate, valeur
     if (!demandee) throw new Arret(1, `Le résumé ne demande pas où dort la tirelire ${tirelireId}. Rien n’a été écrit.`);
     if (compteId && !comptesOuDort(montre, demandee, today).some((a) => a.id === compteId))
       throw new Arret(1, `Le résumé n’offre pas le compte ${compteId} pour la tirelire « ${demandee.name} ». Rien n’a été écrit.`);
-    ecrireDansLeBrouillon(b, 'tirelires', tirelirePlaceeSur(demandee, compteId));
+    ecrireDansLeBrouillon(b, 'tirelires', tirelirePlaceeSur(demandee, compteId, tirelireEnregistree(projet, demandee.id) ? undefined : { principalId: comptePrincipalMontre(montre) }));
   }
 }
 
@@ -2187,16 +2230,23 @@ function periodesBilan(lu: Lu): ReviewHorizon {
   return n;
 }
 
-/** La ligne de « Ce qui a été dépensé » désignée : celle d'une catégorie, ou la ligne « Budget » d'une tirelire. */
+/**
+ * La ligne de « Ce qui a été dépensé » désignée : celle d'une catégorie, ou la ligne « Budget » d'une
+ * tirelire, telle que la comparaison au budget la rend (#534) ; refusée, en le disant, quand l'écran tait
+ * sa suggestion parce que des opérations restent à classer sur ces périodes.
+ */
 function ligneDuBilan(ledger: Ledger, lu: Lu, today: ISODate): CategoryReview {
   const parCategorie = lu.options.has('--categorie');
   if (parCategorie === lu.options.has('--tirelire')) throw new MalAppelee('Désignez la ligne du Bilan : --categorie, ou --tirelire pour sa ligne « Budget ».');
-  const rows = reviewCategories(ledger, lastPeriods(ledger, today, periodesBilan(lu)), today);
-  const r = parCategorie
-    ? (() => { const c = uneCategorie(ledger, lu); return rows.find((x) => x.categoryId === c.id); })()
-    : (() => { const t = uneTirelire(ledger, lu); return rows.find((x) => x.categoryId === undefined && x.tirelireId === t.id); })();
-  if (!r) throw new Arret(1, 'Le Bilan ne montre pas cette ligne sur ces périodes : ni dépense, ni cible. Rien n’a été écrit.');
-  return r;
+  const horizon = periodesBilan(lu);
+  const comparaison = readBudgetComparison(ledger, lastPeriods(ledger, today, horizon), horizon, today);
+  const l = parCategorie
+    ? (() => { const c = uneCategorie(ledger, lu); return comparaison.lines.find((x) => x.review.categoryId === c.id); })()
+    : (() => { const t = uneTirelire(ledger, lu); return comparaison.lines.find((x) => x.review.categoryId === undefined && x.review.tirelireId === t.id); })();
+  if (!l) throw new Arret(1, 'Le Bilan ne montre pas cette ligne sur ces périodes : ni dépense, ni cible. Rien n’a été écrit.');
+  if (l.suggestion === undefined && l.review.suggestion !== undefined && comparaison.toClassify)
+    throw new Arret(1, `Il reste ${comparaison.toClassify.count} opération${comparaison.toClassify.count > 1 ? 's' : ''} à classer sur ces périodes : le Bilan ne propose pas de cible tant qu’elles ne le sont pas. Rien n’a été écrit.`);
+  return l.review;
 }
 
 /**
@@ -2678,6 +2728,21 @@ export const COMMANDES: readonly Commande[] = [
       if (!alive(ledger.accounts).some((a) => a.id === accountId)) throw new Arret(1, `Aucun compte vivant n’a l’identifiant ${accountId}. Rien n’a été écrit.`);
       const p = designateTransfer(ledger, op.id, accountId);
       ecrire(store, p, 'Une opération ne vire pas vers son propre compte.');
+      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
+    }),
+  },
+  {
+    nom: 'confirmer-virement',
+    rend: 'le geste « Virement depuis … » ou « Virement vers … » (#533) : l’utilisateur lève le doute d’une opération proposée comme virement avec un compte du foyer ; elle est désignée virement avec ce compte, se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.',
+    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--compte <id>', dit: 'un compte que la proposition offre' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, confirmTransferAccount, writeEcriture],
+    ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operation', d.operation, '--compte', d.compte]; } },
+    lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const accountId = requis(lu, '--compte', 'un compte que la proposition offre');
+      const p = confirmTransferAccount(ledger, op.id, accountId);
+      ecrire(store, p, 'Ce compte n’est pas proposé pour cette opération.');
       return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
     }),
   },
@@ -3253,10 +3318,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires',
     rend:
-      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalance », « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts », les comptes qu’offre le menu de son placement, les ouverts plus ceux qu’il désigne déjà (D56).',
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, dueDatePaidBy, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
+    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { tirelires } = sectionsLues(ledger, today);
@@ -3269,12 +3334,17 @@ export const COMMANDES: readonly Commande[] = [
         balance: tirelireBalance(t, idx, today),
         placement: t.placement,
         position: tirelireRealPosition(t, idx, today),
-        openingBalance: t.openingBalance,
+        openingBalances: t.openingBalances,
+        openingTotal: openingTotal(t),
         openingDate: t.openingDate,
         rollover: t.rollover ?? { mode: 'unlimited' },
         needs: filtre.needsShown(t).map((n) => besoinRendu(ledger, n, today)),
         // Les comptes qu'offre le menu de son placement : les ouverts, plus ceux qu'il désigne déjà (D56).
-        menus: { placementAccounts: openAccounts(alive(ledger.accounts), today, ...t.placement.map((p) => p.accountId)).map((a) => ({ accountId: a.id })) },
+        menus: {
+          placementAccounts: openAccounts(alive(ledger.accounts), today, ...t.placement.map((p) => p.accountId)).map((a) => ({ accountId: a.id })),
+          // Ceux qu'offre le menu de son solde initial, au panneau : les ouverts, plus ceux qu'il désigne déjà (D56, #483).
+          openingAccounts: openAccounts(alive(ledger.accounts), today, ...t.openingBalances.map((p) => p.accountId)).map((a) => ({ accountId: a.id })),
+        },
       });
       const genres: TirelireGenre[] = ['everyday', 'periodic', 'savings'];
       return {
@@ -3630,7 +3700,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'corriger-tirelire',
-    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif) et son report (garder ce qui n’a pas été dépensé).',
+    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, TirelireSection, writeEcriture],
@@ -3781,13 +3851,13 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-tirelire',
     rend:
-      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56).',
+      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
       { forme: '--tirelire <id|nom>', dit: 'la tirelire' },
       { forme: '--placement <json>|aucun', dit: 'le placement voulu : un tableau JSON, chaque ligne avec « accountId » et « kind » (fixed et « amount » en centimes, percent et « pct », ou variable : le reste)' },
-      { forme: '--solde-initial <centimes>', dit: 'le solde initial' },
+      { forme: '--solde-initial <json>|aucun', dit: 'le solde initial, par compte (D19, #483) : un tableau JSON, chaque ligne avec « accountId » et « amount » en centimes' },
       { forme: '--solde-le AAAA-MM-JJ', dit: 'sa date' },
       { forme: '--report none|unlimited|capped', dit: 'le report de ce qui n’a pas été dépensé' },
       { forme: '--report-mois <n>', dit: 'pour un report plafonné, en mois' },
@@ -3798,10 +3868,11 @@ export const COMMANDES: readonly Commande[] = [
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--report', 'none'] },
     lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois'], ({ cible, lu, today }) => {
       const t = uneTirelire(cible.ledger, lu);
-      const form = tirelirePanelFields(t);
+      const form = tirelirePanelFields(t, alive(cible.ledger.accounts).find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID);
       const placement = placementDemande(lu);
       if (placement) form.placement = placement;
-      if (lu.options.has('--solde-initial')) form.openingBalance = montantLu(lu, '--solde-initial');
+      const solde = soldeInitialDemande(lu);
+      if (solde) form.openingBalances = solde;
       const le = dateLue(lu, '--solde-le');
       if (le) form.openingDate = le;
       const report = parmi(lu, '--report', ['none', 'unlimited', 'capped'] as const);
@@ -4425,6 +4496,7 @@ export const COMMANDES: readonly Commande[] = [
       // « Où dort chaque tirelire ? » : la réponse posée dans le brouillon comme le résumé de l'assistant la pose.
       comptesOuDort,
       tirelirePlaceeSur,
+      tirelireEnregistree,
       ecrireDansLeBrouillon,
     ],
     ecrit: {
@@ -4459,10 +4531,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'bilan',
     rend:
-      'ce que l’écran Bilan montre, pour un nombre de périodes qu’il offre, avec ou sans les revenus. « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart à la cible, « suggestion », la cible suggérée ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre, pour un nombre de périodes qu’il offre, avec ou sans les revenus. « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart à la cible (null sans cible, ou sans aucune dépense classée), « verdict », ce que la ligne conclut de la comparaison au budget (over : au-dessus ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée, que l’écran tait tant que des opérations restent à classer ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, PERIODES_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, lastPeriods, reviewCategories, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel],
+    fait: [...OUVERTURE, lastPeriods, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel],
     lancer: lecture(
       ['--periodes'],
       ({ ledger }, lu, today) => {
@@ -4471,14 +4543,16 @@ export const COMMANDES: readonly Commande[] = [
         const periods = lastPeriods(ledger, today, horizon);
         const budget = readBudgetAhead(ledger, today, horizon);
         const alertes = readReviewAlerts(ledger, today, horizon, !!budget);
+        const comparaison = readBudgetComparison(ledger, periods, horizon, today);
         return {
           horizon,
           withIncome,
           budget: budget ? { ...budget, uncovered: alertes.uncovered, dueDateShortfalls: alertes.dueDateShortfalls } : null,
           periods,
-          rows: reviewCategories(ledger, periods, today)
-            .filter((r) => reviewRowShown(r, withIncome))
-            .map((r) => ({ ...r, average: reviewAverage(r, horizon), gap: reviewGap(r, horizon) ?? null })),
+          rows: comparaison.lines
+            .filter((l) => reviewRowShown(l.review, withIncome))
+            .map(({ review: { suggestion: _suggestion, ...r }, average, gap, verdict, suggestion }) => ({ ...r, average, gap: gap ?? null, verdict: verdict ?? null, ...(suggestion !== undefined ? { suggestion } : {}) })),
+          toClassify: comparaison.toClassify ?? null,
           replenishments: reviewReplenishments(ledger, periods),
           provisions: reviewProvisionsAt(ledger, today),
           automations: automationsByRank(ledger).map((a) => ({ automationId: a.id, label: automationLabel(a), selection: a.selection, action: a.action, rank: a.rank, ...(a.validFrom ? { validFrom: a.validFrom } : {}), ...(a.validTo ? { validTo: a.validTo } : {}) })),
@@ -4505,7 +4579,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'adopter-suggestion',
     rend:
-      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
+      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion — l’écran la tait aussi tant que des opérations restent à classer sur ces périodes —, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4515,7 +4589,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, lastPeriods, reviewCategories, adoptSuggestion, reviseNeed],
+    fait: [verifierFichier, LedgerStore, lastPeriods, readBudgetComparison, reviewCategories, unclassifiedSpending, adoptSuggestion, reviseNeed],
     ecrit: { essai: async (dossier) => ['--date', (await bilanEssai(dossier)).date, '--categorie', 'cat-alim'] },
     lancer: geste(['--categorie', '--tirelire', '--periodes'], ({ store, ledger, lu, today, nouvelId }) => {
       const r = ligneDuBilan(ledger, lu, today);
@@ -4612,7 +4686,7 @@ export const INTERNES: readonly Interne[] = [
     fonctions: [
       coeur.actionAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
-      coeur.lineEffects, coeur.needCruise, coeur.needRoundingIn, coeur.needSnapshots, coeur.openingAccount,
+      coeur.lineEffects, coeur.needCruise, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementShares,
       coeur.smoothingIn, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
