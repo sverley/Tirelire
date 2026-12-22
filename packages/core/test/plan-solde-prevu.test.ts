@@ -195,7 +195,8 @@ describe('[niveau 2] point 2 — ce qui compte, et ce qui ne compte plus', () =>
   it('avec suivi, une occurrence dont la fenêtre est passée sans reprise ne compte plus : le bloc « Attendus, non reçus » la dit', () => {
     const l = petitBudget();
     l.plannedFlows.push(flux({ id: 'f-loyer', name: 'Loyer', kind: 'fixedCharge', amount: -euros(700), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-02' } }));
-    l.operations.push(opération({ id: 'cb', origin: 'imported', date: '2026-09-03', amount: -euros(20), state: 'untreated' }));
+    // #600 : le relevé va au-delà de la fenêtre (close le 5).
+    l.operations.push(opération({ id: 'cb', origin: 'imported', date: '2026-09-06', amount: -euros(20), state: 'untreated' }));
     const c = compte(planDe(l, '2026-10-01'), CC);
     expect(c.tracked).toBe(true);
     expect(c.movements.filter((m) => m.flowId === 'f-loyer').map((m) => m.date)).toEqual(['2026-10-02']);
@@ -480,7 +481,7 @@ describe('[niveau 2] point 11 — « attendue, non reçue » : le bloc « Attend
   function suivi(): Ledger {
     const l = petitBudget();
     l.plannedFlows.push(flux({ id: 'f-loyer', name: 'Loyer', kind: 'fixedCharge', amount: -euros(700), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-02' } }));
-    l.operations.push(opération({ id: 'cb', origin: 'imported', date: '2026-09-03', amount: -euros(20), state: 'untreated' }));
+    l.operations.push(opération({ id: 'cb', origin: 'imported', date: '2026-09-06', amount: -euros(20), state: 'untreated' }));
     return l;
   }
   /** Les dates où le solde prévu d'octobre compte le loyer, lu à `lecture`. */
