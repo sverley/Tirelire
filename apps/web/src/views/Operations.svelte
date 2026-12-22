@@ -19,44 +19,47 @@
     resumeOccurrence,
     type BulkOccurrenceOutcome,
     type OfferedOccurrence,
-    findCategoryByName,
     resumeEntry,
     resumptionOf,
     undoResumption,
     budgetPeriodContaining,
     type SubOperation,
     type Category,
-    applyAutomations,
     applyBulkAction,
     editDivision,
     countedLines,
     liveSubOperations,
     subOperationAmount,
-    selects,
     type AutomationSelection,
     inferSelection,
-    previewAutomations,
     suggestPattern,
-    topRank,
     unlock,
-    variableRest,
     type SubOperationDraft,
     type MatchProposal,
     type Operation,
     type OperationState,
-    type Automation,
     flowFromOperations,
     flowForTargets,
     readAlerts,
     operationsToProcess,
     PROCESS_ALERT_CODES,
-    operationListOrder,
     acceptInternalTransfer,
     designateTransfer,
-    unpairTransfer,
     type TransferPairProposalAlert,
     type Patch,
     type PlannedFlow,
+    searchSelection,
+    listedOperations,
+    divisionLevel,
+    draftAmounts,
+    categoryTirelire,
+    saveDivision,
+    resetOperation,
+    bulkPreview as apercuGroupe,
+    automationFromSearch,
+    olderTransfersToSameAccount,
+    bulkOccurrenceRefusalMessage,
+    flowTargetsRefusalMessage,
   } from '@tirelire/core';
 
   type Filter = 'untreated' | 'all' | 'reconciled' | 'locked' | 'transfer';
@@ -172,32 +175,13 @@
     if (!restent.has(id)) restent = new Set([...restent, id]);
   }
 
-  /** Les champs de recherche, convertis en sélection pour le cœur. Vide = critère absent. */
-  const selection = $derived.by<AutomationSelection>(() => {
-    const out: AutomationSelection = {};
-    const pattern = sel.labelPattern.trim();
-    // Sans la case « expression régulière », on cherche le texte littéral : les caractères
-    // spéciaux sont échappés pour que « CAFÉ (2) » ne soit pas lu comme un motif.
-    if (pattern) out.labelPattern = sel.regex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (sel.accountId) out.accountId = sel.accountId;
-    const min = inputToCents(sel.amountMin);
-    const max = inputToCents(sel.amountMax);
-    if (min !== undefined) out.amountMin = min;
-    if (max !== undefined) out.amountMax = max;
-    if (sel.dateFrom) out.dateFrom = sel.dateFrom;
-    if (sel.dateTo) out.dateTo = sel.dateTo;
-    return out;
-  });
-
-  /** Ce que la recherche retourne : les critères d'un automatisme, plus ceux de consultation. */
-  const matching = $derived(
-    alive(app.ledger.operations)
-      .filter((o) => selects(selection, o))
-      // « Non traitées » : la liste à traiter du cœur, où une opération qui se propose comme ordre, ou comme côté d'un virement interne, est quel que soit son état (#435, point 2 ; #488, point 3).
-      .filter((o) => restent.has(o.id) || (filter === 'all' ? true : filter === 'transfer' ? !!o.transferAccountId : filter === 'untreated' ? aTraiter.has(o.id) : o.state === filter))
-      .filter((o) => !periodOnly || (o.date >= period.start && o.date <= period.end))
-      .sort(operationListOrder),
+  /** Les champs de recherche, convertis en sélection par le cœur (#527) ; l'écran n'en lit que les montants saisis en texte. */
+  const selection = $derived<AutomationSelection>(
+    searchSelection({ ...sel, amountMin: inputToCents(sel.amountMin), amountMax: inputToCents(sel.amountMax) }),
   );
+
+  /** Ce que la recherche retourne, sous le filtre et la période : la liste du cœur (#527), où restent les opérations sur lesquelles on vient d'agir (#435). */
+  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, keep: restent }));
   /**
    * La liste se coupait à 300 lignes sans le dire : après l'import de plusieurs années, on voyait
    * les 300 plus récentes et rien n'indiquait que le reste existait. On affiche par tranches, on
@@ -277,27 +261,19 @@
     return (allocByOp.get(op.id) ?? []).filter((a) => (a.parentId ?? undefined) === parentId);
   }
 
-  /** Les niveaux qui mènent au niveau ouvert, du premier sous l'opération jusqu'à lui. */
+  /** Les niveaux qui mènent au niveau ouvert, du premier sous l'opération jusqu'à lui (au cœur). */
   function levelChain(op: Operation): SubOperation[] {
-    const subs = allocByOp.get(op.id) ?? [];
-    const chain: SubOperation[] = [];
-    for (let s = subs.find((x) => x.id === level); s; s = subs.find((x) => x.id === s!.parentId)) chain.unshift(s);
-    return chain;
+    return divisionLevel(app.ledger, op.id, level)?.chain ?? [];
   }
 
-  /** Montant du niveau ouvert : celui de l'opération, ou de la sous-opération qu'on divise. */
+  /** Montant du niveau ouvert : celui de l'opération, ou de la sous-opération qu'on divise (au cœur, #527). */
   function levelAmount(op: Operation): number {
-    return level === undefined ? op.amount : (subOperationAmount(op, allocByOp.get(op.id) ?? [], level) ?? 0);
+    return divisionLevel(app.ledger, op.id, level)?.amount ?? 0;
   }
 
-  /** Ce qui vaut pour le niveau ouvert, pris du niveau qui le contient, de proche en proche. */
+  /** Ce qui vaut pour le niveau ouvert, pris du niveau qui le contient, de proche en proche (au cœur). */
   function inherited(op: Operation): { categoryId?: string; tirelireId?: string } {
-    const out: { categoryId?: string; tirelireId?: string } = {};
-    for (const s of levelChain(op)) {
-      if (s.categoryId) out.categoryId = s.categoryId;
-      if (s.tirelireId) out.tirelireId = s.tirelireId;
-    }
-    return out;
+    return divisionLevel(app.ledger, op.id, level)?.inherited ?? {};
   }
 
   /** Décrit un niveau : son montant et ce qui vaut pour lui. */
@@ -369,60 +345,43 @@
     }));
   }
 
+  /** Ce que valent les parts saisies sur le niveau ouvert : chacune, la part variable (D27), le non affecté (au cœur, #527). */
+  function montants(op: Operation) {
+    return draftAmounts(levelAmount(op), drafts());
+  }
+
   /** Ce que prendrait la part variable en l'état de la saisie (D27). */
   function rest(op: Operation): number {
-    return variableRest(levelAmount(op), drafts());
+    return montants(op).variableRest;
   }
 
   /** Ce que les lignes laissent du montant, de signe contraire à celui de l'opération quand elles le dépassent. */
-  const nonAffecte = (op: Operation) => levelAmount(op) - lines.reduce((s, l) => s + lineAmount(op, l), 0);
+  const nonAffecte = (op: Operation) => montants(op).unallocated;
 
   function lineAmount(op: Operation, l: LineForm): number {
-    if (l.kind === 'fixed') return inputToCents(l.value) ?? 0;
-    if (l.kind === 'percent') return Math.round((levelAmount(op) * (Number(l.value.replace(',', '.')) || 0)) / 100);
-    return rest(op);
+    return montants(op).amounts[lines.indexOf(l)] ?? 0;
   }
 
+  /** La tirelire que la catégorie choisie propose, remplie d'avance si la part n'en a pas (D32). */
   function onCategory(i: number) {
-    const c = categories.find((x) => x.id === lines[i]!.categoryId);
-    if (c?.tirelireId && !lines[i]!.tirelireId) lines[i]!.tirelireId = c.tirelireId;
+    const t = categoryTirelire(app.ledger, lines[i]!.categoryId);
+    if (t && !lines[i]!.tirelireId) lines[i]!.tirelireId = t;
   }
 
+  /** « Enregistrer » : le cœur compose la division, la catégorie nouvelle et l'automatisme, et verrouille l'opération (#527, D22). */
   function save(op: Operation) {
     error = '';
-    let createdCategory: Category | undefined;
-    if (newCategory.trim()) {
-      const nature = op.amount < 0 ? 'expense' : 'income';
-      createdCategory = findCategoryByName(categories, newCategory, nature);
-      if (!createdCategory) {
-        createdCategory = { id: app.newId(), name: newCategory.trim(), nature };
-        app.store.upsert('categories', createdCategory);
-      }
-    }
-    const drafted = drafts().map((d) => (createdCategory && !d.categoryId ? { ...d, categoryId: createdCategory!.id } : d));
-    try {
-      // Le cœur valide les parts et verrouille l'opération : c'est la modification qui change l'état.
-      app.applyPatch(editDivision(app.ledger, op.id, drafted, { oneOff }, level));
-    } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+    const r = saveDivision(app.ledger, op.id, drafts(), {
+      oneOff,
+      ...(level !== undefined ? { level } : {}),
+      newCategory,
+      ...(makeRule ? { automationPattern: rulePattern } : {}),
+    });
+    if (!r.ok) {
+      error = r.message;
       return;
     }
-    // Un automatisme ne pose qu'une division, celle de l'opération (D23) : il naît du premier niveau.
-    if (level === undefined && makeRule && rulePattern.trim()) {
-      const first = drafted[0];
-      const rule: Automation = {
-        id: app.newId(),
-        selection: { labelPattern: rulePattern.trim() },
-        action: {
-          state: 'reconcile',
-          ...(first?.categoryId ? { categoryId: first.categoryId } : {}),
-          ...(first?.tirelireId ? { tirelireId: first.tirelireId } : {}),
-        },
-        rank: topRank(app.ledger),
-      };
-      app.store.upsert('automations', rule);
-    }
-    app.reload();
+    app.applyEcriture(r.ecriture);
     if (level === undefined) editingId = undefined;
     else openLevel(op, level);
   }
@@ -480,40 +439,21 @@
   const bulkFlowChoisi = $derived(bulkFlux.flows.some((f) => f.id === bulkFlow) ? bulkFlow : '');
   const bulkReprises = $derived<BulkOccurrenceOutcome[]>(bulkOpen && bulkFlowChoisi ? bulkOccurrencePlan(app.ledger, targets, bulkFlowChoisi) : []);
   // Aucune cible concernée, ou un projet sans flux : le panneau ne parle pas de la reprise (U1, U5).
-  const bulkRefus = $derived(
-    bulkFlux.refusal === 'mixed'
-      ? 'aucun flux n’est offert, les opérations visées ne partagent pas un même compte et un même sens.'
-      : bulkFlux.refusal === 'noFree'
-        ? 'aucun flux de ce compte et de ce sens n’a d’occurrence libre.'
-        : '',
-  );
+  const bulkRefus = $derived(bulkOccurrenceRefusalMessage(bulkFlux.refusal));
   /*
    * « En faire un flux prévu » depuis la sélection (#457, point 3) : les cibles concernées, et le flux
    * qu'elles donnent ensemble, ou pourquoi aucun. Sans ligne cochée ni critère de recherche, rien n'est
    * désigné : le panneau n'en parle pas.
    */
   const fluxDesCibles = $derived(bulkOpen && (selected.size > 0 || selectionActive) ? flowForTargets(app.ledger, targets, app.asOf, 'apercu') : { concerned: [] as string[] });
-  const fluxRefus = $derived(
-    fluxDesCibles.refusal === 'accountOrSign'
-      ? 'les opérations concernées ne sont pas toutes du même compte et du même sens.'
-      : fluxDesCibles.refusal === 'transfers'
-        ? 'les opérations concernées mêlent des virements vers des comptes d’accueil et d’autres opérations, ou des virements vers plusieurs comptes.'
-        : fluxDesCibles.refusal === 'pattern'
-          ? 'aucun motif de libellé ne reconnaît toutes les opérations concernées.'
-          : '',
-  );
+  const fluxRefus = $derived(flowTargetsRefusalMessage(fluxDesCibles.refusal));
   const operationsParId = $derived(new Map(app.ledger.operations.map((o) => [o.id, o])));
   const operationParId = (id: string) => operationsParId.get(id)!;
 
   /** Aperçu obligatoire (D26) : ce que l'action changerait, avant de l'appliquer. */
-  const bulkPreview = $derived.by(() => {
-    if (!bulkOpen || bulkFlowChoisi) return [];
-    const patch = applyBulkAction(app.ledger, targets, bulkActionValue());
-    return patch.operations.map((next) => {
-      const before = app.ledger.operations.find((o) => o.id === next.id)!;
-      return { label: before.label, from: stateLabel(before.state), to: stateLabel(next.state) };
-    });
-  });
+  const bulkPreview = $derived(
+    !bulkOpen || bulkFlowChoisi ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({ label: p.label, from: stateLabel(p.before), to: stateLabel(p.after) })),
+  );
 
   function applyBulk() {
     if (bulkFlowChoisi) {
@@ -557,22 +497,14 @@
    */
   function saveAutomation() {
     if (bulkFlowChoisi) return;
-    if (!selectionActive) {
-      error = 'Renseignez au moins un critère de recherche avant d’enregistrer.';
+    const r = automationFromSearch(app.ledger, selection, bulkActionValue(), automationName);
+    if (!r.ok) {
+      error = r.message;
       return;
     }
-    const automation: Automation = {
-      id: app.newId(),
-      selection,
-      action: bulkActionValue(),
-      rank: topRank(app.ledger),
-      ...(automationName.trim() ? { name: automationName.trim() } : {}),
-    };
-    const touched = previewAutomations(app.ledger, automation).filter((d) => d.changed).length;
-    app.upsert('automations', automation);
     // Un automatisme s'applique dès qu'il existe : il n'attend pas le prochain import.
-    app.applyPatch(applyAutomations(app.ledger));
-    saved = `Automatisme enregistré · ${touched} opération(s) reprises.`;
+    app.applyEcriture(r.ecriture);
+    saved = `Automatisme enregistré · ${r.touched} opération(s) reprises.`;
     automationName = '';
     bulkOpen = false;
   }
@@ -656,15 +588,7 @@
    * défait l'appariement des deux côtés : l'autre côté ne la désigne plus (#488, point 5).
    */
   function unlink(op: Operation) {
-    for (const o of unpairTransfer(app.ledger, op.id).operations) if (o.id !== op.id) app.upsert('operations', o);
-    const next: Operation = { ...op, state: 'untreated' };
-    delete next.plannedFlowId;
-    delete next.plannedDate;
-    delete next.resumedOperationId;
-    delete next.transferAccountId;
-    delete next.transferOperationId;
-    for (const a of allocByOp.get(op.id) ?? []) app.store.remove('subOperations', a.id);
-    app.upsert('operations', next);
+    app.applyEcriture(resetOperation(app.ledger, op.id));
     editingId = undefined;
   }
 
@@ -684,8 +608,7 @@
 
   /** Les virements importés plus anciens vers le même compte qui se proposent aussi (#434, point 7). */
   function plusAnciens(op: Operation): Operation[] {
-    const vers = ordresProposes.get(op.id);
-    return alive(app.ledger.operations).filter((o) => o.id !== op.id && ordresProposes.get(o.id) === vers && o.date < op.date);
+    return olderTransfersToSameAccount(app.ledger, op.id, alertes);
   }
 
   /** Le titre du panneau, figé à l'ouverture (point 4). */
