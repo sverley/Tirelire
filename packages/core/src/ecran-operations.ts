@@ -29,11 +29,13 @@ import {
   type Id,
   type ISODate,
   type Ledger,
+  type Need,
   type Operation,
   type OperationState,
   type PeriodUnit,
   type PlannedFlow,
   type SubOperation,
+  type Tirelire,
 } from './model.js';
 import { budgetPeriodContaining } from './periods.js';
 import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
@@ -45,6 +47,8 @@ import { checkOrderCorrection, withOrderAllocation, type OrderPartInput, type Pa
 
 /** Ce qu'un geste écrit : un patch, et les lignes d'autres tables qu'il crée ou retire. */
 export interface Ecriture extends Patch {
+  tirelires?: Tirelire[];
+  needs?: Need[];
   categories?: Category[];
   plannedFlows?: PlannedFlow[];
   automations?: Automation[];
@@ -60,6 +64,8 @@ export function emptyEcriture(): Ecriture {
 /** Pose une écriture sur le magasin, dans l'ordre où l'écran l'écrivait ; rend vrai si elle écrit quelque chose. */
 export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
   let n = 0;
+  for (const t of e.tirelires ?? []) (store.upsert('tirelires', t), n++);
+  for (const b of e.needs ?? []) (store.upsert('needs', b), n++);
   for (const c of e.categories ?? []) (store.upsert('categories', c), n++);
   for (const f of e.plannedFlows ?? []) (store.upsert('plannedFlows', f), n++);
   for (const o of e.operations) (store.upsert('operations', o), n++);
@@ -78,6 +84,8 @@ function suite(a: Ecriture, b: Ecriture): Ecriture {
     operations: par(a.operations, b.operations),
     subOperations: par(a.subOperations, b.subOperations).filter((s) => !retireesB.has(s.id)),
     removedSubOperations: [...new Set([...(a.removedSubOperations ?? []), ...(b.removedSubOperations ?? [])])],
+    ...(a.tirelires || b.tirelires ? { tirelires: par(a.tirelires, b.tirelires) } : {}),
+    ...(a.needs || b.needs ? { needs: par(a.needs, b.needs) } : {}),
     ...(a.categories || b.categories ? { categories: par(a.categories, b.categories) } : {}),
     ...(a.plannedFlows || b.plannedFlows ? { plannedFlows: par(a.plannedFlows, b.plannedFlows) } : {}),
     ...(a.automations || b.automations ? { automations: par(a.automations, b.automations) } : {}),

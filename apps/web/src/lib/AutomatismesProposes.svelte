@@ -5,7 +5,7 @@
   création d'un automatisme (D36, D39) ; « Écarter » vaut le temps de la session.
 -->
 <script lang="ts">
-  import { keepAutomationProposal, type AutomationProposal, type Ledger, type ProposalContradiction, type ProposalOperation } from '@tirelire/core';
+  import { keepAutomationProposal, type AutomationProposal, type Ledger, type ProposalContradiction, type AutomationProposalOperation } from '@tirelire/core';
   import { app } from './state.svelte';
   import { automatismesEcartes, automatismesProposes } from './automatismesProposes.svelte';
   import { money, shortDate } from './format';
@@ -44,7 +44,7 @@
     ].join(' · ');
   }
   /** Ce que porte une opération qui contredit : ses catégories. */
-  const porte = (o: ProposalOperation | ProposalContradiction) => ('categoryIds' in o ? ` · ${o.categoryIds.map(categorie).join(', ') || 'plusieurs parts, sans catégorie'}` : '');
+  const porte = (o: AutomationProposalOperation | ProposalContradiction) => ('categoryIds' in o ? ` · ${o.categoryIds.map(categorie).join(', ') || 'plusieurs parts, sans catégorie'}` : '');
 
   function basculer(cle: string) {
     const { [cle]: vu, ...reste } = depliees;

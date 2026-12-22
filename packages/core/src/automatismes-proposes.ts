@@ -15,7 +15,7 @@ import { liveSubOperations } from './suboperations.js';
 const FOUNDERS_MIN = 3;
 
 /** Une opération que la proposition nomme. */
-export interface ProposalOperation {
+export interface AutomationProposalOperation {
   operationId: Id;
   date: ISODate;
   label: string;
@@ -23,7 +23,7 @@ export interface ProposalOperation {
 }
 
 /** Une opération verrouillée du groupe classée autrement ; ses catégories, dans l'ordre de sa ventilation. */
-export interface ProposalContradiction extends ProposalOperation {
+export interface ProposalContradiction extends AutomationProposalOperation {
   categoryIds: Id[];
 }
 
@@ -38,15 +38,15 @@ export interface AutomationProposal {
   selection: AutomationSelection;
   action: AutomationAction & { categoryId: Id };
   /** Les opérations qui la fondent, dans l'ordre des dates. */
-  founders: ProposalOperation[];
+  founders: AutomationProposalOperation[];
   contradictions: ProposalContradiction[];
   /** Les opérations que l'automatisme, au dernier rang, ferait passer de « sans catégorie » à la sienne. */
-  wouldClassify: ProposalOperation[];
+  wouldClassify: AutomationProposalOperation[];
   /** La catégorie de la banque, quand toutes celles de `wouldClassify` qui en portent une portent la même : un indice, qui ne vaut pas classement. */
   bankCategory?: string;
 }
 
-const named = (o: Operation): ProposalOperation => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount });
+const named = (o: Operation): AutomationProposalOperation => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount });
 
 /** Un flux, une autre opération ou l'appariement d'un virement interne a établi ce que l'opération porte (D24, D33). */
 const established = (o: Operation) => resumesSomething(o) || !!o.transferAccountId;
