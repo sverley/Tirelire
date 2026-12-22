@@ -54,7 +54,9 @@
 #    quel verdict, ou pourquoi il ne l'est pas. Les ensembles joués verts s'ajoutent à l'attestation
 #    locale (`attestation.mjs bilan`) ; un ensemble rouge, ou dont un test s'est sauté faute d'outil,
 #    n'y entre pas, mais ses fichiers joués verts y entrent un à un (`--bilan` du lanceur), comme
-#    ceux de tout lancement des tests hors CI. Une livraison verte l'envoie sur `<branche>--attestation` (`attestation.mjs
+#    ceux de tout lancement des tests hors CI. Un ensemble joué sans des fichiers joués à part — harnais du
+#    besoin, tests navigateur de l'issue — y entre sans eux (`<ensemble>.sauf`) : seul le vert de leur
+#    propre lancement les couvre (#648). Une livraison verte l'envoie sur `<branche>--attestation` (`attestation.mjs
 #    envoyer`), même quand rien ne s'est rejoué. La CI la lit pour ne jouer que le manque (D83). Une
 #    branche `…--attestation` n'est jamais jugée.
 # Limite : une résolution de fusion qui ajoute du code (commit de fusion) ne compte pas comme code
@@ -203,7 +205,7 @@ if [ -z "$sous" ] && [ -z "$surmain" ] && [ -n "$branche" ]; then
   # shellcheck disable=SC2086 # sans dépôt distant, l'argument manque
   dit "$(node "$crochets/attestation.mjs" verts "$branche" "$travail/verts" $depot 2>&1)"
 fi
-node "$crochets/attestation.mjs" plan "$arbre" 2 "$travail/verts" "$journaux/harnais.txt" "${hbase:--}" "$demande_nav" "$travail/plan" "$niveau" || exit 1
+node "$crochets/attestation.mjs" plan "$arbre" 2 "$travail/verts" "$journaux/harnais.txt" "${hbase:--}" "$demande_nav" "$travail/plan" "$niveau" "$journaux/issue.txt" || exit 1
 # Ce qui couvre chaque lancement, fichier par fichier (#302) : le lanceur y saute ce qui est vert sur
 # son empreinte, et dit, pour chaque ensemble, combien il en joue et en saute, et pourquoi ; le détail est conservé (#352).
 node "$crochets/attestation.mjs" couverture "$arbre" "$travail/verts" "$journaux/harnais.txt" "${hbase:--}" "$travail/couverture" || exit 1
@@ -285,10 +287,13 @@ DOSSIERS='garde:packages/gardes coeur:packages/core relais:apps/relay hebergemen
 dossier_de() { for p in $DOSSIERS; do [ "${p%%:*}" = "$1" ] && echo "${p#*:}"; done; }
 harnais_nav() { grep -q '^apps/web/test/navigateur/' "$journaux/harnais.txt"; }
 
-# Non-régression d'un ensemble, au seuil 2, sans ses fichiers du harnais du besoin.
+# Non-régression d'un ensemble, au seuil 2, sans ses fichiers joués à part — ceux du harnais du besoin et,
+# dans le navigateur, ceux de l'issue —, notés pour que le bilan ne les dise pas verts avec lui (#648).
 non_regression() { # ensemble dossier
   id=$1 dossier=$2
   [ -f "$juge/$dossier/package.json" ] || { echo "$dossier n'a pas de paquet dans cet arbre" >"$journaux/$id.retenu"; return 0; }
+  grep -E "^$dossier/" "$journaux/harnais.txt" >"$journaux/$id.sauf"
+  [ "$id" = navigateur ] && cat "$journaux/issue.txt" >>"$journaux/$id.sauf"
   if vitest_de "$dossier"; then
     # shellcheck disable=SC2046
     set -- 2 $(couvert "$id") --passWithNoTests $(rapports_vitest "$id")

@@ -23,6 +23,7 @@
  * demande.
  */
 import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire } from './model.js';
+import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { alive, openingTotal } from './model.js';
 import { accountBalance, accountBalanceStart, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
@@ -155,35 +156,12 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
         op.transferOperationId = entree.id;
         operations.push(entree);
       }
-      parts.forEach((l, i) =>
-        subOperations.push({
-          id: `${op.id}:part-${i}`,
-          operationId: op.id,
-          share: l.share,
-          ...(l.categoryId ? { categoryId: l.categoryId } : {}),
-          ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}),
-        }),
-      );
+      subOperations.push(...plannedSubOperations(op, parts));
     }
   }
 
   // Un retour proposé se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
   return { ledger: { ...ledger, operations: markAsRead([...operationsAsRead(ledger), ...operations]), subOperations: [...ledger.subOperations, ...subOperations] } };
-}
-
-function plannedOperation(flow: PlannedFlow, date: ISODate): Operation {
-  return {
-    id: plannedOperationId(flow.id, date),
-    accountId: flow.accountId,
-    origin: 'manual',
-    date,
-    label: flow.name,
-    normalizedLabel: '',
-    amount: flow.amount,
-    state: 'reconciled',
-    plannedFlowId: flow.id,
-    plannedDate: date,
-  };
 }
 
 /**
