@@ -766,7 +766,9 @@ Tirelires, Flux prévus, Catégories, Saisie —, les aides d'un formulaire vien
 l'exemple du même genre, et un champ que l'exemple ne renseigne pas n'a pas d'aide qui en invente une.
 Un texte qui nomme le champ ou son formulaire sans proposer de valeur (« Nom du compte », « Banque »,
 « FR76 … ») reste permis. Un test échoue si une aide qui propose une valeur n'est pas celle que
-l'exemple désigne.
+l'exemple désigne. Les dates de validité d'une ligne de l'exemple ne sont jamais des valeurs de
+départ : un formulaire d'ajout les laisse vides, et elles n'arrivent qu'avec la ligne elle-même, par
+son raccourci ou en recopiant ses aides (#655).
 
 **Rouvrir l'assistant ne doit rien casser.** Les propositions ne s'offrent que sur un projet vierge —
 aucune tirelire, aucun besoin, aucun flux, aucun compte en plus du principal. Les opérations ne
