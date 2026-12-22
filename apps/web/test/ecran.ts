@@ -221,9 +221,12 @@ export async function allerA(onglet: string): Promise<void> {
   await presser(b);
 }
 
-/** Un écran ordinaire, atteint par le menu Plus. */
+/**
+ * Un écran ordinaire, atteint par le menu Plus ; la Saisie et les automatismes, par l'onglet
+ * Opérations (#472, D96).
+ */
 export async function ecran(nom: string): Promise<boolean> {
-  await allerA('Plus');
+  await allerA(/^(Saisie|Automatismes)/.test(nom) ? 'Opérations' : 'Plus');
   return cliquer(nom);
 }
 
