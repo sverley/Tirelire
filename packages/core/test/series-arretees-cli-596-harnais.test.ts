@@ -1,5 +1,9 @@
 /**
- * Tests du codeur de #596 : les séries arrêtées par la ligne de commande (données inventées, D84).
+ * Harnais d'audit de #596 : les séries arrêtées se lisent et se gardent par la ligne de commande, comme au Bilan.
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés ; données inventées (D84). Niveau 1 :
+ * la lecture, le geste et les lignes écrites (points 1, 2, 3 et 6 ; I12, principe 13). Niveau 2 : la
+ * règle avec les corrections et hors d'une série arrêtée (points 4 et 5). Le point 7 se relit.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,6 +26,7 @@ import {
   withIdSource,
   type Ledger,
   type Operation,
+  type PlannedFlow,
 } from '../src/index.js';
 import { executer, generateurIds } from '../bin/commandes.js';
 
@@ -84,9 +89,11 @@ const ALPHA = serie('a', 'PRLV SEPA ABONNEMENT ALPHA', 18);
 const RETARD = serie('r', 'PRLV SEPA SALLE BETA', 12, '2021-12-08');
 const AVANCE = serie('v', 'PRLV SEPA CLUB GAMMA', 12, '2021-12-02');
 const UNE = await fichier(ALPHA);
+/** Une mensuelle qui court encore : de janvier 2021 à novembre 2026. */
+const COURS = serie('c', 'PRLV SEPA ASSURANCE DELTA', 71);
 
 describe('#596', () => {
-  it('[niveau 4] 1. series-reperees rend les séries arrêtées à part, avec leur date de fin ; sans série arrêtée, liste vide', async () => {
+  it('[niveau 1] 1. series-reperees rend les séries arrêtées à part, avec leur date de fin ; sans série arrêtée, liste vide', async () => {
     const doc = (await (await jouer(UNE, ['series-reperees'])).lancer([])).json();
     expect(doc['series']).toEqual([]);
     expect(doc['stopped']).toHaveLength(1);
@@ -94,9 +101,20 @@ describe('#596', () => {
     expect(doc['stopped'][0].key).toBeTruthy();
     const vide = (await (await jouer(await fichier([]), ['series-reperees'])).lancer([])).json();
     expect(vide['stopped']).toEqual([]);
+    // Plusieurs séries : celles que le cœur rend au Bilan, dans son ordre, les séries en cours à part.
+    const octets = await fichier([...ALPHA, ...RETARD, ...COURS]);
+    const lue = (await (await jouer(octets, ['series-reperees'])).lancer([])).json();
+    const coeur = readDetectedSeries(await ledgerDe(octets), DATE);
+    expect([coeur.series.length, coeur.stopped.length]).toEqual([1, 2]);
+    for (const k of ['series', 'stopped'] as const) {
+      expect(lue[k]).toMatchObject(coeur[k].map((x) => ({ flow: { name: x.flow.name }, operationIds: x.operations.map((o) => o.id) })));
+    }
+    expect(lue['stopped'].map((x: { flow: PlannedFlow }) => x.flow.activeTo)).toEqual(coeur.stopped.map((x) => x.flow.activeTo));
+    expect(lue['series'][0].flow.activeTo).toBeUndefined();
+    expect(lue['history']).toMatchObject({ first: coeur.first, last: coeur.last, tooShortFor: coeur.tooShortFor });
   });
 
-  it('[niveau 4] 2 et 3. garder une série arrêtée clôt le flux à F et le dit ; « La série continue » le laisse ouvert', async () => {
+  it('[niveau 1] 2 et 3. garder une série arrêtée clôt le flux à F et le dit ; « La série continue » le laisse ouvert', async () => {
     for (const [ops, fin] of [[ALPHA, '2022-06-05'], [RETARD, '2021-12-08'], [AVANCE, '2021-12-05']] as const) {
       const octets = await fichier(ops);
       const doc = (await proposer(octets, '--operations', ids([...ops].reverse()))).json();
@@ -109,7 +127,7 @@ describe('#596', () => {
     }
   });
 
-  it('[niveau 4] 4. F s’applique avec les corrections ; aucune occurrence après F, et une demandée qui n’en est pas est refusée', async () => {
+  it('[niveau 2] 4. F s’applique avec les corrections ; aucune occurrence après F, et une demandée qui n’en est pas est refusée', async () => {
     // Plus tard, hors de la série par son montant ; la tolérance corrigée le reconnaîtrait, la date de fin non.
     const octets = await fichier([...ALPHA, op('tard', '2022-09-05', 'PRLV SEPA ABONNEMENT ALPHA', -euros(60))]);
     const corrections = ['--operations', ids(ALPHA), '--nom', 'Alpha', '--tolerance', '200'];
@@ -123,7 +141,7 @@ describe('#596', () => {
     expect(r.erreur).toContain('pas une occurrence passée');
   });
 
-  it('[niveau 4] 5. toute autre sélection : pas de date de fin ni de fin présumée, et « La série continue » refusé', async () => {
+  it('[niveau 2] 5. toute autre sélection : pas de date de fin ni de fin présumée, et « La série continue » refusé', async () => {
     const porte = (await proposer(UNE, '--operations', ids(ALPHA), '--serie-continue')).json()['flow'];
     const s = await LedgerStore.create({ sqlJs: SQL, bytes: UNE, verifier: true });
     s.upsert('plannedFlows', { ...porte, id: 'deja-porte' });
@@ -134,6 +152,7 @@ describe('#596', () => {
       [UNE, `${ids(ALPHA)},der`],
       [UNE, ALPHA[0]!.id],
       [portee, ids(ALPHA)],
+      [await fichier(COURS), ids(COURS)],
     ] as const) {
       const r = await proposer(o, '--operations', choix);
       if (r.code === 0) {
@@ -143,13 +162,13 @@ describe('#596', () => {
       const refus = await proposer(o, '--operations', choix, '--serie-continue');
       expect(refus.code, choix).toBe(1);
     }
-    for (const [o, choix] of [[UNE, ids(ALPHA.slice(0, -1))], [portee, ids(ALPHA)]] as const) {
+    for (const [o, choix] of [[UNE, ids(ALPHA.slice(0, -1))], [portee, ids(ALPHA)], [await fichier(COURS), ids(COURS)]] as const) {
       expect((await proposer(o, '--operations', choix)).code).toBe(0);
       expect((await proposer(o, '--operations', choix, '--serie-continue')).erreur).toContain('La série continue');
     }
   });
 
-  it('[niveau 4] 6. la commande validée écrit les mêmes lignes que le panneau du Bilan, avec et sans « La série continue »', async () => {
+  it('[niveau 1] 6. la commande validée écrit les mêmes lignes que le panneau du Bilan, avec et sans « La série continue »', async () => {
     for (const continuer of [false, true]) {
       const c = await jouer(UNE, ['faire-flux', '--operations', ids(ALPHA), ...(continuer ? ['--serie-continue'] : [])]);
       const p = await c.lancer([]);
@@ -173,6 +192,11 @@ describe('#596', () => {
       const attendu = await lignes(s.export());
       s.close();
       expect(await lignes(new Uint8Array(readFileSync(c.chemin)))).toEqual(attendu);
+      // Ce que porte le fichier écrit : le flux clos à F, ou ouvert, et les 18 reprises.
+      const ecrit = await ledgerDe(new Uint8Array(readFileSync(c.chemin)));
+      const flux = alive(ecrit.plannedFlows);
+      expect(flux.map((f) => f.activeTo)).toEqual([continuer ? undefined : '2022-06-05']);
+      expect(ecrit.operations.filter((o) => o.plannedFlowId === flux[0]!.id)).toHaveLength(18);
     }
   });
 });
