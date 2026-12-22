@@ -138,6 +138,7 @@ import {
   applyBulkOccurrence,
   applyMatch,
   automationFromSearch,
+  automationProposals,
   bulkOccurrencePlan,
   bulkOccurrenceRefusalMessage,
   bulkOfferedFlows,
@@ -442,6 +443,7 @@ import {
   hasImportedOperations,
   readDetectedSeries,
   seriesKey,
+  keepAutomationProposal,
   readTirelireProposals,
   keepTirelireProposal,
   type TirelireProposal,
@@ -2293,6 +2295,22 @@ async function bilanEssai(dossier: string): Promise<{ date: ISODate; automatisme
     return automatisme.id;
   });
   return { date, automatisme: r! };
+}
+
+/** Pour le test de la table : l'exemple, avec trois achats inventés (D84) classés à la main en Alimentation ; rend ce qui désigne l'automatisme qu'ils proposent. */
+async function propositionEssai(dossier: string): Promise<string> {
+  const { r } = await exempleEssai(dossier, (store, ledger) => {
+    const compte = alive(ledger.accounts).find((a) => !a.tracksSettlement)!;
+    const ids = ['2026-05-10', '2026-06-10', '2026-07-10'].map((date) => {
+      const label = 'CARTE EPICERIE ESSAI';
+      const o: Operation = { id: uuidv7(), accountId: compte.id, origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount: -2500, state: 'untreated' };
+      store.upsert('operations', o);
+      return o.id;
+    });
+    writeEcriture(store, applyBulkAction(store.load(), ids, { categoryId: 'cat-alim', state: 'lock' }));
+    return automationProposals(store.load()).find((p) => p.counterpart === 'EPICERIE ESSAI')!.key;
+  });
+  return r!;
 }
 
 /** Pour le test de la table : l'exemple, avec une taxe annuelle en charge fixe, inventée (D84), dont la provision se propose. */
@@ -4808,6 +4826,39 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'automatismes-proposes',
+    rend:
+      'les automatismes que l’écran « Automatismes » propose d’après les opérations classées à la main (#537), dans son ordre, de celui qui classerait le plus d’opérations à celui qui en classerait le moins, dans « proposals » : pour chacun, « key », ce qui l’identifie d’une lecture à l’autre ; « counterpart », la contrepartie lue, à défaut le motif de paiement ; « accountId » ; « sense », le sens (expense, income) ; « categoryId », la catégorie, et « parentCategoryId », sa parente, pour une sous-catégorie ; « selection » et « action », celles de l’automatisme, à passer à la commande automatisme pour le modifier avant de l’enregistrer (avec --regex, et --etat reconcile) ; « founders », les opérations qui le fondent ; « contradictions », celles classées autrement à la main, chacune avec ce qu’elle porte (« categoryIds ») ; « wouldClassify », celles qu’il classerait ; « bankCategory », la catégorie de la banque de celles-ci, si toutes celles qui en portent une portent la même : un indice, qui ne vaut pas classement. L’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, automationProposals],
+    lancer: lecture([], ({ ledger }) => ({
+      proposals: automationProposals(ledger).map(({ key, counterpart, accountId, sense, ...p }) => {
+        const parentCategoryId = ledger.categories.find((c) => c.id === p.action.categoryId)?.parentId;
+        return { key, counterpart, accountId, sense, categoryId: p.action.categoryId, ...(parentCategoryId ? { parentCategoryId } : {}), ...p };
+      }),
+    })),
+  },
+  {
+    nom: 'garder-automatisme',
+    rend:
+      'le geste « Garder » d’un automatisme proposé (#537) : il s’enregistre tel quel, au dernier rang — les automatismes existants l’emportent sur lui —, et s’applique aussitôt, et aux opérations qui viendront. « automation » : l’automatisme ; « classified » : le nombre d’opérations qu’il classe ; « preview » : chaque opération qui change, son état avant et après. Une proposition que des opérations classées à la main contredisent, ou qui ne se propose plus : refusée en le disant.',
+    arguments: [FICHIER_ECRIT, { forme: '--proposition <key>', dit: 'l’automatisme proposé, par la « key » que rend automatismes-proposes' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, keepAutomationProposal, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--proposition', await propositionEssai(dossier)] },
+    lancer: geste(['--proposition'], ({ store, ledger, lu }) => {
+      const r = keepAutomationProposal(ledger, requis(lu, '--proposition', 'l’automatisme proposé'));
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.ecriture, 'L’automatisme ne change rien.');
+      return {
+        automation: r.automation,
+        classified: r.proposal.wouldClassify.length,
+        preview: r.changes.map((d) => ({ operationId: d.operation.id, label: d.operation.label, before: d.before.state, after: d.after.state })),
+      };
+    }),
+  },
+  {
     nom: 'supprimer-automatisme',
     rend:
       'le geste « × » d’un automatisme, à l’écran des automatismes de l’onglet Opérations (D23, #472) : l’automatisme se retire ; les opérations qu’il a déjà reprises restent telles qu’elles sont. « automation » : l’automatisme retiré, avec son nom (« label ») et ce qu’il pose (« action »). Un automatisme inconnu : refusé en le disant.',
@@ -4900,7 +4951,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
       coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
-      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.decodeBytes, coeur.detectDelimiter,
+      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
       coeur.parseCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.nomDeProfil, coeur.emptyEcriture,
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,
       coeur.seriesFitsBetween, coeur.computeForecast, coeur.isPlannedOperation, coeur.plannedOperationId,
