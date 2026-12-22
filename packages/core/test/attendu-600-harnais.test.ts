@@ -1,6 +1,9 @@
 /**
- * #600 — « attendu, non reçu » ne se dit que d'une opération que le relevé importé couvre. Tests du codeur
- * au cœur et par la ligne de commande (points 1 à 5 et 9), sur l'exemple de référence de l'issue.
+ * Harnais d'audit de #600 — « attendu, non reçu » ne se dit que d'une opération que le relevé importé
+ * couvre. Au cœur et par la ligne de commande (points 1 à 5 et 9), sur l'exemple de référence de
+ * l'issue ; à l'écran : `apps/web/test/attendu-600-ecran-harnais.test.ts`. Composé après le codage
+ * (auditeur.md, étape 2) : les tests du codeur, déplacés ici, complétés au point 5 (ordre permanent) et
+ * sur le virement vu des deux comptes. Données inventées (D84).
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +19,9 @@ import {
   missingFlows,
   readAlerts,
   budgetPeriodContaining,
+  computePlan,
+  readSituation,
+  recentOrderOccurrences,
   LedgerStore,
   LEDGER_KEYS,
   type Ledger,
@@ -37,12 +43,22 @@ function exemple(...plus: Operation[]): Ledger {
   return l;
 }
 
+/** L'exemple, le loyer remplacé par un virement permanent de 100,00 € vers un livret, à la même date. */
+function ordrePermanent(...plus: Operation[]): Ledger {
+  const l = exemple(...plus);
+  l.accounts.push({ id: 'acc-livret', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-02-01' });
+  // Le plan ne lit les ordres que d'un budget qui a une tirelire.
+  l.tirelires.push({ id: 'ti', name: 'Voyages', placement: [], openingBalances: [], openingDate: '2026-02-01' });
+  l.plannedFlows = [{ id: 'ordre', name: 'Virement Livret', kind: 'transfer', amount: -euros(100), accountId: CC, counterpartAccountId: 'acc-livret', labelPattern: 'VIR LIVRET', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-03-02' }, dateWindowDays: 3 }];
+  return l;
+}
+
 const periode = (jour: string) => budgetPeriodContaining(jour, 1);
 const compte = (l: Ledger, jour: string, lecture = LECTURE) => computeForecast(l, periode(jour), lecture).accounts[0]!;
 const statut = (l: Ledger, lecture = LECTURE) => flowOccurrences(l, l.plannedFlows[0]!, '2026-03-02', '2026-03-02', lecture)[0]!.status;
 
-describe('#600 [niveau 4] rien n’est « non reçu » avant que le relevé puisse le dire', () => {
-  it('point 1 : lu le 10 mars, le loyer de mars est attendu et compte au solde prévu ; le manque d’avril s’annonce', () => {
+describe('#600 · rien n’est « non reçu » avant que le relevé puisse le dire', () => {
+  it('[niveau 1] point 1 : lu le 10 mars, le loyer de mars est attendu et compte au solde prévu ; le manque d’avril s’annonce', () => {
     const l = exemple();
     expect(statut(l)).toBe('attendue');
     expect(missingFlows(l, '2026-02-01', LECTURE)).toEqual([]);
@@ -52,7 +68,7 @@ describe('#600 [niveau 4] rien n’est « non reçu » avant que le relevé puis
     expect(compte(l, '2026-04-15').shortfall).toEqual({ date: '2026-04-02', amount: -euros(805) });
   });
 
-  it('point 2 : une opération du 6 mars tranche ; du 5, jour où la fenêtre se ferme, elle ne suffit pas', () => {
+  it('[niveau 1] point 2 : une opération du 6 mars tranche ; du 5, jour où la fenêtre se ferme, elle ne suffit pas', () => {
     const l = exemple(op('mars', '2026-03-06', -euros(10)));
     expect(statut(l)).toBe('nonRecue');
     expect(missingFlows(l, '2026-02-01', LECTURE).map((m) => m.expectedDate)).toEqual(['2026-03-02']);
@@ -60,14 +76,14 @@ describe('#600 [niveau 4] rien n’est « non reçu » avant que le relevé puis
     expect(statut(exemple(op('mars', '2026-03-05', -euros(10))))).toBe('attendue');
   });
 
-  it('point 3 : ni un autre compte ni une saisie ne comptent ; la suppression ramène à la précédente', () => {
+  it('[niveau 2] point 3 : ni un autre compte ni une saisie ne comptent ; la suppression ramène à la précédente', () => {
     const l = exemple(op('autre', '2026-03-09', -100, { accountId: 'acc-livret' }), op('saisie', '2026-03-09', -100, { origin: 'manual' }), op('retiree', '2026-03-08', -100, { deletedAt: '2026-03-09T00:00:00.000Z' }));
     l.accounts.push({ id: 'acc-livret', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-02-01' });
     expect(knownUntil(l, CC, LECTURE)).toBe('2026-02-28');
     expect(statut(l)).toBe('attendue');
   });
 
-  it('point 4 : sans import, rien n’est dit manquant au solde prévu ; une opération future ne presse rien', () => {
+  it('[niveau 2] point 4 : sans import, rien n’est dit manquant au solde prévu ; une opération future ne presse rien', () => {
     const u1 = exemple();
     u1.operations = [];
     expect(knownUntil(u1, CC, LECTURE)).toBeUndefined();
@@ -80,7 +96,7 @@ describe('#600 [niveau 4] rien n’est « non reçu » avant que le relevé puis
     expect(statut(futur, '2026-03-06')).toBe('nonRecue');
   });
 
-  it('points 5 et 9 : la date et le nombre du compte, et sur l’occurrence en retard', () => {
+  it('[niveau 2] points 6 et 9 : la date et le nombre du compte, et sur l’occurrence en retard', () => {
     const l = exemple();
     expect(compte(l, '2026-03-15')).toMatchObject({ knownUntil: '2026-02-28', awaited: 1 });
     expect(compte(l, '2026-04-15').awaited).toBe(1);
@@ -88,13 +104,13 @@ describe('#600 [niveau 4] rien n’est « non reçu » avant que le relevé puis
     expect(flowOccurrences(l, l.plannedFlows[0]!, '2026-03-01', '2026-04-30', LECTURE).map((o) => o.knownUntil)).toEqual(['2026-02-28', undefined]);
   });
 
-  it('point 8 : l’historique en retard dit que les opérations prévues restent attendues', () => {
+  it('[niveau 3] point 8 : l’historique en retard dit que les opérations prévues restent attendues', () => {
     const [a] = readAlerts(exemple(), { today: '2026-05-10' }, ['staleHistory']);
     expect(a!.message).toContain('les opérations prévues depuis restent attendues');
     expect(a!.message).not.toContain('rien passé');
   });
 
-  it('point 9 : les lectures situation et plan rendent la date et le nombre', async () => {
+  it('[niveau 1] point 9 (I12) : les lectures situation et plan rendent la date et le nombre, et alertes suit la règle', async () => {
     const dossier = mkdtempSync(join(tmpdir(), 'attendu-600-'));
     try {
       const fichier = join(dossier, 'exemple.sqlite');
@@ -109,10 +125,37 @@ describe('#600 [niveau 4] rien n’est « non reçu » avant que le relevé puis
         await executer([nom, fichier, '--date', LECTURE, ...args], { cwd: dossier, sortie: (x) => (sortie += x + '\n'), erreur: (x) => { throw new Error(x); } });
         return JSON.parse(sortie) as Record<string, any>;
       };
+      expect(JSON.stringify(await lire('alertes'))).not.toContain('missingFlow');
       for (const lecture of [await lire('situation'), await lire('plan', '--periode', '2026-04-15')])
         expect(lecture.forecast.accounts[0]).toMatchObject({ knownUntil: '2026-02-28', awaited: 1 });
     } finally {
       rmSync(dossier, { recursive: true, force: true });
     }
+  });
+
+  it('[niveau 2] point 5 : un ordre permanent — Bilan, Flux prévus, solde prévu et attendus disent la même chose', () => {
+    const lus = (l: Ledger) => {
+      const mars = periode('2026-03-15');
+      const ordre = l.plannedFlows[0]!;
+      return {
+        bilan: readSituation(l, mars, LECTURE).plan.transfers.flatMap((v) => v.occurrences ?? []).map((o) => [o.date, o.status, o.knownUntil]),
+        plan: computePlan(l, LECTURE, LECTURE).transfers.flatMap((v) => v.occurrences ?? []).map((o) => o.status),
+        flux: recentOrderOccurrences(l, ordre, CC, LECTURE).map((o) => o.status),
+        attendus: missingFlows(l, '2026-02-01', LECTURE).map((m) => m.expectedDate),
+        prevu: compte(l, '2026-03-15').movements.filter((m) => m.flowId === ordre.id).length,
+      };
+    };
+    expect(lus(ordrePermanent())).toEqual({ bilan: [['2026-03-02', 'attendue', '2026-02-28']], plan: ['attendue'], flux: ['attendue'], attendus: [], prevu: 1 });
+    expect(lus(ordrePermanent(op('mars', '2026-03-06', -euros(10))))).toEqual({ bilan: [['2026-03-02', 'nonRecue', undefined]], plan: ['nonRecue'], flux: ['nonRecue'], attendus: ['2026-03-02'], prevu: 0 });
+  });
+
+  it('[niveau 2] point 6 : un virement compte sur ses deux comptes suivis ; un flux d’un compte sans import n’attend aucun relevé', () => {
+    const releveLivret = op('livret', '2026-02-27', 100, { accountId: 'acc-livret' });
+    const nombres = (l: Ledger) => computeForecast(l, periode('2026-03-15'), LECTURE).accounts.map((a) => [a.id, a.knownUntil, a.awaited]);
+    expect(nombres(ordrePermanent(releveLivret))).toEqual([[CC, '2026-02-28', 1], ['acc-livret', '2026-02-27', 1]]);
+    // Le compte d'où part le virement n'a aucune opération importée : importer le Livret ne lèverait rien.
+    const sansSuivi = ordrePermanent(releveLivret);
+    sansSuivi.operations = [releveLivret];
+    expect(nombres(sansSuivi)).toEqual([[CC, undefined, undefined], ['acc-livret', '2026-02-27', 0]]);
   });
 });
