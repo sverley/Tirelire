@@ -4,7 +4,8 @@
   import { supprimerOperations } from '../lib/suppression';
   import { money, shortDate, centsToInput, inputToCents, openAccounts } from '../lib/format';
   import { aidesDeSaisie } from '../lib/aides';
-  import { alive, liveSubOperations, categoryTirelire, entryPart, manualEntries, saveEntry, type SubOperation, type Operation } from '@tirelire/core';
+  import { alive, liveSubOperations, categoryTirelire, entryPart, entryReading, manualEntries, saveEntry, type SubOperation, type Operation } from '@tirelire/core';
+  import { texteSaisie } from '../lib/saisieLue';
 
   type Nature = 'expense' | 'income' | 'transfer';
 
@@ -122,7 +123,7 @@
   }
 </script>
 
-<p class="small"><a href="#top" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('more'); }}>‹ Configuration</a></p>
+<p class="small"><a href="#top" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('operations'); }}>‹ Opérations</a></p>
 <h1>Saisie</h1>
 <p class="muted small">Dépenses et revenus non importables (comptes tiers, espèces), et virements internes faits depuis le compte principal. Une catégorie et une tirelire par opération ; pour la diviser en plusieurs parts, à tout niveau, ouvrez-la dans l'écran Opérations.</p>
 
@@ -169,7 +170,7 @@
       <label class="f">ou nouvelle catégorie <input bind:value={form.newCategory} placeholder={aides.newCategory} /></label>
       <label class="f">Tirelire
         <select bind:value={form.tirelireId}>
-          <option value="">— (non affecté)</option>
+          <option value="">— (sans tirelire)</option>
           {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
         </select>
       </label>
@@ -191,21 +192,29 @@
 <div class="card">
   {#each operations as op (op.id)}
     {@const al = lineOf(op.id)}
+    <!-- Une correction ou un lissage se décide au Plan (#472, point 6) : la ligne le dit, sans « Modifier ». -->
+    {@const lue = entryReading(app.ledger, op)}
     <div class="row" class:editing={showForm && editingId === op.id}>
       <div class="label">
         <strong>{op.label}</strong>
         <span class="sub">
           {shortDate(op.date)} · {accountName(op.accountId)}{op.transferAccountId ? ` → ${accountName(op.transferAccountId)}` : ''}
-          {#if topOf(op.id).length > 1}
+          {#if lue.kind === 'smoothing'}
+            <!-- Ses parts se lisent ci-dessous. -->
+          {:else if topOf(op.id).length > 1}
             · divisée en {topOf(op.id).length} parts
           {:else if al?.categoryId || al?.tirelireId}
             · {[categoryName(al.categoryId), tirelireName(al.tirelireId) ? `tirelire ${tirelireName(al.tirelireId)}` : undefined].filter(Boolean).join(' · ')}
           {/if}
         </span>
+        {#if lue.kind !== 'entry'}
+          <span class="sub saisie-lue">{texteSaisie(lue)} · son montant se décide au Plan</span>
+        {/if}
       </div>
-      <div class="num {op.amount < 0 ? '' : 'pos'}">{money(op.amount)}</div>
+      <!-- Un lissage n'a pas de montant à lui (glossaire, « Sous-opération ») : ses parts le disent. -->
+      {#if lue.kind !== 'smoothing'}<div class="num {op.amount < 0 ? '' : 'pos'}">{money(op.amount)}</div>{/if}
       <div class="actions" style="margin:0">
-        <button class="btn small" onclick={() => startEdit(op)}>Modifier</button>
+        {#if lue.kind === 'entry'}<button class="btn small" onclick={() => startEdit(op)}>Modifier</button>{/if}
         <button class="btn small danger" onclick={() => remove(op)}>×</button>
       </div>
     </div>

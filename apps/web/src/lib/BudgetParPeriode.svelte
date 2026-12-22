@@ -7,15 +7,15 @@
 <script lang="ts">
   import { app } from './state.svelte';
   import { money, moneyClass, shortDate } from './format';
-  import { readAlerts, readBudgetAhead, type PlanWarningAlert } from '@tirelire/core';
+  import { DEFAULT_REVIEW_HORIZON, REVIEW_HORIZONS, readBudgetAhead, readReviewAlerts, type PlanWarningAlert } from '@tirelire/core';
 
-  let horizon = $state(6);
+  let horizon = $state<number>(DEFAULT_REVIEW_HORIZON);
   const budget = $derived(readBudgetAhead(app.ledger, app.asOf, horizon));
   /*
    * Ses alertes, lues au cœur sur le même horizon (#463) : dans chaque période, les besoins que les
    * revenus ne couvrent pas entièrement, avec ce qui n'en est pas couvert, comme le Plan les signale.
    */
-  const alertes = $derived(budget ? readAlerts(app.ledger, { today: app.asOf, count: horizon }, ['unfunded', 'reduced']) : []);
+  const alertes = $derived(readReviewAlerts(app.ledger, app.asOf, horizon, !!budget).uncovered);
   const nonCouverts = (cle: string) => alertes.filter((a) => a.period.key === cle);
   let periodesDepliees = $state<string[]>([]);
   function basculerPeriode(cle: string) {
@@ -30,7 +30,7 @@
   <h2>Le budget, période par période</h2>
   <p class="muted small">La période en cours et les suivantes : ce que le budget demande, ce que les revenus prévus en couvrent et la marge, comme le Plan le dit pour chacune. Des montants du budget, pas des moyennes.</p>
   <div class="actions" style="margin-top:0">
-    {#each [3, 6, 12] as n}
+    {#each REVIEW_HORIZONS as n}
       <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
     {/each}
   </div>

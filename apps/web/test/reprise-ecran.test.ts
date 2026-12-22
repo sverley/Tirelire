@@ -7,7 +7,7 @@
  * de #306 qu'il vérifie, et le numéro du test retiré dans la table de #420 (« reprise 1 » à « reprise 4 »).
  *
  * Ce qui se lit ici : ce que montrent le Plan (le détail d'un solde prévu), l'écran Opérations, l'écran Flux prévus,
- * l'écran Saisie manuelle et la liste des automatismes du Bilan, et le projet que l'application a enregistré, relu
+ * l'écran Saisie manuelle et l'écran des automatismes (#472), et le projet que l'application a enregistré, relu
  * dans le dépôt. Les montants attendus sont relus dans le cœur, sur le même projet et à la même date. Les règles
  * elles-mêmes : `packages/core/test/reprise-harnais.test.ts`.
  *
@@ -206,16 +206,16 @@ describe('#420 · #306 points 2, 4 et 5 — la reprise à l’écran, sur l’ex
 
   it('[niveau 2] #306 point 5 (table #420, reprise 3) — un flux n’a qu’une sélection : un seul jeu de critères à l’écran Flux prévus, aucun automatisme engendré, aucun dans la liste des automatismes', async () => {
     await ouvrirLExemple();
-    /** La liste « Automatismes » du Bilan, ligne par ligne. */
+    /** La liste de l'écran « Automatismes », ligne par ligne (#472 : elle a quitté le Bilan). */
     const automatismes = async (): Promise<string[] | null> => {
-      await allerA('Bilan');
-      const h = tous('main h2').find((x) => t(x) === 'Automatismes');
+      if (!(await ecran('Automatismes'))) return null;
+      const h = tous('main h1').find((x) => t(x) === 'Automatismes');
       let e = h?.nextElementSibling ?? null;
       while (e && !e.classList.contains('card')) e = e.nextElementSibling;
       return e ? tous(':scope > .row', e).map(t) : null;
     };
     const avant = await automatismes();
-    expect(avant, 'le Bilan ne montre pas sa liste d’automatismes').not.toBeNull();
+    expect(avant, 'l’écran Automatismes ne montre pas sa liste').not.toBeNull();
     expect(avant!.filter((x) => /issu d’un flux/.test(x))).toEqual([]);
     const automatismesAvant = JSON.stringify(projet().automations);
 

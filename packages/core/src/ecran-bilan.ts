@@ -5,13 +5,22 @@
  * repris ici : chaque valeur vient de `computePlan`, `computeForecast` ou `readAlerts`, et ces
  * fonctions ne font que les choisir et les ranger.
  *
+ * Puis ce qu'il lit dans « Ce qui a été dépensé », et ce que le Plan lit au bas de son écran, le budget
+ * période par période (#530, #473) : ce que l'écran calculait encore lui-même est au cœur, pour que la
+ * ligne de commande en prenne le même calcul (principe 13). L'écran n'y ajoute que l'affichage : les
+ * textes, les montants et les dates mis en forme, les blocs dépliés, le nombre de périodes choisi.
+ *
  * Rien ne s'écrit ici (I10).
  */
-import { readAlerts, readPeriods, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert } from './alertes.js';
+import { readAlerts, readPeriods, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert } from './alertes.js';
 import { computeForecast, type Forecast } from './forecast.js';
-import { alive, type Cents, type Id, type ISODate, type Ledger } from './model.js';
+import { needCruise } from './balances.js';
+import { addMonths } from './dates.js';
+import { reviseNeed } from './ecran-tirelires.js';
+import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import type { Period } from './periods.js';
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
+import { reviewProvisions, type CategoryReview, type ProvisionReview } from './review.js';
 
 /** Les périodes que le Bilan lit (#473, points 2 et 3) : la période en cours et les trois suivantes. */
 export const BILAN_PERIODS = 4;
@@ -143,3 +152,82 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   return { dueDates, shortfalls, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), otherGaps }, warnings, count };
 }
 
+// ── Ce qui a été dépensé, et le budget période par période (#530) ─────────────────────────────
+
+/** Les nombres de périodes que l'écran offre, et celui qu'il choisit d'abord. */
+export const REVIEW_HORIZONS = [3, 6, 12] as const;
+export type ReviewHorizon = (typeof REVIEW_HORIZONS)[number];
+export const DEFAULT_REVIEW_HORIZON: ReviewHorizon = 6;
+
+/** Une ligne de « Ce qui a été dépensé » se montre : une dépense toujours, un revenu avec les revenus. */
+export function reviewRowShown(r: CategoryReview, withIncome: boolean): boolean {
+  return withIncome || r.nature === 'expense';
+}
+
+/** Les provisions que le Bilan compare, prévu face à payé : celles des 24 mois avant la date de lecture. */
+export function reviewProvisionsAt(ledger: Ledger, asOf: ISODate): ProvisionReview[] {
+  return reviewProvisions(ledger, addMonths(asOf, -24), asOf);
+}
+
+/** Ce que le Bilan signale sur son horizon (#463). */
+export interface ReviewAlerts {
+  /** Les besoins que les revenus ne couvrent pas, ou qu'en partie, période par période. */
+  uncovered: Array<Extract<Alert, { code: 'unfunded' | 'reduced' }>>;
+  /** Les échéances en manque, ou déjà répondues, dont la date tombe dans l'horizon. */
+  dueDateShortfalls: DueDateShortfallAlert[];
+}
+
+/**
+ * Les alertes du budget période par période, sur `count` périodes depuis celle qui contient `today` ;
+ * aucune sans budget à lire (`hasBudget` faux), comme l'écran les tait alors.
+ */
+export function readReviewAlerts(ledger: Ledger, today: ISODate, count: number, hasBudget: boolean): ReviewAlerts {
+  if (!hasBudget) return { uncovered: [], dueDateShortfalls: [] };
+  const alertes = readAlerts(ledger, { today, count }, ['unfunded', 'reduced', 'dueDateShortfall']);
+  return {
+    uncovered: alertes.filter((a): a is Extract<Alert, { code: 'unfunded' | 'reduced' }> => a.code !== 'dueDateShortfall'),
+    dueDateShortfalls: alertes.filter((a): a is DueDateShortfallAlert => a.code === 'dueDateShortfall' && a.inReading),
+  };
+}
+
+/** Le geste « Adopter » d'une suggestion, tel que l'écran le demande puis l'écrit. */
+export interface Adoption {
+  ok: true;
+  /** Le besoin révisé : le récurrent en vigueur à la date de lecture qui pèse le plus. */
+  need: Need;
+  /** Son montant nouveau, pour son rythme. */
+  amount: Cents;
+  /** Son rythme, en mois. */
+  interval: number;
+  /** Le jour où il prend effet : le début de la période suivante. */
+  effectiveFrom: ISODate;
+  /** Le besoin clos à la fin de la période courante, et le besoin pareil ouvert au début de la suivante. */
+  closed: Need;
+  opened: Need;
+}
+
+/**
+ * « Adopter » une cible suggérée (D50, D51) : la suggestion porte sur la dotation par période, donc
+ * sur les besoins récurrents de la tirelire (D28) ; s'il y en a plusieurs, celui qui pèse le plus est
+ * ajusté, au montant qui porte leur somme à la suggestion. On ne calibre que sur un besoin en vigueur à
+ * la date de lecture, et on ne change pas son montant en place : la coupure est celle de « Réviser »
+ * (`reviseNeed`), à la frontière de période. Refusé, en le disant, pour une ligne sans tirelire, sans
+ * suggestion, dont la suggestion est la cible, ou sans besoin récurrent en vigueur.
+ */
+export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate, id: Id): Adoption | { ok: false; message: string } {
+  if (!r.tirelireId) return { ok: false, message: `« ${r.name} » n’est rattachée à aucune tirelire, ou la partage avec une autre catégorie : le Bilan n’y propose pas de cible.` };
+  const tirelire = alive(ledger.tirelires).find((t) => t.id === r.tirelireId);
+  if (!tirelire) return { ok: false, message: `La tirelire de « ${r.name} » n’existe plus.` };
+  if (r.suggestion === undefined) return { ok: false, message: `« ${r.name} » n’a pas de cible suggérée : il faut au moins deux périodes de dépenses terminées, sans historique partiel.` };
+  if (r.suggestion === r.target) return { ok: false, message: `La cible suggérée de « ${r.name} » est déjà celle du budget : il n’y a rien à adopter.` };
+  const recurring = alive(ledger.needs)
+    .filter((n) => n.tirelireId === tirelire.id && n.kind === 'recurring' && needActive(n, asOf))
+    .sort((a, b) => needCruise(b) - needCruise(a));
+  const need = recurring[0];
+  if (!need) return { ok: false, message: `La tirelire « ${tirelire.name} » n’a aucun besoin récurrent en vigueur au ${asOf} : il n’y a rien à réviser.` };
+  const others = recurring.slice(1).reduce((s, n) => s + needCruise(n), 0);
+  const interval = need.periodicity ? monthsOf(need.periodicity) : 1;
+  const amount = Math.max(0, r.suggestion - others) * interval;
+  const { closed, opened } = reviseNeed(ledger, need, asOf, id);
+  return { ok: true, need, amount, interval, effectiveFrom: opened.activeFrom!, closed, opened: { ...opened, amount } };
+}

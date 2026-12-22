@@ -86,3 +86,9 @@ Décline le principe 4.3.
 
 **Valeur** : tout ce qu'une étape d'assistant crée ou fait se fait et se modifie aussi hors
 assistant.
+
+## I12 · Tout ce que fait l'application se fait aussi par la ligne de commande
+
+Décline D89 et le principe 13.
+
+**Valeur** : tout ce qu'un écran fait se fait aussi par la ligne de commande.

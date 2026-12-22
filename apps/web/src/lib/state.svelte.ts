@@ -48,7 +48,7 @@ import { demanderPersistance, type EtatPersistance } from './persistance';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 
-export type View = 'plan' | 'operations' | 'import' | 'review' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'settings' | 'sync' | 'wizard' | 'importBudget';
+export type View = 'plan' | 'operations' | 'import' | 'review' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
 
 class AppState {
   ledger = $state<Ledger>(emptyLedger());

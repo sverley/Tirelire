@@ -120,7 +120,7 @@ construisent et se corrigent comme dans les écrans de Configuration, par le cod
 Les soldes, le non affecté, les montants par période, les dates d'occurrence, le manque d'une
 échéance viennent des commandes : cite-les tels qu'elles les rendent, sans les calculer ni les
 déduire. Le manque d'une échéance que la proposition rend se dit à l'utilisateur avant qu'il valide ;
-y répondre se fait comme au Plan (ci-dessous), seulement si l'utilisateur le demande.
+y répondre se fait comme au Bilan (ci-dessous), seulement si l'utilisateur le demande.
 
 ### Changer un budget
 
@@ -197,11 +197,12 @@ format est décrit dans `docs/format-budget-json.md` ; ce skill n'en recopie rie
 - Un ordre à poser ne s'enregistre pas par le budget : l'utilisateur le pose chez sa banque, puis
   l'enregistre par le geste du Plan (ci-dessous).
 
-## Répondre au Plan : les ordres permanents et le manque d'une échéance
+## Répondre : les ordres permanents au Plan, le manque d'une échéance au Bilan
 
-Ce que l'utilisateur fait à l'écran Plan se fait par le code même de cet écran, et seulement là où
-l'écran l'offre : la lecture du plan dit, pour chaque compte, les gestes que sa carte offre, et une
-échéance en manque, les réponses qu'elle offre.
+Ce que l'utilisateur fait à l'écran Plan, et au Bilan pour le manque d'une échéance, se fait par le
+code même de l'écran, et seulement là où l'écran l'offre : la lecture du plan dit, pour chaque compte,
+les gestes que sa carte offre ; celle de ce qui est à ajuster, les réponses qu'offre une échéance en
+manque.
 
 ### Ce qui se propose, et ce qui se décide
 
@@ -253,6 +254,31 @@ les additionner.
 - Dis qu'une opération importée revient au prochain import du même relevé.
 - Une saisie qu'une opération reprend ne se supprime qu'en défaisant d'abord la reprise : dis-le, et
   ne défais la reprise que si l'utilisateur le demande.
+
+## Le Bilan : où j'en suis, et ce qui est à ajuster
+
+- Le suivi se lit par les deux premiers groupes de l'écran Bilan : les soldes prévus, le non affecté
+  et les attendus non reçus d'une période, puis les propositions, une par une. Cite-les tels que les
+  commandes les rendent, avec leur date.
+- Ce qui est à ajuster est une proposition : montre-la, et ne réponds à un manque, ne corrige une
+  opération prévue que sur la décision de l'utilisateur (principe 4).
+- Un virement tiré du réel se fait chez la banque : dis-le, et n'enregistre rien à sa place.
+
+## Le Bilan : ce qui a été dépensé, face au budget
+
+- Les moyennes, les cibles suggérées et les séries repérées du Bilan sont des propositions de
+  l'application : montre-les à l'utilisateur telles que les commandes les rendent, sans les calculer
+  ni les déduire.
+- N'adopte une suggestion, ne garde une série et ne supprime un automatisme que sur la décision de
+  l'utilisateur (principe 4), après lui avoir montré la proposition.
+- Adopter une suggestion révise le budget à partir de la période suivante : le besoin se clôt à la
+  fin de la période en cours, un besoin pareil s'ouvre au début de la suivante, et les périodes
+  passées ne changent pas (D50). Dis-le avant qu'il décide.
+
+## Ce qui se fait dans l'application
+
+La synchronisation hors du fichier, la sauvegarde et les réglages ne se font pas encore par la ligne
+de commande : ils se font dans l'application. Dis-le à l'utilisateur s'il les demande.
 
 ## Ce qui sort, avant le premier paquet
 

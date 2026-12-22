@@ -25,7 +25,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowserContext, Page } from 'puppeteer-core';
 import { allerÀ, navigateur, ouvrirLeSite, RACINE, type Site } from '../harnais.js';
 
-/** Au plus deux gestes depuis l'accueil : un onglet, ou Configuration puis la fonction. */
+/** Au plus deux gestes depuis l'accueil : un onglet, ou un onglet puis la fonction (Configuration ; Opérations, #472). */
 const GESTES_MAX = 2;
 
 /** Une fonction de l'application : son point d'entrée, ce qu'on doit y lire, ce qui l'amorce. */
@@ -33,8 +33,8 @@ interface Fonction {
   /** L'écran du shell, tel que le type `View` le nomme. */
   vue: string;
   nom: string;
-  /** Par où on l'atteint : un onglet de la barre du bas, ou une entrée de Configuration. */
-  par: 'onglet' | 'Configuration';
+  /** Par où on l'atteint : un onglet de la barre du bas, ou une entrée de Configuration ou de l'écran Opérations (#472). */
+  par: 'onglet' | 'Configuration' | 'Opérations';
   /** Le libellé du point d'entrée, tel qu'on le lit à l'écran. */
   point: string;
   /** Ce que l'écran atteint doit dire de lui-même. */
@@ -54,7 +54,8 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'tirelires', nom: 'Tirelires', par: 'Configuration', point: 'Tirelires', marque: 'Tirelires', amorce: 'Ajouter une tirelire' },
   { vue: 'categories', nom: 'Catégories', par: 'Configuration', point: 'Catégories', marque: 'Catégories', amorce: 'Ajouter une catégorie de dépenses' },
   { vue: 'flows', nom: 'Flux prévus', par: 'Configuration', point: 'Flux prévus', marque: 'Flux prévus', amorce: 'Ajouter un revenu' },
-  { vue: 'entries', nom: 'Saisie manuelle', par: 'Configuration', point: 'Saisie manuelle', marque: 'Saisie', amorce: 'Saisir une opération' },
+  { vue: 'entries', nom: 'Saisie manuelle', par: 'Opérations', point: 'Saisie manuelle', marque: 'Saisie', amorce: 'Saisir une opération' },
+  { vue: 'automations', nom: 'Automatismes', par: 'Opérations', point: 'Automatismes', marque: 'Automatismes', amorce: 'On les crée depuis l\'écran Opérations' },
   { vue: 'importBudget', nom: 'Importer un budget (JSON)', par: 'Configuration', point: 'Importer un budget (JSON)', marque: 'Importer un budget (JSON)', amorce: 'Importer ce texte' },
   { vue: 'sync', nom: 'Synchronisation', par: 'Configuration', point: 'Synchronisation', marque: 'Synchronisation', amorce: 'Proposer' },
   { vue: 'settings', nom: 'Réglages', par: 'Configuration', point: 'Réglages', marque: 'Réglages', amorce: 'Exporter le fichier SQLite' },
@@ -103,7 +104,7 @@ function vérifierLInventaire(r: Relevé) {
     expect.soft(v.gestes, `${où} : ${v.gestes} gestes depuis l’accueil`).toBeLessThanOrEqual(GESTES_MAX);
     expect.soft(v.point, `${où} : son point d’entrée ne porte aucun libellé`).not.toBe('');
     expect.soft(v.marqueLue, `${où} : l’écran atteint ne s’annonce pas (${v.texte.slice(0, 120)})`).toBe(true);
-    if (INVENTAIRE.find((f) => f.vue === v.vue)?.par === 'Configuration') {
+    if (INVENTAIRE.find((f) => f.vue === v.vue)?.par !== 'onglet') {
       expect.soft(v.annonce.includes(v.nom), `${où} : son point d’entrée ne le nomme pas (« ${v.annonce} »)`).toBe(true);
       expect.soft(v.description, `${où} : son point d’entrée ne dit pas à quoi il sert`).not.toBe('');
     }
@@ -193,7 +194,7 @@ async function visiter(page: Page, f: Fonction): Promise<Visite> {
     await allerÀ(page, f.point);
     gestes = 1;
   } else {
-    await allerÀ(page, 'Plus');
+    await allerÀ(page, f.par === 'Configuration' ? 'Plus' : f.par);
     gestes = 1;
     const lu = await lirePoint(page, f.point);
     point = lu.point || f.point;
