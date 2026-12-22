@@ -59,7 +59,7 @@ describe('[niveau 1] #535 · point 3. l’application dit « Solde inconnu »', 
     await allerA('Plan');
     await attendre(() => tous('main button').some((b) => t(b) === 'Saisir le solde'), 'la proposition');
     await presser(tous('main button').find((b) => t(b) === 'Saisir le solde')!);
-    await attendre(() => texte().includes('Modifier le compte — Livret A'), 'le formulaire du Livret A');
+    await attendre(() => texte().includes('Saisir le solde — Livret A'), 'le formulaire du Livret A');
     const champ = tous<HTMLInputElement>('main form.edit input').find((i) => i.placeholder === 'à renseigner')!;
     expect(champ).toBeDefined();
     champ.value = '4 815,00';
