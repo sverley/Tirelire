@@ -13,6 +13,6 @@ describe('[niveau 4] #320 · point 8 — le Bilan vouvoie', () => {
   it('les phrases que #320 ajoute vouvoient', () => {
     expect(source).toContain('Le Bilan lira votre budget');
     expect(source).toContain('ce que vous avez dépensé');
-    expect(source).toContain('Vous y répondez dans le Plan');
+    // « Vous y répondez dans le Plan » est parti avec « Répondre dans le Plan » : on répond au manque dans le Bilan (#473, point 5).
   });
 });

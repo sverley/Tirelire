@@ -127,7 +127,7 @@
       {@const r = l.review}
       {@const g = l.gap}
       <div style="padding:10px 16px;border-bottom:1px solid var(--line)">
-        <button class="row" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(l) ? undefined : keyOf(l))}>
+        <button class="row" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(l) ? undefined : keyOf(l))}>
           <div class="label">
             <strong>{r.name}</strong>
             <span class="sub num">

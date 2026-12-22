@@ -221,6 +221,17 @@ export async function allerA(onglet: string): Promise<void> {
   await presser(b);
 }
 
+/**
+ * Va au Bilan, puis à l'un de ses groupes (#473, point 1) : « Où j’en suis », « À ajuster » ou « Ce qui a été
+ * dépensé », par le début du libellé de son bouton. Sans les groupes — une base sans besoin ni opération —, le
+ * Bilan reste où il est.
+ */
+export async function allerAuBilan(groupe: string): Promise<void> {
+  await allerA('Bilan');
+  const b = tous<HTMLButtonElement>('main [data-groupes] button').find((x) => t(x).startsWith(groupe));
+  if (b) await presser(b);
+}
+
 /** Un écran ordinaire, atteint par le menu Plus. */
 export async function ecran(nom: string): Promise<boolean> {
   await allerA('Plus');

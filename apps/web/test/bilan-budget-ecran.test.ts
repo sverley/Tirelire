@@ -53,9 +53,15 @@ function lireLeBilan() {
   };
 }
 
-async function allerAuBilan(): Promise<void> {
+/** Va au Bilan ; avec un groupe, à ce groupe (#473 : « Où j’en suis », « À ajuster », « Ce qui a été dépensé »). */
+async function allerAuBilan(groupe?: string): Promise<void> {
   await allerA('Bilan');
   expect(t(document.querySelector('main h1'))).toBe('Bilan');
+  if (groupe) {
+    const b = tous<HTMLButtonElement>('main [data-groupes] button').find((x) => t(x).startsWith(groupe));
+    expect(b, `pas de groupe « ${groupe} »`).toBeTruthy();
+    await presser(b!);
+  }
 }
 
 async function allerAuPlan(): Promise<void> {
@@ -111,15 +117,16 @@ describe('#420 · #320 — sur l’exemple, lu au 6 septembre : un budget et des
   it('[niveau 2] #320 points 1, 4 et 5 (table #420, bilan 1) — le budget d’abord, période par période, sans moyenne ; le passé dessous ; le choix des périodes vaut pour les deux', async () => {
     const lecture = readBudgetAhead(exampleLedger(), LECTURE_EXEMPLE, 12)!;
     await ouvrirLExemple();
-    await allerAuBilan();
+    // #473, point 5 : « Le budget, période par période » est au bas du Plan, avec son propre choix de périodes ;
+    // le passé, avec ses moyennes et sa case « revenus », dans le groupe « Ce qui a été dépensé » du Bilan.
+    await allerAuBilan('Ce qui a été dépensé');
     let b = lireLeBilan();
-    // D57 : le budget d'abord, le passé dessous, avec ses moyennes et sa case « revenus ».
-    const iBudget = b.titres.indexOf('Le budget, période par période');
-    const iPasse = b.titres.indexOf('Ce qui a été dépensé');
-    expect(iBudget).toBeGreaterThanOrEqual(0);
-    expect(iPasse).toBeGreaterThan(iBudget);
+    expect(b.titres).not.toContain('Le budget, période par période');
     expect(b.caseRevenus).toBe(true);
     expect(b.texte).toContain('moy.');
+    await allerAuPlan();
+    b = lireLeBilan();
+    expect(b.titres).toContain('Le budget, période par période');
     // Six périodes par défaut, la première au montant du budget, et la période en cours dite.
     expect(b.periodes).toHaveLength(6);
     const t0 = lecture.periods[0]!.totals;
@@ -130,19 +137,22 @@ describe('#420 · #320 — sur l’exemple, lu au 6 septembre : un budget et des
     // Aucune période n'est signalée : tous les besoins de l'exemple sont couverts.
     expect(b.periodes.some((p) => p.avertie)).toBe(false);
 
-    // Le choix vaut pour les deux lectures : autant de cartes, et autant de lignes au tableau d'une catégorie du passé.
+    // Chaque lecture a son choix (#473, point 5) : autant de cartes au Plan, autant de lignes au tableau d'une catégorie du passé.
     const lignesDuTableau = () => tous('main table tbody tr').length;
     expect(await cliquer('3 périodes')).toBe(true);
     b = lireLeBilan();
     expect(b.periodes).toHaveLength(3);
+    expect(await cliquer('12 périodes')).toBe(true);
+    b = lireLeBilan();
+    expect(b.periodes).toHaveLength(12);
+    for (let i = 0; i < 12; i++) expect(b.periodes[i]!.texte).toContain(fmt(lecture.periods[i]!.totals.margin));
+    await allerAuBilan('Ce qui a été dépensé');
+    expect(await cliquer('3 périodes')).toBe(true);
     const ligne = document.querySelector('main button.row') as HTMLButtonElement | null;
     expect(ligne, 'la lecture du passé n’a aucune catégorie à ouvrir').toBeTruthy();
     await presser(ligne!);
     expect(lignesDuTableau()).toBe(3);
     expect(await cliquer('12 périodes')).toBe(true);
-    b = lireLeBilan();
-    expect(b.periodes).toHaveLength(12);
-    for (let i = 0; i < 12; i++) expect(b.periodes[i]!.texte).toContain(fmt(lecture.periods[i]!.totals.margin));
     expect(lignesDuTableau()).toBe(12);
   });
 
@@ -159,10 +169,10 @@ describe('#420 · #320 — sur l’exemple, lu au 6 septembre : un budget et des
       expect(p0.funded, 'les revenus réduits couvrent tout : ce décor ne distingue rien').not.toBe(p0.requested);
       await ouvrirSur(l);
     }
-    await allerAuBilan();
+    // #473, point 5 : la lecture du budget est au bas du Plan, sur la période en cours et les suivantes, quelle que soit la période regardée.
+    await allerAuPlan();
     const b = lireLeBilan();
     expect(b.periodes.length).toBeGreaterThanOrEqual(2);
-    await allerAuPlan();
     for (const i of [0, 1]) {
       if (i === 1) expect(await periodeSuivanteDuPlan(), 'le Plan n’a pas de période suivante').toBe(true);
       const plan = tuilesDuPlan();
@@ -179,30 +189,26 @@ describe('#420 · #320 — sur l’exemple, lu au 6 septembre : un budget et des
   it('[niveau 2] #320 point 3 (table #420, bilan 3) — l’échéance en manque et la réponse qu’elle a reçue se lisent au Bilan : lissage décidé, aucune, refus ; la proposition n’y est pas répétée, le Plan en est le chemin', async () => {
     const manque = dueDateShortfalls(sansReponse(), LECTURE_EXEMPLE).find((s) => s.needId === 'need-tf')!;
     await ouvrirLExemple();
-    await allerAuBilan();
-    // Le lissage décidé que porte l'exemple : une fois, et rien à répondre ici.
+    // #473, point 3 (i) : l'échéance en manque se lit dans « À ajuster », avec sa réponse et ses gestes ; le Plan ne la montre plus.
+    await allerAuPlan();
+    expect(tous('main h2').some((h) => t(h) === 'Échéances en manque'), 'le Plan montre encore les échéances en manque').toBe(false);
+    await allerAuBilan('À ajuster');
+    // Le lissage décidé que porte l'exemple : une fois, et la réponse se retire.
     let b = lireLeBilan();
     expect(b.titres).toContain('Échéances en manque');
     expect(b.texte).toContain(manque.name);
     expect(b.texte).toContain('Lissage décidé');
     expect(b.boutons).not.toContain('Lisser');
-    // Le Bilan mène au Plan, où l'on répond.
-    expect(await cliquer('Répondre dans le Plan')).toBe(true);
-    expect(app.view).toBe('plan');
-    expect(tous('main h2').some((h) => t(h) === 'Échéances en manque'), 'le Plan ne montre pas ses échéances en manque').toBe(true);
-    // Aucune réponse : le manque, son montant et sa date, sans la proposition de lisser.
+    expect(b.boutons).not.toContain('Répondre dans le Plan');
+    // Aucune réponse : le manque, son montant et sa date, avec la proposition de lisser.
     expect(await cliquer('Retirer le lissage')).toBe(true);
-    await allerAuBilan();
     b = lireLeBilan();
-    expect(b.texte).toContain('Aucune réponse pour l’instant');
     expect(b.texte).toContain(fmt(manque.amount));
     // shortDate abrège le mois à quatre lettres : « 15 octo. 2026 ».
     expect(b.texte).toMatch(/15 oct\S* 2026/);
-    for (const geste of ['Lisser', 'Modifier', 'Refuser']) expect(b.boutons, `« ${geste} » n’est pas au Bilan`).not.toContain(geste);
+    for (const geste of ['Lisser', 'Modifier', 'Refuser']) expect(b.boutons, `« ${geste} » manque au Bilan`).toContain(geste);
     // Le refus.
-    await allerAuPlan();
     expect(await cliquerExactement('Refuser')).toBe(true);
-    await allerAuBilan();
     b = lireLeBilan();
     expect(b.texte).toContain('Lissage refusé');
   });
@@ -214,7 +220,7 @@ describe('#420 · #320 — un budget sans aucune opération, dont les revenus ne
     const lecture = readBudgetAhead(l, JOUR, 6)!;
     expect(lecture.periods.some((p) => p.uncovered.length > 0), 'le projet de ce test doit avoir des besoins non couverts').toBe(true);
     await ouvrirSur(l);
-    await allerAuBilan();
+    await allerAuPlan();
     const b = lireLeBilan();
     expect(b.periodes).toHaveLength(6);
     lecture.periods.forEach((p, i) => {
@@ -241,20 +247,24 @@ describe('#420 · #320 — un budget sans aucune opération, dont les revenus ne
 
   it('[niveau 1] #320 point 6, I3, U1 (table #420, bilan 5) — sans opération, la place du passé dit en une phrase ce que des opérations y ajouteront, comme un enrichissement : aucune invitation à importer, aucune case « revenus », aucune moyenne', async () => {
     await ouvrirSur(budgetSansOperationAuxRevenusReduits());
-    await allerAuBilan();
+    await allerAuPlan();
+    expect(lireLeBilan().periodes, 'le budget se lit sans opération').toHaveLength(6);
+    await allerAuBilan('Ce qui a été dépensé');
     const b = lireLeBilan();
-    expect(b.periodes, 'le budget se lit sans opération').toHaveLength(6);
     expect(b.texte).toContain('Avec des opérations, importées ou saisies, le Bilan ajoutera ici ce qui a été dépensé');
     expect(b.caseRevenus).toBe(false);
     expect(b.texte).not.toMatch(/moy\.|en moyenne/);
-    expect(b.boutons.filter((x) => /import/i.test(x)), 'aucun bouton ne mène à importer').toEqual([]);
-    // Aucun geste de l'écran ne mène à l'écran Import.
-    for (const bouton of tous<HTMLButtonElement>('main button')) {
-      if (/périodes$|^Détail ·|^Masquer le détail$|^×$/.test(t(bouton))) continue;
-      const vue = app.view;
-      await presser(bouton);
-      expect(app.view, `« ${t(bouton)} » mène à l’écran Import`).not.toBe('import');
-      if (app.view !== vue) await allerAuBilan();
+    // Aucun geste d'aucun groupe du Bilan ne mène à l'écran Import (#473 : les trois groupes).
+    for (const groupe of ['Où j’en suis', 'À ajuster', 'Ce qui a été dépensé']) {
+      await allerAuBilan(groupe);
+      expect(lireLeBilan().boutons.filter((x) => /import/i.test(x)), 'aucun bouton ne mène à importer').toEqual([]);
+      for (const bouton of tous<HTMLButtonElement>('main button')) {
+        if (/périodes$|^Détail ·|^Masquer le détail$|^×$/.test(t(bouton)) || !bouton.isConnected) continue;
+        const vue = app.view;
+        await presser(bouton);
+        expect(app.view, `« ${t(bouton)} » mène à l’écran Import`).not.toBe('import');
+        if (app.view !== vue) await allerAuBilan(groupe);
+      }
     }
   });
 });
@@ -262,7 +272,10 @@ describe('#420 · #320 — un budget sans aucune opération, dont les revenus ne
 describe('#420 · #320 — des opérations, et aucun besoin (U5), sans navigateur', () => {
   it('[niveau 1] #320 point 7, I3, U5 (table #420, bilan 6) — sans aucun besoin et avec des opérations, le Bilan reste la lecture du passé seule, sans place vide pour le budget', async () => {
     await ouvrirSur(operationsSansBesoin());
-    await allerAuBilan();
+    await allerAuPlan();
+    expect(lireLeBilan().periodes).toHaveLength(0);
+    expect(lireLeBilan().titres).not.toContain('Le budget, période par période');
+    await allerAuBilan('Ce qui a été dépensé');
     const b = lireLeBilan();
     expect(b.periodes).toHaveLength(0);
     for (const titre of ['Le budget, période par période', 'Échéances en manque']) expect(b.titres).not.toContain(titre);

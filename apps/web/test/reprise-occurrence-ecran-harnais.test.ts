@@ -23,7 +23,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, emptyLedger, euros, formatCents, type Ledger, type Operation, type PlannedFlow } from '@tirelire/core';
-import { allerA, app, cliquer, cliquerExactement, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, cliquer, cliquerExactement, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
 const CC = 'acc-principal';
@@ -80,9 +80,9 @@ const cocher = (libelle: string) => presser(ligne(libelle)!.querySelector('label
 const lu = (id: string) => alive(projet().operations).find((o) => o.id === id)!;
 const partsDe = (id: string) => alive(projet().subOperations).filter((s) => s.operationId === id).map((s) => s.categoryId);
 const instantané = () => JSON.stringify({ ...projet(), settings: undefined });
-/** Les lignes du bloc « Attendus, non reçus » du Plan : le flux, puis ce qui s'en dit. */
+/** Les lignes du bloc « Attendus, non reçus », dans « Où j’en suis » du Bilan depuis #473 : le flux, puis ce qui s'en dit. */
 async function attendusNonRecus(): Promise<string[]> {
-  await allerA('Plan');
+  await allerAuBilan('Où j’en suis');
   const h2 = tous('main h2').find((h) => t(h) === 'Attendus, non reçus');
   const lignes = h2 ? tous('.row .label', h2.nextElementSibling!).map((l) => `${t(l.firstChild as Element)} | ${t(l.querySelector('.sub'))}`) : [];
   await allerA('Opérations');

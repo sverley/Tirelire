@@ -122,7 +122,7 @@
 {#if aAjuster.warnings.length}
   <div class="warnings">
     {#each aAjuster.warnings as w, i (i)}
-      <div>{w.message}<span class="sub"> · {w.period.label}</span></div>
+      <div data-periode-avertie={w.period.key}>{w.message}<span class="sub">{` · ${w.period.label}`}</span></div>
     {/each}
   </div>
 {/if}

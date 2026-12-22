@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { euros, exampleLedger, formatCents, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, app, attendre, cliquerExactement, fixerLeJour, ouvrirLApplication, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, cliquerExactement, fixerLeJour, ouvrirLApplication, rendu, t, tous } from './ecran';
 
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
 
@@ -41,7 +41,7 @@ describe('#497 — l’écart au budget suit la moyenne affichée', () => {
     await ouvrirLApplication();
     await app.replaceWith(courses());
     await rendu();
-    await allerA('Bilan');
+    await allerAuBilan('Ce qui a été dépensé');
     const attendu: [number, number][] = [[3, euros(650)], [6, euros(500)], [12, euros(425)]];
     for (const [n, moyenne] of attendu) {
       expect(await cliquerExactement(`${n} périodes`)).toBe(true);

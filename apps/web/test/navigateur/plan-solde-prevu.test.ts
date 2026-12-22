@@ -14,7 +14,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
-import { cliquer, navigateur, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const OCTOBRE = 'octobre 2026';
@@ -46,6 +46,8 @@ describe.skipIf(!navigateur)('#296 · le solde prévu à l’écran Plan, à 375
   beforeAll(async () => {
     site = await ouvrirLeSite();
     page = await ouvrirLExemple(site);
+    // Depuis #473 (point 2), le solde prévu se lit dans « Où j’en suis », le groupe du Bilan affiché à l'ouverture.
+    await allerÀ(page, 'Bilan');
     // L'état où le laissaient les tests que #419 retire : octobre ouvert, le détail de la taxe foncière déplié.
     expect(await cliquer(page, OCTOBRE)).toBe(true);
     await pause(200);

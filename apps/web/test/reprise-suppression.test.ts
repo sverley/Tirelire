@@ -19,7 +19,8 @@ describe('[niveau 4] #306 · point 9 — toute suppression d’une opération pa
     expect(garde.indexOf('confirm(texte)')).toBeLessThan(garde.indexOf('removeOperations(app.ledger, ids, true)'));
   });
 
-  it.each(['views/Operations.svelte', 'views/Entries.svelte', 'views/Plan.svelte'])('%s supprime par supprimerOperations, jamais directement', (vue) => {
+  // La correction d'une opération prévue a quitté le Plan pour « Où j’en suis » du Bilan (#473, point 2).
+  it.each(['views/Operations.svelte', 'views/Entries.svelte', 'lib/BilanSituation.svelte'])('%s supprime par supprimerOperations, jamais directement', (vue) => {
     const s = source(vue);
     expect(s).toContain('supprimerOperations(');
     expect(s).not.toContain("app.remove('operations'");
