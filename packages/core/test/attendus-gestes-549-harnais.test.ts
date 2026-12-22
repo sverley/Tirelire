@@ -1,8 +1,8 @@
 /**
- * Tests du codeur de #549, côté cœur et par la ligne de commande : les opérations offertes à un attendu
- * non reçu (point 3), les options de l'alerte (point 10), « Supprimer » une saisie qui corrige un
- * virement prévu (point 8), la lecture et les gestes par la ligne de commande (point 11). L'écran :
- * `apps/web/test/attendus-gestes-549-ecran.test.ts`. Données inventées (D84, D89).
+ * Harnais d'audit de #549 — un attendu non reçu se résout d'un geste, au cœur et par la ligne de
+ * commande (points 3, 5, 8, 10, 11, 13 et 15) ; à l'écran : `apps/web/test/attendus-gestes-549-ecran-harnais.test.ts`.
+ * Tests du codeur, retenus et complétés. Point 8 au niveau 0 (un montant orphelin resterait sur l'autre
+ * compte), points 10 et 11 au niveau 1 (I11, I12), les autres au niveau 2. Données inventées (D84, D89).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,6 +23,7 @@ import {
   exampleLedger,
   hidePlannedOperation,
   normalizeLabel,
+  proposeMatches,
   occurrenceAnswer,
   offeredFlows,
   offeredOperations,
@@ -76,7 +77,7 @@ const cles = (l: Ledger) => manquants(l).map((m) => [m.flowId, m.expectedDate]);
 const offertes = (l: Ledger, f = 'f-salaire', d = NOEL) => offeredOperations(l, f, d).map((o) => o.operation.id);
 const soldes = (l: Ledger) => [CC, LIVRET].map((id) => accountBalance(l.accounts.find((a) => a.id === id)!, l, LECTURE));
 
-describe('[niveau 4] #549 · point 3 — les opérations offertes à un attendu non reçu', () => {
+describe('[niveau 2] #549 · point 3 — les opérations offertes à un attendu non reçu', () => {
   it('la paie du 19/12 est offerte à l’occurrence du 25/12, non reçue au 28/12', () => {
     const l = paie();
     expect(cles(l)).toEqual([['f-salaire', NOEL]]);
@@ -122,7 +123,18 @@ describe('[niveau 4] #549 · point 3 — les opérations offertes à un attendu 
   });
 });
 
-describe('[niveau 4] #549 · point 10 — l’alerte rend les options d’un attendu', () => {
+describe('[niveau 2] #549 · point 5 — la saisie d’un attendu, reprise ensuite par le relevé', () => {
+  it('une opération importée après la saisie se propose pour la reprendre, comme aujourd’hui', () => {
+    const l = base([salaire({ periodicity: { interval: 1, unit: 'month', anchorDate: NOEL } })], [op('courses', LECTURE, -euros(30))]);
+    const patch = correctPlannedOperation(l, 'f-salaire', NOEL, euros(2400), '2026-12-26');
+    const saisi = applyPatchToLedger(l, patch);
+    const apres = { ...saisi, operations: [...saisi.operations, op('paie', '2026-12-26', euros(2400))] };
+    expect(proposeMatches(apres, '2026-12-01', '2026-12-31').map((m) => [m.operationId, m.flowId, m.resumedOperationId])).toEqual([['paie', 'f-salaire', patch.operations[0]!.id]]);
+    expect(cles(apres)).toEqual([]);
+  });
+});
+
+describe('[niveau 1] #549 · point 10 — l’alerte rend les options d’un attendu', () => {
   it('l’occurrence non retenue rend l’opération de −140,00 avec sa note ; sans proposition, rien de plus', () => {
     const [m, ...reste] = manquants(doute());
     expect(reste).toEqual([]);
@@ -135,7 +147,7 @@ describe('[niveau 4] #549 · point 10 — l’alerte rend les options d’un att
   });
 });
 
-describe('[niveau 4] #549 · point 8 — « Supprimer » un virement saisi qui corrige une opération prévue', () => {
+describe('[niveau 0] #549 · point 8 — « Supprimer » un virement saisi qui corrige une opération prévue', () => {
   const depart = () => base([virement()], [op('courses', LECTURE, -euros(30))]);
 
   it.each([0, 1])('par son côté %i : les deux sont retirés, l’occurrence redevient non reçue, les soldes sont ceux d’avant', (cote) => {
@@ -215,7 +227,7 @@ const vivantes = (l: Ledger) => alive(l.operations).map(({ id, transferOperation
 /** Ce que l'écran écrit, joué au cœur sur le même grand livre. */
 const attendu = (l: Ledger, patch: (l: Ledger) => Parameters<typeof applyPatchToLedger>[1]) => vivantes(applyPatchToLedger(l, withIdSource(() => Math.random().toString(36), () => patch(l))));
 
-describe('[niveau 4] #549 · points 11 et 15 — par la ligne de commande', () => {
+describe('[niveau 1] #549 · points 11 et 15 — par la ligne de commande', () => {
   const NOMME = ['--flux', 'f-salaire', '--occurrence', NOEL];
 
   it('la lecture rend les opérations offertes, dans leur ordre, avec l’écart et si elles se proposent', async () => {
@@ -279,7 +291,7 @@ describe('[niveau 4] #549 · points 11 et 15 — par la ligne de commande', () =
     expect(await attendus(f)).toEqual([['f-salaire', NOEL]]);
   });
 
-  it.each(['retirer-correction', 'supprimer'])('%s : un virement saisi se retire de ses deux côtés, par l’un ou l’autre', async (nom) => {
+  it.each(['retirer-correction', 'supprimer'])('[niveau 0] point 8 — %s : un virement saisi se retire de ses deux côtés, par l’un ou l’autre', async (nom) => {
     for (const cote of [0, 1]) {
       const f = await fichier(base([virement()], [op('courses', LECTURE, -euros(30))]));
       const avant = soldes(await f.grandLivre());

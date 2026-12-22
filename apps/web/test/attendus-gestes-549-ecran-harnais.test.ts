@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #549, à l'écran, sans navigateur (point 14) : les trois gestes d'un attendu non reçu
- * dans « Où j'en suis » du Bilan, leur geste inverse, leurs panneaux, et « Supprimer » un virement saisi
- * depuis l'écran Opérations (point 8). Au cœur et par la ligne de commande :
- * `packages/core/test/attendus-gestes-549.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #549 — à l'écran, sans navigateur (points 1 à 9, 12 et 14) : les gestes d'un attendu
+ * non reçu au Bilan, leurs panneaux, leurs inverses, et « Supprimer » un virement saisi. Au cœur et par la
+ * ligne de commande : `packages/core/test/attendus-gestes-549-harnais.test.ts`. Tests du codeur, retenus et
+ * complétés. Point 8 au niveau 0, point 9 au niveau 1 (I10), les autres au niveau 2. Données inventées (D84).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyLedger, euros, exampleLedger, readAlerts, type Ledger, type Operation, type PlannedFlow } from '@tirelire/core';
@@ -51,8 +51,8 @@ const TROIS = ['Reprendre une opération', 'Saisir l’opération', 'N’aura pa
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('[niveau 4] #549 · les gestes d’un attendu non reçu, au Bilan', () => {
-  it('points 1, 3 et 9 : les trois gestes, un panneau à la fois, son titre ; ouvrir et fermer n’écrit rien', async () => {
+describe('[niveau 2] #549 · les gestes d’un attendu non reçu, au Bilan', () => {
+  it('[niveau 1] points 1, 3 et 9 : les trois gestes, un panneau à la fois, son titre ; ouvrir et fermer n’écrit rien', async () => {
     await ouvrir(paie());
     const avant = lignes();
     expect(boutons()).toEqual(TROIS);
@@ -135,6 +135,38 @@ describe('[niveau 4] #549 · les gestes d’un attendu non reçu, au Bilan', () 
     expect(boutons()).toEqual(['Rétablir l’opération prévue']);
   });
 
+  it('points 1, 2 et 3 : deux attendus, un seul panneau ouvert pour tout le bloc ; « 2 opérations se proposent », la mieux notée d’abord', async () => {
+    const charge = (id: string) => flux({ id, name: id, kind: 'fixedCharge', amount: -euros(135), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-12-15' }, dateWindowDays: 4, amountTolerance: { pct: 30 }, variable: true });
+    await ouvrir(base([salaire(), charge('un'), charge('deux'), charge('trois')], [op('o150', '2026-12-15', -euros(150)), op('o136', '2026-12-15', -euros(136)), op('paie', '2026-12-19', euros(2480)), op('courses', '2026-12-28', -euros(30))]));
+    const charges = manquants().filter(([f]) => f !== 'f-salaire');
+    expect(manquants()).toHaveLength(2);
+    expect(t(tous(`[data-attendu="${charges[0]!.join('|')}"]`)[0])).toContain('2 opérations se proposent');
+    const gestes = (cle: string[]) => tous<HTMLButtonElement>(`[data-gestes-attendu="${cle.join('|')}"] button`);
+    await presser(gestes(charges[0]!)[0]!);
+    expect(offertes().slice(0, 2)).toEqual(['O136', 'O150']);
+    await presser(gestes(NON_RECU[0]!)[1]!);
+    expect(panneaux()).toHaveLength(1);
+    expect(titre()).toBe('Saisir l’opération — Salaire, 25 déc. 2026');
+  });
+
+  it.each(['Saisir l’opération', 'N’aura pas lieu'])('[niveau 0] points 7 et 8 : « %s » sur un virement, l’inverse rend tout ; refait, l’écran quitté puis rouvert, l’attendu n’est plus dans le bloc', async (geste) => {
+    await ouvrir(base([flux({ id: 'f-vir', name: 'Virement Livret', kind: 'transfer', amount: -euros(100), counterpartAccountId: LIVRET })], [op('courses', '2026-12-28', -euros(30))]));
+    const vivantes = () => projet().operations.filter((o) => !o.deletedAt).map((o) => o.id);
+    const repondre = async () => {
+      await cliquerExactement(geste);
+      if (geste.startsWith('Saisir')) await presser(tous<HTMLButtonElement>('button[type=submit]', panneaux()[0]!)[0]!);
+    };
+    await repondre();
+    expect(manquants()).toEqual([]);
+    await cliquerExactement(geste.startsWith('Saisir') ? 'Retirer la saisie' : 'Rétablir l’opération prévue');
+    expect(vivantes()).toEqual(['courses']);
+    expect(manquants()).toEqual([['f-vir', NOEL]]);
+    await repondre();
+    await allerA('Opérations');
+    await allerAuBilan('Où j’en suis');
+    expect(bloc()).toBeUndefined();
+  });
+
   it('points 6 et 7 : « N’aura pas lieu », puis « Rétablir l’opération prévue »', async () => {
     await ouvrir(paie());
     await cliquerExactement('N’aura pas lieu');
@@ -156,7 +188,7 @@ describe('[niveau 4] #549 · les gestes d’un attendu non reçu, au Bilan', () 
     expect(lignes()).toBe(avant);
   });
 
-  it.each([0, 1])('point 8 : un virement saisi se supprime de ses deux côtés depuis Opérations (côté %i), et la question le dit', async (cote) => {
+  it.each([0, 1])('[niveau 0] point 8 : un virement saisi se supprime de ses deux côtés depuis Opérations (côté %i), et la question le dit', async (cote) => {
     await ouvrir(base([flux({ id: 'f-vir', name: 'Virement Livret', kind: 'transfer', amount: -euros(100), counterpartAccountId: LIVRET })], [op('courses', '2026-12-28', -euros(30))]));
     await cliquerExactement('Saisir l’opération');
     await presser(tous<HTMLButtonElement>('button[type=submit]', panneaux()[0]!)[0]!);
