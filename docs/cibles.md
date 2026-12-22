@@ -107,7 +107,17 @@ construisent.
 - **État** : plus tard
 - **Construction** : aucune.
 
-Les deux dernières n'ont pas d'étiquette : elle se crée quand la cible devient active.
+## Ligne de commande sur ordinateur
+
+- **Ce qu'elle est** : la ligne de commande du cœur, sur une machine où tourne Node, telle qu'un LLM
+  s'en sert pour faire les comptes d'un fichier sans écran (U9) ; c'est l'aide de la commande, et la
+  consigne de travail qui l'accompagne, qu'il lit (#451, #464).
+- **État** : plus tard
+- **Construction** : aucune, hors des tests de `pnpm test` ; elle se joue aujourd'hui depuis un clone
+  du dépôt (#464).
+- **Livraison** : à établir avec `v0.6` (#609).
+
+Les trois dernières n'ont pas d'étiquette : elle se crée quand la cible devient active.
 
 ## Matrice usages × cibles
 
@@ -125,3 +135,8 @@ partout (il sert I8).
 | U6 · Couple aux revenus inégaux | à venir | à venir | sans objet |
 | U7 · Colocation | à venir | à venir | sans objet |
 | U8 · Vacances entre amis | à venir | à venir | sans objet |
+| U9 · Un LLM se sert du moteur | sans objet | sans objet | sans objet |
+| U10 · Un LLM aide dans l'application | à venir | à venir | sans objet |
+
+U9 s'exerce sur la ligne de commande sur ordinateur, qui n'est pas encore active : « à venir » ; les
+webapps et le relais ne la portent pas. U10 ne s'exerce pas sur la ligne de commande.
