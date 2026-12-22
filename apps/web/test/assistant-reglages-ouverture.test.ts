@@ -11,7 +11,7 @@ import { brouillonIntact, ecrire, montrer, nouveauBrouillon, reglage, valider } 
 
 const SQL = await initSqlJs();
 const depot = () => LedgerStore.create({ sqlJs: SQL });
-const tirelire = (id: string): Tirelire => ({ id, name: 'Vacances', placement: [], openingBalance: 0, openingDate: '2026-09-01' });
+const tirelire = (id: string): Tirelire => ({ id, name: 'Vacances', placement: [], openingBalances: [], openingDate: '2026-09-01' });
 
 describe('[niveau 4] #324 · 1 et 2 — sur un projet vierge, l’ouverture propose le début de période et le coussin de l’exemple', () => {
   it('l’assistant montre le jour de l’exemple et son coussin, le projet n’y est pas touché', async () => {

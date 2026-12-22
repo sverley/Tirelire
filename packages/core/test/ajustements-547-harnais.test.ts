@@ -53,24 +53,24 @@ function foyer(cushion = 0): Ledger {
 }
 
 function avec(l: Ledger, t: Partial<Tirelire> & { id: string }, ...needs: Array<Partial<Need> & { id: string; kind: Need['kind'] }>): Ledger {
-  l.tirelires.push({ name: t.id, placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01', ...t });
+  l.tirelires.push({ name: t.id, placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01', ...t });
   for (const n of needs) l.needs.push({ tirelireId: t.id, priority: 20, ...n } as Need);
   return l;
 }
 
 const provision = (opening = euros(1200)) =>
-  avec(foyer(), { id: 'tf', name: 'Taxe foncière', openingBalance: opening }, { id: 'need-tf', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-10-15' }, priority: 10 });
-const objectif = () => avec(foyer(), { id: 'prec', name: 'Précaution', openingBalance: euros(600) }, { id: 'need-prec', kind: 'goal', amount: euros(500), monthlyAmount: euros(50), priority: 30 });
-const saison = () => avec(foyer(), { id: 'saison', name: 'Saison', openingBalance: euros(900) }, { id: 'need-saison', kind: 'payout', amount: euros(1200), priority: 5 });
+  avec(foyer(), { id: 'tf', name: 'Taxe foncière', openingBalances: [{ accountId: 'acc-livret', amount: opening }] }, { id: 'need-tf', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-10-15' }, priority: 10 });
+const objectif = () => avec(foyer(), { id: 'prec', name: 'Précaution', openingBalances: [{ accountId: 'acc-livret', amount: euros(600) }] }, { id: 'need-prec', kind: 'goal', amount: euros(500), monthlyAmount: euros(50), priority: 30 });
+const saison = () => avec(foyer(), { id: 'saison', name: 'Saison', openingBalances: [{ accountId: 'acc-livret', amount: euros(900) }] }, { id: 'need-saison', kind: 'payout', amount: euros(1200), priority: 5 });
 const enfants = (opening = euros(-700)) =>
-  avec(foyer(), { id: 'enf', name: 'Enfants', openingBalance: opening }, { id: 'need-enf', kind: 'recurring', amount: euros(200), periodicity: mensuel('2026-01-01') });
+  avec(foyer(), { id: 'enf', name: 'Enfants', openingBalances: [{ accountId: 'acc-livret', amount: opening }] }, { id: 'need-enf', kind: 'recurring', amount: euros(200), periodicity: mensuel('2026-01-01') });
 
 const tout = () => {
   const l = foyer(euros(3000));
-  avec(l, { id: 'tf', openingBalance: euros(1200) }, { id: 'n-tf', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-10-15' }, priority: 10 });
-  avec(l, { id: 'prec', openingBalance: euros(600) }, { id: 'n-prec', kind: 'goal', amount: euros(500), monthlyAmount: euros(50), priority: 30 });
-  avec(l, { id: 'saison', openingBalance: euros(900) }, { id: 'n-saison', kind: 'payout', amount: euros(1200), priority: 5 });
-  avec(l, { id: 'enf', openingBalance: euros(-700) }, { id: 'n-enf', kind: 'recurring', amount: euros(200), periodicity: mensuel('2026-01-01') });
+  avec(l, { id: 'tf', openingBalances: [{ accountId: 'acc-livret', amount: euros(1200) }] }, { id: 'n-tf', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-10-15' }, priority: 10 });
+  avec(l, { id: 'prec', openingBalances: [{ accountId: 'acc-livret', amount: euros(600) }] }, { id: 'n-prec', kind: 'goal', amount: euros(500), monthlyAmount: euros(50), priority: 30 });
+  avec(l, { id: 'saison', openingBalances: [{ accountId: 'acc-livret', amount: euros(900) }] }, { id: 'n-saison', kind: 'payout', amount: euros(1200), priority: 5 });
+  avec(l, { id: 'enf', openingBalances: [{ accountId: 'acc-livret', amount: euros(-700) }] }, { id: 'n-enf', kind: 'recurring', amount: euros(200), periodicity: mensuel('2026-01-01') });
   return l;
 };
 
@@ -423,7 +423,7 @@ describe('[niveau 2] #547 · 14 et 15. la marge sous le coussin : le message dit
     const l = emptyLedger({ principalCushion: euros(800), periodStartDay: 1 });
     l.accounts.push({ id: 'acc', name: 'Compte courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2025-12-31' });
     l.plannedFlows.push({ id: 'sal', name: 'Salaire', kind: 'income', amount: euros(1000), accountId: 'acc', periodicity: mensuel('2026-01-02'), dateWindowDays: 3 });
-    l.tirelires.push({ id: 't', name: 'Courses', placement: [{ accountId: 'acc', share: { kind: 'variable' } }], openingBalance: 0, openingDate: '2026-01-01' });
+    l.tirelires.push({ id: 't', name: 'Courses', placement: [{ accountId: 'acc', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' });
     l.needs.push({ id: 'n', tirelireId: 't', kind: 'recurring', priority: 40, amount: euros(50), periodicity: { interval: 1, unit: 'week', anchorDate: '2026-01-05' }, activeFrom: '2026-01-01' } as Need);
     const [a] = deGenre(readAlerts(l, { today: LECTURE }, ['cushionCut']), 'cushionCut');
     expect(a!.cuts).toHaveLength(1);
