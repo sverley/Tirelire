@@ -1,7 +1,11 @@
 /**
- * #624 — une charge à montant variable se déclare par son total de l'année, et sa réserve absorbe les
- * factures fortes : le cœur et la ligne de commande. Tests du codeur. Données inventées (D84) : celles
- * du constat de l'issue. L'écran : `apps/web/test/charge-variable-624-ecran.test.ts`.
+ * Harnais d'audit de #624 — une charge à montant variable se déclare par son total de l'année, et sa
+ * réserve absorbe les factures fortes : le cœur et la ligne de commande. Composé des tests du codeur,
+ * complétés (« ajouté par l'auditeur »). Données inventées (D84) : celles du constat de l'issue.
+ *
+ * Niveaux (D83), par le besoin couvert :
+ * - 1 · une promesse tombe : la ligne de commande fait et lit la même chose (I12, point 6) ;
+ * - 2 · un cas est faux : la déclaration, la proposition de D96 et l'année face au total (points 1 à 5, 7).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -79,7 +83,7 @@ function projetVide(): Ledger {
 }
 const saisie = (o: Partial<PeriodicEntry> = {}): PeriodicEntry => ({ name: 'Électricité', amount: undefined, amountBy: 'year', annualTotal: euros(1440), months: 2, dueDate: '2027-02-05', withFlow: true, ...o });
 
-describe('#624 · 1. déclarer par le total de l’année [niveau 4]', () => {
+describe('[niveau 2] #624 · 1. déclarer par le total de l’année', () => {
   it('dit 240 € par facture et 120 € par mois ; écrit l’échéance et son flux variable ; le budget compte 120 € chaque mois', () => {
     expect(readAnnualTotal(euros(1440), 2)).toEqual({ amount: euros(240), perMonth: euros(120), annualTotal: euros(1440) });
     const l = projetVide();
@@ -103,12 +107,13 @@ describe('#624 · 1. déclarer par le total de l’année [niveau 4]', () => {
   it('saisi par son montant, comme aujourd’hui : un flux qui n’est pas variable', () => {
     const l = projetVide();
     section(l).addPeriodic({ name: 'Électricité', amount: euros(240), months: 2, dueDate: '2027-02-05', withFlow: true });
-    expect(l.plannedFlows[0]).not.toHaveProperty('variable');
-    expect(l.needs[0]!.amount).toBe(euros(240));
+    // Ajouté par l'auditeur : les lignes écrites, en entier, sont celles d'aujourd'hui.
+    expect(l.needs).toEqual([{ id: expect.any(String), tirelireId: l.tirelires[0]!.id, kind: 'dueDate', amount: euros(240), periodicity: deuxMois('2027-02-05'), priority: 10 }]);
+    expect(l.plannedFlows).toEqual([{ id: expect.any(String), name: 'Électricité', kind: 'dueDate', amount: -euros(240), accountId: 'acc-principal', action: { tirelireId: l.tirelires[0]!.id }, periodicity: deuxMois('2027-02-05'), dateWindowDays: expect.any(Number) }]);
   });
 });
 
-describe('#624 · 2. relire et corriger le total [niveau 4]', () => {
+describe('[niveau 2] #624 · 2. relire et corriger le total', () => {
   it('le panneau écrit le montant par facture ; un total qui ne se divise pas dit celui qui en résulte', () => {
     const panneau = { ...newNeedPanel('2027-01-10'), kind: 'dueDate' as const, interval: 2, anchorDate: '2027-02-05', amountBy: 'year' as const };
     expect(saveNeedPanel({ id: 'n', tirelireId: 't' }, { ...panneau, annualTotal: euros(1000) })).toMatchObject({ ok: true, row: { amount: 16667 } });
@@ -130,7 +135,7 @@ describe('#624 · 2. relire et corriger le total [niveau 4]', () => {
   });
 });
 
-describe('#624 · 3 et 4. la réserve absorbe, et n’est pas une avance [niveau 4]', () => {
+describe('[niveau 2] #624 · 3 et 4. la réserve absorbe, et n’est pas une avance', () => {
   it('avec 90 €, aucun manque de l’année ; avec 0 €, 70 € au 5 avril ; avec 70 €, 20 € au 5 juin', () => {
     expect(alertes(constat(90), 'dueDateShortfall')).toEqual([]);
     expect(alertes(constat(0), 'dueDateShortfall', ['2027-02-20'])[0]).toMatchObject({ amount: euros(70), dueDate: '2027-04-05' });
@@ -140,13 +145,19 @@ describe('#624 · 3 et 4. la réserve absorbe, et n’est pas une avance [niveau
     expect(alertes(constat(240), 'provisionAtTarget')).toEqual([]);
     expect(alertes(constat(240, { variable: false }), 'provisionAtTarget').length).toBeGreaterThan(0);
   });
+  it('ajouté par l’auditeur : le manque, le déficit et les autres alertes ne changent pas', () => {
+    const autres = (variable: boolean, ouverture: number) =>
+      LECTURES.map((today) => readAlerts(connuLe(constat(ouverture, { variable, eau: true }), today), { today }).filter((x) => x.code !== 'provisionAtTarget'));
+    for (const o of [0, 240]) expect(autres(true, o)).toEqual(autres(false, o));
+    expect(autres(true, 0).flat().length).toBeGreaterThan(0);
+  });
   it('de même pour « Eau », dans la même tirelire, même avec 600 €', () => {
     for (const o of [240, 600]) expect(alertes(constat(o, { eau: true }), 'provisionAtTarget')).toEqual([]);
     expect(alertes(constat(600, { eau: true, variable: false }), 'provisionAtTarget').some((a) => a.needId === 'n-eau')).toBe(true);
   });
 });
 
-describe('#624 · 5. l’année face au total [niveau 4]', () => {
+describe('[niveau 2] #624 · 5. l’année face au total', () => {
   it('le 20 juin : 3 factures, 40 € de plus ; le 20 décembre : 6 factures, aucun écart ; les lignes par échéance restent', () => {
     const l = constat(90);
     expect(reviewVariableCharges(l, '2027-06-20')).toEqual([
@@ -184,6 +195,31 @@ describe('#624 · 5. l’année face au total [niveau 4]', () => {
     l.needs = l.needs.map((n) => (n.id === 'n-elec-2' ? { ...n, activeTo: '2027-12-31' } : n));
     expect(reviewVariableCharges(l, '2028-01-20')).toMatchObject([{ bills: 6, annualTotal: null }]);
   });
+  it('ajouté par l’auditeur : une facture en retard compte pour son échéance ; à venir au jour de lecture, elle ne compte pas', () => {
+    const l = constat(90, { factures: false });
+    payer(l, '2027-02-26', 310, '2027-02-05');
+    expect(reviewVariableCharges(l, '2027-03-20')).toMatchObject([{ bills: 1, paid: euros(310), planned: euros(240) }]);
+    expect(reviewVariableCharges(l, '2027-02-20')).toEqual([]);
+  });
+  it('ajouté par l’auditeur : deux charges variables d’une même tirelire, aux mêmes dates, gardent chacune leurs factures', () => {
+    const l = constat(90);
+    l.needs.push({ ...l.needs[0]!, id: 'n-gaz', name: 'Gaz', amount: euros(100), priority: 11 });
+    l.plannedFlows.push({ ...l.plannedFlows[0]!, id: 'f-gaz', name: 'Gaz', amount: -euros(100) });
+    l.operations.push({ ...l.operations[0]!, id: 'o-gaz', amount: -euros(90), plannedFlowId: 'f-gaz' });
+    l.subOperations.push({ id: 'o-gaz-s', operationId: 'o-gaz', share: { kind: 'variable' }, tirelireId: 'elec' });
+    const lu = reviewVariableCharges(l, '2027-06-20');
+    expect(lu).toHaveLength(2);
+    expect(lu).toEqual(expect.arrayContaining([
+      expect.objectContaining({ needId: 'n-elec', bills: 3, paid: euros(760), planned: euros(720), annualTotal: euros(1440) }),
+      expect.objectContaining({ needId: 'n-gaz', bills: 1, paid: euros(90), planned: euros(100), annualTotal: euros(600) }),
+    ]));
+  });
+  it('ajouté par l’auditeur : l’électricité close et son flux resté ouvert, « Eau » n’hérite ni du flux ni des factures', () => {
+    const l = constat(90, { eau: true });
+    l.needs[0] = { ...l.needs[0]!, activeTo: '2027-06-30' };
+    expect(variableChargeTotal(l, l.needs[1]!, '2027-07-20')).toBeUndefined();
+    expect(reviewVariableCharges(l, '2027-07-20')).toMatchObject([{ needId: 'n-elec', bills: 3, paid: euros(760), planned: euros(720), annualTotal: null }]);
+  });
   it('« Eau », sans flux, n’est pas une charge variable, même à une date voisine de la facture', () => {
     const l = constat(90, { eau: true });
     l.needs[1] = { ...l.needs[1]!, periodicity: { interval: 12, unit: 'month', anchorDate: '2027-06-10' } };
@@ -191,7 +227,7 @@ describe('#624 · 5. l’année face au total [niveau 4]', () => {
   });
 });
 
-describe('#624 · 6. la ligne de commande [niveau 4]', () => {
+describe('[niveau 1] #624 · 6. la ligne de commande (I12)', () => {
   async function fichier(l: Ledger): Promise<string> {
     const store = await LedgerStore.create({ sqlJs: SQL });
     for (const k of LEDGER_KEYS) for (const row of l[k]) store.upsert(k, row as never);
@@ -228,6 +264,10 @@ describe('#624 · 6. la ligne de commande [niveau 4]', () => {
     expect(await besoin()).toMatchObject({ amount: 16667, annualTotal: 100002 });
     expect((await relire(f)).plannedFlows[0]).toMatchObject({ amount: -24000 });
 
+    // Ajouté par l'auditeur : la révision d'un total (D50) par la même option.
+    const rev = await appeler(['reviser-besoin', f, '--date', '2027-01-10', '--besoin', l.needs[0]!.id, '--total-annee', '156000']);
+    expect(rev.d).toMatchObject({ annual: { amount: 26000, perMonth: 13000, annualTotal: 156000 } });
+    for (const total of ['0', '-100']) expect(await appeler(['panneau-besoin', f, '--date', '2027-01-10', '--besoin', l.needs[0]!.id, '--total-annee', total])).toMatchObject({ code: 1, erreur: expect.stringContaining('total de l’année') });
     expect(await appeler([...args, '--montant', '24000'])).toMatchObject({ code: 2, erreur: expect.stringContaining('pas les deux') });
     expect(await appeler([...corrige, '--montant', '24000'])).toMatchObject({ code: 2, erreur: expect.stringContaining('pas les deux') });
     for (const total of ['0', '-100']) expect(await appeler(['ajouter-tirelire', f, ...AJOUT, '--total-annee', total])).toMatchObject({ code: 1, erreur: expect.stringContaining('total de l’année') });

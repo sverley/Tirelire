@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
- * #624 — les écrans d'une charge à montant variable, sans navigateur : le formulaire et le panneau de
- * l'écran Tirelires, sa carte, et l'année de la charge au Bilan. Tests du codeur. Données inventées (D84).
+ * Harnais d'audit de #624, points 1, 2 et 5 : le formulaire, le panneau, la carte et le Bilan, sans
+ * navigateur. Composé du test du codeur, relu. Données inventées (D84).
+ *
+ * Niveau 2 (D83) : un écran qui dirait un montant faux, ou n'écrirait pas ce qu'il dit.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { emptyLedger, euros } from '@tirelire/core';
@@ -23,7 +25,7 @@ async function envoyer() {
   await rendu();
 }
 
-describe('#624 — les écrans [niveau 4]', () => {
+describe('[niveau 2] #624 — les écrans', () => {
   beforeAll(async () => {
     fixerLeJour('2027-06-20');
     await ouvrirLApplication();
