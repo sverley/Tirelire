@@ -37,7 +37,7 @@ describe('[niveau 4] #530 · 7 et 8. Chaque fonction du cœur, faite par une com
 
   it('les fonctions de l’écran Bilan sont faites par une commande ; ce que l’interface appelle sans commande est déclaré pour afficher, saisir ou la dette', () => {
     const faites = new Set<unknown>(COMMANDES.flatMap((c) => c.fait));
-    for (const n of ['lastPeriods', 'reviewCategories', 'reviewProvisionsAt', 'reviewReplenishments', 'automationsByRank', 'automationLabel', 'readBudgetAhead', 'readReviewAlerts', 'reviewAverage', 'reviewGap', 'reviewRowShown', 'adoptSuggestion', 'readDetectedSeries', 'seriesKey', 'reviseNeed'])
+    for (const n of ['lastPeriods', 'readBudgetComparison', 'reviewCategories', 'reviewProvisionsAt', 'reviewReplenishments', 'automationsByRank', 'automationLabel', 'readBudgetAhead', 'readReviewAlerts', 'reviewAverage', 'reviewGap', 'reviewRowShown', 'adoptSuggestion', 'readDetectedSeries', 'seriesKey', 'reviseNeed'])
       expect(faites.has((coeur as Record<string, unknown>)[n]), n).toBe(true);
     const raisons = Object.fromEntries(
       [...interface_.keys()]

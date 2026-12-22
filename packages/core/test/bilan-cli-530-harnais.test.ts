@@ -89,7 +89,7 @@ const FABRIQUE = await fichier((s) => {
   for (const [i, jour] of ['2026-04-10', '2026-05-10', '2026-06-10', '2026-07-10', '2026-08-10', '2026-09-10', '2026-10-10'].entries()) {
     s.upsert('operations', op(`op-courses-${i}`, jour, `CARTE HYPER ${i}`, -120000 - i * 1000, { state: 'locked' }));
     s.upsert('subOperations', { id: `sub-courses-${i}`, operationId: `op-courses-${i}`, share: { kind: 'variable' }, categoryId: 'cat-alim', tirelireId: 'env-alim' });
-    s.upsert('operations', op(`op-assur-${i}`, jour.replace('-10', '-03'), 'PRLV ASSURANCE HABITATION', -3150));
+    s.upsert('operations', op(`op-assur-${i}`, jour.slice(0, 8) + '03', 'PRLV ASSURANCE HABITATION', -3150));
   }
   s.upsert('automations', { id: 'auto-hyper', name: 'Hyper', selection: { labelPattern: 'CARTE HYPER' }, action: { categoryId: 'cat-alim', state: 'lock' }, rank: 'm' });
 });

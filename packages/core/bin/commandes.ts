@@ -239,6 +239,10 @@ import {
   IncomeChargesSection,
   MAIN_ACCOUNT_ID,
   openingTotal,
+  singleOpening,
+  defaultOpeningAccount,
+  readOpeningLines,
+  openingFollowingPlacement,
   NEED_KINDS,
   OTHER_ACCOUNT_KINDS,
   PLANNED_FLOW_KINDS,
@@ -2230,23 +2234,16 @@ function periodesBilan(lu: Lu): ReviewHorizon {
   return n;
 }
 
-/**
- * La ligne de « Ce qui a été dépensé » désignée : celle d'une catégorie, ou la ligne « Budget » d'une
- * tirelire, telle que la comparaison au budget la rend (#534) ; refusée, en le disant, quand l'écran tait
- * sa suggestion parce que des opérations restent à classer sur ces périodes.
- */
+/** La ligne de « Ce qui a été dépensé » désignée : celle d'une catégorie, ou la ligne « Budget » d'une tirelire. */
 function ligneDuBilan(ledger: Ledger, lu: Lu, today: ISODate): CategoryReview {
   const parCategorie = lu.options.has('--categorie');
   if (parCategorie === lu.options.has('--tirelire')) throw new MalAppelee('Désignez la ligne du Bilan : --categorie, ou --tirelire pour sa ligne « Budget ».');
-  const horizon = periodesBilan(lu);
-  const comparaison = readBudgetComparison(ledger, lastPeriods(ledger, today, horizon), horizon, today);
-  const l = parCategorie
-    ? (() => { const c = uneCategorie(ledger, lu); return comparaison.lines.find((x) => x.review.categoryId === c.id); })()
-    : (() => { const t = uneTirelire(ledger, lu); return comparaison.lines.find((x) => x.review.categoryId === undefined && x.review.tirelireId === t.id); })();
-  if (!l) throw new Arret(1, 'Le Bilan ne montre pas cette ligne sur ces périodes : ni dépense, ni cible. Rien n’a été écrit.');
-  if (l.suggestion === undefined && l.review.suggestion !== undefined && comparaison.toClassify)
-    throw new Arret(1, `Il reste ${comparaison.toClassify.count} opération${comparaison.toClassify.count > 1 ? 's' : ''} à classer sur ces périodes : le Bilan ne propose pas de cible tant qu’elles ne le sont pas. Rien n’a été écrit.`);
-  return l.review;
+  const rows = reviewCategories(ledger, lastPeriods(ledger, today, periodesBilan(lu)), today);
+  const r = parCategorie
+    ? (() => { const c = uneCategorie(ledger, lu); return rows.find((x) => x.categoryId === c.id); })()
+    : (() => { const t = uneTirelire(ledger, lu); return rows.find((x) => x.categoryId === undefined && x.tirelireId === t.id); })();
+  if (!r) throw new Arret(1, 'Le Bilan ne montre pas cette ligne sur ces périodes : ni dépense, ni cible. Rien n’a été écrit.');
+  return r;
 }
 
 /**
@@ -3615,7 +3612,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, AccountsSection, writeEcriture],
+    fait: [verifierFichier, LedgerStore, AccountsSection, openingFollowingPlacement, writeEcriture],
     ecrit: { essai: async (dossier) => ['--compte', (await configurationEssai(dossier)).compte, '--banque', 'Banque d’essai'] },
     lancer: configuration(['--compte', '--nom', '--banque', '--numero', '--genre', '--solde', '--coussin'], ({ cible, lu }) => {
       const s = sectionsDe(cible).comptes;
@@ -3703,7 +3700,7 @@ export const COMMANDES: readonly Commande[] = [
     rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, writeEcriture],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--solde-initial', '2000'] },
     lancer: configuration(['--tirelire', '--nom', '--solde-initial', '--garder'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
@@ -3864,7 +3861,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, tirelirePanelFields, saveTirelirePanel, closedAccountRefusal, writeEcriture],
+    fait: [verifierFichier, LedgerStore, tirelirePanelFields, defaultOpeningAccount, saveTirelirePanel, readOpeningLines, closedAccountRefusal, writeEcriture],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--report', 'none'] },
     lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois'], ({ cible, lu, today }) => {
       const t = uneTirelire(cible.ledger, lu);
@@ -4531,7 +4528,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'bilan',
     rend:
-      'ce que l’écran Bilan montre, pour un nombre de périodes qu’il offre, avec ou sans les revenus. « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart à la cible (null sans cible, ou sans aucune dépense classée), « verdict », ce que la ligne conclut de la comparaison au budget (over : au-dessus ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée, que l’écran tait tant que des opérations restent à classer ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre, pour un nombre de périodes qu’il offre, avec ou sans les revenus. « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée, et « suggestionShown », si l’écran la montre — il la tait tant que des opérations restent à classer sur ces périodes (#534) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, PERIODES_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, lastPeriods, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel],
@@ -4551,7 +4548,7 @@ export const COMMANDES: readonly Commande[] = [
           periods,
           rows: comparaison.lines
             .filter((l) => reviewRowShown(l.review, withIncome))
-            .map(({ review: { suggestion: _suggestion, ...r }, average, gap, verdict, suggestion }) => ({ ...r, average, gap: gap ?? null, verdict: verdict ?? null, ...(suggestion !== undefined ? { suggestion } : {}) })),
+            .map((l) => ({ ...l.review, average: l.average, gap: reviewGap(l.review, horizon) ?? null, verdict: l.verdict ?? null, suggestionShown: l.suggestion !== undefined })),
           toClassify: comparaison.toClassify ?? null,
           replenishments: reviewReplenishments(ledger, periods),
           provisions: reviewProvisionsAt(ledger, today),
@@ -4579,7 +4576,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'adopter-suggestion',
     rend:
-      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion — l’écran la tait aussi tant que des opérations restent à classer sur ces périodes —, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
+      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4589,7 +4586,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, lastPeriods, readBudgetComparison, reviewCategories, unclassifiedSpending, adoptSuggestion, reviseNeed],
+    fait: [verifierFichier, LedgerStore, lastPeriods, reviewCategories, adoptSuggestion, reviseNeed],
     ecrit: { essai: async (dossier) => ['--date', (await bilanEssai(dossier)).date, '--categorie', 'cat-alim'] },
     lancer: geste(['--categorie', '--tirelire', '--periodes'], ({ store, ledger, lu, today, nouvelId }) => {
       const r = ligneDuBilan(ledger, lu, today);
@@ -4677,7 +4674,8 @@ export const INTERNES: readonly Interne[] = [
       coeur.addDays, coeur.addMonths, coeur.addUnits, coeur.compareDates, coeur.dateInMonth,
       coeur.daysInMonth, coeur.diffDays, coeur.formatDate, coeur.fromDayNumber, coeur.isLeap, coeur.maxDate,
       coeur.minDate, coeur.toDayNumber, coeur.HLC, coeur.formatTimestamp, coeur.parseTimestamp,
-      coeur.normalizeLabel, coeur.operationKey, coeur.sha256Hex, coeur.withIdSource, coeur.euros,
+      coeur.normalizeLabel, coeur.operationKey, coeur.sha256Hex, coeur.withIdSource, coeur.euros, coeur.partKey,
+      coeur.adjustmentAnswerId, coeur.adjustmentSubjectAnswerId,
     ],
   },
   {
@@ -4721,8 +4719,15 @@ export const INTERNES: readonly Interne[] = [
       coeur.reviewProvisions, coeur.createTableSQL, coeur.rowProblem, coeur.valueProblem, coeur.seriesWeight,
       coeur.proposeSmoothing, coeur.knowledgeCovers, coeur.siteOf, coeur.descendantsOf, coeur.divisionOf,
       coeur.resolveShares, coeur.variableRest, coeur.entrySuggestions, coeur.orderPartsShown, coeur.lireBase,
-      coeur.messageDeRefus, coeur.verifierLiens,
+      coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
+      coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
+      coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise,
     ],
+  },
+  {
+    raison: 'autre',
+    dit: 'les options d’une proposition d’ajustement et les gestes qui y répondent ou retirent la réponse (#547), qu’aucun écran ne montre ni ne fait encore : la tâche qui les mettra à l’écran les fera aussi par une commande (I12)',
+    fonctions: [coeur.adjustmentReading, coeur.adjustmentState, coeur.acceptAdjustment, coeur.refuseAdjustment, coeur.withdrawnAdjustmentAnswer],
   },
 ];
 
