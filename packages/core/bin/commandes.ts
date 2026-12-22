@@ -94,6 +94,7 @@ import {
   type Forecast,
   type ForecastMovement,
   type Period,
+  type BudgetLine,
   type Plan,
   type PlanCardGesture,
   type PlanTransfer,
@@ -2237,16 +2238,22 @@ function periodesBilan(lu: Lu): ReviewHorizon {
   return n;
 }
 
-/** La ligne de « Ce qui a été dépensé » désignée : celle d'une catégorie, ou la ligne « Budget » d'une tirelire. */
-function ligneDuBilan(ledger: Ledger, lu: Lu, today: ISODate): CategoryReview {
+/**
+ * La ligne de « Ce qui a été dépensé » désignée, telle que l'écran la montre (#534) : celle d'une
+ * catégorie, ou la ligne « Budget » d'une tirelire, lue par la comparaison au budget sur les périodes
+ * de l'écran.
+ */
+function ligneDuBilan(ledger: Ledger, lu: Lu, today: ISODate): { ligne: BudgetLine; periods: Period[] } {
   const parCategorie = lu.options.has('--categorie');
   if (parCategorie === lu.options.has('--tirelire')) throw new MalAppelee('Désignez la ligne du Bilan : --categorie, ou --tirelire pour sa ligne « Budget ».');
-  const rows = reviewCategories(ledger, lastPeriods(ledger, today, periodesBilan(lu)), today);
-  const r = parCategorie
-    ? (() => { const c = uneCategorie(ledger, lu); return rows.find((x) => x.categoryId === c.id); })()
-    : (() => { const t = uneTirelire(ledger, lu); return rows.find((x) => x.categoryId === undefined && x.tirelireId === t.id); })();
-  if (!r) throw new Arret(1, 'Le Bilan ne montre pas cette ligne sur ces périodes : ni dépense, ni cible. Rien n’a été écrit.');
-  return r;
+  const horizon = periodesBilan(lu);
+  const periods = lastPeriods(ledger, today, horizon);
+  const lines = readBudgetComparison(ledger, periods, horizon, today).lines;
+  const ligne = parCategorie
+    ? (() => { const c = uneCategorie(ledger, lu); return lines.find((x) => x.review.categoryId === c.id); })()
+    : (() => { const t = uneTirelire(ledger, lu); return lines.find((x) => x.review.categoryId === undefined && x.review.tirelireId === t.id); })();
+  if (!ligne) throw new Arret(1, 'Le Bilan ne montre pas cette ligne sur ces périodes : ni dépense, ni cible. Rien n’a été écrit.');
+  return { ligne, periods };
 }
 
 /**
@@ -4540,7 +4547,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'bilan',
     rend:
-      'ce que l’écran Bilan montre, pour un nombre de périodes qu’il offre, avec ou sans les revenus. « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée, et « suggestionShown », si l’écran la montre — il la tait tant que des opérations restent à classer sur ces périodes (#534) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre, pour un nombre de périodes qu’il offre, avec ou sans les revenus. « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, PERIODES_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, lastPeriods, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel],
@@ -4560,7 +4567,7 @@ export const COMMANDES: readonly Commande[] = [
           periods,
           rows: comparaison.lines
             .filter((l) => reviewRowShown(l.review, withIncome))
-            .map((l) => ({ ...l.review, average: l.average, gap: reviewGap(l.review, horizon) ?? null, verdict: l.verdict ?? null, suggestionShown: l.suggestion !== undefined })),
+            .map(({ review: { suggestion: _calculee, ...r }, average, gap, verdict, suggestion }) => ({ ...r, average, gap: gap ?? null, verdict: verdict ?? null, ...(suggestion !== undefined ? { suggestion } : {}) })),
           toClassify: comparaison.toClassify ?? null,
           replenishments: reviewReplenishments(ledger, periods),
           provisions: reviewProvisionsAt(ledger, today),
@@ -4588,7 +4595,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'adopter-suggestion',
     rend:
-      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
+      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion — dont celle que l’écran tait tant que des dépenses restent à classer sur ces périodes, avec leur nombre et leur somme —, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4598,10 +4605,16 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, lastPeriods, reviewCategories, adoptSuggestion, reviseNeed],
+    fait: [verifierFichier, LedgerStore, lastPeriods, readBudgetComparison, unclassifiedSpending, adoptSuggestion, reviseNeed],
     ecrit: { essai: async (dossier) => ['--date', (await bilanEssai(dossier)).date, '--categorie', 'cat-alim'] },
     lancer: geste(['--categorie', '--tirelire', '--periodes'], ({ store, ledger, lu, today, nouvelId }) => {
-      const r = ligneDuBilan(ledger, lu, today);
+      const { ligne, periods } = ligneDuBilan(ledger, lu, today);
+      const r = ligne.review;
+      if (ligne.suggestion === undefined && r.suggestion !== undefined) {
+        // L'écran tait la suggestion tant qu'une dépense reste à classer sur ces périodes (#534).
+        const classer = unclassifiedSpending(ledger, periods, today);
+        throw new Arret(1, `Le Bilan ne propose pas de cible suggérée pour « ${r.name} » : il reste ${classer.count} dépense${classer.count > 1 ? 's' : ''} à classer sur ces périodes, pour ${formatCents(classer.total)}. Rien n’a été écrit.`);
+      }
       const a = adoptSuggestion(ledger, r, today, nouvelId());
       if (!a.ok) throw new Arret(1, `${a.message} Rien n’a été écrit.`);
       store.upsert('needs', a.closed);

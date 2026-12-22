@@ -26,16 +26,16 @@ import {
   exampleLedger,
   lastPeriods,
   readBudgetAhead,
+  readBudgetComparison,
   readDetectedSeries,
   readReviewAlerts,
-  reviewAverage,
   reviewCategories,
-  reviewGap,
   reviewProvisionsAt,
   reviewReplenishments,
   reviewRowShown,
   reviseNeed,
   seriesKey,
+  unclassifiedSpending,
   withIdSource,
   type Ledger,
   type Operation,
@@ -80,23 +80,30 @@ const op = (id: string, date: string, label: string, amount: number, plus: Parti
   ...plus,
 });
 
-/**
- * Le fichier fabriqué : l'exemple ; des courses classées en Alimentation, chaque mois depuis mai, pour
- * que sa suggestion diffère de sa cible ; un prélèvement d'assurance chaque mois, que le budget ne porte
- * pas, pour une série repérée ; un automatisme.
- */
-const FABRIQUE = await fichier((s) => {
-  for (const [i, jour] of ['2026-04-10', '2026-05-10', '2026-06-10', '2026-07-10', '2026-08-10', '2026-09-10', '2026-10-10'].entries()) {
+const MOIS = ['2026-04-10', '2026-05-10', '2026-06-10', '2026-07-10', '2026-08-10', '2026-09-10', '2026-10-10'];
+/** Des courses classées en Alimentation, chaque mois depuis avril, pour que sa suggestion diffère de sa cible ; un automatisme. */
+function courses(s: LedgerStore): void {
+  for (const [i, jour] of MOIS.entries()) {
     s.upsert('operations', op(`op-courses-${i}`, jour, `CARTE HYPER ${i}`, -120000 - i * 1000, { state: 'locked' }));
     s.upsert('subOperations', { id: `sub-courses-${i}`, operationId: `op-courses-${i}`, share: { kind: 'variable' }, categoryId: 'cat-alim', tirelireId: 'env-alim' });
-    s.upsert('operations', op(`op-assur-${i}`, jour.slice(0, 8) + '03', 'PRLV ASSURANCE HABITATION', -3150));
   }
   s.upsert('automations', { id: 'auto-hyper', name: 'Hyper', selection: { labelPattern: 'CARTE HYPER' }, action: { categoryId: 'cat-alim', state: 'lock' }, rank: 'm' });
+}
+/**
+ * Le fichier fabriqué : l'exemple, les courses ; un prélèvement d'assurance chaque mois, que le budget ne
+ * porte pas et qui reste à classer, pour une série repérée — l'écran y tait donc la suggestion (#534).
+ */
+const FABRIQUE = await fichier((s) => {
+  courses(s);
+  for (const [i, jour] of MOIS.entries()) s.upsert('operations', op(`op-assur-${i}`, jour.slice(0, 8) + '03', 'PRLV ASSURANCE HABITATION', -3150));
 });
+/** Le fichier à adopter : l'exemple et les courses, sans rien à classer sur les périodes lues ; l'écran y montre la suggestion. */
+const A_ADOPTER = await fichier(courses);
 const EXEMPLE = await fichier();
 const CAS = [
   { nom: 'l’exemple', octets: EXEMPLE },
   { nom: 'un fichier fabriqué', octets: FABRIQUE },
+  { nom: 'le fichier à adopter', octets: A_ADOPTER },
 ];
 
 async function ledgerDe(octets: Uint8Array): Promise<Ledger> {
@@ -161,24 +168,35 @@ describe('[niveau 1] #530 · 1. Lire le Bilan', () => {
           expect(d['budget']?.shortfalls).toEqual(budget ? contient(enJson(budget.shortfalls)) : undefined);
           expect(d['budget']?.uncovered.map((a: any) => a.message)).toEqual(budget ? alertes.uncovered.map((a) => a.message) : undefined);
           expect(d['budget']?.dueDateShortfalls.map((a: any) => a.dueDate)).toEqual(budget ? alertes.dueDateShortfalls.map((a) => a.dueDate) : undefined);
-          const rows = reviewCategories(l, periods, DATE).filter((r) => reviewRowShown(r, withIncome));
-          expect(d['rows'].map((r: any) => [r.name, r.periods, r.average, r.target ?? null, r.gap, r.suggestion ?? null])).toEqual(
-            enJson(rows.map((r) => [r.name, r.periods, reviewAverage(r, horizon), r.target ?? null, reviewGap(r, horizon) ?? null, r.suggestion ?? null])),
+          const comparaison = readBudgetComparison(l, periods, horizon, DATE);
+          const rows = comparaison.lines.filter((x) => reviewRowShown(x.review, withIncome));
+          expect(d['rows'].map((r: any) => [r.name, r.periods, r.average, r.target ?? null, r.gap, r.verdict, r.suggestion ?? null])).toEqual(
+            enJson(rows.map((x) => [x.review.name, x.review.periods, x.average, x.review.target ?? null, x.gap ?? null, x.verdict ?? null, x.suggestion ?? null])),
           );
+          expect(d['toClassify']).toEqual(comparaison.toClassify ?? null);
           expect(d['replenishments']).toEqual(contient(enJson(reviewReplenishments(l, periods))));
           expect(d['provisions']).toEqual(contient(enJson(reviewProvisionsAt(l, DATE))));
           expect(d['automations'].map((a: any) => [a.automationId, a.label, a.action])).toEqual(automationsByRank(l).map((a) => [a.id, automationLabel(a), contient(a.action)]));
         }
     });
 
-  it('le fichier fabriqué porte une suggestion qui diffère de la cible, un écart, un automatisme, et des revenus avec --revenus seulement', async () => {
-    const d = await lire(FABRIQUE, ['bilan']);
+  it('le fichier à adopter porte une suggestion qui diffère de la cible, un écart, un automatisme, et des revenus avec --revenus seulement', async () => {
+    const d = await lire(A_ADOPTER, ['bilan']);
+    expect(d['toClassify']).toBeNull();
     const alim = d['rows'].find((r: any) => r.categoryId === 'cat-alim');
     expect(alim.suggestion).toBeGreaterThan(0);
     expect(alim.suggestion).not.toBe(alim.target);
     expect(alim.gap).toBe(alim.average - alim.target);
     expect(d['automations'][0]).toMatchObject({ automationId: 'auto-hyper', label: 'Hyper', action: { categoryId: 'cat-alim', categoryName: 'Alimentation' } });
     expect(d['rows'].every((r: any) => r.nature === 'expense')).toBe(true);
+  });
+
+  it('le fichier fabriqué, où des dépenses restent à classer : la lecture tait la suggestion, comme l’écran, et dit ce qui reste à classer', async () => {
+    const d = await lire(FABRIQUE, ['bilan']);
+    const alim = d['rows'].find((r: any) => r.categoryId === 'cat-alim');
+    expect(alim.suggestion).toBeUndefined();
+    expect(d['toClassify']).toMatchObject({ count: expect.any(Number), total: expect.any(Number) });
+    expect(d['toClassify'].count).toBeGreaterThan(0);
   });
 
   it('la moyenne retenue est celle du nombre de périodes lu : sur 3, 6 ou 12, chacune la sienne', async () => {
@@ -234,13 +252,20 @@ describe('[niveau 1] #530 · 2. Les séries repérées', () => {
 });
 
 describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
+  /** La ligne d'Alimentation que l'écran montre à la date d'adoption, sur 6 périodes : celle de la comparaison au budget (#534). */
+  const ligneAlim = (l: Ledger) => {
+    const x = readBudgetComparison(l, lastPeriods(l, ADOPTION, 6), 6, ADOPTION).lines.find((y) => y.review.categoryId === 'cat-alim')!;
+    if (x.suggestion === undefined) throw new Error('L’écran ne montre pas de suggestion pour Alimentation.');
+    return x.review;
+  };
+
   it('clôt le besoin récurrent qui pèse le plus à la fin de la période courante et en ouvre un pareil à la suivante, au montant de l’écran : les mêmes lignes que adoptSuggestion', async () => {
-    const l = await ledgerDe(FABRIQUE);
-    const row = reviewCategories(l, lastPeriods(l, ADOPTION, 6), ADOPTION).find((r) => r.categoryId === 'cat-alim')!;
+    const l = await ledgerDe(A_ADOPTER);
+    const row = ligneAlim(l);
     const attendu = adoptSuggestion(l, row, ADOPTION, 'x');
     if (!attendu.ok) throw new Error(attendu.message);
-    const p = await memesLignes(FABRIQUE, ['adopter-suggestion', '--date', ADOPTION, '--categorie', 'Alimentation'], (ledger, store, nouvelId) => {
-      const r = reviewCategories(ledger, lastPeriods(ledger, ADOPTION, 6), ADOPTION).find((x) => x.categoryId === 'cat-alim')!;
+    const p = await memesLignes(A_ADOPTER, ['adopter-suggestion', '--date', ADOPTION, '--categorie', 'Alimentation'], (ledger, store, nouvelId) => {
+      const r = ligneAlim(ledger);
       const a = adoptSuggestion(ledger, r, ADOPTION, nouvelId());
       if (!a.ok) throw new Error(a.message);
       store.upsert('needs', a.closed);
@@ -256,12 +281,12 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
   });
 
   it('[niveau 0] le besoin révisé n’est pas réécrit en place : validé, il garde son montant et ses dates, seule sa fin vient à la période courante (D50)', async () => {
-    const l = await ledgerDe(FABRIQUE);
-    const row = reviewCategories(l, lastPeriods(l, ADOPTION, 6), ADOPTION).find((r) => r.categoryId === 'cat-alim')!;
+    const l = await ledgerDe(A_ADOPTER);
+    const row = ligneAlim(l);
     const attendu = adoptSuggestion(l, row, ADOPTION, 'x');
     if (!attendu.ok) throw new Error(attendu.message);
     expect(attendu.amount).not.toBe(attendu.need.amount);
-    const { dossier, chemin } = poser(FABRIQUE);
+    const { dossier, chemin } = poser(A_ADOPTER);
     const args = ['adopter-suggestion', 'budget.sqlite', '--date', ADOPTION, '--categorie', 'cat-alim'];
     const p = await jouer(args, dossier);
     expect((await jouer([...args, '--valider', p.json()['proposal']], dossier)).code).toBe(0);
@@ -276,7 +301,7 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
   });
 
   it('par la ligne « Budget » d’une tirelire, et pour 3 ou 12 périodes', async () => {
-    const { dossier } = poser(FABRIQUE);
+    const { dossier } = poser(A_ADOPTER);
     for (const n of ['3', '12']) expect((await jouer(['adopter-suggestion', 'budget.sqlite', '--date', ADOPTION, '--tirelire', 'env-alim', '--periodes', n], dossier)).code).toBe(0);
   });
 
@@ -292,8 +317,8 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
     });
     for (const [octets, args, motif] of [
       [EXEMPLE, ['--date', DATE, '--categorie', 'cat-alim'], /pas de cible suggérée/],
-      [FABRIQUE, ['--date', '2026-05-15', '--categorie', 'cat-alim'], /pas de cible suggérée/],
-      [FABRIQUE, ['--date', ADOPTION, '--categorie', 'Logement'], /aucune tirelire|ne montre pas/],
+      [A_ADOPTER, ['--date', '2026-05-15', '--categorie', 'cat-alim'], /pas de cible suggérée/],
+      [A_ADOPTER, ['--date', ADOPTION, '--categorie', 'Logement'], /aucune tirelire|ne montre pas/],
       [sansBesoin, ['--date', DATE, '--categorie', 'cat-alim'], /aucun besoin récurrent en vigueur/],
     ] as const) {
       const { dossier, chemin } = poser(octets);
@@ -304,6 +329,27 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
       expect(r.erreur).toContain('Rien n’a été écrit.');
       expect(readFileSync(chemin).equals(avant)).toBe(true);
     }
+  });
+
+  it('la même ligne, une dépense laissée à classer sur les périodes lues : l’écran tait la suggestion, la commande refuse en disant ce qui reste à classer, code 1, rien n’est écrit', async () => {
+    const octets = await fichier((s) => {
+      courses(s);
+      s.upsert('operations', op('op-a-classer', '2026-08-20', 'PRLV INCONNU', -4500));
+    });
+    const l = await ledgerDe(octets);
+    const periods = lastPeriods(l, ADOPTION, 6);
+    const x = readBudgetComparison(l, periods, 6, ADOPTION).lines.find((y) => y.review.categoryId === 'cat-alim')!;
+    expect(x.review.suggestion).toBeDefined();
+    expect(x.suggestion).toBeUndefined();
+    expect(unclassifiedSpending(l, periods, ADOPTION)).toEqual({ count: 1, total: 4500 });
+    const { dossier, chemin } = poser(octets);
+    const avant = readFileSync(chemin);
+    const r = await jouer(['adopter-suggestion', 'budget.sqlite', '--date', ADOPTION, '--categorie', 'cat-alim'], dossier);
+    expect(r.code, r.sortie).toBe(1);
+    expect(r.erreur).toMatch(/reste 1 dépense à classer/);
+    expect(r.erreur).toContain('45,00');
+    expect(r.erreur).toContain('Rien n’a été écrit.');
+    expect(readFileSync(chemin).equals(avant)).toBe(true);
   });
 });
 

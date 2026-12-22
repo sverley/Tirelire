@@ -1,6 +1,6 @@
 /**
  * Test du codeur de #530, point 1, après #534 : la lecture du Bilan rend aussi ce que l'écran conclut
- * de la comparaison au budget — le verdict de chaque ligne, si sa suggestion se montre, et ce qui reste
+ * de la comparaison au budget — le verdict de chaque ligne, la suggestion et l'écart qu'il montre, et ce qui reste
  * à classer —, tel que `readBudgetComparison`, que l'écran appelle, le rend.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -38,7 +38,7 @@ const aClasser: Operation[] = ['2026-08-05', '2026-09-05'].map((date, i) => ({ i
 
 describe('[niveau 4] #530 · 1. La lecture du Bilan rend la comparaison au budget de l’écran (#534)', () => {
   for (const [nom, ops] of [['l’exemple', []], ['avec des opérations à classer', aClasser]] as const)
-    it(`${nom} : verdict, suggestion montrée et reste à classer, comme readBudgetComparison`, async () => {
+    it(`${nom} : verdict, écart, suggestion montrée et reste à classer, comme readBudgetComparison`, async () => {
       const octets = await fichier([...ops]);
       const s = await LedgerStore.create({ sqlJs: SQL, bytes: octets });
       const l = s.load();
@@ -48,7 +48,7 @@ describe('[niveau 4] #530 · 1. La lecture du Bilan rend la comparaison au budge
           const d = await bilan(octets, horizon, revenus);
           const c = readBudgetComparison(l, lastPeriods(l, DATE, horizon), horizon, DATE);
           const lignes = c.lines.filter((x) => reviewRowShown(x.review, revenus));
-          expect(d.rows.map((r) => [r['name'], r['verdict'], r['suggestionShown']])).toEqual(lignes.map((x) => [x.review.name, x.verdict ?? null, x.suggestion !== undefined]));
+          expect(d.rows.map((r) => [r['name'], r['verdict'], r['gap'], r['suggestion'] ?? null, 'suggestionShown' in r])).toEqual(lignes.map((x) => [x.review.name, x.verdict ?? null, x.gap ?? null, x.suggestion ?? null, false]));
           expect(d.toClassify).toEqual(c.toClassify ?? null);
         }
       if (ops.length) expect((await bilan(octets, 12, false)).toClassify).not.toBeNull();
