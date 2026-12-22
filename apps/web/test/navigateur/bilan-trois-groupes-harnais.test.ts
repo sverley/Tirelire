@@ -1,5 +1,5 @@
 /**
- * Test du codeur de #473, point 9 (C9) : sur un téléphone, à 320 et 375 px, sur l'exemple lu à sa date, chacun des
+ * Harnais d'audit de #473 — point 9 (C9), le test du codeur retenu au niveau 1 : sur un téléphone, à 320 et 375 px, sur l'exemple lu à sa date, chacun des
  * trois groupes du Bilan — « Où j’en suis », « À ajuster », « Ce qui a été dépensé » — ne fait pas défiler le
  * document en largeur, aucun libellé n'y recouvre son montant (D54), ses cibles font 44 px et son texte 12 px, au
  * contraste de 4,5:1 (D55). Les mesures sont celles des gardes de C9 (`mesures.ts`). Dans « Où j’en suis », le détail
@@ -27,7 +27,7 @@ async function groupe(page: Page, nom: string): Promise<boolean> {
   return fait;
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #473 · point 9 — le Bilan en trois groupes, sur un téléphone (C9)', () => {
+describe.skipIf(!navigateur)('[niveau 1] #473 · point 9 — le Bilan en trois groupes, sur un téléphone (C9)', () => {
   let site: Site;
   beforeAll(async () => {
     site = await ouvrirLeSite();
@@ -38,7 +38,7 @@ describe.skipIf(!navigateur)('[niveau 4] #473 · point 9 — le Bilan en trois g
 
   for (const largeur of [320, 375]) {
     for (const nom of GROUPES) {
-      it(`[niveau 4] « ${nom} » à ${largeur} px : ni défilement en largeur, ni chevauchement, cibles de ${CIBLE} px, texte de ${TEXTE} px à ${CONTRASTE}:1`, async () => {
+      it(`« ${nom} » à ${largeur} px : ni défilement en largeur, ni chevauchement, cibles de ${CIBLE} px, texte de ${TEXTE} px à ${CONTRASTE}:1`, async () => {
         const page = await ouvrirLExemple(site, largeur);
         try {
           await allerÀ(page, 'Bilan');

@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+/**
+ * Harnais d'audit de #473 — le Bilan en trois groupes, sans navigateur ; le point 9 (téléphone) est dans
+ * `navigateur/bilan-trois-groupes-harnais.test.ts`. Composé des tests du codeur, complétés par l'auditeur.
+ * Points tranchés ici : 1 (trois groupes), 2 (soldes prévus et manques de « Où j’en suis »), 3 (manques, ordre, nombre
+ * et vide de « À ajuster »), 5 et 6 (ce qui sort du Bilan, ce qui quitte le Plan), 7 (les valeurs montrées viennent
+ * des fonctions du cœur que le Plan appelait). Décors : l'exemple chargé par « Charger l'exemple », lu au 6 septembre
+ * 2026 ; un budget sans opération, posé comme l'application pose l'exemple (`replaceWith`) ; une base vide. Les valeurs
+ * attendues se relisent dans le cœur, par `computePlan`, `computeForecast` et `readAlerts`, non par les fonctions du
+ * Bilan qu'elles vérifient.
+ */
+import { describe, expect, it } from 'vitest';
+import { alive, bilanPeriods, computeForecast, computePlan, emptyLedger, euros, formatCents, periodReadingDate, readAlerts, readToAdjust, shortDate, type Forecast, type Ledger } from '@tirelire/core';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+
+const LECTURE_EXEMPLE = '2026-09-06';
+
+async function ouvrirLExemple(): Promise<void> {
+  await ouvrirLApplication();
+  expect(await cliquer('Charger l\'exemple')).toBe(true);
+  await attendre(() => alive(app.ledger.accounts).some((a) => a.name === 'Livret A') && app.asOf === LECTURE_EXEMPLE, 'l’exemple');
+  await rendu();
+}
+
+async function ouvrirSur(l: Ledger): Promise<void> {
+  await ouvrirLApplication();
+  await app.replaceWith(l);
+  await rendu();
+  expect(app.asOf).toBe(JOUR);
+}
+
+const groupes = () => tous<HTMLButtonElement>('main [data-groupes] button');
+const choisi = () => groupes().find((b) => b.getAttribute('aria-pressed') === 'true');
+const titres = () => tous('main h2').map(t);
+const texte = () => t(document.querySelector('main'));
+const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ').trim();
+/** Les lignes de la carte qui suit le titre `titre` (h3) de « Où j’en suis » : [libellé, montant de droite]. */
+function lignesSous(titre: string): Array<[string, string]> {
+  const h = tous('main h3').find((x) => t(x) === titre);
+  const carte = h?.nextElementSibling;
+  if (!carte) return [];
+  return tous(':scope > .row', carte).map((r) => [t(r.querySelector('.label')), t(r.lastElementChild)]);
+}
+/** Le solde prévu d'une période, relu dans le cœur : celui du plan de la période à venir, comme le Plan le montrait ; celui de la période en cours par `computeForecast` (D88). */
+function soldePrevu(l: Ledger, i: number): Forecast {
+  const p = bilanPeriods(l, app.asOf)[i]!;
+  return i === 0 ? computeForecast(l, p, app.asOf) : computePlan(l, periodReadingDate(p, app.asOf), app.asOf).forecast!;
+}
+
+describe('[niveau 2] #473 · point 1 — trois groupes', () => {
+  it('trois boutons ; « Où j’en suis » à l’ouverture ; le nombre de points sur « À ajuster » ; le choix ne change pas la date de lecture et ne se garde pas', async () => {
+    await ouvrirLExemple();
+    await allerA('Bilan');
+    const n = readToAdjust(app.ledger, app.asOf).count;
+    expect(n, 'l’exemple n’a rien à ajuster : ce test ne vérifie pas le nombre').toBeGreaterThan(0);
+    expect(groupes().map(t)).toEqual(['Où j’en suis', `À ajuster · ${n}`, 'Ce qui a été dépensé']);
+    expect(t(choisi())).toBe('Où j’en suis');
+    expect(titres().some((x) => x.startsWith('Soldes prévus au'))).toBe(true);
+    await presser(groupes()[2]!);
+    expect(t(choisi())).toBe('Ce qui a été dépensé');
+    expect(titres().some((x) => x.startsWith('Soldes prévus au'))).toBe(false);
+    expect(app.asOf).toBe(LECTURE_EXEMPLE);
+    // Quitter le Bilan et y revenir : « Où j’en suis » de nouveau.
+    await allerA('Plan');
+    await allerA('Bilan');
+    expect(t(choisi())).toBe('Où j’en suis');
+  });
+
+  it('sur une base sans besoin ni opération : le texte d’aujourd’hui et « Construire mon budget », sans les groupes', async () => {
+    await ouvrirLApplication();
+    await allerA('Bilan');
+    expect(groupes()).toEqual([]);
+    expect(texte()).toContain('Le Bilan lira votre budget');
+    expect(tous('main button').map(t)).toContain('Construire mon budget');
+  });
+});
+
+describe('[niveau 2] #473 · point 2 — Où j’en suis', () => {
+  it('quatre périodes à choisir ; chaque compte et chaque tirelire avec son solde prévu ; le non affecté du compte principal à la date de lecture', async () => {
+    await ouvrirLExemple();
+    await allerAuBilan('Où j’en suis');
+    const periodes = tous<HTMLButtonElement>('main .actions button').filter((b) => /^\S+ \d{4}/.test(t(b)));
+    expect(periodes).toHaveLength(4);
+    expect(t(periodes[0])).toMatch(/en cours$/);
+    expect(texte()).toMatch(/Non affecté sur le compte principal au 6 sept\S* 2026/);
+    const lignes = tous('main h3').map(t);
+    expect(lignes).toEqual(['Comptes', 'Tirelires']);
+  });
+
+  it('[niveau 1] dans chacune des quatre périodes, chaque compte et chaque tirelire montrent leur solde prévu et leur manque, montant et date, tels que le cœur les calcule (principe 1.4, D88, point 7)', async () => {
+    await ouvrirLExemple();
+    await allerAuBilan('Où j’en suis');
+    const boutons = () => tous<HTMLButtonElement>('main .actions button').filter((b) => /^\S+ \d{4}/.test(t(b)));
+    let manques = 0;
+    for (let i = 0; i < 4; i++) {
+      await presser(boutons()[i]!);
+      const f = soldePrevu(projet(), i);
+      for (const [titre, soldes] of [['Comptes', f.accounts], ['Tirelires', f.tirelires]] as const) {
+        const lignes = lignesSous(titre);
+        expect(lignes.map(([l]) => soldes.find((x) => l.startsWith(x.name))?.id), `${t(boutons()[i])}, ${titre}`).toEqual(soldes.map((x) => x.id));
+        soldes.forEach((x, k) => {
+          const [label, montant] = lignes[k]!;
+          if (!('unknownBalance' in x && x.unknownBalance)) expect(montant, `${x.name}, ${t(boutons()[i])}`).toBe(fmt(x.end));
+          if (x.shortfall) {
+            manques++;
+            expect(label, `${x.name}, ${t(boutons()[i])}`).toContain(`Manque : ${fmt(x.shortfall.amount)} le ${shortDate(x.shortfall.date)}`);
+          } else expect(label).not.toContain('Manque');
+        });
+      }
+    }
+    expect(manques, 'l’exemple n’a aucun manque : ce test ne vérifie pas le manque').toBeGreaterThan(0);
+  });
+});
+
+describe('[niveau 2] #473 · point 3 — À ajuster', () => {
+  it('dans l’ordre : échéances, soldes prévus en manque, propositions, virements du mois, avertissements', async () => {
+    await ouvrirLExemple();
+    await allerAuBilan('À ajuster');
+    const ordre = ['Échéances en manque', 'Soldes prévus en manque', 'Propositions sur le budget', 'Virements à faire ce mois-ci'];
+    const vus = titres().filter((x) => ordre.includes(x));
+    expect(vus.length).toBeGreaterThan(0);
+    expect(vus).toEqual(ordre.filter((x) => vus.includes(x)));
+    expect(tous('main button').map(t)).not.toContain('Répondre dans le Plan');
+  });
+
+  it('[niveau 1] chaque manque d’un solde prévu, compte ou tirelire, avec son montant et sa date : ceux de la période en cours, et les `forecastShortfall` des trois suivantes (principe 1.4, point 7)', async () => {
+    await ouvrirLExemple();
+    await allerAuBilan('À ajuster');
+    const l = projet();
+    const enCours = soldePrevu(l, 0);
+    const attendus = [
+      ...[...enCours.accounts, ...enCours.tirelires].filter((x) => x.shortfall).map((x) => [x.id, enCours.period.label, x.shortfall!.amount, x.shortfall!.date] as const),
+      ...readAlerts(l, { today: app.asOf, count: 4 }, ['forecastShortfall']).map((a) => [a.code === 'forecastShortfall' && 'accountId' in a ? a.accountId : (a as { tirelireId: string }).tirelireId, a.period.label, a.amount, a.date] as const),
+    ];
+    expect(attendus.length, 'l’exemple n’a aucun manque prévu : ce test ne vérifie rien').toBeGreaterThan(0);
+    const lus = tous('main [data-manque-solde]').map((r) => [r.getAttribute('data-manque-solde'), t(r.querySelector('.label'))] as const);
+    const cle = (x: readonly unknown[]) => JSON.stringify(x);
+    const vus = attendus.map(([id, periode, montant, date]) => {
+      const ligne = lus.find(([i, label]) => i === id && label.includes(periode) && label.includes(`Manque : ${fmt(montant)} le ${shortDate(date)}`));
+      expect(ligne, `${id}, ${periode}`).toBeTruthy();
+      return cle(ligne!);
+    });
+    expect(new Set(vus).size).toBe(lus.length);
+  });
+
+  it('le nombre du bouton : un point par échéance sans réponse, par manque, par proposition sans réponse, par compte à virement tiré du réel, par écart, par avertissement, comptés sur ce que le groupe montre', async () => {
+    await ouvrirLExemple();
+    await allerAuBilan('À ajuster');
+    const l = projet();
+    const reading = { today: app.asOf, count: 4 };
+    const echeances = readAlerts(l, reading, ['dueDateShortfall']).filter((a) => a.signaledIn.length > 0 && !a.answer).length;
+    const propositions = readAlerts(l, reading, ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut']).filter((a) => !('answer' in a && a.answer)).length;
+    const manques = tous('main [data-manque-solde]').length;
+    const comptes = tous('main [data-virements-compte]').length;
+    const ecartsTitre = tous('main h3').find((x) => t(x) === 'Écarts entre deux comptes');
+    const ecarts = ecartsTitre ? tous('.row', ecartsTitre.nextElementSibling!).length : 0;
+    const avertissements = tous('main .warnings > div').length;
+    expect(comptes, 'l’exemple n’a aucun virement tiré du réel : ce test ne vérifie pas leur compte').toBeGreaterThan(0);
+    const n = echeances + manques + propositions + comptes + ecarts + avertissements;
+    expect(t(tous<HTMLButtonElement>('main [data-groupes] button')[1])).toBe(`À ajuster · ${n}`);
+  });
+
+  it('[niveau 1] sans aucun point, le groupe le dit, et dit ce qui le remplirait, sans inviter à importer (I3, I5)', async () => {
+    // Un budget tranquille : un salaire, une tirelire sur le compte principal, un besoin récurrent qu'il couvre.
+    const l = emptyLedger({ periodStartDay: 1 });
+    l.accounts.push({ id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(10000), openingDate: '2026-01-01' });
+    l.tirelires.push({ id: 'courses', name: 'Courses', placement: [], openingBalances: [], openingDate: '2026-01-01' });
+    l.needs.push({ id: 'n-courses', tirelireId: 'courses', kind: 'recurring', amount: euros(300), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
+    l.plannedFlows.push({ id: 'salaire', name: 'Salaire', kind: 'income', amount: euros(2000), accountId: 'acc-principal', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-02' }, dateWindowDays: 3, amountTolerance: { pct: 0 } });
+    await ouvrirSur(l);
+    expect(readToAdjust(app.ledger, app.asOf).count, 'le décor a des points : le vide ne se vérifie pas ici').toBe(0);
+    await allerAuBilan('À ajuster');
+    const vide = document.querySelector('main [data-rien-a-ajuster]');
+    expect(t(vide)).toMatch(/^Rien à ajuster pour l’instant\. Ce groupe se remplit quand/);
+    expect(t(vide)).not.toMatch(/import/i);
+  });
+});
+
+describe('[niveau 2] #473 · points 5 et 6 — ce qui sort du Bilan, ce qui quitte le Plan', () => {
+  it('« Automatismes » reste sous les groupes, quel que soit le groupe affiché, tant que #472 n’est pas fusionnée', async () => {
+    await ouvrirLExemple();
+    for (const g of ['Où j’en suis', 'À ajuster', 'Ce qui a été dépensé']) {
+      await allerAuBilan(g);
+      expect(titres(), g).toContain('Automatismes');
+      expect(titres(), g).not.toContain('Le budget, période par période');
+    }
+  });
+
+  it('le Plan ne montre plus aucun solde, quelle que soit la période regardée ; il garde ses ordres et porte le budget période par période au bas', async () => {
+    await ouvrirLExemple();
+    await allerA('Plan');
+    const boutons = () => tous<HTMLButtonElement>('main .actions button').filter((b) => /^\S+ \d{4}$/.test(t(b)));
+    const n = boutons().length;
+    expect(n).toBeGreaterThan(1);
+    for (let i = 0; i < n; i++) {
+      await presser(boutons()[i]!);
+      const x = texte();
+      for (const motif of [/Soldes prévus/, /Attendus, non reçus/, /Échéances en manque/, /à virer/, /rien à virer ce mois-ci/, /Complément exceptionnel/, /Règlement :/, /à rapatrier/, /non couvertes par le solde/, /Total net à sortir/, /Écarts entre deux comptes/, /retenu /, /Non affecté sur le compte principal au/, /pointé sur le relevé/, /attendu, non reçu/])
+        expect(x, `${t(boutons()[i])} : ${motif}`).not.toMatch(motif);
+      expect(titres().at(-1)).toBe('Le budget, période par période');
+    }
+    // La carte du Livret A garde son virement permanent et son ordre.
+    const plan = computePlan(app.ledger, app.asOf);
+    expect(plan.transfers.some((tr) => tr.accountName === 'Livret A')).toBe(true);
+    expect(texte()).toContain('Virement permanent');
+  });
+});
