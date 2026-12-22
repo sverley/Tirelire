@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
+  import { automatismesProposes } from '../lib/automatismesProposes.svelte';
   import { money, shortDate, centsToInput, inputToCents } from '../lib/format';
   import { supprimerOperations } from '../lib/suppression';
   import PanneauFlux from '../lib/PanneauFlux.svelte';
@@ -209,6 +210,7 @@
   const operations = $derived(matching.slice(0, shown));
   const selectionActive = $derived(Object.keys(selection).length > 0);
   const totalOps = $derived(alive(app.ledger.operations).length);
+  const nbProposes = $derived(automatismesProposes().length);
   const untreatedCount = $derived(alertes.find((a) => a.code === 'untreatedOperations')?.count ?? 0);
   // Changer de critère repart de la première tranche : sinon on hérite du « voir plus » d'avant.
   $effect(() => {
@@ -618,6 +620,18 @@
     searchOpen = true;
   }
 
+  /** « Modifier » un automatisme proposé (#537, point 8) : la recherche et les actions en sont remplies, l'aperçu ouvert. */
+  const aModifier = app.automatismeAModifier;
+  if (aModifier) {
+    app.automatismeAModifier = undefined;
+    const s = aModifier.selection;
+    sel = { labelPattern: s.labelPattern ?? '', regex: true, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: '', dateTo: '' };
+    bulkCategory = aModifier.action.categoryId ?? '';
+    bulkTirelire = aModifier.action.tirelireId ?? '';
+    bulkState = aModifier.action.state ?? 'reconcile';
+    bulkOpen = true;
+  }
+
   function resetSearch() {
     sel = { labelPattern: '', regex: false, accountId: '', amountMin: '', amountMax: '', dateFrom: '', dateTo: '' };
   }
@@ -759,7 +773,7 @@
 <!-- L'historique rassemble ses écrans (#472, D96) : la Saisie et les automatismes s'ouvrent d'ici, avec
      comme sans opération, à côté du bloc `data-sans-operation`. -->
 <div class="card entrees-historique" style="padding:0;margin-top:8px">
-  {#each [{ vue: 'entries' as const, nom: 'Saisie manuelle', dit: 'Les opérations que vous entrez à la main : comptes tiers, espèces, virements faits' }, { vue: 'automations' as const, nom: 'Automatismes', dit: 'Ce qui classe vos opérations : les relire, en supprimer' }] as e (e.vue)}
+  {#each [{ vue: 'entries' as const, nom: 'Saisie manuelle', dit: 'Les opérations que vous entrez à la main : comptes tiers, espèces, virements faits' }, { vue: 'automations' as const, nom: 'Automatismes', dit: `Ce qui classe vos opérations : les relire, en supprimer${nbProposes ? ` · ${nbProposes} automatisme${nbProposes > 1 ? 's' : ''} proposé${nbProposes > 1 ? 's' : ''}` : ''}` }] as e (e.vue)}
     <button class="row" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:12px 16px" onclick={() => app.go(e.vue)}>
       <div class="label"><strong>{e.nom}</strong><span class="sub">{e.dit}</span></div>
       <div class="muted">›</div>
