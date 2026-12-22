@@ -159,6 +159,8 @@ function exempleCompletDeToutesLesTables(): Ledger {
     accountMap: { 'FR76 0001': MAIN_ACCOUNT_ID },
     accountId: MAIN_ACCOUNT_ID,
   });
+  // #547 : la table des réponses aux propositions d'ajustement, pour que ses références se vérifient aussi.
+  l.adjustmentAnswers.push({ id: 'ajustement:deficitCatchUp:env-tf', kind: 'deficitCatchUp', tirelireId: 'env-tf', response: 'refused', magnitude: 1000, date: '2026-10-20' });
   return l;
 }
 

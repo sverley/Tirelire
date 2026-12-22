@@ -718,6 +718,52 @@ export function shortfallAnswerId(needId: Id, dueDate: ISODate): Id {
 }
 
 // ---------------------------------------------------------------------------
+// Réponse à une proposition d'ajustement (D96, #547)
+// ---------------------------------------------------------------------------
+
+/** Les propositions d'ajustement que le réel tire du budget (D96, #478), chacune par son code d'alerte. */
+export const ADJUSTMENT_KINDS = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut'] as const;
+export type AdjustmentKind = (typeof ADJUSTMENT_KINDS)[number];
+/** Ce qu'une réponse dit de sa proposition : acceptée ou refusée. */
+export const ADJUSTMENT_RESPONSES = ['accepted', 'refused'] as const;
+export type AdjustmentResponse = (typeof ADJUSTMENT_RESPONSES)[number];
+
+/**
+ * La réponse de l'utilisateur à une proposition d'ajustement (D96, #547) : la première forme de la
+ * réponse (glossaire), étendue. Une par proposition et par ce qu'elle concerne — le besoin pour la
+ * provision à sa cible, l'objectif atteint et le versement ; la tirelire pour le déficit ; la période
+ * lue pour la marge sous le coussin —, d'identifiant tiré de là (`adjustmentAnswerId`), si bien que
+ * deux instances qui répondent à la même proposition écrivent la même ligne (D58). Elle garde, comme
+ * l'ordre gardé tel quel (D60), l'ampleur de la proposition au geste.
+ *
+ * Une acceptation écrite comme un lissage (D88) désigne sa saisie (`operationId`) ; une acceptation
+ * écrite comme une nouvelle version d'un besoin (D50) n'en a pas ; un refus n'est pas une opération.
+ */
+export interface AdjustmentAnswer {
+  id: Id;
+  kind: AdjustmentKind;
+  /** Le besoin concerné : provision, objectif, versement ; pour un déficit, le besoin qui le porte, s'il y en a un. */
+  needId?: Id;
+  /** La tirelire en déficit. */
+  tirelireId?: Id;
+  /** Le premier jour de la période lue, pour la marge sous le coussin. */
+  periodStart?: ISODate;
+  response: AdjustmentResponse;
+  /** L'ampleur de la proposition au geste. */
+  magnitude: Cents;
+  /** La date de lecture au geste (D52). */
+  date: ISODate;
+  /** La saisie d'une acceptation écrite comme un lissage. */
+  operationId?: Id;
+  deletedAt?: string;
+}
+
+/** Identifiant de la réponse à une proposition d'ajustement : le même sur toutes les instances. */
+export function adjustmentAnswerId(kind: AdjustmentKind, subject: Id | ISODate): Id {
+  return `ajustement:${kind}:${subject}`;
+}
+
+// ---------------------------------------------------------------------------
 // Règles (D23)
 // ---------------------------------------------------------------------------
 
@@ -845,6 +891,8 @@ export interface Ledger {
   subOperations: SubOperation[];
   /** Réponses aux manques des échéances (D88, #184). */
   shortfallAnswers: ShortfallAnswer[];
+  /** Réponses aux propositions d'ajustement (D96, #547). */
+  adjustmentAnswers: AdjustmentAnswer[];
   automations: Automation[];
   importProfiles: ImportProfile[];
   devices: Device[];
@@ -861,6 +909,7 @@ export function emptyLedger(settings: Partial<Settings> = {}): Ledger {
     operations: [],
     subOperations: [],
     shortfallAnswers: [],
+    adjustmentAnswers: [],
     automations: [],
     importProfiles: [],
     devices: [],

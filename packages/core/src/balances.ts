@@ -167,6 +167,18 @@ export function indexLedger(ledger: Ledger): LedgerIndex {
     for (const line of linesByOperation.get(op.id) ?? []) if (line.tirelireId === need.tirelireId) parts.push({ date: line.date, amount: line.amount });
     idx.smoothingByNeed.set(need.id, parts);
   }
+  // Une proposition d'ajustement acceptée comme un lissage (#547) : ses parts sont celles d'un lissage
+  // décidé, sur le besoin qu'elle concerne, s'il y en a un.
+  for (const answer of alive(ledger.adjustmentAnswers ?? [])) {
+    const op = answer.operationId ? operationsById.get(answer.operationId) : undefined;
+    if (!op) continue;
+    idx.smoothingOperations.add(op.id);
+    const need = answer.needId ? needsById.get(answer.needId) : undefined;
+    if (!need) continue;
+    const parts = idx.smoothingByNeed.get(need.id) ?? [];
+    for (const line of linesByOperation.get(op.id) ?? []) if (line.tirelireId === need.tirelireId) parts.push({ date: line.date, amount: line.amount });
+    idx.smoothingByNeed.set(need.id, parts);
+  }
   for (const [opId, lines] of linesByOperation) {
     const op = operationsById.get(opId)!;
     for (const line of lines) {
