@@ -1073,7 +1073,11 @@ L'objectif, dit juste avant : « Il faudrait rapidement que je puisse faire mes 
 
 > Non, refaire le plan d'après les comptes n'est pas une fonction nécessaire rapidement, c'est du bonus
 
-Puis, sur la version en cours :
+Sur ce que la version suivante doit savoir tenir :
+
+> La v0.5 doit gérer aussi des charges comme celles de l'électricité qui sont prélevées tous les 2 mois et à montant variable. Ainsi que les revenus variables des loyers immobiliers qui peuvent s'arrêter ou être cumulés à de la location saisonnière alors mis en épargne ou provision être annualisées
+
+Puis, sur la version en cours, où les dépenses irrégulières entrent dès lors :
 
 > V0.4 c'est faire ses comptes en tenant compte des budget et dépenses prévisibles mêmes irrégulières. Merge tout ce qui peut l'être meme sis on est en avance sur le jalon. Fini ce qui doit l'être pour v0.4
 

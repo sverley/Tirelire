@@ -543,7 +543,7 @@ un jalon du même nom que la version regroupe ces tâches ; son architecte les o
 (`docs/roles/architecte.md`, « Suivre une version »). Une tâche dont le critère de fin d'une version
 n'a pas besoin va au jalon qu'elle concerne. Un jalon nouveau se crée quand l'écart avec les jalons
 prévus et la nouveauté le justifient ; à défaut, la tâche attend dans celui de `v1` (porteur, 22
-décembre 2026).
+décembre 2026) ; l'étiquette « sans version » ne se pose plus.
 
 ### D90 · La langue du travail, et la lecture sur téléphone
 
