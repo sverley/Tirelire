@@ -13,8 +13,8 @@
  * Ce qui compte, occurrence par occurrence d'un flux enregistré (virements permanents compris), se
  * décide par `flowOccurrencesThatCount` (`matching.ts`), le calcul même du bloc « Attendus, non
  * reçus » : une occurrence reprise ne compte plus ; sur un compte suivi, une occurrence dont la
- * fenêtre se ferme sans reprise avant la date jusqu'à laquelle le compte est connu (#600) non plus ; sur un compte sans suivi (U1), chaque occurrence compte
- * à sa date, depuis l'ouverture du compte. Le détail d'un solde prévu ne liste que ce qui compte ;
+ * fenêtre se ferme sans reprise avant la date jusqu'à laquelle le compte est connu (#600) non plus ;
+ * sur un compte sans suivi (U1), chaque occurrence compte à sa date, depuis l'ouverture du compte. Le détail d'un solde prévu ne liste que ce qui compte ;
  * l'occurrence non reçue se signale dans ce bloc seulement (D78).
  * Un virement que le plan propose sans qu'il soit enregistré n'a pas de flux : il ne compte pas.
  *

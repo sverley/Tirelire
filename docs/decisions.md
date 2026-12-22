@@ -1702,8 +1702,8 @@ solde réel à la date de lecture, plus les opérations saisies à une date futu
 prévues qui comptent jusqu'à cette date ; les dotations d'une tirelire (D29) y comptent comme des
 opérations prévues sur elle. Sur un compte suivi (il porte des opérations importées), une opération
 prévue dont la fenêtre (D12) est passée sans être rapprochée cesse de compter, et se signale «
-attendue, non reçue », une fois que le relevé importé du compte va au-delà de cette fenêtre (D12). Sur un compte sans suivi (U1), rien ne se confronte : ses opérations prévues
-comptent à leur date. Un **manque** est un solde prévu négatif à une date : la dépense trop proche
+attendue, non reçue », une fois que le relevé importé du compte va au-delà de cette fenêtre (D12).
+Sur un compte sans suivi (U1), rien ne se confronte : ses opérations prévues comptent à leur date. Un **manque** est un solde prévu négatif à une date : la dépense trop proche
 du principe 1.4 comme l'opération attendue qui n'arrive pas se lisent par ce même calcul. Le suivi
 montre, pour une période à venir, le solde prévu des comptes et des tirelires, avec les opérations
 prévues qui le font (D52, D96).
