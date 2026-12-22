@@ -46,11 +46,12 @@
 {#if aAjuster.shortfalls.length}
   <h2>Soldes prévus en manque</h2>
   <div class="card warn">
-    {#each aAjuster.shortfalls as s (`${s.period.key}|${s.kind}|${s.id}`)}
+    {#each aAjuster.shortfalls as s (`${s.kind}|${s.id}`)}
       <div class="row" data-manque-solde={s.id}>
         <div class="label">
           {s.name}<span class="sub">{s.kind === 'account' ? 'compte' : 'tirelire'} · {s.period.label}</span>
           <span class="sub neg">Manque : <span class="num">{money(s.amount)}</span> le {shortDate(s.date)}</span>
+          {#if s.recurs}<span class="sub" data-manque-revient={s.recurs}>Revient dans {s.recurs === 1 ? 'une autre période' : `${s.recurs} autres périodes`} du Bilan.</span>{/if}
         </div>
         <div class="num neg">{money(s.amount)}</div>
       </div>
@@ -65,7 +66,6 @@
       <div class="row" data-proposition={p.code}>
         <div class="label">
           {p.message}
-          {#if p.answer}<span class="sub">{p.answer.response === 'accepted' ? 'Acceptée' : 'Refusée'} le {shortDate(p.answer.date)}.</span>{/if}
         </div>
       </div>
     {/each}

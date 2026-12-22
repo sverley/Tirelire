@@ -10,6 +10,7 @@ import {
   computeForecast,
   computePlan,
   exampleLedger,
+  forecastFromReading,
   gapsBetweenOtherAccounts,
   hasRealTransfer,
   periodReadingDate,
@@ -53,14 +54,31 @@ describe('[niveau 4] #473 · point 2 — Où j’en suis', () => {
     }
   });
 
-  it('la période en cours : son solde prévu se calcule comme celui d’une période à venir (D88)', () => {
+  it('la période en cours : son solde prévu se calcule comme celui d’une période à venir (D88), depuis la date de lecture', () => {
     const p = periodes[0]!;
     const s = readSituation(l, p, LECTURE);
     expect(s.plan.simulated).toBe(false);
-    expect(s.forecast).toEqual(computeForecast(l, p, LECTURE));
+    expect(s.forecast).toEqual({ ...computeForecast(l, { ...p, start: LECTURE }, LECTURE), period: p });
+    expect(s.forecast).toEqual(forecastFromReading(l, p, LECTURE));
     expect(s.forecast.period).toEqual(p);
+    // Mêmes soldes que `computeForecast` sur la période entière : seul le point le plus bas se lit depuis la lecture.
+    const entiere = computeForecast(l, p, LECTURE);
+    const soldes = (f: typeof entiere) => [...f.accounts, ...f.tirelires].map((x) => [x.id, x.start, x.end, x.movements]);
+    expect(soldes(s.forecast)).toEqual(soldes(entiere));
     expect(s.forecast.today).toBe(LECTURE);
     expect(s.forecast.accounts.length).toBeGreaterThan(0);
+  });
+
+  it('R1 : dans la période en cours, aucun manque n’est daté avant la date de lecture', () => {
+    const p = periodes[0]!;
+    expect(p.start < LECTURE, 'la lecture tombe le premier jour de la période : ce test ne vérifie rien').toBe(true);
+    const f = readSituation(l, p, LECTURE).forecast;
+    const manques = [...f.accounts, ...f.tirelires].filter((x) => x.shortfall);
+    expect(manques.length, 'l’exemple n’a aucun manque dans la période en cours : ce test ne vérifie rien').toBeGreaterThan(0);
+    for (const x of manques) expect(x.shortfall!.date >= LECTURE, `${x.name} : ${x.shortfall!.date}`).toBe(true);
+    // Sur la période entière, le même calcul le datait du premier jour de la période.
+    const entiere = computeForecast(l, p, LECTURE);
+    expect([...entiere.accounts, ...entiere.tirelires].some((x) => x.shortfall && x.shortfall.date < LECTURE)).toBe(true);
   });
 
   it('le non affecté du compte principal à la date de lecture, quelle que soit la période choisie', () => {
@@ -84,18 +102,33 @@ describe('[niveau 4] #473 · point 3 — À ajuster', () => {
     }
   });
 
-  it('ii. les manques des soldes prévus : pour les périodes à venir, exactement les `forecastShortfall` ; pour la période en cours, ceux de son solde prévu', () => {
+  it('ii. les manques des soldes prévus : un par compte ou tirelire, à sa première période, avec le nombre des autres ; pour les périodes à venir, les `forecastShortfall` ; pour la période en cours, ceux de « Où j’en suis »', () => {
     const l = exampleLedger();
     const a = readToAdjust(l, LECTURE);
     const [enCours, ...aVenir] = bilanPeriods(l, LECTURE);
+    expect(aVenir.length).toBe(3);
     const alertes = readAlerts(l, { today: LECTURE, count: 4 }, ['forecastShortfall']);
     expect(alertes.length, 'l’exemple n’a aucun manque prévu : ce test ne vérifie rien').toBeGreaterThan(0);
-    const lus = a.shortfalls.filter((s) => s.period.key !== enCours!.key).map((s) => [s.period.key, s.id, s.amount, s.date]);
-    expect(lus).toEqual(alertes.map((x) => [x.period.key, 'accountId' in x ? x.accountId : x.tirelireId, x.amount, x.date]));
-    expect(aVenir.length).toBe(3);
-    const f = computeForecast(l, enCours!, LECTURE);
-    const courants = a.shortfalls.filter((s) => s.period.key === enCours!.key).map((s) => [s.id, s.amount, s.date]);
-    expect(courants).toEqual([...f.accounts, ...f.tirelires].filter((x) => x.shortfall).map((x) => [x.id, x.shortfall!.amount, x.shortfall!.date]));
+    const f = readSituation(l, enCours!, LECTURE).forecast;
+    // Tous les manques, période par période, comptes puis tirelires.
+    const tous = [
+      ...[...f.accounts.map((x) => ['account', x] as const), ...f.tirelires.map((x) => ['tirelire', x] as const)]
+        .filter(([, x]) => x.shortfall)
+        .map(([kind, x]) => ({ period: enCours!.key, key: `${kind}|${x.id}`, id: x.id, amount: x.shortfall!.amount, date: x.shortfall!.date })),
+      ...alertes.map((x) => ({
+        period: x.period.key,
+        key: 'accountId' in x ? `account|${x.accountId}` : `tirelire|${x.tirelireId}`,
+        id: 'accountId' in x ? x.accountId : x.tirelireId,
+        amount: x.amount,
+        date: x.date,
+      })),
+    ];
+    const premiers = tous.filter((x, i) => tous.findIndex((y) => y.key === x.key) === i);
+    expect(a.shortfalls.map((s) => [s.period.key, s.id, s.amount, s.date, s.recurs])).toEqual(
+      premiers.map((x) => [x.period, x.id, x.amount, x.date, tous.filter((y) => y.key === x.key).length - 1]),
+    );
+    expect(a.shortfalls.some((s) => s.recurs > 0), 'aucun manque ne revient : la déduplication n’est pas vérifiée').toBe(true);
+    expect(new Set(a.shortfalls.map((s) => `${s.kind}|${s.id}`)).size).toBe(a.shortfalls.length);
   });
 
   it('iii. les propositions du réel, telles que `readAlerts` les rend', () => {

@@ -40,6 +40,19 @@ export interface Situation {
   principalUnknown: boolean;
 }
 
+/**
+ * Le solde prévu d'une période du Bilan, lu depuis la date de lecture (D88) : pour une période à venir,
+ * celui de `computeForecast` ; pour la période en cours, le même calcul pris sur ce qui reste de la
+ * période, du jour de lecture à sa fin, pour que son point le plus bas, le manque, ne se date pas
+ * avant la date de lecture (#473, audit R1). Ce qui précède ce jour — le réel, et les opérations
+ * prévues datées d'avant et pas encore reçues — y est compté au jour de lecture. `computeForecast` ne
+ * change pas : seul le premier jour qu'on lui donne change, et la période rendue reste la période lue.
+ */
+export function forecastFromReading(ledger: Ledger, period: Period, today: ISODate): Forecast {
+  if (period.start >= today) return computeForecast(ledger, period, today);
+  return { ...computeForecast(ledger, { ...period, start: today }, today), period };
+}
+
 /** « Où j'en suis » pour la période choisie (#473, point 2). */
 export function readSituation(ledger: Ledger, period: Period, today: ISODate): Situation {
   const plan = computePlan(ledger, periodReadingDate(period, today), today);
@@ -47,7 +60,7 @@ export function readSituation(ledger: Ledger, period: Period, today: ISODate): S
   const enCours = plan.simulated ? computePlan(ledger, today, today) : plan;
   return {
     plan,
-    forecast: plan.forecast ?? computeForecast(ledger, period, today),
+    forecast: plan.forecast ?? forecastFromReading(ledger, period, today),
     missing: readAlerts(ledger, { today, from: period.start }, ['missingFlow']),
     principalUnallocated: enCours.totals.principalUnallocated,
     principalUnknown: !!principal && (enCours.unknownBalances ?? []).includes(principal),
@@ -62,9 +75,11 @@ export interface BalanceShortfall {
   kind: 'account' | 'tirelire';
   id: Id;
   name: string;
-  /** Le point le plus bas du solde prévu, négatif. */
+  /** Le point le plus bas du solde prévu, négatif, dans la première période où il manque. */
   amount: Cents;
   date: ISODate;
+  /** Le nombre des autres périodes du Bilan où ce compte ou cette tirelire manque encore (#473, point 3, ii). */
+  recurs: number;
 }
 
 export type RealProposal = ProvisionAtTargetAlert | GoalReachedAlert | PayoutAdjustmentAlert | DeficitCatchUpAlert | CushionCutAlert;
@@ -78,7 +93,7 @@ const REAL_PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustme
 export interface ToAdjust {
   /** i. Les échéances en manque, ou déjà répondues, que le plan signale dans l'une des périodes, une fois chacune. */
   dueDates: DueDateShortfallAlert[];
-  /** ii. Les manques des soldes prévus, période par période, comptes puis tirelires. */
+  /** ii. Les manques des soldes prévus, un par compte ou tirelire, à sa première période ; période par période, comptes puis tirelires. */
   shortfalls: BalanceShortfall[];
   /** iii. Les propositions que le réel fait au budget. */
   proposals: RealProposal[];
@@ -100,12 +115,24 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const periods = bilanPeriods(ledger, today);
   const reading = { today, count: periods.length };
   const dueDates = readAlerts(ledger, reading, ['dueDateShortfall']).filter((a) => a.signaledIn.length > 0);
-  const shortfalls: BalanceShortfall[] = [];
+  // Un même compte ou une même tirelire en manque dans plusieurs périodes ne se propose qu'une fois, à
+  // la première, avec le nombre des autres (#473, point 3, ii : pas de proposition intempestive).
+  const firsts = new Map<string, BalanceShortfall>();
   for (const p of periods) {
-    const f = computeForecast(ledger, p, today);
-    for (const a of f.accounts) if (a.shortfall) shortfalls.push({ period: p, kind: 'account', id: a.id, name: a.name, amount: a.shortfall.amount, date: a.shortfall.date });
-    for (const t of f.tirelires) if (t.shortfall) shortfalls.push({ period: p, kind: 'tirelire', id: t.id, name: t.name, amount: t.shortfall.amount, date: t.shortfall.date });
+    const f = forecastFromReading(ledger, p, today);
+    const lus = [
+      ...f.accounts.map((a) => ({ kind: 'account' as const, b: a })),
+      ...f.tirelires.map((t) => ({ kind: 'tirelire' as const, b: t })),
+    ];
+    for (const { kind, b } of lus) {
+      if (!b.shortfall) continue;
+      const key = `${kind}|${b.id}`;
+      const first = firsts.get(key);
+      if (first) first.recurs++;
+      else firsts.set(key, { period: p, kind, id: b.id, name: b.name, amount: b.shortfall.amount, date: b.shortfall.date, recurs: 0 });
+    }
   }
+  const shortfalls = [...firsts.values()];
   const proposals = readAlerts(ledger, reading, REAL_PROPOSAL_CODES);
   const plan = computePlan(ledger, today, today);
   const accounts = plan.transfers.filter(hasRealTransfer);
