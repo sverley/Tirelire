@@ -1051,3 +1051,12 @@ un bouton « Détails » quand l'import a rapproché d'office au moins une opér
 d'abord, nomme pour chacune l'opération (date, libellé, montant), le flux et la date prévue de l'occurrence
 qu'elle rapproche. Elle ne nomme que ce que cet import a rapproché d'office ; défaire un rapprochement
 reste un geste de l'opération (`undoResumption`), hors du rapport.
+
+## 22 décembre 2026 · un matelas pour les charges
+
+Parole du porteur, consignée dans #633 :
+
+> Les charges doivent intégrées un "matelas", meme les mensualisés, car il peut y avoir des aléas. Il faut donc toujours prévoir une enveloppe annuelle avec une marge. La marge peut être mutualisée entre les charges par exemple ou par catégorie. L'idée est de prévoir ce qui est nécessaire pour ne pas être pris au dépourvu tout en évitant de trop immobiliser d'argent dans des tirelires qui ne sont pas de l'épargne
+
+Ce qui en est tiré : D98, le matelas ; D28, D29 et D96 amendées ; le glossaire (besoin, charge fixe,
+matelas) ; les domaines budget et tirelires, rapprochement et bilan.

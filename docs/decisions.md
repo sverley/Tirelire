@@ -455,6 +455,9 @@ besoins, et `Tirelire.kind` disparaît. Le **regroupement de tirelires est écar
 passent par l'arbre des catégories, et le seul apport propre d'un groupe — arbitrer une masse commune
 entre ses membres — s'obtient en fusionnant les tirelires plutôt qu'en les coiffant.
 
+Amendé le 22 décembre 2026 (#633) : un genre de plus, le matelas, qui couvre les charges de sa
+tirelire (D98).
+
 ### D29 · Dotation calculée, virements neutres, report par libération
 
 Précise D06, D19 et D20 et remplace la part de D05 sur le « financement virtuel ». Chaque besoin
@@ -502,6 +505,13 @@ positive et, à égalité, à celle du compte dont l'identifiant vient le premie
 alphabétique ; les composantes négatives n'en reçoivent rien. Le solde initial d'une tirelire sans
 placement est sur le compte principal, où sont ses dotations : une tirelire a le même solde par ses
 composantes et par sa chronologie (I2).
+
+Amendé le 22 décembre 2026 (#633) : dans une tirelire qui porte un matelas en vigueur (D98), le solde
+s'attribue d'abord aux échéances, chacune jusqu'à sa réserve attendue (D98) et non jusqu'à sa cible
+entière, dans l'ordre des priorités ; puis au matelas, jusqu'à son plafond ; puis aux autres besoins
+dans l'ordre des priorités, les échéances jusqu'à leur cible. Le plafond du matelas compte dans la
+réserve qu'un report `none` ou `capped` ne libère pas. Une tirelire sans matelas s'attribue comme
+avant.
 
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
@@ -1993,7 +2003,14 @@ lecture :
 - le **déficit** : un lissage d'une part, du déficit, sur la tirelire, au premier jour de la période
   suivante ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
-  croisière proposée ; qui veut couper autrement révise ses besoins (D51).
+  croisière proposée ; qui veut couper autrement révise ses besoins (D51) ;
+- le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
+  version de part nulle et de même montant ;
+- le **matelas entamé** dont la part est arrêtée (D98 ; même date) : la reprendre — une nouvelle
+  version à la croisière que donne son montant.
+
+Pour ces deux dernières, la réponse concerne le besoin, et l'ampleur gardée au geste est la part pour
+le matelas plein, ce qui manque au plafond pour le matelas entamé.
 
 Chaque geste qui accepte ou refuse enregistre une **réponse** (glossaire), acceptée ou refusée, une
 par proposition et par ce qu'elle concerne — le besoin pour la provision, l'objectif et le versement,
@@ -2019,3 +2036,65 @@ validation, au fil du réel, et mêlait à des montants par période des soldes 
 affecté du compte principal en est venu à se lire dans le budget, alors que c'est un solde (I2). La
 même information, une provision pleine ou une réserve qui s'épuise, devient ici une proposition :
 l'utilisateur la voit et décide (#468).
+
+### D98 · Un matelas absorbe les aléas des charges
+
+Précise D28, D29 et D96 (#633 ; porteur, 22 décembre 2026, dans la description). Une charge ne tombe
+pas toujours au montant prévu, même mensuelle. Le budget prévoit donc, en plus des charges de l'année,
+de quoi absorber leurs aléas, sans immobiliser plus que nécessaire hors de l'épargne.
+
+**Le matelas est un besoin** (D28), d'un genre à lui, porté par une tirelire, une seule fois par
+tirelire à une date donnée. Il se déclare par un montant pour l'année. Ce montant est aussi son
+**plafond** : le matelas ne retient jamais davantage, d'une année sur l'autre. Sa croisière, sa
+**part**, est ce montant réparti sur douze mois ; elle compte au budget et dans l'ordre permanent
+comme celle de tout besoin annuel, reste d'arrondi compris (D29, D60), sur une ligne distincte de
+celles des charges.
+
+**Il couvre les charges de sa tirelire**, et le groupe n'est rien d'autre que la tirelire : une
+tirelire qui porte une seule charge a un matelas pour elle seule ; une tirelire qui en porte
+plusieurs a un matelas commun ; une tirelire par catégorie donne un matelas par catégorie. Il couvre :
+
+- les **échéances** que la tirelire provisionne (D53) ;
+- les **charges fixes** que l'utilisateur lui rattache, mensuelles comprises. Une charge fixe
+  rattachée reste un flux directement sur son compte, compté en charge fixe pour son montant prévu et
+  jamais doté ; seul ce qui dépasse ce montant, quand une opération rapproche son occurrence, se prend
+  dans la tirelire. Une opération plus faible que prévu n'y verse rien.
+
+**Un seul solde, un seul manque.** Le matelas n'a pas de solde à lui : la tirelire en a un seul (D28),
+et un manque reste un solde prévu négatif à une date (D88). Un dépassement que la tirelire peut payer
+n'en est donc pas un ; il s'annonce quand la réserve des charges et le matelas ne suffisent plus
+ensemble.
+
+**Ce que le matelas retient** se lit au suivi. La **réserve attendue** d'une échéance est ce que sa
+tirelire doit déjà en avoir pour que les dotations à venir la complètent à temps : son montant moins
+sa croisière pour chaque période qui reste à doter jusqu'à sa date, jamais moins de zéro. Le matelas
+retient ce que la tirelire contient au-delà des réserves attendues de ses échéances, entre zéro et son
+plafond. Ce qu'un dépassement lui a pris est la baisse de ce qu'il retient à la date de l'opération.
+
+**Plein, il cesse de demander, sur proposition.** Sa part est déclarée et ne suit pas le solde
+(D96). Quand le matelas est à son plafond, le suivi propose d'arrêter sa part ; quand il a été entamé
+alors que sa part est arrêtée, il propose de la reprendre. Ce qui n'a pas servi reste dans le matelas
+et ne s'ajoute pas à celui de l'année suivante.
+
+**Toujours proposé, jamais imposé** (principe 4). L'application propose un matelas pour les charges
+qui n'en ont pas, avec un montant calculé sur leur total de l'année, et dit lesquelles n'en ont pas ;
+s'en passer est légitime et ne produit pas d'avertissement.
+
+**Ce qu'il n'est pas.** Le **coussin** du compte principal est un seuil sous lequel la marge du budget
+ne doit pas descendre : il ne met rien de côté et ne couvre aucune charge. La **marge** du budget est
+ce que les revenus laissent après les charges fixes et les dotations, part du matelas comprise. Un
+**objectif** est de l'épargne : le matelas s'en distingue partout où l'un et l'autre se totalisent.
+
+Les hypothèses écartées :
+
+- **Une marge portée par chaque charge**, en plus de son montant : rien ne se mettrait en commun, et la
+  somme des marges immobiliserait plus que ce qu'un aléa demande.
+- **Un objectif dans la tirelire des charges.** Le solde de la tirelire absorbe bien le dépassement,
+  mais D29 attribue ce solde aux échéances d'abord, jusqu'à leur cible entière : l'argent de l'objectif
+  se lit comme une provision en avance, que le suivi propose de suspendre. La marge se viderait dans
+  les charges qu'elle protège.
+- **Une charge mensuelle passée entière par la tirelire.** Une charge fixe n'est pas une tirelire
+  (glossaire) : ce serait virer chaque mois un montant connu pour couvrir son seul écart.
+- **Une part qui s'arrête d'elle-même quand le matelas est plein** : le budget suivrait le réel (D96).
+
+L'application ne connaît pas encore le matelas (dette : #633).

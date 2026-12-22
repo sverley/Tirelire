@@ -38,10 +38,11 @@ compte virtuel, et une étiquette exclusive des sous-opérations (D88).
 
 ## Besoin
 
-Ce à quoi sert une tirelire : elle en porte un ou plusieurs, sur un solde unique (D28). Quatre
+Ce à quoi sert une tirelire : elle en porte un ou plusieurs, sur un solde unique (D28). Cinq
 genres : **récurrent**, tant par période (un **budget**) ; **à échéance**, un montant pour une date
 (une **provision**) ; **objectif**, un montant sans date ; **versement**, une part que la tirelire
-verse au budget au lieu de le consommer (D48). Chaque besoin a sa **croisière** et sa priorité (D06,
+verse au budget au lieu de le consommer (D48) ; **matelas**, de quoi absorber les aléas des charges de
+la tirelire (D98). Chaque besoin a sa **croisière** et sa priorité (D06,
 D28). À ne pas confondre avec le besoin au sens du travail (partie « Le travail »).
 
 ## Croisière
@@ -88,7 +89,17 @@ budget**, la partie de l'application qui déclare les montants de chaque périod
 ## Charge fixe
 
 Prélèvement ou virement régulier de montant connu — loyer, crédit, abonnements. Ce n'est pas une
-tirelire : c'est un flux prévu, directement sur un compte.
+tirelire : c'est un flux prévu, directement sur un compte. Rattachée à une tirelire, elle le reste :
+seul ce qui dépasse son montant prévu se prend sur le **matelas** de cette tirelire (D98).
+
+## Matelas
+
+Un besoin matelas (D98) : un montant pour l'année, mis de côté en douze parts pour absorber les aléas
+des charges de sa tirelire — les échéances qu'elle provisionne et les charges fixes qu'on lui rattache.
+Seul pour une charge ou commun à plusieurs, selon ce que porte la tirelire. Son montant est aussi son
+**plafond** : ce qui n'a pas servi reste, et ne s'ajoute pas l'année suivante. À ne pas confondre avec
+le **coussin** du compte principal, un seuil sous la marge du budget, qui ne met rien de côté, ni avec
+un **objectif**, qui est de l'épargne. L'application ne le connaît pas encore (dette : #633).
 
 ## Automatisme
 
