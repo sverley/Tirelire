@@ -311,7 +311,7 @@ describe('#297 · 3. tout ce qui lit la ventilation la lit à tous les niveaux, 
       // opération du compte, moins celle de chaque virement qui y arrive sans y avoir sa propre ligne :
       // son solde bancaire bouge de l'opposé du montant (D88 ; #533, point 6), et ses tirelires de
       // l'opposé de leur part.
-      let attendu = a.openingBalance;
+      let attendu = a.openingBalance!;
       for (const op of ledger.operations) {
         if (op.accountId === a.id) attendu += unallocatedAmount(op, idx);
         if (op.transferAccountId === a.id) attendu -= unallocatedAmount(op, idx);

@@ -41,7 +41,9 @@ describe('[niveau 2] #361 · 2 — la section ne sait pas où elle écrit : l’
   });
   it('l’assistant la construit sur son brouillon, et la garnit d’office lui-même (D46)', () => {
     expect(wizard).toMatch(/new Section\(\{[\s\S]*?app\.assistantLedger[\s\S]*?app\.assistantUpsert[\s\S]*?app\.assistantRemove/);
-    expect(wizard).toMatch(/section\.garnir\(etape\)/);
+    // Ce que chaque étape sème est au cœur (#546, `semerEtape`), sur les sections que l'assistant lui donne.
+    expect(readFileSync(resolve(__dirname, '../../../packages/core/src/assistant-resume.ts'), 'utf8')).toMatch(/s\.tirelires\.garnir\(etape\)/);
+    expect(wizard).toContain('tirelires: section,');
     expect(section).not.toMatch(/projetVierge/);
   });
   it('le texte d’explication s’affiche, ou se replie quand l’endroit le demande', () => {

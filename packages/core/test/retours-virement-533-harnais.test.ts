@@ -268,9 +268,9 @@ describe('#533 · B. en attendant, les calculs retiennent le plus probable', () 
     for (const a of ventile.accounts)
       for (let j = 1; j <= 31; j++) {
         const d = `2026-01-${String(j).padStart(2, '0')}`;
-        let nonAffecte = a.openingBalance;
+        let nonAffecte = a.openingBalance!;
         for (const o of lues) {
-          if (o.date > d || o.date < a.openingDate) continue;
+          if (o.date > d || o.date < a.openingDate!) continue;
           if (o.accountId === a.id) nonAffecte += unallocatedAmount(o, idx);
           else if (o.transferAccountId === a.id && !o.transferOperationId) nonAffecte -= unallocatedAmount(o, idx);
         }

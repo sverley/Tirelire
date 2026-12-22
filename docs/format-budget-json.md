@@ -20,7 +20,7 @@ Un objet JSON, encodé en UTF-8 :
 | Clé | Obligatoire | Forme |
 | --- | --- | --- |
 | `format` | oui | `"tirelire-budget"` |
-| `version` | oui | `6`, la seule version lue aujourd'hui ; les versions 1 à 5 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483) |
+| `version` | oui | `7`, la seule version lue aujourd'hui ; les versions 1 à 6 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535) |
 | `accounts`, `tirelires`, `needs`, `categories`, `planned_flows` | non | une liste de lignes : présente, la table entière ; absente, la table n'est pas définie |
 | `settings` | non | un objet, une clé par réglage : présente, le réglage est défini ; absente, il ne l'est pas |
 
@@ -128,7 +128,7 @@ principal. Une seule faute refuse le tout ; le refus nomme le premier problème 
 ligne, la colonne — et dit combien d'autres il y a. Rien n'est écrit. Une ligne qui entre retirée est
 présente dans le projet qui en résulte : une ligne qui la désigne n'y fait pas faute.
 
-**Écrire un état.** Le cœur écrit en version 6 les parties choisies d'un projet, toutes par défaut :
+**Écrire un état.** Le cœur écrit en version 7 les parties choisies d'un projet, toutes par défaut :
 ses lignes vivantes et les lignes retirées qu'elles désignent (« Les lignes retirées »), sans les
 colonnes vides, et ses réglages. Relire ce qu'il a écrit redonne les mêmes lignes, colonne pour
 colonne, retirées comprises.
@@ -146,8 +146,8 @@ Les comptes bancaires du foyer.
 | `kind` | oui | `principal`, `courant` ou `epargne` ; un seul `principal` |
 | `bank` | non | texte : la banque |
 | `account_number` | non | texte : numéro de compte ou IBAN, qui sert à reconnaître le compte à l'import |
-| `opening_balance` | oui | montant : le solde initial, au début du jour d'ouverture (glossaire, « Solde initial ») |
-| `opening_date` | oui | date : le jour d'ouverture, celui du solde initial ; une opération de ce jour-là compte dans le solde |
+| `opening_balance` | non | montant : le solde initial, au début du jour d'ouverture (glossaire, « Solde initial ») ; donné avec `opening_date`, 0 compris, le solde est saisi ; absent ou `null` avec elle, il ne l'est pas, et tant que le compte ne porte pas d'opération importée, son solde est inconnu (#535). L'une sans l'autre refuse la ligne |
+| `opening_date` | non | date : le jour d'ouverture, celui du solde initial ; une opération de ce jour-là compte dans le solde. Donnée avec `opening_balance`, ou absente avec lui |
 | `tracks_settlement` | non | booléen : suivre un solde à régler avec le compte principal (D04, D45) |
 | `settlement_threshold` | non | montant : en dessous, aucun virement de règlement n'est proposé |
 | `settlement_direction` | non | `both`, `toThird` ou `fromThird` : le sens permis des règlements |
@@ -239,7 +239,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
 ```json
 {
   "format": "tirelire-budget",
-  "version": 6,
+  "version": 7,
   "accounts": [
     {
       "id": "acc-principal",

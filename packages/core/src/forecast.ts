@@ -24,9 +24,9 @@
  */
 import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire } from './model.js';
 import { alive, openingTotal } from './model.js';
-import { accountBalance, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
+import { accountBalance, accountBalanceStart, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
-import { flowOccurrencesThatCount, occurrenceProposals, tracksOperations } from './matching.js';
+import { flowOccurrencesThatCount, hasKnownBalance, occurrenceProposals, tracksOperations } from './matching.js';
 import { actionAllocation } from './automations.js';
 import { markAsRead, operationsAsRead } from './retours-virement.js';
 
@@ -71,6 +71,11 @@ export interface ForecastAccount extends ForecastBalance {
   hosted: Array<{ tirelireId: Id; amount: Cents }>;
   /** Non affecté prévu : `end` moins les composantes hébergées (I2). */
   unallocated: Cents;
+  /**
+   * Le solde du compte est inconnu (#535, `hasKnownBalance`) : ni solde saisi, ni opération importée.
+   * Son solde prévu et son non affecté ne se lisent pas, et aucun manque ne s'en dit (D88).
+   */
+  unknownBalance?: true;
 }
 
 export interface Forecast {
@@ -124,7 +129,7 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     const parts = actionAllocation(flow.action, categories) ?? [];
     const counterpart = flow.kind === 'transfer' && flow.counterpartAccountId && accounts.has(flow.counterpartAccountId) ? flow.counterpartAccountId : undefined;
     // Comme le solde du compte (`accountBalance`), une opération compte dès le jour d'ouverture.
-    for (const o of flowOccurrencesThatCount(ledger, flow, account.openingDate, until, today, isTracked(flow.accountId), proposals).counted) {
+    for (const o of flowOccurrencesThatCount(ledger, flow, accountBalanceStart(account), until, today, isTracked(flow.accountId), proposals).counted) {
       const op = plannedOperation(flow, o.date);
       operations.push(op);
       /*
@@ -210,7 +215,7 @@ export function computeForecast(
     const movements: ForecastMovement[] = [];
     const imported = tracksOperations(ledger, a.id);
     for (const op of idx.operationsById.values()) {
-      if (op.date < a.openingDate || !compte(op)) continue;
+      if (op.date < accountBalanceStart(a) || !compte(op)) continue;
       // Un virement d'un autre compte sans opération de ce côté-ci y compte l'opposé de son montant,
       // si le relevé de ce compte n'est pas importé (D88 ; #533).
       if (op.accountId === a.id) movements.push(movementOf(op));
@@ -223,12 +228,16 @@ export function computeForecast(
       if (amount !== 0) hosted.push({ tirelireId, amount });
     }
     const sumHosted = hosted.reduce((s, h) => s + h.amount, 0);
+    const lu = balance(a.id, a.name, total, movements, period);
+    const connu = hasKnownBalance(ledger, a);
+    if (!connu) delete lu.shortfall;
     accounts.push({
-      ...balance(a.id, a.name, total, movements, period),
+      ...lu,
       kind: a.kind,
       tracked: tracksOperations(ledger, a.id),
       hosted,
       unallocated: total - sumHosted,
+      ...(connu ? {} : { unknownBalance: true as const }),
     });
   }
   return { period, today, accounts, tirelires };

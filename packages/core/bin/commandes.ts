@@ -110,6 +110,10 @@ import {
   operationsToProcess,
   periodReadingDate,
   principalNetOut,
+  principalNetOutLeftAside,
+  hasKnownBalance,
+  hasOpeningBalance,
+  unknownBalanceProposals,
   readAlerts,
   readPeriods,
   remainingToTransfer,
@@ -278,7 +282,6 @@ import {
   flowPanelFields,
   formatCents,
   lastDayOnOrBefore,
-  mainAccountToFill,
   montantAide,
   montantDeLaTirelire,
   monthsOf,
@@ -342,6 +345,70 @@ import {
   type TirelirePanel,
   type TirelireSuggestion,
   type TirelireTarget,
+} from '../src/index.js';
+import {
+  appliquerBudget,
+  avantDeValider,
+  brouillonDUnBudget,
+  brouillonDuFichier,
+  brouillonSeSeme,
+  budgetDefiniEnJson,
+  carteDeLOrdre,
+  cibleDuBrouillon,
+  comptePrincipalMontre,
+  debutDeLaPeriode,
+  demandeVersLeCompte,
+  differenceBudget,
+  differenceDeLAssistant,
+  dueDateShortfalls,
+  ecrireBudgetJson,
+  ecrireDansLeBrouillon,
+  elaguerLesParts,
+  etatDuProjet,
+  fichierAEnregistrer,
+  fichierInchange,
+  importerBudgetJson,
+  jourDuPlusGrosRevenu,
+  lireBudgetJson,
+  montrerLeBrouillon,
+  nomDuBrouillon,
+  nouveauBrouillon,
+  ordreDeLExemple,
+  ordreEnregistre,
+  ordresAPoserDuResume,
+  ordresDeLExempleRestants,
+  ordresEnregistresLaisses,
+  ordresMontres,
+  ordresTouches,
+  partsDeLOrdre,
+  placementsDemandes,
+  planDuResume,
+  poserRaccourcis,
+  preparerApplication,
+  preparerValidation,
+  projetEstVierge,
+  raccourcisRestants,
+  recalerLesClotures,
+  reglagesProposesDeLExemple,
+  reglerDansLeBrouillon,
+  resumeDeLAssistant,
+  retireesDuFichier,
+  sectionsDuBrouillon,
+  semerEtape,
+  shortfallsForPeriod,
+  suggestedOrder,
+  tirelirePlaceeSur,
+  tirelireEnregistree,
+  comptesOuDort,
+  validerLeBrouillon,
+  RaccourciRefuse,
+  SECTIONS_ASSISTANT,
+  PARTIES_ASSISTANT,
+  PARTIES_DES_SECTIONS,
+  type Brouillon,
+  type RaccourcisDemandes,
+  type ResumeDeLAssistant,
+  type SectionAssistant,
 } from '../src/index.js';
 /** Où la commande écrit, et d'où elle lit les chemins relatifs. */
 export interface Io {
@@ -1893,6 +1960,252 @@ function premierePrevue(ledger: Ledger): { flowId: Id; date: ISODate } {
   return { flowId: m.flowId!, date: m.date };
 }
 
+// ── L'assistant (#546) ────────────────────────────────────────────────────────────────────────
+
+const SECTION_ASSISTANT: Argument = {
+  forme: '--section comptes|revenus|tirelires|categories',
+  dit: 'une section, celle sur laquelle l’assistant s’ouvre depuis l’écran de sa partie (D94) ; sans elle, les parties de l’assistant complet',
+};
+
+function sectionDemandee(lu: Lu): SectionAssistant | undefined {
+  return parmi(lu, '--section', SECTIONS_ASSISTANT);
+}
+
+/**
+ * Une lecture qui rend un budget JSON (#546) : comme `lecture`, mais le budget JSON (`budget`) sort
+ * tel que le cœur l'écrit, sans les noms que la lecture pose à côté des identifiants — enregistré tel
+ * quel, il s'importe.
+ */
+function lectureDeBudget(
+  options: readonly string[],
+  lire: (source: Source, lu: Lu, today: ISODate) => { budget: Record<string, unknown> } & Record<string, unknown>,
+  drapeaux: readonly string[] = [],
+) {
+  return async (args: readonly string[], io: Io): Promise<number> => {
+    const lu = lireArguments(args, ['--date', ...options], undefined, drapeaux);
+    const today = lireDate(lu, '--date', todayISO());
+    const source = await ouvrir(lu, io);
+    if (typeof source === 'number') return source;
+    const { budget, ...reste } = lire(source, lu, today);
+    const document = {
+      readingDate: today,
+      source: source.source,
+      ...(nommer(reste, source.ledger) as Record<string, unknown>),
+      budget,
+    };
+    io.sortie(JSON.stringify(document, null, 2));
+    return 0;
+  };
+}
+
+const OPTIONS_PROPOSITIONS = ['--section', '--comptes', '--flux', '--tirelires', '--categories', '--ordres'] as const;
+
+/** Les noms d'une liste séparée par des virgules ; absente, rien. */
+/**
+ * Les réponses à « Où dort chaque tirelire ? » (D38), posées dans le brouillon comme le résumé de
+ * l'assistant les pose (`tirelirePlaceeSur`) : seulement pour une tirelire dont il demande où elle
+ * dort, et un compte qu'il offre ; sinon refusé en le disant, rien n'étant écrit.
+ */
+function poserLesPlacements(projet: Ledger, b: Brouillon, today: ISODate, valeur: string | undefined): void {
+  if (valeur === undefined) return;
+  const paires = valeur
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (!paires.length) throw new MalAppelee('--placements attend au moins une réponse : <tirelire>=<compte>, ou <tirelire>= pour « Peu importe ».');
+  const vues = new Set<string>();
+  for (const paire of paires) {
+    const i = paire.indexOf('=');
+    if (i < 0) throw new MalAppelee(`--placements : « ${paire} » n’est pas de la forme <tirelire>=<compte>, ou <tirelire>= pour « Peu importe ».`);
+    const tirelireId = paire.slice(0, i).trim();
+    const compteId = paire.slice(i + 1).trim();
+    if (vues.has(tirelireId)) throw new MalAppelee(`--placements : la tirelire ${tirelireId} a deux réponses.`);
+    vues.add(tirelireId);
+    const montre = montrerLeBrouillon(projet, b);
+    const demandee = placementsDemandes(montre, today, b.section).find((t) => t.id === tirelireId);
+    if (!demandee) throw new Arret(1, `Le résumé ne demande pas où dort la tirelire ${tirelireId}. Rien n’a été écrit.`);
+    if (compteId && !comptesOuDort(montre, demandee, today).some((a) => a.id === compteId))
+      throw new Arret(1, `Le résumé n’offre pas le compte ${compteId} pour la tirelire « ${demandee.name} ». Rien n’a été écrit.`);
+    ecrireDansLeBrouillon(b, 'tirelires', tirelirePlaceeSur(demandee, compteId, tirelireEnregistree(projet, demandee.id) ? undefined : { principalId: comptePrincipalMontre(montre) }));
+  }
+}
+
+function nomsDemandes(lu: Lu, option: string): string[] | undefined {
+  const v = lu.options.get(option);
+  if (v === undefined) return undefined;
+  const noms = v
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (!noms.length) throw new MalAppelee(`${option} attend au moins un nom.`);
+  return noms;
+}
+
+/** Ce que les raccourcis de l'exemple qui restent créeraient, chacun avec ses lignes (#544, point 2). */
+function raccourcisRendus(r: ReturnType<typeof raccourcisRestants>, cible: ReturnType<typeof cibleDuBrouillon>, today: ISODate) {
+  const s = sectionsDuBrouillon(cible);
+  const flux = (g: (typeof r.revenus)[number]) => ({
+    name: g.name,
+    amount: s.flux.montantDuRaccourci(g),
+    versions: g.versions.map((v) => ({
+      ...v,
+      accountId: s.flux.compteDuFlux(v),
+    })),
+  });
+  return {
+    accounts: r.comptes,
+    incomes: r.revenus.map(flux),
+    fixedCharges: r.chargesFixes.map(flux),
+    tirelires: r.tirelires.map((p) => tirelireProposee(p, today)),
+    categories: r.categories.map((p) => ({
+      ...p,
+      flowsHere: s.categories.fluxLies(p).map((f) => ({ flowId: f.id })),
+    })),
+    orders: r.ordres.map((o) => ({
+      ...o,
+      flow: ordreDeLExemple(cible.ledger, o, '', cible.mainAccountId()) ?? null,
+    })),
+  };
+}
+
+/** Le résumé de l'assistant, rendu : chaque valeur, telle que la fonction du cœur que le résumé appelle la donne (#546, point 4). */
+function resumeRendu(r: ResumeDeLAssistant) {
+  const names = nomsDuFichier(r.montre);
+  const ventilation = (montant: Cents, allocation: AllocationLine[] | undefined, noms: PartNames) => {
+    const l = readOrderAllocation(montant, allocation, noms);
+    return { lines: l.lines, unallocated: l.unallocated };
+  };
+  const t = r.plan.plan.totals;
+  return {
+    difference: {
+      empty: r.difference.vide,
+      parts: r.difference.parties.map((p) => ({
+        part: p.cle,
+        added: p.ajouts,
+        modified: p.modifications.map((m) => ({
+          id: m.id,
+          before: m.avant,
+          after: m.apres,
+          columns: m.colonnes.map((c) => ({
+            column: c.prop,
+            before: c.avant ?? null,
+            after: c.apres ?? null,
+          })),
+        })),
+        removed: p.retraits,
+        enteringRemoved: p.entreesRetirees,
+      })),
+      settings: r.difference.reglages.map((x) => ({
+        setting: x.cle,
+        before: x.avant ?? null,
+        after: x.apres ?? null,
+      })),
+      // Chaque ordre enregistré qu'un retrait touche : il reste enregistré tel quel, et ce qu'il vire reste non affecté sur son compte (#407, point 7).
+      registeredOrdersTouched: r.difference.ordres.map((o) => ({
+        flowId: o.ordre.id,
+        ...(o.retrait.table === 'tirelires' ? { removedTirelireId: o.retrait.id } : { removedAccountId: o.retrait.id }),
+        unallocatedOnAccountId: o.compte ?? null,
+      })),
+      conflicts: r.difference.conflits.map((c) => ({
+        table: c.table,
+        id: c.id,
+        name: (c.retenue ?? c.ecartee)?.['name'] ?? (c.cle ? undefined : c.id),
+        kept: c.retenue,
+        discarded: c.ecartee,
+        differences: c.differences,
+      })),
+    },
+    plan: {
+      period: r.plan.period,
+      incomes: t.incomes,
+      fixedCharges: t.fixedCharges,
+      requested: t.requested,
+      needsInForce: r.plan.besoinsEnVigueur,
+      funded: t.funded,
+      ...(r.plan.nonAffecteSignale ? { principalUnallocated: t.principalUnallocated } : {}),
+      margin: t.margin,
+      cushion: t.cushion,
+      announcements: r.plan.annonces,
+      warnings: r.plan.plan.warnings.map((w) => ({
+        code: w.code,
+        message: w.message,
+      })),
+      shortfalls: r.plan.manques,
+    },
+    placements: r.placements.map((e) => ({
+      tirelireId: e.id,
+      placement: e.placement,
+    })),
+    standingOrders: r.ordres.map((o) => {
+      const { id, ...ordre } = o.ordre;
+      return {
+        flowId: id,
+        order: ordre,
+        from: o.carte.de,
+        to: o.carte.vers,
+        registered: o.estEnregistre,
+        requested: o.demande,
+        allocation: ventilation(o.carte.ventilation.montant, o.carte.ventilation.allocation, o.carte.ventilation.noms),
+        // Les parts que la validation enregistrera (#395 ; #409, points 5 et 6).
+        partsRecorded: o.carte.ventilation.allocation ?? [],
+      };
+    }),
+    exampleOrders: r.ordresDeLExemple.map((o) => ({
+      name: o.name,
+      amount: o.amount,
+    })),
+    ordersToPlace: r.aPoser.map((o) => ({
+      accountId: o.t.accountId,
+      amount: o.proposal.amount,
+      allocation: ventilation(o.proposal.amount, o.proposal.allocation, names),
+      instruction: orderInstruction(o.ordre),
+      order: (({ id: _id, ...x }) => x)(o.ordre),
+    })),
+  };
+}
+
+/** Lit un budget JSON donné par son chemin (#546) : hors du clone (D84), sur le disque ; le document d'une lecture se prend par son budget. */
+async function budgetDuChemin(chemin: string, io: Io): Promise<string | unknown> {
+  const absolu = resolve(io.cwd, chemin);
+  await horsDuDepot(
+    absolu,
+    `${chemin} est dans le clone du dépôt : un budget JSON porte les données en clair, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`,
+  );
+  let texte: string;
+  try {
+    texte = await readFile(absolu, 'utf8');
+  } catch (err) {
+    throw new Arret(2, `Lecture impossible de ${chemin} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    const o = JSON.parse(texte) as unknown;
+    // Le document que rend la lecture du budget, ou des propositions : son budget JSON.
+    if (o && typeof o === 'object' && !Array.isArray(o) && !('format' in o) && 'budget' in o) return (o as { budget: unknown }).budget;
+  } catch {
+    /* illisible : le cœur le dit, comme « Importer un budget » */
+  }
+  return texte;
+}
+
+/** Pour le test de la table (#526) : un budget JSON qui change le jour de début de période du fichier du dossier. */
+async function budgetEssai(dossier: string): Promise<string> {
+  const { readdir } = await import('node:fs/promises');
+  const nom = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
+  const store = await LedgerStore.create({
+    sqlJs: await SQL(),
+    bytes: new Uint8Array(await readFile(join(dossier, nom))),
+  });
+  try {
+    const jour = (store.load().settings.periodStartDay % 28) + 1;
+    const chemin = join(dossier, 'budget-essai.json');
+    await writeFile(chemin, JSON.stringify(budgetDefiniEnJson({ tables: {}, settings: { periodStartDay: jour } })));
+    return chemin;
+  } finally {
+    store.close();
+  }
+}
+
 export const COMMANDES: readonly Commande[] = [
   {
     nom: 'verifier-fichier',
@@ -1913,17 +2226,19 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'soldes',
     rend:
-      'les soldes à la date de lecture, comme les écrans Comptes et Tirelires les montrent. « accounts » : chaque compte vivant ; pour un compte tiers (« third » vrai), « principalOwes », ce que le compte principal lui doit (négatif : ce qu’il doit au compte principal) ; pour les autres, « balance », le solde reconstruit, et « unallocated », le non affecté. « tirelires » : chaque tirelire vivante, son solde, « balance », et sa position réelle, « position », compte par compte.',
+      'les soldes à la date de lecture, comme les écrans Comptes et Tirelires les montrent. « accounts » : chaque compte vivant ; pour un compte tiers (« third » vrai), « principalOwes », ce que le compte principal lui doit (négatif : ce qu’il doit au compte principal) ; pour les autres, « balance », le solde reconstruit, et « unallocated », le non affecté, tous deux nuls et « unknownBalance » vrai pour un compte au solde inconnu — ni solde initial saisi, ni opération importée (#535). « tirelires » : chaque tirelire vivante, son solde, « balance », et sa position réelle, « position », compte par compte.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, alive, indexLedger, accountBalance, unallocated, settlementBalance, tirelireBalance, tirelireRealPosition],
+    fait: [...OUVERTURE, alive, indexLedger, hasKnownBalance, accountBalance, unallocated, settlementBalance, tirelireBalance, tirelireRealPosition],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const idx = indexLedger(ledger);
       return {
         accounts: alive(ledger.accounts).map((a) =>
           a.tracksSettlement
             ? { accountId: a.id, accountName: a.name, kind: a.kind, third: true, principalOwes: settlementBalance(a, ledger, idx, today) }
-            : { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) },
+            : hasKnownBalance(ledger, a)
+              ? { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }
+              : { accountId: a.id, accountName: a.name, kind: a.kind, third: false, balance: null, unallocated: null, unknownBalance: true },
         ),
         tirelires: alive(ledger.tirelires).map((e) => ({
           tirelireId: e.id,
@@ -1937,10 +2252,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'plan',
     rend:
-      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir, le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une ; « shortfalls », les échéances en manque que le Plan montre pour la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Cette lecture n’écrit rien.',
+      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir, le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une ; « shortfalls », les échéances en manque que le Plan montre pour la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, remainingToTransfer, gapsBetweenOtherAccounts, readAlerts, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
+    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, gapsBetweenOtherAccounts, readAlerts, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
       const planReadingDate = periodReadingDate(period, today);
@@ -1951,6 +2266,8 @@ export const COMMANDES: readonly Commande[] = [
         planReadingDate,
         plan,
         principalNetOut: principalNetOut(plan),
+        principalNetOutLeftAside: principalNetOutLeftAside(ledger, plan).map((id) => ({ accountId: id, accountName: ledger.accounts.find((a) => a.id === id)?.name ?? id })),
+        enterBalance: unknownBalanceProposals(ledger, plan).map((id) => ({ accountId: id, accountName: ledger.accounts.find((a) => a.id === id)?.name ?? id })),
         remainingToTransfer: plan.transfers.flatMap((t) =>
           t.breakdown.map((b) => {
             const reste = remainingToTransfer(t, b.tirelireId);
@@ -2855,10 +3172,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'comptes',
     rend:
-      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (le compte principal encore à renseigner), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore. « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
+      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (son solde initial encore à renseigner : non saisi, #535), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes, nuls et « unknownBalance » vrai pour un compte au solde inconnu, avec « enterBalance » vrai quand l’écran propose d’en saisir le solde ou d’importer ses opérations (#535, point 3) ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore. « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, AccountsSection, alive, indexLedger, accountBalance, unallocated, settlementBalance, validityState, countStates, stateShown, mainAccountToFill, closedAccountUsers, budgetPeriodContaining, budgetSuggestions, aideCompte, todayISO, shortDate, parseCents, formatCents],
+    fait: [...OUVERTURE, AccountsSection, alive, indexLedger, hasOpeningBalance, hasKnownBalance, computePlan, unknownBalanceProposals, accountBalance, unallocated, settlementBalance, validityState, countStates, stateShown, closedAccountUsers, budgetPeriodContaining, budgetSuggestions, aideCompte, todayISO, shortDate, parseCents, formatCents],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { comptes } = sectionsLues(ledger, today);
@@ -2866,6 +3183,7 @@ export const COMMANDES: readonly Commande[] = [
       const tous = comptes.accounts;
       const montres = comptes.rows(tous.filter((a) => stateShown(vis, validityState(a, today))));
       const aFaire = comptes.principalAFaire;
+      const aProposer = new Set(unknownBalanceProposals(ledger, computePlan(ledger, today)));
       return {
         states: vis,
         counts: countStates(tous, (a) => validityState(a, today)),
@@ -2878,9 +3196,13 @@ export const COMMANDES: readonly Commande[] = [
             accountId: id,
             ...champs,
             main: a.kind === 'principal',
-            toFill: mainAccountToFill(a),
+            toFill: !hasOpeningBalance(a),
             state: validityState(a, today),
-            ...(a.tracksSettlement ? { principalOwes: settlementBalance(a, ledger, idx, today) } : { balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }),
+            ...(a.tracksSettlement
+              ? { principalOwes: settlementBalance(a, ledger, idx, today) }
+              : hasKnownBalance(ledger, a)
+                ? { balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }
+                : { balance: null, unallocated: null, unknownBalance: true, ...(aProposer.has(a.id) ? { enterBalance: true } : {}) }),
             ...(retenu.names.length ? { stillUsedBy: [...retenu.tirelires.map((t) => ({ tirelireId: t.id })), ...retenu.flows.map((f) => ({ flowId: f.id }))] } : {}),
           };
         }),
@@ -3085,13 +3407,13 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'ajouter-compte',
-    rend: 'le formulaire « Ajouter un compte » de l’écran Comptes : un compte, ouvert à la date de lecture ; une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Un nom vide : le message de l’écran.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--nom <nom>', dit: 'le nom du compte' }, { forme: '--genre courant|epargne', dit: 'le genre ; sans lui, celui de la ligne d’aide' }, { forme: '--solde <centimes>', dit: 'le solde actuel ; sans lui, nul' }, VALIDER],
+    rend: 'le formulaire « Ajouter un compte » de l’écran Comptes : un compte, avec son solde initial au début de la période s’il est saisi, sans solde initial sinon (#535) ; une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Un nom vide : le message de l’écran.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--nom <nom>', dit: 'le nom du compte' }, { forme: '--genre courant|epargne', dit: 'le genre ; sans lui, celui de la ligne d’aide' }, { forme: '--solde <centimes>', dit: 'le solde initial, au début de la période ; sans lui, non saisi (#535)' }, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, AccountsSection, recopieCompte, writeEcriture],
     ecrit: { essai: async () => ['--nom', 'Compte d’essai', '--solde', '1000'] },
-    lancer: configuration(['--nom', '--genre', '--solde'], ({ cible, lu, today }) => {
-      const shortcut = ajoute(sectionsDe(cible).comptes.ajouter({ name: lu.options.get('--nom') ?? '', kind: genreDeCompte(lu), balance: montantLu(lu, '--solde') ?? 0 }, today));
+    lancer: configuration(['--nom', '--genre', '--solde'], ({ cible, lu }) => {
+      const shortcut = ajoute(sectionsDe(cible).comptes.ajouter({ name: lu.options.get('--nom') ?? '', kind: genreDeCompte(lu), balance: montantLu(lu, '--solde') }));
       return { shortcut };
     }),
   },
@@ -3419,7 +3741,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, accountPanelDefaults, saveAccountPanel, mainAccountToFill, budgetPeriodContaining, writeEcriture],
+    fait: [verifierFichier, LedgerStore, accountPanelDefaults, saveAccountPanel, budgetPeriodContaining, writeEcriture],
     ecrit: { essai: async (dossier) => ['--compte', (await configurationEssai(dossier)).compte, '--clos-le', '2027-12-31'] },
     lancer: configuration(['--compte', '--solde-le', '--suivi', '--seuil', '--sens', '--ouvert-le', '--clos-le'], ({ cible, lu, today }) => {
       const a = unCompte(cible.ledger, lu);
@@ -3922,6 +4244,233 @@ export const COMMANDES: readonly Commande[] = [
       const w = withdrawnAnswer(ledger, a.answer!.answerId);
       writeWithdrawnAnswer(store, w);
       return { gesture, ...w };
+    }),
+  },
+  // ── L'assistant (#546) ──
+  {
+    nom: 'budget',
+    rend: 'le budget du projet en budget JSON (D93, docs/format-budget-json.md), dans la version du format que lit le clone : « budget », pour les parties que couvre l’assistant complet — comptes, tirelires, besoins, catégories, flux prévus, jour de début de période, coussin du compte principal —, ou, avec --section, celles que couvre l’assistant ouvert sur elle (D94) ; ses lignes et ses réglages sont ceux que le cœur écrit pour ces parties. Enregistré tel quel, il s’importe par « Importer un budget » ; c’est aussi la lecture à garder, sans la modifier, pour l’appliquer ensuite (appliquer-budget --lecture). « parts » : ces parties ; « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.',
+    arguments: [...SOURCE, DATE, SECTION_ASSISTANT],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, ecrireBudgetJson, etatDuProjet, budgetDefiniEnJson, nomDuBrouillon],
+    lancer: lectureDeBudget(['--section'], ({ ledger }, lu, today) => {
+      const section = sectionDemandee(lu);
+      const parts = section ? PARTIES_DES_SECTIONS[section] : PARTIES_ASSISTANT;
+      return {
+        ...(section ? { section } : {}),
+        parts,
+        fileName: nomDuBrouillon(today),
+        budget: ecrireBudgetJson(ledger, parts),
+      };
+    }),
+  },
+  {
+    nom: 'propositions-budget',
+    rend: 'ce que l’exemple propose pour le budget (D43, D46), comme l’assistant — complet, ou ouvert sur une section (--section) — le propose, sans rien écrire ni rien garnir d’office : « blankProject », le projet est-il vierge (D43) ; pour un projet vierge, « settings », les réglages que l’exemple propose, chacun encore à sa valeur par défaut — pour une section, seulement le sien —, et « mainAccount », ce qui reste à renseigner du compte principal ; « posed », les raccourcis posés ; « shortcuts », les raccourcis de l’exemple qui restent sur le budget proposé, chacun avec ce qu’il créerait — « accounts », « incomes », « fixedCharges », « tirelires », « categories » et, pour l’assistant complet, « orders », les ordres de l’exemple dont les deux comptes sont dans le budget proposé et dont aucun flux ne porte le nom — ; « incomeDay », le jour du plus gros revenu du budget proposé, comme début de période, s’il diffère du jour retenu, sinon null ; « budget », le budget JSON du projet pour ces parties, avec, posés dessus comme l’assistant les pose — liens compris —, les raccourcis que la demande nomme, ou tous ceux qui restent (--tous), et, pour un projet vierge, les réglages proposés et le compte principal renseigné. Aucun raccourci que la demande ne nomme pas n’y est posé ; un raccourci qui ne reste plus est refusé, code 1. « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.',
+    arguments: [
+      ...SOURCE,
+      DATE,
+      SECTION_ASSISTANT,
+      {
+        forme: '--comptes <nom,nom>',
+        dit: 'les raccourcis de comptes à poser, par leurs noms, séparés par des virgules',
+      },
+      {
+        forme: '--flux <nom,nom>',
+        dit: 'les raccourcis de revenus et de charges fixes à poser',
+      },
+      {
+        forme: '--tirelires <nom,nom>',
+        dit: 'les raccourcis de tirelires à poser',
+      },
+      {
+        forme: '--categories <nom,nom>',
+        dit: 'les raccourcis de catégories à poser',
+      },
+      {
+        forme: '--ordres <nom,nom>',
+        dit: 'les ordres de l’exemple à poser (assistant complet seulement)',
+      },
+      {
+        forme: '--tous',
+        dit: 'poser tous les raccourcis qui restent, comme l’assistant parcouru de sa première étape à son résumé sans autre geste',
+      },
+    ],
+    sorties: {
+      0: 'le document JSON est rendu',
+      1: 'le fichier est refusé, ou un raccourci demandé ne reste plus ou n’existe pas',
+      2: 'la commande est mal appelée, ou le fichier ne se lit pas sur le disque',
+    },
+    fait: [
+      ...OUVERTURE,
+      nouveauBrouillon,
+      projetEstVierge,
+      reglagesProposesDeLExemple,
+      cibleDuBrouillon,
+      sectionsDuBrouillon,
+      raccourcisRestants,
+      poserRaccourcis,
+      semerEtape,
+      brouillonSeSeme,
+      ordresDeLExempleRestants,
+      ordreDeLExemple,
+      suggestedOrder,
+      jourDuPlusGrosRevenu,
+      debutDeLaPeriode,
+      comptePrincipalMontre,
+      montrerLeBrouillon,
+      ecrireDansLeBrouillon,
+      reglerDansLeBrouillon,
+      fichierAEnregistrer,
+      fichierInchange,
+      budgetDefiniEnJson,
+      nomDuBrouillon,
+      AccountsSection,
+      IncomeChargesSection,
+      TirelireSection,
+      CategorySection,
+      budgetSuggestions,
+      tirelireGenreOf,
+      montantDeLaTirelire,
+      versionMontree,
+    ],
+    lancer: lectureDeBudget(
+      OPTIONS_PROPOSITIONS,
+      ({ ledger }, lu, today) => {
+        const section = sectionDemandee(lu);
+        const tous = lu.options.has('--tous');
+        const demandes: RaccourcisDemandes = tous
+          ? 'tous'
+          : {
+              comptes: nomsDemandes(lu, '--comptes'),
+              flux: nomsDemandes(lu, '--flux'),
+              tirelires: nomsDemandes(lu, '--tirelires'),
+              categories: nomsDemandes(lu, '--categories'),
+              ordres: nomsDemandes(lu, '--ordres'),
+            };
+        if (tous && OPTIONS_PROPOSITIONS.slice(1).some((o) => lu.options.has(o))) throw new MalAppelee('--tous pose tous les raccourcis qui restent : ne nommez aucun raccourci avec lui.');
+        const b: Brouillon = nouveauBrouillon(ledger, section);
+        const cible = cibleDuBrouillon(ledger, b, today, () => uuidv7());
+        const s = sectionsDuBrouillon(cible);
+        const vierge = brouillonSeSeme(b);
+        const aFaire = vierge && (!section || section === 'comptes') ? s.comptes.principalAFaire : undefined;
+        const posed = tous ? undefined : demandes;
+        try {
+          poserRaccourcis(b, cible, demandes);
+        } catch (err) {
+          if (err instanceof RaccourciRefuse) throw new Arret(1, `${err.message} Rien n’est proposé.`);
+          throw err;
+        }
+        const montre = cible.ledger;
+        const jour = jourDuPlusGrosRevenu(montre);
+        return {
+          ...(section ? { section } : {}),
+          blankProject: projetEstVierge(ledger),
+          ...(vierge
+            ? {
+                settings: b.reglagesProposes,
+                mainAccount: aFaire ? { toFill: aFaire, ...s.comptes.propositions.mainAccount } : null,
+              }
+            : {}),
+          posed: tous ? 'all' : posed,
+          shortcuts: raccourcisRendus(raccourcisRestants(b, cible), cible, today),
+          incomeDay: jour !== undefined && jour !== montre.settings.periodStartDay ? jour : null,
+          fileName: nomDuBrouillon(today),
+          budget: budgetDefiniEnJson(fichierAEnregistrer(ledger, b)),
+        };
+      },
+      ['--tous'],
+    ),
+  },
+  {
+    nom: 'appliquer-budget',
+    rend: 'l’application d’un budget JSON au fichier par sa différence (D93), par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées, celles qui entrent retirées ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera non affecté ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « plan » (ce que le Plan dira de la période en cours une fois le budget validé : totaux, besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      {
+        forme: '--budget <budget.json>',
+        dit: 'le budget JSON à appliquer, hors du clone du dépôt (D84) ; le document que rend la lecture du budget ou des propositions se prend par son budget',
+      },
+      {
+        forme: '--lecture <lecture.json>',
+        dit: 'la lecture du budget d’où il vient, gardée telle que la commande budget l’a rendue, hors du clone ; sans elle, l’état lu est le projet du moment, comme pour un budget tenu ailleurs',
+      },
+      {
+        forme: '--placements <tirelire=compte,…>',
+        dit: 'les réponses à « Où dort chaque tirelire ? », que pose « summary.placements » : pour chaque tirelire, par son identifiant, le compte où elle dort, par son identifiant, ou rien après « = » pour « Peu importe » (D38) ; seulement pour une tirelire dont le résumé le demande, et un compte qu’il offre. À redonner avec --valider',
+      },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [
+      verifierFichier,
+      LedgerStore,
+      lireBudgetJson,
+      importerBudgetJson,
+      brouillonDUnBudget,
+      brouillonDuFichier,
+      preparerValidation,
+      differenceBudget,
+      preparerApplication,
+      appliquerBudget,
+      validerLeBrouillon,
+      avantDeValider,
+      elaguerLesParts,
+      recalerLesClotures,
+      partsDeLOrdre,
+      retireesDuFichier,
+      carteDeLOrdre,
+      ordreEnregistre,
+      montrerLeBrouillon,
+      resumeDeLAssistant,
+      differenceDeLAssistant,
+      ordresTouches,
+      ordresEnregistresLaisses,
+      conflictDifferences,
+      planDuResume,
+      computePlan,
+      dueDateShortfalls,
+      shortfallsForPeriod,
+      placementsDemandes,
+      ordresMontres,
+      demandeVersLeCompte,
+      ordresAPoserDuResume,
+      orderToPlace,
+      orderInstruction,
+      readOrderAllocation,
+      // « Où dort chaque tirelire ? » : la réponse posée dans le brouillon comme le résumé de l'assistant la pose.
+      comptesOuDort,
+      tirelirePlaceeSur,
+      tirelireEnregistree,
+      ecrireDansLeBrouillon,
+    ],
+    ecrit: {
+      essai: async (dossier) => ['--budget', await budgetEssai(dossier)],
+    },
+    lancer: ecriture(['--date', '--budget', '--lecture', '--placements'], async ({ store, lu, io }) => {
+      const today = lireDate(lu, '--date', todayISO());
+      const chemin = lu.options.get('--budget');
+      if (chemin === undefined) throw new MalAppelee('Donnez le budget JSON à appliquer : --budget <budget.json>.');
+      const source = await budgetDuChemin(chemin, io);
+      const cheminLecture = lu.options.get('--lecture');
+      const lecture = cheminLecture === undefined ? undefined : await budgetDuChemin(cheminLecture, io);
+      const projet = store.load();
+      const lue = brouillonDUnBudget(projet, source, lecture);
+      if (!lue.ok) throw new Arret(1, lue.message);
+      const b = lue.brouillon;
+      poserLesPlacements(projet, b, today, lu.options.get('--placements'));
+      const resume = resumeDeLAssistant(projet, b, today);
+      // « Valider mon budget » : un budget importé garde ses clôtures ; les parts des ordres que le projet ne porte pas s'élaguent.
+      avantDeValider(projet, b, today);
+      validerLeBrouillon(store, projet, b);
+      return {
+        budget: {
+          file: chemin,
+          ...(cheminLecture !== undefined ? { reading: cheminLecture } : {}),
+        },
+        summary: nommer(resumeRendu(resume), resume.montre),
+      };
     }),
   },
 ];

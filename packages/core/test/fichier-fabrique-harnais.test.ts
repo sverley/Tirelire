@@ -409,7 +409,7 @@ describe('#198 · 7. un fichier fabriqué qui s’est ouvert devient un fichier 
 
   it('[niveau 1] un compte principal resté à son défaut cède toujours devant un compte principal renseigné, dans les deux sens (D40, I8)', async () => {
     const renseigne = { id: MAIN_ACCOUNT_ID, name: 'Compte joint', kind: 'principal', openingBalance: 123_45, openingDate: '2026-01-01' } as const;
-    const parDefaut: Ligne = { id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal', opening_balance: 0, opening_date: '1970-01-01' };
+    const parDefaut: Ligne = { id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal' };
     const ancien = () => LedgerStore.create({ sqlJs: SQL, siteId: 'ailleurs', now: () => 1_700_000_000_000 }); // le compte renseigné est plus vieux que l'ouverture du fichier : seule l'absence d'horloge le fait gagner
     const nomDuPrincipal = (s: LedgerStore) => s.load().accounts.find((x) => x.id === MAIN_ACCOUNT_ID)?.name;
     for (const [cas, fichier] of [
@@ -431,7 +431,7 @@ describe('#198 · 7. un fichier fabriqué qui s’est ouvert devient un fichier 
   });
 
   it('[niveau 2] un compte principal écrit dans le fichier exactement à son défaut, sans horloge, reste un défaut', async () => {
-    const s = await ouvrir(fabriquer({ accounts: [{ id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal', opening_balance: 0, opening_date: '1970-01-01' }] }));
+    const s = await ouvrir(fabriquer({ accounts: [{ id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal' }] }));
     expect(s.completion.horloges).toEqual([]);
     expect(s.rowsNewerThan({})).toEqual([]);
   });
@@ -451,7 +451,7 @@ describe('[niveau 2] #198 · 8. les lignes de l’exemple, fabriquées dehors, d
     expect(s.load().settings.periodStartDay).toBe(DEFAULT_SETTINGS.periodStartDay);
     const attendu = exampleLedger();
     attendu.settings = { ...DEFAULT_SETTINGS };
-    attendu.accounts = attendu.accounts.map((a) => (a.id === MAIN_ACCOUNT_ID ? { id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal', openingBalance: 0, openingDate: '1970-01-01' } : a));
+    attendu.accounts = attendu.accounts.map((a) => (a.id === MAIN_ACCOUNT_ID ? { id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal' } : a));
     expect(computePlan(s.load(), asOf)).toEqual(computePlan(attendu, asOf));
   });
 });

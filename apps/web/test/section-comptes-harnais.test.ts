@@ -26,8 +26,9 @@ describe('[niveau 1] #362 · 1 — une section Comptes, que l’étape de l’as
     expect(ecran).toMatch(/<SectionComptes s=\{section\} [^>]*carte[^>]*\/>/);
   });
   it('ni l’assistant ni l’écran n’écrivent plus la ligne d’un compte, son formulaire d’ajout ni ses raccourcis', () => {
-    // La seule écriture de compte restée dans l'assistant recale la clôture d'un compte clos qu'il a semé.
-    expect([...wizard.matchAll(/assistantUpsert\('accounts'/g)]).toHaveLength(1);
+    // Le recalage de la clôture d'un compte clos qu'il a semé, sa seule écriture de compte, est passé au cœur (#546, `recalerLesClotures`).
+    expect([...wizard.matchAll(/assistantUpsert\('accounts'/g)]).toHaveLength(0);
+    expect(wizard).toMatch(/recalerLesClotures\(app\.ledger, brouillon, sectionComptes\.clotureDeLExemple\(\)\)/);
     expect(wizard).not.toMatch(/Banque|FR76|Retirer ce compte|Ajouter un compte|class="ligne-compte|Coussin du compte/);
     // L'écran n'écrit un compte que par son panneau des champs avancés ; il supprime après confirmation.
     expect([...ecran.matchAll(/app\.upsert\('accounts'/g)]).toHaveLength(1);
@@ -48,7 +49,9 @@ describe('[niveau 2] #362 · 2 — dans l’assistant, rien ne change : même te
   });
   it('l’assistant écrit dans son brouillon, y compris le coussin, et garnit lui-même un projet vierge (D46)', () => {
     expect(wizard).toMatch(/new SectionDesComptes\(\{[\s\S]*?app\.assistantLedger[\s\S]*?app\.assistantUpsert[\s\S]*?app\.assistantRemove[\s\S]*?app\.assistantSetSetting\('principalCushion'/);
-    expect(wizard).toMatch(/if \(etape === 'accounts'\) \{\s*sectionComptes\.garnir\(\);/);
+    // Ce que chaque étape sème est au cœur (#546, `semerEtape`), sur les sections que l'assistant lui donne.
+    expect(readFileSync(resolve(__dirname, '../../../packages/core/src/assistant-resume.ts'), 'utf8')).toMatch(/if \(etape === 'accounts'\) s\.comptes\.garnir\(\);/);
+    expect(wizard).toMatch(/semerEtape\(brouillon, [^)]*\{ comptes: sectionComptes,/);
   });
 });
 

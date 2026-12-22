@@ -198,7 +198,8 @@ tolérance de montant, la fenêtre de ses occurrences (D24) — n'est ni pointé
 l'exception du montant (#512, ci-dessous). Une
 occurrence d'un flux se désigne par son flux et sa date (D88), et n'est pointée qu'une fois. Les
 flux dont la fenêtre est passée sans opération remontent en « attendus, non reçus », sauf
-l'occurrence pour laquelle une opération se propose, qui est « à confirmer » (#512, ci-dessous).
+l'occurrence pour laquelle une opération se propose, qui est « à confirmer » (#512, ci-dessous), quand les
+calculs la retiennent pour elle (#539, ci-dessous).
 
 Ce que l'hypothèse du pointage exact cachait : un prélèvement du 5 passe le 7 quand le 5 tombe un
 samedi, une facture varie, un salaire varie avec les heures supplémentaires, et deux abonnements
@@ -261,6 +262,35 @@ Ce qu'écarte l'hypothèse d'avant : un ordre que la banque exécute à un autre
 une allocation que le budget arrondit, une prime sur un salaire : rien ne se reconnaissait, et le flux se
 disait non reçu chaque mois. Et une opération proposée laissait pourtant son occurrence « attendue, non
 reçue ».
+
+Amendé le 21 décembre 2026 (#539 ; porteur, 20 décembre 2026 : « Pour le rapprochement, le doute sur un
+rapprochement ne doit être levé que par une action de l'utilisateur. En attendant un choix pour la levée de
+doute, le moteur garde l'opération la plus probable dans ses calculs. L'interface (web, llm, cli) [fait]
+remonter les doutes avec les options possibles. ») : dans une dispute — une opération que plusieurs flux
+retiennent, ou une occurrence que plusieurs opérations se disputent —, dans un sens comme dans l'autre, dont
+le candidat le mieux noté n'a pas de libellé reconnu — son flux n'a pas de motif —, aucun candidat ne se
+distingue : chacun se propose, aucun ne pointe d'office, quelles que soient les notes des autres.
+`MATCH_SCORE_HIGH` et `MATCH_SCORE_CLOSE` ne départagent que les disputes dont le mieux noté a un libellé
+reconnu, et la règle qui précède ne change pas pour elles. Un candidat seul n'est pas une dispute. Un
+montant et une date seuls ne désignent pas une opération (#501) : une note sans libellé, qui ne dépasse pas
+0,8, ne désigne pas seule la bonne opération parmi d'autres. Le nombre de propositions n'est pas borné.
+
+En attendant la décision de l'utilisateur, les calculs retiennent, parmi les propositions qui ne sont pas
+d'office, au plus une opération par occurrence et au plus une occurrence par opération : de la mieux notée à
+la moins bien notée, une proposition est retenue si ni son opération ni son occurrence ne le sont déjà ; à
+note égale, l'opération la plus ancienne d'abord, puis l'occurrence la plus ancienne. Rien ne se lie (I10) :
+une proposition non retenue reste proposée, avec son opération. Cela précise la phrase de #512 : une
+occurrence est « à confirmer » — elle ne compte pas au solde prévu, où l'opération proposée compte déjà, et
+n'est pas « attendue, non reçue » — quand les calculs retiennent pour elle une opération proposée ; une
+occurrence pour laquelle des opérations se proposent sans qu'aucune ne soit retenue pour elle garde l'état
+qu'elle aurait sans proposition, et compte au solde prévu. Le cœur rend chaque option d'un doute, avec sa
+note, de la mieux notée à la moins bien notée, à note égale par date ; chaque interface — les écrans, les
+alertes, la ligne de commande — les montre toutes (D89, I11).
+
+Ce qu'écarte l'hypothèse d'avant : sans motif, le seuil « élevée » de 0,7 n'était atteint que par une date
+et un montant presque exacts, et deux opérations également plausibles se départageaient sur un jour ou
+quelques euros, la seconde n'étant proposée nulle part ; une opération proposée pour deux occurrences les
+ôtait toutes deux du solde prévu.
 
 ### D13 · Nom de code « Tirelire »
 
@@ -1061,6 +1091,15 @@ Ce qui se lit sur le réel — non affecté du compte principal, soldes à régl
 surplus des comptes d'accueil — se lit au suivi, à la date de lecture. Pour une période à venir,
 c'est le solde prévu qui parle : un solde prévu négatif est un **manque** (D88), sur un compte comme
 sur une tirelire.
+
+Amendé le 20 décembre 2026 (#535) : un virement ou un écart tiré du réel — complément exceptionnel,
+non affecté à rapatrier, tirelires non couvertes par le solde, écart entre deux comptes — ne se
+propose qu'entre des comptes au solde connu : un solde initial saisi, 0 compris, ou une opération
+importée sur le compte. Un compte au solde inconnu se dit tel, sans montant ni non affecté ni manque,
+avec la proposition de saisir son solde à une date ou d'importer ses opérations ; un solde inconnu du
+compte principal fait taire aussi ce qui part de lui. Ce que le budget vire vers un compte — l'ordre
+permanent et la part permanente qui reste à virer — ne change pas, et le total net à sortir du compte
+principal la compte, en nommant les comptes au solde inconnu qu'il laisse de côté.
 
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 

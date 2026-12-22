@@ -21,6 +21,7 @@ import {
   alive,
   budgetDefiniEnJson,
   lireBudgetJson,
+  nomDuBrouillon,
   type Account,
   type Ledger,
   type PlannedFlow,
@@ -222,7 +223,7 @@ describe('[niveau 2] #379 · 5 et 6 — enregistrer, puis reprendre', () => {
   it('un fichier qui ne définit qu’une partie laisse les autres telles que le projet les porte', async () => {
     const store = await projetBudgete();
     const projet = store.load();
-    const lu = lireBudgetJson({ format: 'tirelire-budget', version: 6, tirelires: [{ name: 'Noël', placement: [], opening_balances: [], opening_date: '2026-09-01' }] });
+    const lu = lireBudgetJson({ format: 'tirelire-budget', version: 7, tirelires: [{ name: 'Noël', placement: [], opening_balances: [], opening_date: '2026-09-01' }] });
     if (!lu.ok) throw new Error(lu.message);
     const b = brouillonDuFichier(projet, lu.budget);
     const montre = montrer(projet, b);
@@ -235,7 +236,7 @@ describe('[niveau 2] #379 · 5 et 6 — enregistrer, puis reprendre', () => {
   it('enregistré sans qu’une étape les change, un fichier partiel repris ne définit toujours que ses parties (ajouté par l’auditeur)', async () => {
     const store = await projetBudgete();
     const projet = store.load();
-    const lu = lireBudgetJson({ format: 'tirelire-budget', version: 6, tirelires: [{ name: 'Noël', placement: [], opening_balances: [], opening_date: '2026-09-01' }] });
+    const lu = lireBudgetJson({ format: 'tirelire-budget', version: 7, tirelires: [{ name: 'Noël', placement: [], opening_balances: [], opening_date: '2026-09-01' }] });
     if (!lu.ok) throw new Error(lu.message);
     const json = budgetDefiniEnJson(fichierAEnregistrer(projet, brouillonDuFichier(projet, lu.budget)));
     expect(Object.keys(json).filter((k) => k !== 'format' && k !== 'version')).toEqual(['tirelires']);
@@ -244,7 +245,7 @@ describe('[niveau 2] #379 · 5 et 6 — enregistrer, puis reprendre', () => {
   it('une étape qui change une partie absente du fichier repris l’y fait entrer, sans autre différence (ajouté par l’auditeur)', async () => {
     const store = await projetBudgete();
     const projet = store.load();
-    const lu = lireBudgetJson({ format: 'tirelire-budget', version: 6, tirelires: [{ name: 'Noël', placement: [], opening_balances: [], opening_date: '2026-09-01' }] });
+    const lu = lireBudgetJson({ format: 'tirelire-budget', version: 7, tirelires: [{ name: 'Noël', placement: [], opening_balances: [], opening_date: '2026-09-01' }] });
     if (!lu.ok) throw new Error(lu.message);
     const b = brouillonDuFichier(projet, lu.budget);
     ecrire(b, 'plannedFlows', { ...flux('f-salaire', 'Salaire'), amount: 210000 });
@@ -262,7 +263,9 @@ describe('[niveau 1] #379 · 7 (I4) — les nouveaux gestes de l’écran sont s
   });
   it('le résumé offre « Enregistrer ce brouillon (JSON) », en geste secondaire, nommé avec la date, enregistré sur l’appareil', () => {
     expect(ecran).toMatch(/<button class="btn small" onclick=\{enregistrerBrouillon\}>Enregistrer ce brouillon \(JSON\)<\/button>/);
-    expect(ecran).toMatch(/tirelire-budget-\$\{todayISO\(\)\}\.json/);
+    // Le nom vient du cœur, pour l'assistant et la ligne de commande (#546, point 1).
+    expect(ecran).toMatch(/nomDuBrouillon\(todayISO\(\)\)/);
+    expect(nomDuBrouillon('2026-12-20')).toBe('tirelire-budget-2026-12-20.json');
     expect(ecran).toMatch(/saveFile\(/);
   });
 });
