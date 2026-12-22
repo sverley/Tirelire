@@ -426,6 +426,9 @@ import {
   reviewAverage,
   reviewGap,
   readBudgetComparison,
+  durationPeriods,
+  readDurationTotals,
+  type Duration,
   unclassifiedSpending,
   reviewProvisionsAt,
   reviewRowShown,
@@ -2261,6 +2264,39 @@ function periodesBilan(lu: Lu): ReviewHorizon {
   const n = REVIEW_HORIZONS.find((h) => String(h) === brut);
   if (n === undefined) throw new MalAppelee(`--periodes attend ${REVIEW_HORIZONS.join(', ')} : « ${brut} » n’en est pas un.`);
   return n;
+}
+
+const DUREE_BILAN: readonly Argument[] = [
+  { forme: '--periodes N', dit: `le nombre de périodes, un entier d’au moins 1, jusqu’à celle de la date de lecture (#560) ; ${DEFAULT_REVIEW_HORIZON} par défaut` },
+  { forme: '--tout', dit: 'tout l’historique, de la période de la première opération connue à celle de la date de lecture (#560)' },
+  { forme: '--du AAAA-MM-JJ', dit: 'avec --au : de date à date, les périodes qui contiennent ces deux dates (#560)' },
+  { forme: '--au AAAA-MM-JJ', dit: 'avec --du : la seconde date, au plus dans la période de la date de lecture' },
+];
+
+/** La durée demandée à la lecture du Bilan (#560), sous ses trois formes ; aucune, si la demande n'en donne pas. */
+function dureeBilan(lu: Lu, today: ISODate): Duration | undefined {
+  const periodes = lu.options.get('--periodes');
+  const tout = lu.options.has('--tout');
+  const dates = lu.options.has('--du') || lu.options.has('--au');
+  if (Number(periodes !== undefined) + Number(tout) + Number(dates) > 1) throw new MalAppelee('Donnez une seule durée : --periodes, --tout, ou --du et --au.');
+  if (periodes !== undefined) {
+    if (!/^[1-9]\d*$/.test(periodes) || Number(periodes) > 12000) throw new MalAppelee(`--periodes attend un nombre entier de périodes, au moins 1 (et au plus 12000) : « ${periodes} » n’en est pas un.`);
+    return { periods: Number(periodes) };
+  }
+  if (tout) return { all: true };
+  if (!dates) return undefined;
+  if (!lu.options.has('--du') || !lu.options.has('--au')) throw new MalAppelee('--du et --au vont ensemble.');
+  return { from: lireDate(lu, '--du', today), to: lireDate(lu, '--au', today) };
+}
+
+/** Les périodes d'une durée ; son refus est dit comme une commande mal appelée. */
+function periodesDeLaDuree(ledger: Ledger, today: ISODate, duree: Duration): Period[] {
+  try {
+    return durationPeriods(ledger, today, duree);
+  } catch (e) {
+    if (e instanceof RangeError) throw new MalAppelee(e.message);
+    throw e;
+  }
 }
 
 /**
@@ -4726,16 +4762,17 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'bilan',
     rend:
-      'ce que l’écran Bilan montre dans « Ce qui a été dépensé », pour un nombre de périodes qu’il offre, avec ou sans les revenus ; et, pour le même nombre de périodes, le budget période par période, que l’écran Plan montre en bas (#473), et les automatismes, que l’onglet Opérations montre (#472). Les deux autres groupes du Bilan se lisent par situation (« Où j’en suis ») et a-ajuster (« À ajuster »). « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon, qu’aucun écran ne montre sur cet horizon (« À ajuster » les montre sur ses quatre périodes) ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534), ou à rattacher à la tirelire de la ligne (#623) —, et, pour la ligne « Budget » d’une tirelire seulement, « attachment », pourquoi elle ne se compare pas (#623), null si rien n’est à en dire : « reason » unattached, des dépenses de ces périodes, sans tirelire, sont dans une catégorie qui lui est reliée, avec leur nombre (« count »), leur somme (« total ») et leurs catégories (« categories »), et « toAttach », les mêmes catégories comptées à toute date, celles que « Les rattacher » offre ; no-category, aucune catégorie ne lui est reliée et aucune dépense ne lui est rattachée, à aucune date (rien n’est à faire si elle sert à épargner ou à alimenter un virement) ; no-spending, rien n’a été dépensé sur ces périodes ; « categoriesToLink » : les catégories de dépense qui ne sont reliées à aucune tirelire, celles que « Relier une catégorie » offre, chacune avec le nombre et la somme de ses dépenses sans tirelire, à toute date (relier-categories fait le geste) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
-    arguments: [...SOURCE, DATE, PERIODES_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
+      'ce que l’écran Bilan montre dans « Ce qui a été dépensé », pour un nombre de périodes qu’il offre, avec ou sans les revenus ; et, pour le même nombre de périodes, le budget période par période, que l’écran Plan montre en bas (#473), et les automatismes, que l’onglet Opérations montre (#472). Les deux autres groupes du Bilan se lisent par situation (« Où j’en suis ») et a-ajuster (« À ajuster »). « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon, qu’aucun écran ne montre sur cet horizon (« À ajuster » les montre sur ses quatre périodes) ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534), ou à rattacher à la tirelire de la ligne (#623) —, et, pour la ligne « Budget » d’une tirelire seulement, « attachment », pourquoi elle ne se compare pas (#623), null si rien n’est à en dire : « reason » unattached, des dépenses de ces périodes, sans tirelire, sont dans une catégorie qui lui est reliée, avec leur nombre (« count »), leur somme (« total ») et leurs catégories (« categories »), et « toAttach », les mêmes catégories comptées à toute date, celles que « Les rattacher » offre ; no-category, aucune catégorie ne lui est reliée et aucune dépense ne lui est rattachée, à aucune date (rien n’est à faire si elle sert à épargner ou à alimenter un virement) ; no-spending, rien n’a été dépensé sur ces périodes ; « categoriesToLink » : les catégories de dépense qui ne sont reliées à aucune tirelire, celles que « Relier une catégorie » offre, chacune avec le nombre et la somme de ses dépenses sans tirelire, à toute date (relier-categories fait le geste) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Avec une durée donnée (--periodes, --tout, ou --du et --au), tout cela se lit sur ses périodes, et « summary » dit sa synthèse (#560) : pour chaque période (« periods » : « key », « label », « partial », « current ») et sur la durée (« total », avec « partialPeriods » et « currentLast »), « income », « expense » et « balance », les entrées, les sorties et leur solde, virements internes exclus, « setAside » et « takenBack », ce qui est mis de côté sur les comptes d’accueil et ce qui en est repris, « unclassifiedIncome » et « unclassifiedExpense », le nombre d’opérations et la somme de ce qui n’est pas classé ; « average » est alors la moyenne de la durée. Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, ...DUREE_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, lastPeriods, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel, isTirelireLine, categoriesToLink, categoriesToAttach],
+    fait: [...OUVERTURE, lastPeriods, durationPeriods, readDurationTotals, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel, isTirelireLine, categoriesToLink, categoriesToAttach],
     lancer: lecture(
-      ['--periodes'],
+      ['--periodes', '--du', '--au'],
       ({ ledger }, lu, today) => {
-        const horizon = periodesBilan(lu);
+        const duree = dureeBilan(lu, today);
+        const periods = duree ? periodesDeLaDuree(ledger, today, duree) : lastPeriods(ledger, today, DEFAULT_REVIEW_HORIZON);
+        const horizon = periods.length;
         const withIncome = lu.options.has('--revenus');
-        const periods = lastPeriods(ledger, today, horizon);
         const budget = readBudgetAhead(ledger, today, horizon);
         const alertes = readReviewAlerts(ledger, today, horizon, !!budget);
         const comparaison = readBudgetComparison(ledger, periods, horizon, today);
@@ -4744,6 +4781,7 @@ export const COMMANDES: readonly Commande[] = [
           withIncome,
           budget: budget ? { ...budget, uncovered: alertes.uncovered, dueDateShortfalls: alertes.dueDateShortfalls } : null,
           periods,
+          ...(duree ? { summary: readDurationTotals(ledger, periods, today) } : {}),
           rows: comparaison.lines
             .filter((l) => reviewRowShown(l.review, withIncome))
             .map(({ review: { suggestion: _calculee, ...r }, average, gap, verdict, suggestion, attachment }) => ({
@@ -4761,7 +4799,7 @@ export const COMMANDES: readonly Commande[] = [
           automations: automationsByRank(ledger).map((a) => ({ automationId: a.id, label: automationLabel(a), selection: a.selection, action: a.action, rank: a.rank, ...(a.validFrom ? { validFrom: a.validFrom } : {}), ...(a.validTo ? { validTo: a.validTo } : {}) })),
         };
       },
-      ['--revenus'],
+      ['--revenus', '--tout'],
     ),
   },
   {
