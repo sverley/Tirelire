@@ -241,8 +241,11 @@
     const d = needKindDefaults(needForm.kind);
     needForm.priority = String(d.priority);
     needForm.interval = String(d.interval);
-    // La case n'est que d'une échéance ; celle d'une dépense unique qui existe reste la sienne (#592).
-    needForm.once = needForm.kind === 'dueDate' && !!editingNeed && !editingNeed.isNew && isOnce(editingNeed.need);
+    // La case n'est que d'une échéance. Revenue à « Échéance », une dépense unique qui existe retrouve sa case
+    // et ce que son panneau ne montre pas : rythme, validité, priorité (#592).
+    const sienne = needForm.kind === 'dueDate' && editingNeed && !editingNeed.isNew && isOnce(editingNeed.need) ? needFormDe(needPanelFields(editingNeed.need, app.asOf)) : undefined;
+    needForm.once = !!sienne;
+    if (sienne) Object.assign(needForm, { priority: sienne.priority, interval: sienne.interval, activeFrom: sienne.activeFrom, activeTo: sienne.activeTo });
   }
   /** « Une seule fois », à la déclaration : ni rythme, ni total de l'année, ni validité à donner (#592). */
   function onceChange(once: boolean) {
