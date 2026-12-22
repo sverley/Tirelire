@@ -614,16 +614,25 @@ export function spentInPeriod(e: Tirelire, idx: LedgerIndex, period: Period): Ce
 /**
  * Solde bancaire reconstruit d'un compte réel (principal, accueil) : les opérations qui comptent (D88).
  * Le solde initial se lit au début du jour d'ouverture (glossaire, « Solde initial ») : une
- * opération de ce jour-là compte, comme dans les écritures d'une tirelire (`entriesUpTo`). Un virement
+ * opération de ce jour-là compte, comme dans les écritures d'une tirelire (`entriesUpTo`). Sans solde
+ * saisi (#535), chaque opération compte, en partant de zéro : ce n'est un fait que si le compte
+ * porte une opération importée (`hasKnownBalance`) ; sinon, le solde est inconnu, et rien ne s'en
+ * tire. Un virement
  * interne d'un autre compte qui n'a pas d'opération de ce côté-ci compte l'opposé de son montant, à sa
  * date, sur un compte dont le relevé n'est pas importé (D88 ; `transferEffectOn`) ; un retour proposé
  * se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
  */
 export function accountBalance(a: Account, ledger: Ledger, asOf: ISODate): Cents {
   const imported = tracksOperations(ledger, a.id);
-  let s = a.openingBalance;
-  for (const o of countedOperations(operationsAsRead(ledger))) if (o.date >= a.openingDate && o.date <= asOf) s += transferEffectOn(o, a.id, imported);
+  const from = accountBalanceStart(a);
+  let s = a.openingBalance ?? 0;
+  for (const o of countedOperations(operationsAsRead(ledger))) if (o.date >= from && o.date <= asOf) s += transferEffectOn(o, a.id, imported);
   return s;
+}
+
+/** Le premier jour dont les opérations comptent dans le solde d'un compte : celui de son solde saisi, sinon aucun. */
+export function accountBalanceStart(a: Pick<Account, 'openingDate'>): ISODate {
+  return a.openingDate ?? '1970-01-01';
 }
 
 /**

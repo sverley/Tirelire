@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { todayISO, type Account } from '@tirelire/core';
+  import type { Account } from '@tirelire/core';
   import { ACCOUNT_KINDS, money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import { NATURES_DE_COMPTE, SENS_DE_REGLEMENT, type SectionComptes } from './sectionComptes.svelte';
@@ -128,7 +128,7 @@
     {/each}
   </div>
 {/if}
-<form class="edit" onsubmit={(e) => { e.preventDefault(); s.ajouter(todayISO()); }}>
+<form class="edit" onsubmit={(e) => { e.preventDefault(); s.ajouter(); }}>
   <div class="grid">
     <label class="f">Nom du compte <input bind:value={s.saisie.name} placeholder={s.aide?.name} /></label>
     <label class="f">Type

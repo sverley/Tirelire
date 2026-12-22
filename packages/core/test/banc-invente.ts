@@ -227,9 +227,10 @@ export const ECARTS: Ecart[] = [
 /** Le budget du banc, comme grand livre : l'exemple décalé, plus ses écarts (`ECARTS`). */
 export function ledgerDuBanc(): Ledger {
   const l = exempleDecale();
-  // T7 : le solde du « Livret A » n'est pas donné.
+  // T7 : le solde du « Livret A » n'est pas donné : il n'est pas saisi, ni sa date (#535).
   const livret = l.accounts.find((a) => a.id === 'acc-livret')!;
-  livret.openingBalance = 0;
+  delete livret.openingBalance;
+  delete livret.openingDate;
   // T8 : la cantine, de septembre à juin, écrite en flux mensuel.
   l.plannedFlows.push({
     id: 'flow-cantine',
@@ -288,10 +289,15 @@ export function ledgerDuBanc(): Ledger {
  */
 export function ledgerDuBancEnTirelires(): Ledger {
   const l = ledgerDuBanc();
-  const surPrincipal = <T extends { accountId: string }>(p: T): T => (p.accountId === 'acc-livret' ? { ...p, accountId: 'acc-principal' } : p);
   for (const t of l.tirelires) {
-    t.placement = t.placement.map(surPrincipal);
-    t.openingBalances = t.openingBalances.map(surPrincipal);
+    t.placement = t.placement.map((p) => (p.accountId === 'acc-livret' ? { ...p, accountId: 'acc-principal' } : p));
+    // Le solde initial d'une tirelire est par compte (#483) : sa part sur le « Livret A » rejoint le compte principal.
+    const parCompte = new Map<Id, Cents>();
+    for (const o of t.openingBalances) {
+      const id = o.accountId === 'acc-livret' ? 'acc-principal' : o.accountId;
+      parCompte.set(id, (parCompte.get(id) ?? 0) + o.amount);
+    }
+    t.openingBalances = [...parCompte].filter(([, amount]) => amount !== 0).map(([accountId, amount]) => ({ accountId, amount }));
   }
   l.plannedFlows = l.plannedFlows.filter((f) => f.counterpartAccountId !== 'acc-livret');
   l.accounts = l.accounts.filter((a) => a.id !== 'acc-livret');

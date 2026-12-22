@@ -34,7 +34,7 @@ describe('[niveau 1] harnais du registre · I2 · jour d’ouverture (#502)', ()
     const l = cas();
     // Version cassée : le solde initial se lit à la fin du jour d'ouverture, l'opération de ce jour est perdue.
     const a = l.accounts[0]!;
-    const comptées = l.operations.filter((o) => o.accountId === a.id && o.date > a.openingDate);
-    expect(a.openingBalance + comptées.reduce((s, o) => s + o.amount, 0)).toBe(euros(9950));
+    const comptées = l.operations.filter((o) => o.accountId === a.id && o.date > a.openingDate!);
+    expect(a.openingBalance! + comptées.reduce((s, o) => s + o.amount, 0)).toBe(euros(9950));
   });
 });

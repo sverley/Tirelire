@@ -15,11 +15,13 @@
     unallocated,
     alive,
     validityState,
+    hasKnownBalance,
+    hasOpeningBalance,
+    unknownBalanceProposals,
     DEFAULT_VISIBILITY,
     accountPanelDefaults,
     accountRemoval,
     closedAccountUsers,
-    mainAccountToFill,
     saveAccountPanel,
     MAIN_ACCOUNT_ID,
     type Account,
@@ -57,6 +59,8 @@
   let titre = $state('');
   /** Les champs avancés : le nom, la banque, le numéro, le solde et le type se corrigent sur la ligne (D59). */
   let form = $state({
+    /** Le solde initial, offert ici seulement à un compte qui n'en a pas de saisi (#535) ; vide, il le reste. */
+    balance: '',
     openingDate: app.asOf,
     tracksSettlement: false,
     settlementThreshold: '10,00',
@@ -71,8 +75,19 @@
   const idx = $derived(indexLedger(app.ledger));
   /** Le compte principal existe dans toute base, unique (D40) : l'écran n'en crée pas, il le renseigne. */
   const isMain = (a: Account) => accountRemoval(a) !== '';
-  /** Le compte principal tel qu'il naît avec la base, à renseigner : le cœur le dit (#544). */
-  const aRenseigner = (a: Account) => mainAccountToFill(a);
+  /**
+   * Les comptes au solde inconnu à qui l'écran propose de saisir le solde ou d'importer les opérations
+   * (#535, point 3) : ceux qui hébergent une tirelire ou vers lesquels le plan propose un virement.
+   */
+  const aProposer = $derived(new Set(unknownBalanceProposals(app.ledger, app.plan)));
+  // Venue d'une proposition d'un autre écran (le Plan) : le formulaire du compte s'ouvre.
+  $effect(() => {
+    const id = app.compteASaisir;
+    if (id === undefined) return;
+    app.compteASaisir = undefined;
+    const a = accounts.find((x) => x.id === id);
+    if (a) startEdit(a);
+  });
 
   // Un compte n'a pas de besoins : son état est celui de ses propres dates d'ouverture et de
   // clôture (D56).
@@ -86,7 +101,7 @@
   function startEdit(a: Account) {
     editing = a;
     const champs = accountPanelDefaults(a, budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay).start);
-    form = { ...champs, settlementThreshold: centsToInput(champs.settlementThreshold) };
+    form = { ...champs, balance: '', settlementThreshold: centsToInput(champs.settlementThreshold) };
     titre = `Modifier le compte — ${a.name}`;
     error = '';
   }
@@ -96,7 +111,10 @@
     if (!editing) return;
     // Le compte tel qu'il est maintenant : une correction faite sur la ligne, panneau ouvert, ne se perd pas.
     const courant = accounts.find((a) => a.id === editing?.id) ?? editing;
-    const r = saveAccountPanel(courant, { ...form, settlementThreshold: inputToCents(form.settlementThreshold) ?? 0 });
+    // Le solde initial, offert au seul compte qui n'en a pas (#535) : vide, il le reste ; le cœur dit ce que le panneau écrit.
+    const balance = form.balance.trim() ? inputToCents(form.balance) : undefined;
+    if (form.balance.trim() && balance === undefined) return void (error = 'Solde invalide.');
+    const r = saveAccountPanel(courant, { ...form, balance, settlementThreshold: inputToCents(form.settlementThreshold) ?? 0 });
     if (!r.ok) return void (error = r.message);
     const row = r.row;
     try {
@@ -126,6 +144,9 @@
   <form class="edit attached" use:revealed onsubmit={save}>
     <p class="titre-panneau">{titre}</p>
     <div class="grid">
+      {#if editing && !hasOpeningBalance(accounts.find((a) => a.id === editing?.id) ?? editing)}
+        <label class="f">Solde initial <input bind:value={form.balance} inputmode="decimal" placeholder="à renseigner" /></label>
+      {/if}
       <label class="f">Date du solde initial <input type="date" bind:value={form.openingDate} /></label>
       <p class="muted small" style="grid-column:1/-1;margin:0">
         Clore un compte ne le supprime pas : ses opérations restent, donc son passé dans les soldes
@@ -163,7 +184,8 @@
   <div class="row">
     <div class="label">
       {#if a.kind === 'epargne'}<span class="pill">accueil</span>{/if}
-      <span class="sub">{aRenseigner(a) ? 'solde initial à renseigner' : `solde initial ${money(a.openingBalance)} au ${shortDate(a.openingDate)}`}</span>
+      <!-- Sans solde saisi (#535), comme le compte principal à sa naissance (D40), le solde initial est à renseigner. -->
+      <span class="sub">{hasOpeningBalance(a) ? `solde initial ${money(a.openingBalance)} au ${shortDate(a.openingDate)}` : 'solde initial à renseigner'}</span>
       {#if retenues.length}<span class="sub">⚠ compte clos, encore désigné par : {retenues.join(', ')}</span>{/if}
     </div>
     <div class="actions" style="margin:0">
@@ -177,9 +199,18 @@
       <div class="label">{owes >= 0 ? 'Le compte principal lui doit' : 'Il doit au compte principal'}</div>
       <div class="num">{money(Math.abs(owes))}</div>
     </div>
-  {:else}
+  {:else if hasKnownBalance(app.ledger, a)}
     <div class="row"><div class="label">Solde reconstruit au {shortDate(app.asOf)}</div><div class="num">{money(accountBalance(a, app.ledger, app.asOf))}</div></div>
     <div class="row"><div class="label">Non affecté (solde − tirelires hébergées)</div><div class="{moneyClass(unallocated(a, app.ledger, idx, app.asOf))}">{money(unallocated(a, app.ledger, idx, app.asOf))}</div></div>
+  {:else}
+    <!-- Ni solde saisi, ni opération importée (#535) : le solde est inconnu, et rien ne s'en tire. -->
+    <div class="row"><div class="label">Solde au {shortDate(app.asOf)}</div><div class="num muted">Solde inconnu</div></div>
+    {#if aProposer.has(a.id)}
+      <div class="row solde-inconnu">
+        <div class="label sub">Saisissez le solde de ce compte à une date, ou importez ses opérations.</div>
+        <div class="actions" style="margin:0"><button class="btn small" onclick={() => startEdit(a)}>Saisir le solde</button></div>
+      </div>
+    {/if}
   {/if}
 {/snippet}
 

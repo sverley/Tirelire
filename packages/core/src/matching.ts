@@ -5,8 +5,8 @@
  * Toutes les fonctions sont pures : elles reçoivent le grand livre et rendent
  * les lignes à écrire (`Patch`). L'application les enregistre dans le dépôt.
  */
-import type { SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
-import { alive, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
+import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
+import { alive, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { occurrencesBetween } from './periods.js';
@@ -1340,6 +1340,21 @@ export interface FlowOccurrence {
  */
 export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
   return alive(ledger.operations).some((o) => o.accountId === accountId && o.origin === 'imported');
+}
+
+/**
+ * Le solde d'un compte est connu (#535) : son solde initial est saisi, 0 compris, ou il porte une
+ * opération importée vivante (il est suivi, D88). Ni une saisie, ni un virement vu depuis un autre
+ * compte, ni une opération prévue ne le font connaître. Sur un solde inconnu, rien ne se tire du réel
+ * (D52) : ni complément, ni non affecté, ni manque.
+ */
+export function hasKnownBalance(ledger: Ledger, a: Account): boolean {
+  return hasOpeningBalance(a) || tracksOperations(ledger, a.id);
+}
+
+/** Les comptes vivants au solde inconnu (#535), dans l'ordre du grand livre. */
+export function unknownBalanceAccounts(ledger: Ledger): Account[] {
+  return alive(ledger.accounts).filter((a) => !hasKnownBalance(ledger, a));
 }
 
 /**

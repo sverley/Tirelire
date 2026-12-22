@@ -121,8 +121,8 @@ export const TABLES: Record<string, TableDef> = {
       oneOf('kind', ACCOUNT_KINDS, true),
       c('bank'),
       c('accountNumber'),
-      req('openingBalance', 'integer'),
-      date('openingDate', true),
+      c('openingBalance', 'integer'), // #535 : saisi avec sa date, ou absent avec elle
+      date('openingDate'),
       c('tracksSettlement', 'boolean'),
       c('settlementThreshold', 'integer'),
       oneOf('settlementDirection', SETTLEMENT_DIRECTIONS),
@@ -144,6 +144,19 @@ export const TABLES: Record<string, TableDef> = {
           if (!principal && id === MAIN_ACCOUNT_ID)
             return `accounts.kind vaut « ${String(v['kind'])} » pour le compte principal : il reste « principal ».`;
           if (principal && v['deleted_at'] != null) return `accounts.deleted_at est posé sur le compte principal : il ne se supprime pas.`;
+          return undefined;
+        },
+      },
+      {
+        // Le solde initial d'un compte se saisit avec sa date, ou ne se saisit pas (#535) : les deux
+        // colonnes vont ensemble.
+        name: 'accounts.solde_initial',
+        sql: '(opening_balance IS NULL) = (opening_date IS NULL)',
+        problem: (id, v) => {
+          const solde = v['opening_balance'] != null;
+          const date = v['opening_date'] != null;
+          if (solde && !date) return `accounts.opening_balance est donné sans accounts.opening_date pour « ${id} » : le solde initial se saisit avec sa date, ou pas du tout.`;
+          if (!solde && date) return `accounts.opening_date est donnée sans accounts.opening_balance pour « ${id} » : le solde initial se saisit avec sa date, ou pas du tout.`;
           return undefined;
         },
       },
@@ -437,10 +450,11 @@ export const FILE_FORMAT = 'tirelire';
  * sa seule sélection, sans automatisme engendré à part (#306) ; la version 7 porte l'action d'un flux
  * dans la forme « action » des automatismes, et ne distingue plus un flux déclaré d'un flux dérivé
  * (#393) ; la version 8 porte sur le flux le choix de garder un ordre tel quel (#205) ; la version 9 porte
- * le solde initial d'une tirelire par compte, une liste comme son placement (#483). Aucune version
- * antérieure n'est plus lue.
+ * le solde initial d'une tirelire par compte, une liste comme son placement (#483) ; la version 10 porte
+ * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535).
+ * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 9;
+export const FORMAT_VERSION = 10;
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.
