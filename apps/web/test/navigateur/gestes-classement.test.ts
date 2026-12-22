@@ -225,15 +225,7 @@ async function mesurer(page: Page, c: Consigne): Promise<Mesure> {
     await pause(150);
   }
 
-  const enregistré = await page.evaluate(() => {
-    const f = document.querySelector('form.edit');
-    const b = ([...(f?.querySelectorAll('button') ?? [])] as HTMLButtonElement[]).find(
-      (x) => (x.textContent ?? '').trim() === 'Enregistrer',
-    );
-    b?.click();
-    return !!b;
-  });
-  if (enregistré) gestes.push('Enregistrer');
+  // Le panneau d'une opération écrit au clic (#81, D97) : aucun « Enregistrer » ne se compte.
   await pause(400);
 
   await filtrer(page, 'Toutes');
