@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #550, côté écran : le champ « Mois » des panneaux de l'écran Flux prévus et du
- * panneau d'un flux proposé. L'application est montée sous jsdom (`ecran.ts`), lue au 22 décembre 2026.
+ * Harnais d'audit de #550, côté écran — composé des tests du codeur, complétés (« ajouté par
+ * l'auditeur ») : le champ « Mois » des panneaux de l'écran Flux prévus et du panneau d'un flux proposé.
+ * Sans navigateur, l'application montée sous jsdom (`ecran.ts`), lue au 22 décembre 2026.
+ *
+ * Niveaux (D83) : 0, une opération n'est pas rattachée à un autre mois ni réécrite (point 5) ; 1, le champ
+ * est replié (I4) et rien ne s'écrit avant le bouton (I10) ; 2, où le champ se montre, et ce qu'il suit.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, type Ledger, type Periodicity, type PlannedFlow } from '@tirelire/core';
@@ -40,8 +44,8 @@ const rythmeDe = (nom: string) => projet().plannedFlows.find((f) => f.name === n
 
 beforeEach(() => fixerLeJour('2026-12-22'));
 
-describe('[niveau 4] #550 · 1 à 3. l’écran Flux prévus', () => {
-  it('le formulaire d’ajout : replié, « tous les mois » ; août et septembre décochés, la liste s’écrit à « Ajouter »', async () => {
+describe('[niveau 2] #550 · 1 à 3. l’écran Flux prévus', () => {
+  it('[niveau 1] le formulaire d’ajout : replié, « tous les mois » ; août et septembre décochés, la liste s’écrit à « Ajouter »', async () => {
     await ouvrir(livre());
     await ecran('Flux prévus');
     await cliquerExactement('Ajouter une charge fixe');
@@ -67,7 +71,7 @@ describe('[niveau 4] #550 · 1 à 3. l’écran Flux prévus', () => {
     const ligne = tous<HTMLElement>('.ligne-flux').find((x) => x.querySelector<HTMLInputElement>('.nom')?.value === 'Scolarité')!;
     expect(t(ligne)).toContain('Tous les mois sauf août et septembre · prochaine : 5 janv. 2027');
   });
-  it('« Modifier » : la liste cochée ; annuler n’écrit rien ; aucun mois refusé ; juillet en moins ; tous', async () => {
+  it('[niveau 1] « Modifier » : la liste cochée ; annuler n’écrit rien ; aucun mois refusé ; juillet en moins ; tous', async () => {
     await ouvrir(livre(flux()));
     await ecran('Flux prévus');
     await modifier('Scolarité');
@@ -126,7 +130,7 @@ describe('[niveau 4] #550 · 1 à 3. l’écran Flux prévus', () => {
   });
 });
 
-describe('[niveau 4] #550 · 5. le panneau d’un flux proposé', () => {
+describe('[niveau 0] #550 · 5. le panneau d’un flux proposé', () => {
   const LIBELLE = 'PRLV SEPA ECOLE SCOLARITE';
   it('août et septembre décochés : refusé en le disant ; les deux opérations décochées, juin et juillet repris', async () => {
     const l = livre();
@@ -152,5 +156,21 @@ describe('[niveau 4] #550 · 5. le panneau d’un flux proposé', () => {
     const f = projet().plannedFlows[0]!;
     expect(f.periodicity).toEqual({ interval: 1, unit: 'month', anchorDate: '2026-06-05', months: MOIS });
     expect(projet().operations.map((o) => o.plannedDate ?? null)).toEqual(['2026-06-05', '2026-07-05', null, null]);
+  });
+  it('[niveau 2] point 1 : un rythme inconnu au départ montre le champ dès que « tous les 1 mois » est choisi (ajouté par l’auditeur)', async () => {
+    const l = livre();
+    l.operations.push({ id: 'seule', accountId: CC, origin: 'imported', date: '2026-10-05', label: LIBELLE, normalizedLabel: normalizeLabel(LIBELLE), amount: euros(-440), state: 'untreated' });
+    await ouvrir(l);
+    await ecran('Opérations');
+    await presser(tous<HTMLButtonElement>('button.label').find((b) => t(b).includes(LIBELLE))!);
+    await cliquer('En faire un flux prévu');
+    expect(champMois()).toBeNull();
+    const unite = tous<HTMLLabelElement>('.panneau-flux label').find((x) => t(x).startsWith('Unité'))!.querySelector('select')!;
+    await saisirQuiCommence('Tous les', '1');
+    await saisir(unite, 'month');
+    expect([champMois()!.open, dit()]).toEqual([false, 'Mois : tous les mois']);
+    await basculer('août', 'septembre');
+    await presser(document.querySelector<HTMLButtonElement>('.panneau-flux button[type=submit]')!);
+    expect(projet().plannedFlows[0]!.periodicity).toEqual({ interval: 1, unit: 'month', anchorDate: '2026-10-05', months: MOIS });
   });
 });

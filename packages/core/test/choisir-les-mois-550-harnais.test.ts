@@ -1,6 +1,14 @@
 /**
- * Tests du codeur de #550 — choisir à la main les mois d'un flux mensuel : au cœur et par la ligne de
- * commande. Chaque titre dit le point du « Fait quand » qu'il vérifie ; « Scolarité » est inventée.
+ * Harnais d'audit de #550 — choisir à la main les mois d'un flux mensuel : au cœur et par la ligne de
+ * commande. Composé des tests du codeur, complétés (« ajouté par l'auditeur »). Chaque titre dit le point
+ * du « Fait quand » qu'il tranche ; « Scolarité » est inventée.
+ *
+ * Niveaux (D83), par le besoin couvert :
+ * - 0 · l'irréparable : la liste qu'un panneau rend sans qu'on y touche reste (point 3) ; aucune opération
+ *   n'est rattachée à l'occurrence d'un autre mois, ni réécrite (point 5, D24) — sinon ce que l'utilisateur
+ *   a validé reste faux dans son fichier, le code corrigé.
+ * - 1 · une promesse tombe : la ligne de commande écrit et refuse comme l'écran (I12, point 8).
+ * - 2 · un cas est faux : ce qui s'enregistre, la recopie, les mots (points 3, 4 et 6).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +24,7 @@ import {
   euros,
   exceptMonths,
   flowAdvancedFields,
+  flowFromOperations,
   flowPanelDefaults,
   flowPanelFields,
   flowPanelOccurrences,
@@ -60,7 +69,7 @@ const section = (l: Ledger) => {
 };
 const en2027 = (p: Periodicity) => occurrencesBetween(p, '2027-01-01', '2027-12-31');
 
-describe('[niveau 4] #550 · 3. ce qui s’enregistre', () => {
+describe('[niveau 2] #550 · 3. ce qui s’enregistre', () => {
   const saisie = { name: 'Scolarité', amount: euros(440), interval: 1, unit: 'month' as const, day: 5, accountId: CC };
   it('ajoutée, août et septembre décochés : dix occurrences en 2027, la prochaine le 5 janvier', () => {
     const { s, ecrits } = section(projet());
@@ -81,17 +90,26 @@ describe('[niveau 4] #550 · 3. ce qui s’enregistre', () => {
     expect(s.ajouter('fixedCharge', { ...saisie, interval: 2 }, { ...v, months: [] }).ok).toBe(true);
     expect(ecrits[1]!.periodicity).toEqual({ ...SANS_LISTE, interval: 2 });
   });
-  it('le panneau « Modifier » : juillet en moins, neuf ; tous, douze sans liste ; sans y toucher, la liste reste', () => {
+  it('le panneau « Modifier » : juillet en moins, neuf ; tous, douze sans liste', () => {
     const v = flowAdvancedFields(SCOLARITE);
-    const p = (months?: number[]) => {
-      const r = saveAdvancedFlowPanel(SCOLARITE, 'fixedCharge', { ...v, ...(months ? { months } : {}) });
+    const p = (months: number[]) => {
+      const r = saveAdvancedFlowPanel(SCOLARITE, 'fixedCharge', { ...v, months });
       return r.ok ? r.row.periodicity : r.message;
     };
-    expect(p()).toEqual(SCOLARITE.periodicity);
     expect(en2027(p(MOIS.filter((m) => m !== 7)) as Periodicity)).toHaveLength(9);
     expect(p([...ALL_MONTHS])).toEqual(SANS_LISTE);
     expect(en2027(p([...ALL_MONTHS]) as Periodicity)).toHaveLength(12);
     expect(p([])).toBe('Cochez au moins un mois.');
+  });
+  it('[niveau 0] ouvrir un panneau et enregistrer sans toucher au champ garde la liste, pour les quatre genres (ajouté par l’auditeur)', () => {
+    const l = projet();
+    const r = saveAdvancedFlowPanel(SCOLARITE, 'fixedCharge', { ...flowAdvancedFields(SCOLARITE), labelPattern: 'ECOLE' });
+    expect(r.ok && r.row.periodicity).toEqual(SCOLARITE.periodicity);
+    for (const x of [{}, { kind: 'income' as const, amount: euros(440) }, { kind: 'transfer' as const, counterpartAccountId: 'livret' }, { kind: 'dueDate' as const, action: { tirelireId: 'ecole' } }]) {
+      const f: PlannedFlow = { ...SCOLARITE, ...x };
+      const e = saveFlowPanel(l, LU, f, { ...flowPanelFields(f), name: 'École' });
+      expect(e.ok && e.row.periodicity).toEqual(SCOLARITE.periodicity);
+    }
   });
   it('un virement et une échéance prennent, changent et perdent leur liste de même', () => {
     const l = projet();
@@ -114,7 +132,7 @@ describe('[niveau 4] #550 · 3. ce qui s’enregistre', () => {
   });
 });
 
-describe('[niveau 4] #550 · 4. des mois choisis ne sont pas une recopie', () => {
+describe('[niveau 2] #550 · 4. des mois choisis ne sont pas une recopie', () => {
   it('tout le reste recopie la ligne d’aide : le raccourci sans mois décoché, le flux saisi avec sa liste sinon', () => {
     const { s, ecrits } = section(projet());
     const a = s.aide('fixedCharge')!;
@@ -142,7 +160,7 @@ function propose(l: Ledger, ids: string[], x: (f: FlowPanelFields) => Partial<Fl
   return r.flow;
 }
 
-describe('[niveau 4] #550 · 5. les opérations', () => {
+describe('[niveau 0] #550 · 5. les opérations', () => {
   const l = projet(QUATRE.map((d) => op(d)));
   const ids = l.operations.map((o) => o.id);
   it('quatre désignées, août et septembre décochés : refusé en les nommant ; décochées, juin et juillet repris à leur date', () => {
@@ -182,6 +200,15 @@ describe('[niveau 4] #550 · 5. les opérations', () => {
     const flow = propose(l, ids.slice(0, 1), () => ({ months: MOIS, windowDays: 40 }));
     expect(flowPanelOccurrences(l, flow, ids.slice(0, 1)).occurrences.map((o) => o.operation.date)).toEqual(['2026-07-05', '2026-06-05']);
   });
+  it('une série que le cœur repère avec sa liste s’enregistre telle quelle, avec toutes ses opérations (ajouté par l’auditeur)', () => {
+    const dates = ['2024', '2025', '2026'].flatMap((a) => ['01-05', '02-05', '03-06', '04-04', '05-05', '06-05', '07-06', '10-05', '11-05', '12-04'].map((j) => `${a}-${j}`));
+    const d = projet(dates.map((x) => op(x)));
+    const tous = d.operations.map((o) => o.id);
+    const base = flowFromOperations(d, tous, LU, 'apercu')!;
+    expect(base.flow.periodicity).toMatchObject({ months: MOIS });
+    const r = recordFlowPanel(d, base.flow, tous);
+    expect(r.ok && r.ecriture.operations).toHaveLength(dates.length);
+  });
   it('le mois est celui de l’occurrence, non de l’opération : un 31 juillet d’un rythme du 1er est d’août', () => {
     const d = projet([op('2026-06-01'), op('2026-07-01'), op('2026-07-31')]);
     const tous = d.operations.map((o) => o.id);
@@ -190,7 +217,7 @@ describe('[niveau 4] #550 · 5. les opérations', () => {
   });
 });
 
-describe('[niveau 4] #550 · 6. les mots', () => {
+describe('[niveau 2] #550 · 6. les mots', () => {
   it('six mois ou plus : ceux qu’il saute ; cinq ou moins : ceux qu’il porte', () => {
     expect(exceptMonths({ months: MOIS })).toBe(' sauf août et septembre');
     expect(exceptMonths({ months: [1, 4, 10] })).toBe(', seulement en janvier, avril et octobre');
@@ -201,7 +228,7 @@ describe('[niveau 4] #550 · 6. les mots', () => {
   });
 });
 
-describe('[niveau 4] #550 · 8. la ligne de commande', () => {
+describe('[niveau 1] #550 · 8. la ligne de commande', () => {
   async function dossierDe(l: Ledger): Promise<string> {
     const s = await LedgerStore.create({ sqlJs: SQL });
     for (const o of l.accounts) s.upsert('accounts', o);
@@ -280,5 +307,16 @@ describe('[niveau 4] #550 · 8. la ligne de commande', () => {
     expect(r.flow.periodicity).toMatchObject({ anchorDate: '2026-06-05', months: MOIS });
     expect(r.checkedIds.sort()).toEqual(ids.slice(0, 2));
     expect(r.occurrences.map((o: { uncheckedMonth?: number }) => o.uncheckedMonth)).toEqual([9, 8, undefined, undefined]);
+  });
+  it('[niveau 0] point 5 : décocher le mois d’une occurrence déjà reprise n’écrit que le flux (D24) (ajouté par l’auditeur)', async () => {
+    const reprise = op('2026-08-05', { state: 'reconciled', plannedFlowId: 'scolarite', plannedDate: '2026-08-05' });
+    const d = await dossierDe(projet([reprise], [{ ...SCOLARITE, periodicity: { ...SANS_LISTE, anchorDate: '2026-06-05' } }]));
+    const args = ['--flux', 'scolarite', '--mois', MOIS.join(',')];
+    const p = await brut(d, 'panneau-flux', ...args);
+    expect(p.doc.changes.map((c: { table: string; id: string }) => [c.table, c.id])).toEqual([['planned_flows', 'scolarite']]);
+    await ecrit(d, 'panneau-flux', ...args);
+    const s = await LedgerStore.create({ sqlJs: SQL, bytes: readFileSync(join(d, 'budget.sqlite')) });
+    expect(s.load().operations.find((o) => o.id === reprise.id)).toMatchObject({ state: 'reconciled', plannedFlowId: 'scolarite', plannedDate: '2026-08-05' });
+    s.close();
   });
 });

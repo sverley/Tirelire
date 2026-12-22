@@ -1,5 +1,5 @@
 /**
- * Test du codeur de #550, point 7, dans le navigateur : à 375 px, le champ « Mois » déplié, à l'écran Flux
+ * Harnais d'audit de #550, point 7, dans le navigateur (C9, niveau 1) — le test du codeur : à 375 px, le champ « Mois » déplié, à l'écran Flux
  * prévus comme dans le panneau d'un flux proposé, ne fait pas déborder la page ; chaque case se touche, avec
  * son nom, sur au moins 44 px de haut (D55), et chaque nom de mois se lit en entier.
  */
@@ -80,7 +80,7 @@ const modifier = (page: Page, nom: string) =>
     [...l.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Modifier')!.click();
   }, nom);
 
-describe.skipIf(!navigateur)('[niveau 4] #550 · 7. le champ « Mois » déplié à 375 px', () => {
+describe.skipIf(!navigateur)('[niveau 1] #550 · 7. le champ « Mois » déplié à 375 px', () => {
   let site: Site;
   let page: Page;
   beforeAll(async () => {
