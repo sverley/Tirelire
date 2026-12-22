@@ -850,8 +850,11 @@ describe('#488 · 8. le mieux noté ne l’emporte que s’il se distingue, pour
     expect(notes(base([gaz, charge('loin', '04', 3)], PRLV))).toEqual([['o', 'gaz', 0.85, true]]);
   });
 
-  it('[niveau 2] proches mais pas élevées, 0,65 et 0,60 : le mieux noté ne se distingue pas pour autant d’office, ces flux sans motif ne reprennent rien d’office (#501) : il se propose, seul', () => {
-    expect(notes(base([charge('a', '05', 3), charge('b', '03', 5)], PRLV))).toEqual([['o', 'a', 0.65, false]]);
+  it('[niveau 2] proches mais pas élevées, 0,65 et 0,60 : ces flux sans motif ne reprennent rien d’office (#501), et le mieux noté, sans libellé reconnu, ne se distingue pas : chacun se propose (#539, point 1)', () => {
+    expect(notes(base([charge('a', '05', 3), charge('b', '03', 5)], PRLV)).sort()).toEqual([
+      ['o', 'a', 0.65, false],
+      ['o', 'b', 0.6, false],
+    ]);
   });
 
   it('[niveau 2] les deux bornes comprises : 0,80 et 0,70, élevée et proche, chacun se propose', () => {
@@ -909,10 +912,16 @@ describe('#488 · 8. la même règle dans l’autre sens : le piège du doublon'
     ]);
   });
 
-  it('[niveau 2] une opération douteuse qui se distingue est seule à se voir proposer l’occurrence ; l’autre n’a rien', () => {
+  it('[niveau 2] une opération douteuse qui se distingue est seule à se voir proposer l’occurrence ; l’autre n’a rien — sauf sans motif, où aucune ne se distingue (#539, point 1)', () => {
+    expect(notes(base([{ ...LOYER, labelPattern: 'LOYER' }, { ...CHARGE, labelPattern: 'LOYER' }], prlv('p5', '05'), prlv('p9', '09'))).sort()).toEqual([
+      ['p5', 'charge', 1, false],
+      ['p5', 'loyer', 1, false],
+    ]);
+    // Le loyer sans motif : le mieux noté n'a pas de libellé reconnu, chacune se propose.
     expect(notes(base([LOYER, CHARGE], prlv('p5', '05'), prlv('p9', '09'))).sort()).toEqual([
       ['p5', 'charge', 0.8, false],
       ['p5', 'loyer', 0.8, false],
+      ['p9', 'loyer', 0.6, false],
     ]);
   });
 });
