@@ -143,17 +143,17 @@
   </p>
   <p class="small combien" style="margin:4px 0">{combien}{nbEcartees ? ` · ${nbEcartees} écartée${pluriel(nbEcartees)}` : ''}.</p>
   {#if lecture.history.completePeriods < 2 && lecture.history.first}
-    <p class="small profondeur" style="margin:4px 0">Votre historique remonte au {shortDate(lecture.history.first)} : il faut deux périodes terminées et complètes pour proposer un budget.</p>
+    <p class="small profondeur" style="margin:4px 0">Votre historique remonte au {shortDate(lecture.history.first)} : il faut deux périodes terminées et entières pour proposer un budget.</p>
   {/if}
   {#if lecture.nothingClassified}
     <p class="small rien-de-classe" style="margin:4px 0">Aucune dépense n’est classée, hors celles d’un flux prévu : les budgets par catégorie se proposeront une fois vos dépenses classées, dans l’écran Opérations.</p>
   {/if}
   {#if lecture.tooRecent.length}
-    <p class="small trop-recentes" style="margin:4px 0">Trop récent pour une moyenne, il faut deux périodes terminées et complètes : {enumerer(lecture.tooRecent.map((c) => c.name))}.</p>
+    <p class="small trop-recentes" style="margin:4px 0">Trop récent pour une moyenne, il faut deux périodes terminées et entières : {enumerer(lecture.tooRecent.map((c) => c.name))}.</p>
   {/if}
   {#if aClasser.count}
     <p class="small a-classer" style="margin:4px 0">
-      {aClasser.count} dépense{pluriel(aClasser.count)} des six dernières périodes complètes {aClasser.count > 1 ? 'restent' : 'reste'} à classer, pour {money(aClasser.total)}. Tant qu’{aClasser.count > 1 ? 'elles ne sont pas classées' : 'elle n’est pas classée'}, dans l’écran Opérations, {aClasser.count > 1 ? 'elles ne comptent' : 'elle ne compte'} dans aucun budget proposé : les montants ne lisent que les dépenses classées, et en classer d’autres peut les relever.
+      {aClasser.count} dépense{pluriel(aClasser.count)} des six dernières périodes terminées et entières {aClasser.count > 1 ? 'restent' : 'reste'} à classer, pour {money(aClasser.total)}. Tant qu’{aClasser.count > 1 ? 'elles ne sont pas classées' : 'elle n’est pas classée'}, dans l’écran Opérations, {aClasser.count > 1 ? 'elles ne comptent' : 'elle ne compte'} dans aucun budget proposé : les montants ne lisent que les dépenses classées, et en classer d’autres peut les relever.
     </p>
   {/if}
   {#if seriesAGarder}

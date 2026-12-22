@@ -57,7 +57,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(texte).toContain('rien ne s’enregistre ni ne compte avant');
     expect(texte).toContain('2 propositions.');
     expect(texte).not.toMatch(/enveloppe/i);
-    expect(texte).toMatch(/1 dépense des six dernières périodes complètes reste à classer, pour 12,00/);
+    expect(texte).toMatch(/1 dépense des six dernières périodes terminées et entières reste à classer, pour 12,00/);
     expect(texte).toContain('1 série trimestrielle ou annuelle attend dans « Séries repérées »');
     expect(lignes()).toHaveLength(0);
     await presser(tous<HTMLButtonElement>('main button').find((x) => t(x) === '3 périodes')!);
