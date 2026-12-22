@@ -47,7 +47,8 @@ import {
   type Brouillon,
   type SectionAssistant,
 } from './brouillon';
-import { eraseStore, openStore, OuvertureRefusee, type OpenedStore } from './db';
+import { EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, openStore, OuvertureRefusee, scellerLEtat, type OpenedStore } from './db';
+import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
@@ -109,6 +110,95 @@ class AppState {
   /** Ce que le Bilan reprend au retour depuis cette liste (#563, point 9) : la durée lue et la case « revenus ». */
   bilanAuRetour = $state.raw<{ duree: Duration; showIncome: boolean } | undefined>(undefined);
   private opened: OpenedStore | undefined;
+
+  /**
+   * Cette page se sert-elle des données (#593) ? `ouverture` : pas encore su ; `active` : oui ;
+   * `attente` : une autre page du navigateur s'en sert. En attente, rien ne se lit ni ne s'écrit.
+   */
+  page = $state<'ouverture' | 'active' | 'attente'>('ouverture');
+  /** La page a perdu la main avec des saisies qu'elle n'a pas pu enregistrer : le message le dit. */
+  saisiesNonEnregistrees = $state(false);
+  /** Le geste « Utiliser Tirelire ici » est en cours. */
+  priseEnCours = $state(false);
+  private readonly laMain = new UneSeulePage(NOM_DE_L_INSTANCE);
+  private readonly finDeMain = new AbortController();
+  private perte: Promise<void> | undefined;
+  /** Les remplacements en cours (ouvrir, effacer, importer un fichier) : la main se rend entre deux, pas au milieu. */
+  private bloc: Promise<unknown> = Promise.resolve();
+
+  /** S'arrête quand la page perd la main : ce qui envoie ou reçoit l'écoute. */
+  get arret(): AbortSignal {
+    return this.finDeMain.signal;
+  }
+
+  private enBloc<T>(faire: () => Promise<T>): Promise<T> {
+    const fait = faire();
+    this.bloc = Promise.allSettled([this.bloc, fait]);
+    return this.surveiller(fait);
+  }
+
+  /** Une écriture refusée parce qu'une autre page a enregistré depuis : celle-ci s'arrête et le dit. */
+  private async surveiller<T>(fait: Promise<T>): Promise<T> {
+    try {
+      return await fait;
+    } catch (err) {
+      if (err instanceof EtatPlusRecent) this.arreter();
+      throw err;
+    }
+  }
+
+  private arreter(): void {
+    void this.perdreLaMain().then(() => this.laMain.lacher());
+  }
+
+  private ouvrirLeDepot(bytes?: Uint8Array): Promise<OpenedStore> {
+    return openStore(bytes, () => this.arreter());
+  }
+
+  /**
+   * La main passe à une autre page : celle-ci montre aussitôt le message, arrête ce qui s'échange,
+   * enregistre ce qu'elle venait de recevoir — ou retient qu'elle ne l'a pas pu —, et ferme sa base.
+   */
+  private perdreLaMain(): Promise<void> {
+    this.perte ??= (async () => {
+      this.page = 'attente';
+      this.ready = false;
+      this.finDeMain.abort();
+      await this.bloc;
+      const ouvert = this.opened;
+      this.opened = undefined;
+      try {
+        await ouvert?.vider();
+      } catch {
+        this.saisiesNonEnregistrees = true;
+      }
+      ouvert?.fermer();
+    })();
+    return this.perte;
+  }
+
+  /**
+   * « Utiliser Tirelire ici » (#593) : prend la main, puis ouvre l'application comme à une ouverture
+   * ordinaire. Une page qui s'en est déjà servie se recharge : rien de ce qu'elle gardait ne ressort.
+   */
+  async utiliserIci(): Promise<void> {
+    if (this.priseEnCours) return;
+    this.priseEnCours = true;
+    // Ce qu'elle avait à enregistrer l'est avant de repartir ; sinon elle le dit d'abord, et attend un autre geste.
+    const dejaDit = this.saisiesNonEnregistrees;
+    await this.perte;
+    if (this.saisiesNonEnregistrees && !dejaDit) {
+      this.priseEnCours = false;
+      return;
+    }
+    if (await this.laMain.prendre()) await scellerLEtat().catch(() => undefined);
+    if (this.perte) {
+      window.location.reload();
+      return;
+    }
+    this.priseEnCours = false;
+    await this.ouvrirLesDonnees();
+  }
 
   /** La marque de l'état des données, relue à chaque changement ; vide tant que rien n'est saisi. */
   marqueDonnees: string = $derived.by(() => {
@@ -258,14 +348,26 @@ class AppState {
   }
 
   async init(): Promise<void> {
-    void this.demanderPersistance();
     if (typeof window !== 'undefined') {
-      window.addEventListener('appinstalled', () => void this.demanderPersistance());
+      window.addEventListener('appinstalled', () => this.page === 'active' && void this.demanderPersistance());
       // Une adresse qui ne change que sa partie après « # » ne recharge pas la page.
       window.addEventListener('hashchange', () => this.ready && this.ouvrirParAdresse());
     }
+    this.laMain.surPerte = () => this.perdreLaMain();
+    if (await this.laMain.ouvrir()) await this.ouvrirLesDonnees();
+    else this.page = 'attente';
+  }
+
+  private ouvrirLesDonnees(): Promise<void> {
+    return this.enBloc(() => this.lireLesDonnees());
+  }
+
+  private async lireLesDonnees(): Promise<void> {
+    this.page = 'active';
+    void this.demanderPersistance();
     try {
-      this.opened = await openStore();
+      this.opened = await this.ouvrirLeDepot();
+      if (this.perte) return;
       this.reload();
       this.ready = true;
       this.ouvrirParAdresse();
@@ -285,13 +387,17 @@ class AppState {
   }
 
   /** Après un refus : repartir d'un fichier neuf, ou de l'exemple. C'est ici seulement que l'ancien est effacé. */
-  async startOver(example: boolean): Promise<void> {
+  startOver(example: boolean): Promise<void> {
+    return this.enBloc(() => this.repartir(example));
+  }
+
+  private async repartir(example: boolean): Promise<void> {
     await eraseStore();
-    this.opened = await openStore();
+    this.opened = await this.ouvrirLeDepot();
     this.refused = undefined;
     this.assistant = undefined;
     this.reload();
-    this.ready = true;
+    this.ready = !this.perte;
     if (example) await this.loadExample();
   }
 
@@ -499,8 +605,12 @@ class AppState {
    * Les réglages suivent le même principe, à une exception près : `siteId` désigne *cette*
    * instance (D58) et n'appartient pas au grand livre recopié.
    */
-  async replaceWith(l: Ledger): Promise<void> {
-    await this.eraseAll();
+  replaceWith(l: Ledger): Promise<void> {
+    return this.enBloc(() => this.remplacerPar(l));
+  }
+
+  private async remplacerPar(l: Ledger): Promise<void> {
+    await this.toutEffacer();
     const s = this.store;
     // Boucle sur `LEDGER_KEYS` plutôt qu'une table après l'autre : la liste écrite à la main avait
     // oublié `needs`, si bien que charger l'exemple donnait des tirelires sans aucun besoin — donc
@@ -516,23 +626,28 @@ class AppState {
   }
 
   /** Efface tout et repart d'un dépôt vide. Le brouillon de l'assistant ne parlait que des données effacées : il s'en va. */
-  async eraseAll(): Promise<void> {
+  eraseAll(): Promise<void> {
+    return this.enBloc(() => this.toutEffacer());
+  }
+
+  private async toutEffacer(): Promise<void> {
     this.assistant = undefined;
     await this.opened?.flush();
-    this.opened?.store.close();
+    this.opened?.fermer();
+    this.opened = undefined;
     await eraseStore();
-    this.opened = await openStore();
+    this.opened = await this.ouvrirLeDepot();
     this.reload();
   }
 
   /** Écrit aussitôt ce qui attendait de l'être : avant de recharger la page (#142). */
   async ecrireMaintenant(): Promise<void> {
-    await this.opened?.flush();
+    if (this.opened) await this.surveiller(this.opened.flush());
   }
 
   /** Export du fichier SQLite. */
   async exportBytes(): Promise<Uint8Array> {
-    await this.opened?.flush();
+    await this.ecrireMaintenant();
     return this.store.export();
   }
 
@@ -552,10 +667,14 @@ class AppState {
    * Remplace la base par un fichier SQLite importé. Le fichier est ouvert avant que rien ne soit
    * remplacé : refusé (autre format), les données courantes restent telles quelles.
    */
-  async importFile(bytes: Uint8Array): Promise<void> {
+  importFile(bytes: Uint8Array): Promise<void> {
+    return this.enBloc(() => this.remplacerParLeFichier(bytes));
+  }
+
+  private async remplacerParLeFichier(bytes: Uint8Array): Promise<void> {
     await this.opened?.flush();
-    const next = await openStore(bytes);
-    this.opened?.store.close();
+    const next = await this.ouvrirLeDepot(bytes);
+    this.opened?.fermer();
     this.opened = next;
     this.assistant = undefined;
     this.reload();

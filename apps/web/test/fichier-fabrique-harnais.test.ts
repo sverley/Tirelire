@@ -38,11 +38,15 @@ const { openStore, OuvertureRefusee } = await import('../src/lib/db');
 function navigateurNeuf(): void {
   const magasin = new Map<string, unknown>();
   const copie = (v: unknown) => (v instanceof Uint8Array ? new Uint8Array(v) : v);
+  // Les requêtes en cours : une transaction se termine après les siennes, comme dans un navigateur.
+  let enCours = 0;
   const requete = <T>(valeur: T) => {
     const r: { result?: T; onsuccess?: () => void } = {};
+    enCours++;
     setTimeout(() => {
       r.result = valeur;
       r.onsuccess?.();
+      enCours--;
     }, 0);
     return r;
   };
@@ -55,7 +59,8 @@ function navigateurNeuf(): void {
     createObjectStore: () => objectStore,
     transaction: () => {
       const tx: { oncomplete?: () => void; objectStore: () => typeof objectStore } = { objectStore: () => objectStore };
-      setTimeout(() => tx.oncomplete?.(), 0);
+      const terminer = () => void (enCours ? setTimeout(terminer, 0) : tx.oncomplete?.());
+      setTimeout(terminer, 0);
       return tx;
     },
   };

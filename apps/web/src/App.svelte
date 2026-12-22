@@ -28,6 +28,7 @@
   import Wizard from './views/Wizard.svelte';
   import ChoixAssistant from './views/ChoixAssistant.svelte';
   import Sync from './views/Sync.svelte';
+  import OuvertAilleurs from './lib/OuvertAilleurs.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
 
   const tabs: Array<{ id: View; label: string; ico: string; group: View[] }> = [
@@ -53,17 +54,24 @@
 </script>
 
 <header class="topbar">
-  {#if app.history.length > 0}
+  {#if app.page === 'active' && app.history.length > 0}
     <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
   {/if}
   <div class="brand"><img src="/icon.svg" alt="" /> Tirelire</div>
   <div class="spacer"></div>
-  <label class="small muted">
-    au
-    <input type="date" bind:value={app.asOf} />
-  </label>
+  {#if app.page === 'active'}
+    <label class="small muted">
+      au
+      <input type="date" bind:value={app.asOf} />
+    </label>
+  {/if}
 </header>
 
+{#if app.page === 'attente'}
+  <main><OuvertAilleurs /></main>
+{:else if app.page === 'ouverture'}
+  <main><p class="muted">Ouverture de la base…</p></main>
+{:else}
 <main>
   {#if miseAJour.prete && !miseAJour.masquee}
     <!-- Une version plus récente attend (#142) : l'utilisateur choisit quand recharger ; rien ne
@@ -265,3 +273,4 @@
     </button>
   {/each}
 </nav>
+{/if}
