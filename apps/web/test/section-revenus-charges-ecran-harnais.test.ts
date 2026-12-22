@@ -217,7 +217,7 @@ describe('[niveau 2] #364 · 5 — l’ajout dans l’écran', () => {
     expect(champ('Fenêtre des échéances (± jours)').valeur).toBe(String(v.dateWindowDays));
     expect(champ('Tolérance de montant (%)').valeur).toBe(String(v.amountTolerance?.pct));
     expect(champ('Tolérance de montant (€)').aide, 'l’exemple ne donne pas de tolérance en euros : pas d’aide').toBe('');
-    expect(champ("Actif jusqu'au").valeur).toBe(v.activeTo);
+    expect(champ("Actif jusqu'au").valeur, 'les dates de validité de l’exemple ne sont pas des valeurs de départ (#655)').toBe('');
     expect(champ('Catégorie').valeur, 'l’exemple ne donne pas de catégorie au flux').toBe('');
     await saisir(champ('Quoi ?').el, 'Salaire');
     await saisir(champ('Combien ?').el, '3 400,00');

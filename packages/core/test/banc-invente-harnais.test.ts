@@ -371,12 +371,17 @@ describe('[niveau 2] #515 · point 8. les difficultés du réel sont dans l’hi
   });
 
   it('[niveau 2] #536 : par mois et pour tout l’historique, l’entré, le sorti, le mis de côté et le non classé, sur vingt-six mois', () => {
-    expect(banc.syntheses.mois.map((m) => m.mois)).toEqual(moisDeLHistorique());
-    const somme = (k: 'entre' | 'sorti' | 'misDeCote' | 'nonClasse') => banc.syntheses.mois.reduce((s, m) => s + m[k], 0);
-    for (const k of ['entre', 'sorti', 'misDeCote', 'nonClasse'] as const) expect(somme(k), k).toBe(banc.syntheses.total[k]);
-    expect(banc.syntheses.total.entre).toBe(A.filter((o) => o.amount > 0).reduce((s, o) => s + o.amount, 0));
-    expect(banc.syntheses.total.misDeCote).toBe(-A.filter((o) => o.mouvementInterne && o.amount < 0 && o.compte !== 'Compte de Marie').reduce((s, o) => s + o.amount, 0));
-    expect(banc.syntheses.total.nonClasse).toBeGreaterThan(0);
+    const { periodes, total } = banc.syntheses;
+    expect(periodes).toHaveLength(26);
+    for (const k of ['entre', 'sorti', 'solde', 'misDeCote', 'repris'] as const) expect(periodes.reduce((s, p) => s + p[k], 0), k).toBe(total[k]);
+    for (const k of ['nonClasseEntrees', 'nonClasseSorties'] as const) {
+      expect(periodes.reduce((s, p) => s + p[k].somme, 0), k).toBe(total[k].somme);
+      expect(periodes.reduce((s, p) => s + p[k].nombre, 0), k).toBe(total[k].nombre);
+    }
+    expect(total.entre).toBe(A.filter((o) => !o.mouvementInterne && o.amount > 0).reduce((s, o) => s + o.amount, 0));
+    expect(total.misDeCote).toBe(-A.filter((o) => o.mouvementInterne && o.compte === 'Livret A' && o.amount < 0).reduce((s, o) => s + o.amount, 0));
+    expect(total.repris).toBe(A.filter((o) => o.mouvementInterne && o.compte === 'Livret A' && o.amount > 0).reduce((s, o) => s + o.amount, 0));
+    expect(total.nonClasseSorties.somme).toBeGreaterThan(0);
   });
 
   it('[niveau 2] T1, T2 : le même mois, exporté par un agrégateur — UTF-16 avec marque d’ordre, tabulations, une colonne « Notes » qui porte le libellé complet et une colonne de catégorie', () => {
