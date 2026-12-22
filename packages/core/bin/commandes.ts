@@ -38,6 +38,66 @@ import {
   type SqlValue,
   type StateBundle,
   PROCESS_ALERT_CODES,
+  LEDGER_KEYS,
+  periodsAround,
+  EditError,
+  PLAN_CARD_GESTURES,
+  SHORTFALL_GESTURES,
+  bankOrderStatus,
+  correctPlannedOperation,
+  correctionRemovalIds,
+  driftProposed,
+  hasOrderInstruction,
+  hasUserData,
+  hidePlannedOperation,
+  isPlainLabel,
+  keepOrder,
+  keepStandingOrder,
+  keepableOrder,
+  lapsedKeptOrders,
+  movementCorrection,
+  newStandingOrder,
+  nextPeriod,
+  orderInstruction,
+  orderPanelStart,
+  orderPartsOf,
+  orderToPlace,
+  plannedCorrection,
+  plannedCorrectionStart,
+  planCardGestures,
+  proposalShown,
+  proposedOrder,
+  proposedOrderAllocation,
+  readSmoothingParts,
+  recordOrderPanel,
+  recordProposedOrder,
+  recordedOrders,
+  refusalAnswer,
+  resumeOrder,
+  resumeStandingOrderProposal,
+  roundOrderUp,
+  shortfallGestures,
+  shortfallsSignaledIn,
+  signaledPartRequests,
+  smoothingAnswer,
+  smoothingTotal,
+  soleOrder,
+  standingTransferFlow,
+  transfersToOrderByAccount,
+  withdrawnAnswer,
+  writeSmoothingAnswer,
+  writeWithdrawnAnswer,
+  type Alert,
+  type AnswerWrite,
+  type DueDateShortfallAlert,
+  type Forecast,
+  type ForecastMovement,
+  type Period,
+  type Plan,
+  type PlanCardGesture,
+  type PlanTransfer,
+  type Settings,
+  type ShortfallGesture,
   accountBalance,
   alive,
   budgetPeriodContaining,
@@ -1630,6 +1690,202 @@ async function configurationEssai(dossier: string): Promise<{ date: ISODate; com
   }
 }
 
+// ── Le Plan (#545) ────────────────────────────────────────────────────────────────────────────
+
+const PERIODE: Argument = { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période que l’écran Plan regarde ; sans elle, la date de lecture' };
+const COMPTE_CARTE: Argument = { forme: '--compte <id|nom>', dit: 'le compte de la carte, celui vers lequel va l’ordre' };
+
+/** La période que l'écran Plan regarde, et son plan, lus comme l'écran les lit (D52). */
+function planRegarde(ledger: Ledger, lu: Lu, today: ISODate): { period: Period; plan: Plan } {
+  const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
+  return { period, plan: computePlan(ledger, periodReadingDate(period, today), today) };
+}
+
+/** La carte d'un compte sur le Plan regardé ; un compte sans carte est refusé. */
+function carteDe(ledger: Ledger, lu: Lu, today: ISODate): { plan: Plan; t: PlanTransfer } {
+  const compte = unCompte(ledger, lu);
+  const { plan } = planRegarde(ledger, lu, today);
+  const t = plan.transfers.find((x) => x.accountId === compte.id);
+  if (!t) refuser(`Le Plan de cette période n’a pas de carte pour « ${compte.name} » : aucun virement n’y va depuis le compte principal.`);
+  return { plan, t };
+}
+
+/** Refuse un geste que la carte n'offre pas, en disant ceux qu'elle offre (#545, « Tranché »). */
+function gesteOffert(ledger: Ledger, t: PlanTransfer, voulus: readonly PlanCardGesture[]): PlanCardGesture {
+  const offerts = planCardGestures(ledger, t);
+  const g = voulus.find((v) => offerts.includes(v));
+  if (g) return g;
+  const dit = offerts.length ? `elle offre : ${offerts.map((o) => `« ${PLAN_CARD_GESTURES[o]} »`).join(', ')}` : 'elle n’offre aucun geste';
+  return refuser(`La carte de « ${t.accountName} » n’offre pas ${voulus.map((v) => `« ${PLAN_CARD_GESTURES[v]} »`).join(' ni ')} sur cette période ; ${dit}.`);
+}
+
+/** Un ordre tel qu'il s'enregistre ou s'enregistrerait : lui, sa ventilation lue et sa consigne (#545, points 3 et 6). */
+function ordreRendu(f: PlannedFlow, names: PartNames) {
+  const { id, ...ordre } = f;
+  const lue = readOrderAllocation(Math.abs(f.amount), f.action?.allocation, names);
+  return { flowId: id, order: ordre, allocation: { lines: lue.lines, unallocated: lue.unallocated }, instruction: orderInstruction(f) };
+}
+
+/** Ce que la carte d'un compte montre pour décider (#545, point 1), par les fonctions du cœur que l'écran appelle. */
+function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly Alert[]) {
+  const names = nomsDuFichier(ledger);
+  const lire = (montant: Cents, allocation: AllocationLine[] | undefined) => {
+    const l = readOrderAllocation(montant, allocation, names);
+    return { lines: l.lines, unallocated: l.unallocated };
+  };
+  const montre = !!t.proposal && proposalShown(t);
+  const propose = montre ? proposedOrder(ledger, plan, t) : undefined;
+  return {
+    accountId: t.accountId,
+    accountKind: t.accountKind,
+    accountRetired: !!t.accountRetired,
+    net: t.net,
+    requested: t.permanent,
+    breakdown: t.breakdown.map((b) => {
+      const reste = remainingToTransfer(t, b.tirelireId);
+      return { tirelireId: b.tirelireId, cruise: b.cruise, remaining: reste ? { amount: reste.amount, status: reste.status } : null };
+    }),
+    exceptional: t.exceptional,
+    settlement: t.settlement,
+    surplus: t.surplus,
+    bankOrder: t.bankOrder
+      ? { amount: t.bankOrder.amount, drift: t.bankOrder.drift, signaled: t.bankOrder.signaled, kept: !!t.bankOrder.kept, notRequested: t.permanent === 0, status: bankOrderStatus(t, ledger.settings.orderRounding) }
+      : null,
+    signaledParts: [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested })),
+    recordedOrders: recordedOrders(ledger, t).map((f) => ordreRendu(f, names)),
+    proposal:
+      montre && t.proposal
+        ? {
+            amount: t.proposal.amount,
+            allocation: lire(t.proposal.amount, t.proposal.allocation),
+            orderToPlace: propose ? ordreRendu(propose.flow, names) : null,
+            labelAlreadyShown: !!propose?.labelAlreadyShown,
+          }
+        : null,
+    // Sans ordre ni proposition, la carte dit le libellé du virement (#13, points 5 et 6).
+    labels: hasOrderInstruction(ledger, t) ? [] : t.labels.map((l) => (isPlainLabel(l) ? { label: l } : { pattern: l })),
+    transfersToOrder: montre && !t.bankOrder ? (transfersToOrderByAccount(alerts).get(t.accountId) ?? []).map((v) => ({ operationId: v.operationId, date: v.date, amount: v.amount })) : [],
+    occurrences: t.occurrences ?? [],
+    gestures: planCardGestures(ledger, t).map((g) => ({ gesture: g, button: PLAN_CARD_GESTURES[g] })),
+  };
+}
+
+/** Le solde prévu, chaque opération dite corrigeable ou non, et chaque saisie qui corrige avec l'opération prévue qu'elle corrige (#545, point 4). */
+function prevuLu(ledger: Ledger, f: Forecast) {
+  const mouvement = (m: ForecastMovement) => {
+    const c = movementCorrection(ledger, m);
+    return {
+      ...m,
+      correctable: c.correctable,
+      ...(c.correction ? { corrects: { flowId: c.correction.plannedFlowId, plannedDate: c.correction.plannedDate, hidden: c.correction.amount === 0 } } : {}),
+    };
+  };
+  return {
+    period: f.period,
+    today: f.today,
+    accounts: f.accounts.map((a) => ({ ...a, movements: a.movements.map(mouvement) })),
+    tirelires: f.tirelires.map((x) => ({ ...x, movements: x.movements.map(mouvement) })),
+  };
+}
+
+/** Le manque d'une échéance, tel que l'écran le montre (#545, point 5). */
+function manqueLu(a: DueDateShortfallAlert) {
+  return {
+    needId: a.needId,
+    tirelireId: a.tirelireId,
+    dueDate: a.dueDate,
+    cruise: a.cruise,
+    amount: a.amount,
+    proposal: a.proposal ? { parts: a.proposal, total: smoothingTotal(a.proposal), count: a.proposal.length } : null,
+    answer: a.answer
+      ? a.answer.kind === 'smoothing'
+        ? { kind: 'smoothing', answerId: a.answer.answerId, operationId: a.answer.operationId, parts: a.answer.parts, total: smoothingTotal(a.answer.parts) }
+        : { kind: 'refusal', answerId: a.answer.answerId }
+      : null,
+    gestures: shortfallGestures(a).map((g) => ({ gesture: g, button: SHORTFALL_GESTURES[g] })),
+  };
+}
+
+/**
+ * Le solde prévu où se lit une opération prévue ou sa correction : celui de la période regardée
+ * (--periode), sans elle de la période qui contient `date`, ou de la première période à venir quand
+ * celle-ci est en cours — seule une période à venir a un solde prévu (D52).
+ */
+function prevuDe(ledger: Ledger, lu: Lu, today: ISODate, date: ISODate): Forecast {
+  const debut = ledger.settings.periodStartDay;
+  let period = budgetPeriodContaining(lireDate(lu, '--periode', date), debut);
+  if (!lu.options.has('--periode') && period.start <= today) period = nextPeriod(budgetPeriodContaining(today, debut), debut);
+  const f = computePlan(ledger, periodReadingDate(period, today), today).forecast;
+  if (!f) refuser(`La période du ${period.start} au ${period.end} n’a pas de solde prévu : seule une période à venir en a un.`);
+  return f;
+}
+
+const mouvementsDe = (f: Forecast) => [...f.accounts, ...f.tirelires].flatMap((b) => b.movements);
+
+/** L'échéance désignée, telle que le cœur la lit à la date de lecture ; une échéance sans manque ni réponse est refusée. */
+function echeanceDe(ledger: Ledger, lu: Lu, today: ISODate): DueDateShortfallAlert {
+  const besoin = unBesoin(ledger, lu);
+  const dueDate = lireDate(lu, '--echeance', '' as ISODate);
+  if (!dueDate) throw new MalAppelee('Donnez la date de l’échéance : --echeance AAAA-MM-JJ.');
+  const a = readAlerts(ledger, { today }, ['dueDateShortfall']).find((x): x is DueDateShortfallAlert => x.code === 'dueDateShortfall' && x.needId === besoin.id && x.dueDate === dueDate);
+  if (!a) refuser(`L’échéance du ${dueDate} de « ${nomDuBesoin(ledger)(besoin)} » n’est ni en manque ni répondue.`);
+  return a;
+}
+
+/** Refuse une réponse que l'échéance n'offre pas, en disant pourquoi (#545, point 12). */
+function reponseOfferte(a: DueDateShortfallAlert, voulus: readonly ShortfallGesture[]): ShortfallGesture {
+  const offerts = shortfallGestures(a);
+  const g = voulus.find((v) => offerts.includes(v));
+  if (g) return g;
+  const pourquoi = a.answer ? 'elle a déjà sa réponse' : offerts.length ? 'elle n’a pas de réponse' : 'aucun lissage ne lui est proposé';
+  return refuser(`L’échéance du ${a.dueDate} de « ${a.name} » n’offre pas ${voulus.map((v) => `« ${SHORTFALL_GESTURES[v]} »`).join(' ni ')} : ${pourquoi}.`);
+}
+
+/** Les parts d'un lissage données en JSON : chacune une date et un montant. */
+function partsLissage(lu: Lu): Array<{ date: string; amount: Cents | undefined }> | undefined {
+  const brut = lu.options.get('--parts');
+  if (brut === undefined) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee('--parts attend un tableau JSON de parts, chacune avec « date » (AAAA-MM-JJ) et « amount » (en centimes).');
+  }
+  if (!Array.isArray(v) || v.some((p) => typeof p !== 'object' || p === null)) throw new MalAppelee('--parts attend un tableau JSON de parts, chacune avec « date » (AAAA-MM-JJ) et « amount » (en centimes).');
+  return (v as Array<Record<string, unknown>>).map((p) => ({ date: typeof p['date'] === 'string' ? p['date'] : '', amount: Number.isInteger(p['amount']) ? (p['amount'] as number) : undefined }));
+}
+
+/**
+ * Pour le test de la table (#526) : l'exemple, inventé (D84), écrit dans l'export de l'application,
+ * comme « Charger l'exemple » l'écrit, puis ce que `apres` y ajoute ; la date où l'exemple se lit.
+ */
+async function exempleEssai<R>(dossier: string, apres?: (store: LedgerStore, ledger: Ledger) => R): Promise<{ date: ISODate; r: R | undefined }> {
+  const { readdir } = await import('node:fs/promises');
+  const nom = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
+  const fichier = join(dossier, nom);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(fichier)) });
+  try {
+    const l = exampleLedger();
+    for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
+    for (const key of Object.keys(l.settings) as Array<keyof Settings>) if (key !== 'siteId') store.setSetting(key, l.settings[key] as never);
+    const r = apres?.(store, store.load());
+    await writeFile(fichier, store.export());
+    return { date: EXEMPLE_DATE, r };
+  } finally {
+    store.close();
+  }
+}
+const EXEMPLE_DATE: ISODate = '2026-09-06';
+const LIVRET = 'acc-livret';
+
+/** Pour le test de la table : la première opération prévue par un flux, au solde prévu de la période qui suit la date de l'exemple. */
+function premierePrevue(ledger: Ledger): { flowId: Id; date: ISODate } {
+  const p = nextPeriod(budgetPeriodContaining(EXEMPLE_DATE, ledger.settings.periodStartDay), ledger.settings.periodStartDay);
+  const m = mouvementsDe(computePlan(ledger, p.start, EXEMPLE_DATE).forecast!).find((x) => x.origin === 'flux' && !!x.flowId && x.date > EXEMPLE_DATE)!;
+  return { flowId: m.flowId!, date: m.date };
+}
+
 export const COMMANDES: readonly Commande[] = [
   {
     nom: 'verifier-fichier',
@@ -1674,14 +1930,15 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'plan',
     rend:
-      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal.',
+      'le plan d’une période, comme l’écran Plan le lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule ; « principalNetOut », le total net à sortir du compte principal ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir, le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une ; « shortfalls », les échéances en manque que le Plan montre pour la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, remainingToTransfer, gapsBetweenOtherAccounts],
+    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, remainingToTransfer, gapsBetweenOtherAccounts, readAlerts, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
       const planReadingDate = periodReadingDate(period, today);
       const plan = computePlan(ledger, planReadingDate, today);
+      const alertes = readAlerts(ledger, { today, from: period.start }, ['dueDateShortfall', 'transferToOrder']);
       return {
         period,
         planReadingDate,
@@ -1694,6 +1951,13 @@ export const COMMANDES: readonly Commande[] = [
           }),
         ),
         gapsBetweenOtherAccounts: gapsBetweenOtherAccounts(ledger, plan),
+        // Ce que l'écran Plan montre pour décider (#545) : les cartes des comptes, les choix qui ont cessé, le solde prévu et ses corrections, le manque des échéances.
+        hasUserData: hasUserData(ledger),
+        periods: periodsAround(ledger, today, 2, 3),
+        cards: plan.transfers.map((t) => carteLue(ledger, plan, t, alertes)),
+        lapsedKeptOrders: lapsedKeptOrders(ledger, today).map((f) => ({ flowId: f.id })),
+        forecast: plan.forecast ? prevuLu(ledger, plan.forecast) : null,
+        shortfalls: shortfallsSignaledIn(alertes, period.key).map(manqueLu),
       };
     }),
   },
@@ -3352,6 +3616,304 @@ export const COMMANDES: readonly Commande[] = [
           return { categoryId: c.id };
         }
       }
+    }),
+  },
+  {
+    nom: 'enregistrer-ordre',
+    rend:
+      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau s’ancre sur la période en cours, et non sur celle qu’on regarde. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, recordProposedOrder, readOrderAllocation, orderInstruction],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteDe(ledger, lu, today);
+      const gesture = gesteOffert(ledger, t, ['record', 'confirm']);
+      const flow = recordProposedOrder(ledger, plan, t, uuidv7());
+      if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
+      store.upsert('plannedFlows', flow);
+      return { gesture, ...ordreRendu(flow, nomsDuFichier(ledger)) };
+    }),
+  },
+  {
+    nom: 'modifier-ordre',
+    rend:
+      'les gestes « Modifier avant d’enregistrer » (sur l’ordre que le plan propose, là où le compte n’a pas d’ordre) et « Corriger mon ordre » (sur l’ordre enregistré du compte) de la carte d’un compte du Plan (D60, #394) : l’ordre au montant donné — sans lui, celui que le panneau montre à son ouverture —, avec les parts données ; sans parts, la ventilation que le plan propose pour ce montant, ou, pour l’ordre enregistré, les siennes. L’ordre enregistré garde son libellé et son ancrage ; le choix de le garder tel quel prend fin. Une correction que le panneau refuse est refusée avec son message. La sortie est celle de enregistrer-ordre, et « partsAsTyped » : les parts données, lues telles qu’elles sont.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      COMPTE_CARTE,
+      PERIODE,
+      { forme: '--montant <centimes>', dit: 'le montant de l’ordre, en positif' },
+      { forme: '--parts <json>', dit: 'les parts de la ventilation, en positif : un tableau JSON, chacune avec « kind » (fixed et « amount » en centimes, percent et « pct », ou variable — une au plus), « tirelireId » ou « categoryId »' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, soleOrder, orderPanelStart, proposedOrderAllocation, orderPartsOf, checkOrderCorrection, typedOrderAllocation, recordOrderPanel, withOrderAllocation, readOrderAllocation, orderInstruction],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET, '--montant', '62000'] },
+    lancer: geste(['--compte', '--periode', '--montant', '--parts'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteDe(ledger, lu, today);
+      const gesture = gesteOffert(ledger, t, ['modifyBeforeRecord', 'correct']);
+      const surProposition = gesture === 'modifyBeforeRecord';
+      const depart = orderPanelStart(ledger, t, surProposition);
+      const montant = centimes(lu, '--montant') ?? depart.amount;
+      const donnees = partsOrdre(lu, '--parts');
+      const parts = donnees ?? orderPartsOf(surProposition ? proposedOrderAllocation(plan, t, montant) : depart.allocation);
+      const names = nomsDuFichier(ledger);
+      const c = checkOrderCorrection(montant, parts, names);
+      if (!c.ok) refuser(c.message);
+      const flow = recordOrderPanel(ledger, plan, t, uuidv7(), c.amount, c.allocation);
+      if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
+      store.upsert('plannedFlows', flow);
+      return { gesture, ...ordreRendu(flow, names), ...(donnees ? { partsAsTyped: readOrderAllocation(montant, typedOrderAllocation(donnees), names) } : {}) };
+    }),
+  },
+  {
+    nom: 'garder-ordre',
+    rend:
+      'le geste « Garder mon ordre tel quel » de la carte d’un compte du Plan (D60, #205) : enregistre avec l’ordre ce que le budget en demande au geste, sans rien changer de son montant ni de sa ventilation. L’écart reste lisible, à surveiller ; la proposition revient s’il change de fond. « kept » : ce qui est enregistré avec l’ordre. Là où la carte ne l’offre pas — un écart qui ne se signale pas, un choix déjà fait —, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, keepOrder, keepStandingOrder],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteDe(ledger, lu, today);
+      gesteOffert(ledger, t, ['keep']);
+      const garde = keepOrder(ledger, t);
+      if (!garde) refuser('L’ordre de ce compte ne se garde pas tel quel.');
+      store.upsert('plannedFlows', garde);
+      return { flowId: garde.id, kept: garde.kept };
+    }),
+  },
+  {
+    nom: 'reprendre-proposition',
+    rend: 'le geste « Reprendre la proposition » de la carte d’un compte du Plan (#205) : retire le choix de garder l’ordre tel quel, sans rien changer d’autre ; l’écart se propose de nouveau. Là où l’ordre n’est pas gardé tel quel, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, resumeOrder, resumeStandingOrderProposal],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => {
+          const t = computePlan(ledger, EXEMPLE_DATE).transfers.find((x) => x.accountId === LIVRET)!;
+          store.upsert('plannedFlows', keepOrder(ledger, t)!);
+        });
+        return ['--date', e.date, '--compte', LIVRET];
+      },
+    },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteDe(ledger, lu, today);
+      gesteOffert(ledger, t, ['resume']);
+      const repris = resumeOrder(ledger, t);
+      if (!repris) refuser('L’ordre de ce compte n’est pas gardé tel quel.');
+      store.upsert('plannedFlows', repris);
+      return { flowId: repris.id };
+    }),
+  },
+  {
+    nom: 'supprimer-ordre',
+    rend: 'le geste « Supprimer l’ordre enregistré » de la carte d’un compte du Plan (D60) : là où le budget ne demande plus d’ordre vers ce compte, l’ordre enregistré se supprime, comme à l’écran. À faire une fois l’ordre supprimé chez la banque : sinon le virement continue d’arriver sans être reconnu. Là où le budget demande encore un ordre, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store) => {
+          store.upsert('plannedFlows', newStandingOrder('acc-principal', { id: 'acc-livret-jeune', name: 'Livret Jeune' }, uuidv7(), 5000, '2026-08-28', [], 'VIR LIVRET JEUNE'));
+        });
+        return ['--date', e.date, '--compte', 'acc-livret-jeune'];
+      },
+    },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteDe(ledger, lu, today);
+      gesteOffert(ledger, t, ['remove']);
+      const id = t.bankOrder!.flowId!;
+      store.remove('plannedFlows', id);
+      return { flowId: id };
+    }),
+  },
+  {
+    nom: 'enregistrer-choix-cesses',
+    rend: 'enregistre, sans le choix de les garder tel quels, les ordres dont ce choix a cessé au plan de la date de lecture — ceux que la lecture plan nomme (« lapsedKeptOrders ») —, ce que l’application écrit à son chargement : un écart qui reviendrait se propose de nouveau. Aucune autre commande ne les écrit. « flowIds » : ces ordres. Sans choix qui ait cessé, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, lapsedKeptOrders],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => {
+          const f = ledger.plannedFlows.find((x) => x.id === 'flow-vir-livret')!;
+          store.upsert('plannedFlows', { ...f, kept: { amount: 10000 } });
+        });
+        return ['--date', e.date];
+      },
+    },
+    lancer: geste([], ({ store, ledger, today }) => {
+      const cesses = lapsedKeptOrders(ledger, today);
+      if (!cesses.length) refuser('Aucun choix de garder un ordre tel quel n’a cessé.');
+      for (const f of cesses) store.upsert('plannedFlows', f);
+      return { flowIds: cesses.map((f) => f.id) };
+    }),
+  },
+  {
+    nom: 'corriger-prevue',
+    rend:
+      'les gestes « Corriger » et « Masquer » d’une opération prévue d’un flux, au solde prévu du Plan (D88) : une saisie qui la reprend, au montant donné, en positif — zéro la masque —, dans le signe du flux, à la date donnée ; « Masquer » : au montant nul, à sa date. L’opération prévue se désigne par son flux et sa date, telle que la lecture plan la rend au solde prévu (« forecast », « correctable » vrai) ; ailleurs, la commande refuse. Les vérifications de l’écran et les refus du cœur — une occurrence déjà rapprochée — sont rendus avec leur message. « operations » : la saisie, et l’autre côté d’un virement corrigé.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--flux <id|nom>', dit: 'le flux de l’opération prévue' },
+      { forme: '--occurrence AAAA-MM-JJ', dit: 'la date de l’opération prévue' },
+      { forme: '--montant <centimes>', dit: 'le montant, en positif ; zéro la masque' },
+      { forme: '--jour AAAA-MM-JJ', dit: 'la date de la saisie ; sans lui, celle de l’opération prévue' },
+      { forme: '--masquer', dit: 'masquer l’opération prévue, au lieu de --montant et --jour' },
+      { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre l’opération ; sans elle, la période qui la contient, ou la première à venir' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, periodReadingDate, computePlan, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctPlannedOperation, writeEcriture],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (_s, ledger) => premierePrevue(ledger));
+        return ['--date', e.date, '--flux', e.r!.flowId, '--occurrence', e.r!.date, '--montant', '1234'];
+      },
+    },
+    lancer: geste(
+      ['--flux', '--occurrence', '--montant', '--jour', '--periode'],
+      ({ store, ledger, lu, today }) => {
+        const flux = unFlux(ledger, lu);
+        const occurrence = lireDate(lu, '--occurrence', '' as ISODate);
+        if (!occurrence) throw new MalAppelee('Donnez la date de l’opération prévue : --occurrence AAAA-MM-JJ.');
+        const masquer = lu.options.has('--masquer');
+        if (masquer && (lu.options.has('--montant') || lu.options.has('--jour'))) throw new MalAppelee('--masquer se donne sans --montant ni --jour.');
+        const prevue = mouvementsDe(prevuDe(ledger, lu, today, occurrence)).find((m) => m.flowId === flux.id && m.date === occurrence && movementCorrection(ledger, m).correctable);
+        if (!prevue) refuser(`Le solde prévu ne montre aucune opération prévue de « ${flux.name} » le ${occurrence}.`);
+        if (masquer) {
+          const r = hidePlannedOperation(ledger, flux.id, occurrence);
+          if (r.message) refuser(r.message);
+          ecrire(store, r.patch, 'Rien à masquer.');
+          return { gesture: 'hide', operations: r.patch.operations.map(operationRendue) };
+        }
+        const depart = plannedCorrectionStart(ledger, flux.id, occurrence)!;
+        if (!lu.options.has('--montant')) throw new MalAppelee('Donnez le montant : --montant, en centimes, en positif (zéro masque l’opération).');
+        const jour = dateLue(lu, '--jour') ?? depart.day;
+        const r = plannedCorrection(ledger, flux.id, occurrence, centimes(lu, '--montant'), jour);
+        if (!r.ok) refuser(r.message);
+        ecrire(store, r.patch, 'Rien à corriger.');
+        return { gesture: 'correct', operations: r.patch.operations.map(operationRendue) };
+      },
+      ['--masquer'],
+    ),
+  },
+  {
+    nom: 'retirer-correction',
+    rend:
+      'les gestes « Retirer la correction » et « Rétablir l’opération prévue » d’une saisie qui corrige ou masque une opération prévue, au solde prévu du Plan (D88) : la saisie, et l’autre côté d’un virement corrigé, par la suppression de toute opération ; l’opération prévue compte de nouveau. Une correction qu’une opération du relevé reprend ne se retire pas tant que la reprise tient : la commande refuse en le disant, sauf avec --defaire-reprise, qui la défait d’abord, comme l’écran le propose. La saisie se désigne telle que la lecture plan la rend au solde prévu (« corrects ») ; ailleurs, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--operation <id>', dit: 'la saisie qui corrige' }, { forme: '--defaire-reprise', dit: 'défaire d’abord la reprise qui la retient' }, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre la saisie ; sans elle, la période qui la contient, ou la première à venir' }, VALIDER],
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou la correction est reprise, sans --defaire-reprise` },
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, periodReadingDate, computePlan, movementCorrection, correctionRemovalIds, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => {
+          const p = premierePrevue(ledger);
+          const r = plannedCorrection(ledger, p.flowId, p.date, 1234, p.date);
+          if (!r.ok) throw new Error(r.message);
+          writeEcriture(store, r.patch);
+          return r.patch.operations[0]!.id;
+        });
+        return ['--date', e.date, '--operation', e.r!];
+      },
+    },
+    lancer: geste(
+      ['--operation', '--periode'],
+      ({ store, ledger, lu, today }) => {
+        const op = operationVivante(ledger, requis(lu, '--operation', 'la saisie'));
+        const montre = mouvementsDe(prevuDe(ledger, lu, today, op.date)).some((m) => m.operationId === op.id && movementCorrection(ledger, m).correction?.id === op.id);
+        if (!montre) refuser(`Le solde prévu ne montre pas « ${op.label} » du ${op.date} comme la correction d’une opération prévue.`);
+        const ids = correctionRemovalIds(ledger, op);
+        const r = removeOperations(ledger, ids, lu.options.has('--defaire-reprise'));
+        if (!r.ecriture) {
+          const qui = r.blockers.map((o) => `« ${o.label} » du ${o.date} (${o.id})`).join(', ');
+          throw new Arret(1, `Cette correction est reprise par ${qui} : elle ne se retire pas tant que la reprise tient. Rien n’a été écrit ; pour défaire d’abord la reprise, ajoutez --defaire-reprise.`);
+        }
+        ecrire(store, r.ecriture, 'Rien à retirer.');
+        return { gesture: op.amount === 0 ? 'restore' : 'withdraw', operationIds: ids, undone: r.blockers.map(operationRendue) };
+      },
+      ['--defaire-reprise'],
+    ),
+  },
+  {
+    nom: 'lisser',
+    rend:
+      'les gestes « Lisser » et « Modifier » du manque d’une échéance (principe 1.4, D88, #184) : sans parts, le lissage que l’application propose ; avec, les parts données, chacune une date et un montant positif. Le lissage est une décision de l’utilisateur. « operation » : l’opération de montant nul qui porte le lissage ; « parts » : ses sous-opérations datées, et « total ». Une échéance qui a déjà sa réponse, ou à qui aucun lissage n’est proposé, ne se lisse pas : la commande refuse ; des parts que l’écran ou le cœur refusent sont refusées avec leur message.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--besoin <id|nom>', dit: 'le besoin de l’échéance' },
+      { forme: '--echeance AAAA-MM-JJ', dit: 'la date de l’échéance' },
+      { forme: '--parts <json>', dit: 'les parts modifiées : un tableau JSON, chacune avec « date » (AAAA-MM-JJ) et « amount » (en centimes, positif)' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, shortfallGestures, readSmoothingParts, smoothingAnswer, writeSmoothingAnswer, smoothingTotal],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => writeWithdrawnAnswer(store, withdrawnAnswer(ledger, 'reponse:need-tf:2026-10-15')));
+        return ['--date', e.date, '--besoin', 'need-tf', '--echeance', '2026-10-15'];
+      },
+    },
+    lancer: geste(['--besoin', '--echeance', '--parts'], ({ store, ledger, lu, today }) => {
+      const a = echeanceDe(ledger, lu, today);
+      const donnees = partsLissage(lu);
+      reponseOfferte(a, [donnees ? 'modify' : 'smooth']);
+      let parts = a.proposal!;
+      if (donnees) {
+        const lues = readSmoothingParts(donnees);
+        if (!lues.ok) refuser(lues.message);
+        parts = lues.parts;
+      }
+      let w: AnswerWrite;
+      try {
+        w = smoothingAnswer(ledger, a.needId, a.dueDate, parts);
+      } catch (err) {
+        if (err instanceof EditError) refuser(err.message);
+        throw err;
+      }
+      writeSmoothingAnswer(store, w);
+      return { answerId: w.answer.id, operation: operationRendue(w.patch.operations[0]!), parts: w.patch.subOperations.map((s) => ({ date: s.date, amount: s.share.kind === 'fixed' ? s.share.amount : 0 })), total: smoothingTotal(parts) };
+    }),
+  },
+  {
+    nom: 'refuser-lissage',
+    rend: 'le geste « Refuser » du manque d’une échéance (D88, #184) : la réponse s’enregistre, sans opération ; le manque reste signalé. Une échéance qui a déjà sa réponse, ou à qui aucun lissage n’est proposé, ne se refuse pas : la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin de l’échéance' }, { forme: '--echeance AAAA-MM-JJ', dit: 'la date de l’échéance' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, shortfallGestures, refusalAnswer],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => writeWithdrawnAnswer(store, withdrawnAnswer(ledger, 'reponse:need-tf:2026-10-15')));
+        return ['--date', e.date, '--besoin', 'need-tf', '--echeance', '2026-10-15'];
+      },
+    },
+    lancer: geste(['--besoin', '--echeance'], ({ store, ledger, lu, today }) => {
+      const a = echeanceDe(ledger, lu, today);
+      reponseOfferte(a, ['refuse']);
+      const r = refusalAnswer(a.needId, a.dueDate);
+      store.upsert('shortfallAnswers', r);
+      return { answerId: r.id };
+    }),
+  },
+  {
+    nom: 'retirer-reponse',
+    rend: 'les gestes « Retirer le lissage » et « Revenir sur le refus » du manque d’une échéance (D88, #184) : la réponse, et, pour un lissage, son opération et ses parts ; la proposition revient. « answerId », « operationId », « subOperationIds » : ce qui se retire. Une échéance sans réponse n’a rien à retirer : la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin de l’échéance' }, { forme: '--echeance AAAA-MM-JJ', dit: 'la date de l’échéance' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, shortfallGestures, withdrawnAnswer, writeWithdrawnAnswer],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--besoin', 'need-tf', '--echeance', '2026-10-15'] },
+    lancer: geste(['--besoin', '--echeance'], ({ store, ledger, lu, today }) => {
+      const a = echeanceDe(ledger, lu, today);
+      const gesture = reponseOfferte(a, ['withdrawSmoothing', 'withdrawRefusal']);
+      const w = withdrawnAnswer(ledger, a.answer!.answerId);
+      writeWithdrawnAnswer(store, w);
+      return { gesture, ...w };
     }),
   },
 ];
