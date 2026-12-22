@@ -1,6 +1,6 @@
 ---
 name: lire-ecrire-fichier
-description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — classer, ventiler, rapprocher, saisir —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
+description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
 ---
 
 # Lire et écrire un fichier de Tirelire
@@ -64,6 +64,44 @@ Sur les opérations, l'application propose ; l'utilisateur décide (principe 4.4
 Les montants des parts d'une ventilation, ce que prend la part qui prend le reste, le non affecté,
 les nombres d'opérations visées viennent des commandes : cite-les tels qu'elles les rendent, sans les
 recalculer ni les additionner.
+
+## Importer un relevé
+
+### Le relevé
+
+- Le relevé de la banque porte des données bancaires réelles : il se pose **hors du clone du dépôt**,
+  comme le fichier, et ne se versionne jamais (D84). Un relevé posé dans le clone est refusé sans
+  être lu.
+- Les formats sont ceux de l'écran Import : CSV, TSV ou texte délimité, Excel, OFX. Le relevé se lit
+  sur la machine, et rien n'en est copié.
+
+### Ce qui se propose, et ce qui se décide
+
+L'application propose ; l'utilisateur décide (principe 4) :
+
+- le profil deviné ou repris (les colonnes, le format de date, la ligne d'en-tête), le compte de
+  chaque valeur de la colonne compte ou de chaque compte d'un OFX, la mémorisation d'un numéro de
+  compte (D18) et l'import d'un doublon probable sont des propositions de l'application ;
+- montre-les à l'utilisateur telles qu'elles sont rendues ; pour chaque doublon probable, montre
+  l'opération connue à laquelle il ressemble et demande-lui s'il s'agit bien d'une nouvelle
+  opération ;
+- ne choisis rien seul : ni un compte, ni un numéro à mémoriser, ni un doublon à importer ou à
+  laisser, même quand la proposition de l'application te semble évidente.
+
+### Rien ne se calcule à côté
+
+Les nombres de l'aperçu (nouvelles, déjà connues, doublons probables, comptes ignorés), ceux du bilan
+et les opérations rapprochées d'office viennent de la commande : cite-les tels qu'elle les rend, sans
+les compter, les additionner ni les déduire.
+
+### Avant d'importer
+
+- Montre le bilan tel qu'il serait, les rapprochements faits d'office compris, chacun avec son
+  opération et le flux qu'il reprend.
+- Dis que les rapprochements de flux et les paires de virements à confirmer restent à l'utilisateur,
+  après l'import : ils ne se confirment que s'il le demande.
+- Un même relevé importé de nouveau n'ajoute rien de ce qui est déjà connu : dis-le si l'utilisateur
+  craint de l'importer deux fois.
 
 ## Avant une action groupée ou un automatisme
 

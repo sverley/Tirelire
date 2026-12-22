@@ -41,9 +41,6 @@ importers:
       workbox-window:
         specifier: ^7.4.1
         version: 7.4.1
-      xlsx:
-        specifier: ^0.18.5
-        version: 0.18.5
     devDependencies:
       '@capacitor/cli':
         specifier: ^8.5.1
@@ -96,6 +93,9 @@ importers:
       sql.js:
         specifier: ^1.13.0
         version: 1.14.2
+      xlsx:
+        specifier: ^0.18.5
+        version: 0.18.5
     devDependencies:
       '@types/node':
         specifier: ^26.4.1

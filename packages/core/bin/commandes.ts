@@ -10,7 +10,7 @@
  * machine (I7).
  */
 import { createHash } from 'node:crypto';
-import { readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
@@ -144,6 +144,29 @@ import {
   type Share,
   type SubOperationDraft,
   type TransferToOrderAlert,
+  IMPORT_DATE_FORMATS,
+  IMPORT_SOURCES,
+  RELEVE_ILLISIBLE,
+  ReleveRefuse,
+  apercuImport,
+  aImporter,
+  comptesOfx,
+  correspondanceRetenue,
+  ecrireImport,
+  ecritureImport,
+  enTetes,
+  lireExcel,
+  lireReleve,
+  numeroAMemoriser,
+  preparerReleve,
+  profilDuReleve,
+  profilsEnregistres,
+  relireReleve,
+  valeursCompte,
+  type ImportColumns,
+  type ImportProfile,
+  type ParseResult,
+  type Releve,
 } from '../src/index.js';
 
 /** Où la commande écrit, et d'où elle lit les chemins relatifs. */
@@ -385,7 +408,7 @@ const empreinte = (donnees: Uint8Array | string) => createHash('sha256').update(
 const DEPOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** Refuse, code 2, un chemin dont le dossier est dans le clone du dépôt, ou ne se lit pas. */
-async function horsDuDepot(chemin: string): Promise<void> {
+async function horsDuDepot(chemin: string, refus = `${chemin} est dans le clone du dépôt : un paquet porte les données en clair, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`): Promise<void> {
   let dossier: string;
   let depot: string;
   try {
@@ -395,8 +418,7 @@ async function horsDuDepot(chemin: string): Promise<void> {
     throw new Arret(2, `Le dossier de ${chemin} ne se lit pas : ${err instanceof Error ? err.message : String(err)}`);
   }
   const rel = relative(depot, dossier);
-  if (!rel.startsWith('..') && !isAbsolute(rel))
-    throw new Arret(2, `${chemin} est dans le clone du dépôt : un paquet porte les données en clair, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+  if (!rel.startsWith('..') && !isAbsolute(rel)) throw new Arret(2, refus);
 }
 
 /**
@@ -944,6 +966,130 @@ async function fichierEssai(dossier: string): Promise<Essai> {
     op('LOYER ESSAI MARS BIS', '2026-03-06', -50000, a.id, { state: 'reconciled', plannedFlowId: flux, plannedDate: '2026-03-05' });
     await writeFile(fichier, store.export());
     return essai;
+  } finally {
+    store.close();
+  }
+}
+
+// ── L'import d'un relevé (#528) ───────────────────────────────────────────────────────────────
+
+/** Les colonnes d'un profil, telles que l'écran les laisse choisir. */
+const COLONNES = ['date', 'valueDate', 'label', 'fullLabel', 'amount', 'debit', 'credit', 'account', 'category', 'subCategory'] as const satisfies ReadonlyArray<keyof ImportColumns>;
+
+/** Un objet JSON donné en option, ou `undefined` sans elle. */
+function objetJson(lu: Lu, option: string, attendu: string): Record<string, unknown> | undefined {
+  const brut = lu.options.get(option);
+  if (brut === undefined) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee(`${option} attend ${attendu}.`);
+  }
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new MalAppelee(`${option} attend ${attendu}.`);
+  return v as Record<string, unknown>;
+}
+
+/**
+ * Le relevé, lu sur la machine : refusé, code 2, sans être lu, s'il est introuvable ou dans le clone du
+ * dépôt (D84) ; rien n'en est copié.
+ */
+async function octetsDuReleve(brut: string, io: Io): Promise<{ chemin: string; octets: Uint8Array }> {
+  const chemin = resolve(io.cwd, brut);
+  try {
+    if (!(await stat(chemin)).isFile()) throw new Error('ce n’est pas un fichier');
+  } catch (err) {
+    const pourquoi = (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'il n’existe pas' : err instanceof Error ? err.message : String(err);
+    throw new Arret(2, `Le relevé ${brut} est introuvable : ${pourquoi}. Rien n’a été écrit.`);
+  }
+  await horsDuDepot(
+    await realpath(chemin),
+    `Le relevé ${brut} est dans le clone du dépôt : un relevé porte des données bancaires réelles, et ne se pose jamais dans le dépôt (D84). Il n’a pas été lu, et rien n’a été écrit ; posez-le hors du clone.`,
+  );
+  try {
+    return { chemin, octets: new Uint8Array(await readFile(chemin)) };
+  } catch (err) {
+    throw new Arret(2, `Lecture impossible du relevé ${brut} : ${err instanceof Error ? err.message : String(err)}. Rien n’a été écrit.`);
+  }
+}
+
+/** Les corrections du profil que donne `--profil`, comme l'écran les laisse faire ; une colonne absente de l'en-tête : code 2. */
+function profilCorrige(profile: ImportProfile, rows: string[][], lu: Lu): ImportProfile | undefined {
+  const c = objetJson(lu, '--profil', 'un objet JSON des champs du profil à corriger');
+  if (!c) return undefined;
+  const p: ImportProfile = { ...profile, columns: { ...profile.columns } };
+  for (const [k, v] of Object.entries(c)) {
+    if (k === 'name') {
+      if (typeof v !== 'string') throw new MalAppelee('--profil : « name » attend un texte.');
+      p.name = v;
+    } else if (k === 'source') {
+      if (!(IMPORT_SOURCES as readonly unknown[]).includes(v)) throw new MalAppelee(`--profil : « source » vaut ${IMPORT_SOURCES.join(', ')}.`);
+      p.source = v as ImportProfile['source'];
+    } else if (k === 'headerRow') {
+      if (!Number.isInteger(v) || (v as number) < 0) throw new MalAppelee('--profil : « headerRow » attend un entier, 0 pour la première ligne.');
+      p.headerRow = v as number;
+    } else if (k === 'dateFormat') {
+      if (!(IMPORT_DATE_FORMATS as readonly unknown[]).includes(v)) throw new MalAppelee(`--profil : « dateFormat » vaut ${IMPORT_DATE_FORMATS.join(', ')}.`);
+      p.dateFormat = v as ImportProfile['dateFormat'];
+    } else if (k === 'debitPositive') {
+      if (typeof v !== 'boolean') throw new MalAppelee('--profil : « debitPositive » attend true ou false.');
+      p.debitPositive = v;
+    } else if (k === 'columns') {
+      if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new MalAppelee('--profil : « columns » attend un objet, de chaque colonne à son en-tête.');
+      for (const [col, h] of Object.entries(v)) {
+        if (!(COLONNES as readonly string[]).includes(col)) throw new MalAppelee(`--profil : la colonne « ${col} » n’existe pas ; les colonnes : ${COLONNES.join(', ')}.`);
+        if (typeof h !== 'string') throw new MalAppelee(`--profil : la colonne « ${col} » attend un en-tête, ou "" pour aucune.`);
+        if (h) p.columns[col as keyof ImportColumns] = h;
+        else delete p.columns[col as keyof ImportColumns];
+      }
+    } else throw new MalAppelee(`--profil : le champ « ${k} » ne se corrige pas ; ceux qui se corrigent : name, source, headerRow, dateFormat, columns, debitPositive.`);
+  }
+  const entetes = enTetes(rows, p);
+  for (const col of COLONNES) {
+    const h = p.columns[col];
+    if (h && !entetes.includes(h)) throw new MalAppelee(`--profil : l’en-tête « ${h} » (colonne ${col}) n’est pas dans la ligne d’en-tête du relevé ; ses en-têtes : ${entetes.map((e) => `« ${e} »`).join(', ')}.`);
+  }
+  return p;
+}
+
+/** Un compte vivant de l'application, ou un refus qui le dit, code 1. */
+function compteVivant(ledger: Ledger, id: string, pour: string): Id {
+  if (!alive(ledger.accounts).some((a) => a.id === id)) throw new Arret(1, `Aucun compte vivant n’a l’identifiant ${id} (${pour}). Rien n’a été écrit.`);
+  return id;
+}
+
+/** Ce que la proposition d'un import rend de la lecture : les opérations lisibles, leur nombre, chaque ligne illisible. */
+function lectureRendue(releve: Releve, brut: string, parsed: ParseResult) {
+  return { releve: { file: brut, format: releve.format }, readable: parsed.rows.length, rows: parsed.rows, unreadable: parsed.errors };
+}
+
+/** Pour le test de la table (#526) : un relevé inventé (D84) dans le dossier, et le compte où l'importer. */
+async function releveEssai(dossier: string): Promise<string[]> {
+  const fichier = (await (await import('node:fs/promises')).readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  if (!fichier) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(join(dossier, fichier))) });
+  try {
+    const compte = alive(store.load().accounts).find((a) => !a.tracksSettlement);
+    if (!compte) throw new Error('Le fichier d’essai demande un compte.');
+    const releve = join(dossier, 'releve-essai.csv');
+    await writeFile(releve, 'Date;Libellé;Montant\n05/01/2026;CARTE ESSAI;-12,34\n06/01/2026;VIR ESSAI;100,00\n');
+    return ['--releve', releve, '--compte-cible', compte.id];
+  } finally {
+    store.close();
+  }
+}
+
+/** Pour le test de la table (#526) : un profil enregistré dans le fichier du dossier, dont rend l'identifiant. */
+async function profilEssai(dossier: string): Promise<string[]> {
+  const nom = (await (await import('node:fs/promises')).readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
+  const fichier = join(dossier, nom);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(fichier)) });
+  try {
+    const id = uuidv7();
+    store.upsert('importProfiles', { id, name: 'Profil d’essai', source: 'bank', encoding: 'auto', delimiter: 'auto', headerRow: 0, columns: { date: 'Date', label: 'Libellé', amount: 'Montant' }, dateFormat: 'DMY', accountMap: {} });
+    await writeFile(fichier, store.export());
+    return ['--profil', id];
   } finally {
     store.close();
   }
@@ -1583,6 +1729,201 @@ export const COMMANDES: readonly Commande[] = [
       ecrire(store, r.ecriture, 'La saisie ne change rien.');
       const propose = tirelireId ? undefined : categoryTirelire(ledger, categoryId);
       return { operation: r.operation, ...(propose ? { proposedTirelire: { categoryId, tirelireId: propose } } : {}) };
+    }),
+  },
+  {
+    nom: 'importer',
+    rend:
+      'le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, hors du clone du dépôt, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), l’import de chaque doublon probable (d’office sous 50 % de ressemblance). Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il s’importera (« import ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.',
+    arguments: [
+      FICHIER_ECRIT,
+      { forme: '--releve <chemin>', dit: 'le relevé à importer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--profil <json>', dit: 'pour un CSV ou un Excel, les champs du profil à corriger, en objet JSON : « name », « source » (bank, linxo, other), « headerRow » (0 = première ligne), « dateFormat » (DMY, MDY, YMD), « debitPositive » (true, false : « Le débit est écrit en positif ») et « columns », de chaque colonne (date, valueDate, label, fullLabel, amount, debit, credit, account, category, subCategory) à un en-tête de la ligne d’en-tête, ou "" pour aucune' },
+      { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, au compte de l’application où ranger ses opérations, ou "" pour l’ignorer' },
+      { forme: '--compte-cible <id>', dit: 'pour un relevé sans colonne compte : le compte cible' },
+      { forme: '--memoriser <json>', dit: 'en objet JSON, de chaque valeur ou numéro à true ou false : mémoriser ce numéro sur le compte choisi (D18) ; sans lui, comme l’écran le coche' },
+      { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : l’importer ou non ; sans lui, comme l’écran le coche' },
+      VALIDER,
+    ],
+    sorties: {
+      ...SORTIES_ECRITURE,
+      1: `${SORTIES_ECRITURE[1]} ; ou le relevé est vide ou illisible, ou un OFX sans relevé de compte lisible, ou il manque le compte cible, ou un compte est inconnu ou donné à un compte d’une autre devise, ou rien n’est à importer`,
+      2: `${SORTIES_ECRITURE[2]} ; ou le relevé est introuvable ou dans le clone du dépôt, et n’est pas lu ; ou une colonne du profil n’est pas dans l’en-tête du relevé`,
+    },
+    fait: [
+      verifierFichier,
+      LedgerStore,
+      lireReleve,
+      lireExcel,
+      profilDuReleve,
+      enTetes,
+      relireReleve,
+      valeursCompte,
+      comptesOfx,
+      numeroAMemoriser,
+      correspondanceRetenue,
+      preparerReleve,
+      aImporter,
+      apercuImport,
+      ecritureImport,
+      ecrireImport,
+    ],
+    ecrit: { essai: releveEssai },
+    lancer: ecriture(['--releve', '--profil', '--comptes', '--compte-cible', '--memoriser', '--doublons'], async ({ store, lu, io, nouvelId }) => {
+      const brut = requis(lu, '--releve', 'le relevé à importer');
+      const { chemin, octets } = await octetsDuReleve(brut, io);
+      let releve: Releve;
+      try {
+        releve = await lireReleve(octets, basename(chemin));
+      } catch (err) {
+        if (err instanceof ReleveRefuse) throw new Arret(1, `${err.message} Rien n’a été écrit.`);
+        throw new Arret(1, `${RELEVE_ILLISIBLE} (${err instanceof Error ? err.message : String(err)}) Rien n’a été écrit.`);
+      }
+      // Après la lecture, qui attend le disque, les identifiants neufs restent ceux de la proposition (#527).
+      return withIdSource(nouvelId, () => {
+      const ledger = store.load();
+      const demandeComptes = objetJson(lu, '--comptes', 'un objet JSON, de chaque valeur au compte, ou "" pour l’ignorer') ?? {};
+      const demandeMemoriser = objetJson(lu, '--memoriser', 'un objet JSON, de chaque valeur à true ou false') ?? {};
+      const demandeDoublons = objetJson(lu, '--doublons', 'un objet JSON, de chaque numéro de ligne à true ou false') ?? {};
+      for (const [k, v] of Object.entries(demandeComptes)) if (typeof v !== 'string') throw new MalAppelee(`--comptes : « ${k} » attend l’identifiant d’un compte, ou "" pour l’ignorer.`);
+      for (const [k, v] of Object.entries({ ...demandeMemoriser, ...demandeDoublons })) if (typeof v !== 'boolean') throw new MalAppelee(`« ${k} » attend true ou false.`);
+
+      let parsed: ParseResult;
+      let profile: ImportProfile | undefined;
+      let isNew = false;
+      let comptes: Record<string, string>;
+      let remember: Record<string, boolean>;
+      /** Les valeurs du relevé qui se rattachent à un compte ; les autres devises, à part. */
+      let valeurs: string[];
+      const autresDevises = new Map<string, string>();
+      if (releve.format === 'ofx') {
+        if (lu.options.has('--profil') || lu.options.has('--compte-cible')) throw new MalAppelee('Un OFX se lit tel quel, sans profil ni compte cible : ses comptes se rattachent par --comptes.');
+        parsed = releve.parsed;
+        ({ comptes, remember } = comptesOfx(ledger, releve.lecture));
+        valeurs = releve.lecture.comptes.filter((c) => c.euro).map((c) => c.numero);
+        for (const c of releve.lecture.comptes) if (!c.euro) autresDevises.set(c.numero, c.devise);
+      } else {
+        const pris = profilDuReleve(ledger, releve.rows, basename(chemin), nouvelId());
+        isNew = pris.isNew;
+        let r = relireReleve(ledger, releve.rows, pris.profile);
+        const corrige = profilCorrige(r.profile, releve.rows, lu);
+        if (corrige) r = relireReleve(ledger, releve.rows, corrige, r.remember);
+        parsed = r.parsed;
+        profile = r.profile;
+        remember = r.remember;
+        const cible = lu.options.get('--compte-cible');
+        if (cible !== undefined) profile = { ...profile, accountId: compteVivant(ledger, cible, 'le compte cible') };
+        comptes = profile.accountMap;
+        valeurs = profile.columns.account ? valeursCompte(parsed) : [];
+      }
+      comptes = { ...comptes };
+      for (const [k, v] of Object.entries(demandeComptes)) {
+        if (autresDevises.has(k)) {
+          if (v) throw new Arret(1, `Le compte ${k} du relevé est en ${autresDevises.get(k)} : il ne s’importe pas, seuls les relevés en euros le sont, et ne se rattache à aucun compte. Rien n’a été écrit.`);
+          continue;
+        }
+        if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est ${releve.format === 'ofx' ? 'pas un compte du relevé' : 'pas une valeur de la colonne compte du relevé'}${valeurs.length ? ` ; ${releve.format === 'ofx' ? 'ses comptes' : 'ses valeurs'} : ${valeurs.map((x) => `« ${x} »`).join(', ')}` : ''}. Rien n’a été écrit.`);
+        comptes[k] = v ? compteVivant(ledger, v as string, `pour « ${k} »`) : '';
+      }
+      remember = { ...remember };
+      for (const [k, v] of Object.entries(demandeMemoriser)) {
+        if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est pas un numéro du relevé : il ne se mémorise pas. Rien n’a été écrit.`);
+        remember[k] = v as boolean;
+      }
+      if (profile) profile = { ...profile, accountMap: comptes };
+
+      const prepare = preparerReleve(ledger, profile ? { parsed, profile } : { ofx: (releve as Extract<Releve, { format: 'ofx' }>).lecture, comptes });
+      if (!prepare.ok) throw new Arret(1, `${prepare.message} Rien n’a été écrit.`);
+      const { prep } = prepare;
+      const decisions = { ...prepare.decisions };
+      for (const [k, v] of Object.entries(demandeDoublons)) {
+        if (!(Number(k) in decisions)) throw new Arret(1, `La ligne ${k} n’est pas un doublon probable du relevé. Rien n’a été écrit.`);
+        decisions[Number(k)] = v as boolean;
+      }
+      const apercu = apercuImport(prep, decisions);
+      const lecture = lectureRendue(releve, brut, parsed);
+      const preview = {
+        new: prep.counts.new,
+        exact: prep.counts.exact,
+        probable: prep.counts.probable,
+        unmapped: prep.counts.unmapped,
+        unmappedAccounts: prep.unmappedAccounts,
+        probables: apercu.probables.map((d) => ({
+          line: d.candidate.row.line,
+          date: d.candidate.row.date,
+          label: d.candidate.row.label,
+          amount: d.candidate.row.amount,
+          accountId: d.candidate.operation.accountId,
+          resembles: { operationId: d.resembles.id, date: d.resembles.date, label: d.resembles.label },
+          similarityPct: d.similarityPct,
+          import: d.import,
+        })),
+      };
+      if (!apercu.operations.length)
+        throw new Arret(1, `Rien n’est à importer : ${preview.new} nouvelle(s), ${preview.exact} déjà connue(s), ${preview.probable} doublon(s) probable(s) non retenu(s), ${preview.unmapped} dans des comptes ignorés. Rien n’a été écrit.`);
+      const accounts = [
+        ...valeurs.map((value) => {
+          const accountId = comptes[value] ?? '';
+          return {
+            value,
+            ...(accountId ? { accountId } : { ignored: true }),
+            ...(accountId && numeroAMemoriser(ledger, accountId, value) ? { remember: remember[value] === true } : {}),
+          };
+        }),
+        ...[...autresDevises].map(([value, currency]) => ({ value, currency, ignored: true })),
+      ];
+      const e = ecritureImport(ledger, { prep, decisions, ...(profile ? { profile } : {}), comptes, remember });
+      const report = ecrireImport(store, e);
+      const rendu = {
+        ...lecture,
+        ...(profile
+          ? {
+              profile: {
+                profileId: profile.id,
+                name: profile.name,
+                source: profile.source,
+                headerRow: profile.headerRow,
+                dateFormat: profile.dateFormat,
+                columns: profile.columns,
+                debitPositive: profile.debitPositive ?? false,
+                ...(profile.accountId ? { accountId: profile.accountId } : {}),
+                isNew,
+                headers: enTetes((releve as Extract<Releve, { rows: string[][] }>).rows, profile),
+              },
+            }
+          : {}),
+        accounts,
+        preview,
+        toImport: apercu.operations.length,
+        report,
+      };
+      return nommer(rendu, store.load()) as Record<string, unknown>;
+      });
+    }),
+  },
+  {
+    nom: 'profils-import',
+    rend: 'les profils d’import enregistrés, comme l’écran Import les liste : « profiles », chacun avec son identifiant (« profileId »), son nom, sa source (bank, linxo, other) et le nombre de comptes mis en correspondance (« mappedAccounts »).',
+    arguments: [...SOURCE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, profilsEnregistres],
+    lancer: lecture([], ({ ledger }) => ({
+      profiles: profilsEnregistres(ledger).map(({ profile: p, mappedAccounts }) => ({ profileId: p.id, name: p.name, source: p.source, mappedAccounts })),
+    })),
+  },
+  {
+    nom: 'supprimer-profil',
+    rend: 'le geste « × » sur un profil d’import enregistré de l’écran Import : le profil est supprimé. Un profil inconnu est refusé en le disant. « profileId », « name » : le profil supprimé.',
+    arguments: [FICHIER_ECRIT, { forme: '--profil <id>', dit: 'le profil, par son identifiant, comme la commande profils-import le rend' }, VALIDER],
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou aucun profil enregistré n’a cet identifiant` },
+    fait: [verifierFichier, LedgerStore, profilsEnregistres],
+    ecrit: { essai: profilEssai },
+    lancer: ecriture(['--profil'], ({ store, lu }) => {
+      const id = requis(lu, '--profil', 'le profil à supprimer');
+      const p = profilsEnregistres(store.load()).find((x) => x.profile.id === id);
+      if (!p) throw new Arret(1, `Aucun profil d’import enregistré n’a l’identifiant ${id}. Rien n’a été écrit.`);
+      store.remove('importProfiles', id);
+      return { profileId: id, name: p.profile.name };
     }),
   },
   {
