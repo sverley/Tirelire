@@ -172,7 +172,7 @@ describe('[niveau 2] #585 · 9 et 10, ajouté par l’auditeur', () => {
   });
   it('un flux dont le compte est retiré n’a pas d’opération prévue : il est entièrement direct', () => {
     const l = projet([SALAIRE, prime({ accountId: 'ancien' })], [tirelire('prime', 'Prime')]);
-    l.accounts.push({ id: 'ancien', name: 'Ancien compte', kind: 'savings', openingBalance: 0, openingDate: '2026-01-01', deletedAt: '2026-01-01T00:00:00.000Z' });
+    l.accounts.push({ id: 'ancien', name: 'Ancien compte', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01', deletedAt: '2026-01-01T00:00:00.000Z' });
     const ligne = computePlan(l, '2026-06-01', '2026-01-01').incomes.find((f) => f.flowId === 'prime')!;
     expect(ligne.amount).toBe(euros(2400));
     expect(ligne).not.toHaveProperty('reserve');
