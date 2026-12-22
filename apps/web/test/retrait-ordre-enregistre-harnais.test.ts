@@ -161,7 +161,7 @@ describe('[niveau 2] #407 · 7 — le résumé le dit avant la validation', () =
     retirer(b, projet, 'plannedFlows', ORDRE);
     expect(lignesDuResume(projet, b).lignes).toEqual([]);
     const c = nouveauBrouillon(projet);
-    ecrire(c, 'tirelires', { id: 'env-seule', name: 'Seule', placement: [], openingBalance: 0, openingDate: '2026-08-28' });
+    ecrire(c, 'tirelires', { id: 'env-seule', name: 'Seule', placement: [], openingBalances: [], openingDate: '2026-08-28' });
     expect(lignesDuResume(projet, c).lignes).toEqual([]);
   });
 });

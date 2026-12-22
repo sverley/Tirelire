@@ -20,7 +20,7 @@ Un objet JSON, encodé en UTF-8 :
 | Clé | Obligatoire | Forme |
 | --- | --- | --- |
 | `format` | oui | `"tirelire-budget"` |
-| `version` | oui | `5`, la seule version lue aujourd'hui ; les versions 1 à 4 sont refusées |
+| `version` | oui | `6`, la seule version lue aujourd'hui ; les versions 1 à 5 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483) |
 | `accounts`, `tirelires`, `needs`, `categories`, `planned_flows` | non | une liste de lignes : présente, la table entière ; absente, la table n'est pas définie |
 | `settings` | non | un objet, une clé par réglage : présente, le réglage est défini ; absente, il ne l'est pas |
 
@@ -32,7 +32,7 @@ Aucune autre clé n'est acceptée. Les noms de tables et de colonnes sont ceux d
 - **booléen** : `true` ou `false` ;
 - **horodatage** : un texte `AAAA-MM-JJTHH:MM:SS.mmmZ`, en UTC, la forme du fichier SQLite
   (`docs/format-depot-sqlite.md`, « Horodatages ») ;
-- **objet JSON** (placement, report, rythme, tolérance, action) : un objet ou une liste, pas un texte ;
+- **objet JSON** (placement, solde initial d'une tirelire, report, rythme, tolérance, action) : un objet ou une liste, pas un texte ;
 - une colonne facultative absente ou `null` prend sa valeur par défaut : vide, sauf ce que dit sa
   ligne dans les tables ci-dessous (un report absent vaut illimité).
 
@@ -60,7 +60,7 @@ refusées. Une ligne sans identifiant ni nom est refusée.
 
 Les lignes se désignent par ces identifiants : le besoin sa tirelire (`tirelire_id`), le flux son
 compte (`account_id`), son compte de contrepartie, et, dans son action, ses catégories
-(`categoryId`) et ses tirelires (`tirelireId`), le placement ses comptes (`accountId`), la catégorie
+(`categoryId`) et ses tirelires (`tirelireId`), le placement et le solde initial d'une tirelire leurs comptes (`accountId`), la catégorie
 sa parente et sa tirelire par défaut. Une référence vers une
 table que le fichier définit désigne une de ses lignes ; vers une table qu'il ne définit pas, une
 ligne du projet.
@@ -128,7 +128,7 @@ principal. Une seule faute refuse le tout ; le refus nomme le premier problème 
 ligne, la colonne — et dit combien d'autres il y a. Rien n'est écrit. Une ligne qui entre retirée est
 présente dans le projet qui en résulte : une ligne qui la désigne n'y fait pas faute.
 
-**Écrire un état.** Le cœur écrit en version 5 les parties choisies d'un projet, toutes par défaut :
+**Écrire un état.** Le cœur écrit en version 6 les parties choisies d'un projet, toutes par défaut :
 ses lignes vivantes et les lignes retirées qu'elles désignent (« Les lignes retirées »), sans les
 colonnes vides, et ses réglages. Relire ce qu'il a écrit redonne les mêmes lignes, colonne pour
 colonne, retirées comprises.
@@ -162,7 +162,7 @@ Les comptes bancaires du foyer.
 | `id` | non | identifiant de la ligne ; absent, déduit du nom |
 | `name` | oui | texte : le nom de la tirelire |
 | `placement` | oui | liste de `{ "accountId": <compte>, "share": <part> }` : où l'argent est placé (D38) ; une part est `{ "kind": "fixed", "amount": <montant> }`, `{ "kind": "percent", "pct": <nombre> }` ou `{ "kind": "variable" }`, une seule variable |
-| `opening_balance` | oui | montant : le solde initial de la tirelire, au début de son jour d'ouverture (glossaire, « Solde initial ») |
+| `opening_balances` | oui | liste de `{ "accountId": <compte>, "amount": <montant> }`, comme le placement : le solde initial de la tirelire, au début de son jour d'ouverture (glossaire, « Solde initial »), par compte (D19) ; chaque montant, non nul, est une composante sur son compte, au plus un par compte ; la liste vide est un solde initial nul. Un compte inconnu, ou nommé deux fois, refuse la ligne, comme un placement mal formé |
 | `opening_date` | oui | date : le jour d'ouverture, celui de ce solde ; une écriture de ce jour-là compte dans le solde |
 | `rollover` | non | objet : le report d'une période à l'autre, `{ "mode": "none" }`, `{ "mode": "unlimited" }` ou `{ "mode": "capped", "months": <entier> }` ; absent, illimité |
 | `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
@@ -239,7 +239,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
 ```json
 {
   "format": "tirelire-budget",
-  "version": 5,
+  "version": 6,
   "accounts": [
     {
       "id": "acc-principal",
@@ -296,7 +296,12 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 90000,
+      "opening_balances": [
+        {
+          "accountId": "acc-livret",
+          "amount": 90000
+        }
+      ],
       "opening_date": "2026-08-27"
     },
     {
@@ -310,7 +315,12 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 30000,
+      "opening_balances": [
+        {
+          "accountId": "acc-livret",
+          "amount": 30000
+        }
+      ],
       "opening_date": "2026-08-27"
     },
     {
@@ -324,7 +334,12 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 40000,
+      "opening_balances": [
+        {
+          "accountId": "acc-livret",
+          "amount": 40000
+        }
+      ],
       "opening_date": "2026-08-27"
     },
     {
@@ -338,7 +353,12 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 320000,
+      "opening_balances": [
+        {
+          "accountId": "acc-livret",
+          "amount": 320000
+        }
+      ],
       "opening_date": "2026-08-27"
     },
     {
@@ -352,7 +372,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 0,
+      "opening_balances": [],
       "opening_date": "2026-08-28",
       "rollover": {
         "mode": "none"
@@ -369,7 +389,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 0,
+      "opening_balances": [],
       "opening_date": "2026-08-28",
       "rollover": {
         "mode": "none"
@@ -386,7 +406,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 0,
+      "opening_balances": [],
       "opening_date": "2026-08-28",
       "rollover": {
         "mode": "none"
@@ -403,7 +423,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 0,
+      "opening_balances": [],
       "opening_date": "2026-08-28",
       "rollover": {
         "mode": "unlimited"
@@ -420,7 +440,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
           }
         }
       ],
-      "opening_balance": 0,
+      "opening_balances": [],
       "opening_date": "2026-08-28",
       "rollover": {
         "mode": "none"

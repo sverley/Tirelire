@@ -29,14 +29,14 @@ function line(plan: Plan, needId: string) {
 /** L'exemple, les soldes d'ouverture de ses tirelires remplacés par `soldes`. */
 function avecSoldes(soldes: Record<string, number>): Ledger {
   const l = exampleLedger();
-  for (const t of l.tirelires) if (t.id in soldes) t.openingBalance = soldes[t.id]!;
+  for (const t of l.tirelires) if (t.id in soldes) t.openingBalances = [{ accountId: t.placement[0]?.accountId ?? 'acc-principal', amount: soldes[t.id]! }];
   return l;
 }
 
 /** L'exemple, plus une tirelire de saison qui verse 1 200 € par an (100 € par période), ouverte avec `solde`. */
 function avecSaison(solde: number): Ledger {
   const l = exampleLedger();
-  l.tirelires.push({ id: 'env-saison', name: 'Saison', placement: [], openingBalance: solde, openingDate: '2026-08-28' });
+  l.tirelires.push({ id: 'env-saison', name: 'Saison', placement: [], openingBalances: [{ accountId: 'acc-principal', amount: solde }], openingDate: '2026-08-28' });
   l.needs.push({ id: 'need-saison', tirelireId: 'env-saison', kind: 'payout', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 5 });
   return l;
 }
@@ -57,7 +57,7 @@ describe('[niveau 1] #477 · 1. la dotation est ce qui est déclaré, quel que s
     it(`le ${date} : ligne par ligne, la même dotation, et le même total demandé`, () => {
       const plans = variantes.map(([nom, soldes, saison]) => {
         const l = avecSaison(saison);
-        for (const t of l.tirelires) if (t.id in soldes) t.openingBalance = soldes[t.id]!;
+        for (const t of l.tirelires) if (t.id in soldes) t.openingBalances = [{ accountId: t.placement[0]?.accountId ?? 'acc-principal', amount: soldes[t.id]! }];
         return { nom, p: computePlan(l, date) };
       });
       const [ref, ...autres] = plans;
@@ -75,8 +75,8 @@ describe('[niveau 1] #477 · 1. la dotation est ce qui est déclaré, quel que s
     const plein = computePlan(
       (() => {
         const l = avecSaison(0);
-        for (const t of l.tirelires) if (t.id === 'env-auto') t.openingBalance = euros(600);
-        for (const t of l.tirelires) if (t.id === 'env-precaution') t.openingBalance = euros(6000);
+        for (const t of l.tirelires) if (t.id === 'env-auto') t.openingBalances = [{ accountId: 'acc-livret', amount: euros(600) }];
+        for (const t of l.tirelires) if (t.id === 'env-precaution') t.openingBalances = [{ accountId: 'acc-livret', amount: euros(6000) }];
         return l;
       })(),
       SEPTEMBRE,

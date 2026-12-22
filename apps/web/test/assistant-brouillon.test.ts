@@ -22,7 +22,7 @@ type Ligne = Record<string, unknown> & { id: string; deletedAt?: string };
 const ECHEANCE = { interval: 1, unit: 'month', anchorDate: '2026-09-05' } as const;
 
 const epargne = (id: string, name: string): Account => ({ id, name, kind: 'epargne', openingBalance: 0, openingDate: '2026-09-01' });
-const tirelire = (id: string, name: string): Tirelire => ({ id, name, placement: [], openingBalance: 0, openingDate: '2026-09-01' });
+const tirelire = (id: string, name: string): Tirelire => ({ id, name, placement: [], openingBalances: [], openingDate: '2026-09-01' });
 const besoin = (id: string, tirelireId: string): Need => ({ id, tirelireId, kind: 'recurring', amount: 5000, periodicity: ECHEANCE, priority: 1 });
 const flux = (id: string, name: string): PlannedFlow => ({
   id,

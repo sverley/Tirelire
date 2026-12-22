@@ -31,7 +31,7 @@ const mensuel = (anchorDate: string) => ({ interval: 1, unit: 'month' as const, 
 function budget({ tirelireOuverte = '2025-12-31', compteOuvert = '2025-12-31' } = {}): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: CC, name: 'Compte courant', kind: 'principal', openingBalance: euros(10000), openingDate: compteOuvert });
-  l.tirelires.push({ id: TIR, name: 'Courses', placement: [{ accountId: CC, share: { kind: 'variable' } }], openingBalance: euros(100), openingDate: tirelireOuverte });
+  l.tirelires.push({ id: TIR, name: 'Courses', placement: [{ accountId: CC, share: { kind: 'variable' } }], openingBalances: [{ accountId: CC, amount: euros(100) }], openingDate: tirelireOuverte });
   l.needs.push({ id: 'n', tirelireId: TIR, kind: 'recurring', amount: euros(200), periodicity: mensuel('2026-01-01'), priority: 10 });
   return l;
 }

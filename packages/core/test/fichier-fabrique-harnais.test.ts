@@ -159,6 +159,8 @@ function exempleCompletDeToutesLesTables(): Ledger {
     accountMap: { 'FR76 0001': MAIN_ACCOUNT_ID },
     accountId: MAIN_ACCOUNT_ID,
   });
+  // #547 : la table des réponses aux propositions d'ajustement, pour que ses références se vérifient aussi.
+  l.adjustmentAnswers.push({ id: 'ajustement:deficitCatchUp:env-tf', kind: 'deficitCatchUp', tirelireId: 'env-tf', response: 'refused', magnitude: 1000, date: '2026-10-20' });
   return l;
 }
 
@@ -242,7 +244,7 @@ const VIOLATIONS: Violation[] = [
   { cas: 'deux parts variables dans une ventilation (D27)', tables: { operations: [OP], sub_operations: [part('s-1', VARIABLE), part('s-2', VARIABLE)] }, table: 'sub_operations', id: 's-2', colonne: 'share', lie: true },
   {
     cas: 'deux parts variables dans un placement (D38)',
-    tables: { tirelires: [{ id: 't-1', name: 'Vacances', placement: PLACEMENT_2_VARIABLES, opening_balance: 0, opening_date: '2026-09-01' }] },
+    tables: { tirelires: [{ id: 't-1', name: 'Vacances', placement: PLACEMENT_2_VARIABLES, opening_balances: '[]', opening_date: '2026-09-01' }] },
     table: 'tirelires',
     id: 't-1',
     colonne: 'placement',
@@ -256,7 +258,8 @@ const VIOLATIONS: Violation[] = [
   // Un identifiant dans une colonne JSON désigne une ligne absente (points 2 et 10, porteur 02/10) : chacun refuse, comme une colonne.
   ...(
     [
-      ['tirelires.placement[].accountId', 'tirelires', 't-1', 'placement', { id: 't-1', name: 'Vacances', placement: '[{"accountId":"acc-absent","share":{"kind":"variable"}}]', opening_balance: 0, opening_date: '2026-09-01' }],
+      ['tirelires.placement[].accountId', 'tirelires', 't-1', 'placement', { id: 't-1', name: 'Vacances', placement: '[{"accountId":"acc-absent","share":{"kind":"variable"}}]', opening_balances: '[]', opening_date: '2026-09-01' }],
+      ['tirelires.opening_balances[].accountId', 'tirelires', 't-1', 'opening_balances', { id: 't-1', name: 'Vacances', placement: '[]', opening_balances: '[{"accountId":"acc-absent","amount":100}]', opening_date: '2026-09-01' }],
       ['automations.selection.accountId', 'automations', 'a-1', 'selection', AUTO('{"accountId":"acc-absent"}', '{}')],
       ['automations.action.categoryId', 'automations', 'a-1', 'action', AUTO('{}', '{"categoryId":"cat-absente"}')],
       ['automations.action.tirelireId', 'automations', 'a-1', 'action', AUTO('{}', '{"tirelireId":"env-absente"}')],
