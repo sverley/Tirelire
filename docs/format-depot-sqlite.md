@@ -236,7 +236,7 @@ variable sans classement.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `id` | TEXT | oui | non | établie | texte | — | Identifiant de la sous-opération. |
+| `id` | TEXT | oui | non | établie | texte | — | Identifiant de la sous-opération : la clé `part_…` d'une part que l'application établit (section « L'identité d'une part établie »), un UUID v7 d'une part que l'utilisateur saisit ou décide. |
 | `operation_id` | TEXT | oui | non | saisie ou établie | texte | `operations` | L'opération dont elle fait partie, à tout niveau. |
 | `parent_id` | TEXT | non | oui | saisie ou établie | texte | `sub_operations` | La sous-opération qui la contient, de la même opération ; vide, c'est l'opération elle-même. |
 | `category_id` | TEXT | non | oui | saisie ou établie | texte | `categories` | La catégorie de la part. |
@@ -655,6 +655,37 @@ la reconnaît pas comme déjà présente quand elle importe le même relevé : e
 nouvelle, ou la propose comme doublon probable (même compte, même montant, à trois jours près,
 libellé proche, D09) pour que l'utilisateur tranche. Deux instances qui importent ce relevé n'écrivent
 pas la même ligne que celle du fichier.
+
+## L'identité d'une part établie
+
+Une part que l'application établit à la place de l'utilisateur (D09, amendé par #557) — la
+ventilation d'un flux que reprend une opération, celle d'une saisie qu'elle reprend, recopiée à tous
+ses niveaux, celle d'un automatisme — a pour identifiant une clé calculée, la même sur toute instance
+qui établit la même ventilation de la même opération. Une part que l'utilisateur saisit ou décide —
+à l'éditeur de ventilation, par une action groupée, par un lissage accepté — a un UUID v7.
+
+1. **Les entrées**, dans cet ordre : l'identifiant de l'opération que la part ventile (`operation_id`) ;
+   la place de la part.
+2. **La place** : pour la ventilation d'un flux ou d'un automatisme, le rang de la part dans
+   l'ordre des lignes de l'action (forme « action », `allocation`, ou sa ligne unique), compté depuis
+   0 et écrit en décimal (`0`, `1`, `2`…) ; pour la ventilation recopiée d'une saisie, l'identifiant de
+   la part de la saisie que la part recopie.
+3. **L'encodage** : les deux entrées se concatènent dans l'ordre, séparées par le caractère U+001F
+   (séparateur d'unité), et le texte se code en UTF-8.
+4. **Le hachage** : SHA-256 de ces octets.
+5. **La troncature** : les 16 premiers hexadécimaux du condensé, en minuscules, préfixés de `part_`.
+
+Un automatisme qui réécrit une ventilation garde, dans l'ordre, les identifiants des parts qu'il
+réécrit (D23) ; seules ses parts nouvelles prennent la clé de leur rang, ou, si une part gardée porte
+déjà cette clé, celle du premier rang suivant qu'aucune part gardée ni nouvelle ne porte : deux parts
+de la même opération n'ont jamais le même identifiant, et la règle, qui ne lit que les lignes
+partagées, reste la même sur toute instance (#557, point 9).
+
+**Ce que la clé garantit** : un fichier fabriqué qui ventile ainsi une opération importée écrit les
+mêmes lignes que l'application qui établirait la même ventilation ; la synchronisation les reconnaît
+sans conflit (D58). Une part établie dont l'identifiant n'a pas été calculé ainsi s'ouvre sans refus,
+mais une instance qui établit la même ventilation en écrit une seconde, et l'opération porte alors
+deux parts variables, que la vérification refuse (D27).
 
 ## Un exemple minimal
 
