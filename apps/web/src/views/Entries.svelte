@@ -4,7 +4,7 @@
   import { supprimerOperations } from '../lib/suppression';
   import { money, shortDate, centsToInput, inputToCents, openAccounts } from '../lib/format';
   import { aidesDeSaisie } from '../lib/aides';
-  import { alive, liveSubOperations, normalizeLabel, findCategoryByName, type SubOperation, type Category, type Operation } from '@tirelire/core';
+  import { alive, liveSubOperations, categoryTirelire, entryPart, manualEntries, saveEntry, type SubOperation, type Operation } from '@tirelire/core';
 
   type Nature = 'expense' | 'income' | 'transfer';
 
@@ -30,11 +30,8 @@
   const accounts = $derived(alive(app.ledger.accounts));
   const tirelires = $derived(alive(app.ledger.tirelires));
   const categories = $derived(alive(app.ledger.categories).sort((a, b) => a.name.localeCompare(b.name, 'fr')));
-  const operations = $derived(
-    alive(app.ledger.operations)
-      .filter((o) => o.origin === 'manual')
-      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
-  );
+  /** La liste de la Saisie, la plus récente d'abord (au cœur, #527). */
+  const operations = $derived(manualEntries(app.ledger));
   /** Sous-opérations vivantes par opération, à tous les niveaux (D88). */
   const subsByOp = $derived.by(() => {
     const m = new Map<string, SubOperation[]>();
@@ -52,7 +49,7 @@
    * opération divisée en plusieurs parts se ventile dans l'écran Opérations, et la saisie garde
    * ses parts telles quelles (#297).
    */
-  const lineOf = (id: string | undefined) => (topOf(id).length === 1 ? topOf(id)[0] : undefined);
+  const lineOf = (id: string | undefined) => entryPart(app.ledger, id);
   const divided = $derived(topOf(editingId).length > 1);
   const accountName = (id: string | undefined) => accounts.find((a) => a.id === id)?.name ?? '?';
   /** Une saisie neuve ne vise pas un compte clos (D56) ; celui déjà choisi reste offert. */
@@ -91,59 +88,30 @@
 
   function onCategoryPick() {
     // Quand on choisit une catégorie liée à un budget, proposer la tirelire correspondante.
-    const c = categories.find((x) => x.id === form.categoryId);
-    if (c?.tirelireId && !form.tirelireId) form.tirelireId = c.tirelireId;
+    const t = categoryTirelire(app.ledger, form.categoryId);
+    if (t && !form.tirelireId) form.tirelireId = t;
   }
 
+  /** « Enregistrer » : le cœur compose et vérifie l'opération saisie et sa part (#527, D22, #297) ; l'écran n'en lit que le montant saisi en texte. */
   function save(e: Event) {
     e.preventDefault();
-    const abs = inputToCents(form.amount);
-    if (!form.accountId) return void (error = 'Choisissez le compte.');
-    if (!form.label.trim()) return void (error = 'Le libellé est obligatoire.');
-    if (abs === undefined || abs <= 0) return void (error = 'Montant invalide (en positif).');
-    if (form.nature === 'transfer' && !form.transferAccountId) return void (error = 'Choisissez le compte de contrepartie.');
-
-    let categoryId = form.categoryId;
-    if (form.newCategory.trim()) {
-      const nature = form.nature === 'income' ? 'income' : 'expense';
-      const existing = findCategoryByName(categories, form.newCategory, nature);
-      if (existing) {
-        categoryId = existing.id;
-      } else {
-        const c: Category = { id: app.newId(), name: form.newCategory.trim(), nature };
-        app.upsert('categories', c);
-        categoryId = c.id;
-      }
-    }
-    const id = editingId ?? app.newId();
-    const amount = form.nature === 'income' ? abs : -abs;
-    const op: Operation = {
-      id,
-      accountId: form.accountId,
-      origin: 'manual',
-      date: form.date,
-      label: form.label.trim(),
-      normalizedLabel: normalizeLabel(form.label),
-      amount,
-      // Une saisie manuelle est de la vérité : elle naît verrouillée (D22).
-      state: 'locked',
-      ...(form.nature === 'transfer' ? { transferAccountId: form.transferAccountId } : {}),
-    };
-    app.upsert('operations', op);
-    if (topOf(id).length <= 1) {
-      // La seule part garde son identifiant, donc ce qu'elle contient, et redevient « le reste » :
-      // une part unique variable prend l'intégralité du montant saisi (D27, #297 point 11).
-      const existing = lineOf(id);
-      const al: SubOperation = {
-        id: existing?.id ?? app.newId(),
-        operationId: id,
-        share: { kind: 'variable' },
-        ...(categoryId ? { categoryId } : {}),
-        ...(form.tirelireId ? { tirelireId: form.tirelireId } : {}),
-        ...(existing?.replenishment ? { replenishment: existing.replenishment } : {}),
-      };
-      app.upsert('subOperations', al);
-    }
+    const r = saveEntry(
+      app.ledger,
+      {
+        accountId: form.accountId,
+        date: form.date,
+        label: form.label,
+        nature: form.nature,
+        ...(inputToCents(form.amount) !== undefined ? { amount: inputToCents(form.amount)! } : {}),
+        categoryId: form.categoryId,
+        newCategory: form.newCategory,
+        tirelireId: form.tirelireId,
+        transferAccountId: form.transferAccountId,
+      },
+      editingId,
+    );
+    if (!r.ok) return void (error = r.message);
+    app.applyEcriture(r.ecriture);
     showForm = false;
     editingId = undefined;
   }

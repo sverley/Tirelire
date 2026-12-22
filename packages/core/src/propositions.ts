@@ -14,7 +14,8 @@
  * proposerait d'arrêter une provision déjà dépensée.
  *
  * Rien ne s'écrit (I10) : le grand livre reçu n'est pas modifié, et ce qui est rendu se recalcule à
- * chaque lecture. Accepter ou refuser une proposition est #473.
+ * chaque lecture. L'accepter ou la refuser, et la réponse qui s'enregistre, sont dans `ajustements.ts`
+ * (#547).
  */
 import type { Cents, Id, ISODate, Ledger, Need, Tirelire } from './model.js';
 import { alive, monthsOf, needName } from './model.js';
@@ -168,7 +169,8 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
         out.provisionAtTarget.push({ ...quoi(n), cruise: s.cruise, held: s.held, target, dueDate, excess, periods, from: suivante.start, resumesOn: reprise.start });
       } else if (n.kind === 'goal') {
         // Point 4 : un objectif à cible atteint deux périodes de suite ; sans cible, il n'est jamais atteint.
-        if (s.target === undefined || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
+        // Une croisière nulle — sa dotation arrêtée — ne fait rien naître (#547, point 3).
+        if (s.cruise <= 0 || s.target === undefined || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
         out.goalReached.push({ ...quoi(n), cruise: s.cruise, held: s.held, target: s.target, from: suivante.start });
       } else if (n.kind === 'payout') {
         const p = payoutProposal(ledger, e, n, s.cruise, today, suivante, startDay);
@@ -277,6 +279,8 @@ function payoutProposal(
   }
   const shortfallRemains = part < 0;
   const proposedPart = Math.max(part, 0);
+  // Une part proposée égale à la part déclarée ne propose rien à changer (#547, point 4).
+  if (proposedPart === declaredPart) return undefined;
   return {
     declaredPart,
     proposedPart,

@@ -93,10 +93,13 @@ async function manquesEcriture(c: Commande, commandes: readonly Commande[]): Pro
 describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé', () => {
   it('la table dit qui écrit, et l’aide le dit de chaque commande', () => {
     const texte = aide();
-    expect(COMMANDES.filter((c) => c.ecrit).map((c) => c.nom)).toEqual(['appareil', 'recevoir-paquet']);
+    // Les gestes d'Opérations et de la Saisie écrivent aussi (#527).
+    const ecrivent = COMMANDES.filter((c) => c.ecrit).map((c) => c.nom);
+    expect(ecrivent).toEqual(expect.arrayContaining(['appareil', 'recevoir-paquet', 'ventiler', 'saisir']));
+    for (const n of ['soldes', 'plan', 'alertes', 'operations', 'operation', 'propositions-groupe', 'saisies', 'faire-paquet']) expect(ecrivent).not.toContain(n);
     for (const c of COMMANDES) expect(texte).toContain(`${c.nom} `);
-    expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(2);
-    expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - 2);
+    expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length);
+    expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length);
     expect(texte).toContain('--valider <proposition>');
   });
 
@@ -377,7 +380,22 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     const pq = lancer(['faire-paquet', 'budget.sqlite']);
     expect(pq.status, pq.stderr).toBe(0);
     expect(readdirSync(dossier).sort()).toEqual(['app.json', 'budget.sqlite', 'budget.sqlite.instance.json', JSON.parse(pq.stdout).bundle.split('/').at(-1)].sort());
-  }, 60_000);
+    // Chaque autre commande de la table qui écrit, sur un export à elle, avec son essai (#527).
+    for (const c of COMMANDES.filter((c) => c.ecrit && c.nom !== 'appareil' && c.nom !== 'recevoir-paquet')) {
+      const autre = await dossierAvecExport();
+      const args = [c.nom, 'budget.sqlite', ...(await c.ecrit!.essai(autre.dossier))];
+      const enDossier = (a: string[]) =>
+        spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...a], {
+          cwd: resolve(import.meta.dirname, '..'),
+          env: { ...process.env, INIT_CWD: autre.dossier },
+          encoding: 'utf8',
+        });
+      const p = enDossier(args);
+      expect(p.status, `${c.nom} : ${p.stderr}`).toBe(0);
+      const e = enDossier([...args, '--valider', (JSON.parse(p.stdout) as { proposal: string }).proposal]);
+      expect(e.status, `${c.nom} --valider : ${e.stderr}`).toBe(0);
+    }
+  }, 240_000);
 });
 
 describe('[niveau 2] #526 · 14. Un seul calcul', () => {

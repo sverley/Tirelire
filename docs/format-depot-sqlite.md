@@ -19,8 +19,8 @@ Le fichier est une base SQLite, un **état** (D58) : des tables, une ligne par f
 garde ce qu'une ligne a remplacé. Il porte :
 
 - les tables du format, décrites ci-dessous : `accounts`, `tirelires`, `needs`, `categories`,
-  `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `automations`, `devices`,
-  `import_profiles` ;
+  `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `adjustment_answers`,
+  `automations`, `devices`, `import_profiles` ;
 - `settings`, les réglages du foyer ;
 - `meta`, qui dit que c'est un fichier Tirelire et de quelle version du format.
 
@@ -67,9 +67,11 @@ Chacune est dite ici une fois ; les tableaux de colonnes n'y renvoient que par l
   opération importée d'un relevé porte une clé déterministe, `op_` suivi de 16 hexadécimaux (section
   « La clé d'une opération importée »). **Le fichier admet comme identifiant d'une ligne créée tout
   texte non vide, unique dans sa table** : l'application écrit des UUID v7, mais un fichier fabriqué
-  peut en choisir d'autres, comme les identifiants lisibles de l'exemple minimal. Deux identifiants
-  de ligne sont imposés : celui du compte principal, `acc-principal`, et celui d'une réponse à un
-  manque, `reponse:<besoin>:<échéance>` ; dans `settings`, la clé est le nom du réglage.
+  peut en choisir d'autres, comme les identifiants lisibles de l'exemple minimal. Trois identifiants
+  de ligne sont imposés : celui du compte principal, `acc-principal`, celui d'une réponse à un
+  manque, `reponse:<besoin>:<échéance>`, et celui d'une réponse à une proposition d'ajustement,
+  `ajustement:<proposition>:<besoin, tirelire ou période>` ; dans `settings`, la clé est le nom du
+  réglage.
 
 ## Les tables
 
@@ -258,6 +260,32 @@ de l'échéance, si bien que deux instances qui répondent à la même échéanc
 | `need_id` | TEXT | oui | non | établie | texte | `needs` | Le besoin dont l'échéance manque. |
 | `due_date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | Date de l'échéance à laquelle la réponse répond. |
 | `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie du lissage retenu ; vide pour un refus. |
+| `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
+
+### Table `adjustment_answers`
+
+Les réponses de l'utilisateur aux propositions d'ajustement que le réel tire du budget (glossaire,
+D96) : une par proposition et par ce qu'elle concerne — le besoin pour la provision à sa cible
+(`provisionAtTarget`), l'objectif atteint (`goalReached`) et le versement (`payoutAdjustment`) ; la
+tirelire pour le déficit (`deficitCatchUp`) ; la période lue pour la marge sous le coussin
+(`cushionCut`). Une contrainte de la table, `adjustment_answers.id` : l'identifiant d'une réponse est
+`ajustement:<proposition>:<sujet>`, où le sujet est `need_id`, `tirelire_id` pour un déficit, ou
+`period_start` pour la marge sous le coussin, si bien que deux instances qui répondent à la même
+proposition écrivent la même ligne. Un fichier sans cette table s'ouvre sans réponse à une
+proposition d'ajustement.
+
+| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | oui | non | établie | `ajustement:<proposition>:<sujet>` | — | Identifiant de la réponse. |
+| `kind` | TEXT | oui | non | établie | `provisionAtTarget`, `goalReached`, `payoutAdjustment`, `deficitCatchUp`, `cushionCut` | — | La proposition à laquelle elle répond. |
+| `need_id` | TEXT | non | oui | établie | texte | `needs` | Le besoin concerné ; pour un déficit, le besoin qui le porte, s'il y en a un. |
+| `tirelire_id` | TEXT | non | oui | établie | texte | `tirelires` | La tirelire en déficit. |
+| `period_start` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | Le premier jour de la période lue, pour la marge sous le coussin. |
+| `response` | TEXT | oui | non | saisie | `accepted`, `refused` | — | Acceptée ou refusée. |
+| `magnitude` | INTEGER | oui | non | établie | entier | — | L'ampleur de la proposition au geste, en centimes : la proposition revient quand la sienne la dépasse de plus que le pas d'arrondi des ordres. |
+| `date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | La date de lecture au geste. |
+| `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie d'une acceptation écrite comme un lissage ; vide pour un refus ou une acceptation écrite comme une nouvelle version d'un besoin. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
@@ -672,6 +700,7 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - table operations absente : ouverte vide
   - table sub_operations absente : ouverte vide
   - table shortfall_answers absente : ouverte vide
+  - table adjustment_answers absente : ouverte vide
   - table automations absente : ouverte vide
   - table devices absente : ouverte vide
   - table import_profiles absente : ouverte vide

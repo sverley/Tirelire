@@ -118,8 +118,8 @@ export function moisDuSuivi(c: Comptes): ApresImport[] {
 
 /**
  * La part des entrées et celle des sorties du suivi, en sommes, que les flux et les ordres reconnaissent
- * (point 11) : les opérations qu'un flux reprend, ou dont un ordre connaît la destination. Aucun seuil :
- * #512 et #533 fixeront le leur.
+ * (point 11) : les opérations qu'un flux reprend, ou dont un ordre connaît la destination. Son seuil,
+ * #512 l'a fixé (`banc-invente-defauts-harnais.test.ts`) ; #533 le relèvera.
  */
 export function partsReconnues(ledger: Ledger, debut: ISODate = DEBUT_SUIVI, fin: ISODate = FIN): { entrees: number; sorties: number } {
   let e = 0;
