@@ -2817,7 +2817,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'faire-flux',
     rend:
-      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
+      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. Quand les opérations désignées sont exactement celles d’une série arrêtée que series-reperees rend, dans « stopped », c’est le geste « Garder » du Bilan (#532) : le flux porte pour date de fin la fin présumée de la série, quelles que soient les corrections, et « presumedEnd » la rend ; avec --serie-continue, « La série continue », le flux n’a pas de date de fin, et « presumedEnd » rend encore la fin refusée. Pour toute autre sélection, le flux n’a pas de date de fin, « presumedEnd » est absent, et --serie-continue est refusé. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -2831,10 +2831,11 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--rythme <n>:day|week|month|year|aucun', dit: 'le rythme : tous les n jours, semaines, mois ou ans' },
       { forme: '--parts <json>', dit: 'les parts de la ventilation, en positif : un tableau JSON, chacune avec « kind » (fixed et « amount » en centimes, percent et « pct », ou variable), « tirelireId » ou « categoryId »' },
       { forme: '--reprendre <id,id>', dit: 'les occurrences passées à reprendre ; sans lui, les opérations désignées seules' },
+      { forme: '--serie-continue', dit: '« La série continue » : pour une série arrêtée, garder le flux sans date de fin' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, writeEcriture],
+    fait: [verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, readDetectedSeries, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--date', e.date, '--operations', e.importee, '--rythme', '1:month']; } },
     lancer: geste(['--operations', '--nom', '--montant', '--variable', '--tolerance', '--motif', '--fenetre', '--rythme', '--parts', '--reprendre'], ({ store, ledger, lu, today }) => {
       const ids = listeIds(lu, '--operations') ?? (() => { throw new MalAppelee('Désignez les opérations dont faire le flux : --operations.'); })();
@@ -2845,6 +2846,11 @@ export const COMMANDES: readonly Commande[] = [
         const r = flowForTargets(ledger, ids, today, FLOW_PREVIEW_ID).refusal;
         throw new Arret(1, `Ces opérations ne donnent aucun flux prévu${r ? ` : ${flowTargetsRefusalMessage(r)}` : '.'} Rien n’a été écrit.`);
       }
+      // La fin présumée d'une série arrêtée, désignée telle que le Bilan la propose : mêmes opérations, ni plus ni moins (#596).
+      const designees = new Set(ids);
+      const presumedEnd = readDetectedSeries(ledger, today).stopped.find((s) => s.operations.length === designees.size && s.operations.every((o) => designees.has(o.id)))?.flow.activeTo;
+      const serieContinue = lu.options.has('--serie-continue');
+      if (serieContinue && !presumedEnd) throw new Arret(1, '« La série continue » ne se dit que d’une série arrêtée, désignée par toutes ses opérations et elles seules. Rien n’a été écrit.');
       const alerts = readAlerts(ledger, { today }, PROCESS_ALERT_CODES);
       const ordre = ids.length === 1 && alerts.some((a) => a.code === 'transferToOrder' && a.operationId === ids[0]);
       const fields = flowPanelDefaults(base.flow);
@@ -2879,17 +2885,19 @@ export const COMMANDES: readonly Commande[] = [
       }
       const lecture = readFlowPanel(ledger, ids, today, names, { fields, order: ordre, ...(correction ? { correction } : {}) });
       if (!lecture.ok) throw new Arret(1, `${lecture.message || 'Ces opérations ne donnent aucun flux prévu.'} Rien n’a été écrit.`);
+      const flux = presumedEnd && !serieContinue ? { ...lecture.flow, activeTo: presumedEnd } : lecture.flow;
       const demandees = listeIds(lu, '--reprendre') ?? ids;
-      const occ = flowPanelOccurrences(ledger, lecture.flow, ids, demandees);
+      const occ = flowPanelOccurrences(ledger, flux, ids, demandees);
       const horsListe = demandees.filter((id) => !occ.occurrences.some((o) => o.operation.id === id));
       if (lu.options.has('--reprendre') && horsListe.length) throw new Arret(1, `${horsListe.join(', ')} : pas une occurrence passée de ce flux. Rien n’a été écrit.`);
-      const r = recordFlowPanel(ledger, lecture.flow, occ.checked.map((o) => o.operation.id));
+      const r = recordFlowPanel(ledger, flux, occ.checked.map((o) => o.operation.id));
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       ecrire(store, r.ecriture, 'Le flux ne s’enregistre pas.');
       const lue = readOrderAllocation(r.flow.amount, r.flow.action?.allocation, names);
       return {
         order: ordre && !base.gap,
         flow: r.flow,
+        ...(presumedEnd ? { presumedEnd } : {}),
         occurrences: occ.occurrences.map((o) => ({ ...operationRendue(o.operation), ...(o.expectedDate ? { expectedDate: o.expectedDate, days: o.days } : {}), gap: o.gap, designated: o.designated })),
         checkedIds: occ.checked.map((o) => o.operation.id),
         start: r.flow.periodicity.anchorDate,
@@ -2899,7 +2907,7 @@ export const COMMANDES: readonly Commande[] = [
         // Les parts données, lues telles qu'elles sont, comme le panneau les dit pendant qu'on les remplit (#408).
         ...(parts ? { partsAsTyped: readOrderAllocation(montant ?? Math.abs(base.flow.amount), typedOrderAllocation(parts), names) } : {}),
       };
-    }),
+    }, ['--serie-continue']),
   },
   {
     nom: 'saisir',
@@ -4656,14 +4664,16 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'series-reperees',
     rend:
-      'les séries que le Bilan propose dans « À ajuster » (#458, #473), dans son ordre, dans « series » : pour chacune, « key », ce qui l’identifie tant que ses opérations ne changent pas, « flow », le flux qu’elle propose, celui que le panneau du Bilan montre pour la garder, et « operationIds », ses opérations ; « history », la profondeur de l’historique importé : « first », sa première date, « last », sa dernière, et « tooShortFor », les rythmes pour lesquels il est trop court (weekly, monthly, quarterly, yearly). Garder une série, c’est faire-flux sur ses opérations ; l’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
+      'les séries que le Bilan propose dans « À ajuster » (#458, #473), dans son ordre, dans « series » : pour chacune, « key », ce qui l’identifie tant que ses opérations ne changent pas, « flow », le flux qu’elle propose, celui que le panneau du Bilan montre pour la garder, et « operationIds », ses opérations ; « stopped » : à part, les séries arrêtées que le Bilan propose (#532), dans son ordre, chacune avec les mêmes champs, son flux portant pour date de fin (« activeTo ») sa fin présumée, la plus tardive de la date de sa dernière opération et de celle de l’occurrence qu’elle réalise ; « history », la profondeur de l’historique importé : « first », sa première date, « last », sa dernière, et « tooShortFor », les rythmes pour lesquels il est trop court (weekly, monthly, quarterly, yearly). Garder une série, c’est faire-flux sur ses opérations ; l’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readDetectedSeries, seriesKey],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const r = readDetectedSeries(ledger, today);
+      const rendue = (s: (typeof r.series)[number]) => ({ key: seriesKey(s), flow: s.flow, operationIds: s.operations.map((o) => o.id) });
       return {
-        series: r.series.map((s) => ({ key: seriesKey(s), flow: s.flow, operationIds: s.operations.map((o) => o.id) })),
+        series: r.series.map(rendue),
+        stopped: r.stopped.map(rendue),
         history: { first: r.first ?? null, last: r.last ?? null, tooShortFor: r.tooShortFor },
       };
     }),

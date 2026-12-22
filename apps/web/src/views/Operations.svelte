@@ -89,6 +89,10 @@
   let oneOff = $state(false);
   let makeRule = $state(false);
   let rulePattern = $state('');
+  /** L'automatisme que la case a créé, tant que le panneau reste ouvert (#81, point 5). */
+  let ruleId = $state<string | undefined>(undefined);
+  /** L'opération dont le panneau a écrit au clic : sa ligne reste listée tant qu'il est ouvert (#81, point 2). */
+  let ecrite = $state<string | undefined>(undefined);
   let error = $state('');
 
   // Sélection pour action groupée (D26) : ne se conserve pas, seuls ses effets restent.
@@ -186,7 +190,7 @@
   );
 
   /** Ce que la recherche retourne, sous le filtre et la période : la liste du cœur (#527), où restent les opérations sur lesquelles on vient d'agir (#435). */
-  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, keep: restent }));
+  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
   /**
    * La liste se coupait à 300 lignes sans le dire : après l'import de plusieurs années, on voyait
    * les 300 plus récentes et rien n'indiquait que le reste existait. On affiche par tranches, on
@@ -240,6 +244,8 @@
     oneOff = !!op.oneOff;
     makeRule = false;
     rulePattern = suggestPattern(op);
+    ruleId = undefined;
+    ecrite = undefined;
   }
 
   /** Ouvre la division d'un niveau : celle de l'opération (`undefined`) ou d'une sous-opération. */
@@ -373,22 +379,58 @@
     if (t && !lines[i]!.tirelireId) lines[i]!.tirelireId = t;
   }
 
-  /** « Enregistrer » : le cœur compose la division, la catégorie nouvelle et l'automatisme, et verrouille l'opération (#527, D22). */
-  function save(op: Operation) {
+  /**
+   * Compose par le cœur la division du niveau ouvert, telle que le panneau la montre, et l'écrit ;
+   * l'opération se verrouille (#527, D22). Refusée, rien ne s'écrit et le panneau dit pourquoi.
+   */
+  function ecrireDivision(op: Operation, newCategoryName: string, pattern: string | undefined): boolean {
     error = '';
     const r = saveDivision(app.ledger, op.id, drafts(), {
       oneOff,
       ...(level !== undefined ? { level } : {}),
-      newCategory,
-      ...(makeRule ? { automationPattern: rulePattern } : {}),
+      newCategory: newCategoryName,
+      ...(pattern !== undefined ? { automationPattern: pattern } : {}),
+      ...(ruleId ? { automationId: ruleId } : {}),
     });
     if (!r.ok) {
       error = r.message;
-      return;
+      return false;
     }
     app.applyEcriture(r.ecriture);
+    if (!ruleId && level === undefined) ruleId = r.ecriture.automations?.[0]?.id;
+    return true;
+  }
+
+  /** Un choix fermé écrit aussitôt ; le panneau reste ouvert au même niveau (#81). Un champ libre attend « Enregistrer ». */
+  function choisir(op: Operation, pattern?: string): boolean {
+    ecrite = op.id;
+    if (!ecrireDivision(op, '', pattern)) return false;
+    openLevel(op, level);
+    return true;
+  }
+
+  /** « Enregistrer » : avec la catégorie nouvelle et le motif, puis le panneau se referme au premier niveau. */
+  function save(op: Operation) {
+    if (!ecrireDivision(op, newCategory, makeRule ? rulePattern : undefined)) return;
     if (level === undefined) editingId = undefined;
     else openLevel(op, level);
+  }
+
+  /** La case crée aussitôt l'automatisme, avec le motif proposé ; décochée, elle le supprime (#81, point 5). */
+  function cocherAutomatisme(op: Operation) {
+    if (makeRule) {
+      if (!choisir(op, rulePattern)) makeRule = false;
+      return;
+    }
+    if (ruleId) app.remove('automations', ruleId);
+    ruleId = undefined;
+    rulePattern = suggestPattern(op);
+  }
+
+  /** La première ligne écrite porte-t-elle ce qu'un automatisme pose ? */
+  function automatisable(op: Operation): boolean {
+    const premiere = division(op, undefined)[0];
+    return !!(premiere?.categoryId || premiere?.tirelireId);
   }
 
   function toggle(id: string) {
@@ -1012,20 +1054,20 @@
             {@const contenu = l.id ? division(op, l.id).length : 0}
             <div class="grid">
               <label class="f">Catégorie
-                <select bind:value={l.categoryId} onchange={() => onCategory(i)}>
+                <select bind:value={l.categoryId} onchange={() => { onCategory(i); choisir(op); }}>
                   <option value="">{herite.categoryId ? `— (${categoryName(herite.categoryId)})` : '—'}</option>
                   {#each categories as c}<option value={c.id}>{c.name}</option>{/each}
                 </select>
               </label>
               <label class="f">Tirelire
-                <select bind:value={l.tirelireId}>
+                <select bind:value={l.tirelireId} onchange={() => choisir(op)}>
                   <option value="">{herite.tirelireId ? `— (${tirelireName(herite.tirelireId)})` : '— (sans tirelire)'}</option>
                   {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
                 </select>
               </label>
               {#if l.tirelireId}
                 <label class="f">Renflouement
-                  <select bind:value={l.replenishment}>
+                  <select bind:value={l.replenishment} onchange={() => choisir(op)}>
                     <option value="">Non (mouvement normal)</option>
                     <option value="internal">Repris ailleurs chez nous</option>
                     <option value="external">Venu du dehors (cadeau, remboursement)</option>
@@ -1033,7 +1075,8 @@
                 </label>
               {/if}
               <label class="f">Part
-                <select bind:value={l.kind}>
+                <!-- « Montant fixe » et « Pourcentage » vont avec la valeur à taper : seul « Le reste » écrit (#81, point 3). -->
+                <select bind:value={l.kind} onchange={() => { if (l.kind === 'variable') choisir(op); }}>
                   <option value="variable">Le reste</option>
                   <option value="fixed">Montant fixe</option>
                   <option value="percent">Pourcentage</option>
@@ -1049,7 +1092,7 @@
               {/if}
               <div class="f"><span class="sub">soit {money(lineAmount(op, l))}{#if contenu} · divisée en {contenu}{/if}</span></div>
               {#if l.id}<button class="btn small" type="button" style="align-self:end" onclick={() => divide(op, l.id!)}>{contenu ? 'Voir sa division' : 'Diviser'}</button>{/if}
-              {#if lines.length > 1}<button class="btn small danger" type="button" style="align-self:end" onclick={() => lines.splice(i, 1)}>{contenu ? 'Retirer, avec sa division' : 'Retirer'}</button>{/if}
+              {#if lines.length > 1}<button class="btn small danger" type="button" style="align-self:end" onclick={() => { lines.splice(i, 1); choisir(op); }}>{contenu ? 'Retirer, avec sa division' : 'Retirer'}</button>{/if}
             </div>
           {/each}
           <div class="actions" style="margin:0">
@@ -1062,9 +1105,9 @@
           </div>
           <div class="grid">
             <label class="f">Nouvelle catégorie (si absente) <input bind:value={newCategory} /></label>
-            <label class="f check"><input type="checkbox" bind:checked={oneOff} /> Dépense ponctuelle (hors moyennes de budget)</label>
+            <label class="f check"><input type="checkbox" bind:checked={oneOff} onchange={() => choisir(op)} /> Dépense ponctuelle (hors moyennes de budget)</label>
           </div>
-          {#if level === undefined}<label class="f check"><input type="checkbox" bind:checked={makeRule} /> Créer un automatisme pour les prochaines opérations semblables</label>{/if}
+          {#if level === undefined && (makeRule || automatisable(op))}<label class="f check"><input type="checkbox" bind:checked={makeRule} onchange={() => cocherAutomatisme(op)} /> Créer un automatisme pour les prochaines opérations semblables</label>{/if}
           {#if level === undefined && makeRule}<label class="f">Motif (regex, insensible à la casse) <input bind:value={rulePattern} /></label>{/if}
           {#if error}<div class="err">{error}</div>{/if}
           <div class="actions" style="margin:0">

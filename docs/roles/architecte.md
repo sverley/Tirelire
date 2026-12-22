@@ -45,7 +45,7 @@ section « Comportement » ou sans construction du porteur, la voie courte ne va
    11.1). Une construction choisie par le porteur reste dans l'issue, comme sa parole : elle fait
    partie du besoin. Borne le « Fait quand » aux cibles actives
    (`docs/cibles.md`). Ajoute une ligne « Usages » : ce que la tâche fait à chaque usage de la
-   description, U1 à U8 — sert, indifférent, ou à surveiller (D86) —, et l'étiquette de son ou de ses
+   description, U1 à U10 — sert, indifférent, ou à surveiller (D86) —, et l'étiquette de son ou de ses
    domaines. Un besoin d'outillage qui ne change qu'un réglage ou un texte — une heure, un
    déclenchement, une condition, un message, un nom — se vérifie comme la documentation : dis-le,
    après la ligne « Usages », par « Vérification : relecture », et ton « Fait quand » ne demande
