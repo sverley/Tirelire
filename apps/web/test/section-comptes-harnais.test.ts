@@ -94,7 +94,9 @@ describe('[niveau 2] #362 · 5 — raccourcis dans l’écran', () => {
     const { accounts } = budgetSuggestions();
     expect(accounts.length).toBeGreaterThan(0);
     expect(accounts.some((a) => (a.kind as string) === 'principal')).toBe(false);
-    expect(section).toMatch(/restantes\(\)[\s\S]*?!this\.accounts\.some\(\(a\) => a\.name === x\.name\)/);
+    // La section est au cœur depuis #544 : le raccourci restant s'y lit, et l'interface le prend de lui.
+    expect(lire('../../packages/core/src/ecran-comptes.ts')).toMatch(/restantes\(\)[\s\S]*?!this\.accounts\.some\(\(a\) => a\.name === x\.name\)/);
+    expect(section).toMatch(/get restantes\(\) \{\s*return this\.#c\.restantes;/);
   });
 });
 
