@@ -1,10 +1,17 @@
 /**
- * #586 — tests du codeur : la position voulue d'une tirelire a toujours pour somme son solde, et un
+ * Harnais d'audit de #586 — la position voulue d'une tirelire a toujours pour somme son solde, et un
  * déficit ne fausse ni les virements, ni ce que le budget demande (D38). Les numéros sont ceux du
  * « Fait quand » ; données inventées (D84).
  */
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  LEDGER_KEYS,
+  LedgerStore,
+  acceptAdjustment,
   computePlan,
   defaultMainAccount,
   emptyLedger,
@@ -20,6 +27,7 @@ import {
   type Need,
   type Tirelire,
 } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
 
 const CC = 'acc-principal';
 const L = 'livret';
@@ -41,7 +49,7 @@ function cas(placement: Part[], { dotation = 0, versement = 0, initial = {}, aut
     { id: L, name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: OUVERTURE },
   );
   if (autre) l.accounts.push({ id: A, name: 'Autre', kind: 'epargne', openingBalance: 0, openingDate: OUVERTURE, ...autre });
-  l.plannedFlows.push({ id: 'salaire', name: 'Salaire', kind: 'income', accountId: CC, amount: euros(3000), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-02' }, amountTolerancePct: 0, dayTolerance: 5 } as unknown as Ledger['plannedFlows'][number]);
+  l.plannedFlows.push({ id: 'salaire', name: 'Salaire', kind: 'income', accountId: CC, amount: euros(3000), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-02' }, dateWindowDays: 5 });
   l.tirelires.push({ id: 't', name: 'Réserve', placement, openingBalances: Object.entries(initial).map(([accountId, m]) => ({ accountId, amount: euros(m) })), openingDate: OUVERTURE });
   const besoin = (id: string, kind: Need['kind'], montant: number, anchorDate: string, interval: number) =>
     l.needs.push({ id, tirelireId: 't', kind, amount: euros(montant), periodicity: { interval, unit: 'month', anchorDate }, rollover: 'keep', priority: 20 } as Need);
@@ -78,7 +86,7 @@ const DEFICIT: Array<[string, Part[]]> = [
   ['50 % sur Livret', [pct(L, 50)]],
 ];
 
-describe('[niveau 4] #586 — placement sans « le reste », tirelire en déficit', () => {
+describe('[niveau 2] #586 — placement sans « le reste », tirelire en déficit', () => {
   it('1 · le virement continue ; 6 · l’ordre demandé garde le plafond de position', () => {
     const l = cas([fixe(L, 1200)], { dotation: 300 });
     for (const [date, principal, ordre] of [['2026-04-05', undefined, 300], ['2026-05-05', 300, 0], ['2026-06-05', 600, 0]] as const) {
@@ -92,20 +100,21 @@ describe('[niveau 4] #586 — placement sans « le reste », tirelire en défici
     let graine = 586;
     const alea = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
     const comptes = [CC, L, A];
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 1000; i++) {
       const placement: Part[] = [];
       const libres = [...comptes].sort(() => alea(3) - 1).slice(0, 1 + alea(3));
       for (const c of libres) placement.push(alea(2) ? fixe(c, alea(900)) : pct(c, alea(101)));
       const avecReste = alea(2) === 1;
       if (avecReste) placement[placement.length - 1] = reste(libres[libres.length - 1]!);
-      const l = cas(placement, { autre: alea(2) ? {} : { tracksSettlement: true }, initial: Object.fromEntries(comptes.map((c) => [c, alea(3) ? (alea(200000) - 80000) / 100 : 0])) });
+      const date = ['2026-01-12', '2026-05-05', '2026-08-20'][alea(3)]!;
+      const l = cas(placement, { dotation: alea(2) * alea(200), autre: alea(2) ? {} : { tracksSettlement: true }, initial: Object.fromEntries(comptes.map((c) => [c, alea(3) ? (alea(200000) - 80000) / 100 : 0])) });
       const idx = indexLedger(l);
       const t = l.tirelires[0]!;
-      const reel = tirelireComponents(t, idx, LE_12);
-      const solde = tirelireBalance(t, idx, LE_12);
-      const w = wantedComponents(t, idx, LE_12);
+      const reel = tirelireComponents(t, idx, date);
+      const solde = tirelireBalance(t, idx, date);
+      const w = wantedComponents(t, idx, date);
       expect([...w.values()].reduce((s, v) => s + v, 0)).toBe(solde);
-      if (solde < 0) for (const g of placementGaps(t, idx, LE_12)) if (g.amount > 0) expect(g.amount).toBeLessThanOrEqual(reel.get(g.accountId) ?? 0);
+      if (solde < 0) for (const g of placementGaps(t, idx, date)) if (g.amount > 0) expect(g.amount).toBeLessThanOrEqual(reel.get(g.accountId) ?? 0);
       if (solde < 0) for (const [c, v] of w) expect(v).toBeGreaterThanOrEqual(Math.min(0, reel.get(c) ?? 0));
       if (solde >= 0 && avecReste) {
         let place = 0;
@@ -133,6 +142,11 @@ describe('[niveau 4] #586 — placement sans « le reste », tirelire en défici
     for (const autre of [{ tracksSettlement: true }, { openingBalance: undefined, openingDate: undefined } as unknown as Partial<Account>]) {
       expect(lu(cas([fixe(L, 600)], { initial, autre })).ecarts).toEqual([`${CC}>${L} 500`]);
     }
+    // Où combler, de même : le compte dont le plan ne propose rien passe après, malgré un plus grand manque.
+    for (const autre of [{ tracksSettlement: true }, { openingBalance: undefined, openingDate: undefined } as unknown as Partial<Account>]) {
+      const l = cas([reste(L)], { initial: { [L]: 100, [CC]: -150, [A]: -250 }, autre });
+      expect([lu(l).ecarts, voulu(l)]).toEqual([[`${L}>${CC} 100`], { [CC]: -50, [A]: -250 }]);
+    }
     // Un compte tiers du placement se traite comme un autre (#701).
     expect(lu(cas([fixe(L, 600), fixe(A, 100)], { initial, autre: { tracksSettlement: true } })).ecarts).toEqual([`${A}>${L} 600`]);
     // À égalité, l'identifiant qui vient le premier.
@@ -151,11 +165,39 @@ describe('[niveau 4] #586 — placement sans « le reste », tirelire en défici
     }
   });
 
-  it('5 et 8 · ce qu’elle porte encore revient combler, au Plan comme au Bilan', () => {
+  it('6 · un lissage décidé se demande en entier, à côté de l’ordre, malgré le déficit', () => {
+    const l = depense(cas([fixe(L, 1200)], { dotation: 100 }), 400);
+    const w = acceptAdjustment(l, '2026-02-05', { kind: 'deficitCatchUp', tirelireId: 't' });
+    l.operations.push(...w.patch.operations);
+    l.subOperations.push(...w.patch.subOperations);
+    l.adjustmentAnswers.push(w.answer);
+    const mars = lu(l, '2026-03-01', '2026-02-05');
+    expect(mars.plan.lines[0]!.smoothing).toBe(euros(300));
+    expect([mars.aVirer, mars.ordre]).toEqual([400, 100]);
+  });
+
+  it('5 et 8 · ce qu’elle porte encore revient combler, au Plan, au Bilan et à la ligne de commande', async () => {
     const l = depense(cas([reste(L)], { dotation: 100, initial: { [L]: 100 } }), 400);
     expect(lu(l).ecarts).toEqual([`${L}>${CC} 100`]);
     const bilan = readToAdjust(l, LE_12).transfers.accounts.find((t) => t.accountId === L)!;
     expect(bilan.exceptional + bilan.standing).toBe(euros(-100));
+
+    const store = await LedgerStore.create({ sqlJs: await initSqlJs() });
+    for (const k of LEDGER_KEYS) for (const r of l[k] as Array<{ id: string }>) store.upsert(k, r as never);
+    store.setSetting('periodStartDay', 1);
+    store.setSetting('transferThreshold', 0);
+    const f = join(mkdtempSync(join(tmpdir(), 'tirelire-586-')), 'projet.sqlite');
+    writeFileSync(f, store.export());
+    store.close();
+    const lire = async (commande: string) => {
+      let sortie = '';
+      expect(await executer([commande, f, '--date', LE_12], { cwd: tmpdir(), sortie: (x) => (sortie += x), erreur: () => {} })).toBe(0);
+      return JSON.parse(sortie);
+    };
+    const { plan } = await lire('plan');
+    expect(plan.gaps).toMatchObject([{ fromAccountId: L, toAccountId: CC, amount: euros(100) }]);
+    expect(plan.transfers).toMatchObject([{ accountId: L, standing: 0, exceptional: euros(-100), permanent: euros(100) }]);
+    expect((await lire('a-ajuster')).transfers.accounts).toMatchObject([{ accountId: L, exceptional: euros(-100) }]);
   });
 
   it('6 · un versement ne reprend que ce que la réserve contient', () => {
