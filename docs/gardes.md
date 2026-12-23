@@ -503,6 +503,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/persistance.ts`, `apps/web
   se sert des données, l'autre le dit et n'écrit rien ; la main prise, elle relit tout, saisie faite
   juste avant comprise ; une page dépassée, figée ou sans verrou, est refusée et le dit (#593).
   Témoin rouge : « témoin rouge · la seconde page qui enregistre efface la saisie de la première »
+- **Harnais** · `apps/web/test/enregistrement-refuse-594-harnais.test.ts`, `apps/web/test/navigateur/enregistrement-refuse-594-harnais.test.ts` — un enregistrement refusé
+  par le navigateur, stockage plein compris, se dit à l'écran, laisse enregistrer une copie complète, et
+  se rattrape sans perte dès que le navigateur accepte ; aucun geste qui enregistre avant d'agir ne reste
+  bloqué ni ne perd ce qui n'est pas enregistré, et une page qui a perdu la main garde sa copie (#594).
+  Témoin rouge : « témoin rouge · un enregistrement refusé que rien ne dit »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater

@@ -5,7 +5,17 @@
 
 <div class="card warn" role="alert">
   <h2 style="margin-top:0">Tirelire est déjà ouvert ailleurs dans ce navigateur</h2>
-  {#if app.saisiesNonEnregistrees}
+  {#if app.copieGardee}
+    <!-- Ce que le navigateur avait refusé d'enregistrer avant que la main ne passe (#594) : une copie reste possible. -->
+    <p>
+      <strong>Vos dernières modifications ici ne sont pas enregistrées</strong> : votre navigateur les a
+      refusées avant que Tirelire ne serve ailleurs. Elles ne sont plus que dans cette page, et seront
+      perdues si vous la fermez. Pour les garder, enregistrez-en une copie.
+    </p>
+    <div class="actions">
+      <button class="btn primary" onclick={() => app.saveBackup()}>Enregistrer une copie</button>
+    </div>
+  {:else if app.saisiesNonEnregistrees}
     <p>
       <strong>Vos dernières saisies ici n'ont pas été enregistrées</strong> : Tirelire a été utilisé
       ailleurs entre-temps. Ce qui a été enregistré ailleurs est intact ; il vous faudra ressaisir ce qui manque.
@@ -18,8 +28,9 @@
   <p class="small">
     Si vous continuez ici, vous retrouverez tout ce qui est enregistré. Ce qui ne l'est pas encore
     ailleurs — un formulaire ouvert, un assistant que vous n'avez pas validé — sera abandonné.
+    {#if app.copieGardee}<strong>Les modifications non enregistrées de cette page seront abandonnées aussi.</strong>{/if}
   </p>
   <div class="actions" style="margin-bottom:0">
-    <button class="btn primary" disabled={app.priseEnCours} onclick={() => app.utiliserIci()}>Utiliser Tirelire ici</button>
+    <button class="btn" class:primary={!app.copieGardee} disabled={app.priseEnCours} onclick={() => app.utiliserIci()}>Utiliser Tirelire ici</button>
   </div>
 </div>
