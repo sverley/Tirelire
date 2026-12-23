@@ -6,7 +6,7 @@
  * ce qui est afficher ou saisir.
  */
 import { decodeBytes, parseCsv } from './csv.js';
-import { addDays, todayISO } from './dates.js';
+import { addDays, formatDate, todayISO } from './dates.js';
 import {
   matchAccountByNumber,
   newProfileFromRows,
@@ -17,6 +17,7 @@ import {
   type ImportProfile,
   type ImportPreparation,
   type ParseResult,
+  type ValeursClasseur,
 } from './importer.js';
 import { runPipeline, type Patch, type PipelineReport } from './matching.js';
 import { alive, type Account, type ISODate, type Id, type Ledger, type Operation } from './model.js';
@@ -43,19 +44,38 @@ export class ReleveRefuse extends Error {}
  */
 export type Releve =
   | { format: 'ofx'; lecture: OfxLecture; parsed: ParseResult }
-  | { format: 'delimited' | 'excel'; rows: string[][] };
+  | { format: 'delimited' | 'excel'; rows: string[][]; valeurs?: ValeursClasseur };
 
 /** Un Excel se reconnaît à son extension. */
 export function estExcel(nomFichier: string): boolean {
   return /\.xlsx?$/i.test(nomFichier);
 }
 
-/** Les cellules de la première feuille d'un classeur Excel, en texte, comme l'écran les lisait. */
-export async function lireExcel(octets: Uint8Array): Promise<string[][]> {
+/**
+ * Les cellules de la première feuille d'un classeur Excel : « rows », leur texte tel qu'il s'affiche ;
+ * « valeurs », pour les cellules de nombre, le jour exact d'une cellule de type date (un nombre auquel
+ * le classeur donne un format de date), sinon le nombre (#598). Une heure seule n'est pas un jour.
+ */
+export async function lireExcel(octets: Uint8Array): Promise<{ rows: string[][]; valeurs: ValeursClasseur }> {
   const XLSX = await import('xlsx');
-  const wb = XLSX.read(octets, { type: 'array', cellDates: false });
+  const wb = XLSX.read(octets, { type: 'array', cellDates: false, cellNF: true });
   const ws = wb.Sheets[wb.SheetNames[0]!]!;
-  return (XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }) as unknown[][]).map((r) => r.map((c) => String(c ?? '')));
+  const rows = (XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }) as unknown[][]).map((r) => r.map((c) => String(c ?? '')));
+  const debut = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).s : { r: 0, c: 0 };
+  const date1904 = Boolean(wb.Workbook?.WBProps?.date1904);
+  const valeurs: ValeursClasseur = rows.map((ligne, i) =>
+    ligne.map((_, j) => {
+      const cellule = ws[XLSX.utils.encode_cell({ r: debut.r + i, c: debut.c + j })] as { t?: string; v?: unknown; z?: unknown } | undefined;
+      if (cellule?.t !== 'n' || typeof cellule.v !== 'number') return undefined;
+      if (typeof cellule.z !== 'string' || !XLSX.SSF.is_date(cellule.z)) return { nombre: cellule.v };
+      // La partie entière est le jour ; la marge absorbe le bruit d'un calcul juste sous minuit.
+      const serie = Math.floor(cellule.v + 1e-7);
+      if (serie < 1) return undefined;
+      const { y, m, d } = XLSX.SSF.parse_date_code(serie, { date1904 });
+      return { date: formatDate({ y, m, d }) };
+    }),
+  );
+  return { rows, valeurs };
 }
 
 /**
@@ -72,14 +92,15 @@ export async function lireReleve(octets: Uint8Array, nomFichier: string): Promis
   }
   const excel = estExcel(nomFichier);
   let rows: string[][];
-  if (excel) rows = await lireExcel(octets);
+  let valeurs: ValeursClasseur | undefined;
+  if (excel) ({ rows, valeurs } = await lireExcel(octets));
   else {
     const texte = decodeBytes(octets);
     if (texte.includes('\u0000')) throw new ReleveRefuse(RELEVE_ENCODAGE_INCONNU);
     rows = parseCsv(texte);
   }
   if (rows.length < 2) throw new ReleveRefuse(RELEVE_ILLISIBLE);
-  return { format: excel ? 'excel' : 'delimited', rows };
+  return { format: excel ? 'excel' : 'delimited', rows, ...(valeurs ? { valeurs } : {}) };
 }
 
 // ── Le profil ─────────────────────────────────────────────────────────────────────────────────
@@ -99,8 +120,14 @@ export function nomDeProfil(nomFichier: string): string {
  * date et de libellé sont dans l'en-tête du fichier, sinon un profil nouveau, deviné, d'identifiant
  * `id`, nommé du nom du fichier sans son extension.
  */
-export function profilDuReleve(ledger: Ledger, rows: string[][], nomFichier: string, id: Id): { profile: ImportProfile; isNew: boolean } {
-  const devine = newProfileFromRows(id, nomDeProfil(nomFichier), rows);
+export function profilDuReleve(
+  ledger: Ledger,
+  rows: string[][],
+  nomFichier: string,
+  id: Id,
+  valeurs?: ValeursClasseur,
+): { profile: ImportProfile; isNew: boolean } {
+  const devine = newProfileFromRows(id, nomDeProfil(nomFichier), rows, valeurs);
   const hdrs = enTetes(rows, devine);
   const known = alive(ledger.importProfiles).find((p) => [p.columns.date, p.columns.label].every((c) => hdrs.includes(c)));
   // Une copie, que l'écran corrige sans toucher à l'enregistré ; le profil est fait de données JSON.
@@ -126,8 +153,9 @@ export function relireReleve(
   rows: string[][],
   profile: ImportProfile,
   remember: Record<string, boolean> = {},
+  valeurs?: ValeursClasseur,
 ): { parsed: ParseResult; profile: ImportProfile; remember: Record<string, boolean> } {
-  const parsed = parseRows(rows, profile);
+  const parsed = parseRows(rows, profile, valeurs);
   const accountMap = { ...profile.accountMap };
   const r = { ...remember };
   const accounts = alive(ledger.accounts);

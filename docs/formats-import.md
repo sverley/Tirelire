@@ -35,6 +35,18 @@ La ligne se lit ainsi :
 
 Une ligne illisible ne s'importe pas ; elle est comptée et listée avec son numéro et sa raison, et les autres s'importent.
 
+## Classeur Excel (`.xlsx`, `.xls`)
+
+La première feuille se lit ; le profil (colonnes, format de date) se décrit comme pour un texte délimité.
+
+- **De la valeur de la cellule.** Une *cellule de type date* — un nombre auquel le classeur donne un format de date, avec ou sans heure —, dans la colonne de date ou de date de valeur, donne le jour qu'elle contient, quels que soient son format d'affichage, le format de date du profil et le fuseau de l'appareil ; l'heure ne compte pas, et un classeur au calendrier 1904 donne ses jours exacts. Une cellule de nombre, dans la colonne de montant, de débit ou de crédit, donne sa valeur, signe compris, arrondie au centime, quel que soit son format d'affichage.
+- **Du texte affiché.** Tout le reste : les autres colonnes (libellé, compte, catégorie), une date ou un montant écrits en texte, lus comme dans un texte délimité. Une cellule qui ne contient qu'une heure est une date illisible.
+- Une même colonne peut mélanger cellules de type date et dates en texte : les deux se lisent, et le format de date ne se devine que sur les dates en texte (JJ/MM/AAAA s'il n'y en a aucune).
+
+## Dates en texte qui ne tranchent pas
+
+Le format de date se devine sur toutes les lignes du relevé, colonnes de date et de date de valeur. Un relevé est ambigu quand au moins une de ses dates en texte donne deux jours différents selon qu'on lit jour/mois ou mois/jour, et qu'aucune ne tranche (ni une cellule de type date ni une date AAAA-MM-JJ ne sont ambiguës). Quand son profil est nouveau, l'application le dit avant « Vérifier les doublons », avec une date du fichier, le jour lu et l'autre jour possible ; le champ « Format de date » le corrige, et l'import n'est pas bloqué. La commande `importer` le rend dans `ambiguousDates`. Avec un profil enregistré, son format a déjà été validé : rien ne se dit.
+
 ## Fichier OFX (`.ofx`, `.qfx`)
 
 Lu pour ce qu'il contient, quelle que soit l'extension : l'utilisateur ne décrit rien (pas de profil, de colonne, de format de date, d'encodage ni de séparateur).
