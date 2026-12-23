@@ -1223,6 +1223,53 @@ export function correctPlannedOperation(ledger: Ledger, flowId: Id, occurrenceDa
   return patch;
 }
 
+/**
+ * La saisie qui corrige ou masque une opération prévue (D88), lue sur l'un ou l'autre de ses côtés :
+ * l'opération elle-même, ou, pour l'autre côté d'un virement corrigé (`correctPlannedOperation`), la
+ * saisie appariée avec lui qui porte l'occurrence ; `undefined` pour toute autre opération.
+ */
+export function plannedCorrectionOf(ledger: Ledger, op: Operation): Operation | undefined {
+  if (op.origin !== 'manual') return undefined;
+  if (op.plannedFlowId && op.plannedDate) return op;
+  const jumelle = otherManualSide(ledger, op);
+  return jumelle?.plannedFlowId && jumelle.plannedDate ? jumelle : undefined;
+}
+
+/** L'autre côté saisi d'un virement, apparié dans les deux sens. */
+function otherManualSide(ledger: Ledger, op: Operation): Operation | undefined {
+  return op.transferOperationId ? alive(ledger.operations).find((o) => o.id === op.transferOperationId && o.origin === 'manual' && o.transferOperationId === op.id) : undefined;
+}
+
+/**
+ * Ce que « Retirer la correction » retire, d'un côté comme de l'autre : la saisie, et l'autre côté d'un
+ * virement corrigé — nés d'un seul geste, ils se retirent ensemble (#549, point 8) ; l'opération prévue
+ * compte de nouveau. Pour toute autre opération, elle seule : une autre paire garde sa règle, l'autre
+ * côté est libéré (#488, point 5).
+ */
+export function correctionRemovalIds(ledger: Ledger, op: Operation): Id[] {
+  const jumelle = plannedCorrectionOf(ledger, op) ? otherManualSide(ledger, op) : undefined;
+  return [op.id, ...(jumelle ? [jumelle.id] : [])];
+}
+
+/** Ce que supprime « Supprimer » ces opérations : elles, et l'autre côté de celles qui corrigent un virement prévu (`correctionRemovalIds`). */
+export function removalScope(ledger: Ledger, operationIds: Id[]): Id[] {
+  const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  return [...new Set([...operationIds, ...operationIds.flatMap((id) => (ops.has(id) ? correctionRemovalIds(ledger, ops.get(id)!) : []))])];
+}
+
+/** Ce que l'utilisateur a répondu à une occurrence attendue : une opération bancaire la reprend, une saisie la corrige, ou une saisie de zéro la masque (D88). */
+export interface OccurrenceAnswer {
+  gesture: 'resumed' | 'entered' | 'hidden';
+  operation: Operation;
+}
+
+/** La réponse que porte l'occurrence du flux à cette date (#549, point 7), ou rien. */
+export function occurrenceAnswer(ledger: Ledger, flowId: Id, date: ISODate): OccurrenceAnswer | undefined {
+  const operation = occurrenceTakers(ledger).get(occurrenceKey(flowId, date))?.[0];
+  if (!operation) return undefined;
+  return { gesture: operation.origin !== 'manual' ? 'resumed' : operation.amount === 0 ? 'hidden' : 'entered', operation };
+}
+
 // ---------------------------------------------------------------------------
 // Flux attendus non reçus
 // ---------------------------------------------------------------------------
@@ -1234,6 +1281,8 @@ export interface MissingFlow {
   amount: Cents;
   /** Fin de la fenêtre de rapprochement. */
   windowEnd: ISODate;
+  /** Les opérations qui se proposent encore pour elle sans être retenues (#539, point 5), dans leur ordre ; absent sans proposition. */
+  proposals?: OccurrenceProposal[];
 }
 
 /** Ce qu'est devenue une occurrence attendue d'un flux, au pointage de D12. */
@@ -1467,7 +1516,7 @@ export function missingFlows(ledger: Ledger, from: ISODate, asOf: ISODate): Miss
   for (const f of alive(ledger.plannedFlows)) {
     if (!accounts.has(f.accountId)) continue;
     for (const o of flowOccurrencesThatCount(ledger, f, from, asOf, asOf, undefined, proposals).notReceived)
-      out.push({ flowId: f.id, name: f.name, expectedDate: o.date, amount: f.amount, windowEnd: o.windowEnd });
+      out.push({ flowId: f.id, name: f.name, expectedDate: o.date, amount: f.amount, windowEnd: o.windowEnd, ...(o.proposals?.length ? { proposals: o.proposals } : {}) });
   }
   return out.sort((a, b) => (a.expectedDate < b.expectedDate ? 1 : -1));
 }

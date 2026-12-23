@@ -78,13 +78,22 @@ function baseOuverte(base: Map<string, Map<IDBValidKey, unknown>>) {
     close: () => {},
     transaction(nom: string) {
       const magasin = base.get(nom)!;
-      const tx = { error: null, oncomplete: null as (() => void) | null, onerror: null as (() => void) | null, objectStore: () => objet };
-      const objet = {
-        get: (cle: IDBValidKey) => requete(() => copie(magasin.get(cle))),
-        put: (valeur: unknown, cle: IDBValidKey) => requete(() => (magasin.set(cle, copie(valeur)), cle)),
-        delete: (cle: IDBValidKey) => requete(() => void magasin.delete(cle)),
+      const tx = { error: null, oncomplete: null as (() => void) | null, onerror: null as (() => void) | null, onabort: null as (() => void) | null, abort: () => tx.onabort?.(), objectStore: () => objet };
+      // La transaction se termine après sa dernière requête, y compris celles qu'une réponse a lancées.
+      let enCours = 0;
+      const suivie = (faire: () => unknown): Requete => {
+        enCours++;
+        const r = requete(faire);
+        plusTard(() => enCours--);
+        return r;
       };
-      plusTard(() => plusTard(() => tx.oncomplete?.()));
+      const objet = {
+        get: (cle: IDBValidKey) => suivie(() => copie(magasin.get(cle))),
+        put: (valeur: unknown, cle: IDBValidKey) => suivie(() => (magasin.set(cle, copie(valeur)), cle)),
+        delete: (cle: IDBValidKey) => suivie(() => void magasin.delete(cle)),
+      };
+      const terminer = () => void (enCours ? plusTard(terminer) : tx.oncomplete?.());
+      plusTard(() => plusTard(terminer));
       return tx;
     },
   };

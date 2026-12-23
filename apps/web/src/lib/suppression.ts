@@ -6,23 +6,28 @@
  * l'application le dit, et propose de défaire d'abord la reprise. La reprise défaite, la saisie se
  * supprime, et l'occurrence qu'elle corrigeait ou masquait compte de nouveau.
  */
-import { removalBlockers, removeOperations } from '@tirelire/core';
+import { removalBlockers, removalScope, removeOperations } from '@tirelire/core';
 import { app } from './state.svelte';
 import { shortDate } from './format';
 
 /**
  * Supprime ces opérations et leurs sous-opérations, comme le cœur le compose (`removeOperations`,
- * #527) : la reprise qui retient une saisie défaite d'abord, l'autre côté d'une paire libéré. `question`,
+ * #527) : la reprise qui retient une saisie défaite d'abord, l'autre côté d'une paire libéré — sauf celui d'une
+ * saisie qui corrige un virement prévu, supprimé avec elle, ce que la question dit (#549, point 8). `question`,
  * si elle est donnée, se pose avant ; une reprise qui tient pose la sienne à la place. Rend `true` si la
  * suppression a eu lieu.
  */
-export function supprimerOperations(ids: string[], question?: string): boolean {
+export function supprimerOperations(demandees: string[], question?: string): boolean {
+  const ids = removalScope(app.ledger, demandees);
+  const autres = app.ledger.operations.filter((o) => ids.includes(o.id) && !demandees.includes(o.id));
+  const comptes = autres.map((o) => `« ${app.ledger.accounts.find((a) => a.id === o.accountId)?.name ?? '?'} »`).join(', ');
+  const aussi = autres.length ? `\n\nCette saisie corrige un virement prévu : son autre côté, sur ${comptes}, sera supprimé avec elle.` : '';
   const reprises = removalBlockers(app.ledger, ids);
   if (reprises.length) {
     const qui = reprises.map((o) => `« ${o.label} » du ${shortDate(o.date)}`).join(', ');
-    const texte = `Cette saisie est reprise par ${qui} : elle ne se supprime pas tant que la reprise tient.\n\nDéfaire d’abord la reprise, puis supprimer la saisie ?`;
+    const texte = `Cette saisie est reprise par ${qui} : elle ne se supprime pas tant que la reprise tient.\n\nDéfaire d’abord la reprise, puis supprimer la saisie ?${aussi}`;
     if (!confirm(texte)) return false;
-  } else if (question && !confirm(question)) return false;
+  } else if (question && !confirm(question + aussi)) return false;
   const { ecriture } = removeOperations(app.ledger, ids, true);
   if (ecriture) app.applyEcriture(ecriture);
   return true;

@@ -14,7 +14,7 @@ import { automationProposals, type AutomationProposal } from './automatismes-pro
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
-import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, undoResumption, unpairTransfer, type Patch } from './matching.js';
 import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
@@ -317,11 +317,13 @@ export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
 
 /**
  * Supprimer des opérations, avec leurs sous-opérations, l'autre côté d'une paire libéré (#488, point
- * 5). Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
+ * 5) — sauf celui d'une saisie qui corrige un virement prévu, supprimé avec elle (`removalScope`, #549,
+ * point 8). Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
  * sans `undoResumptions`, rien ne s'écrit et `blockers` nomme les opérations qui la reprennent ; avec,
  * ces reprises se défont d'abord.
  */
-export function removeOperations(ledger: Ledger, ids: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
+export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
+  const ids = removalScope(ledger, operationIds);
   const blockers = removalBlockers(ledger, ids);
   if (blockers.length && !undoResumptions) return { blockers };
   let e = emptyEcriture();

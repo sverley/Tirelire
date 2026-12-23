@@ -278,19 +278,24 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   que lit l'ensemble fait rejouer tous ses fichiers. Un fichier ne se rejoue pas sur une empreinte
   déjà trouvée verte, à un seuil au moins égal : pour lui seul, sur la sienne, par tout lancement de
   l'outil de test hors CI sur la branche (voir « L'attestation ») ; ou, sur celle de son ensemble,
-  pour tout son ensemble, par l'outillage sur
+  pour tout son ensemble joué avec lui, par l'outillage sur
   la branche — à la livraison ou à la demande du codeur ou de l'auditeur, dans cette session ou dans
   une autre (chaque session a son clone, voir « Crochets ») —, ou par la CI sur une tête de la
   branche dont toute la CI a fini verte au Ready. L'empreinte qu'a l'ensemble sur la base commune de
   la branche avec `main` compte aussi comme verte, pour tous ses fichiers, jusqu'au seuil 2 : la
   branche ne change rien de ce qu'il lit ; sauf pour l'interface dans le navigateur, que rien ne joue
   avant la fusion (#307) : ni `main`, ni le premier parent, ni une tête verte au Ready ne la disent
-  verte. Cette base se calcule depuis la tête extraite, branche ou non : sur une tête détachée, comme
-  sur une sous-branche, un lancement de l'outil de test sans `--attestation` saute ce qu'elle couvre,
-  sans y lire l'attestation d'aucune branche ni y rien attester ; sur `main`, rien ne se saute
-  (#314). Dans un lancement du harnais du besoin, seul ce qui couvre
-  le harnais, ou le fichier lui-même, couvre un de ses fichiers. Aucun moment ne fait exception
-  (porteur, 28/09 : « si l'empreinte est verte, on ne joue pas les tests, c'est universel ») : au
+  verte. Un ensemble que la livraison ou la demande joue sans des fichiers qu'elle joue à part — le
+  harnais du besoin et, dans le navigateur, les tests de l'issue — ne les couvre pas (#648) : ne
+  les couvre que leur propre lancement — le vert du harnais du besoin sur son empreinte, pour ses
+  fichiers, ou celui du fichier lui-même sur la sienne. Rouge, sauté faute d'outil, non lancé ou
+  illisible, un fichier joué à part se rejoue donc au lancement suivant qui le prévoit. La base
+  commune avec `main` se calcule depuis la tête extraite, branche ou non : sur une tête détachée,
+  comme sur une sous-branche, un lancement de l'outil de test sans `--attestation` saute ce qu'elle
+  couvre, sans y lire l'attestation d'aucune branche ni y rien attester ; sur `main`, rien ne se
+  saute (#314). Dans un lancement du harnais du besoin, seul ce qui couvre le harnais, ou le
+  fichier lui-même, couvre un de ses fichiers. Aucun moment ne fait exception (porteur, 28/09 :
+  « si l'empreinte est verte, on ne joue pas les tests, c'est universel ») : au
   Ready, le seuil 1 non plus ; la vérification de l'auditeur non plus (porteur, 01/10, #302). Un
   lancement par nom de test (`-t`, `--test-name-pattern`) se joue toujours : c'est la voie pour
   rejouer exprès. Sur `main`, un ensemble ne
@@ -318,7 +323,11 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   empreinte (voir « Les empreintes ») calculée sur le contenu joué, copie de travail comprise. N'y entrent ni
   un fichier dont un test a rougi, ou s'est sauté faute d'outil, ni rien d'un ensemble dont un
   fichier lu a changé pendant le lancement ; un lancement par nom de test n'atteste rien. La
-  livraison et la demande y ajoutent chaque ensemble joué vert. Une empreinte calculée sur la copie
+  livraison et la demande y ajoutent chaque ensemble joué vert, sans les fichiers joués à part, que
+  l'attestation nomme et que ce vert ne couvre pas (#648) : le harnais du besoin y entre par son propre
+  vert, un test navigateur de l'issue par le sien, fichier par fichier. D'une attestation écrite avant
+  cette règle, qui ne nommait pas ces fichiers, le vert d'un ensemble ne se retient pas, sauf celui du
+  harnais du besoin et ceux de la nuit, qui joue chaque ensemble en entier. Une empreinte calculée sur la copie
   de travail n'est retrouvée, à la livraison ou en CI, que si le contenu poussé est le même ; sinon
   tout se rejoue : une erreur fait rejouer plus, jamais moins. Elle se garde d'un push et d'une
   session à l'autre : un push ne retire pas les empreintes vertes d'un push précédent. Le pré-push et la demande l'envoient sur
@@ -541,7 +550,9 @@ Le travail est tiré par les versions : une tâche appartient au jalon de la ver
 quel que soit son domaine (D86), et son ordre de traitement se résout dans cette version. Sur GitHub,
 un jalon du même nom que la version regroupe ces tâches ; son architecte les ordonne
 (`docs/roles/architecte.md`, « Suivre une version »). Une tâche dont le critère de fin d'une version
-n'a pas besoin va au jalon qu'elle concerne. Un jalon nouveau se crée quand l'écart avec les jalons
+n'a pas besoin va au jalon qu'elle concerne. Un défaut connu que rencontrerait l'utilisateur de la
+prochaine version entre dès maintenant dans son jalon, même si le critère de fin ne le nomme pas
+(porteur, 22 décembre 2026). Un jalon nouveau se crée quand l'écart avec les jalons
 prévus et la nouveauté le justifient ; à défaut, la tâche attend dans celui de `v1` (porteur, 22
 décembre 2026) ; l'étiquette « sans version » ne se pose plus.
 
