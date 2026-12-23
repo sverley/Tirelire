@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import * as XLSX from 'xlsx';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   LEDGER_KEYS,
   LedgerStore,
@@ -34,6 +34,8 @@ import { executer } from '../bin/commandes.js';
 
 // L'heure est fixe : deux essais du même geste s'écrivent au même instant.
 vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 1) });
+// Rendue à la fin : un fichier joué ensuite dans le même processus hériterait de l'heure arrêtée (#699).
+afterAll(() => void vi.useRealTimers());
 
 const SQL = await initSqlJs();
 const octets = (texte: string) => new TextEncoder().encode(texte);
