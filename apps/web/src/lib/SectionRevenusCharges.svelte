@@ -2,7 +2,8 @@
   La section Revenus et charges fixes (#364), pour un genre : le texte qui l'explique, les lignes de
   ses flux sous leur en-tête de colonnes, corrigées sur place — nom, montant, jour ou date de la
   première occurrence, « Tous les », unité, compte quand plus d'un compte est ouvert —, avec ce
-  qu'elles disent dessous (prochaine occurrence, dates de validité, D51) ; leur retrait ; les
+  qu'elles disent dessous (prochaine occurrence, dates de validité, D51 ; pour un revenu qui saute des mois, s'il
+  se répartit sur l'année et où son argent attend, #587) ; leur retrait ; les
   raccourcis de l'exemple (D46) ; le formulaire d'ajout et ses aides (#214). Écrite une fois ; l'endroit
   qui l'emploie donne la section (où elle écrit) et ce qu'il garde en propre : si le texte et le titre
   sont affichés (l'assistant) ou non (l'écran, qui replie le texte), les lignes qu'il montre (`ranger`),
@@ -12,8 +13,8 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { exceptMonths, isOnce, nextOccurrence, parseDate, type PlannedFlow } from '@tirelire/core';
-  import { UNITS, centsToInput, money, shortDate, validityBadge, validityLabel } from './format';
+  import { exceptMonths, isOnce, nextOccurrence, parseDate, type PlannedFlow, type SpreadReading, type SpreadStep } from '@tirelire/core';
+  import { UNITS, centsToInput, money, placementLisible, shortDate, validityBadge, validityLabel } from './format';
   import FormulaireFlux from './FormulaireFlux.svelte';
   import { GENRES_DE_FLUX, type GenreDeFlux, type SectionRevenusCharges } from './sectionRevenusCharges.svelte';
 
@@ -54,7 +55,38 @@
   const restants = $derived(s.restants(genre));
   /** Ce que la ligne dit de ses champs avancés, là où l'endroit les montre (D59). */
   const avance = (f: PlannedFlow) => [f.variable ? 'montant variable' : '', f.action?.state === 'lock' ? 'verrouille les opérations reprises' : ''].filter(Boolean).join(' · ');
+  /** Ce qu'un revenu réparti donne par période, maintenant, puis à chaque changement qui vient. */
+  const parPeriode = (steps: SpreadStep[]) => steps.map((e) => `${money(e.perPeriod)} par période${e.from ? ` à partir du ${shortDate(e.from)}` : ''}`).join(', puis ');
+  const nomDuCompte = (id: string) => s.accounts.find((a) => a.id === id)?.name ?? '?';
 </script>
+
+{#snippet repartition(f: PlannedFlow, r: SpreadReading)}
+  <div class="suite small repartition">
+    {#if r.status === 'elsewhere'}
+      <p class="muted" style="margin:0">Mis de côté dans {r.tirelires.map((t) => `« ${t.name} »`).join(', ')}.</p>
+    {:else}
+      <!-- Refusée ou non, la case dit ce qui est enregistré. -->
+      <label class="check"><input type="checkbox" checked={r.status === 'spread'} onchange={(e) => { s.repartir(f, e.currentTarget.checked); e.currentTarget.checked = s.repartition(f)?.status === 'spread'; }} /> Le répartir sur l’année</label>
+      {#if r.status === 'offered'}
+        <span class="muted">Soit {money(r.perPeriod)} par période</span>
+      {:else}
+        <span class="muted">Réparti : {parPeriode(r.steps)}</span>
+        {#if s.comptesOuverts.length > 1}
+          {#if s.attendEnUnLieu(r.tirelire)}
+            <label>L’argent attend sur
+              <select onchange={(e) => s.changerCompteDAttente(f, e.currentTarget.value)}>
+                <option value="" selected={r.tirelire.placement.length === 0}>Peu importe</option>
+                {#each s.comptesDAttente(r.tirelire) as a (a.id)}<option value={a.id} selected={r.tirelire.placement[0]?.accountId === a.id}>{a.name}</option>{/each}
+              </select>
+            </label>
+          {:else}
+            <span class="muted">L’argent attend sur : {placementLisible(r.tirelire.placement, nomDuCompte)}</span>
+          {/if}
+        {/if}
+      {/if}
+    {/if}
+  </div>
+{/snippet}
 
 {#if explication}
   <p class="muted small">
@@ -100,6 +132,7 @@
         {#if validityBadge(f, s.asOf)}<span class="pill dim">{validityBadge(f, s.asOf)}</span> {/if}{validityLabel(f)}
       </p>
     {/if}
+    {#if s.repartition(f)}{@render repartition(f, s.repartition(f)!)}{/if}
     {#if detailAvance && avance(f)}
       <p class="muted small suite">{avance(f)}</p>
     {/if}

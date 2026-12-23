@@ -4,7 +4,8 @@
  * virements ramènent chaque tirelire à son placement voulu (D20, D21).
  *
  * Rien ne s'y lisse d'office (D88, #184) : une échéance demande sa croisière, plus la part d'un
- * lissage que l'utilisateur a décidé ; le manque qui resterait s'annonce (`dueDateShortfalls`).
+ * lissage que l'utilisateur a décidé ; une part qu'aucun besoin ne porte a sa ligne, au nom de la
+ * tirelire (D96, #666) ; le manque qui resterait s'annonce (`dueDateShortfalls`).
  */
 import type { Account, AllocationLine, Cents, Id, ISODate, Ledger, NeedKind, PlannedFlow, Tirelire } from './model.js';
 import { activeAt, alive, monthsOf, needActive, needName, standingOrderTarget } from './model.js';
@@ -60,16 +61,23 @@ export interface PlanReservePart {
 
 export type LineStatus = 'ok' | 'ahead' | 'catchUp' | 'reduced' | 'unfunded';
 
-/** Une ligne par besoin (D28). */
+/**
+ * Une ligne par besoin (D28), et la ligne propre à une tirelire (D96, #666) : ce qu'un lissage décidé
+ * y compte et qu'aucun besoin ne porte. Elle porte le nom de la tirelire, et n'est pas un besoin :
+ * ni besoin, ni genre, ni priorité, ni cible, et une croisière nulle.
+ */
 export interface PlanLine {
-  needId: Id;
+  /** Le besoin ; absent de la ligne propre à la tirelire. */
+  needId?: Id;
   tirelireId: Id;
   tirelireName: string;
   name: string;
-  kind: NeedKind;
+  /** Le genre du besoin ; absent de la ligne propre à la tirelire. */
+  kind?: NeedKind;
   /** Compte de placement de la tirelire. */
   accountId: Id;
-  priority: number;
+  /** La priorité du besoin (D06) ; absente de la ligne propre à la tirelire, servie en dernier. */
+  priority?: number;
   /** Solde de la tirelire au début de la période, avant dotation. */
   balance: Cents;
   /**
@@ -92,7 +100,7 @@ export interface PlanLine {
   requested: Cents;
   /** Plancher en cas de marge négative (D06) : ce qu'une échéance demande, lissage décidé compris. */
   floor: Cents;
-  /** Part d'un lissage décidé datée dans la période (D88, #184), comprise dans `requested`. */
+  /** Part d'un lissage décidé datée dans la période (D88, #184), que cette ligne porte (D96), comprise dans `requested`. */
   smoothing: Cents;
   /** Ce que les revenus de la période couvrent (lecture D06 ; la dotation est acquise). */
   funded: Cents;
@@ -286,7 +294,7 @@ export interface Plan {
   totals: {
     incomes: Cents;
     fixedCharges: Cents;
-    /** Somme des dotations de la période. */
+    /** Somme des dotations de la période, lissages décidés compris. */
     requested: Cents;
     /** Part des dotations couverte par revenus − charges fixes (lecture D06). */
     funded: Cents;
@@ -355,49 +363,61 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
 
   // Une ligne par besoin, d'après l'instantané de la période (dotations D29).
   const lines: PlanLine[] = [];
+  const lissageParTirelire = new Map<Id, Cents>();
   for (const e of idx.tireliresById.values()) {
     const snap = periodSnapshot(e, idx, asOf);
     if (!snap) continue;
+    lissageParTirelire.set(e.id, snap.smoothing);
     const needs = idx.needsByTirelire.get(e.id) ?? [];
+    const commun = {
+      tirelireId: e.id,
+      tirelireName: e.name,
+      accountId: homeAccount(e) ?? dotationAccount(e, idx),
+      balance: snap.balanceBefore,
+      funded: 0,
+      virtual: principal !== undefined && homeAccount(e) === principal.id,
+      status: 'ok' as const,
+    };
     for (const s of snap.needs) {
       const n = needs.find((x) => x.id === s.needId)!;
       lines.push({
+        ...commun,
         needId: n.id,
-        tirelireId: e.id,
-        tirelireName: e.name,
         name: needName(n, e),
         kind: n.kind,
-        accountId: homeAccount(e) ?? dotationAccount(e, idx),
         priority: n.priority,
-        balance: snap.balanceBefore,
         held: s.held,
         cruise: s.cruise,
         catchUp: s.catchUp,
         requested: s.requested,
         floor: s.floor,
         smoothing: s.smoothing,
-        funded: 0,
         ...(s.dueDate ? { dueDate: s.dueDate } : {}),
         ...(s.target !== undefined ? { target: s.target } : {}),
-        virtual: principal !== undefined && homeAccount(e) === principal.id,
-        status: 'ok',
       });
     }
+    const propre = snap.ownSmoothing;
+    if (propre !== 0) lines.push({ ...commun, name: e.name, held: 0, cruise: 0, catchUp: propre, requested: propre, floor: 0, smoothing: propre });
   }
+  // Les lignes propres aux tirelires après tous les besoins (D06, #666).
+  const rang = (l: PlanLine) => l.priority ?? 0;
+  const genre = (l: PlanLine) => (l.kind ? KIND_ORDER[l.kind] : 0);
   lines.sort(
-    (a, b) => a.priority - b.priority || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name, 'fr'),
+    (a, b) => Number(!a.needId) - Number(!b.needId) || rang(a) - rang(b) || genre(a) - genre(b) || a.name.localeCompare(b.name, 'fr'),
   );
 
   /*
    * Les versements (D48) ne se disputent pas les revenus : ils en apportent. Une tirelire de
    * saison verse sa part déclarée, ce qui augmente d'autant ce que les autres besoins peuvent se
-   * partager. `fundByPriority` écrête à zéro et ne saurait pas traiter une demande négative.
+   * partager. `fundByPriority` écrête à zéro et ne saurait pas traiter une demande négative. De même
+   * une ligne qu'un lissage décidé rend négative : elle rend son montant au budget (#666).
    */
-  const payouts = lines.filter((l) => l.kind === 'payout');
-  for (const l of payouts) l.funded = l.requested;
-  const apport = -payouts.reduce((s, l) => s + l.requested, 0);
+  const rend = (l: PlanLine) => l.kind === 'payout' || (l.smoothing < 0 && l.requested < 0);
+  const apporteuses = lines.filter(rend);
+  for (const l of apporteuses) l.funded = l.requested;
+  const apport = -apporteuses.reduce((s, l) => s + l.requested, 0);
   fundByPriority(
-    lines.filter((l) => l.kind !== 'payout'),
+    lines.filter((l) => !rend(l)),
     totalIncomes - totalFixed + apport,
   );
   for (const l of lines) {
@@ -413,7 +433,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
           code: 'payoutShort',
           message: `La réserve de « ${l.name} » ne porte plus sa part déclarée.`,
           tirelireId: l.tirelireId,
-          needId: l.needId,
+          needId: l.needId!,
         });
       continue;
     }
@@ -427,9 +447,9 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     else if (l.smoothing !== 0) l.status = 'catchUp';
     else l.status = 'ok';
     if (l.status === 'unfunded')
-      warnings.push({ code: 'unfunded', message: `« ${l.name} » n'est pas couverte par les revenus ce mois-ci.`, tirelireId: l.tirelireId, needId: l.needId });
+      warnings.push({ code: 'unfunded', message: `« ${l.name} » n'est pas couverte par les revenus ce mois-ci.`, tirelireId: l.tirelireId, ...(l.needId ? { needId: l.needId } : {}) });
     else if (l.status === 'reduced')
-      warnings.push({ code: 'reduced', message: `« ${l.name} » n'est couverte qu'en partie par les revenus.`, tirelireId: l.tirelireId, needId: l.needId });
+      warnings.push({ code: 'reduced', message: `« ${l.name} » n'est couverte qu'en partie par les revenus.`, tirelireId: l.tirelireId, ...(l.needId ? { needId: l.needId } : {}) });
   }
 
   const totalRequested = lines.reduce((s, l) => s + l.requested, 0);
@@ -562,8 +582,12 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       // Positif = principal → compte.
       const ecart = gapsHere.reduce((s, g) => s + (g.toAccountId === a.id ? g.amount : -g.amount), 0);
       if (ecart === 0) continue;
-      const cruise = (idx.needsByTirelire.get(e.id) ?? []).filter((n) => needActive(n, asOf)).reduce((s, n) => s + needCruise(n), 0);
-      const standing = ecart > 0 ? Math.min(ecart, cruise) : 0;
+      // Ce qu'un versement donne au budget n'est jamais une part permanente (D48, D60).
+      const cruise = (idx.needsByTirelire.get(e.id) ?? []).filter((n) => n.kind !== 'payout' && needActive(n, asOf)).reduce((s, n) => s + needCruise(n), 0);
+      // Un lissage décidé est exceptionnel (D60) : dans une période qui ne dote pas la tirelire, où elle s'ouvre, il ne prend pas la place de la croisière (#666).
+      const dotee = lines.some((l) => l.tirelireId === e.id && l.kind !== 'payout' && l.cruise > 0);
+      const permanentAVirer = dotee ? ecart : ecart - Math.max(0, lissageParTirelire.get(e.id) ?? 0);
+      const standing = Math.max(0, Math.min(permanentAVirer, cruise));
       // Sur un solde inconnu, seule la part permanente reste à virer : le complément se lirait sur le réel (#535).
       const exceptional = sansReel ? 0 : ecart - standing;
       const amount = standing + exceptional;
@@ -945,7 +969,7 @@ function orderAllocation(breakdown: PlanTransfer['breakdown'], lines: PlanLine[]
       return {
         b,
         echeance: echeances.length > 0 ? 0 : 1,
-        priority: Math.min(...siennes.map((l) => l.priority), Number.MAX_SAFE_INTEGER),
+        priority: Math.min(...siennes.map((l) => l.priority ?? Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER),
         dueDate: siennes.map((l) => l.dueDate).filter((d): d is ISODate => !!d).sort()[0] ?? '9999-12-31',
       };
     })

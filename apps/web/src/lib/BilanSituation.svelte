@@ -42,7 +42,7 @@
   };
   const tirelireNom = $derived(new Map(app.ledger.tirelires.map((t) => [t.id, t.name])));
   /** Les besoins d'une tirelire dans la période, avec ce qu'elle en retient (« retenu ») au début de la période. */
-  const besoinsDe = (tirelireId: string) => situation.plan.lines.filter((l) => l.tirelireId === tirelireId);
+  const besoinsDe = (tirelireId: string) => situation.plan.lines.filter((l) => l.needId && l.tirelireId === tirelireId);
 
   /*
    * Corriger ou masquer une opération prévue (D88, porteur, 30/09) : une saisie qui la reprend — elle
