@@ -18,8 +18,12 @@
 <script lang="ts">
   import {
     FLOW_PREVIEW_ID,
+    ALL_MONTHS,
+    MONTHS_FR,
+    checkedMonths,
     liveSubOperations,
     exceptMonths,
+    monthlyRhythm,
     flowFromOperations,
     flowPanelOccurrences,
     readFlowPanel,
@@ -38,6 +42,7 @@
   import { app } from './state.svelte';
   import { revealed } from './actions';
   import { UNITS, centsToInput, inputToCents, money, shortDate, validityLabel } from './format';
+  import ChampMois from './ChampMois.svelte';
   import ConsigneOrdre from './ConsigneOrdre.svelte';
   import PanneauVentilation from './PanneauVentilation.svelte';
   import VentilationOrdre from './VentilationOrdre.svelte';
@@ -89,6 +94,8 @@
   let tolerance = $state(pctDepart);
   let intervalle = $state(depart && 'interval' in depart.periodicity ? String(depart.periodicity.interval) : '');
   let unite = $state<PeriodUnit | ''>(depart && 'unit' in depart.periodicity ? depart.periodicity.unit : '');
+  /** Les mois cochés du champ « Mois » (#550) : ils restent d'un rythme à l'autre, jusqu'à l'enregistrement. */
+  let mois = $state<number[]>(depart ? checkedMonths(depart.periodicity) : [...ALL_MONTHS]);
   let fenetre = $state(depart ? String(depart.dateWindowDays) : '');
   let motif = $state(depart?.labelPattern ?? '');
   let parts = $state<PartEnSaisie[]>(enSaisie(depart?.action?.allocation));
@@ -128,6 +135,7 @@
         labelPattern: motif,
         ...(/^\d+$/.test(f) ? { windowDays: Number(f) } : {}),
         rhythm: String(intervalle ?? '').trim() === '' && unite === '' ? null : { interval: Number(intervalle), unit: unite },
+        months: [...mois],
         ...(partsTouchees ? { parts: lirePartsSaisies(parts) } : {}),
       },
     });
@@ -166,7 +174,11 @@
     if ([...coches].some((id) => !proposees.has(id))) coches = new Set([...coches].filter((id) => proposees.has(id)));
   });
   const cochees = $derived(passees?.checked ?? []);
-  const toutCoche = $derived(occurrences.length > 0 && cochees.length === occurrences.length);
+  /** Celles qui ont une occurrence à reprendre : une opération désignée d'un mois décoché n'en a pas (#550, point 5). */
+  const reprenables = $derived(occurrences.filter((o) => o.uncheckedMonth === undefined));
+  const toutCoche = $derived(reprenables.length > 0 && reprenables.every((o) => coches.has(o.operation.id)));
+  /** Une opération cochée d'un mois que le flux ne porte pas : l'enregistrement est refusé, et le panneau dit pourquoi. */
+  const refusMois = $derived(passees?.refusal ?? '');
 
   function basculer(id: Id) {
     const s = new Set(coches);
@@ -175,7 +187,7 @@
     coches = s;
   }
   function toutBasculer() {
-    coches = toutCoche ? new Set() : new Set(occurrences.map((o) => o.operation.id));
+    coches = toutCoche ? new Set() : new Set(reprenables.map((o) => o.operation.id));
   }
 
   const debut = $derived(passees?.start);
@@ -237,9 +249,11 @@
         {cochees.length} cochée(s) sur {occurrences.length} : chacune cochée reprendra une occurrence du flux, à son enregistrement ; aucune autre n’est reprise.
         {#if debut}Le flux commencera le {shortDate(debut)}{decocheesAvant ? ` : ${decocheesAvant > 1 ? `les ${decocheesAvant} occurrences décochées plus anciennes ne seront pas reprises` : 'l’occurrence décochée plus ancienne ne sera pas reprise'}` : ''}.{/if}
       </p>
-      <div class="actions" style="margin:0">
-        <button class="btn small tout-cocher" type="button" onclick={toutBasculer}>{toutCoche ? `Tout décocher (${occurrences.length})` : `Tout cocher (${occurrences.length})`}</button>
-      </div>
+      {#if reprenables.length}
+        <div class="actions" style="margin:0">
+          <button class="btn small tout-cocher" type="button" onclick={toutBasculer}>{toutCoche ? `Tout décocher (${cochees.length})` : `Tout cocher (${reprenables.length})`}</button>
+        </div>
+      {/if}
       {#each occurrences.slice(0, vues) as o (o.operation.id)}
         <div class="row occurrence">
           <label class="cocher" aria-label="Reprendre « {o.operation.label} » du {shortDate(o.operation.date)}">
@@ -249,6 +263,7 @@
             <span class="sub">
               {shortDate(o.operation.date)} · {{ untreated: 'non traitée', reconciled: 'rapprochée', locked: 'verrouillée' }[o.operation.state]}
               {#if o.expectedDate} · reprendrait l’occurrence du {shortDate(o.expectedDate)} · écart de {o.days} jour(s){/if}
+              {#if o.uncheckedMonth !== undefined} · {MONTHS_FR[o.uncheckedMonth - 1]} n’est pas coché : aucune occurrence à reprendre{/if}
               · écart de montant {o.gap === 0 ? 'nul' : money(o.gap)}
             </span>
           </div>
@@ -350,6 +365,7 @@
               {#each Object.entries(UNITS) as [u, l] (u)}<option value={u}>{Number(intervalle) > 1 ? l.pluriel : l.un}</option>{/each}
             </select>
           </label>
+          {#if unite && monthlyRhythm({ interval: Number(intervalle), unit: unite })}<ChampMois {mois} poser={(m) => (mois = m)} />{/if}
         </div>
       {/if}
       {#if activeTo}
@@ -426,9 +442,9 @@
         </fieldset>
       {/if}
       {@render listeOccurrences()}
-      {#if !lecture.ok && lecture.message}<div class="err" role="alert">{lecture.message}</div>{:else if erreur}<div class="err" role="alert">{erreur}</div>{/if}
+      {#if !lecture.ok && lecture.message}<div class="err" role="alert">{lecture.message}</div>{:else if refusMois}<div class="err" role="alert">{refusMois}</div>{:else if erreur}<div class="err" role="alert">{erreur}</div>{/if}
       <div class="actions" style="margin:6px 0 0">
-        <button class="btn primary" type="submit" disabled={!rythmeConnu || !lecture.ok}>{libelleEnregistrer}</button>
+        <button class="btn primary" type="submit" disabled={!rythmeConnu || !lecture.ok || !!refusMois}>{libelleEnregistrer}</button>
         {#if !enCorrection}<button class="btn small" type="button" onclick={() => ouvrirEdition()}>Modifier avant d’enregistrer</button>{/if}
         {#if onfermer}<button class="btn" type="button" onclick={onfermer}>Fermer</button>{/if}
       </div>

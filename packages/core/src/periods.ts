@@ -90,10 +90,31 @@ function skippedMonths(p: { months?: number[] }): string[] {
   return months ? MONTHS_FR.filter((_, i) => !months.includes(i + 1)) : [];
 }
 
-/** Ce que les écrans et la ligne de commande ajoutent aux mots d'un rythme mensuel qui saute des mois (#513) : « sauf août et septembre », précédé d'une espace ; vide sinon. */
+/**
+ * Ce que les écrans et la ligne de commande ajoutent aux mots d'un rythme mensuel qui saute des mois (#513) :
+ * la plus courte des deux listes (#550) — les mois sautés tant qu'il en porte six ou plus, « sauf août et
+ * septembre », précédé d'une espace ; ceux qu'il porte sinon, « , seulement en janvier, avril et octobre »,
+ * qui commence par sa virgule. Vide sans liste.
+ */
 export function exceptMonths(p: { months?: number[] }): string {
   const s = skippedMonths(p);
-  return s.length ? ` sauf ${s.length > 1 ? `${s.slice(0, -1).join(', ')} et ` : ''}${s[s.length - 1]}` : '';
+  if (!s.length) return '';
+  const portes = p.months!;
+  const enMots = (m: string[]) => `${m.length > 1 ? `${m.slice(0, -1).join(', ')} et ` : ''}${m[m.length - 1]}`;
+  return portes.length >= 6 ? ` sauf ${enMots(s)}` : `, seulement en ${enMots(MONTHS_FR.filter((_, i) => portes.includes(i + 1)))}`;
+}
+
+/** Les douze mois, de janvier à décembre : les cases du champ « Mois » (#550). */
+export const ALL_MONTHS: readonly number[] = MONTHS_FR.map((_, i) => i + 1);
+
+/** Ce rythme est-il « tous les 1 mois », le seul qui choisisse ses mois (#513, #550) ? */
+export function monthlyRhythm(p: { interval: number; unit: Periodicity['unit'] | '' }): boolean {
+  return p.unit === 'month' && p.interval === 1;
+}
+
+/** Les cases cochées du champ « Mois » pour un rythme (#550, point 2) : ses mois s'il porte une liste, toutes sinon. */
+export function checkedMonths(p: { anchorDate: ISODate; months?: number[] }): number[] {
+  return [...(p.months ?? ALL_MONTHS)];
 }
 
 /**
@@ -103,6 +124,24 @@ export function exceptMonths(p: { months?: number[] }): string {
 export function withRhythm(p: { anchorDate: ISODate } | Periodicity, interval: number, unit: Periodicity['unit']): Periodicity {
   const months = 'months' in p && p.interval === interval && p.unit === unit ? p.months : undefined;
   return { interval, unit, anchorDate: p.anchorDate, ...(months ? { months: [...months] } : {}) };
+}
+
+/**
+ * Le rythme qu'enregistre un panneau où se choisissent les mois (#550, point 3) : celui de `withRhythm`,
+ * et, « tous les 1 mois », les mois cochés `months` pour liste — douze s'écrivent sans liste, aucun est
+ * refusé. Un autre rythme n'en porte pas, quoi qui soit coché ; `months` absents, la liste se garde ou se
+ * retire comme sans le champ.
+ */
+export function withCheckedMonths(
+  p: { anchorDate: ISODate } | Periodicity,
+  interval: number,
+  unit: Periodicity['unit'],
+  months: readonly number[] | undefined,
+): { ok: true; periodicity: Periodicity } | { ok: false; message: string } {
+  if (months === undefined || !monthlyRhythm({ interval, unit })) return { ok: true, periodicity: withRhythm(p, interval, unit) };
+  const coches = ALL_MONTHS.filter((m) => months.includes(m));
+  if (!coches.length) return { ok: false, message: 'Cochez au moins un mois.' };
+  return { ok: true, periodicity: { interval, unit, anchorDate: p.anchorDate, ...(coches.length < ALL_MONTHS.length ? { months: coches } : {}) } };
 }
 
 /** Première occurrence de `p` à une date ≥ `from`. */

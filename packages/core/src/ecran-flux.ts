@@ -9,7 +9,7 @@
 import { budgetSuggestions, suggestedFlow, type FlowSuggestion } from './suggestions.js';
 import { aideFlux, parNom, recopieFlux, versionMontree, type AideFlux, type FluxPropose } from './aides.js';
 import { addMonths, dateInMonth, daysInMonth, parseDate, todayISO } from './dates.js';
-import { withRhythm } from './periods.js';
+import { ALL_MONTHS, checkedMonths, monthlyRhythm, withCheckedMonths, withRhythm } from './periods.js';
 import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
 import {
   alive,
@@ -57,7 +57,8 @@ export interface IncomeChargeEntry {
 
 /**
  * Les champs avancés d'un flux (D59) : catégorie, fenêtre, tolérances, motif, validité, montant
- * variable, verrouillage. Une valeur absente, ou vide, ne pose rien.
+ * variable, verrouillage, et les mois cochés d'un flux mensuel (#550). Une valeur absente, ou vide, ne
+ * pose rien ; mais aucun mois coché est refusé.
  */
 export interface FlowAdvancedFields {
   categoryId: Id | '';
@@ -69,6 +70,8 @@ export interface FlowAdvancedFields {
   activeTo: ISODate | '';
   variable: boolean;
   locks: boolean;
+  /** Les mois cochés, lus d'un rythme « tous les 1 mois » seulement (`withCheckedMonths`) ; absents, la liste du flux reste. */
+  months?: number[] | undefined;
 }
 
 /** Ce que l'ajout d'un genre pose de ses champs avancés tant qu'on n'y a pas touché : la valeur de la ligne d'aide, sauf les dates de validité, qui restent vides (#655). */
@@ -82,6 +85,7 @@ export interface FlowAdvancedEntry {
   activeTo?: ISODate | '' | undefined;
   variable?: boolean | undefined;
   locks?: boolean | undefined;
+  months?: number[] | undefined;
 }
 
 export class IncomeChargesSection {
@@ -158,6 +162,7 @@ export class IncomeChargesSection {
       activeTo: s.activeTo ?? '',
       variable: s.variable ?? !!v?.variable,
       locks: s.locks ?? false,
+      months: [...(s.months ?? ALL_MONTHS)],
     };
   };
   /** Les champs avancés recopient ceux de la ligne d'aide : ni catégorie ni verrouillage, et les valeurs de la ligne ; une date de validité vide ne pose rien (#655). */
@@ -178,7 +183,7 @@ export class IncomeChargesSection {
   }
   /**
    * Ajoute le flux saisi, du genre du formulaire. Une saisie qui recopie sa ligne d'aide fait ce que
-   * fait le raccourci de cette ligne (#214) ; sinon, le flux saisi, ancré à la dernière occurrence
+   * fait le raccourci de cette ligne (#214) — des mois décochés n'en sont pas une recopie (#550) ; sinon, le flux saisi, ancré à la dernière occurrence
    * passée de son jour, avec ses champs avancés quand l'endroit les montre (`avances`). Rend le refus,
    * ou rien.
    */
@@ -192,8 +197,10 @@ export class IncomeChargesSection {
     const refusCompte = closedAccountRefusal(this.#d.ledger, this.#d.asOf, ev.accountId);
     if (refusCompte) return refused(refusCompte);
     const ligne = this.aide(genre);
+    const moisDecoches = !!avances?.months && avances.months.length < ALL_MONTHS.length && monthlyRhythm({ interval, unit: ev.unit });
     if (
       ligne &&
+      !moisDecoches &&
       recopieFlux({ name, amount: s.amount, interval, unit: ev.unit, day: jour, accountId: ev.accountId }, ligne, this.compteDuFlux(ligne.version)) &&
       (!avances || this.#recopieAvancee(avances, ligne))
     ) {
@@ -285,13 +292,17 @@ function motifRefuse(motif: string): string {
 
 /**
  * Pose sur le flux ce que disent ses champs avancés (D59) : fenêtre, tolérances, motif, validité,
- * montant variable, et, dans son action (D24), la catégorie et le verrouillage — les parts de l'action
- * restent (#393, point 11). Un champ vide retire ce qu'il portait. Rend le refus d'un motif invalide, ou rien.
+ * montant variable, les mois de son rythme mensuel (#550), et, dans son action (D24), la catégorie et le
+ * verrouillage — les parts de l'action restent (#393, point 11). Un champ vide retire ce qu'il portait.
+ * Rend le refus d'un motif invalide ou d'aucun mois coché, ou rien.
  */
 export function completerAvecLesChampsAvances(row: PlannedFlow, v: FlowAdvancedFields): string {
   const motif = v.labelPattern.trim();
   const refus = motifRefuse(motif);
   if (refus) return refus;
+  const rythme = withCheckedMonths(row.periodicity, row.periodicity.interval, row.periodicity.unit, v.months);
+  if (!rythme.ok) return rythme.message;
+  row.periodicity = rythme.periodicity;
   row.dateWindowDays = Math.max(0, v.dateWindowDays || 0);
   delete row.amountTolerance;
   if (v.toleranceAbs !== undefined || v.tolerancePct !== undefined)
@@ -326,6 +337,7 @@ export function flowAdvancedFields(f: PlannedFlow): FlowAdvancedFields {
     activeTo: f.activeTo ?? '',
     variable: !!f.variable,
     locks: f.action?.state === 'lock',
+    months: checkedMonths(f.periodicity),
   };
 }
 
@@ -375,6 +387,8 @@ export interface FlowPanel {
   counterpartAccountId: Id | '';
   interval: number;
   unit: PeriodUnit;
+  /** Les mois cochés, lus d'un rythme « tous les 1 mois » seulement (#550) ; absents, la liste du flux se garde ou se retire avec son rythme. */
+  months?: number[] | undefined;
   anchorDate: ISODate;
   dateWindowDays: number;
   toleranceAbs?: Cents | undefined;
@@ -398,6 +412,7 @@ export function flowPanelFields(f: PlannedFlow): FlowPanel {
     counterpartAccountId: f.counterpartAccountId ?? '',
     interval: f.periodicity.interval,
     unit: f.periodicity.unit,
+    months: checkedMonths(f.periodicity),
     anchorDate: f.periodicity.anchorDate,
     dateWindowDays: f.dateWindowDays,
     ...(f.amountTolerance?.abs !== undefined ? { toleranceAbs: f.amountTolerance.abs } : {}),
@@ -436,6 +451,8 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
     closedAccountRefusal(ledger, asOf, form.accountId, editing.accountId) ||
     (form.kind === 'transfer' ? closedAccountRefusal(ledger, asOf, form.counterpartAccountId, editing.counterpartAccountId) : '');
   if (clos) return non(clos);
+  const rythme = withCheckedMonths({ ...editing.periodicity, anchorDate: form.anchorDate }, Math.max(1, form.interval || 1), form.unit, form.months);
+  if (!rythme.ok) return non(rythme.message);
   const action: FlowAction = { ...editing.action };
   if (form.categoryId) action.categoryId = form.categoryId;
   else delete action.categoryId;
@@ -455,7 +472,7 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
       kind: form.kind,
       amount: form.kind === 'income' ? abs : -abs,
       accountId: form.accountId,
-      periodicity: withRhythm({ ...editing.periodicity, anchorDate: form.anchorDate }, Math.max(1, form.interval || 1), form.unit),
+      periodicity: rythme.periodicity,
       dateWindowDays: Math.max(0, form.dateWindowDays || 0),
       ...(form.counterpartAccountId && form.kind === 'transfer' ? { counterpartAccountId: form.counterpartAccountId } : {}),
       ...(tolAbs !== undefined || tolPct !== undefined ? { amountTolerance: { ...(tolAbs !== undefined ? { abs: tolAbs } : {}), ...(tolPct !== undefined ? { pct: tolPct } : {}) } } : {}),

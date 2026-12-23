@@ -16,7 +16,7 @@
  */
 import type { AllocationLine, Cents, Id, ISODate, Ledger, Operation, Periodicity, PlannedFlow } from './model.js';
 import { alive, monthsOf } from './model.js';
-import { addDays, addMonths, diffDays, parseDate } from './dates.js';
+import { addDays, addMonths, diffDays, parseDate, shortDate, MONTHS_FR } from './dates.js';
 import { monthCarried, occurrencesBetween } from './periods.js';
 import { computePlan, newStandingOrder, proposedOrderAllocation, type Plan, type PlanTransfer } from './plan.js';
 import { amountWithinTolerance, applyMatch, emptyPatch, labelMatcher, readLabelPattern, resumesSomething, type Patch } from './matching.js';
@@ -744,6 +744,45 @@ export interface HistoryOccurrence {
   gap: Cents;
   /** Désignée par l'utilisateur : proposée que le flux la reconnaisse ou non. */
   designated: boolean;
+  /**
+   * Le mois (1 à 12) de l'occurrence de cette opération désignée, que le rythme du flux ne porte pas
+   * (#550, point 5) : elle reste montrée, sans occurrence à reprendre ; cochée, elle fait refuser
+   * l'enregistrement (`uncheckedMonthRefusal`).
+   */
+  uncheckedMonth?: number;
+}
+
+/**
+ * #550, point 5 : le mois où tombe l'occurrence d'une opération du `date` — la date la plus proche du même
+ * rythme mensuel, lu sans sa liste ; à égalité, la plus ancienne —, quand la liste ne le porte pas ;
+ * `undefined` s'il est porté, ou si le rythme n'a pas de liste.
+ */
+function uncheckedMonthOf(p: Periodicity, date: ISODate): number | undefined {
+  if (!p.months) return undefined;
+  let proche: ISODate | undefined;
+  for (const d of rhythmDates(p.anchorDate, { interval: p.interval, unit: p.unit }, addDays(date, -31), addDays(date, 31)))
+    if (!proche || Math.abs(diffDays(date, d)) < Math.abs(diffDays(date, proche))) proche = d;
+  return proche && !monthCarried(p, proche) ? parseDate(proche).m : undefined;
+}
+
+/**
+ * #550, point 5 : le refus d'enregistrer le flux `flow` avec les reprises `operationIds`, quand l'une est
+ * d'un mois que le flux ne porte pas ; il nomme chacune, sa date et son mois. Vide si aucune.
+ */
+export function uncheckedMonthRefusal(ledger: Ledger, flow: ProposedFlow, operationIds: Id[]): string {
+  if (!rhythmKnown(flow)) return '';
+  const ids = new Set(operationIds);
+  const dites = alive(ledger.operations)
+    .filter((o) => ids.has(o.id))
+    .sort(byDate)
+    .flatMap((o) => {
+      const m = uncheckedMonthOf(flow.periodicity, o.date);
+      return m === undefined ? [] : [`« ${o.label} » du ${shortDate(o.date)} (${MONTHS_FR[m - 1]})`];
+    });
+  if (!dites.length) return '';
+  return dites.length > 1
+    ? `Ces opérations cochées sont de mois que le flux ne porte pas : ${dites.join(', ')}. Décochez-les, ou cochez leur mois.`
+    : `Cette opération cochée est d’un mois que le flux ne porte pas : ${dites[0]}. Décochez-la, ou cochez son mois.`;
 }
 
 /**
@@ -756,19 +795,26 @@ export interface HistoryOccurrence {
  * l'avant comme vers l'arrière. Une opération n'est proposée que pour une date, et une date qu'à une
  * opération : les plus proches (`serveNearest`). Les opérations désignées `designatedIds` sont
  * proposées avec les autres : celles que le flux ne reconnaît pas, à la date libre de son rythme la
- * plus proche ; au rythme inconnu, elles seules, sans date. Dans l'ordre des dates ; aucune n'est
- * reprise (I10).
+ * plus proche ; au rythme inconnu, elles seules, sans date. Une opération dont l'occurrence tombe dans un
+ * mois que le rythme ne porte pas n'est proposée pour aucune date : désignée, elle reste montrée en le
+ * disant (`uncheckedMonth`) ; sinon, elle ne l'est pas (#550, point 5). Dans l'ordre des dates ; aucune
+ * n'est reprise (I10).
  */
 export function historyOccurrences(ledger: Ledger, flow: ProposedFlow, designatedIds: Id[]): HistoryOccurrence[] {
   const wanted = new Set(designatedIds);
   const designated = alive(ledger.operations).filter((o) => wanted.has(o.id));
+  const horsMois = new Map<Id, number>();
   const out = (taken: Map<Id, { date: ISODate; days: number }>, ops: Operation[]): HistoryOccurrence[] =>
     ops.sort(byDate).map((operation) => {
       const t = taken.get(operation.id);
-      return { operation, ...(t ? { expectedDate: t.date, days: t.days } : {}), gap: operation.amount - flow.amount, designated: wanted.has(operation.id) };
+      return { operation, ...(t ? { expectedDate: t.date, days: t.days } : {}), gap: operation.amount - flow.amount, designated: wanted.has(operation.id), ...(horsMois.has(operation.id) ? { uncheckedMonth: horsMois.get(operation.id)! } : {}) };
     });
   if (!rhythmKnown(flow)) return out(new Map(), designated);
   const p = flow.periodicity;
+  for (const o of designated) {
+    const m = uncheckedMonthOf(p, o.date);
+    if (m !== undefined) horsMois.set(o.id, m);
+  }
   const motif = readLabelPattern(flow.labelPattern);
   // Sans motif, la sélection ne lit pas le libellé : celle du rapprochement non plus (`proposeMatches`).
   const reconnait = motif ? labelMatcher(motif) : () => true;
@@ -784,7 +830,8 @@ export function historyOccurrences(ledger: Ledger, flow: ProposedFlow, designate
       (!flow.activeFrom || o.date >= flow.activeFrom) &&
       (!flow.activeTo || o.date <= flow.activeTo) &&
       amountWithinTolerance(flow, o.amount).ok &&
-      reconnait(o),
+      reconnait(o) &&
+      uncheckedMonthOf(p, o.date) === undefined,
   );
   const taken = new Map<Id, { date: ISODate; days: number }>();
   if (reconnues.length) {
@@ -792,7 +839,7 @@ export function historyOccurrences(ledger: Ledger, flow: ProposedFlow, designate
     const slots = rhythmDates(p.anchorDate, p, addDays(dates[0]!, -fenetre), addDays(dates[dates.length - 1]!, fenetre)).map((date) => ({ date }));
     for (const [opId, { slot, days }] of serveNearest(reconnues, slots, fenetre)) taken.set(opId, { date: slot.date, days });
   }
-  const restantes = designated.filter((o) => !taken.has(o.id));
+  const restantes = designated.filter((o) => !taken.has(o.id) && !horsMois.has(o.id));
   if (restantes.length) {
     // Les dates prises sont entre les bornes : au-delà, n + 1 dates libres de chaque côté suffisent à n opérations.
     const pris = new Set([...taken.values()].map((t) => t.date));
@@ -815,7 +862,7 @@ export function historyOccurrences(ledger: Ledger, flow: ProposedFlow, designate
  * écrire tel quel, ou rien — `undefined` si le rythme est inconnu, si le montant est nul, si un flux
  * porte déjà son identifiant (c'est un flux nouveau, qui n'en réécrit aucun), ou si une des opérations
  * ne peut pas reprendre une occurrence du flux (bancaire, vivante, sans reprise, de son compte et de son
- * sens).
+ * sens, et d'un mois que son rythme porte, #550).
  *
  * Le flux s'ancre sur la plus ancienne occurrence que l'utilisateur valide (D60) : la date de son
  * rythme proposé — celui du point 6, qui passe par l'ancrage proposé, la plus ancienne des opérations
@@ -837,8 +884,9 @@ export function recordFlowFromOperations(ledger: Ledger, flow: ProposedFlow, res
   const ops = alive(ledger.operations).filter((o) => ids.has(o.id));
   if (ops.length !== ids.size) return undefined;
   if (ops.some((o) => o.origin !== 'imported' || resumesSomething(o) || o.accountId !== flow.accountId || Math.sign(o.amount) !== Math.sign(flow.amount))) return undefined;
-  ops.sort(byDate);
   const propose = flow.periodicity;
+  if (ops.some((o) => uncheckedMonthOf(propose, o.date) !== undefined)) return undefined;
+  ops.sort(byDate);
   const patch = emptyPatch();
   if (!ops.length) return { flow: { ...flow, periodicity: { ...propose } }, patch };
   // Les occurrences du rythme proposé que reprennent les opérations désignées, chacune la plus proche :
