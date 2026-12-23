@@ -1138,7 +1138,9 @@ qui suit la sienne : la réserve s'y ouvre, et le versement y commence, ou plus 
 commence ». Il n'y a qu'un flux : la réserve n'est pas encore ouverte à la date de cette occurrence (D96). « Recocher
 dans la même période » suit la même règle ; la réserve étant déjà ouverte, le revenu se corrige alors comme D51 le dit,
 sans seconde réserve : l'ancienne version garde ses occurrences directes, la nouvelle va à la réserve. Un revenu
-saisonnier se répartit toujours dès la période en cours.
+saisonnier n'attend aucune occurrence : il se répartit dès la période en cours. Une version du revenu qui s'ouvre plus
+tard (D51), saisonnière ou non, ne se répartit pas avant la période où elle s'ouvre : les occurrences d'avant sont à
+l'ancienne version, et comptent directement, déjà reprises ou non.
 
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
