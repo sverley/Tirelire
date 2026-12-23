@@ -27,12 +27,15 @@ const LECTURE = '2026-09-06';
 /** Ce que dit la phrase d'une période sans besoin : aucune tirelire n'y est dotée. */
 const AUCUNE_TIRELIRE_DOTEE = /aucune tirelire[^.]*dotée/i;
 
-/** L'exemple, chaque besoin ouvert au plus tôt au premier jour de la période qui suit `jour`. */
+/**
+ * L'exemple, chaque besoin ouvert au plus tôt au premier jour de la période qui suit `jour`, et sans son lissage
+ * décidé : sans besoin en vigueur, sa part aurait sa propre ligne au Plan (D96, #666).
+ */
 function besoinsDifferes(jour: string): { ledger: Ledger; vide: string; dotee: string } {
   const l = exampleLedger();
   const [courante, suivante] = periodsAround(l, jour, 0, 1);
   const needs = l.needs.map((n) => (!n.activeFrom || n.activeFrom < suivante!.start ? { ...n, activeFrom: suivante!.start } : n));
-  return { ledger: { ...l, needs }, vide: courante!.label, dotee: suivante!.label };
+  return { ledger: { ...l, needs, shortfallAnswers: [] }, vide: courante!.label, dotee: suivante!.label };
 }
 
 /** Les tuiles, les titres, et ce qui suit le titre « Tirelires » : carte (avec son total) ou phrase. */

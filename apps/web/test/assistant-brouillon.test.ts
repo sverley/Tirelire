@@ -49,7 +49,7 @@ const vivantes = (projet: Ledger, cle: LedgerKey): Map<string, Ligne> =>
 function preparer(projet: Ledger) {
   const b = nouveauBrouillon(projet);
   ecrire(b, 'accounts', epargne('livret', 'Livret A'));
-  ecrire(b, 'accounts', { ...projet.accounts.find((a) => a.id === MAIN_ACCOUNT_ID)!, name: 'Compte courant', openingBalance: 150000 });
+  ecrire(b, 'accounts', { ...projet.accounts.find((a) => a.id === MAIN_ACCOUNT_ID)!, name: 'Compte courant', openingBalance: 150000, openingDate: '2026-09-01' });
   ecrire(b, 'tirelires', tirelire('t-vacances', 'Vacances'));
   ecrire(b, 'tirelires', tirelire('t-loyer', 'Loyer'));
   ecrire(b, 'needs', besoin('n-vacances', 't-vacances'));
@@ -192,7 +192,7 @@ describe('[niveau 4] #210 · 2 — le budget entre en entier ou pas du tout, mê
 
     // Le brouillon n'a rien perdu : sans le retrait refusé, il entre en entier.
     b.fichier.tables.accounts!.splice(b.fichier.tables.accounts!.indexOf(intrus), 1);
-    ecrire(b, 'accounts', { ...projet.accounts.find((a) => a.id === MAIN_ACCOUNT_ID)!, name: 'Compte courant', openingBalance: 150000 });
+    ecrire(b, 'accounts', { ...projet.accounts.find((a) => a.id === MAIN_ACCOUNT_ID)!, name: 'Compte courant', openingBalance: 150000, openingDate: '2026-09-01' });
     valider(store, projet, b);
     expect([...vivantes(store.load(), 'tirelires').keys()].sort()).toEqual(['t-loyer', 't-vacances']);
     expect([...vivantes(store.load(), 'plannedFlows').keys()]).toEqual(['f-salaire']);

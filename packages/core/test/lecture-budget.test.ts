@@ -21,6 +21,7 @@ describe('[niveau 4] #320 · lecture sans effet, et besoins qui ne comptent pas'
   it('un besoin supprimé, ou sur une tirelire supprimée, ne compte pas', () => {
     const l = exampleLedger();
     l.needs = l.needs.map((n) => ({ ...n, deletedAt: '2026-09-01T00:00:00Z' }));
+    l.shortfallAnswers = []; // le lissage décidé de l'exemple ferait à lui seul un budget à lire (D96, #666)
     expect(hasBudget(l)).toBe(false);
     const m = exampleLedger();
     m.tirelires = m.tirelires.map((t) => ({ ...t, deletedAt: '2026-09-01T00:00:00Z' }));

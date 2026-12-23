@@ -14,12 +14,15 @@ import { computePlan, exampleLedger, periodsAround, periodReadingDate, type Ledg
 
 const source = readFileSync(resolve(process.cwd(), 'src/views/Plan.svelte'), 'utf8');
 
-/** L'exemple, chaque besoin ouvert au plus tôt au premier jour de la période qui suit `jour`. */
+/**
+ * L'exemple, chaque besoin ouvert au plus tôt au premier jour de la période qui suit `jour`, et sans son lissage
+ * décidé : sans besoin en vigueur, sa part aurait sa propre ligne au Plan (D96, #666).
+ */
 function besoinsDifférés(jour: string): { ledger: Ledger; vide: string; dotée: string } {
   const l = exampleLedger();
   const [courante, suivante] = periodsAround(l, jour, 0, 1);
   const needs = l.needs.map((n) => (!n.activeFrom || n.activeFrom < suivante!.start ? { ...n, activeFrom: suivante!.start } : n));
-  return { ledger: { ...l, needs }, vide: courante!.label, dotée: suivante!.label };
+  return { ledger: { ...l, needs, shortfallAnswers: [] }, vide: courante!.label, dotée: suivante!.label };
 }
 
 describe('[niveau 4] #323 · le Plan dit ce que couvrent les revenus', () => {
