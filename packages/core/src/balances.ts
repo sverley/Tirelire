@@ -676,7 +676,11 @@ function resolvePlacement(e: Tirelire, real: Components, idx: LedgerIndex): Comp
  * et les positions des comptes se lisent en solde prévu (`computeForecast`, D52, D88).
  */
 export function placementGaps(e: Tirelire, idx: LedgerIndex, asOf: ISODate): ComponentEffect[] {
-  const real = tirelireComponents(e, idx, asOf);
+  return placementGapsAt(e, tirelireComponents(e, idx, asOf), idx);
+}
+
+/** Les mêmes écarts, pour une position donnée : la position prévue d'une tirelire qui a un paiement à venir (#590). */
+export function placementGapsAt(e: Tirelire, real: Components, idx: LedgerIndex): ComponentEffect[] {
   const wanted = resolvePlacement(e, real, idx);
   const out: ComponentEffect[] = [];
   for (const accountId of new Set([...real.keys(), ...wanted.keys()])) {

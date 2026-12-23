@@ -1,7 +1,7 @@
 <!--
   « Où j'en suis », le premier groupe du Bilan (#473, point 2) : pour la période choisie — la période en
   cours, ou l'une des trois suivantes —, le solde réel et le solde prévu des comptes et des tirelires,
-  leur manque, les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
+  leur manque et les virements qui le couvrent (#590), les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
   date de lecture ; ce que chaque saison a donné (#626) ; les attendus non reçus ; l'état des occurrences des ordres. Ce que le Plan montrait,
   sur les mêmes fonctions du cœur (`readSituation`, D89) ; les gestes écrivent les mêmes lignes.
 
@@ -13,6 +13,7 @@
   import { revealed } from './actions';
   import { centsToInput, inputToCents } from './format';
   import AttendusNonRecus from './AttendusNonRecus.svelte';
+  import RemedeManque from './RemedeManque.svelte';
   import { supprimerOperations } from './suppression';
   import { applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
 
@@ -158,7 +159,7 @@
         {/if}
         {#if a.knownUntil}<span class="sub">relevé importé jusqu'au {shortDate(a.knownUntil)}</span>{/if}
         {#if a.awaited}<span class="sub">{a.awaited > 1 ? `${a.awaited} opérations prévues depuis, encore attendues` : '1 opération prévue depuis, encore attendue'}</span>{/if}
-        {#if a.shortfall}<span class="sub neg">Manque : <span class="num">{money(a.shortfall.amount)}</span> le {shortDate(a.shortfall.date)}</span>{/if}
+        {#if a.shortfall}<span class="sub neg">Manque : <span class="num">{money(a.shortfall.amount)}</span> le {shortDate(a.shortfall.date)}</span><RemedeManque cover={situation.covers.find((c) => c.accountId === a.id)} />{/if}
       </div>
       {#if a.unknownBalance}<div class="muted">Solde inconnu</div>{:else}<div class="{moneyClass(a.end)}" style="font-size:17px">{money(a.end)}</div>{/if}
     </div>

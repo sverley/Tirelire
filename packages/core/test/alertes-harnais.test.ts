@@ -238,6 +238,12 @@ describe('#463 · 3. ce que porte une alerte', () => {
     }
   });
 
+  // Ajouté par l'audit de #595 : un montant d'un message se dit en euros.
+  it('aucun message n’écrit « centime » [niveau 3]', () => {
+    expect(lues.filter((x) => x.a.code === 'settlementBlocked').length).toBeGreaterThan(0);
+    for (const { f, a } of lues) expect(a.message, `${f} · ${a.code}`).not.toMatch(/centime/i);
+  });
+
   it('ce qu’elle concerne, par ses identifiants et ses noms [niveau 2]', () => {
     for (const { f, a } of lues) {
       const x = a as unknown as Record<string, unknown>;
@@ -531,7 +537,7 @@ describe('#463 · 11. avertissements du plan, selon leur code', () => {
     Object.assign(l.accounts.find((a) => a.id === 'acc-marie')!, { settlementDirection: 'toThird', settlementThreshold: 0 });
     const [a] = readAlerts(l, septembre, ['settlementBlocked']);
     expect(a && [a.accountId, a.accountName, a.amount]).toEqual(['acc-marie', 'Compte de Marie', euros(-20)]);
-    expect(a!.message).toBe('Un règlement de -2000 centimes avec « Compte de Marie » est bloqué par le sens autorisé.');
+    expect(a!.message).toBe(`« Compte de Marie » doit ${formatCents(euros(20))} au compte principal : ce règlement est bloqué par le sens autorisé.`);
   });
 
   it('bankOrderDrift : le compte d’accueil, l’ordre enregistré, ce que le budget demande (zéro quand il ne demande plus rien), et si le compte est retiré [niveau 2]', () => {

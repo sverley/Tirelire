@@ -403,6 +403,24 @@ de stockage comme un autre, à durée de séjour courte : aucune règle particul
 Amendé le 23 décembre 2026 (#701) : avec un compte tiers, l'écart d'une tirelire ne se propose que si son
 placement comprend ce compte (D04).
 
+Amendé le 23 décembre 2026 (#590) : l'argent d'une échéance revient **avant** elle. Un **paiement à venir**
+d'une tirelire est la part qu'une opération prévue de sortie, hors virement interne, prend sur elle (D24,
+D88), sur le compte qui paie. Il compte dans la période où l'on lit si l'opération prévue compte encore (D12,
+D88) et tombe dans cette période, ou, sur un compte suivi, avant elle. Une échéance qu'aucun flux ne paie n'en
+a pas.
+
+- **Le retour.** Pour une tirelire qui a un paiement à venir dans la période où l'on lit, les écarts se lisent
+  comme si ce paiement était fait : sur sa position prévue, au jour, d'ici la fin de la période, où elle tient
+  le moins sur le compte qui paie. Ce qui y manque est à ramener des comptes où elle a trop, avec une **date
+  limite** : le jour du premier paiement que le compte ne pourrait pas faire avec ce que la tirelire y tient ;
+  passé ce jour, le retour est en retard. Ce qui reste à virer est cet écart, plus les ordres enregistrés que
+  cette position compte et qui doivent encore passer. L'ordre que le budget demande ne change pas (D60).
+- **Un retour d'avance ne se renvoie pas.** Dans la période qui précède celle du paiement, si ce que la
+  tirelire tient sur le compte qui paie suffit, à la fin de la période suivante, à en faire les paiements à
+  venir, seul ce qui les dépasse se propose à virer ailleurs.
+- **Jamais plus que ce qu'elle y tient.** Un virement proposé pour une tirelire, sur la période où l'on lit,
+  ne retire pas d'un compte plus que ce qu'elle y tient : le reste serait l'argent des autres.
+
 ### D21 · Virement groupé, ventilé par ses parts
 
 Les écarts vers un même compte d'accueil donnent un **virement permanent unique**, enregistré comme
@@ -1402,6 +1420,10 @@ d'accueil pour les tirelires placées là (D04).
 Amendé le 23 décembre 2026 (#586) : la répartition de la demande lit un solde de tirelire négatif comme zéro, et
 ce qu'un versement reprend se limite à ce que la tirelire contient (D38).
 
+Amendé le 23 décembre 2026 (#590) : dans la période où l'on lit, les écarts de placement d'une tirelire qui a un
+paiement à venir ne se lisent plus sur le seul réel : ils comptent ce paiement comme fait (D20). Pour une période
+à venir, ce que le budget demande et vire ne change pas.
+
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
 Reprise du signalement « le jeu d'exemple ne contient aucun besoin ». Le défaut
@@ -2027,6 +2049,12 @@ Sur un compte sans suivi (U1), rien ne se confronte : ses opérations prévues c
 du principe 1.4 comme l'opération attendue qui n'arrive pas se lisent par ce même calcul. Le suivi
 montre, pour une période à venir, le solde prévu des comptes et des tirelires, avec les opérations
 prévues qui le font (D52, D96).
+
+Amendé le 23 décembre 2026 (#590) : le manque d'un compte nomme les virements qu'appellent les paiements à
+venir (D20) et qui y amènent de l'argent d'ici sa date — montant, compte d'où il vient, tirelire, date
+limite —, dit s'ils le couvrent, sinon ce qui reste. Pour une période à venir, ils se calculent sur sa position
+prévue, sans rien supposer fait, et ne se proposent à faire que dans la période du paiement. Un manque ne
+« revient » que dans les périodes où il en reste un, ces virements comptés.
 
 **Le lissage.** Un lissage est une décision : l'application en propose un, calculé depuis le manque ;
 l'utilisateur l'accepte, le modifie ou le refuse. Accepté, il s'enregistre comme une saisie de
