@@ -51,6 +51,59 @@ export function estExcel(nomFichier: string): boolean {
   return /\.xlsx?$/i.test(nomFichier);
 }
 
+/** Ce que la lecture d'un classeur garde de ses fichiers (un `.xlsx` est une archive). */
+interface ClasseurLu {
+  files?: Record<string, { content?: ArrayLike<number> } | undefined>;
+  Directory?: { workbooks?: string[] };
+  Workbook?: { Sheets?: Array<{ id?: string }> };
+}
+
+/**
+ * Les cellules de date que la première feuille d'un `.xlsx` écrit en ISO 8601 (type `d`), par adresse :
+ * le jour écrit, ou rien pour une heure seule (#598). La bibliothèque les convertit selon le fuseau de
+ * l'appareil ; le jour se lit donc du texte de la feuille.
+ */
+function joursIso(
+  wb: ClasseurLu,
+  utils: { decode_cell(a: string): { r: number; c: number }; encode_cell(c: { r: number; c: number }): string },
+): Map<string, ISODate | undefined> {
+  const jours = new Map<string, ISODate | undefined>();
+  const texte = (chemin: string) => {
+    const contenu = wb.files?.[chemin]?.content;
+    return contenu ? new TextDecoder().decode(Uint8Array.from(contenu)) : '';
+  };
+  const attribut = (balise: string, nom: string) => new RegExp(`\\s${nom}\\s*=\\s*["']([^"']*)["']`).exec(balise)?.[1];
+  const classeur = wb.Directory?.workbooks?.[0]?.replace(/^\//, '');
+  const id = wb.Workbook?.Sheets?.[0]?.id;
+  if (!classeur || !id) return jours;
+  const dossier = classeur.slice(0, classeur.lastIndexOf('/') + 1);
+  const liens = texte(`${dossier}_rels/${classeur.slice(dossier.length)}.rels`);
+  const lien = liens.match(/<(?:\w+:)?Relationship\b[^>]*>/g)?.find((l) => attribut(l, 'Id') === id);
+  const cible = lien && attribut(lien, 'Target');
+  if (!cible) return jours;
+  const feuille = texte(cible.startsWith('/') ? cible.slice(1) : dossier + cible);
+  // Lignes et cellules dans l'ordre : l'adresse « r » est facultative, la cellule suit alors la précédente.
+  let ligne = -1;
+  let colonne = -1;
+  for (const balise of feuille.matchAll(/<(?:\w+:)?(row|c)\b([^>]*)>/g)) {
+    const [entiere, nom, attributs = ''] = balise;
+    const r = attribut(attributs, 'r');
+    if (nom === 'row') {
+      ligne = r ? Number(r) - 1 : ligne + 1;
+      colonne = -1;
+      continue;
+    }
+    const cellule = r ? utils.decode_cell(r) : { r: ligne, c: colonne + 1 };
+    colonne = cellule.c;
+    if (attribut(attributs, 't') !== 'd') continue;
+    // La valeur de la cellule, si sa balise n'est pas vide ; une année d'avant 1900 est celle d'une heure seule.
+    const suite = attributs.endsWith('/') ? '' : feuille.slice(balise.index + entiere.length).split(/<\/(?:\w+:)?c>/, 1)[0]!;
+    const jour = /<(?:\w+:)?v>\s*((?:19|[2-9]\d)\d\d-\d\d-\d\d)/.exec(suite)?.[1];
+    jours.set(utils.encode_cell(cellule), jour);
+  }
+  return jours;
+}
+
 /**
  * Les cellules de la première feuille d'un classeur Excel : « rows », leur texte tel qu'il s'affiche ;
  * « valeurs », pour les cellules de nombre, le jour exact d'une cellule de type date (un nombre auquel
@@ -58,21 +111,28 @@ export function estExcel(nomFichier: string): boolean {
  */
 export async function lireExcel(octets: Uint8Array): Promise<{ rows: string[][]; valeurs: ValeursClasseur }> {
   const XLSX = await import('xlsx');
-  const wb = XLSX.read(octets, { type: 'array', cellDates: false, cellNF: true });
+  const wb = XLSX.read(octets, { type: 'array', cellDates: false, cellNF: true, bookFiles: true });
   const ws = wb.Sheets[wb.SheetNames[0]!]!;
   const rows = (XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }) as unknown[][]).map((r) => r.map((c) => String(c ?? '')));
   const debut = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).s : { r: 0, c: 0 };
   const date1904 = Boolean(wb.Workbook?.WBProps?.date1904);
+  const iso = joursIso(wb as unknown as ClasseurLu, XLSX.utils);
   const valeurs: ValeursClasseur = rows.map((ligne, i) =>
     ligne.map((_, j) => {
-      const cellule = ws[XLSX.utils.encode_cell({ r: debut.r + i, c: debut.c + j })] as { t?: string; v?: unknown; z?: unknown } | undefined;
+      const adresse = XLSX.utils.encode_cell({ r: debut.r + i, c: debut.c + j });
+      if (iso.has(adresse)) {
+        const jour = iso.get(adresse);
+        return jour ? { date: jour } : undefined;
+      }
+      const cellule = ws[adresse] as { t?: string; v?: unknown; z?: unknown } | undefined;
       if (cellule?.t !== 'n' || typeof cellule.v !== 'number') return undefined;
       if (typeof cellule.z !== 'string' || !XLSX.SSF.is_date(cellule.z)) return { nombre: cellule.v };
-      // La partie entière est le jour ; la marge absorbe le bruit d'un calcul juste sous minuit.
-      const serie = Math.floor(cellule.v + 1e-7);
-      if (serie < 1) return undefined;
+      // La partie entière est le jour. La marge (moins de 0,1 ms) n'absorbe que le bruit des flottants :
+      // 23:59:59,999 reste du jour. Le nombre reste lu, pour une colonne de montant.
+      const serie = Math.floor(cellule.v + 1e-9);
+      if (serie < 1) return { nombre: cellule.v };
       const { y, m, d } = XLSX.SSF.parse_date_code(serie, { date1904 });
-      return { date: formatDate({ y, m, d }) };
+      return { date: formatDate({ y, m, d }), nombre: cellule.v };
     }),
   );
   return { rows, valeurs };
