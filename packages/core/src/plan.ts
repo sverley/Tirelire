@@ -30,6 +30,7 @@ import { addDays, addMonths } from './dates.js';
 import { flowOccurrences, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
 import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } from './forecast.js';
 import { readReserves } from './reserves.js';
+import { seasonShareDates, seasonalIncome } from './saison.js';
 import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { actionAllocation } from './automations.js';
 import { countedLines, resolveShares } from './suboperations.js';
@@ -354,8 +355,8 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
 
   const flows = alive(ledger.plannedFlows).filter((f) => isActive(f, period));
   const inReserve = reserveReader(ledger, idx);
-  const incomes = flowLines(flows.filter((f) => f.kind === 'income'), period, inReserve);
-  const fixedCharges = flowLines(flows.filter((f) => f.kind === 'fixedCharge'), period, inReserve);
+  const incomes = flowLines(ledger, flows.filter((f) => f.kind === 'income'), period, inReserve);
+  const fixedCharges = flowLines(ledger, flows.filter((f) => f.kind === 'fixedCharge'), period, inReserve);
   const totalIncomes = incomes.reduce((s, l) => s + l.amount, 0);
   const totalFixed = -fixedCharges.reduce((s, l) => s + l.amount, 0);
   // Un revenu mis en réserve reste un revenu prévu (#585, point 5).
@@ -791,12 +792,14 @@ function reserveReader(ledger: Ledger, idx: LedgerIndex): (f: PlannedFlow, date:
   };
 }
 
-function flowLines(flows: PlannedFlow[], p: Period, inReserve: ReturnType<typeof reserveReader>): PlanFlowLine[] {
+function flowLines(ledger: Ledger, flows: PlannedFlow[], p: Period, inReserve: ReturnType<typeof reserveReader>): PlanFlowLine[] {
   const out: PlanFlowLine[] = [];
   for (const f of flows) {
-    const dates = occurrencesBetween(f.periodicity, p.start, p.end).filter(
-      (d) => (!f.activeFrom || d >= f.activeFrom) && (!f.activeTo || d <= f.activeTo),
-    );
+    // Un revenu saisonnier a une part par mois de saison qui compte, à son dernier jour (#626).
+    const saison = seasonalIncome(ledger, f);
+    const dates = saison
+      ? seasonShareDates(saison, p.start, p.end)
+      : occurrencesBetween(f.periodicity, p.start, p.end).filter((d) => (!f.activeFrom || d >= f.activeFrom) && (!f.activeTo || d <= f.activeTo));
     if (dates.length === 0) continue;
     // Occurrence par occurrence : une tirelire peut s'ouvrir entre deux.
     const byTirelire = new Map<Id, PlanReservePart>();

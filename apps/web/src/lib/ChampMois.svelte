@@ -4,13 +4,14 @@
   si le rythme en cours est celui-là (`monthlyRhythm`), et garde les cases (`mois`) d'un rythme à l'autre.
   Replié à l'ouverture (I4), il dit les mois en vigueur ; déplié, douze cases, et « Tous les mois » qui les
   recoche. Rien ne s'écrit ici (D97) : `poser` rend les cases cochées au panneau, que son bouton enregistre.
+  Pour un revenu saisonnier (#626, `saison`), il dit les mois de la saison, et ne les recoche pas tous.
 -->
 <script lang="ts">
-  import { ALL_MONTHS, MONTHS_FR, exceptMonths } from '@tirelire/core';
+  import { ALL_MONTHS, MONTHS_FR, exceptMonths, seasonMonthsLabel } from '@tirelire/core';
 
-  let { mois, poser }: { mois: readonly number[]; poser: (mois: number[]) => void } = $props();
+  let { mois, poser, saison = false }: { mois: readonly number[]; poser: (mois: number[]) => void; saison?: boolean } = $props();
 
-  const dits = $derived(mois.length ? `tous les mois${exceptMonths({ months: [...mois] })}` : 'aucun mois coché');
+  const dits = $derived(saison && mois.length && mois.length < 12 ? seasonMonthsLabel(mois) : mois.length ? `tous les mois${exceptMonths({ months: [...mois] })}` : 'aucun mois coché');
   const basculer = (m: number) => poser(ALL_MONTHS.filter((x) => (x === m) !== mois.includes(x)));
 </script>
 
@@ -21,7 +22,7 @@
       <label><input type="checkbox" checked={mois.includes(m)} onchange={() => basculer(m)} /> {MONTHS_FR[m - 1]}</label>
     {/each}
   </div>
-  <button class="btn small" type="button" onclick={() => poser([...ALL_MONTHS])}>Tous les mois</button>
+  {#if !saison}<button class="btn small" type="button" onclick={() => poser([...ALL_MONTHS])}>Tous les mois</button>{/if}
 </details>
 
 <style>

@@ -31,6 +31,7 @@ export * from './automatismes-proposes.js';
 export * from './review.js';
 export * from './charge-variable.js';
 export * from './depense-unique.js';
+export { isSeasonal, reviewSeasons, seasonMonthsLabel, type SeasonRef, type SeasonReview } from './saison.js';
 export type { SpreadReading, SpreadStep } from './revenu-reparti.js';
 export * from './bilan-duree.js';
 export * from './lecture-budget.js';

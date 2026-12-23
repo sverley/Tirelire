@@ -93,6 +93,15 @@ douze mois, ou dans le rythme du versement s'il est plus long. Elle avance cet a
 **suivi** le dit une fois, sans rien proposer (D96). Une réserve sous zéro sans être en attente ne tiendra
 pas, et sa part se propose à la baisse.
 
+## Revenu saisonnier
+
+Un revenu qui n'arrive que certains mois, à des dates et de montants que personne ne connaît d'avance : une
+location d'été. Il se déclare par son **total de l'année** et ses mois ; il est toujours réparti sur l'année,
+par une tirelire qui verse au budget (D48). Une **saison** va du premier au dernier de ses mois, qui peuvent se
+suivre d'une année sur l'autre ou laisser un trou ; elle est une seule attente, que réalisent autant de
+versements qu'il en vient, et n'est jamais « attendue, non reçue » (D12). Rien ne le marque : c'est un flux à
+montant variable, mensuel sur certains mois et réparti, et son total se recalcule du montant d'un mois (D89).
+
 ## Objectif
 
 Un besoin objectif (D28) : un montant à réunir sans échéance de vidage, ou avec une cible
@@ -167,7 +176,8 @@ Le lien entre deux opérations qui désignent le même mouvement. L'opération b
 l'opération prévue qu'elle réalise, désignée par son flux et sa date, ou une saisie : celle qui
 annonçait le même mouvement, ou celle qui corrige ou masque cette opération prévue ; une saisie
 rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. Une opération en rapproche
-au plus une autre, et n'est rapprochée qu'une fois. L'opération rapprochée ne compte plus : celle qui
+au plus une autre, et n'est rapprochée qu'une fois — sauf la saison d'un **revenu saisonnier**, que
+rapprochent autant d'opérations qu'il en vient (D12, D88). L'opération rapprochée ne compte plus : celle qui
 la rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible
 (D12, D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
 automatique quand la sélection d'un flux le permet — le motif du flux reconnaît le libellé, exactement ou souplement — et que le candidat se distingue — entre les flux qui
