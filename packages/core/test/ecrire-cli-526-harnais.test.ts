@@ -358,18 +358,31 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
   });
 });
 
+/** Lance Node sur les sources TypeScript du cœur, toute connexion hors de la machine refusée. */
+function sousRefus(args: string[], options: { env?: NodeJS.ProcessEnv; input?: string } = {}) {
+  const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
+  return spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', ...args], {
+    cwd: resolve(import.meta.dirname, '..'),
+    encoding: 'utf8',
+    ...options,
+  });
+}
+
+/** Joue proposition et validation de chaque commande dans un seul programme (`rejeu-sans-sortie.mjs`). */
+function rejouer(jobs: Array<{ nom: string; args: readonly string[]; cwd: string }>) {
+  const r = sousRefus(['test/rejeu-sans-sortie.mjs'], { input: JSON.stringify(jobs) });
+  const derniere = r.stdout.trim().split('\n').at(-1);
+  expect(derniere, r.stderr).toBeTruthy();
+  return { status: r.status, stderr: r.stderr, manques: JSON.parse(derniere!) as string[] };
+}
+
 describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
   it('chaque commande nouvelle, et chaque proposition, lancée par le point d’entrée avec toute connexion hors de la machine refusée, rend son résultat', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const chemin = join(dossier, 'app.json');
     await writeFile(chemin, JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
-    const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
-    const lancer = (args: string[]) =>
-      spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...args], {
-        cwd: resolve(import.meta.dirname, '..'),
-        env: { ...process.env, INIT_CWD: dossier },
-        encoding: 'utf8',
-      });
+    // Comme l'utilisateur : le programme de la ligne de commande, chargement compris.
+    const lancer = (args: string[]) => sousRefus(['bin/tirelire.ts', ...args], { env: { ...process.env, INIT_CWD: dossier } });
     for (const args of [['appareil', 'budget.sqlite', '--nom', 'Session'], ['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json']]) {
       const p = lancer(args);
       expect(p.status, `${args.join(' ')} : ${p.stderr}`).toBe(0);
@@ -380,21 +393,22 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     const pq = lancer(['faire-paquet', 'budget.sqlite']);
     expect(pq.status, pq.stderr).toBe(0);
     expect(readdirSync(dossier).sort()).toEqual(['app.json', 'budget.sqlite', 'budget.sqlite.instance.json', JSON.parse(pq.stdout).bundle.split('/').at(-1)].sort());
-    // Chaque autre commande de la table qui écrit, sur un export à elle, avec son essai (#527).
+    // Chaque autre commande de la table qui écrit, sur un export à elle, avec son essai (#527) ;
+    // toutes dans un même programme (#727).
+    const jobs = [];
     for (const c of COMMANDES.filter((c) => c.ecrit && c.nom !== 'appareil' && c.nom !== 'recevoir-paquet')) {
       const autre = await dossierAvecExport();
-      const args = [c.nom, 'budget.sqlite', ...(await c.ecrit!.essai(autre.dossier))];
-      const enDossier = (a: string[]) =>
-        spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...a], {
-          cwd: resolve(import.meta.dirname, '..'),
-          env: { ...process.env, INIT_CWD: autre.dossier },
-          encoding: 'utf8',
-        });
-      const p = enDossier(args);
-      expect(p.status, `${c.nom} : ${p.stderr}`).toBe(0);
-      const e = enDossier([...args, '--valider', (JSON.parse(p.stdout) as { proposal: string }).proposal]);
-      expect(e.status, `${c.nom} --valider : ${e.stderr}`).toBe(0);
+      jobs.push({ nom: c.nom, args: ['budget.sqlite', ...(await c.ecrit!.essai(autre.dossier))], cwd: autre.dossier });
     }
+    const rejeu = rejouer(jobs);
+    expect(rejeu.manques, rejeu.stderr).toEqual([]);
+    expect(rejeu.status, rejeu.stderr).toBe(0);
+    // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
+    const rouge = rejouer(['temoin-echec', 'temoin-avale'].map((nom) => ({ nom, args: [], cwd: dossier })));
+    expect(rouge.status, rouge.stderr).toBe(1);
+    for (const nom of ['temoin-echec', 'temoin-avale']) expect(rouge.manques).toContain(`${nom} : connexion hors de la machine tentée vers temoin.invalid:443`);
+    // La connexion interceptée laisse la commande réussir : seul le refus retenu la montre.
+    expect(rouge.manques.filter((m) => m.startsWith('temoin-avale'))).toHaveLength(1);
   }, 240_000);
 });
 
