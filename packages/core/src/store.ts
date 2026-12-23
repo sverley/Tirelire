@@ -680,7 +680,13 @@ export class LedgerStore {
       fn();
       this.db.run(dedans ? 'RELEASE ligne' : 'COMMIT');
     } catch (err) {
-      this.db.run(dedans ? 'ROLLBACK TO ligne; RELEASE ligne' : 'ROLLBACK');
+      // Sur certaines erreurs (fichier ou mémoire pleins), SQLite a déjà défait la transaction : l'échec
+      // de ce retour ne doit pas remplacer la raison de l'échec.
+      try {
+        this.db.run(dedans ? 'ROLLBACK TO ligne; RELEASE ligne' : 'ROLLBACK');
+      } catch {
+        // rien à défaire
+      }
       throw err;
     } finally {
       this.enTransaction = dedans;
