@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #715 à l'écran, sans navigateur : ce que dit la ligne d'un revenu réparti après avoir été encaissé,
+ * Harnais d'audit de #715 à l'écran, tests du codeur retenus, sans navigateur : ce que dit la ligne d'un revenu réparti après avoir été encaissé,
  * et la question que pose le retrait d'un versement sans passé. Le cœur et la ligne de commande :
- * `packages/core/test/repartir-sans-reecrire-715.test.ts`. Données inventées (D84).
+ * `packages/core/test/repartir-sans-reecrire-715-harnais.test.ts`. Données inventées (D84).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app, ecran, fixerLeJour, ouvrirLApplication, presser, projet, t, tous } from './ecran';
@@ -13,7 +13,7 @@ const poser = (table: string, row: object) => app.upsert(table as never, row as 
 const revenu = (id: string, name: string, periodicity: object, x: object = {}) =>
   poser('plannedFlows', { id, name, kind: 'income', amount: 120000, accountId: 'acc-principal', periodicity, dateWindowDays: 5, ...x });
 
-describe('[niveau 4] #715 — à l’écran', () => {
+describe('[niveau 1] #715 — à l’écran', () => {
   beforeAll(async () => {
     fixerLeJour('2026-07-05');
     await ouvrirLApplication();
@@ -26,7 +26,7 @@ describe('[niveau 4] #715 — à l’écran', () => {
       poser('needs', { id, tirelireId: 'res', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-03-15' }, priority: 0, activeFrom, ...(activeTo ? { activeTo } : {}) });
   });
 
-  it('la ligne dit la part et le jour où elle commence', async () => {
+  it('[niveau 2] la ligne dit la part et le jour où elle commence', async () => {
     await ecran('Flux prévus');
     await presser(ligne('Prime').querySelector<HTMLInputElement>('.repartition input[type="checkbox"]')!);
     expect(t(ligne('Prime').querySelector('.repartition')!)).toMatch(/Réparti : 200,00\s*€ par période à partir du 1er août 2026/);

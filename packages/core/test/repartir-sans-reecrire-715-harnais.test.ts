@@ -1,7 +1,8 @@
 /**
- * Tests du codeur de #715 : répartir un revenu déjà encaissé le garde dans sa période, et retirer le versement d'une
- * réserve ne rend rien au budget d'une période close sans le demander. Données inventées (D84) : les exemples de
- * l'issue.
+ * Harnais d'audit de #715, composé parmi les tests du codeur et complété : répartir un revenu déjà encaissé le garde
+ * dans sa période, et retirer le versement d'une réserve ne rend rien au budget d'une période close sans le demander, au
+ * cœur et par la ligne de commande. L'écran : `apps/web/test/repartir-sans-reecrire-715-ecran-harnais.test.ts`.
+ * Données inventées (D84) : les exemples de l'issue.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,6 +23,7 @@ import {
   euros,
   montrerLeBrouillon,
   nouveauBrouillon,
+  readAlerts,
   flowRemovalQuestionText,
   removalQuestionText,
   validerLeBrouillon,
@@ -78,7 +80,7 @@ function banc(asOf: string, flux: PlannedFlow[]) {
 const margesDe = (l: Ledger, ...mois: string[]) => mois.map((m) => computePlan(l, `${m}-10`).totals.margin / 100);
 const ETE = ['2026-06', '2026-07', '2026-08', '2026-12'];
 
-describe('[niveau 4] #715 — répartir un revenu déjà encaissé (points 1 à 8)', () => {
+describe('[niveau 1] #715 — répartir un revenu déjà encaissé (points 1 à 8)', () => {
   const lignes: Array<[string, PlannedFlow['periodicity'], string, Array<Partial<Operation> & { plannedDate: string }>, number[], string]> = [
     ['semestriel', SEMESTRE, '2026-06-20', [{ plannedDate: '2026-06-15' }], [4200, 3200, 3200, 3200], '2026-07-01'],
     ['annuel', tous(12, '2025-06-15'), '2026-06-20', [{ plannedDate: '2026-06-15' }], [4200, 3100, 3100, 3100], '2026-07-01'],
@@ -107,7 +109,7 @@ describe('[niveau 4] #715 — répartir un revenu déjà encaissé (points 1 à 
       expect([b.l().tirelires, b.l().needs, b.versions(), b.marges(...ETE)]).toEqual([[], [], [avant.prime], avant.marges]);
     });
 
-  it('la réserve n’attend que ce qui viendra', () => {
+  it('[niveau 2] la réserve n’attend que ce qui viendra', () => {
     const b = banc('2026-06-20', [prime(SEMESTRE)]);
     b.reprise('2026-06-15');
     b.s.repartir(b.f(), true);
@@ -118,7 +120,7 @@ describe('[niveau 4] #715 — répartir un revenu déjà encaissé (points 1 à 
     expect(['2026-11-30', '2027-05-31', '2027-06-30'].map(c.solde)).toEqual([200, -1000, 0]);
   });
 
-  it('corrigé avant la première part, le versement garde sa période', () => {
+  it('[niveau 2] corrigé avant la première part, le versement garde sa période', () => {
     const b = banc('2026-06-20', [prime(tous(1, '2026-06-15', [6, 11]))]);
     b.reprise('2026-06-15');
     b.s.repartir(b.f(), true);
@@ -159,6 +161,20 @@ describe('[niveau 4] #715 — répartir un revenu déjà encaissé (points 1 à 
     expect(b.marges(...ETE)).toEqual([4400, 3200, 3200, 3200]);
   });
 
+  it('[niveau 2] recocher laisse à la réserve ce qui lui manque, et le suivi le dit comme avant le geste', () => {
+    const b = banc('2026-01-05', [prime(SEMESTRE)]);
+    b.s.repartir(b.f(), true);
+    b.cible.asOf = '2026-06-10';
+    b.s.repartir(b.f(), false);
+    b.reprise('2026-06-15');
+    b.cible.asOf = '2026-06-20';
+    const manque = () => [readAlerts(b.l(), { today: '2026-06-20' }, ['deficitCatchUp']), b.solde('2026-06-30')];
+    const avant = manque();
+    expect(avant).toMatchObject([[{ tirelireName: 'Prime', deficit: euros(1000), date: '2026-07-01' }], -1200]);
+    b.s.repartir(b.f(), true);
+    expect(manque()).toEqual(avant);
+  });
+
   it('recocher quand celle de la période suivante est déjà reçue : le versement reprend après elle', () => {
     const b = banc('2026-01-05', [prime(tous(6, '2026-01-01'))]);
     b.s.repartir(b.f(), true);
@@ -176,7 +192,7 @@ describe('[niveau 4] #715 — répartir un revenu déjà encaissé (points 1 à 
     expect(b.l().needs.map((n) => [n.activeFrom, n.activeTo])).toEqual([[expect.anything(), '2026-06-30'], ['2026-08-01', undefined]]);
   });
 
-  it('recocher après une occurrence ventilée sur la réserve la reprend telle quelle', () => {
+  it('[niveau 2] recocher après une occurrence ventilée sur la réserve la reprend telle quelle', () => {
     const b = banc('2026-01-05', [prime(SEMESTRE)]);
     b.s.repartir(b.f(), true);
     b.cible.asOf = '2026-06-20';
@@ -208,7 +224,7 @@ describe('[niveau 4] #715 — répartir un revenu déjà encaissé (points 1 à 
   });
 });
 
-describe('[niveau 4] #715 — retirer le versement d’une réserve (points 9 à 15)', () => {
+describe('[niveau 1] #715 — retirer le versement d’une réserve (points 9 à 15)', () => {
   /** L'exemple du constat : 1 200,00 répartie le 5 janvier, 1 500,00 depuis le 10 juin ; le nouveau versement commence le 1er juillet. */
   const constat = (asOf: string, date = '2026-03-15') => {
     const b = banc('2026-01-05', [prime(tous(12, date))]);
@@ -258,7 +274,31 @@ describe('[niveau 4] #715 — retirer le versement d’une réserve (points 9 à
     expect(c.f('bonus').action).toBeUndefined();
   });
 
-  it('un versement qui finit de lui-même ne s’arrête pas', () => {
+  it('la question nomme chaque revenu, et dit que supprimer emporte la tirelire', () => {
+    const b = main('2026-07-05', [prime(tous(12, '2026-05-20'), { id: 'bonus', name: 'Bonus', amount: euros(600), action: { tirelireId: 'res' } })]);
+    const q = b.t.removalQuestionFor(b.l().needs[0]!)!;
+    expect(q.returned).toEqual({ names: ['Prime', 'Bonus'], count: 2, total: euros(1800) });
+    expect(removalQuestionText(q).replace(/[\u00a0\u202f]/g, ' ')).toMatch(/des revenus « Prime » et « Bonus » dans des périodes passées est allé à sa réserve\..*rendrait 2 occurrences au budget de ces périodes, pour un montant prévu de 1 800,00.*« Supprimer » emporte la tirelire/);
+  });
+
+  it('[niveau 2] un revenu saisonnier s’arrête à la même date', () => {
+    const b = banc('2026-01-05', []);
+    expect(b.s.ajouter('income', { name: 'Location', amount: undefined, accountId: P, seasonal: true, annualTotal: euros(9600), months: [3, 4] } as never)).toMatchObject({ ok: true });
+    const saison = () => b.l().plannedFlows.find((f) => f.name === 'Location')!;
+    // Le versement d'avant est clos fin juin ; un autre lui succède.
+    const [n] = b.l().needs;
+    b.cible.upsert('needs', { ...n!, activeTo: '2026-06-30' });
+    b.cible.upsert('needs', { ...n!, id: 'neuf', activeFrom: '2026-07-01' });
+    b.cible.asOf = '2026-07-05';
+    const neuf = () => b.l().needs.find((x) => x.id === 'neuf')!;
+    expect(b.t.removeNeed(neuf())).toMatchObject({ ok: false, question: { sansPasse: true, end: '2026-07-31', returned: { names: ['Location'], count: 2 } } });
+    const avant = b.marges('2026-03', '2026-06', '2026-07');
+    b.t.removeNeed(neuf(), 'arreter');
+    expect(saison().activeTo).toBe('2026-07-31');
+    expect(b.marges('2026-03', '2026-06', '2026-07', '2026-08')).toEqual([...avant, 3000]);
+  });
+
+  it('[niveau 2] un versement qui finit de lui-même ne s’arrête pas', () => {
     const b = main('2026-07-05', [], { activeTo: '2026-07-31' });
     const r = b.t.removeNeed(b.l().needs[0]!, 'arreter') as { question: RemovalQuestion };
     expect(r).toMatchObject({ ok: false, question: { stops: '2026-07-31', sansPasse: true } });
@@ -276,7 +316,7 @@ describe('[niveau 4] #715 — retirer le versement d’une réserve (points 9 à
     expect(removalQuestionText(q)).toMatch(/^Ce besoin compte déjà dans des périodes passées\. Ce qui est arrivé du revenu « Prime »/);
   });
 
-  it('sans question : rien n’est revenu d’une période close, ou un autre versement continue', () => {
+  it('[niveau 2] sans question : rien n’est revenu d’une période close, ou un autre versement continue', () => {
     const b = constat('2026-07-05', '2026-09-15');
     expect(b.t.removeNeed(b.nouveau())).toEqual({ ok: true });
     expect(b.marges('2026-03')).toEqual([3100]);
@@ -293,7 +333,7 @@ function main(asOf: string, flux: PlannedFlow[] = [], besoin: object = {}) {
   return b;
 }
 
-describe('[niveau 4] #715 — l’assistant et la ligne de commande (points 15 à 17)', () => {
+describe('[niveau 1] #715 — l’assistant et la ligne de commande (points 15 à 17)', () => {
   async function enregistre(l: Ledger) {
     const store = await LedgerStore.create({ sqlJs: SQL });
     for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
