@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { divideCents, isOnce, monthsOf, needQuestionText, removalQuestionText, rolloverQuestionText, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
+  import { divideCents, isOnce, monthsOf, flowRemovalQuestionText, needQuestionText, removalQuestionText, tirelireQuestionText, tirelireRemovalQuestionText, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
   import { money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
@@ -65,7 +65,8 @@
   });
 
   const retirerTirelire = () => {
-    if (!confirmer || confirm(`Supprimer la tirelire « ${t.name} » et ses besoins ?`)) s.removeTirelire(t);
+    // Quand elle change le passé d'un flux, la question remplace la confirmation (#721).
+    if (!s.demanderSuppression(t) && (!confirmer || confirm(`Supprimer la tirelire « ${t.name} » et ses besoins ?`))) s.removeTirelire(t);
   };
   const retirerBesoin = (n: Need) => {
     // Un besoin qui a un passé pose sa question sous sa ligne, à la place de la confirmation (#677).
@@ -127,8 +128,11 @@
     {/if}
     <button class="btn small danger" title="Retirer cette tirelire" onclick={retirerTirelire}>×</button>
   </div>
+  {#if s.questionDeSuppression(t)}
+    <QuestionPasse texte={tirelireRemovalQuestionText(s.questionDeSuppression(t)!)} reponses={reponsesDeRetrait({}, (r) => s.removeTirelire(t, r))} annuler={() => s.abandonnerReport(t.id)} />
+  {/if}
   {#if s.questionDuReport(t)}
-    <QuestionPasse texte={rolloverQuestionText(s.questionDuReport(t)!)} reponses={reponsesDeReport((r) => s.repondreAuReport(t, r))} annuler={() => s.abandonnerReport(t.id)} />
+    <QuestionPasse texte={tirelireQuestionText(s.questionDuReport(t)!)} reponses={reponsesDeReport((r) => s.repondreAuReport(t, r))} annuler={() => s.abandonnerReport(t.id)} />
   {/if}
   {#if s.soldeSurPlusieursComptes(t)}
     <p class="muted small" id={`plusieurs-${t.id}`}>Déjà de côté sur plusieurs comptes : il se modifie par le formulaire de la tirelire, dans l’écran Tirelires (« Modifier »).</p>
@@ -195,7 +199,7 @@
     {@const siens = s.prelevementsDuBesoin(n)}
     <!-- L'étape dit, pour chaque échéance, si un prélèvement y est attendu (D40). -->
     <label class="prelevement small">
-      <input type="checkbox" checked={siens.length > 0} onchange={(e) => s.editPrelevement(t, n, e.currentTarget.checked)} />
+      <input type="checkbox" checked={s.prelevementAffiche(n)} onchange={(e) => s.editPrelevement(t, n, e.currentTarget.checked)} />
       {#if aPrelever.length > 1}{n.name ?? t.name} — {/if}
       {#if siens.length}
         Prélèvement attendu : {#each siens as f, i (f.id)}{i ? ', ' : ''}« {f.name} », {money(Math.abs(f.amount))} sur {s.nomDuCompte(f.accountId)}{/each}
@@ -203,6 +207,9 @@
         Aucun prélèvement attendu
       {/if}
     </label>
+    {#if s.questionDuPrelevement(n)}
+      <QuestionPasse texte={flowRemovalQuestionText(s.questionDuPrelevement(n)!)} reponses={reponsesDeRetrait({}, (r) => s.editPrelevement(t, n, false, r))} annuler={() => s.abandonner(n.id)} />
+    {/if}
   {/each}
   {#if pied}{@render pied(t)}{/if}
 </div>

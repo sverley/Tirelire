@@ -26,9 +26,9 @@
     needKindDefaults,
     needPanelFields,
     type NeedQuestion,
-    type RolloverQuestion,
+    type TirelireQuestion,
     needQuestionText,
-    rolloverQuestionText,
+    tirelireQuestionText,
     addedNeedStart,
     addedNeedReachesPast,
     ADDED_NEED_PAST_NOTICE,
@@ -69,8 +69,8 @@
     rolloverMonths: '3',
   });
   let error = $state('');
-  /** La question que « Enregistrer » pose quand le report refait un solde passé (#677) ; la saisie qui change l'efface. */
-  let reportQuestion = $state<RolloverQuestion | undefined>(undefined);
+  /** La question que « Enregistrer » pose quand le report refait un solde passé (#677), ou que la date du solde initial change le passé d'un flux (#721) ; la saisie qui change l'efface. */
+  let reportQuestion = $state<TirelireQuestion | undefined>(undefined);
 
   // Besoin : un ou plusieurs par tirelire (D28).
   let editingNeed = $state<{ need: Need; isNew: boolean } | undefined>(undefined);
@@ -205,7 +205,7 @@
     });
     if (!r.ok) return void (error = r.message);
     const row = r.row;
-    // Un report qui refait un solde passé demande d'abord sa réponse (#677).
+    // Ce qui changerait le passé demande d'abord sa réponse (#677, #721).
     reportQuestion = reponse ? undefined : section.questionDuPanneauTirelire(actuelle, row);
     if (reportQuestion) return;
     const fait = section.enregistrerTirelire(actuelle, row, reponse && section.questionDuPanneauTirelire(actuelle, row) ? reponse : undefined);
@@ -425,7 +425,7 @@
       {/if}
     </div>
     {#if error}<div class="err">{error}</div>{/if}
-    {#if reportQuestion}<QuestionPasse texte={rolloverQuestionText(reportQuestion)} reponses={reponsesDeReport((r) => save(undefined, r))} annuler={() => (reportQuestion = undefined)} />{/if}
+    {#if reportQuestion}<QuestionPasse texte={tirelireQuestionText(reportQuestion)} reponses={reponsesDeReport((r) => save(undefined, r))} annuler={() => (reportQuestion = undefined)} />{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (editing = undefined)}>Annuler</button>

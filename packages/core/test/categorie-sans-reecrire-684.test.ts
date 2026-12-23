@@ -23,6 +23,7 @@ import {
   saveFlowPanel,
   validerLeBrouillon,
   type Ledger,
+  type PastAnswer,
   type PlannedFlow,
 } from '../src/index.js';
 
@@ -56,7 +57,7 @@ async function assistant(flux: PlannedFlow[]) {
     délier: () => c.enregistrerPanneau(cat(), { nature: 'expense', parentId: '', tirelireId: '' }, 'suivante'),
     supprimer: () => c.retirer(cat(), 'suivante'),
   };
-  const retirerMaison = () => new TirelireSection(cible).removeTirelire(montre().tirelires.find((t) => t.id === 'maison')!);
+  const retirerMaison = () => new TirelireSection(cible).removeTirelire(montre().tirelires.find((t) => t.id === 'maison')!, 'supprimer');
   const valider = () => (validerLeBrouillon(store, projet, brouillon), store.load());
   const vieux = (id: string) => montre().plannedFlows.find((f) => f.id === id && !f.deletedAt)!;
   return { cible, montre, gestes, retirerMaison, valider, vieux, s: new IncomeChargesSection(cible) };
@@ -97,14 +98,14 @@ describe('[niveau 4] #684 — l’ancienne version d’un flux, après le geste'
       const r = a.s.ligneDuPanneau(vieux, g, { ...champs, ...x, categoryId: 'jardin' });
       expect(r.ok && r.row.action).toEqual({ categoryId: 'jardin' });
     }
-    // La question de #676 : quand ce qui compte directement au budget des périodes closes change (son point 1), pas d'une tirelire à l'autre.
-    const donner = (categoryId: string) => {
+    // La question de #676 : quand change ce que les périodes closes comptent, au budget ou dans une tirelire (#721, point 2).
+    const donner = (categoryId: string, reponse?: PastAnswer) => {
       const r = a.s.ligneDuPanneau(vieux, genre, { ...champs, categoryId });
       if (!r.ok) throw new Error(r.message);
-      return a.s.enregistrerLigne(vieux, r.row);
+      return a.s.enregistrerLigne(vieux, r.row, reponse);
     };
-    expect(donner('divers')).toMatchObject({ ok: false, question: { stops: '2026-06-30' } });
-    expect(donner('jardin')).toMatchObject({ ok: true });
+    for (const categorie of ['divers', 'jardin']) expect(donner(categorie)).toMatchObject({ ok: false, question: { stops: '2026-06-30' } });
+    expect(donner('jardin', 'aussi-le-passe')).toMatchObject({ ok: true });
     expect(['maison', 'autre'].map((t) => reserve(a.montre(), t))).toEqual([0, total]);
   });
 

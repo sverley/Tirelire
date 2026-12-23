@@ -94,7 +94,7 @@ describe('[niveau 1] #676 — la question sur la ligne, dans les panneaux et dan
     expect(document.querySelector('form.edit')).toBeNull();
   });
 
-  it('le panneau d’un virement s’enregistre sans question ; en faire une charge fixe la pose', async () => {
+  it('le panneau d’une échéance pose la question (#721), en faire une charge fixe aussi', async () => {
     app.upsert('plannedFlows', { id: 'vir', name: 'Pension', kind: 'dueDate', amount: -10000, accountId: 'acc-principal', periodicity: mensuel('09'), dateWindowDays: 3, action: { tirelireId: 'tp' } });
     app.upsert('tirelires', { id: 'tp', name: 'Pension', placement: [], openingBalances: [], openingDate: '2026-01-01' });
     await rendu();
@@ -103,6 +103,7 @@ describe('[niveau 1] #676 — la question sur la ligne, dans les panneaux et dan
     await ouvrir();
     await saisir(etiquette(form(), 'Montant'), '120');
     await presser(bouton('Enregistrer', form())!);
+    await presser(bouton('Corriger aussi le passé', form())!);
     expect(versions('Pension')).toMatchObject([{ amount: -12000 }]);
     await ouvrir();
     await saisir(etiquette(form(), 'Type'), 'fixedCharge');

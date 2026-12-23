@@ -337,7 +337,8 @@ import {
   needQuestionText,
   needWithChange,
   type NeedWrite,
-  type RolloverWrite,
+  type TirelireRemovalWrite,
+  type TirelireWrite,
   newDueDateFlow,
   newNeedPanel,
   addedNeedStart,
@@ -345,7 +346,6 @@ import {
   ADDED_NEED_PAST_NOTICE,
   removalQuestionText,
   rolloverQuestion,
-  rolloverQuestionText,
   nextOccurrence,
   exceptMonths,
   ALL_MONTHS,
@@ -371,6 +371,8 @@ import {
   budgetStart,
   budgetStartText,
   categoryLinkQuestionText,
+  tirelireQuestionText,
+  tirelireRemovalQuestionText,
   touchedFlowsText,
   type CategoryLinkQuestion,
   type CategoryWrite,
@@ -1835,7 +1837,7 @@ function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
 const ARG_VAUT: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'depuis quand le changement vaut, pour un besoin qui compte déjà dans des périodes passées : à partir de la période suivante, ou aussi pour le passé' };
 const vautLu = (lu: Lu) => parmi(lu, '--vaut', ['suivante', 'aussi-le-passe'] as const);
 /** La réponse à la même question, pour un flux qui a un passé (#676). */
-const ARG_VAUT_FLUX: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'depuis quand le changement vaut, pour un flux qui compte déjà dans des périodes passées et dont la correction changerait leur budget : à partir de la période suivante, ou aussi pour le passé' };
+const ARG_VAUT_FLUX: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'depuis quand le changement vaut, pour un flux qui compte déjà dans des périodes passées et dont la correction changerait ce qu’elles comptent, au budget ou dans une tirelire : à partir de la période suivante, ou aussi pour le passé' };
 /** Refuse la correction qui n'a pas sa réponse, en disant les réponses possibles ; rend la version ouverte, s'il y en a une. */
 function siQuestion(r: NeedWrite | FlowWrite): Id | undefined {
   if (r.ok) return r.openedId;
@@ -1856,12 +1858,13 @@ function siLien(r: CategoryWrite): { touched: ReturnType<typeof touchesRendus> }
   return { touched: touchesRendus(r.touched) };
 }
 /** La réponse au retrait d'un besoin qui a un passé (#677). */
-const ARG_RETRAIT: Argument = { forme: '--retrait arreter|supprimer', dit: 'pour un besoin, un revenu ou une charge fixe qui compte déjà dans des périodes passées, ou un versement dont la réserve a reçu un revenu dans des périodes passées : l’arrêter à la fin de la période en cours, ou le supprimer, passé compris' };
-/** Refuse le retrait qui n'a pas sa réponse, en disant les réponses possibles (#677, #682). */
-function siRetrait<T extends RemovalWrite | FlowRemovalWrite>(r: T): Extract<T, { ok: true }> {
+const ARG_RETRAIT: Argument = { forme: '--retrait arreter|supprimer', dit: 'pour un besoin, un revenu, une charge fixe ou une échéance qui compte déjà dans des périodes passées, ou un versement dont la réserve a reçu un revenu dans des périodes passées : l’arrêter à la fin de la période en cours, ou le supprimer, passé compris ; pour une tirelire dont des flux prévus comptent dans des périodes passées : supprimer seulement' };
+const retraitLu = (lu: Lu) => parmi(lu, '--retrait', ['arreter', 'supprimer'] as const);
+/** Refuse le retrait qui n'a pas sa réponse, en disant les réponses possibles (#677, #682, #721). */
+function siRetrait<T extends RemovalWrite | FlowRemovalWrite | TirelireRemovalWrite>(r: T): Extract<T, { ok: true }> {
   if (r.ok) return r as Extract<T, { ok: true }>;
   if (!r.question) refuser(r.message);
-  const { end } = r.question;
+  const end = 'end' in r.question ? r.question.end : undefined;
   refuser(
     end
       ? `${r.message} Répondez par --retrait arreter (arrêter au ${longDate(end)}) ou --retrait supprimer (supprimer, passé compris).`
@@ -1870,8 +1873,12 @@ function siRetrait<T extends RemovalWrite | FlowRemovalWrite>(r: T): Extract<T, 
 }
 /** La réponse au changement de report qui refait un solde passé (#677). */
 const ARG_REPORT: Argument = { forme: '--vaut aussi-le-passe', dit: 'quand le changement de report refait un solde passé : changer aussi le passé' };
-/** Refuse le changement de report sans sa réponse, ou avec une réponse que l'écran n'offre pas. */
-function siReport(r: RolloverWrite): void {
+/** La même réponse au panneau d'une tirelire, pour son report ou la date de son solde initial (#721). */
+const ARG_PANNEAU_TIRELIRE: Argument = { forme: '--vaut aussi-le-passe', dit: 'quand le changement de report refait un solde passé, ou que la date du solde initial change ce que des flux prévus comptent dans des périodes passées : changer aussi le passé' };
+/** La réponse au prélèvement qu'on n'attend plus (#721). */
+const ARG_RETRAIT_PRELEVEMENT: Argument = { forme: '--retrait supprimer', dit: 'avec --prelevement non, pour un prélèvement qui compte déjà dans des périodes passées : le supprimer, passé compris' };
+/** Refuse l'écriture d'une tirelire sans sa réponse, ou avec une réponse que l'écran n'offre pas. */
+function siReport(r: TirelireWrite): void {
   if (r.ok) return;
   refuser(r.question ? `${r.message} Seule réponse : --vaut aussi-le-passe (changer aussi le passé).` : r.message);
 }
@@ -4136,7 +4143,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-flux',
     rend:
-      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne ; ceux d’un revenu saisonnier s’y corrigent (--mois), comme son total de l’année (--total-annee) : les mois changés, le total reste, et la réserve suit ; « season » rend ce que la ligne en dit, et il ne se dérépartit pas (#626). Un revenu qui saute des mois se répartit sur l’année, ou ne se répartit plus (--repartir), et son argent attend sur le compte donné (--attend-sur) ; réparti, le versement de sa réserve suit son montant, sa date et son rythme tant qu’il est celui que le revenu donnait : sur place si aucune période finie n’a été versée, sinon à partir de la période suivante ; un rythme non concerné arrête la répartition ; répartir de nouveau dans la même période reprend la réserve arrêtée, sans en créer une seconde (#587) ; une occurrence de la période en cours ou de la suivante déjà reprise hors de la réserve reste au budget, et la répartition commence à la période d’après — « steps » en donne le jour (« from »), et « openedFlowId », quand la réserve est reprise, la version du revenu qui y va à partir de ce jour (#715). « spread » rend ce que la ligne en dit. Sur un flux qui a un passé, une correction qui change ce que comptent les périodes passées demande depuis quand (--vaut) : sans réponse, rien ne s’écrit ; « suivante » clôt le flux à la fin de la période en cours et en ouvre un autre, « openedFlowId », qui reprend les occurrences d’après déjà reprises, corrigées ou masquées ; « aussi-le-passe » corrige en place, passé compris (#676). Une échéance ou un virement se corrige par son panneau (panneau-flux).',
+      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne ; ceux d’un revenu saisonnier s’y corrigent (--mois), comme son total de l’année (--total-annee) : les mois changés, le total reste, et la réserve suit ; « season » rend ce que la ligne en dit, et il ne se dérépartit pas (#626). Un revenu qui saute des mois se répartit sur l’année, ou ne se répartit plus (--repartir), et son argent attend sur le compte donné (--attend-sur) ; réparti, le versement de sa réserve suit son montant, sa date et son rythme tant qu’il est celui que le revenu donnait : sur place si aucune période finie n’a été versée, sinon à partir de la période suivante ; un rythme non concerné arrête la répartition ; répartir de nouveau dans la même période reprend la réserve arrêtée, sans en créer une seconde (#587) ; une occurrence de la période en cours ou de la suivante déjà reprise hors de la réserve reste au budget, et la répartition commence à la période d’après — « steps » en donne le jour (« from »), et « openedFlowId », quand la réserve est reprise, la version du revenu qui y va à partir de ce jour (#715). « spread » rend ce que la ligne en dit. Sur un flux qui a un passé, une correction qui change ce que comptent les périodes passées, au budget ou dans une tirelire (#721), demande depuis quand (--vaut) : sans réponse, rien ne s’écrit ; « suivante » clôt le flux à la fin de la période en cours et en ouvre un autre, « openedFlowId », qui reprend les occurrences d’après déjà reprises, corrigées ou masquées ; « aussi-le-passe » corrige en place, passé compris (#676). Une échéance ou un virement se corrige par son panneau (panneau-flux).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4210,7 +4217,7 @@ export const COMMANDES: readonly Commande[] = [
     rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé). Un changement de report qui refait un solde passé demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit (#677).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, ARG_REPORT, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, rolloverQuestion, rolloverQuestionText, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, rolloverQuestion, tirelireQuestionText, writeEcriture],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--solde-initial', '2000'] },
     lancer: configuration(['--tirelire', '--nom', '--solde-initial', '--garder', '--vaut'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
@@ -4233,7 +4240,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-besoin',
     rend:
-      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire. Le montant ou la date d’une dépense qui n’arrive qu’une fois refont sa répartition depuis le début de sa validité, et son prélèvement suit tant qu’aucune opération ne l’a repris ; une date avant ce début est refusée ; « once » rend ce qu’elle demande par période, et sur combien de périodes (#592). Un montant négatif est refusé. Sur un besoin qui a un passé, changer le montant, la cible ou l’échéance demande depuis quand (--vaut) : sans réponse, rien ne s’écrit ; « suivante » ouvre une nouvelle version, « openedNeedId », et laisse le passé ; « aussi-le-passe » corrige en place, passé compris (#591). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire, et demande sa réponse (--retrait supprimer) s’ils comptent dans des périodes passées : le refus donne le nombre de ces occurrences et leur montant prévu ; pour l’arrêter sans toucher au passé, supprimer-ligne --flux --retrait arreter (#721). Le montant ou la date d’une dépense qui n’arrive qu’une fois refont sa répartition depuis le début de sa validité, et son prélèvement suit tant qu’aucune opération ne l’a repris ; une date avant ce début est refusée ; « once » rend ce qu’elle demande par période, et sur combien de périodes (#592). Un montant négatif est refusé. Sur un besoin qui a un passé, changer le montant, la cible ou l’échéance demande depuis quand (--vaut) : sans réponse, rien ne s’écrit ; « suivante » ouvre une nouvelle version, « openedNeedId », et laisse le passé ; « aussi-le-passe » corrige en place, passé compris (#591). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4244,12 +4251,13 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--echeance AAAA-MM-JJ', dit: 'l’échéance d’une dépense à échéance' },
       { forme: '--prelevement oui|non', dit: 'attendre un prélèvement pour cette échéance' },
       ARG_VAUT,
+      ARG_RETRAIT_PRELEVEMENT,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, needQuestion, needQuestionText, needHasPast, needWithChange, firstPeriodFrom, closeNeed, longDate, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, needQuestion, needQuestionText, flowRemovalQuestionText, needHasPast, needWithChange, firstPeriodFrom, closeNeed, longDate, readAlerts, writeEcriture],
     ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--montant', '6000', '--vaut', 'aussi-le-passe'] },
-    lancer: configuration(['--besoin', '--nom', '--montant', '--cible', '--echeance', '--prelevement', '--vaut'], ({ cible, lu }) => {
+    lancer: configuration(['--besoin', '--nom', '--montant', '--cible', '--echeance', '--prelevement', '--vaut', '--retrait'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
       const id = unBesoin(cible.ledger, lu).id;
       const actuel = () => s.needs.find((n) => n.id === id)!;
@@ -4266,10 +4274,12 @@ export const COMMANDES: readonly Commande[] = [
       );
       const vaut = openedNeedId ?? id;
       const prelevement = ouiNon(lu, '--prelevement');
+      const retrait = retraitLu(lu);
+      if (retrait && prelevement !== false) throw new MalAppelee('--retrait ne se donne qu’avec --prelevement non.');
       if (prelevement !== undefined) {
         const actuel = () => s.needs.find((n) => n.id === vaut)!;
         if (actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance attend un prélèvement.');
-        s.editPrelevement(s.tirelires.find((t) => t.id === actuel().tirelireId)!, actuel(), prelevement);
+        siRetrait(s.editPrelevement(s.tirelires.find((t) => t.id === actuel().tirelireId)!, actuel(), prelevement, retrait));
       }
       return { needId: id, ...(openedNeedId ? { openedNeedId } : {}), ...uniqueEcrit(cible.ledger, id) };
     }),
@@ -4334,7 +4344,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-flux',
     rend:
-      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). La réserve d’un revenu réparti sur l’année suit ses mois et sa fin ; en faire une charge fixe arrête la répartition (#587). Un revenu saisonnier garde son genre et son montant variable, et son total quand ses mois changent (#626). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56). Sur un flux qui a un passé, changer ce que comptent les périodes passées — son genre, ses mois, une catégorie qui envoie à une tirelire, une échéance dont on fait un revenu ou une charge fixe — demande depuis quand (--vaut), comme corriger-flux ; « suivante » ouvre une nouvelle version qui porte toute la saisie, « openedFlowId » (#676).',
+      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). La réserve d’un revenu réparti sur l’année suit ses mois et sa fin ; en faire une charge fixe arrête la répartition (#587). Un revenu saisonnier garde son genre et son montant variable, et son total quand ses mois changent (#626). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56). Sur un flux qui a un passé, changer ce que comptent les périodes passées, au budget ou dans une tirelire — son genre, ses mois, une catégorie qui le fait payer ailleurs, le montant, la date, le compte ou la tirelire d’une échéance (#721) — demande depuis quand (--vaut), comme corriger-flux ; « suivante » ouvre une nouvelle version qui porte toute la saisie, « openedFlowId » (#676).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'le flux' }, ...ARGS_PANNEAU_FLUX, ARG_VAUT_FLUX, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, IncomeChargesSection, flowQuestion, flowQuestionText, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, checkedMonths, writeEcriture],
@@ -4358,7 +4368,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-tirelire',
     rend:
-      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56). Un changement de report qui refait un solde passé demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit (#677).',
+      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56). Un changement de report qui refait un solde passé (#677), ou une date du solde initial qui change ce que des flux prévus comptent dans des périodes passées (#721), demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit, et le refus nomme ces flux.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4368,11 +4378,11 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--solde-le AAAA-MM-JJ', dit: 'sa date' },
       { forme: '--report none|unlimited|capped', dit: 'le report de ce qui n’a pas été dépensé' },
       { forme: '--report-mois <n>', dit: 'pour un report plafonné, en mois' },
-      ARG_REPORT,
+      ARG_PANNEAU_TIRELIRE,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, tirelirePanelFields, defaultOpeningAccount, saveTirelirePanel, readOpeningLines, closedAccountRefusal, rolloverQuestion, rolloverQuestionText, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, tirelirePanelFields, defaultOpeningAccount, saveTirelirePanel, readOpeningLines, closedAccountRefusal, rolloverQuestion, tirelireQuestionText, writeEcriture],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--solde-initial', JSON.stringify([{ accountId: MAIN_ACCOUNT_ID, amount: 2000 }])] },
     lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois', '--vaut'], ({ cible, lu, today }) => {
       const t = uneTirelire(cible.ledger, lu);
@@ -4470,7 +4480,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'supprimer-ligne',
     rend:
-      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux — un revenu réparti sur l’année, avec sa réserve si elle n’a jamais servi, sinon son versement se clôt à la fin de la période en cours (#587) — ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories, les revenus répartis et les flux dont la catégorie a été déliée ou supprimée, qui la désignaient, n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire, le versement d’une réserve arrêtant la répartition du revenu qu’elle reçoit ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Retirer un besoin qui a un passé demande sa réponse (--retrait) : « arreter » le clôt à la fin de la période en cours — le dernier versement d’une réserve rend au budget, à partir de la période suivante, le revenu qu’elle reçoit, et arrête avec lui un revenu saisonnier (D48) ; « cutIncomes » donne alors, pour chaque revenu coupé en deux versions, le flux clos (« closedFlowId ») et celui qui s’ouvre (« openedFlowId ») —, « supprimer » l’emporte, passé compris ; sans elle, rien ne s’écrit (#677). Le versement d’une réserve demande la même réponse, même sans passé, quand son retrait rendrait au budget une occurrence d’une période close allée à la réserve : le refus nomme les revenus, le nombre de ces occurrences et leur montant prévu (#715). Supprimer un revenu ou une charge fixe qui a un passé demande la même réponse : le refus donne le nombre de ses occurrences tombées dans une période close et leur montant prévu ; « arreter » clôt le flux à la fin de la période en cours, et la réserve d’un revenu réparti avec lui (#682). Supprimer une catégorie : quand il changerait où se paie un flux prévu dans une période close, ce geste demande sa réponse (--vaut) : « suivante », ces flux gardent leur passé et se coupent à la période suivante ; « aussi-le-passe », le changement vaut pour toutes leurs dates ; sans elle, rien ne s’écrit et le refus nomme ces flux. Pour elle, « touched » : les flux prévus que le geste touche (#684), « destination », la tirelire où ils se paieront (absente : directement sur le compte), et « flows », chacun avec le nombre de ses occurrences touchées tombées dans une période close (« count »), leur montant prévu (« total ») et, s’il se coupe, le flux clos (« closedFlowId ») et celui qui s’ouvre (« openedFlowId ») ; « text », la phrase de l’écran. Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
+      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux — un revenu réparti sur l’année, avec sa réserve si elle n’a jamais servi, sinon son versement se clôt à la fin de la période en cours (#587) — ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories, les revenus répartis et les flux dont la catégorie a été déliée ou supprimée, qui la désignaient, n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire, le versement d’une réserve arrêtant la répartition du revenu qu’elle reçoit ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Retirer un besoin qui a un passé demande sa réponse (--retrait) : « arreter » le clôt à la fin de la période en cours — le dernier versement d’une réserve rend au budget, à partir de la période suivante, le revenu qu’elle reçoit, et arrête avec lui un revenu saisonnier (D48) ; « cutIncomes » donne alors, pour chaque revenu coupé en deux versions, le flux clos (« closedFlowId ») et celui qui s’ouvre (« openedFlowId ») —, « supprimer » l’emporte, passé compris ; sans elle, rien ne s’écrit (#677). Le dernier besoin d’une tirelire, qui l’emporte, la demande aussi sans passé, quand le passé d’un flux prévu en changerait, et le refus nomme ces flux (#721). Le versement d’une réserve demande la même réponse, même sans passé, quand son retrait rendrait au budget une occurrence d’une période close allée à la réserve : le refus nomme les revenus, le nombre de ces occurrences et leur montant prévu (#715). Supprimer un revenu, une charge fixe ou une échéance qui a un passé demande la même réponse : le refus donne le nombre de ses occurrences tombées dans une période close et leur montant prévu ; « arreter » clôt le flux à la fin de la période en cours, et la réserve d’un revenu réparti avec lui (#682, #721). Supprimer une tirelire demande --retrait supprimer, sa seule réponse, quand elle change ce que des flux prévus, prélèvements attendus compris, comptent dans des périodes passées : le refus nomme ces flux, avec le nombre de leurs occurrences touchées et leur montant prévu (#721). Supprimer une catégorie : quand il changerait où se paie un flux prévu dans une période close, ce geste demande sa réponse (--vaut) : « suivante », ces flux gardent leur passé et se coupent à la période suivante ; « aussi-le-passe », le changement vaut pour toutes leurs dates ; sans elle, rien ne s’écrit et le refus nomme ces flux. Pour elle, « touched » : les flux prévus que le geste touche (#684), « destination », la tirelire où ils se paieront (absente : directement sur le compte), et « flows », chacun avec le nombre de ses occurrences touchées tombées dans une période close (« count »), leur montant prévu (« total ») et, s’il se coupe, le flux clos (« closedFlowId ») et celui qui s’ouvre (« openedFlowId ») ; « text », la phrase de l’écran. Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4484,13 +4494,13 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, accountRemoval, TirelireSection, CategorySection, IncomeChargesSection, removalQuestionText, flowRemovalQuestion, flowRemovalQuestionText, categoryLinkQuestionText, touchedFlowsText, closeNeed, writeEcriture],
+    fait: [verifierFichier, LedgerStore, accountRemoval, TirelireSection, CategorySection, IncomeChargesSection, removalQuestionText, tirelireRemovalQuestionText, flowRemovalQuestion, flowRemovalQuestionText, categoryLinkQuestionText, touchedFlowsText, closeNeed, writeEcriture],
     ecrit: { essai: async (dossier) => ['--categorie', (await configurationEssai(dossier)).categorie] },
     lancer: configuration(['--compte', '--flux', '--tirelire', '--besoin', '--categorie', '--retrait', '--vaut'], ({ cible, lu }) => {
       const donnees = ['--compte', '--flux', '--tirelire', '--besoin', '--categorie'].filter((o) => lu.options.has(o));
       if (donnees.length !== 1) throw new MalAppelee('Désignez une seule ligne à supprimer : --compte, --flux, --tirelire, --besoin ou --categorie.');
-      const retrait = parmi(lu, '--retrait', ['arreter', 'supprimer'] as const);
-      if (retrait && donnees[0] !== '--besoin' && donnees[0] !== '--flux') throw new MalAppelee('--retrait ne se donne qu’avec --besoin ou --flux.');
+      const retrait = retraitLu(lu);
+      if (retrait && !['--besoin', '--flux', '--tirelire'].includes(donnees[0]!)) throw new MalAppelee('--retrait ne se donne qu’avec --besoin, --flux ou --tirelire.');
       const vaut = vautLu(lu);
       if (vaut && donnees[0] !== '--categorie') throw new MalAppelee('--vaut ne se donne qu’avec --categorie.');
       const ledger = cible.ledger;
@@ -4509,7 +4519,7 @@ export const COMMANDES: readonly Commande[] = [
         }
         case '--tirelire': {
           const t = uneTirelire(ledger, lu);
-          s.tirelires.removeTirelire(t);
+          siRetrait(s.tirelires.removeTirelire(t, retrait));
           return { tirelireId: t.id };
         }
         case '--besoin': {

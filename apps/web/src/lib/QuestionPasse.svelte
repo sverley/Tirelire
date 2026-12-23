@@ -1,7 +1,8 @@
 <!--
   La question qui précède une écriture qui toucherait le passé : la correction d'un besoin (#591), son
   retrait et le changement de report (#677), la correction d'un flux (#676) et sa suppression (#682), le lien d'une
-  catégorie et de sa tirelire (#684), la même dans une carte et dans un panneau. Ce qu'elle dit et les
+  catégorie et de sa tirelire (#684), la date et la suppression d'une tirelire, un prélèvement qu'on n'attend plus
+  (#721), la même dans une carte et dans un panneau. Ce qu'elle dit et les
   réponses offertes sont lus au cœur. Rien n'est écrit tant qu'on n'a pas répondu.
 -->
 <script lang="ts">

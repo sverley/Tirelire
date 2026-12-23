@@ -13,6 +13,8 @@ import { addDays, longDate, maxDate, minDate } from './dates.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { indexLedger, tirelireBalance, tirelireValidityState } from './balances.js';
 import { formatCents } from './money.js';
+import { touchedPast, touchedPastText, type TouchedFlow } from './passe-flux.js';
+import { flowRemovalQuestionText, type FlowRemovalQuestion, type FlowRemovalWrite } from './ecran-flux.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
 import { closeNeed, correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
 import { isSeasonal } from './saison.js';
@@ -229,7 +231,8 @@ export type RemovalAnswer = 'arreter' | 'supprimer';
  * revenus répartis que l'arrêt du dernier versement d'une réserve rend au budget, à partir de `next`, ou, d'une
  * saison, arrête à `end` (D48). `returned`, pour un versement : ce que sa suppression rendrait au budget des périodes
  * closes, de ce qui en est allé à la réserve ; `sansPasse` : le besoin lui-même n'a pas de passé, et ne pose la question
- * que pour cela (#715).
+ * que pour cela (#715). `flows`, pour le dernier besoin d'une tirelire : les autres flux prévus dont supprimer la
+ * tirelire changerait le passé ; lui non plus n'a pas besoin d'un passé (#721).
  */
 export interface RemovalQuestion {
   asOf: ISODate;
@@ -240,6 +243,7 @@ export interface RemovalQuestion {
   last: boolean;
   incomes?: { names: string[]; seasonal: string[]; next: ISODate };
   returned?: ReturnedIncomes;
+  flows?: TouchedFlow[];
   sansPasse?: true;
 }
 /** Ce que rend un retrait : `cut`, les revenus que l'arrêt d'une réserve a coupés (#682). */
@@ -250,7 +254,19 @@ export interface RolloverQuestion {
   before: Cents;
   after: Cents;
 }
-export type RolloverWrite = { ok: true } | { ok: false; message: string; question?: RolloverQuestion };
+/**
+ * La question que pose l'écriture d'une tirelire (#677, #721) : le solde que refait son report, et `flows`, les flux dont
+ * la date de son solde initial change le passé, chacun avec ses occurrences touchées. L'un des deux, ou les deux.
+ */
+export interface TirelireQuestion extends Partial<RolloverQuestion> {
+  flows?: TouchedFlow[];
+}
+export type TirelireWrite = { ok: true } | { ok: false; message: string; question?: TirelireQuestion };
+/** La question que pose la suppression d'une tirelire (#721) : les flux dont elle change le passé, prélèvements attendus compris. */
+export interface TirelireRemovalQuestion {
+  flows: TouchedFlow[];
+}
+export type TirelireRemovalWrite = { ok: true } | { ok: false; message: string; question?: TirelireRemovalQuestion };
 
 /** Ce que l'arrêt d'un versement fait des revenus de sa réserve. */
 function stoppedIncomesText(q: RemovalQuestion): string[] {
@@ -278,13 +294,13 @@ function returnedTexts({ returned, sansPasse }: RemovalQuestion): { allee: strin
 export function removalQuestionText(q: RemovalQuestion): string {
   const { allee, rendue } = returnedTexts(q);
   return [
-    q.sansPasse ? allee : 'Ce besoin compte déjà dans des périodes passées.',
-    q.stops ? `${q.sansPasse ? 'Ce versement' : 'Il'} s’arrête le ${longDate(q.stops)}.` : '',
+    !q.sansPasse ? 'Ce besoin compte déjà dans des périodes passées.' : allee || 'Ce besoin n’a encore compté dans aucune période passée, mais des flux prévus de sa tirelire, si.',
+    q.stops ? `${!q.sansPasse ? 'Il' : allee ? 'Ce versement' : 'Ce besoin'} s’arrête le ${longDate(q.stops)}.` : '',
     q.sansPasse ? '' : allee,
     ...stoppedIncomesText(q),
     rendue,
     `Le supprimer, passé compris, ferait passer le solde de la tirelire au ${longDate(q.asOf)} de ${formatCents(q.before)} à ${formatCents(q.after)}.`,
-    q.last ? 'C’est son dernier besoin : « Supprimer » emporte la tirelire.' : '',
+    q.last ? `C’est son dernier besoin : « Supprimer » emporte la tirelire${q.flows ? `, et change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(q.flows)}` : ''}.` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -293,9 +309,22 @@ export function removalQuestionText(q: RemovalQuestion): string {
 /** La tirelire garde-t-elle ce qui n'est pas dépensé, plafonné ou non ? */
 const keepsRest = (t: Tirelire): boolean => t.rollover?.mode !== 'none';
 
-export function rolloverQuestionText(q: RolloverQuestion): string {
-  return `Le report vaut pour toutes les périodes depuis l’ouverture de la tirelire : le changer refait son passé. Son solde au ${longDate(q.asOf)} passerait de ${formatCents(q.before)} à ${formatCents(q.after)}.`;
+/** Ce que dit l'écriture d'une tirelire qui changerait le passé : son report, la date de son solde initial, ou les deux. */
+export function tirelireQuestionText(q: TirelireQuestion): string {
+  const { asOf, before, after, flows } = q;
+  return [
+    asOf !== undefined && before !== undefined && after !== undefined
+      ? `Le report vaut pour toutes les périodes depuis l’ouverture de la tirelire : le changer refait son passé. Son solde au ${longDate(asOf)} passerait de ${formatCents(before)} à ${formatCents(after)}.`
+      : '',
+    flows ? `Changer la date du solde initial change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(flows)}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
+
+/** Ce que dit la suppression d'une tirelire qui changerait le passé (#721). */
+export const tirelireRemovalQuestionText = ({ flows }: TirelireRemovalQuestion): string =>
+  `Supprimer cette tirelire emporte ses besoins et ses prélèvements attendus, et change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(flows)}.`;
 
 /**
  * La question que pose l'écriture de `row` sur la tirelire `current`, ou rien (#677) : son report change le
@@ -671,26 +700,59 @@ export class TirelireSection {
    * Garder ou non ce qui n'est pas dépensé ; la question d'abord quand un solde passé en change (#677). Redemander
    * ce qui est enregistré n'écrit rien : un report plafonné garde son plafond.
    */
-  editRollover(t: Tirelire, keep: boolean, answer?: PastAnswer): RolloverWrite {
+  editRollover(t: Tirelire, keep: boolean, answer?: PastAnswer): TirelireWrite {
     return this.saveTirelireRow(t, keep === keepsRest(t) ? t : { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } }, answer);
   }
-  /** Ce que demande l'écriture de cette ligne de tirelire avant sa réponse ; rien si elle s'écrit sans question (#677). */
-  rolloverQuestionFor(current: Tirelire, row: Tirelire): RolloverQuestion | undefined {
-    return rolloverQuestion(this.#d.ledger, this.#d.asOf, current, row);
+  /** Ce que demande l'écriture de cette ligne de tirelire avant sa réponse ; rien si elle s'écrit sans question : son report (#677), et la date de son solde initial (#721). */
+  rowQuestionFor(current: Tirelire, row: Tirelire): TirelireQuestion | undefined {
+    const report = rolloverQuestion(this.#d.ledger, this.#d.asOf, current, row);
+    const flows = row.openingDate === current.openingDate ? [] : this.#passeTouche(this.#essai((d) => d.upsert('tirelires', row)));
+    return report || flows.length ? { ...report, ...(flows.length ? { flows } : {}) } : undefined;
   }
-  /** Écrit la ligne d'une tirelire, avec la réponse quand le report pose la question (#677). */
-  saveTirelireRow(current: Tirelire, row: Tirelire, answer?: PastAnswer): RolloverWrite {
-    const question = this.rolloverQuestionFor(current, row);
-    if (question && answer !== 'aussi-le-passe') return { ok: false, message: rolloverQuestionText(question), question };
+  /** Le grand livre que laisserait un geste, sans rien écrire dans le vrai. */
+  #essai(geste: (d: TirelireTarget) => void): Ledger {
+    const { ledger, asOf } = this.#d;
+    const essai = { ...ledger } as unknown as Record<string, Array<{ id: Id }>>;
+    geste({
+      ...this.#d,
+      ledger: essai as unknown as Ledger,
+      asOf,
+      upsert: (key, row) => void (essai[key] = [...essai[key]!.filter((x) => x.id !== row.id), row]),
+      remove: (key, id) => void (essai[key] = essai[key]!.filter((x) => x.id !== id)),
+    } as TirelireTarget);
+    return essai as unknown as Ledger;
+  }
+  /** Les flux dont le passé changerait avec ce grand livre ; dans l'assistant, ceux que le projet porte (#676, point 8). */
+  #passeTouche(apres: Ledger): TouchedFlow[] {
+    return touchedPast(this.#d.ledger, apres, this.#d.asOf, (id) => this.#d.fluxEnregistre?.(id) !== false);
+  }
+  /** Écrit la ligne d'une tirelire, avec la réponse quand la question se pose (#677, #721). */
+  saveTirelireRow(current: Tirelire, row: Tirelire, answer?: PastAnswer): TirelireWrite {
+    const question = this.rowQuestionFor(current, row);
+    if (question && answer !== 'aussi-le-passe') return { ok: false, message: tirelireQuestionText(question), question };
     if (answer && !question) return { ok: false, message: SANS_QUESTION };
     if (row !== current) this.#d.upsert('tirelires', row);
     return { ok: true };
   }
-  /** Attendre un prélèvement pour une échéance, ou ne plus l'attendre : le flux d'échéance se crée ou se retire. */
-  editPrelevement(t: Tirelire, n: Need, attendu: boolean): void {
+  /** La question que pose ne plus attendre le prélèvement de cette échéance : les occurrences closes qu'il emporterait, sans pouvoir l'arrêter (#721) ; ou rien. */
+  prelevementQuestionFor(n: Need): FlowRemovalQuestion | undefined {
     const siens = this.prelevementsDuBesoin(n);
-    if (!attendu) return siens.forEach((f) => this.#d.remove('plannedFlows', f.id));
-    if (siens.length || !n.periodicity) return;
+    const flows = this.#passeTouche(this.#essai((d) => siens.forEach((f) => d.remove('plannedFlows', f.id))));
+    if (!flows.length) return undefined;
+    const somme = (de: (f: TouchedFlow) => number) => flows.reduce((x, f) => x + de(f), 0);
+    return { ...(flows.length > 1 ? { flows: flows.length } : {}), count: somme((f) => f.count), total: somme((f) => f.total) };
+  }
+  /** Attendre un prélèvement pour une échéance, ou ne plus l'attendre : le flux d'échéance se crée ou se retire ; qui a un passé attend « supprimer » (#721). */
+  editPrelevement(t: Tirelire, n: Need, attendu: boolean, answer?: RemovalAnswer): FlowRemovalWrite {
+    const question = attendu ? undefined : this.prelevementQuestionFor(n);
+    if (question && answer !== 'supprimer') return { ok: false, message: flowRemovalQuestionText(question), question };
+    if (answer && !question) return { ok: false, message: SANS_QUESTION };
+    if (attendu) this.#attendre(t, n);
+    else for (const f of this.prelevementsDuBesoin(n)) this.#d.remove('plannedFlows', f.id);
+    return { ok: true };
+  }
+  #attendre(t: Tirelire, n: Need): void {
+    if (this.prelevementsDuBesoin(n).length || !n.periodicity) return;
     if (isOnce(n)) return this.#d.upsert('plannedFlows', onceDueDateFlow(this.#d.ledger, n, this.#d.newId(), this.#d.mainAccountId()));
     this.#d.upsert('plannedFlows', {
       id: this.#d.newId(),
@@ -705,8 +767,21 @@ export class TirelireSection {
   }
 
   // --- Retrait ---
+  /** La question que pose la suppression d'une tirelire (#721), ou rien si elle ne change le passé d'aucun flux. */
+  tirelireRemovalQuestionFor(t: Tirelire): TirelireRemovalQuestion | undefined {
+    const flows = this.#passeTouche(this.#essai((d) => new TirelireSection(d).#retirerTirelire(t)));
+    return flows.length ? { flows } : undefined;
+  }
+  /** Supprime une tirelire ; si le passé d'un flux en change, elle attend « supprimer », et sans cette réponse rien ne s'écrit (#721). */
+  removeTirelire(t: Tirelire, answer?: RemovalAnswer): TirelireRemovalWrite {
+    const question = this.tirelireRemovalQuestionFor(t);
+    if (question && answer !== 'supprimer') return { ok: false, message: tirelireRemovalQuestionText(question), question };
+    if (answer && !question) return { ok: false, message: SANS_QUESTION };
+    this.#retirerTirelire(t);
+    return { ok: true };
+  }
   /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3), et un revenu réparti qu'elle recevait ne la désigne plus (#587), ni un flux qui l'a gardée d'avant un changement de sa catégorie (#684). */
-  removeTirelire(t: Tirelire): void {
+  #retirerTirelire(t: Tirelire): void {
     const d = this.#d;
     this.#neRepartitPlus([...incomesOfReserve(d.ledger, t), ...keptInTirelire(d.ledger, t.id)], t.id);
     for (const f of this.prelevementsDe(t)) d.remove('plannedFlows', f.id);
@@ -723,28 +798,20 @@ export class TirelireSection {
   }
   /**
    * La question que pose le retrait d'un besoin, ou rien : un besoin sans passé se retire comme avant (#677), sauf un
-   * versement dont le retrait rendrait au budget une occurrence d'une période close allée à sa réserve (#715).
+   * versement dont le retrait rendrait au budget une occurrence d'une période close allée à sa réserve (#715), et le
+   * dernier d'une tirelire, qui l'emporte, si le passé d'un flux en change (#721).
    */
   removalQuestionFor(n: Need): RemovalQuestion | undefined {
     const { ledger, asOf } = this.#d;
     const t = this.tirelires.find((e) => e.id === n.tirelireId);
     const passe = needHasPast(ledger, n, asOf);
-    if (!t || (!passe && n.kind !== 'payout')) return undefined;
-    const essai: Ledger = { ...ledger, tirelires: [...ledger.tirelires], needs: [...ledger.needs], plannedFlows: [...ledger.plannedFlows], categories: [...ledger.categories] };
-    const lignes = (key: string) => (essai as unknown as Record<string, Array<{ id: Id }>>)[key]!;
-    new TirelireSection({
-      ...this.#d,
-      ledger: essai,
-      asOf,
-      upsert: (key, row) => {
-        (essai as unknown as Record<string, unknown>)[key] = [...lignes(key).filter((x) => x.id !== row.id), row];
-      },
-      remove: (key, id) => {
-        (essai as unknown as Record<string, unknown>)[key] = lignes(key).filter((x) => x.id !== id);
-      },
-    } as TirelireTarget).#retirer(n);
+    const last = !this.needs.some((x) => x.tirelireId === n.tirelireId && x.id !== n.id);
+    if (!t || (!passe && !last && n.kind !== 'payout')) return undefined;
+    const essai = this.#essai((d) => new TirelireSection(d).#retirer(n));
     const returned = n.kind === 'payout' ? returnedIncomes(ledger, essai, t, asOf, (f) => this.#d.fluxEnregistre?.(f.id) !== false) : undefined;
-    if (!passe && !returned) return undefined;
+    // Ce que la question dit déjà des revenus d'une réserve ne se redit pas.
+    const flows = last ? this.#passeTouche(essai).filter((f) => !(returned && f.income)) : [];
+    if (!passe && !returned && !flows.length) return undefined;
     const reste = alive(essai.tirelires).find((x) => x.id === t.id);
     const arret = !isOnce(n) && !endsBeforeNextPeriod(ledger, n, asOf);
     const periode = budgetPeriodContaining(asOf, ledger.settings.periodStartDay);
@@ -754,12 +821,13 @@ export class TirelireSection {
       asOf,
       before: tirelireBalance(t, indexLedger(ledger), asOf),
       after: reste ? tirelireBalance(reste, indexLedger(essai), asOf) : 0,
-      last: !this.needs.some((x) => x.tirelireId === t.id && x.id !== n.id),
+      last,
       ...(arret ? { end: periode.end } : n.activeTo ? { stops: n.activeTo } : {}),
       ...(revenus.length
         ? { incomes: { names: revenus.filter((f) => !saisons.includes(f)).map((f) => f.name), seasonal: saisons.map((f) => f.name), next: nextPeriod(periode, ledger.settings.periodStartDay).start } }
         : {}),
       ...(returned ? { returned } : {}),
+      ...(flows.length ? { flows } : {}),
       ...(passe ? {} : { sansPasse: true as const }),
     };
   }
@@ -819,7 +887,7 @@ export class TirelireSection {
    */
   #retirer(n: Need): void {
     const t = this.tirelires.find((e) => e.id === n.tirelireId);
-    if (t && !this.needs.some((x) => x.tirelireId === n.tirelireId && x.id !== n.id)) return this.removeTirelire(t);
+    if (t && !this.needs.some((x) => x.tirelireId === n.tirelireId && x.id !== n.id)) return this.#retirerTirelire(t);
     if (isOnce(n)) for (const f of this.prelevementsDuBesoin(n)) if (!alive(this.#d.ledger.operations).some((o) => o.plannedFlowId === f.id)) this.#d.remove('plannedFlows', f.id);
     if (t && n.kind === 'payout' && !stillPays(this.#d.ledger, n, this.#d.asOf)) this.#neRepartitPlus(incomesOfReserve(this.#d.ledger, t), t.id);
     this.#d.remove('needs', n.id);
