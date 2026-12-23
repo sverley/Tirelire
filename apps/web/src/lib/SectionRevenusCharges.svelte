@@ -12,7 +12,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { exceptMonths, nextOccurrence, parseDate, type PlannedFlow } from '@tirelire/core';
+  import { exceptMonths, isOnce, nextOccurrence, parseDate, type PlannedFlow } from '@tirelire/core';
   import { UNITS, centsToInput, money, shortDate, validityBadge, validityLabel } from './format';
   import FormulaireFlux from './FormulaireFlux.svelte';
   import { GENRES_DE_FLUX, type GenreDeFlux, type SectionRevenusCharges } from './sectionRevenusCharges.svelte';
@@ -87,7 +87,9 @@
     {:else}
       <button class="btn small danger" onclick={() => s.retirer(f)}>×</button>
     {/if}
-    {#if f.periodicity.unit !== 'month' || f.periodicity.interval !== 1}
+    {#if isOnce(f)}
+      <!-- Sa seule date se dit plus bas, à la place d'une validité (#592). -->
+    {:else if f.periodicity.unit !== 'month' || f.periodicity.interval !== 1}
       <p class="muted small suite">Prochaine : {shortDate(nextOccurrence(f.periodicity, s.asOf))}</p>
     {:else if f.periodicity.months}
       <p class="muted small suite">Tous les mois{exceptMonths(f.periodicity)} · prochaine : {shortDate(nextOccurrence(f.periodicity, s.asOf))}</p>

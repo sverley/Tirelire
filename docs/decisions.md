@@ -1037,6 +1037,21 @@ Ce que cela ne couvre pas encore : l'interface n'expose pas ces dates, et l'assi
 des besoins sans bornes. Tant que ce n'est pas fait, seule une reprise de données peut versionner un
 budget — ce qui suffit au premier import, pas à l'usage courant.
 
+Amendé le 22 décembre 2026 (#592) : une **dépense unique** — un mariage, des travaux — n'est pas un
+genre de besoin de plus (D28). Un besoin à échéance, ou un flux, est « une seule fois » quand sa fin de
+validité (`activeTo`) est la date de son ancrage, qui est aussi sa première occurrence (D48). Déclarée,
+elle est en vigueur du premier jour de la période de sa déclaration à sa date, et son rythme compte
+autant de mois que ce temps compte de périodes budgétaires (D02) : les dotations de ces périodes font
+exactement son montant, le reste d'arrondi dans celle de sa date (D29). Son prélèvement attendu est un
+flux d'une seule occurrence, qui reconnaît un paiement dans toute la fenêtre de cette occurrence (D12),
+après sa fin de validité comprise.
+
+Elle se corrige **sur place**, sans « Réviser » : elle n'a pas de cible par période, mais un seul montant
+pour une seule date, et la réviser rouvrirait ce montant entier en plus de ce qui est déjà de côté.
+Changer son montant ou sa date refait sa répartition depuis le début de sa validité, qui ne change pas,
+et le prélèvement suit tant qu'aucune opération ne l'a repris ; ce qui manque alors de côté se lit au
+suivi (D96).
+
 ### D51 · Les dates de validité se voient, et l'exemple les porte
 
 D50 a donné aux besoins une période de validité, et se terminait en constatant ce qui manquait :

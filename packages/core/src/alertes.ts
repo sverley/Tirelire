@@ -428,7 +428,7 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
       code: 'provisionAtTarget',
       ...x,
       ...adjustmentState(r, { kind: 'provisionAtTarget', needId: x.needId }, adjustmentMagnitude.provisionAtTarget(x), x.from),
-      message: `La provision ${quoi(x.needName, x.tirelireName)} retient déjà ${formatCents(x.held)} pour une cible de ${formatCents(x.target)} : à son échéance du ${shortDate(x.dueDate)}, elle aurait ${formatCents(x.excess)} de trop. Il vous est proposé de suspendre sa dotation de ${formatCents(x.cruise)} pendant ${x.periods} période${x.periods > 1 ? 's' : ''}, à partir du ${shortDate(x.from)} ; elle reprendrait le ${shortDate(x.resumesOn)}.`,
+      message: `La provision ${quoi(x.needName, x.tirelireName)} retient déjà ${formatCents(x.held)} pour une cible de ${formatCents(x.target)} : à son échéance du ${shortDate(x.dueDate)}, elle aurait ${formatCents(x.excess)} de trop. Il vous est proposé de suspendre sa dotation de ${formatCents(x.cruise)} pendant ${x.periods} période${x.periods > 1 ? 's' : ''}, à partir du ${shortDate(x.from)} ; ${x.resumesOn ? `elle reprendrait le ${shortDate(x.resumesOn)}` : 'cette dépense n’arrive qu’une fois, et sa dotation ne reprendrait pas'}.`,
     });
   for (const x of p.goalReached)
     out.push({

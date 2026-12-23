@@ -9,6 +9,7 @@
   import { money, inputToCents, openAccounts } from './format';
   import { montantAide } from './aides';
   import PrecisionTotalAnnee from './PrecisionTotalAnnee.svelte';
+  import PrecisionUnique from './PrecisionUnique.svelte';
   import type { GenreDeLaSection, SectionTirelires } from './sectionTirelires.svelte';
 
   let {
@@ -22,13 +23,15 @@
 
   const comptesOuverts = $derived(openAccounts(s.accounts, s.asOf));
   const perPeriod = (amount: Cents, months: number) => divideCents(amount, Math.max(1, months));
-  const parAn = $derived(s.per.amountBy === 'year');
+  const parAn = $derived(!s.per.once && s.per.amountBy === 'year');
   const lectureAn = $derived(parAn ? readAnnualTotal(inputToCents(s.per.annualTotal ?? ''), Number(s.evEcheance.months) || 1) : undefined);
   const perPreview = $derived.by(() => {
-    if (parAn) return undefined;
+    if (parAn || s.per.once) return undefined;
     const a = inputToCents(s.per.amount);
     return a === undefined || a <= 0 ? undefined : perPeriod(a, Number(s.evEcheance.months) || 1);
   });
+  /** Ce que demande une dépense unique, avant d'enregistrer (#592). */
+  const lectureUnique = $derived(s.per.once ? s.lectureUnique(s.per.amount, s.evEcheance.dueDate) : undefined);
   const savPreview = $derived.by(() => {
     const m = inputToCents(s.sav.monthly);
     const t = inputToCents(s.sav.target);
@@ -64,19 +67,22 @@
     {@render entete()}
     <div class="grid">
       <label class="f">Quoi ? <input bind:value={s.per.name} placeholder={s.aideEcheance?.name} /></label>
+      <label class="f check"><input type="checkbox" checked={!!s.per.once} onchange={(e) => (s.per.once = e.currentTarget.checked)} /> Une seule fois</label>
+      {#if !s.per.once}
       <label class="f">Ce que vous connaissez
         <select value={s.per.amountBy ?? 'bill'} onchange={(e) => (s.per.amountBy = e.currentTarget.value as AmountBy)}>
           <option value="bill">Le montant de la facture</option>
           <option value="year">Le total de l'année (factures variables)</option>
         </select>
       </label>
+      {/if}
       {#if parAn}
         <label class="f">Total de l'année <input bind:value={s.per.annualTotal} inputmode="decimal" /></label>
       {:else}
-        <label class="f">Montant de la facture <input bind:value={s.per.amount} inputmode="decimal" placeholder={s.aideEcheance ? montantAide(s.aideEcheance.amount) : undefined} /></label>
+        <label class="f">{s.per.once ? 'Montant de la dépense' : 'Montant de la facture'} <input bind:value={s.per.amount} inputmode="decimal" placeholder={s.aideEcheance ? montantAide(s.aideEcheance.amount) : undefined} /></label>
       {/if}
-      <label class="f">Elle revient tous les <input type="number" min="1" value={s.evEcheance.months} oninput={(e) => (s.per.months = e.currentTarget.value)} /> mois</label>
-      <label class="f">Prochaine échéance <input type="date" value={s.evEcheance.dueDate} oninput={(e) => (s.per.dueDate = e.currentTarget.value)} /></label>
+      {#if !s.per.once}<label class="f">Elle revient tous les <input type="number" min="1" value={s.evEcheance.months} oninput={(e) => (s.per.months = e.currentTarget.value)} /> mois</label>{/if}
+      <label class="f">{s.per.once ? 'Date de la dépense' : 'Prochaine échéance'} <input type="date" value={s.evEcheance.dueDate} oninput={(e) => (s.per.dueDate = e.currentTarget.value)} /></label>
       {#if comptesOuverts.length > 1}
         <label class="f">Sur quel compte ?
           <select value={s.evEcheance.accountId} onchange={(e) => (s.per.accountId = e.currentTarget.value)}>
@@ -91,6 +97,7 @@
         Soit <strong>{money(perPreview)}</strong> à mettre de côté par mois.
       </p>
     {/if}
+    {#if lectureUnique}<PrecisionUnique lecture={lectureUnique} />{/if}
     {#if lectureAn}
       <PrecisionTotalAnnee lecture={lectureAn} saisi={inputToCents(s.per.annualTotal ?? '')} />
     {/if}

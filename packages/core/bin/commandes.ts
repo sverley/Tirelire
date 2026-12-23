@@ -291,6 +291,11 @@ import {
   countStates,
   divideCents,
   dueDatePaidBy,
+  isOnce,
+  onceLabel,
+  onceReadingOf,
+  readOnce,
+  revisable,
   dueDateProvision,
   flowAdvancedFields,
   flowGroups,
@@ -1735,6 +1740,20 @@ function totalAnneeLu(lu: Lu): { amountBy: 'year'; annualTotal: Cents | undefine
 /** Ce que le formulaire dit d'un total de l'année avant d'enregistrer (#624) : la facture moyenne, par mois, et le total qui en résulte. */
 const lectureDuTotal = (total: ReturnType<typeof totalAnneeLu>, months: number) => (total ? { annual: readAnnualTotal(total.annualTotal, months) } : {});
 
+const UNE_SEULE_FOIS: Argument = { forme: '--une-seule-fois', dit: 'échéance : elle n’arrive qu’une fois, à sa date (#592) ; ni rythme, ni total de l’année, ni date de validité ne se donnent avec' };
+/** `--une-seule-fois` est-il donné (#592) ? Refusé avec une option qu'une dépense unique ne porte pas. */
+function uneSeuleFois(lu: Lu, exclues: readonly string[]): boolean {
+  if (!lu.options.has('--une-seule-fois')) return false;
+  const avec = exclues.filter((o) => lu.options.has(o));
+  if (avec.length) throw new MalAppelee(`${avec.join(', ')} ne se donne pas avec --une-seule-fois : une dépense unique se dit par son montant et sa date.`);
+  return true;
+}
+/** Le besoin écrit, tel que l'écran dit ce qu'il demande quand il n'arrive qu'une fois. */
+const uniqueEcrit = (ledger: Ledger, id: Id | undefined) => {
+  const n = alive(ledger.needs).find((x) => x.id === id);
+  return n ? uniqueRendu(n) : {};
+};
+
 /** Les champs du panneau d'un besoin que la demande donne, sur ceux de `base`. */
 function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
   const v: NeedPanel = { ...base };
@@ -1823,19 +1842,26 @@ function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: 
     ...champs,
     ...(action ? { action: { ...action } } : {}),
     state: validityState(f, today),
-    nextOccurrence: nextOccurrence(f.periodicity, today),
+    // Un flux unique n'a pas de prochaine occurrence à dire (#592, point 7).
+    ...(isOnce(f) ? { once: { label: onceLabel(f.activeTo!) } } : { nextOccurrence: nextOccurrence(f.periodicity, today) }),
     standingOrder: standingOrderTarget(f, principalId) !== undefined,
     ...(standingOrderTarget(f, principalId) !== undefined ? { recentOccurrences: recentOrderOccurrences(ledger, f, principalId, today).map((o) => ({ date: o.date, status: o.status })) } : {}),
     ...(provision ? { provision: provision.status === 'none' ? { status: 'none' } : { status: provision.status, tirelireId: provision.tirelire.id } } : {}),
   };
 }
 
+/** Ce qu'une dépense unique demande par période, et sur combien de périodes (#592) ; rien pour un autre besoin. */
+const uniqueRendu = (n: Need) => {
+  const u = onceReadingOf(n);
+  return u ? { once: { label: onceLabel(n.activeTo!), ...u } } : {};
+};
+
 /** Un besoin rendu tel que la carte le montre. */
 function besoinRendu(ledger: Ledger, n: Need, today: ISODate) {
   const { id, tirelireId: _t, ...champs } = n;
   const paidBy = dueDatePaidBy(ledger, n, today);
   const annualTotal = variableChargeTotal(ledger, n, today);
-  return { needId: id, ...champs, state: validityState(n, today), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
+  return { needId: id, ...champs, state: validityState(n, today), ...uniqueRendu(n), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
 }
 
 /** Les sections, lues sur l'exemple ou sur un fichier, en lecture seule. */
@@ -3535,10 +3561,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'flux-prevus',
     rend:
-      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence », « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
+      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, openAccounts, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate],
+    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, openAccounts, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { flux, cible } = sectionsLues(ledger, today);
@@ -3581,10 +3607,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires',
     rend:
-      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année, et, pour une dépense qui n’arrive qu’une fois (#592), « once » : ce qu’elle demande par période, et sur combien de périodes. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, variableChargeTotal, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
+    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, variableChargeTotal, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf, onceReadingOf, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { tirelires } = sectionsLues(ledger, today);
@@ -3778,7 +3804,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'ajouter-tirelire',
     rend:
-      'le formulaire « Ajouter une tirelire » de l’écran Tirelires, pour chacun de ses trois genres : un budget par période (montant par période, report), une dépense à échéance (montant de la facture, rythme en mois, prochaine échéance, avec ou sans son flux, son compte), un objectif d’épargne (mensualité, cible). Une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, une échéance sans date — : le message de l’écran ; un compte clos est refusé (D56). Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal »), et son flux est marqué variable. « shortfalls » : le manque de l’échéance enregistrée (principe 1.4).',
+      'le formulaire « Ajouter une tirelire » de l’écran Tirelires, pour chacun de ses trois genres : un budget par période (montant par période, report), une dépense à échéance (montant de la facture, rythme en mois, prochaine échéance, avec ou sans son flux, son compte), un objectif d’épargne (mensualité, cible). Une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, une échéance sans date — : le message de l’écran ; un compte clos est refusé (D56). « Une seule fois » (#592), une échéance se répartit de la période en cours à celle de sa date ; « once » rend ce qu’elle demande par période (« perPeriod ») et sur combien de périodes (« periods ») ; une date passée est refusée. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal »), et son flux est marqué variable. « shortfalls » : le manque de l’échéance enregistrée (principe 1.4).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -3788,7 +3814,8 @@ export const COMMANDES: readonly Commande[] = [
       TOTAL_ANNEE,
       { forme: '--garder oui|non', dit: 'budget : garder ce qui n’a pas été dépensé ; sans lui, comme la ligne d’aide' },
       { forme: '--tous-les-mois <n>', dit: 'échéance : le rythme, en mois' },
-      { forme: '--echeance AAAA-MM-JJ', dit: 'échéance : la prochaine échéance' },
+      UNE_SEULE_FOIS,
+      { forme: '--echeance AAAA-MM-JJ', dit: 'échéance : la prochaine échéance, ou la date d’une dépense unique' },
       { forme: '--prelevement oui|non', dit: 'échéance : attendre un prélèvement (son flux)' },
       { forme: '--compte <id|nom>', dit: 'échéance : le compte du prélèvement' },
       { forme: '--mensualite <centimes>', dit: 'objectif : combien mettre de côté par période' },
@@ -3796,7 +3823,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, recopieCourant, recopiePeriodique, recopieEpargne, readAnnualTotal, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, recopieCourant, recopiePeriodique, recopieEpargne, readAnnualTotal, readAlerts, writeEcriture, readOnce, onceReadingOf, onceLabel],
     ecrit: { essai: async () => ['--genre', 'objectif', '--nom', 'Objectif d’essai', '--mensualite', '5000'] },
     lancer: configuration(
       ['--genre', '--nom', '--montant', '--total-annee', '--garder', '--tous-les-mois', '--echeance', '--prelevement', '--compte', '--mensualite', '--cible'],
@@ -3806,43 +3833,48 @@ export const COMMANDES: readonly Commande[] = [
         const name = lu.options.get('--nom') ?? '';
         const total = totalAnneeLu(lu);
         if (total && genre !== 'echeance') throw new MalAppelee(TOTAL_ECHEANCE_SEULE);
+        const once = uneSeuleFois(lu, ['--tous-les-mois', '--total-annee']);
+        if (once && genre !== 'echeance') throw new MalAppelee('--une-seule-fois ne se donne que pour une dépense à échéance.');
         if (genre === 'budget') return { shortcut: ajoute(t.addEveryday({ name, amount: montantLu(lu, '--montant'), keep: ouiNon(lu, '--garder') })) };
         if (genre === 'objectif') return { shortcut: ajoute(t.addSavings({ name, monthly: montantLu(lu, '--mensualite'), target: montantLu(lu, '--cible') })) };
         const compte = idDesigne(cible.ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
         const echeance = dateLue(lu, '--echeance');
         const months = entierLu(lu, '--tous-les-mois');
         const lecture = lectureDuTotal(total, t.evEcheance({ months }).months);
-        return {
-          ...lecture,
-          shortcut: ajoute(t.addPeriodic({ name, amount: montantLu(lu, '--montant'), ...total, months, ...(echeance !== undefined ? { dueDate: echeance } : {}), withFlow: ouiNon(lu, '--prelevement'), accountId: compte || undefined })),
-        };
+        const avant = new Set(cible.ledger.needs.map((n) => n.id));
+        const shortcut = ajoute(t.addPeriodic({ name, amount: montantLu(lu, '--montant'), ...total, months, once, ...(echeance !== undefined ? { dueDate: echeance } : {}), withFlow: ouiNon(lu, '--prelevement'), accountId: compte || undefined }));
+        return { ...lecture, ...(once ? uniqueEcrit(cible.ledger, cible.ledger.needs.find((n) => !avant.has(n.id))?.id) : {}), shortcut };
       },
+      ['--une-seule-fois'],
     ),
   },
   {
     nom: 'ajouter-besoin',
     rend:
-      'l’ajout d’un besoin à une tirelire : sans --panneau, le formulaire de sa carte — un besoin par période, en vigueur dès la période en cours, à la priorité par défaut, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) — ; avec --panneau, le panneau « Ajouter un besoin », de tout genre, à la priorité par défaut de son genre. Ce que le formulaire ou le panneau refusent : le message de l’écran. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal »). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--panneau', dit: 'par le panneau « Ajouter un besoin » plutôt que par la carte' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
+      'l’ajout d’un besoin à une tirelire : sans --panneau, le formulaire de sa carte — un besoin par période, en vigueur dès la période en cours, à la priorité par défaut, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) — ; avec --panneau, le panneau « Ajouter un besoin », de tout genre, à la priorité par défaut de son genre, ou une échéance qui n’arrive qu’une fois (#592), avec « once », ce qu’elle demande par période et sur combien de périodes. Ce que le formulaire ou le panneau refusent : le message de l’écran. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal »). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--panneau', dit: 'par le panneau « Ajouter un besoin » plutôt que par la carte' }, UNE_SEULE_FOIS, ...ARGS_PANNEAU_BESOIN, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, recopieBesoin, newNeedPanel, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, recopieBesoin, newNeedPanel, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture, readOnce, onceReadingOf, onceLabel],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--nom', 'Besoin d’essai', '--montant', '1500'] },
     lancer: configuration(
       ['--tirelire', ...OPTIONS_PANNEAU_BESOIN],
       ({ cible, lu, today }) => {
         const t = uneTirelire(cible.ledger, lu);
         if (!lu.options.has('--panneau')) {
+          if (lu.options.has('--une-seule-fois')) throw new MalAppelee('--une-seule-fois se donne avec --panneau : la carte n’ajoute qu’un besoin par période.');
           if (lu.options.has('--total-annee')) throw new MalAppelee('--total-annee se donne avec --panneau : la carte n’ajoute qu’un besoin par période.');
           const shortcut = ajoute(sectionsDe(cible).tirelires.addNeedTo(t, { name: lu.options.get('--nom') ?? '', amount: montantLu(lu, '--montant') }));
           return { tirelireId: t.id, shortcut };
         }
-        const panneau = panneauBesoinDemande(lu, newNeedPanel(today));
-        const r = saveNeedPanel({ id: uuidv7(), tirelireId: t.id }, panneau);
+        const once = uneSeuleFois(lu, ['--tous-les', '--total-annee', '--debut', '--fin']);
+        const panneau = { ...panneauBesoinDemande(lu, newNeedPanel(today)), once };
+        if (once && panneau.kind !== 'dueDate') throw new MalAppelee('--une-seule-fois ne se donne que pour une dépense à échéance (--genre dueDate).');
+        const r = saveNeedPanel({ id: uuidv7(), tirelireId: t.id }, panneau, { ledger: cible.ledger, asOf: today });
         if (!r.ok) refuser(r.message);
         cible.upsert('needs', r.row);
-        return { tirelireId: t.id, needId: r.row.id, ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
+        return { tirelireId: t.id, needId: r.row.id, ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
       },
-      ['--panneau'],
+      ['--panneau', '--une-seule-fois'],
     ),
   },
   {
@@ -3995,7 +4027,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-besoin',
     rend:
-      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire. Un montant négatif est refusé. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire. Le montant ou la date d’une dépense qui n’arrive qu’une fois refont sa répartition depuis le début de sa validité, et son prélèvement suit tant qu’aucune opération ne l’a repris ; une date avant ce début est refusée ; « once » rend ce qu’elle demande par période, et sur combien de périodes (#592). Un montant négatif est refusé. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4026,14 +4058,14 @@ export const COMMANDES: readonly Commande[] = [
       const echeance = dateLue(lu, '--echeance');
       if (echeance) {
         if (actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance porte une échéance.');
-        s.editNeedDueDate(actuel(), echeance);
+        siRefus(s.editNeedDueDate(actuel(), echeance));
       }
       const prelevement = ouiNon(lu, '--prelevement');
       if (prelevement !== undefined) {
         if (actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance attend un prélèvement.');
         s.editPrelevement(s.tirelires.find((t) => t.id === actuel().tirelireId)!, actuel(), prelevement);
       }
-      return { needId: id };
+      return { needId: id, ...uniqueEcrit(cible.ledger, id) };
     }),
   },
   {
@@ -4096,7 +4128,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-flux',
     rend:
-      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
+      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'le flux' }, ...ARGS_PANNEAU_FLUX, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, checkedMonths, writeEcriture],
@@ -4159,7 +4191,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-besoin',
     rend:
-      'le panneau « Modifier le besoin » de l’écran Tirelires, depuis le besoin tel qu’il est : son genre, son nom, ses montants, son rythme, son échéance, sa priorité, sa validité (D50). Une fin de validité avant le début, un montant absent pour son genre : le message de l’écran. Pour changer un budget à partir d’une période, reviser-besoin garde les périodes passées. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'le panneau « Modifier le besoin » de l’écran Tirelires, depuis le besoin tel qu’il est : son genre, son nom, ses montants, son rythme, son échéance, sa priorité, sa validité (D50). Une fin de validité avant le début, un montant absent pour son genre : le message de l’écran. Une dépense qui n’arrive qu’une fois le reste : son montant ou sa date refont sa répartition, son prélèvement suit, et un rythme ou une date de validité sont refusés (#592). Pour changer un budget à partir d’une période, reviser-besoin garde les périodes passées. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, needPanelFields, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture],
@@ -4167,23 +4199,25 @@ export const COMMANDES: readonly Commande[] = [
     lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
       const n = unBesoin(cible.ledger, lu);
       const panneau = panneauBesoinDemande(lu, needPanelFields(n, today));
-      const r = saveNeedPanel(n, panneau);
+      const r = saveNeedPanel(n, panneau, { ledger: cible.ledger, asOf: today });
       if (!r.ok) refuser(r.message);
       cible.upsert('needs', r.row);
-      return { needId: n.id, ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
+      for (const f of r.flows ?? []) cible.upsert('plannedFlows', f);
+      return { needId: n.id, ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
     }),
   },
   {
     nom: 'reviser-besoin',
     rend:
-      'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui n’est pas en vigueur ne se révise pas. « openedNeedId » : le besoin ouvert. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui n’est pas en vigueur ne se révise pas, ni une dépense qui n’arrive qu’une fois, qui se corrige sur place (#592). « openedNeedId » : le besoin ouvert. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin en vigueur' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, reviseNeed, needPanelFields, saveNeedPanel, readAnnualTotal, activeAt, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, reviseNeed, needPanelFields, saveNeedPanel, readAnnualTotal, activeAt, readAlerts, writeEcriture, revisable],
     ecrit: { essai: async (dossier) => { const e = await configurationEssai(dossier); return ['--date', e.date, '--besoin', e.besoin, '--montant', '7000']; } },
     lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
       const n = unBesoin(cible.ledger, lu);
       if (!activeAt(n, today)) refuser('Seul un besoin en vigueur se révise : l’écran ne propose « Réviser » que pour lui.');
+      if (!revisable(n, today)) refuser('Une dépense qui n’arrive qu’une fois ne se révise pas : corrigez son montant ou sa date (corriger-besoin, panneau-besoin).');
       const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
       const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today));
       const r = saveNeedPanel(opened, panneau);
@@ -5224,7 +5258,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate,
-      coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
+      coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.lastMatchDate, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
     ],
   },
   {
