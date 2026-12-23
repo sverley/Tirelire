@@ -48,16 +48,42 @@ export function detectDelimiter(text: string): Delimiter {
   return counts[0]![1] > 0 ? counts[0]![0] : ';';
 }
 
+/** Les lignes lues d'un relevé, et, pour chacune, son numéro dans le fichier, la première valant 1. */
+export interface LignesLues {
+  rows: string[][];
+  lignes: number[];
+}
+
 /** Découpe un texte CSV en lignes de cellules. Les lignes vides sont ignorées. */
 export function parseCsv(text: string, delimiter?: Delimiter): string[][] {
+  return lireCsv(text, delimiter).rows;
+}
+
+/**
+ * Comme `parseCsv`, avec le numéro de la ligne du fichier où commence chaque ligne lue, comptée comme un
+ * éditeur de texte : les lignes vides et les retours à la ligne d'une cellule entre guillemets comptent,
+ * CRLF, LF et CR valant chacun une fin de ligne (#664).
+ */
+export function lireCsv(text: string, delimiter?: Delimiter): LignesLues {
   const d = delimiter ?? detectDelimiter(text);
   const rows: string[][] = [];
+  const lignes: number[] = [];
+  /** La ligne du fichier qu'on lit, et celle où a commencé la ligne de cellules en cours. */
+  let ligne = 1;
+  let debut = 1;
+  const garder = () => {
+    if (!row.some((x) => x.trim() !== '')) return;
+    rows.push(row);
+    lignes.push(debut);
+  };
   let row: string[] = [];
   let cell = '';
   let inQuotes = false;
   const src = text.startsWith('﻿') ? text.slice(1) : text;
   for (let i = 0; i < src.length; i++) {
     const c = src[i]!;
+    // Le « \r » d'un CRLF ne compte pas : son « \n » le fait.
+    if (c === '\n' || (c === '\r' && src[i + 1] !== '\n')) ligne++;
     if (inQuotes) {
       if (c === '"') {
         if (src[i + 1] === '"') {
@@ -72,14 +98,18 @@ export function parseCsv(text: string, delimiter?: Delimiter): string[][] {
       row.push(cell);
       cell = '';
     } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && src[i + 1] === '\n') i++;
+      if (c === '\r' && src[i + 1] === '\n') {
+        i++;
+        ligne++;
+      }
       row.push(cell);
       cell = '';
-      if (row.some((x) => x.trim() !== '')) rows.push(row);
+      garder();
       row = [];
+      debut = ligne;
     } else cell += c;
   }
   row.push(cell);
-  if (row.some((x) => x.trim() !== '')) rows.push(row);
-  return rows;
+  garder();
+  return { rows, lignes };
 }
