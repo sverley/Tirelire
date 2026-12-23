@@ -22,13 +22,14 @@ import {
   placementShares,
   periodSnapshot,
   settlementBalance,
+  accountBalanceStart,
   unallocated,
   type LedgerIndex,
 } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, nextOccurrence, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths, diffDays } from './dates.js';
 import { isOnce } from './depense-unique.js';
-import { flowOccurrences, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
+import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
 import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } from './forecast.js';
 import { readReserves } from './reserves.js';
 import { seasonShareDates, seasonalIncome } from './saison.js';
@@ -209,9 +210,11 @@ export interface PlanTransfer {
   /** Compte tiers : règlement de la dette. Positif = principal → tiers, négatif = tiers → principal. */
   settlement: Cents;
   /**
-   * Compte d'accueil : argent du compte qui n'appartient à aucune tirelire. Positif = à rapatrier vers le
-   * compte principal, au-delà de l'argent qui attend les charges du compte ; négatif = tirelires non
-   * couvertes par le solde, une fois compté ce qui reste à virer pour les charges (D52, #588).
+   * Compte d'accueil, de tout genre (D45) : argent du compte qui n'appartient à aucune tirelire. Positif =
+   * à rapatrier vers le compte principal, au-delà de l'argent qui attend les charges du compte ou qu'une
+   * charge échue et non vue a pris ; négatif = ce qui manque au solde, une fois compté ce qui reste à
+   * virer pour les charges (D52, #588, #589). Nul pour un compte tiers (D04), et sans budget (U5). Ce qu'il
+   * dit se lit par `surplusReading`.
    */
   surplus: Cents;
   /** Total net à virer ce mois-ci depuis le compte principal (négatif = vers le compte principal). */
@@ -535,7 +538,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     }
   }
 
-  // Virements par compte (vue principal ↔ compte), règlements des tiers, surplus des comptes d'accueil.
+  // Virements par compte (vue principal ↔ compte), règlements des tiers, surplus des autres comptes d'accueil.
   /*
    * Ce que chaque tirelire demande comme **dotation permanente**, compte par compte (D60). Quatre
    * cas, qu'un simple `needCruise` par tirelire ne verrait pas :
@@ -575,6 +578,8 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
 
   // Sans aucune tirelire (U5), le budget ne parle que des comptes qui ont une part des charges : ailleurs, aucun ordre ne se compare (D60).
   const aDesTirelires = alive(ledger.tirelires).length > 0;
+  // Un import seul ne fait naître aucun virement (U5, #589) : il faut une tirelire, un revenu ou une charge fixe déclarés.
+  const aUnBudget = aDesTirelires || alive(ledger.plannedFlows).some((f) => f.kind === 'income' || f.kind === 'fixedCharge');
   const transfers: PlanTransfer[] = [];
   /*
    * Ce que le budget demande vient d'être calculé ; ce que la banque exécute, lui, ne se devine
@@ -672,10 +677,10 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
             amount: owes,
           });
       }
-    } else if (!upcoming && a.kind === 'epargne' && !sansReel) {
-      const nonAffecte = unallocated(a, ledger, idx, known);
+    } else if (!upcoming && !sansReel && aUnBudget) {
+      const nonAffecte = unallocated(a, ledger, idx, known) + seenOnlyElsewhere(ledger, idx, a, known);
       // Ni l'argent qui attend les charges du compte ne se rapatrie, ni ce qui reste à virer pour elles ne se demande deux fois (#588).
-      surplus = nonAffecte > 0 ? Math.max(0, nonAffecte - waiting) : Math.min(0, nonAffecte + resteCharges);
+      surplus = nonAffecte - waiting > 0 ? Math.max(0, nonAffecte - waiting - heldForCharges(ledger, a, period.start, known, inReserve)) : Math.min(0, nonAffecte + resteCharges);
     }
     const breakdown = wantedByAccount.get(a.id) ?? [];
     const permanent = Math.max(0, breakdown.reduce((s, b) => s + b.cruise, 0)) + (part?.amount ?? 0);
@@ -868,6 +873,57 @@ function accountCharges(ledger: Ledger, accountId: Id, start: ISODate, inReserve
 }
 
 /**
+ * Ce que le non affecté du compte `a` garde encore pour ses charges fixes, au-delà de ce qu'en compte
+ * `accountCharges` (D52, #589), en parts directes (D96) :
+ * - chaque occurrence passée que le solde prévu compte à `known` (D88, `flowOccurrencesThatCount`) : la
+ *   charge est échue, et l'application ne l'a pas vue payer ;
+ * - la première occurrence, encore à venir, d'une charge que la part des charges ne compte pas : elle n'a
+ *   pas commencé au premier jour `start` de la période, ou n'arrive qu'une fois (D50).
+ */
+function heldForCharges(ledger: Ledger, a: Account, start: ISODate, known: ISODate, inReserve: ReturnType<typeof reserveReader>): Cents {
+  const tracked = tracksOperations(ledger, a.id);
+  const proposals = occurrenceProposals(ledger);
+  let held = 0;
+  for (const f of alive(ledger.plannedFlows)) {
+    if (f.accountId !== a.id || f.kind !== 'fixedCharge') continue;
+    const count = (from: ISODate, to: ISODate) => {
+      for (const { date } of flowOccurrencesThatCount(ledger, f, from, to, known, tracked, proposals).counted)
+        held += Math.max(0, inReserve(f, date).reduce((s, x) => s + x.amount, 0) - f.amount);
+    };
+    count(accountBalanceStart(a), known);
+    const premiere = nextOccurrence(f.periodicity, f.activeFrom ?? f.periodicity.anchorDate);
+    if (premiere > known && (!activeAt(f, start) || isOnce(f))) count(premiere, premiere);
+  }
+  return held;
+}
+
+/**
+ * Ce que les virements que montre le relevé d'un autre compte font au compte `a`, quand son propre relevé
+ * est en retard (D52, #589) : ceux datés après ce qu'il couvre (`knownUntil`), sans opération de ce
+ * côté-ci, comptent comme arrivés, ou comme partis. Le solde du compte, lui, ne change pas (#533). Un
+ * compte sans opération importée les compte déjà dans son solde (`transferEffectOn`).
+ */
+function seenOnlyElsewhere(ledger: Ledger, idx: LedgerIndex, a: Account, known: ISODate): Cents {
+  const couvert = knownUntil(ledger, a.id, known);
+  if (couvert === undefined) return 0;
+  const operations = [...idx.operationsById.values()];
+  // L'autre côté peut être là sans être apparié : du montant opposé, à quelques jours près.
+  const icis = operations.filter((o) => o.accountId === a.id && !o.transferOperationId);
+  let effet = 0;
+  for (const o of operations) {
+    if (o.origin !== 'imported' || o.accountId === a.id || o.transferAccountId !== a.id || o.transferOperationId) continue;
+    if (o.date <= couvert || o.date > known || o.date < accountBalanceStart(a)) continue;
+    const i = icis.findIndex((x) => x.amount === -o.amount && (!x.transferAccountId || x.transferAccountId === o.accountId) && Math.abs(diffDays(x.date, o.date)) <= JOURS_ENTRE_COTES);
+    if (i >= 0) icis.splice(i, 1);
+    else effet -= o.amount;
+  }
+  return effet;
+}
+
+/** L'écart, en jours, au-delà duquel deux opérations du même montant ne sont plus les deux côtés d'un virement non apparié (#588). */
+const JOURS_ENTRE_COTES = 5;
+
+/**
  * Ce que les virements du compte principal vers `accountId` ont déjà apporté sans tirelire dans la
  * période (D52, #588), jusqu'à `known`. Un virement compte dans la période de l'occurrence qu'il
  * rapproche, sinon dans celle de sa date. Importé des deux côtés, il compte une seule fois : ses deux
@@ -887,7 +943,7 @@ function broughtWithoutTirelire(ledger: Ledger, idx: LedgerIndex, principalId: I
   });
   const virements = [...cotes.values()];
   for (const a of seules) {
-    const memes = virements.filter((v) => v.length === 1 && v[0]!.accountId === principalId && v[0]!.amount === -a.amount && Math.abs(diffDays(v[0]!.date, a.date)) <= 5);
+    const memes = virements.filter((v) => v.length === 1 && v[0]!.accountId === principalId && v[0]!.amount === -a.amount && Math.abs(diffDays(v[0]!.date, a.date)) <= JOURS_ENTRE_COTES);
     const proche = memes.sort((x, y) => Math.abs(diffDays(x[0]!.date, a.date)) - Math.abs(diffDays(y[0]!.date, a.date)))[0];
     if (proche) proche.push(a);
     else virements.push([a]);
@@ -1226,6 +1282,27 @@ export function principalNetOutLeftAside(ledger: Ledger, plan: Plan): Id[] {
 export function remainingToTransfer(transfer: PlanTransfer, tirelireId: Id): { amount: Cents; status: StandingOrder['status'] } | undefined {
   const o = transfer.orders.find((x) => x.tirelireId === tirelireId);
   return o ? { amount: o.standing + o.exceptional, status: o.status } : undefined;
+}
+
+/**
+ * Ce que dit le non affecté d'un compte d'accueil (D52, #589). `kind` : `toReturn`, un montant à
+ * rapatrier ; `uncovered`, les tirelires que le compte héberge ne sont pas couvertes par son solde ;
+ * `negativeBalance`, il manque de l'argent sur un compte qui n'héberge aucune composante de tirelire.
+ * `status` : `watch` sous le seuil des virements, un petit écart à surveiller (D20).
+ */
+export interface SurplusReading {
+  kind: 'toReturn' | 'uncovered' | 'negativeBalance';
+  status: 'todo' | 'watch';
+}
+
+/** Ce que dit `surplus`, d'un virement de ce plan ; `undefined` quand il est nul (#589, point 8). */
+export function surplusReading(ledger: Ledger, plan: Plan, { accountId, surplus }: PlanTransfer): SurplusReading | undefined {
+  if (surplus === 0) return undefined;
+  const status = Math.abs(surplus) < (ledger.settings.transferThreshold ?? 0) ? 'watch' : 'todo';
+  if (surplus > 0) return { kind: 'toReturn', status };
+  const idx = indexLedger(ledger);
+  const heberge = [...idx.tireliresById.values()].some((e) => (tirelireComponents(e, idx, plan.today).get(accountId) ?? 0) !== 0);
+  return { kind: heberge ? 'uncovered' : 'negativeBalance', status };
 }
 
 /**

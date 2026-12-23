@@ -184,7 +184,7 @@
   {@const retenues = stillUsed(a)}
   <div class="row">
     <div class="label">
-      {#if a.kind === 'epargne'}<span class="pill">accueil</span>{/if}
+      {#if a.kind !== 'principal'}<span class="pill">accueil</span>{/if}
       <!-- Sans solde saisi (#535), comme le compte principal à sa naissance (D40), le solde initial est à renseigner. -->
       <span class="sub">{hasOpeningBalance(a) ? `solde initial ${money(a.openingBalance)} au ${shortDate(a.openingDate)}` : 'solde initial à renseigner'}</span>
       {#if retenues.length}<span class="sub">⚠ compte clos, encore désigné par : {retenues.join(', ')}</span>{/if}

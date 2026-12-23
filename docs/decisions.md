@@ -42,6 +42,9 @@ sur une tirelire n'est écartée du solde à régler que si le placement de cett
 tiers, quelle que soit sa place dans la liste ; une tirelire sans placement, ou dont le placement ne
 comprend pas ce compte, n'en écarte rien.
 
+Amendé le 23 décembre 2026 (#589) : le solde à régler est la seule lecture du réel d'un compte tiers pour un
+virement ; ni non affecté à rapatrier, ni manque au solde ne s'y disent (D52).
+
 Ce que l'hypothèse du relevé unique cachait : un budget placé sur un autre compte, avec sa propre
 carte, dépense hors du relevé du principal ; et sans le relevé d'un livret, rien ne dit que le virement
 est arrivé ni que l'échéance a été payée depuis le bon compte.
@@ -884,6 +887,10 @@ Corrige aussi une scorie de D42 : le renommage automatique avait laissé un iden
 pouvait pas le voir — il était cohérent partout — ce qui rappelle qu'un renommage mécanique demande
 une relecture, pas seulement une compilation.
 
+Amendé le 23 décembre 2026 (#589) : le non affecté à rapatrier et ce qui manque au solde se lisent de la
+même façon sur un compte courant et sur un compte d'épargne (D52) ; seul le suivi d'un solde à régler les
+écarte.
+
 **Un remplacement muet.** Le passage à D45 a d'abord échoué en silence : le
 `sed` de renommage ne visait que les apostrophes simples, si bien que les valeurs HTML
 `<option value="holding">` et `value="third"` de l'assistant y ont survécu, et le remplacement de
@@ -1322,6 +1329,26 @@ un virement, « à rapatrier » ne compte que ce qui dépasse l'argent qui atten
 pour chaque charge comptée, la part directe d'une occurrence ou son équivalent mensuel, le plus grand des
 deux, et douze équivalents mensuels pour un rythme de certains mois. « Tirelires non couvertes par le
 solde » ne compte que ce qui manque encore une fois ajouté ce qui reste à virer pour les charges.
+
+Amendé le 23 décembre 2026 (#589) : ces deux lectures valent pour **tout compte vivant** autre que le
+compte principal, quel que soit son genre (D45), qui ne suit pas de solde à régler (D04) et dont le solde
+est connu. L'argent qui attend les charges du compte s'y retient de même. « À rapatrier » ne compte pas
+non plus :
+
+- la part directe (D96) de chaque occurrence passée d'une charge fixe du compte qui compte au solde prévu à
+  la date de lecture (D88) : une charge échue que l'application n'a pas vue payer compte comme payée. Une
+  occurrence « attendue, non reçue » ne retient rien, un revenu non vu n'ajoute rien, et cette retenue ne
+  fait jamais naître de manque au solde ;
+- la part directe de la première occurrence, tant qu'elle est à venir, d'une charge que la part des charges
+  ne compte pas : elle n'a pas encore commencé, ou n'arrive qu'une fois (D50).
+
+Un relevé en retard ne fait pas d'alerte : un virement que montre le relevé d'un autre compte, sans
+opération de ce côté-ci, et daté après la dernière opération importée du compte, compte dans ces deux
+lectures comme arrivé, ou comme parti. Le solde du compte, lui, ne change pas (#533). Un compte à qui il
+manque de l'argent sans qu'il héberge de composante de tirelire se dit au solde négatif, à couvrir depuis
+le compte principal ; un montant sous le seuil des virements est « à surveiller » (D20). Sans aucune
+tirelire ni aucun revenu ou charge fixe déclaré, rien ne se propose : un import seul ne fait naître aucun
+virement à faire (U5).
 
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
