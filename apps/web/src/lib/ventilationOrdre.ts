@@ -15,6 +15,7 @@ import {
   signedAllocation,
   typedOrderAllocation,
   withOrderAllocation,
+  type AccountCharges,
   type AllocationLine,
   type Cents,
   type Id,
@@ -46,6 +47,8 @@ export interface LectureDeVentilation {
   lignes: LigneDeVentilation[];
   /** Le montant de l'ordre moins la somme des parts : négatif quand les parts le dépassent. */
   nonAffecte: Cents;
+  /** Ce que le non affecté apporte aux charges fixes du compte, sur une ventilation proposée (#588) ; compris dans `nonAffecte`. */
+  pourLesCharges: Cents;
 }
 
 /** Les noms que la ventilation montre (`PartNames`, au cœur). */
@@ -57,10 +60,11 @@ export const nomDeLaPart = orderPartName;
 /**
  * La ventilation d'un ordre de `montant` (positif) : une ligne par part, par le calcul même de
  * l'opération qui reprend une occurrence de l'ordre (`readOrderAllocation`, au cœur), et le non
- * affecté. Les parts peuvent être signées : elles se lisent en positif.
+ * affecté. Les parts peuvent être signées : elles se lisent en positif. `charges` est la part des charges
+ * du compte d'accueil, sur une ventilation que le plan propose (#588).
  */
-export function lireVentilation(montant: Cents, allocation: AllocationLine[] | undefined, noms: Noms): LectureDeVentilation {
-  const lu = readOrderAllocation(montant, allocation, noms);
+export function lireVentilation(montant: Cents, allocation: AllocationLine[] | undefined, noms: Noms, charges: Cents = 0): LectureDeVentilation {
+  const lu = readOrderAllocation(montant, allocation, noms, charges);
   const lignes = lu.lines.map((p) => ({
     nom: nomDeLaPart(p, noms),
     forme: p.share.kind === 'fixed' ? 'part fixe' : p.share.kind === 'percent' ? `${String(p.share.pct).replace('.', ',')} %` : 'le reste',
@@ -69,7 +73,7 @@ export function lireVentilation(montant: Cents, allocation: AllocationLine[] | u
     share: p.share,
     ...(p.retired ? { retiree: true as const } : {}),
   }));
-  return { lignes, nonAffecte: lu.unallocated };
+  return { lignes, nonAffecte: lu.unallocated, pourLesCharges: lu.forCharges ?? 0 };
 }
 
 /** La ligne du non affecté, ou rien quand il est nul (point 1 de #394). */
@@ -77,6 +81,11 @@ export function ligneNonAffecte(nonAffecte: Cents, compte: string): { libelle: s
   if (nonAffecte === 0) return undefined;
   const libelle = `Non affecté sur « ${compte} »`;
   return nonAffecte < 0 ? { libelle, detail: `les parts dépassent le montant de ${money(-nonAffecte)}` } : { libelle };
+}
+
+/** Ce que la part des charges d'un compte compte, en mots : « Loyer 900,00 €, Aide −300,00 € » (#588). */
+export function chargesEnMots(charges: AccountCharges): string {
+  return charges.lines.map((l) => `${l.name} ${money(l.amount)}`).join(', ');
 }
 
 // ---------------------------------------------------------------------------

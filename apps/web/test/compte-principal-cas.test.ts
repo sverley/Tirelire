@@ -167,8 +167,14 @@ function sansIdentite(v: unknown, id: string): unknown {
 // Assertions, partagées avec les témoins rouges
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Le plan sans le virement vers la « Carte enfants », que le Plan montre depuis #588 (point 9) quand rien n'y reste à virer. */
+function sansDemandeSatisfaite(plan: unknown): unknown {
+  const p = plan as { transfers?: Array<{ accountId: string; net: number; orders: unknown[]; bankOrder?: unknown }> };
+  return { ...p, transfers: p.transfers?.filter((x) => x.accountId !== 'acc-enfants' || x.net !== 0 || x.orders.length > 0 || x.bankOrder) };
+}
+
 function verifierMemePlan(plans: Record<string, unknown>): void {
-  for (const [date, attendu] of Object.entries(AVANT.plans)) expect(plans[date], `le plan du ${date} n’est plus celui d’avant #209`).toEqual(attendu);
+  for (const [date, attendu] of Object.entries(AVANT.plans)) expect(sansDemandeSatisfaite(plans[date]), `le plan du ${date} n’est plus celui d’avant #209`).toEqual(attendu);
 }
 
 function verifierMemeReleve(vu: unknown): void {

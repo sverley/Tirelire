@@ -198,6 +198,9 @@ confirmation de chacune.
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
 
+Amendé le 23 décembre 2026 (#588) : le plan propose un ordre permanent vers chaque compte d'accueil où le
+budget en demande un, que ce soit pour des tirelires ou pour des charges fixes (D60).
+
 ### D12 · Pointage prudent
 
 ~~Un flux prévu est pointé automatiquement seulement si le montant est exact (ou dans la tolérance
@@ -1258,6 +1261,21 @@ compte principal fait taire aussi ce qui part de lui. Ce que le budget vire vers
 permanent et la part permanente qui reste à virer — ne change pas, et le total net à sortir du compte
 principal la compte, en nommant les comptes au solde inconnu qu'il laisse de côté.
 
+Amendé le 23 décembre 2026 (#588) : l'invariant ci-dessus compte aussi la **part des charges** du compte (D60) :
+pour chaque période, ce que le budget vire vers un compte d'accueil vaut exactement ce que demandent les
+tirelires placées là, plus cette part. Ce qui en reste à virer se lit à part, et compte dans le total net
+à sortir du compte principal : dans une période à venir, toute la part ; dans celle où l'on lit, la part
+moins ce que les virements du compte principal vers ce compte y ont déjà apporté sans tirelire, jamais
+moins de zéro. Un virement y compte dans la période de l'occurrence qu'il rapproche, sinon dans celle de
+sa date, et une seule fois quand ses deux côtés sont importés. Ce reste se lit de même sur un solde
+inconnu, et un petit reste est « à surveiller » au même seuil qu'un écart de placement (D20).
+
+Rien ne se vire deux fois, ni ne se rapatrie à tort. Là où le suivi lit le non affecté d'un compte pour
+un virement, « à rapatrier » ne compte que ce qui dépasse l'argent qui attend les charges du compte :
+pour chaque charge comptée, la part directe d'une occurrence ou son équivalent mensuel, le plus grand des
+deux, et douze équivalents mensuels pour un rythme de certains mois. « Tirelires non couvertes par le
+solde » ne compte que ce qui manque encore une fois ajouté ce qui reste à virer pour les charges.
+
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
 Reprise du signalement « le jeu d'exemple ne contient aucun besoin ». Le défaut
@@ -1477,6 +1495,9 @@ plan ou l'assistant, ou créé depuis une opération importée (U4, #16). Ce qui
 Ce qui se fige, c'est ce que la banque a fait — les opérations — et ce que l'utilisateur a validé,
 jamais une photo de ce que le budget prévoit : une photo cesse d'être vraie sans que rien ne le
 dise.
+
+Amendé le 23 décembre 2026 (#588) : un flux de virement vers un compte d'accueil se compare aussi dès que des
+charges fixes de ce compte font une demande, même sans tirelire. Ce que le budget demande est dit à D60.
 
 ### D58 · Le fichier est un état : pas de journal, une horloge par ligne
 
@@ -1728,6 +1749,25 @@ l'assistant.
 Ce que cela ne couvre pas encore : l'application ne sait pas préparer l'ordre chez la banque
 (virement SEPA, QR code).
 
+Amendé le 23 décembre 2026 (#588) : ce que le budget demande vers un compte est la somme des dotations mensuelles des
+tirelires qui y sont placées, plus la **part des charges** de ce compte : par mois, la somme des
+équivalents mensuels (D47), au centime, des parts directes (D96) des charges fixes qui y sont déclarées,
+moins celle de ses revenus, jamais moins de zéro. Les revenus du compte ne réduisent donc que ses charges,
+jamais ce que ses tirelires demandent. Un flux y compte s'il est en vigueur le premier jour de la période
+lue, comme un besoin ; un flux « une seule fois » (D50) n'est pas régulier et n'y entre pas : un manque le
+dit s'il y a lieu (D88). Un compte qui n'a que des charges reçoit aussi son ordre, et un compte tiers a une
+part nulle : le règlement couvre ses charges (D04). Le détail dit une ligne par tirelire, une par charge
+comptée, et une en moins par revenu compté.
+
+Les charges passent avant les tirelires (D06) : la ventilation proposée donne aux tirelires ce que le
+montant laisse après la part des charges, dans l'ordre de financement. L'argent des charges reste sans
+part, non affecté sur le compte d'où elles se paient (D21), et la ventilation proposée le dit.
+
+Sans aucune tirelire, l'ordre se compare vers les seuls comptes dont la part des charges n'est pas nulle ;
+un ordre vers un compte qui n'a plus de tirelire, mais a une part des charges, n'est pas dit « plus
+demandé ». Tant que le budget demande un ordre, le Plan montre ce montant et l'ordre qu'il propose, même
+quand plus rien ne reste à virer dans la période.
+
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
 Parmi les catégories vivantes d'une même nature, deux ne portent pas le même nom. Les noms se
@@ -1881,6 +1921,9 @@ d'opérations qu'il en vient, chacune comptant pour son propre montant ; aucune 
 bancaire, elle, garde la règle : elle rapproche au plus une saison, et une seule fois. Son lien porte le flux et
 le dernier jour du mois de la saison le plus proche. Une saison ne se corrige ni ne se masque par une saisie :
 c'est son total de l'année qui se corrige. Elle n'est jamais « attendue, non reçue » (D12).
+
+Amendé le 23 décembre 2026 (#588) : l'ordre permanent que le budget demande n'est plus la seule somme des
+croisières ; il compte aussi les charges fixes payées du compte (D60).
 
 ### D89 · Le cœur calcule, l'interface affiche ; ce qui se stocke
 
@@ -2288,6 +2331,9 @@ cesse au premier jour de la saison suivante. L'accepter change le total du reven
 nouvelle version à la période suivante (D50) ; elle ne renaît pas pour cette saison. Rien de reçu du tout,
 l'accepter arrête le revenu et son versement à la fin de la période en cours. En attendant, une réserve en attente
 d'une saison la nomme par ce qui en reste à recevoir et ses mois, jamais par une date de versement.
+
+Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
+demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
 
 ### D97 · Ranger écrit au clic, composer attend Enregistrer
 
