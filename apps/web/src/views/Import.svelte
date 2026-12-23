@@ -2,6 +2,7 @@
   import { app } from '../lib/state.svelte';
   import { money, shortDate } from '../lib/format';
   import {
+    ambiguiteDesDates,
     apercuImport,
     comptesOfx,
     ecrireImport,
@@ -20,12 +21,15 @@
     type OfxLecture,
     type ParseResult,
     type BilanImport,
+    type ValeursClasseur,
   } from '@tirelire/core';
 
   type Step = 'file' | 'profile' | 'preview' | 'done';
   let step = $state<Step>('file');
   let fileName = $state('');
   let rows = $state<string[][]>([]);
+  // Ce qu'un classeur sait de ses cellules au-delà de leur texte (#598) ; absent pour un texte délimité.
+  let valeurs = $state.raw<ValeursClasseur | undefined>(undefined);
   let profile = $state<ImportProfile | undefined>(undefined);
   // Un fichier OFX : lu tel quel, sans profil (rien du fichier ne se décrit) ; ses comptes se rattachent par leur numéro.
   let ofx = $state<OfxLecture | undefined>(undefined);
@@ -45,6 +49,9 @@
   const headers = $derived(profile ? enTetes(rows, profile) : []);
   const accountKeys = $derived(parsed ? valeursCompte(parsed) : []);
   const apercu = $derived(prep ? apercuImport(prep, decisions) : undefined);
+  // Dit d'un relevé ambigu tant que son profil est nouveau : un profil enregistré a déjà été validé (#598).
+  const ambigu = $derived(profile && isNewProfile && !ofx ? ambiguiteDesDates(rows, profile, valeurs) : undefined);
+  const enLettres = (iso: string) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 
   // La lecture, le profil, les comptes proposés, les doublons et l'enchaînement de l'import sont au cœur (#528, D89) :
   // l'écran les affiche et en saisit les choix.
@@ -70,7 +77,8 @@
       }
       ofx = undefined;
       rows = releve.rows;
-      const pris = profilDuReleve(app.ledger, rows, file.name, app.newId());
+      valeurs = releve.valeurs;
+      const pris = profilDuReleve(app.ledger, rows, file.name, app.newId(), valeurs);
       profile = pris.profile;
       isNewProfile = pris.isNew;
       reparse();
@@ -85,7 +93,7 @@
 
   function reparse() {
     if (!profile) return;
-    const r = relireReleve(app.ledger, rows, $state.snapshot(profile), $state.snapshot(rememberNumber));
+    const r = relireReleve(app.ledger, rows, $state.snapshot(profile), $state.snapshot(rememberNumber), valeurs);
     parsed = r.parsed;
     profile = r.profile;
     rememberNumber = r.remember;
@@ -138,6 +146,7 @@
   function reset() {
     step = 'file';
     rows = [];
+    valeurs = undefined;
     profile = undefined;
     ofx = undefined;
     ofxComptes = {};
@@ -286,6 +295,9 @@
     <h3>Aperçu ({parsed.rows.length} opérations lisibles{parsed.errors.length ? `, ${parsed.errors.length} ${ofx ? 'opérations' : 'lignes'} illisibles` : ''})</h3>
     {#if parsed.errors.length}
       <div class="warnings">{#each parsed.errors.slice(0, 5) as e}<div>{ofx ? 'Opération n°' : 'Ligne'} {e.line} : {e.message}</div>{/each}</div>
+    {/if}
+    {#if ambigu}
+      <div class="warnings" data-dates-ambigues>Rien dans le fichier ne permet de choisir entre jour/mois et mois/jour : « {ambigu.texte} » est lu {enLettres(ambigu.lu)}, et non {enLettres(ambigu.autre)}. Vérifiez le champ « Format de date ».</div>
     {/if}
     <div class="card">
       {#each parsed.rows.slice(0, 8) as r (r.line)}

@@ -8,7 +8,6 @@
   import {
     GENRES_DE_FLUX,
     SectionRevenusCharges as SectionDesFlux,
-    champsAvancesLus,
     champsAvancesMontres,
     type GenreDeFlux,
     type ValeursAvancees,
@@ -26,7 +25,6 @@
     monthlyRhythm,
     newDueDateFlow,
     recentOrderOccurrences,
-    saveAdvancedFlowPanel,
     saveFlowPanel,
     standingOrderTarget,
     isOnce,
@@ -206,15 +204,14 @@
    * Enregistre les champs avancés et le genre, sur le flux tel qu'il est maintenant : ce que la ligne a
    * corrigé, panneau ouvert, reste, comme les parts de son action (#393, point 11). Changer de genre
    * garde le flux, donc ses occurrences reprises (D88) ; aucune opération déjà reprise n'est réécrite (D24).
+   * La réserve d'un revenu réparti le suit (#587) : la section l'écrit avec lui.
    */
   function saveAvance(e: Event) {
     e.preventDefault();
     if (!avance) return;
     const actuel = flows.find((f) => f.id === avance!.id) ?? avance;
-    const r = saveAdvancedFlowPanel(actuel, genreAvance, champsAvancesLus(formAvance));
-    if (!r.ok) return void (errorAvance = r.message);
-    app.upsert('plannedFlows', r.row);
-    avance = undefined;
+    errorAvance = section.enregistrerPanneau(actuel, genreAvance, formAvance);
+    if (!errorAvance) avance = undefined;
   }
   function supprimerDeLaSection(f: PlannedFlow) {
     section.retirer(f, () => confirm(`Supprimer « ${f.name} » ?`));

@@ -146,6 +146,8 @@ describe('[niveau 2] #320 · point 7 — sans aucun besoin, rien à lire du budg
     expect(readBudgetAhead(vide, LECTURE, 6)).toBeUndefined();
     const sansBesoin = exampleLedger();
     sansBesoin.needs = [];
+    // Un lissage décidé se lit au budget même sans besoin (#666, point 4) : l'exemple en porte un, retiré ici.
+    sansBesoin.shortfallAnswers = [];
     expect(hasBudget(sansBesoin)).toBe(false);
     expect(readBudgetAhead(sansBesoin, LECTURE, 6)).toBeUndefined();
   });

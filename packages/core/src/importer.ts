@@ -106,14 +106,80 @@ export function guessColumns(headers: string[]): Partial<ImportColumns> {
   return out;
 }
 
+/**
+ * Ce qu'un classeur sait d'une cellule au-delà de son texte affiché (#598) : le jour d'une cellule de
+ * type date, ou la valeur d'une cellule de nombre.
+ */
+export interface ValeurCellule {
+  date?: ISODate;
+  nombre?: number;
+}
+
+/** Les valeurs d'un classeur, ligne par ligne et colonne par colonne, alignées sur les textes lus. */
+export type ValeursClasseur = Array<Array<ValeurCellule | undefined>>;
+
+/**
+ * L'ordre des dates écrites en texte : la première qui tranche entre jour/mois et mois/jour ; sans
+ * date à barres, AAAA-MM-JJ si une date s'écrit ainsi (elle se lit sous les trois formats) ; sinon
+ * jour/mois.
+ */
 export function guessDateFormat(samples: string[]): ImportProfile['dateFormat'] {
+  let iso = false;
+  let barres = false;
   for (const s of samples) {
-    if (/^\d{4}-\d{2}-\d{2}/.test(s.trim())) return 'YMD';
-    const m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-]\d{2,4}$/.exec(s.trim());
-    if (m && Number(m[1]) > 12) return 'DMY';
-    if (m && Number(m[2]) > 12) return 'MDY';
+    if (/^\d{4}-\d{2}-\d{2}/.test(s.trim())) {
+      iso = true;
+      continue;
+    }
+    const jourMois = parseDateCell(s, 'DMY');
+    const moisJour = parseDateCell(s, 'MDY');
+    if (jourMois || moisJour) barres = true;
+    if (jourMois && !moisJour) return 'DMY';
+    if (moisJour && !jourMois) return 'MDY';
   }
-  return 'DMY';
+  return iso && !barres ? 'YMD' : 'DMY';
+}
+
+/** Les textes des colonnes de date et de date de valeur, sous l'en-tête ; les cellules de type date n'en sont pas. */
+function datesEnTexte(rows: string[][], headerRow: number, colonnes: Array<number>, valeurs?: ValeursClasseur): string[] {
+  const textes: string[] = [];
+  for (let i = headerRow + 1; i < rows.length; i++) {
+    for (const c of colonnes) {
+      if (c < 0 || valeurs?.[i]?.[c]?.date) continue;
+      const texte = (rows[i]![c] ?? '').trim();
+      if (texte) textes.push(texte);
+    }
+  }
+  return textes;
+}
+
+/** Un relevé dont rien ne dit l'ordre des dates : une date du fichier, le jour lu et l'autre jour possible (#598). */
+export interface AmbiguiteDate {
+  texte: string;
+  lu: ISODate;
+  autre: ISODate;
+}
+
+/**
+ * Le relevé est ambigu quand au moins une de ses dates en texte donne deux jours différents selon
+ * qu'on lit jour/mois ou mois/jour, et qu'aucune ne tranche (#598). Rend la première, lue sous le
+ * format du profil ; rien si le relevé tranche, ou sous AAAA-MM-JJ, qui ne lit aucune de ces dates.
+ */
+export function ambiguiteDesDates(rows: string[][], profile: ImportProfile, valeurs?: ValeursClasseur): AmbiguiteDate | undefined {
+  if (profile.dateFormat === 'YMD') return undefined;
+  const headers = (rows[profile.headerRow] ?? []).map((h) => h.trim());
+  const colonnes = [profile.columns.date, profile.columns.valueDate].map((n) => (n ? headers.indexOf(n) : -1));
+  let trouvee: AmbiguiteDate | undefined;
+  for (const texte of datesEnTexte(rows, profile.headerRow, colonnes, valeurs)) {
+    if (/^\d{4}-/.test(texte)) continue;
+    const jourMois = parseDateCell(texte, 'DMY');
+    const moisJour = parseDateCell(texte, 'MDY');
+    if (!jourMois && !moisJour) continue;
+    if (!jourMois || !moisJour) return undefined;
+    if (jourMois === moisJour) continue;
+    trouvee ??= profile.dateFormat === 'MDY' ? { texte, lu: moisJour, autre: jourMois } : { texte, lu: jourMois, autre: moisJour };
+  }
+  return trouvee;
 }
 
 /** Trouve la ligne d'en-tête : la première dont une cellule ressemble à « date » et une à « montant/libellé ». */
@@ -127,12 +193,13 @@ export function guessHeaderRow(rows: string[][]): number {
   return 0;
 }
 
-export function newProfileFromRows(id: Id, name: string, rows: string[][]): ImportProfile {
+export function newProfileFromRows(id: Id, name: string, rows: string[][], valeurs?: ValeursClasseur): ImportProfile {
   const headerRow = guessHeaderRow(rows);
   const headers = (rows[headerRow] ?? []).map((h) => h.trim());
   const columns = guessColumns(headers);
   const dateIdx = columns.date ? headers.indexOf(columns.date) : -1;
-  const samples = rows.slice(headerRow + 1, headerRow + 30).map((r) => r[dateIdx] ?? '');
+  const valueIdx = columns.valueDate ? headers.indexOf(columns.valueDate) : -1;
+  const samples = datesEnTexte(rows, headerRow, [dateIdx, valueIdx], valeurs);
   return {
     id,
     name,
@@ -195,11 +262,18 @@ export function parseDateCell(s: string, format: ImportProfile['dateFormat']): I
   return formatDate({ y, m: mo, d });
 }
 
+/** La valeur d'une cellule de nombre, au centime, le demi-centime à l'écart de zéro. */
+function centimes(nombre: number): Cents {
+  return Math.sign(nombre) * Math.round(Math.abs(nombre) * 100 + 1e-6) || 0;
+}
+
 /**
  * Une cellule de débit ou de crédit (#597) : vide sans aucun chiffre, sinon à zéro, un montant
- * (« valeur »), ou illisible (pas de « valeur »).
+ * (« valeur »), ou illisible (pas de « valeur »). Une cellule de nombre d'un classeur donne sa valeur,
+ * quoi qu'elle affiche (#598).
  */
-function celluleDeMontant(texte: string): { vide: boolean; valeur?: Cents } {
+function celluleDeMontant(texte: string, nombre?: number): { vide: boolean; valeur?: Cents } {
+  if (nombre !== undefined) return { vide: false, valeur: centimes(nombre) };
   if (!/\d/.test(texte)) return { vide: true };
   const valeur = parseCents(texte);
   return valeur === undefined ? { vide: false } : { vide: false, valeur };
@@ -210,15 +284,21 @@ function celluleDeMontant(texte: string): { vide: boolean; valeur?: Cents } {
  * illisible : une cellule qui ne se lit pas, ou deux montants — aucun n'est choisi à la place de
  * l'utilisateur (#597).
  */
-function montantDebitCredit(debit: string, credit: string, debitPositive: boolean | undefined): { montant: Cents } | { raison: string } {
-  const d = celluleDeMontant(debit);
-  const c = celluleDeMontant(credit);
+function montantDebitCredit(
+  debit: string,
+  credit: string,
+  debitPositive: boolean | undefined,
+  nombres: { debit?: number | undefined; credit?: number | undefined },
+): { montant: Cents } | { raison: string } {
+  const d = celluleDeMontant(debit, nombres.debit);
+  const c = celluleDeMontant(credit, nombres.credit);
   const illisibles = [
     ...(!d.vide && d.valeur === undefined ? [`Débit illisible : « ${debit} »`] : []),
     ...(!c.vide && c.valeur === undefined ? [`Crédit illisible : « ${credit} »`] : []),
   ];
   if (illisibles.length) return { raison: `${illisibles.join(', ')}.` };
-  if (d.valeur && c.valeur) return { raison: `Débit et crédit tous deux remplis : « ${debit} » et « ${credit} ».` };
+  // Une cellule de nombre qui n'affiche rien se cite par sa valeur.
+  if (d.valeur && c.valeur) return { raison: `Débit et crédit tous deux remplis : « ${debit || nombres.debit} » et « ${credit || nombres.credit} ».` };
   if (d.valeur) return { montant: debitPositive === false ? d.valeur : -Math.abs(d.valeur) };
   if (c.valeur) return { montant: Math.abs(c.valeur) };
   if (d.vide && c.vide) return { raison: 'Montant illisible.' };
@@ -226,12 +306,12 @@ function montantDebitCredit(debit: string, credit: string, debitPositive: boolea
 }
 
 /** Le montant d'une cellule remplie de la colonne « Montant », lue sur elle seule. */
-function montantColonne(texte: string): { montant: Cents } | { raison: string } {
-  const montant = parseCents(texte);
+function montantColonne(texte: string, nombre?: number): { montant: Cents } | { raison: string } {
+  const montant = nombre !== undefined ? centimes(nombre) : parseCents(texte);
   return montant === undefined ? { raison: 'Montant illisible.' } : { montant };
 }
 
-export function parseRows(rows: string[][], profile: ImportProfile): ParseResult {
+export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: ValeursClasseur): ParseResult {
   const headers = (rows[profile.headerRow] ?? []).map((h) => h.trim());
   const col = (name: string | undefined): number => (name ? headers.indexOf(name) : -1);
   const iDate = col(profile.columns.date);
@@ -253,23 +333,28 @@ export function parseRows(rows: string[][], profile: ImportProfile): ParseResult
   for (let i = profile.headerRow + 1; i < rows.length; i++) {
     const r = rows[i]!;
     const cell = (idx: number) => (idx >= 0 ? (r[idx] ?? '').trim() : '');
-    const date = parseDateCell(cell(iDate), profile.dateFormat);
+    const valeur = (idx: number) => (idx >= 0 ? valeurs?.[i]?.[idx] : undefined);
+    const jour = (idx: number) => valeur(idx)?.date ?? parseDateCell(cell(idx), profile.dateFormat);
+    const date = jour(iDate);
     if (!date) {
       if (r.every((c) => !c.trim())) continue;
       errors.push({ line: i + 1, message: `Date illisible : « ${cell(iDate)} »` });
       continue;
     }
     const lu =
-      iAmount >= 0 && cell(iAmount) !== ''
-        ? montantColonne(cell(iAmount))
-        : montantDebitCredit(cell(iDebit), cell(iCredit), profile.debitPositive);
+      iAmount >= 0 && (cell(iAmount) !== '' || valeur(iAmount)?.nombre !== undefined)
+        ? montantColonne(cell(iAmount), valeur(iAmount)?.nombre)
+        : montantDebitCredit(cell(iDebit), cell(iCredit), profile.debitPositive, {
+            debit: valeur(iDebit)?.nombre,
+            credit: valeur(iCredit)?.nombre,
+          });
     if ('raison' in lu) {
       errors.push({ line: i + 1, message: lu.raison });
       continue;
     }
     const amount = lu.montant;
     const label = cell(iLabel) || cell(iFull);
-    const valueDate = iValue >= 0 ? parseDateCell(cell(iValue), profile.dateFormat) : undefined;
+    const valueDate = iValue >= 0 ? jour(iValue) : undefined;
     const cat = [cell(iCat), cell(iSub)].filter(Boolean).join(' / ');
     out.push({
       line: i + 1,
