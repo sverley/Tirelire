@@ -330,15 +330,15 @@
     <p class="muted">Aucune tirelire n’est dotée sur cette période : aucun besoin de votre budget n’y est en vigueur.</p>
   {:else}
   <div class="card">
-    {#each [...transferLines, ...virtualLines] as l (l.needId)}
+    {#each [...transferLines, ...virtualLines] as l (l.needId ?? `lissage:${l.tirelireId}`)}
       <div class="row">
         <div class="label">
           <strong>{l.name}</strong>{#if l.name !== l.tirelireName}<span class="sub"> dans {l.tirelireName}</span>{/if} <span class="pill {l.status}">{STATUS_LABELS[l.status]}</span>
           <span class="sub">
-            {NEED_KINDS_SHORT[l.kind]} · {accountsById.get(l.accountId)?.name ?? '?'}{l.virtual ? ' (réservé sur place)' : ''}{l.dueDate ? ` · échéance ${shortDate(l.dueDate)}` : ''}{l.target !== undefined && l.kind !== 'recurring' ? ` · cible ${money(l.target)}` : ''}
+            {l.kind ? NEED_KINDS_SHORT[l.kind] : 'lissage décidé'} · {accountsById.get(l.accountId)?.name ?? '?'}{l.virtual ? ' (réservé sur place)' : ''}{l.dueDate ? ` · échéance ${shortDate(l.dueDate)}` : ''}{l.target !== undefined && l.kind !== 'recurring' ? ` · cible ${money(l.target)}` : ''}
           </span>
           <span class="sub num">
-            croisière {money(l.cruise)}{l.requested !== l.cruise ? ` · demandé ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}
+            {#if l.needId}croisière {money(l.cruise)}{l.requested !== l.cruise ? ` · demandé ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}{:else if l.smoothing < 0}rend au budget {money(-l.smoothing)}{:else}demandé {money(l.requested)}{/if}
           </span>
         </div>
         <div class="num" style="font-size:17px">{money(l.funded)}</div>
