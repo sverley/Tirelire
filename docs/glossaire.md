@@ -29,7 +29,8 @@ paient (D60).
 
 Compte réel qui suit un **solde à régler** avec le compte principal (D04) : compte joint, compte
 personnel d'un membre du foyer, espèces. Ce n'est pas un genre de compte, mais un réglage, que le
-compte soit importé ou saisi à la main ; ses opérations font ce solde (D45).
+compte soit importé ou saisi à la main ; ses opérations font ce solde (D45), sauf ce qui passe par
+une tirelire placée sur ce compte, qui n'entre pas dans le solde à régler (D04).
 
 ## Tirelire
 

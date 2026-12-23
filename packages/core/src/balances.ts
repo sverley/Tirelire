@@ -751,7 +751,8 @@ export function unallocatedAmount(op: Operation, idx: LedgerIndex): Cents {
  * - Virement d'un autre compte vers le tiers : règle la dette (−200 sortant du compte principal → −200),
  *   sauf la part qui alimente une tirelire dont le placement comprend le tiers (dotation, pas règlement).
  * Les virements sont enregistrés côté principal ; une saisie du même virement côté tiers est ignorée.
- * Les écarts de placement (D20) ne sont pas proposés pour un tiers : le règlement les couvre.
+ * Les écarts de placement (D20) se proposent avec un tiers pour les seules tirelires dont le placement le comprend,
+ * c'est-à-dire pour ce que ce solde laisse de côté ; des autres, ce solde couvre tout (#701).
  */
 export function settlementBalance(third: Account, ledger: Ledger, idx: LedgerIndex, asOf: ISODate): Cents {
   let owes = 0;
