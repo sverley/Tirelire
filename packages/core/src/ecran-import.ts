@@ -51,6 +51,19 @@ export function estExcel(nomFichier: string): boolean {
   return /\.xlsx?$/i.test(nomFichier);
 }
 
+/**
+ * Les octets sont-ils ceux d'un classeur, dont les cellules ont une valeur : archive (`.xlsx`), fichier
+ * Excel binaire (`.xls`) ou feuille XML d'Excel 2003 ? Sinon, c'est du texte nommé `.xls` ou `.xlsx`
+ * (valeurs séparées, page HTML), que la bibliothèque interpréterait à l'américaine (#598).
+ */
+function estClasseur(octets: Uint8Array): boolean {
+  const debute = (...signature: number[]) => signature.every((o, i) => octets[i] === o);
+  if (debute(0x50, 0x4b, 0x03, 0x04) || debute(0xd0, 0xcf, 0x11, 0xe0)) return true;
+  // Un fichier BIFF sans enveloppe (avant Excel 5) commence par son enregistrement « BOF ».
+  if (octets[0] === 0x09 && [0x00, 0x02, 0x04, 0x08].includes(octets[1]!)) return true;
+  return /^\s*(<\?[^>]*>\s*)*<(\w+:)?Workbook\b/.test(decodeBytes(octets.subarray(0, 1024)));
+}
+
 /** Ce que la lecture d'un classeur garde de ses fichiers (un `.xlsx` est une archive). */
 interface ClasseurLu {
   files?: Record<string, { content?: ArrayLike<number> } | undefined>;
@@ -108,12 +121,14 @@ function joursIso(
  * Les cellules de la première feuille d'un classeur Excel : « rows », leur texte tel qu'il s'affiche ;
  * « valeurs », pour les cellules de nombre, le jour exact d'une cellule de type date (un nombre auquel
  * le classeur donne un format de date), sinon le nombre (#598). Une heure seule n'est pas un jour.
+ * Un texte nommé `.xls` ou `.xlsx` n'a pas de « valeurs » : seul son texte se lit.
  */
-export async function lireExcel(octets: Uint8Array): Promise<{ rows: string[][]; valeurs: ValeursClasseur }> {
+export async function lireExcel(octets: Uint8Array): Promise<{ rows: string[][]; valeurs?: ValeursClasseur }> {
   const XLSX = await import('xlsx');
   const wb = XLSX.read(octets, { type: 'array', cellDates: false, cellNF: true, bookFiles: true });
   const ws = wb.Sheets[wb.SheetNames[0]!]!;
   const rows = (XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }) as unknown[][]).map((r) => r.map((c) => String(c ?? '')));
+  if (!estClasseur(octets)) return { rows };
   const debut = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']).s : { r: 0, c: 0 };
   const date1904 = Boolean(wb.Workbook?.WBProps?.date1904);
   const iso = joursIso(wb as unknown as ClasseurLu, XLSX.utils);
