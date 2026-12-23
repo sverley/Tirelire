@@ -133,7 +133,7 @@ describe('[niveau 4] #682 — supprimer un revenu ou une charge fixe (points 1 �
     b.s.repartir(b.flux('prime'), true);
     b.cible.asOf = '2026-08-10';
     const q = b.s.questionDeRetrait(b.flux('prime'))!;
-    expect(q).toMatchObject({ count: 1, total: euros(2400), end: '2026-08-31', reserve: { name: 'Prime', removed: false } });
+    expect(q).toMatchObject({ count: 1, total: euros(2400), end: '2026-08-31', reserve: { name: 'Prime', removed: false, changesPeriod: false } });
     b.s.retirer(b.flux('prime'), 'arreter');
     expect(['01', '03', '06', '08', '09', '12'].map((m) => marge(b.l(), `2026-${m}`))).toEqual([3200, 3200, 3200, 3200, 3000, 3000]);
     expect(b.l().tirelires).toHaveLength(1);
@@ -142,13 +142,50 @@ describe('[niveau 4] #682 — supprimer un revenu ou une charge fixe (points 1 �
   });
 
   it('une réserve qui n’a jamais servi se retire avec l’arrêt du revenu, qui compte de nouveau directement', () => {
-    const b = banc([{ ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200) }]);
-    b.s.repartir(b.flux('prime'), true);
-    expect(b.s.questionDeRetrait(b.flux('prime'))!.reserve).toEqual({ name: 'Prime', removed: true });
+    // La marge de mars, de juin et de juillet, avant l'arrêt et après.
+    for (const [ancrage, avant, apres] of [
+      ['2026-03-15', [4200, 3100, 3100], [4200, 3000, 3000]],
+      ['2025-06-15', [3000, 3100, 3100], [3000, 4200, 3000]],
+    ] as const) {
+      const prime: PlannedFlow = { ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200), periodicity: annuel(ancrage) };
+      const b = banc([prime]);
+      const marges = () => ['03', '06', '07'].map((m) => marge(b.l(), `2026-${m}`));
+      b.s.repartir(b.flux('prime'), true);
+      expect(marges()).toEqual(avant);
+      const q = b.s.questionDeRetrait(b.flux('prime'))!;
+      expect(q.reserve).toEqual({ name: 'Prime', removed: true, changesPeriod: true });
+      expect(flowRemovalQuestionText(q)).toMatch(/retirera aussi sa réserve « Prime », qui n’a pas encore servi : le budget de la période en cours changera/);
+      b.s.retirer(b.flux('prime'), 'arreter');
+      expect([b.l().tirelires, b.l().needs]).toEqual([[], []]);
+      expect(b.versions('Prime')).toEqual([{ ...prime, activeTo: '2026-06-30' }]);
+      expect(marges()).toEqual(apres);
+    }
+  });
+
+  it('une réserve où est allée une occurrence d’une période close reste, même sans période finie versée', () => {
+    const banque = () => {
+      const b = banc([{ ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200), periodicity: { interval: 6, unit: 'month', anchorDate: '2025-12-15' } }], '2026-06-20');
+      b.cible.upsert('operations', op({ id: 'juin', date: '2026-06-15', amount: euros(1200), plannedFlowId: 'prime', plannedDate: '2026-06-15' }));
+      b.s.repartir(b.flux('prime'), true);
+      b.cible.asOf = '2026-07-05';
+      return b;
+    };
+    const b = banque();
+    const marges = () => ['06', '07', '08'].map((m) => marge(b.l(), `2026-${m}`));
+    expect(b.l().needs).toMatchObject([{ activeFrom: '2026-07-01' }]);
+    expect(marges()).toEqual([3000, 3200, 3200]);
+    const q = b.s.questionDeRetrait(b.flux('prime'))!;
+    expect(q.reserve).toEqual({ name: 'Prime', removed: false, changesPeriod: false });
+    expect(flowRemovalQuestionText(q)).toMatch(/arrêtera aussi le versement de sa réserve/);
+    expect(flowRemovalQuestionText(q)).not.toMatch(/retirera aussi|période en cours/);
     b.s.retirer(b.flux('prime'), 'arreter');
-    expect([b.l().tirelires, b.l().needs]).toEqual([[], []]);
-    expect(b.versions('Prime')).toEqual([{ ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200), activeTo: '2026-06-30' }]);
-    expect([marge(b.l(), '2026-03'), marge(b.l(), '2026-06')]).toEqual([4200, 3000]);
+    expect(marges()).toEqual([3000, 3200, 3000]);
+    expect(b.flux('prime')).toMatchObject({ activeTo: '2026-07-31', action: { tirelireId: b.l().tirelires[0]!.id } });
+    expect(b.l().needs).toMatchObject([{ activeTo: '2026-07-31' }]);
+    // « Supprimer, passé compris » ne change pas : la réserve, qui n'a pas servi, se retire (#587, point 9).
+    const c = banque();
+    c.s.retirer(c.flux('prime'), 'supprimer');
+    expect([c.l().tirelires, c.l().needs, c.versions('Prime')]).toEqual([[], [], []]);
   });
 
   it('un revenu saisonnier : ses mois comptés, puis plus rien n’est attendu après l’arrêt', () => {
@@ -336,6 +373,13 @@ describe('[niveau 4] #682 — l’assistant et la ligne de commande (points 5, 1
     expect(proposees.proposals).toMatchObject([{ key: 'echeance:taxe', start: { from: '2026-06-01', pastKept: true, text: expect.stringMatching(/à partir du 1er juin 2026 ; avant, il reste ce qu’il était/) } }]);
     const gardee = (await jouer('garder-tirelire-proposee', '--cle', 'echeance:taxe')).json();
     expect(gardee).toMatchObject({ flowId: expect.stringMatching(/^flow_/), dueDateFrom: '2026-06-01', closedFlowId: 'taxe' });
+    const reserveRetiree = banc([{ ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200) }]);
+    reserveRetiree.s.repartir(reserveRetiree.flux('prime'), true);
+    const autre = join(mkdtempSync(join(tmpdir(), 'tirelire-682-')), 'autre.sqlite');
+    writeFileSync(autre, (await enregistre(reserveRetiree.l())).export());
+    const dit: string[] = [];
+    expect(await executer(['supprimer-ligne', autre, '--date', LE_10, '--flux', 'Prime'], { sortie: () => {}, erreur: (x: string) => dit.push(x) } as never)).toBe(1);
+    expect(dit.join('\n')).toMatch(/retirera aussi sa réserve « Prime ».*le budget de la période en cours changera/);
     const arret = (await jouer('supprimer-ligne', '--besoin', b.l().needs[0]!.id, '--retrait', 'arreter')).json();
     expect(arret.cutIncomes).toMatchObject([{ closedFlowId: 'prime', openedFlowId: expect.stringMatching(/^flow_/) }]);
   });

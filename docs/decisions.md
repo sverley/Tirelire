@@ -1125,9 +1125,11 @@ réserve garde son passé et son solde.
 Amendé le 23 décembre 2026 (#682) : dans ce cas, le revenu réparti qui a déjà envoyé une occurrence à la réserve se
 corrige comme D51 le dit : l'ancienne version y va encore jusqu'à la fin de la période en cours, la nouvelle n'y va
 plus. **Arrêter le revenu lui-même** (D51) arrête aussi sa réserve, comme « Ne plus répartir » : elle se retire si
-elle n'a jamais servi ; sinon son versement se clôt le même jour, ou à sa propre fin si elle vient avant, et la
-tirelire reste avec son solde. Le revenu garde alors sa destination : ce qui arrive jusqu'à sa fin va encore à la
-réserve.
+elle n'a jamais servi et si aucune occurrence d'une période close n'y est allée ; sinon son versement se clôt le même
+jour, ou à sa propre fin si elle vient avant, et la tirelire reste avec son solde. Le revenu garde alors sa
+destination : ce qui arrive jusqu'à sa fin va encore à la réserve. Aucune période close ne change. Quand la réserve se
+retire, la période en cours se compte comme si le revenu n'avait pas été réparti, et l'application le dit avant de
+l'écrire.
 
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre

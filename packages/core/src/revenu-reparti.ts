@@ -440,11 +440,31 @@ function hasOtherUse(ledger: Ledger, t: Tirelire, f: PlannedFlow): boolean {
 /** La réserve de ce revenu se retire-t-elle avec sa répartition : elle n'a jamais servi, et ne sert à rien d'autre (#587, point 9) ? */
 const neverUsed = (ledger: Ledger, t: Tirelire, f: PlannedFlow, asOf: ISODate): boolean => !hasServed(ledger, t, asOf) && !hasOtherUse(ledger, t, f);
 
-/** Ce que l'arrêt de ce revenu fait de sa réserve (#682) : retirée, ou son versement clos ; rien s'il n'est pas réparti, ou si un autre revenu l'alimente encore. */
-export function reserveStoppedWith(ledger: Ledger, f: PlannedFlow, asOf: ISODate): { name: string; removed: boolean } | undefined {
+/** Ce revenu a-t-il envoyé à cette tirelire une occurrence tombée entre ces dates (D96) ? */
+function hasSent(ledger: Ledger, f: PlannedFlow, tirelireId: Id, from: ISODate, to: ISODate): boolean {
+  const parts = reservePartsReader(ledger);
+  return validOccurrences(f, maxDate(f.periodicity.anchorDate, from), to).some((date) => parts(f, date).some((p) => p.tirelireId === tirelireId && p.amount !== 0));
+}
+
+/** La réserve se retire-t-elle quand ce revenu s'arrête (#682, point 7) ? Non si une occurrence d'une période close y est allée : la retirer changerait cette période. */
+const removedWithIncome = (ledger: Ledger, t: Tirelire, f: PlannedFlow, asOf: ISODate): boolean =>
+  neverUsed(ledger, t, f, asOf) && !hasSent(ledger, f, t.id, f.periodicity.anchorDate, addDays(currentPeriod(ledger, asOf).start, -1));
+
+/** Ce que l'arrêt d'un revenu réparti fait de sa réserve (#682) : `removed`, elle se retire ; sinon son versement se clôt. `changesPeriod` : le retrait change le budget de la période en cours. */
+export interface StoppedReserve {
+  name: string;
+  removed: boolean;
+  changesPeriod: boolean;
+}
+
+/** Ce que l'arrêt de ce revenu fait de sa réserve ; rien s'il n'est pas réparti, ou si un autre revenu l'alimente encore. */
+export function reserveStoppedWith(ledger: Ledger, f: PlannedFlow, asOf: ISODate): StoppedReserve | undefined {
   const reparti = spreadOf(ledger, f, asOf);
-  if (!reparti || fedByAnother(ledger, reparti.tirelire, f, currentPeriod(ledger, asOf).end)) return undefined;
-  return { name: reparti.tirelire.name, removed: neverUsed(ledger, reparti.tirelire, f, asOf) };
+  const { start, end } = currentPeriod(ledger, asOf);
+  if (!reparti || fedByAnother(ledger, reparti.tirelire, f, end)) return undefined;
+  const { tirelire: t, payouts } = reparti;
+  const removed = removedWithIncome(ledger, t, f, asOf);
+  return { name: t.name, removed, changesPeriod: removed && (payouts.some((n) => firstPaid(ledger, t, n) <= start) || hasSent(ledger, f, t.id, start, end)) };
 }
 
 /** Un revenu coupé par l'arrêt de sa réserve (#682) : le flux clos, et celui qui s'ouvre le lendemain. */
@@ -459,9 +479,7 @@ export interface CutIncome {
  * période suivante » (#676) ; s'il n'y a envoyé aucune occurrence jusque-là, il perd sa destination sur place.
  */
 export function stopSpreadAfter(d: SpreadTarget, f: PlannedFlow, tirelireId: Id, end: ISODate): CutIncome | undefined {
-  const parts = reservePartsReader(d.ledger);
-  const envoye = validOccurrences(f, f.periodicity.anchorDate, end).some((date) => parts(f, date).some((p) => p.tirelireId === tirelireId && p.amount !== 0));
-  if (!envoye) return void stopSpread(d, f, f);
+  if (!hasSent(d.ledger, f, tirelireId, f.periodicity.anchorDate, end)) return void stopSpread(d, f, f);
   const from = addDays(end, 1);
   const openedId = newFlowVersionId(d.ledger, f.id, from);
   openFlowVersion(d, f, { ...withoutReserve(f, tirelireId), id: openedId, activeFrom: from });
@@ -473,13 +491,13 @@ export function stopSpreadAfter(d: SpreadTarget, f: PlannedFlow, tirelireId: Id,
  * Arrête la répartition de ce revenu (#587, point 9), et écrit `apres`, qui n'envoie plus rien à la réserve —
  * ou retire le revenu, sans `apres`. La réserve se retire si elle n'a jamais servi ; sinon son versement se clôt
  * à la fin de la période en cours, et elle reste avec son solde (D56). Celle qu'un autre revenu alimente
- * encore ne change pas. `garde` : le revenu s'arrête avec elle (#682) ; ce qui en arrive jusqu'à sa fin y va encore,
- * tant qu'elle ne se retire pas.
+ * encore ne change pas. `garde` : le revenu s'arrête avec elle (#682) ; elle reste aussi dès qu'une occurrence d'une
+ * période close y est allée, et ce qui arrive du revenu jusqu'à sa fin y va encore, tant qu'elle ne se retire pas.
  */
 export function stopSpread(d: SpreadTarget, f: PlannedFlow, apres?: PlannedFlow, garde = false): void {
   const reparti = spreadOf(d.ledger, f, d.asOf);
   const { ledger } = d;
-  const retirer = !!reparti && neverUsed(ledger, reparti.tirelire, f, d.asOf);
+  const retirer = !!reparti && (garde ? removedWithIncome : neverUsed)(ledger, reparti.tirelire, f, d.asOf);
   const ecrire = () => (apres ? d.upsert('plannedFlows', reparti && (retirer || !garde) ? withoutReserve(apres, reparti.tirelire.id) : apres) : d.remove('plannedFlows', f.id));
   if (!reparti) return ecrire();
   const { tirelire, payouts } = reparti;

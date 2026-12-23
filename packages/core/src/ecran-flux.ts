@@ -19,6 +19,7 @@ import {
   placedAsOne,
   readSpread,
   reserveStoppedWith,
+  type StoppedReserve,
   respreadIncome,
   spreadIncome,
   stopSpread,
@@ -247,7 +248,7 @@ export interface FlowRemovalQuestion {
   total: Cents;
   end?: ISODate;
   stops?: ISODate;
-  reserve?: { name: string; removed: boolean };
+  reserve?: StoppedReserve;
 }
 export type FlowRemovalWrite = { ok: true } | { ok: false; message: string; question?: FlowRemovalQuestion };
 
@@ -275,7 +276,10 @@ export function flowRemovalQuestionText(q: FlowRemovalQuestion): string {
   return [
     'Ce flux compte déjà dans des périodes passées.',
     q.stops ? `Il s’arrête le ${longDate(q.stops)}.` : '',
-    q.reserve ? (q.reserve.removed ? `L’arrêter retirera aussi sa réserve « ${q.reserve.name} », qui n’a pas encore servi.` : `L’arrêter arrêtera aussi le versement de sa réserve « ${q.reserve.name} », qui garde son solde.`) : '',
+    q.reserve?.removed
+      ? `L’arrêter retirera aussi sa réserve « ${q.reserve.name} », qui n’a pas encore servi${q.reserve.changesPeriod ? ' : le budget de la période en cours changera, compté comme si ce revenu n’avait pas été réparti' : ''}.`
+      : '',
+    q.reserve && !q.reserve.removed ? `L’arrêter arrêtera aussi le versement de sa réserve « ${q.reserve.name} », qui garde son solde.` : '',
     `Le supprimer, passé compris, en retirerait ${q.count} occurrence${q.count > 1 ? 's' : ''}, pour un montant prévu de ${formatCents(q.total)}.`,
   ]
     .filter(Boolean)
