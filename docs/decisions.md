@@ -45,6 +45,12 @@ comprend pas ce compte, n'en écarte rien.
 Amendé le 23 décembre 2026 (#589) : le solde à régler est la seule lecture du réel d'un compte tiers pour un
 virement ; ni non affecté à rapatrier, ni manque au solde ne s'y disent (D52).
 
+Amendé le 23 décembre 2026 (#701) : le solde à régler ne couvre pas la part qu'il écarte. Pour chaque tirelire,
+un compte tiers se lit d'une seule façon : si le placement de la tirelire comprend ce compte, ses écarts avec lui
+se proposent comme avec tout autre compte d'accueil (D20, D52) ; sinon, le solde à régler seul les couvre, et
+aucun écart ne se propose. Ce qui est dans l'un n'est jamais dans l'autre. Le seuil de règlement et le sens
+autorisé ne valent que pour le règlement.
+
 Ce que l'hypothèse du relevé unique cachait : un budget placé sur un autre compte, avec sa propre
 carte, dépense hors du relevé du principal ; et sans le relevé d'un livret, rien ne dit que le virement
 est arrivé ni que l'échéance a été payée depuis le bon compte.
@@ -390,6 +396,9 @@ voulue est un écart de soldes : il se lit au suivi, qui en produit des proposit
 arrive, on provisionnera plus tard — donc le suivi doit pouvoir présenter un écart comme « à
 surveiller » plutôt que « à faire ». Le compte principal est un lieu
 de stockage comme un autre, à durée de séjour courte : aucune règle particulière ne lui est attachée.
+
+Amendé le 23 décembre 2026 (#701) : avec un compte tiers, l'écart d'une tirelire ne se propose que si son
+placement comprend ce compte (D04).
 
 ### D21 · Virement groupé, ventilé par ses parts
 
@@ -1349,6 +1358,9 @@ manque de l'argent sans qu'il héberge de composante de tirelire se dit au solde
 le compte principal ; un montant sous le seuil des virements est « à surveiller » (D20). Sans aucune
 tirelire ni aucun revenu ou charge fixe déclaré, rien ne se propose : un import seul ne fait naître aucun
 virement à faire (U5).
+
+Amendé le 23 décembre 2026 (#701) : l'invariant ci-dessus vaut aussi pour un compte tiers, qui est un compte
+d'accueil pour les tirelires placées là (D04).
 
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 

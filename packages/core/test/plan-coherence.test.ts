@@ -107,7 +107,8 @@ describe('[niveau 2] les deux blocs du plan découlent du même calcul (D52)', (
       const courant = computePlan(ledger, asOf, AUJOURD_HUI);
       for (const t of courant.transfers) {
         // Un compte tiers se règle, il ne se dote pas ; ce que le budget y demande s'affiche sans règlement aussi (#588, point 9).
-        if (ledger.accounts.find((a) => a.id === t.accountId)!.tracksSettlement) continue;
+        // Dans la période où l'on lit, ce qui est à virer se lit sur le réel : un virement fait ne se redemande pas (#701).
+        if (p.start <= AUJOURD_HUI && ledger.accounts.find((a) => a.id === t.accountId)!.tracksSettlement) continue;
         expect({ periode: p.label, compte: t.accountName, montant: t.standing + t.exceptional }).toEqual({
           periode: p.label,
           compte: t.accountName,
