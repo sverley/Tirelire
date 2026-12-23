@@ -119,9 +119,9 @@ describe('[niveau 2] #588 · l’ordre demandé (points 1 à 6)', () => {
     expect(versJoint(grand)).toMatchObject({ permanent: euros(500), net: euros(500) });
     expect(versJoint(grand)!.charges).toBeUndefined();
   });
-  it('6 · un compte tiers garde le règlement pour ses charges, et sa demande reste affichée sans règlement (point 9)', () => {
+  it('6 · un compte tiers garde le règlement pour ses charges ; la dotation d’une tirelire placée là reste à virer (#701)', () => {
     const l = payer(cas({ joint: { tracksSettlement: true } }));
-    expect(versJoint(l, '2027-01-04')).toMatchObject({ permanent: euros(500), proposal: { amount: euros(500) }, settlement: 0, net: 0 });
+    expect(versJoint(l, '2027-01-04')).toMatchObject({ permanent: euros(500), proposal: { amount: euros(500) }, settlement: 0, net: euros(500) });
     expect(versJoint(l, LE_10)).toMatchObject({ permanent: euros(500), settlement: euros(900) });
     expect(versJoint(l, LE_10)!.charges).toBeUndefined();
   });
