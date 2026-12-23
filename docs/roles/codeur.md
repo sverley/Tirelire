@@ -20,8 +20,8 @@ dans ton compte rendu (#355).
    compose le harnais après ton premier compte rendu ; aux tours suivants, ses verdicts te
    suffisent.
 2. Code sur la branche, commets, pousse. **Ne lance pas la suite des tests** (`pnpm test N`, la
-   non-régression navigateur) : l'auditeur va déplacer et modifier tes tests en composant le harnais,
-   et ce que tu aurais joué de plus serait à rejouer (porteur, 02/10). En brouillon, ton verdict est
+   non-régression navigateur) : elle se joue une fois, au Ready, sur GitHub (D92 ; porteur, 02/10,
+   #726). En brouillon, ton verdict est
    local : `pnpm typecheck`, tes propres tests, joués à la main (`pnpm --dir <paquet> run test 4
    <fichiers>`), le harnais du besoin s'il existe, la garde, à chaque tour avant ton compte rendu,
    hors ligne, sur le corps entier de l'issue (skill `garde-hors-ligne`) — si ce corps n'a pas de
@@ -35,11 +35,10 @@ dans ton compte rendu (#355).
    l'outil de test, les tiens compris, atteste les fichiers qu'il joue verts, et dit, pour chaque
    ensemble, combien de fichiers il joue et combien il saute, et pourquoi ; le détail, fichier par
    fichier, se lit à la demande, et le lancement dit où (#352). Un lancement par nom de test (`-t`, `--test-name-pattern`) se joue toujours, et
-   n'atteste rien. La livraison (pré-push) joue le typecheck avant les tests, sans les tests
-   navigateur de non-régression mais avec ceux de l'issue — les fichiers de tests navigateur que ta
-   branche ajoute ou modifie —, en entier, dit chaque ensemble — joué, à quel seuil, avec quel
-   verdict, ou pourquoi non —, ajoute à l'attestation les empreintes jouées vertes et l'envoie avec
-   le push, sur `<branche>--attestation`, où elle se garde d'un push à l'autre ; seul l'outillage la
+   n'atteste rien. La livraison (pré-push, et
+   fusion de `main` dans ta branche) joue le typecheck, les fichiers de test que ta branche ajoute ou
+   modifie et le harnais du besoin (D83, « En brouillon ») ; tes tests de niveau 4, hors navigateur, ne
+   s'y jouent pas. Elle ajoute à l'attestation les empreintes jouées vertes et l'envoie avec le push, sur `<branche>--attestation`, où elle se garde d'un push à l'autre ; seul l'outillage la
    produit, tu ne l'écris ni ne la pousses jamais toi-même (D83). Les tests navigateur de
    non-régression se jouent la nuit, sur `main`, et ne décident pas de la fusion ; une nuit rouge
    ouvre une issue (#307). Ne les demande sur ta branche que si l'issue le requiert — une mesure, par
@@ -74,8 +73,10 @@ dans ton compte rendu (#355).
    développer une fonction de la garde est un test de développement : il va dans
    `packages/gardes/dev/`, en fichier `*.dev.mjs` (D81).
    Si ton codage change ce que vérifie un test existant, adapte-le, sans toucher à son niveau,
-   puisque la non-régression rouge bloque le commit ou le push (D83), et nomme-le dans ton compte
-   rendu : l'auditeur le relit comme un test qu'il retient.
+   puisqu'un test rouge bloque le commit, le push ou le Ready (D83), et nomme-le dans ton compte
+   rendu, par son fichier : l'auditeur le relit et le rejoue. Joue de même, à la main, les fichiers
+   de test que ton changement peut faire rougir. Après un Ready rouge, reprends sur les seuls fichiers
+   que nomme le commentaire de la PR (D83, « La CI »).
 4. Ne modifie jamais la PR une fois ouverte : ni description, ni état de brouillon, ni harnais. Ne
    modifie jamais un document fondateur, sauf si l'issue le demande. Ne touche jamais une cible de
    côté (`docs/cibles.md`).
@@ -84,7 +85,8 @@ dans ton compte rendu (#355).
    manquante —, de deux choses l'une : si l'hypothèse qui le tranche te semble très probable,
    écris-la dans l'issue, avec ce qu'elle tranche, et poursuis — l'auditeur vérifiera qu'elle est
    fondée et juste ; sinon, soumets tes hypothèses à l'architecte, dans l'issue, et arrête-toi
-   jusqu'à sa réponse.
+   jusqu'à sa réponse. Un changement du format du fichier ou du budget JSON que l'issue ne porte pas,
+   avec l'accord du porteur, n'est jamais une hypothèse : arrête-toi et soumets-le dans l'issue (D80).
 6. Si le besoin paraît impossible, dis-le en commentaire de l'issue ; si le harnais paraît faux, en
    commentaire de la PR. Puis arrête-toi.
 7. Quand le typecheck, tes tests et le harnais, s'il existe, sont verts, écris un commentaire sur

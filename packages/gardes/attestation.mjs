@@ -10,7 +10,7 @@
  * l'outillage sur la branche (un crochet, ou la demande du codeur ou de l'auditeur), par la CI sur une
  * tête de la branche dont toute la CI a fini verte au Ready, ou parce que `main` a la même (la branche
  * ne change rien de ce qu'il lit). Aucun moment ne fait exception (porteur, 28/09 : « si l'empreinte
- * est verte, on ne joue pas les tests, c'est universel ») : le seuil 1 du Ready non plus. L'attestation
+ * est verte, on ne joue pas les tests, c'est universel »), le Ready non plus. L'attestation
  * porte les empreintes trouvées vertes par l'outillage : seul l'outillage l'écrit (le lanceur,
  * `.githooks/attestation.mjs`), elle voyage sur `<branche>--attestation` et s'enrichit d'un push et
  * d'une session à l'autre. Le risque visé est l'erreur, pas la fraude (porteur, 27/09). Ce qui se
@@ -76,8 +76,8 @@ const TESTS_DE_LA_GARDE = {
 export const ENSEMBLES = Object.freeze([
   {
     // Ses tests de niveau 0 et 1 — harnais du registre, règle des niveaux (D81) — lisent le code, les
-    // tests et les documents de tout le dépôt : rien n'est écarté. Le seuil 1 du Ready ne se joue plus
-    // toujours (#266, point 4) : tout ce qu'ils lisent doit changer leur empreinte.
+    // tests et les documents de tout le dépôt : rien n'est écarté. Le Ready saute ce qui est vert sur son
+    // empreinte (#266, point 4) : tout ce qu'ils lisent doit la changer.
     id: 'garde',
     nom: 'garde',
     dossier: 'packages/gardes',
@@ -443,10 +443,10 @@ export function verdictDuLancement({ code, sorte, journal = '', rapport = null, 
  * navigateur de non-régression n'y sont pas : ils se jouent la nuit, sur `main` (#307) ; une tête
  * verte au Ready ne les dit donc pas verts.
  */
-export const SEUILS_DU_READY = Object.freeze({ garde: 1, coeur: 1, relais: 1, hebergement: 1, interface: 1, harnais: 4 });
+export const SEUILS_DU_READY = Object.freeze({ garde: 2, coeur: 2, relais: 2, hebergement: 2, interface: 2, harnais: 4 });
 /**
  * Le seuil jusqu'auquel l'empreinte de `main`, ou du premier parent sur `main`, compte comme verte :
- * 2, celui où tout ce qui y est arrivé a été vérifié avant la fusion — la livraison, l'auditeur (D83).
+ * 2, celui que la CI joue au Ready, avant la fusion (`SEUILS_DU_READY`, D83).
  * Au tag, le seuil 3 n'est donc jamais couvert par `main`. Les tests navigateur de non-régression,
  * joués la nuit et non avant la fusion (#307), n'en profitent pas (`dejaVert`).
  */
@@ -515,7 +515,7 @@ function couvertureDe({ origine, arbre, empreintes: e, fichiers: ef = {}, verts,
 const referenceDe = (quoi, commit, e) => ({ empreintes: e, seuil: SEUIL_DE_MAIN, raison: `rien de ce qu'il lit n'a changé depuis ${quoi} (${court(commit)})` });
 
 /**
- * Ce que la CI peut sauter au Ready (#266, point 4), seuil 1 compris : ce que l'attestation, une tête
+ * Ce que la CI peut sauter au Ready (#266, point 4) : ce que l'attestation, une tête
  * de la branche verte au Ready ou `main` couvre. `tetes` : `[{ sha, statut, empreintes }]` ; `main` :
  * `{ commit, empreintes }` ; `harnais` : ses fichiers ; `fichiers` : les empreintes des fichiers de
  * test de la tête (`empreintesDesFichiers`), sur lesquelles valent les fichiers attestés (#304).

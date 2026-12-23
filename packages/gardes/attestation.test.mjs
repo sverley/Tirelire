@@ -67,7 +67,7 @@ function attestation({ navigateur = true, harnais = 'vert' } = {}) {
 const auReadyDe = (a, extra = {}) => couvertureAuReady({ arbre: A, empreintes: EA, verts: a.verts, harnais: ['packages/gardes/nouveau.test.mjs'], ...extra });
 
 const demande = (d) => ({ arbre: A, dossier: 'packages/gardes', seuil: 2, navigateur: false, cibles: [], nomme: false, ...d });
-/** Les demandes de la CI au Ready (`ci.yml`) : seuil 1, tests navigateur au seuil 2, harnais du besoin. */
+/** Des demandes de la CI : le seuil 1 d'un paquet, tests navigateur au seuil 2, harnais du besoin. */
 const SEUIL_1 = (dossier) => demande({ dossier, seuil: 1 });
 const NAVIGATEUR = demande({ dossier: 'apps/web', seuil: 2, navigateur: true, cibles: ['test/navigateur'] });
 const HARNAIS = demande({ seuil: 4, navigateur: true, cibles: ['nouveau.test.mjs'] });
@@ -245,17 +245,20 @@ describe('[niveau 4] #237, principe 10.1 · la CI ne saute que ce que la livrais
     const i = liste.findIndex(({ c }) => /attestation\.mjs ready\b/.test(c));
     assert.ok(i >= 0, `${CI} : au Ready, aucune étape ne lance \`attestation.mjs ready\` (points 2 et 3)`);
     assert.ok(!laisseÉchouer(liste[i].job, liste[i].é), `${CI} : l'étape de la branche à jour ne doit pas se laisser échouer (point 2)`);
-    const avant = liste.findIndex(({ job, c }) => job === liste[i].job && deTests(c));
-    assert.ok(avant > i, `${CI} : au Ready, une étape de tests passe avant la vérification de la branche (point 2)`);
-    const seuil1 = liste.filter(({ c }) => /\bpnpm test 1\b/.test(c));
-    assert.ok(seuil1.length, `${CI} : au Ready, le seuil 1 ne se joue plus ; le test est à relire`);
-    for (const { job, é } of seuil1) assert.ok(!laisseÉchouer(job, é), `${CI} : au Ready, le seuil 1 ne doit pas se laisser échouer`);
+    // Les tests se jouent dans d'autres jobs (#726) : aucun ne part si celui de la vérification a échoué.
+    const tests = liste.filter(({ c }) => deTests(c));
+    assert.ok(tests.length, `${CI} : au Ready, aucune étape de tests ; le test est à relire`);
+    const refusée = jouer(lireFichier(CI), auReady, (é) => /attestation\.mjs ready\b/.test(commande(é)));
+    assert.deepEqual(refusée.flatMap((job) => job.joués.filter((é) => deTests(commande(é)))), [], `${CI} : au Ready, une étape de tests part malgré une branche à mettre à jour (point 2)`);
+    const seuil2 = liste.filter(({ c }) => /\bpnpm test 2\b/.test(c));
+    assert.ok(seuil2.length, `${CI} : au Ready, le seuil 2 ne se joue plus (#726) ; le test est à relire`);
+    for (const { job, é } of seuil2) assert.ok(!laisseÉchouer(job, é), `${CI} : au Ready, le seuil 2 ne doit pas se laisser échouer`);
   });
 
   test('au tag v*, rien ne se saute : aucune étape ne lit d’attestation', () => {
     const liste = joués(auTag);
     assert.ok(liste.some(({ c }) => /\bpnpm test 3\b/.test(c)), `${CI} : au tag v*, le seuil 3 ne se joue plus ; le test est à relire`);
-    const lisent = liste.filter(({ c }) => /attestation/.test(c)).map(({ é }) => é.lignes[0].trim());
+    const lisent = liste.filter(({ c }) => /--attestation|attestation\.mjs/.test(c)).map(({ é }) => é.lignes[0].trim());
     assert.deepEqual(lisent, [], `${CI} : au tag v*, une étape lit une attestation (point 5)`);
   });
 
@@ -292,7 +295,7 @@ describe('[niveau 4] #237 · la livraison atteste, la CI saute ce qui est couver
     assert.deepEqual(ciblesDesArguments(['--reporter=json', '--exclude', 'x.test.ts', 'test/navigateur/', './a.test.mjs']), ['test/navigateur', 'a.test.mjs']);
   });
 
-  test('en CI, chaque lancement des tests reçoit le fichier des empreintes, seuil 1 du Ready compris (#266)', () => {
+  test('en CI, chaque lancement des tests reçoit le fichier des empreintes, au Ready compris (#266)', () => {
     for (const [nom, ctx] of [['au Ready', auReady], ['sur main', surMain]]) {
       const tests = joués(ctx).filter(({ c }) => deTests(c));
       assert.ok(tests.length, `${CI} : ${nom}, aucune étape de tests`);
@@ -320,6 +323,9 @@ describe('[niveau 4] #237 · la livraison atteste, la CI saute ce qui est couver
     git(dépôt, 'config', 'commit.gpgsign', 'false');
     const note = "import { appendFileSync } from 'node:fs';\nimport { test } from 'node:test';\nconst note = (id) => { if (process.env.TEMOIN_237) appendFileSync(process.env.TEMOIN_237, id + '\\n'); };\n";
     writeFileSync(join(dépôt, 'packages/gardes/ancien.test.mjs'), `${note}test('ancien [niveau 1]', () => note('ancien'));\n`);
+    // Le typecheck de tout le dépôt se joue (#726) : l'interface y lit `vitest` par ses tests.
+    mkdirSync(join(dépôt, 'apps/web/test'), { recursive: true });
+    writeFileSync(join(dépôt, 'apps/web/test/ancien.test.ts'), "import { test } from 'vitest';\ntest('w [niveau 2]', () => {});\n");
     git(dépôt, 'add', '-A');
     git(dépôt, 'commit', '-q', '--no-verify', '-m', 'base');
     git(dépôt, 'remote', 'add', 'origin', distant);
@@ -328,8 +334,9 @@ describe('[niveau 4] #237 · la livraison atteste, la CI saute ce qui est couver
     const BRANCHE = 'codage/997-attestation';
     git(dépôt, 'checkout', '-q', '-b', BRANCHE);
     execFileSync('node', [join(RACINE, '.githooks/extraire.mjs'), RACINE, dépôt], { env });
+    writeFileSync(join(dépôt, 'packages/gardes/codeur.test.mjs'), `${note}test('codeur [niveau 1]', () => note('codeur'));\n`);
     writeFileSync(join(dépôt, 'packages/gardes/nouveau.test.mjs'), `// Harnais d'audit de #997 : un besoin inventé.\n${note}test('nouveau [niveau 4]', () => note('nouveau'));\n`);
-    git(dépôt, 'add', 'packages/gardes/nouveau.test.mjs');
+    git(dépôt, 'add', 'packages/gardes/nouveau.test.mjs', 'packages/gardes/codeur.test.mjs');
     git(dépôt, 'commit', '-q', '--no-verify', '-m', 'besoin #997');
     const sha = git(dépôt, 'rev-parse', 'HEAD');
 
@@ -341,9 +348,9 @@ describe('[niveau 4] #237 · la livraison atteste, la CI saute ce qui est couver
     const { attestation: a } = lireLAttestation(git(distant, 'log', '-1', '--format=%B', porte));
     assert.ok(a, "l'attestation envoyée se lit");
     assert.deepEqual(
-      a.verts.map((v) => `${v.ensemble}:${v.seuil}`).sort(),
-      ['garde:2', 'harnais:4', 'hebergement:2'],
-      `la garde et l'hébergement, que retient un besoin organisationnel (#314), joués au seuil 2, et le harnais du besoin vert, en entier (point 1)\n${l.stdout}`,
+      a.verts.map((v) => `${v.fichier ?? v.ensemble}:${v.seuil}`).sort(),
+      ['harnais:4', 'packages/gardes/codeur.test.mjs:4'],
+      `le fichier de test de la branche, joué vert, et le harnais du besoin vert, en entier ; jamais la garde entière, que la livraison n'a pas jouée (#726)\n${l.stdout}`,
     );
 
     // La branche arrive sur le distant ; la CI la lit, au Ready, sur l'arbre de la tête.
@@ -366,9 +373,9 @@ describe('[niveau 4] #237 · la livraison atteste, la CI saute ce qui est couver
     assert.equal(harnais.status, 0, harnais.stdout + harnais.stderr);
     assert.deepEqual(harnais.notés, [], `le harnais du besoin, vert à la livraison, se saute\n${r.stdout}\n${harnais.stdout}`);
     assert.match(harnais.stdout, /attestation : sauté/, 'le lanceur dit ce qu’il saute et pourquoi (point 3)');
-    const seuil1 = pnpmTest('1', '--attestation', fichier);
-    assert.equal(seuil1.status, 0, seuil1.stdout + seuil1.stderr);
-    assert.deepEqual(seuil1.notés, [], `la garde, verte au seuil 2 sur son empreinte, ne rejoue pas son seuil 1 au Ready (#266, point 4)\n${seuil1.stdout}`);
-    assert.match(seuil1.stdout, /attestation : sauté, seuil 1/, 'et le lanceur le dit');
+    const seuil2 = pnpmTest('2', '--attestation', fichier);
+    assert.equal(seuil2.status, 0, seuil2.stdout + seuil2.stderr);
+    assert.deepEqual(seuil2.notés, ['ancien'], `au Ready, le reste de la garde se joue ; le fichier de la branche et le harnais, verts à la livraison, non (#726)\n${seuil2.stdout}`);
+    assert.match(seuil2.stdout, /garde : sauté\(s\) — fichier attesté vert par pré-push/, 'et le lanceur le dit');
   });
 });

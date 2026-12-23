@@ -247,11 +247,11 @@ const crochets = mémo(async () => {
     return { ancien: de('ancien'), nouveau: de('nouveau'), codeur: de('codeur'), web: de('web'), nav: de('nav') };
   };
 
-  // Un besoin fonctionnel : le cœur touché, la livraison joue l'interface qui le lit, sans navigateur
-  // (#232, point 6 ; #264 : les tests navigateur sont laissés au Ready faute de demande ; #266 : seul
-  // se joue ce dont l'empreinte a changé depuis main).
+  // Un besoin fonctionnel : le cœur touché, et un fichier de test de l'interface, que la livraison joue
+  // sans navigateur (#232, point 6 ; #726) ; la non-régression dans le navigateur se joue la nuit (#307).
   git('checkout', '-q', '-b', BRANCHE_FONCTIONNELLE, 'main');
   writeFileSync(join(dépôt, 'packages/core/src/dates.ts'), `${readFileSync(join(dépôt, 'packages/core/src/dates.ts'), 'utf8')}\n// Une ligne de plus.\n`);
+  writeFileSync(join(dépôt, 'apps/web/test/ancien-web.test.ts'), `${source('vitest', 'web')}// Une ligne de plus.\n`);
   git('commit', '-q', '--no-verify', '-am', 'besoin fonctionnel #998');
   const témoinFonctionnel = join(temporaire(), 'pre-push-fonctionnel.temoin');
   writeFileSync(témoinFonctionnel, '');
@@ -360,11 +360,11 @@ describe('[niveau 1] D83, principe 10.1 · au Ready, la CI joue tout ce qui gard
 
   // La CI, jouée à blanc.
 
-  test('au Ready, la CI vérifie au seuil 1, et joue les tests navigateur de l’issue, non la non-régression dans le navigateur (#307)', () => {
+  test('au Ready, la CI vérifie au seuil 2 (#726), et joue les tests navigateur de l’issue, non la non-régression dans le navigateur (#307)', () => {
     const tests = étapesDeTests(lire(CI), auReady);
     const suite = tests.filter((t) => !t.navigateur);
     assert.ok(suite.length, `${CI} : aucune étape ne joue les tests au passage en Ready`);
-    for (const t of suite) assert.equal(t.seuil, 1, `${CI} : au Ready, « ${t.job.nom} » joue les tests au seuil ${t.seuil}, attendu 1 (#232, point 7)`);
+    for (const t of suite) assert.equal(t.seuil, 2, `${CI} : au Ready, « ${t.job.nom} » joue les tests au seuil ${t.seuil}, attendu 2 (#726, point 7)`);
     const navigateur = tests.filter((t) => t.navigateur && t.seuil === 2);
     assert.deepEqual(navigateur.map((t) => t.job.nom), [], `${CI} : au Ready, la non-régression dans le navigateur ne se joue plus : elle se joue la nuit (#307, point 1)`);
     const joués = jouer(lire(CI), auReady).flatMap((job) => job.joués.map((é) => ({ job, é })));
@@ -393,9 +393,9 @@ describe('[niveau 1] D83, principe 10.1 · au Ready, la CI joue tout ce qui gard
 
   test('témoin rouge · une CI qui vérifie au seuil 0 au Ready, ou joue le harnais du besoin sans bloquer', () => {
     const yaml = lire(CI);
-    assert.match(yaml, /pnpm test 1\b/, `${CI} : le témoin cherche « pnpm test 1 » ; il est à relire`);
-    const au0 = étapesDeTests(yaml.replace(/pnpm test 1\b/g, 'pnpm test 0'), auReady).filter((t) => !t.navigateur);
-    assert.ok(au0.some((t) => t.seuil !== 1), 'témoin : au seuil 0, le test du seuil 1 au Ready devrait échouer');
+    assert.match(yaml, /pnpm test 2\b/, `${CI} : le témoin cherche « pnpm test 2 » ; il est à relire`);
+    const au0 = étapesDeTests(yaml.replace(/pnpm test 2\b/g, 'pnpm test 0'), auReady).filter((t) => !t.navigateur);
+    assert.ok(au0.some((t) => t.seuil !== 2), 'témoin : au seuil 0, le test du seuil 2 au Ready devrait échouer');
     const étape = jouer(yaml, auReady).flatMap((job) => job.joués.map((é) => ({ job, é }))).find(({ é }) => /harnais-du-besoin/.test(déplier(commande(é))));
     assert.ok(étape, `${CI} : le témoin cherche l'étape du harnais du besoin ; il est à relire`);
     const lâche = { ...étape.é, texte: `${étape.é.texte.replace(/\n*$/, '')}\n        continue-on-error: true\n` };
@@ -442,18 +442,18 @@ describe('[niveau 2] D83 · les seuils, l’appel nommé et les crochets (#232)'
       assert.deepEqual(r.codeur, attendus(0), 'pré-commit : un autre fichier de test que la branche ajoute n’est pas le harnais du besoin ; il se joue à son niveau, au seuil 0 (#232, point 9)');
     });
 
-    test('la livraison vérifie au seuil 2, et joue le harnais du besoin en entier, lui seul', async () => {
+    test('la livraison vérifie au seuil 2 les fichiers de test de la branche, et joue le harnais du besoin en entier, lui seul', async () => {
       const { livraison: r } = await crochets();
       assert.equal(r.code, 0, `livraison (pré-push) refusée\n${r.sortie.slice(-2000)}`);
-      assert.deepEqual(r.ancien, attendus(2), 'livraison : la non-régression se joue au seuil 2 (#232, point 6)');
+      assert.deepEqual(r.ancien, [], 'livraison : un fichier de test que la branche ne touche pas ne se joue pas ; il se joue au Ready (#726, point 1)');
       assert.deepEqual(r.nouveau, TOUT, 'livraison : le harnais du besoin — le fichier qui porte le numéro de l’issue — se joue en entier, niveau 4 compris (#232, point 9)');
       assert.deepEqual(r.codeur, attendus(2), 'livraison : un autre fichier de test que la branche ajoute n’est pas le harnais du besoin ; il se joue à son niveau, au seuil 2 (#232, point 9)');
     });
 
-    test('la livraison d’un besoin fonctionnel vérifie l’interface au seuil 2, et laisse les tests navigateur à la nuit, faute de demande', async () => {
+    test('la livraison d’un besoin qui touche un fichier de test de l’interface le vérifie au seuil 2, et laisse les tests navigateur à la nuit, faute de demande', async () => {
       const { fonctionnel: r } = await crochets();
       assert.equal(r.code, 0, `livraison (pré-push) d'un besoin fonctionnel refusée\n${r.sortie.slice(-2000)}`);
-      assert.deepEqual(r.web, attendus(2), 'livraison : les tests headless de l’interface se jouent au seuil 2 (#232, point 6)');
+      assert.deepEqual(r.web, attendus(2), 'livraison : le fichier de l’interface que la branche modifie se joue au seuil 2 (#232, point 6)');
       assert.deepEqual(r.nav, [], 'livraison : sans demande, les tests navigateur ne se jouent pas, navigateur présent ou non (#264, point 6)');
       assert.ok(r.sortie.split('\n').some((l) => /navigateur/i.test(l) && /la nuit sur main, sauf demande/.test(l)), `livraison : elle le dit et laisse les tests navigateur à la nuit (#264, point 9 ; #307)\n${r.sortie.slice(-1500)}`);
     });

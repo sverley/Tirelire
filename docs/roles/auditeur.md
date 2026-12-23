@@ -71,12 +71,12 @@ vérification (#355).
    correction ; il ne reste pas dans la PR qui passe en Ready (D83, « Le navigateur au minimum » ;
    #413, #422).
 3. Pour un besoin sans code, ou que l'issue dit « Vérification : relecture », ta vérification est
-   la relecture du diff et la garde hors ligne, sans `pnpm test 2` ; ce que la livraison a attesté
-   ne se rejoue pas (D92). Sinon, vérifie le travail
-   en local, au seuil 2, sans les tests navigateur (`pnpm test 2` : ce qui est
-   déjà vert sur son empreinte s'y saute, et le lanceur dit quoi ; un fichier se rejoue exprès par
-   un lancement par nom de test, `-t` ou `--test-name-pattern`), avant le Ready. **Dans les deux cas,
-   à chaque tour, joue la garde**, l'outil, que `pnpm test 2` ne joue pas, hors ligne, sur le corps entier de l'issue (skill `garde-hors-ligne`) ; si ce corps n'a pas
+   la relecture du diff et la garde hors ligne (D92). Sinon, vérifie le travail en local, avant le
+   Ready : `pnpm typecheck`, le harnais et les tests existants que le codeur a adaptés
+   (`pnpm --dir <paquet> run test 4 <fichiers>` ; ce qui est déjà vert sur son empreinte s'y saute, et
+   le lanceur dit quoi ; un fichier se rejoue exprès par un lancement par nom de test, `-t` ou
+   `--test-name-pattern`), pas la suite, que la CI joue une fois, au Ready (D92 ; porteur, #726).
+   **Dans les deux cas, à chaque tour, joue la garde**, l'outil, hors ligne, sur le corps entier de l'issue (skill `garde-hors-ligne`) ; si ce corps n'a pas
    de section « Invariants et contraintes », dis-le dans l'issue, sans la chercher ailleurs (#349).
    Elle seule dit les entrées du
    registre que les fichiers modifiés imposent, et leurs vérifications manuelles : ajoute-les dans
@@ -107,7 +107,8 @@ vérification (#355).
    code a une autre empreinte : ce qu'elle doit faire rougir se rejoue.
    Avant d'écrire que la PR peut passer en Ready, vérifie que la branche contient le dernier `main`
    d'`origin`, que la CI exige (D83). Sinon, fusionnes-y `main`, sans réécrire l'historique de la
-   branche, rejoue ta vérification sur le commit de fusion et pousse ; un conflit qui touche le code
+   branche, rejoue sur le commit de fusion ces
+   seules vérifications et pousse ; un conflit qui touche le code
    du besoin devient un retour au codeur (étape 5). Ta vérification dit sur quel `main` la branche est
    à jour (#355).
    Écris ta vérification dans la PR, sans rapport à part : le compte rendu est celui du codeur. Elle

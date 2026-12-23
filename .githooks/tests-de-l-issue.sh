@@ -14,7 +14,7 @@
 # tests_de_l_issue FICHIER : écrit la liste dans FICHIER, lue dans l'index ; vide sur `main`, sans
 # `origin/main` ou sans base commune.
 #
-# Exécuté (`sh .githooks/tests-de-l-issue.sh --jouer [--attestation <fichier>]`), il les joue dans
+# Exécuté (`sh .githooks/tests-de-l-issue.sh --jouer [--attestation <fichier>] [--bilans <dossier>]`), il les joue dans
 # `apps/web`, au seuil 4, tests navigateur activés, et sort en échec si l'un rougit : c'est l'étape de
 # la CI au Ready, qui sert aussi `--branche <nom>` sur sa tête détachée. `--attestation` passe le fichier au lanceur (#302) : un fichier vert sur son
 # empreinte n'est pas rejoué, et le lanceur le dit. Sans test navigateur de l'issue, il le dit et sort
@@ -22,7 +22,7 @@
 
 # Les fonctions du harnais du besoin, sans ses arguments : exécuté avec `--jouer`, il le jouerait.
 # Sourcé par la livraison, le dossier des crochets est le sien (`$crochets`).
-tdi_args="${1:-} ${2:-} ${3:-}"
+tdi_args="$*"
 set --
 # shellcheck source=harnais-du-besoin.sh
 . "${crochets:-$(dirname "$0")}/harnais-du-besoin.sh"
@@ -51,7 +51,6 @@ if [ "${1:-}" = --jouer ]; then
   set -u
   shift
   options_du_jeu "$@"
-  tdi_attestation=$hdb_attestation
   tdi_racine=$(git rev-parse --show-toplevel) || exit 1
   cd "$tdi_racine" || exit 1
   tdi_liste=$(mktemp) || exit 1
@@ -63,10 +62,9 @@ if [ "${1:-}" = --jouer ]; then
   fi
   tdi_fichiers=$(sed 's#^apps/web/##' "$tdi_liste" | tr '\n' ' ')
   echo "tests navigateur de l'issue, en entier (seuil 4) : $tdi_fichiers"
+  set -- 4 --navigateur
+  [ -z "$hdb_attestation" ] || set -- "$@" --attestation "$hdb_attestation"
+  [ -z "$hdb_bilans" ] || set -- "$@" --bilan "$hdb_bilans/issue-navigateur.bilan"
   # shellcheck disable=SC2086 # un fichier par mot
-  if [ -n "$tdi_attestation" ]; then
-    pnpm --dir apps/web run test 4 --navigateur --attestation "$tdi_attestation" $tdi_fichiers
-  else
-    pnpm --dir apps/web run test 4 --navigateur $tdi_fichiers
-  fi
+  pnpm --dir apps/web run test "$@" $tdi_fichiers
 fi

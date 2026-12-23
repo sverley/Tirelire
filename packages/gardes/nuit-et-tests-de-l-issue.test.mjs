@@ -45,9 +45,9 @@ const commandes = (c) => jouer(lireFichier('.github/workflows/ci.yml'), c).flatM
 
 describe('[niveau 2] #307, point 1 · la CI ne joue la non-régression dans le navigateur ni au Ready ni après la fusion', () => {
   test('au Ready et sur main, aucune commande de ci.yml n’active les tests navigateur', () => {
-    for (const [nom, c] of [['au Ready', AU_READY], ['sur main', SUR_MAIN]]) {
+    for (const [nom, c, seuil] of [['au Ready', AU_READY, /\bpnpm test 2\b/], ['sur main', SUR_MAIN, /\bpnpm test 1\b/]]) {
       const l = commandes(c);
-      assert.ok(l.some((x) => /\bpnpm test 1\b/.test(x)), `${nom} : le seuil 1 se joue toujours`);
+      assert.ok(l.some((x) => seuil.test(x)), `${nom} : le reste de la suite se joue toujours (${seuil.source})`);
       // Aucune forme ne vaut : `pnpm test 1 --navigateur` les jouerait aussi.
       assert.ok(!l.some((x) => /--navigateur\b|\btest\/navigateur\b/.test(x)), `${nom} : la non-régression dans le navigateur ne se joue pas\n${l.join('\n')}`);
     }
@@ -164,7 +164,7 @@ describe('[niveau 2] #307, point 2 · les tests navigateur de l’issue : ce que
     writeFileSync(témoin, '');
     for (const f of readdirSync(join(RACINE, '.githooks'))) cpSync(join(RACINE, '.githooks', f), join(dépôt, '.githooks', f));
     for (const f of readdirSync(join(RACINE, 'packages/gardes'))) {
-      if (/\.mjs$|^package\.json$|^chemins-ignores$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
+      if (/\.mjs$|^package\.json$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
     }
     const écrire = (f, texte) => {
       mkdirSync(dirname(join(dépôt, f)), { recursive: true });

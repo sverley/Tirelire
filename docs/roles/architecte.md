@@ -35,9 +35,10 @@ section « Comportement » ou sans construction du porteur, la voie courte ne va
    questions au porteur dans l'issue et arrête-toi.
 2. Décide si le besoin tient en une tâche : ce qu'une session de codeur tient, un écran ou un
    module du cœur, avec leurs tests (#333). Sinon, ouvre les sous-issues, une par tâche, et
-   arrête-toi : chacune aura son architecte. À l'inverse, des besoins voisins et petits — des textes,
-   de la documentation — qui touchent les mêmes fichiers pour le même souci se fondent en un seul
-   besoin, plutôt que d'être codés chacun à part (principe 13 ; porteur, #333).
+   arrête-toi : chacune aura son architecte. À l'inverse, cherche parmi les issues ouvertes les besoins voisins,
+   qui répondent au même souci ou touchent le même écran ou module, et fonds-les en un seul, en visant
+   200 à 500 lignes de produit, sauf si l'ensemble dépasse ce qu'une session de codeur tient (D92 ;
+   principe 13 ; porteur, #333, #726).
 3. Écris dans l'issue un « Fait quand » vérifiable : des phrases qu'un test peut trancher. Décris le
    besoin et ce qui le rend atteint, observable, du point de vue de qui s'en sert : précisément et
    sans laisser de doute, même si cela ne laisse qu'une solution et pèse sur le codage. N'impose pas
@@ -68,7 +69,9 @@ section « Comportement » ou sans construction du porteur, la voie courte ne va
    l'issue ce que tu as comparé et pourquoi cela tient. Une contradiction ne se spécifie pas : elle
    devient une question au porteur. Ce « Comparé » nomme les décisions, invariants et contraintes que
    le codeur et l'auditeur doivent lire : ils ne lisent que ce que l'issue cite (#333).
-6. Quand le besoin est spécifié, dis-le dans l'issue : le codeur prend la suite ; l'auditeur compose
+6. Si le besoin change le format du fichier ou du budget JSON, demande d'abord l'accord du porteur
+   dans l'issue, avec le changement exact : sans lui, le besoin n'est pas spécifié (D80). Quand le
+   besoin est spécifié, dis-le dans l'issue : le codeur prend la suite ; l'auditeur compose
    le harnais après son compte rendu (#283). Suggère le modèle de son codeur et de son auditeur :
    Sonnet pour une tâche bornée à un écran ou à un module ; Opus pour une tâche qui touche la garde,
    les workflows, le format des données ou plusieurs domaines (porteur, #333).
@@ -85,7 +88,8 @@ section « Comportement » ou sans construction du porteur, la voie courte ne va
    bien été codé, puis passe la PR en Ready ; cette vérification ne refait pas l'audit. Ne la passe
    pas en Ready tant que le travail n'est pas terminé : une question ouverte, un nouveau tour. Après
    un commit poussé sur une PR prête, c'est toi qui la repasses en brouillon puis en Ready, aux
-   mêmes conditions. Le porteur fusionne au vert, et la fusion vaut validation (principe 11, D82 ;
+   mêmes conditions. Si le Ready rougit, repasse-la en brouillon : le codeur reprend sur les seuls
+   fichiers que nomme le commentaire de la PR (D83, « La CI »). Le porteur fusionne au vert, et la fusion vaut validation (principe 11, D82 ;
    porteur, #401).
 
 ## Suivre une version
