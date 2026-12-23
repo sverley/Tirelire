@@ -2,7 +2,7 @@
  * Harnais d'audit de #598 : un classeur s'importe aux jours et aux montants que ses cellules
  * contiennent, et un relevé en texte qui ne tranche pas entre jour/mois et mois/jour se dit.
  *
- * Composé par l'auditeur des tests du codeur, retenus et complétés. Niveau 0 pour les points 1 à 6 et 12 :
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. Niveau 0 pour les points 1 à 6, 12 et 13 :
  * une opération enregistrée à un autre jour ou pour un autre montant reste fausse après correction
  * du code, et une clé changée ferait importer deux fois (D09). Niveau 1 pour les points 7 à 10
  * (principes 1.3 et 4, I12). Le point 11 se relit. Relevés inventés, composés ici (D84).
@@ -202,6 +202,35 @@ describe('[niveau 0] classeur Excel : dates et montants par leur valeur (#598)',
   it('point 5 : le texte des autres colonnes ne change pas', async () => {
     const { parsed } = await lire(classeur([ENTETE, [date(serie(2026, 3, 2)), nombre(12.5, '0.000') as never, nombre(1)]]));
     expect(parsed.rows[0]!.label).toBe('12.500');
+  });
+});
+
+// Les jours d'un texte nommé .xls viennent, comme sur `main`, de la bibliothèque, qui les décale d'un
+// mois sous quelques fuseaux (São Paulo, La Havane…) : #689, hors de ce besoin. Ces deux tests supposent
+// un autre fuseau, comme UTC en CI.
+describe('[niveau 0] un texte nommé .xls ou .xlsx se lit comme un texte (#598)', () => {
+  const octets = (texte: string) => new TextEncoder().encode(texte);
+  const jours = async (contenu: Uint8Array, nom: string) => {
+    const { releve, parsed } = await lire(contenu, nom);
+    expect(releve.valeurs).toBeUndefined();
+    return parsed.rows.map((l) => [l.date, l.amount]);
+  };
+
+  it.each([['tabulations', '\t'], ['points-virgules', ';']])('point 13, %s : jour et montant', async (_, s) => {
+    const texte = [ENTETE, ['02/03/2026', 'ACHAT', '-12,50']].map((l) => l.join(s)).join('\n');
+    for (const nom of ['r.xls', 'r.xlsx']) expect(await jours(octets(texte), nom)).toEqual([['2026-03-02', -1250]]);
+  });
+
+  it('point 13, page HTML : le jour (le montant, déjà faux sur `main` : #686)', async () => {
+    const lignes = [ENTETE, ['02/03/2026', 'ACHAT', '-12,50']].map((l) => `<tr>${l.map((c) => `<td>${c}</td>`).join('')}</tr>`);
+    const lus = await jours(octets(`<html><body><table>${lignes.join('')}</table></body></html>`), 'r.xls');
+    expect(lus.map((l) => l[0])).toEqual(['2026-03-02']);
+  });
+
+  it('point 13 : une feuille XML d’Excel 2003 est un classeur, elle garde ses valeurs', async () => {
+    const wb = XLSX.read(classeur([ENTETE, [date(serie(2026, 3, 2)), 'A', nombre(-1234.56, '0')]]), { type: 'array', cellNF: true });
+    const xml = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlml' }) as ArrayBuffer);
+    expect((await lire(xml, 'r.xls')).parsed.rows.map((l) => [l.date, l.amount])).toEqual([['2026-03-02', -123456]]);
   });
 });
 
