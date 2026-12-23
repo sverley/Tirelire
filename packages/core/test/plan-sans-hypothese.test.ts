@@ -167,8 +167,10 @@ describe('[niveau 1] point 1 — jusqu’à la date de lecture, le plan lit les 
   it('un virement oublié reste réclamé : au 5 octobre, celui de septembre n’ayant pas eu lieu, le plan le redemande', () => {
     // D21 : le « complément exceptionnel » est fait pour cela — l'argent est encore sur le compte principal.
     const lecture = '2026-10-05';
-    const oublié = exemple();
-    const fait = avecVirement(exemple(), euros(650), '2026-09-28');
+    // Sans le prélèvement de la taxe foncière, le 15 octobre : il ferait revenir son argent (#590).
+    const sansTaxe = (l: Ledger): Ledger => ({ ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'flow-tf') });
+    const oublié = sansTaxe(exemple());
+    const fait = sansTaxe(avecVirement(exemple(), euros(650), '2026-09-28'));
     const réclamé = (l: Ledger) => écartsVersLivret(computePlan(l, lecture, lecture));
     expect(réclamé(oublié), 'septembre et octobre sont dus').toBeGreaterThan(demande(computePlan(oublié, lecture, lecture), LIVRET));
     expect(réclamé(fait)).toBe(réclamé(oublié) - euros(650));
