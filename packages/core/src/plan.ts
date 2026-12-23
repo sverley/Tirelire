@@ -30,6 +30,7 @@ import {
 import { occurrencesBetween, budgetPeriodContaining, nextOccurrence, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths, diffDays } from './dates.js';
 import { isOnce } from './depense-unique.js';
+import { occurrenceDatesById } from './correspondance.js';
 import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
 import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } from './forecast.js';
 import { readReserves } from './reserves.js';
@@ -954,6 +955,7 @@ const JOURS_ENTRE_COTES = 5;
  */
 function broughtWithoutTirelire(ledger: Ledger, idx: LedgerIndex, principalId: Id, accountId: Id, period: Period, known: ISODate): Cents {
   const vivantes = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const dates = occurrenceDatesById(ledger);
   const operations = [...idx.operationsById.values()];
   const departs = operations.filter((o) => o.accountId === principalId && o.transferAccountId === accountId && o.amount < 0);
   const arrivees = operations.filter((o) => o.accountId === accountId && o.transferAccountId === principalId && o.amount > 0);
@@ -973,7 +975,7 @@ function broughtWithoutTirelire(ledger: Ledger, idx: LedgerIndex, principalId: I
   let apporte = 0;
   for (const v of virements) {
     if (v.every((o) => o.date > known)) continue;
-    const date = v.map((o) => realizedOccurrence(o, vivantes)?.date).find((d) => d) ?? v[0]!.date;
+    const date = v.map((o) => realizedOccurrence(o, vivantes, dates)?.date).find((d) => d) ?? v[0]!.date;
     if (date < period.start || date > period.end) continue;
     const parTirelire = new Map<Id, Cents>();
     for (const o of v) {

@@ -12,6 +12,7 @@
  */
 import type { AdjustmentWrite, withdrawnAdjustmentAnswer } from './ajustements.js';
 import type { Alert, DueDateShortfallAlert, TransferToOrderAlert } from './alertes.js';
+import { occurrenceDateOf } from './correspondance.js';
 import { parseDate } from './dates.js';
 import type { ForecastMovement } from './forecast.js';
 import { correctPlannedOperation, readLabelPattern, type Patch } from './matching.js';
@@ -262,16 +263,17 @@ export function transfersToOrderByAccount(alerts: readonly Alert[]): Map<Id, Tra
 
 /**
  * Une opération du solde prévu : se corrige-t-elle et se masque-t-elle — une opération prévue par un
- * flux —, et, pour une saisie qui corrige ou masque une opération prévue, cette saisie.
+ * flux —, et, pour une saisie qui corrige ou masque une opération prévue, cette saisie, avec la date de cette
+ * opération prévue, au rythme d'aujourd'hui (#681).
  */
-export function movementCorrection(ledger: Ledger, m: ForecastMovement): { correctable: boolean; correction?: Operation } {
+export function movementCorrection(ledger: Ledger, m: ForecastMovement): { correctable: boolean; correction?: Operation; correctedDate?: ISODate } {
   if (m.origin === 'flux' && m.flowId) {
     // Une saison n'a ni date ni montant par versement à corriger (#626) : son total se corrige sur la ligne du revenu.
     const flux = alive(ledger.plannedFlows).find((f) => f.id === m.flowId);
     return { correctable: !(flux && isSeasonal(ledger, flux)) };
   }
   const op = m.origin === 'saisie' && m.operationId ? alive(ledger.operations).find((o) => o.id === m.operationId) : undefined;
-  return op?.plannedFlowId && op.plannedDate ? { correctable: false, correction: op } : { correctable: false };
+  return op?.plannedFlowId && op.plannedDate ? { correctable: false, correction: op, correctedDate: occurrenceDateOf(ledger, op)! } : { correctable: false };
 }
 
 /** Ce que le panneau « Corriger » montre à son ouverture : le montant du flux, en positif, et la date de l'opération prévue. */

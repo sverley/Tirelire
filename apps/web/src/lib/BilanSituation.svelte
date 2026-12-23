@@ -83,11 +83,6 @@
     app.applyPatch(r.patch);
   }
 
-  /** La saisie qui corrige ou masque une opération prévue, s'il s'agit d'elle (au cœur). */
-  function correctionDe(m: ForecastMovement): Operation | undefined {
-    return movementCorrection(app.ledger, m).correction;
-  }
-
   /**
    * Retirer la correction : la saisie, et l'autre côté d'un virement corrigé ; l'opération prévue
    * compte de nouveau. Reprise par une opération du relevé, elle ne se retire qu'une fois la reprise
@@ -111,16 +106,16 @@
 {#snippet mouvements(liste: ForecastMovement[], contexte: string)}
   <div class="orders">
     {#each liste as m, i (i)}
-      {@const corrigee = correctionDe(m)}
+      {@const { correctable, correction: corrigee, correctedDate } = movementCorrection(app.ledger, m)}
       {@const cle = `${contexte}|${m.flowId}|${m.date}`}
       <div class="row">
         <div class="label">
           {m.label}<span class="sub">{shortDate(m.date)} · {ORIGINES[m.origin]}</span>
-          {#if corrigee}<span class="sub">{corrigee.amount === 0 ? 'masque' : 'corrige'} l’opération prévue du {shortDate(corrigee.plannedDate!)}</span>{/if}
+          {#if corrigee}<span class="sub">{corrigee.amount === 0 ? 'masque' : 'corrige'} l’opération prévue du {shortDate(correctedDate!)}</span>{/if}
         </div>
         <div class="{moneyClass(m.amount)}">{money(m.amount)}</div>
       </div>
-      {#if movementCorrection(app.ledger, m).correctable}
+      {#if correctable}
         <div class="actions" style="margin:0 0 6px">
           <button class="btn small" onclick={() => ouvrirCorrection(cle, m)}>Corriger</button>
           <button class="btn small" onclick={() => masquer(cle, m)}>Masquer</button>

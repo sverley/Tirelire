@@ -14,6 +14,7 @@ import { nextOccurrence, occurrencesBetween } from './periods.js';
 import { divideCents } from './money.js';
 import { indexLedger } from './balances.js';
 import { isOnce } from './depense-unique.js';
+import { occurrenceDatesById } from './correspondance.js';
 
 /** L'écart, en jours, au-delà duquel une occurrence du flux n'est plus celle d'une échéance (D53). */
 const NEAR_DAYS = 15;
@@ -130,6 +131,7 @@ export interface VariableChargeReview {
 export function reviewVariableCharges(ledger: Ledger, asOf: ISODate): VariableChargeReview[] {
   const idx = indexLedger(ledger);
   const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const dates = occurrenceDatesById(ledger);
   const from = addDays(addMonths(asOf, -12), 1);
   const out: VariableChargeReview[] = [];
   for (const e of idx.tireliresById.values()) {
@@ -163,7 +165,7 @@ export function reviewVariableCharges(ledger: Ledger, asOf: ISODate): VariableCh
         const paid = (idx.entriesByTirelire.get(e.id) ?? [])
           .filter((x) => {
             if (x.effect >= 0 || x.date > asOf) return false;
-            const o = realizedOccurrence(x.operation, byId);
+            const o = realizedOccurrence(x.operation, byId, dates);
             return o?.flowId === flow.id && Math.abs(diffDays(o.date, due)) <= NEAR_DAYS;
           })
           .reduce((s, x) => s - x.effect, 0);

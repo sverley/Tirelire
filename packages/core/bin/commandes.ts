@@ -2109,7 +2109,7 @@ function prevuLu(ledger: Ledger, f: Forecast) {
     return {
       ...m,
       correctable: c.correctable,
-      ...(c.correction ? { corrects: { flowId: c.correction.plannedFlowId, plannedDate: c.correction.plannedDate, hidden: c.correction.amount === 0 } } : {}),
+      ...(c.correction ? { corrects: { flowId: c.correction.plannedFlowId, plannedDate: c.correctedDate, hidden: c.correction.amount === 0 } } : {}),
     };
   };
   return {
@@ -2765,7 +2765,8 @@ export const COMMANDES: readonly Commande[] = [
       const reprise = resumptionOf(ledger, op);
       const flux = flowFromOperations(ledger, [op.id], today, FLOW_PREVIEW_ID);
       return {
-        operation: op,
+        // L'occurrence qu'elle reprend se nomme à sa date d'aujourd'hui (#681).
+        operation: op.plannedDate && reprise ? { ...op, plannedDate: reprise.date } : op,
         levels: niveaux.map((levelId) => {
           const n = divisionLevel(ledger, op.id, levelId)!;
           return {
