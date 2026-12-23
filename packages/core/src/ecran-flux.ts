@@ -542,7 +542,7 @@ export class IncomeChargesSection {
     };
     // Répartir de nouveau, dans la même période, reprend la réserve du revenu (#587, point 18) : la nouvelle version s'écrit d'abord sans elle.
     const reprendre = spread && this.repartition(sansCase)?.status === 'offered';
-    return this.#ecrire(f, reprendre ? sansCase : this.ligneCorrigee(f, c), this.questionDe(f, c), answer, surPlace, reprendre ? (v) => void spreadIncome(this.#d, v) : undefined);
+    return this.#ecrire(f, reprendre ? sansCase : this.ligneCorrigee(f, c), this.questionDe(f, c), answer, surPlace, reprendre ? (v) => void spreadIncome(this.#d, v, true) : undefined);
   }
   /** Écrit la ligne d'un panneau, avec la réponse quand la question se pose (#676) : la réserve d'un revenu réparti la suit. */
   enregistrerLigne(f: PlannedFlow, row: PlannedFlow, answer?: PastAnswer): FlowWrite {
