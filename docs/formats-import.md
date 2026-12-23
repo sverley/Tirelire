@@ -39,6 +39,8 @@ La ligne se lit ainsi :
 
 Une ligne illisible ne s'importe pas ; elle est comptée et listée avec son numéro et sa raison, et les autres s'importent.
 
+Le numéro d'une ligne est celui de la ligne du fichier où elle commence, la première valant 1 : lignes vides, titre et suite d'une cellule entre guillemets comptent. Dans un classeur, c'est la rangée du tableur ; dans une page HTML, le rang de la rangée dans le tableau. Un OFX numérote ses opérations.
+
 ## Classeur Excel (`.xlsx`, `.xls`)
 
 La première feuille se lit ; le profil (colonnes, format de date) se décrit comme pour un texte délimité.
