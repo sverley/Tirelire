@@ -15,7 +15,8 @@ import { indexLedger, tirelireBalance, tirelireValidityState } from './balances.
 import { formatCents } from './money.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
 import { closeNeed, correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
-import { incomesOfReserve, stillPays, withoutReserve } from './revenu-reparti.js';
+import { isSeasonal } from './saison.js';
+import { incomesOfReserve, stillPays, stopSpread, withoutReserve } from './revenu-reparti.js';
 import { ANNUAL_TOTAL_REFUSAL, annualTotalOf, readAnnualTotal, variableChargeTotal } from './charge-variable.js';
 import {
   DEFAULT_PRIORITY,
@@ -220,7 +221,9 @@ export type RemovalAnswer = 'arreter' | 'supprimer';
 /**
  * La question d'un retrait : le solde de la tirelire à la date de lecture, avant et après la suppression ;
  * `end`, le dernier jour de la période en cours quand « Arrêter » s'offre ; sinon `stops`, le jour où le
- * besoin s'arrête ; `last`, son dernier besoin, que la suppression fait suivre de la tirelire.
+ * besoin s'arrête ; `last`, son dernier besoin, que la suppression fait suivre de la tirelire. `incomes` : les
+ * revenus répartis que l'arrêt du dernier versement d'une réserve rend au budget, à partir de `next`, ou, d'une
+ * saison, arrête à `end` (D48).
  */
 export interface RemovalQuestion {
   asOf: ISODate;
@@ -229,6 +232,7 @@ export interface RemovalQuestion {
   end?: ISODate;
   stops?: ISODate;
   last: boolean;
+  incomes?: { names: string[]; seasonal: string[]; next: ISODate };
 }
 export type RemovalWrite = { ok: true } | { ok: false; message: string; question?: RemovalQuestion };
 /** La question d'un changement de report qui refait un solde passé (#677) : le solde à la date de lecture, avant et après. */
@@ -239,16 +243,31 @@ export interface RolloverQuestion {
 }
 export type RolloverWrite = { ok: true } | { ok: false; message: string; question?: RolloverQuestion };
 
+/** Ce que l'arrêt d'un versement fait des revenus de sa réserve. */
+function stoppedIncomesText(q: RemovalQuestion): string[] {
+  if (!q.incomes || !q.end) return [];
+  const { names, seasonal, next } = q.incomes;
+  const { end } = q;
+  return [
+    ...names.map((n) => `L’arrêter rendra aussi le revenu « ${n} » au budget, entier, à partir du ${longDate(next)}.`),
+    ...seasonal.map((n) => `L’arrêter arrêtera aussi le revenu saisonnier « ${n} » au ${longDate(end)}.`),
+  ];
+}
+
 export function removalQuestionText(q: RemovalQuestion): string {
   return [
     'Ce besoin compte déjà dans des périodes passées.',
     q.stops ? `Il s’arrête le ${longDate(q.stops)}.` : '',
+    ...stoppedIncomesText(q),
     `Le supprimer, passé compris, ferait passer le solde de la tirelire au ${longDate(q.asOf)} de ${formatCents(q.before)} à ${formatCents(q.after)}.`,
     q.last ? 'C’est son dernier besoin : « Supprimer » emporte la tirelire.' : '',
   ]
     .filter(Boolean)
     .join(' ');
 }
+
+/** La tirelire garde-t-elle ce qui n'est pas dépensé, plafonné ou non ? */
+const keepsRest = (t: Tirelire): boolean => t.rollover?.mode !== 'none';
 
 export function rolloverQuestionText(q: RolloverQuestion): string {
   return `Le report vaut pour toutes les périodes depuis l’ouverture de la tirelire : le changer refait son passé. Son solde au ${longDate(q.asOf)} passerait de ${formatCents(q.before)} à ${formatCents(q.after)}.`;
@@ -636,9 +655,12 @@ export class TirelireSection {
     if (!v || !n.periodicity || v === n.periodicity.anchorDate) return '';
     return message(this.correctNeed(n, { dueDate: v }, answer));
   }
-  /** Garder ou non ce qui n'est pas dépensé ; la question d'abord quand un solde passé en change (#677). */
+  /**
+   * Garder ou non ce qui n'est pas dépensé ; la question d'abord quand un solde passé en change (#677). Redemander
+   * ce qui est enregistré n'écrit rien : un report plafonné garde son plafond.
+   */
   editRollover(t: Tirelire, keep: boolean, answer?: PastAnswer): RolloverWrite {
-    return this.saveTirelireRow(t, { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } }, answer);
+    return this.saveTirelireRow(t, keep === keepsRest(t) ? t : { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } }, answer);
   }
   /** Ce que demande l'écriture de cette ligne de tirelire avant sa réponse ; rien si elle s'écrit sans question (#677). */
   rolloverQuestionFor(current: Tirelire, row: Tirelire): RolloverQuestion | undefined {
@@ -647,9 +669,9 @@ export class TirelireSection {
   /** Écrit la ligne d'une tirelire, avec la réponse quand le report pose la question (#677). */
   saveTirelireRow(current: Tirelire, row: Tirelire, answer?: PastAnswer): RolloverWrite {
     const question = this.rolloverQuestionFor(current, row);
-    if (answer === 'suivante' || (answer && !question)) return { ok: false, message: SANS_QUESTION };
-    if (question && !answer) return { ok: false, message: rolloverQuestionText(question), question };
-    this.#d.upsert('tirelires', row);
+    if (question && answer !== 'aussi-le-passe') return { ok: false, message: rolloverQuestionText(question), question };
+    if (answer && !question) return { ok: false, message: SANS_QUESTION };
+    if (row !== current) this.#d.upsert('tirelires', row);
     return { ok: true };
   }
   /** Attendre un prélèvement pour une échéance, ou ne plus l'attendre : le flux d'échéance se crée ou se retire. */
@@ -707,17 +729,30 @@ export class TirelireSection {
     } as TirelireTarget).#retirer(n);
     const reste = alive(essai.tirelires).find((x) => x.id === t.id);
     const arret = !isOnce(n) && !endsBeforeNextPeriod(ledger, n, asOf);
+    const periode = budgetPeriodContaining(asOf, ledger.settings.periodStartDay);
+    const revenus = arret ? this.#revenusArretes(n, periode.end) : [];
+    const saisons = revenus.filter((f) => isSeasonal(ledger, f));
     return {
       asOf,
       before: tirelireBalance(t, indexLedger(ledger), asOf),
       after: reste ? tirelireBalance(reste, indexLedger(essai), asOf) : 0,
       last: !this.needs.some((x) => x.tirelireId === t.id && x.id !== n.id),
-      ...(arret ? { end: budgetPeriodContaining(asOf, ledger.settings.periodStartDay).end } : n.activeTo ? { stops: n.activeTo } : {}),
+      ...(arret ? { end: periode.end } : n.activeTo ? { stops: n.activeTo } : {}),
+      ...(revenus.length
+        ? { incomes: { names: revenus.filter((f) => !saisons.includes(f)).map((f) => f.name), seasonal: saisons.map((f) => f.name), next: nextPeriod(periode, ledger.settings.periodStartDay).start } }
+        : {}),
     };
+  }
+  /** Les revenus répartis que l'arrêt de ce versement à `end` laisserait dans une réserve qui ne verse plus rien ; aucun si un autre versement continue. */
+  #revenusArretes(n: Need, end: ISODate): PlannedFlow[] {
+    const t = this.tirelires.find((e) => e.id === n.tirelireId);
+    if (!t || n.kind !== 'payout' || stillPays(this.#d.ledger, n, this.#d.asOf)) return [];
+    return incomesOfReserve(this.#d.ledger, t).filter((f) => !f.activeTo || f.activeTo > end);
   }
   /**
    * Retire un besoin. Qui a un passé attend sa réponse (#677) : « arreter » le clôt à la fin de la période en
-   * cours — le dernier d'une tirelire clôt avec lui ses prélèvements attendus, la tirelire reste —,
+   * cours — le dernier d'une tirelire clôt avec lui ses prélèvements attendus, la tirelire reste ; le dernier
+   * versement d'une réserve arrête la répartition de ses revenus, et un revenu saisonnier avec lui (D48) —,
    * « supprimer » l'emporte, passé compris.
    */
   removeNeed(n: Need, answer?: RemovalAnswer): RemovalWrite {
@@ -734,7 +769,13 @@ export class TirelireSection {
   }
   #arreter(n: Need, end: ISODate, dernier: boolean): void {
     const t = this.tirelires.find((e) => e.id === n.tirelireId)!;
+    const revenus = this.#revenusArretes(n, end);
+    const saisons = new Set(revenus.filter((f) => isSeasonal(this.#d.ledger, f)).map((f) => f.id));
     this.#d.upsert('needs', closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, end) : end));
+    for (const f of revenus) {
+      if (saisons.has(f.id)) this.#d.upsert('plannedFlows', { ...f, activeTo: end });
+      else stopSpread(this.#d, f, f);
+    }
     if (!dernier) return;
     for (const f of this.prelevementsDe(t)) {
       const clos = closeFlow(f, end);

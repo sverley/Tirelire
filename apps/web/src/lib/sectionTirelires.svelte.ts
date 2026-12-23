@@ -275,6 +275,7 @@ export class SectionTirelires {
     if (fait.ok) this.abandonner(n.id);
     return fait;
   }
+  /** Revenir à l'état enregistré abandonne la question, sans rien écrire. */
   editRollover(t: Tirelire, keep: boolean) {
     delete this.report[t.id];
     const fait = this.#c.editRollover(t, keep);
