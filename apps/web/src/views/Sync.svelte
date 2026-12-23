@@ -44,6 +44,12 @@
   let video: HTMLVideoElement | undefined = $state(undefined);
   let stream: MediaStream | undefined;
 
+  // La main perdue (#593) : la synchronisation en cours s'arrête, la caméra aussi.
+  app.arret.addEventListener('abort', () => {
+    peer?.close();
+    stopScan();
+  });
+
   async function showQr(code: string) {
     try {
       myQr = await QRCode.toDataURL(code, { errorCorrectionLevel: 'L', margin: 1, width: 320 });
@@ -196,7 +202,7 @@
   async function doRelay() {
     relayBusy = true;
     try {
-      const r = await relaySync(app.store, $state.snapshot(relay), deviceName || undefined);
+      const r = await relaySync(app.store, $state.snapshot(relay), deviceName || undefined, app.arret);
       app.reload();
       // L'aller-retour a abouti : le relais a accepté notre dépôt, ou avait déjà tout ce que nous avons.
       app.noteSynchronisation('relais');

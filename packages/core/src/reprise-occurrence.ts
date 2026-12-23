@@ -13,7 +13,7 @@ import type { Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model
 import { alive } from './model.js';
 import { addDays, diffDays, toDayNumber } from './dates.js';
 import { nextOccurrence, occurrencesBetween } from './periods.js';
-import { applyMatch, emptyPatch, freeOccurrence, occurrenceIndex, refusDeRapprochement, refusPatch, resumesSomething, type OccurrenceIndex, type Patch } from './matching.js';
+import { applyMatch, emptyPatch, freeOccurrence, occurrenceIndex, occurrenceKey, occurrenceProposals, refusDeRapprochement, refusPatch, resumesSomething, type OccurrenceIndex, type OccurrenceProposal, type Patch } from './matching.js';
 
 /**
  * Point 1 : l'opération peut-elle reprendre une occurrence choisie ? Une opération bancaire (importée)
@@ -123,6 +123,51 @@ export function offeredFlows(ledger: Ledger, operationId: Id): OfferedFlow[] {
     .map((flow) => ({ flow, occurrences: offeredOccurrences(index, flow, op) }))
     .filter((o) => o.occurrences.length > 0)
     .sort((a, b) => Math.abs(a.flow.amount - op.amount) - Math.abs(b.flow.amount - op.amount) || a.flow.name.localeCompare(b.flow.name, 'fr'));
+}
+
+/** Une opération offerte à une occurrence (#549, point 3). */
+export interface OfferedOperation {
+  operation: Operation;
+  /** L'écart : le montant de l'opération, moins celui du flux. */
+  gap: Cents;
+  /** L'écart en jours, en valeur absolue, entre l'opération et l'occurrence. */
+  days: number;
+  /** Elle se propose encore pour cette occurrence (#539, point 5) : la proposition, avec sa note et ses raisons. */
+  proposal?: OccurrenceProposal;
+}
+
+/**
+ * Les opérations offertes à une occurrence que rien ne reprend (#549, point 3) : d'abord celles qui se
+ * proposent pour elle, dans l'ordre de `occurrenceProposals` ; puis celles à qui `offeredFlows` offrirait
+ * cette occurrence — le même choix, lu dans l'autre sens (principe 13) : une opération du point 1, du
+ * compte et du sens du flux, pour laquelle cette occurrence est la dernière libre à sa date ou avant, ou
+ * la première libre après —, de la plus proche en montant du flux à la plus éloignée, puis la plus proche
+ * en jours, puis la plus ancienne. Rien ne se choisit d'office (D12).
+ */
+export function offeredOperations(ledger: Ledger, flowId: Id, date: ISODate): OfferedOperation[] {
+  const f = alive(ledger.plannedFlows).find((x) => x.id === flowId);
+  if (!f || date < validFrom(f) || (f.activeTo && date > f.activeTo) || !occurrencesBetween(f.periodicity, date, date).length) return [];
+  const index = occurrenceIndex(ledger);
+  if (index.takers.has(occurrenceKey(f.id, date))) return [];
+  const libre = (d: ISODate) => !!freeOccurrence(index, f.id, d);
+  // L'occurrence est la dernière libre avant l'opération, ou la première libre après, tant que celle-ci
+  // est datée entre l'occurrence libre d'avant, comprise, et celle d'après, non comprise.
+  const avant = upTo(f, addDays(date, -1)).filter(libre).at(-1);
+  let apres: ISODate | undefined;
+  for (const d of forward(f, addDays(date, 1)))
+    if (libre(d)) {
+      apres = d;
+      break;
+    }
+  const lue = (operation: Operation, proposal?: OccurrenceProposal): OfferedOperation => ({ operation, gap: operation.amount - f.amount, days: Math.abs(diffDays(date, operation.date)), ...(proposal ? { proposal } : {}) });
+  const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const proposees = (occurrenceProposals(ledger).get(occurrenceKey(f.id, date)) ?? []).map((p) => lue(ops.get(p.operationId)!, p));
+  const deja = new Set(proposees.map((p) => p.operation.id));
+  const autres = [...ops.values()]
+    .filter((o) => !deja.has(o.id) && canResumeOccurrence(o) && sameAccountAndSign(f, o) && (!avant || o.date >= avant) && (!apres || o.date < apres))
+    .map((o) => lue(o))
+    .sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap) || a.days - b.days || a.operation.date.localeCompare(b.operation.date) || a.operation.id.localeCompare(b.operation.id));
+  return [...proposees, ...autres];
 }
 
 /** Les flux qui ont une occurrence libre, par compte et par sens. */

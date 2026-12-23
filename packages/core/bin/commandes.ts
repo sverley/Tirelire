@@ -57,6 +57,10 @@ import {
   keepableOrder,
   lapsedKeptOrders,
   movementCorrection,
+  occurrenceAnswer,
+  offeredOperations,
+  plannedCorrectionOf,
+  removalScope,
   newStandingOrder,
   nextPeriod,
   orderInstruction,
@@ -208,6 +212,7 @@ import {
   type Ecriture,
   type Id,
   type MatchProposalAlert,
+  type MissingFlowAlert,
   type Operation,
   type OrderPartInput,
   type PartNames,
@@ -301,6 +306,9 @@ import {
   newNeedPanel,
   nextOccurrence,
   exceptMonths,
+  ALL_MONTHS,
+  monthlyRhythm,
+  checkedMonths,
   openAccounts,
   parNom,
   parseCents,
@@ -430,6 +438,7 @@ import {
   durationPeriods,
   readDurationTotals,
   type Duration,
+  type UnclassifiedRestriction,
   unclassifiedSpending,
   reviewProvisionsAt,
   reviewVariableCharges,
@@ -627,7 +636,7 @@ async function ouvrir(lu: Lu, io: Io): Promise<Source | number> {
  * la liste de leurs noms, de même longueur et dans le même ordre (`flowIds` → `flowNames`,
  * `operationIds` → `operationLabels`). Aucun calcul : une recherche par
  * identifiant, dans tout le grand livre, retirés compris. Un rythme mensuel qui ne porte que certains
- * mois (`months`) dit aussi ceux qu'il saute, dans les mots de l'écran (`exceptMonths`, #513).
+ * mois (`months`) dit aussi lesquels, dans les mots de l'écran (`exceptMonths`, #513, #550).
  */
 function nommer(valeur: unknown, ledger: Ledger): unknown {
   const noms = (rows: ReadonlyArray<{ id: string; name: string }>) => new Map(rows.map((r) => [r.id, r.name]));
@@ -662,7 +671,7 @@ function nommer(valeur: unknown, ledger: Ledger): unknown {
         }
       }
     }
-    if (Array.isArray(o['months']) && 'interval' in o && !('exceptMonths' in o)) out['exceptMonths'] = exceptMonths({ months: o['months'] as number[] }).trim();
+    if (Array.isArray(o['months']) && 'interval' in o && !('exceptMonths' in o)) out['exceptMonths'] = exceptMonths({ months: o['months'] as number[] }).replace(/^,?\s*/, '');
     return out;
   };
   return parcourir(valeur);
@@ -1071,12 +1080,39 @@ function champsRecherche(lu: Lu): SearchFields {
   };
 }
 
+/** La restriction que pose une ligne « non classé » du Bilan (#563), avec sa durée : elle ne part dans aucun automatisme (D36). */
+const NON_CLASSEES: readonly Argument[] = [
+  { forme: '--non-classees entrees|sorties', dit: 'seulement les opérations non classées de ce sens sur une durée, celles qu’une ligne « non classé » du Bilan ouvre (#563) ; le filtre est alors « all » par défaut' },
+  { forme: '--periodes N', dit: 'avec --non-classees : la durée, en périodes jusqu’à celle de la date de lecture ; 6 par défaut' },
+  { forme: '--tout', dit: 'avec --non-classees : la durée est tout l’historique' },
+  { forme: '--duree-du AAAA-MM-JJ', dit: 'avec --non-classees et --duree-au : la durée de date à date, les périodes qui contiennent ces deux dates' },
+  { forme: '--duree-au AAAA-MM-JJ', dit: 'avec --duree-du : la seconde date' },
+];
+const OPTIONS_NON_CLASSEES = ['--non-classees', '--periodes', '--duree-du', '--duree-au'] as const;
+
+function restrictionNonClasse(ledger: Ledger, lu: Lu, today: ISODate): UnclassifiedRestriction | undefined {
+  const sens = parmi(lu, '--non-classees', ['entrees', 'sorties'] as const);
+  const options = new Map(lu.options);
+  for (const [ici, bilan] of [['--du', undefined], ['--au', undefined], ['--duree-du', '--du'], ['--duree-au', '--au']] as const) {
+    options.delete(ici);
+    const valeur = lu.options.get(ici);
+    if (bilan && valeur !== undefined) options.set(bilan, valeur);
+  }
+  const duree = dureeBilan({ ...lu, options }, today);
+  if (!sens) {
+    if (duree) throw new MalAppelee('Une durée (--periodes, --tout, --duree-du et --duree-au) accompagne --non-classees.');
+    return undefined;
+  }
+  return { sign: sens === 'entrees' ? 1 : -1, periods: periodesDeLaDuree(ledger, today, duree ?? { periods: DEFAULT_REVIEW_HORIZON }) };
+}
+
 /** La recherche et la consultation : la sélection que le cœur en fait, et la liste qu'elle retient. */
 function rechercher(ledger: Ledger, lu: Lu, today: ISODate) {
-  const filter = parmi(lu, '--filtre', OPERATION_FILTERS) ?? 'untreated';
+  const unclassified = lu.options.has('--non-classees') ? restrictionNonClasse(ledger, lu, today) : undefined;
+  const filter = parmi(lu, '--filtre', OPERATION_FILTERS) ?? (unclassified ? 'all' : 'untreated');
   const periodOnly = lu.options.has('--periode-courante');
   const selection = searchSelection(champsRecherche(lu));
-  return { filter, periodOnly, selection, operations: listedOperations(ledger, { filter, periodOnly, selection, today }) };
+  return { filter, periodOnly, selection, unclassified, operations: listedOperations(ledger, { filter, periodOnly, selection, today, unclassified }) };
 }
 
 /** Les opérations visées : celles que `--operations` désigne, sinon tout ce que la recherche retient (D26). */
@@ -1584,9 +1620,32 @@ function configuration(
 /** Le genre d'un compte, pour un autre compte que le principal. */
 const genreDeCompte = (lu: Lu) => parmi(lu, '--genre', OTHER_ACCOUNT_KINDS);
 
-/** Les champs avancés d'un flux que la demande donne, sur ceux de `base` (D59). */
-function champsAvancesDemandes(lu: Lu, base: FlowAdvancedFields): FlowAdvancedFields {
+/**
+ * Les mois que `--mois` coche (#550, point 8), pour un flux au rythme `rythme` ; `undefined` sans l'option.
+ * Ce que les cases de l'écran ne permettent pas — une valeur qui n'est pas un mois, un doublon, un autre
+ * rythme que « tous les 1 mois » — est refusé ici ; aucun mois l'est par le cœur, comme à l'écran.
+ */
+function moisDemandes(lu: Lu, rythme: { interval: number; unit: PeriodUnit | '' } | null): number[] | undefined {
+  const brut = lu.options.get('--mois');
+  if (brut === undefined) return undefined;
+  if (!rythme || !monthlyRhythm(rythme)) refuser('--mois ne se donne que pour un flux « tous les 1 mois » : ce flux a un autre rythme.');
+  if (brut.trim() === 'tous') return [...ALL_MONTHS];
+  if (!brut.trim()) return [];
+  const mois = brut.split(',').map((m) => m.trim());
+  const faux = mois.find((m) => !/^\d+$/.test(m) || !ALL_MONTHS.includes(Number(m)));
+  if (faux !== undefined) refuser(`--mois attend des numéros de mois de 1 à 12, séparés par des virgules, ou « tous » : « ${faux} » n’en est pas un.`);
+  const numeros = mois.map(Number);
+  const double = numeros.find((m, i) => numeros.indexOf(m) !== i);
+  if (double !== undefined) refuser(`--mois donne deux fois le mois ${double}.`);
+  return numeros;
+}
+const ARG_MOIS: Argument = { forme: '--mois <liste>|tous', dit: 'les mois qui portent une occurrence, pour un flux « tous les 1 mois » : des numéros de 1 à 12 séparés par des virgules, dans n’importe quel ordre, ou tous (D47)' };
+
+/** Les champs avancés d'un flux que la demande donne, sur ceux de `base` (D59) ; son rythme, `rythme`, dit s'il choisit ses mois (#550). */
+function champsAvancesDemandes(lu: Lu, base: FlowAdvancedFields, rythme: { interval: number; unit: PeriodUnit }): FlowAdvancedFields {
   const v: FlowAdvancedFields = { ...base };
+  const mois = moisDemandes(lu, { interval: Math.max(1, rythme.interval || 1), unit: rythme.unit });
+  if (mois) v.months = mois;
   const cat = lu.options.get('--categorie');
   if (cat !== undefined) v.categoryId = cat === 'aucune' || cat === 'aucun' ? '' : cat;
   const fen = entierLu(lu, '--fenetre');
@@ -1611,7 +1670,7 @@ function champsAvancesDemandes(lu: Lu, base: FlowAdvancedFields): FlowAdvancedFi
   if (verrou !== undefined) v.locks = verrou;
   return v;
 }
-const OPTIONS_AVANCEES = ['--categorie', '--fenetre', '--tolerance-montant', '--tolerance-pct', '--motif', '--debut', '--fin', '--variable', '--verrouille'] as const;
+const OPTIONS_AVANCEES = ['--categorie', '--fenetre', '--tolerance-montant', '--tolerance-pct', '--motif', '--debut', '--fin', '--variable', '--verrouille', '--mois'] as const;
 const ARGS_AVANCES: readonly Argument[] = [
   { forme: '--categorie <id>|aucune', dit: 'la catégorie que le flux pose (D24)' },
   { forme: '--fenetre <jours>', dit: 'la fenêtre de rapprochement, en jours' },
@@ -1622,6 +1681,7 @@ const ARGS_AVANCES: readonly Argument[] = [
   { forme: '--fin AAAA-MM-JJ|aucune', dit: 'la fin de validité (D23)' },
   { forme: '--variable oui|non', dit: 'montant variable' },
   { forme: '--verrouille oui|non', dit: 'verrouiller les opérations reprises' },
+  ARG_MOIS,
 ];
 
 /** Les champs du panneau d'un flux que la demande donne, sur ceux de `base`. */
@@ -1644,7 +1704,7 @@ function panneauFluxDemande(ledger: Ledger, lu: Lu, base: FlowPanel): FlowPanel 
   if (unite !== undefined) v.unit = unite;
   const le = dateLue(lu, '--le');
   if (le) v.anchorDate = le;
-  const av = champsAvancesDemandes(lu, { categoryId: v.categoryId, dateWindowDays: v.dateWindowDays, toleranceAbs: v.toleranceAbs, tolerancePct: v.tolerancePct, labelPattern: v.labelPattern, activeFrom: v.activeFrom, activeTo: v.activeTo, variable: v.variable, locks: v.locks });
+  const av = champsAvancesDemandes(lu, { categoryId: v.categoryId, dateWindowDays: v.dateWindowDays, toleranceAbs: v.toleranceAbs, tolerancePct: v.tolerancePct, labelPattern: v.labelPattern, activeFrom: v.activeFrom, activeTo: v.activeTo, variable: v.variable, locks: v.locks, months: v.months }, v);
   const { toleranceAbs: _a, tolerancePct: _p, ...sans } = v;
   return { ...sans, ...av };
 }
@@ -1966,6 +2026,11 @@ function prevuDe(ledger: Ledger, lu: Lu, today: ISODate, date: ISODate): Forecas
   if (!lu.options.has('--periode') && period.start <= today) period = nextPeriod(budgetPeriodContaining(today, debut), debut);
   if (period.end < today) refuser(`La période du ${period.start} au ${period.end} n’a pas de solde prévu : seules la période en cours et une période à venir en ont un.`);
   return forecastFromReading(ledger, period, today);
+}
+
+/** L'attendu non reçu de ce flux à cette date, tel que le bloc du Bilan le montre à la date de lecture (#549, point 11) ; rien sinon. */
+function attenduNonRecu(ledger: Ledger, today: ISODate, flowId: Id, date: ISODate): MissingFlowAlert | undefined {
+  return readAlerts(ledger, { today }, ['missingFlow']).find((m) => m.flowId === flowId && m.expectedDate === date);
 }
 
 const mouvementsDe = (f: Forecast) => [...f.accounts, ...f.tirelires].flatMap((b) => b.movements);
@@ -2513,19 +2578,21 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'operations',
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période.',
-    arguments: [...SOURCE, DATE, ...RECHERCHE],
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
+    arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading],
+    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods],
     lancer: lecture(
-      OPTIONS_RECHERCHE,
+      [...OPTIONS_RECHERCHE, ...OPTIONS_NON_CLASSEES],
       ({ ledger }, lu, today) => {
+        if (!lu.options.has('--non-classees')) restrictionNonClasse(ledger, lu, today);
         const r = rechercher(ledger, lu, today);
         const pourquoi = new Map(operationsToProcess(ledger, readAlerts(ledger, { today }, PROCESS_ALERT_CODES)).map(({ operation, ...p }) => [operation.id, p]));
         return {
           filter: r.filter,
           periodOnly: r.periodOnly,
           selection: r.selection,
+          ...(r.unclassified ? { unclassified: { sens: r.unclassified.sign === 1 ? 'entrees' : 'sorties', from: r.unclassified.periods[0]!.start, to: r.unclassified.periods.at(-1)!.end } } : {}),
           count: r.operations.length,
           total: alive(ledger.operations).length,
           operations: r.operations.map((o) => ({
@@ -2540,7 +2607,7 @@ export const COMMANDES: readonly Commande[] = [
           })),
         };
       },
-      DRAPEAUX_RECHERCHE,
+      [...DRAPEAUX_RECHERCHE, '--tout'],
     ),
   },
   {
@@ -2719,10 +2786,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'supprimer',
     rend:
-      'le geste « Supprimer » d’une ou plusieurs opérations, avec leurs sous-opérations, l’autre côté d’une paire libéré. Une saisie qu’une opération reprend ne se supprime pas tant que la reprise tient : la commande refuse en nommant l’opération qui la reprend, sauf avec --defaire-reprise, qui défait d’abord cette reprise, comme l’écran le propose. Une opération importée revient au prochain import du même relevé. « undone » : les reprises défaites.',
+      'le geste « Supprimer » d’une ou plusieurs opérations, avec leurs sous-opérations, l’autre côté d’une paire libéré ; pour une saisie qui corrige un virement prévu, désignée par l’un ou l’autre de ses côtés, les deux sont supprimés, et l’opération prévue compte de nouveau. « operationIds » : les opérations supprimées. Une saisie qu’une opération reprend ne se supprime pas tant que la reprise tient : la commande refuse en nommant l’opération qui la reprend, sauf avec --defaire-reprise, qui défait d’abord cette reprise, comme l’écran le propose. Une opération importée revient au prochain import du même relevé. « undone » : les reprises défaites.',
     arguments: [FICHIER_ECRIT, OPERATIONS, { forme: '--defaire-reprise', dit: 'défaire d’abord la reprise qui retient une saisie' }, VALIDER],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou une saisie à supprimer est reprise, sans --defaire-reprise` },
-    fait: [verifierFichier, LedgerStore, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
+    fait: [verifierFichier, LedgerStore, removalBlockers, removalScope, removeOperations, undoResumption, unpairTransfer, writeEcriture],
     ecrit: { essai: async (dossier) => ['--operations', (await fichierEssai(dossier)).entree] },
     lancer: geste(
       ['--operations'],
@@ -2735,7 +2802,7 @@ export const COMMANDES: readonly Commande[] = [
           throw new Arret(1, `Cette saisie est reprise par ${qui} : elle ne se supprime pas tant que la reprise tient. Rien n’a été écrit ; pour défaire d’abord la reprise, puis supprimer, ajoutez --defaire-reprise.`);
         }
         ecrire(store, r.ecriture, 'Rien à supprimer.');
-        return { operationIds: ids, undone: r.blockers.map(operationRendue) };
+        return { operationIds: removalScope(ledger, ids), undone: r.blockers.map(operationRendue) };
       },
       ['--defaire-reprise'],
     ),
@@ -2972,7 +3039,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'faire-flux',
     rend:
-      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. Quand les opérations désignées sont exactement celles d’une série arrêtée que series-reperees rend, dans « stopped », c’est le geste « Garder » du Bilan (#532) : le flux porte pour date de fin la fin présumée de la série, quelles que soient les corrections, et « presumedEnd » la rend ; avec --serie-continue, « La série continue », le flux n’a pas de date de fin, et « presumedEnd » rend encore la fin refusée. Pour toute autre sélection, le flux n’a pas de date de fin, « presumedEnd » est absent, et --serie-continue est refusé. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
+      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. Quand les opérations désignées sont exactement celles d’une série arrêtée que series-reperees rend, dans « stopped », c’est le geste « Garder » du Bilan (#532) : le flux porte pour date de fin la fin présumée de la série, quelles que soient les corrections, et « presumedEnd » la rend ; avec --serie-continue, « La série continue », le flux n’a pas de date de fin, et « presumedEnd » rend encore la fin refusée. Pour toute autre sélection, le flux n’a pas de date de fin, « presumedEnd » est absent, et --serie-continue est refusé. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « uncheckedMonth », sur une opération désignée : le mois de son occurrence, que le flux ne porte pas (--mois), donc aucune occurrence à reprendre — la garder parmi les reprises est refusé, en la nommant ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -2984,15 +3051,16 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--motif <motif>', dit: 'le motif de libellé, une expression régulière' },
       { forme: '--fenetre <jours>', dit: 'la fenêtre, en jours' },
       { forme: '--rythme <n>:day|week|month|year|aucun', dit: 'le rythme : tous les n jours, semaines, mois ou ans' },
+      ARG_MOIS,
       { forme: '--parts <json>', dit: 'les parts de la ventilation, en positif : un tableau JSON, chacune avec « kind » (fixed et « amount » en centimes, percent et « pct », ou variable), « tirelireId » ou « categoryId »' },
       { forme: '--reprendre <id,id>', dit: 'les occurrences passées à reprendre ; sans lui, les opérations désignées seules' },
       { forme: '--serie-continue', dit: '« La série continue » : pour une série arrêtée, garder le flux sans date de fin' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, readDetectedSeries, writeEcriture],
+    fait: [verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, monthlyRhythm, checkedMonths, readDetectedSeries, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--date', e.date, '--operations', e.importee, '--rythme', '1:month']; } },
-    lancer: geste(['--operations', '--nom', '--montant', '--variable', '--tolerance', '--motif', '--fenetre', '--rythme', '--parts', '--reprendre'], ({ store, ledger, lu, today }) => {
+    lancer: geste(['--operations', '--nom', '--montant', '--variable', '--tolerance', '--motif', '--fenetre', '--rythme', '--mois', '--parts', '--reprendre'], ({ store, ledger, lu, today }) => {
       const ids = listeIds(lu, '--operations') ?? (() => { throw new MalAppelee('Désignez les opérations dont faire le flux : --operations.'); })();
       for (const id of ids) operationVivante(ledger, id);
       const names = nomsDuFichier(ledger);
@@ -3029,6 +3097,9 @@ export const COMMANDES: readonly Commande[] = [
         else if (m) fields.rhythm = { interval: Number(m[1]), unit: m[2] as PeriodUnit };
         else throw new MalAppelee(`--rythme attend n:day, n:week, n:month, n:year ou aucun : « ${rythme} » n’en est pas un.`);
       }
+      if (ordre && !base.gap && lu.options.has('--mois')) refuser('« En faire votre ordre permanent » ne choisit pas les mois : enregistrez l’ordre, puis donnez-les par panneau-flux.');
+      const mois = moisDemandes(lu, fields.rhythm);
+      if (mois) fields.months = mois;
       const parts = partsOrdre(lu, '--parts');
       let correction: { amount: number; allocation: AllocationLine[] } | undefined;
       if (parts) fields.parts = parts;
@@ -3053,7 +3124,7 @@ export const COMMANDES: readonly Commande[] = [
         order: ordre && !base.gap,
         flow: r.flow,
         ...(presumedEnd ? { presumedEnd } : {}),
-        occurrences: occ.occurrences.map((o) => ({ ...operationRendue(o.operation), ...(o.expectedDate ? { expectedDate: o.expectedDate, days: o.days } : {}), gap: o.gap, designated: o.designated })),
+        occurrences: occ.occurrences.map((o) => ({ ...operationRendue(o.operation), ...(o.expectedDate ? { expectedDate: o.expectedDate, days: o.days } : {}), gap: o.gap, designated: o.designated, ...(o.uncheckedMonth !== undefined ? { uncheckedMonth: o.uncheckedMonth } : {}) })),
         checkedIds: occ.checked.map((o) => o.operation.id),
         start: r.flow.periodicity.anchorDate,
         uncheckedBefore: occ.uncheckedBefore,
@@ -3684,7 +3755,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, IncomeChargesSection, lastDayOnOrBefore, completerAvecLesChampsAvances, recopieFlux, newDueDateFlow, flowPanelFields, saveFlowPanel, closedAccountRefusal, writeEcriture],
+    fait: [verifierFichier, LedgerStore, IncomeChargesSection, lastDayOnOrBefore, completerAvecLesChampsAvances, recopieFlux, newDueDateFlow, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, writeEcriture],
     ecrit: { essai: async () => ['--genre', 'fixedCharge', '--nom', 'Charge d’essai', '--montant', '2500', '--jour', '3'] },
     lancer: configuration(['--genre', '--nom', '--montant', '--jour', '--tous-les', '--unite', '--compte', '--tirelire', '--contrepartie', '--le', ...OPTIONS_AVANCEES], ({ cible, lu, today }) => {
       const genre = parmi(lu, '--genre', PLANNED_FLOW_KINDS) ?? (() => { throw new MalAppelee('Donnez le genre du flux : --genre.'); })();
@@ -3693,7 +3764,7 @@ export const COMMANDES: readonly Commande[] = [
         const flux = sectionsDe(cible).flux;
         const compte = idDesigne(ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
         const entree = { name: lu.options.get('--nom') ?? '', amount: montantLu(lu, '--montant'), interval: entierLu(lu, '--tous-les'), unit: parmi(lu, '--unite', UNITES), day: entierLu(lu, '--jour'), accountId: compte || undefined };
-        const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre));
+        const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre), flux.valeurs(genre, entree));
         return { shortcut: ajoute(flux.ajouter(genre, entree, avance)) };
       }
       const nouveau = newDueDateFlow(ledger, uuidv7(), today);
@@ -3849,7 +3920,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-flux',
     rend:
-      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Une échéance ou un virement se corrige par son panneau (panneau-flux).',
+      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne. Une échéance ou un virement se corrige par son panneau (panneau-flux).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4025,10 +4096,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-flux',
     rend:
-      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
+      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'le flux' }, ...ARGS_PANNEAU_FLUX, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, writeEcriture],
+    fait: [verifierFichier, LedgerStore, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, checkedMonths, writeEcriture],
     ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--fenetre', '9'] },
     lancer: configuration(['--flux', ...OPTIONS_PANNEAU_FLUX], ({ cible, lu, today }) => {
       const ledger = cible.ledger;
@@ -4037,7 +4108,7 @@ export const COMMANDES: readonly Commande[] = [
         const horsPanneau = ['--nom', '--montant', '--compte', '--tirelire', '--contrepartie', '--tous-les', '--unite', '--le'].filter((o) => lu.options.has(o));
         if (horsPanneau.length) refuser(`${horsPanneau.join(', ')} : le panneau d’un revenu ou d’une charge fixe ne porte que ses champs avancés et son genre ; le reste se corrige sur la ligne (corriger-flux).`);
         const genre = parmi(lu, '--genre', ['income', 'fixedCharge'] as const) ?? f.kind;
-        const r = saveAdvancedFlowPanel(f, genre, champsAvancesDemandes(lu, flowAdvancedFields(f)));
+        const r = saveAdvancedFlowPanel(f, genre, champsAvancesDemandes(lu, flowAdvancedFields(f), f.periodicity));
         if (!r.ok) refuser(r.message);
         cible.upsert('plannedFlows', r.row);
       } else {
@@ -4340,9 +4411,40 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'attendu-non-recu',
+    rend:
+      'ce que le Bilan offre pour un attendu non reçu, désigné par son flux et sa date, tel que la lecture situation le rend dans « missing » à la même date de lecture (#549). « missing » : l’attendu, avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals ») ; « offered » : toutes les opérations que « Reprendre une opération » offre, dans l’ordre de l’écran — celles qui se proposent d’abord, puis de la plus proche en montant à la plus éloignée —, chacune avec sa date, son libellé, son montant, l’écart avec le montant du flux (« gap »), l’écart en jours (« days »), si elle se propose (« proposed », avec « score » et « reasons »), et la commande qui la reprend (« command ») : accepter-reprise pour une opération qui se propose, reprendre-occurrence pour une autre. Les deux autres gestes, « Saisir l’opération » et « N’aura pas lieu », se font par corriger-prevue. Une occurrence qui a eu sa réponse : « missing » nul, « offered » vide, et « answer », ce qui a été fait — resumed, une opération la reprend ; entered, une saisie la corrige ; hidden, elle n’aura pas lieu —, l’opération qui le porte, et la commande inverse (« undo ») : defaire-reprise ou retirer-correction. Une occurrence ni non reçue ni répondue est refusée, code 1. Rien ne se choisit d’office, et cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, { forme: '--flux <id|nom>', dit: 'le flux de l’attendu' }, { forme: '--occurrence AAAA-MM-JJ', dit: 'la date attendue' }],
+    sorties: { ...SORTIES_LECTURE, 1: `${SORTIES_LECTURE[1]} ; ou cette occurrence n’est ni attendue non reçue, ni répondue` },
+    fait: [...OUVERTURE, readAlerts, offeredOperations, occurrenceAnswer],
+    lancer: lecture(['--flux', '--occurrence'], ({ ledger }, lu, today) => {
+      const flux = unFlux(ledger, lu);
+      const date = lireDate(lu, '--occurrence', '' as ISODate);
+      if (!date) throw new MalAppelee('Donnez la date attendue : --occurrence AAAA-MM-JJ.');
+      const missing = attenduNonRecu(ledger, today, flux.id, date);
+      const answer = occurrenceAnswer(ledger, flux.id, date);
+      if (!missing && !answer) throw new Arret(1, `L’occurrence de « ${flux.name} » du ${date} n’est pas un attendu non reçu au ${today}.`);
+      return {
+        flowId: flux.id,
+        date,
+        amount: flux.amount,
+        missing: missing ?? null,
+        offered: (missing ? offeredOperations(ledger, flux.id, date) : []).map((o) => ({
+          ...operationRendue(o.operation),
+          gap: o.gap,
+          days: o.days,
+          proposed: !!o.proposal,
+          ...(o.proposal ? { score: o.proposal.score, reasons: o.proposal.reasons } : {}),
+          command: o.proposal ? 'accepter-reprise' : 'reprendre-occurrence',
+        })),
+        ...(answer ? { answer: { gesture: answer.gesture, operation: operationRendue(answer.operation), undo: answer.gesture === 'resumed' ? 'defaire-reprise' : 'retirer-correction' } } : {}),
+      };
+    }),
+  },
+  {
     nom: 'corriger-prevue',
     rend:
-      'les gestes « Corriger » et « Masquer » d’une opération prévue d’un flux, au solde prévu que le Bilan montre dans « Où j’en suis » (D88, #473) : une saisie qui la reprend, au montant donné, en positif — zéro la masque —, dans le signe du flux, à la date donnée ; « Masquer » : au montant nul, à sa date. L’opération prévue se désigne par son flux et sa date, telle que la lecture situation la rend au solde prévu (« forecast », « correctable » vrai) ; ailleurs, la commande refuse. Les vérifications de l’écran et les refus du cœur — une occurrence déjà rapprochée — sont rendus avec leur message. « operations » : la saisie, et l’autre côté d’un virement corrigé.',
+      'les gestes « Corriger » et « Masquer » d’une opération prévue d’un flux, au solde prévu que le Bilan montre dans « Où j’en suis » (D88, #473) : une saisie qui la reprend, au montant donné, en positif — zéro la masque —, dans le signe du flux, à la date donnée ; « Masquer » : au montant nul, à sa date. L’opération prévue se désigne par son flux et sa date, telle que la lecture situation la rend au solde prévu (« forecast », « correctable » vrai), ou parmi les attendus non reçus (« missing »), où ces gestes se nomment « Saisir l’opération » et « N’aura pas lieu » (#549) ; ailleurs, la commande refuse. Les vérifications de l’écran et les refus du cœur — une occurrence déjà rapprochée — sont rendus avec leur message. « operations » : la saisie, et l’autre côté d’un virement corrigé.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4351,11 +4453,11 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--montant <centimes>', dit: 'le montant, en positif ; zéro la masque' },
       { forme: '--jour AAAA-MM-JJ', dit: 'la date de la saisie ; sans lui, celle de l’opération prévue' },
       { forme: '--masquer', dit: 'masquer l’opération prévue, au lieu de --montant et --jour' },
-      { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre l’opération ; sans elle, la période qui la contient, ou la première à venir' },
+      { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre l’opération ; sans elle, la période qui la contient, ou la première à venir ; sans objet pour un attendu non reçu' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, forecastFromReading, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctPlannedOperation, writeEcriture],
+    fait: [verifierFichier, LedgerStore, readAlerts, budgetPeriodContaining, nextPeriod, forecastFromReading, movementCorrection, plannedCorrectionStart, plannedCorrection, hidePlannedOperation, correctPlannedOperation, writeEcriture],
     ecrit: {
       essai: async (dossier) => {
         const e = await exempleEssai(dossier, (_s, ledger) => premierePrevue(ledger));
@@ -4370,8 +4472,10 @@ export const COMMANDES: readonly Commande[] = [
         if (!occurrence) throw new MalAppelee('Donnez la date de l’opération prévue : --occurrence AAAA-MM-JJ.');
         const masquer = lu.options.has('--masquer');
         if (masquer && (lu.options.has('--montant') || lu.options.has('--jour'))) throw new MalAppelee('--masquer se donne sans --montant ni --jour.');
-        const prevue = mouvementsDe(prevuDe(ledger, lu, today, occurrence)).find((m) => m.flowId === flux.id && m.date === occurrence && movementCorrection(ledger, m).correctable);
-        if (!prevue) refuser(`Le solde prévu ne montre aucune opération prévue de « ${flux.name} » le ${occurrence}.`);
+        const offerte =
+          !!attenduNonRecu(ledger, today, flux.id, occurrence) ||
+          mouvementsDe(prevuDe(ledger, lu, today, occurrence)).some((m) => m.flowId === flux.id && m.date === occurrence && movementCorrection(ledger, m).correctable);
+        if (!offerte) refuser(`Ni le solde prévu ni les attendus non reçus ne montrent une opération prévue de « ${flux.name} » le ${occurrence}.`);
         if (masquer) {
           const r = hidePlannedOperation(ledger, flux.id, occurrence);
           if (r.message) refuser(r.message);
@@ -4392,10 +4496,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'retirer-correction',
     rend:
-      'les gestes « Retirer la correction » et « Rétablir l’opération prévue » d’une saisie qui corrige ou masque une opération prévue, au solde prévu que le Bilan montre dans « Où j’en suis » (D88, #473) : la saisie, et l’autre côté d’un virement corrigé, par la suppression de toute opération ; l’opération prévue compte de nouveau. Une correction qu’une opération du relevé reprend ne se retire pas tant que la reprise tient : la commande refuse en le disant, sauf avec --defaire-reprise, qui la défait d’abord, comme l’écran le propose. La saisie se désigne telle que la lecture situation la rend au solde prévu (« corrects ») ; ailleurs, la commande refuse.',
+      'les gestes « Retirer la correction » et « Rétablir l’opération prévue » d’une saisie qui corrige ou masque une opération prévue, au solde prévu que le Bilan montre dans « Où j’en suis » (D88, #473) : la saisie, et l’autre côté d’un virement corrigé, par la suppression de toute opération ; l’opération prévue compte de nouveau. Une correction qu’une opération du relevé reprend ne se retire pas tant que la reprise tient : la commande refuse en le disant, sauf avec --defaire-reprise, qui la défait d’abord, comme l’écran le propose. La saisie se désigne telle que la lecture situation la rend au solde prévu (« corrects »), ou, datée au plus tard de la date de lecture — déjà dans le solde réel, elle n’est plus au solde prévu —, telle que les lectures saisies et attendu-non-recu la rendent, par l’un ou l’autre de ses côtés pour un virement (#549) ; ailleurs, la commande refuse. « operationIds » : la saisie, et l’autre côté d’un virement.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--operation <id>', dit: 'la saisie qui corrige' }, { forme: '--defaire-reprise', dit: 'défaire d’abord la reprise qui la retient' }, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période dont le solde prévu montre la saisie ; sans elle, la période qui la contient, ou la première à venir' }, VALIDER],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou la correction est reprise, sans --defaire-reprise` },
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, forecastFromReading, movementCorrection, correctionRemovalIds, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, nextPeriod, forecastFromReading, movementCorrection, plannedCorrectionOf, correctionRemovalIds, removalBlockers, removeOperations, undoResumption, unpairTransfer, writeEcriture],
     ecrit: {
       essai: async (dossier) => {
         const e = await exempleEssai(dossier, (store, ledger) => {
@@ -4412,8 +4516,11 @@ export const COMMANDES: readonly Commande[] = [
       ['--operation', '--periode'],
       ({ store, ledger, lu, today }) => {
         const op = operationVivante(ledger, requis(lu, '--operation', 'la saisie'));
-        const montre = mouvementsDe(prevuDe(ledger, lu, today, op.date)).some((m) => m.operationId === op.id && movementCorrection(ledger, m).correction?.id === op.id);
-        if (!montre) refuser(`Le solde prévu ne montre pas « ${op.label} » du ${op.date} comme la correction d’une opération prévue.`);
+        // Datée au plus tard de la date de lecture, la saisie est dans le solde réel : elle se retire là où elle se lit (#549, points 8 et 11).
+        const retirable =
+          (op.date <= today && !!plannedCorrectionOf(ledger, op)) ||
+          mouvementsDe(prevuDe(ledger, lu, today, op.date)).some((m) => m.operationId === op.id && movementCorrection(ledger, m).correction?.id === op.id);
+        if (!retirable) refuser(`« ${op.label} » du ${op.date} n’est ni montrée au solde prévu comme la correction d’une opération prévue, ni une telle correction datée au plus tard de la date de lecture.`);
         const ids = correctionRemovalIds(ledger, op);
         const r = removeOperations(ledger, ids, lu.options.has('--defaire-reprise'));
         if (!r.ecriture) {
@@ -4733,7 +4840,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'situation',
     rend:
-      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin (sans besoin ni opération, l’écran montre son accueil au lieu de ses groupes) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « held » : ce que chaque besoin d’une tirelire retient dans la période ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « missing » : les attendus non reçus ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin (sans besoin ni opération, l’écran montre son accueil au lieu de ses groupes) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « held » : ce que chaque besoin d’une tirelire retient dans la période ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « missing » : les attendus non reçus, chacun avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals », #549 ; ses gestes : attendu-non-recu) ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire, l’une des quatre de l’écran ; sans elle, la période en cours' }],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, hasBudget, bilanPeriods, readSituation, forecastFromReading, computePlan, readAlerts, movementCorrection],
@@ -5106,7 +5213,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.decoderEntites, coeur.estOfx, coeur.lireOctetsOfx, coeur.lireOfx, coeur.montantOfx,
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,
       coeur.resumeFirstOccurrence, coeur.transferTarget, coeur.transfersToOrder, coeur.occurrencesBetween,
-      coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.monthCarried, coeur.withRhythm, coeur.fundByPriority,
+      coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.monthCarried, coeur.withRhythm, coeur.withCheckedMonths, coeur.uncheckedMonthRefusal, coeur.fundByPriority,
       coeur.keptOrderHolds, coeur.monthlyEquivalent, coeur.newStandingOrder, coeur.standingOrderFlows,
       coeur.tirelirePosition, coeur.transferLabel, coeur.cushionProposal, coeur.dateProposals,
       coeur.canResumeOccurrence, coeur.serveNearest, coeur.historyStart, coeur.recurringPerPeriod,
@@ -5147,7 +5254,7 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
     `Appel, depuis la racine d’un clone du dépôt : ${APPEL} <commande> [arguments]`,
     `Cette aide : ${APPEL} aide`,
     '',
-    'Les lectures rendent un document JSON sur la sortie standard : les montants en centimes entiers signés, les dates en AAAA-MM-JJ ; chaque compte, tirelire, besoin, catégorie, flux et opération porte son identifiant et, à côté, le nom que l’application lui montre (pour une opération, son libellé). Un rythme mensuel qui ne porte que certains mois, « months », dit à côté ceux qu’il saute, dans les mots de l’écran, « exceptMonths » (« sauf août et septembre »). « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.',
+    'Les lectures rendent un document JSON sur la sortie standard : les montants en centimes entiers signés, les dates en AAAA-MM-JJ ; chaque compte, tirelire, besoin, catégorie, flux et opération porte son identifiant et, à côté, le nom que l’application lui montre (pour une opération, son libellé). Un rythme mensuel qui ne porte que certains mois, « months », dit à côté lesquels, dans les mots de l’écran, « exceptMonths » : ceux qu’il saute (« sauf août et septembre »), ou ceux qu’il porte quand il en porte cinq ou moins (« seulement en janvier, avril et octobre »). « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.',
     '',
     'Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : « changes », chaque ligne, avec sa table (« table »), son identifiant (« id »), le nom que l’application lui montre (« name »), si elle est créée, modifiée ou supprimée (« change » : created, modified, deleted), l’horloge qui la date (« hlc »), et chaque colonne qui change, avec sa valeur avant (« before ») et après (« after ») ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition.',
     '',
