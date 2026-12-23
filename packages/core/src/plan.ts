@@ -20,6 +20,7 @@ import {
   indexLedger,
   needCruise,
   placementShares,
+  settledForTirelire,
   periodSnapshot,
   settlementBalance,
   accountBalanceStart,
@@ -523,7 +524,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   for (const e of idx.tireliresById.values()) {
     // Un excédent sur un compte doit rejoindre un compte où il manque (D38) : on apparie les deux.
     const excess = (upcoming ? demandGaps(e, idx, asOf) : placementGaps(e, idx, asOf)).filter(
-      (g) => !idx.accountsById.get(g.accountId)?.tracksSettlement || e.placement.some((p) => p.accountId === g.accountId),
+      (g) => !settledForTirelire(e, idx.accountsById.get(g.accountId)),
     );
     const surplus = excess.filter((g) => g.amount > 0).sort((a, b) => b.amount - a.amount);
     const missing = excess.filter((g) => g.amount < 0).sort((a, b) => a.amount - b.amount);
@@ -559,7 +560,8 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
    * après la dotation, moins celle qu'elle vise avant — et non comme un découpage du seul flux du
    * mois : une part fixe est un plafond de position (D38). Une précaution plafonnée à 1 000 € sur
    * un livret et déjà à 3 200 € n'en réclame plus rien, sans quoi le plan demanderait d'en rapatrier
-   * l'excédent tout en réglant un ordre permanent qui l'y renvoie.
+   * l'excédent tout en réglant un ordre permanent qui l'y renvoie. Une tirelire en déficit y part de zéro : son
+   * manque ne fait pas taire l'ordre (#586).
    *
    * Un lissage décidé n'en fait pas partie : il est exceptionnel, un ordre permanent ne s'y règle pas
    * (D60) ; le virement de la période le porte en complément exceptionnel.
@@ -571,10 +573,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     if (dotation <= 0) continue;
     const source = principal?.id ?? '';
     const solde = siennes[0]?.balance ?? 0;
-    const avant = placementShares(e, solde, source);
-    const apres = placementShares(e, solde + dotation, source);
-    for (const accountId of apres.keys()) {
-      const part = (apres.get(accountId) ?? 0) - (avant.get(accountId) ?? 0);
+    for (const [accountId, part] of placementShares(e, solde, dotation, source, idx)) {
       if (part <= 0 || accountId === source) continue;
       wantedByAccount.set(accountId, [...(wantedByAccount.get(accountId) ?? []), { tirelireId: e.id, tirelireName: e.name, cruise: part }]);
     }

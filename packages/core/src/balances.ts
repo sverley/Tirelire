@@ -25,7 +25,7 @@ import { divideCents } from './money.js';
 import { addDays } from './dates.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
 import { operationsAsRead } from './retours-virement.js';
-import { tracksOperations } from './matching.js';
+import { tracksOperations, unknownBalanceAccounts } from './matching.js';
 
 /** Position d'une tirelire : compte → composante (centimes signés). */
 export type Components = Map<Id, Cents>;
@@ -126,6 +126,8 @@ export interface LedgerIndex {
   /** Écritures vivantes par tirelire, effets déjà calculés, triées par date. */
   entriesByTirelire: Map<Id, TirelireEntry[]>;
   principal: Account | undefined;
+  /** Les comptes au solde inconnu (#535) : aucun écart ne s'y propose, et l'argent s'y prend en dernier (D38). */
+  unknownBalances: Set<Id>;
   startDay: number;
   /** Mémo des chronologies par tirelire (dotations et libérations), étendues à la demande. */
   timelines: Map<Id, PeriodSnapshot[]>;
@@ -170,6 +172,7 @@ export function indexLedger(ledger: Ledger): LedgerIndex {
     linesByOperation,
     entriesByTirelire: new Map(),
     principal,
+    unknownBalances: new Set(unknownBalanceAccounts(ledger).map((a) => a.id)),
     startDay: ledger.settings.periodStartDay,
     timelines: new Map(),
     smoothingByTirelire: new Map(),
@@ -583,52 +586,83 @@ export function tirelireValidityState(e: Tirelire, idx: LedgerIndex, asOf: ISODa
 }
 
 /**
- * Position voulue d'une tirelire (D38) : le placement, résolu sur son solde du moment. Les parts
- * fixes et les pourcentages d'abord, la part « reste » ensuite. Sans placement déclaré, la
- * position voulue est la position réelle : l'argent est bien là où il est.
+ * Position voulue d'une tirelire (D38, #586) : le placement, résolu sur sa position réelle du moment.
+ * Sa somme est toujours le solde de la tirelire. Sans placement déclaré, la position voulue est la
+ * position réelle : l'argent est bien là où il est.
  */
 export function wantedComponents(e: Tirelire, idx: LedgerIndex, asOf: ISODate): Components {
-  return resolvePlacement(e, tirelireComponents(e, idx, asOf));
+  return resolvePlacement(e, tirelireComponents(e, idx, asOf), idx);
 }
 
 /**
- * Position voulue d'une tirelire qui porterait `amount` (D37, D38). Une dotation se répartit en
- * comparant deux appels — la position voulue après, moins celle d'avant : une part fixe est un
- * plafond de position, pas une part du flux du mois. `fromAccountId` garde ce qu'aucune part ne
- * réclame : l'argent naît sur le compte principal et y reste tant que rien ne le place ailleurs.
+ * Ce que demande une tirelire au solde `balance` qui reçoit `amount`, compte par compte (D38, D52, D60) :
+ * la position voulue après, moins celle d'avant — une part fixe est un plafond de position, pas une
+ * part du flux du mois. Un déficit y compte comme zéro, et un montant repris (D48) ne se prend que sur
+ * ce que la tirelire contient (#586). `fromAccountId` garde ce qu'aucune part ne réclame : l'argent naît
+ * sur le compte principal et y reste tant que rien ne le place ailleurs.
  */
-export function placementShares(e: Tirelire, amount: Cents, fromAccountId: Id): Components {
-  return resolvePlacement(e, new Map([[fromAccountId, amount]]));
+export function placementShares(e: Tirelire, balance: Cents, amount: Cents, fromAccountId: Id, idx: LedgerIndex): Components {
+  const held = Math.max(0, balance);
+  const before = resolvePlacement(e, new Map([[fromAccountId, held]]), idx);
+  const after = resolvePlacement(e, new Map([[fromAccountId, Math.max(0, held + amount)]]), idx);
+  const out: Components = new Map();
+  for (const accountId of new Set([...before.keys(), ...after.keys()])) add(out, accountId, (after.get(accountId) ?? 0) - (before.get(accountId) ?? 0));
+  return out;
 }
 
 /**
- * Répartition voulue d'une position donnée. Séparée de `wantedComponents` pour servir aussi bien
- * à la position réelle qu'à la demande d'une période, calculée sur le seul solde de la tirelire
- * (`periodDemand`, D52).
+ * Le règlement d'un compte tiers couvre-t-il ce que la tirelire y a (D04, #701) ? Oui si son placement
+ * ne comprend pas ce compte : aucun écart de placement ne s'y propose alors.
  */
-function resolvePlacement(e: Tirelire, real: Components): Components {
+export function settledForTirelire(e: Tirelire, a: Account | undefined): boolean {
+  return !!a?.tracksSettlement && !e.placement.some((p) => p.accountId === a.id);
+}
+
+/**
+ * Répartition voulue d'une position donnée (D38, #586), dont la somme ne change pas. Séparée de
+ * `wantedComponents` pour servir aussi bien à la position réelle qu'à la demande d'une période,
+ * calculée sur le seul solde de la tirelire (`placementShares`, D52).
+ *
+ * Solde positif ou nul : les parts fixes et les pourcentages d'abord, sans dépasser ce qui reste du
+ * solde, « le reste » ensuite. Solde négatif : aucune part ne se place. Puis on ne déplace que ce qui
+ * manque aux comptes sous leur part — zéro hors du placement —, pris à ceux qui ont plus que la leur ;
+ * ce que rien ne réclame, et le déficit que rien ne comble, restent où ils sont.
+ */
+function resolvePlacement(e: Tirelire, real: Components, idx: LedgerIndex): Components {
   if (e.placement.length === 0) return real;
   const total = [...real.values()].reduce((s, v) => s + v, 0);
   const out: Components = new Map();
   let used = 0;
   let rest: Id | undefined;
-  for (const part of e.placement) {
+  for (const part of total > 0 ? e.placement : []) {
     if (part.share.kind === 'variable') {
       if (rest === undefined) rest = part.accountId;
       continue;
     }
     const amount = part.share.kind === 'fixed' ? part.share.amount : Math.round((total * part.share.pct) / 100);
     // On ne veut pas placer plus que ce que la tirelire contient : la dernière part absorbe le manque.
-    const capped = total >= 0 ? Math.min(amount, Math.max(0, total - used)) : Math.max(amount, Math.min(0, total - used));
+    const capped = Math.min(amount, Math.max(0, total - used));
     add(out, part.accountId, capped);
     used += capped;
   }
   if (rest !== undefined) add(out, rest, total - used);
-  else if (total !== used) {
-    // Pas de part « reste » : le surplus est réputé vouloir rester là où il est déjà.
-    for (const [accountId, amount] of real) {
-      if (e.placement.some((p) => p.accountId === accountId)) continue;
-      add(out, accountId, amount);
+
+  // Le plus grand écart d'abord, l'identifiant ensuite ; un compte où le plan ne propose aucun écart passe en dernier.
+  const silent = (id: Id) => idx.unknownBalances.has(id) || settledForTirelire(e, idx.accountsById.get(id));
+  const ecarts = [...new Set([...real.keys(), ...out.keys()])]
+    .map((accountId) => ({ accountId, amount: (real.get(accountId) ?? 0) - (out.get(accountId) ?? 0), last: silent(accountId) }))
+    .sort((x, y) => Number(x.last) - Number(y.last) || Math.abs(y.amount) - Math.abs(x.amount) || (x.accountId < y.accountId ? -1 : 1));
+  const surplus = ecarts.filter((g) => g.amount > 0);
+  const missing = ecarts.filter((g) => g.amount < 0);
+  const sum = (gs: typeof ecarts) => gs.reduce((s, g) => s + Math.abs(g.amount), 0);
+  const moved = Math.min(sum(surplus), sum(missing));
+  // Ce qui ne bouge pas s'ajoute à la part : le surplus au-delà de ce qui est pris, le manque au-delà de ce qui est comblé.
+  for (const side of [surplus, missing]) {
+    let left = moved;
+    for (const g of side) {
+      const part = Math.min(Math.abs(g.amount), left);
+      left -= part;
+      add(out, g.accountId, g.amount - Math.sign(g.amount) * part);
     }
   }
   for (const [k, v] of out) if (v === 0) out.delete(k);
@@ -643,7 +677,7 @@ function resolvePlacement(e: Tirelire, real: Components): Components {
  */
 export function placementGaps(e: Tirelire, idx: LedgerIndex, asOf: ISODate): ComponentEffect[] {
   const real = tirelireComponents(e, idx, asOf);
-  const wanted = resolvePlacement(e, real);
+  const wanted = resolvePlacement(e, real, idx);
   const out: ComponentEffect[] = [];
   for (const accountId of new Set([...real.keys(), ...wanted.keys()])) {
     const amount = (real.get(accountId) ?? 0) - (wanted.get(accountId) ?? 0);
@@ -654,25 +688,14 @@ export function placementGaps(e: Tirelire, idx: LedgerIndex, asOf: ISODate): Com
 
 /**
  * Ce que la tirelire demande pour la période contenant `asOf`, compte par compte (D52, #183) : sa
- * dotation, répartie comme son placement la veut — la position voulue après la dotation, moins
- * celle d'avant, toutes deux calculées sur le solde de la tirelire (D29), jamais sur une position
- * de compte. Rien n'y suppose qu'un virement a eu lieu : c'est ce qu'il faut virer pour elle.
+ * dotation, répartie comme son placement la veut (`placementShares`), sur le solde de la tirelire
+ * (D29), jamais sur une position de compte. Rien n'y suppose qu'un virement a eu lieu : c'est ce qu'il faut virer pour elle.
  * Le compte de dotation garde ce qu'aucune part ne réclame.
  */
 export function periodDemand(e: Tirelire, idx: LedgerIndex, asOf: ISODate): Components {
   const snap = periodSnapshot(e, idx, asOf);
-  const out: Components = new Map();
   // Ce que la tirelire demande : sa dotation, et la part d'un lissage décidé de la période (D88).
-  const demande = snap ? snap.dotation + snap.smoothing : 0;
-  if (!snap || demande === 0) return out;
-  const source = dotationAccount(e, idx);
-  const avant = resolvePlacement(e, new Map([[source, snap.balanceBefore]]));
-  const apres = resolvePlacement(e, new Map([[source, snap.balanceBefore + demande]]));
-  for (const accountId of new Set([...avant.keys(), ...apres.keys()])) {
-    const part = (apres.get(accountId) ?? 0) - (avant.get(accountId) ?? 0);
-    if (part !== 0) out.set(accountId, part);
-  }
-  return out;
+  return snap ? placementShares(e, snap.balanceBefore, snap.dotation + snap.smoothing, dotationAccount(e, idx), idx) : new Map();
 }
 
 /** Dépensé sur une tirelire pendant une période (effets négatifs, en positif). */
