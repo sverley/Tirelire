@@ -969,6 +969,36 @@ anticiper, si on y tient, par un flux de revenu annuel `variable` sur le compte 
 Amendé le 22 décembre 2026 (#585) : le revenu qui alimente la réserve ne compte pas en plus dans le
 budget ; la règle est à D96, « Ce qu'un flux ventile sur une tirelire ».
 
+Amendé le 23 décembre 2026 (#587) : pour un revenu dont le rythme se compte en mois ou en années et
+saute des mois — une prime, un treizième mois —, ce montage se fait d'une question, « Le répartir sur
+l'année », là où le revenu se déclare et sur sa ligne :
+
+- **Ce qui se crée** : une tirelire au nom du revenu, ouverte à zéro au début de la période en cours,
+  sans placement, qui garde son reliquat ; un seul besoin, un versement, de priorité `0` ; et l'action
+  du revenu, qui envoie tout son montant à cette tirelire, sans toucher à sa catégorie ni à son
+  verrouillage. Le versement a pour montant ce que le revenu apporte en un cycle, pour rythme ce cycle
+  en mois — douze pour un rythme annuel ou une liste de mois, l'intervalle sinon (D47) — et pour ancrage
+  la date du revenu.
+- **Quand le versement commence** : à la période en cours, ou plus tard si la première occurrence tombe
+  plus loin qu'un cycle, pour que les périodes qui versent jusqu'à elle, la sienne comprise, ne dépassent
+  pas un cycle. La réserve verserait sinon une part de trop.
+- **La réserve suit le revenu** : changer le montant, la date, le rythme ou les mois du revenu change le
+  versement de même, tant que ce versement est celui que le revenu donnait ; corrigé à part, il ne bouge
+  plus. Sans période finie déjà versée, il se corrige sur place, son début compris ; sinon, un montant
+  ou un rythme nouveau vaut à partir de la période suivante (D50, D51), et les soldes passés ne changent
+  pas. Renommer le revenu ne renomme pas la réserve.
+- **Ne plus répartir** : décocher la case, supprimer le revenu, en faire une charge fixe ou lui donner un
+  rythme qui ne saute plus de mois arrête la répartition, et le revenu n'envoie plus rien à la réserve.
+  Elle se retire si elle n'a jamais servi — ni opération, ni montant déjà de côté, ni période finie
+  versée ; sinon son versement se clôt à la fin de la période en cours, et la tirelire reste avec son
+  solde (D56).
+- **Recocher dans la même période** reprend cette réserve, sans en créer une seconde : son versement perd
+  cette fin, le revenu y va de nouveau, et ce qui a changé du revenu entre-temps suit la règle ci-dessus.
+  Elle se reconnaît sans rien ajouter au format : une tirelire au nom du revenu, dont le seul besoin
+  encore en vigueur est un versement clos à la fin de la période en cours, et vers laquelle aucun flux
+  n'envoie plus rien ; s'il y en a plusieurs, celle dont le versement a commencé le plus tard. Non
+  reconnue, ou à une période suivante, une réserve neuve se crée.
+
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
 donc un quantième pour un rythme mensuel, et la date entière sinon — l'ancrage étant la première
