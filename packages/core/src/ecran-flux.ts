@@ -178,7 +178,7 @@ export interface FlowChange {
 }
 /** La question que pose la correction d'un flux qui a un passé : celle d'un besoin (#591). */
 export type FlowQuestion = NeedQuestion;
-/** Ce que rend l'écriture d'une correction : `openedId`, la version ouverte par « à partir de la période suivante ». */
+/** Ce que rend l'écriture d'une correction : `openedId`, la version ouverte par « à partir de la période suivante », ou par une répartition qui reprend plus tard (#715). */
 export type FlowWrite = { ok: true; openedId?: Id } | { ok: false; message: string; question?: FlowQuestion };
 const nonEcrit = (message: string): FlowWrite => ({ ok: false, message });
 const messageDe = (r: FlowWrite): string => (r.ok ? '' : r.message);
@@ -477,7 +477,7 @@ export class IncomeChargesSection {
       const refusAvance = completerAvecLesChampsAvances(row, { ...avances, variable: true, months });
       if (refusAvance) return refused(refusAvance);
     }
-    const reserve = spreadIncome(this.#d, row);
+    const { tirelire: reserve } = spreadIncome(this.#d, row);
     placeReserve(this.#d, reserve, s.waitAccountId ?? '');
     return added(false);
   }
@@ -592,36 +592,36 @@ export class IncomeChargesSection {
       const ecrit = this.flows.find((x) => x.id === f.id) ?? sansCase;
       const lue = this.repartition(ecrit)?.status;
       if (spread === false && lue === 'spread') stopSpread(this.#d, ecrit, ecrit);
-      if (spread && lue === 'offered') spreadIncome(this.#d, ecrit);
+      return spread && lue === 'offered' ? spreadIncome(this.#d, ecrit).openedId : undefined;
     };
     // Répartir de nouveau, dans la même période, reprend la réserve du revenu (#587, point 18) : la nouvelle version s'écrit d'abord sans elle.
     const reprendre = spread && this.repartition(sansCase)?.status === 'offered';
-    return this.#ecrire(f, reprendre ? sansCase : this.ligneCorrigee(f, c), this.questionDe(f, c), answer, surPlace, reprendre ? (v) => void spreadIncome(this.#d, v, true) : undefined);
+    return this.#ecrire(f, reprendre ? sansCase : this.ligneCorrigee(f, c), this.questionDe(f, c), answer, surPlace, reprendre ? (v) => spreadIncome(this.#d, v).openedId : undefined);
   }
   /** Écrit la ligne d'un panneau, avec la réponse quand la question se pose (#676) : la réserve d'un revenu réparti la suit. */
   enregistrerLigne(f: PlannedFlow, row: PlannedFlow, answer?: PastAnswer): FlowWrite {
-    return this.#ecrire(f, row, this.questionDeLigne(f, row), answer, () => writeIncome(this.#d, f, row));
+    return this.#ecrire(f, row, this.questionDeLigne(f, row), answer, () => void writeIncome(this.#d, f, row));
   }
   /**
    * Ce qu'écrit chaque réponse. « Aussi le passé », ou sans question : la correction sur place, telle quelle (`surPlace`).
    * « À partir de la période suivante » : l'ancienne version se clôt la veille, la nouvelle porte la correction, et
    * reprend les occurrences d'après la coupure déjà reprises (D24) — dans le brouillon, à sa validation.
    */
-  #ecrire(f: PlannedFlow, proposed: PlannedFlow, question: FlowQuestion | undefined, answer: PastAnswer | undefined, surPlace: () => void, ensuite?: (opened: PlannedFlow) => void): FlowWrite {
+  #ecrire(f: PlannedFlow, proposed: PlannedFlow, question: FlowQuestion | undefined, answer: PastAnswer | undefined, surPlace: () => Id | undefined | void, ensuite?: (opened: PlannedFlow) => Id | undefined): FlowWrite {
     if (!question && answer === 'suivante') return nonEcrit(SANS_SUITE);
     if (question && (!answer || (answer === 'suivante' && !question.from))) return { ok: false, message: flowQuestionText(question), question };
     if (answer !== 'suivante') {
-      surPlace();
-      return { ok: true };
+      const ouverte = surPlace();
+      return { ok: true, ...(ouverte ? { openedId: ouverte } : {}) };
     }
     const d = this.#d;
     const from = question!.from!;
     const openedId = newFlowVersionId(d.ledger, f.id, from);
     const opened: PlannedFlow = { ...writtenIncome(d.ledger, f, { ...proposed, activeFrom: from }, d.asOf, true), id: openedId };
     openFlowVersion(d, f, opened);
-    ensuite?.(opened);
+    const derniere = ensuite?.(opened) ?? openedId;
     carryOccurrences(d);
-    return { ok: true, openedId };
+    return { ok: true, openedId: derniere };
   }
   /** Le montant d'une ligne. Rend le refus, ou la question sans réponse, ou rien, comme les gestes qui suivent. */
   changerMontant(f: PlannedFlow, c: Cents, answer?: PastAnswer): string {

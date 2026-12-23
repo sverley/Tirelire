@@ -1131,6 +1131,17 @@ destination : ce qui arrive jusqu'à sa fin va encore à la réserve. Aucune pé
 retire, la période en cours se compte comme si le revenu n'avait pas été réparti, et l'application le dit avant de
 l'écrire.
 
+Amendé le 23 décembre 2026 (#715) : **répartir un revenu déjà encaissé** ne retire rien du budget. Quand une occurrence
+de la période en cours, ou de la suivante, est déjà reprise — réalisée, corrigée ou masquée — par une opération qui ne
+met rien dans la réserve, elle compte directement dans sa période, comme avant, et la répartition commence à la période
+qui suit la sienne : la réserve s'y ouvre, et le versement y commence, ou plus tard selon « Quand le versement
+commence ». Il n'y a qu'un flux : la réserve n'est pas encore ouverte à la date de cette occurrence (D96). « Recocher
+dans la même période » suit la même règle ; la réserve étant déjà ouverte, le revenu se corrige alors comme D51 le dit,
+sans seconde réserve : l'ancienne version garde ses occurrences directes, la nouvelle va à la réserve. Un revenu
+saisonnier n'attend aucune occurrence : il se répartit dès la période en cours. Une version du revenu qui s'ouvre plus
+tard (D51), saisonnière ou non, ne se répartit pas avant la période où elle s'ouvre : les occurrences d'avant sont à
+l'ancienne version, et comptent directement, déjà reprises ou non.
+
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
 donc un quantième pour un rythme mensuel, et la date entière sinon — l'ancrage étant la première
@@ -1319,6 +1330,11 @@ Amendé le 23 décembre 2026 (#682) : supprimer un revenu ou une charge fixe qui
 la période en cours ou le supprimer avec son passé, et l'application le demande avant de rien écrire, comme pour un
 besoin, avec le nombre de ses occurrences tombées dans une période close et leur montant prévu. Un flux qui finit avant
 la période suivante, ou qui n'arrive qu'une fois, ne peut que se supprimer.
+
+Amendé le 23 décembre 2026 (#715) : retirer un versement (D48) pose la question de #677 même s'il n'a pas de passé, quand
+ce retrait rendrait au budget au moins une occurrence d'une période close allée à sa réserve. La question nomme alors les
+revenus concernés, et dit le nombre de ces occurrences et leur montant prévu. L'arrêter avant qu'il ait commencé le
+retire : un besoin ne se clôt pas avant son début (D50).
 
 ### D52 · Une période à venir se lit en solde prévu
 

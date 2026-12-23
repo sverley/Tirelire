@@ -167,6 +167,8 @@ describe('[niveau 1] #682 — supprimer un revenu ou une charge fixe (points 1 �
       const b = banc([{ ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200), periodicity: { interval: 6, unit: 'month', anchorDate: '2025-12-15' } }], '2026-06-20');
       b.cible.upsert('operations', op({ id: 'juin', date: '2026-06-15', amount: euros(1200), plannedFlowId: 'prime', plannedDate: '2026-06-15' }));
       b.s.repartir(b.flux('prime'), true);
+      // Répartie avant #715, la réserve s'ouvrait dès juin, et cette occurrence y allait : l'état se monte à la main.
+      b.cible.upsert('tirelires', { ...b.l().tirelires[0]!, openingDate: '2026-06-01' } as never);
       b.cible.asOf = '2026-07-05';
       return b;
     };

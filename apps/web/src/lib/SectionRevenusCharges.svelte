@@ -14,7 +14,7 @@
 -->
 <script lang="ts">
   import { onDestroy, type Snippet } from 'svelte';
-  import { exceptMonths, flowQuestionText, flowRemovalQuestionText, isOnce, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
+  import { exceptMonths, flowQuestionText, flowRemovalQuestionText, isOnce, longDate, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
   import { UNITS, centsToInput, money, placementLisible, shortDate, validityBadge, validityLabel } from './format';
   import ChampMois from './ChampMois.svelte';
   import FormulaireFlux from './FormulaireFlux.svelte';
@@ -65,7 +65,7 @@
   /** Ce que la ligne dit de ses champs avancés, là où l'endroit les montre (D59). */
   const avance = (f: PlannedFlow) => [f.variable ? 'montant variable' : '', f.action?.state === 'lock' ? 'verrouille les opérations reprises' : ''].filter(Boolean).join(' · ');
   /** Ce qu'un revenu réparti donne par période, maintenant, puis à chaque changement qui vient. */
-  const parPeriode = (steps: SpreadStep[]) => steps.map((e) => `${money(e.perPeriod)} par période${e.from ? ` à partir du ${shortDate(e.from)}` : ''}`).join(', puis ');
+  const parPeriode = (steps: SpreadStep[]) => steps.map((e) => `${money(e.perPeriod)} par période${e.from ? ` à partir du ${longDate(e.from)}` : ''}`).join(', puis ');
   /** Les mois d'un revenu saisonnier en cours de correction, et le refus de sa ligne (#626) : rien ne s'écrit avant « Enregistrer les mois ». */
   let moisSaisis = $state<Record<string, number[] | undefined>>({});
   let refusSaison = $state<Record<string, string>>({});
