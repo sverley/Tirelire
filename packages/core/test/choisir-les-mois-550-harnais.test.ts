@@ -87,7 +87,7 @@ describe('[niveau 2] #550 · 3. ce qui s’enregistre', () => {
     expect(ecrits[0]!.periodicity).toEqual(SANS_LISTE);
     expect(s.ajouter('fixedCharge', saisie, { ...v, months: [] })).toMatchObject({ ok: false, message: 'Cochez au moins un mois.' });
     expect(ecrits).toHaveLength(1);
-    expect(s.ajouter('fixedCharge', { ...saisie, interval: 2 }, { ...v, months: [] }).ok).toBe(true);
+    expect(s.ajouter('fixedCharge', { ...saisie, interval: 2, date: SANS_LISTE.anchorDate }, { ...v, months: [] }).ok).toBe(true);
     expect(ecrits[1]!.periodicity).toEqual({ ...SANS_LISTE, interval: 2 });
   });
   it('le panneau « Modifier » : juillet en moins, neuf ; tous, douze sans liste', () => {

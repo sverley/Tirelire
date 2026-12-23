@@ -10,7 +10,7 @@
   import RaccourcisTirelires from '../lib/RaccourcisTirelires.svelte';
   import { EXPLICATION } from '../lib/explicationTirelires';
   import { SectionTirelires as Section, type GenreDeLaSection } from '../lib/sectionTirelires.svelte';
-  import { money, centsToInput, inputToCents, openAccounts, NEED_KINDS, NEED_KINDS_SHORT, ROLLOVER_LABELS } from '../lib/format';
+  import { money, centsToInput, inputToCents, openAccounts, NEED_KINDS, NEED_KINDS_SHORT, ROLLOVER_LABELS, placementLisible } from '../lib/format';
   import { aidesDeBesoin } from '../lib/aides';
   import type { LigneSoldeInitial } from '../lib/soldeInitial';
   import {
@@ -148,17 +148,7 @@
   /** Comptes offerts au solde initial : les vivants, plus ceux qu'il désigne déjà (D56). */
   const comptesSolde = $derived(openAccounts(accounts, app.asOf, ...form.openingBalance.map((p) => p.accountId)));
 
-  function placementText(e: Tirelire): string {
-    if (e.placement.length === 0) return 'libre, aucun écart proposé';
-    return e.placement
-      .map((p) => {
-        const where = accountName(p.accountId);
-        if (p.share.kind === 'fixed') return `${money(p.share.amount)} sur ${where}`;
-        if (p.share.kind === 'percent') return `${p.share.pct} % sur ${where}`;
-        return `le reste sur ${where}`;
-      })
-      .join(', ');
-  }
+  const placementText = (e: Tirelire): string => (e.placement.length === 0 ? 'libre, aucun écart proposé' : placementLisible(e.placement, accountName));
 
   function startEdit(e: Tirelire) {
     editing = e;

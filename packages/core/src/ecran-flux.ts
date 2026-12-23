@@ -11,6 +11,7 @@ import { aideFlux, parNom, recopieFlux, versionMontree, type AideFlux, type Flux
 import { addMonths, dateInMonth, daysInMonth, parseDate, todayISO } from './dates.js';
 import { ALL_MONTHS, checkedMonths, monthlyRhythm, withCheckedMonths, withRhythm } from './periods.js';
 import { isOnce, onceFlow } from './depense-unique.js';
+import { placeReserve, placedAsOne, readSpread, spreadIncome, stopSpread, writeIncome, type SpreadReading, type SpreadTarget } from './revenu-reparti.js';
 import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
 import {
   alive,
@@ -31,7 +32,7 @@ import {
 import { added, closedAccountRefusal, openAccounts, refused, type Added, type SectionTarget } from './ecran-configuration.js';
 
 /** Où la section Revenus et charges fixes lit et écrit. */
-export interface FlowsTarget extends SectionTarget {
+export interface FlowsTarget extends SectionTarget, SpreadTarget {
   readonly asOf: ISODate;
   /** Le compte principal (D40, D58) : il reçoit ce qui n'a pas d'autre compte. */
   mainAccountId(): Id;
@@ -52,9 +53,18 @@ export interface IncomeChargeEntry {
   amount: Cents | undefined;
   interval?: number | undefined;
   unit?: PeriodUnit | undefined;
+  /** Le jour du mois, pour un rythme « tous les 1 mois ». */
   day?: number | undefined;
+  /** La première occurrence, pour tout autre rythme (#587, point 1) ; vide, elle est refusée. */
+  date?: ISODate | '' | undefined;
   accountId?: Id | undefined;
+  /** Répartir ce revenu sur l'année (#587) : refusé pour un revenu à qui cela ne se propose pas. */
+  spread?: boolean | undefined;
 }
+/** Le refus d'un rythme non mensuel sans sa date (#587). */
+const DATE_REFUSAL = 'Indiquez la prochaine date : ce rythme ne tombe pas le même jour chaque mois.';
+/** Le refus d'une répartition qui ne se propose pas (#587). */
+const SPREAD_REFUSAL = 'Seul un revenu qui saute des mois se répartit sur l’année : tous les 2 mois ou plus, tous les ans, ou certains mois seulement.';
 
 /**
  * Les champs avancés d'un flux (D59) : catégorie, fenêtre, tolérances, motif, validité, montant
@@ -143,6 +153,8 @@ export class IncomeChargesSection {
       interval: s.interval ?? a?.interval ?? 1,
       unit: s.unit ?? a?.unit ?? ('month' as PeriodUnit),
       day: s.day ?? a?.day ?? INCOME_CHARGE_RULES[genre].jourParDefaut,
+      // La date de la ligne d'aide n'est proposée que si son rythme en demande une (#587).
+      date: s.date ?? (a && !monthlyRhythm(a) ? a.version.anchorDate : ''),
       accountId: s.accountId ?? this.compteNommeOuPrincipal(a?.version.accountName),
     };
   };
@@ -182,11 +194,34 @@ export class IncomeChargesSection {
       v.variable === !!x.variable
     );
   }
+  /** Le flux que dit la saisie, sans ses champs avancés : ancré à sa date, ou, « tous les 1 mois », à la dernière occurrence passée de son jour. */
+  #ligneSaisie(genre: IncomeChargeKind, name: string, amount: Cents, ev: ReturnType<IncomeChargesSection['valeurs']>, id: Id): PlannedFlow {
+    const rythme = { interval: Math.max(1, ev.interval || 1), unit: ev.unit };
+    return {
+      id,
+      name,
+      kind: genre,
+      amount: genre === 'income' ? amount : -amount,
+      accountId: ev.accountId || this.#d.mainAccountId(),
+      periodicity: { ...rythme, anchorDate: monthlyRhythm(rythme) || !ev.date ? lastDayOnOrBefore(ev.day || 1, this.#d.asOf) : ev.date },
+      dateWindowDays: 5,
+    };
+  }
+  /**
+   * Ce que dit la case « Le répartir sur l'année » du formulaire d'ajout (#587, point 2) : ce que la répartition
+   * donnerait par période ; rien quand la case ne se propose pas.
+   */
+  readonly repartitionSaisie = (genre: IncomeChargeKind, s: Partial<IncomeChargeEntry> = {}, avances?: FlowAdvancedFields): { perPeriod: Cents } | undefined => {
+    const row = this.#ligneSaisie(genre, '', s.amount ?? 0, this.valeurs(genre, s), '');
+    if (avances && completerAvecLesChampsAvances(row, { ...avances, labelPattern: '' })) return undefined;
+    const lue = readSpread(this.#d.ledger, row, this.#d.asOf);
+    return lue?.status === 'offered' ? { perPeriod: lue.perPeriod } : undefined;
+  };
   /**
    * Ajoute le flux saisi, du genre du formulaire. Une saisie qui recopie sa ligne d'aide fait ce que
-   * fait le raccourci de cette ligne (#214) — des mois décochés n'en sont pas une recopie (#550) ; sinon, le flux saisi, ancré à la dernière occurrence
-   * passée de son jour, avec ses champs avancés quand l'endroit les montre (`avances`). Rend le refus,
-   * ou rien.
+   * fait le raccourci de cette ligne (#214) — des mois décochés n'en sont pas une recopie (#550), ni un revenu
+   * à répartir (#587) ; sinon, le flux saisi, avec ses champs avancés quand l'endroit les montre (`avances`).
+   * À répartir, sa réserve se crée avec lui. Rend le refus, ou rien.
    */
   ajouter(genre: IncomeChargeKind, s: IncomeChargeEntry, avances?: FlowAdvancedFields): Added {
     const name = s.name.trim();
@@ -194,58 +229,94 @@ export class IncomeChargesSection {
     if (s.amount === undefined || s.amount <= 0) return refused('Indiquez un montant, en positif.');
     const ev = this.valeurs(genre, s);
     const interval = Math.max(1, ev.interval || 1);
-    const jour = ev.day || 1;
+    const mensuel = monthlyRhythm({ interval, unit: ev.unit });
+    if (!mensuel && !ev.date) return refused(DATE_REFUSAL);
     const refusCompte = closedAccountRefusal(this.#d.ledger, this.#d.asOf, ev.accountId);
     if (refusCompte) return refused(refusCompte);
     const ligne = this.aide(genre);
-    const moisDecoches = !!avances?.months && avances.months.length < ALL_MONTHS.length && monthlyRhythm({ interval, unit: ev.unit });
+    const moisDecoches = !!avances?.months && avances.months.length < ALL_MONTHS.length && mensuel;
     if (
       ligne &&
       !moisDecoches &&
-      recopieFlux({ name, amount: s.amount, interval, unit: ev.unit, day: jour, accountId: ev.accountId }, ligne, this.compteDuFlux(ligne.version)) &&
+      !s.spread &&
+      recopieFlux({ name, amount: s.amount, interval, unit: ev.unit, day: ev.day || 1, ...(mensuel ? {} : { date: ev.date as ISODate }), accountId: ev.accountId }, ligne, this.compteDuFlux(ligne.version)) &&
       (!avances || this.#recopieAvancee(avances, ligne))
     ) {
       this.appliquer(ligne.ligne, genre);
       return added(true);
     }
-    const row: PlannedFlow = {
-      id: this.#d.newId(),
-      name,
-      kind: genre,
-      amount: genre === 'income' ? s.amount : -s.amount,
-      accountId: ev.accountId || this.#d.mainAccountId(),
-      periodicity: { interval, unit: ev.unit, anchorDate: lastDayOnOrBefore(jour, this.#d.asOf) },
-      dateWindowDays: 5,
-    };
+    const row = this.#ligneSaisie(genre, name, s.amount, ev, this.#d.newId());
     if (avances) {
       const refus = completerAvecLesChampsAvances(row, avances);
       if (refus) return refused(refus);
     }
-    this.#d.upsert('plannedFlows', row);
+    if (s.spread) {
+      const refus = this.#refusDeRepartir(row);
+      if (refus) return refused(refus);
+      spreadIncome(this.#d, row);
+    } else this.#d.upsert('plannedFlows', row);
     return added(false);
+  }
+
+  // --- Répartir un revenu sur l'année (#587, D48) ---
+  /** Ce que la ligne d'un revenu dit de sa répartition : offerte, en place, ou un revenu qui va déjà ailleurs ; rien pour un flux non concerné. */
+  readonly repartition = (f: PlannedFlow): SpreadReading | undefined => readSpread(this.#d.ledger, f, this.#d.asOf);
+  #refusDeRepartir(f: PlannedFlow): string {
+    const lue = this.repartition(f);
+    if (!lue) return SPREAD_REFUSAL;
+    return lue.status === 'elsewhere' ? `« ${f.name} » va déjà à ${lue.tirelires.map((t) => `« ${t.name} »`).join(', ')} : il ne se répartit pas en plus.` : '';
+  }
+  /** La case de la ligne : répartir ce revenu, ou ne plus le répartir. Rend le refus, ou rien. */
+  repartir(f: PlannedFlow, oui: boolean): string {
+    const lue = this.repartition(f);
+    if (oui) {
+      const refus = this.#refusDeRepartir(f);
+      if (!refus && lue?.status === 'offered') spreadIncome(this.#d, f);
+      return refus;
+    }
+    if (lue?.status === 'spread') stopSpread(this.#d, f, f);
+    return '';
+  }
+  /** Les comptes où l'argent d'un revenu réparti peut attendre : les ouverts, et celui où il attend déjà (D56). */
+  readonly comptesDAttente = (t: Tirelire): Account[] => openAccounts(this.accounts, this.#d.asOf, t.placement[0]?.accountId);
+  /** L'argent attend-il sur un seul compte, ou nulle part en particulier ? Sinon la ligne le dit sans le modifier. */
+  readonly attendEnUnLieu = (t: Tirelire): boolean => placedAsOne(t);
+  /** Où l'argent d'un revenu réparti attend : le placement voulu de sa réserve (D38). Rend le refus, ou rien. */
+  changerCompteDAttente(f: PlannedFlow, accountId: Id | ''): string {
+    const lue = this.repartition(f);
+    if (lue?.status !== 'spread') return 'Seul un revenu réparti sur l’année a un compte où son argent attend.';
+    return placeReserve(this.#d, lue.tirelire, accountId);
   }
 
   // --- La ligne : correction sur place (D43, D47), retrait ---
   renommer(f: PlannedFlow, v: string): void {
     if (v.trim() && v.trim() !== f.name) this.#d.upsert('plannedFlows', { ...f, name: v.trim() });
   }
+  /** Écrit un flux corrigé : la réserve d'un revenu réparti le suit (#587, points 8 et 9). */
+  #corriger(avant: PlannedFlow, apres: PlannedFlow): void {
+    writeIncome(this.#d, avant, apres);
+  }
   /** Le signe est porté par le genre du flux, pas par la saisie. */
   changerMontant(f: PlannedFlow, c: Cents): void {
     const signe = f.kind === 'income' ? Math.abs(c) : -Math.abs(c);
-    if (signe !== f.amount) this.#d.upsert('plannedFlows', { ...f, amount: signe });
+    if (signe !== f.amount) this.#corriger(f, { ...f, amount: signe });
   }
   /** Rythme non mensuel : l'ancrage porte la date entière. */
   changerDate(f: PlannedFlow, v: ISODate): void {
-    if (v && v !== f.periodicity.anchorDate) this.#d.upsert('plannedFlows', movedTo(f, v));
+    if (v && v !== f.periodicity.anchorDate) this.#corriger(f, movedTo(f, v));
   }
   changerRythme(f: PlannedFlow, champ: 'interval', v: number): void;
   changerRythme(f: PlannedFlow, champ: 'unit', v: PeriodUnit): void;
   changerRythme(f: PlannedFlow, champ: 'interval' | 'unit', v: number | PeriodUnit): void {
     const actuel = f.periodicity;
-    const interval = champ === 'interval' ? Math.max(1, Number(v) || 1) : actuel.interval;
-    const unit = champ === 'unit' ? (v as PeriodUnit) : actuel.unit;
+    this.poserRythme(f, champ === 'interval' ? Number(v) : actuel.interval, champ === 'unit' ? (v as PeriodUnit) : actuel.unit);
+  }
+  /** Le rythme entier, d'un seul geste : un revenu réparti ne passe pas par un rythme intermédiaire, qui arrêterait sa répartition (#587). */
+  poserRythme(f: PlannedFlow, n: number, unit: PeriodUnit): void {
+    const actuel = f.periodicity;
+    const interval = Math.max(1, n || 1);
     if (interval === actuel.interval && unit === actuel.unit) return;
-    this.#d.upsert('plannedFlows', { ...f, periodicity: withRhythm(actuel, interval, unit) });
+    this.#corriger(f, { ...f, periodicity: withRhythm(actuel, interval, unit) });
   }
   /** Le compte d'un flux : un compte clos qu'il ne désignait pas est refusé (D56). Rend le refus, ou rien. */
   changerCompte(f: PlannedFlow, v: Id): string {
@@ -260,10 +331,18 @@ export class IncomeChargesSection {
     const d = Math.min(31, Math.max(1, jour || 1));
     const { y, m } = parseDate(f.periodicity.anchorDate);
     const anchorDate = dateInMonth(y, m, Math.min(d, daysInMonth(y, m)));
-    if (anchorDate !== f.periodicity.anchorDate) this.#d.upsert('plannedFlows', movedTo(f, anchorDate));
+    if (anchorDate !== f.periodicity.anchorDate) this.#corriger(f, movedTo(f, anchorDate));
   }
+  /** Le panneau des champs avancés (D59) : écrit ce qu'il enregistre (`saveAdvancedFlowPanel`), et la réserve d'un revenu réparti le suit. Rend le refus, ou rien. */
+  enregistrerPanneau(f: PlannedFlow, genre: IncomeChargeKind, v: FlowAdvancedFields): string {
+    const r = saveAdvancedFlowPanel(f, genre, v);
+    if (!r.ok) return r.message;
+    this.#corriger(f, r.row);
+    return '';
+  }
+  /** Retire le flux ; un revenu réparti ne l'est plus (#587, point 9). */
   retirer(f: PlannedFlow): void {
-    this.#d.remove('plannedFlows', f.id);
+    stopSpread(this.#d, f);
   }
 }
 
