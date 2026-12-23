@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #682 à l'écran, sans navigateur : la question d'une suppression sur la ligne d'un flux, à l'écran
- * Flux prévus et à l'étape de l'assistant, et ce que dit une tirelire proposée. Le cœur et la ligne de commande :
- * `packages/core/test/supprimer-flux-682.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #682 à l'écran, composé des tests du codeur, sans navigateur : la question d'une suppression sur
+ * la ligne d'un flux, à l'écran Flux prévus et à l'étape de l'assistant, et ce que dit une tirelire proposée. Le cœur
+ * et la ligne de commande :
+ * `packages/core/test/supprimer-flux-682-harnais.test.ts`. Données inventées (D84).
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { allerAuBilan, app, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirAuxComptes, saisir, t, tous, validerTelQuel } from './ecran';
@@ -16,7 +17,7 @@ const mensuel = (jour: string) => ({ interval: 1, unit: 'month' as const, anchor
 const charge = (id: string, name: string, periodicity: object = mensuel('05')) =>
   app.upsert('plannedFlows', { id, name, kind: 'fixedCharge', amount: -80000, accountId: 'acc-principal', periodicity, dateWindowDays: 3 } as never);
 
-describe('[niveau 4] #682 — la question d’une suppression, et la tirelire proposée', () => {
+describe('[niveau 1] #682 — la question d’une suppression, et la tirelire proposée', () => {
   beforeAll(async () => {
     fixerLeJour('2026-06-10');
     await ouvrirLApplication();
@@ -49,7 +50,7 @@ describe('[niveau 4] #682 — la question d’une suppression, et la tirelire pr
     accord.mockRestore();
   });
 
-  it('supprimer efface la question du panneau ouvert, et enregistrer le panneau celle de la suppression', async () => {
+  it('[niveau 2] supprimer efface la question du panneau ouvert, et enregistrer le panneau celle de la suppression', async () => {
     const form = () => document.querySelector<HTMLElement>('form.edit')!;
     await presser(bouton('Modifier', ligne('Box'))!);
     await saisir(tous('label', form()).find((x) => t(x).startsWith('Type'))!.querySelector('select')!, 'income');
