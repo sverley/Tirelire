@@ -459,9 +459,19 @@ function sansDemandeSatisfaite(plan: Plan): Plan {
   return { ...plan, transfers: plan.transfers.filter((x) => x.accountId !== 'acc-enfants' || x.net !== 0 || x.orders.length > 0 || x.bankOrder) };
 }
 
+/**
+ * Le grand livre sans le prélèvement de la taxe foncière, le 20 octobre, une fois constaté ce qu'il change depuis
+ * #590 : 900,00 à ramener du livret, avant le 15 octobre. Le reste du plan est celui d'avant.
+ */
+function sansRetour(date: string, l: ReturnType<LedgerStore['load']>): ReturnType<LedgerStore['load']> {
+  if (date !== '2026-10-20') return l;
+  expect(computePlan(l, date).gaps.filter((g) => g.tirelireId === 'env-tf')).toMatchObject([{ fromAccountId: 'acc-livret', amount: 90000, before: '2026-10-15', late: true }]);
+  return { ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'flow-tf') };
+}
+
 function verifierMemePlan(store: LedgerStore): void {
   const avant = deplier(PLANS_AVANT) as Record<string, unknown>;
-  for (const [date, plan] of Object.entries(avant)) expect(JSON.parse(JSON.stringify(sansDotationTiers(date, sansDemandeSatisfaite(computePlan(store.load(), date))))), `le plan du ${date} a changé`).toEqual(plan);
+  for (const [date, plan] of Object.entries(avant)) expect(JSON.parse(JSON.stringify(sansDotationTiers(date, sansDemandeSatisfaite(computePlan(sansRetour(date, store.load()), date))))), `le plan du ${date} a changé`).toEqual(plan);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────

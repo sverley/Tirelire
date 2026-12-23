@@ -558,7 +558,8 @@ describe('[niveau 2] #306 · 7. l’exemple s’écrit et se relit au nouveau fo
     const oct = computePlan(exampleLedger(), '2026-10-20');
     // Depuis #477 (point 6), la dotation ne dépend plus du solde : le 20 octobre et le 10 janvier changent.
     expect(oct.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235000, funded: 235000, margin: 63000, cushion: 60000, principalUnallocated: 249000 });
-    expect(net(oct)).toBe(138500);
+    // Depuis #590, la taxe foncière prélevée le 15 octobre compte comme faite : 1 100,00 à ramener au lieu de 300,00 à virer.
+    expect(net(oct)).toBe(138500 - 30000 - 110000);
     const jan = computePlan(exampleLedger(), '2027-01-10');
     expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 289500, funded: 289500, margin: 118500, cushion: 60000, principalUnallocated: -74500 });
     expect(net(jan)).toBe(383500);
