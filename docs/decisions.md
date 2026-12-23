@@ -62,7 +62,9 @@ physiquement là.
 Chaque tirelire a une `priority` (petit = financé d'abord ; défauts : provision 10, budget 20,
 objectif 30). Les planchers (ce qu'une échéance demande, lissage décidé compris, D88) sont servis
 avant tout le reste, puis le demandé dans l'ordre des priorités. Le plan dit quelles lignes sont
-réduites ou non financées.
+réduites ou non financées. Ajouté le 22 décembre 2026 (#666) : la part d'un lissage décidé suit la ligne
+qui la porte (D96) — la priorité du besoin, et le plancher pour une échéance seulement ; la ligne propre
+à une tirelire, qui n'a pas de priorité, se sert en dernier, après tous les besoins.
 
 Ce que l'hypothèse « il y a toujours assez » cachait : le mois où les revenus ne couvrent pas les
 charges, les provisions, l'épargne et les budgets, quelqu'un doit céder. L'épargne se décale ; une
@@ -486,7 +488,9 @@ compte de placement s'il n'y a pas de principal)~~ — amendé le 19 décembre 2
 principal existe dès la naissance de la base (D40) —, jamais stockée. Une provision qui a déjà sa cible,
 un objectif atteint, un déficit, une réserve qui ne tiendra pas ne changent pas la dotation : le
 suivi les lit, et chacun devient une proposition d'ajustement, que l'utilisateur valide ou refuse
-(D96). Un virement interne ventilé sur une tirelire **ne change pas son solde** :
+(D96). Quelle ligne du budget porte la part d'un lissage décidé, y compris quand la tirelire n'a aucun
+besoin en vigueur, est dit à D96, « Ce que le budget compte d'un lissage décidé » (ajouté le 22 décembre
+2026, #666). Un virement interne ventilé sur une tirelire **ne change pas son solde** :
 il déplace une composante d'un compte vers un autre ; le solde ne bouge que par les dotations, les
 revenus ventilés et les dépenses. Le financement par priorité de D06 devient une **lecture** : le
 budget de la période dit ce que les revenus couvrent et signale les lignes réduites ; la dotation,
@@ -1186,7 +1190,8 @@ besoins disparaissaient à nouveau. `test/exemple-complet.test.ts` fige donc les
 l'exemple doit garder quoi qu'on retouche à ses montants : une tirelire ne reste pas muette, le plan
 de la période en cours a des lignes et un total réservé non nul, les trois genres de besoin sont
 représentés dont deux échéances, aucune tirelire en déficit n'est laissée sans proposition de
-rattrapage, au-delà du seuil de D96 (amendé le 4 décembre 2026, #478), et la
+rattrapage, au-delà du seuil de D96 (amendé le 4 décembre 2026, #478), sauf une tirelire « remise à
+zéro », dont la fin de la période efface le déficit (D05, D96 ; ajouté le 22 décembre 2026, #666), et la
 marge reste inférieure au demandé — au-delà, l'ordre de financement de D06 ne se voit plus.
 
 **Le rattachement ne se voyait pas.** Une échéance a deux faces : le besoin qui la provisionne, sur
@@ -2046,6 +2051,23 @@ une part fixe y restant un plafond de position : c'est la seule lecture d'un sol
 budget demande ; elle change l'ordre demandé, jamais la dotation, et l'écart avec un ordre enregistré
 se propose sans réécriture (I10, D60).
 
+**Ce que le budget compte d'un lissage décidé** — ajouté le 22 décembre 2026 (#666). Pour chaque période
+et chaque tirelire vivante, le budget compte toutes les parts de lissage décidé datées dans la période
+que le solde de la tirelire compte, une fois chacune, quel que soit leur signe : celles d'une échéance
+en manque, de la suspension d'une provision, du rattrapage d'un déficit. Une tirelire qui s'ouvre en
+cours de période n'y est pas dotée, mais ses parts y comptent, sans croisière.
+
+- **La ligne qui porte la part** : celle du besoin que désigne la réponse, s'il est en vigueur dans la
+  période ; sinon, celle du premier besoin en vigueur du même genre dans la tirelire, dans l'ordre des
+  priorités ; sinon, et toujours pour un versement, une ligne propre à la tirelire.
+- **La ligne propre à la tirelire** porte le nom de la tirelire et dit « lissage décidé », avec son
+  montant. Elle n'a ni croisière, ni cible, ni priorité, et n'est pas un besoin : elle n'entre dans
+  aucun nombre de besoins affiché. Une part négative y rend son montant au budget. Son rang de
+  financement est à D06.
+
+L'ordre permanent demandé ne change pas ; le virement de la période porte la part en complément
+exceptionnel (D60).
+
 **Ce qu'un flux ventile sur une tirelire** — amendé le 22 décembre 2026 (#585). Ce qu'un revenu ou une
 charge fixe ventile sur une tirelire passe par cette tirelire, et ne compte dans le budget que par ce
 qu'elle demande ou verse : ses dotations et ses versements. Le reste compte directement, en revenu ou
@@ -2095,7 +2117,9 @@ lecture :
 - la **réserve qui ne tiendra pas** : une nouvelle version du versement, au montant que donne la part
   proposée ; une part proposée égale à la part déclarée ne fait pas naître de proposition ;
 - le **déficit** : un lissage d'une part, du déficit, sur la tirelire, au premier jour de la période
-  suivante ;
+  suivante. Exception (ajoutée le 22 décembre 2026, #666) : une tirelire « remise à zéro » (D05) ne fait
+  pas naître cette proposition, car la fin de la période efface son déficit (D29) ; une réponse déjà
+  acceptée sur une telle tirelire reste comptée, et se retire ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
   croisière proposée ; qui veut couper autrement révise ses besoins (D51) ;
 - le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
