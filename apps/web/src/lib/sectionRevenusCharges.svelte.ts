@@ -14,6 +14,7 @@
  * (`avancees`) ne servent qu'à l'endroit qui les montre (D59).
  */
 import {
+  ALL_MONTHS,
   INCOME_CHARGE_RULES,
   IncomeChargesSection,
   type FlowAdvancedEntry,
@@ -65,6 +66,7 @@ export type SaisieAvancee = {
   activeTo?: string | undefined;
   variable?: boolean | undefined;
   locks?: boolean | undefined;
+  months?: number[] | undefined;
 };
 /** Ce que montrent les champs avancés : ce qu'on y a posé, sinon la valeur de la ligne d'aide. */
 export type ValeursAvancees = {
@@ -77,6 +79,8 @@ export type ValeursAvancees = {
   activeTo: string;
   variable: boolean;
   locks: boolean;
+  /** Les mois cochés du champ « Mois » (#550). */
+  months: number[];
 };
 /** Les champs avancés d'un flux (D59), tels que les formulaires de l'écran les montrent : des textes, des cases. */
 export type ChampsAvancesDuFlux = ValeursAvancees;
@@ -94,6 +98,7 @@ export function champsAvancesLus(v: ValeursAvancees): FlowAdvancedFields {
     activeTo: v.activeTo,
     variable: v.variable,
     locks: v.locks,
+    months: [...v.months],
   };
 }
 
@@ -109,6 +114,7 @@ export function champsAvancesMontres(v: FlowAdvancedFields): ValeursAvancees {
     activeTo: v.activeTo,
     variable: v.variable,
     locks: v.locks,
+    months: [...(v.months ?? ALL_MONTHS)],
   };
 }
 
@@ -193,6 +199,7 @@ export class SectionRevenusCharges {
       activeTo: s.activeTo,
       variable: s.variable,
       locks: s.locks,
+      months: s.months,
     };
   }
   /** Ce que montrent les champs avancés (D59) : ce qu'on y a posé, sinon la valeur de la ligne d'aide. */
