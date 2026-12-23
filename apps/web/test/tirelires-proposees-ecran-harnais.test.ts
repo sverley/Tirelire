@@ -87,7 +87,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(budget).toContain('Les prochaines dépenses classées dans « Courses 0 » iront dans cette tirelire.');
     const taxe = t(ligne('Taxe'));
     expect(taxe).toContain('Échéance · nouvelle tirelire « Taxe foncière »');
-    expect(taxe).toContain('Le flux « Taxe foncière » deviendra l’échéance de cette tirelire.');
+    expect(taxe).toContain('Le flux « Taxe foncière » deviendra l’échéance de cette tirelire à partir du ');
     expect(taxe).toMatch(/La tirelire recevra 100,00/);
     expect(taxe).toContain('Elle part de zéro');
     await presser(bouton(ligne('Taxe'), 'Ses opérations (0)'));
@@ -162,7 +162,9 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(lignes()).toHaveLength(0);
     expect(t(bloc())).toMatch(/Enregistré : tirelire « Courses 0 », échéance « Taxe foncière » de 1 ?300,00/);
     expect(projet().tirelires).toHaveLength(1);
-    expect(projet().plannedFlows[0]).toMatchObject({ kind: 'dueDate', amount: -euros(1200), action: { tirelireId: tirelire.id } });
+    // L'échéance d'octobre 2025 reste une charge fixe : une version succède au flux, à la période en cours (#682).
+    expect(projet().plannedFlows.map((f) => f.kind).sort()).toEqual(['dueDate', 'fixedCharge']);
+    expect(projet().plannedFlows.find((f) => f.kind === 'dueDate')).toMatchObject({ amount: -euros(1200), action: { tirelireId: tirelire.id } });
     await rouvrirLApplication();
     await allerAuBilan('À ajuster');
     expect(t(bloc())).toContain('Aucune proposition.');

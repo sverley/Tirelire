@@ -230,8 +230,15 @@
     return fait.ok || fait.question ? '' : fait.message;
   }
   function supprimerDeLaSection(f: PlannedFlow) {
+    // Un flux qui a un passé pose sa question sous sa ligne, à la place de la confirmation et de celle du panneau (#682).
+    if (avance?.id === f.id) question = undefined;
     section.retirer(f, () => confirm(`Supprimer « ${f.name} » ?`));
     if (avance?.id === f.id && !flows.some((x) => x.id === f.id)) avance = undefined;
+  }
+
+  /** Le panneau ouvert sur un flux que sa question vient d'arrêter ou de supprimer se ferme, sans rien écrire (#682). */
+  function apresRetrait(f: PlannedFlow) {
+    if (avance?.id === f.id) (avance = undefined), (question = undefined);
   }
 
   /** Un flux unique dont le rythme n'a pas été touché le reste (#592, point 7) : sa fin de validité est sa date. */
@@ -439,7 +446,7 @@
   <h2>{FLOW_GROUP_TITLES[g.kind]}</h2>
   {#if estDeLaSection(g.kind)}
     {@const genre = g.kind}
-    <SectionRevenusCharges s={section} {genre} explication={false} titre={false} formulaire={false} detailAvance enEdition={avance?.id} {ranger} actions={actionsSection} {apresLigne} />
+    <SectionRevenusCharges s={section} {genre} explication={false} titre={false} formulaire={false} detailAvance enEdition={avance?.id} {ranger} actions={actionsSection} {apresLigne} {apresRetrait} />
     <div class="actions">
       <button class="btn small" onclick={() => ouvrirAjout(genre)}>{AJOUTER[genre]}</button>
     </div>

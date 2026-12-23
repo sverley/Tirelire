@@ -388,7 +388,12 @@ describe('#459 · 12, 14 : garder', () => {
     if (!r.ok) throw new Error(r.message);
     expect(r.need).toMatchObject({ name: 'Taxe', kind: 'dueDate', amount: euros(1300), activeFrom: '2026-09-01', periodicity: f.periodicity, priority: 10 });
     expect(r.tirelire).toMatchObject({ name: 'Impôts locaux', rollover: { mode: 'unlimited' } });
-    expect(r.ecriture.plannedFlows).toEqual([{ ...f, kind: 'dueDate', action: { state: 'lock', categoryId: 'Impôts', tirelireId: r.tirelire.id } }]);
+    // L'échéance de septembre 2025 reste une charge fixe : le flux se clôt, et un autre lui succède à la période en cours (#682).
+    const suite = r.dueDateFlow!.flowId;
+    expect(r.ecriture.plannedFlows).toEqual([
+      { ...f, activeTo: '2026-08-31' },
+      { ...f, id: suite, kind: 'dueDate', action: { state: 'lock', categoryId: 'Impôts', tirelireId: r.tirelire.id }, activeFrom: '2026-09-01' },
+    ]);
     expect(auFormulaire(avant, 'Impôts locaux', euros(1300), 'echeance')).toEqual({ ...r.tirelire, id: 'formulaire' });
     writeEcriture(store, r.ecriture);
     const garde = store.load();
@@ -400,9 +405,9 @@ describe('#459 · 12, 14 : garder', () => {
     let apres = store.load();
     expect(echeanceDe(apres, 'Taxe')).toBeUndefined();
     expect(computePlan(apres, JOUR).fixedCharges).toEqual([]);
-    const ecrit = apres.plannedFlows.find((x) => x.id === f.id)!;
+    const ecrit = apres.plannedFlows.find((x) => x.id === suite)!;
     expect(dueDateProvision(apres, ecrit, JOUR)).toMatchObject({ status: 'provided', tirelire: { id: r.tirelire.id } });
-    expect(dueDatePaidBy(apres, apres.needs.find((b) => b.id === r.need.id)!, JOUR)?.id).toBe(f.id);
+    expect(dueDatePaidBy(apres, apres.needs.find((b) => b.id === r.need.id)!, JOUR)?.id).toBe(suite);
     expect(apres.operations.find((o) => o.id === passee.id)).toEqual(avant.operations.find((o) => o.id === passee.id));
     writeEcriture(store, applyMatch(apres, proposeMatches(apres, '2026-09-01', '2026-09-30').find((m) => m.operationId === 'suivante')!));
     apres = store.load();
@@ -419,7 +424,7 @@ describe('#459 · 12, 14 : garder', () => {
       const r = keepTirelireProposal(l, JOUR, 'echeance:Taxe', {}, () => `n${++n}`);
       if (!r.ok) throw new Error(r.message);
       const tirelireId = r.tirelire.id;
-      const lignes = flowVentilation({ ...l, tirelires: [r.tirelire] }, r.ecriture.plannedFlows![0]!, 'suivante');
+      const lignes = flowVentilation({ ...l, tirelires: [r.tirelire] }, r.ecriture.plannedFlows!.find((f) => f.id === r.dueDateFlow!.flowId)!, 'suivante');
       expect(lignes.map((s) => [s.share, s.categoryId, s.tirelireId])).toEqual([[share, 'Impôts', tirelireId], [{ kind: 'variable' }, undefined, tirelireId]]);
     },
   );
@@ -428,7 +433,8 @@ describe('#459 · 12, 14 : garder', () => {
     const l = projet();
     tirelire(l, 'Impots', 'dueDate');
     tirelire(l, 'Autre');
-    const f = flux(l, 'Taxe', { action: { tirelireId: 'Impots' } });
+    // Ancré après l'ouverture de la tirelire : elle payait déjà toutes ses occurrences, donc un seul flux (#682, point 10).
+    const f = flux(l, 'Taxe', { action: { tirelireId: 'Impots' }, periodicity: { interval: 1, unit: 'year', anchorDate: '2025-11-15' } });
     l.needs[0]!.periodicity = { ...f.periodicity };
     const cle = echeanceDe(l, 'Taxe')!.key;
     const garder = (c: Parameters<typeof keepTirelireProposal>[3]) => keepTirelireProposal(l, JOUR, cle, c, () => 'neuf');
