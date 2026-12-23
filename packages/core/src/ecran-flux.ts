@@ -563,7 +563,7 @@ export class IncomeChargesSection {
     const d = this.#d;
     const from = question!.from!;
     const openedId = newFlowVersionId(d.ledger, f.id, from);
-    const opened: PlannedFlow = { ...writtenIncome(d.ledger, f, proposed, d.asOf), id: openedId, activeFrom: from };
+    const opened: PlannedFlow = { ...writtenIncome(d.ledger, f, { ...proposed, activeFrom: from }, d.asOf, true), id: openedId };
     openFlowVersion(d, f, opened);
     ensuite?.(opened);
     if (!d.fluxEnregistre) for (const o of carriedOperations(d.ledger)) d.upsert('operations', o);
