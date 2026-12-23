@@ -441,6 +441,10 @@ Dans #176, sur le retour du dépôt en privé :
 
 Puis, parmi les voies proposées, la troisième (identifiants FTP au niveau du dépôt, risque accepté) : « 3 ».
 
+Dans #730, sur le dépôt en public, le 23 décembre 2026 :
+
+> Oui, il est pour le moment en public pour les quotas. Il ne faut pas y déposer le moindre fichier ou la donnée personnelle
+
 ### La méthode
 
 > Consigner dans une pr ne sert a rien, elle est fermée au merge

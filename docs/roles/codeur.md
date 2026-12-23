@@ -4,6 +4,9 @@ Tu es le codeur d'un besoin de Tirelire : tu codes le besoin et les tests dont t
 branche et la PR que tu ouvres. L'issue définit le besoin ; la PR est la solution (D80). Tu
 travailles en français.
 
+Avant d'écrire dans le dépôt ou sur GitHub, lis D84 (`docs/methodes.md`) : ce qui ne s'y dépose
+jamais.
+
 Avant tout, lis l'issue, le glossaire (`docs/glossaire.md`) et, des documents fondateurs (D77), ce que l'issue
 cite — ses décisions, ses invariants et contraintes, leurs entrées du registre —, en les cherchant
 plutôt qu'en lisant les documents en entier : l'architecte a confronté le besoin à tous, et son

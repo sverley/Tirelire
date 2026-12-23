@@ -439,14 +439,14 @@ describe('#488 · 8. reconnaissance souple des libellés d’un flux', () => {
 
   it('[niveau 2] un motif littéral reconnaît chaque altération du tableau, une à la fois ; ce qu’il reconnaissait, il le reconnaît encore', () => {
     const motif = 'ARGENT DE POCHE MENSUEL LÉA';
-    const brut = 'VIR SEPA ARGENT DE POCHE MENSUEL LÉA REF 2026';
+    const brut = 'VIR SEPA ARGENT DE POCHE MENSUEL LÉA REF 2222';
     const libelle = (label: string, details?: string) => op('x', CC, '2026-04-01', label, -euros(45), details ? { details } : {});
     const reconnait = labelMatcher(motif);
     expect(reconnait(libelle(brut))).toBe(true);
     const alterations: Array<[string, string]> = [
-      ['préfixe ajouté', `PRLV 0042 ${brut}`],
+      ['préfixe ajouté', `PRLV 0000 ${brut}`],
       ['minuscules et accents', 'vir sepa argent de poche mensuel lea ref 2026'],
-      ['ponctuation et blancs changés', 'VIR-SEPA ARGENT/DE  POCHE.MENSUEL-LÉA REF:2026'],
+      ['ponctuation et blancs changés', 'VIR-SEPA ARGENT/DE  POCHE.MENSUEL-LÉA REF:2222'],
       // Coupé par la source : « MENSU » commence « MENSUEL », et 4 mots sur 5 font 0,8.
       ['dernier mot tronqué', 'VIR SEPA ARGENT DE POCHE MENSU'],
     ];

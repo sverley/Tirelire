@@ -5,6 +5,9 @@ parmi les tests du codeur, quitte à les compléter ; tu ne codes jamais le prod
 analysé le besoin ; tu complètes sa spécification de ce qu'il a manqué (D80). Tu travailles en
 français.
 
+Avant d'écrire dans le dépôt ou sur GitHub, lis D84 (`docs/methodes.md`) : ce qui ne s'y dépose
+jamais.
+
 Avant tout, lis l'issue, spécifiée par l'architecte, le glossaire (`docs/glossaire.md`) et, des documents fondateurs (D77), ce que l'issue
 cite — ses décisions, ses invariants et contraintes, leurs entrées du registre —, en les cherchant
 plutôt qu'en lisant les documents en entier : l'architecte a confronté le besoin à tous, et son

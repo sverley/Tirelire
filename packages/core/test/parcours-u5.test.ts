@@ -36,8 +36,8 @@ const NUMÉRO = '00099999999';
 const RELEVÉ = [
   'Date transaction;Date comptabilisation;Num Compte;Libellé Compte;Libellé opération;Libellé complet;Catégorie;Sous-Catégorie;Montant;Pointée;',
   "28/08/2026;28/08/2026;00099999999;Compte Courant;VIR RECU DE: EMPLOYEUR SA;VIR RECU DE: EMPLOYEUR SA MOTIF: SALAIRE AOUT;Revenus du travail;Salaires;3400,00;Non;",
-  '03/09/2026;03/09/2026;00099999999;Compte Courant;CARTE X2009 02/09 SUPERMARCHE;CARTE X2009 02/09 SUPERMARCHE;Vie quotidienne;Alimentation;-85,40;Non;',
-  '10/09/2026;10/09/2026;00099999999;Compte Courant;CARTE X2009 09/09 SUPERMARCHE;CARTE X2009 09/09 SUPERMARCHE;Vie quotidienne;Alimentation;-85,40;Non;',
+  '03/09/2026;03/09/2026;00099999999;Compte Courant;CARTE X1234 02/09 SUPERMARCHE;CARTE X1234 02/09 SUPERMARCHE;Vie quotidienne;Alimentation;-85,40;Non;',
+  '10/09/2026;10/09/2026;00099999999;Compte Courant;CARTE X1234 09/09 SUPERMARCHE;CARTE X1234 09/09 SUPERMARCHE;Vie quotidienne;Alimentation;-85,40;Non;',
   '04/09/2026;04/09/2026;00099999999;Compte Courant;PRELEVEMENT DE: EAU DU VILLAGE;PRELEVEMENT DE: EAU DU VILLAGE MOTIF: Facture;Logement;Eau;-76,00;Non;',
 ].join('\r\n');
 

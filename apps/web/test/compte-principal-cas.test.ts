@@ -93,21 +93,21 @@ function charger(store: LedgerStore, l: Ledger = exempleDeLInstantane()): void {
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') store.setSetting(k as never, v as never);
 }
 
-const NUM_PRINCIPAL = '00011111209';
-const NUM_LIVRET = '00022222209';
+const NUM_PRINCIPAL = '00011111333';
+const NUM_LIVRET = '00022222333';
 
 /** Relevé inventé (D84), au format des exports bancaires français : le compte principal et le livret de l'exemple. */
 const RELEVE = [
   'Date transaction;Date comptabilisation;Num Compte;Libellé Compte;Libellé opération;Libellé complet;Catégorie;Sous-Catégorie;Montant;Pointée;',
-  '28/08/2026;28/08/2026;00011111209;Compte Courant;VIR SEPA RECU SALAIRE EMPLOYEUR;VIR SEPA RECU DE: EMPLOYEUR SA MOTIF: SALAIRE AOUT;Revenus du travail;Salaires;3400,00;Non;',
-  '01/09/2026;01/09/2026;00011111209;Compte Courant;VIR TIRELIRE LIVRET A;VIR PERMANENT TIRELIRE LIVRET A;Épargne;Virement interne;-600,00;Non;',
-  '01/09/2026;01/09/2026;00022222209;Livret A;VIR TIRELIRE LIVRET A;VIR PERMANENT TIRELIRE LIVRET A;Épargne;Virement interne;600,00;Non;',
-  '03/09/2026;03/09/2026;00011111209;Compte Courant;CARTE X2009 02/09 SUPERMARCHE;CARTE X2009 02/09 SUPERMARCHE DU BOURG;Vie quotidienne;Alimentation;-85,40;Non;',
-  '03/09/2026;03/09/2026;00011111209;Compte Courant;CARTE X2009 02/09 SUPERMARCHE;CARTE X2009 02/09 SUPERMARCHE DU BOURG;Vie quotidienne;Alimentation;-85,40;Non;',
-  '04/09/2026;04/09/2026;00011111209;Compte Courant;CARTE X2009 03/09 BOULANGERIE DU COIN;CARTE X2009 03/09 BOULANGERIE DU COIN;Vie quotidienne;Alimentation;-12,30;Non;',
-  '05/09/2026;05/09/2026;00011111209;Compte Courant;ECHEANCE PRET IMMO 000123;ECHEANCE PRET IMMO 000123;Logement;Crédit;-950,00;Non;',
-  '05/09/2026;05/09/2026;00011111209;Compte Courant;VIR LOYER LOCATAIRE;VIR SEPA RECU DE: LOCATAIRE MOTIF: LOYER SEPTEMBRE;Revenus;Loyers;700,00;Non;',
-  '05/09/2026;05/09/2026;00011111209;Compte Courant;VIR CAF ALLOCATIONS;VIR SEPA RECU DE: CAF;Revenus;Allocations;100,00;Non;',
+  '28/08/2026;28/08/2026;00011111333;Compte Courant;VIR SEPA RECU SALAIRE EMPLOYEUR;VIR SEPA RECU DE: EMPLOYEUR SA MOTIF: SALAIRE AOUT;Revenus du travail;Salaires;3400,00;Non;',
+  '01/09/2026;01/09/2026;00011111333;Compte Courant;VIR TIRELIRE LIVRET A;VIR PERMANENT TIRELIRE LIVRET A;Épargne;Virement interne;-600,00;Non;',
+  '01/09/2026;01/09/2026;00022222333;Livret A;VIR TIRELIRE LIVRET A;VIR PERMANENT TIRELIRE LIVRET A;Épargne;Virement interne;600,00;Non;',
+  '03/09/2026;03/09/2026;00011111333;Compte Courant;CARTE X1234 02/09 SUPERMARCHE;CARTE X1234 02/09 SUPERMARCHE DU BOURG;Vie quotidienne;Alimentation;-85,40;Non;',
+  '03/09/2026;03/09/2026;00011111333;Compte Courant;CARTE X1234 02/09 SUPERMARCHE;CARTE X1234 02/09 SUPERMARCHE DU BOURG;Vie quotidienne;Alimentation;-85,40;Non;',
+  '04/09/2026;04/09/2026;00011111333;Compte Courant;CARTE X1234 03/09 BOULANGERIE DU COIN;CARTE X1234 03/09 BOULANGERIE DU COIN;Vie quotidienne;Alimentation;-12,30;Non;',
+  '05/09/2026;05/09/2026;00011111333;Compte Courant;ECHEANCE PRET IMMO 000123;ECHEANCE PRET IMMO 000123;Logement;Crédit;-950,00;Non;',
+  '05/09/2026;05/09/2026;00011111333;Compte Courant;VIR LOYER LOCATAIRE;VIR SEPA RECU DE: LOCATAIRE MOTIF: LOYER SEPTEMBRE;Revenus;Loyers;700,00;Non;',
+  '05/09/2026;05/09/2026;00011111333;Compte Courant;VIR CAF ALLOCATIONS;VIR SEPA RECU DE: CAF;Revenus;Allocations;100,00;Non;',
 ].join('\r\n');
 
 /** L'import comme l'écran Import (`doImport`) : profil sur le compte principal, opérations retenues, puis la chaîne automatique. */

@@ -3,6 +3,9 @@
 Le porteur du projet. Ses paroles font foi (principe 7) ; il valide, et la fusion vaut validation
 (principe 11, D82). Les sessions des rôles sont économes (D92).
 
+Avant d'écrire dans le dépôt ou sur GitHub, lis D84 (`docs/methodes.md`) : ce qui ne s'y dépose
+jamais.
+
 Il lit le compte rendu du codeur et la vérification de l'auditeur, et fusionne la PR au vert ;
 l'architecte l'a passée en Ready, en fin de cycle (#401). Au Ready, la CI
 joue la suite au seuil 2, hors tests navigateur de non-régression, et le harnais du besoin en entier,

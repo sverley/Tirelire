@@ -503,7 +503,7 @@ describe('[niveau 2] #199 · 9. la clé d’exemple du document est celle que l�
     db.exec(SCRIPT);
     db.exec(
       `CREATE TABLE operations (id TEXT PRIMARY KEY NOT NULL, account_id TEXT NOT NULL, origin TEXT NOT NULL, date TEXT NOT NULL, label TEXT NOT NULL, amount INTEGER NOT NULL, state TEXT NOT NULL);
-       INSERT INTO operations VALUES ('mon-identifiant', 'acc-principal', 'imported', '2026-09-15', 'CARTE X2009 CARREFOUR MARKET 12/09', -5430, 'untreated');`,
+       INSERT INTO operations VALUES ('mon-identifiant', 'acc-principal', 'imported', '2026-09-15', 'CARTE X1234 CARREFOUR MARKET 12/09', -5430, 'untreated');`,
     );
     const octets = db.export();
     db.close();

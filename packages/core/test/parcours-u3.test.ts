@@ -74,7 +74,7 @@ const RELEVÉ = [
   ligne('2026-08-28', 'VIR RECU DE EMPLOYEUR SA', '2400,00'),
   ligne(DATE_VIREMENT, LIBELLÉ, '-250,00'),
   ligne('2026-09-05', 'PRELEVEMENT DE AGENCE LOGEMENT LOYER', '-750,00'),
-  ligne('2026-09-10', 'CARTE X2009 SUPERMARCHE', '-85,40'),
+  ligne('2026-09-10', 'CARTE X1234 SUPERMARCHE', '-85,40'),
 ].join('\r\n');
 const RELEVÉ_SUIVANT = [ENTÊTE, ligne('2026-09-28', 'VIR RECU DE EMPLOYEUR SA', '2400,00'), ligne(DATE_SUIVANT, LIBELLÉ, '-250,00')].join('\r\n');
 

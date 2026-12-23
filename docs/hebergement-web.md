@@ -59,11 +59,13 @@ ne fait rien d'autre : l'archive reste téléchargeable.
 
 ### Où vivent les identifiants, et le risque accepté (#176)
 
-Le dépôt est privé, sur l'offre gratuite : GitHub n'y fournit pas les environnements. Les identifiants
-FTP vivent donc **au niveau du dépôt** (Settings → Secrets and variables → Actions → *Repository
-secrets*), avec les variables ci-dessous (*Repository variables*). Les jobs de dépôt déclarent encore
-l'environnement `depot-ftp` : sans effet en privé, cette déclaration redonne la protection de #155 si
-le dépôt redevient public ou passe sur une offre payante.
+Le dépôt est public pour le moment, pour les quotas (porteur, 23 décembre 2026) ; il doit repasser
+privé, sur l'offre gratuite, où GitHub ne fournit pas les environnements. Les identifiants FTP vivent
+**au niveau du dépôt** (Settings → Secrets and variables → Actions → *Repository secrets*), avec les
+variables ci-dessous (*Repository variables*). Les jobs de dépôt déclarent encore l'environnement
+`depot-ftp`, qui ne protège pas des identifiants rangés à ce niveau : la protection de #155 ne
+reviendrait, sur un dépôt public ou une offre payante, qu'en les rangeant dans cet environnement et en
+les retirant du niveau du dépôt.
 
 Risque accepté par le porteur : au niveau du dépôt, les identifiants sont lisibles par tout workflow
 lancé depuis une branche du dépôt, y compris un workflow que la branche ajoute elle-même, dès son
@@ -78,7 +80,9 @@ accès aux deux. Ce qui borne le risque :
 
 ### Passer le dépôt en privé sans casser la CI
 
-Dans cet ordre, dépôt encore public :
+Dans cet ordre, tant que le dépôt est public. Les identifiants étant déjà au niveau du dépôt
+(ci-dessus), les étapes 1 à 3 sont faites ; elles restent écrites pour le cas où ils seraient revenus
+dans l'environnement :
 
 1. Fusionner la PR de #176 (règle, étiquette, cette page).
 2. Settings → Environments → `depot-ftp` : relever les noms des *Environment variables* (`TIRELIRE_*`)
@@ -92,8 +96,8 @@ Dans cet ordre, dépôt encore public :
    version publiée la production (le résumé de leur job ne dit pas que des secrets manquent) ;
    l'aperçu d'une PR, case cochée, se dépose.
 
-Laisser l'environnement `depot-ftp` en place : il ne gêne pas en privé et reprend effet au retour en
-public — il faudrait alors supprimer les secrets du niveau du dépôt pour refermer #155, et lui faire
+Laisser l'environnement `depot-ftp` en place : il ne gêne pas en privé, et reprend effet sur un dépôt
+public quand les secrets y sont et ne sont plus au niveau du dépôt, ce qui referme #155 ; il doit alors
 admettre, outre `main`, les tags `v*`, qui déposent la production. En privé, les
 minutes d'Actions (2 000 par mois) et le stockage des artefacts (500 Mo, rétention 30 jours sur `main`,
 7 jours pour les aperçus) sont comptés ; les dépasser arrête la CI jusqu'au mois suivant.
@@ -203,8 +207,8 @@ Les données de Tirelire restent sur les appareils (voir « Sécurité et limite
 que des paquets chiffrés, dont seuls ceux pas encore tirés par un autre appareil manquent ailleurs.
 Ce qui reste exposé est le site de production lui-même, qu'un PHP d'aperçu pourrait modifier.
 
-Les workflows de la PR et ceux de `main` ne se mélangent pas (#155) — mais, dépôt privé, un workflow
-ajouté par la branche peut lire les identifiants (#176, ci-dessus). `ci.yml`, lu dans la branche,
+Les workflows de la PR et ceux de `main` ne se mélangent pas (#155) — mais, les identifiants étant au
+niveau du dépôt, un workflow ajouté par la branche peut les lire (#176, ci-dessus). `ci.yml`, lu dans la branche,
 assemble le site de la PR sans identifiant ni réglage de recette, et le garde en artefact
 (`apercu-pr-<numéro>`). `depot-apercu.yml`, lu sur `main` (`pull_request_target`), vérifie cette exécution et le reste de la CI,
 reprend l'artefact et le dépose, dans un job de l'environnement `depot-ftp` qui n'extrait que `main`
@@ -251,8 +255,7 @@ réglages, sans valeur par défaut :
 | `TIRELIRE_DEV_SITE_URL` | secret | adresse de la recette, en `https://`, racine d'un sous-domaine ; chaque aperçu est servi à `<adresse>/pr-<numéro>/` |
 | `TIRELIRE_DEV_FTP_DOSSIER` | variable | dossier FTP que la recette sert (sa racine déclarée dans *Multisite*) |
 
-Le secret se range là où sont les secrets `OVH_FTP_*` : dans l'environnement `depot-ftp` tant que le
-dépôt est public, au niveau du dépôt une fois privé (étapes ci-dessus). La variable de même nom, si
+Le secret se range là où sont les secrets `OVH_FTP_*` : au niveau du dépôt (plus haut). La variable de même nom, si
 elle existe encore, se supprime : elle n'est plus lue, et sa valeur se lit dans les réglages.
 L'adresse reste découvrable par les registres publics de transparence des certificats ; le secret
 évite seulement qu'elle se lise depuis le dépôt.
