@@ -1,6 +1,10 @@
 /**
- * Tests du codeur de #591 — corriger un besoin qui a un passé. Données inventées (D84) : l'exemple de
- * référence de l'issue.
+ * Harnais d'audit de #591, composé parmi les tests du codeur : corriger un besoin qui a un passé, au cœur et par
+ * la ligne de commande. L'écran et l'assistant : `apps/web/test/corriger-besoin-591-ecran-harnais.test.ts`.
+ * Données inventées (D84) : l'exemple de référence de l'issue.
+ *
+ * Niveaux (D83) : 1 pour la question qui précède toute écriture (principe 4, I10) et la ligne de commande (I12) ;
+ * 2 pour les règles des points 4 à 6.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,8 +61,8 @@ function banc(besoin: Partial<Need> = {}, asOf = LE_10) {
   return { l, s, n, solde };
 }
 
-describe('[niveau 4] #591 · la question et ses réponses', () => {
-  it('sans réponse rien ne s’écrit ; « à partir de » garde le passé ; « passé » le corrige', () => {
+describe('#591 · la question et ses réponses', () => {
+  it('[niveau 1] points 1 à 3 — sans réponse rien ne s’écrit ; « à partir de » garde le passé ; « passé » le corrige', () => {
     const a = banc();
     expect(a.s.editNeedAmount(a.n(), euros(150))).toContain('à partir du 1er juillet 2026');
     expect(a.l.needs).toHaveLength(1);
@@ -71,7 +75,40 @@ describe('[niveau 4] #591 · la question et ses réponses', () => {
     expect([b.solde('2026-03-31'), b.solde(LE_10)]).toEqual([euros(450), euros(900)]);
   });
 
-  it('pas de question sans passé, ni pour le nom, la priorité ou les seules dates de validité ; la suite n’est pas à un besoin qui finit', () => {
+  it('[niveau 1] point 1 — chaque champ qui change ce qui a été doté demande d’abord, et n’écrit rien', () => {
+    const lignes: Array<[Partial<Need>, Parameters<TirelireSection['correctNeed']>[1]]> = [
+      [{}, { amount: euros(150) }],
+      [{ kind: 'goal', monthlyAmount: euros(50), amount: euros(900) }, { amount: euros(80) }],
+      [{ kind: 'goal', monthlyAmount: euros(50), amount: euros(900) }, { target: euros(500) }],
+      [{ kind: 'dueDate', periodicity: { interval: 1, unit: 'year', anchorDate: '2026-09-30' } }, { dueDate: '2026-10-31' }],
+    ];
+    for (const [besoin, change] of lignes) {
+      const b = banc(besoin);
+      const avant = structuredClone(b.l.needs);
+      expect(b.s.correctNeed(b.n(), change)).toMatchObject({ ok: false, question: { from: '2026-07-01' } });
+      expect(b.l.needs).toEqual(avant);
+    }
+    const b = banc({ kind: 'dueDate', periodicity: { interval: 1, unit: 'year', anchorDate: '2026-09-30' } });
+    const fiche = needPanelFields(b.n(), LE_10);
+    const avant = structuredClone(b.l.needs);
+    // Le total de l'année, le rythme, la date et le genre, par le panneau.
+    for (const x of [{ amountBy: 'year' as const, annualTotal: euros(240) }, { interval: 6 }, { anchorDate: '2026-10-31' }, { kind: 'recurring' as const }]) {
+      const r = saveNeedPanel(b.n(), { ...fiche, ...x });
+      if (!r.ok) throw new Error(r.message);
+      expect(b.s.saveNeedRow(b.n(), r.row), JSON.stringify(x)).toMatchObject({ ok: false, question: { from: '2026-07-01' } });
+      expect(b.l.needs).toEqual(avant);
+    }
+  });
+
+  it('[niveau 2] point 5 — le nom et la priorité s’écrivent aussitôt, depuis le panneau', () => {
+    const b = banc();
+    const r = saveNeedPanel(b.n(), { ...needPanelFields(b.n(), LE_10), name: 'Loisirs', priority: 1 });
+    if (!r.ok) throw new Error(r.message);
+    expect(b.s.saveNeedRow(b.n(), r.row)).toEqual({ ok: true });
+    expect(b.l.needs).toMatchObject([{ id: 'n', name: 'Loisirs', priority: 1 }]);
+  });
+
+  it('[niveau 2] points 4 et 5 — pas de question sans passé, ni pour le nom, la priorité ou les seules dates de validité ; la suite n’est pas à un besoin qui finit', () => {
     for (const besoin of [{ activeFrom: '2026-06-01' }, { activeFrom: '2026-07-01' }]) {
       const b = banc(besoin);
       expect(b.s.needQuestionFor(b.n(), { amount: euros(150) })).toBeUndefined();
@@ -88,7 +125,7 @@ describe('[niveau 4] #591 · la question et ses réponses', () => {
     }
   });
 
-  it('le panneau : la nouvelle version porte toute la saisie, et commence plus tard si la saisie le dit', () => {
+  it('[niveau 2] point 2 — le panneau : la nouvelle version porte toute la saisie, et commence plus tard si la saisie le dit', () => {
     const b = banc();
     const r = saveNeedPanel(b.n(), { ...needPanelFields(b.n(), LE_10), amount: euros(150), activeFrom: '2026-09-01', name: 'Loisirs' });
     if (!r.ok) throw new Error(r.message);
@@ -98,7 +135,7 @@ describe('[niveau 4] #591 · la question et ses réponses', () => {
   });
 });
 
-describe('[niveau 4] #591 · une nouvelle version ne casse rien (point 6)', () => {
+describe('[niveau 2] #591 · une nouvelle version ne casse rien (point 6)', () => {
   it('garde la fin de validité, et ne se révise pas deux fois', () => {
     const b = banc({ activeTo: '2026-12-31' });
     const { closed, opened } = reviseNeed(b.l, b.n(), LE_10, 'm');
@@ -117,7 +154,7 @@ describe('[niveau 4] #591 · une nouvelle version ne casse rien (point 6)', () =
   });
 });
 
-describe('[niveau 4] #591 · la ligne de commande (point 9)', () => {
+describe('[niveau 1] #591 · la ligne de commande (point 9)', () => {
   async function fichier() {
     const { l } = banc();
     const store = await LedgerStore.create({ sqlJs: SQL });
@@ -149,5 +186,25 @@ describe('[niveau 4] #591 · la ligne de commande (point 9)', () => {
       expect(s.load().needs.find((n) => n.id === r.json().openedNeedId)).toMatchObject({ amount: euros(150), activeFrom: '2026-07-01' });
       s.close();
     }
+  });
+
+  it('« à partir de » se refuse où l’écran ne l’offre pas ; « aussi le passé » corrige en place ; reviser-besoin ne révise pas deux fois', async () => {
+    const f = await fichier();
+    const sansQuestion = await jouer('panneau-besoin', f, '--date', LE_10, '--besoin', 'n', '--priorite', '1', '--vaut', 'suivante');
+    expect(sansQuestion.code).not.toBe(0);
+    const passe = await jouer('corriger-besoin', f, '--date', LE_10, '--besoin', 'n', '--montant', '15000', '--vaut', 'aussi-le-passe', '--valider');
+    expect(passe.erreur).toBe('');
+    const revise = await jouer('reviser-besoin', f, '--date', LE_10, '--besoin', 'n', '--valider');
+    expect(revise.erreur).toBe('');
+    const encore = await jouer('reviser-besoin', f, '--date', LE_10, '--besoin', 'n', '--montant', '12000');
+    expect(encore.code).not.toBe(0);
+    expect(encore.erreur).toContain('version qui suit');
+    const clos = await jouer('corriger-besoin', f, '--date', LE_10, '--besoin', 'n', '--montant', '12000', '--vaut', 'suivante');
+    expect(clos.code).not.toBe(0);
+    expect(clos.erreur).toContain('Seule réponse');
+    const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(f)) });
+    expect(s.load().needs.map((n) => [n.amount, n.activeFrom, n.activeTo])).toEqual(expect.arrayContaining([[euros(150), undefined, '2026-06-30'], [euros(150), '2026-07-01', undefined]]));
+    expect(s.load().needs).toHaveLength(2);
+    s.close();
   });
 });
