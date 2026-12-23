@@ -17,7 +17,9 @@
  * saute se décide fichier de test par fichier de test (#302) : un fichier se saute s'il est attesté
  * vert lui-même, par un lancement des tests, sur son empreinte — ce qu'il lit : son ensemble sans les
  * autres fichiers de test, plus lui-même (#304) —, ou vert avec tout son ensemble, sur l'empreinte de
- * l'ensemble.
+ * l'ensemble. Un ensemble que la livraison ou la demande joue sans des fichiers qu'elle joue à part — le
+ * harnais du besoin, les tests navigateur de l'issue — n'est attesté que sans eux (`sauf`, #648) : son
+ * vert ne les couvre pas, seul celui de leur propre lancement les couvre.
  *
  * Ce module ne fait que lire et décider, sans git ni réseau :
  * - `ENSEMBLES`, `lit`, `empreinteDe`, `empreintes` : ce que chaque ensemble lit, et son empreinte ;
@@ -35,11 +37,16 @@ import { niveauDesTitres } from './niveaux.mjs';
 /**
  * Version 3 (#302) : une empreinte verte peut porter un `fichier` — le fichier de test, depuis la
  * racine, que tout lancement de l'outil de test atteste quand tous ses tests de niveau au plus le
- * seuil ont tourné et fini verts ; sans `fichier`, elle vaut pour tout l'ensemble. Une attestation de
- * version 2 se lit encore : elle ne porte que des ensembles.
+ * seuil ont tourné et fini verts ; sans `fichier`, elle vaut pour tout l'ensemble.
+ * Version 4 (#648) : l'empreinte verte d'un ensemble joué sans des fichiers joués à part les nomme dans
+ * `sauf`, et ne vaut pas pour eux. Une attestation de version 2 ou 3 se lit encore, mais ne disait pas ces
+ * fichiers : l'empreinte verte d'un ensemble n'y est pas retenue, sauf celle du harnais du besoin et
+ * celles de la nuit (`LA_NUIT`), qui joue chaque ensemble en entier.
  */
-export const VERSION = 3;
-const VERSIONS_LUES = [2, VERSION];
+export const VERSION = 4;
+const VERSIONS_LUES = [2, 3, VERSION];
+/** Le moment que l'attestation de la nuit nomme (`nuit.yml`). */
+const LA_NUIT = 'la nuit';
 export const TITRE = 'Attestation de livraison de la branche';
 /** Le statut que `apercu.yml` termine au Ready, sur la tête de la PR (#168). */
 export const STATUT_DU_READY = 'Toute la CI sur ce commit';
@@ -286,6 +293,9 @@ export function lireLAttestation(message) {
   if (!Array.isArray(a.verts)) return { raison: "l'attestation ne liste pas ses empreintes vertes" };
   const verts = a.verts.filter(
     (v) =>
+      // Avant la version 4, un ensemble joué sans des fichiers joués à part passait pour vert en entier (#648).
+      (a.version === VERSION || v?.fichier !== undefined || v?.ensemble === HARNAIS.id || v?.par === LA_NUIT) &&
+      (v?.sauf === undefined || (Array.isArray(v.sauf) && v.sauf.every((f) => typeof f === 'string'))) &&
       TOUS.includes(v?.ensemble) &&
       /^[0-9a-f]{64}$/.test(v?.empreinte ?? '') &&
       Number.isInteger(v?.seuil) &&
@@ -301,8 +311,8 @@ export const GARDEES_PAR_FICHIER = 3;
 export const FICHIERS_GARDES = 600;
 
 /**
- * Réunit des listes d'empreintes vertes : une par ensemble, fichier (s'il y en a un) et empreinte, au
- * plus haut seuil trouvé ; les `GARDEES` plus récentes de chaque ensemble, et, pour les fichiers, les
+ * Réunit des listes d'empreintes vertes : une par ensemble, fichier (s'il y en a un), empreinte et
+ * fichiers joués à part (`sauf`), au plus haut seuil trouvé ; les `GARDEES` plus récentes de chaque ensemble, et, pour les fichiers, les
  * `GARDEES_PAR_FICHIER` plus récentes de chacun, `FICHIERS_GARDES` au plus par ensemble. Rien ne se
  * perd d'un push ou d'une session à l'autre, sinon les plus anciennes.
  */
@@ -310,7 +320,7 @@ export function fusionner(...listes) {
   const parCle = new Map();
   for (const v of listes.flat()) {
     if (!v) continue;
-    const cle = `${v.ensemble} ${v.fichier ?? ''} ${v.empreinte}`;
+    const cle = `${v.ensemble} ${v.fichier ?? ''} ${v.empreinte} ${[...(v.sauf ?? [])].sort().join(' ')}`;
     const deja = parCle.get(cle);
     if (!deja || v.seuil > deja.seuil || (v.seuil === deja.seuil && String(v.date ?? '') > String(deja.date ?? ''))) parCle.set(cle, v);
   }
@@ -339,27 +349,40 @@ const court = (sha) => String(sha ?? '').slice(0, 10);
 export function raisonDuVert(v) {
   const sur = v.commit ? `le commit ${court(v.commit)}` : `l'arbre ${court(v.arbre)}`;
   if (v.fichier !== undefined) return `fichier attesté vert par ${v.par ?? "l'outillage"}, sur ${sur}, au seuil ${v.seuil}`;
-  return `empreinte trouvée verte par ${v.par ?? "l'outillage"}, sur ${sur}, au seuil ${v.seuil}`;
+  return `empreinte trouvée verte par ${v.par ?? "l'outillage"}, sur ${sur}, au seuil ${v.seuil}${v.sauf?.length ? `, sans ${v.sauf.length} fichier(s) joué(s) à part` : ''}`;
+}
+
+/**
+ * Ce qui dit un ensemble vert, sur cette empreinte, à un seuil au moins égal : `{ raison, sauf }`, ou
+ * `null`. `sauf` : les fichiers joués à part que ce vert ne couvre pas (#648), c'est-à-dire ceux
+ * qu'aucune des empreintes vertes trouvées ne couvre ; vide quand l'ensemble est vert en entier.
+ */
+function vertDeLEnsemble({ id, empreinte, seuil, verts = [], references = [] }) {
+  if (!empreinte) return null;
+  // Une empreinte verte d'un fichier ne vaut que pour lui (#302) : jamais pour tout l'ensemble.
+  const trouves = verts.filter((x) => x.fichier === undefined && x.ensemble === id && x.empreinte === empreinte && x.seuil >= seuil).sort((a, b) => b.seuil - a.seuil);
+  const sauf = (trouves[0]?.sauf ?? []).filter((f) => trouves.every((x) => x.sauf?.includes(f)));
+  if (trouves.length && !sauf.length) return { raison: raisonDuVert(trouves.find((x) => !x.sauf?.length) ?? trouves[0]), sauf };
+  // Ni le harnais du besoin, ni les tests navigateur de non-régression, que rien ne joue avant la
+  // fusion (#307) : l'empreinte de `main`, ou du premier parent, ne les dit pas verts.
+  if (id !== HARNAIS.id && id !== 'navigateur') {
+    const r = references.find((x) => x.empreintes?.[id] === empreinte && x.seuil >= seuil);
+    if (r) return { raison: r.raison, sauf: [] };
+  }
+  return trouves.length ? { raison: raisonDuVert(trouves[0]), sauf } : null;
 }
 
 /**
  * Une empreinte est-elle déjà trouvée verte, pour cet ensemble, à un seuil au moins égal ?
  * `verts` : les empreintes vertes (attestation, CI) ; `references` : `[{ empreintes, seuil, raison }]`,
  * des états dont chaque empreinte compte comme verte jusqu'à `seuil` — `main`, le premier parent. Le
- * harnais du besoin n'en a pas. Rend la raison du saut, ou `null` : l'ensemble se joue.
+ * harnais du besoin n'en a pas. `aPart` : les fichiers que le moment joue à part ; un ensemble trouvé
+ * vert sans un fichier qui n'en est pas se joue (#648). Rend la raison du saut, ou `null` : l'ensemble
+ * se joue.
  */
-export function dejaVert({ id, empreinte, seuil, verts = [], references = [] }) {
-  if (!empreinte) return null;
-  // Une empreinte verte d'un fichier ne vaut que pour lui (#302) : jamais pour tout l'ensemble.
-  const v = verts.filter((x) => x.fichier === undefined && x.ensemble === id && x.empreinte === empreinte && x.seuil >= seuil).sort((a, b) => b.seuil - a.seuil)[0];
-  if (v) return raisonDuVert(v);
-  // Ni le harnais du besoin, ni les tests navigateur de non-régression, que rien ne joue avant la
-  // fusion (#307) : l'empreinte de `main`, ou du premier parent, ne les dit pas verts.
-  if (id !== HARNAIS.id && id !== 'navigateur') {
-    const r = references.find((x) => x.empreintes?.[id] === empreinte && x.seuil >= seuil);
-    if (r) return r.raison;
-  }
-  return null;
+export function dejaVert({ aPart = [], ...recherche }) {
+  const v = vertDeLEnsemble(recherche);
+  return v?.sauf.every((f) => aPart.includes(f)) ? v.raison : null;
 }
 
 // ─── Ce que joue un crochet ─────────────────────────────────────────────────────────────────────
@@ -374,16 +397,16 @@ export const SANS_DEMANDE ='tests navigateur de non-régression joués la nuit s
 /**
  * Ce qu'un crochet joue ou saute. `seuil` : celui du moment (0 au pré-commit, 2 à la livraison) ;
  * `navigateur` : les tests navigateur de non-régression sont-ils demandés ? ; `harnais` : les
- * fichiers du harnais du besoin. Rend `[{ id, nom, jouer, seuil, empreinte, raison }]`, dans l'ordre
+ * fichiers du harnais du besoin ; `issue` : les tests navigateur de l'issue, joués à part comme lui. Rend `[{ id, nom, jouer, seuil, empreinte, raison }]`, dans l'ordre
  * de `TOUS` ; le harnais du besoin se joue en entier (seuil 4).
  */
-export function planifier({ empreintes: e, seuil, verts = [], references = [], navigateur = false, harnais = [] }) {
+export function planifier({ empreintes: e, seuil, verts = [], references = [], navigateur = false, harnais = [], issue = [] }) {
   return TOUS.map((id) => {
     const s = id === HARNAIS.id ? 4 : seuil;
     const base = { id, nom: nomDe(id), seuil: s, empreinte: e[id] ?? null };
     if (id === HARNAIS.id && !harnais.length) return { ...base, jouer: false, raison: 'aucun harnais du besoin' };
     if (id === 'navigateur' && !navigateur) return { ...base, jouer: false, raison: SANS_DEMANDE };
-    const raison = dejaVert({ id, empreinte: e[id], seuil: s, verts, references });
+    const raison = dejaVert({ id, empreinte: e[id], seuil: s, verts, references, aPart: [...harnais, ...issue] });
     return raison ? { ...base, jouer: false, raison } : { ...base, jouer: true, raison: '' };
   });
 }
@@ -462,16 +485,17 @@ export function vertsDuReady(tete) {
 }
 
 /**
- * Pour chaque ensemble couvert, sur son empreinte, le plus haut seuil couvert et sa raison ; pour
+ * Pour chaque ensemble couvert, sur son empreinte, le plus haut seuil couvert, sa raison, et, s'il y en a,
+ * les fichiers joués à part que ce vert ne couvre pas (`sauf`, #648) ; pour
  * chaque fichier attesté vert sur son empreinte à lui (`ef`, #304), de même, avec cette empreinte.
  */
 function couvertureDe({ origine, arbre, empreintes: e, fichiers: ef = {}, verts, references, harnais, ids }) {
   const ensembles = {};
   for (const id of ids) {
     for (const s of [4, 3, 2, 1, 0]) {
-      const raison = dejaVert({ id, empreinte: e[id], seuil: s, verts, references });
-      if (raison) {
-        ensembles[id] = { seuil: s, raison };
+      const v = vertDeLEnsemble({ id, empreinte: e[id], seuil: s, verts, references });
+      if (v) {
+        ensembles[id] = { seuil: s, raison: v.raison, ...(v.sauf.length ? { sauf: v.sauf } : {}) };
         break;
       }
     }
@@ -561,6 +585,12 @@ export function ensemblesDeLaDemande(demande, harnais = []) {
   return [paquet.id, 'navigateur'];
 }
 
+/** Les fichiers joués à part de cet ensemble que rien ne dit verts à ce seuil : ni le harnais du besoin, ni eux-mêmes (#648). */
+function aPartSansVert(couverture, id, seuil) {
+  const vertAuHarnais = (f) => couverture.harnais?.includes(f) && couverture.ensembles?.[HARNAIS.id]?.seuil >= seuil;
+  return (couverture.ensembles?.[id]?.sauf ?? []).filter((f) => !vertAuHarnais(f) && !(couverture.fichiers?.[f]?.seuil >= seuil));
+}
+
 /**
  * La décision du lanceur. `couverture` : le fichier de la CI, `null` sans fichier ; `demande` :
  * `{ arbre, dossier, seuil, navigateur, cibles, nomme }`. Rend `{ couvert, raison }` : couvert, le
@@ -576,6 +606,8 @@ export function couvre(couverture, demande) {
   if (!ids) return { couvert: false, raison: `${demande.dossier} n'est le paquet d'aucun ensemble : tout se joue` };
   const manque = ids.filter((id) => !(couverture.ensembles?.[id]?.seuil >= demande.seuil));
   if (manque.length) return { couvert: false, raison: `${manque.map(nomDe).join(', ')} : aucune empreinte verte au seuil ${demande.seuil}, tout se joue` };
+  const aPart = ids.flatMap((id) => aPartSansVert(couverture, id, demande.seuil));
+  if (aPart.length) return { couvert: false, raison: `joué(s) à part, sans empreinte verte au seuil ${demande.seuil} : ${aPart.join(', ')}` };
   return { couvert: true, raison: ids.map((id) => `${nomDe(id)} : ${couverture.ensembles[id].raison}`).join(' ; ') };
 }
 
@@ -601,8 +633,9 @@ export function couvertureLocale({ origine = 'local', arbre, empreintes: e, fich
  *
  * Un fichier se saute s'il est vert sur la même empreinte à un seuil au moins égal : attesté vert
  * lui-même, sur l'empreinte de ce qu'il lit (#304), ou couvert avec tout son ensemble, sur celle de
- * l'ensemble (ce que D83 saute par ensemble vaut pour tous ses fichiers). Dans un lancement du harnais du besoin, seul ce qui couvre le harnais, ou le fichier
- * lui-même, le couvre. Un appel nommé ne saute rien. Rend `[{ fichier, ensemble, couvert, raison }]`.
+ * l'ensemble (ce que D83 saute par ensemble vaut pour tous ses fichiers), sauf s'il a été joué à part de
+ * lui (`sauf`, #648). Un fichier du harnais du besoin est aussi couvert par ce qui couvre le harnais ;
+ * dans un lancement du harnais, seul cela, ou le fichier lui-même, le couvre. Un appel nommé ne saute rien. Rend `[{ fichier, ensemble, couvert, raison }]`.
  */
 export function fichiersCouverts(couverture, demande, fichiers, jouees = null, fichiersJoues = null) {
   const harnais = couverture?.harnais ?? [];
@@ -617,19 +650,22 @@ export function fichiersCouverts(couverture, demande, fichiers, jouees = null, f
     // Ce qui couvre tout l'ensemble vaut sur l'empreinte de l'ensemble ; ce qui couvre le fichier
     // lui-même, sur la sienne (#304).
     const memeEnsemble = !jouees || couverture.empreintes?.[ensemble] === jouees[ensemble];
-    if (memeEnsemble && lancementDuHarnais) {
+    let aPart = false;
+    if (memeEnsemble && harnais.includes(fichier)) {
       const h = couverture.ensembles?.[HARNAIS.id];
       const memeHarnais = !jouees || couverture.empreintes?.[HARNAIS.id] === jouees[HARNAIS.id];
-      if (h?.seuil >= demande.seuil && harnais.includes(fichier) && memeHarnais) return saute(`harnais du besoin : ${h.raison}`);
-    } else if (memeEnsemble) {
+      if (h?.seuil >= demande.seuil && memeHarnais) return saute(`harnais du besoin : ${h.raison}`);
+    }
+    if (memeEnsemble && !lancementDuHarnais) {
       const c = couverture.ensembles?.[ensemble];
-      if (c?.seuil >= demande.seuil) return saute(c.raison);
+      aPart = Boolean(c?.sauf?.includes(fichier));
+      if (c?.seuil >= demande.seuil && !aPart) return saute(c.raison);
     }
     const f = couverture.fichiers?.[fichier];
     const memeFichier = !fichiersJoues || (f && fichiersJoues[fichier] === f.empreinte);
     if (f && memeFichier && f.ensemble === ensemble && f.seuil >= demande.seuil) return saute(f.raison);
     if (!memeEnsemble && !memeFichier) return joue(`le contenu joué n'a pas l'empreinte des empreintes vertes (${nomDe(ensemble)})`);
-    return joue(`aucune empreinte verte au seuil ${demande.seuil}`);
+    return joue(`aucune empreinte verte au seuil ${demande.seuil}${aPart ? " : joué à part, son ensemble ne le couvre pas" : ''}`);
   });
 }
 
@@ -693,7 +729,11 @@ export function resume(couverture) {
     else if (id === 'navigateur' && couverture.origine === 'main') lignes.push(`- ${nomDe(id)} : non joué — ${JOUES_LA_NUIT}.`);
     else if (id === 'navigateur' && couverture.origine === 'ready') {
       lignes.push(`- ${nomDe(id)} : non-régression non jouée — ${JOUES_LA_NUIT} ; les tests navigateur de l'issue se jouent en entier${fichiers}.`);
-    } else if (c)lignes.push(`- ${nomDe(id)} : sauté jusqu'au seuil ${c.seuil} — ${c.raison}${fichiers}.`);
+    } else if (c) {
+      // Un fichier joué à part et pas trouvé vert se joue : son ensemble ne le couvre pas (#648).
+      const aPart = aPartSansVert(couverture, id, c.seuil);
+      lignes.push(`- ${nomDe(id)} : sauté jusqu'au seuil ${c.seuil} — ${c.raison}${aPart.length ? ` ; se joue(nt), sans empreinte verte à ce seuil : ${aPart.join(', ')}` : ''}${fichiers}.`);
+    }
     else lignes.push(`- ${nomDe(id)} : se joue — aucune empreinte verte${attestes.length ? " pour tout l'ensemble" : ''}${fichiers}.`);
   }
   return lignes;

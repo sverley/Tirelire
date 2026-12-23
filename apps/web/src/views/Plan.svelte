@@ -352,7 +352,7 @@
   <div class="card">
     {#each plan.incomes as f (f.flowId)}
       <div class="row">
-        <div class="label">{f.name}{f.variable ? ' (variable)' : ''}<span class="sub">{f.dates.map(shortDate).join(', ')}</span></div>
+        <div class="label">{f.name}{f.variable ? ' (variable)' : ''}<span class="sub">{f.dates.map(shortDate).join(', ')}</span>{#if f.reserve}<span class="sub num">Mis en réserve : {f.reserve.map((p) => `${money(Math.abs(p.amount))} « ${p.tirelireName} »`).join(', ')}</span>{/if}</div>
         <div class="num pos">{money(f.amount)}</div>
       </div>
     {:else}
@@ -365,7 +365,7 @@
   <div class="card">
     {#each plan.fixedCharges as f (f.flowId)}
       <div class="row">
-        <div class="label">{f.name}{f.variable ? ' (variable)' : ''}<span class="sub">{f.dates.map(shortDate).join(', ')}</span></div>
+        <div class="label">{f.name}{f.variable ? ' (variable)' : ''}<span class="sub">{f.dates.map(shortDate).join(', ')}</span>{#if f.reserve}<span class="sub num">Payé par tirelire : {f.reserve.map((p) => `${money(Math.abs(p.amount))} « ${p.tirelireName} »`).join(', ')}</span>{/if}</div>
         <div class="num">{money(f.amount)}</div>
       </div>
     {:else}
