@@ -35,6 +35,7 @@ import { TABLES, rowProblem, type ColumnDef, type LedgerKey } from './schema.js'
 import { RowRefused, type LedgerStore } from './store.js';
 import { budgetSuggestions } from './suggestions.js';
 import type { PartNames } from './ventilation-ordre.js';
+import { withCarriedOperations } from './version-flux.js';
 
 /** Ce que porte toute ligne : son identifiant, et sa suppression logique quand sa table en a une. */
 type Ligne = { id: string; deletedAt?: string };
@@ -264,7 +265,7 @@ const jsonEgal = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) 
  * Une ligne que le fichier change garde sa place et prend sa version ; une ligne qu'il retire se montre
  * supprimée ; une ligne qu'il ajoute vient à la fin de sa table, dans l'ordre du fichier ; une ligne
  * qu'il ne change pas est celle du projet, telle qu'elle est maintenant. Le compte principal ne se
- * retire pas (D40).
+ * retire pas (D40). Une occurrence déjà reprise suit la version du flux que le brouillon ouvre (#676, D24).
  */
 export function montrerLeBrouillon(projet: Ledger, b: Brouillon, retireeLe: string = RETIREE): Ledger {
   const settings: Record<string, unknown> = { ...projet.settings };
@@ -293,7 +294,7 @@ export function montrerLeBrouillon(projet: Ledger, b: Brouillon, retireeLe: stri
     for (const l of venues) if (!connus.has(l.id)) fusion.push(ligneBudgetVersModele(key, l));
     (montre as unknown as Record<string, Ligne[]>)[key] = fusion;
   }
-  return montre;
+  return withCarriedOperations(montre);
 }
 
 /**
@@ -324,14 +325,18 @@ export function preparerValidation(projet: Ledger, b: Brouillon) {
  * que le fichier ne change pas reste ; une ligne changée des deux côtés prend la version de
  * l'assistant (D58). Le projet qui en résulterait est vérifié avant la première écriture : un refus
  * (`RowRefused`) dit le premier problème et le nombre des autres, et laisse le projet comme il était
- * et le brouillon intact.
+ * et le brouillon intact. Les opérations dont l'occurrence passe à la version d'un flux que le brouillon a ouverte
+ * la désignent alors (#676, D24) : le brouillon n'en porte aucune.
  *
  * `projet` est le projet du moment, avant la première écriture.
  */
 export function validerLeBrouillon(store: LedgerStore, projet: Ledger, b: Brouillon): void {
   const { preparation } = preparerValidation(projet, b);
   if (!preparation.ok) throw new RowRefused('budget', preparation.message);
+  const lues = new Set(projet.operations);
+  const portees = montrerLeBrouillon(projet, b).operations.filter((o) => !lues.has(o));
   appliquerBudget(store, preparation);
+  for (const o of portees) store.upsert('operations', o);
 }
 
 /**

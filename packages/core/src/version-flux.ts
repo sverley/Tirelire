@@ -1,0 +1,66 @@
+/**
+ * Un flux et sa nouvelle version (#676, D51) : corriger un flux « à partir de la période suivante », c'est clore
+ * l'ancien la veille et en ouvrir un nouveau ce jour-là. Ici, ce qui fait qu'une occurrence d'après la coupure,
+ * déjà reprise, corrigée ou masquée, le reste sous la nouvelle version (D24) : l'opération qui la reprend désigne
+ * alors la nouvelle version. Rien d'autre d'elle ne change.
+ *
+ * Le lien entre les deux versions ne se stocke pas : l'identifiant de la nouvelle se déduit de celui de l'ancienne
+ * et du jour où elle s'ouvre (`flowVersionKey`). L'assistant, dont le brouillon ne porte aucune opération, le relit
+ * ainsi à sa validation, budget JSON enregistré puis repris compris. Interne au cœur.
+ */
+import { flowVersionKey } from './ids.js';
+import { alive, type Id, type ISODate, type Ledger, type Operation, type PlannedFlow } from './model.js';
+import { occurrencesBetween } from './periods.js';
+
+/** Cette date est-elle dans la validité du flux, bornes comprises (D23) ? */
+export const inValidity = (f: Pick<PlannedFlow, 'activeFrom' | 'activeTo'>, date: ISODate): boolean => (!f.activeFrom || date >= f.activeFrom) && (!f.activeTo || date <= f.activeTo);
+
+/** Les occurrences du flux entre deux dates, dans sa validité : les seules qu'il reconnaisse (D12). */
+export const validOccurrences = (f: PlannedFlow, from: ISODate, to: ISODate): ISODate[] => occurrencesBetween(f.periodicity, from, to).filter((d) => inValidity(f, d));
+
+/** L'identifiant de la version qui s'ouvre à cette date : le premier que ne porte encore aucune ligne, retirée comprise. */
+export function newFlowVersionId(ledger: Ledger, flowId: Id, from: ISODate): Id {
+  const pris = new Set(ledger.plannedFlows.map((f) => f.id));
+  let rang = 0;
+  while (pris.has(flowVersionKey(flowId, from, rang))) rang++;
+  return flowVersionKey(flowId, from, rang);
+}
+
+/** Les versions vivantes qui suivent ce flux clos. */
+function versionsAfter(ledger: Ledger, f: PlannedFlow): PlannedFlow[] {
+  const lignes = new Map(ledger.plannedFlows.map((x) => [x.id, x]));
+  const dates = new Set(alive(ledger.plannedFlows).flatMap((x) => (x.activeFrom && x.activeFrom > f.activeTo! ? [x.activeFrom] : [])));
+  const out: PlannedFlow[] = [];
+  for (const d of dates)
+    for (let rang = 0, x: PlannedFlow | undefined; (x = lignes.get(flowVersionKey(f.id, d, rang))); rang++) if (!x.deletedAt) out.push(x);
+  return out;
+}
+
+/**
+ * Les opérations dont l'occurrence passe à la version suivante de leur flux (D24) : elles désignent une date d'après
+ * sa fin, et cette version a une occurrence ce jour-là. Leur montant, leur ventilation, leur catégorie et leur état
+ * restent ; seul le flux qu'elles désignent change.
+ */
+export function carriedOperations(ledger: Ledger): Operation[] {
+  const flux = new Map(alive(ledger.plannedFlows).map((f) => [f.id, f]));
+  const suites = new Map<Id, PlannedFlow[]>();
+  const out: Operation[] = [];
+  for (const op of alive(ledger.operations)) {
+    const depart = op.plannedFlowId && op.plannedDate ? flux.get(op.plannedFlowId) : undefined;
+    if (!depart) continue;
+    const date = op.plannedDate!;
+    let f: PlannedFlow | undefined = depart;
+    while (f?.activeTo && date > f.activeTo) {
+      if (!suites.has(f.id)) suites.set(f.id, versionsAfter(ledger, f));
+      f = suites.get(f.id)!.find((x) => date >= x.activeFrom!);
+    }
+    if (f && f !== depart && validOccurrences(f, date, date).length) out.push({ ...op, plannedFlowId: f.id });
+  }
+  return out;
+}
+
+/** Le grand livre avec ces occurrences passées à leur version suivante ; le même, s'il n'y en a pas. */
+export function withCarriedOperations(ledger: Ledger): Ledger {
+  const portees = new Map(carriedOperations(ledger).map((o) => [o.id, o]));
+  return portees.size ? { ...ledger, operations: ledger.operations.map((o) => portees.get(o.id) ?? o) } : ledger;
+}

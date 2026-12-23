@@ -335,6 +335,13 @@ reçue » : ce qui reste d'un mois passé se reporte à la fin du mois en cours,
 la saison, et elle n'attend plus rien une fois finie — sa fenêtre passée, et le relevé importé au-delà ; ce
 qui y a manqué se dit au Bilan et se propose (D96).
 
+Amendé le 23 décembre 2026 (#676) : c'est l'occurrence qui doit tomber dans la validité du flux, pas la date du
+paiement. Un flux borné — à la main, ou par la correction de D51 — reconnaît le paiement de chacune de ses
+occurrences dans toute leur fenêtre, même daté avant son début ou après sa fin de validité, d'office, en
+proposition ou hors tolérance ; il ne reconnaît ni ne propose jamais rien pour une date hors de sa validité. D50 ne
+le disait que de la dépense unique. Un salaire du 28 versé le 26 revient ainsi à la version qui commence le 28, et
+un loyer du 30 prélevé le 2, à celle qui s'est arrêtée la veille du 1er.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -460,6 +467,12 @@ L'action d'un flux a la forme de celle d'un automatisme (D23) : une ventilation 
 une sous-opération sans identifiant — tirelire, catégorie, et les axes qui viendront (D88) —, et
 l'état ; une seule forme et un seul code pour les automatismes et les flux, l'ordre permanent
 compris (D60). Un flux créé depuis une opération (#16) en prend la ventilation.
+
+Amendé le 23 décembre 2026 (#676) : quand un flux se clôt et qu'une nouvelle version lui succède (D51), une opération
+qui a repris une occurrence de l'ancienne la reprend toujours. Une occurrence d'après la coupure déjà reprise,
+corrigée ou masquée le reste sous la nouvelle version, si celle-ci en a une à la même date : l'opération garde son
+montant, sa ventilation, sa catégorie et son état, et seul change le flux qu'elle désigne. Préparée dans
+l'assistant, la suite se fait à la validation.
 
 ### D25 · Abandon de l'année budgétaire
 
@@ -1258,6 +1271,16 @@ les ferait doter, qu'il comptera dans des périodes passées. Retirer un besoin 
 la fin de la période en cours ou le supprimer avec son passé, et l'application le demande avant de rien écrire,
 avec le solde de la tirelire avant et après. Arrêter le dernier besoin d'une tirelire la garde, et clôt avec lui
 ses prélèvements attendus.
+
+Amendé le 23 décembre 2026 (#676) : la règle de #591 vaut aussi pour un revenu ou une charge fixe. Il se corrige sur
+place, et a un passé quand au moins une de ses occurrences, dans sa validité, tombe dans une période close. Quand la
+correction change ce que ces périodes comptent directement (D96) — une part, une date, un compte, le genre, une
+occurrence de plus ou de moins —, l'application demande, avant de rien écrire, si elle vaut à partir de la période
+suivante ou aussi pour le passé. La première réponse clôt le flux la veille et en ouvre un autre, qui garde tout le
+reste, fin de validité comprise ; un flux qui finit avant la période suivante n'offre que la seconde. Un revenu
+réparti ne pose la question que pour ce qui n'est pas allé à sa réserve, ou quand on cesse de le répartir (#587) ; un
+revenu saisonnier (#626), une dépense unique (#592), les seules dates de validité, les échéances et les virements ne la
+posent pas — sauf quand le panneau fait d'un tel flux un revenu ou une charge fixe.
 
 ### D52 · Une période à venir se lit en solde prévu
 

@@ -183,6 +183,7 @@
     },
     mainAccountId,
     tirelireEnregistree: (id) => tirelireEnregistree(app.ledger, id),
+    fluxEnregistre: (id) => ordreEnregistre(app.ledger, id),
   });
 
   // --- Tirelires : la section, écrite une fois (#361), qui écrit ici dans le brouillon (#210) ---

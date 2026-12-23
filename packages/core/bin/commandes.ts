@@ -312,7 +312,10 @@ import {
   dueDateProvision,
   flowAdvancedFields,
   flowGroups,
+  flowHasPast,
   flowPanelFields,
+  flowQuestion,
+  flowQuestionText,
   formatCents,
   lastDayOnOrBefore,
   montantAide,
@@ -386,7 +389,9 @@ import {
   type CategoryPanel,
   type Cents,
   type FlowAdvancedFields,
+  type FlowChange,
   type FlowPanel,
+  type FlowWrite,
   type FlowsTarget,
   type IncomeChargeKind,
   type Need,
@@ -1814,9 +1819,11 @@ function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
 /** La réponse à la question que pose la correction d'un besoin qui a un passé (#591). */
 const ARG_VAUT: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'depuis quand le changement vaut, pour un besoin qui compte déjà dans des périodes passées : à partir de la période suivante, ou aussi pour le passé' };
 const vautLu = (lu: Lu) => parmi(lu, '--vaut', ['suivante', 'aussi-le-passe'] as const);
-/** Refuse la correction qui n'a pas sa réponse, en disant les réponses possibles. */
-function siQuestion(r: NeedWrite): { openedNeedId?: string } {
-  if (r.ok) return r.openedId ? { openedNeedId: r.openedId } : {};
+/** La réponse à la même question, pour un flux qui a un passé (#676). */
+const ARG_VAUT_FLUX: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'depuis quand le changement vaut, pour un flux qui compte déjà dans des périodes passées et dont la correction changerait leur budget : à partir de la période suivante, ou aussi pour le passé' };
+/** Refuse la correction qui n'a pas sa réponse, en disant les réponses possibles ; rend la version ouverte, s'il y en a une. */
+function siQuestion(r: NeedWrite | FlowWrite): Id | undefined {
+  if (r.ok) return r.openedId;
   if (!r.question) refuser(r.message);
   const passe = '--vaut aussi-le-passe (corriger aussi le passé)';
   refuser(`${r.message} ${r.question.from ? `Répondez par --vaut suivante (à partir du ${longDate(r.question.from)}) ou ${passe}` : `Seule réponse : ${passe}`}.`);
@@ -4079,7 +4086,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-flux',
     rend:
-      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne ; ceux d’un revenu saisonnier s’y corrigent (--mois), comme son total de l’année (--total-annee) : les mois changés, le total reste, et la réserve suit ; « season » rend ce que la ligne en dit, et il ne se dérépartit pas (#626). Un revenu qui saute des mois se répartit sur l’année, ou ne se répartit plus (--repartir), et son argent attend sur le compte donné (--attend-sur) ; réparti, le versement de sa réserve suit son montant, sa date et son rythme tant qu’il est celui que le revenu donnait : sur place si aucune période finie n’a été versée, sinon à partir de la période suivante ; un rythme non concerné arrête la répartition ; répartir de nouveau dans la même période reprend la réserve arrêtée, sans en créer une seconde (#587). « spread » rend ce que la ligne en dit. Une échéance ou un virement se corrige par son panneau (panneau-flux).',
+      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne ; ceux d’un revenu saisonnier s’y corrigent (--mois), comme son total de l’année (--total-annee) : les mois changés, le total reste, et la réserve suit ; « season » rend ce que la ligne en dit, et il ne se dérépartit pas (#626). Un revenu qui saute des mois se répartit sur l’année, ou ne se répartit plus (--repartir), et son argent attend sur le compte donné (--attend-sur) ; réparti, le versement de sa réserve suit son montant, sa date et son rythme tant qu’il est celui que le revenu donnait : sur place si aucune période finie n’a été versée, sinon à partir de la période suivante ; un rythme non concerné arrête la répartition ; répartir de nouveau dans la même période reprend la réserve arrêtée, sans en créer une seconde (#587). « spread » rend ce que la ligne en dit. Sur un flux qui a un passé, une correction qui change ce que comptent les périodes passées demande depuis quand (--vaut) : sans réponse, rien ne s’écrit ; « suivante » clôt le flux à la fin de la période en cours et en ouvre un autre, « openedFlowId », qui reprend les occurrences d’après déjà reprises, corrigées ou masquées ; « aussi-le-passe » corrige en place, passé compris (#676). Une échéance ou un virement se corrige par son panneau (panneau-flux).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4095,12 +4102,13 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--mois <liste>', dit: 'un revenu saisonnier : ses mois, des numéros de 1 à 12 séparés par des virgules (#626)' },
       ARG_REPARTIR,
       ARG_ATTEND,
+      ARG_VAUT_FLUX,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, IncomeChargesSection, closedAccountRefusal, writeEcriture],
-    ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--montant', '51000'] },
-    lancer: configuration(['--flux', '--nom', '--montant', '--jour', '--le', '--tous-les', '--unite', '--compte', '--total-annee', '--mois', '--repartir', '--attend-sur'], ({ cible, lu }) => {
+    fait: [verifierFichier, LedgerStore, IncomeChargesSection, flowQuestion, flowQuestionText, flowHasPast, closedAccountRefusal, monthlyRhythm, longDate, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--montant', '51000', '--vaut', 'aussi-le-passe'] },
+    lancer: configuration(['--flux', '--nom', '--montant', '--jour', '--le', '--tous-les', '--unite', '--compte', '--total-annee', '--mois', '--repartir', '--attend-sur', '--vaut'], ({ cible, lu }) => {
       const s = sectionsDe(cible).flux;
       const f0 = unFlux(cible.ledger, lu);
       if (f0.kind !== 'income' && f0.kind !== 'fixedCharge') refuser('Une échéance ou un virement se corrige par son panneau : panneau-flux.');
@@ -4119,29 +4127,32 @@ export const COMMANDES: readonly Commande[] = [
         if (lu.options.has('--total-annee')) refuser('Le total de l’année ne se corrige que pour un revenu saisonnier.');
         if (lu.options.has('--mois')) refuser('Les mois de ce flux se choisissent dans son panneau : panneau-flux --mois.');
       }
+      // Une seule correction, une seule question (#676) : le rythme d'abord, puis le jour ou la date qui s'y lit.
       const montant = montantLu(lu, '--montant');
-      if (montant !== undefined) s.changerMontant(actuel(), montant);
       const tous = entierLu(lu, '--tous-les');
       const unite = parmi(lu, '--unite', UNITES);
-      if (tous !== undefined || unite !== undefined) s.poserRythme(actuel(), tous ?? actuel().periodicity.interval, unite ?? actuel().periodicity.unit);
-      const mensuel = () => actuel().periodicity.unit === 'month' && actuel().periodicity.interval === 1;
+      const correction: FlowChange = { ...(montant !== undefined ? { amount: montant } : {}), ...(tous !== undefined ? { interval: tous } : {}), ...(unite !== undefined ? { unit: unite } : {}) };
+      const rythmee = s.ligneCorrigee(actuel(), correction);
+      const mensuel = monthlyRhythm(rythmee.periodicity);
       const jour = entierLu(lu, '--jour');
       if (jour !== undefined) {
-        if (!mensuel()) refuser('Le jour se corrige pour un rythme mensuel ; pour un autre rythme, donnez la date (--le).');
-        s.changerJour(actuel(), jour);
+        if (!mensuel) refuser('Le jour se corrige pour un rythme mensuel ; pour un autre rythme, donnez la date (--le).');
+        correction.anchorDate = s.dateDuJour(rythmee, jour);
       }
       const le = dateLue(lu, '--le');
       if (le) {
-        if (mensuel()) refuser('Un rythme mensuel se corrige par le jour (--jour).');
-        s.changerDate(actuel(), le);
+        if (mensuel) refuser('Un rythme mensuel se corrige par le jour (--jour).');
+        correction.anchorDate = le;
       }
       const compte = idDesigne(cible.ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
-      if (compte) siRefus(s.changerCompte(actuel(), compte));
+      if (compte) correction.accountId = compte;
       const repartir = ouiNon(lu, '--repartir');
-      if (repartir !== undefined) siRefus(s.repartir(actuel(), repartir));
+      if (repartir !== undefined) correction.spread = repartir;
+      const openedFlowId = siQuestion(s.corriger(actuel(), correction, vautLu(lu)));
+      const vaut = () => s.flows.find((f) => f.id === (openedFlowId ?? f0.id))!;
       const attend = attendSur(cible.ledger, lu);
-      if (attend !== undefined) siRefus(s.changerCompteDAttente(actuel(), attend));
-      return { flowId: f0.id, ...repartitionRendue(s, actuel()) };
+      if (attend !== undefined) siRefus(s.changerCompteDAttente(vaut(), attend));
+      return { flowId: f0.id, ...(openedFlowId ? { openedFlowId } : {}), ...repartitionRendue(s, vaut()) };
     }),
   },
   {
@@ -4200,7 +4211,7 @@ export const COMMANDES: readonly Commande[] = [
       const echeance = dateLue(lu, '--echeance');
       if (echeance && actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance porte une échéance.');
       // Une seule correction, une seule question (#591).
-      const { openedNeedId } = siQuestion(
+      const openedNeedId = siQuestion(
         s.correctNeed(actuel(), { ...(montant !== undefined ? { amount: montant } : {}), ...(cibleMontant !== undefined ? { target: cibleMontant } : {}), ...(echeance ? { dueDate: echeance } : {}) }, vautLu(lu)),
       );
       const vaut = openedNeedId ?? id;
@@ -4273,25 +4284,25 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-flux',
     rend:
-      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). La réserve d’un revenu réparti sur l’année suit ses mois et sa fin ; en faire une charge fixe arrête la répartition (#587). Un revenu saisonnier garde son genre et son montant variable, et son total quand ses mois changent (#626). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'le flux' }, ...ARGS_PANNEAU_FLUX, VALIDER],
+      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). La réserve d’un revenu réparti sur l’année suit ses mois et sa fin ; en faire une charge fixe arrête la répartition (#587). Un revenu saisonnier garde son genre et son montant variable, et son total quand ses mois changent (#626). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56). Sur un flux qui a un passé, changer ce que comptent les périodes passées — son genre, ses mois, une catégorie qui envoie à une tirelire, une échéance dont on fait un revenu ou une charge fixe — demande depuis quand (--vaut), comme corriger-flux ; « suivante » ouvre une nouvelle version qui porte toute la saisie, « openedFlowId » (#676).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'le flux' }, ...ARGS_PANNEAU_FLUX, ARG_VAUT_FLUX, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, IncomeChargesSection, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, checkedMonths, writeEcriture],
+    fait: [verifierFichier, LedgerStore, IncomeChargesSection, flowQuestion, flowQuestionText, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, checkedMonths, writeEcriture],
     ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--fenetre', '9'] },
-    lancer: configuration(['--flux', ...OPTIONS_PANNEAU_FLUX], ({ cible, lu, today }) => {
+    lancer: configuration(['--flux', ...OPTIONS_PANNEAU_FLUX, '--vaut'], ({ cible, lu, today }) => {
       const ledger = cible.ledger;
+      const s = sectionsDe(cible).flux;
+      let r: ReturnType<typeof saveFlowPanel>;
       const f = unFlux(ledger, lu);
       if (f.kind === 'income' || f.kind === 'fixedCharge') {
         const horsPanneau = ['--nom', '--montant', '--compte', '--tirelire', '--contrepartie', '--tous-les', '--unite', '--le'].filter((o) => lu.options.has(o));
         if (horsPanneau.length) refuser(`${horsPanneau.join(', ')} : le panneau d’un revenu ou d’une charge fixe ne porte que ses champs avancés et son genre ; le reste se corrige sur la ligne (corriger-flux).`);
         const genre = parmi(lu, '--genre', ['income', 'fixedCharge'] as const) ?? f.kind;
-        siRefus(sectionsDe(cible).flux.enregistrerPanneau(f, genre, champsAvancesDemandes(lu, flowAdvancedFields(f), f.periodicity)));
-      } else {
-        const r = saveFlowPanel(ledger, today, f, panneauFluxDemande(ledger, lu, flowPanelFields(f)));
-        if (!r.ok) refuser(r.message);
-        cible.upsert('plannedFlows', r.row);
-      }
-      return { flowId: f.id };
+        r = s.ligneDuPanneau(f, genre, champsAvancesDemandes(lu, flowAdvancedFields(f), f.periodicity));
+      } else r = saveFlowPanel(ledger, today, f, panneauFluxDemande(ledger, lu, flowPanelFields(f)));
+      if (!r.ok) refuser(r.message);
+      const openedFlowId = siQuestion(s.enregistrerLigne(f, r.row, vautLu(lu)));
+      return { flowId: f.id, ...(openedFlowId ? { openedFlowId } : {}) };
     }),
   },
   {
@@ -4345,14 +4356,14 @@ export const COMMANDES: readonly Commande[] = [
       const panneau = panneauBesoinDemande(lu, needPanelFields(n, today));
       const r = saveNeedPanel(n, panneau, { ledger: cible.ledger, asOf: today });
       if (!r.ok) refuser(r.message);
-      let ouvert: { openedNeedId?: string } = {};
+      let ouvert: Id | undefined;
       // Une dépense unique se corrige sur place, sans question (#592).
       if (r.flows) {
         if (vautLu(lu) === 'suivante') refuser('Une dépense qui n’arrive qu’une fois ne pose pas la question : elle se corrige sur place.');
         cible.upsert('needs', r.row);
         for (const f of r.flows) cible.upsert('plannedFlows', f);
       } else ouvert = siQuestion(sectionsDe(cible).tirelires.saveNeedRow(n, r.row, vautLu(lu)));
-      return { needId: n.id, ...ouvert, ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
+      return { needId: n.id, ...(ouvert ? { openedNeedId: ouvert } : {}), ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
     }),
   },
   {
@@ -5461,7 +5472,8 @@ export const INTERNES: readonly Interne[] = [
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate,
-      coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.lastMatchDate, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
+      coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
+      coeur.flowVersionKey, coeur.directPartReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
     ],
   },
   {

@@ -6,6 +6,8 @@
  *  - `partKey()` pour les parts que l'application établit à la place de l'utilisateur : déterministe
  *    à partir de l'opération et de la place de la part, donc identique sur toutes les instances qui
  *    établissent la même ventilation de la même opération (D09, amendé par #557).
+ *  - `flowVersionKey()` pour la version d'un flux qu'ouvre sa correction (#676) : déterministe à partir
+ *    du flux et du jour où elle s'ouvre.
  */
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
@@ -111,6 +113,16 @@ export function operationKey(
 export function partKey(operationId: string, place: number | string): string {
   const material = [operationId, String(place)].join('\u001f');
   return 'part_' + bytesToHex(sha256(new TextEncoder().encode(material))).slice(0, 16);
+}
+
+/**
+ * Identité de la version d'un flux ouverte par « à partir de la période suivante » (D24, D51, #676) : `flow_`
+ * suivi des 16 premiers hexadécimaux du SHA-256 de l'identifiant du flux qu'elle remplace, du jour où elle s'ouvre
+ * et d'un rang — 0, sauf si une ligne porte déjà cet identifiant —, séparés par U+001F.
+ */
+export function flowVersionKey(flowId: string, from: ISODate, rank = 0): string {
+  const material = [flowId, from, String(rank)].join('\u001f');
+  return 'flow_' + bytesToHex(sha256(new TextEncoder().encode(material))).slice(0, 16);
 }
 
 export function sha256Hex(s: string): string {
