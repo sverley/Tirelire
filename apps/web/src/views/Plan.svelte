@@ -216,11 +216,17 @@
       {#if t.permanent > 0 || t.bankOrder}
         {@const offerts = gestes(t)}
         <div class="row">
-          <div class="label">Virement permanent<span class="sub">somme des dotations des tirelires placées là, recalculée</span></div>
+          <div class="label">Virement permanent<span class="sub">somme des dotations des tirelires placées là et des charges fixes payées de ce compte, moins les revenus qui y arrivent, recalculée</span></div>
           <div class="num">{money(t.permanent)}</div>
         </div>
         {#if detaille.includes(t.accountId)}
           <div class="orders">
+            {#each t.charges?.lines ?? [] as c (c.flowId)}
+              <div class="row" data-charge={c.flowId}>
+                <div class="label">{c.name}<span class="sub">{c.amount < 0 ? 'revenu de ce compte' : 'charge fixe payée de ce compte'}</span></div>
+                <div class="num">{money(c.amount)}</div>
+              </div>
+            {/each}
             {#each t.breakdown as b (b.tirelireId)}
               <div class="row">
                 <div class="label">{b.tirelireName}</div>
@@ -254,7 +260,7 @@
           <!-- L'ordre que le plan propose (#394, points 2 et 5) : rien ne s'écrit avant le geste (I10). -->
           <div class="proposition">
             <div class="row"><div class="label">{t.bankOrder ? 'Ordre que le plan propose' : 'Ordre permanent proposé'}<span class="sub">arrondi au pas au-dessus de {money(t.permanent)}</span></div><div class="num">{money(t.proposal.amount)}</div></div>
-            <VentilationOrdre montant={t.proposal.amount} allocation={t.proposal.allocation} compte={t.accountName} {noms} />
+            <VentilationOrdre montant={t.proposal.amount} allocation={t.proposal.allocation} compte={t.accountName} {noms} charges={t.charges} />
             {#each [proposedOrder(app.ledger, plan, t)].filter((x) => !!x) as aPoser (aPoser.flow.id)}<ConsigneOrdre ordre={aPoser.flow} libelleDejaDit={aPoser.labelAlreadyShown} />{/each}
             {#if !t.bankOrder && virementsQuiSeProposent.get(t.accountId)?.length}
               {@const virements = virementsQuiSeProposent.get(t.accountId)!}
@@ -290,7 +296,7 @@
           {:else if offerts.includes('resume')}
             <button class="btn small" onclick={() => reprendreProposition(t)}>Reprendre la proposition</button>
           {/if}
-          {#if t.breakdown.length}
+          {#if t.breakdown.length || t.charges}
             <button class="btn small" onclick={() => basculerDetail(t)}>{detaille.includes(t.accountId) ? 'Masquer le détail' : 'Détail'}</button>
           {/if}
           {#if offerts.includes('correct') && ordreEdite !== t.accountId}
@@ -309,6 +315,7 @@
             allocation={depart.allocation}
             compte={t.accountName}
             {noms}
+            charges={surProposition ? t.charges : undefined}
             suivre={surProposition ? (m) => proposedOrderAllocation(plan, t, m) : undefined}
             onenregistrer={(m, al) => enregistrerPanneau(t, m, al)}
             onannuler={() => (ordreEdite = undefined)}

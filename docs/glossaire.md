@@ -15,13 +15,15 @@ Ces définitions viennent de l'analyse du besoin du 6 septembre 2026, corrigées
 
 ## Compte principal
 
-Le compte bancaire réel par lequel transitent tous les flux : revenus en entrée, prélèvements,
-dépenses courantes et virements sortants.
+Le compte bancaire réel d'où partent les virements vers les autres comptes, et où naissent les
+dotations (D29). Les flux du budget s'y déclarent d'ordinaire ; un revenu ou une charge fixe peut se
+déclarer sur un autre compte.
 
 ## Compte d'accueil
 
 Tout autre compte réel — livret, compte secondaire, PEL, assurance-vie — qui reçoit des virements du
-compte principal et héberge une ou plusieurs composantes de tirelires.
+compte principal, pour les tirelires dont il héberge une composante et pour les charges fixes qui s'y
+paient (D60).
 
 ## Compte tiers
 
