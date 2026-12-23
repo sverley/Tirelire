@@ -92,11 +92,13 @@ export interface SaisieFlux {
   interval: number;
   unit: PeriodUnit;
   day: number;
+  /** Pour un rythme qui n'est pas « tous les 1 mois », la date à la place du jour (#587) ; absente, le jour seul se compare. */
+  date?: ISODate | undefined;
   accountId: string;
 }
 /** La saisie recopie l'aide, champ par champ : elle vaut alors le raccourci de la ligne (`compteDeLAide` : le compte que l'exemple lui donne, ici). */
 export const recopieFlux = (s: SaisieFlux, a: AideFlux, compteDeLAide: string): boolean =>
-  s.name === a.name && s.amount === a.amount && s.interval === a.interval && s.unit === a.unit && s.day === a.day && s.accountId === compteDeLAide;
+  s.name === a.name && s.amount === a.amount && s.interval === a.interval && s.unit === a.unit && (s.date === undefined ? s.day === a.day : s.date === a.version.anchorDate) && s.accountId === compteDeLAide;
 
 /** Budgets par période : le nom, le montant par période et le report. */
 export interface AideCourant {

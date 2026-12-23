@@ -413,6 +413,7 @@ import {
   projetEstVierge,
   raccourcisRestants,
   recalerLesClotures,
+  recalerLesReserves,
   reglagesProposesDeLExemple,
   reglerDansLeBrouillon,
   resumeDeLAssistant,
@@ -1831,6 +1832,31 @@ function soldeInitialDemande(lu: Lu): TirelirePanel['openingBalances'] | undefin
     if (!Number.isInteger(p['amount'])) throw new MalAppelee('--solde-initial : chaque ligne porte « accountId » et « amount », en centimes entiers.');
     return { accountId: typeof p['accountId'] === 'string' ? p['accountId'] : '', amount: p['amount'] as number };
   });
+}
+
+const ARG_REPARTIR: Argument = { forme: '--repartir oui|non', dit: 'un revenu qui saute des mois : le répartir sur l’année, ou ne plus le répartir (#587, D48)' };
+const ARG_ATTEND: Argument = { forme: '--attend-sur <id|nom>|aucun', dit: 'un revenu réparti : le compte où son argent attend, le placement voulu de sa réserve (D38) ; aucun, peu importe' };
+/** Le compte où l'argent d'un revenu réparti attend, s'il est donné ; vide pour `aucun`. */
+const attendSur = (ledger: Ledger, lu: Lu): Id | '' | undefined => idDesigne(ledger.accounts, lu, '--attend-sur', (a) => a.name, 'compte');
+
+/** Ce que la ligne d'un revenu dit de sa répartition sur l'année (#587) ; rien pour un autre flux. */
+function repartitionRendue(section: IncomeChargesSection, f: PlannedFlow) {
+  const r = section.repartition(f);
+  if (!r) return {};
+  if (r.status === 'offered') return { spread: r };
+  if (r.status === 'elsewhere') return { spread: { status: r.status, tirelires: r.tirelires.map((t) => ({ tirelireId: t.id, tirelireName: t.name })) } };
+  return {
+    spread: {
+      status: r.status,
+      tirelireId: r.tirelire.id,
+      tirelireName: r.tirelire.name,
+      perPeriod: r.steps[0]!.perPeriod,
+      steps: r.steps,
+      placement: r.tirelire.placement,
+      accounts: section.comptesDAttente(r.tirelire).map((a) => ({ accountId: a.id })),
+      editable: section.attendEnUnLieu(r.tirelire),
+    },
+  };
 }
 
 /** Un flux rendu tel que l'écran Flux prévus le montre (#544, point 1). */
@@ -3561,7 +3587,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'flux-prevus',
     rend:
-      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
+      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, openAccounts, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
@@ -3573,7 +3599,7 @@ export const COMMANDES: readonly Commande[] = [
       const montres = tous.filter((f) => stateShown(vis, validityState(f, today)));
       const aide = (genre: IncomeChargeKind) => {
         const a = flux.aide(genre);
-        return a ? { name: a.name, amount: a.amount, interval: a.interval, unit: a.unit, day: a.day, accountId: flux.compteDuFlux(a.version), advanced: flux.valeursAvancees(genre) } : null;
+        return a ? { name: a.name, amount: a.amount, interval: a.interval, unit: a.unit, day: a.day, date: flux.valeurs(genre).date || null, accountId: flux.compteDuFlux(a.version), advanced: flux.valeursAvancees(genre) } : null;
       };
       return {
         states: vis,
@@ -3583,6 +3609,7 @@ export const COMMANDES: readonly Commande[] = [
           kind: g.kind,
           flows: g.flows.map((f) => ({
             ...fluxRendu(ledger, f, today, principalId),
+            ...repartitionRendue(flux, f),
             // Ce que les menus de la ligne et de son panneau offrent : les comptes ouverts, plus celui qu'elle désigne déjà (D56).
             menus: {
               accounts: flux.comptesDeLaLigne(f).map((a) => ({ accountId: a.id })),
@@ -3763,36 +3790,50 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'ajouter-flux',
     rend:
-      'l’ajout d’un flux prévu à l’écran Flux prévus : pour un revenu ou une charge fixe, le formulaire de la section, avec ses champs avancés — le montant en positif, la première occurrence au dernier jour passé de ce jour —, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) ; pour une échéance ou un virement, le panneau « Ajouter une échéance ou un virement ». Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, un motif invalide, une échéance sans tirelire, un virement sans contrepartie — : le message de l’écran ; un compte clos, que les menus n’offrent pas, est refusé (D56). « shortcut » : la saisie recopiait la ligne d’aide.',
+      'l’ajout d’un flux prévu à l’écran Flux prévus : pour un revenu ou une charge fixe, le formulaire de la section, avec ses champs avancés — le montant en positif ; « tous les 1 mois », la première occurrence au dernier jour passé de ce jour ; à tout autre rythme, à la date donnée (--le), sans laquelle il est refusé (#587) —, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) ; un revenu qui saute des mois se répartit sur l’année (--repartir oui, #587) : sa réserve et son versement se créent avec lui, « spread » le rend ; pour une échéance ou un virement, le panneau « Ajouter une échéance ou un virement ». Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, un motif invalide, une échéance sans tirelire, un virement sans contrepartie — : le message de l’écran ; un compte clos, que les menus n’offrent pas, est refusé (D56). « shortcut » : la saisie recopiait la ligne d’aide.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
       { forme: '--genre income|fixedCharge|dueDate|transfer', dit: 'le genre du flux' },
       { forme: '--nom <nom>', dit: 'le nom' },
       { forme: '--montant <centimes>', dit: 'le montant, en positif' },
-      { forme: '--jour <n>', dit: 'revenu ou charge fixe : le jour de la première occurrence ; sans lui, celui de la ligne d’aide' },
+      { forme: '--jour <n>', dit: 'revenu ou charge fixe, « tous les 1 mois » : le jour de la première occurrence ; sans lui, celui de la ligne d’aide' },
       { forme: '--tous-les <n>', dit: 'le rythme : tous les n…' },
       { forme: '--unite day|week|month|year', dit: '… jours, semaines, mois ou ans (D47)' },
       { forme: '--compte <id|nom>', dit: 'le compte ; sans lui, celui de la ligne d’aide, ou le compte principal' },
       { forme: '--tirelire <id|nom>', dit: 'échéance : la tirelire qui la paie' },
       { forme: '--contrepartie <id|nom>', dit: 'virement : le compte de contrepartie' },
-      { forme: '--le AAAA-MM-JJ', dit: 'échéance ou virement : la première occurrence ; sans elle, la date de lecture' },
+      { forme: '--le AAAA-MM-JJ', dit: 'la première occurrence : d’un revenu ou d’une charge fixe à un autre rythme que « tous les 1 mois » ; d’une échéance ou d’un virement, sans elle, la date de lecture' },
+      ARG_REPARTIR,
+      ARG_ATTEND,
       ...ARGS_AVANCES,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, IncomeChargesSection, lastDayOnOrBefore, completerAvecLesChampsAvances, recopieFlux, newDueDateFlow, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, writeEcriture],
     ecrit: { essai: async () => ['--genre', 'fixedCharge', '--nom', 'Charge d’essai', '--montant', '2500', '--jour', '3'] },
-    lancer: configuration(['--genre', '--nom', '--montant', '--jour', '--tous-les', '--unite', '--compte', '--tirelire', '--contrepartie', '--le', ...OPTIONS_AVANCEES], ({ cible, lu, today }) => {
+    lancer: configuration(['--genre', '--nom', '--montant', '--jour', '--tous-les', '--unite', '--compte', '--tirelire', '--contrepartie', '--le', '--repartir', '--attend-sur', ...OPTIONS_AVANCEES], ({ cible, lu, today }) => {
       const genre = parmi(lu, '--genre', PLANNED_FLOW_KINDS) ?? (() => { throw new MalAppelee('Donnez le genre du flux : --genre.'); })();
       const ledger = cible.ledger;
       if (genre === 'income' || genre === 'fixedCharge') {
         const flux = sectionsDe(cible).flux;
         const compte = idDesigne(ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
-        const entree = { name: lu.options.get('--nom') ?? '', amount: montantLu(lu, '--montant'), interval: entierLu(lu, '--tous-les'), unit: parmi(lu, '--unite', UNITES), day: entierLu(lu, '--jour'), accountId: compte || undefined };
-        const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre), flux.valeurs(genre, entree));
-        return { shortcut: ajoute(flux.ajouter(genre, entree, avance)) };
+        const entree = { name: lu.options.get('--nom') ?? '', amount: montantLu(lu, '--montant'), interval: entierLu(lu, '--tous-les'), unit: parmi(lu, '--unite', UNITES), day: entierLu(lu, '--jour'), date: dateLue(lu, '--le'), accountId: compte || undefined, spread: ouiNon(lu, '--repartir') };
+        const valeurs = flux.valeurs(genre, entree);
+        const mensuel = monthlyRhythm({ interval: Math.max(1, valeurs.interval || 1), unit: valeurs.unit });
+        if (mensuel && entree.date) refuser('Un rythme « tous les 1 mois » se donne par son jour (--jour).');
+        if (!mensuel && entree.day !== undefined) refuser('Le jour ne se donne que pour un rythme « tous les 1 mois » ; pour un autre rythme, donnez la date (--le).');
+        const attend = attendSur(ledger, lu);
+        if (attend !== undefined && !entree.spread) refuser('Seul un revenu réparti sur l’année a un compte où son argent attend : --attend-sur se donne avec --repartir oui.');
+        const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre), valeurs);
+        const deja = new Set(flux.flows.map((f) => f.id));
+        const shortcut = ajoute(flux.ajouter(genre, entree, avance));
+        if (!entree.spread) return { shortcut };
+        const cree = () => flux.flows.find((f) => !deja.has(f.id))!;
+        if (attend !== undefined) siRefus(flux.changerCompteDAttente(cree(), attend));
+        return { shortcut, ...repartitionRendue(flux, cree()) };
       }
+      if (lu.options.has('--repartir') || lu.options.has('--attend-sur')) refuser('Seul un revenu se répartit sur l’année.');
       const nouveau = newDueDateFlow(ledger, uuidv7(), today);
       const form = panneauFluxDemande(ledger, lu, { ...flowPanelFields(nouveau), kind: genre, amount: undefined });
       const r = saveFlowPanel(ledger, today, nouveau, form);
@@ -3952,7 +3993,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-flux',
     rend:
-      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne. Une échéance ou un virement se corrige par son panneau (panneau-flux).',
+      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne. Un revenu qui saute des mois se répartit sur l’année, ou ne se répartit plus (--repartir), et son argent attend sur le compte donné (--attend-sur) ; réparti, le versement de sa réserve suit son montant, sa date et son rythme tant qu’il est celui que le revenu donnait : sur place si aucune période finie n’a été versée, sinon à partir de la période suivante ; un rythme non concerné arrête la répartition (#587). « spread » rend ce que la ligne en dit. Une échéance ou un virement se corrige par son panneau (panneau-flux).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -3964,12 +4005,14 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--tous-les <n>', dit: 'tous les n…' },
       { forme: '--unite day|week|month|year', dit: '… jours, semaines, mois ou ans' },
       { forme: '--compte <id|nom>', dit: 'le compte' },
+      ARG_REPARTIR,
+      ARG_ATTEND,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, IncomeChargesSection, closedAccountRefusal, writeEcriture],
     ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--montant', '51000'] },
-    lancer: configuration(['--flux', '--nom', '--montant', '--jour', '--le', '--tous-les', '--unite', '--compte'], ({ cible, lu }) => {
+    lancer: configuration(['--flux', '--nom', '--montant', '--jour', '--le', '--tous-les', '--unite', '--compte', '--repartir', '--attend-sur'], ({ cible, lu }) => {
       const s = sectionsDe(cible).flux;
       const f0 = unFlux(cible.ledger, lu);
       if (f0.kind !== 'income' && f0.kind !== 'fixedCharge') refuser('Une échéance ou un virement se corrige par son panneau : panneau-flux.');
@@ -3982,9 +4025,8 @@ export const COMMANDES: readonly Commande[] = [
       const montant = montantLu(lu, '--montant');
       if (montant !== undefined) s.changerMontant(actuel(), montant);
       const tous = entierLu(lu, '--tous-les');
-      if (tous !== undefined) s.changerRythme(actuel(), 'interval', tous);
       const unite = parmi(lu, '--unite', UNITES);
-      if (unite !== undefined) s.changerRythme(actuel(), 'unit', unite);
+      if (tous !== undefined || unite !== undefined) s.poserRythme(actuel(), tous ?? actuel().periodicity.interval, unite ?? actuel().periodicity.unit);
       const mensuel = () => actuel().periodicity.unit === 'month' && actuel().periodicity.interval === 1;
       const jour = entierLu(lu, '--jour');
       if (jour !== undefined) {
@@ -3998,7 +4040,11 @@ export const COMMANDES: readonly Commande[] = [
       }
       const compte = idDesigne(cible.ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
       if (compte) siRefus(s.changerCompte(actuel(), compte));
-      return { flowId: f0.id };
+      const repartir = ouiNon(lu, '--repartir');
+      if (repartir !== undefined) siRefus(s.repartir(actuel(), repartir));
+      const attend = attendSur(cible.ledger, lu);
+      if (attend !== undefined) siRefus(s.changerCompteDAttente(actuel(), attend));
+      return { flowId: f0.id, ...repartitionRendue(s, actuel()) };
     }),
   },
   {
@@ -4128,10 +4174,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-flux',
     rend:
-      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
+      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). La réserve d’un revenu réparti sur l’année suit ses mois et sa fin ; en faire une charge fixe arrête la répartition (#587). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'le flux' }, ...ARGS_PANNEAU_FLUX, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, checkedMonths, writeEcriture],
+    fait: [verifierFichier, LedgerStore, IncomeChargesSection, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, checkedMonths, writeEcriture],
     ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--fenetre', '9'] },
     lancer: configuration(['--flux', ...OPTIONS_PANNEAU_FLUX], ({ cible, lu, today }) => {
       const ledger = cible.ledger;
@@ -4140,9 +4186,7 @@ export const COMMANDES: readonly Commande[] = [
         const horsPanneau = ['--nom', '--montant', '--compte', '--tirelire', '--contrepartie', '--tous-les', '--unite', '--le'].filter((o) => lu.options.has(o));
         if (horsPanneau.length) refuser(`${horsPanneau.join(', ')} : le panneau d’un revenu ou d’une charge fixe ne porte que ses champs avancés et son genre ; le reste se corrige sur la ligne (corriger-flux).`);
         const genre = parmi(lu, '--genre', ['income', 'fixedCharge'] as const) ?? f.kind;
-        const r = saveAdvancedFlowPanel(f, genre, champsAvancesDemandes(lu, flowAdvancedFields(f), f.periodicity));
-        if (!r.ok) refuser(r.message);
-        cible.upsert('plannedFlows', r.row);
+        siRefus(sectionsDe(cible).flux.enregistrerPanneau(f, genre, champsAvancesDemandes(lu, flowAdvancedFields(f), f.periodicity)));
       } else {
         const r = saveFlowPanel(ledger, today, f, panneauFluxDemande(ledger, lu, flowPanelFields(f)));
         if (!r.ok) refuser(r.message);
@@ -4260,7 +4304,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'supprimer-ligne',
     rend:
-      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories qui la désignaient n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
+      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux — un revenu réparti sur l’année, avec sa réserve si elle n’a jamais servi, sinon son versement se clôt à la fin de la période en cours (#587) — ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories et les revenus répartis qui la désignaient n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire, le versement d’une réserve arrêtant la répartition du revenu qu’elle reçoit ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4815,6 +4859,7 @@ export const COMMANDES: readonly Commande[] = [
       avantDeValider,
       elaguerLesParts,
       recalerLesClotures,
+      recalerLesReserves,
       partsDeLOrdre,
       retireesDuFichier,
       carteDeLOrdre,
