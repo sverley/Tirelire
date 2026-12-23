@@ -157,8 +157,9 @@ class AppState {
     return this.finDeMain.signal;
   }
 
+  /** Un remplacement à la fois : le suivant attend que le précédent ait installé son dépôt, ou renoncé. */
   private enBloc<T>(faire: () => Promise<T>): Promise<T> {
-    const fait = faire();
+    const fait = this.bloc.then(faire);
     this.bloc = Promise.allSettled([this.bloc, fait]);
     return this.surveiller(fait);
   }
@@ -185,6 +186,24 @@ class AppState {
   /** Relit si des modifications sont refusées par le navigateur. Pendant qu'elle perd la main, la page garde ce qu'elle savait. */
   private suivreLEnregistrement(): void {
     if (!this.perte) this.enregistrementRefuse = this.opened?.refuse() ?? false;
+  }
+
+  /**
+   * Remplace le dépôt que la page tient par celui que `ouvrir` rend. L'ancien s'enregistre une dernière fois,
+   * puis n'écrit plus : une modification faite pendant ce temps ne défait pas le remplacement (#594). Si
+   * celui-ci échoue, l'ancien reprend, et cette modification s'enregistre.
+   */
+  private async remplacerLeDepot(ouvrir: () => Promise<OpenedStore>): Promise<OpenedStore> {
+    const ancien = this.opened;
+    try {
+      await ancien?.suspendre();
+      const suivant = await ouvrir();
+      this.installerLeDepot(suivant);
+      return suivant;
+    } catch (err) {
+      ancien?.reprendre();
+      throw err;
+    }
   }
 
   /** Ce dépôt remplace celui que la page tenait, et le brouillon de l'assistant, qui ne parlait que des données remplacées, s'en va. */
@@ -444,7 +463,7 @@ class AppState {
   }
 
   private async repartir(example: boolean): Promise<void> {
-    this.installerLeDepot(await this.ouvrirLeDepot(example ? contenuDe(exampleLedger()) : () => undefined));
+    await this.remplacerLeDepot(() => this.ouvrirLeDepot(example ? contenuDe(exampleLedger()) : () => undefined));
     this.refused = undefined;
     this.ready = !this.perte;
     if (example) this.asOf = JOUR_DE_L_EXEMPLE;
@@ -653,8 +672,7 @@ class AppState {
   }
 
   private async remplacerPar(l: Ledger): Promise<void> {
-    await this.opened?.flush();
-    this.installerLeDepot(await this.ouvrirLeDepot(contenuDe(l)));
+    await this.remplacerLeDepot(() => this.ouvrirLeDepot(contenuDe(l)));
   }
 
   /** Efface tout et repart d'un dépôt vide. Le navigateur le refuse : rien n'est effacé, et l'erreur `EnregistrementRefuse` le dit. */
@@ -663,18 +681,21 @@ class AppState {
   }
 
   private async toutEffacer(): Promise<void> {
-    await this.opened?.flush();
-    try {
-      await eraseStore(this.opened?.store.instanceState());
-    } catch (err) {
-      if (err instanceof EtatPlusRecent) throw err;
-      throw new EnregistrementRefuse('rien n’a été effacé', err);
-    }
-    this.installerLeDepot(await this.ouvrirLeDepot());
+    await this.remplacerLeDepot(async () => {
+      try {
+        await eraseStore(this.opened?.store.instanceState());
+      } catch (err) {
+        if (err instanceof EtatPlusRecent) throw err;
+        throw new EnregistrementRefuse('rien n’a été effacé', err);
+      }
+      this.opened?.oublierLEnregistre(); // si l'ouverture qui suit échoue, l'écran garde ces données : elles s'enregistrent de nouveau
+      return this.ouvrirLeDepot();
+    });
   }
 
-  /** Écrit aussitôt ce qui attendait de l'être, avant de recharger la page (#142) ; faux si le navigateur le refuse (#594). */
+  /** Écrit aussitôt ce qui attendait de l'être, avant de recharger la page (#142) ; faux si le navigateur le refuse (#594). Un remplacement en cours s'achève d'abord. */
   async ecrireMaintenant(): Promise<boolean> {
+    await this.bloc;
     return this.opened ? this.surveiller(this.opened.flush()) : true;
   }
 
@@ -707,9 +728,7 @@ class AppState {
   }
 
   private async remplacerParLeFichier(bytes: Uint8Array): Promise<boolean> {
-    await this.opened?.flush();
-    const suivant = await this.ouvrirLeDepot(bytes);
-    this.installerLeDepot(suivant);
+    const suivant = await this.remplacerLeDepot(() => this.ouvrirLeDepot(bytes));
     return !suivant.refuse();
   }
 }

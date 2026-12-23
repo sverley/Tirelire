@@ -163,6 +163,15 @@ export interface OpenedStore {
   refuse: () => boolean;
   /** Enregistre ce qui ne l'est pas encore, s'il y en a ; rejette si ce n'est pas possible. */
   vider: () => Promise<void>;
+  /**
+   * Avant d'être remplacé : enregistre une dernière fois, puis n'écrit plus rien de lui-même — ni après une
+   * modification, ni en réessayant — : il écrirait ses données par-dessus celles qui le remplacent (#594).
+   */
+  suspendre: () => Promise<void>;
+  /** Le remplacement n'a pas eu lieu : ce qui a été modifié entre-temps, ou refusé, s'enregistre. */
+  reprendre: () => void;
+  /** Le navigateur n'a plus ce que ce dépôt avait enregistré : tout y est de nouveau à enregistrer. */
+  oublierLEnregistre: () => void;
   /** Ferme la base : plus rien n'en sera écrit. */
   fermer: () => void;
 }
@@ -231,6 +240,8 @@ export async function openStore(
   let enAttenteDepuis = 0;
   let reessai: ReturnType<typeof setTimeout> | undefined;
   let ferme = false;
+  /** Un autre dépôt est en train de le remplacer : il compte ses changements, sans les écrire. */
+  let suspendu = false;
   /**
    * Compte les changements ; `enregistres` est le dernier que porte un enregistrement abouti. Un nouveau
    * contenu est lui-même un changement, tant qu'il n'est pas enregistré.
@@ -281,15 +292,18 @@ export async function openStore(
   };
   /** Réessaie ce que le navigateur a refusé, page visible seulement (C6) ; cachée, elle réessaie en redevenant visible. */
   const reessayer = () => {
-    if (!ferme && !timer && refuse() && (typeof document === 'undefined' || document.visibilityState === 'visible')) deSoiMeme();
+    if (!ferme && !suspendu && !timer && refuse() && (typeof document === 'undefined' || document.visibilityState === 'visible')) deSoiMeme();
   };
-  store.onChange(() => {
-    if (ferme) return;
-    changements++;
+  const enregistrerBientot = () => {
     const maintenant = performance.now();
     if (timer) clearTimeout(timer);
     else enAttenteDepuis = maintenant;
     timer = setTimeout(deSoiMeme, Math.max(0, Math.min(REPOS, enAttenteDepuis + REPOS_AU_PLUS - maintenant)));
+  };
+  store.onChange(() => {
+    if (ferme) return;
+    changements++;
+    if (!suspendu) enregistrerBientot();
   });
   if (!continuing || !known) {
     try {
@@ -316,6 +330,17 @@ export async function openStore(
     vider: async () => {
       await derniereEcriture;
       if (enregistres < changements) await save();
+    },
+    suspendre: async () => {
+      suspendu = true;
+      await enregistrer(); // la minuterie en cours s'arrête là, et aucune autre ne part
+    },
+    reprendre: () => {
+      suspendu = false;
+      if (!ferme && enregistres < changements) enregistrerBientot();
+    },
+    oublierLEnregistre: () => {
+      changements++;
     },
     fermer: () => {
       ferme = true;
