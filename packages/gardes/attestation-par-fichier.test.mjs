@@ -182,7 +182,7 @@ function dépôtInventé(nom) {
   const témoin = join(temporaire(), `${nom}.temoin`);
   writeFileSync(témoin, '');
   for (const f of readdirSync(join(RACINE, '.githooks'))) cpSync(join(RACINE, '.githooks', f), join(dépôt, '.githooks', f));
-  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$|^package\.json$|^chemins-ignores$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
+  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$|^package\.json$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
   const écrire = (f, texte) => {
     mkdirSync(dirname(join(dépôt, f)), { recursive: true });
     writeFileSync(join(dépôt, f), texte);
@@ -333,6 +333,8 @@ describe('[niveau 4] #302 · le lanceur atteste ce qu’il joue vert, et saute c
     const B = 'codage/993-push';
     f.git('checkout', '-q', '-b', B);
     f.écrire('packages/core/lib.mjs', 'export const un = 3;\n');
+    // Un fichier de test de la branche, hors harnais, que le push jouerait (#726).
+    f.écrire('packages/core/c.test.mjs', "import { appendFileSync } from 'node:fs';\nimport { test } from 'node:test';\ntest('c [niveau 1]', () => appendFileSync(process.env.TEMOIN_302, 'c\\n'));\n");
     f.écrire('packages/core/h.test.mjs', `// Harnais d'audit de #993 : un besoin inventé.\nimport { appendFileSync } from 'node:fs';\nimport { test } from 'node:test';\ntest('h [niveau 2]', () => appendFileSync(process.env.TEMOIN_302, 'h\\n'));\ntest('h4 [niveau 4]', () => appendFileSync(process.env.TEMOIN_302, 'h4\\n'));\n`);
     f.git('add', '-A');
     f.git('commit', '-q', '--no-verify', '-m', 'besoin #993');
@@ -345,7 +347,7 @@ describe('[niveau 4] #302 · le lanceur atteste ce qu’il joue vert, et saute c
     const push = await lancer('sh', ['.githooks/livraison.sh', 'push', `refs/heads/${B}`, sha, `refs/heads/${B}`, '0'.repeat(40), 'origin'], { cwd: f.dépôt, env: f.env });
     assert.equal(push.code, 0, push.sortie);
     assert.deepEqual(f.joués(), ['h', 'h4'], `seul le harnais du besoin, joué au seuil 2 sans son test de niveau 4, se rejoue en entier\n${push.sortie}`);
-    assert.match(push.sortie, /pré-push : cœur : non rejoué au seuil 2(?: — chaque fichier est vert sur son empreinte)? : vert(?: — [^\n]*)?\./, push.sortie);
+    assert.match(push.sortie, /pré-push : fichiers de test de la branche : joués au seuil 2, sauf fichier vert sur son empreinte : vert — 0 joué\(s\), 1 sauté\(s\)/, push.sortie);
     f.git('push', '-q', '--no-verify', 'origin', `HEAD:refs/heads/${B}`);
 
     // La CI au Ready, sur la tête poussée : un clone du distant, ce qui couvre l'arbre, les tests navigateur au seuil 2.

@@ -21,20 +21,27 @@
 # `--jouer --attestation <fichier>` passe le fichier à `pnpm test` (#237, #302) : un fichier du
 # harnais vert sur son empreinte, au seuil 4, avec tout le harnais ou attesté lui-même, n'est pas
 # rejoué, et le lanceur le dit. `--branche <nom>` sert le nom de la branche sur une tête détachée,
-# celle de la PR en CI : rien ne se lit de l'environnement (#352, point 9).
+# celle de la PR en CI : rien ne se lit de l'environnement (#352, point 9). `--hors-nav` ne joue
+# que ses fichiers hors du navigateur, `--nav-seul` que ceux de `apps/web/test/navigateur/`, qui
+# ne partent au Ready que si le reste est vert (#726). `--bilans <dossier>` y écrit ce que chaque
+# fichier a donné (`--bilan` du lanceur), pour nommer les fichiers rouges d'un Ready.
 
 # Nom de la branche : celle qui est extraite, sinon celle que sert l'appelant (`hdb_branche`).
 branche_du_besoin() {
   git symbolic-ref --short -q HEAD 2>/dev/null || printf '%s\n' "${hdb_branche:-}"
 }
 
-# Les options de `--jouer` : `--attestation <fichier>`, `--branche <nom>`.
+# Les options de `--jouer` : `--attestation <fichier>`, `--branche <nom>`, `--bilans <dossier>`,
+# `--hors-nav`, `--nav-seul`.
 options_du_jeu() {
-  hdb_attestation=''
+  hdb_attestation='' hdb_bilans='' hdb_part=tout
   while [ $# -gt 0 ]; do
     case "$1" in
       --attestation) hdb_attestation=${2:-}; shift ;;
       --branche) hdb_branche=${2:-}; shift ;;
+      --bilans) hdb_bilans=${2:-}; shift ;;
+      --hors-nav) hdb_part=sans ;;
+      --nav-seul) hdb_part=seul ;;
     esac
     shift
   done
@@ -92,16 +99,24 @@ if [ "${1:-}" = --jouer ]; then
     echo "harnais du besoin : aucun fichier de test de la branche ne porte le numéro de son issue ($(branche_du_besoin))."
     exit 0
   fi
+  case $hdb_part in
+    sans) sed -i '\#^apps/web/test/navigateur/#d' "$hdb_liste" ;;
+    seul) sed -i '\#^apps/web/test/navigateur/#!d' "$hdb_liste" ;;
+  esac
+  if [ ! -s "$hdb_liste" ]; then
+    [ "$hdb_part" = sans ] && echo "harnais du besoin : tout entier dans le navigateur ; il se joue après le reste." ||
+      echo "harnais du besoin : aucun fichier dans le navigateur."
+    exit 0
+  fi
   hdb_code=0
   for hdb_d in $(grep -Eo '^(apps|packages)/[^/]+/' "$hdb_liste" | sed 's#/$##' | sort -u); do
     hdb_fichiers=$(grep -E "^$hdb_d/" "$hdb_liste" | sed "s#^$hdb_d/##" | tr '\n' ' ')
     echo "harnais du besoin, en entier (seuil 4) — $hdb_d : $hdb_fichiers"
+    set -- 4 --navigateur
+    [ -z "$hdb_attestation" ] || set -- "$@" --attestation "$hdb_attestation"
+    [ -z "$hdb_bilans" ] || set -- "$@" --bilan "$hdb_bilans/harnais-$(basename "$hdb_d").bilan"
     # shellcheck disable=SC2086 # un fichier par mot
-    if [ -n "$hdb_attestation" ]; then
-      pnpm --dir "$hdb_d" run test 4 --navigateur --attestation "$hdb_attestation" $hdb_fichiers || hdb_code=1
-    else
-      pnpm --dir "$hdb_d" run test 4 --navigateur $hdb_fichiers || hdb_code=1
-    fi
+    pnpm --dir "$hdb_d" run test "$@" $hdb_fichiers || hdb_code=1
   done
   hdb_autres=$(grep -Ev '^(apps|packages)/[^/]+/' "$hdb_liste" | tr '\n' ' ')
   if [ -n "$hdb_autres" ]; then

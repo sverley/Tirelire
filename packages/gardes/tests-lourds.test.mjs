@@ -77,12 +77,13 @@ function dépôtFactice(nom) {
   writeFileSync(témoin, '');
   for (const f of readdirSync(join(RACINE, '.githooks'))) cpSync(join(RACINE, '.githooks', f), join(dépôt, '.githooks', f));
   for (const f of readdirSync(join(RACINE, 'packages/gardes'))) {
-    if (/\.mjs$|^package\.json$|^chemins-ignores$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
+    if (/\.mjs$|^package\.json$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
   }
   const écrire = (f, texte) => {
     mkdirSync(dirname(join(dépôt, f)), { recursive: true });
     writeFileSync(join(dépôt, f), texte);
   };
+  const modifier = (f) => writeFileSync(join(dépôt, f), `${readFileSync(join(dépôt, f), 'utf8')}// modifié\n`);
   const note = (quoi) => `import { appendFileSync, readFileSync } from 'node:fs';\nconst note = () => appendFileSync(process.env.TEMOIN_264, ${JSON.stringify(quoi)} + ' ' + (performance.timeOrigin + performance.now()) + '\\n');\n`;
   écrire('typecheck.mjs', "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.TEMOIN_264, `typecheck-${process.argv[2]} ${performance.timeOrigin + performance.now()}\\n`);\n");
   écrire('packages/gardes/package.json', JSON.stringify({ name: 'f-gardes', private: true, type: 'module', scripts: { test: 'node ./lanceur.mjs node --test', typecheck: 'node ../../typecheck.mjs garde' } }));
@@ -115,15 +116,16 @@ function dépôtFactice(nom) {
     const c = execFileSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branche}--attestation`], { cwd: distant, env, encoding: 'utf8' }).trim();
     return lireLAttestation(execFileSync('git', ['log', '-1', '--format=%B', c], { cwd: distant, env, encoding: 'utf8' })).attestation;
   };
-  return { dépôt, distant, env, git, écrire, notes, vider, livrer, pousser, attestationDistante };
+  return { dépôt, distant, env, git, écrire, modifier, notes, vider, livrer, pousser, attestationDistante };
 }
 
-/** Une branche qui change le cœur, poussée ; puis la demande des tests navigateur ; puis le Ready. */
+/** Une branche qui change le cœur, un de ses fichiers de test et un de l'interface (#726), poussée ; puis la demande des tests navigateur ; puis le Ready. */
 const livraisonVerte = mémo(async () => {
   const f = dépôtFactice('vert');
   const B = 'codage/998-vert';
   f.git('checkout', '-q', '-b', B);
   f.écrire('packages/core/lib.mjs', 'export const un = 2;\n');
+  for (const t of ['packages/core/c.test.mjs', 'apps/web/test/w.test.mjs']) f.modifier(t);
   f.git('commit', '-q', '-am', 'cœur');
   const push = await f.pousser(B);
   const notesPush = f.notes();
@@ -148,6 +150,7 @@ const demandeRouge = mémo(async () => {
   const f = dépôtFactice('rouge');
   f.git('checkout', '-q', '-b', 'codage/997-rouge');
   f.écrire('apps/web/etat.txt', 'rouge\n');
+  f.modifier('apps/web/test/w.test.mjs');
   f.git('commit', '-q', '-am', 'rouge');
   const d = await f.livrer('demande', '--navigateur');
   return { ...d, notes: f.notes() };
@@ -160,7 +163,7 @@ const typechecks = (n) => n.filter((x) => x.quoi.startsWith('typecheck-'));
 
 const PR = { number: 1, draft: false, head: { ref: 'codage/1-x', sha: 'a'.repeat(40) } };
 const AU_READY = { github: { event_name: 'pull_request', ref: 'refs/pull/1/merge', repository: 'sverley/Tirelire', head_ref: 'codage/1-x', event: { action: 'ready_for_review', pull_request: PR } }, vars: {}, secrets: {}, inputs: {} };
-const étapesDuTest = (ctx, échoue) => jouer(lireFichier(CI), ctx, échoue).find((j) => j.nom === 'test').joués.map(commande);
+const étapesDuTest = (ctx, échoue) => jouer(lireFichier(CI), ctx, échoue).flatMap((j) => j.joués.map(commande));
 
 // ─── Le moins cher d'abord, le navigateur au Ready ──────────────────────────────────────────────
 
@@ -168,7 +171,7 @@ describe('[niveau 4] #264, points 5 à 8 · le moins cher d’abord, les tests n
   test('point 6 · la livraison ne joue pas les tests navigateur de non-régression sans demande, navigateur présent', async () => {
     const r = await livraisonVerte();
     assert.equal(r.push.code, 0, r.push.sortie);
-    assert.deepEqual(tests(r.notesPush).map((x) => x.quoi).sort(), ['coeur', 'interface'], `le cœur et l'interface sans navigateur se jouent, pas les tests navigateur\n${r.push.sortie}`);
+    assert.deepEqual(tests(r.notesPush).map((x) => x.quoi).sort(), ['coeur', 'interface'], `les fichiers du cœur et de l'interface que la branche modifie se jouent, pas les tests navigateur\n${r.push.sortie}`);
   });
 
   test('[niveau 3] point 5 · à la livraison, le typecheck se joue avant les tests', async () => {
@@ -204,14 +207,14 @@ describe('[niveau 4] #264, points 5 à 8 · le moins cher d’abord, les tests n
     assert.deepEqual(r.notesReady.map((x) => x.quoi), [], `au Ready, les tests navigateur attestés sur le même arbre ne se rejouent pas\n${r.ready}\n${r.nav.sortie}`);
   });
 
-  test('[niveau 3] point 5 · en CI, les tests navigateur suivent le typecheck, le seuil 1 et le harnais, et ne partent pas après un rouge', () => {
+  test('[niveau 3] point 5 · en CI, les tests navigateur suivent le typecheck et le seuil 2 (#726), et ne partent pas après un rouge', () => {
     // Au Ready, les tests navigateur sont ceux de l'issue (#307).
     const NAVIGATEUR_CI = /tests-de-l-issue\.sh --jouer/;
     const c = étapesDuTest(AU_READY);
     const i = (motif) => c.findIndex((x) => motif.test(x));
     const nav = i(NAVIGATEUR_CI);
-    assert.ok(nav > i(/pnpm typecheck/) && nav > i(/pnpm test 1\b/) && nav > i(/harnais-du-besoin\.sh --jouer/), c.join('\n---\n'));
-    for (const rouge of [/pnpm typecheck/, /pnpm test 1\b/, /harnais-du-besoin\.sh --jouer/]) {
+    assert.ok(nav > i(/pnpm typecheck/) && i(/pnpm test 2\b/) >= 0 && nav > i(/pnpm test 2\b/), c.join('\n---\n'));
+    for (const rouge of [/pnpm typecheck/, /pnpm test 2\b/]) {
       const joués = étapesDuTest(AU_READY, (é) => rouge.test(commande(é)));
       assert.ok(!joués.some((x) => NAVIGATEUR_CI.test(x)), `après un rouge de « ${rouge.source} », les tests navigateur ne partent pas`);
     }

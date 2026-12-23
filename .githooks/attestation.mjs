@@ -7,12 +7,14 @@
  *       réunie à celle du dépôt distant (`<branche>--attestation`), lue sans bloquer ; sans dépôt
  *       distant, à ce que le dernier crochet en a lu. Écrit la liste en JSON dans `<sortie>`. Une autre session a son propre clone : ce qu'elle a trouvé vert
  *       arrive ainsi par le dépôt distant.
- *   node attestation.mjs plan <arbre> <seuil> <verts> <harnais> <main|-> <navigateur : oui|non> <sortie> <moment> [<tests de l'issue>]
+ *   node attestation.mjs plan <arbre> <seuil> <verts> <harnais> <main|-> <navigateur : oui|non> <sortie> <moment> [<tests de l'issue> [<ensembles>]]
  *       Ce qu'un crochet joue ou saute : les empreintes de l'arbre, comparées aux vertes et à celles
  *       de `<main>` (la base commune avec `main`). Écrit une ligne par ensemble dans `<sortie>` :
  *       `id<TAB>1|0<TAB>seuil<TAB>empreinte<TAB>raison`, et dit ce qui ne se joue pas, et pourquoi.
  *       `<tests de l'issue>` : la liste des tests navigateur de l'issue, joués à part comme le harnais ;
  *       un ensemble trouvé vert sans un fichier qui ne se joue pas à part se joue (#648).
+ *       `<ensembles>` : les seuls que le moment peut jouer en entier, séparés par des virgules — à la
+ *       livraison, `harnais,navigateur` (#726) ; tous, sans lui.
  *   node attestation.mjs couverture <arbre> <verts> <harnais> <main|-> <sortie>
  *       Ce qui couvre les lancements de la livraison (#302) : le fichier qu'elle passe au lanceur
  *       (`--attestation`), qui y saute, fichier par fichier, ce qui est vert sur son empreinte — attesté
@@ -31,8 +33,7 @@
  *       jouera alors ce que la table de D83 prévoit.
  *   node attestation.mjs ready <tête> <branche> <main> <sortie> [<résumé>] [--depot <propriétaire/dépôt>]
  *       La CI au Ready : si la tête ne contient pas `<main>`, la branche est à mettre à jour, et la
- *       commande échoue sans rien jouer. Sinon, écrit dans `<sortie>` ce que la CI peut sauter, seuil 1
- *       compris : ce que l'attestation, une tête de la branche verte au Ready (lue par `gh` quand
+ *       commande échoue sans rien jouer. Sinon, écrit dans `<sortie>` ce que la CI peut sauter : ce que l'attestation, une tête de la branche verte au Ready (lue par `gh` quand
  *       `--depot` est donné) ou `main` couvre.
  *   node attestation.mjs apres-fusion <commit> <dépôt GitHub> <sortie> [<résumé>]
  *       La CI sur `main` : un ensemble se saute si son empreinte est celle d'une tête de PR verte au
@@ -77,8 +78,15 @@ import { ajouterALAttestation, BRANCHE_D_ATTESTATION, BRANCHE_DE_LA_NUIT, DISTAN
 
 const git = (args, options = {}) => execFileSync('git', args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...options }).trim();
 const lire = (f) => essaie(() => readFileSync(f, 'utf8')) ?? '';
-/** Les lancements des tests navigateur de l'issue, dans `<journaux>/lances` (#307). */
-const ISSUE = 'issue';
+/**
+ * Les lancements de fichiers choisis, dans `<journaux>/lances` : les fichiers de test de la branche, au
+ * seuil 2 (#726), et les tests navigateur de l'issue, en entier (#307). Ils ne disent rien de l'ensemble
+ * dont ces fichiers font partie : seuls les fichiers joués verts s'attestent, un à un.
+ */
+const FICHIERS_CHOISIS = [
+  { id: 'branche', nom: 'fichiers de test de la branche', seuil: 2, joues: 'joués au seuil 2' },
+  { id: 'issue', nom: "tests navigateur de l'issue", seuil: 4, joues: 'joués en entier' },
+];
 const derniereLigne = (e) => String(e?.stderr || e?.message || e).trim().split('\n').at(-1);
 
 /** Les empreintes d'un arbre ou d'un commit, harnais du besoin compris. */
@@ -163,12 +171,12 @@ if (commande === 'verts') {
   writeFileSync(sortie, `${JSON.stringify(verts)}\n`);
   console.log(`attestation : ${verts.length} empreinte(s) verte(s) connue(s) pour ${branche} — locale ${local ? 'lue' : 'absente'}, distante ${lointain ? 'lue' : distant ? 'absente' : 'non lue (sans réseau)'}${pourquoi}.`);
 } else if (commande === 'plan') {
-  const [arbre, seuil, fichierVerts, fichierHarnais, main, nav, sortie, moment, fichierIssue] = args;
+  const [arbre, seuil, fichierVerts, fichierHarnais, main, nav, sortie, moment, fichierIssue, seuls] = args;
   const harnais = lire(fichierHarnais).split('\n').filter(Boolean);
   const e = empreintesDe(arbre, harnais);
   const references = main && main !== '-' ? [{ empreintes: empreintesDe(main), seuil: SEUIL_DE_MAIN, raison: `rien de ce qu'il lit n'a changé depuis main (${main.slice(0, 10)})` }] : [];
   const verts = essaie(() => JSON.parse(lire(fichierVerts))) ?? [];
-  const plan = planifier({ empreintes: e, seuil: Number(seuil), verts, references, navigateur: nav === 'oui', harnais, issue: fichierIssue ? lire(fichierIssue).split('\n').filter(Boolean) : [] });
+  const plan = planifier({ empreintes: e, seuil: Number(seuil), verts, references, navigateur: nav === 'oui', harnais, issue: fichierIssue ? lire(fichierIssue).split('\n').filter(Boolean) : [] }).filter((p) => !seuls || seuls.split(',').includes(p.id));
   writeFileSync(sortie, `${plan.map((p) => [p.id, p.jouer ? 1 : 0, p.seuil, p.empreinte ?? '-', p.raison].join('\t')).join('\n')}\n`);
   for (const p of plan) if (!p.jouer) console.log(`${moment} : ${p.nom} : non joué — ${p.raison}.`);
 } else if (commande === 'couverture') {
@@ -244,29 +252,28 @@ if (commande === 'verts') {
     // l'empreinte de ce qu'il lit dans l'arbre jugé (#304).
     else if (verdicts.length) nouveaux.push(...fichiersVerts(siens));
   }
-  // Les tests navigateur de l'issue (#307) : joués à part, en entier (seuil 4), ils ne disent rien de
-  // toute la non-régression dans le navigateur ; leurs fichiers joués verts s'attestent un à un.
-  const issue = lances.filter(([id]) => id === ISSUE);
-  if (issue.length) {
-    const verdicts = issue.map(([, nom, sorte]) => verdictDans(journaux, nom, sorte, 4)).filter(Boolean);
-    const dits = issue.flatMap(([, nom]) => lire(join(journaux, `${nom}.log`)).split('\n').filter((l) => l.startsWith('attestation : ')));
+  for (const { id, nom: quoi, seuil, joues } of FICHIERS_CHOISIS) {
+    const siens = lances.filter(([x]) => x === id);
+    if (!siens.length) continue;
+    const verdicts = siens.map(([, nom, sorte]) => verdictDans(journaux, nom, sorte, seuil)).filter(Boolean);
+    const dits = siens.flatMap(([, nom]) => lire(join(journaux, `${nom}.log`)).split('\n').filter((l) => l.startsWith('attestation : ')));
     let texte;
     if (!verdicts.length) texte = 'non joués — aucun test à lancer';
     else if (verdicts.some((v) => v.etat === 'retenu')) texte = `non joués — ${verdicts.find((v) => v.etat === 'retenu').retenu}`;
-    else if (verdicts.some((v) => v.etat === 'rouge')) texte = 'joués en entier : rouge';
-    else if (verdicts.some((v) => v.etat === 'sauté')) texte = "joués en entier : des tests se sont sautés faute d'outil, leurs fichiers ne sont pas attestés";
-    else texte = 'joués en entier, sauf fichier vert sur son empreinte : vert';
+    else if (verdicts.some((v) => v.etat === 'rouge')) texte = `${joues} : rouge`;
+    else if (verdicts.some((v) => v.etat === 'sauté')) texte = `${joues} : des tests se sont sautés faute d'outil, leurs fichiers ne sont pas attestés`;
+    else texte = `${joues}, sauf fichier vert sur son empreinte : vert`;
     const { comptes, autres } = comptesDesDits(dits);
-    console.log(ligneDEnsemble(moment, "tests navigateur de l'issue", texte, comptes));
+    console.log(ligneDEnsemble(moment, quoi, texte, comptes));
     for (const l of autres) console.log(`${moment} : ${l.slice('attestation : '.length)}`);
-    if (verdicts.length) nouveaux.push(...fichiersVerts(issue));
+    if (verdicts.length) nouveaux.push(...fichiersVerts(siens));
   }
   if (option === '--enregistrer' && nouveaux.length) {
     const anciens = essaie(() => JSON.parse(lire(fichierVerts))) ?? [];
     ajouterALAttestation({ branche, nouveaux, anciens, cwd: process.cwd() });
     const ensembles = nouveaux.filter((v) => v.fichier === undefined);
     const fichiers = nouveaux.filter((v) => v.fichier !== undefined);
-    const dit = [...ensembles.map((v) => `${nomDe(v.ensemble)} (seuil ${v.seuil}${v.sauf ? `, sans ${v.sauf.length} fichier(s) joué(s) à part` : ''})`), ...(fichiers.length ? [`${fichiers.length} fichier(s) d'un ensemble qui n'est pas vert`] : [])];
+    const dit = [...ensembles.map((v) => `${nomDe(v.ensemble)} (seuil ${v.seuil}${v.sauf ? `, sans ${v.sauf.length} fichier(s) joué(s) à part` : ''})`), ...(fichiers.length ? [`${fichiers.length} fichier(s) de test`] : [])];
     console.log(`${moment} : attestation locale de ${branche} : ${dit.join(', ')} vert(s) sur leur empreinte.`);
   }
 } else if (commande === 'envoyer') {

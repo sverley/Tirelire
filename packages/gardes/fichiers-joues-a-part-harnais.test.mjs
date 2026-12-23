@@ -56,7 +56,7 @@ function depotInvente(nom) {
       '',
     ].join('\n'));
   for (const f of readdirSync(join(RACINE, '.githooks'))) cpSync(join(RACINE, '.githooks', f), join(depot, '.githooks', f));
-  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$|^chemins-ignores$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(depot, 'packages/gardes', f));
+  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(depot, 'packages/gardes', f));
   ecrire('typecheck.mjs', '');
   for (const [d, sorte] of Object.entries(PAQUETS)) {
     const lanceur = d === 'packages/gardes' ? './lanceur.mjs' : '../../packages/gardes/lanceur.mjs';
@@ -93,7 +93,7 @@ function depotInvente(nom) {
     livrer: (...args) => suivre('sh', ['.githooks/livraison.sh', ...args]),
     pousser: () => suivre('sh', ['.githooks/livraison.sh', 'push', `refs/heads/${BRANCHE}`, git('rev-parse', 'HEAD'), `refs/heads/${BRANCHE}`, '0'.repeat(40), 'origin']),
     tester: (d, ...args) => suivre('pnpm', ['--dir', d, 'run', 'test', ...args]),
-    verts: () => lireLAttestation(git('log', '-1', '--format=%B', `refs/attestations/${BRANCHE}`)).attestation.verts,
+    verts: () => (git('for-each-ref', `refs/attestations/${BRANCHE}`) ? lireLAttestation(git('log', '-1', '--format=%B', `refs/attestations/${BRANCHE}`)).attestation.verts : []),
     /** Réécrit l'attestation locale comme l'écrivait l'outillage d'avant : version 3, sans les fichiers joués à part. */
     vieillir: () => {
       const message = git('log', '-1', '--format=%B', `refs/attestations/${BRANCHE}`);
@@ -104,7 +104,7 @@ function depotInvente(nom) {
   };
 }
 
-/** Les deux étapes de la CI au Ready, sur un clone du distant : le seuil 1 de chaque paquet, puis le harnais du besoin. */
+/** Les deux étapes de la CI au Ready, sur un clone du distant : le seuil 2 de chaque paquet (#726), et le harnais du besoin. */
 async function ciAuReady(f, nom) {
   f.git('push', '-q', '--no-verify', '-f', 'origin', `HEAD:refs/heads/${BRANCHE}`);
   const ci = join(racineTemporaire, nom);
@@ -114,36 +114,35 @@ async function ciAuReady(f, nom) {
   const couverture = `${ci}.json`;
   const pret = await f.suivre('node', ['.githooks/attestation.mjs', 'ready', f.git('rev-parse', 'HEAD'), BRANCHE, 'origin/main', couverture], ci);
   assert.equal(pret.code, 0, pret.sortie);
-  const seuil1 = {};
-  for (const d of Object.keys(PAQUETS)) seuil1[d] = await f.suivre('pnpm', ['--dir', d, 'run', 'test', '1', '--attestation', couverture], ci);
+  const seuil2 = {};
+  for (const d of Object.keys(PAQUETS)) seuil2[d] = await f.suivre('pnpm', ['--dir', d, 'run', 'test', '2', '--attestation', couverture], ci);
   const harnais = await f.suivre('sh', ['.githooks/harnais-du-besoin.sh', '--jouer', '--attestation', couverture, '--branche', BRANCHE], ci);
-  return { pret, seuil1, harnais };
+  return { pret, seuil2, harnais };
 }
 
 const HARNAIS = Object.keys(PAQUETS).map((d) => `${d}/h.test.mjs`);
 
 describe('[niveau 2] #648 · après une livraison ou une demande', { concurrency: true }, () => {
-  test('points 1, 4, 5 et 6 · le harnais rouge, qui bloque, se rejoue seul, sous node comme sous vitest ; en CI aussi ; corrigé, plus rien ne se rejoue', async () => {
+  test('points 1, 4, 5 et 6 · le harnais rouge, qui bloque, se rejoue seul, sous node comme sous vitest ; en CI aussi ; corrigé, il ne se rejoue plus', async () => {
     const f = depotInvente('bloque');
     f.code();
     for (const h of HARNAIS) f.ecrireTest(h, 'rouge', { harnais: true });
     f.commettre('besoin #998');
     const push = await f.pousser();
     assert.notEqual(push.code, 0, push.sortie);
-    assert.deepEqual(f.verts().filter((v) => !v.fichier).map((v) => [v.ensemble, v.sauf]), [['garde', [HARNAIS[0]]], ['hebergement', [HARNAIS[1]]], ['interface', [HARNAIS[2]]]], push.sortie);
+    assert.deepEqual(f.verts(), [], `la livraison ne joue que le harnais, rouge (#726) : rien n'est dit vert\n${push.sortie}`);
 
-    // La CI ne lit que l'attestation envoyée ; un push rouge ne l'envoie pas : elle l'est ici exprès.
-    f.git('push', '-q', '--no-verify', '-f', 'origin', `refs/attestations/${BRANCHE}:refs/heads/${BRANCHE}--attestation`);
     const ci = await ciAuReady(f, 'bloque-ci');
-    assert.match(ci.pret.sortie, /- garde : sauté jusqu'au seuil 2 — .*se joue\(nt\).* : packages\/gardes\/h\.test\.mjs/, ci.pret.sortie);
     for (const d of Object.keys(PAQUETS)) {
-      assert.notEqual(ci.seuil1[d].code, 0, ci.seuil1[d].sortie);
-      assert.deepEqual(ci.seuil1[d].joues, [`${d}/h.test.mjs`], ci.seuil1[d].sortie);
+      assert.notEqual(ci.seuil2[d].code, 0, ci.seuil2[d].sortie);
+      assert.deepEqual(ci.seuil2[d].joues, [`${d}/h.test.mjs`, `${d}/reste.test.mjs`], ci.seuil2[d].sortie);
     }
     assert.notEqual(ci.harnais.code, 0);
     assert.deepEqual(ci.harnais.joues, [...HARNAIS].sort(), ci.harnais.sortie);
 
     for (const d of Object.keys(PAQUETS)) {
+      // Le premier lancement atteste le reste, vert ; le harnais rouge se rejoue seul.
+      await f.tester(d, '2');
       const r = await f.tester(d, '2');
       assert.notEqual(r.code, 0, r.sortie);
       assert.deepEqual(r.joues, [`${d}/h.test.mjs`], r.sortie);
@@ -163,25 +162,27 @@ describe('[niveau 2] #648 · après une livraison ou une demande', { concurrency
     for (const d of Object.keys(PAQUETS)) {
       const r = await f.tester(d, '2');
       assert.equal(r.code, 0, r.sortie);
-      assert.deepEqual(r.joues, [], r.sortie);
+      assert.ok(!r.joues.includes(`${d}/h.test.mjs`), r.sortie);
       assert.match(r.sortie, /harnais vert sur son empreinte/, r.sortie);
     }
     const verte = await ciAuReady(f, 'bloque-ci-verte');
-    for (const r of [...Object.values(verte.seuil1), verte.harnais]) {
+    for (const r of [...Object.values(verte.seuil2), verte.harnais]) {
       assert.equal(r.code, 0, r.sortie);
-      assert.deepEqual(r.joues, [], r.sortie);
+      assert.deepEqual(r.joues.filter((x) => HARNAIS.includes(x)), [], r.sortie);
     }
   });
 
   test('point 1 · le harnais rouge que la livraison n’a fait qu’afficher se rejoue ; à la pré-fusion et à la demande aussi', async () => {
     const f = depotInvente('affiche');
     f.ecrireTest(HARNAIS[0], 'rouge', { harnais: true });
+    // Un fichier de test de la branche, vert : l'attestation existe, et ne dit que lui.
+    f.ecrireTest('packages/gardes/vert.test.mjs', 'vert');
     f.commettre('harnais seul');
     const rejoue = async (quoi, r) => {
-      assert.ok(f.verts().some((v) => v.ensemble === 'garde' && v.sauf), `${quoi} : ${r.sortie}`);
+      assert.deepEqual(f.verts().map((v) => v.fichier), ['packages/gardes/vert.test.mjs'], `${quoi} : ${r.sortie}`);
       const t = await f.tester('packages/gardes', '2');
       assert.notEqual(t.code, 0, `${quoi} : ${t.sortie}`);
-      assert.deepEqual(t.joues, [HARNAIS[0]], `${quoi} : ${t.sortie}`);
+      assert.deepEqual(t.joues, [HARNAIS[0], 'packages/gardes/reste.test.mjs'], `${quoi} : ${t.sortie}`);
       f.git('update-ref', '-d', `refs/attestations/${BRANCHE}`);
     };
     const push = await f.pousser();
@@ -212,7 +213,7 @@ describe('[niveau 2] #648 · après une livraison ou une demande', { concurrency
     const web = await f.tester('apps/web', '2', '--navigateur');
     assert.notEqual(web.code, 0, web.sortie);
     assert.ok(web.joues.includes(`${NAV}/h.test.mjs`), web.sortie);
-    assert.match(web.sortie, /interface sans navigateur, seuil 2 : [^\n]* — 1 joué\(s\), 1 sauté\(s\)/, web.sortie);
+    assert.match(web.sortie, /interface sans navigateur, seuil 2 : [^\n]* — 2 joué\(s\), 0 sauté\(s\)/, web.sortie);
   });
 
   test('point 3 · un harnais dont le rapport ne se lit pas, ou dont un lancement n’a rien rendu, n’est pas dit vert : il se joue', async () => {
@@ -243,7 +244,7 @@ describe('[niveau 2] #648 · après une livraison ou une demande', { concurrency
     }
   });
 
-  test('points 2, 3 et 5 · un test navigateur de l’issue rouge ou sauté se rejoue seul après la demande ; vert, il se saute', async () => {
+  test('points 2, 3 et 5 · un test navigateur de l’issue rouge retient la non-régression demandée (#726) ; sauté, il se rejoue seul après la demande ; vert, il se saute', async () => {
     const f = depotInvente('navigateur');
     f.code();
     const [i, s] = [`${NAV}/i.test.mjs`, `${NAV}/s.test.mjs`];
@@ -252,13 +253,18 @@ describe('[niveau 2] #648 · après une livraison ou une demande', { concurrency
     f.commettre('besoin #998');
     const rouge = await f.livrer('demande', '--navigateur');
     assert.notEqual(rouge.code, 0, rouge.sortie);
-    assert.deepEqual(f.verts().find((v) => v.ensemble === 'navigateur' && !v.fichier)?.sauf, [i, s], rouge.sortie);
-    const r = await f.tester('apps/web', '2', '--navigateur');
-    assert.notEqual(r.code, 0, r.sortie);
-    assert.deepEqual(r.joues, [i], r.sortie);
-    assert.match(r.sortie, /interface dans le navigateur, seuil 2 : [^\n]* — 2 joué\(s\), 1 sauté\(s\)/, r.sortie);
+    assert.deepEqual(rouge.joues, [i], rouge.sortie);
+    assert.match(rouge.sortie, /interface dans le navigateur : non joué — un test navigateur de l'issue a rougi/, rouge.sortie);
+    assert.deepEqual(f.verts(), [], rouge.sortie);
 
     f.ecrireTest(i, 'vert');
+    f.commettre('un test sauté');
+    const saute = await f.livrer('demande', '--navigateur');
+    assert.equal(saute.code, 0, saute.sortie);
+    assert.deepEqual(f.verts().find((v) => v.ensemble === 'navigateur' && !v.fichier)?.sauf, [i, s], saute.sortie);
+    const r = await f.tester('apps/web', '2', '--navigateur');
+    assert.match(r.sortie, /interface dans le navigateur, seuil 2 : [^\n]* — 1 joué\(s\), 2 sauté\(s\)/, r.sortie);
+
     f.ecrireTest(s, 'vert');
     f.commettre('correction');
     const verte = await f.livrer('demande', '--navigateur');

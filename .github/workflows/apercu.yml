@@ -6,20 +6,23 @@ name: Aperçu
 # public, dans l'environnement `depot-ftp`, qui n'admet que `main` (#155) ; dépôt privé sur l'offre
 # gratuite, au niveau du dépôt, lisibles par un workflow qu'une branche ajoute (#176, risque accepté).
 #
-# Rien de la PR ne s'exécute ici ; ne vient de `main` que `apercu.sh`, donc le bornage à
-# `<dossier>/pr-<numéro>`.
+# Rien de la PR ne s'exécute ici ; ne viennent de `main` que `apercu.sh`, donc le bornage à
+# `<dossier>/pr-<numéro>`, et `ready-rouge.mjs`, qui dit pourquoi un Ready est rouge.
 #
 # Le Ready ne dépose rien (#175) : le dépôt est une action du porteur, qui coche la case de l'aperçu
 # dans la description de la PR (`depot-apercu.yml`), et n'a lieu qu'au vert de toute la CI (#169).
 # Au Ready, le job `attente` attend toute la CI — `ci.yml` (tests, build, assemblage) et
-# `validation.yml` (la garde) — pour le dernier commit de la branche ; si l'une rougit, `raison` le dit
-# en commentaire de la PR, avec le lien de l'exécution en cause. Le job `statut` termine le statut
+# `validation.yml` (la garde) — pour le dernier commit de la branche, jusqu'à la fin des deux, pour dire
+# tous les rouges en une fois (#726) ; si l'une rougit, `raison` le dit en commentaire de la PR, avec le
+# lien de l'exécution en cause, l'étape rouge et le chemin de chaque fichier de test rouge
+# (`packages/gardes/ready-rouge.mjs`). Aucun job ne repasse la PR en brouillon (#168) : l'architecte le
+# fait. Le job `statut` termine le statut
 # « Toute la CI sur ce commit » (#168). Le porteur coche la case au vert, regarde l'aperçu déposé, puis
 # fusionne : la fusion vaut validation.
 #
 # Place de chaque job sur le second axe des harnais, ce qu'ils lisent (#113) :
 # - `attente` est hors harnais : il attend la fin de toute la CI de la PR et ne fait que lire leurs
-#   conclusions, en lecture seule, sans secret ni code de la PR.
+#   conclusions et leurs bilans, des données de la PR, en lecture seule, sans secret ni code de la PR.
 # - `statut` est hors harnais : il reporte sur le commit le verdict d'`attente`, sans rien vérifier.
 # - `raison` est hors harnais : quand `attente` a vu une CI rouge, il le dit en commentaire de la PR.
 # - `retrait` est hors harnais : à la fermeture de la PR, il supprime son sous-dossier de recette
@@ -44,7 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
-      actions: read # les exécutions de la CI sur la tête de la PR, et l'artefact
+      actions: read # les exécutions de la CI sur la tête de la PR, et leurs artefacts
+      contents: read # `ready-rouge.mjs`, lu sur `main`
     outputs:
       sha: ${{ steps.ci.outputs.sha }}
       run: ${{ steps.ci.outputs.run }}
@@ -55,6 +59,11 @@ jobs:
       NUMERO: ${{ github.event.pull_request.number }}
       SHA: ${{ github.event.pull_request.head.sha }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: packages/gardes
+          persist-credentials: false
       # Toute la CI de ce passage en Ready, sur le dernier commit de la branche : les exécutions créées
       # au plus tôt deux minutes avant celle-ci. Chacune doit finir verte ; une seule rouge, annulée ou
       # absente dans l'heure, et la case de l'aperçu ne déposera rien.
@@ -73,7 +82,7 @@ jobs:
           }
           fin=$((SECONDS + 3600))
           while :; do
-            finies=0; rouges=""; run=""
+            finies=0; rouges=""; run=""; rougies=""
             for w in $ci; do
               etat="$(dernier "${w%%:*}" "${w#*:}")"
               [ -z "$etat" ] && continue
@@ -81,12 +90,13 @@ jobs:
               [ "$statut" = completed ] || continue
               finies=$((finies + 1))
               [ "${w%%:*}" = ci.yml ] && run="$id"
-              [ "$conclusion" = success ] || rouges+="- « ${reste%%|*} » : $conclusion — ${reste#*|}"$'\n'
+              [ "$conclusion" = success ] && continue
+              rouges+="- « ${reste%%|*} » : $conclusion — ${reste#*|}"$'\n'
+              rougies+=" $id"
             done
-            [ -n "$rouges" ] && break
             [ "$finies" -eq 2 ] && break
             if [ "$SECONDS" -ge "$fin" ]; then
-              rouges="- la CI n'a pas fini dans l'heure"$'\n'
+              rouges+="- la CI n'a pas fini dans l'heure"$'\n'
               break
             fi
             sleep 30
@@ -95,6 +105,15 @@ jobs:
             rouges="- « CI et livraison » a fini sans laisser le site assemblé (apercu-pr-$NUMERO)"$'\n'
           fi
           if [ -n "$rouges" ]; then
+            # L'étape rouge de chaque job et les fichiers de test rouges : des données de la PR, que
+            # `ready-rouge.mjs` filtre ; sans elles, le commentaire garde le lien de l'exécution.
+            d="$RUNNER_TEMP/rouges"
+            mkdir -p "$d/bilans"
+            for id in $rougies; do
+              gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" > "$d/jobs-$id.json" || true
+              gh run download "$id" --pattern 'bilan-*' --dir "$d/bilans" || true
+            done
+            rouges+=$'\n'"$(node packages/gardes/ready-rouge.mjs "$d" || true)"$'\n'
             message="Toute la CI n'est pas verte sur ${SHA::7} : la case de l'aperçu n'y déposera rien."$'\n\n'"$rouges"
             printf '### Aperçu de la PR #%s\n\n%s' "$NUMERO" "$message" >> "$GITHUB_STEP_SUMMARY"
             { echo "message<<FIN_DU_MESSAGE"; echo "$message"; echo "FIN_DU_MESSAGE"; } >> "$GITHUB_OUTPUT"

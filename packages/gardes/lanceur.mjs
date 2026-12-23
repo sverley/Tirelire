@@ -38,9 +38,9 @@
  *   `empreintesDesFichiers`), calculée sur le contenu joué, copie de travail comprise
  *   (`attestation-git.mjs`, `arbreDeLaCopie`).
  * - `--attestation <fichier>`, que passent la CI et la livraison : ce qui couvre ce lancement, écrit
- *   par `.githooks/attestation.mjs` ; `--bilan <fichier>`, que passe la livraison : ce que chaque
- *   fichier joué a donné, pour qu'elle atteste un à un les fichiers verts d'un ensemble qui ne l'est
- *   pas. Un fichier absent vaut « aucune empreinte verte ». Sans elle, le
+ *   par `.githooks/attestation.mjs` ; `--bilan <fichier>`, que passent la livraison et la CI au
+ *   Ready : ce que chaque fichier joué a donné, pour que l'une atteste un à un les fichiers verts, et
+ *   que l'autre nomme les rouges (`ready-rouge.mjs`). Un fichier absent vaut « aucune empreinte verte ». Sans elle, le
  *   lanceur lit lui-même ce que ce clone connaît : l'attestation de la branche extraite, locale et
  *   distante, et la base commune avec `main`, verte jusqu'au seuil 2 (D83). Sur une tête détachée ou
  *   une sous-branche, seule cette base commune couvre, et aucune attestation ne se lit (#314) ; sur

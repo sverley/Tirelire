@@ -27,19 +27,21 @@ name: CI et livraison
 # court du commit. Un tag posé avec le jeton du job ne déclenche aucun workflow : rien ne se rejoue.
 #
 # Place de chaque job sur le second axe des harnais, ce qu'ils lisent (#113) :
-# - `test` lit des fichiers suivis : il rejoue ici typecheck, `pnpm test` et build, tels qu'en local ;
-#   l'archive du site qu'il dépose ensuite ne juge rien. Ses seuils (#232, D83) : au Ready et sur
-#   `main`, seuil 1, et, sur une PR, le harnais du besoin et les tests navigateur de l'issue en entier
-#   (`tests-de-l-issue.sh`, #307) ; au tag `v*` et pour une version forcée, seuil 3, tests navigateur
-#   activés, avant de publier. Les tests navigateur de non-régression ne s'y jouent ni au Ready ni
-#   après la fusion : chaque nuit, sur `main` (`nuit.yml`, #307). Le moins cher d'abord (#264) :
-#   typecheck, seuil 1, harnais du besoin, puis les tests navigateur de l'issue, qui ne partent que si
-#   tout le reste est vert. Il ne joue que le manque (#237, #266) : au Ready, une
-#   branche qui ne contient pas le dernier `main` est à mettre à jour et rien d'autre ne se joue ;
-#   sinon, ce qui se saute suit D83 (« Les empreintes », « L'attestation »), seuil 1 compris : la
-#   décision passe par `pnpm test --attestation <fichier>`, que prépare `.githooks/attestation.mjs`,
-#   et le lanceur dit les fichiers qu'il joue et ceux qu'il saute. Il lit l'API (statuts, PR d'un
-#   commit) en lecture seule.
+# - `prealables` lit des fichiers suivis : ce qui arrête tout — au Ready, une branche qui ne contient
+#   pas le dernier `main` ; le typecheck — et ce qui se saute (#237, #266), suivant D83 (« Les
+#   empreintes », « L'attestation »), que prépare `.githooks/attestation.mjs` et qu'il passe aux autres
+#   jobs en artefact. Il lit l'API (statuts, PR d'un commit) en lecture seule.
+# - `ensembles` lit des fichiers suivis : un job par ensemble de tests — garde, cœur, relais,
+#   hébergement, interface sans navigateur — et, sur une PR, un pour le harnais du besoin, sur des machines
+#   distinctes (#726) : aucun n'attend un autre, et un rouge n'arrête ni n'annule les autres. Seuils
+#   (D83) : 2 au Ready, 1 sur `main`, 3 au tag `v*` et pour une version forcée. Le lanceur dit les
+#   fichiers qu'il joue et ceux qu'il saute (`--attestation`).
+# - `test` lit des fichiers suivis : il ne part que si tout ce qui précède est vert, donc jamais après un
+#   ensemble rouge, annulé ou jamais lancé. Sur une PR, il joue les tests navigateur de l'issue et du
+#   harnais du besoin, en entier (`tests-de-l-issue.sh`, `harnais-du-besoin.sh`, #307) ; au tag et pour
+#   une version forcée, les tests navigateur au seuil 3 ; puis il construit le site. Les tests
+#   navigateur de non-régression ne s'y jouent ni au Ready ni après la fusion : chaque nuit, sur `main`
+#   (`nuit.yml`, #307). Tout ce qui se dépose ou se publie l'attend.
 # - `hebergement` est hors harnais : il assemble le site pour la racine, sans rien vérifier, sur
 #   `main` et à la main (la racine de la recette, `/`), à un tag `v*` (la production,
 #   `vars.TIRELIRE_BASE`) ; jamais sur une PR, où `assemblage-apercu` l'assemble (#153).
@@ -97,8 +99,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    name: Tests et build web
+  prealables:
+    name: Branche à jour et typecheck
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
@@ -123,7 +125,7 @@ jobs:
       # Au Ready (#237, #266) : une branche qui ne contient pas le dernier `main` est à mettre à jour,
       # et rien d'autre ne se joue ; sinon, les empreintes vertes de chaque ensemble — attestation de
       # la branche, têtes de la branche vertes au Ready, `main`. `$RUNNER_TEMP/attestation.json` : ce
-      # qui se saute, que les étapes de tests passent à `pnpm test`.
+      # qui se saute, que les étapes de tests passent au lanceur.
       - name: Branche à jour, et empreintes vertes
         if: github.event_name == 'pull_request'
         env:
@@ -147,10 +149,55 @@ jobs:
       - name: Typecheck
         id: typecheck
         run: pnpm typecheck
+      - name: Transmettre les empreintes vertes
+        uses: actions/upload-artifact@v4
+        with:
+          name: empreintes-vertes
+          path: ${{ runner.temp }}/attestation.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
+      - name: Ce que ce passage a vérifié d'abord
+        if: always()
+        env:
+          TYPECHECK: ${{ steps.typecheck.outcome }}
+        run: |
+          case $TYPECHECK in success) v=vert ;; failure) v=rouge ;; *) v="non joué : une étape d'avant a échoué" ;; esac
+          printf '### Typecheck\n\n- typecheck : %s\n' "$v" >> "$GITHUB_STEP_SUMMARY"
+
+  ensembles:
+    name: "Tests : ${{ matrix.nom || 'harnais du besoin' }}"
+    needs: prealables
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      # Un ensemble rouge n'annule pas les autres : un seul passage dit tous les rouges (#726).
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(github.event_name == 'pull_request' && '["garde", "coeur", "relais", "hebergement", "interface", "harnais"]' || '["garde", "coeur", "relais", "hebergement", "interface"]') }}
+        include:
+          - { id: garde, nom: garde, dossier: packages/gardes }
+          - { id: coeur, nom: cœur, dossier: packages/core }
+          - { id: relais, nom: relais, dossier: apps/relay }
+          - { id: hebergement, nom: hébergement, dossier: apps/hebergement }
+          - { id: interface, nom: interface sans navigateur, dossier: apps/web }
+    env:
       # Outils des tests : sans eux, un test se saute en local. En CI, `TIRELIRE_STRICT` les rend
-      # obligatoires, pour qu'un test muet ne passe pas pour vert (D54, #59) : navigateur des gardes
-      # d'interface, PHP du relais, lftp et pyftpdlib du dépôt FTP. L'image GitHub fournit Chrome et
-      # PHP ; le reste s'installe.
+      # obligatoires, pour qu'un test muet ne passe pas pour vert (D54, #59).
+      TIRELIRE_STRICT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # comme `prealables`
+      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # PHP du relais, lftp et pyftpdlib du dépôt FTP. L'image GitHub fournit Chrome et PHP ; le reste
+      # s'installe.
       - name: Outils des tests
         run: |
           sudo apt-get update -qq
@@ -159,96 +206,149 @@ jobs:
           php -v | head -n 1
           lftp --version | head -n 1
           python3 -c 'import pyftpdlib; print("pyftpdlib présent")'
-      # Seuils (#232, D83) : au Ready et sur `main`, les tests de niveau 0 et 1 — l'auditeur a
-      # vérifié au seuil 2 avant le Ready, la livraison aussi, hors tests navigateur sauf demande —,
-      # hors tests navigateur, que seule l'option `--navigateur` active ; puis, sur une PR, le harnais
-      # du besoin, puis les tests navigateur de l'issue, qui ne partent que si tout le reste est vert
-      # (#264). La non-régression dans le navigateur se joue la nuit, sur `main` (#307).
-      # `--attestation` (#237, #266, #302) : le lanceur saute, fichier par fichier, ce dont l'empreinte
-      # est déjà trouvée verte à un seuil au moins égal, et dit ce qu'il joue et ce qu'il saute ; sans
-      # fichier, tout se joue. Aucun moment ne fait exception, le seuil 1 du Ready non plus (#266,
-      # point 4).
-      - name: Tests au seuil 1, sauf empreinte verte
+      # Ce que `prealables` a trouvé vert ; sans lui (tag, version forcée), rien ne se télécharge, et
+      # sans fichier le lanceur joue tout.
+      - name: Empreintes vertes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: empreintes-vertes
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - run: mkdir -p "$RUNNER_TEMP/bilans"
+      # `pnpm test N`, dans le paquet de l'ensemble, hors tests navigateur, que seule l'option
+      # `--navigateur` active. `--attestation` (#237, #266, #302) : le lanceur saute, fichier par fichier, ce dont l'empreinte est déjà trouvée verte à un
+      # seuil au moins égal, et dit ce qu'il joue et ce qu'il saute. `--bilan` : ce que chaque fichier a
+      # donné, d'où un Ready rouge nomme ses fichiers (`packages/gardes/ready-rouge.mjs`, #726).
+      - name: Tests au seuil 2, au Ready, sauf empreinte verte
+        id: seuil2
+        if: github.event_name == 'pull_request' && matrix.id != 'harnais'
+        working-directory: ${{ matrix.dossier }}
+        run: pnpm test 2 --attestation "$RUNNER_TEMP/attestation.json" --bilan "$RUNNER_TEMP/bilans/${{ matrix.id }}.bilan"
+      - name: Tests au seuil 1, après la fusion, sauf empreinte verte
         id: seuil1
-        if: "!startsWith(github.ref, 'refs/tags/v') && !inputs.version_forcee"
+        if: "github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v') && !inputs.version_forcee"
+        working-directory: ${{ matrix.dossier }}
         run: pnpm test 1 --attestation "$RUNNER_TEMP/attestation.json"
-        env:
-          TIRELIRE_STRICT: '1'
       # Le harnais du besoin en cours, en entier (seuil 4), par sa définition commune (D83) ; sauté
-      # si son empreinte est déjà trouvée verte (#237, #266).
-      - name: Harnais du besoin, en entier
+      # si son empreinte est déjà trouvée verte (#237, #266). Ses fichiers qui vivent dans le navigateur
+      # attendent le reste (`test`).
+      - name: Harnais du besoin, en entier, hors navigateur
         id: harnais
-        if: github.event_name == 'pull_request'
-        run: sh .githooks/harnais-du-besoin.sh --jouer --attestation "$RUNNER_TEMP/attestation.json" --branche "$GITHUB_HEAD_REF"
-        env:
-          TIRELIRE_STRICT: '1'
-      # Les tests navigateur de l'issue (#307) : les fichiers de tests navigateur que la PR ajoute ou
-      # modifie, hors harnais du besoin, en entier (seuil 4), sauf chaque fichier vert sur son
-      # empreinte, par leur définition commune avec la livraison.
-      - name: Tests navigateur de l'issue, en entier
-        id: navigateur
-        if: github.event_name == 'pull_request'
-        run: sh .githooks/tests-de-l-issue.sh --jouer --attestation "$RUNNER_TEMP/attestation.json" --branche "$GITHUB_HEAD_REF"
-        env:
-          TIRELIRE_STRICT: '1'
+        if: github.event_name == 'pull_request' && matrix.id == 'harnais'
+        run: sh .githooks/harnais-du-besoin.sh --jouer --attestation "$RUNNER_TEMP/attestation.json" --branche "$GITHUB_HEAD_REF" --bilans "$RUNNER_TEMP/bilans" --hors-nav
       # Avant de publier une version, poussée à la main ou forcée (#274) : les tests jusqu'au niveau 3,
-      # le dégradé compris, tests navigateur activés (D87), le moins cher d'abord : les tests
-      # navigateur ne partent que si le reste est vert (#264). Rien ne se saute (#266, point 4 ; #302) :
-      # sans fichier d'empreintes, sur une tête détachée ou sur `main`, le lanceur ne lit aucune
-      # attestation. `--complet` : le lanceur dit tout, fichier par fichier (D83 ; #352, point 9).
+      # le dégradé compris (D87). Rien ne se saute (#266, point 4 ; #302) : sans `--attestation`, sur une
+      # tête détachée ou sur `main`, le lanceur ne lit aucune attestation. `--complet` : le lanceur dit
+      # tout, fichier par fichier (D83 ; #352, point 9).
       - name: Tests au seuil 3, avant de publier
         id: seuil3
         if: startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee
+        working-directory: ${{ matrix.dossier }}
         run: pnpm test 3 --complet
+      # Ce que ce passage a joué (#264, point 9 ; #266, point 7) ; ce qui se saute, et pourquoi, est dit au
+      # résumé de `prealables` et, fichier par fichier, au journal de l'étape (#302).
+      - name: Ce que ce passage a joué
+        if: always()
         env:
-          TIRELIRE_STRICT: '1'
+          NOM: ${{ matrix.nom || 'harnais du besoin' }}
+          SEUIL: ${{ matrix.id == 'harnais' && 'en entier' || github.event_name == 'pull_request' && 'seuil 2' || (startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee) && 'seuil 3, rien ne se saute' || 'seuil 1' }}
+          RESULTAT: ${{ job.status }}
+        run: |
+          case $RESULTAT in success) v=vert ;; failure) v=rouge ;; *) v="$RESULTAT" ;; esac
+          printf '### %s\n\n- %s, %s : %s\n' "$NOM" "$NOM" "$SEUIL" "$v" >> "$GITHUB_STEP_SUMMARY"
+      - name: Bilan des fichiers, si l'ensemble a rougi
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilan-${{ matrix.id }}
+          path: ${{ runner.temp }}/bilans
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  test:
+    name: Tests navigateur et build web
+    # Sans `if` : il ne part que si `prealables` et chaque ensemble ont fini verts (#726).
+    needs: [prealables, ensembles]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TIRELIRE_STRICT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # comme `prealables`
+      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Ce que `prealables` a trouvé vert ; sans lui (tag, version forcée), rien ne se télécharge, et
+      # sans fichier le lanceur joue tout.
+      - name: Empreintes vertes
+        uses: actions/download-artifact@v4
+        with:
+          pattern: empreintes-vertes
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - run: mkdir -p "$RUNNER_TEMP/bilans"
+      # Le harnais du besoin qui vit dans le navigateur, en entier (seuil 4).
+      - name: Harnais du besoin, dans le navigateur
+        id: harnais
+        if: github.event_name == 'pull_request'
+        run: sh .githooks/harnais-du-besoin.sh --jouer --attestation "$RUNNER_TEMP/attestation.json" --branche "$GITHUB_HEAD_REF" --bilans "$RUNNER_TEMP/bilans" --nav-seul
+      # Les tests navigateur de l'issue (#307) : les fichiers de tests navigateur que la PR ajoute ou
+      # modifie, hors harnais du besoin, en entier (seuil 4), sauf chaque fichier vert sur son
+      # empreinte, par leur définition commune avec la livraison. Joués même si le harnais vient de
+      # rougir : un seul passage dit tous les rouges.
+      - name: Tests navigateur de l'issue, en entier
+        id: navigateur
+        if: github.event_name == 'pull_request' && (success() || steps.harnais.outcome == 'failure')
+        run: sh .githooks/tests-de-l-issue.sh --jouer --attestation "$RUNNER_TEMP/attestation.json" --branche "$GITHUB_HEAD_REF" --bilans "$RUNNER_TEMP/bilans"
+      # Au tag et pour une version forcée, tests navigateur activés (D87), sans rien sauter.
       - name: Tests navigateur au seuil 3, avant de publier
         id: navigateur3
         if: startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee
         run: pnpm --dir apps/web run test 3 --navigateur test/navigateur --complet
-        env:
-          TIRELIRE_STRICT: '1'
-      # Ce que ce passage a joué, étape par étape (#264, point 9 ; #266, point 7) ; ce qui s'est sauté,
-      # ensemble par ensemble, et pourquoi — par qui l'empreinte a été trouvée verte, sur quel commit,
-      # à quel seuil —, est dit plus haut dans le résumé, et par le lanceur, fichier par fichier
-      # (#302), dans le journal de chaque étape.
-      - name: Ce que ce passage a joué
+      - name: Ce que ce passage a joué dans le navigateur
         if: always()
         env:
-          TAG: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee }}
-          TYPECHECK: ${{ steps.typecheck.outcome }}
-          SEUIL1: ${{ steps.seuil1.outcome }}
           HARNAIS: ${{ steps.harnais.outcome }}
           NAVIGATEUR: ${{ steps.navigateur.outcome }}
-          SEUIL3: ${{ steps.seuil3.outcome }}
           NAVIGATEUR3: ${{ steps.navigateur3.outcome }}
         run: |
           dit() {
             case $1 in
-              success) echo "vert$2" ;;
+              success) echo "vert" ;;
               failure) echo "rouge" ;;
-              skipped | '') echo "non joué : un palier moins cher a rougi, ou ce moment ne le joue pas" ;;
+              skipped | '') echo "non joué : une étape d'avant a échoué, ou ce moment ne le joue pas" ;;
               *) echo "$1" ;;
             esac
           }
           {
-            echo "### Ce que ce passage a joué"
+            echo "### Tests navigateur"
             echo
-            echo "- typecheck : $(dit "$TYPECHECK")"
-            if [ "$TAG" = true ]; then
-              echo "- au tag, rien ne se saute (aucune empreinte verte n'y est lue) : seuil 3 en entier, sur chaque ensemble : $(dit "$SEUIL3") ; tests navigateur au seuil 3 : $(dit "$NAVIGATEUR3")"
-            else
-              echo "- seuil 1 — garde, cœur, relais, hébergement, interface sans navigateur : $(dit "$SEUIL1" ", chaque ensemble joué ou sauté sur une empreinte verte (voir plus haut)")"
-              [ "$GITHUB_EVENT_NAME" = pull_request ] && echo "- harnais du besoin, en entier : $(dit "$HARNAIS" ", joué ou sauté sur une empreinte verte (voir plus haut)")"
-              [ "$GITHUB_EVENT_NAME" = pull_request ] && echo "- tests navigateur de l'issue, en entier : $(dit "$NAVIGATEUR" ", chaque fichier joué ou sauté sur une empreinte verte (voir le journal de l'étape)")"
-              echo "- tests navigateur de non-régression : non joués ici — ils se jouent la nuit, sur main (nuit.yml)"
-            fi
+            echo "- harnais du besoin dans le navigateur, en entier : $(dit "$HARNAIS")"
+            echo "- tests navigateur de l'issue, en entier : $(dit "$NAVIGATEUR")"
+            echo "- tests navigateur au seuil 3, avant de publier : $(dit "$NAVIGATEUR3")"
+            echo "- non-régression dans le navigateur : la nuit, sur main (nuit.yml)"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Bilan des fichiers, si un test navigateur a rougi
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilan-navigateur
+          path: ${{ runner.temp }}/bilans
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
       - run: pnpm build
         env:
           # Le nom d'une version forcée, que la référence construite (`main`) ne porte pas : la version
           # que l'application affiche (#142). Vide ailleurs : la construction lit sa référence.
-          TIRELIRE_VERSION: ${{ steps.version_forcee.outputs.nom }}
+          TIRELIRE_VERSION: ${{ needs.prealables.outputs.version_forcee }}
       - name: Archiver le site (à déposer tel quel sur un serveur privé)
         uses: actions/upload-artifact@v4
         with:
@@ -258,7 +358,7 @@ jobs:
 
   hebergement:
     name: Site pour hébergement mutualisé
-    needs: test
+    needs: [prealables, test]
     # Pour la racine, à déposer et publier : sur `main` et à la main, la racine de la recette, qui est
     # celle d'un sous-domaine (#233) ; à un tag `v*`, la production. Sur une PR, le site ne s'assemble
     # qu'une fois, dans `assemblage-apercu`, pour son sous-dossier de recette (#153).
@@ -279,7 +379,7 @@ jobs:
           # recette sinon (#233).
           TIRELIRE_BASE: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee) && (vars.TIRELIRE_BASE || '/') || '/' }}
           # Le nom d'une version forcée, que l'application affiche (#142) ; vide ailleurs.
-          TIRELIRE_VERSION: ${{ needs.test.outputs.version_forcee }}
+          TIRELIRE_VERSION: ${{ needs.prealables.outputs.version_forcee }}
         run: pnpm --filter @tirelire/hebergement assembler
       - uses: actions/upload-artifact@v4
         with:
@@ -399,7 +499,7 @@ jobs:
   # dépôt en production, l'APK et la release l'attendent.
   etiquette:
     name: Étiquette de la version
-    needs: test
+    needs: [prealables, test]
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee)
     runs-on: ubuntu-latest
     permissions:
@@ -427,7 +527,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NOM: ${{ steps.relu.outputs.nom }}
-          ATTENDU: ${{ needs.test.outputs.version_forcee }}
+          ATTENDU: ${{ needs.prealables.outputs.version_forcee }}
         run: |
           set -euo pipefail
           if [ -z "$NOM" ] || [ "$NOM" != "$ATTENDU" ]; then
@@ -630,7 +730,7 @@ jobs:
 
   android:
     name: APK Android
-    needs: [test, etiquette]
+    needs: [prealables, test, etiquette]
     # Le job le plus lourd : seulement à un tag, poussé ou posé pour une version forcée après le seuil 3
     # vert (#274), plus à chaque fusion.
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee)
@@ -654,7 +754,7 @@ jobs:
       - run: pnpm build
         env:
           # Le nom d'une version forcée, que l'application affiche (#142) ; vide ailleurs.
-          TIRELIRE_VERSION: ${{ needs.test.outputs.version_forcee }}
+          TIRELIRE_VERSION: ${{ needs.prealables.outputs.version_forcee }}
       - name: Synchroniser les fichiers web dans le projet Android
         working-directory: apps/web
         run: npx cap sync android
@@ -662,7 +762,7 @@ jobs:
       - name: Numéro de version
         id: version
         env:
-          VERSION_FORCEE: ${{ needs.test.outputs.version_forcee }}
+          VERSION_FORCEE: ${{ needs.prealables.outputs.version_forcee }}
         run: |
           BASE=$(node -p "require('./apps/web/package.json').version")
           if [ -n "$VERSION_FORCEE" ]; then
