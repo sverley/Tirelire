@@ -6,7 +6,7 @@
   import FormulaireFlux from '../lib/FormulaireFlux.svelte';
   import ChampMois from '../lib/ChampMois.svelte';
   import QuestionPasse from '../lib/QuestionPasse.svelte';
-  import { reponsesDeCorrection } from '../lib/reponsesPasse';
+  import { reponsesDeCorrection, reponsesDeRetrait } from '../lib/reponsesPasse';
   import {
     GENRES_DE_FLUX,
     SectionRevenusCharges as SectionDesFlux,
@@ -25,6 +25,7 @@
     flowGroups,
     flowPanelFields,
     flowQuestionText,
+    flowRemovalQuestionText,
     monthlyRhythm,
     newDueDateFlow,
     recentOrderOccurrences,
@@ -92,7 +93,7 @@
     months: [...ALL_MONTHS],
   });
   let errorAvance = $state('');
-  /** La question que pose le panneau ouvert, s'il change le budget des périodes closes (#676) : un seul panneau, une seule question ; toucher à la saisie l'efface. */
+  /** La question que pose le panneau ouvert, s'il change ce que comptent les périodes closes (#676, #721) : un seul panneau, une seule question ; toucher à la saisie l'efface. */
   let question = $state<FlowQuestion | undefined>(undefined);
 
   /** Le panneau d'une échéance ou d'un virement : celui d'aujourd'hui (#364, point 7). */
@@ -274,8 +275,15 @@
     if (!error && !question) editing = undefined;
   }
 
+  /** Supprimer une échéance ou un virement ; l'échéance qui a un passé pose sa question sous sa ligne, à la place de la confirmation (#721). */
   function remove(f: PlannedFlow) {
-    if (confirm(`Supprimer « ${f.name} » ?`)) app.remove('plannedFlows', f.id);
+    if (editing?.id === f.id) question = undefined;
+    section.retirer(f, () => confirm(`Supprimer « ${f.name} » ?`));
+    if (!flows.some((x) => x.id === f.id)) fermerRetire(f);
+  }
+  /** Le panneau d'une échéance qu'on vient d'arrêter ou de supprimer se ferme, sans rien écrire. */
+  function fermerRetire(f: PlannedFlow) {
+    if (editing?.id === f.id) (editing = undefined), (question = undefined);
   }
 
   /** Le rythme en cours dans un panneau choisit-il ses mois (#550) ? Un intervalle vide s'enregistre à 1. */
@@ -490,6 +498,10 @@
             <button class="btn small danger" onclick={() => remove(f)}>Supprimer</button>
           </div>
         </div>
+        {#if section.questionDeRetrait(f)}
+          {@const retrait = section.questionDeRetrait(f)!}
+          <QuestionPasse texte={flowRemovalQuestionText(retrait)} reponses={reponsesDeRetrait(retrait, (r) => { section.repondreAuRetrait(f, r); fermerRetire(f); })} annuler={() => section.abandonner(f.id)} />
+        {/if}
         {#if editing?.id === f.id}
           {@render editeur()}
         {/if}

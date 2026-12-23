@@ -121,8 +121,8 @@ describe('[niveau 1] #682 — supprimer un revenu ou une charge fixe (points 1 �
     }
   });
 
-  it('[niveau 2] sans passé, une échéance ou un virement : aucune question', () => {
-    const b = banc([{ ...TAXE, periodicity: annuel('2026-06-15') }, { ...LOYER, kind: 'dueDate' }]);
+  it('[niveau 2] sans passé, ou un virement : aucune question', () => {
+    const b = banc([{ ...TAXE, periodicity: annuel('2026-06-15') }, { ...LOYER, kind: 'transfer' }]);
     expect(b.s.retirer(b.flux('taxe'), 'arreter')).toMatchObject({ ok: false });
     expect([b.s.retirer(b.flux('taxe')), b.s.retirer(b.flux('loyer'))]).toEqual([{ ok: true }, { ok: true }]);
     expect(b.l().plannedFlows).toHaveLength(1);

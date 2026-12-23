@@ -18,6 +18,7 @@ import {
   tirelireGenreOf,
   type Added,
   type AmountBy,
+  type FlowRemovalQuestion,
   type Id,
   type Need,
   type NeedChange,
@@ -26,12 +27,13 @@ import {
   type PastAnswer,
   type RemovalAnswer,
   type RemovalQuestion,
-  type RolloverQuestion,
-  type RolloverWrite,
   type TirelireGenre,
   type Tirelire,
+  type TirelireQuestion,
+  type TirelireRemovalQuestion,
   type TirelireSuggestion,
   type TirelireTarget,
+  type TirelireWrite,
 } from '@tirelire/core';
 import { inputToCents } from './format';
 
@@ -213,6 +215,7 @@ export class SectionTirelires {
   abandonner(id: Id) {
     delete this.attente[id];
     delete this.retrait[id];
+    delete this.prelevement[id];
   }
   /* Le retrait d'un besoin qui a un passé attend de même sa réponse (#677) : un besoin, une seule question. */
   retrait = $state<Record<string, boolean>>({});
@@ -234,17 +237,19 @@ export class SectionTirelires {
   /* Le report qui refait un solde passé attend sa réponse (#677) : la case montre ce qu'on a demandé. */
   report = $state<Record<string, boolean>>({});
   gardeAffichee = (t: Tirelire): boolean => this.report[t.id] ?? t.rollover?.mode !== 'none';
-  questionDuReport = (t: Tirelire): RolloverQuestion | undefined => {
+  questionDuReport = (t: Tirelire): TirelireQuestion | undefined => {
     const garde = this.report[t.id];
-    return garde === undefined ? undefined : this.#c.rolloverQuestionFor(t, { ...t, rollover: { mode: garde ? 'unlimited' : 'none' } });
+    return garde === undefined ? undefined : this.#c.rowQuestionFor(t, { ...t, rollover: { mode: garde ? 'unlimited' : 'none' } });
   };
   repondreAuReport(t: Tirelire, r: PastAnswer) {
     const garde = this.report[t.id];
     delete this.report[t.id];
     if (garde !== undefined) this.#c.editRollover(t, garde, r);
   }
+  /** Ce que la carte d'une tirelire attendait, pour son report ou sa suppression. */
   abandonnerReport(id: Id) {
     delete this.report[id];
+    delete this.suppression[id];
   }
   #corriger(n: Need, c: NeedChange, r?: PastAnswer) {
     const fait = this.#c.correctNeed(n, c, r);
@@ -255,6 +260,7 @@ export class SectionTirelires {
   }
   #changer(n: Need, c: NeedChange) {
     delete this.retrait[n.id];
+    delete this.prelevement[n.id];
     this.#corriger(n, { ...this.attente[n.id], ...c });
   }
   editNeedAmount(n: Need, v: string) {
@@ -277,23 +283,44 @@ export class SectionTirelires {
   }
   /** Revenir à l'état enregistré abandonne la question, sans rien écrire. */
   editRollover(t: Tirelire, keep: boolean) {
-    delete this.report[t.id];
+    this.abandonnerReport(t.id);
     const fait = this.#c.editRollover(t, keep);
     if (!fait.ok && fait.question) this.report[t.id] = keep;
   }
-  /** Ce que demande le panneau d'une tirelire à « Enregistrer », et son écriture (#677). */
-  questionDuPanneauTirelire = (current: Tirelire, row: Tirelire): RolloverQuestion | undefined => this.#c.rolloverQuestionFor(current, row);
-  enregistrerTirelire(current: Tirelire, row: Tirelire, r?: PastAnswer): RolloverWrite {
-    delete this.report[current.id];
+  /** Ce que demande le panneau d'une tirelire à « Enregistrer », et son écriture (#677, #721). */
+  questionDuPanneauTirelire = (current: Tirelire, row: Tirelire): TirelireQuestion | undefined => this.#c.rowQuestionFor(current, row);
+  enregistrerTirelire(current: Tirelire, row: Tirelire, r?: PastAnswer): TirelireWrite {
+    this.abandonnerReport(current.id);
     return this.#c.saveTirelireRow(current, row, r);
   }
-  editPrelevement(t: Tirelire, n: Need, attendu: boolean) {
-    this.#c.editPrelevement(t, n, attendu);
+  /* Ne plus attendre un prélèvement qui a un passé attend sa réponse (#721) : la case montre ce qu'on a demandé. */
+  prelevement = $state<Record<string, boolean>>({});
+  /** La question que la case du prélèvement de ce besoin attend, ou rien. */
+  questionDuPrelevement = (n: Need): FlowRemovalQuestion | undefined => (this.prelevement[n.id] ? this.#c.prelevementQuestionFor(n) : undefined);
+  prelevementAffiche = (n: Need): boolean => this.prelevementsDuBesoin(n).length > 0 && !this.questionDuPrelevement(n);
+  editPrelevement(t: Tirelire, n: Need, attendu: boolean, r?: RemovalAnswer) {
+    delete this.prelevement[n.id];
+    const fait = this.#c.editPrelevement(t, n, attendu, r);
+    if (fait.ok || !fait.question) return;
+    this.abandonner(n.id);
+    this.prelevement[n.id] = true;
   }
 
   // --- Retrait ---
-  removeTirelire(t: Tirelire) {
-    this.#c.removeTirelire(t);
+  /* Supprimer une tirelire qui changerait le passé d'un flux attend sa réponse (#721), et abandonne celle du report. */
+  suppression = $state<Record<string, boolean>>({});
+  /** La question de suppression que la carte d'une tirelire attend, ou rien. */
+  questionDeSuppression = (t: Tirelire): TirelireRemovalQuestion | undefined => (this.suppression[t.id] ? this.#c.tirelireRemovalQuestionFor(t) : undefined);
+  /** Supprimer cette tirelire : ouvre la question si elle se pose ; sinon dit qu'il n'y en a pas. */
+  demanderSuppression(t: Tirelire): boolean {
+    if (!this.#c.tirelireRemovalQuestionFor(t)) return false;
+    this.abandonnerReport(t.id);
+    this.suppression[t.id] = true;
+    return true;
+  }
+  removeTirelire(t: Tirelire, r?: RemovalAnswer) {
+    this.abandonnerReport(t.id);
+    this.#c.removeTirelire(t, r);
   }
   removeNeed(n: Need) {
     this.#c.removeNeed(n);

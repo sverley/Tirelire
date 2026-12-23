@@ -189,7 +189,7 @@ describe('[niveau 2] #676 — sans question (points 7, 8 et 10)', () => {
     expect(b.corriger('loyer', { amount: euros(900) })).toEqual({ ok: true });
   });
 
-  it('une échéance et un virement, sans question ; en faire une charge fixe la pose', () => {
+  it('une échéance corrigée ou dont on fait une charge fixe pose la question (#721)', () => {
     const b = banc({ loyer: { kind: 'dueDate', action: { tirelireId: 't' } } });
     b.l().tirelires.push({ id: 't', name: 'Maison', placement: [], openingBalances: [], openingDate: '2026-01-01' });
     const ligne = (v: object) => {
@@ -198,7 +198,8 @@ describe('[niveau 2] #676 — sans question (points 7, 8 et 10)', () => {
       if (!r.ok) throw new Error(r.message);
       return r.row;
     };
-    expect(b.s.enregistrerLigne(b.flux('loyer'), ligne({ amount: euros(900) }))).toEqual({ ok: true });
+    expect(b.s.enregistrerLigne(b.flux('loyer'), ligne({ amount: euros(900) }))).toMatchObject({ ok: false, question: { from: '2026-07-01' } });
+    expect(b.s.enregistrerLigne(b.flux('loyer'), ligne({ amount: euros(900) }), 'aussi-le-passe')).toEqual({ ok: true });
     expect(b.s.enregistrerLigne(b.flux('loyer'), ligne({ kind: 'fixedCharge' }))).toMatchObject({ question: { from: '2026-07-01' } });
     const avant = passe(b.l());
     expect(b.s.enregistrerLigne(b.flux('loyer'), ligne({ kind: 'fixedCharge' }), 'suivante').ok).toBe(true);
@@ -306,12 +307,13 @@ describe('[niveau 2] #676 — un revenu réparti ou saisonnier (point 9)', () =>
   };
   const reserve = (l: Ledger, d: string) => tirelireBalance(l.tirelires[0]!, indexLedger(l), d);
 
-  it('montant, date et rythme sans question', () => {
-    for (const c of [{ amount: euros(2400) }, { anchorDate: '2026-02-20' }, { interval: 6 }] as FlowChange[]) {
+  it('montant et date posent la question (#721), le rythme non ; aussi le passé, la marge ne change pas', () => {
+    for (const [c, demande] of [[{ amount: euros(2400) }, true], [{ anchorDate: '2026-02-20' }, true], [{ interval: 6 }, false]] as Array<[FlowChange, boolean]>) {
       const b = reparti();
       const marges = () => passe(b.l()).map((p) => p.totals);
       const avant = marges();
-      expect(b.corriger(b.id, c)).toEqual({ ok: true });
+      if (demande) expect(b.corriger(b.id, c)).toMatchObject({ ok: false, question: { from: '2026-07-01' } });
+      expect(b.corriger(b.id, c, demande ? 'aussi-le-passe' : undefined)).toEqual({ ok: true });
       expect(marges()).toEqual(avant);
     }
     const s = reparti({ amount: undefined, seasonal: true, annualTotal: euros(9600), months: [3, 4, 5, 6], date: undefined, spread: undefined });

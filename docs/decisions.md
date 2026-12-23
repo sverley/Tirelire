@@ -1328,13 +1328,11 @@ ses prélèvements attendus.
 
 Amendé le 23 décembre 2026 (#676) : la règle de #591 vaut aussi pour un revenu ou une charge fixe. Il se corrige sur
 place, et a un passé quand au moins une de ses occurrences, dans sa validité, tombe dans une période close. Quand la
-correction change ce que ces périodes comptent directement (D96) — une part, une date, un compte, le genre, une
-occurrence de plus ou de moins —, l'application demande, avant de rien écrire, si elle vaut à partir de la période
-suivante ou aussi pour le passé. La première réponse clôt le flux la veille et en ouvre un autre, qui garde tout le
-reste, fin de validité comprise ; un flux qui finit avant la période suivante n'offre que la seconde. Un revenu
-réparti ne pose la question que pour ce qui n'est pas allé à sa réserve, ou quand on cesse de le répartir (#587) ; un
-revenu saisonnier (#626), une dépense unique (#592), les seules dates de validité, les échéances et les virements ne la
-posent pas — sauf quand le panneau fait d'un tel flux un revenu ou une charge fixe.
+correction change ce passé, selon la mesure que dit l'amendement de #721, l'application demande, avant de rien écrire,
+si elle vaut à partir de la période suivante ou aussi pour le passé. La première réponse clôt le flux la veille et en
+ouvre un autre, qui garde tout le reste, fin de validité comprise ; un flux qui finit avant la période suivante n'offre
+que la seconde. Un revenu saisonnier (#626), un flux qui n'arrive qu'une fois (#592), les seules dates de validité et un
+virement qui le reste (D60) ne la posent pas.
 
 Amendé le 23 décembre 2026 (#682) : supprimer un revenu ou une charge fixe qui a un passé, c'est l'arrêter à la fin de
 la période en cours ou le supprimer avec son passé, et l'application le demande avant de rien écrire, comme pour un
@@ -1348,6 +1346,18 @@ retire : un besoin ne se clôt pas avant son début (D50).
 
 Amendé le 23 décembre 2026 (#684) : la même question se pose quand c'est la tirelire par défaut de la catégorie d'un flux
 qui change, comme D32 le dit.
+
+Amendé le 23 décembre 2026 (#721) : une seule mesure dit si un geste change le passé d'un flux. Il le change quand, pour au
+moins une occurrence d'une période close, dans la validité du flux, il change ce qu'elle compte directement au budget ou
+ce qu'elle apporte ou prend à une tirelire (D96), ou, si elle compte ainsi, sa date ou son compte ; ou quand il ajoute ou
+retire une telle occurrence, que des opérations l'aient reprise ou non. L'occurrence d'un virement ne compte pas (D60).
+La question de la correction se pose sur cette mesure pour un revenu, une charge fixe ou une échéance, réparti ou payé
+par une tirelire compris. Supprimer une échéance qui a un passé pose la question de #682. Trois autres gestes, qui n'ont
+pas de version à ouvrir, demandent sur la même mesure si l'on accepte de changer aussi le passé, ou l'on annule : ne plus
+attendre le prélèvement d'une échéance ; changer la date du solde initial d'une tirelire, dans la question du report
+(#677) ; supprimer une tirelire. Pour les deux derniers, la question nomme les flux, avec le nombre de leurs occurrences
+touchées et leur montant prévu ; retirer le dernier besoin d'une tirelire, qui l'emporte, les nomme aussi, et pose la
+question de #677 pour eux même si ce besoin n'a pas de passé.
 
 ### D52 · Une période à venir se lit en solde prévu
 

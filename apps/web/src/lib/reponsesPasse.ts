@@ -1,4 +1,4 @@
-/** Les réponses qu'offre chaque question sur le passé (#591, #677, #682, #684) : ce qu'elle permet est au cœur. */
+/** Les réponses qu'offre chaque question sur le passé (#591, #677, #682, #684, #721) : ce qu'elle permet est au cœur. */
 import { longDate, type ISODate, type NeedQuestion, type PastAnswer, type RemovalAnswer } from '@tirelire/core';
 
 export const reponsesDeCorrection = (q: NeedQuestion, repondre: (r: PastAnswer) => void) => [

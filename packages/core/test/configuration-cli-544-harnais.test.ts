@@ -534,7 +534,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
   it('8. supprimer, comme l’écran : chaque ligne emporte ce qu’elle emporte ; le compte principal et une catégorie qui porte des sous-catégories sont refusés', async () => {
     await memesLignes(FABRIQUE, ['supprimer-ligne', '--compte', 'f-courant'], (c) => c.d.remove('accounts', 'f-courant'));
     await memesLignes(FABRIQUE, ['supprimer-ligne', '--flux', 'Eau', '--retrait', 'supprimer'], (c) => c.flux.retirer(c.flux.flows.find((f) => f.id === 'f-eau')!, 'supprimer'));
-    const t = await memesLignes(FABRIQUE, ['supprimer-ligne', '--tirelire', 'f-impot'], (c) => c.tirelires.removeTirelire(c.tirelires.tirelires.find((x) => x.id === 'f-impot')!));
+    const t = await memesLignes(FABRIQUE, ['supprimer-ligne', '--tirelire', 'f-impot', '--retrait', 'supprimer'], (c) => c.tirelires.removeTirelire(c.tirelires.tirelires.find((x) => x.id === 'f-impot')!, 'supprimer'));
     expect(t['changes'].map((ch: any) => ch.id).sort()).toEqual(['f-impot', 'f-impot-f', 'f-impot-n', 'f-maison'].sort());
     await memesLignes(FABRIQUE, ['supprimer-ligne', '--besoin', 'f-impot-n', '--retrait', 'supprimer'], (c) => c.tirelires.removeNeed(c.tirelires.needs.find((x) => x.id === 'f-impot-n')!, 'supprimer'));
     await memesLignes(FABRIQUE, ['supprimer-ligne', '--categorie', 'Jardin'], (c) => c.categories.retirer(c.categories.categories.find((x) => x.id === 'f-jardin')!));

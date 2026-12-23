@@ -303,7 +303,7 @@ describe('[niveau 1] #715 — retirer le versement d’une réserve (points 9 à
     const b = banc('2026-01-05', [prime(tous(12, date))]);
     b.s.repartir(b.f(), true);
     b.cible.asOf = '2026-06-10';
-    b.s.changerMontant(b.f(), euros(1500));
+    b.s.changerMontant(b.f(), euros(1500), 'aussi-le-passe');
     b.cible.asOf = asOf;
     return { ...b, nouveau: () => b.l().needs.find((n) => n.activeFrom === '2026-07-01')! };
   };
