@@ -260,6 +260,19 @@ describe('[niveau 4] #682 — arrêter le versement d’une réserve (point 17)'
     expect(['2026-06', '2026-07', '2026-09'].map((m) => marge(b.l(), m))).toEqual([3100, 3000, 4200]);
   });
 
+  it('plusieurs revenus dans la même réserve : chacun selon ce qu’il y a envoyé', () => {
+    const b = prime('2026-03-15');
+    b.cible.upsert('plannedFlows', { ...b.flux('prime'), id: 'bonus', name: 'Bonus', periodicity: annuel('2026-09-20') } as never);
+    const avant = ['2026-03', '2026-06'].map((m) => computePlan(b.l(), `${m}-10`).totals);
+    const r = b.t.removeNeed(b.besoin(), 'arreter');
+    expect(r).toEqual({ ok: true, cut: [{ closedId: 'prime', openedId: b.versions('Prime')[1]!.id }] });
+    expect(b.versions('Bonus')).toHaveLength(1);
+    expect(b.flux('bonus').action).toBeUndefined();
+    expect(['2026-03', '2026-06'].map((m) => computePlan(b.l(), `${m}-10`).totals)).toEqual(avant);
+    expect(b.l().needs).toMatchObject([{ activeTo: '2026-06-30' }]);
+    expect(['2026-07', '2026-09', '2027-03'].map((m) => marge(b.l(), m))).toEqual([3000, 4200, 4200]);
+  });
+
   it('une occurrence d’après la coupure, déjà masquée, le reste', () => {
     const b = prime('2026-03-15');
     b.cible.upsert('operations', op({ id: 'm', date: '2027-03-15', plannedFlowId: 'prime', plannedDate: '2027-03-15' }));

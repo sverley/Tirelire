@@ -49,6 +49,22 @@ describe('[niveau 4] #682 — la question d’une suppression, et la tirelire pr
     accord.mockRestore();
   });
 
+  it('supprimer efface la question du panneau ouvert, et enregistrer le panneau celle de la suppression', async () => {
+    const form = () => document.querySelector<HTMLElement>('form.edit')!;
+    await presser(bouton('Modifier', ligne('Box'))!);
+    await saisir(tous('label', form()).find((x) => t(x).startsWith('Type'))!.querySelector('select')!, 'income');
+    await presser(bouton('Enregistrer', form())!);
+    expect(questions(form())).toHaveLength(1);
+    await presser(bouton('Supprimer', ligne('Box'))!);
+    expect([questions().length, questions(ligne('Box')).length]).toEqual([1, 1]);
+    await presser(bouton('Enregistrer', form())!);
+    expect([questions().length, questions(form()).length]).toEqual([1, 1]);
+    await presser(bouton('Annuler', questions(form())[0]!)!);
+    await ecran('Plan');
+    await ecran('Flux prévus');
+    expect(flux('box')).toMatchObject({ kind: 'fixedCharge' });
+  });
+
   it('« Arrêter » et « Supprimer, passé compris » écrivent et ferment le panneau', async () => {
     await presser(bouton('Modifier', ligne('Loyer'))!);
     await presser(bouton('Supprimer', ligne('Loyer'))!);
