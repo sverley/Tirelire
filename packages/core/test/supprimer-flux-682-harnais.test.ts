@@ -1,7 +1,7 @@
 /**
- * Tests du codeur de #682 : supprimer un flux, garder la tirelire proposée ou arrêter le versement d'une réserve sans
- * effacer le passé sans le dire. Données inventées (D84) : les exemples de référence de l'issue. L'écran :
- * `apps/web/test/supprimer-flux-682-ecran.test.ts`.
+ * Harnais d'audit de #682, composé parmi les tests du codeur et complété : supprimer un flux, garder la tirelire
+ * proposée ou arrêter le versement d'une réserve sans effacer le passé sans le dire, au cœur et par la ligne de
+ * commande. L'écran : `apps/web/test/supprimer-flux-682-ecran-harnais.test.ts`. Données inventées (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -87,7 +87,7 @@ const impots = (b: ReturnType<typeof banc>) => {
   b.cible.upsert('needs', { id: 'b', tirelireId: 'impots', kind: 'recurring', amount: euros(100), periodicity: mensuel('2026-01-01'), priority: 20 } as never);
 };
 
-describe('[niveau 4] #682 — supprimer un revenu ou une charge fixe (points 1 à 7)', () => {
+describe('[niveau 1] #682 — supprimer un revenu ou une charge fixe (points 1 à 7)', () => {
   it('la question dit le nombre et le montant, et rien ne s’écrit', () => {
     const b = banc([LOYER, TAXE]);
     const avant = JSON.stringify(b.l());
@@ -111,7 +111,7 @@ describe('[niveau 4] #682 — supprimer un revenu ou une charge fixe (points 1 �
     expect([b.versions('Loyer').length, marge(b.l(), '2026-03'), solde(b.l(), '2026-06-30')]).toEqual([0, 3000, 23000]);
   });
 
-  it('clos, ou une seule fois : « Arrêter » ne s’offre pas et se refuse', () => {
+  it('[niveau 2] clos, ou une seule fois : « Arrêter » ne s’offre pas et se refuse', () => {
     const b = banc([{ ...LOYER, activeTo: '2026-06-20' }, { ...TAXE, activeTo: '2026-03-15' }]);
     for (const [id, stops] of [['loyer', '2026-06-20'], ['taxe', '2026-03-15']] as const) {
       const r = b.s.retirer(b.flux(id), 'arreter');
@@ -121,7 +121,7 @@ describe('[niveau 4] #682 — supprimer un revenu ou une charge fixe (points 1 �
     }
   });
 
-  it('sans passé, une échéance ou un virement : aucune question', () => {
+  it('[niveau 2] sans passé, une échéance ou un virement : aucune question', () => {
     const b = banc([{ ...TAXE, periodicity: annuel('2026-06-15') }, { ...LOYER, kind: 'dueDate' }]);
     expect(b.s.retirer(b.flux('taxe'), 'arreter')).toMatchObject({ ok: false });
     expect([b.s.retirer(b.flux('taxe')), b.s.retirer(b.flux('loyer'))]).toEqual([{ ok: true }, { ok: true }]);
@@ -190,7 +190,7 @@ describe('[niveau 4] #682 — supprimer un revenu ou une charge fixe (points 1 �
     expect([c.l().tirelires, c.l().needs, c.versions('Prime')]).toEqual([[], [], []]);
   });
 
-  it('un revenu saisonnier : ses mois comptés, puis plus rien n’est attendu après l’arrêt', () => {
+  it('[niveau 2] un revenu saisonnier : ses mois comptés, puis plus rien n’est attendu après l’arrêt', () => {
     const b = banc([], '2026-01-05');
     expect(b.s.ajouter('income', { name: 'Gîte', amount: undefined, seasonal: true, annualTotal: euros(6000), months: [5, 6, 7, 8], waitAccountId: '' })).toMatchObject({ ok: true });
     b.cible.asOf = LE_10;
@@ -206,7 +206,7 @@ describe('[niveau 4] #682 — supprimer un revenu ou une charge fixe (points 1 �
   });
 });
 
-describe('[niveau 4] #682 — garder la tirelire proposée (points 8 à 12)', () => {
+describe('[niveau 1] #682 — garder la tirelire proposée (points 8 à 12)', () => {
   it('dans une nouvelle tirelire : le passé reste, l’échéance commence à la période en cours', () => {
     const b = banc([{ ...TAXE, activeTo: '2030-12-31' }]);
     const p = readTirelireProposals(b.l(), LE_10).proposals[0] as DueDateProposal;
@@ -237,7 +237,7 @@ describe('[niveau 4] #682 — garder la tirelire proposée (points 8 à 12)', ()
     }
   });
 
-  it('un seul flux sans passé, ou quand la tirelire du besoin le payait déjà tout entier', () => {
+  it('[niveau 2] un seul flux sans passé, ou quand la tirelire du besoin le payait déjà tout entier', () => {
     const b = banc([{ ...TAXE, periodicity: annuel('2026-09-15') }]);
     expect(b.garder().dueDateFlow).toMatchObject({ pastKept: false, flowId: 'taxe' });
     expect(b.versions('Taxe')).toHaveLength(1);
@@ -248,7 +248,7 @@ describe('[niveau 4] #682 — garder la tirelire proposée (points 8 à 12)', ()
     expect(c.versions('Taxe')).toMatchObject([{ id: 'taxe', kind: 'dueDate' }]);
   });
 
-  it('close le jour de son ancrage, elle ne se lit pas « une seule fois »', () => {
+  it('[niveau 2] close le jour de son ancrage, elle ne se lit pas « une seule fois »', () => {
     const b = banc([{ ...TAXE, periodicity: annuel('2026-05-31') }]);
     const avant = marge(b.l(), '2026-05');
     b.garder();
@@ -256,7 +256,7 @@ describe('[niveau 4] #682 — garder la tirelire proposée (points 8 à 12)', ()
     expect([isOnce(vieux), vieux.activeTo, marge(b.l(), '2026-05'), marge(b.l(), '2025-05')]).toEqual([false, '2026-05-31', avant, 0]);
   });
 
-  it('une occurrence de la période en cours déjà reprise le reste sous la nouvelle version', () => {
+  it('[niveau 2] une occurrence de la période en cours déjà reprise le reste sous la nouvelle version', () => {
     const b = banc([{ ...TAXE, periodicity: { interval: 3, unit: 'month', anchorDate: '2026-03-05' } }]);
     b.cible.upsert('operations', op({ id: 'mars', date: '2026-03-05', amount: euros(-1200), plannedFlowId: 'taxe', plannedDate: '2026-03-05' }));
     b.cible.upsert('operations', op({ id: 'juin', date: '2026-06-05', plannedFlowId: 'taxe', plannedDate: '2026-06-05' }));
@@ -265,9 +265,23 @@ describe('[niveau 4] #682 — garder la tirelire proposée (points 8 à 12)', ()
     expect(b.l().operations).toMatchObject([{ id: 'mars', plannedFlowId: 'taxe' }, { id: 'juin', amount: 0, plannedFlowId: r.dueDateFlow!.flowId, plannedDate: '2026-06-05' }]);
     expect(solde(b.l(), '2026-06-30')).toBe(avant);
   });
+
+  it('[niveau 2] un paiement proche de la coupure suit son occurrence, et lui seul change de version (ajouté par l’auditeur)', () => {
+    for (const [echeance, paiement, suit] of [['2026-06-02', '2026-05-30', true], ['2026-05-30', '2026-06-02', false]] as const) {
+      const b = banc([{ ...TAXE, periodicity: { interval: 6, unit: 'month', anchorDate: echeance === '2026-06-02' ? '2025-12-02' : echeance } }]);
+      b.cible.upsert('accounts', { ...b.l().accounts[0]!, openingDate: '2025-11-01' } as never);
+      const paye = op({ id: 'paye', date: paiement, amount: euros(-1200), plannedFlowId: 'taxe', plannedDate: echeance });
+      b.cible.upsert('operations', paye);
+      const avant = [solde(b.l(), '2026-05-31'), solde(b.l(), '2026-06-30')];
+      const r = b.garder();
+      expect(r.dueDateFlow!.pastKept).toBe(true);
+      expect(b.l().operations).toEqual([{ ...paye, plannedFlowId: suit ? r.dueDateFlow!.flowId : 'taxe' }]);
+      expect([solde(b.l(), '2026-05-31'), solde(b.l(), '2026-06-30')]).toEqual(avant);
+    }
+  });
 });
 
-describe('[niveau 4] #682 — arrêter le versement d’une réserve (point 17)', () => {
+describe('[niveau 1] #682 — arrêter le versement d’une réserve (point 17)', () => {
   const prime = (date: string) => {
     const b = banc([{ ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200), periodicity: annuel(date) }], '2026-01-05');
     b.s.repartir(b.flux('prime'), true);
@@ -292,14 +306,14 @@ describe('[niveau 4] #682 — arrêter le versement d’une réserve (point 17)'
     }
   });
 
-  it('une prime encore à venir : un seul flux', () => {
+  it('[niveau 2] une prime encore à venir : un seul flux', () => {
     const b = prime('2026-09-15');
     expect(b.t.removeNeed(b.besoin(), 'arreter')).toEqual({ ok: true });
     expect(b.versions('Prime')).toHaveLength(1);
     expect(['2026-06', '2026-07', '2026-09'].map((m) => marge(b.l(), m))).toEqual([3100, 3000, 4200]);
   });
 
-  it('plusieurs revenus dans la même réserve : chacun selon ce qu’il y a envoyé', () => {
+  it('[niveau 2] plusieurs revenus dans la même réserve : chacun selon ce qu’il y a envoyé', () => {
     const b = prime('2026-03-15');
     b.cible.upsert('plannedFlows', { ...b.flux('prime'), id: 'bonus', name: 'Bonus', periodicity: annuel('2026-09-20') } as never);
     const avant = ['2026-03', '2026-06'].map((m) => computePlan(b.l(), `${m}-10`).totals);
@@ -312,7 +326,7 @@ describe('[niveau 4] #682 — arrêter le versement d’une réserve (point 17)'
     expect(['2026-07', '2026-09', '2027-03'].map((m) => marge(b.l(), m))).toEqual([3000, 4200, 4200]);
   });
 
-  it('une occurrence d’après la coupure, déjà masquée, le reste', () => {
+  it('[niveau 2] une occurrence d’après la coupure, déjà masquée, le reste', () => {
     const b = prime('2026-03-15');
     b.cible.upsert('operations', op({ id: 'm', date: '2027-03-15', plannedFlowId: 'prime', plannedDate: '2027-03-15' }));
     b.t.removeNeed(b.besoin(), 'arreter');
@@ -320,7 +334,7 @@ describe('[niveau 4] #682 — arrêter le versement d’une réserve (point 17)'
   });
 });
 
-describe('[niveau 4] #682 — l’assistant et la ligne de commande (points 5, 13 et 14)', () => {
+describe('[niveau 1] #682 — l’assistant et la ligne de commande (points 5, 13 et 14)', () => {
   async function enregistre(l: Ledger) {
     const store = await LedgerStore.create({ sqlJs: SQL });
     for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
@@ -353,7 +367,7 @@ describe('[niveau 4] #682 — l’assistant et la ligne de commande (points 5, 1
   });
 
   it('supprimer-ligne et garder-tirelire-proposee', async () => {
-    const b = banc([LOYER, TAXE, { ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200) }], '2026-01-05');
+    const b = banc([LOYER, { ...LOYER, id: 'bail', name: 'Bail', activeTo: '2026-06-20' }, TAXE, { ...TAXE, id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200) }], '2026-01-05');
     b.s.repartir(b.flux('prime'), true);
     const store = await enregistre(b.l());
     const fichier = join(mkdtempSync(join(tmpdir(), 'tirelire-682-')), 'essai.sqlite');
@@ -371,6 +385,10 @@ describe('[niveau 4] #682 — l’assistant et la ligne de commande (points 5, 1
     expect(refus.erreurs).toMatch(/5 occurrences.*4.000,00.*--retrait arreter.*30 juin 2026.*--retrait supprimer/);
     expect(octets()).toBe(avant);
     expect((await jouer('supprimer-ligne', '--flux', 'Loyer', '--retrait', 'arreter')).code).toBe(0);
+    // Un flux déjà arrêté n'offre que « Supprimer, passé compris » : l'autre réponse se refuse, sans rien écrire.
+    const nonOfferte = await jouer('supprimer-ligne', '--flux', 'Bail', '--retrait', 'arreter');
+    expect([nonOfferte.code, octets() === avant]).toEqual([1, true]);
+    expect(nonOfferte.erreurs).toMatch(/s’arrête le 20 juin 2026.*Seule réponse : --retrait supprimer/);
     const proposees = (await jouer('tirelires-proposees')).json();
     expect(proposees.proposals).toMatchObject([{ key: 'echeance:taxe', start: { from: '2026-06-01', pastKept: true, text: expect.stringMatching(/à partir du 1er juin 2026 ; avant, il reste ce qu’il était/) } }]);
     const gardee = (await jouer('garder-tirelire-proposee', '--cle', 'echeance:taxe')).json();
