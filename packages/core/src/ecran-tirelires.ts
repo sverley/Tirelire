@@ -13,7 +13,7 @@ import { addDays, longDate, maxDate, minDate } from './dates.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { indexLedger, tirelireValidityState } from './balances.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
-import { correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
+import { closeNeed, correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
 import { incomesOfReserve, stillPays, withoutReserve } from './revenu-reparti.js';
 import { ANNUAL_TOTAL_REFUSAL, annualTotalOf, readAnnualTotal, variableChargeTotal } from './charge-variable.js';
 import {
@@ -183,7 +183,7 @@ export function needHasPast(ledger: Ledger, n: Need, asOf: ISODate): boolean {
  * `proposed` est la ligne à écrire ; `base`, le besoin tel qu'il se lirait de même sans rien changer.
  */
 export function needQuestion(ledger: Ledger, asOf: ISODate, n: Need, proposed: Need, base: Need = n): NeedQuestion | undefined {
-  if (samePastFields(base, proposed) || isOnce(n, alive(ledger.needs)) || !needHasPast(ledger, n, asOf)) return undefined;
+  if (samePastFields(base, proposed) || isOnce(n) || !needHasPast(ledger, n, asOf)) return undefined;
   if (endsBeforeNextPeriod(ledger, n, asOf)) return { stops: n.activeTo! };
   const suivante = nextPeriodStart(ledger, asOf);
   const from = proposed.activeFrom ? maxDate(proposed.activeFrom, suivante) : suivante;
@@ -461,7 +461,7 @@ export class TirelireSection {
   correctNeed(n: Need, change: NeedChange, answer?: PastAnswer): NeedWrite {
     if (change.amount !== undefined && change.amount < 0) return nonEcrit('Le montant d’un besoin ne peut pas être négatif.');
     if (change.target !== undefined && change.target < 0) return nonEcrit('La cible d’un objectif ne peut pas être négative.');
-    if (this.#unique(n)) {
+    if (isOnce(n)) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
       let actuel = n;
       for (const c of [change.amount === undefined ? undefined : { amount: change.amount }, change.dueDate ? { date: change.dueDate } : undefined]) {
@@ -492,7 +492,7 @@ export class TirelireSection {
   }
   /** Le besoin tel que son panneau l'écrirait sans rien changer : un rythme d'un an s'y écrit en douze mois. */
   #enPanneau(n: Need): Need {
-    const r = saveNeedPanel(n, needPanelFields(n, this.#d.asOf, this.needs));
+    const r = saveNeedPanel(n, needPanelFields(n, this.#d.asOf));
     return r.ok ? r.row : n;
   }
   #ecrire(n: Need, proposed: Need, base: Need, answer: PastAnswer | undefined): NeedWrite {
@@ -511,12 +511,9 @@ export class TirelireSection {
     if (!from) return { ok: false, message: needQuestionText(question), question };
     const veille = addDays(from, -1);
     const openedId = this.#d.newId();
-    this.#d.upsert('needs', { ...n, activeTo: n.activeTo ? minDate(n.activeTo, veille) : veille });
+    this.#d.upsert('needs', closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, veille) : veille));
     this.#d.upsert('needs', { ...proposed, id: openedId, activeFrom: from });
     return { ok: true, openedId };
-  }
-  #unique(n: Need): boolean {
-    return isOnce(n, this.needs);
   }
   /** Le montant d'un besoin — la mensualité d'un objectif. Rend le refus, ou la question sans réponse, ou rien. */
   editNeedAmount(n: Need, c: Cents, answer?: PastAnswer): string {
@@ -539,7 +536,7 @@ export class TirelireSection {
     const siens = this.prelevementsDuBesoin(n);
     if (!attendu) return siens.forEach((f) => this.#d.remove('plannedFlows', f.id));
     if (siens.length || !n.periodicity) return;
-    if (this.#unique(n)) return this.#d.upsert('plannedFlows', onceDueDateFlow(this.#d.ledger, n, this.#d.newId(), this.#d.mainAccountId()));
+    if (isOnce(n)) return this.#d.upsert('plannedFlows', onceDueDateFlow(this.#d.ledger, n, this.#d.newId(), this.#d.mainAccountId()));
     this.#d.upsert('plannedFlows', {
       id: this.#d.newId(),
       name: t.name,
@@ -576,7 +573,7 @@ export class TirelireSection {
   removeNeed(n: Need): void {
     const t = this.tirelires.find((e) => e.id === n.tirelireId);
     if (t && !this.needs.some((x) => x.tirelireId === n.tirelireId && x.id !== n.id)) return this.removeTirelire(t);
-    if (this.#unique(n)) for (const f of this.prelevementsDuBesoin(n)) if (!alive(this.#d.ledger.operations).some((o) => o.plannedFlowId === f.id)) this.#d.remove('plannedFlows', f.id);
+    if (isOnce(n)) for (const f of this.prelevementsDuBesoin(n)) if (!alive(this.#d.ledger.operations).some((o) => o.plannedFlowId === f.id)) this.#d.remove('plannedFlows', f.id);
     if (t && n.kind === 'payout' && !stillPays(this.#d.ledger, n, this.#d.asOf)) this.#neRepartitPlus(incomesOfReserve(this.#d.ledger, t), t.id);
     this.#d.remove('needs', n.id);
   }
@@ -729,8 +726,8 @@ export function newNeedPanel(asOf: ISODate): NeedPanel {
   return { name: '', kind: 'recurring', amount: undefined, interval: 1, anchorDate: asOf, monthlyAmount: undefined, priority: DEFAULT_PRIORITY.recurring, activeFrom: '', activeTo: '' };
 }
 
-export function needPanelFields(n: Need, asOf: ISODate, needs?: readonly Need[]): NeedPanel {
-  const annualTotal = n.kind === 'dueDate' && !isOnce(n, needs) && n.amount !== undefined ? annualTotalOf(n.amount, n.periodicity) : undefined;
+export function needPanelFields(n: Need, asOf: ISODate): NeedPanel {
+  const annualTotal = n.kind === 'dueDate' && !isOnce(n) && n.amount !== undefined ? annualTotalOf(n.amount, n.periodicity) : undefined;
   return {
     name: n.name ?? '',
     kind: n.kind,
@@ -740,7 +737,7 @@ export function needPanelFields(n: Need, asOf: ISODate, needs?: readonly Need[])
     interval: n.periodicity ? n.periodicity.interval * (n.periodicity.unit === 'year' ? 12 : 1) : n.kind === 'dueDate' ? 12 : 1,
     anchorDate: n.periodicity?.anchorDate ?? asOf,
     monthlyAmount: n.monthlyAmount,
-    ...(isOnce(n, needs) ? { once: true } : {}),
+    ...(isOnce(n) ? { once: true } : {}),
     priority: n.priority,
     activeFrom: n.activeFrom ?? '',
     activeTo: n.activeTo ?? '',
@@ -756,7 +753,7 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel,
   const non = (message: string) => ({ ok: false as const, message });
   if (form.kind === 'dueDate' && ici) {
     const actuel = alive(ici.ledger.needs).find((n) => n.id === base.id);
-    if (actuel?.kind === 'dueDate' && isOnce(actuel, alive(ici.ledger.needs)) !== !!form.once) return non('« Une seule fois » ne se change pas après coup : retirez cette dépense, et déclarez-la à nouveau.');
+    if (actuel?.kind === 'dueDate' && isOnce(actuel) !== !!form.once) return non('« Une seule fois » ne se change pas après coup : retirez cette dépense, et déclarez-la à nouveau.');
     if (form.once) return saveOncePanel(base, form, ici, actuel);
   }
   const interval = Math.max(1, form.interval || 1);
@@ -783,7 +780,7 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel,
 /** Le panneau d'une dépense unique : déclarée, elle se répartit jusqu'à sa date ; corrigée, sa répartition se refait et son prélèvement suit (#592, points 1, 2 et 6). */
 function saveOncePanel(base: { id: Id; tirelireId: Id }, form: NeedPanel, { ledger, asOf }: { ledger: Ledger; asOf: ISODate }, actuel: Need | undefined): { ok: true; row: Need; flows: PlannedFlow[] } | { ok: false; message: string } {
   const non = (message: string) => ({ ok: false as const, message });
-  const unique = actuel && isOnce(actuel, alive(ledger.needs)) ? actuel : undefined;
+  const unique = actuel && isOnce(actuel) ? actuel : undefined;
   const porte = unique ? needPanelFields(unique, asOf) : { interval: form.interval, activeFrom: '', activeTo: '' };
   if (form.amountBy === 'year' || form.interval !== porte.interval || form.activeFrom !== porte.activeFrom || form.activeTo !== porte.activeTo) return non(ONCE_REFUSAL);
   if (form.amount === undefined || form.amount <= 0) return non('Indiquez le montant de la dépense.');
@@ -806,7 +803,7 @@ function saveOncePanel(base: { id: Id; tirelireId: Id }, form: NeedPanel, { ledg
  * ne finit pas avant la période suivante, déjà révisé par exemple (#591, point 6).
  */
 export function revisable(n: Need, asOf: ISODate, ledger?: Ledger): boolean {
-  return activeAt(n, asOf) && !isOnce(n, ledger && alive(ledger.needs)) && !(ledger && endsBeforeNextPeriod(ledger, n, asOf));
+  return activeAt(n, asOf) && !isOnce(n) && !(ledger && endsBeforeNextPeriod(ledger, n, asOf));
 }
 
 /**
@@ -818,11 +815,11 @@ export function reviseNeed(ledger: Ledger, n: Need, asOf: ISODate, id: Id): { cl
   const startDay = ledger.settings.periodStartDay;
   const courante = budgetPeriodContaining(asOf, startDay);
   const suivante = nextPeriod(courante, startDay);
-  return { closed: { ...n, activeTo: n.activeTo ? minDate(n.activeTo, courante.end) : courante.end }, opened: { ...n, id, activeFrom: suivante.start } };
+  return { closed: closeNeed(ledger, n, n.activeTo ? minDate(n.activeTo, courante.end) : courante.end), opened: { ...n, id, activeFrom: suivante.start } };
 }
 
 /** Le flux qui paie une échéance le jour venu ; `null` si aucun ne la paie ; rien pour un autre besoin. */
 export function dueDatePaidBy(ledger: Ledger, n: Need, asOf: ISODate): PlannedFlow | null | undefined {
   if (n.kind !== 'dueDate') return undefined;
-  return dueDateFlowForNeed(n, dueDateFlowsOf(ledger, n), isOnce(n, alive(ledger.needs)) ? n.activeTo! : asOf) ?? null;
+  return dueDateFlowForNeed(n, dueDateFlowsOf(ledger, n), isOnce(n) ? n.activeTo! : asOf) ?? null;
 }

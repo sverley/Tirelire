@@ -149,8 +149,8 @@ describe('[niveau 2] #591 · une nouvelle version ne casse rien (point 6)', () =
   it('la version close à la date de son échéance ne se lit pas « une seule fois »', () => {
     const b = banc({ kind: 'dueDate', amount: euros(600), periodicity: { interval: 6, unit: 'month', anchorDate: '2026-06-30' } });
     expect(b.s.editNeedAmount(b.n(), euros(900), 'suivante')).toBe('');
-    expect(isOnce(b.n(), b.l.needs)).toBe(false);
-    expect(onceReadingOf(b.n(), b.l.needs)).toBeUndefined();
+    expect(isOnce(b.n())).toBe(false);
+    expect(onceReadingOf(b.n())).toBeUndefined();
   });
 });
 

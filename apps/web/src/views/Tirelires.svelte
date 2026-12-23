@@ -212,7 +212,7 @@
 
   function startEditNeed(n: Need) {
     editingNeed = { need: n, isNew: false };
-    needForm = needFormDe(needPanelFields(n, app.asOf, needs));
+    needForm = needFormDe(needPanelFields(n, app.asOf));
     // Une tirelire peut porter plusieurs besoins (D28) : le panneau nomme les deux.
     const tirelire = tirelires.find((t) => t.id === n.tirelireId);
     const lequel = n.name && n.name !== tirelire?.name ? ` « ${n.name} »` : '';
@@ -241,7 +241,7 @@
     needForm.interval = String(d.interval);
     // La case n'est que d'une échéance. Revenue à « Échéance », une dépense unique qui existe retrouve sa case
     // et ce que son panneau ne montre pas : rythme, validité, priorité (#592).
-    const sienne = needForm.kind === 'dueDate' && editingNeed && !editingNeed.isNew && isOnce(editingNeed.need, needs) ? needFormDe(needPanelFields(editingNeed.need, app.asOf, needs)) : undefined;
+    const sienne = needForm.kind === 'dueDate' && editingNeed && !editingNeed.isNew && isOnce(editingNeed.need) ? needFormDe(needPanelFields(editingNeed.need, app.asOf)) : undefined;
     needForm.once = !!sienne;
     if (sienne) Object.assign(needForm, { priority: sienne.priority, interval: sienne.interval, activeFrom: sienne.activeFrom, activeTo: sienne.activeTo });
   }

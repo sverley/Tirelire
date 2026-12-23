@@ -67,7 +67,7 @@ function payingFlows(ledger: Ledger, tirelireId: Id, date: ISODate): Map<Id, Pla
     const prochaine = nextOccurrence(n.periodicity!, date);
     const unAn = addMonths(date, 12);
     // Une dépense unique n'a que la sienne (#592).
-    const dues = isOnce(n, alive(ledger.needs)) ? [n.periodicity!.anchorDate] : occurrencesBetween(n.periodicity!, date, prochaine > unAn ? prochaine : unAn);
+    const dues = isOnce(n) ? [n.periodicity!.anchorDate] : occurrencesBetween(n.periodicity!, date, prochaine > unAn ? prochaine : unAn);
     return (enVigueur.length ? enVigueur : tous).flatMap((f) => {
       const ecarts = dues.flatMap((due) => occurrencesBetween(f.periodicity, addDays(due, -NEAR_DAYS), addDays(due, NEAR_DAYS)).filter((o) => !isOnce(f) || o === f.activeTo).map((o) => Math.abs(diffDays(o, due))));
       if (!ecarts.length) return [];
@@ -98,7 +98,7 @@ export function isVariableCharge(ledger: Ledger, n: Need, date: ISODate): boolea
 
 /** Le total de l'année d'une charge à montant variable ; rien pour tout autre besoin, ni pour une dépense unique, qui n'a pas d'année (#592). */
 export function variableChargeTotal(ledger: Ledger, n: Need, date: ISODate): Cents | undefined {
-  return !isOnce(n, alive(ledger.needs)) && isVariableCharge(ledger, n, date) ? annualTotalOf(n.amount ?? 0, n.periodicity) : undefined;
+  return !isOnce(n) && isVariableCharge(ledger, n, date) ? annualTotalOf(n.amount ?? 0, n.periodicity) : undefined;
 }
 
 /** Une charge à montant variable, sur les douze mois qui finissent à la date de lecture. */
@@ -133,7 +133,7 @@ export function reviewVariableCharges(ledger: Ledger, asOf: ISODate): VariableCh
   const from = addDays(addMonths(asOf, -12), 1);
   const out: VariableChargeReview[] = [];
   for (const e of idx.tireliresById.values()) {
-    const needs = alive(ledger.needs).filter((n) => n.tirelireId === e.id && n.kind === 'dueDate' && !!n.periodicity && !isOnce(n, alive(ledger.needs)));
+    const needs = alive(ledger.needs).filter((n) => n.tirelireId === e.id && n.kind === 'dueDate' && !!n.periodicity && !isOnce(n));
     if (!needs.length || !alive(ledger.plannedFlows).some((f) => f.variable && f.kind === 'dueDate' && flowTirelire(f) === e.id)) continue;
 
     // Les versions d'une même charge se réunissent par le flux qui les paie, ou parce qu'elles se suivent.

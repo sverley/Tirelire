@@ -310,6 +310,7 @@ import {
   needPanelFields,
   endsBeforeNextPeriod,
   longDate,
+  closeNeed,
   firstPeriodFrom,
   needHasPast,
   needQuestion,
@@ -1761,7 +1762,7 @@ function uneSeuleFois(lu: Lu, exclues: readonly string[]): boolean {
 /** Le besoin écrit, tel que l'écran dit ce qu'il demande quand il n'arrive qu'une fois. */
 const uniqueEcrit = (ledger: Ledger, id: Id | undefined) => {
   const n = alive(ledger.needs).find((x) => x.id === id);
-  return n ? uniqueRendu(n, alive(ledger.needs)) : {};
+  return n ? uniqueRendu(n) : {};
 };
 
 /** Les champs du panneau d'un besoin que la demande donne, sur ceux de `base`. */
@@ -1896,8 +1897,8 @@ function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: 
 }
 
 /** Ce qu'une dépense unique demande par période, et sur combien de périodes (#592) ; rien pour un autre besoin. */
-const uniqueRendu = (n: Need, needs?: readonly Need[]) => {
-  const u = onceReadingOf(n, needs);
+const uniqueRendu = (n: Need) => {
+  const u = onceReadingOf(n);
   return u ? { once: { label: onceLabel(n.activeTo!), ...u } } : {};
 };
 
@@ -1906,7 +1907,7 @@ function besoinRendu(ledger: Ledger, n: Need, today: ISODate) {
   const { id, tirelireId: _t, ...champs } = n;
   const paidBy = dueDatePaidBy(ledger, n, today);
   const annualTotal = variableChargeTotal(ledger, n, today);
-  return { needId: id, ...champs, state: validityState(n, today), ...uniqueRendu(n, alive(ledger.needs)), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
+  return { needId: id, ...champs, state: validityState(n, today), ...uniqueRendu(n), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
 }
 
 /** Les sections, lues sur l'exemple ou sur un fichier, en lecture seule. */
@@ -3936,7 +3937,7 @@ export const COMMANDES: readonly Commande[] = [
         const r = saveNeedPanel({ id: uuidv7(), tirelireId: t.id }, panneau, { ledger: cible.ledger, asOf: today });
         if (!r.ok) refuser(r.message);
         cible.upsert('needs', r.row);
-        return { tirelireId: t.id, needId: r.row.id, ...uniqueRendu(r.row, cible.ledger.needs), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
+        return { tirelireId: t.id, needId: r.row.id, ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
       },
       ['--panneau', '--une-seule-fois'],
     ),
@@ -4110,7 +4111,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, needQuestion, needQuestionText, needHasPast, needWithChange, firstPeriodFrom, longDate, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, needQuestion, needQuestionText, needHasPast, needWithChange, firstPeriodFrom, closeNeed, longDate, readAlerts, writeEcriture],
     ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--montant', '6000', '--vaut', 'aussi-le-passe'] },
     lancer: configuration(['--besoin', '--nom', '--montant', '--cible', '--echeance', '--prelevement', '--vaut'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
@@ -4265,7 +4266,7 @@ export const COMMANDES: readonly Commande[] = [
     ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--priorite', '30'] },
     lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN, '--vaut'], ({ cible, lu, today }) => {
       const n = unBesoin(cible.ledger, lu);
-      const panneau = panneauBesoinDemande(lu, needPanelFields(n, today, cible.ledger.needs));
+      const panneau = panneauBesoinDemande(lu, needPanelFields(n, today));
       const r = saveNeedPanel(n, panneau, { ledger: cible.ledger, asOf: today });
       if (!r.ok) refuser(r.message);
       let ouvert: { openedNeedId?: string } = {};
@@ -4275,7 +4276,7 @@ export const COMMANDES: readonly Commande[] = [
         cible.upsert('needs', r.row);
         for (const f of r.flows) cible.upsert('plannedFlows', f);
       } else ouvert = siQuestion(sectionsDe(cible).tirelires.saveNeedRow(n, r.row, vautLu(lu)));
-      return { needId: n.id, ...ouvert, ...uniqueRendu(r.row, cible.ledger.needs), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
+      return { needId: n.id, ...ouvert, ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
     }),
   },
   {
@@ -4289,10 +4290,10 @@ export const COMMANDES: readonly Commande[] = [
     lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
       const n = unBesoin(cible.ledger, lu);
       if (!activeAt(n, today)) refuser('Seul un besoin en vigueur se révise : l’écran ne propose « Réviser » que pour lui.');
-      if (isOnce(n, cible.ledger.needs)) refuser('Une dépense qui n’arrive qu’une fois ne se révise pas : corrigez son montant ou sa date (corriger-besoin, panneau-besoin).');
+      if (isOnce(n)) refuser('Une dépense qui n’arrive qu’une fois ne se révise pas : corrigez son montant ou sa date (corriger-besoin, panneau-besoin).');
       if (!revisable(n, today, cible.ledger)) refuser(`Ce besoin s’arrête le ${longDate(n.activeTo!)}, avant la période suivante : corrigez la version qui suit.`);
       const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
-      const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today, cible.ledger.needs));
+      const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today));
       const r = saveNeedPanel(opened, panneau);
       if (!r.ok) refuser(r.message);
       cible.upsert('needs', closed);

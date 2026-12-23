@@ -13,7 +13,6 @@
  */
 import {
   NEED_KIND_OF_GENRE,
-  isOnce,
   TirelireSection,
   needWithChange,
   tirelireGenreOf,
@@ -203,7 +202,6 @@ export class SectionTirelires {
   };
   /** Ce besoin a-t-il un passé (#591) ? */
   aUnPasse = (n: Need) => this.#c.hasPast(n);
-  estUnique = (n: Need) => isOnce(n, this.needs);
   repondre(n: Need, r: PastAnswer) {
     const c = this.attente[n.id];
     if (c) this.#corriger(n, c, r);

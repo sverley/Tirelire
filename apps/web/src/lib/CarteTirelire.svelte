@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { divideCents, monthsOf, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
+  import { divideCents, isOnce, monthsOf, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
   import { money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
@@ -56,7 +56,7 @@
   const ORDRE: NeedKind[] = ['recurring', 'dueDate', 'goal', 'payout'];
   const groupes = $derived(ORDRE.map((kind) => ({ kind, lignes: besoins.filter((n) => n.kind === kind) })).filter((g) => g.lignes.length > 0));
   /** Les échéances dont la carte règle le prélèvement : la première de celles qui se répètent, pour la tirelire, et chaque dépense unique, pour elle-même (#592). */
-  const aPrelever = $derived([...besoins.filter((n) => n.kind === 'dueDate' && !s.estUnique(n)).slice(0, 1), ...besoins.filter(s.estUnique)]);
+  const aPrelever = $derived([...besoins.filter((n) => n.kind === 'dueDate' && !isOnce(n)).slice(0, 1), ...besoins.filter(isOnce)]);
   /** Quitter l'écran ou l'étape sans répondre n'écrit rien, et la question ne reste pas (#591). */
   onDestroy(() => besoins.forEach((n) => s.abandonner(n.id)));
 
@@ -90,10 +90,10 @@
   {:else}
     <span></span>
   {/if}
-  {#if validityLabel(n, s.needs)}
+  {#if validityLabel(n)}
     <!-- Une ligne que l'exemple borne le dit, avec sa date : deux versions d'un besoin sont deux lignes (D51). -->
     <p class="muted small suite">
-      {#if validityBadge(n, s.asOf)}<span class="pill dim">{validityBadge(n, s.asOf)}</span> {/if}{validityLabel(n, s.needs)}
+      {#if validityBadge(n, s.asOf)}<span class="pill dim">{validityBadge(n, s.asOf)}</span> {/if}{validityLabel(n)}
     </p>
   {/if}
   {@render question(n)}
@@ -134,11 +134,11 @@
           {@render suiteBesoin(n)}
         </div>
       {:else if kind === 'dueDate'}
-        {@const unique = onceReadingOf(n, s.needs)}
+        {@const unique = onceReadingOf(n)}
         <div class="ligne ligne-echeance">
           {@render quoi(n, 'La facture')}
           <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Montant" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
-          <input class="date" type="date" value={s.vu(n).periodicity?.anchorDate ?? todayISO()} aria-label={s.estUnique(n) ? 'Date de la dépense' : 'Prochaine échéance'} onchange={(e) => { s.editNeedDueDate(n, e.currentTarget.value); if (s.refusDuBesoin[n.id]) e.currentTarget.value = n.periodicity?.anchorDate ?? ''; }} />
+          <input class="date" type="date" value={s.vu(n).periodicity?.anchorDate ?? todayISO()} aria-label={isOnce(n) ? 'Date de la dépense' : 'Prochaine échéance'} onchange={(e) => { s.editNeedDueDate(n, e.currentTarget.value); if (s.refusDuBesoin[n.id]) e.currentTarget.value = n.periodicity?.anchorDate ?? ''; }} />
           {@render suiteBesoin(n)}
           {#if s.refusDuBesoin[n.id]}<div class="err suite" role="alert">{s.refusDuBesoin[n.id]}</div>{/if}
           <p class="muted small suite">
