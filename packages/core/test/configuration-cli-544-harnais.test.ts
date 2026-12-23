@@ -455,11 +455,11 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
     });
     const r = await lignes(new Uint8Array(readFileSync((await (async () => { const p = await proposer(FABRIQUE, ['corriger-compte', '--compte', MAIN_ACCOUNT_ID, '--solde', '1000']); await p.valider(); return p; })()).chemin)));
     expect(r.get(`accounts/${MAIN_ACCOUNT_ID}`)!['opening_date']).toBe(budgetPeriodContaining(DATE, 1).start);
-    await memesLignes(FABRIQUE, ['corriger-flux', '--flux', 'Paie', '--montant', '-220000', '--jour', '27', '--compte', 'f-courant'], (c) => {
+    await memesLignes(FABRIQUE, ['corriger-flux', '--flux', 'Paie', '--montant', '-220000', '--jour', '27', '--compte', 'f-courant', '--vaut', 'aussi-le-passe'], (c) => {
       const f = () => c.flux.flows.find((x) => x.id === 'f-salaire')!;
-      c.flux.changerMontant(f(), -220000);
-      c.flux.changerJour(f(), 27);
-      c.flux.changerCompte(f(), 'f-courant');
+      c.flux.changerMontant(f(), -220000, 'aussi-le-passe');
+      c.flux.changerJour(f(), 27, 'aussi-le-passe');
+      c.flux.changerCompte(f(), 'f-courant', 'aussi-le-passe');
     });
     await memesLignes(FABRIQUE, ['corriger-tirelire', '--tirelire', 'Courses', '--nom', 'Épicerie', '--solde-initial', '3000', '--garder', 'non', '--vaut', 'aussi-le-passe'], (c) => {
       const t = () => c.tirelires.tirelires.find((x) => x.id === 'f-courses')!;
@@ -485,7 +485,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
       const a = c.ledger.accounts.find((x) => x.id === 'f-courant')!;
       c.d.upsert('accounts', ok(saveAccountPanel(a, { ...accountPanelDefaults(a, c.d.periodStart()), tracksSettlement: true, settlementThreshold: 2000, settlementDirection: 'toThird', activeTo: '2027-12-31' })));
     });
-    await memesLignes(FABRIQUE, ['panneau-flux', '--flux', 'Eau', '--genre', 'income', '--tolerance-pct', '5', '--categorie', 'aucune'], (c) => {
+    await memesLignes(FABRIQUE, ['panneau-flux', '--flux', 'Eau', '--genre', 'income', '--tolerance-pct', '5', '--categorie', 'aucune', '--vaut', 'aussi-le-passe'], (c) => {
       const f = c.ledger.plannedFlows.find((x) => x.id === 'f-eau')!;
       c.d.upsert('plannedFlows', ok(saveAdvancedFlowPanel(f, 'income', { ...flowAdvancedFields(f), tolerancePct: 5, categoryId: '' })));
     });

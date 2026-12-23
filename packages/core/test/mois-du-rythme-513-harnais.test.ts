@@ -361,10 +361,10 @@ describe('[niveau 1] #513 · 11. la ligne de commande dit et garde la liste', ()
     const d = await dossierDe(projet([], [SCOLARITE]));
     const lire = async () => fluxDe(await lance(d, 'flux-prevus', 'budget.sqlite', '--date', '2027-07-10'));
     expect(await lire()).toMatchObject({ periodicity: { ...RYTHME, exceptMonths: 'sauf août et septembre' }, nextOccurrence: '2027-10-05' });
-    await ecrit(d, 'corriger-flux', 'budget.sqlite', '--date', '2027-07-10', '--flux', SCOLARITE.id, '--montant', '45000', '--jour', '7');
+    await ecrit(d, 'corriger-flux', 'budget.sqlite', '--date', '2027-07-10', '--flux', SCOLARITE.id, '--montant', '45000', '--jour', '7', '--vaut', 'aussi-le-passe');
     await ecrit(d, 'panneau-flux', 'budget.sqlite', '--date', '2027-07-10', '--flux', SCOLARITE.id, '--fenetre', '4');
     expect((await lire()).periodicity).toMatchObject({ anchorDate: '2026-10-07', months: MOIS });
-    await ecrit(d, 'corriger-flux', 'budget.sqlite', '--date', '2027-07-10', '--flux', SCOLARITE.id, '--tous-les', '2');
+    await ecrit(d, 'corriger-flux', 'budget.sqlite', '--date', '2027-07-10', '--flux', SCOLARITE.id, '--tous-les', '2', '--vaut', 'aussi-le-passe');
     expect((await lire()).periodicity).toEqual({ interval: 2, unit: 'month', anchorDate: '2026-10-07' });
   });
   it('series-reperees rend la liste, et faire-flux la garde', async () => {

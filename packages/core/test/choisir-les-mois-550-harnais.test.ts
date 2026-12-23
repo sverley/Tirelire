@@ -311,7 +311,7 @@ describe('[niveau 1] #550 · 8. la ligne de commande', () => {
   it('[niveau 0] point 5 : décocher le mois d’une occurrence déjà reprise n’écrit que le flux (D24) (ajouté par l’auditeur)', async () => {
     const reprise = op('2026-08-05', { state: 'reconciled', plannedFlowId: 'scolarite', plannedDate: '2026-08-05' });
     const d = await dossierDe(projet([reprise], [{ ...SCOLARITE, periodicity: { ...SANS_LISTE, anchorDate: '2026-06-05' } }]));
-    const args = ['--flux', 'scolarite', '--mois', MOIS.join(',')];
+    const args = ['--flux', 'scolarite', '--mois', MOIS.join(','), '--vaut', 'aussi-le-passe'];
     const p = await brut(d, 'panneau-flux', ...args);
     expect(p.doc.changes.map((c: { table: string; id: string }) => [c.table, c.id])).toEqual([['planned_flows', 'scolarite']]);
     await ecrit(d, 'panneau-flux', ...args);

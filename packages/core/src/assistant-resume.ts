@@ -225,6 +225,7 @@ export function cibleDuBrouillon(projet: Ledger, b: Brouillon, asOf: ISODate, ne
     },
     ordreEnregistre: (id) => ordreEnregistre(projet, id),
     tirelireEnregistree: (id) => tirelireEnregistree(projet, id),
+    fluxEnregistre: (id) => ordreEnregistre(projet, id),
   };
 }
 

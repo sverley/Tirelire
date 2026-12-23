@@ -8,12 +8,28 @@
  */
 import { budgetSuggestions, suggestedFlow, type FlowSuggestion } from './suggestions.js';
 import { aideFlux, parNom, recopieFlux, versionMontree, type AideFlux, type FluxPropose } from './aides.js';
-import { addMonths, dateInMonth, daysInMonth, parseDate, todayISO } from './dates.js';
+import { addDays, addMonths, dateInMonth, daysInMonth, maxDate, parseDate, todayISO } from './dates.js';
 import { divideCents } from './money.js';
-import { ALL_MONTHS, budgetPeriodContaining, checkedMonths, monthlyRhythm, withCheckedMonths, withRhythm } from './periods.js';
+import { ALL_MONTHS, budgetPeriodContaining, checkedMonths, monthlyRhythm, nextOccurrence, withCheckedMonths, withRhythm } from './periods.js';
 import { isOnce, onceFlow } from './depense-unique.js';
-import { placeReserve, placedAsOne, readSpread, spreadIncome, stopSpread, writeIncome, type SpreadReading, type SpreadTarget } from './revenu-reparti.js';
-import { seasonMonths, seasonMonthsLabel, seasonReserve } from './saison.js';
+import {
+  openFlowVersion,
+  placeReserve,
+  placedAsOne,
+  readSpread,
+  respreadIncome,
+  spreadIncome,
+  stopSpread,
+  unspreadIncome,
+  writeIncome,
+  writtenIncome,
+  type SpreadReading,
+  type SpreadTarget,
+} from './revenu-reparti.js';
+import { SANS_SUITE, currentPeriodStart, needQuestionText, nextPeriodStart, type NeedQuestion, type PastAnswer } from './ecran-tirelires.js';
+import { directPartReader } from './plan.js';
+import { carriedOperations, inValidity, newFlowVersionId } from './version-flux.js';
+import { isSeasonal, seasonMonths, seasonMonthsLabel, seasonReserve } from './saison.js';
 import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
 import {
   alive,
@@ -144,6 +160,76 @@ export interface FlowAdvancedEntry {
   variable?: boolean | undefined;
   locks?: boolean | undefined;
   months?: number[] | undefined;
+}
+
+// ── Corriger un flux qui a un passé (#676, D51) ───────────────────────────────────────────────
+
+/** La correction d'une ligne de flux : ce qu'elle donne, d'un seul geste. Le montant se donne sans signe ; `anchorDate`, la date ou le jour posé dans son mois ; `spread`, la case « Le répartir sur l'année ». */
+export interface FlowChange {
+  amount?: Cents;
+  interval?: number;
+  unit?: PeriodUnit;
+  anchorDate?: ISODate;
+  accountId?: Id;
+  spread?: boolean;
+}
+/** La question que pose la correction d'un flux qui a un passé : celle d'un besoin (#591). */
+export type FlowQuestion = NeedQuestion;
+/** Ce que rend l'écriture d'une correction : `openedId`, la version ouverte par « à partir de la période suivante ». */
+export type FlowWrite = { ok: true; openedId?: Id } | { ok: false; message: string; question?: FlowQuestion };
+const nonEcrit = (message: string): FlowWrite => ({ ok: false, message });
+const messageDe = (r: FlowWrite): string => (r.ok ? '' : r.message);
+
+/** Ce que la question dit à l'utilisateur, avec les mots de celle d'un besoin (#676, point 2). */
+export const flowQuestionText = (q: FlowQuestion): string => needQuestionText(q, 'Ce flux');
+
+/** Le flux a un passé (#676) : au moins une occurrence de sa validité tombe dans une période close, reprise ou non. */
+export function flowHasPast(ledger: Ledger, f: PlannedFlow, asOf: ISODate): boolean {
+  const premiere = nextOccurrence(f.periodicity, f.activeFrom ?? f.periodicity.anchorDate);
+  return premiere < currentPeriodStart(ledger, asOf) && inValidity(f, premiere);
+}
+
+/** Les occurrences des périodes closes qui comptent directement au budget (D96), une à une : date, part directe, compte et genre. */
+function* directPast(ledger: Ledger, f: PlannedFlow, asOf: ISODate): Generator<string, undefined> {
+  if (f.kind !== 'income' && f.kind !== 'fixedCharge') return undefined;
+  const direct = directPartReader(ledger);
+  const fin = currentPeriodStart(ledger, asOf);
+  for (let d = nextOccurrence(f.periodicity, f.activeFrom ?? f.periodicity.anchorDate); d < fin && inValidity(f, d); d = nextOccurrence(f.periodicity, addDays(d, 1))) {
+    const part = direct(f, d);
+    if (part !== 0) yield [d, part, f.accountId, f.kind].join('|');
+  }
+  return undefined;
+}
+/** Les deux flux donnent-ils le même budget aux périodes closes ? La lecture s'arrête à la première différence. */
+function samePast(ledger: Ledger, a: PlannedFlow, b: PlannedFlow, asOf: ISODate): boolean {
+  const x = directPast(ledger, a, asOf);
+  const y = directPast(ledger, b, asOf);
+  for (;;) {
+    const u = x.next().value;
+    if (u !== y.next().value) return false;
+    if (u === undefined) return true;
+  }
+}
+
+/** Le flux, sa validité mise à part, sous une forme qui se compare : l'ordre des clés et une valeur absente n'y comptent pas. */
+function withoutValidity({ activeFrom: _debut, activeTo: _fin, ...f }: PlannedFlow): string {
+  const trie = (x: unknown): unknown =>
+    Array.isArray(x) ? x.map(trie) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, trie(v)])) : x;
+  return JSON.stringify(trie(f));
+}
+
+/**
+ * La question que pose la correction d'un flux (#676, points 1, 7 et 8), ou rien si elle s'écrit sans question : un
+ * flux sans passé, qui n'arrive qu'une fois (D50) ou saisonnier (#626), une correction de sa seule validité, ou qui
+ * laisse le budget des périodes closes tel qu'il est. `proposed` est la ligne qui s'écrirait ; `base`, le flux tel
+ * qu'il se lirait de même sans rien changer.
+ */
+export function flowQuestion(ledger: Ledger, asOf: ISODate, f: PlannedFlow, proposed: PlannedFlow, base: PlannedFlow = f): FlowQuestion | undefined {
+  if (withoutValidity(base) === withoutValidity(proposed) || isOnce(f) || isSeasonal(ledger, f) || !flowHasPast(ledger, f, asOf) || samePast(ledger, f, proposed, asOf)) return undefined;
+  const suivante = nextPeriodStart(ledger, asOf);
+  if (f.activeTo && f.activeTo < suivante) return { stops: f.activeTo };
+  const from = proposed.activeFrom ? maxDate(proposed.activeFrom, suivante) : suivante;
+  return proposed.activeTo && proposed.activeTo < from ? { stops: proposed.activeTo } : { from };
 }
 
 export class IncomeChargesSection {
@@ -351,7 +437,7 @@ export class IncomeChargesSection {
   corrigerSaison(f: PlannedFlow, v: { annualTotal?: Cents | undefined; months?: readonly number[] | undefined }): string {
     const r = this.#saisonCorrigee(f, v);
     if (typeof r === 'string') return r;
-    if (r !== f) this.#corriger(f, r);
+    if (r !== f) writeIncome(this.#d, f, r);
     return '';
   }
   #saisonCorrigee(f: PlannedFlow, v: { annualTotal?: Cents | undefined; months?: readonly number[] | undefined }): PlannedFlow | string {
@@ -377,17 +463,9 @@ export class IncomeChargesSection {
     if (!lue) return SPREAD_REFUSAL;
     return lue.status === 'elsewhere' ? `« ${f.name} » va déjà à ${lue.tirelires.map((t) => `« ${t.name} »`).join(', ')} : il ne se répartit pas en plus.` : '';
   }
-  /** La case de la ligne : répartir ce revenu, ou ne plus le répartir. Rend le refus, ou rien. */
-  repartir(f: PlannedFlow, oui: boolean): string {
-    const lue = this.repartition(f);
-    if (oui) {
-      const refus = this.#refusDeRepartir(f);
-      if (!refus && lue?.status === 'offered') spreadIncome(this.#d, f);
-      return refus;
-    }
-    if (this.saison(f)) return SEASON_KEPT;
-    if (lue?.status === 'spread') stopSpread(this.#d, f, f);
-    return '';
+  /** La case de la ligne : répartir ce revenu, ou ne plus le répartir. Rend le refus, ou la question sans réponse, ou rien. */
+  repartir(f: PlannedFlow, oui: boolean, answer?: PastAnswer): string {
+    return messageDe(this.corriger(f, { spread: oui }, answer));
   }
   /** Les comptes où l'argent d'un revenu réparti peut attendre : les ouverts, et celui où il attend déjà (D56). */
   readonly comptesDAttente = (t: Tirelire): Account[] => openAccounts(this.accounts, this.#d.asOf, t.placement[0]?.accountId);
@@ -404,58 +482,129 @@ export class IncomeChargesSection {
   renommer(f: PlannedFlow, v: string): void {
     if (v.trim() && v.trim() !== f.name) this.#d.upsert('plannedFlows', { ...f, name: v.trim() });
   }
-  /** Écrit un flux corrigé : la réserve d'un revenu réparti le suit (#587, points 8 et 9). */
-  #corriger(avant: PlannedFlow, apres: PlannedFlow): void {
-    writeIncome(this.#d, avant, apres);
+  /** Le flux avec la correction de sa ligne : le signe suit son genre, et une date déplace la seule occurrence d'un flux unique. */
+  readonly ligneCorrigee = (f: PlannedFlow, c: FlowChange): PlannedFlow => {
+    const p = f.periodicity;
+    const interval = c.interval === undefined ? p.interval : Math.max(1, c.interval || 1);
+    const unit = c.unit ?? p.unit;
+    let row: PlannedFlow = {
+      ...f,
+      ...(c.amount === undefined ? {} : { amount: f.kind === 'income' ? Math.abs(c.amount) : -Math.abs(c.amount) }),
+      ...(interval === p.interval && unit === p.unit ? {} : { periodicity: withRhythm(p, interval, unit) }),
+      ...(c.accountId ? { accountId: c.accountId } : {}),
+    };
+    if (c.anchorDate && c.anchorDate !== p.anchorDate) row = movedTo(row, c.anchorDate);
+    const { ledger, asOf } = this.#d;
+    if (c.spread === false && !this.saison(f)) return unspreadIncome(ledger, row, asOf);
+    return c.spread && this.repartition(row)?.status === 'offered' ? respreadIncome(ledger, row, asOf) : row;
+  };
+  /** La date d'ancrage d'un flux mensuel au jour donné : dans le mois de l'ancrage, borné à ses jours. */
+  readonly dateDuJour = (f: PlannedFlow, jour: number): ISODate => {
+    const { y, m } = parseDate(f.periodicity.anchorDate);
+    return dateInMonth(y, m, Math.min(Math.max(1, jour || 1), daysInMonth(y, m)));
+  };
+  /** Ce que demande la correction d'une ligne avant sa réponse ; rien si elle s'écrit sans question (#676). */
+  questionDe(f: PlannedFlow, c: FlowChange): FlowQuestion | undefined {
+    return this.#question(f, this.ligneCorrigee(f, c));
   }
-  /** Le signe est porté par le genre du flux, pas par la saisie. */
-  changerMontant(f: PlannedFlow, c: Cents): void {
-    const signe = f.kind === 'income' ? Math.abs(c) : -Math.abs(c);
-    if (signe !== f.amount) this.#corriger(f, { ...f, amount: signe });
+  /** Ce que demande un panneau à « Enregistrer », `row` étant la ligne qu'il écrirait. */
+  questionDeLigne(f: PlannedFlow, row: PlannedFlow): FlowQuestion | undefined {
+    const estSection = f.kind === 'income' || f.kind === 'fixedCharge';
+    const meme = estSection ? saveAdvancedFlowPanel(f, f.kind as IncomeChargeKind, flowAdvancedFields(f)) : saveFlowPanel(this.#d.ledger, this.#d.asOf, f, flowPanelFields(f));
+    return this.#question(f, row, meme.ok ? meme.row : f);
+  }
+  /** Un flux que le projet ne porte pas encore, préparé dans l'assistant, n'a rien à garder (#676, point 8). */
+  #question(f: PlannedFlow, proposed: PlannedFlow, base?: PlannedFlow): FlowQuestion | undefined {
+    if (this.#d.fluxEnregistre?.(f.id) === false) return undefined;
+    const { ledger, asOf } = this.#d;
+    return flowQuestion(ledger, asOf, f, writtenIncome(ledger, f, proposed, asOf), base);
+  }
+  /**
+   * La correction d'une ligne — montant, rythme, date, compte, répartition —, en une fois (#676). Quand elle change
+   * le budget des périodes closes, elle attend la réponse : sans elle, rien ne s'écrit et la question est rendue.
+   */
+  corriger(f: PlannedFlow, c: FlowChange, answer?: PastAnswer): FlowWrite {
+    const compte = c.accountId && c.accountId !== f.accountId ? closedAccountRefusal(this.#d.ledger, this.#d.asOf, c.accountId, f.accountId) : '';
+    if (compte) return nonEcrit(compte);
+    const { spread, ...ligne } = c;
+    const sansCase = this.ligneCorrigee(f, ligne);
+    if (spread === false && this.saison(f)) return nonEcrit(SEASON_KEPT);
+    if (spread && this.repartition(sansCase)?.status !== 'spread') {
+      const refus = this.#refusDeRepartir(sansCase);
+      if (refus) return nonEcrit(refus);
+    }
+    const surPlace = () => {
+      if (withoutValidity(sansCase) !== withoutValidity(f)) writeIncome(this.#d, f, sansCase);
+      const ecrit = this.flows.find((x) => x.id === f.id) ?? sansCase;
+      const lue = this.repartition(ecrit)?.status;
+      if (spread === false && lue === 'spread') stopSpread(this.#d, ecrit, ecrit);
+      if (spread && lue === 'offered') spreadIncome(this.#d, ecrit);
+    };
+    // Répartir de nouveau, dans la même période, reprend la réserve du revenu (#587, point 18) : la nouvelle version s'écrit d'abord sans elle.
+    const reprendre = spread && this.repartition(sansCase)?.status === 'offered';
+    return this.#ecrire(f, reprendre ? sansCase : this.ligneCorrigee(f, c), this.questionDe(f, c), answer, surPlace, reprendre ? (v) => void spreadIncome(this.#d, v, true) : undefined);
+  }
+  /** Écrit la ligne d'un panneau, avec la réponse quand la question se pose (#676) : la réserve d'un revenu réparti la suit. */
+  enregistrerLigne(f: PlannedFlow, row: PlannedFlow, answer?: PastAnswer): FlowWrite {
+    return this.#ecrire(f, row, this.questionDeLigne(f, row), answer, () => writeIncome(this.#d, f, row));
+  }
+  /**
+   * Ce qu'écrit chaque réponse. « Aussi le passé », ou sans question : la correction sur place, telle quelle (`surPlace`).
+   * « À partir de la période suivante » : l'ancienne version se clôt la veille, la nouvelle porte la correction, et
+   * reprend les occurrences d'après la coupure déjà reprises (D24) — dans le brouillon, à sa validation.
+   */
+  #ecrire(f: PlannedFlow, proposed: PlannedFlow, question: FlowQuestion | undefined, answer: PastAnswer | undefined, surPlace: () => void, ensuite?: (opened: PlannedFlow) => void): FlowWrite {
+    if (!question && answer === 'suivante') return nonEcrit(SANS_SUITE);
+    if (question && (!answer || (answer === 'suivante' && !question.from))) return { ok: false, message: flowQuestionText(question), question };
+    if (answer !== 'suivante') {
+      surPlace();
+      return { ok: true };
+    }
+    const d = this.#d;
+    const from = question!.from!;
+    const openedId = newFlowVersionId(d.ledger, f.id, from);
+    const opened: PlannedFlow = { ...writtenIncome(d.ledger, f, { ...proposed, activeFrom: from }, d.asOf, true), id: openedId };
+    openFlowVersion(d, f, opened);
+    ensuite?.(opened);
+    if (!d.fluxEnregistre) for (const o of carriedOperations(d.ledger)) d.upsert('operations', o);
+    return { ok: true, openedId };
+  }
+  /** Le montant d'une ligne. Rend le refus, ou la question sans réponse, ou rien, comme les gestes qui suivent. */
+  changerMontant(f: PlannedFlow, c: Cents, answer?: PastAnswer): string {
+    return messageDe(this.corriger(f, { amount: c }, answer));
   }
   /** Rythme non mensuel : l'ancrage porte la date entière. */
-  changerDate(f: PlannedFlow, v: ISODate): void {
-    if (v && v !== f.periodicity.anchorDate) this.#corriger(f, movedTo(f, v));
+  changerDate(f: PlannedFlow, v: ISODate, answer?: PastAnswer): string {
+    return v ? messageDe(this.corriger(f, { anchorDate: v }, answer)) : '';
   }
-  changerRythme(f: PlannedFlow, champ: 'interval', v: number): void;
-  changerRythme(f: PlannedFlow, champ: 'unit', v: PeriodUnit): void;
-  changerRythme(f: PlannedFlow, champ: 'interval' | 'unit', v: number | PeriodUnit): void {
-    const actuel = f.periodicity;
-    this.poserRythme(f, champ === 'interval' ? Number(v) : actuel.interval, champ === 'unit' ? (v as PeriodUnit) : actuel.unit);
+  changerRythme(f: PlannedFlow, champ: 'interval', v: number, answer?: PastAnswer): string;
+  changerRythme(f: PlannedFlow, champ: 'unit', v: PeriodUnit, answer?: PastAnswer): string;
+  changerRythme(f: PlannedFlow, champ: 'interval' | 'unit', v: number | PeriodUnit, answer?: PastAnswer): string {
+    return messageDe(this.corriger(f, champ === 'interval' ? { interval: Number(v) } : { unit: v as PeriodUnit }, answer));
   }
   /** Le rythme entier, d'un seul geste : un revenu réparti ne passe pas par un rythme intermédiaire, qui arrêterait sa répartition (#587). */
-  poserRythme(f: PlannedFlow, n: number, unit: PeriodUnit): void {
-    const actuel = f.periodicity;
-    const interval = Math.max(1, n || 1);
-    if (interval === actuel.interval && unit === actuel.unit) return;
-    this.#corriger(f, { ...f, periodicity: withRhythm(actuel, interval, unit) });
+  poserRythme(f: PlannedFlow, n: number, unit: PeriodUnit, answer?: PastAnswer): string {
+    return messageDe(this.corriger(f, { interval: n, unit }, answer));
   }
-  /** Le compte d'un flux : un compte clos qu'il ne désignait pas est refusé (D56). Rend le refus, ou rien. */
-  changerCompte(f: PlannedFlow, v: Id): string {
-    if (!v || v === f.accountId) return '';
-    const refus = closedAccountRefusal(this.#d.ledger, this.#d.asOf, v, f.accountId);
-    if (refus) return refus;
-    this.#d.upsert('plannedFlows', { ...f, accountId: v });
-    return '';
+  /** Le compte d'un flux : un compte clos qu'il ne désignait pas est refusé (D56). */
+  changerCompte(f: PlannedFlow, v: Id, answer?: PastAnswer): string {
+    return v ? messageDe(this.corriger(f, { accountId: v }, answer)) : '';
   }
   /** Le jour du mois : il se pose dans le mois de l'ancrage, borné à ses jours. */
-  changerJour(f: PlannedFlow, jour: number): void {
-    const d = Math.min(31, Math.max(1, jour || 1));
-    const { y, m } = parseDate(f.periodicity.anchorDate);
-    const anchorDate = dateInMonth(y, m, Math.min(d, daysInMonth(y, m)));
-    if (anchorDate !== f.periodicity.anchorDate) this.#corriger(f, movedTo(f, anchorDate));
+  changerJour(f: PlannedFlow, jour: number, answer?: PastAnswer): string {
+    return messageDe(this.corriger(f, { anchorDate: this.dateDuJour(f, jour) }, answer));
   }
-  /** Le panneau des champs avancés (D59) : écrit ce qu'il enregistre (`saveAdvancedFlowPanel`), et la réserve d'un revenu réparti le suit. Rend le refus, ou rien. */
-  enregistrerPanneau(f: PlannedFlow, genre: IncomeChargeKind, v: FlowAdvancedFields): string {
-    // Un revenu saisonnier le reste, et garde son total quand ses mois changent (#626, point 9).
+  /** La ligne qu'écrirait le panneau des champs avancés (D59) : un revenu saisonnier le reste, et garde son total quand ses mois changent (#626, point 9). */
+  ligneDuPanneau(f: PlannedFlow, genre: IncomeChargeKind, v: FlowAdvancedFields): ReturnType<typeof saveAdvancedFlowPanel> {
     const saison = !!this.saison(f);
-    if (saison && (genre !== 'income' || !v.variable)) return SEASON_KEPT;
+    if (saison && (genre !== 'income' || !v.variable)) return { ok: false, message: SEASON_KEPT };
     const corrige = saison && v.months ? this.#saisonCorrigee(f, { months: v.months }) : f;
-    if (typeof corrige === 'string') return corrige;
-    const r = saveAdvancedFlowPanel(corrige, genre, v);
-    if (!r.ok) return r.message;
-    this.#corriger(f, r.row);
-    return '';
+    return typeof corrige === 'string' ? { ok: false, message: corrige } : saveAdvancedFlowPanel(corrige, genre, v);
+  }
+  /** Le panneau des champs avancés (D59) : écrit ce qu'il enregistre, et la réserve d'un revenu réparti le suit. Rend le refus, ou la question sans réponse, ou rien. */
+  enregistrerPanneau(f: PlannedFlow, genre: IncomeChargeKind, v: FlowAdvancedFields, answer?: PastAnswer): string {
+    const r = this.ligneDuPanneau(f, genre, v);
+    return r.ok ? messageDe(this.enregistrerLigne(f, r.row, answer)) : r.message;
   }
   /** Retire le flux ; un revenu réparti ne l'est plus (#587, point 9). */
   retirer(f: PlannedFlow): void {
