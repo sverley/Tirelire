@@ -14,6 +14,7 @@ import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { indexLedger, tirelireValidityState } from './balances.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
 import { correctOnce, dueDateFlowsOf, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
+import { incomesOfReserve, stillPays, withoutReserve } from './revenu-reparti.js';
 import { ANNUAL_TOTAL_REFUSAL, annualTotalOf, readAnnualTotal, variableChargeTotal } from './charge-variable.js';
 import {
   DEFAULT_PRIORITY,
@@ -23,6 +24,7 @@ import {
   defaultOpeningAccount,
   dueDateFlowForNeed,
   flowTirelire,
+  openingFollowingPlacement,
   openingTotal,
   singleOpening,
   stateShown,
@@ -95,6 +97,18 @@ export interface SavingsEntry {
 /** La tirelire que le formulaire d'ajout crée : ouverte à cette date, sans solde initial (D19, #483) ni placement (D38), gardant ou non ce qui n'est pas dépensé. */
 export function newTirelire(id: Id, name: string, openingDate: ISODate, keep: boolean): Tirelire {
   return { id, name, placement: [], openingBalances: [], openingDate, rollover: { mode: keep ? 'unlimited' : 'none' } };
+}
+
+/**
+ * La ligne qu'écrit « Où dort chaque tirelire ? » : son placement voulu (D38), tout sur un compte, ou
+ * rien de déclaré. Le montant « Déjà de côté » d'une tirelire que l'assistant crée (`nouvelle`, avec le
+ * compte principal) suit le compte par défaut du placement préparé (#483, point 5) ; celui d'une
+ * tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi (D38).
+ */
+export function tirelirePlaceeSur(e: Tirelire, accountId: string, nouvelle?: { principalId: Id }): Tirelire {
+  const placement = accountId ? [{ accountId, share: { kind: 'variable' as const } }] : [];
+  const openingBalances = nouvelle ? openingFollowingPlacement(e, placement, nouvelle.principalId) : e.openingBalances;
+  return { ...e, placement, openingBalances };
 }
 
 export class TirelireSection {
@@ -403,9 +417,10 @@ export class TirelireSection {
   }
 
   // --- Retrait ---
-  /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3). */
+  /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3), et un revenu réparti qu'elle recevait ne la désigne plus (#587). */
   removeTirelire(t: Tirelire): void {
     const d = this.#d;
+    this.#neRepartitPlus(incomesOfReserve(d.ledger, t), t.id);
     for (const f of this.prelevementsDe(t)) d.remove('plannedFlows', f.id);
     for (const n of this.needs.filter((n) => n.tirelireId === t.id)) d.remove('needs', n.id);
     for (const c of this.categories.filter((c) => c.tirelireId === t.id)) {
@@ -414,11 +429,19 @@ export class TirelireSection {
     }
     d.remove('tirelires', t.id);
   }
-  /** Retire un besoin ; le dernier d'une tirelire emporte la tirelire ; une dépense unique, son prélèvement qu'aucune opération n'a repris (#592). */
+  /** Les revenus que cette réserve recevait comptent de nouveau dans leur période. */
+  #neRepartitPlus(revenus: PlannedFlow[], tirelireId: Id): void {
+    for (const f of revenus) this.#d.upsert('plannedFlows', withoutReserve(f, tirelireId));
+  }
+  /**
+   * Retire un besoin ; le dernier d'une tirelire emporte la tirelire ; une dépense unique, son prélèvement qu'aucune
+   * opération n'a repris (#592) ; le versement d'une réserve, la répartition des revenus qu'elle reçoit (#587).
+   */
   removeNeed(n: Need): void {
     const t = this.tirelires.find((e) => e.id === n.tirelireId);
     if (t && !this.needs.some((x) => x.tirelireId === n.tirelireId && x.id !== n.id)) return this.removeTirelire(t);
     if (isOnce(n)) for (const f of this.prelevementsDuBesoin(n)) if (!alive(this.#d.ledger.operations).some((o) => o.plannedFlowId === f.id)) this.#d.remove('plannedFlows', f.id);
+    if (t && n.kind === 'payout' && !stillPays(this.#d.ledger, n, this.#d.asOf)) this.#neRepartitPlus(incomesOfReserve(this.#d.ledger, t), t.id);
     this.#d.remove('needs', n.id);
   }
 }

@@ -1,0 +1,413 @@
+/**
+ * Un revenu réparti sur l'année (#587, D48) : la prime de juin que le budget compte à chaque période. Rien
+ * de neuf ne se stocke : « réparti » se lit de l'action du revenu, qui envoie tout son montant à une
+ * tirelire, et du versement de cette tirelire.
+ *
+ * Ici, ce que les sections Revenus et charges fixes et Tirelires en partagent : les revenus concernés, la
+ * lecture d'une répartition, sa création, le versement qui suit le revenu, et son arrêt. Interne au cœur :
+ * ces sections le rendent à l'interface et à la ligne de commande.
+ */
+import { actionAllocation } from './automations.js';
+import { homeAccount, needCruise } from './balances.js';
+import { addDays, maxDate, minDate } from './dates.js';
+import { closedAccountRefusal, type SectionTarget } from './ecran-configuration.js';
+import { newTirelire, reviseNeed, tirelirePlaceeSur } from './ecran-tirelires.js';
+import {
+  DEFAULT_PRIORITY,
+  alive,
+  flowTirelireIds,
+  monthsOf,
+  type Cents,
+  type FlowAction,
+  type Id,
+  type ISODate,
+  type Ledger,
+  type Need,
+  type Periodicity,
+  type PlannedFlow,
+  type Tirelire,
+} from './model.js';
+import { divideCents } from './money.js';
+import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
+import { budgetPeriodContaining, monthlyRhythm, nextOccurrence, nextPeriod, previousPeriod } from './periods.js';
+import { countedLines } from './suboperations.js';
+
+/** Où une répartition s'écrit : le brouillon de l'assistant, ou le projet, à une date de lecture. */
+export interface SpreadTarget extends SectionTarget {
+  readonly asOf: ISODate;
+  mainAccountId(): Id;
+  /** La tirelire est-elle portée par le projet (#483) ? Absent : la destination est le projet, où toute tirelire l'est. */
+  tirelireEnregistree?(id: Id): boolean;
+}
+
+/** Ce qu'une réserve verse par période, à partir d'une période ; sans date, dès la période en cours. */
+export interface SpreadStep {
+  from?: ISODate;
+  perPeriod: Cents;
+}
+
+/** Ce que la ligne d'un revenu concerné dit de sa répartition (#587, points 2, 7 et 11). */
+export type SpreadReading =
+  /** Il ne va à aucune tirelire : le répartir donnerait cela. */
+  | { status: 'offered'; perPeriod: Cents }
+  /** Il est réparti : ce que le versement de sa réserve donne, et ce qu'il donnera ensuite. */
+  | { status: 'spread'; tirelire: Tirelire; steps: SpreadStep[] }
+  /** Il va déjà, en tout ou partie, à ces tirelires, sans que ce soit une répartition. */
+  | { status: 'elsewhere'; tirelires: Tirelire[] };
+
+/** Un revenu concerné : son rythme se compte en mois ou en années et saute des mois, et il arrive plus d'une fois. */
+export function skipsMonths(f: Pick<PlannedFlow, 'kind' | 'periodicity' | 'activeFrom' | 'activeTo'>): boolean {
+  if (f.kind !== 'income') return false;
+  const { unit, months, anchorDate } = f.periodicity;
+  if (unit !== 'month' && unit !== 'year') return false;
+  if (monthlyRhythm(f.periodicity) && !months) return false;
+  if (!f.activeTo) return true;
+  const premiere = nextOccurrence(f.periodicity, f.activeFrom ?? anchorDate);
+  return nextOccurrence(f.periodicity, addDays(premiere, 1)) <= f.activeTo;
+}
+
+const currentPeriod = (ledger: Ledger, asOf: ISODate) => budgetPeriodContaining(asOf, ledger.settings.periodStartDay);
+
+/** Le premier jour de la première période qui commence à cette date ou après. */
+function firstPeriodStart(ledger: Ledger, date: ISODate): ISODate {
+  const { periodStartDay } = ledger.settings;
+  const p = budgetPeriodContaining(date, periodStartDay);
+  return p.start < date ? nextPeriod(p, periodStartDay).start : p.start;
+}
+
+// ── Ce que le revenu donne au versement ───────────────────────────────────────────────────────
+
+/**
+ * Ce que le versement tient du revenu (#587, point 5) : le montant d'un cycle, ce cycle en mois — douze pour
+ * une liste de mois, qu'un besoin ne porte jamais (D47) —, et la date du revenu pour ancrage. Un revenu qui
+ * a une fin de validité ne se répartit pas au-delà de la période où il finit.
+ */
+function payoutOf(ledger: Ledger, f: PlannedFlow): { amount: Cents; periodicity: Periodicity; activeTo?: ISODate } {
+  const { months, anchorDate } = f.periodicity;
+  return {
+    amount: f.amount * (months?.length ?? 1),
+    periodicity: { interval: months ? 12 : monthsOf(f.periodicity), unit: 'month', anchorDate },
+    ...(f.activeTo ? { activeTo: currentPeriod(ledger, f.activeTo).end } : {}),
+  };
+}
+
+/** Ce que donnerait, par période, ce revenu réparti. */
+const perPeriodOf = (ledger: Ledger, f: PlannedFlow): Cents => {
+  const p = payoutOf(ledger, f);
+  return divideCents(p.amount, p.periodicity.interval);
+};
+
+/** La première occurrence, depuis le début de la période en cours, qu'aucune opération n'a déjà réalisée hors de cette réserve. */
+function nextIncome(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: Id): ISODate | undefined {
+  const siennes = new Set(alive(ledger.subOperations).filter((s) => reserveId && s.tirelireId === reserveId).map((s) => s.operationId));
+  const ailleurs = new Set(alive(ledger.operations).filter((o) => o.plannedFlowId === f.id && !siennes.has(o.id)).map((o) => o.plannedDate));
+  let d = nextOccurrence(f.periodicity, maxDate(currentPeriod(ledger, asOf).start, f.activeFrom ?? ''));
+  while (ailleurs.has(d)) d = nextOccurrence(f.periodicity, addDays(d, 1));
+  return f.activeTo && d > f.activeTo ? undefined : d;
+}
+
+/**
+ * Le premier jour de la première période qui verse (#587, point 6) : la période en cours, ou, si le revenu est
+ * plus loin qu'un cycle, celle d'où un cycle de périodes mène à la sienne. Rien s'il n'arrive plus.
+ */
+function payoutStart(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: Id): ISODate | undefined {
+  const arrivee = nextIncome(ledger, f, asOf, reserveId);
+  if (arrivee === undefined) return undefined;
+  const { start } = currentPeriod(ledger, asOf);
+  const cycle = payoutOf(ledger, f).periodicity.interval;
+  // Les périodes d'un cycle, comptées en arrière depuis celle du revenu, comprise.
+  let p = currentPeriod(ledger, arrivee);
+  for (let i = 1; i < cycle && p.start > start; i++) p = previousPeriod(p, ledger.settings.periodStartDay);
+  return maxDate(start, p.start);
+}
+
+// ── Lire une répartition ──────────────────────────────────────────────────────────────────────
+
+/** Les tirelires où va ce revenu, et s'il y va tout entier, comme son opération prévue s'y ventile (D24, D27, D32). */
+function destinations(ledger: Ledger, f: PlannedFlow): { tirelires: Tirelire[]; whole: boolean } {
+  const parts = actionAllocation(f.action, new Map(alive(ledger.categories).map((c) => [c.id, c])));
+  if (!parts) return { tirelires: [], whole: false };
+  const op = plannedOperation({ ...f, amount: f.amount || 100 }, f.periodicity.anchorDate);
+  const lignes = countedLines(op, plannedSubOperations(op, parts)).filter((l) => l.amount !== 0);
+  const tirelires = alive(ledger.tirelires).filter((t) => lignes.some((l) => l.tirelireId === t.id));
+  return { tirelires, whole: tirelires.length === 1 && lignes.every((l) => l.tirelireId === tirelires[0]!.id) };
+}
+
+const payoutsOf = (ledger: Ledger, tirelireId: Id): Need[] => alive(ledger.needs).filter((n) => n.tirelireId === tirelireId && n.kind === 'payout');
+
+/** La première période que ce versement dote : en vigueur à son premier jour (D50), dans une tirelire ouverte (D29). */
+const firstPaid = (ledger: Ledger, t: Tirelire, n: Need): ISODate => firstPeriodStart(ledger, maxDate(n.activeFrom ?? t.openingDate, t.openingDate));
+
+/** Le revenu envoie-t-il tout son montant, par son action, à une tirelire qui a porté un versement ? */
+function reserveOf(ledger: Ledger, f: PlannedFlow): Tirelire | undefined {
+  // Par la seule tirelire par défaut de sa catégorie (D32), ce n'est pas son action qui l'y envoie.
+  if (!skipsMonths(f) || !flowTirelireIds(f).length) return undefined;
+  const { tirelires, whole } = destinations(ledger, f);
+  return whole && payoutsOf(ledger, tirelires[0]!.id).length ? tirelires[0] : undefined;
+}
+
+/** Les versements de la réserve d'un revenu réparti qui versent encore, du plus ancien au plus récent ; rien s'il n'est pas réparti. */
+function spreadOf(ledger: Ledger, f: PlannedFlow, asOf: ISODate): { tirelire: Tirelire; payouts: Need[] } | undefined {
+  const tirelire = reserveOf(ledger, f);
+  if (!tirelire) return undefined;
+  const { start } = currentPeriod(ledger, asOf);
+  const payouts = payoutsOf(ledger, tirelire.id)
+    .filter((n) => !n.activeTo || (n.activeTo >= start && n.activeTo >= firstPaid(ledger, tirelire, n)))
+    .sort((a, b) => firstPaid(ledger, tirelire, a).localeCompare(firstPaid(ledger, tirelire, b)));
+  return payouts.length ? { tirelire, payouts } : undefined;
+}
+
+/** Ce que la réserve verse par période, maintenant, puis à chaque version qui vient (D50). */
+function spreadSteps(ledger: Ledger, t: Tirelire, payouts: Need[], asOf: ISODate): SpreadStep[] {
+  const { start } = currentPeriod(ledger, asOf);
+  const at = (d: ISODate) => payouts.filter((n) => firstPaid(ledger, t, n) <= d && (!n.activeTo || n.activeTo >= d));
+  const somme = (ns: Need[]) => ns.reduce((s, n) => s + needCruise(n), 0);
+  const suites = [...new Set(payouts.map((n) => firstPaid(ledger, t, n)))].filter((d) => d > start).sort();
+  return [...(at(start).length ? [{ perPeriod: somme(at(start)) }] : []), ...suites.map((from) => ({ from, perPeriod: somme(at(from)) }))];
+}
+
+/** Ce que la ligne d'un revenu dit de sa répartition ; rien pour un flux non concerné, ni pour un revenu qui n'arrive plus. */
+export function readSpread(ledger: Ledger, f: PlannedFlow, asOf: ISODate): SpreadReading | undefined {
+  if (!skipsMonths(f)) return undefined;
+  const reparti = spreadOf(ledger, f, asOf);
+  if (reparti) return { status: 'spread', tirelire: reparti.tirelire, steps: spreadSteps(ledger, reparti.tirelire, reparti.payouts, asOf) };
+  const { tirelires } = destinations(ledger, f);
+  if (tirelires.length) return { status: 'elsewhere', tirelires };
+  return nextIncome(ledger, f, asOf, stoppedReserve(ledger, f, asOf)?.tirelire.id) === undefined ? undefined : { status: 'offered', perPeriod: perPeriodOf(ledger, f) };
+}
+
+// ── Répartir ──────────────────────────────────────────────────────────────────────────────────
+
+/** L'action du revenu, tout son montant envoyé à cette tirelire : sa catégorie, ses parts et son verrouillage restent. */
+function sentTo(f: PlannedFlow, tirelireId: Id): PlannedFlow {
+  const parts = f.action?.allocation;
+  if (!parts) return { ...f, action: { ...f.action, tirelireId } };
+  const allocation = parts.map((l) => ({ ...l, tirelireId }));
+  if (!allocation.some((l) => l.share.kind === 'variable')) allocation.push({ tirelireId, share: { kind: 'variable' } });
+  return { ...f, action: { ...f.action, allocation } };
+}
+
+/** Le revenu qui n'envoie plus rien à cette tirelire ; le reste de son action ne change pas. */
+export function withoutReserve(f: PlannedFlow, tirelireId: Id): PlannedFlow {
+  const { action, ...sans } = f;
+  const { tirelireId: cible, allocation, ...reste } = action ?? {};
+  const parts = allocation?.flatMap((l) => {
+    if (l.tirelireId !== tirelireId) return [l];
+    const { tirelireId: _retiree, ...part } = l;
+    return part.categoryId ? [part] : [];
+  });
+  const garde: FlowAction = { ...reste, ...(cible && cible !== tirelireId ? { tirelireId: cible } : {}), ...(parts?.length ? { allocation: parts } : {}) };
+  return Object.keys(garde).length ? { ...sans, action: garde } : sans;
+}
+
+/**
+ * La réserve qu'une répartition arrêtée dans la période en cours a laissée à ce revenu (#587, point 18). Rien ne
+ * garde ce lien : elle se reconnaît à son nom, celui du revenu, à son seul besoin encore en vigueur, un versement
+ * clos à la fin de cette période, et à ce qu'aucun flux n'y envoie plus rien. De plusieurs, celle dont le
+ * versement a commencé le plus tard.
+ */
+function stoppedReserve(ledger: Ledger, f: PlannedFlow, asOf: ISODate): { tirelire: Tirelire; payout: Need } | undefined {
+  const { start, end } = currentPeriod(ledger, asOf);
+  const flux = alive(ledger.plannedFlows);
+  return alive(ledger.tirelires)
+    .filter((t) => t.name.trim() === f.name.trim())
+    .flatMap((tirelire) => {
+      const [payout, ...autres] = alive(ledger.needs).filter((n) => n.tirelireId === tirelire.id && (!n.activeTo || n.activeTo >= start));
+      return payout?.kind === 'payout' && payout.activeTo === end && !autres.length ? [{ tirelire, payout }] : [];
+    })
+    .filter(({ tirelire: t }) => !flux.some((x) => flowTirelireIds(x).includes(t.id) || destinations(ledger, x).tirelires.some((y) => y.id === t.id)))
+    .sort((a, b) => firstPaid(ledger, b.tirelire, b.payout).localeCompare(firstPaid(ledger, a.tirelire, a.payout)))[0];
+}
+
+/**
+ * Répartit ce revenu (#587). Arrêté dans la période en cours, il reprend sa réserve : le versement perd sa fin, puis
+ * suit ce que le revenu donne maintenant (points 8 et 18). Sinon, une réserve neuve (points 5 et 6) : une tirelire à
+ * son nom, ouverte au début de la période en cours, à zéro, sans placement, qui garde son reliquat ; son versement ;
+ * et l'action du revenu. Écrit le tout, et rend la réserve. Le revenu est de ceux dont `readSpread` offre la répartition.
+ */
+export function spreadIncome(d: SpreadTarget, f: PlannedFlow): Tirelire {
+  const arretee = stoppedReserve(d.ledger, f, d.asOf);
+  if (arretee) {
+    const { activeTo: _fin, ...rouvert } = arretee.payout;
+    d.upsert('needs', rouvert);
+    d.upsert('plannedFlows', sentTo(f, arretee.tirelire.id));
+    if (!samePayout(rouvert, payoutOf(d.ledger, f))) followIncome(d, arretee.tirelire, rouvert, f, true);
+    return arretee.tirelire;
+  }
+  const { start } = currentPeriod(d.ledger, d.asOf);
+  const tirelire = newTirelire(d.newId(), f.name, start, true);
+  const versement: Need = {
+    id: d.newId(),
+    tirelireId: tirelire.id,
+    kind: 'payout',
+    ...payoutOf(d.ledger, f),
+    priority: DEFAULT_PRIORITY.payout,
+    activeFrom: payoutStart(d.ledger, f, d.asOf) ?? start,
+  };
+  d.upsert('tirelires', tirelire);
+  d.upsert('needs', versement);
+  d.upsert('plannedFlows', sentTo(f, tirelire.id));
+  return tirelire;
+}
+
+// ── La réserve suit le revenu ─────────────────────────────────────────────────────────────────
+
+/** Une période finie a-t-elle déjà reçu un versement de cette réserve ? */
+function hasPaid(ledger: Ledger, t: Tirelire, asOf: ISODate): boolean {
+  const { start } = currentPeriod(ledger, asOf);
+  return payoutsOf(ledger, t.id).some((n) => {
+    const p = firstPaid(ledger, t, n);
+    return p < start && (!n.activeTo || n.activeTo >= p);
+  });
+}
+
+type Payout = ReturnType<typeof payoutOf>;
+const sameRhythm = (a: Periodicity | undefined, b: Periodicity) => !!a && a.unit !== 'day' && a.unit !== 'week' && !a.months && monthsOf(a) === b.interval;
+const sameDate = (a: Periodicity | undefined, b: Periodicity) => a?.anchorDate === b.anchorDate;
+const samePayout = (n: Pick<Need, 'amount' | 'periodicity' | 'activeTo'>, p: Payout) =>
+  n.amount === p.amount && sameRhythm(n.periodicity, p.periodicity) && sameDate(n.periodicity, p.periodicity) && n.activeTo === p.activeTo;
+
+/** Le versement `n`, tel que le revenu le donne maintenant. */
+function follows(n: Need, p: Payout): Need {
+  const { activeTo: _fin, ...sans } = n;
+  return { ...sans, ...p };
+}
+
+/**
+ * Le versement `n` suit le revenu tel qu'il est maintenant (#587, point 8) : sur place, son début compris s'il était
+ * celui que le revenu donnait (`debutDonne`), si aucune période finie n'a été versée ; sinon, à partir de la période
+ * suivante, comme par « Réviser » (D50, D51).
+ */
+function followIncome(d: SpreadTarget, tirelire: Tirelire, n: Need, f: PlannedFlow, debutDonne: boolean): void {
+  const attendu = payoutOf(d.ledger, f);
+  const suivi = follows(n, attendu);
+  if (!hasPaid(d.ledger, tirelire, d.asOf)) {
+    const unique = payoutsOf(d.ledger, tirelire.id).length === 1;
+    const nouveau = payoutStart(d.ledger, f, d.asOf, tirelire.id);
+    return d.upsert('needs', unique && nouveau && debutDonne && nouveau !== firstPaid(d.ledger, tirelire, n) ? { ...suivi, activeFrom: nouveau } : suivi);
+  }
+  const { end } = currentPeriod(d.ledger, d.asOf);
+  // Sur place aussi, ce qui ne change aucune période passée : une version à venir, la seule fin, ou la seule date d'un montant sans reste d'arrondi (D29).
+  const memePart = n.amount === attendu.amount && sameRhythm(n.periodicity, attendu.periodicity);
+  const sansReste = needCruise(suivi) * attendu.periodicity.interval === attendu.amount;
+  if (firstPaid(d.ledger, tirelire, n) > end || (memePart && (sansReste || sameDate(n.periodicity, attendu.periodicity)))) return d.upsert('needs', suivi);
+  const { closed, opened } = reviseNeed(d.ledger, n, d.asOf, d.newId());
+  if (attendu.activeTo && attendu.activeTo <= end) return d.upsert('needs', { ...n, activeTo: attendu.activeTo });
+  d.upsert('needs', closed);
+  d.upsert('needs', follows(opened, attendu));
+}
+
+/**
+ * Écrit un revenu corrigé, et sa réserve avec lui (#587, points 8 et 9). Le versement suit tant qu'il est celui
+ * que le revenu donnait (`followIncome`). Un revenu qui n'est plus concerné n'est plus réparti.
+ * Un flux non réparti s'écrit tel quel.
+ */
+export function writeIncome(d: SpreadTarget, avant: PlannedFlow, apres: PlannedFlow): void {
+  const reparti = spreadOf(d.ledger, avant, d.asOf);
+  if (!reparti) return d.upsert('plannedFlows', apres);
+  const { tirelire, payouts } = reparti;
+  const arrive = (f: PlannedFlow) => nextIncome(d.ledger, f, d.asOf, tirelire.id) !== undefined;
+  if (!skipsMonths(apres) || (arrive(avant) && !arrive(apres))) return stopSpread(d, avant, apres);
+  const donnait = payoutOf(d.ledger, avant);
+  const attendu = payoutOf(d.ledger, apres);
+  const n = payouts.at(-1)!;
+  const seul = payouts.every((x) => x === n || (x.activeTo && x.activeTo < firstPaid(d.ledger, tirelire, n)));
+  const debut = payoutStart(d.ledger, avant, d.asOf, tirelire.id);
+  d.upsert('plannedFlows', apres);
+  if (!seul || samePayout(donnait, attendu) || !samePayout(n, donnait)) return;
+  followIncome(d, tirelire, n, apres, debut === firstPaid(d.ledger, tirelire, n));
+}
+
+// ── Ne plus répartir ──────────────────────────────────────────────────────────────────────────
+
+/** La réserve a-t-elle déjà servi (#587, point 9) : une opération, un montant déjà de côté, une période finie versée ? */
+function hasServed(ledger: Ledger, t: Tirelire, asOf: ISODate): boolean {
+  const operations = new Set(alive(ledger.operations).map((o) => o.id));
+  return t.openingBalances.some((p) => p.amount !== 0) || alive(ledger.subOperations).some((s) => s.tirelireId === t.id && operations.has(s.operationId)) || hasPaid(ledger, t, asOf);
+}
+
+/** La tirelire a-t-elle un autre emploi que cette réserve : un autre besoin, un autre flux, un automatisme ? */
+function hasOtherUse(ledger: Ledger, t: Tirelire, f: PlannedFlow): boolean {
+  return (
+    alive(ledger.needs).some((n) => n.tirelireId === t.id && n.kind !== 'payout') ||
+    alive(ledger.plannedFlows).some((x) => x.id !== f.id && flowTirelireIds(x).includes(t.id)) ||
+    alive(ledger.automations).some((a) => a.action.tirelireId === t.id || a.action.allocation?.some((l) => l.tirelireId === t.id))
+  );
+}
+
+/**
+ * Arrête la répartition de ce revenu (#587, point 9), et écrit `apres`, qui n'envoie plus rien à la réserve —
+ * ou retire le revenu, sans `apres`. La réserve se retire si elle n'a jamais servi ; sinon son versement se clôt
+ * à la fin de la période en cours, et elle reste avec son solde (D56). Celle qu'un autre revenu alimente
+ * encore ne change pas.
+ */
+export function stopSpread(d: SpreadTarget, f: PlannedFlow, apres?: PlannedFlow): void {
+  const reparti = spreadOf(d.ledger, f, d.asOf);
+  const { ledger } = d;
+  const ecrire = () => (apres ? d.upsert('plannedFlows', reparti ? withoutReserve(apres, reparti.tirelire.id) : apres) : d.remove('plannedFlows', f.id));
+  if (!reparti) return ecrire();
+  const { tirelire, payouts } = reparti;
+  const partagee = alive(ledger.plannedFlows).some((x) => x.id !== f.id && reserveOf(ledger, x)?.id === tirelire.id);
+  const retirer = !hasServed(ledger, tirelire, d.asOf) && !hasOtherUse(ledger, tirelire, f);
+  const siens = payoutsOf(ledger, tirelire.id);
+  const { end } = currentPeriod(ledger, d.asOf);
+  ecrire();
+  if (partagee) return;
+  if (retirer) return removeReserve(d, tirelire, siens);
+  for (const n of payouts) {
+    // Une version qui n'a pas commencé n'a rien à clore.
+    if (firstPaid(ledger, tirelire, n) > end) d.remove('needs', n.id);
+    else d.upsert('needs', { ...n, activeTo: n.activeTo ? minDate(n.activeTo, end) : end });
+  }
+}
+
+function removeReserve(d: SpreadTarget, t: Tirelire, besoins: Need[]): void {
+  for (const n of besoins) d.remove('needs', n.id);
+  for (const c of alive(d.ledger.categories).filter((c) => c.tirelireId === t.id)) {
+    const { tirelireId: _retiree, ...sans } = c;
+    d.upsert('categories', sans);
+  }
+  d.remove('tirelires', t.id);
+}
+
+/** Les revenus que cette réserve reçoit et que son retrait, ou celui de son dernier versement, ne répartit plus (#587, point 10). */
+export function incomesOfReserve(ledger: Ledger, t: Tirelire): PlannedFlow[] {
+  return alive(ledger.plannedFlows).filter((f) => reserveOf(ledger, f)?.id === t.id);
+}
+
+/** Après le retrait de ce versement, la réserve verse-t-elle encore au-delà de la période en cours ? */
+export function stillPays(ledger: Ledger, retire: Need, asOf: ISODate): boolean {
+  const { end } = currentPeriod(ledger, asOf);
+  return payoutsOf(ledger, retire.tirelireId).some((n) => n.id !== retire.id && (!n.activeTo || n.activeTo > end));
+}
+
+// ── Où l'argent attend ────────────────────────────────────────────────────────────────────────
+
+/** Le placement tient-il en un seul choix — aucun, ou tout sur un compte ? Sinon il se lit sans se modifier là (#587, point 7). */
+export const placedAsOne = (t: Tirelire): boolean => t.placement.length === 0 || (t.placement.length === 1 && t.placement[0]!.share.kind === 'variable');
+
+/** Où l'argent de cette réserve attend : son placement voulu (D38), tout sur ce compte, ou « Peu importe » sans compte. Rend le refus, ou rien. */
+export function placeReserve(d: SpreadTarget, t: Tirelire, accountId: Id | ''): string {
+  if (!placedAsOne(t)) return `L’argent de « ${t.name} » attend sur plusieurs comptes : cela se modifie dans l’écran Tirelires.`;
+  if (accountId === (homeAccount(t) ?? '')) return '';
+  const refus = closedAccountRefusal(d.ledger, d.asOf, accountId || undefined);
+  if (refus) return refus;
+  d.upsert('tirelires', tirelirePlaceeSur(t, accountId, d.tirelireEnregistree?.(t.id) === false ? { principalId: d.mainAccountId() } : undefined));
+  return '';
+}
+
+/**
+ * La réserve que l'assistant vient de créer, recalée sur le début de la période qu'il retient maintenant : le jour
+ * de début se choisit à la même étape que les revenus (D44). Rend ce qui change, ou rien.
+ */
+export function realignReserve(ledger: Ledger, f: PlannedFlow, asOf: ISODate): { tirelire: Tirelire; need?: Need } | undefined {
+  const reparti = spreadOf(ledger, f, asOf);
+  if (!reparti) return undefined;
+  const { start } = currentPeriod(ledger, asOf);
+  const { tirelire, payouts } = reparti;
+  if (tirelire.openingDate === start) return undefined;
+  const n = payouts[0]!;
+  const { activeTo: _fin, ...attendu } = payoutOf(ledger, f);
+  const suit = payouts.length === 1 && samePayout({ ...n, activeTo: undefined } as unknown as Need, attendu);
+  return { tirelire: { ...tirelire, openingDate: start }, ...(suit ? { need: { ...follows(n, payoutOf(ledger, f)), activeFrom: payoutStart(ledger, f, asOf, tirelire.id) ?? start } } : {}) };
+}

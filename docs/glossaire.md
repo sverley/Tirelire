@@ -63,7 +63,9 @@ date : il se lit dans le **suivi**, jamais comme un montant de la période (D96)
 
 Ce que le budget compte d'un besoin, chaque période : sa croisière, plus son reste d'arrondi dans la
 période de chaque occurrence de sa périodicité (hors de l'ordre permanent), plus la part d'un lissage
-décidé ; pour un versement, sa part déclarée, reste d'arrondi compris (D29, D48). Elle ne dépend d'aucun solde : ce que le réel en dit —
+décidé ; pour un versement, sa part déclarée, reste d'arrondi compris (D29, D48). D'une tirelire sans besoin en vigueur, le budget ne compte que la
+part d'un lissage décidé, sur une ligne propre à la tirelire, qui n'est pas un besoin (D96). La dotation
+ne dépend d'aucun solde : ce que le réel en dit —
 une provision qui a déjà sa cible, un objectif atteint, une réserve qui ne tiendra pas — devient une
 proposition d'ajustement, que l'utilisateur valide ou refuse (D96).
 

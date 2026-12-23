@@ -17,7 +17,7 @@
  * Deux invariants : la somme des composantes d'une tirelire fait son solde ; pour un compte,
  * la somme des composantes qu'il porte plus son non affecté fait son solde bancaire.
  */
-import type { Account, SubOperation, Cents, Tirelire, Id, ISODate, Ledger, Need, Operation, ValidityState } from './model.js';
+import type { Account, SubOperation, Cents, Tirelire, Id, ISODate, Ledger, Need, NeedKind, Operation, ValidityState } from './model.js';
 import {
   monthsOf, alive, openingTotal, countedOperations, needActive, validityState } from './model.js';
 import { nextOccurrence, occurrencesBetween, budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
@@ -69,9 +69,9 @@ export interface NeedSnapshot {
    * reste d'arrondi compris.
    */
   requested: Cents;
-  /** Plancher en cas de marge négative (D06) : ce qu'une échéance demande, lissage décidé compris. */
+  /** Plancher en cas de marge négative (D06) : ce qu'une échéance demande, lissage décidé compris ; 0 pour les autres genres. */
   floor: Cents;
-  /** Part d'un lissage décidé datée dans la période (D88, #184) ; comprise dans `requested`. */
+  /** Part d'un lissage décidé datée dans la période (D88, #184), que ce besoin porte (#666) ; comprise dans `requested`. */
   smoothing: Cents;
   dueDate?: ISODate;
   target?: Cents;
@@ -87,8 +87,13 @@ export interface PeriodSnapshot {
    * compte par ses sous-opérations datées (`smoothing`).
    */
   dotation: Cents;
-  /** Parts d'un lissage décidé datées dans la période (D88, #184). */
+  /** Parts d'un lissage décidé datées dans la période (D88, #184) : celles des besoins et la part propre. */
   smoothing: Cents;
+  /**
+   * Les parts d'un lissage décidé qu'aucun besoin ne porte (D96, #666) : la ligne propre à la
+   * tirelire ; négative, elle rend son montant au budget.
+   */
+  ownSmoothing: Cents;
   /** Libération en fin de période (positif = rendu au non affecté ; négatif = remise à zéro d'un déficit). */
   release: Cents;
   /**
@@ -96,6 +101,16 @@ export interface PeriodSnapshot {
    * (D29, #482) : la somme de ses valeurs fait `release`.
    */
   releaseParts: Components;
+}
+
+/** Une part d'un lissage décidé, telle que le solde de sa tirelire la compte. */
+export interface DecidedSmoothingPart {
+  date: ISODate;
+  amount: Cents;
+  /** Le besoin que désigne la réponse, s'il y en a un. */
+  needId?: Id;
+  /** Son genre, même s'il est retiré : un autre besoin du même genre peut porter la part. */
+  kind?: NeedKind;
 }
 
 export interface LedgerIndex {
@@ -115,10 +130,10 @@ export interface LedgerIndex {
   /** Mémo des chronologies par tirelire (dotations et libérations), étendues à la demande. */
   timelines: Map<Id, PeriodSnapshot[]>;
   /**
-   * Parts des lissages décidés, par besoin (D88, #184) : les lignes datées de la saisie que désigne
-   * une réponse vivante, sur la tirelire du besoin.
+   * Parts des lissages décidés, par tirelire (D88, D96, #666) : les écritures que son solde compte et
+   * qui viennent de la saisie que désigne une réponse vivante, une fois chacune.
    */
-  smoothingByNeed: Map<Id, Array<{ date: ISODate; amount: Cents }>>;
+  smoothingByTirelire: Map<Id, DecidedSmoothingPart[]>;
   /** Les saisies de lissage que désigne une réponse vivante. */
   smoothingOperations: Set<Id>;
 }
@@ -157,30 +172,18 @@ export function indexLedger(ledger: Ledger): LedgerIndex {
     principal,
     startDay: ledger.settings.periodStartDay,
     timelines: new Map(),
-    smoothingByNeed: new Map(),
+    smoothingByTirelire: new Map(),
     smoothingOperations: new Set(),
   };
-  const needsById = new Map(alive(ledger.needs).map((n) => [n.id, n]));
-  for (const answer of alive(ledger.shortfallAnswers ?? [])) {
-    const op = answer.operationId ? operationsById.get(answer.operationId) : undefined;
-    const need = needsById.get(answer.needId);
-    if (!op || !need) continue;
-    idx.smoothingOperations.add(op.id);
-    const parts = idx.smoothingByNeed.get(need.id) ?? [];
-    for (const line of linesByOperation.get(op.id) ?? []) if (line.tirelireId === need.tirelireId) parts.push({ date: line.date, amount: line.amount });
-    idx.smoothingByNeed.set(need.id, parts);
-  }
-  // Une proposition d'ajustement acceptée comme un lissage (#547) : ses parts sont celles d'un lissage
-  // décidé, sur le besoin qu'elle concerne, s'il y en a un.
-  for (const answer of alive(ledger.adjustmentAnswers ?? [])) {
-    const op = answer.operationId ? operationsById.get(answer.operationId) : undefined;
-    if (!op) continue;
-    idx.smoothingOperations.add(op.id);
+  // Le besoin que désigne la réponse de chaque lissage décidé, retiré ou non : la réponse au manque
+  // d'une échéance (#184), ou une proposition d'ajustement acceptée comme un lissage (#547).
+  const needsById = new Map(ledger.needs.map((n) => [n.id, n]));
+  const designations = new Map<Id, Pick<DecidedSmoothingPart, 'needId' | 'kind'>>();
+  for (const answer of [...alive(ledger.shortfallAnswers ?? []), ...alive(ledger.adjustmentAnswers ?? [])]) {
+    if (!answer.operationId || !operationsById.has(answer.operationId) || designations.has(answer.operationId)) continue;
+    idx.smoothingOperations.add(answer.operationId);
     const need = answer.needId ? needsById.get(answer.needId) : undefined;
-    if (!need) continue;
-    const parts = idx.smoothingByNeed.get(need.id) ?? [];
-    for (const line of linesByOperation.get(op.id) ?? []) if (line.tirelireId === need.tirelireId) parts.push({ date: line.date, amount: line.amount });
-    idx.smoothingByNeed.set(need.id, parts);
+    designations.set(answer.operationId, need ? { needId: need.id, kind: need.kind } : {});
   }
   for (const [opId, lines] of linesByOperation) {
     const op = operationsById.get(opId)!;
@@ -195,6 +198,14 @@ export function indexLedger(ledger: Ledger): LedgerIndex {
     }
   }
   for (const arr of idx.entriesByTirelire.values()) arr.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  for (const [tirelireId, entries] of idx.entriesByTirelire) {
+    const { openingDate } = tireliresById.get(tirelireId)!;
+    const parts = entries.flatMap((x) => {
+      const designation = designations.get(x.operation.id);
+      return designation && x.date >= openingDate ? [{ date: x.date, amount: x.effect, ...designation }] : [];
+    });
+    if (parts.length) idx.smoothingByTirelire.set(tirelireId, parts);
+  }
   return idx;
 }
 
@@ -229,9 +240,36 @@ function entriesEffect(e: Tirelire, idx: LedgerIndex, from: ISODate, to: ISODate
   return (idx.entriesByTirelire.get(e.id) ?? []).reduce((s, x) => (x.date >= from && x.date <= to && x.date >= e.openingDate ? s + x.effect : s), 0);
 }
 
-/** Parts d'un lissage décidé du besoin datées dans la période `p` (D88, #184). */
-export function smoothingIn(idx: LedgerIndex, needId: Id, p: Period): Cents {
-  return (idx.smoothingByNeed.get(needId) ?? []).reduce((s, x) => (x.date >= p.start && x.date <= p.end ? s + x.amount : s), 0);
+/** Parts d'un lissage décidé que le solde de la tirelire compte dans la période `p` (D88, D96, #666). */
+export function smoothingPartsIn(idx: LedgerIndex, tirelireId: Id, p: Period): DecidedSmoothingPart[] {
+  return (idx.smoothingByTirelire.get(tirelireId) ?? []).filter((x) => x.date >= p.start && x.date <= p.end);
+}
+
+/**
+ * Qui porte chaque part (D96, #666) : le besoin que désigne la réponse, s'il est parmi `needs`, les
+ * besoins en vigueur dans la période, dans l'ordre des priorités ; sinon, le premier du même genre ;
+ * sinon, et toujours pour un versement, la ligne propre à la tirelire (`own`).
+ */
+function shareSmoothing(parts: DecidedSmoothingPart[], needs: Need[]): { byNeed: Map<Id, Cents>; own: Cents } {
+  const byNeed = new Map<Id, Cents>();
+  let own = 0;
+  for (const part of parts) {
+    const bearer = part.kind === undefined || part.kind === 'payout' ? undefined : (needs.find((n) => n.id === part.needId) ?? needs.find((n) => n.kind === part.kind));
+    if (bearer) byNeed.set(bearer.id, (byNeed.get(bearer.id) ?? 0) + part.amount);
+    else own += part.amount;
+  }
+  return { byNeed, own };
+}
+
+/** Les besoins en vigueur dans la période : ceux de son premier jour, seuls dotés (D50), puis ceux qui commencent ensuite. */
+function needsWithin(needs: Need[], from: ISODate, p: Period): Need[] {
+  const actifs = needs.filter((n) => needActive(n, from));
+  return [...actifs, ...needs.filter((n) => !actifs.includes(n) && n.activeFrom !== undefined && n.activeFrom > from && n.activeFrom <= p.end)];
+}
+
+/** Ce qu'un besoin demande dans une période qui ne le dote pas : la seule part d'un lissage décidé, sans croisière. */
+function smoothingOnly(s: NeedSnapshot, kind: NeedKind, smoothing: Cents): NeedSnapshot {
+  return { ...s, cruise: 0, catchUp: smoothing, requested: smoothing, floor: kind === 'dueDate' ? smoothing : 0, smoothing };
 }
 
 // ---------------------------------------------------------------------------
@@ -318,7 +356,7 @@ function reserveOf(needs: Need[]): Cents {
  * La dotation est déclarée, quel que soit le solde de la tirelire (D29, D96) : la croisière du
  * besoin, plus son reste d'arrondi dans la période d'une occurrence (`needRoundingIn`, #496), plus
  * la part d'un lissage décidé datée dans la période (`smoothingOf`, D88) ; pour un versement, sa
- * part déclarée (D48), reste d'arrondi compris. Une provision qui a déjà sa cible, un objectif atteint, un
+ * part déclarée (D48), reste d'arrondi compris, sans aucun lissage (#666). Une provision qui a déjà sa cible, un objectif atteint, un
  * déficit, une réserve qui ne tient pas ne la changent pas.
  *
  * L'attribution du solde aux besoins, dans l'ordre des priorités, est une lecture (D29) : une
@@ -354,7 +392,9 @@ export function needSnapshots(
         const target = n.amount;
         const held = target === undefined ? Math.max(remaining, 0) : Math.min(Math.max(remaining, 0), target);
         remaining -= held;
-        out.push({ needId: n.id, held, cruise, catchUp: cruise, requested: cruise, floor: 0, smoothing: 0, ...(target !== undefined ? { target } : {}) });
+        const smoothing = smoothingOf(n.id);
+        const requested = cruise + smoothing;
+        out.push({ needId: n.id, held, cruise, catchUp: requested, requested, floor: 0, smoothing, ...(target !== undefined ? { target } : {}) });
         break;
       }
       case 'payout': {
@@ -366,8 +406,9 @@ export function needSnapshots(
       case 'recurring': {
         const held = Math.max(remaining, 0);
         remaining -= held;
-        const requested = cruise + needRoundingIn(n, p);
-        out.push({ needId: n.id, held, cruise, catchUp: requested, requested, floor: 0, smoothing: 0, target: n.amount ?? 0 });
+        const smoothing = smoothingOf(n.id);
+        const requested = cruise + needRoundingIn(n, p) + smoothing;
+        out.push({ needId: n.id, held, cruise, catchUp: requested, requested, floor: 0, smoothing, target: n.amount ?? 0 });
         break;
       }
     }
@@ -420,13 +461,20 @@ export function tirelireTimeline(e: Tirelire, idx: LedgerIndex, until: ISODate):
     // Seuls les besoins en vigueur le premier jour de la période sont dotés (D50) : un budget
     // clos en juin ne réclame plus rien en juillet, et un budget ouvert en juin ne rétroagit pas.
     const actifs = needs.filter((n) => needActive(n, p.start));
-    const snaps = needSnapshots(e, actifs, balanceBefore, p, idx.startDay, (needId) => smoothingIn(idx, needId, p));
+    const presents = needsWithin(needs, p.start, p);
+    const { byNeed, own } = shareSmoothing(smoothingPartsIn(idx, e.id, p), presents);
+    const snaps = needSnapshots(e, actifs, balanceBefore, p, idx.startDay, (needId) => byNeed.get(needId) ?? 0);
+    // Un besoin qui commence dans la période n'y est pas doté (D50) : il n'y porte que sa part, s'il en a une.
+    for (const n of presents.slice(actifs.length)) {
+      const part = byNeed.get(n.id);
+      if (part) snaps.push(smoothingOnly(needSnapshots(e, [n], 0, p, idx.startDay)[0]!, n.kind, part));
+    }
     // Le lissage décidé compte par les sous-opérations de sa saisie (`entriesEffect`) : la dotation
     // calculée ne le compte pas une seconde fois.
-    const smoothing = snaps.reduce((s, x) => s + x.smoothing, 0);
-    const dotation = snaps.reduce((s, x) => s + x.requested, 0) - smoothing;
+    const portees = snaps.reduce((s, x) => s + x.smoothing, 0);
+    const dotation = snaps.reduce((s, x) => s + x.requested, 0) - portees;
     const balanceEnd = balanceBefore + dotation + entriesEffect(e, idx, p.start, p.end);
-    const snap: PeriodSnapshot = { period: p, balanceBefore, needs: snaps, dotation, smoothing, release: 0, releaseParts: new Map() };
+    const snap: PeriodSnapshot = { period: p, balanceBefore, needs: snaps, dotation, smoothing: portees + own, ownSmoothing: own, release: 0, releaseParts: new Map() };
     tl.push(snap);
     // La libération se prend sur les composantes du dernier jour de la période (D29, #482).
     snap.release = releaseOf(e, actifs, balanceEnd);
@@ -436,10 +484,34 @@ export function tirelireTimeline(e: Tirelire, idx: LedgerIndex, until: ISODate):
   return tl;
 }
 
-/** Instantané de la période contenant `asOf` (undefined si la tirelire n'est pas encore ouverte). */
+/**
+ * La période où la tirelire s'ouvre après le premier jour (D96, #666) : elle n'est pas dotée, sa
+ * chronologie n'en porte rien, mais le budget compte la part d'un lissage décidé que le solde y
+ * compte. Undefined sans une telle part.
+ */
+function openingSnapshot(e: Tirelire, idx: LedgerIndex, p: Period): PeriodSnapshot | undefined {
+  if (e.openingDate <= p.start || e.openingDate > p.end) return undefined;
+  const parts = smoothingPartsIn(idx, e.id, p);
+  if (parts.length === 0) return undefined;
+  const presents = needsWithin(idx.needsByTirelire.get(e.id) ?? [], e.openingDate, p);
+  const { byNeed, own } = shareSmoothing(parts, presents);
+  const kinds = new Map(presents.map((n) => [n.id, n.kind]));
+  const balanceBefore = openingTotal(e);
+  const needs = needSnapshots(e, presents, balanceBefore, p, idx.startDay).flatMap((s) => {
+    const part = byNeed.get(s.needId);
+    return part ? [smoothingOnly(s, kinds.get(s.needId)!, part)] : [];
+  });
+  const smoothing = parts.reduce((s, x) => s + x.amount, 0);
+  return { period: p, balanceBefore, needs, dotation: 0, smoothing, ownSmoothing: own, release: 0, releaseParts: new Map() };
+}
+
+/**
+ * Instantané de la période contenant `asOf` (undefined si la tirelire n'est pas encore ouverte, ou
+ * s'ouvre dans cette période sans qu'un lissage décidé y compte).
+ */
 export function periodSnapshot(e: Tirelire, idx: LedgerIndex, asOf: ISODate): PeriodSnapshot | undefined {
   const p = budgetPeriodContaining(asOf, idx.startDay);
-  return tirelireTimeline(e, idx, asOf).find((s) => s.period.start === p.start);
+  return tirelireTimeline(e, idx, asOf).find((s) => s.period.start === p.start) ?? openingSnapshot(e, idx, p);
 }
 
 // ---------------------------------------------------------------------------

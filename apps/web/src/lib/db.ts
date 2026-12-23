@@ -15,10 +15,14 @@
  *
  * Le navigateur peut refuser d'écrire, faute de place par exemple : le dépôt le retient (`refuse`), le
  * dit (`surEnregistrement`) et réessaie de lui-même, à la modification suivante ou après `REESSAI` (#594).
+ *
+ * Une page qui disparaît n'attend pas la fin d'une écriture : ce qui n'est pas encore enregistré est mis à
+ * l'abri d'un trait (`abri.ts`), et l'ouverture suivante le reprend par-dessus l'état auquel il s'applique (#675).
  */
 import initSqlJs from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { FormatRefused, LedgerStore, uuidv7, type InstanceState } from '@tirelire/core';
+import { abriter, quitterLAbri, reprendre as reprendreLAbri, viderLesAbris, type EtatComplet, type EtatEcrit } from './abri';
 import { PULL_KEY } from './relay';
 import { CLE_SAUVEGARDE } from './sauvegarde';
 
@@ -83,6 +87,14 @@ interface Enregistre {
   marque: string | undefined;
 }
 
+function lireLInstance(json: unknown): InstanceState | undefined {
+  try {
+    return json ? (JSON.parse(json as string) as InstanceState) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Le fichier, l'instance et la marque, lus d'un même état. */
 async function lireLEtat(): Promise<Enregistre> {
   const db = await openIdb();
@@ -93,15 +105,8 @@ async function lireLEtat(): Promise<Enregistre> {
     const instance = magasin.get(INSTANCE_KEY);
     const marque = magasin.get(MARQUE_KEY);
     for (const r of [bytes, instance, marque]) r.onerror = () => reject(r.error);
-    marque.onsuccess = () => {
-      let connue: InstanceState | undefined;
-      try {
-        connue = instance.result ? (JSON.parse(instance.result as string) as InstanceState) : undefined;
-      } catch {
-        connue = undefined;
-      }
-      resolve({ bytes: bytes.result as Uint8Array | undefined, instance: connue, marque: marque.result as string | undefined });
-    };
+    marque.onsuccess = () =>
+      resolve({ bytes: bytes.result as Uint8Array | undefined, instance: lireLInstance(instance.result), marque: marque.result as string | undefined });
   });
 }
 
@@ -114,10 +119,9 @@ let derniereEcriture: Promise<unknown> = Promise.resolve();
  * Écrit dans une transaction qui vérifie d'abord la marque et pose la nouvelle : tout, ou rien. Les
  * écritures de la page se suivent, chacune sur la marque de la précédente.
  */
-function ecrireLEtat(base: () => Promise<IDBDatabase>, ecrire: (magasin: IDBObjectStore) => void, { sansVerifier = false } = {}): Promise<void> {
+function ecrireLEtat(base: () => Promise<IDBDatabase>, ecrire: (magasin: IDBObjectStore) => void, { sansVerifier = false, marque = uuidv7() } = {}): Promise<void> {
   const ecriture = derniereEcriture.then(async () => {
     const db = await base();
-    const marque = uuidv7();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
       const magasin = tx.objectStore(STORE);
@@ -149,7 +153,8 @@ function ecrireLEtat(base: () => Promise<IDBDatabase>, ecrire: (magasin: IDBObje
 
 /**
  * Après avoir pris la main à une page qui ne l'a pas rendue : change la marque, sans toucher aux données.
- * Ce que cette page a écrit avant se lira ; ce qu'elle tenterait d'écrire après, à son réveil, se refuse.
+ * Ce que cette page a écrit avant se lira ; ce qu'elle tenterait d'écrire après, à son réveil, se refuse,
+ * et ce qu'elle avait mis à l'abri sans l'enregistrer ne s'applique plus : elle dira que c'est perdu.
  */
 export async function scellerLEtat(): Promise<void> {
   await ecrireLEtat(openIdb, () => undefined, { sansVerifier: true });
@@ -159,6 +164,12 @@ export interface OpenedStore {
   store: LedgerStore;
   /** Force une sauvegarde immédiate ; rend faux si le navigateur la refuse et que des modifications ne sont pas enregistrées. */
   flush: () => Promise<boolean>;
+  /**
+   * La page va disparaître : lance l'enregistrement qui attendait, et met à l'abri ce qui n'est pas encore
+   * enregistré. Le dépôt le fait de lui-même ; l'appeler dit en plus s'il l'a pu. Faux si le navigateur ne le
+   * peut pas : fermer avant la fin de l'enregistrement le perdrait (#675).
+   */
+  mettreALAbri: () => boolean;
   /** Le navigateur a-t-il refusé le dernier enregistrement, des modifications restant à enregistrer (#594) ? */
   refuse: () => boolean;
   /** Enregistre ce qui ne l'est pas encore, s'il y en a ; rejette si ce n'est pas possible. */
@@ -201,8 +212,12 @@ export async function openStore(
   // Un nouveau contenu remplace l'état que cette page a lu, pas un autre.
   if (!contenu) marqueConnue = dernierEtat.marque;
   else if (plusRecent(dernierEtat.marque)) throw new EtatPlusRecent();
-  const saved = contenu ? undefined : dernierEtat.bytes;
-  const known = instanceTenue ?? dernierEtat.instance;
+  const vide = new Uint8Array();
+  const lu: EtatEcrit = { marque: dernierEtat.marque, octets: dernierEtat.bytes ?? vide };
+  // Ce que la page précédente avait mis à l'abri en se fermant ; il s'efface une fois enregistré (#675).
+  const repris = contenu ? undefined : reprendreLAbri(lu);
+  const saved = contenu ? undefined : (repris?.octets ?? dernierEtat.bytes);
+  const known = instanceTenue ?? lireLInstance(repris?.instance) ?? dernierEtat.instance;
   const source = bytes ?? saved;
   // L'instance garde son identité et son horloge. Ce qu'elle sait ne vaut que pour l'état qu'elle
   // a enregistré : un autre état (fichier importé, départ à neuf) le redéduit de ses lignes, et le
@@ -244,26 +259,43 @@ export async function openStore(
   let suspendu = false;
   /**
    * Compte les changements ; `enregistres` est le dernier que porte un enregistrement abouti. Un nouveau
-   * contenu est lui-même un changement, tant qu'il n'est pas enregistré.
+   * contenu est lui-même un changement, tant qu'il n'est pas enregistré ; ce qui revient de l'abri aussi.
    */
-  let changements = contenu ? 1 : 0;
+  let changements = contenu || repris ? 1 : 0;
   let enregistres = 0;
+  /** Le dernier changement mis à l'abri. */
+  let abrites = 0;
+  /** Le dernier état enregistré, puis ceux que la page est en train d'écrire : l'un d'eux est celui que garde le navigateur. */
+  let ecrits: EtatEcrit[] = [lu];
+  /** Le dernier état sorti du dépôt, et le changement jusqu'auquel il va. */
+  let sorti: (EtatComplet & { jusquA: number }) | undefined;
+  const sortir = () => (sorti = { octets: store.export(), instance: JSON.stringify(store.instanceState()), jusquA: changements });
+  const cachee = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
   let dernierEssaiRefuse = false;
   const refuse = () => dernierEssaiRefuse && enregistres < changements;
   const save = async () => {
     if (timer) clearTimeout(timer);
     timer = undefined;
     clearTimeout(reessai);
-    const jusquA = changements;
+    let ecrit: EtatEcrit | undefined;
+    let jusquA = changements;
     try {
-      const octets = store.export();
-      const etat = JSON.stringify(store.instanceState());
+      const etat = sortir();
+      jusquA = etat.jusquA;
+      const marque = uuidv7();
+      ecrit = { marque, octets: etat.octets };
+      ecrits.push(ecrit);
       // Le fichier et l'instance, ensemble ou pas du tout : ce que l'instance sait suit son état.
-      await ecrireLEtat(base, (magasin) => {
-        magasin.put(octets, KEY);
-        magasin.put(etat, INSTANCE_KEY);
-      });
+      await ecrireLEtat(
+        base,
+        (magasin) => {
+          magasin.put(etat.octets, KEY);
+          magasin.put(etat.instance, INSTANCE_KEY);
+        },
+        { marque },
+      );
     } catch (err) {
+      ecrits = ecrits.filter((e) => e !== ecrit);
       // Une autre page a pris la suite : ce n'est pas un refus du navigateur, et il n'y a rien à réessayer.
       if (err instanceof EtatPlusRecent) throw err;
       dernierEssaiRefuse = true;
@@ -278,6 +310,8 @@ export async function openStore(
       throw err;
     }
     enregistres = Math.max(enregistres, jusquA);
+    if (ecrits.includes(ecrit)) ecrits = ecrits.slice(ecrits.indexOf(ecrit));
+    if (enregistres >= abrites) viderLesAbris();
     dernierEssaiRefuse = false;
     if (!ferme) surEnregistrement();
   };
@@ -292,20 +326,57 @@ export async function openStore(
   };
   /** Réessaie ce que le navigateur a refusé, page visible seulement (C6) ; cachée, elle réessaie en redevenant visible. */
   const reessayer = () => {
-    if (!ferme && !suspendu && !timer && refuse() && (typeof document === 'undefined' || document.visibilityState === 'visible')) deSoiMeme();
+    if (!ferme && !suspendu && !timer && refuse() && !cachee()) deSoiMeme();
+  };
+  const abriterLeReste = (): boolean => {
+    // Effacé, le dépôt n'a plus d'état auquel ajouter le sien : ce qu'il tient est en train d'être remplacé.
+    if (ferme || enregistres >= changements || !ecrits.length) return true;
+    // Le navigateur refuse d'enregistrer : le message le dit déjà, et fermer demande confirmation (#594).
+    if (refuse()) return true;
+    if (abrites === changements) return true;
+    if (!abriter(sorti?.jusquA === changements ? sorti : sortir(), ecrits)) return false;
+    abrites = changements;
+    return true;
+  };
+  const mettreALAbri = (): boolean => {
+    if (timer) deSoiMeme();
+    return abriterLeReste();
+  };
+  let tache: MessagePort | undefined;
+  /**
+   * Cachée, la page peut être arrêtée sans autre avis : ce qui attendait part aussitôt, sans compter sur une
+   * minuterie, que le navigateur y ralentit (#675). C'est une tâche à part : une page figée au même instant ne
+   * laisse pas une écriture ouverte, qui bloquerait la page suivante (#593).
+   */
+  const enregistrerSansMinuterie = () => {
+    if (tache) return;
+    const { port1, port2 } = new MessageChannel();
+    tache = port1;
+    port1.onmessage = () => {
+      port1.close();
+      tache = undefined;
+      mettreALAbri();
+    };
+    port2.postMessage(undefined);
+  };
+  const surVisibilite = () => {
+    if (!cachee()) return reessayer();
+    abriterLeReste();
+    if (timer) enregistrerSansMinuterie();
   };
   const enregistrerBientot = () => {
     const maintenant = performance.now();
     if (timer) clearTimeout(timer);
     else enAttenteDepuis = maintenant;
     timer = setTimeout(deSoiMeme, Math.max(0, Math.min(REPOS, enAttenteDepuis + REPOS_AU_PLUS - maintenant)));
+    if (cachee() && ecrits.length <= 1) enregistrerSansMinuterie(); // sinon, une écriture en cours se laisse finir
   };
   store.onChange(() => {
     if (ferme) return;
     changements++;
     if (!suspendu) enregistrerBientot();
   });
-  if (!continuing || !known) {
+  if (!continuing || !known || repris) {
     try {
       await enregistrer();
     } catch (err) {
@@ -315,17 +386,17 @@ export async function openStore(
       throw err;
     }
   }
-  const aLaFermeture = () => {
-    if (timer) deSoiMeme();
-  };
-  window.addEventListener('beforeunload', aLaFermeture);
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', reessayer);
+  // Une page peut se fermer sans `beforeunload` — un onglet fermé d'office, sur un téléphone — : `pagehide` vient au moins.
+  const FERMETURE = ['beforeunload', 'pagehide'] as const;
+  for (const e of FERMETURE) window.addEventListener(e, mettreALAbri);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', surVisibilite);
   return {
     store,
     flush: async () => {
       await enregistrer();
       return !refuse();
     },
+    mettreALAbri,
     refuse,
     vider: async () => {
       await derniereEcriture;
@@ -337,18 +408,21 @@ export async function openStore(
     },
     reprendre: () => {
       suspendu = false;
+      if (!ecrits.length) ecrits = [{ marque: marqueConnue, octets: vide }];
       if (!ferme && enregistres < changements) enregistrerBientot();
     },
     oublierLEnregistre: () => {
       changements++;
+      ecrits = [];
     },
     fermer: () => {
       ferme = true;
       if (timer) clearTimeout(timer);
       timer = undefined;
       clearTimeout(reessai);
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', reessayer);
-      window.removeEventListener('beforeunload', aLaFermeture);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', surVisibilite);
+      for (const e of FERMETURE) window.removeEventListener(e, mettreALAbri);
+      quitterLAbri();
       store.close();
     },
   };
@@ -363,4 +437,5 @@ export async function eraseStore(instanceTenue?: InstanceState): Promise<void> {
     magasin.delete(KEY);
     if (instanceTenue) magasin.put(JSON.stringify(instanceTenue), INSTANCE_KEY);
   });
+  viderLesAbris();
 }
