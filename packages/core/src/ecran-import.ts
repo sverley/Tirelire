@@ -5,7 +5,7 @@
  * importés d'office, puis l'enchaînement de l'import et sa période (D12, D33). L'écran n'en garde que
  * ce qui est afficher ou saisir.
  */
-import { decodeBytes, parseCsv } from './csv.js';
+import { decodeBytes, lireCsv, type LignesLues } from './csv.js';
 import { addDays, formatDate, todayISO } from './dates.js';
 import { lignesDePage } from './page-html.js';
 import {
@@ -41,11 +41,12 @@ export class ReleveRefuse extends Error {}
 
 /**
  * Un relevé lu : un OFX, lu tel quel, sans profil ; ou les cellules d'un texte délimité ou de la
- * première feuille d'un Excel, que lit un profil.
+ * première feuille d'un Excel, que lit un profil. « lignes » : le numéro de chaque ligne de « rows » dans
+ * le fichier, ou la rangée du tableur (#664).
  */
 export type Releve =
   | { format: 'ofx'; lecture: OfxLecture; parsed: ParseResult }
-  | { format: 'delimited' | 'excel'; rows: string[][]; valeurs?: ValeursClasseur };
+  | { format: 'delimited' | 'excel'; rows: string[][]; lignes: number[]; valeurs?: ValeursClasseur };
 
 /** Un Excel se reconnaît à son extension ; son contenu dit s'il est un classeur (`estClasseur`). */
 export function estExcel(nomFichier: string): boolean {
@@ -127,8 +128,10 @@ function joursIso(
  * Les cellules de la première feuille d'un classeur Excel : « rows », leur texte tel qu'il s'affiche ;
  * « valeurs », pour les cellules de nombre, le jour exact d'une cellule de type date (un nombre auquel
  * le classeur donne un format de date), sinon le nombre (#598). Une heure seule n'est pas un jour.
+ * « lignes » : la rangée du tableur de chaque ligne, les rangées vides d'avant la première cellule
+ * remplie comprises (#664).
  */
-export async function lireExcel(octets: Uint8Array): Promise<{ rows: string[][]; valeurs: ValeursClasseur }> {
+export async function lireExcel(octets: Uint8Array): Promise<LignesLues & { valeurs: ValeursClasseur }> {
   const XLSX = await import('xlsx');
   const wb = XLSX.read(octets, { type: 'array', cellDates: false, cellNF: true, bookFiles: true });
   const ws = wb.Sheets[wb.SheetNames[0]!]!;
@@ -154,7 +157,7 @@ export async function lireExcel(octets: Uint8Array): Promise<{ rows: string[][];
       return { date: formatDate({ y, m, d }), nombre: cellule.v };
     }),
   );
-  return { rows, valeurs };
+  return { rows, lignes: rows.map((_, i) => debut.r + i + 1), valeurs };
 }
 
 /**
@@ -162,11 +165,11 @@ export async function lireExcel(octets: Uint8Array): Promise<{ rows: string[][];
  * sinon celles d'un texte délimité, au séparateur reconnu seul. L'encodage est reconnu seul, quel que
  * soit celui que la page déclare.
  */
-function lireTexte(octets: Uint8Array, nommeExcel: boolean): string[][] {
+function lireTexte(octets: Uint8Array, nommeExcel: boolean): LignesLues {
   const texte = decodeBytes(octets);
   if (texte.includes('\u0000')) throw new ReleveRefuse(RELEVE_ENCODAGE_INCONNU);
   const page = nommeExcel && /^\s*</.test(texte) && /<(table|html|!doctype\s+html)\b/i.test(texte);
-  return page ? lignesDePage(texte) : parseCsv(texte);
+  return page ? lignesDePage(texte) : lireCsv(texte);
 }
 
 /**
@@ -184,11 +187,12 @@ export async function lireReleve(octets: Uint8Array, nomFichier: string): Promis
   const nommeExcel = estExcel(nomFichier);
   const excel = nommeExcel && estClasseur(octets);
   let rows: string[][];
+  let lignes: number[];
   let valeurs: ValeursClasseur | undefined;
-  if (excel) ({ rows, valeurs } = await lireExcel(octets));
-  else rows = lireTexte(octets, nommeExcel);
+  if (excel) ({ rows, lignes, valeurs } = await lireExcel(octets));
+  else ({ rows, lignes } = lireTexte(octets, nommeExcel));
   if (rows.length < 2) throw new ReleveRefuse(RELEVE_ILLISIBLE);
-  return { format: excel ? 'excel' : 'delimited', rows, ...(valeurs ? { valeurs } : {}) };
+  return { format: excel ? 'excel' : 'delimited', rows, lignes, ...(valeurs ? { valeurs } : {}) };
 }
 
 // ── Le profil ─────────────────────────────────────────────────────────────────────────────────
@@ -249,8 +253,9 @@ export function relireReleve(
   profile: ImportProfile,
   remember: Record<string, boolean> = {},
   valeurs?: ValeursClasseur,
+  lignes?: number[],
 ): { parsed: ParseResult; profile: ImportProfile; remember: Record<string, boolean> } {
-  const parsed = parseRows(rows, profile, valeurs);
+  const parsed = parseRows(rows, profile, valeurs, lignes);
   const accountMap = { ...profile.accountMap };
   const r = { ...remember };
   const accounts = alive(ledger.accounts);
