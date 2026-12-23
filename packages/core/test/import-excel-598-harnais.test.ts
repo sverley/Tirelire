@@ -2,7 +2,7 @@
  * Harnais d'audit de #598 : un classeur s'importe aux jours et aux montants que ses cellules
  * contiennent, et un relevé en texte qui ne tranche pas entre jour/mois et mois/jour se dit.
  *
- * Composé par l'auditeur des tests du codeur, retenus et complétés. Niveau 0 pour les points 1 à 6 :
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. Niveau 0 pour les points 1 à 6 et 12 :
  * une opération enregistrée à un autre jour ou pour un autre montant reste fausse après correction
  * du code, et une clé changée ferait importer deux fois (D09). Niveau 1 pour les points 7 à 10
  * (principes 1.3 et 4, I12). Le point 11 se relit. Relevés inventés, composés ici (D84).
@@ -53,6 +53,21 @@ async function lire(octets: Uint8Array, nom = 'r.xlsx') {
 
 const ENTETE = ['Date', 'Libellé', 'Montant'];
 
+/** Un `.xlsx` dont les cellules de date sont écrites en ISO 8601 (type `d`), comme certains outils. */
+function classeurIso(dates: string[], options: { sansAdresse?: boolean } = {}): Uint8Array {
+  const octets = classeur([ENTETE, ...dates.map((_, i) => [`@${i}`, 'X', nombre(1)])]);
+  const zip = XLSX.CFB.read(octets, { type: 'array' });
+  const feuille = XLSX.CFB.find(zip, '/xl/worksheets/sheet1.xml')!;
+  let xml = Buffer.from(feuille.content as Uint8Array).toString('utf8');
+  dates.forEach((d, i) => {
+    xml = xml.replace(new RegExp(`<c r="A${i + 2}"[^>]*>.*?</c>`), `<c r="A${i + 2}" t="d"><v>${d}</v></c>`);
+  });
+  if (options.sansAdresse) xml = xml.replace(/<c r="[A-Z]+\d+"/g, '<c');
+  feuille.content = Buffer.from(xml, 'utf8');
+  feuille.size = feuille.content.length;
+  return new Uint8Array(XLSX.CFB.write(zip, { type: 'buffer', fileType: 'zip' }) as Buffer);
+}
+
 describe('[niveau 0] classeur Excel : dates et montants par leur valeur (#598)', () => {
   it.each(['xlsx', 'biff8'] as const)('points 1 et 4, %s : jour exact et centime, quel que soit l’affichage', async (bt) => {
     const formats = ['0', '0.0', '0.000', '#,##0.00_);(#,##0.00)'];
@@ -93,6 +108,46 @@ describe('[niveau 0] classeur Excel : dates et montants par leur valeur (#598)',
     expect(a.parsed.errors).toEqual([{ line: 3, message: 'Date illisible : « 12:00 »' }]);
     const b = await lire(classeur([ENTETE, [date(serie(2026, 3, 2) - 1462), 'X', nombre(1)]], 'xlsx', true));
     expect(b.parsed.rows[0]!.date).toBe('2026-03-02');
+  });
+
+  it.each(['xlsx', 'biff8'] as const)('point 4, %s : une cellule de montant au format de date donne sa valeur', async (bt) => {
+    const jour = date(serie(2026, 3, 2));
+    const { parsed } = await lire(
+      classeur([ENTETE, ...[1234.56, -1234.56].map((v) => [jour, 'X', date(v)]), [jour, 'X', date(0.5, 'dd/mm/yyyy')]], bt),
+      bt === 'xlsx' ? 'r.xlsx' : 'r.xls',
+    );
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rows.map((r) => r.amount)).toEqual([123456, -123456, 50]);
+  });
+
+  it('point 2 : 23:59:59,999 reste du jour, minuit passe au suivant', async () => {
+    const heures = [86399.999 / 86400, 1];
+    const { parsed } = await lire(classeur([ENTETE, ...heures.map((h) => [date(serie(2026, 3, 2) + h, 'dd/mm/yyyy hh:mm'), 'X', nombre(1)])]));
+    expect(parsed.rows.map((r) => r.date)).toEqual(['2026-03-02', '2026-03-03']);
+  });
+
+  it('point 12 : une cellule de date écrite en ISO donne le jour écrit, sous tout fuseau', async () => {
+    const fuseau = process.env.TZ;
+    const ecrites = ['2026-03-02', '2026-03-02T00:00:00', '2026-03-02T23:59:59.999', '2026-03-02T23:59:59Z'];
+    try {
+      for (const tz of ['America/Sao_Paulo', 'America/Los_Angeles', 'Europe/Paris', 'Pacific/Auckland']) {
+        process.env.TZ = tz;
+        for (const sansAdresse of [false, true]) {
+          const { parsed } = await lire(classeurIso(ecrites, { sansAdresse }));
+          expect(parsed.errors).toEqual([]);
+          expect(parsed.rows.map((r) => r.date)).toEqual(ecrites.map(() => '2026-03-02'));
+        }
+      }
+    } finally {
+      if (fuseau === undefined) delete process.env.TZ;
+      else process.env.TZ = fuseau;
+    }
+  });
+
+  it('points 2 et 12 : une heure seule écrite en ISO reste une date illisible, avec sa ligne', async () => {
+    const { parsed } = await lire(classeurIso(['2026-03-02', '1899-12-31T12:00:00', '12:00:00']));
+    expect(parsed.rows.map((r) => r.date)).toEqual(['2026-03-02']);
+    expect(parsed.errors.map((e) => e.line)).toEqual([3, 4]);
   });
 
   it('point 3 : cellules date et dates en texte mélangées', async () => {
