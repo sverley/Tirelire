@@ -1,6 +1,8 @@
 /**
- * Tests du codeur de #665 — une réserve qui verse au budget avance l'argent qu'elle attend : un point, une
- * fois, au lieu d'alarmes. Chaque `describe` reprend le « Fait quand » sous son numéro. Exemples inventés (D84).
+ * Harnais d'audit de #665 — le cœur et la ligne de commande : une réserve qui verse au budget avance l'argent
+ * qu'elle attend, et le suivi le dit une fois, au lieu d'alarmes (D48, D96). Chaque `describe` reprend le
+ * « Fait quand » sous son numéro. Exemples inventés (D84).
+ * L'écran : `apps/web/test/reserve-en-attente-665-ecran-harnais.test.ts`.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +16,7 @@ import {
   computeForecast,
   computePlan,
   emptyLedger,
+  exampleLedger,
   euros,
   formatCents,
   readAlerts,
@@ -63,7 +66,7 @@ function importee(l: Ledger, date: string): Ledger {
   return l;
 }
 
-describe('[niveau 4] #665 · 1 et 2. un seul point, et ce qui est déjà de côté', () => {
+describe('[niveau 2] #665 · 1 et 2. un seul point, et ce qui est déjà de côté', () => {
   it('le 5 janvier 2026 : un point, l’avance, l’arrivée, et « Déjà de côté »', () => {
     const p = point(foyer(), '2026-01-05');
     expect(p).toMatchObject({ tirelireId: 'prime', tirelireName: 'Prime', part: euros(200), advance: euros(1200), advanceDate: '2026-06-01', arrival: { date: '2026-06-15', amount: euros(2400) }, canSetAside: true });
@@ -85,7 +88,7 @@ describe('[niveau 4] #665 · 1 et 2. un seul point, et ce qui est déjà de côt
   });
 });
 
-describe('[niveau 4] #665 · 3. quand il paraît', () => {
+describe('[niveau 2] #665 · 3. quand il paraît', () => {
   const recue = () => {
     const l = foyer();
     l.operations.push({ id: 'prime-recue', accountId: 'acc-principal', origin: 'manual', date: '2026-06-15', label: 'Prime', normalizedLabel: 'prime', amount: euros(2400), state: 'locked', plannedFlowId: 'prime-0', plannedDate: '2026-06-15' });
@@ -101,12 +104,15 @@ describe('[niveau 4] #665 · 3. quand il paraît', () => {
   });
 });
 
-describe('[niveau 4] #665 · 4, 10 et 11. rien d’autre sur elle ; le compte ; la ligne de commande', () => {
+describe('[niveau 2] #665 · 4, 10 et 11. rien d’autre sur elle ; le compte ; la ligne de commande', () => {
   it('ni proposition, ni manque, ni avertissement, au suivi, aux alertes, au plan que l’assistant montre', () => {
     const l = foyer();
     expect(codes(l, '2026-01-05')).toEqual(['awaitingReserve']);
     expect(codes(l, '2026-01-05', 1)).toEqual(['awaitingReserve']);
+    // En déficit, et sur une lecture longue : la liste des alertes ne dit rien d'autre d'elle.
+    for (const [jour, n] of [['2026-02-10', 4], ['2026-05-20', 1], ['2026-02-10', 24]] as const) expect(codes(l, jour, n), jour).toEqual(['awaitingReserve']);
     expect(computePlan(l, '2026-01-05').warnings).toEqual([]);
+    expect(computePlan(l, '2026-03-05').warnings).toEqual([]);
     expect(() => acceptAdjustment(l, '2026-01-05', { kind: 'payoutAdjustment', needId: 'versement' })).toThrow();
     // Son manque reste lisible dans « Où j'en suis » (point 12).
     expect(readSituation(l, computePlan(l, '2026-01-05').period, '2026-01-05').forecast.tirelires[0]!.shortfall?.amount).toBe(euros(-200));
@@ -152,7 +158,7 @@ describe('[niveau 4] #665 · 4, 10 et 11. rien d’autre sur elle ; le compte ; 
   });
 });
 
-describe('[niveau 4] #665 · 5. d’autres revenus', () => {
+describe('[niveau 2] #665 · 5. d’autres revenus', () => {
   it('deux primes de 1 200 : 1 200 au plus, en attendant 1 200 le 15 juin', () => {
     const l = foyer({ primes: [{ amount: euros(1200) }, { amount: euros(1200), periodicity: AN('2026-11-15') }] });
     expect(point(l, '2026-01-05')).toMatchObject({ advance: euros(1200), arrival: { date: '2026-06-15', amount: euros(1200) } });
@@ -174,7 +180,7 @@ describe('[niveau 4] #665 · 5. d’autres revenus', () => {
   });
 });
 
-describe('[niveau 4] #665 · 6, 7 et 8. une réserve qui ne tiendra pas', () => {
+describe('[niveau 2] #665 · 6, 7 et 8. une réserve qui ne tiendra pas', () => {
   const part = (l: Ledger, jour: string) => {
     const p = proposition(l, jour);
     return p && [p.declaredPart, p.proposedPart, p.proposedAmount, p.shortfallRemains];
@@ -188,7 +194,8 @@ describe('[niveau 4] #665 · 6, 7 et 8. une réserve qui ne tiendra pas', () => 
   it('prime de juin 2026 sans suite : la réserve ne tiendra pas', () => {
     const l = foyer({ primes: [{ activeTo: '2026-12-31' }] });
     expect(codes(l, '2026-01-05')).toContain('payoutAdjustment');
-    expect(codes(l, '2026-01-05')).not.toContain('awaitingReserve');
+    expect(codes(l, '2026-02-10')).toEqual(expect.arrayContaining(['payoutAdjustment', 'deficitCatchUp', 'payoutShort', 'forecastShortfall']));
+    for (const jour of ['2026-01-05', '2026-02-10']) expect(codes(l, jour)).not.toContain('awaitingReserve');
   });
   it('prime attendue, non reçue, relevé jusqu’au 1er juillet : de 200 à 90,90', () => {
     const l = importee(foyer(), '2026-07-01');
@@ -212,10 +219,12 @@ describe('[niveau 4] #665 · 6, 7 et 8. une réserve qui ne tiendra pas', () => 
     const apres = { ...l, needs: [...l.needs.filter((n) => n.id !== 'versement'), ...w.needs], adjustmentAnswers: [w.answer] };
     expect(point(apres, '2026-01-05')).toMatchObject({ part: euros(200), advance: euros(1300), arrival: { date: '2026-06-15', amount: euros(2400) } });
     expect(readToAdjust(apres, '2027-03-05').proposals).toEqual([]);
+    // Ce qu'accepter écrit et la réponse gardent leur forme : rien de plus que ce que #547 enregistre.
+    expect(w.answer).toMatchObject({ kind: 'payoutAdjustment', needId: 'versement', response: 'accepted', date: '2026-01-05' });
   });
 });
 
-describe('[niveau 4] #665 · 9. « ne porte plus » dit vrai', () => {
+describe('[niveau 2] #665 · 9. « ne porte plus » dit vrai', () => {
   it('prime prévue, non saisie, versement de 3 600 : pas pour juillet 2026, où le solde prévu est positif', () => {
     const l = foyer({ versement: { amount: euros(3600) } });
     const mois = readAlerts(l, { today: '2026-07-02', count: 4 }, ['payoutShort']).map((a) => a.period.start);
@@ -224,5 +233,17 @@ describe('[niveau 4] #665 · 9. « ne porte plus » dit vrai', () => {
       const f = computeForecast(l, p, '2026-07-02');
       if (p.start > '2026-07-02') expect(f.tirelires[0]!.shortfall).toBeDefined();
     }
+  });
+});
+
+describe('[niveau 2] #665 · 12. rien d’autre ne bouge', () => {
+  it('une réserve en attente laisse au budget sa part, sa marge et son solde prévu ; l’exemple n’a pas de réserve en attente', () => {
+    const attend = computePlan(foyer(), '2026-02-10');
+    const tient = computePlan(foyer({ solde: 1200 }), '2026-02-10');
+    // Les 1 200,00 déjà de côté ne changent que le non affecté du compte principal.
+    expect(attend.totals).toEqual({ ...tient.totals, principalUnallocated: tient.totals.principalUnallocated + euros(1200) });
+    expect(attend.totals.margin).toBe(euros(3200));
+    expect(readSituation(foyer(), attend.period, '2026-02-10').forecast.tirelires[0]!.end).toBe(euros(-400));
+    for (const jour of ['2026-01-05', '2026-07-02', '2027-01-05']) expect(readToAdjust(exampleLedger(), jour).awaitingReserves).toEqual([]);
   });
 });

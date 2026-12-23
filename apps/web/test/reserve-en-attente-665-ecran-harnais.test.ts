@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /**
- * Test du codeur de #665, à l'écran sans navigateur : le Bilan montre une réserve en attente par un seul
+ * Harnais d'audit de #665 — l'écran, sans navigateur : le Bilan montre une réserve en attente par un seul
  * point, sans geste, et son nombre est celui du cœur (points 1, 3 et 4). Exemple inventé (D84).
  */
 import { describe, expect, it } from 'vitest';
 import { addDays, addMonths, budgetPeriodContaining, emptyLedger, euros, readToAdjust } from '@tirelire/core';
 import { JOUR, allerA, allerAuBilan, app, ouvrirLApplication, rendu, t, tous } from './ecran';
 
-describe('[niveau 4] #665 · points 1, 3 et 4 — le point à l’écran', () => {
+describe('[niveau 2] #665 · points 1, 3 et 4 — le point à l’écran', () => {
   it('« À ajuster · 1 » : la réserve, son message, aucun geste, et rien d’autre sur elle', async () => {
     const debut = budgetPeriodContaining(JOUR, 1).start;
     const prime = addDays(addMonths(debut, 5), 14);
