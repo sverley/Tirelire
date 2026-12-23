@@ -58,11 +58,27 @@ const ordresVers = (l: Ledger, compte: string) => {
   return alive(l.plannedFlows).filter((f) => f.kind === 'transfer' && (f.counterpartAccountId === id || f.accountId === id));
 };
 
-/** Un projet vierge, l'assistant ouvert avec les propositions de l'exemple, parcouru jusqu'au résumé. */
+/** Au résumé, laisse hors de tout compte d'accueil les tirelires placées sur ce compte ; rend combien. */
+async function sortirLesTireliresDe(compte: string): Promise<number> {
+  let n = 0;
+  for (const c of tous<HTMLSelectElement>('main select')) {
+    if (!c.querySelector('option[value=""]') || t(c.selectedOptions[0]) !== compte) continue;
+    await saisir(c, '');
+    n++;
+  }
+  return n;
+}
+/**
+ * Un projet vierge, l'assistant ouvert avec les propositions de l'exemple, parcouru jusqu'au résumé. La tirelire de
+ * la « Carte enfants » en est sortie : depuis #588 (point 9), le budget y demande un ordre, que l'assistant dit aussi,
+ * et ces tests lisent celui du Livret A.
+ */
 async function auResume(): Promise<void> {
   await ouvrirLApplication();
   await arriverAuxComptes();
   for (const e of ['Budgets', 'Pas tous les mois', 'Épargne', 'Résumé']) expect(await etape(e), `pas d’étape « ${e} »`).toBe(true);
+  expect(blocsDeLAssistant().map((b) => [b.compte, b.montant])).toEqual([['Carte enfants', '200,00 €']]);
+  expect(await sortirLesTireliresDe('Carte enfants')).toBe(1);
 }
 /** Au résumé, retire l'ordre de l'exemple. */
 async function retirerLOrdreDeLExemple(): Promise<void> {

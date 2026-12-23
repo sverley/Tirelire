@@ -15,13 +15,15 @@ Ces définitions viennent de l'analyse du besoin du 6 septembre 2026, corrigées
 
 ## Compte principal
 
-Le compte bancaire réel par lequel transitent tous les flux : revenus en entrée, prélèvements,
-dépenses courantes et virements sortants.
+Le compte bancaire réel d'où partent les virements vers les autres comptes, et où naissent les
+dotations (D29). Les flux du budget s'y déclarent d'ordinaire ; un revenu ou une charge fixe peut se
+déclarer sur un autre compte.
 
 ## Compte d'accueil
 
 Tout autre compte réel — livret, compte secondaire, PEL, assurance-vie — qui reçoit des virements du
-compte principal et héberge une ou plusieurs composantes de tirelires.
+compte principal, pour les tirelires dont il héberge une composante et pour les charges fixes qui s'y
+paient (D60).
 
 ## Compte tiers
 
@@ -269,6 +271,22 @@ opérations importées (D88).
 
 La copie d'un jeu de données sur un appareil ; les instances qui partagent les mêmes clés se
 synchronisent (I8). Un navigateur doit pouvoir en tenir plusieurs, de jeux différents (D88).
+
+## Jeu de données
+
+Ce qu'un groupe de personnes tient ensemble — un foyer, une colocation, des amis en vacances —, sous une
+seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux jeux ne se mélangent pas
+(D100).
+
+## Compte lié
+
+Dans un jeu individuel, le compte qui reflète un jeu commun, comme une banque : son solde est ce que le
+groupe doit à la personne (D100). L'application ne le connaît pas encore (dette : #300).
+
+## Compte hors banque
+
+Un compte saisi à la main, sans banque derrière : le pot commun, ou ce qu'une personne avance au groupe
+(D100). L'application ne le distingue pas encore (dette : #300).
 
 ## Période budgétaire
 

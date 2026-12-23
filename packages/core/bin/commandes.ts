@@ -2023,19 +2023,20 @@ function gesteOffert(ledger: Ledger, t: PlanTransfer, voulus: readonly PlanCardG
 }
 
 /** Un ordre tel qu'il s'enregistre ou s'enregistrerait : lui, sa ventilation lue et sa consigne (#545, points 3 et 6). */
-function ordreRendu(f: PlannedFlow, names: PartNames) {
+function ordreRendu(f: PlannedFlow, names: PartNames, charges?: Cents) {
   const { id, ...ordre } = f;
-  const lue = readOrderAllocation(Math.abs(f.amount), f.action?.allocation, names);
-  return { flowId: id, order: ordre, allocation: { lines: lue.lines, unallocated: lue.unallocated }, instruction: orderInstruction(f) };
+  return { flowId: id, order: ordre, allocation: readOrderAllocation(Math.abs(f.amount), f.action?.allocation, names, charges), instruction: orderInstruction(f) };
+}
+
+/** La part des charges du compte (D60, #588) : elle, ses lignes, et ce qu'il en reste à virer dans la période ; null quand elle est nulle. */
+function chargesRendues(t: PlanTransfer) {
+  const c = t.charges;
+  return c ? { amount: c.amount, lines: c.lines, remaining: c.remaining > 0 ? { amount: c.remaining, status: c.status } : null } : null;
 }
 
 /** Ce que la carte d'un compte montre pour décider (#545, point 1), par les fonctions du cœur que l'écran appelle. */
 function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly Alert[]) {
   const names = nomsDuFichier(ledger);
-  const lire = (montant: Cents, allocation: AllocationLine[] | undefined) => {
-    const l = readOrderAllocation(montant, allocation, names);
-    return { lines: l.lines, unallocated: l.unallocated };
-  };
   const montre = !!t.proposal && proposalShown(t);
   const propose = montre ? proposedOrder(ledger, plan, t) : undefined;
   return {
@@ -2048,6 +2049,7 @@ function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly 
       const reste = remainingToTransfer(t, b.tirelireId);
       return { tirelireId: b.tirelireId, cruise: b.cruise, remaining: reste ? { amount: reste.amount, status: reste.status } : null };
     }),
+    charges: chargesRendues(t),
     exceptional: t.exceptional,
     settlement: t.settlement,
     surplus: t.surplus,
@@ -2060,8 +2062,8 @@ function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly 
       montre && t.proposal
         ? {
             amount: t.proposal.amount,
-            allocation: lire(t.proposal.amount, t.proposal.allocation),
-            orderToPlace: propose ? ordreRendu(propose.flow, names) : null,
+            allocation: readOrderAllocation(t.proposal.amount, t.proposal.allocation, names, t.charges?.amount),
+            orderToPlace: propose ? ordreRendu(propose.flow, names, t.charges?.amount) : null,
             labelAlreadyShown: !!propose?.labelAlreadyShown,
           }
         : null,
@@ -2305,10 +2307,7 @@ function raccourcisRendus(r: ReturnType<typeof raccourcisRestants>, cible: Retur
 /** Le résumé de l'assistant, rendu : chaque valeur, telle que la fonction du cœur que le résumé appelle la donne (#546, point 4). */
 function resumeRendu(r: ResumeDeLAssistant) {
   const names = nomsDuFichier(r.montre);
-  const ventilation = (montant: Cents, allocation: AllocationLine[] | undefined, noms: PartNames) => {
-    const l = readOrderAllocation(montant, allocation, noms);
-    return { lines: l.lines, unallocated: l.unallocated };
-  };
+  const ventilation = readOrderAllocation;
   const t = r.plan.plan.totals;
   return {
     difference: {
@@ -2393,7 +2392,10 @@ function resumeRendu(r: ResumeDeLAssistant) {
     ordersToPlace: r.aPoser.map((o) => ({
       accountId: o.t.accountId,
       amount: o.proposal.amount,
-      allocation: ventilation(o.proposal.amount, o.proposal.allocation, names),
+      requested: o.t.permanent,
+      breakdown: o.t.breakdown.map((b) => ({ tirelireId: b.tirelireId, cruise: b.cruise })),
+      charges: o.t.charges ? { amount: o.t.charges.amount, lines: o.t.charges.lines } : null,
+      allocation: ventilation(o.proposal.amount, o.proposal.allocation, names, o.t.charges?.amount),
       instruction: orderInstruction(o.ordre),
       order: (({ id: _id, ...x }) => x)(o.ordre),
     })),
@@ -2614,7 +2616,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'plan',
     rend:
-      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule — chaque ligne de « incomes » et de « fixedCharges » avec sa part directe (« amount ») et, quand le flux ventile sur des tirelires, sa part en réserve (« reserve », par tirelire, D96) ; dans « lines », une ligne par besoin, et, pour un lissage décidé qu’aucun besoin ne porte (« smoothing »), une ligne au nom de sa tirelire, sans « needId », « kind » ni « priority » — ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
+      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule — chaque ligne de « incomes » et de « fixedCharges » avec sa part directe (« amount ») et, quand le flux ventile sur des tirelires, sa part en réserve (« reserve », par tirelire, D96) ; dans « lines », une ligne par besoin, et, pour un lissage décidé qu’aucun besoin ne porte (« smoothing »), une ligne au nom de sa tirelire, sans « needId », « kind » ni « priority » — ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal. Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer) et pour les charges fixes payées de ce compte (« charges », null sans elles : « amount », leur part, « lines », une ligne par charge, en moins par revenu du compte, et « remaining », ce qu’il en reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue (« unallocated », le non affecté, dont « forCharges », ce qui en sert aux charges fixes du compte) et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, gapsBetweenOtherAccounts, readAlerts, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
@@ -3214,7 +3216,7 @@ export const COMMANDES: readonly Commande[] = [
       const r = recordFlowPanel(ledger, flux, occ.checked.map((o) => o.operation.id));
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       ecrire(store, r.ecriture, 'Le flux ne s’enregistre pas.');
-      const lue = readOrderAllocation(r.flow.amount, r.flow.action?.allocation, names);
+      const lue = readOrderAllocation(r.flow.amount, r.flow.action?.allocation, names, base.charges?.amount);
       return {
         order: ordre && !base.gap,
         flow: r.flow,
@@ -3224,7 +3226,7 @@ export const COMMANDES: readonly Commande[] = [
         start: r.flow.periodicity.anchorDate,
         uncheckedBefore: occ.uncheckedBefore,
         keepOwnAllocation: occ.keepOwnAllocation,
-        allocation: { lines: lue.lines, unallocated: lue.unallocated },
+        allocation: lue,
         // Les parts données, lues telles qu'elles sont, comme le panneau les dit pendant qu'on les remplit (#408).
         ...(parts ? { partsAsTyped: readOrderAllocation(montant ?? Math.abs(base.flow.amount), typedOrderAllocation(parts), names) } : {}),
       };
@@ -4437,7 +4439,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'enregistrer-ordre',
     rend:
-      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau s’ancre sur la période en cours, et non sur celle qu’on regarde. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse.',
+      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau s’ancre sur la période en cours, et non sur celle qu’on regarde. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil, dont « forCharges », ce qui en sert aux charges fixes de ce compte ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, recordProposedOrder, readOrderAllocation, orderInstruction],
@@ -4448,7 +4450,7 @@ export const COMMANDES: readonly Commande[] = [
       const flow = recordProposedOrder(ledger, plan, t, uuidv7());
       if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
       store.upsert('plannedFlows', flow);
-      return { gesture, ...ordreRendu(flow, nomsDuFichier(ledger)) };
+      return { gesture, ...ordreRendu(flow, nomsDuFichier(ledger), t.charges?.amount) };
     }),
   },
   {
@@ -4481,7 +4483,7 @@ export const COMMANDES: readonly Commande[] = [
       const flow = recordOrderPanel(ledger, plan, t, uuidv7(), c.amount, c.allocation);
       if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
       store.upsert('plannedFlows', flow);
-      return { gesture, ...ordreRendu(flow, names), ...(donnees ? { partsAsTyped: readOrderAllocation(montant, typedOrderAllocation(donnees), names) } : {}) };
+      return { gesture, ...ordreRendu(flow, names, surProposition ? t.charges?.amount : undefined), ...(donnees ? { partsAsTyped: readOrderAllocation(montant, typedOrderAllocation(donnees), names) } : {}) };
     }),
   },
   {
@@ -5061,7 +5063,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'a-ajuster',
     rend:
-      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec son message, ce qui la concerne (« subject »), sa réponse s’il y en a une et les gestes offerts (« options ») — celle de la part d’une réserve se répond par repondre-part-reserve ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller), « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier (négatif : les tirelires non couvertes par le solde) —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « otherGaps », les écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec son message, ce qui la concerne (« subject »), sa réponse s’il y en a une et les gestes offerts (« options ») — celle de la part d’une réserve se répond par repondre-part-reserve ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier (négatif : les tirelires non couvertes par le solde) —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « otherGaps », les écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, gapsBetweenOtherAccounts, remainingToTransfer, smoothingTotal, shortfallGestures, hasImportedOperations, readDetectedSeries, seriesKey, readTirelireProposals],
@@ -5086,6 +5088,7 @@ export const COMMANDES: readonly Commande[] = [
               const reste = remainingToTransfer(t, b.tirelireId);
               return reste ? [{ tirelireId: b.tirelireId, tirelireName: b.tirelireName, amount: reste.amount, status: reste.status }] : [];
             }),
+            charges: chargesRendues(t),
             exceptional: t.exceptional,
             settlement: t.settlement,
             surplus: t.surplus,

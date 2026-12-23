@@ -195,8 +195,8 @@ describe('[niveau 2] plan de période, sur l’exemple de l’analyse (D02, D28,
     expect(livret.surplus).toBe(euros(15));
     expect(livret.net).toBe(euros(650 + 50 - 15));
 
-    // La carte enfants a déjà reçu sa dotation : rien à virer, rien à régler.
-    expect(plan.transfers.find((t) => t.accountId === 'acc-enfants')).toBeUndefined();
+    // La carte enfants a déjà reçu sa dotation : rien à virer, rien à régler ; ce que le budget y demande reste affiché (#588, point 9).
+    expect(plan.transfers.find((t) => t.accountId === 'acc-enfants')).toMatchObject({ net: 0, standing: 0, settlement: 0, permanent: euros(200) });
 
     const marie = plan.transfers.find((t) => t.accountId === 'acc-marie')!;
     expect(marie.settlement).toBe(euros(-20));

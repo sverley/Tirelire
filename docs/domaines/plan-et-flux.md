@@ -33,7 +33,7 @@ Des fondements :
   alors enregistré avec sa ventilation sur les tirelires.
 - **Principe 1.2** : le plan n'évolue que sur un changement de fond.
 - **D96** : le budget de la période ne compte que des montants par période, déclarés et validés —
-  dotations, ordres permanents qu'elles demandent, marge ; ce que le réel en dit — soldes, non
+  dotations, ordres permanents que le budget demande (D60), marge ; ce que le réel en dit — soldes, non
   affecté, virements tirés du réel, manques — vit au suivi (domaine rapprochement et bilan) et y
   devient une proposition.
 - **Principe 1.4, D60** : le rattrapage n'entre jamais dans un ordre permanent ; une dépense trop
@@ -61,6 +61,8 @@ Propres au domaine :
 - Ce que le budget demande se recalcule et ne se stocke pas ; ce que l'utilisateur a validé — le
   montant de l'ordre chez la banque et sa ventilation — s'enregistre, et rien ne le réécrit (D57,
   D60).
+- Ce que le budget demande vers un compte compte les tirelires qui y sont placées et les charges fixes
+  qui s'y paient, nettes des revenus du compte (D60).
 - Un ordre que le budget ne demande plus est signalé, jamais supprimé d'office : il continue de virer
   tant que personne n'y a touché (D60).
 

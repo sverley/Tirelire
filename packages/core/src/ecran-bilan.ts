@@ -109,9 +109,9 @@ export interface ToAdjust {
   count: number;
 }
 
-/** Un compte a un virement tiré du réel : ce qu'il reste à virer pour une tirelire, un complément, un règlement, ou un non affecté à rapatrier ou à couvrir. */
+/** Un compte a un virement tiré du réel : ce qu'il reste à virer pour une tirelire ou pour les charges du compte, un complément, un règlement, ou un non affecté à rapatrier ou à couvrir. */
 export function hasRealTransfer(t: PlanTransfer): boolean {
-  return t.orders.length > 0 || t.exceptional > 0 || t.settlement !== 0 || t.surplus !== 0;
+  return t.orders.length > 0 || (t.charges?.remaining ?? 0) > 0 || t.exceptional > 0 || t.settlement !== 0 || t.surplus !== 0;
 }
 
 /** « À ajuster » (#473, point 3), sur la période en cours et les trois suivantes. */

@@ -302,7 +302,7 @@
     <div class="edit ordre-depuis-operation panneau-flux" style="width:100%">
       <h3 style="margin-top:0">En faire votre ordre permanent</h3>
       <div class="row"><div class="label">Ordre permanent vers « {ordre435.compte} »<span class="sub">le montant de cette opération</span></div><div class="num">{money(Math.abs(ordre.amount))}</div></div>
-      <VentilationOrdre montant={Math.abs(ordre.amount)} allocation={ordre.action?.allocation} compte={ordre435.compte} {noms} />
+      <VentilationOrdre montant={Math.abs(ordre.amount)} allocation={ordre.action?.allocation} compte={ordre435.compte} {noms} charges={base.charges} />
       <ConsigneOrdre {ordre} constate />
       <p class="small" style="margin:4px 0">
         L’enregistrer fait de cette opération la première occurrence de l’ordre, qu’elle reprend :
@@ -328,6 +328,7 @@
           allocation={ordre.action?.allocation}
           compte={ordre435.compte}
           {noms}
+          charges={base.charges}
           suivre={(m) => flowFromOperations(app.ledger, ids, app.asOf, APERCU, m)?.flow.action?.allocation ?? []}
           onenregistrer={(m, al) => {
             corrige435 = { montant: m, allocation: al };
@@ -382,7 +383,7 @@
       {#if debut}<div class="row"><div class="label">Début du flux<span class="sub">{shortDate(debut)} : la plus ancienne occurrence cochée{cochees.length ? '' : ', à défaut la plus ancienne des opérations qui le fondent'}</span></div></div>{/if}
       <h4>Ventilation</h4>
       {#if enCorrection}
-        <VentilationOrdre montant={Math.abs(flux.amount)} allocation={ventileesSaisie} compte={compteDe(flux.counterpartAccountId)} {noms} reste={estOrdre} modifier={(i) => (ouverte = i)} {ouverte}>
+        <VentilationOrdre montant={Math.abs(flux.amount)} allocation={ventileesSaisie} compte={compteDe(flux.counterpartAccountId)} {noms} charges={base.charges} reste={estOrdre} modifier={(i) => (ouverte = i)} {ouverte}>
           {#snippet edition(i)}
             {@const p = parts[i]!}
             <fieldset class="part-saisie" data-part={i}>
@@ -418,10 +419,10 @@
             </fieldset>
           {/snippet}
         </VentilationOrdre>
-        {#if !parts.length}<p class="small muted aucune-ventilation" style="margin:4px 0">Aucune ventilation : rien n’a été choisi.</p>{/if}
+        {#if !parts.length && !base.charges}<p class="small muted aucune-ventilation" style="margin:4px 0">Aucune ventilation : rien n’a été choisi.</p>{/if}
         <div class="actions" style="margin:0"><button class="btn small" type="button" onclick={ajouter}>Ajouter une part</button></div>
-      {:else if ventilation.length}
-        <VentilationOrdre montant={Math.abs(flux.amount)} allocation={ventilation} compte={compteDe(flux.counterpartAccountId)} {noms} reste={estOrdre} />
+      {:else if ventilation.length || base.charges}
+        <VentilationOrdre montant={Math.abs(flux.amount)} allocation={ventilation} compte={compteDe(flux.counterpartAccountId)} {noms} charges={base.charges} reste={estOrdre} />
       {:else}
         <p class="small muted aucune-ventilation" style="margin:4px 0">Aucune ventilation : rien n’a été choisi. Le flux s’enregistre aussi sans ; les tirelires viennent ensuite.</p>
         <div class="actions" style="margin:0"><button class="btn small" type="button" onclick={() => ouvrirEdition(true)}>Ajouter une part</button></div>

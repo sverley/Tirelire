@@ -578,7 +578,7 @@
     {/if}
   {/if}
 
-  {#if !valide && tirelires.length}
+  {#if !valide && (tirelires.length || aPoser.length)}
     {#if aPoser.length}
       <h3>Vos ordres permanents à poser</h3>
       <p class="muted small">
@@ -593,7 +593,7 @@
             <div class="label"><strong>{o.t.accountName}</strong><span class="sub">ordre permanent à poser, chaque mois</span></div>
             <div class="num">{money(o.proposal.amount)}</div>
           </div>
-          <VentilationOrdre montant={o.proposal.amount} allocation={o.proposal.allocation} compte={o.t.accountName} noms={{ tirelires, categories }} />
+          <VentilationOrdre montant={o.proposal.amount} allocation={o.proposal.allocation} compte={o.t.accountName} noms={{ tirelires, categories }} charges={o.t.charges} />
           <ConsigneOrdre ordre={o.ordre} />
         </div>
       {/each}

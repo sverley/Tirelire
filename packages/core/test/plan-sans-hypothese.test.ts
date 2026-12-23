@@ -202,12 +202,14 @@ describe('[niveau 1] point 2 — au-delà de la date de lecture, le plan ne dép
 
 describe('[niveau 1] points 3 et 4 — pour une période à venir, ce qu’il faut virer vaut ce que les tirelires demandent', () => {
   it.each(CAS)('%s : pour chaque période à venir et chaque compte d’accueil, le virement à faire vaut la demande des tirelires', (_nom, faire) => {
-    const périodes = àVenir(faire());
+    const l = faire();
+    const périodes = àVenir(l);
     expect(périodes.map((p) => p.period.label).slice(0, 3)).toEqual(['octobre 2026', 'novembre 2026', 'décembre 2026']);
     let comptes = 0;
     for (const p of périodes) {
       for (const t of p.transfers) {
-        if (t.settlement !== 0) continue; // un compte tiers se règle, il ne se dote pas.
+        // Un compte tiers se règle, il ne se dote pas ; ce que le budget y demande s'affiche sans règlement aussi (#588, point 9).
+        if (l.accounts.find((a) => a.id === t.accountId)!.tracksSettlement) continue;
         comptes++;
         expect(
           { période: p.period.label, compte: t.accountName, àVirer: t.net },

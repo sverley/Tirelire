@@ -100,6 +100,9 @@
           <div class="row"><div class="label">{b.tirelireName}<span class="sub">{texte}</span></div></div>
         {/if}
       {/each}
+      {#if t.charges && t.charges.remaining > 0}
+        <div class="row" data-reste-charges><div class="label">Charges fixes payées de ce compte<span class="sub">à virer : {money(t.charges.remaining)}{t.charges.status === 'watch' ? ' · petit écart, à surveiller' : ''}</span></div></div>
+      {/if}
       {#if t.exceptional > 0}
         <div class="row"><div class="label">Complément exceptionnel ce mois</div><div class="num neg">{money(t.exceptional)}</div></div>
       {/if}
