@@ -319,6 +319,15 @@ import {
   monthsOf,
   needKindDefaults,
   needPanelFields,
+  endsBeforeNextPeriod,
+  longDate,
+  closeNeed,
+  firstPeriodFrom,
+  needHasPast,
+  needQuestion,
+  needQuestionText,
+  needWithChange,
+  type NeedWrite,
   newDueDateFlow,
   newNeedPanel,
   nextOccurrence,
@@ -1792,6 +1801,16 @@ function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
   const fin = dateLue(lu, '--fin');
   if (fin !== undefined) v.activeTo = fin;
   return v;
+}
+/** La réponse à la question que pose la correction d'un besoin qui a un passé (#591). */
+const ARG_VAUT: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'depuis quand le changement vaut, pour un besoin qui compte déjà dans des périodes passées : à partir de la période suivante, ou aussi pour le passé' };
+const vautLu = (lu: Lu) => parmi(lu, '--vaut', ['suivante', 'aussi-le-passe'] as const);
+/** Refuse la correction qui n'a pas sa réponse, en disant les réponses possibles. */
+function siQuestion(r: NeedWrite): { openedNeedId?: string } {
+  if (r.ok) return r.openedId ? { openedNeedId: r.openedId } : {};
+  if (!r.question) refuser(r.message);
+  const passe = '--vaut aussi-le-passe (corriger aussi le passé)';
+  refuser(`${r.message} ${r.question.from ? `Répondez par --vaut suivante (à partir du ${longDate(r.question.from)}) ou ${passe}` : `Seule réponse : ${passe}`}.`);
 }
 const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--total-annee', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
 const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
@@ -4129,7 +4148,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-besoin',
     rend:
-      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire. Le montant ou la date d’une dépense qui n’arrive qu’une fois refont sa répartition depuis le début de sa validité, et son prélèvement suit tant qu’aucune opération ne l’a repris ; une date avant ce début est refusée ; « once » rend ce qu’elle demande par période, et sur combien de périodes (#592). Un montant négatif est refusé. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire. Le montant ou la date d’une dépense qui n’arrive qu’une fois refont sa répartition depuis le début de sa validité, et son prélèvement suit tant qu’aucune opération ne l’a repris ; une date avant ce début est refusée ; « once » rend ce qu’elle demande par période, et sur combien de périodes (#592). Un montant négatif est refusé. Sur un besoin qui a un passé, changer le montant, la cible ou l’échéance demande depuis quand (--vaut) : sans réponse, rien ne s’écrit ; « suivante » ouvre une nouvelle version, « openedNeedId », et laisse le passé ; « aussi-le-passe » corrige en place, passé compris (#591). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4139,35 +4158,35 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--cible <centimes>', dit: 'la cible d’un objectif' },
       { forme: '--echeance AAAA-MM-JJ', dit: 'l’échéance d’une dépense à échéance' },
       { forme: '--prelevement oui|non', dit: 'attendre un prélèvement pour cette échéance' },
+      ARG_VAUT,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, readAlerts, writeEcriture],
-    ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--montant', '6000'] },
-    lancer: configuration(['--besoin', '--nom', '--montant', '--cible', '--echeance', '--prelevement'], ({ cible, lu }) => {
+    fait: [verifierFichier, LedgerStore, TirelireSection, needQuestion, needQuestionText, needHasPast, needWithChange, firstPeriodFrom, closeNeed, longDate, readAlerts, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--montant', '6000', '--vaut', 'aussi-le-passe'] },
+    lancer: configuration(['--besoin', '--nom', '--montant', '--cible', '--echeance', '--prelevement', '--vaut'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
       const id = unBesoin(cible.ledger, lu).id;
       const actuel = () => s.needs.find((n) => n.id === id)!;
       const nom = texteLu(lu, '--nom');
       if (nom !== undefined) s.editNeedOwnName(actuel(), nom);
       const montant = montantLu(lu, '--montant');
-      if (montant !== undefined) siRefus(s.editNeedAmount(actuel(), montant));
       const cibleMontant = montantLu(lu, '--cible');
-      if (cibleMontant !== undefined) {
-        if (actuel().kind !== 'goal') refuser('Seul un objectif d’épargne porte une cible.');
-        siRefus(s.editNeedTarget(actuel(), cibleMontant));
-      }
+      if (cibleMontant !== undefined && actuel().kind !== 'goal') refuser('Seul un objectif d’épargne porte une cible.');
       const echeance = dateLue(lu, '--echeance');
-      if (echeance) {
-        if (actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance porte une échéance.');
-        siRefus(s.editNeedDueDate(actuel(), echeance));
-      }
+      if (echeance && actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance porte une échéance.');
+      // Une seule correction, une seule question (#591).
+      const { openedNeedId } = siQuestion(
+        s.correctNeed(actuel(), { ...(montant !== undefined ? { amount: montant } : {}), ...(cibleMontant !== undefined ? { target: cibleMontant } : {}), ...(echeance ? { dueDate: echeance } : {}) }, vautLu(lu)),
+      );
+      const vaut = openedNeedId ?? id;
       const prelevement = ouiNon(lu, '--prelevement');
       if (prelevement !== undefined) {
+        const actuel = () => s.needs.find((n) => n.id === vaut)!;
         if (actuel().kind !== 'dueDate') refuser('Seule une dépense à échéance attend un prélèvement.');
         s.editPrelevement(s.tirelires.find((t) => t.id === actuel().tirelireId)!, actuel(), prelevement);
       }
-      return { needId: id, ...uniqueEcrit(cible.ledger, id) };
+      return { needId: id, ...(openedNeedId ? { openedNeedId } : {}), ...uniqueEcrit(cible.ledger, id) };
     }),
   },
   {
@@ -4291,33 +4310,39 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-besoin',
     rend:
-      'le panneau « Modifier le besoin » de l’écran Tirelires, depuis le besoin tel qu’il est : son genre, son nom, ses montants, son rythme, son échéance, sa priorité, sa validité (D50). Une fin de validité avant le début, un montant absent pour son genre : le message de l’écran. Une dépense qui n’arrive qu’une fois le reste : son montant ou sa date refont sa répartition, son prélèvement suit, et un rythme ou une date de validité sont refusés (#592). Pour changer un budget à partir d’une période, reviser-besoin garde les périodes passées. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
+      'le panneau « Modifier le besoin » de l’écran Tirelires, depuis le besoin tel qu’il est : son genre, son nom, ses montants, son rythme, son échéance, sa priorité, sa validité (D50). Une fin de validité avant le début, un montant absent pour son genre : le message de l’écran. Une dépense qui n’arrive qu’une fois le reste : son montant ou sa date refont sa répartition, son prélèvement suit, et un rythme ou une date de validité sont refusés (#592). Sur un besoin qui a un passé, changer son genre, un montant, son rythme ou sa date demande depuis quand (--vaut), comme corriger-besoin ; « suivante » ouvre une nouvelle version qui porte toute la saisie, « openedNeedId » (#591). Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin' }, ...ARGS_PANNEAU_BESOIN, ARG_VAUT, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, needPanelFields, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, needPanelFields, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture],
     ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--priorite', '30'] },
-    lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
+    lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN, '--vaut'], ({ cible, lu, today }) => {
       const n = unBesoin(cible.ledger, lu);
       const panneau = panneauBesoinDemande(lu, needPanelFields(n, today));
       const r = saveNeedPanel(n, panneau, { ledger: cible.ledger, asOf: today });
       if (!r.ok) refuser(r.message);
-      cible.upsert('needs', r.row);
-      for (const f of r.flows ?? []) cible.upsert('plannedFlows', f);
-      return { needId: n.id, ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
+      let ouvert: { openedNeedId?: string } = {};
+      // Une dépense unique se corrige sur place, sans question (#592).
+      if (r.flows) {
+        if (vautLu(lu) === 'suivante') refuser('Une dépense qui n’arrive qu’une fois ne pose pas la question : elle se corrige sur place.');
+        cible.upsert('needs', r.row);
+        for (const f of r.flows) cible.upsert('plannedFlows', f);
+      } else ouvert = siQuestion(sectionsDe(cible).tirelires.saveNeedRow(n, r.row, vautLu(lu)));
+      return { needId: n.id, ...ouvert, ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
     }),
   },
   {
     nom: 'reviser-besoin',
     rend:
-      'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui n’est pas en vigueur ne se révise pas, ni une dépense qui n’arrive qu’une fois, qui se corrige sur place (#592). « openedNeedId » : le besoin ouvert. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui finit avant la période suivante, déjà révisé par exemple, ne se révise pas : la correction va à la version qui suit (#591) ; la nouvelle version garde la fin de validité du besoin. Un besoin qui n’est pas en vigueur ne se révise pas, ni une dépense qui n’arrive qu’une fois, qui se corrige sur place (#592). « openedNeedId » : le besoin ouvert. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin en vigueur' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, reviseNeed, needPanelFields, saveNeedPanel, readAnnualTotal, activeAt, readAlerts, writeEcriture, revisable],
+    fait: [verifierFichier, LedgerStore, reviseNeed, endsBeforeNextPeriod, isOnce, needPanelFields, saveNeedPanel, readAnnualTotal, activeAt, readAlerts, writeEcriture, revisable],
     ecrit: { essai: async (dossier) => { const e = await configurationEssai(dossier); return ['--date', e.date, '--besoin', e.besoin, '--montant', '7000']; } },
     lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
       const n = unBesoin(cible.ledger, lu);
       if (!activeAt(n, today)) refuser('Seul un besoin en vigueur se révise : l’écran ne propose « Réviser » que pour lui.');
-      if (!revisable(n, today)) refuser('Une dépense qui n’arrive qu’une fois ne se révise pas : corrigez son montant ou sa date (corriger-besoin, panneau-besoin).');
+      if (isOnce(n)) refuser('Une dépense qui n’arrive qu’une fois ne se révise pas : corrigez son montant ou sa date (corriger-besoin, panneau-besoin).');
+      if (!revisable(n, today, cible.ledger)) refuser(`Ce besoin s’arrête le ${longDate(n.activeTo!)}, avant la période suivante : corrigez la version qui suit.`);
       const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
       const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today));
       const r = saveNeedPanel(opened, panneau);

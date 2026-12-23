@@ -21,6 +21,7 @@ import { adjustmentAnswerId, alive, needActive, needName } from './model.js';
 import { needCruise } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { addDays } from './dates.js';
+import { closeNeed } from './depense-unique.js';
 import { uuidv7 } from './ids.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { EditError } from './edit.js';
@@ -336,10 +337,10 @@ function prepare(ledger: Ledger, today: ISODate, s: AdjustmentSubject, response:
  * une copie ouverte à `from`, qui garde la fin de l'ancienne. Une version qui commence à `from` ou
  * après — aucune période commencée ne la lit — change en place.
  */
-function newVersion(n: Need, from: ISODate, changes: Partial<Need>): Need[] {
+function newVersion(ledger: Ledger, n: Need, from: ISODate, changes: Partial<Need>): Need[] {
   if (n.activeFrom && n.activeFrom >= from) return [{ ...n, ...changes }];
   return [
-    { ...n, activeTo: addDays(from, -1) },
+    closeNeed(ledger, n, addDays(from, -1)),
     { ...n, id: uuidv7(), activeFrom: from, ...changes },
   ];
 }
@@ -383,8 +384,8 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
       if (choice.gesture === 'raiseTarget') {
         if (!Number.isInteger(choice.target) || choice.target <= found.x.target)
           throw new EditError(`La nouvelle cible doit dépasser la cible en vigueur, ${found.x.target} centimes : rien n’a été écrit.`);
-        out.needs = newVersion(need, found.from, { amount: choice.target });
-      } else out.needs = newVersion(need, found.from, { monthlyAmount: 0 });
+        out.needs = newVersion(ledger, need, found.from, { amount: choice.target });
+      } else out.needs = newVersion(ledger, need, found.from, { monthlyAmount: 0 });
       break;
     }
     case 'payoutAdjustment': {
@@ -393,7 +394,7 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
       const { season } = found.x;
       const flow = season && alive(ledger.plannedFlows).find((f) => f.id === season.flowId);
       if (season?.stopsOn) out.needs = [{ ...need, activeTo: season.stopsOn }];
-      else out.needs = newVersion(need, found.from, { amount: found.x.proposedAmount });
+      else out.needs = newVersion(ledger, need, found.from, { amount: found.x.proposedAmount });
       // Une saison change aussi le total de son revenu, ou l'arrête (#626, point 7).
       if (season && flow) out.flows = [season.stopsOn ? { ...flow, activeTo: season.stopsOn } : { ...flow, amount: season.proposedMonth }];
       break;
@@ -412,7 +413,7 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
         if (!need || !needActive(need, found.from)) continue;
         const changes: Partial<Need> =
           need.kind === 'goal' ? { monthlyAmount: cut.proposedCruise } : { amount: amountForCruise(need, cut.proposedCruise) };
-        out.needs.push(...newVersion(need, found.from, changes));
+        out.needs.push(...newVersion(ledger, need, found.from, changes));
       }
       if (out.needs.length === 0) throw new EditError('Aucune dotation ne peut être baissée : rien n’a été écrit.');
       break;
