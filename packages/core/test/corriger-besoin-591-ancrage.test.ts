@@ -3,7 +3,7 @@
  * ses voisins (points 6 et 7), et sans rien changer à ce qu'elle dotait. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
-import { addDays, closeNeed, emptyLedger, euros, indexLedger, isOnce, needQuestion, occurrencesBetween, reviewProvisions, revisable, tirelireBalance, tirelireTimeline, type Need, type Periodicity } from '../src/index.js';
+import { addDays, budgetPeriodContaining, closeNeed, correctOnce, emptyLedger, euros, indexLedger, isOnce, needQuestion, occurrencesBetween, onceValidity, readOnce, reviewProvisions, revisable, tirelireBalance, tirelireTimeline, type Need, type Periodicity } from '../src/index.js';
 
 const rythme = (interval: number, unit: Periodicity['unit'], anchorDate: string): Periodicity => ({ interval, unit, anchorDate });
 function banc(besoin: Partial<Need>, openingDate = '2026-01-01', autres: Need[] = []) {
@@ -54,11 +54,58 @@ describe('[niveau 4] #591 · la version close dit elle-même qu’elle se répè
     expect(closeNeed(l, unique, '2026-06-30')).toEqual(unique);
   });
 
-  it('une validité plus longue que le cycle : aucun solde ni échéance ne change', () => {
-    const { l, n } = banc({ periodicity: rythme(3, 'month', '2026-06-30') });
+  it.each([undefined, '2026-02-01', '2026-03-30'])('une validité plus longue que le cycle (début : %s) : elle se lit répétée, son ancrage reste, aucun solde ni échéance ne change', (activeFrom) => {
+    const { l, n } = banc({ periodicity: rythme(3, 'month', '2026-06-30'), ...(activeFrom ? { activeFrom } : {}) });
     const avant = lecture(l, '2026-06-30');
-    l.needs[0] = closeNeed(l, n, '2026-06-30');
+    const close = closeNeed(l, n, '2026-06-30');
+    expect(close).toEqual({ ...n, activeFrom: activeFrom ?? '2026-01-01', activeTo: '2026-06-30' });
+    expect(isOnce(close)).toBe(false);
+    l.needs[0] = close;
     expect(lecture(l, '2026-06-30')).toEqual(avant);
+  });
+
+  it.each(['2025-06-30', '2025-12-31'])('l’occurrence d’avant tombe le jour où la tirelire s’ouvre (%s) : elle se lit répétée, aucun solde ni échéance ne change', (ouverture) => {
+    const fin = ouverture.replace('2025', '2026');
+    const { l, n } = banc({ periodicity: rythme(1, 'year', fin) }, ouverture);
+    const avant = lecture(l, fin);
+    l.needs[0] = closeNeed(l, n, fin);
+    expect(isOnce(l.needs[0])).toBe(false);
+    expect(lecture(l, fin)).toEqual(avant);
+  });
+
+  it.each([1, 15, 28, 29, 30, 31])('une dépense unique déclarée se lit unique, à toute date, périodes au %s', (periodStartDay) => {
+    const l = emptyLedger({ periodStartDay });
+    const lues: string[] = [];
+    for (const asOf of ['2026-01-31', '2026-02-27', '2026-02-28', '2026-03-10', '2028-02-29']) {
+      for (let date = asOf; date < addDays(asOf, 430); date = addDays(date, 1)) {
+        const r = readOnce(l, asOf, 10001, date);
+        if (!r.ok || !isOnce({ kind: 'dueDate', tirelireId: 't', ...onceValidity(r.reading, date) })) lues.push(`${asOf} → ${date}`);
+      }
+    }
+    expect(lues).toEqual([]);
+  });
+
+  it('périodes au 28 : une dépense dans la période de sa déclaration', () => {
+    const l = emptyLedger({ periodStartDay: 28 });
+    const r = readOnce(l, '2026-03-10', euros(90), '2026-03-20');
+    if (!r.ok) throw new Error(r.message);
+    const validite = onceValidity(r.reading, '2026-03-20');
+    expect(validite).toEqual({ periodicity: rythme(1, 'month', '2026-03-20'), activeFrom: '2026-02-28', activeTo: '2026-03-20' });
+    expect(isOnce({ kind: 'dueDate', tirelireId: 't', ...validite })).toBe(true);
+  });
+
+  it('une dépense unique qui commence en cours de période, ou avant sa tirelire, le reste quand on la corrige', () => {
+    for (const [ouverture, activeFrom, debut] of [['2026-01-01', '2026-01-15', '2026-02-01'], ['2026-03-01', '2026-01-01', '2026-03-01']] as const) {
+      const { l, n } = banc({ amount: euros(600), periodicity: rythme(6, 'month', '2026-06-30'), activeFrom, activeTo: '2026-06-30' }, ouverture);
+      expect(isOnce(n)).toBe(true);
+      const r = correctOnce(l, n, { date: '2026-05-31' });
+      if (!r.ok) throw new Error(r.message);
+      expect(isOnce(r.need)).toBe(true);
+      expect(r.need.activeFrom).toBe(debut);
+      expect(budgetPeriodContaining(debut, 1).start).toBe(debut);
+      l.needs[0] = r.need;
+      expect(tirelireBalance(l.tirelires[0]!, indexLedger(l), '2026-05-31')).toBe(euros(600));
+    }
   });
 
   it('point 7 : une dépense unique le reste quand un besoin voisin commence le lendemain de sa date', () => {

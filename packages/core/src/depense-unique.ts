@@ -11,10 +11,26 @@ import { addDays, addUnits, maxDate, shortDate } from './dates.js';
 import { divideCents } from './money.js';
 import { budgetPeriodContaining, monthCarried, nextPeriod, occurrencesBetween, periodsUntil, type Period } from './periods.js';
 
-/** Un besoin à échéance ou un flux « une seule fois » : sa fin de validité est sa première occurrence. */
-export function isOnce(x: { kind?: string; periodicity?: Periodicity; activeTo?: ISODate }): boolean {
+/**
+ * Un besoin à échéance ou un flux « une seule fois » : sa fin de validité est sa première occurrence. Un besoin
+ * qui vaut depuis un cycle ou plus avant elle se répète (D50, #591) : celui d'une dépense unique compte ses
+ * périodes, et un cycle avant sa date tombe avant son début.
+ */
+export function isOnce(x: { kind?: string; tirelireId?: Id; periodicity?: Periodicity; activeFrom?: ISODate; activeTo?: ISODate }): boolean {
   if (x.kind === 'recurring' || x.kind === 'goal' || x.kind === 'payout') return false;
-  return !!x.periodicity && x.activeTo === x.periodicity.anchorDate && monthCarried(x.periodicity, x.activeTo);
+  if (!x.periodicity || x.activeTo !== x.periodicity.anchorDate || !monthCarried(x.periodicity, x.activeTo)) return false;
+  // `tirelireId` : un besoin ; un flux porte sa tirelire dans son action.
+  return !(x.tirelireId && x.activeFrom && cycleSince(x.periodicity, x.activeFrom));
+}
+
+/**
+ * L'occurrence d'un cycle avant l'ancrage tombe-t-elle à `start` ou après ? Celle qui tombe à `start` même ne
+ * compte pas au dernier jour d'un mois de moins de 31 jours : un projet dont les périodes commencent le 29, le
+ * 30 ou le 31 en ouvre une le 28 février, et une dépense au 28 mars n'y tient qu'une période.
+ */
+function cycleSince({ interval, unit, anchorDate }: Periodicity, start: ISODate): boolean {
+  const avant = addUnits(anchorDate, -interval, unit);
+  return avant > start || (avant === start && (start.endsWith('-31') || !addDays(start, 1).endsWith('-01')));
 }
 
 /** Ce qu'une dépense unique dit à la place d'un rythme et d'une période de validité. */
@@ -65,7 +81,9 @@ const opening = (ledger: Ledger, tirelireId: Id | undefined): ISODate | undefine
  * alors d'un cycle — d'autant de cycles qu'il en faut pour garder son jour, un 31 ou un 29 février —, et elle
  * finit sur une occurrence qui n'est plus son ancrage. Son début s'écrit, celui de sa tirelire à défaut, pour
  * qu'aucune occurrence d'avant ne se lise. Si une occurrence de plus tombait dans sa validité, plus longue
- * que son cycle, son reste d'arrondi (D29) et ses échéances changeraient : l'ancrage ne bouge pas.
+ * que son cycle, son reste d'arrondi (D29) et ses échéances changeraient : l'ancrage ne bouge pas, et le début
+ * écrit suffit à la dire répétée (`isOnce`). Quand il n'y suffit pas, l'occurrence d'avant tombant à ce début
+ * même, le début s'écrit au premier jour de la première période dotée (D50), et l'ancrage recule.
  */
 export function closeNeed(ledger: Ledger, n: Need, end: ISODate): Need {
   const closed: Need = { ...n, activeTo: end };
@@ -77,8 +95,11 @@ export function closeNeed(ledger: Ledger, n: Need, end: ISODate): Need {
   const periodicity: Periodicity = { ...n.periodicity!, anchorDate: recule() };
   const ouverte = opening(ledger, n.tirelireId) ?? n.activeFrom ?? anchorDate;
   const activeFrom = maxDate(n.activeFrom ?? ouverte, ouverte);
-  if (occurrencesBetween(periodicity, activeFrom, addDays(anchorDate, -1)).length) return closed;
-  return { ...closed, periodicity, activeFrom };
+  const sansOccurrence = (start: ISODate) => !occurrencesBetween(periodicity, start, addDays(anchorDate, -1)).length;
+  if (sansOccurrence(activeFrom)) return { ...closed, periodicity, activeFrom };
+  const dated: Need = { ...closed, activeFrom };
+  const dotee = firstPeriodFrom(activeFrom, ledger.settings.periodStartDay).start;
+  return isOnce(dated) && sansOccurrence(dotee) ? { ...closed, periodicity, activeFrom: dotee } : dated;
 }
 
 /**
@@ -121,7 +142,9 @@ export function onceReadingOf(n: Need): { periods: number; perPeriod: Cents } | 
  * Le montant ou la date d'un besoin unique, corrigés sur place (D50 amendée, D51) : la répartition se refait
  * depuis le début de sa validité, qui ne change pas — sans début, depuis la première période que sa tirelire
  * dote —, et le prélèvement attendu suit, tant qu'aucune opération ne l'a repris. Le même montant à la même
- * date ne refait rien. Rend ce qu'il faut écrire, ou le refus.
+ * date ne refait rien. Un début qui précède d'un cycle la première période dotée la ferait lire répétée : c'est
+ * alors cette période qui s'écrit pour début, sans rien changer aux dotations. Rend ce qu'il faut écrire, ou le
+ * refus.
  */
 export function correctOnce(ledger: Ledger, n: Need, change: { amount?: Cents | undefined; date?: ISODate | undefined }): { ok: true; need: Need; flows: PlannedFlow[] } | { ok: false; message: string } {
   const avant = n.periodicity!.anchorDate;
@@ -136,7 +159,8 @@ export function correctOnce(ledger: Ledger, n: Need, change: { amount?: Cents | 
   const flows = onceFlowsOf(ledger, n)
     .filter((f) => !pris.has(f.id))
     .map((f) => ({ ...onceFlow({ ...f, periodicity: rhythm(reading.periods, date) }, date), amount: amount === (n.amount ?? 0) ? f.amount : -amount }));
-  return { ok: true, need: { ...n, amount, periodicity: rhythm(reading.periods, date), activeTo: date }, flows };
+  const need: Need = { ...n, amount, periodicity: rhythm(reading.periods, date), activeTo: date };
+  return { ok: true, need: isOnce(need) ? need : { ...need, activeFrom: reading.from }, flows };
 }
 
 /**

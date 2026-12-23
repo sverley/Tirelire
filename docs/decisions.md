@@ -1088,6 +1088,9 @@ Changer son montant ou sa date refait sa répartition depuis le début de sa val
 et le prélèvement suit tant qu'aucune opération ne l'a repris ; ce qui manque alors de côté se lit au
 suivi (D96).
 
+Amendé le 23 décembre 2026 (#591) : un besoin qui vaut déjà un cycle avant sa date se répète, même s'il finit
+ce jour-là ; une dépense écrite par un budget JSON avec un rythme plus court que sa validité se lit donc répétée.
+
 ### D51 · Les dates de validité se voient, et l'exemple les porte
 
 D50 a donné aux besoins une période de validité, et se terminait en constatant ce qui manquait :
