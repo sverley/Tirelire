@@ -112,6 +112,13 @@ describe('[niveau 0] un texte nommé .xls se lit tel qu’il est écrit (#686)',
     });
   });
 
+  it('[niveau 1] point 2 : une page précédée de nombreux commentaires se lit sans figer l’application', async () => {
+    const octets = utf8('<!-- banque -->\n'.repeat(26) + page('ecrits'));
+    const debut = performance.now();
+    expect(await operations(octets, 'r.xls')).toEqual(ATTENDU);
+    expect(performance.now() - debut).toBeLessThan(1000);
+  }, 60_000);
+
   it('point 3 : les accents d’une page, quel que soit son encodage, déclaré ou non', async () => {
     const declare = (c: string) => `<meta http-equiv="Content-Type" content="text/html; charset=${c}">`;
     const fichiers = [
