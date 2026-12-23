@@ -310,12 +310,16 @@ import {
   readOnce,
   revisable,
   dueDateProvision,
+  dueDateStart,
+  dueDateStartText,
   flowAdvancedFields,
   flowGroups,
   flowHasPast,
   flowPanelFields,
   flowQuestion,
   flowQuestionText,
+  flowRemovalQuestion,
+  flowRemovalQuestionText,
   formatCents,
   lastDayOnOrBefore,
   montantAide,
@@ -391,7 +395,9 @@ import {
   type FlowAdvancedFields,
   type FlowChange,
   type FlowPanel,
+  type FlowRemovalWrite,
   type FlowWrite,
+  type RemovalWrite,
   type FlowsTarget,
   type IncomeChargeKind,
   type Need,
@@ -1829,7 +1835,18 @@ function siQuestion(r: NeedWrite | FlowWrite): Id | undefined {
   refuser(`${r.message} ${r.question.from ? `Répondez par --vaut suivante (à partir du ${longDate(r.question.from)}) ou ${passe}` : `Seule réponse : ${passe}`}.`);
 }
 /** La réponse au retrait d'un besoin qui a un passé (#677). */
-const ARG_RETRAIT: Argument = { forme: '--retrait arreter|supprimer', dit: 'pour un besoin qui compte déjà dans des périodes passées : l’arrêter à la fin de la période en cours, ou le supprimer, passé compris' };
+const ARG_RETRAIT: Argument = { forme: '--retrait arreter|supprimer', dit: 'pour un besoin, un revenu ou une charge fixe qui compte déjà dans des périodes passées : l’arrêter à la fin de la période en cours, ou le supprimer, passé compris' };
+/** Refuse le retrait qui n'a pas sa réponse, en disant les réponses possibles (#677, #682). */
+function siRetrait<T extends RemovalWrite | FlowRemovalWrite>(r: T): Extract<T, { ok: true }> {
+  if (r.ok) return r as Extract<T, { ok: true }>;
+  if (!r.question) refuser(r.message);
+  const { end } = r.question;
+  refuser(
+    end
+      ? `${r.message} Répondez par --retrait arreter (arrêter au ${longDate(end)}) ou --retrait supprimer (supprimer, passé compris).`
+      : `${r.message} Seule réponse : --retrait supprimer (supprimer, passé compris).`,
+  );
+}
 /** La réponse au changement de report qui refait un solde passé (#677). */
 const ARG_REPORT: Argument = { forme: '--vaut aussi-le-passe', dit: 'quand le changement de report refait un solde passé : changer aussi le passé' };
 /** Refuse le changement de report sans sa réponse, ou avec une réponse que l'écran n'offre pas. */
@@ -4422,7 +4439,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'supprimer-ligne',
     rend:
-      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux — un revenu réparti sur l’année, avec sa réserve si elle n’a jamais servi, sinon son versement se clôt à la fin de la période en cours (#587) — ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories et les revenus répartis qui la désignaient n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire, le versement d’une réserve arrêtant la répartition du revenu qu’elle reçoit ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Retirer un besoin qui a un passé demande sa réponse (--retrait) : « arreter » le clôt à la fin de la période en cours — le dernier versement d’une réserve rend au budget le revenu qu’elle reçoit, et arrête avec lui un revenu saisonnier (D48) —, « supprimer » l’emporte, passé compris ; sans elle, rien ne s’écrit (#677). Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
+      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux — un revenu réparti sur l’année, avec sa réserve si elle n’a jamais servi, sinon son versement se clôt à la fin de la période en cours (#587) — ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories et les revenus répartis qui la désignaient n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire, le versement d’une réserve arrêtant la répartition du revenu qu’elle reçoit ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Retirer un besoin qui a un passé demande sa réponse (--retrait) : « arreter » le clôt à la fin de la période en cours — le dernier versement d’une réserve rend au budget, à partir de la période suivante, le revenu qu’elle reçoit, et arrête avec lui un revenu saisonnier (D48) ; « cutIncomes » donne alors, pour chaque revenu coupé en deux versions, le flux clos (« closedFlowId ») et celui qui s’ouvre (« openedFlowId ») —, « supprimer » l’emporte, passé compris ; sans elle, rien ne s’écrit (#677). Supprimer un revenu ou une charge fixe qui a un passé demande la même réponse : le refus donne le nombre de ses occurrences tombées dans une période close et leur montant prévu ; « arreter » clôt le flux à la fin de la période en cours, et la réserve d’un revenu réparti avec lui (#682). Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4435,13 +4452,13 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, accountRemoval, TirelireSection, CategorySection, IncomeChargesSection, removalQuestionText, closeNeed, writeEcriture],
+    fait: [verifierFichier, LedgerStore, accountRemoval, TirelireSection, CategorySection, IncomeChargesSection, removalQuestionText, flowRemovalQuestion, flowRemovalQuestionText, closeNeed, writeEcriture],
     ecrit: { essai: async (dossier) => ['--categorie', (await configurationEssai(dossier)).categorie] },
     lancer: configuration(['--compte', '--flux', '--tirelire', '--besoin', '--categorie', '--retrait'], ({ cible, lu }) => {
       const donnees = ['--compte', '--flux', '--tirelire', '--besoin', '--categorie'].filter((o) => lu.options.has(o));
       if (donnees.length !== 1) throw new MalAppelee('Désignez une seule ligne à supprimer : --compte, --flux, --tirelire, --besoin ou --categorie.');
       const retrait = parmi(lu, '--retrait', ['arreter', 'supprimer'] as const);
-      if (retrait && donnees[0] !== '--besoin') throw new MalAppelee('--retrait ne se donne qu’avec --besoin.');
+      if (retrait && donnees[0] !== '--besoin' && donnees[0] !== '--flux') throw new MalAppelee('--retrait ne se donne qu’avec --besoin ou --flux.');
       const ledger = cible.ledger;
       const s = sectionsDe(cible);
       switch (donnees[0]) {
@@ -4453,7 +4470,7 @@ export const COMMANDES: readonly Commande[] = [
         }
         case '--flux': {
           const f = unFlux(ledger, lu);
-          s.flux.retirer(f);
+          siRetrait(s.flux.retirer(f, retrait));
           return { flowId: f.id };
         }
         case '--tirelire': {
@@ -4463,17 +4480,8 @@ export const COMMANDES: readonly Commande[] = [
         }
         case '--besoin': {
           const n = unBesoin(ledger, lu);
-          const r = s.tirelires.removeNeed(n, retrait);
-          if (!r.ok) {
-            const q = r.question;
-            if (!q) refuser(r.message);
-            refuser(
-              q.end
-                ? `${r.message} Répondez par --retrait arreter (arrêter au ${longDate(q.end)}) ou --retrait supprimer (supprimer, passé compris).`
-                : `${r.message} Seule réponse : --retrait supprimer (supprimer, passé compris).`,
-            );
-          }
-          return { needId: n.id };
+          const { cut } = siRetrait(s.tirelires.removeNeed(n, retrait));
+          return { needId: n.id, ...(cut ? { cutIncomes: cut.map((c) => ({ closedFlowId: c.closedId, openedFlowId: c.openedId })) } : {}) };
         }
         default: {
           const c = uneCategorie(ledger, lu);
@@ -5216,19 +5224,19 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires-proposees',
     rend:
-      'les tirelires et les besoins que le Bilan propose dans « À ajuster », d’après les dépenses observées (#459, #473), dans son ordre, dans « proposals » : pour chacun, « key », ce qui le désigne ; « kind », un budget (recurring) ou une échéance (dueDate) ; « tirelire », nouvelle (« new » vrai) ou existante ; « amount », le montant proposé, et « cruise », ce que la tirelire recevrait par période ; « operations », les opérations qui le fondent, chacune avec ce qui en compte (« amount ») et son montant entier (« operationAmount »). Pour un budget : « categories », « average », la moyenne qui le fonde, « periodsRead », le nombre de périodes lues, « firstPeriod » et « lastPeriod ». Pour une échéance : le flux qui en deviendrait l’échéance (« flowId »), son compte, son rythme, « nextDueDate », la prochaine, et « existingNeed », le besoin de ce flux que sa tirelire porte déjà, au même rythme et à la même date à quinze jours près, s’il y en a un (aucun ne s’ajoute alors ; sinon, un besoin nouveau s’ajoute, même dans une tirelire qui porte d’autres échéances). Ce qui manque : « tooRecent », les catégories qui ont trop peu de périodes pour une moyenne ; « toClassify », les dépenses à classer des six dernières périodes terminées et complètes, leur nombre, leur total et leurs opérations, qui ne comptent dans aucun budget proposé ; « nothingClassified », vrai si aucune dépense n’est classée hors ce qu’un flux porte ; « seriesToKeep », le nombre de séries trimestrielles ou annuelles à garder d’abord (series-reperees) pour que leur provision se propose ; « history » : la première opération connue et le nombre de périodes terminées et complètes lues, 12 au plus. Écarter une proposition ne s’enregistre pas. Cette lecture n’écrit rien.',
+      'les tirelires et les besoins que le Bilan propose dans « À ajuster », d’après les dépenses observées (#459, #473), dans son ordre, dans « proposals » : pour chacun, « key », ce qui le désigne ; « kind », un budget (recurring) ou une échéance (dueDate) ; « tirelire », nouvelle (« new » vrai) ou existante ; « amount », le montant proposé, et « cruise », ce que la tirelire recevrait par période ; « operations », les opérations qui le fondent, chacune avec ce qui en compte (« amount ») et son montant entier (« operationAmount »). Pour un budget : « categories », « average », la moyenne qui le fonde, « periodsRead », le nombre de périodes lues, « firstPeriod » et « lastPeriod ». Pour une échéance : le flux qui en deviendrait l’échéance (« flowId »), son compte, son rythme, « nextDueDate », la prochaine, « start », quand il le deviendrait — « from », le premier jour de la période en cours, et « pastKept », vrai s’il reste avant ce qu’il était, un nouveau flux s’ouvrant ce jour-là, « text », la phrase de l’écran (#682) —, et « existingNeed », le besoin de ce flux que sa tirelire porte déjà, au même rythme et à la même date à quinze jours près, s’il y en a un (aucun ne s’ajoute alors ; sinon, un besoin nouveau s’ajoute, même dans une tirelire qui porte d’autres échéances). Ce qui manque : « tooRecent », les catégories qui ont trop peu de périodes pour une moyenne ; « toClassify », les dépenses à classer des six dernières périodes terminées et complètes, leur nombre, leur total et leurs opérations, qui ne comptent dans aucun budget proposé ; « nothingClassified », vrai si aucune dépense n’est classée hors ce qu’un flux porte ; « seriesToKeep », le nombre de séries trimestrielles ou annuelles à garder d’abord (series-reperees) pour que leur provision se propose ; « history » : la première opération connue et le nombre de périodes terminées et complètes lues, 12 au plus. Écarter une proposition ne s’enregistre pas. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readTirelireProposals],
+    fait: [...OUVERTURE, readTirelireProposals, dueDateStartText],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const r = readTirelireProposals(ledger, today);
-      return { ...r, proposals: r.proposals.map(propositionRendue), seriesToKeep: r.seriesToKeep.length, history: { first: r.history.first ?? null, completePeriods: r.history.completePeriods } };
+      return { ...r, proposals: r.proposals.map((p) => ({ ...propositionRendue(p), ...(p.kind === 'dueDate' ? { start: { ...p.start, text: dueDateStartText(p.flowName, p.start) } } : {}) })), seriesToKeep: r.seriesToKeep.length, history: { first: r.history.first ?? null, completePeriods: r.history.completePeriods } };
     }),
   },
   {
     nom: 'garder-tirelire-proposee',
     rend:
-      'les gestes « Garder » et « Modifier » d’une tirelire proposée au Bilan (#459), désignée par sa clé (tirelires-proposees, « key ») : telle qu’elle se lit, ou avec un autre montant et une autre tirelire, existante ou nouvelle. S’écrivent ensemble : la tirelire si elle est nouvelle, ouverte à zéro au premier jour de la période en cours ; le besoin, en vigueur à partir de ce jour ; pour un budget, la tirelire par défaut de ses catégories (D32) ; pour une échéance, le flux, qui en devient l’échéance et que la tirelire paie (D53). Aucune opération n’est réécrite. « kept » : la proposition gardée ; « tirelireId » et « needId », la tirelire et le besoin, « newTirelire » et « newNeed », s’ils sont nouveaux, « amount », le montant du besoin. Une proposition inconnue ou qui ne se propose plus, un montant nul, négatif ou illisible, une tirelire inconnue ou un nom vide, un autre montant pour une échéance dont la tirelire porte déjà le besoin de ce flux : refusés en le disant.',
+      'les gestes « Garder » et « Modifier » d’une tirelire proposée au Bilan (#459), désignée par sa clé (tirelires-proposees, « key ») : telle qu’elle se lit, ou avec un autre montant et une autre tirelire, existante ou nouvelle. S’écrivent ensemble : la tirelire si elle est nouvelle, ouverte à zéro au premier jour de la période en cours ; le besoin, en vigueur à partir de ce jour ; pour un budget, la tirelire par défaut de ses catégories (D32) ; pour une échéance, le flux, qui en devient l’échéance à partir de la période en cours et que la tirelire paie (D53) ; si cela changeait le budget des périodes closes, il se clôt la veille, tel qu’il était, et un nouveau flux lui succède (#682). Aucune opération n’est réécrite. « kept » : la proposition gardée ; « tirelireId » et « needId », la tirelire et le besoin, « newTirelire » et « newNeed », s’ils sont nouveaux, « amount », le montant du besoin ; « flowId », le flux devenu l’échéance, « dueDateFrom », le jour où il l’est devenu, et « closedFlowId », le flux clos, s’il y en a un. Une proposition inconnue ou qui ne se propose plus, un montant nul, négatif ou illisible, une tirelire inconnue ou un nom vide, un autre montant pour une échéance dont la tirelire porte déjà le besoin de ce flux : refusés en le disant.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -5239,7 +5247,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, keepTirelireProposal, writeEcriture],
+    fait: [verifierFichier, LedgerStore, keepTirelireProposal, dueDateStart, writeEcriture],
     ecrit: { essai: tirelireProposeeEssai },
     lancer: geste(['--cle', '--montant', '--tirelire', '--nouvelle-tirelire'], ({ store, ledger, lu, today, nouvelId }) => {
       const cle = requis(lu, '--cle', 'la proposition à garder, par sa clé');
@@ -5249,8 +5257,9 @@ export const COMMANDES: readonly Commande[] = [
       const r = keepTirelireProposal(ledger, today, cle, { amount: montantLu(lu, '--montant'), tirelire }, nouvelId);
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       writeEcriture(store, r.ecriture);
-      const { operations: _operations, ...kept } = propositionRendue(r.proposal);
-      return { kept, tirelireId: r.tirelire.id, tirelireName: r.tirelire.name, needId: r.need.id, newTirelire: r.newTirelire, newNeed: r.newNeed, amount: r.need.amount };
+      // Le début rendu est celui de la tirelire choisie (« dueDateFrom »), et non celui de la proposition telle quelle.
+      const { operations: _operations, start: _start, ...kept } = propositionRendue(r.proposal) as ReturnType<typeof propositionRendue> & { start?: unknown };
+      return { kept, tirelireId: r.tirelire.id, tirelireName: r.tirelire.name, needId: r.need.id, newTirelire: r.newTirelire, newNeed: r.newNeed, amount: r.need.amount, ...(r.dueDateFlow ? { flowId: r.dueDateFlow.flowId, dueDateFrom: r.dueDateFlow.from, ...(r.dueDateFlow.closedId ? { closedFlowId: r.dueDateFlow.closedId } : {}) } : {}) };
     }),
   },
   {
@@ -5474,7 +5483,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate,
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
-      coeur.flowVersionKey, coeur.directPartReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
+      coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
     ],
   },
   {

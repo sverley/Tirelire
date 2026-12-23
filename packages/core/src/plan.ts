@@ -841,10 +841,15 @@ function reserveReader(ledger: Ledger, idx: Pick<LedgerIndex, 'accountsById' | '
   };
 }
 
+/** Ce qu'une occurrence d'un flux ventile sur les tirelires ouvertes à sa date (D96). */
+export function reservePartsReader(ledger: Ledger): (f: PlannedFlow, date: ISODate) => PlanReservePart[] {
+  const parId = <T extends { id: Id }>(lignes: T[]) => new Map(lignes.map((x) => [x.id, x]));
+  return reserveReader(ledger, { accountsById: parId(alive(ledger.accounts)), tireliresById: parId(alive(ledger.tirelires)) });
+}
+
 /** La part directe d'une occurrence d'un flux, signée (D96) : son montant, moins ce qu'elle ventile sur une tirelire ouverte à sa date. */
 export function directPartReader(ledger: Ledger): (f: PlannedFlow, date: ISODate) => Cents {
-  const parId = <T extends { id: Id }>(lignes: T[]) => new Map(lignes.map((x) => [x.id, x]));
-  const inReserve = reserveReader(ledger, { accountsById: parId(alive(ledger.accounts)), tireliresById: parId(alive(ledger.tirelires)) });
+  const inReserve = reservePartsReader(ledger);
   return (f, date) => f.amount - inReserve(f, date).reduce((s, x) => s + x.amount, 0);
 }
 

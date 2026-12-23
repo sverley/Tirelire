@@ -4,7 +4,7 @@
   première occurrence, « Tous les », unité, compte quand plus d'un compte est ouvert —, avec ce
   qu'elles disent dessous (prochaine occurrence, dates de validité, D51 ; pour un revenu qui saute des mois, s'il
   se répartit sur l'année et où son argent attend, #587 ; pour un revenu saisonnier, son total de l'année et ses mois,
-  corrigés là, sans date, #626) ; la question qui précède une correction qui changerait le passé (#676) ; leur retrait ; les
+  corrigés là, sans date, #626) ; la question qui précède une correction qui changerait le passé (#676), ou une suppression qui l'effacerait (#682) ; leur retrait ; les
   raccourcis de l'exemple (D46) ; le formulaire d'ajout et ses aides (#214). Écrite une fois ; l'endroit
   qui l'emploie donne la section (où elle écrit) et ce qu'il garde en propre : si le texte et le titre
   sont affichés (l'assistant) ou non (l'écran, qui replie le texte), les lignes qu'il montre (`ranger`),
@@ -14,12 +14,12 @@
 -->
 <script lang="ts">
   import { onDestroy, type Snippet } from 'svelte';
-  import { exceptMonths, flowQuestionText, isOnce, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
+  import { exceptMonths, flowQuestionText, flowRemovalQuestionText, isOnce, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
   import { UNITS, centsToInput, money, placementLisible, shortDate, validityBadge, validityLabel } from './format';
   import ChampMois from './ChampMois.svelte';
   import FormulaireFlux from './FormulaireFlux.svelte';
   import QuestionPasse from './QuestionPasse.svelte';
-  import { reponsesDeCorrection } from './reponsesPasse';
+  import { reponsesDeCorrection, reponsesDeRetrait } from './reponsesPasse';
   import { GENRES_DE_FLUX, type GenreDeFlux, type SectionRevenusCharges } from './sectionRevenusCharges.svelte';
 
   let {
@@ -33,6 +33,7 @@
     ranger,
     actions,
     apresLigne,
+    apresRetrait,
   }: {
     s: SectionRevenusCharges;
     genre: GenreDeFlux;
@@ -51,6 +52,8 @@
     /** Les gestes de la ligne, à la place du « × » de la section. */
     actions?: Snippet<[PlannedFlow]>;
     apresLigne?: Snippet<[PlannedFlow]>;
+    /** Un flux vient d'être arrêté ou supprimé par la réponse à sa question : l'endroit ferme ce qu'il ouvrait sur lui. */
+    apresRetrait?: (f: PlannedFlow) => void;
   } = $props();
 
   const g = $derived(GENRES_DE_FLUX[genre]);
@@ -138,6 +141,7 @@
   {@const saison = s.saison(f)}
   {@const v = s.vu(f)}
   {@const q = s.questionDe(f)}
+  {@const retrait = s.questionDeRetrait(f)}
   <div class="card ligne ligne-flux" class:avec-compte={avecCompte} class:avec-actions={!!actions} class:editing={enEdition === f.id}>
     <input class="nom" value={f.name} aria-label="Nom" onchange={(e) => s.renommer(f, e.currentTarget.value)} />
     {#if saison}
@@ -165,7 +169,9 @@
     {:else}
       <button class="btn small danger" onclick={() => s.retirer(f)}>×</button>
     {/if}
-    {#if q}
+    {#if retrait}
+      <div class="suite"><QuestionPasse texte={flowRemovalQuestionText(retrait)} reponses={reponsesDeRetrait(retrait, (r) => { s.repondreAuRetrait(f, r); apresRetrait?.(f); })} annuler={() => s.abandonner(f.id)} /></div>
+    {:else if q}
       <div class="suite"><QuestionPasse texte={flowQuestionText(q)} reponses={reponsesDeCorrection(q, (r) => s.repondre(f, r))} annuler={() => s.abandonner(f.id)} /></div>
     {/if}
     {#if saison}

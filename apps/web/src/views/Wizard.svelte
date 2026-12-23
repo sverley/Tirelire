@@ -199,6 +199,7 @@
     },
     periodStart,
     mainAccountId,
+    fluxEnregistre: (id) => ordreEnregistre(app.ledger, id),
   });
 
   // --- Comptes : la section, écrite une fois (#362), qui écrit ici dans le brouillon (#210) ---

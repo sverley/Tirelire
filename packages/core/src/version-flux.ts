@@ -9,6 +9,8 @@
  * ainsi à sa validation, budget JSON enregistré puis repris compris. Interne au cœur.
  */
 import { rhythmDates } from './correspondance.js';
+import { addUnits, maxDate } from './dates.js';
+import { isOnce } from './depense-unique.js';
 import { flowVersionKey } from './ids.js';
 import { alive, type Id, type ISODate, type Ledger, type Operation, type PlannedFlow } from './model.js';
 import { occurrencesBetween } from './periods.js';
@@ -18,6 +20,18 @@ export const inValidity = (f: Pick<PlannedFlow, 'activeFrom' | 'activeTo'>, date
 
 /** Les occurrences du flux entre deux dates, dans sa validité : les seules qu'il reconnaisse (D12). */
 export const validOccurrences = (f: PlannedFlow, from: ISODate, to: ISODate): ISODate[] => occurrencesBetween(f.periodicity, from, to).filter((d) => inValidity(f, d));
+
+/** Un flux arrêté à `end`, ou à sa propre fin si elle vient avant, sans se lire « une seule fois » : clos à son ancrage, celui-ci recule d'un cycle. */
+export function closeFlow(f: PlannedFlow, end: ISODate): PlannedFlow {
+  if (f.activeTo && f.activeTo <= end) return f;
+  const closed: PlannedFlow = { ...f, activeTo: end };
+  if (!isOnce(closed)) return closed;
+  const { interval, unit, anchorDate } = f.periodicity;
+  let cycles = 1;
+  const recule = () => addUnits(anchorDate, -cycles * interval, unit);
+  while (addUnits(recule(), cycles * interval, unit) !== anchorDate) cycles++;
+  return { ...closed, periodicity: { ...f.periodicity, anchorDate: recule() }, activeFrom: f.activeFrom ? maxDate(f.activeFrom, anchorDate) : anchorDate };
+}
 
 /** L'identifiant de la version qui s'ouvre à cette date : le premier que ne porte encore aucune ligne, retirée comprise. */
 export function newFlowVersionId(ledger: Ledger, flowId: Id, from: ISODate): Id {

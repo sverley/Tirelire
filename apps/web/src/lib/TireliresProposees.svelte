@@ -8,7 +8,7 @@
   ou le bouton primaire du panneau (I10).
 -->
 <script lang="ts">
-  import { alive, keepTirelireProposal, readTirelireProposals, type Id, type ProposalChoice, type ProposalOperation, type TirelireProposal } from '@tirelire/core';
+  import { alive, dueDateStart, dueDateStartText, keepTirelireProposal, readTirelireProposals, type Id, type ProposalChoice, type ProposalOperation, type TirelireProposal } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, periodicityLabel, shortDate } from './format';
   import { propositionsEcartees, propositionsProposees } from './propositionsEcartees.svelte';
@@ -76,6 +76,11 @@
   /** La tirelire du flux porte déjà le besoin de ce flux, et le panneau la garde : aucun besoin ne s'ajoute, donc aucun montant ne s'enregistre. */
   const besoinDejaLa = (p: TirelireProposal) => p.kind === 'dueDate' && !!p.existingNeed && panneau?.tirelireId === p.tirelire.existingId;
 
+  /** Quand le flux deviendra l'échéance de la tirelire (#682, point 12) : celle de la proposition, ou celle que choisit le panneau ouvert. */
+  const debutDe = (p: Extract<TirelireProposal, { kind: 'dueDate' }>): string =>
+    dueDateStartText(p.flowName, dueDateStart(app.ledger, app.asOf, p, panneau?.cle === p.key ? choixDuPanneau(panneau) : undefined));
+  const choixDuPanneau = (x: NonNullable<typeof panneau>) => (x.tirelireId === NOUVELLE ? { name: x.nom } : { existingId: x.tirelireId });
+
   function garder(p: TirelireProposal, choix: ProposalChoice) {
     const r = keepTirelireProposal(app.ledger, app.asOf, p.key, choix, () => app.newId());
     if (!r.ok) {
@@ -92,7 +97,8 @@
         : r.newNeed
           ? `échéance « ${p.flowName} » de ${money(r.need.amount ?? 0)}`
           : `le flux « ${p.flowName} » est l’échéance « ${r.need.name ?? r.tirelire.name} », de ${money(r.need.amount ?? 0)}, qu’elle portait déjà`;
-    enregistrees = [...enregistrees, `Enregistré : ${tirelire}, ${besoin}.`];
+    const echeance = p.kind === 'dueDate' && r.dueDateFlow ? ` ${dueDateStartText(p.flowName, r.dueDateFlow, true)}` : '';
+    enregistrees = [...enregistrees, `Enregistré : ${tirelire}, ${besoin}.${echeance}`];
   }
 
   function enregistrer(e: SubmitEvent, p: TirelireProposal) {
@@ -103,7 +109,7 @@
       refus = { cle: p.key, message: 'Indiquez un montant plus grand que zéro.' };
       return;
     }
-    garder(p, { amount, tirelire: panneau.tirelireId === NOUVELLE ? { name: panneau.nom } : { existingId: panneau.tirelireId } });
+    garder(p, { amount, tirelire: choixDuPanneau(panneau) });
   }
 
   function ecarter(p: TirelireProposal) {
@@ -190,9 +196,9 @@
               {:else}
                 <span class="sub">{periodicityLabel(p.periodicity)} · sur « {compteDe(p.accountId)} » · prochaine le {shortDate(p.nextDueDate)}</span>
                 {#if p.existingNeed}
-                  <span class="sub">La tirelire porte déjà l’échéance « {p.existingNeed.name} », au rythme et à la date de ce flux, et reçoit pour elle {money(p.cruise)} par période : aucun besoin ne s’ajoute. Le flux « {p.flowName} » deviendra l’échéance de cette tirelire.</span>
+                  <span class="sub">La tirelire porte déjà l’échéance « {p.existingNeed.name} », au rythme et à la date de ce flux, et reçoit pour elle {money(p.cruise)} par période : aucun besoin ne s’ajoute. {debutDe(p)}</span>
                 {:else}
-                  <span class="sub">La tirelire recevra {money(p.cruise)} par période pour cette échéance. Le flux « {p.flowName} » deviendra l’échéance de cette tirelire.</span>
+                  <span class="sub">La tirelire recevra {money(p.cruise)} par période pour cette échéance. {debutDe(p)}</span>
                 {/if}
                 {#if !p.tirelire.existingId}
                   <span class="sub">Elle part de zéro : ce qui ne sera pas réuni avant la prochaine échéance s’annoncera ici, dans « À ajuster », comme un manque.</span>

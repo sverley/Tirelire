@@ -1104,6 +1104,13 @@ revient au budget, entier, à partir de la période suivante, comme par « Ne pl
 qui ne se dérépartit pas, s'arrête à la même date que le versement. L'application le dit avant de l'écrire ; la
 réserve garde son passé et son solde.
 
+Amendé le 23 décembre 2026 (#682) : dans ce cas, le revenu réparti qui a déjà envoyé une occurrence à la réserve se
+corrige comme D51 le dit : l'ancienne version y va encore jusqu'à la fin de la période en cours, la nouvelle n'y va
+plus. **Arrêter le revenu lui-même** (D51) arrête aussi sa réserve, comme « Ne plus répartir » : elle se retire si
+elle n'a jamais servi ; sinon son versement se clôt le même jour, ou à sa propre fin si elle vient avant, et la
+tirelire reste avec son solde. Le revenu garde alors sa destination : ce qui arrive jusqu'à sa fin va encore à la
+réserve.
+
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
 donc un quantième pour un rythme mensuel, et la date entière sinon — l'ancrage étant la première
@@ -1288,6 +1295,11 @@ réparti ne pose la question que pour ce qui n'est pas allé à sa réserve, ou 
 revenu saisonnier (#626), une dépense unique (#592), les seules dates de validité, les échéances et les virements ne la
 posent pas — sauf quand le panneau fait d'un tel flux un revenu ou une charge fixe.
 
+Amendé le 23 décembre 2026 (#682) : supprimer un revenu ou une charge fixe qui a un passé, c'est l'arrêter à la fin de
+la période en cours ou le supprimer avec son passé, et l'application le demande avant de rien écrire, comme pour un
+besoin, avec le nombre de ses occurrences tombées dans une période close et leur montant prévu. Un flux qui finit avant
+la période suivante, ou qui n'arrive qu'une fois, ne peut que se supprimer.
+
 ### D52 · Une période à venir se lit en solde prévu
 
 Précise D20 et D29 ; son calcul est celui de D88. Le plan a deux dates : `asOf`, la période qu'on
@@ -1418,6 +1430,12 @@ sans identifiant supplémentaire, en retenant la version en vigueur à la date l
 porte plusieurs besoins (D28) et plusieurs versions du même (D50). Les deux écrans les affichent, et
 disent aussi le manque : « aucune tirelire ne la provisionne », « aucun flux ne paie cette
 échéance ».
+
+Amendé le 23 décembre 2026 (#682) : une charge fixe à qui l'on donne une tirelire (« Tirelires proposées »), ou une
+échéance qui n'en avait pas, en devient l'échéance à partir de la période en cours, où le besoin commence à doter
+(D50), et reste avant ce qu'elle était : le flux se clôt la veille et un autre lui succède (D51). Il se modifie sur
+place quand rien ne changerait à ce qu'une période close compte directement, ni à ce qu'une tirelire y paie (D96).
+L'application le dit avant et après le geste.
 
 Au passage, trois restes du renommage de D42 (« l'tirelire ») dans deux libellés d'interface et un
 titre de test.
