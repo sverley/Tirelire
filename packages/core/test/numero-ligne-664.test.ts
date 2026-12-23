@@ -88,9 +88,9 @@ describe('#664 numéro de ligne', () => {
     const texte = 'Relevé\n\nDate;Libellé;Montant\n11/11/2026;CARTE BOULANGERIE COIN;-12,40\n\n32/11/2026;b;-2,00\n';
     writeFileSync(join(dossier, 'r.csv'), texte);
 
-    const { r, profile, parsed } = await lire(utf8(texte));
+    const { profile, parsed } = await lire(utf8(texte));
     const pret = preparerReleve(store.load(), { parsed, profile });
-    if (!pret.ok || r.format === 'ofx') throw new Error('refus');
+    if (!pret.ok) throw new Error('refus');
     expect(apercuImport(pret.prep, pret.decisions).probables.map((d) => d.candidate.row.line)).toEqual([4]);
     store.close();
 
