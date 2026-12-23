@@ -11,7 +11,7 @@
   import Manque from './Manque.svelte';
   import SeriesReperees from './SeriesReperees.svelte';
   import TireliresProposees from './TireliresProposees.svelte';
-  import { remainingToTransfer, type PlanTransfer, type ToAdjust } from '@tirelire/core';
+  import { remainingToTransfer, surplusReading, type PlanTransfer, type SurplusReading, type ToAdjust } from '@tirelire/core';
 
   let { aAjuster, nbPoints, hasImported }: { aAjuster: ToAdjust; nbPoints: number; hasImported: boolean } = $props();
 
@@ -23,6 +23,13 @@
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const vide = $derived(nbPoints === 0);
   const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name ?? id;
+
+  /** Ce que dit le non affecté d'un compte (#589, point 8). */
+  const NON_AFFECTE: Record<SurplusReading['kind'], string> = {
+    toReturn: 'Non affecté sur ce compte, à rapatrier',
+    uncovered: 'Tirelires non couvertes par le solde',
+    negativeBalance: 'Solde du compte négatif, à couvrir depuis le compte principal',
+  };
 
   /** Ce qu'il reste à virer pour cette tirelire dans la période, comme le Plan le disait. */
   function aVirer(t: PlanTransfer, tirelireId: string): string | undefined {
@@ -113,8 +120,9 @@
         </div>
       {/if}
       {#if t.surplus !== 0}
-        <div class="row">
-          <div class="label">{t.surplus > 0 ? 'Non affecté sur ce compte, à rapatrier' : 'Tirelires non couvertes par le solde'}</div>
+        {@const lu = surplusReading(app.ledger, v.plan, t)!}
+        <div class="row" data-non-affecte={lu.kind}>
+          <div class="label">{NON_AFFECTE[lu.kind]}{#if lu.status === 'watch'}<span class="sub">petit écart, à surveiller</span>{/if}</div>
           <div class="num">{money(Math.abs(t.surplus))}</div>
         </div>
       {/if}
