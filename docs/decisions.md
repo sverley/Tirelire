@@ -683,6 +683,25 @@ nourrit le suivi, « à faire » au-dessus du seuil, « à surveiller » en dess
 d'office (D20, D96). Dans le budget, le placement dit seulement où dort la dotation, et donc l'ordre
 qu'elle demande (D52, D60). Une tirelire sans placement déclaré ne produit aucun écart : elle est bien là où elle est.
 
+Amendé le 23 décembre 2026 (#586) : la position voulue se tire de la position réelle, compte par compte, et
+sa somme est toujours le solde de la tirelire.
+
+- **Solde positif ou nul** : chaque part fixe ou en pourcentage se place sans dépasser ce qui reste du solde,
+  et « le reste » prend la suite. Sans part « le reste », le surplus — le solde moins les parts — reste où il
+  est : on ne déplace que ce qui manque aux comptes sous leur part, et on le prend aux comptes qui ont plus que
+  la leur, zéro pour un compte hors du placement.
+- **Solde négatif** : aucune part ne se place. Ce que la tirelire porte encore sur des comptes revient combler
+  ceux où elle est négative ; le déficit restant demeure où il est.
+- **D'où prendre, où combler** : le plus grand écart d'abord ; à égalité, l'identifiant de compte qui vient le
+  premier dans l'ordre alphabétique. Les comptes dont le plan ne propose aucun écart — compte tiers hors du
+  placement (D04), compte au solde inconnu (D52) — passent en dernier.
+
+**Un déficit ne change pas ce que le budget demande** (D52, D60, D96). La demande d'une période, dotation et
+lissage décidé, se répartit entre les comptes comme si une tirelire en déficit partait de zéro. Ce qu'un
+versement (D48) reprend ne se prend que sur ce que la tirelire contient ; au-delà, rien n'est à ramener. Hors
+de cette limite, une tirelire au solde positif ou nul demande la même chose qu'avant, une part fixe restant un
+plafond de position.
+
 ### D39 · Une règle s'appelle un automatisme, et se crée depuis la recherche
 
 Le mot « règle » laissait croire à une contrainte ; ce sont des automatismes, qu'on ajoute et
@@ -1339,6 +1358,9 @@ virement à faire (U5).
 Amendé le 23 décembre 2026 (#701) : l'invariant ci-dessus vaut aussi pour un compte tiers, qui est un compte
 d'accueil pour les tirelires placées là (D04).
 
+Amendé le 23 décembre 2026 (#586) : la répartition de la demande lit un solde de tirelire négatif comme zéro, et
+ce qu'un versement reprend se limite à ce que la tirelire contient (D38).
+
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
 Reprise du signalement « le jeu d'exemple ne contient aucun besoin ». Le défaut
@@ -1838,6 +1860,10 @@ Sans aucune tirelire, l'ordre se compare vers les seuls comptes dont la part des
 un ordre vers un compte qui n'a plus de tirelire, mais a une part des charges, n'est pas dit « plus
 demandé ». Tant que le budget demande un ordre, le Plan montre ce montant et l'ordre qu'il propose, même
 quand plus rien ne reste à virer dans la période.
+
+Amendé le 23 décembre 2026 (#586) : une tirelire en déficit demande son ordre permanent comme si elle partait de
+zéro (D38) : son déficit ne le fait plus disparaître, et la carte du compte reste au Plan, même sans rien à
+virer.
 
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
