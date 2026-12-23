@@ -11,6 +11,8 @@
   import { money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
+  import QuestionPasse from './QuestionPasse.svelte';
+  import { onDestroy } from 'svelte';
   import type { SectionTirelires } from './sectionTirelires.svelte';
 
   let {
@@ -55,6 +57,8 @@
   const groupes = $derived(ORDRE.map((kind) => ({ kind, lignes: besoins.filter((n) => n.kind === kind) })).filter((g) => g.lignes.length > 0));
   /** Les échéances dont la carte règle le prélèvement : la première de celles qui se répètent, pour la tirelire, et chaque dépense unique, pour elle-même (#592). */
   const aPrelever = $derived([...besoins.filter((n) => n.kind === 'dueDate' && !isOnce(n)).slice(0, 1), ...besoins.filter(isOnce)]);
+  /** Quitter l'écran ou l'étape sans répondre n'écrit rien, et la question ne reste pas (#591). */
+  onDestroy(() => besoins.forEach((n) => s.abandonner(n.id)));
 
   const retirerTirelire = () => {
     if (!confirmer || confirm(`Supprimer la tirelire « ${t.name} » et ses besoins ?`)) s.removeTirelire(t);
@@ -73,6 +77,13 @@
   {/if}
 {/snippet}
 
+{#snippet question(n: Need)}
+  {@const q = s.questionDe(n)}
+  {#if q}
+    <div class="suite"><QuestionPasse question={q} repondre={(r) => s.repondre(n, r)} annuler={() => s.abandonner(n.id)} /></div>
+  {/if}
+{/snippet}
+
 {#snippet suiteBesoin(n: Need)}
   {#if besoins.length > 1}
     <button class="btn small danger" title="Retirer ce besoin" onclick={() => retirerBesoin(n)}>×</button>
@@ -85,6 +96,7 @@
       {#if validityBadge(n, s.asOf)}<span class="pill dim">{validityBadge(n, s.asOf)}</span> {/if}{validityLabel(n)}
     </p>
   {/if}
+  {@render question(n)}
   {#if parBesoin}<div class="suite par-besoin">{@render parBesoin(n)}</div>{/if}
 {/snippet}
 
@@ -117,7 +129,7 @@
       {#if kind === 'recurring'}
         <div class="ligne ligne-courant">
           {@render quoi(n, 'Par période')}
-          <input class="mt" value={centsToInput(n.amount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
+          <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <span class="vide"></span>
           {@render suiteBesoin(n)}
         </div>
@@ -125,13 +137,14 @@
         {@const unique = onceReadingOf(n)}
         <div class="ligne ligne-echeance">
           {@render quoi(n, 'La facture')}
-          <input class="mt" value={centsToInput(n.amount ?? 0)} inputmode="decimal" aria-label="Montant" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
-          <input class="date" type="date" value={n.periodicity?.anchorDate ?? todayISO()} aria-label={isOnce(n) ? 'Date de la dépense' : 'Prochaine échéance'} onchange={(e) => { s.editNeedDueDate(n, e.currentTarget.value); if (s.refusDuBesoin[n.id]) e.currentTarget.value = n.periodicity?.anchorDate ?? ''; }} />
+          <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Montant" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
+          <input class="date" type="date" value={s.vu(n).periodicity?.anchorDate ?? todayISO()} aria-label={isOnce(n) ? 'Date de la dépense' : 'Prochaine échéance'} onchange={(e) => { s.editNeedDueDate(n, e.currentTarget.value); if (s.refusDuBesoin[n.id]) e.currentTarget.value = n.periodicity?.anchorDate ?? ''; }} />
           {@render suiteBesoin(n)}
           {#if s.refusDuBesoin[n.id]}<div class="err suite" role="alert">{s.refusDuBesoin[n.id]}</div>{/if}
           <p class="muted small suite">
             {#if unique}
             {money(unique.perPeriod)} à mettre de côté par période, sur {unique.periods} période{unique.periods > 1 ? 's' : ''}.
+            {#if s.aUnPasse(n)}Changer son montant ou sa date refait sa répartition depuis le début.{/if}
             {:else}
             {money(perPeriod(n.amount ?? 0, n.periodicity ? monthsOf(n.periodicity) : 12))} à mettre de côté par mois{s.totalDeLAnnee(n) !== undefined ? ` · factures variables, ${money(s.totalDeLAnnee(n)!)} par an` : ''}.
             {/if}
@@ -140,15 +153,15 @@
       {:else if kind === 'goal'}
         <div class="ligne ligne-epargne">
           {@render quoi(n, 'Par période, et la cible')}
-          <input class="mt" value={centsToInput(n.monthlyAmount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
-          <input class="mt" value={n.amount ? centsToInput(n.amount) : ''} inputmode="decimal" placeholder="cible" aria-label="Cible" onchange={(e) => s.editNeedTarget(n, e.currentTarget.value)} />
+          <input class="mt" value={centsToInput(s.vu(n).monthlyAmount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
+          <input class="mt" value={s.vu(n).amount ? centsToInput(s.vu(n).amount) : ''} inputmode="decimal" placeholder="cible" aria-label="Cible" onchange={(e) => s.editNeedTarget(n, e.currentTarget.value)} />
           {@render suiteBesoin(n)}
         </div>
       {:else}
         <div class="ligne ligne-echeance">
           {@render quoi(n, 'La réserve')}
-          <input class="mt" value={centsToInput(n.amount ?? 0)} inputmode="decimal" aria-label="Montant à reverser" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
-          <input class="date" type="date" value={n.periodicity?.anchorDate ?? todayISO()} aria-label="Depuis le" onchange={(e) => s.editNeedDueDate(n, e.currentTarget.value)} />
+          <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Montant à reverser" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
+          <input class="date" type="date" value={s.vu(n).periodicity?.anchorDate ?? todayISO()} aria-label="Depuis le" onchange={(e) => s.editNeedDueDate(n, e.currentTarget.value)} />
           {@render suiteBesoin(n)}
         </div>
       {/if}

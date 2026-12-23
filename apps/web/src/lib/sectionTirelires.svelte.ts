@@ -14,11 +14,16 @@
 import {
   NEED_KIND_OF_GENRE,
   TirelireSection,
+  needWithChange,
   tirelireGenreOf,
   type Added,
   type AmountBy,
   type Id,
   type Need,
+  type NeedChange,
+  type NeedQuestion,
+  type NeedWrite,
+  type PastAnswer,
   type TirelireGenre,
   type Tirelire,
   type TirelireSuggestion,
@@ -179,16 +184,58 @@ export class SectionTirelires {
   soldeSurPlusieursComptes = (t: Tirelire) => this.#c.openingOnSeveralAccounts(t);
   /** Le refus de la dernière correction d'un besoin, par besoin : la carte le dit sous sa ligne (#592). */
   refusDuBesoin = $state<Record<string, string>>({});
+  /*
+   * La correction d'un besoin qui a un passé attend sa réponse (#591) : elle se garde ici, par besoin,
+   * sans rien écrire ; une seconde correction de la même ligne s'y ajoute. Ce que la question demande, et
+   * ce qu'écrit chaque réponse, est au cœur.
+   */
+  attente = $state<Record<string, NeedChange>>({});
+  /** Le besoin tel que sa ligne le montre : avec la correction qui attend sa réponse. */
+  vu = (n: Need): Need => {
+    const c = this.attente[n.id];
+    return c ? needWithChange(n, c) : n;
+  };
+  /** La question que la ligne d'un besoin attend, ou rien. */
+  questionDe = (n: Need): NeedQuestion | undefined => {
+    const c = this.attente[n.id];
+    return c ? this.#c.needQuestionFor(n, c) : undefined;
+  };
+  /** Ce besoin a-t-il un passé (#591) ? */
+  aUnPasse = (n: Need) => this.#c.hasPast(n);
+  repondre(n: Need, r: PastAnswer) {
+    const c = this.attente[n.id];
+    if (c) this.#corriger(n, c, r);
+  }
+  abandonner(id: Id) {
+    delete this.attente[id];
+  }
+  #corriger(n: Need, c: NeedChange, r?: PastAnswer) {
+    const fait = this.#c.correctNeed(n, c, r);
+    this.refusDuBesoin[n.id] = fait.ok || fait.question ? '' : fait.message;
+    // Une correction qui revient à la valeur enregistrée ne demande plus rien.
+    if (fait.ok) this.abandonner(n.id);
+    else if (fait.question) this.attente[n.id] = c;
+  }
+  #changer(n: Need, c: NeedChange) {
+    this.#corriger(n, { ...this.attente[n.id], ...c });
+  }
   editNeedAmount(n: Need, v: string) {
     const c = inputToCents(v);
-    if (c !== undefined) this.#c.editNeedAmount(n, c);
+    if (c !== undefined) this.#changer(n, { amount: c });
   }
   editNeedTarget(n: Need, v: string) {
     const c = inputToCents(v);
-    if (c !== undefined) this.#c.editNeedTarget(n, c);
+    if (c !== undefined) this.#changer(n, { target: c });
   }
   editNeedDueDate(n: Need, v: string) {
-    this.refusDuBesoin[n.id] = this.#c.editNeedDueDate(n, v);
+    if (v && n.periodicity) this.#changer(n, { dueDate: v });
+  }
+  /** Ce que demande le panneau d'un besoin à « Enregistrer », et son écriture (#591). */
+  questionDuPanneau = (n: Need, row: Need): NeedQuestion | undefined => this.#c.panelQuestionFor(n, row);
+  enregistrerBesoin(n: Need, row: Need, r?: PastAnswer): NeedWrite {
+    const fait = this.#c.saveNeedRow(n, row, r);
+    if (fait.ok) this.abandonner(n.id);
+    return fait;
   }
   editRollover(t: Tirelire, keep: boolean) {
     this.#c.editRollover(t, keep);

@@ -9,11 +9,11 @@
  */
 import { budgetSuggestions, suggestedNeed, suggestedTirelire, type TirelireSuggestion } from './suggestions.js';
 import { aideBesoin, aideCourant, aideEpargne, aidePeriodique, recopieBesoin, recopieCourant, recopieEpargne, recopiePeriodique } from './aides.js';
-import { minDate } from './dates.js';
+import { addDays, longDate, maxDate, minDate } from './dates.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { indexLedger, tirelireValidityState } from './balances.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
-import { correctOnce, dueDateFlowsOf, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
+import { closeNeed, correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
 import { incomesOfReserve, stillPays, withoutReserve } from './revenu-reparti.js';
 import { ANNUAL_TOTAL_REFUSAL, annualTotalOf, readAnnualTotal, variableChargeTotal } from './charge-variable.js';
 import {
@@ -109,6 +109,85 @@ export function tirelirePlaceeSur(e: Tirelire, accountId: string, nouvelle?: { p
   const placement = accountId ? [{ accountId, share: { kind: 'variable' as const } }] : [];
   const openingBalances = nouvelle ? openingFollowingPlacement(e, placement, nouvelle.principalId) : e.openingBalances;
   return { ...e, placement, openingBalances };
+}
+
+/** La réponse à la question que pose la correction d'un besoin qui a un passé (#591) : depuis quand le changement vaut. */
+export type PastAnswer = 'suivante' | 'aussi-le-passe';
+/** La question : `from`, le premier jour d'où « à partir de » vaudrait ; sans lui, `stops`, le jour où le besoin s'arrête. */
+export interface NeedQuestion {
+  from?: ISODate;
+  stops?: ISODate;
+}
+/** La correction d'une ligne de besoin : son montant (la mensualité d'un objectif), la cible d'un objectif, sa date. */
+export interface NeedChange {
+  amount?: Cents;
+  target?: Cents;
+  dueDate?: ISODate;
+}
+/** Ce que rend l'écriture d'une correction : `openedId`, la version ouverte par « à partir de la période suivante ». */
+export type NeedWrite = { ok: true; openedId?: Id } | { ok: false; message: string; question?: NeedQuestion };
+const SANS_SUITE = '« À partir de la période suivante » ne s’offre pas pour cette correction : elle ne pose pas la question.';
+const message = (r: NeedWrite): string => (r.ok ? '' : r.message);
+const nonEcrit = (texte: string): NeedWrite => ({ ok: false, message: texte });
+
+/** Ce que la question dit à l'utilisateur (#591, points 1 et 4). */
+export function needQuestionText(q: NeedQuestion): string {
+  return q.from
+    ? `Ce besoin compte déjà dans des périodes passées : le changement vaut-il à partir du ${longDate(q.from)}, ou aussi pour le passé ?`
+    : `Ce besoin compte déjà dans des périodes passées, et il s’arrête le ${longDate(q.stops!)} : le changement ne peut que corriger aussi le passé.`;
+}
+
+/** Le besoin avec la correction de sa ligne. */
+export function needWithChange(n: Need, { amount, target, dueDate }: NeedChange): Need {
+  return {
+    ...n,
+    ...(amount === undefined ? {} : n.kind === 'goal' ? { monthlyAmount: amount } : { amount }),
+    ...(target === undefined ? {} : { amount: target }),
+    ...(dueDate && n.periodicity ? { periodicity: { ...n.periodicity, anchorDate: dueDate } } : {}),
+  };
+}
+
+/** Le genre, les montants, le rythme et la date : ce qui change ce qu'un besoin a doté (#591, point 1). */
+function samePastFields(a: Need, b: Need): boolean {
+  const p = a.periodicity;
+  const q = b.periodicity;
+  return a.kind === b.kind && a.amount === b.amount && a.monthlyAmount === b.monthlyAmount && p?.interval === q?.interval && p?.unit === q?.unit && p?.anchorDate === q?.anchorDate;
+}
+
+/** Le début de la période qui suit celle de la date de lecture. */
+function nextPeriodStart(ledger: Ledger, asOf: ISODate): ISODate {
+  const { periodStartDay } = ledger.settings;
+  return nextPeriod(budgetPeriodContaining(asOf, periodStartDay), periodStartDay).start;
+}
+
+/** Le besoin finit avant la période suivante : la suite n'est pas à lui (#591, points 4 et 6). */
+export function endsBeforeNextPeriod(ledger: Ledger, n: Need, asOf: ISODate): boolean {
+  return !!n.activeTo && n.activeTo < nextPeriodStart(ledger, asOf);
+}
+
+/**
+ * Le besoin a un passé (#591) : il était en vigueur le premier jour d'au moins une période close — finie
+ * avant celle de la date de lecture — que sa tirelire a dotée (D29, D50), quel que soit son montant.
+ */
+export function needHasPast(ledger: Ledger, n: Need, asOf: ISODate): boolean {
+  const t = alive(ledger.tirelires).find((x) => x.id === n.tirelireId);
+  if (!t) return false;
+  const { periodStartDay } = ledger.settings;
+  const premiere = firstPeriodFrom(n.activeFrom ? maxDate(n.activeFrom, t.openingDate) : t.openingDate, periodStartDay);
+  return premiere.start < budgetPeriodContaining(asOf, periodStartDay).start && activeAt(n, premiere.start);
+}
+
+/**
+ * La question que pose la correction d'un besoin (#591), ou rien si elle s'écrit sans question : un besoin
+ * sans passé, une dépense unique, ou une correction qui ne change ni genre, ni montant, ni rythme, ni date.
+ * `proposed` est la ligne à écrire ; `base`, le besoin tel qu'il se lirait de même sans rien changer.
+ */
+export function needQuestion(ledger: Ledger, asOf: ISODate, n: Need, proposed: Need, base: Need = n): NeedQuestion | undefined {
+  if (samePastFields(base, proposed) || isOnce(n) || !needHasPast(ledger, n, asOf)) return undefined;
+  if (endsBeforeNextPeriod(ledger, n, asOf)) return { stops: n.activeTo! };
+  const suivante = nextPeriodStart(ledger, asOf);
+  const from = proposed.activeFrom ? maxDate(proposed.activeFrom, suivante) : suivante;
+  return proposed.activeTo && proposed.activeTo < from ? { stops: proposed.activeTo } : { from };
 }
 
 export class TirelireSection {
@@ -374,26 +453,80 @@ export class TirelireSection {
     for (const f of r.flows) this.#d.upsert('plannedFlows', f);
     return '';
   }
-  /** Le montant d'un besoin — la mensualité d'un objectif. Rend le refus d'un montant négatif, ou rien. */
-  editNeedAmount(n: Need, c: Cents): string {
-    if (c < 0) return 'Le montant d’un besoin ne peut pas être négatif.';
-    if (isOnce(n)) return this.#corrigerUnique(n, { amount: c });
-    const champ = n.kind === 'goal' ? 'monthlyAmount' : 'amount';
-    if (n[champ] !== c) this.#d.upsert('needs', { ...n, [champ]: c });
-    return '';
+  /**
+   * La correction d'une ligne de besoin — montant ou mensualité, cible, date —, en une fois (#591). Une
+   * dépense unique se corrige sur place ; un autre besoin qui a un passé attend la réponse : sans elle, rien
+   * ne s'écrit et la question est rendue.
+   */
+  correctNeed(n: Need, change: NeedChange, answer?: PastAnswer): NeedWrite {
+    if (change.amount !== undefined && change.amount < 0) return nonEcrit('Le montant d’un besoin ne peut pas être négatif.');
+    if (change.target !== undefined && change.target < 0) return nonEcrit('La cible d’un objectif ne peut pas être négative.');
+    if (isOnce(n)) {
+      if (answer === 'suivante') return nonEcrit(SANS_SUITE);
+      let actuel = n;
+      for (const c of [change.amount === undefined ? undefined : { amount: change.amount }, change.dueDate ? { date: change.dueDate } : undefined]) {
+        if (!c) continue;
+        const refus = this.#corrigerUnique(actuel, c);
+        if (refus) return nonEcrit(refus);
+        actuel = this.needs.find((x) => x.id === n.id) ?? actuel;
+      }
+      return { ok: true };
+    }
+    const proposed = needWithChange(n, change);
+    if (samePastFields(n, proposed) && answer !== 'suivante') return { ok: true };
+    return this.#ecrire(n, proposed, n, answer);
   }
-  /** La cible d'un objectif. Rend le refus d'une cible négative, ou rien. */
-  editNeedTarget(n: Need, c: Cents): string {
-    if (c < 0) return 'La cible d’un objectif ne peut pas être négative.';
-    if (n.amount !== c) this.#d.upsert('needs', { ...n, amount: c });
-    return '';
+  /** Ce besoin a-t-il un passé (#591) ? */
+  hasPast = (n: Need): boolean => needHasPast(this.#d.ledger, n, this.#d.asOf);
+  /** Ce que demande la correction d'une ligne avant sa réponse ; rien si elle s'écrit sans question (#591). */
+  needQuestionFor(n: Need, change: NeedChange): NeedQuestion | undefined {
+    return needQuestion(this.#d.ledger, this.#d.asOf, n, needWithChange(n, change));
   }
-  /** L'échéance d'un besoin. Rend le refus d'une date avant le début d'une dépense unique, ou rien. */
-  editNeedDueDate(n: Need, v: ISODate): string {
+  /** Ce que demande le panneau d'un besoin à « Enregistrer », `row` étant la ligne qu'il écrirait (#591). */
+  panelQuestionFor(n: Need, row: Need): NeedQuestion | undefined {
+    return needQuestion(this.#d.ledger, this.#d.asOf, n, row, this.#enPanneau(n));
+  }
+  /** Écrit la ligne du panneau d'un besoin enregistré (hors dépense unique), avec la réponse quand la question se pose (#591). */
+  saveNeedRow(n: Need, row: Need, answer?: PastAnswer): NeedWrite {
+    return this.#ecrire(n, row, this.#enPanneau(n), answer);
+  }
+  /** Le besoin tel que son panneau l'écrirait sans rien changer : un rythme d'un an s'y écrit en douze mois. */
+  #enPanneau(n: Need): Need {
+    const r = saveNeedPanel(n, needPanelFields(n, this.#d.asOf));
+    return r.ok ? r.row : n;
+  }
+  #ecrire(n: Need, proposed: Need, base: Need, answer: PastAnswer | undefined): NeedWrite {
+    const question = needQuestion(this.#d.ledger, this.#d.asOf, n, proposed, base);
+    if (!question) {
+      if (answer === 'suivante') return nonEcrit(SANS_SUITE);
+      this.#d.upsert('needs', proposed);
+      return { ok: true };
+    }
+    if (!answer) return { ok: false, message: needQuestionText(question), question };
+    if (answer === 'aussi-le-passe') {
+      this.#d.upsert('needs', proposed);
+      return { ok: true };
+    }
+    const { from } = question;
+    if (!from) return { ok: false, message: needQuestionText(question), question };
+    const veille = addDays(from, -1);
+    const openedId = this.#d.newId();
+    this.#d.upsert('needs', closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, veille) : veille));
+    this.#d.upsert('needs', { ...proposed, id: openedId, activeFrom: from });
+    return { ok: true, openedId };
+  }
+  /** Le montant d'un besoin — la mensualité d'un objectif. Rend le refus, ou la question sans réponse, ou rien. */
+  editNeedAmount(n: Need, c: Cents, answer?: PastAnswer): string {
+    return message(this.correctNeed(n, { amount: c }, answer));
+  }
+  /** La cible d'un objectif. Rend le refus, ou la question sans réponse, ou rien. */
+  editNeedTarget(n: Need, c: Cents, answer?: PastAnswer): string {
+    return message(this.correctNeed(n, { target: c }, answer));
+  }
+  /** L'échéance d'un besoin. Rend le refus d'une date avant le début d'une dépense unique, la question sans réponse, ou rien. */
+  editNeedDueDate(n: Need, v: ISODate, answer?: PastAnswer): string {
     if (!v || !n.periodicity || v === n.periodicity.anchorDate) return '';
-    if (isOnce(n)) return this.#corrigerUnique(n, { date: v });
-    this.#d.upsert('needs', { ...n, periodicity: { ...n.periodicity, anchorDate: v } });
-    return '';
+    return message(this.correctNeed(n, { dueDate: v }, answer));
   }
   editRollover(t: Tirelire, keep: boolean): void {
     this.#d.upsert('tirelires', { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } });
@@ -665,23 +798,24 @@ function saveOncePanel(base: { id: Id; tirelireId: Id }, form: NeedPanel, { ledg
 }
 
 /**
- * Le geste « Réviser » s'offre-t-il pour ce besoin ? En vigueur, et qui se répète : une dépense unique se
- * corrige sur place, car la rouvrir demanderait de nouveau son montant entier (D50 amendée, #592).
+ * Le geste « Réviser » s'offre-t-il pour ce besoin ? En vigueur, qui se répète — une dépense unique se
+ * corrige sur place, car la rouvrir demanderait de nouveau son montant entier (D50 amendée, #592) —, et qui
+ * ne finit pas avant la période suivante, déjà révisé par exemple (#591, point 6).
  */
-export function revisable(n: Need, asOf: ISODate): boolean {
-  return activeAt(n, asOf) && !isOnce(n);
+export function revisable(n: Need, asOf: ISODate, ledger?: Ledger): boolean {
+  return activeAt(n, asOf) && !isOnce(n) && !(ledger && endsBeforeNextPeriod(ledger, n, asOf));
 }
 
 /**
  * Le geste « Réviser » (D50) : changer un budget, c'est clore l'ancien besoin à la fin de la période
- * en cours et en ouvrir un semblable au début de la suivante — jamais éditer le montant en place.
+ * en cours et en ouvrir un semblable au début de la suivante — qui garde sa fin de validité (#591) —,
+ * jamais éditer le montant en place.
  */
 export function reviseNeed(ledger: Ledger, n: Need, asOf: ISODate, id: Id): { closed: Need; opened: Need } {
   const startDay = ledger.settings.periodStartDay;
   const courante = budgetPeriodContaining(asOf, startDay);
   const suivante = nextPeriod(courante, startDay);
-  const { activeTo: _fin, ...reste } = n;
-  return { closed: { ...n, activeTo: n.activeTo ? minDate(n.activeTo, courante.end) : courante.end }, opened: { ...reste, id, activeFrom: suivante.start } };
+  return { closed: closeNeed(ledger, n, n.activeTo ? minDate(n.activeTo, courante.end) : courante.end), opened: { ...n, id, activeFrom: suivante.start } };
 }
 
 /** Le flux qui paie une échéance le jour venu ; `null` si aucun ne la paie ; rien pour un autre besoin. */
