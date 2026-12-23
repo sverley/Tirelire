@@ -29,6 +29,7 @@
   import ChoixAssistant from './views/ChoixAssistant.svelte';
   import Sync from './views/Sync.svelte';
   import OuvertAilleurs from './lib/OuvertAilleurs.svelte';
+  import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
 
   const tabs: Array<{ id: View; label: string; ico: string; group: View[] }> = [
@@ -150,10 +151,10 @@
         </div>
       </div>
     {/if}
-    {#if (app.effacable || app.rappelSauvegarde) && app.view === 'plan' && !app.signalDonneesMasque}
+    {#if (app.effacable || app.rappelSauvegarde) && app.view === 'plan' && !app.signalDonneesMasque && !app.enregistrementRefuse}
       <!-- Un seul signal sur la sûreté des données (#41) : ce que le navigateur peut effacer (C4,
            #42), la sauvegarde à faire et les deux dates (C5). Il ne bloque rien, et se masque
-           pour cette ouverture. -->
+           pour cette ouverture. Il laisse la place au message d'un enregistrement refusé (#594). -->
       <div class="card warn" aria-live="polite">
         <div class="row">
           <div class="label">
@@ -266,11 +267,14 @@
   {/if}
 </main>
 
-<nav class="tabbar">
-  {#each tabs as t (t.id)}
-    <button class:active={t.group.includes(app.view)} onclick={() => app.switchTab(t.id)} aria-label={t.label}>
-      <span class="ico" aria-hidden="true">{t.ico}</span>{t.label}
-    </button>
-  {/each}
-</nav>
+<div class="bas">
+  {#if app.enregistrementRefuse}<RefusEnregistrement />{/if}
+  <nav class="tabbar">
+    {#each tabs as t (t.id)}
+      <button class:active={t.group.includes(app.view)} onclick={() => app.switchTab(t.id)} aria-label={t.label}>
+        <span class="ico" aria-hidden="true">{t.ico}</span>{t.label}
+      </button>
+    {/each}
+  </nav>
+</div>
 {/if}
