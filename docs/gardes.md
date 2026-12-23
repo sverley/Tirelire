@@ -167,6 +167,12 @@ de son test.
   le budget sans le réécrire, et le virement du mois suivant rapproche l'occurrence suivante sans
   proposition — relu après chaque redémarrage (#434, #435).
   Témoin rouge : « témoin rouge · un ordre ventilé comme le budget le demande, et non comme le plan le propose pour le montant du virement »
+- **Harnais** · `packages/core/test/parcours-v04.test.ts` — « parcours v0.4 · d’une base vide à une année de comptes, sur un plan qui porte des dépenses et des revenus irréguliers » :
+  (U3) d'une base vide, une année de comptes sur un plan qui porte des dépenses et des revenus
+  irréguliers : chaque montant compté une fois, deux relevés qui se recouvrent, le classement, les
+  soldes, chaque tirelire comparée à ce qui a été dépensé, et aucune fausse alerte — relu après
+  chaque redémarrage (#644).
+  Témoin rouge : « témoin rouge · des attendus lus sans regarder jusqu’où va le relevé disent non reçu le loyer du 5 juillet »
 - **Harnais** · `packages/core/test/review.test.ts` — (U4) bilans par catégorie et des provisions
   tirés des opérations ; une proposition d'ajustement ne s'applique jamais seule.
   Témoin rouge : « témoin rouge · un bilan qui compte les dépenses ponctuelles dans la moyenne »
