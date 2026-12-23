@@ -1,21 +1,18 @@
 <!--
-  La question que pose la correction d'un besoin qui a un passé (#591), la même dans une carte et dans le
-  panneau d'un besoin : ce qu'elle dit et les réponses offertes sont lus au cœur. Rien n'est écrit tant
-  qu'on n'a pas répondu.
+  La question qui précède une écriture qui toucherait le passé : la correction d'un besoin (#591), son
+  retrait et le changement de report (#677), la même dans une carte et dans un panneau. Ce qu'elle dit et les
+  réponses offertes sont lus au cœur. Rien n'est écrit tant qu'on n'a pas répondu.
 -->
 <script lang="ts">
-  import { longDate, needQuestionText, type NeedQuestion, type PastAnswer } from '@tirelire/core';
-
-  let { question, repondre, annuler }: { question: NeedQuestion; repondre: (r: PastAnswer) => void; annuler: () => void } = $props();
+  let { texte, reponses, annuler }: { texte: string; reponses: Array<{ libelle: string; principale?: boolean; choisir: () => void }>; annuler: () => void } = $props();
 </script>
 
 <div class="question-passe" role="alert">
-  <p class="small">{needQuestionText(question)}</p>
+  <p class="small">{texte}</p>
   <div class="actions" style="margin:0">
-    {#if question.from}
-      <button class="btn small primary" type="button" onclick={() => repondre('suivante')}>À partir du {longDate(question.from)}</button>
-    {/if}
-    <button class="btn small" type="button" onclick={() => repondre('aussi-le-passe')}>Corriger aussi le passé</button>
+    {#each reponses as r (r.libelle)}
+      <button class="btn small" class:primary={r.principale} type="button" onclick={r.choisir}>{r.libelle}</button>
+    {/each}
     <button class="btn small" type="button" onclick={annuler}>Annuler</button>
   </div>
 </div>

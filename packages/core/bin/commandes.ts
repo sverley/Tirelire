@@ -328,8 +328,15 @@ import {
   needQuestionText,
   needWithChange,
   type NeedWrite,
+  type RolloverWrite,
   newDueDateFlow,
   newNeedPanel,
+  addedNeedStart,
+  addedNeedReachesPast,
+  ADDED_NEED_PAST_NOTICE,
+  removalQuestionText,
+  rolloverQuestion,
+  rolloverQuestionText,
   nextOccurrence,
   exceptMonths,
   ALL_MONTHS,
@@ -1811,6 +1818,15 @@ function siQuestion(r: NeedWrite): { openedNeedId?: string } {
   if (!r.question) refuser(r.message);
   const passe = '--vaut aussi-le-passe (corriger aussi le passé)';
   refuser(`${r.message} ${r.question.from ? `Répondez par --vaut suivante (à partir du ${longDate(r.question.from)}) ou ${passe}` : `Seule réponse : ${passe}`}.`);
+}
+/** La réponse au retrait d'un besoin qui a un passé (#677). */
+const ARG_RETRAIT: Argument = { forme: '--retrait arreter|supprimer', dit: 'pour un besoin qui compte déjà dans des périodes passées : l’arrêter à la fin de la période en cours, ou le supprimer, passé compris' };
+/** La réponse au changement de report qui refait un solde passé (#677). */
+const ARG_REPORT: Argument = { forme: '--vaut aussi-le-passe', dit: 'quand le changement de report refait un solde passé : changer aussi le passé' };
+/** Refuse le changement de report sans sa réponse, ou avec une réponse que l'écran n'offre pas. */
+function siReport(r: RolloverWrite): void {
+  if (r.ok) return;
+  refuser(r.question ? `${r.message} Seule réponse : --vaut aussi-le-passe (changer aussi le passé).` : r.message);
 }
 const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--total-annee', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
 const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
@@ -3958,10 +3974,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'ajouter-besoin',
     rend:
-      'l’ajout d’un besoin à une tirelire : sans --panneau, le formulaire de sa carte — un besoin par période, en vigueur dès la période en cours, à la priorité par défaut, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) — ; avec --panneau, le panneau « Ajouter un besoin », de tout genre, à la priorité par défaut de son genre, ou une échéance qui n’arrive qu’une fois (#592), avec « once », ce qu’elle demande par période et sur combien de périodes. Ce que le formulaire ou le panneau refusent : le message de l’écran. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal »). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'l’ajout d’un besoin à une tirelire : sans --panneau, le formulaire de sa carte — un besoin par période, en vigueur dès la période en cours (sur une tirelire qui a un passé, à partir d’elle, sans doter les périodes closes, #677), à la priorité par défaut, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) — ; avec --panneau, le panneau « Ajouter un besoin », de tout genre, à la priorité par défaut de son genre, ou une échéance qui n’arrive qu’une fois (#592), avec « once », ce qu’elle demande par période et sur combien de périodes ; sur une tirelire qui a un passé, le panneau commence à la période en cours, --debut le change, --debut aucune le vide, et « pastNotice » dit alors que le besoin compte dans des périodes passées (#677). Ce que le formulaire ou le panneau refusent : le message de l’écran. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal »). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--panneau', dit: 'par le panneau « Ajouter un besoin » plutôt que par la carte' }, UNE_SEULE_FOIS, ...ARGS_PANNEAU_BESOIN, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, recopieBesoin, newNeedPanel, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture, readOnce, onceReadingOf, onceLabel],
+    fait: [verifierFichier, LedgerStore, TirelireSection, recopieBesoin, newNeedPanel, addedNeedStart, addedNeedReachesPast, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture, readOnce, onceReadingOf, onceLabel],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--nom', 'Besoin d’essai', '--montant', '1500'] },
     lancer: configuration(
       ['--tirelire', ...OPTIONS_PANNEAU_BESOIN],
@@ -3974,12 +3990,13 @@ export const COMMANDES: readonly Commande[] = [
           return { tirelireId: t.id, shortcut };
         }
         const once = uneSeuleFois(lu, ['--tous-les', '--total-annee', '--debut', '--fin']);
-        const panneau = { ...panneauBesoinDemande(lu, newNeedPanel(today)), once };
+        const panneau = { ...panneauBesoinDemande(lu, newNeedPanel(today, once ? '' : addedNeedStart(cible.ledger, t.id, today))), once };
         if (once && panneau.kind !== 'dueDate') throw new MalAppelee('--une-seule-fois ne se donne que pour une dépense à échéance (--genre dueDate).');
         const r = saveNeedPanel({ id: uuidv7(), tirelireId: t.id }, panneau, { ledger: cible.ledger, asOf: today });
         if (!r.ok) refuser(r.message);
+        const passe = !once && addedNeedReachesPast(cible.ledger, today, t.id, panneau.activeFrom, panneau.activeTo);
         cible.upsert('needs', r.row);
-        return { tirelireId: t.id, needId: r.row.id, ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
+        return { tirelireId: t.id, needId: r.row.id, ...(passe ? { pastNotice: ADDED_NEED_PAST_NOTICE } : {}), ...uniqueRendu(r.row), ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
       },
       ['--panneau', '--une-seule-fois'],
     ),
@@ -4126,12 +4143,12 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'corriger-tirelire',
-    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé).',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, VALIDER],
+    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé). Un changement de report qui refait un solde passé demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit (#677).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, ARG_REPORT, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, rolloverQuestion, rolloverQuestionText, writeEcriture],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--solde-initial', '2000'] },
-    lancer: configuration(['--tirelire', '--nom', '--solde-initial', '--garder'], ({ cible, lu }) => {
+    lancer: configuration(['--tirelire', '--nom', '--solde-initial', '--garder', '--vaut'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
       const id = uneTirelire(cible.ledger, lu).id;
       const actuelle = () => s.tirelires.find((t) => t.id === id)!;
@@ -4143,7 +4160,9 @@ export const COMMANDES: readonly Commande[] = [
       const solde = montantLu(lu, '--solde-initial');
       if (solde !== undefined) siRefus(s.editOpeningBalance(actuelle(), solde));
       const garder = ouiNon(lu, '--garder');
-      if (garder !== undefined) s.editRollover(actuelle(), garder);
+      const vaut = vautLu(lu);
+      if (garder !== undefined) siReport(s.editRollover(actuelle(), garder, vaut));
+      else if (vaut) refuser('--vaut ne se donne qu’avec --garder.');
       return { tirelireId: id };
     }),
   },
@@ -4275,7 +4294,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-tirelire',
     rend:
-      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56).',
+      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56). Un changement de report qui refait un solde passé demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit (#677).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4285,12 +4304,13 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--solde-le AAAA-MM-JJ', dit: 'sa date' },
       { forme: '--report none|unlimited|capped', dit: 'le report de ce qui n’a pas été dépensé' },
       { forme: '--report-mois <n>', dit: 'pour un report plafonné, en mois' },
+      ARG_REPORT,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, tirelirePanelFields, defaultOpeningAccount, saveTirelirePanel, readOpeningLines, closedAccountRefusal, writeEcriture],
-    ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--report', 'none'] },
-    lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois'], ({ cible, lu, today }) => {
+    fait: [verifierFichier, LedgerStore, TirelireSection, tirelirePanelFields, defaultOpeningAccount, saveTirelirePanel, readOpeningLines, closedAccountRefusal, rolloverQuestion, rolloverQuestionText, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--solde-initial', JSON.stringify([{ accountId: MAIN_ACCOUNT_ID, amount: 2000 }])] },
+    lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois', '--vaut'], ({ cible, lu, today }) => {
       const t = uneTirelire(cible.ledger, lu);
       const form = tirelirePanelFields(t, alive(cible.ledger.accounts).find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID);
       const placement = placementDemande(lu);
@@ -4305,7 +4325,7 @@ export const COMMANDES: readonly Commande[] = [
       if (mois !== undefined) form.rolloverMonths = mois;
       const r = saveTirelirePanel(cible.ledger, today, t, form);
       if (!r.ok) refuser(r.message);
-      cible.upsert('tirelires', r.row);
+      siReport(sectionsDe(cible).tirelires.saveTirelireRow(t, r.row, vautLu(lu)));
       return { tirelireId: t.id };
     }),
   },
@@ -4387,7 +4407,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'supprimer-ligne',
     rend:
-      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux — un revenu réparti sur l’année, avec sa réserve si elle n’a jamais servi, sinon son versement se clôt à la fin de la période en cours (#587) — ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories et les revenus répartis qui la désignaient n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire, le versement d’une réserve arrêtant la répartition du revenu qu’elle reçoit ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
+      'le geste « Supprimer » d’une ligne des écrans de Configuration, emportant ce qu’elle emporte à l’écran : un compte (jamais le compte principal, D40) ; un flux — un revenu réparti sur l’année, avec sa réserve si elle n’a jamais servi, sinon son versement se clôt à la fin de la période en cours (#587) — ; une tirelire, avec ses besoins et ses flux d’échéance, les catégories et les revenus répartis qui la désignaient n’y renvoyant plus ; un besoin, le dernier d’une tirelire emportant sa tirelire, le versement d’une réserve arrêtant la répartition du revenu qu’elle reçoit ; une catégorie, retirée des flux qui la portent, refusée tant qu’elle a des sous-catégories. Retirer un besoin qui a un passé demande sa réponse (--retrait) : « arreter » le clôt à la fin de la période en cours — le dernier versement d’une réserve rend au budget le revenu qu’elle reçoit, et arrête avec lui un revenu saisonnier (D48) —, « supprimer » l’emporte, passé compris ; sans elle, rien ne s’écrit (#677). Les opérations ne sont pas touchées. La proposition rend chaque ligne supprimée ou modifiée (« changes »). Clore un compte (panneau-compte) garde son passé ; le supprimer l’emporte.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4396,14 +4416,17 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--tirelire <id|nom>', dit: 'ou une tirelire' },
       { forme: '--besoin <id|nom>', dit: 'ou un besoin' },
       { forme: '--categorie <id|nom>', dit: 'ou une catégorie' },
+      ARG_RETRAIT,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, accountRemoval, TirelireSection, CategorySection, IncomeChargesSection, writeEcriture],
+    fait: [verifierFichier, LedgerStore, accountRemoval, TirelireSection, CategorySection, IncomeChargesSection, removalQuestionText, closeNeed, writeEcriture],
     ecrit: { essai: async (dossier) => ['--categorie', (await configurationEssai(dossier)).categorie] },
-    lancer: configuration(['--compte', '--flux', '--tirelire', '--besoin', '--categorie'], ({ cible, lu }) => {
+    lancer: configuration(['--compte', '--flux', '--tirelire', '--besoin', '--categorie', '--retrait'], ({ cible, lu }) => {
       const donnees = ['--compte', '--flux', '--tirelire', '--besoin', '--categorie'].filter((o) => lu.options.has(o));
       if (donnees.length !== 1) throw new MalAppelee('Désignez une seule ligne à supprimer : --compte, --flux, --tirelire, --besoin ou --categorie.');
+      const retrait = parmi(lu, '--retrait', ['arreter', 'supprimer'] as const);
+      if (retrait && donnees[0] !== '--besoin') throw new MalAppelee('--retrait ne se donne qu’avec --besoin.');
       const ledger = cible.ledger;
       const s = sectionsDe(cible);
       switch (donnees[0]) {
@@ -4425,7 +4448,16 @@ export const COMMANDES: readonly Commande[] = [
         }
         case '--besoin': {
           const n = unBesoin(ledger, lu);
-          s.tirelires.removeNeed(n);
+          const r = s.tirelires.removeNeed(n, retrait);
+          if (!r.ok) {
+            const q = r.question;
+            if (!q) refuser(r.message);
+            refuser(
+              q.end
+                ? `${r.message} Répondez par --retrait arreter (arrêter au ${longDate(q.end)}) ou --retrait supprimer (supprimer, passé compris).`
+                : `${r.message} Seule réponse : --retrait supprimer (supprimer, passé compris).`,
+            );
+          }
           return { needId: n.id };
         }
         default: {
