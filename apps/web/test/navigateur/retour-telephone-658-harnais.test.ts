@@ -1,7 +1,6 @@
-/**
- * #658, sur le site construit : ce qui n'existe que dans un navigateur — sortir de la page (point 3), des
- * retours rapprochés (point 4), le rechargement (point 6), « page suivante » (point 7).
- */
+// Harnais d'audit de #658 — sur le site construit : ce qui n'existe que dans un navigateur — sortir de la page
+// (point 3), des retours rapprochés (point 4), le rechargement (point 6), « page suivante » (point 7).
+// Niveau 2 (D83), comme le reste du harnais. Le point 8 : `../retour-telephone-658-ecran-harnais.test.ts`.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BrowserContext, Page } from 'puppeteer-core';
 import { navigateur, ouvrirLeSite, type Site } from '../harnais.js';
@@ -33,7 +32,7 @@ async function historique(geste: 'back' | 'forward', fois = 1): Promise<void> {
   await pause(300);
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #658 · le retour du navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 2] #658 · le retour du navigateur', () => {
   beforeAll(async () => {
     site = await ouvrirLeSite();
   }, 120_000);
@@ -88,14 +87,5 @@ describe.skipIf(!navigateur)('[niveau 4] #658 · le retour du navigateur', () =>
     expect(await ecranAffiche()).toEqual(['Plan', false]);
     await historique('back');
     expect(p.url()).toBe(AVANT);
-  });
-
-  it('8 · un budget arrivé par l’adresse dans l’application ouverte : retours sans écran perdu', async () => {
-    await comptes();
-    await p.evaluate(() => (location.hash = '#budget=%7B'));
-    await p.waitForSelector('main [role="alert"]');
-    await pause(300);
-    await historique('back');
-    expect(await ecranAffiche()).toEqual(['Plus', false]);
   });
 });
