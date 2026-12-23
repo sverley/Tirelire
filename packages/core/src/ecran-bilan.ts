@@ -21,6 +21,7 @@ import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
 import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import type { Period } from './periods.js';
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
+import { hasBudget } from './lecture-budget.js';
 import { reviewProvisions, type CategoryReview, type ProvisionReview } from './review.js';
 
 // ── Où j'en suis ──────────────────────────────────────────────────────────────────────────────
@@ -148,6 +149,22 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const count =
     dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + proposals.filter((p) => !p.answer).length + accounts.length + otherGaps.length + warnings.length;
   return { dueDates, shortfalls, awaitingReserves, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), otherGaps }, warnings, count };
+}
+
+// ── Les groupes ou l'accueil (#705) ───────────────────────────────────────────────────────────
+
+/** Un budget a-t-il été commencé : un besoin ou un lissage décidé (`hasBudget`), ou un flux prévu (#705). */
+export function hasBudgetOrFlow(ledger: Ledger): boolean {
+  return hasBudget(ledger) || alive(ledger.plannedFlows).length > 0;
+}
+
+/**
+ * L'écran Bilan montre-t-il ses trois groupes, plutôt que son accueil (#705) : dès qu'il y a un besoin,
+ * un lissage décidé, une opération, un flux prévu, ou un point que compte « À ajuster » (#473, point 3).
+ * Les séries et les tirelires proposées, que ce compte ajoute à l'écran, supposent déjà une opération.
+ */
+export function bilanShowsGroups(ledger: Ledger, today: ISODate): boolean {
+  return hasBudgetOrFlow(ledger) || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0;
 }
 
 // ── Ce qui a été dépensé, et le budget période par période (#530) ─────────────────────────────

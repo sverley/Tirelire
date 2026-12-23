@@ -1,0 +1,69 @@
+/**
+ * Tests du codeur de #705 : quand le Bilan montre ses groupes plutôt que son accueil (cœur), et `situation`
+ * qui le dit (I12). Les numéros sont ceux du « Fait quand ». Exemple inventé (D84).
+ */
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
+import { describe, expect, it } from 'vitest';
+import { LEDGER_KEYS, LedgerStore, bilanShowsGroups, defaultMainAccount, emptyLedger, euros, hasBudgetOrFlow, readToAdjust, type Ledger, type PlannedFlow } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
+
+const SQL = await initSqlJs();
+const PREMIER = '2027-01-01';
+const LECTURE = '2027-01-03';
+
+const flux = (id: string, amount: number, accountId: string, jour = PREMIER): PlannedFlow => ({
+  id, name: id, kind: amount > 0 ? 'income' : 'fixedCharge', amount: euros(amount), accountId, periodicity: { interval: 1, unit: 'month', anchorDate: jour }, dateWindowDays: 3,
+});
+function cas({ solde = 700, salaire = true, loyer = false, joint = true, kind = 'courant' as 'courant' | 'epargne' } = {}): Ledger {
+  const l = emptyLedger({ periodStartDay: 1 });
+  l.accounts.push({ ...defaultMainAccount(), openingBalance: euros(5000), openingDate: PREMIER });
+  if (joint) l.accounts.push({ id: 'joint', name: 'Joint', kind, openingBalance: euros(solde), openingDate: PREMIER });
+  if (salaire) l.plannedFlows.push(flux('Salaire', 3000, defaultMainAccount().id));
+  if (loyer) l.plannedFlows.push(flux('Loyer', -900, 'joint', '2027-01-05'));
+  return l;
+}
+
+describe('[niveau 4] #705 · les groupes ou l’accueil', () => {
+  it('2 · l’exemple : les groupes et un point, que « Joint » soit courant ou d’épargne', () => {
+    for (const kind of ['courant', 'epargne'] as const) {
+      const l = cas({ kind });
+      expect(bilanShowsGroups(l, LECTURE)).toBe(true);
+      expect(readToAdjust(l, LECTURE).count).toBe(1);
+    }
+  });
+  it('1, 3 · un flux prévu suffit ; un point à ajuster aussi', () => {
+    const loyer = cas({ solde: 0, loyer: true });
+    expect([bilanShowsGroups(loyer, LECTURE), readToAdjust(loyer, LECTURE).count]).toEqual([true, 2]);
+    const manque = cas({ solde: -50, salaire: false });
+    expect([bilanShowsGroups(manque, LECTURE), readToAdjust(manque, LECTURE).count, hasBudgetOrFlow(manque)]).toEqual([true, 1, false]);
+    const salaire = cas({ joint: false });
+    expect([bilanShowsGroups(salaire, LECTURE), readToAdjust(salaire, LECTURE).count]).toEqual([true, 0]);
+  });
+  it('1, 4 · l’accueil sur une base vide, des soldes positifs ou inconnus, ou des flux supprimés', () => {
+    expect(bilanShowsGroups(emptyLedger(), LECTURE)).toBe(false);
+    expect(bilanShowsGroups(cas({ salaire: false }), LECTURE)).toBe(false); // des soldes positifs seuls
+    const inconnu = cas({ salaire: false });
+    delete inconnu.accounts[1]!.openingBalance;
+    expect(bilanShowsGroups(inconnu, LECTURE)).toBe(false);
+    const supprime = cas({ joint: false });
+    supprime.plannedFlows[0]!.deletedAt = PREMIER;
+    expect(bilanShowsGroups(supprime, LECTURE)).toBe(false);
+  });
+  it('6 · situation dit « showsGroups » ; « hasBudget » garde son sens', async () => {
+    for (const [l, attendu] of [[cas(), true], [emptyLedger(), false]] as const) {
+      const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur' });
+      for (const [k, v] of Object.entries(l.settings)) store.setSetting(k as never, v as never);
+      for (const key of LEDGER_KEYS) for (const row of l[key] as Array<{ id: string }>) store.upsert(key, row as never);
+      const dossier = mkdtempSync(join(tmpdir(), 'tirelire-705-'));
+      writeFileSync(join(dossier, 'b.sqlite'), store.export());
+      store.close();
+      let sortie = '';
+      const code = await executer(['situation', 'b.sqlite', '--date', LECTURE], { cwd: dossier, sortie: (t) => (sortie += t + '\n'), erreur: () => {} });
+      expect(code).toBe(0);
+      expect(JSON.parse(sortie)).toMatchObject({ showsGroups: attendu, hasBudget: false });
+    }
+  });
+});
