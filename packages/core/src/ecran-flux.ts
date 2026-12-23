@@ -8,15 +8,18 @@
  */
 import { budgetSuggestions, suggestedFlow, type FlowSuggestion } from './suggestions.js';
 import { aideFlux, parNom, recopieFlux, versionMontree, type AideFlux, type FluxPropose } from './aides.js';
-import { addDays, addMonths, dateInMonth, daysInMonth, maxDate, parseDate, todayISO } from './dates.js';
-import { divideCents } from './money.js';
+import { addDays, addMonths, dateInMonth, daysInMonth, longDate, maxDate, parseDate, todayISO } from './dates.js';
+import { divideCents, formatCents } from './money.js';
 import { ALL_MONTHS, budgetPeriodContaining, checkedMonths, monthlyRhythm, nextOccurrence, withCheckedMonths, withRhythm } from './periods.js';
 import { isOnce, onceFlow } from './depense-unique.js';
 import {
+  carryOccurrences,
   openFlowVersion,
   placeReserve,
   placedAsOne,
   readSpread,
+  reserveStoppedWith,
+  type StoppedReserve,
   respreadIncome,
   spreadIncome,
   stopSpread,
@@ -26,10 +29,11 @@ import {
   type SpreadReading,
   type SpreadTarget,
 } from './revenu-reparti.js';
-import { SANS_SUITE, currentPeriodStart, needQuestionText, nextPeriodStart, type NeedQuestion, type PastAnswer } from './ecran-tirelires.js';
+import { SANS_QUESTION, SANS_SUITE, currentPeriodStart, needQuestionText, nextPeriodStart, type NeedQuestion, type PastAnswer, type RemovalAnswer } from './ecran-tirelires.js';
+import { withActionCategory, withoutKeptTirelire } from './lien-categorie.js';
 import { directPartReader } from './plan.js';
-import { carriedOperations, inValidity, newFlowVersionId } from './version-flux.js';
-import { isSeasonal, seasonMonths, seasonMonthsLabel, seasonReserve } from './saison.js';
+import { closeFlow, inValidity, newFlowVersionId, validOccurrences } from './version-flux.js';
+import { isSeasonal, seasonMonths, seasonMonthsLabel, seasonReserve, seasonShareDates, seasonalIncome } from './saison.js';
 import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
 import {
   alive,
@@ -175,7 +179,7 @@ export interface FlowChange {
 }
 /** La question que pose la correction d'un flux qui a un passé : celle d'un besoin (#591). */
 export type FlowQuestion = NeedQuestion;
-/** Ce que rend l'écriture d'une correction : `openedId`, la version ouverte par « à partir de la période suivante ». */
+/** Ce que rend l'écriture d'une correction : `openedId`, la version ouverte par « à partir de la période suivante », ou par une répartition qui reprend plus tard (#715). */
 export type FlowWrite = { ok: true; openedId?: Id } | { ok: false; message: string; question?: FlowQuestion };
 const nonEcrit = (message: string): FlowWrite => ({ ok: false, message });
 const messageDe = (r: FlowWrite): string => (r.ok ? '' : r.message);
@@ -230,6 +234,57 @@ export function flowQuestion(ledger: Ledger, asOf: ISODate, f: PlannedFlow, prop
   if (f.activeTo && f.activeTo < suivante) return { stops: f.activeTo };
   const from = proposed.activeFrom ? maxDate(proposed.activeFrom, suivante) : suivante;
   return proposed.activeTo && proposed.activeTo < from ? { stops: proposed.activeTo } : { from };
+}
+
+// ── Supprimer un flux qui a un passé (#682, D51) ──────────────────────────────────────────────
+
+/**
+ * La question que pose la suppression d'un revenu ou d'une charge fixe : ce qu'elle retirerait des périodes closes —
+ * `count` occurrences, et leur montant prévu, sans signe — ; `end`, le dernier jour de la période en cours quand
+ * « Arrêter » s'offre ; sinon `stops`, le jour où le flux s'arrête ; `reserve`, ce que l'arrêt d'un revenu réparti fait
+ * de la sienne (D48).
+ */
+export interface FlowRemovalQuestion {
+  count: number;
+  total: Cents;
+  end?: ISODate;
+  stops?: ISODate;
+  reserve?: StoppedReserve;
+}
+export type FlowRemovalWrite = { ok: true } | { ok: false; message: string; question?: FlowRemovalQuestion };
+
+/** Les occurrences du flux tombées dans une période close ; d'un revenu saisonnier, les parts de ses mois comptés (#626). */
+function closedOccurrences(ledger: Ledger, f: PlannedFlow, asOf: ISODate): ISODate[] {
+  const fin = addDays(currentPeriodStart(ledger, asOf), -1);
+  const saison = seasonalIncome(ledger, f);
+  return fin < f.periodicity.anchorDate ? [] : saison ? seasonShareDates(saison, f.periodicity.anchorDate, fin) : validOccurrences(f, f.periodicity.anchorDate, fin);
+}
+
+/** La question que pose la suppression d'un flux, ou rien : un flux sans passé, une échéance et un virement se suppriment sans elle. */
+export function flowRemovalQuestion(ledger: Ledger, asOf: ISODate, f: PlannedFlow): FlowRemovalQuestion | undefined {
+  if (f.kind !== 'income' && f.kind !== 'fixedCharge') return undefined;
+  const count = closedOccurrences(ledger, f, asOf).length;
+  if (!count) return undefined;
+  const lu = { count, total: count * Math.abs(f.amount) };
+  const suivante = nextPeriodStart(ledger, asOf);
+  if (isOnce(f) || (f.activeTo && f.activeTo < suivante)) return { ...lu, stops: f.activeTo! };
+  const reserve = reserveStoppedWith(ledger, f, asOf);
+  return { ...lu, end: addDays(suivante, -1), ...(reserve ? { reserve } : {}) };
+}
+
+/** Ce que cette question dit à l'utilisateur. */
+export function flowRemovalQuestionText(q: FlowRemovalQuestion): string {
+  return [
+    'Ce flux compte déjà dans des périodes passées.',
+    q.stops ? `Il s’arrête le ${longDate(q.stops)}.` : '',
+    q.reserve?.removed
+      ? `L’arrêter retirera aussi sa réserve « ${q.reserve.name} », qui n’a pas encore servi${q.reserve.changesPeriod ? ' : le budget de la période en cours changera, compté comme si ce revenu n’avait pas été réparti' : ''}.`
+      : '',
+    q.reserve && !q.reserve.removed ? `L’arrêter arrêtera aussi le versement de sa réserve « ${q.reserve.name} », qui garde son solde.` : '',
+    `Le supprimer, passé compris, en retirerait ${q.count} occurrence${q.count > 1 ? 's' : ''}, pour un montant prévu de ${formatCents(q.total)}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export class IncomeChargesSection {
@@ -423,7 +478,7 @@ export class IncomeChargesSection {
       const refusAvance = completerAvecLesChampsAvances(row, { ...avances, variable: true, months });
       if (refusAvance) return refused(refusAvance);
     }
-    const reserve = spreadIncome(this.#d, row);
+    const { tirelire: reserve } = spreadIncome(this.#d, row);
     placeReserve(this.#d, reserve, s.waitAccountId ?? '');
     return added(false);
   }
@@ -538,36 +593,36 @@ export class IncomeChargesSection {
       const ecrit = this.flows.find((x) => x.id === f.id) ?? sansCase;
       const lue = this.repartition(ecrit)?.status;
       if (spread === false && lue === 'spread') stopSpread(this.#d, ecrit, ecrit);
-      if (spread && lue === 'offered') spreadIncome(this.#d, ecrit);
+      return spread && lue === 'offered' ? spreadIncome(this.#d, ecrit).openedId : undefined;
     };
     // Répartir de nouveau, dans la même période, reprend la réserve du revenu (#587, point 18) : la nouvelle version s'écrit d'abord sans elle.
     const reprendre = spread && this.repartition(sansCase)?.status === 'offered';
-    return this.#ecrire(f, reprendre ? sansCase : this.ligneCorrigee(f, c), this.questionDe(f, c), answer, surPlace, reprendre ? (v) => void spreadIncome(this.#d, v, true) : undefined);
+    return this.#ecrire(f, reprendre ? sansCase : this.ligneCorrigee(f, c), this.questionDe(f, c), answer, surPlace, reprendre ? (v) => spreadIncome(this.#d, v).openedId : undefined);
   }
   /** Écrit la ligne d'un panneau, avec la réponse quand la question se pose (#676) : la réserve d'un revenu réparti la suit. */
   enregistrerLigne(f: PlannedFlow, row: PlannedFlow, answer?: PastAnswer): FlowWrite {
-    return this.#ecrire(f, row, this.questionDeLigne(f, row), answer, () => writeIncome(this.#d, f, row));
+    return this.#ecrire(f, row, this.questionDeLigne(f, row), answer, () => void writeIncome(this.#d, f, row));
   }
   /**
    * Ce qu'écrit chaque réponse. « Aussi le passé », ou sans question : la correction sur place, telle quelle (`surPlace`).
    * « À partir de la période suivante » : l'ancienne version se clôt la veille, la nouvelle porte la correction, et
    * reprend les occurrences d'après la coupure déjà reprises (D24) — dans le brouillon, à sa validation.
    */
-  #ecrire(f: PlannedFlow, proposed: PlannedFlow, question: FlowQuestion | undefined, answer: PastAnswer | undefined, surPlace: () => void, ensuite?: (opened: PlannedFlow) => void): FlowWrite {
+  #ecrire(f: PlannedFlow, proposed: PlannedFlow, question: FlowQuestion | undefined, answer: PastAnswer | undefined, surPlace: () => Id | undefined | void, ensuite?: (opened: PlannedFlow) => Id | undefined): FlowWrite {
     if (!question && answer === 'suivante') return nonEcrit(SANS_SUITE);
     if (question && (!answer || (answer === 'suivante' && !question.from))) return { ok: false, message: flowQuestionText(question), question };
     if (answer !== 'suivante') {
-      surPlace();
-      return { ok: true };
+      const ouverte = surPlace();
+      return { ok: true, ...(ouverte ? { openedId: ouverte } : {}) };
     }
     const d = this.#d;
     const from = question!.from!;
     const openedId = newFlowVersionId(d.ledger, f.id, from);
     const opened: PlannedFlow = { ...writtenIncome(d.ledger, f, { ...proposed, activeFrom: from }, d.asOf, true), id: openedId };
     openFlowVersion(d, f, opened);
-    ensuite?.(opened);
-    if (!d.fluxEnregistre) for (const o of carriedOperations(d.ledger)) d.upsert('operations', o);
-    return { ok: true, openedId };
+    const derniere = ensuite?.(opened) ?? openedId;
+    carryOccurrences(d);
+    return { ok: true, openedId: derniere };
   }
   /** Le montant d'une ligne. Rend le refus, ou la question sans réponse, ou rien, comme les gestes qui suivent. */
   changerMontant(f: PlannedFlow, c: Cents, answer?: PastAnswer): string {
@@ -606,9 +661,22 @@ export class IncomeChargesSection {
     const r = this.ligneDuPanneau(f, genre, v);
     return r.ok ? messageDe(this.enregistrerLigne(f, r.row, answer)) : r.message;
   }
-  /** Retire le flux ; un revenu réparti ne l'est plus (#587, point 9). */
-  retirer(f: PlannedFlow): void {
-    stopSpread(this.#d, f);
+  /** La question que pose la suppression de ce flux, ou rien ; un flux que le projet ne porte pas encore n'en pose aucune (#682). */
+  questionDeRetrait(f: PlannedFlow): FlowRemovalQuestion | undefined {
+    return this.#d.fluxEnregistre?.(f.id) === false ? undefined : flowRemovalQuestion(this.#d.ledger, this.#d.asOf, f);
+  }
+  /**
+   * Supprime le flux ; un revenu réparti ne l'est plus (#587, point 9). Qui a un passé attend sa réponse (#682) :
+   * « arreter » le clôt à la fin de la période en cours, et la réserve d'un revenu réparti avec lui ; « supprimer »
+   * l'emporte, passé compris. Sans elle, rien ne s'écrit et la question est rendue.
+   */
+  retirer(f: PlannedFlow, answer?: RemovalAnswer): FlowRemovalWrite {
+    const question = this.questionDeRetrait(f);
+    if (!question && answer) return { ok: false, message: SANS_QUESTION };
+    if (question && (!answer || (answer === 'arreter' && !question.end))) return { ok: false, message: flowRemovalQuestionText(question), question };
+    if (answer === 'arreter') stopSpread(this.#d, f, closeFlow(f, question!.end!), true);
+    else stopSpread(this.#d, f);
+    return { ok: true };
   }
 }
 
@@ -646,9 +714,10 @@ function motifRefuse(motif: string): string {
  * Pose sur le flux ce que disent ses champs avancés (D59) : fenêtre, tolérances, motif, validité,
  * montant variable, les mois de son rythme mensuel (#550), et, dans son action (D24), la catégorie et le
  * verrouillage — les parts de l'action restent (#393, point 11). Un champ vide retire ce qu'il portait.
- * Rend le refus d'un motif invalide ou d'aucun mois coché, ou rien.
+ * `current` : le flux d'avant la saisie, quand `row` en a déjà changé le genre. Rend le refus d'un motif invalide ou
+ * d'aucun mois coché, ou rien.
  */
-export function completerAvecLesChampsAvances(row: PlannedFlow, v: FlowAdvancedFields): string {
+export function completerAvecLesChampsAvances(row: PlannedFlow, v: FlowAdvancedFields, current: PlannedFlow = { ...row }): string {
   const motif = v.labelPattern.trim();
   const refus = motifRefuse(motif);
   if (refus) return refus;
@@ -667,9 +736,7 @@ export function completerAvecLesChampsAvances(row: PlannedFlow, v: FlowAdvancedF
   if (v.activeFrom) row.activeFrom = v.activeFrom;
   delete row.activeTo;
   if (v.activeTo) row.activeTo = v.activeTo;
-  const action: FlowAction = { ...row.action };
-  if (v.categoryId) action.categoryId = v.categoryId;
-  else delete action.categoryId;
+  const action = withActionCategory(current, v.categoryId);
   if (v.locks) action.state = 'lock';
   else delete action.state;
   delete row.action;
@@ -701,7 +768,7 @@ export function flowAdvancedFields(f: PlannedFlow): FlowAdvancedFields {
  */
 export function saveAdvancedFlowPanel(current: PlannedFlow, genre: IncomeChargeKind, v: FlowAdvancedFields): { ok: true; row: PlannedFlow } | { ok: false; message: string } {
   const row: PlannedFlow = { ...current, kind: genre, amount: genre === 'income' ? Math.abs(current.amount) : -Math.abs(current.amount) };
-  const refus = completerAvecLesChampsAvances(row, v);
+  const refus = completerAvecLesChampsAvances(row, v, current);
   return refus ? { ok: false, message: refus } : { ok: true, row };
 }
 
@@ -811,10 +878,9 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
   const memeRythme = rythme.periodicity.interval === editing.periodicity.interval && rythme.periodicity.unit === editing.periodicity.unit && String(rythme.periodicity.months) === String(editing.periodicity.months);
   if (memeFin && memeRythme && form.activeFrom && form.activeFrom > form.anchorDate) return non('La date du flux est avant le début de sa validité.');
   const activeTo = !memeFin ? form.activeTo : memeRythme ? form.anchorDate : '';
-  const action: FlowAction = { ...editing.action };
-  if (form.categoryId) action.categoryId = form.categoryId;
-  else delete action.categoryId;
-  if (form.kind === 'dueDate' && form.tirelireId !== (flowTirelire(editing) ?? '')) {
+  let action = withActionCategory(editing, form.categoryId);
+  if (form.kind === 'dueDate' && form.tirelireId !== (flowTirelire({ ...editing, action }) ?? '')) {
+    action = withoutKeptTirelire({ ...editing, action });
     if (form.tirelireId) action.tirelireId = form.tirelireId;
     else delete action.tirelireId;
   } else if (form.kind !== 'dueDate' && editing.kind === 'dueDate') delete action.tirelireId;

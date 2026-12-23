@@ -8,8 +8,20 @@
  */
 import { budgetSuggestions, suggestedCategory, type CategorySuggestion } from './suggestions.js';
 import { recopieCategorie, type AideCategorie } from './aides.js';
-import { alive, findCategoryByName, type Category, type CategoryNature, type Id, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
+import { alive, findCategoryByName, type Category, type CategoryNature, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
 import { added, refused, type Added, type SectionTarget } from './ecran-configuration.js';
+import { SANS_QUESTION, type PastAnswer } from './ecran-tirelires.js';
+import { categoryLinkEffect, categoryLinkQuestionText, flowWithoutCategory, type CategoryLinkEffect, type CategoryLinkGesture, type CategoryLinkQuestion, type TouchedFlows } from './lien-categorie.js';
+import { carriedOperations } from './version-flux.js';
+
+/** Où la section écrit, et ce que ses gestes sur les flux prévus demandent (#684). */
+export interface CategoryTarget extends SectionTarget {
+  readonly asOf: ISODate;
+  /** Le flux est-il porté par le projet (#676) ? Absent : la destination est le projet, où ses opérations s'écrivent. */
+  fluxEnregistre?(id: Id): boolean;
+}
+/** Ce que rend un geste sur une catégorie : les flux prévus qu'il touche ; ou son refus, ou la question sans réponse, rien n'étant écrit. */
+export type CategoryWrite = { ok: true; touched: TouchedFlows } | { ok: false; message: string; question?: CategoryLinkQuestion };
 
 /** Où l'endroit prend la ligne d'aide du formulaire, pour la nature choisie s'il y en a une (D43). */
 export type CategoryHelpPicker = (restantes: readonly CategorySuggestion[], toutes: readonly CategorySuggestion[], nature: CategoryNature | undefined) => AideCategorie | undefined;
@@ -27,9 +39,9 @@ export function categoryDuplicate(categories: Category[], nom: string, nature: C
 }
 
 export class CategorySection {
-  readonly #d: SectionTarget;
+  readonly #d: CategoryTarget;
   readonly #aide: CategoryHelpPicker;
-  constructor(destination: SectionTarget, aide: CategoryHelpPicker) {
+  constructor(destination: CategoryTarget, aide: CategoryHelpPicker) {
     this.#d = destination;
     this.#aide = aide;
   }
@@ -122,17 +134,47 @@ export class CategorySection {
     const enfants = this.categories.filter((x) => x.parentId === c.id).length;
     return enfants ? `« ${c.name} » a ${enfants} sous-catégorie(s) : détachez-les ou retirez-les d’abord.` : '';
   }
-  /** Retire une catégorie, et elle ne reste sur aucun flux ; les opérations ne sont pas touchées. Rend le refus, ou rien. */
-  retirer(c: Category): string {
+  /**
+   * Retire une catégorie, et elle ne reste sur aucun flux ; les opérations ne sont pas touchées. Quand cela changerait
+   * où se paie un flux dans une période close, la question se pose, et rien ne s'écrit sans réponse (#684).
+   */
+  retirer(c: Category, answer?: PastAnswer): CategoryWrite {
     const refus = this.refusDuRetrait(c);
-    if (refus) return refus;
-    for (const f of this.flows.filter((f) => f.action?.categoryId === c.id)) {
-      const { categoryId: _retiree, ...action } = f.action!;
-      const { action: _avant, ...sans } = f;
-      this.#d.upsert('plannedFlows', Object.keys(action).length ? { ...sans, action } : sans);
-    }
-    this.#d.remove('categories', c.id);
-    return '';
+    if (refus) return { ok: false, message: refus };
+    return this.#ecrire({ removed: c.id }, answer, () => {
+      for (const f of this.flows.filter((f) => f.action?.categoryId === c.id)) this.#d.upsert('plannedFlows', flowWithoutCategory(f));
+      this.#d.remove('categories', c.id);
+    });
+  }
+  /** La question que pose le retrait de cette catégorie, ou rien. */
+  questionDuRetrait(c: Category): CategoryLinkQuestion | undefined {
+    return this.refusDuRetrait(c) ? undefined : this.#effet({ removed: c.id }).question;
+  }
+
+  // --- Le panneau « Modifier la catégorie » (D59) ---
+  /** Les flux prévus que cette saisie du panneau toucherait : aucun, si elle ne change pas de tirelire ou se refuse. */
+  fluxDuPanneau(c: Category, form: CategoryPanel): TouchedFlows {
+    const r = saveCategoryPanel(this.#d.ledger, c, form);
+    return r.ok ? this.#effet({ changed: [r.row] }).touched : { flows: [] };
+  }
+  /** Écrit le panneau ; un changement de tirelire qui changerait où se paie un flux dans une période close attend sa réponse (#684). */
+  enregistrerPanneau(c: Category, form: CategoryPanel, answer?: PastAnswer): CategoryWrite {
+    const r = saveCategoryPanel(this.#d.ledger, c, form);
+    return r.ok ? this.#ecrire({ changed: [r.row] }, answer, () => this.#d.upsert('categories', r.row)) : r;
+  }
+
+  #effet(geste: CategoryLinkGesture, answer?: PastAnswer): CategoryLinkEffect {
+    return categoryLinkEffect(this.#d.ledger, this.#d.asOf, geste, answer, (id) => this.#d.fluxEnregistre?.(id) !== false);
+  }
+  /** Le geste, avec les flux qu'il coupe ; les occurrences déjà reprises passent à la nouvelle version (D24) — dans le brouillon, à sa validation. */
+  #ecrire(geste: CategoryLinkGesture, answer: PastAnswer | undefined, ecrire: () => void): CategoryWrite {
+    const { touched, question, plannedFlows, unexpected } = this.#effet(geste, answer);
+    if (unexpected) return { ok: false, message: SANS_QUESTION };
+    if (question) return { ok: false, message: categoryLinkQuestionText(question), question };
+    for (const f of plannedFlows) this.#d.upsert('plannedFlows', f);
+    ecrire();
+    if (plannedFlows.length && !this.#d.fluxEnregistre) for (const o of carriedOperations(this.#d.ledger)) this.#d.upsert('operations', o);
+    return { ok: true, touched };
   }
 }
 

@@ -10,6 +10,7 @@ import { alive, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderT
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { validOccurrences } from './version-flux.js';
+import { occurrenceDateOf, occurrenceDates, occurrenceDatesById, reprisesDuFlux } from './correspondance.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { actionAllocation, applyAutomations } from './automations.js';
@@ -387,12 +388,14 @@ const parId = (a: Operation, b: Operation) => (a.id < b.id ? -1 : a.id > b.id ? 
  * Pour chaque occurrence reprise, les opérations vivantes qui la reprennent, rangées par identifiant : une
  * occurrence n'est reprise qu'une fois (D12), mais après une fusion deux instances ont pu en reprendre
  * chacune la leur (I8) ; le rangement fait que rien ne dépend de l'ordre des lignes (#481, point 4).
+ * L'occurrence se lit au rythme d'aujourd'hui, même s'il a changé depuis la reprise (`occurrenceDates`, #681).
  */
 function occurrenceTakers(ledger: Ledger): Map<string, Operation[]> {
   const out = new Map<string, Operation[]>();
+  const dates = occurrenceDatesById(ledger);
   for (const o of [...alive(ledger.operations)].sort(parId)) {
     if (!o.plannedFlowId || !o.plannedDate) continue;
-    const key = occurrenceKey(o.plannedFlowId, o.plannedDate);
+    const key = occurrenceKey(o.plannedFlowId, dates.get(o.id)!);
     out.set(key, [...(out.get(key) ?? []), o]);
   }
   return out;
@@ -1097,7 +1100,8 @@ export function doublesRapprochements(ledger: Ledger): DoubleRapprochement[] {
   const occurrences: DoubleRapprochement[] = [];
   for (const ops of index.takers.values()) {
     if (ops.length < 2) continue;
-    const { plannedFlowId: flowId, plannedDate: date } = ops[0]!;
+    const flowId = ops[0]!.plannedFlowId;
+    const date = occurrenceDateOf(ledger, ops[0]!);
     const flow = flows.get(flowId!);
     if (flow && isSeasonal(ledger, flow)) continue;
     occurrences.push({ occurrence: { flowId: flowId!, ...(flow ? { flow } : {}), date: date! }, operations: ops });
@@ -1161,7 +1165,7 @@ export function undoResumption(ledger: Ledger, operationId: Id): Patch {
 
 /** Ce qu'une opération reprend (D88) : une occurrence d'un flux, ou une saisie, avec son montant et l'écart. */
 export interface Resumption {
-  /** L'occurrence reprise : son flux et sa date. */
+  /** L'occurrence reprise : son flux et sa date, celle d'aujourd'hui si le rythme a changé (#681). */
   flow?: PlannedFlow;
   date: ISODate;
   /** La saisie reprise. */
@@ -1181,7 +1185,7 @@ export function resumptionOf(ledger: Ledger, op: Operation): Resumption | undefi
     const season = saisonnier && seasonOf(saisonnier, op.date);
     if (season) return { flow: flow!, date: op.plannedDate, amount: op.amount, gap: 0, season: seasonRef(season) };
     const amount = flow?.amount ?? 0;
-    return { ...(flow ? { flow } : {}), date: op.plannedDate, amount, gap: op.amount - amount };
+    return { ...(flow ? { flow } : {}), date: occurrenceDateOf(ledger, op)!, amount, gap: op.amount - amount };
   }
   if (op.resumedOperationId) {
     const operation = ledger.operations.find((o) => o.id === op.resumedOperationId);
@@ -1486,7 +1490,7 @@ export function unknownBalanceAccounts(ledger: Ledger): Account[] {
  * (D12) : reprise, à confirmer quand les calculs retiennent pour elle une opération qui se propose (#512,
  * point 5 ; #539, point 4), attendue dans
  * sa fenêtre, ou attendue non reçue. Une opération reprend
- * l'occurrence que désignent son flux et sa date (D88) : saisie qui la corrige ou la masque, ou
+ * l'occurrence que désignent son flux et sa date (D88), lue au rythme d'aujourd'hui (#681) : saisie qui la corrige ou la masque, ou
  * opération bancaire qui la réalise. Un revenu saisonnier n'a que ce que ses saisons laissent attendre
  * (`seasonForecast`, #626) : jamais « attendu, non reçu ».
  */
@@ -1495,7 +1499,9 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
   if (saisonnier) return seasonForecast(ledger, saisonnier, from, to, asOf, proposals).map((p) => ({ date: p.date, windowEnd: p.season.windowEnd, status: 'attendue', amount: p.amount }));
   const takers = new Map<ISODate, Operation>();
   // Deux opérations qui reprennent la même occurrence (un double rapprochement, #481) : la plus petite par son identifiant, quel que soit l'ordre des lignes.
-  for (const o of [...alive(ledger.operations)].sort(parId).reverse()) if (o.plannedFlowId === flow.id && o.plannedDate) takers.set(o.plannedDate, o);
+  const reprises = reprisesDuFlux(ledger, flow.id);
+  const dates = occurrenceDates(ledger, flow, reprises);
+  for (const o of reprises.sort(parId).reverse()) takers.set(dates.get(o.plannedDate!)!, o);
   // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
   const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const out: FlowOccurrence[] = [];

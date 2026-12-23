@@ -11,6 +11,7 @@
 import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlerts, type Alert, type TransferToOrderAlert } from './alertes.js';
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
 import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
+import { occurrenceDateOf } from './correspondance.js';
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
@@ -727,7 +728,7 @@ export function entryReading(ledger: Ledger, op: Operation): EntryReading {
       kind: 'correction',
       flowId: corrigee.plannedFlowId!,
       ...(flow ? { flowName: flow.name } : {}),
-      occurrenceDate: corrigee.plannedDate!,
+      occurrenceDate: occurrenceDateOf(ledger, corrigee)!,
       amount: op.amount,
       date: op.date,
       masked: op.amount === 0,

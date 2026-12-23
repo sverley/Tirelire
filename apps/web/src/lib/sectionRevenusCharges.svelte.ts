@@ -9,7 +9,7 @@
  * les erreurs affichées.
  *
  * Une correction qui change le budget des périodes closes attend sa réponse (#676) : elle se garde ici, par
- * flux, et la ligne la montre ; rien ne s'écrit avant.
+ * flux, et la ligne la montre ; rien ne s'écrit avant. La suppression d'un flux qui a un passé de même (#682).
  *
  * Ce qui change d'un endroit à l'autre se donne à la construction : la destination des écritures (le
  * brouillon de l'assistant, #210, ou le projet). Le garnissage d'office ne se fait que sur demande de
@@ -24,6 +24,7 @@ import {
   type FlowAdvancedFields,
   type FlowChange,
   type FlowQuestion,
+  type FlowRemovalQuestion,
   type FlowWrite,
   type FlowsTarget,
   type ISODate,
@@ -31,6 +32,7 @@ import {
   type PastAnswer,
   type PeriodUnit,
   type PlannedFlow,
+  type RemovalAnswer,
   type Tirelire,
 } from '@tirelire/core';
 import { montantAide, type AideFlux, type FluxPropose } from './aides';
@@ -298,6 +300,7 @@ export class SectionRevenusCharges {
   /** « Annuler », ou quitter : la ligne revient à ce qui est enregistré, sans rien écrire. */
   abandonner(id: Id) {
     delete this.attente[id];
+    delete this.retrait[id];
   }
   #corriger(f: PlannedFlow, c: FlowChange, r?: PastAnswer) {
     const fait = this.#c.corriger(f, c, r);
@@ -305,6 +308,7 @@ export class SectionRevenusCharges {
     else if (fait.question) this.attente[f.id] = c;
   }
   #changer(f: PlannedFlow, c: FlowChange) {
+    delete this.retrait[f.id];
     this.#corriger(f, { ...this.attente[f.id], ...c });
   }
   /** Le panneau des champs avancés (D59) : la ligne qu'il écrirait, ou son refus. */
@@ -313,6 +317,7 @@ export class SectionRevenusCharges {
   enregistrerLigne(f: PlannedFlow, row: PlannedFlow, r?: PastAnswer): FlowWrite {
     const fait = this.#c.enregistrerLigne(f, row, r);
     if (fait.ok) this.abandonner(f.id);
+    else if (fait.question) delete this.retrait[f.id];
     return fait;
   }
 
@@ -320,9 +325,11 @@ export class SectionRevenusCharges {
   readonly saison = (f: PlannedFlow) => this.#c.saison(f);
   /** Corrige le total de l'année, ou les mois, d'un revenu saisonnier ; rend le refus, ou rien. */
   changerTotal(f: PlannedFlow, v: string): string {
+    delete this.retrait[f.id];
     return this.#c.corrigerSaison(f, { annualTotal: inputToCents(v) });
   }
   changerMois(f: PlannedFlow, mois: number[]): string {
+    delete this.retrait[f.id];
     return this.#c.corrigerSaison(f, { months: mois });
   }
 
@@ -338,10 +345,29 @@ export class SectionRevenusCharges {
   changerCompteDAttente(f: PlannedFlow, v: string) {
     this.#c.changerCompteDAttente(f, v);
   }
-  /** Retire le flux. `confirmer` est l'accord que l'endroit demande avant : l'écran Flux prévus le demande, l'assistant non. */
+
+  // --- Supprimer ---
+  /** Les flux dont la suppression attend sa réponse (#682) : une ligne, une seule question. */
+  retrait = $state<Record<string, boolean>>({});
+  /** La question de suppression que la ligne d'un flux attend, ou rien. */
+  readonly questionDeRetrait = (f: PlannedFlow): FlowRemovalQuestion | undefined => (this.retrait[f.id] ? this.#c.questionDeRetrait(f) : undefined);
+  /**
+   * Supprime le flux, ou, s'il a un passé, pose sa question sur sa ligne sans rien écrire (#682) : la correction qui y
+   * attendait sa réponse est abandonnée. `confirmer` est l'accord que l'endroit demande avant de supprimer sans
+   * question : l'écran Flux prévus le demande, l'assistant non.
+   */
   retirer(f: PlannedFlow, confirmer: () => boolean = () => true) {
+    if (this.#c.questionDeRetrait(f)) {
+      this.abandonner(f.id);
+      this.retrait[f.id] = true;
+      return;
+    }
     if (!confirmer()) return;
     this.abandonner(f.id);
     this.#c.retirer(f);
+  }
+  repondreAuRetrait(f: PlannedFlow, r: RemovalAnswer) {
+    this.abandonner(f.id);
+    this.#c.retirer(f, r);
   }
 }

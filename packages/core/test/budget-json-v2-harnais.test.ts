@@ -109,9 +109,9 @@ describe('[niveau 2] #378 · 3 — le simple et le complet', () => {
     expect(lu.ok && lu.budget.tables.accounts![0]!.id).toBe(MAIN_ACCOUNT_ID);
     const s = await projetExemple();
     const r = importerBudgetJson(v2({ accounts: [] }), s.load());
-    expect(r.ok).toBe(false); // des flux désignent encore les comptes retirés
-    if (r.ok) return;
-    expect(r.problemes.some((p) => p.id === MAIN_ACCOUNT_ID)).toBe(false);
+    if (!r.ok) throw new Error(r.message); // des flux les désignent encore : ils restent dans le fichier (#718)
+    appliquerBudget(s, r.application);
+    expect(vivantes(s.load().accounts).map((c) => c.id)).toEqual([MAIN_ACCOUNT_ID]);
   });
 });
 
@@ -228,14 +228,11 @@ describe('[niveau 2] #378 · 7 — appliquer la différence au projet du moment'
 });
 
 describe('[niveau 0] #378 · 8 — rien d’une application refusée n’est écrit', () => {
-  it('importer puis appliquer si l’import passe : un retrait qu’une opération désigne encore laisse le projet tel quel, octet pour octet', async () => {
+  it('importer puis appliquer si l’import passe : une référence à une ligne que rien ne porte laisse le projet tel quel, octet pour octet', async () => {
     const s = await projetExemple();
-    const op = exampleLedger().operations[0]!;
-    s.upsert('operations', op);
-    s.upsert('subOperations', { id: 'sub-enfants', operationId: op.id, categoryId: 'cat-enfants', share: { kind: 'variable' } });
     const avant = s.export();
-    const j = ecrireBudgetJson(s.load(), ['categories', 'periodStartDay']);
-    j['categories'] = (j['categories'] as Array<Record<string, unknown>>).filter((c) => c['id'] !== 'cat-enfants');
+    const j = ecrireBudgetJson(s.load(), ['plannedFlows', 'periodStartDay']);
+    (j['planned_flows'] as Array<Record<string, unknown>>)[0]!['account_id'] = 'acc-inconnu';
     (j['settings'] as Record<string, unknown>)['periodStartDay'] = 2;
     const r = importerBudgetJson(j, s.load());
     if (r.ok) appliquerBudget(s, r.application);
@@ -245,21 +242,21 @@ describe('[niveau 0] #378 · 8 — rien d’une application refusée n’est éc
 });
 
 describe('[niveau 2] #378 · 8 — tout ou rien', () => {
-  it('une ligne retirée qu’une opération désigne encore refuse le tout, rien n’est écrit', async () => {
+  it('une ligne retirée qu’une opération désigne encore se retire ; l’opération reste telle quelle (#718)', async () => {
     const s = await projetExemple();
     const op = exampleLedger().operations[0]!;
     s.upsert('operations', op);
     s.upsert('subOperations', { id: 'sub-enfants', operationId: op.id, categoryId: 'cat-enfants', share: { kind: 'variable' } });
-    const avant = s.export();
-    const j = ecrireBudgetJson(s.load(), ['categories']);
+    const avant = s.load();
+    const j = ecrireBudgetJson(avant, ['categories']);
     j['categories'] = (j['categories'] as Array<Record<string, unknown>>).filter((c) => c['id'] !== 'cat-enfants');
-    const r = importerBudgetJson(j, s.load());
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.problemes[0]).toMatchObject({ table: 'sub_operations', id: 'sub-enfants', colonne: 'category_id' });
-      expect(r.message).toMatch(/table sub_operations, ligne « sub-enfants », colonne category_id/);
-    }
-    expect(s.export()).toEqual(avant);
+    const r = importerBudgetJson(j, avant);
+    if (!r.ok) throw new Error(r.message);
+    appliquerBudget(s, r.application);
+    const apres = s.load();
+    expect(apres.categories.find((c) => c.id === 'cat-enfants')!.deletedAt).toBeTruthy();
+    expect(apres.subOperations).toEqual(avant.subOperations);
+    expect(apres.operations).toEqual(avant.operations);
   });
   it('un second compte principal est refusé', () => {
     const p = { kind: 'principal', opening_balance: 0, opening_date: '2026-01-01' };

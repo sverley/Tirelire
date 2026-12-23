@@ -30,6 +30,7 @@ import {
 import { occurrencesBetween, budgetPeriodContaining, nextOccurrence, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths, diffDays } from './dates.js';
 import { isOnce } from './depense-unique.js';
+import { occurrenceDatesById } from './correspondance.js';
 import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
 import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } from './forecast.js';
 import { readReserves } from './reserves.js';
@@ -860,10 +861,15 @@ function reserveReader(ledger: Ledger, idx: Pick<LedgerIndex, 'accountsById' | '
   };
 }
 
+/** Ce qu'une occurrence d'un flux ventile sur les tirelires ouvertes à sa date (D96). */
+export function reservePartsReader(ledger: Ledger): (f: PlannedFlow, date: ISODate) => PlanReservePart[] {
+  const parId = <T extends { id: Id }>(lignes: T[]) => new Map(lignes.map((x) => [x.id, x]));
+  return reserveReader(ledger, { accountsById: parId(alive(ledger.accounts)), tireliresById: parId(alive(ledger.tirelires)) });
+}
+
 /** La part directe d'une occurrence d'un flux, signée (D96) : son montant, moins ce qu'elle ventile sur une tirelire ouverte à sa date. */
 export function directPartReader(ledger: Ledger): (f: PlannedFlow, date: ISODate) => Cents {
-  const parId = <T extends { id: Id }>(lignes: T[]) => new Map(lignes.map((x) => [x.id, x]));
-  const inReserve = reserveReader(ledger, { accountsById: parId(alive(ledger.accounts)), tireliresById: parId(alive(ledger.tirelires)) });
+  const inReserve = reservePartsReader(ledger);
   return (f, date) => f.amount - inReserve(f, date).reduce((s, x) => s + x.amount, 0);
 }
 
@@ -954,6 +960,7 @@ const JOURS_ENTRE_COTES = 5;
  */
 function broughtWithoutTirelire(ledger: Ledger, idx: LedgerIndex, principalId: Id, accountId: Id, period: Period, known: ISODate): Cents {
   const vivantes = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const dates = occurrenceDatesById(ledger);
   const operations = [...idx.operationsById.values()];
   const departs = operations.filter((o) => o.accountId === principalId && o.transferAccountId === accountId && o.amount < 0);
   const arrivees = operations.filter((o) => o.accountId === accountId && o.transferAccountId === principalId && o.amount > 0);
@@ -973,7 +980,7 @@ function broughtWithoutTirelire(ledger: Ledger, idx: LedgerIndex, principalId: I
   let apporte = 0;
   for (const v of virements) {
     if (v.every((o) => o.date > known)) continue;
-    const date = v.map((o) => realizedOccurrence(o, vivantes)?.date).find((d) => d) ?? v[0]!.date;
+    const date = v.map((o) => realizedOccurrence(o, vivantes, dates)?.date).find((d) => d) ?? v[0]!.date;
     if (date < period.start || date > period.end) continue;
     const parTirelire = new Map<Id, Cents>();
     for (const o of v) {

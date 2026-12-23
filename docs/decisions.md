@@ -342,6 +342,9 @@ proposition ou hors tolérance ; il ne reconnaît ni ne propose jamais rien pour
 le disait que de la dépense unique. Un salaire du 28 versé le 26 revient ainsi à la version qui commence le 28, et
 un loyer du 30 prélevé le 2, à celle qui s'est arrêtée la veille du 1er.
 
+Amendé le 23 décembre 2026 (#681) : quand le rythme d'un flux change, un rapprochement établi suit son occurrence par la
+correspondance de D88, et ne se refait pas.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -492,6 +495,9 @@ corrigée ou masquée le reste sous la nouvelle version, si celle-ci en a une à
 montant, sa ventilation, sa catégorie et son état, et seul change le flux qu'elle désigne. Préparée dans
 l'assistant, la suite se fait à la validation.
 
+Amendé le 23 décembre 2026 (#681) : quand le rythme change, sur place comme à partir de la période suivante, « à la même
+date » se lit par la correspondance de D88 ; corriger un flux sur place ne réécrit toujours aucune opération.
+
 ### D25 · Abandon de l'année budgétaire
 
 Remplace D03. Pour un particulier, le budget évolue au fil de la vie — salaire, activité en cours
@@ -632,6 +638,16 @@ règles s'appliquent de la fin de la liste vers le rang 1.
 `Category.tirelireId` survit à D28 comme **tirelire par défaut** : quand une règle ou une action
 pose une catégorie sans tirelire, la ventilation prend la tirelire par défaut de la catégorie. Ce
 n'est qu'un raccourci de saisie, pas un lien comptable.
+
+Amendé le 23 décembre 2026 (#684) : un flux prévu qui ne nomme pas de tirelire suit la tirelire par défaut de sa
+catégorie. Quand ce lien change — la catégorie reliée, déliée, reliée à une autre tirelire ou supprimée —,
+l'application dit quels flux il touche ; si l'un d'eux se paierait autrement dans une période close, elle demande,
+avant de rien écrire, si le lien change pour les flux à partir de la période suivante ou aussi pour le passé. À partir
+de la période suivante, le flux se clôt la veille et un autre lui succède (D51) ; l'ancienne version garde sa
+catégorie, sauf si elle est supprimée, et la tirelire où elle se payait, sans plus suivre le lien. Un budget proposé
+qu'on garde relie ses catégories à partir de la période en cours, où son besoin commence à doter (D50), sans
+question, et l'application le dit. Une opération déjà classée, un virement (D60) et un automatisme (D23) ne changent
+pas de règle.
 
 ### D33 · Le moteur de règles part de ce que l'import a établi
 
@@ -1116,6 +1132,26 @@ revient au budget, entier, à partir de la période suivante, comme par « Ne pl
 qui ne se dérépartit pas, s'arrête à la même date que le versement. L'application le dit avant de l'écrire ; la
 réserve garde son passé et son solde.
 
+Amendé le 23 décembre 2026 (#682) : dans ce cas, le revenu réparti qui a déjà envoyé une occurrence à la réserve se
+corrige comme D51 le dit : l'ancienne version y va encore jusqu'à la fin de la période en cours, la nouvelle n'y va
+plus. **Arrêter le revenu lui-même** (D51) arrête aussi sa réserve, comme « Ne plus répartir » : elle se retire si
+elle n'a jamais servi et si aucune occurrence d'une période close n'y est allée ; sinon son versement se clôt le même
+jour, ou à sa propre fin si elle vient avant, et la tirelire reste avec son solde. Le revenu garde alors sa
+destination : ce qui arrive jusqu'à sa fin va encore à la réserve. Aucune période close ne change. Quand la réserve se
+retire, la période en cours se compte comme si le revenu n'avait pas été réparti, et l'application le dit avant de
+l'écrire.
+
+Amendé le 23 décembre 2026 (#715) : **répartir un revenu déjà encaissé** ne retire rien du budget. Quand une occurrence
+de la période en cours, ou de la suivante, est déjà reprise — réalisée, corrigée ou masquée — par une opération qui ne
+met rien dans la réserve, elle compte directement dans sa période, comme avant, et la répartition commence à la période
+qui suit la sienne : la réserve s'y ouvre, et le versement y commence, ou plus tard selon « Quand le versement
+commence ». Il n'y a qu'un flux : la réserve n'est pas encore ouverte à la date de cette occurrence (D96). « Recocher
+dans la même période » suit la même règle ; la réserve étant déjà ouverte, le revenu se corrige alors comme D51 le dit,
+sans seconde réserve : l'ancienne version garde ses occurrences directes, la nouvelle va à la réserve. Un revenu
+saisonnier n'attend aucune occurrence : il se répartit dès la période en cours. Une version du revenu qui s'ouvre plus
+tard (D51), saisonnière ou non, ne se répartit pas avant la période où elle s'ouvre : les occurrences d'avant sont à
+l'ancienne version, et comptent directement, déjà reprises ou non.
+
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
 donc un quantième pour un rythme mensuel, et la date entière sinon — l'ancrage étant la première
@@ -1300,6 +1336,19 @@ réparti ne pose la question que pour ce qui n'est pas allé à sa réserve, ou 
 revenu saisonnier (#626), une dépense unique (#592), les seules dates de validité, les échéances et les virements ne la
 posent pas — sauf quand le panneau fait d'un tel flux un revenu ou une charge fixe.
 
+Amendé le 23 décembre 2026 (#682) : supprimer un revenu ou une charge fixe qui a un passé, c'est l'arrêter à la fin de
+la période en cours ou le supprimer avec son passé, et l'application le demande avant de rien écrire, comme pour un
+besoin, avec le nombre de ses occurrences tombées dans une période close et leur montant prévu. Un flux qui finit avant
+la période suivante, ou qui n'arrive qu'une fois, ne peut que se supprimer.
+
+Amendé le 23 décembre 2026 (#715) : retirer un versement (D48) pose la question de #677 même s'il n'a pas de passé, quand
+ce retrait rendrait au budget au moins une occurrence d'une période close allée à sa réserve. La question nomme alors les
+revenus concernés, et dit le nombre de ces occurrences et leur montant prévu. L'arrêter avant qu'il ait commencé le
+retire : un besoin ne se clôt pas avant son début (D50).
+
+Amendé le 23 décembre 2026 (#684) : la même question se pose quand c'est la tirelire par défaut de la catégorie d'un flux
+qui change, comme D32 le dit.
+
 ### D52 · Une période à venir se lit en solde prévu
 
 Précise D20 et D29 ; son calcul est celui de D88. Le plan a deux dates : `asOf`, la période qu'on
@@ -1434,6 +1483,12 @@ sans identifiant supplémentaire, en retenant la version en vigueur à la date l
 porte plusieurs besoins (D28) et plusieurs versions du même (D50). Les deux écrans les affichent, et
 disent aussi le manque : « aucune tirelire ne la provisionne », « aucun flux ne paie cette
 échéance ».
+
+Amendé le 23 décembre 2026 (#682) : une charge fixe à qui l'on donne une tirelire (« Tirelires proposées »), ou une
+échéance qui n'en avait pas, en devient l'échéance à partir de la période en cours, où le besoin commence à doter
+(D50), et reste avant ce qu'elle était : le flux se clôt la veille et un autre lui succède (D51). Il se modifie sur
+place quand rien ne changerait à ce qu'une période close compte directement, ni à ce qu'une tirelire y paie (D96).
+L'application le dit avant et après le geste.
 
 Au passage, trois restes du renommage de D42 (« l'tirelire ») dans deux libellés d'interface et un
 titre de test.
@@ -2073,6 +2128,36 @@ c'est son total de l'année qui se corrige. Elle n'est jamais « attendue, non r
 Amendé le 23 décembre 2026 (#588) : l'ordre permanent que le budget demande n'est plus la seule somme des
 croisières ; il compte aussi les charges fixes payées du compte (D60).
 
+Amendé le 23 décembre 2026 (#681) : une opération désigne l'occurrence qu'elle rapproche par son flux et sa date ; quand
+le rythme du flux change, cette date désigne l'occurrence qui lui correspond. La correspondance se recalcule à chaque
+lecture, au cœur, et ne s'enregistre pas (D89) : aucune opération n'est réécrite (D24), et remettre le rythme d'avant rend
+à chacune l'occurrence qu'elle avait. Une **date du rythme** est une date que donnent l'ancrage, l'intervalle et l'unité,
+prolongés avant l'ancrage comme après, sans lire ni les mois décochés ni la validité. Une reprise — le lien d'une
+opération, bancaire ou saisie, avec une occurrence qu'elle réalise, corrige ou masque — vaut pour une date du rythme,
+trouvée dans cet ordre, chaque étape pour toutes les reprises du flux, de la plus ancienne occurrence à la plus récente,
+avant l'étape suivante :
+
+1. la même date, si elle est toujours une date du rythme ;
+2. si les prélèvements tombaient déjà au nouveau jour : la date du rythme la plus proche de l'ancienne décalée comme la
+   **dernière reprise bancaire**. Celle-ci est, parmi les reprises que l'étape 1 laisse et qu'une opération bancaire
+   réalise, celle de l'occurrence la plus récente. L'étape ne joue que si la date du rythme la plus proche de cette
+   opération bancaire est au moins aussi proche d'elle que son ancienne occurrence, et si l'écart tient dans la fenêtre du
+   flux ; le décalage, en jours, va de cette ancienne occurrence à cette date du rythme, et vaut pour toutes les reprises,
+   saisies comprises. L'opération bancaire qui reprend une saisie se lit comme une reprise directe ; de plusieurs qui
+   rapprochent la même occurrence, celle qui tombe le plus près d'une date du rythme ;
+3. pour un rythme en mois ou en années, la date du même mois que l'ancienne ; pour un rythme en semaines, celle de la même
+   semaine, du lundi au dimanche ;
+4. la date du rythme la plus proche de l'ancienne.
+
+À égale distance, la plus ancienne. Une date déjà prise par une autre reprise n'est pas disponible : la reprise passe à
+l'étape suivante. Les étapes 2 et 4, dernière reprise bancaire comprise, ne valent que pour une reprise dont l'ancienne
+occurrence est à au moins trois quarts d'un rythme de celle de toute autre reprise du flux : un rythme rallongé laisse des
+reprises en trop, et elles ne prennent pas une occurrence à venir. Des opérations qui rapprochent la même occurrence (un double rapprochement, #481) vont
+ensemble. Sans correspondance, ou quand la date trouvée n'est pas une occurrence — mois décoché, hors de la validité,
+avant l'ancrage —, l'opération reste rapprochée de son flux et ne prend la place d'aucune occurrence. Un flux qui n'arrive
+qu'une fois n'a qu'une occurrence : si une seule des siennes est reprise, cette reprise vaut pour elle, quelle que soit la
+nouvelle date.
+
 ### D89 · Le cœur calcule, l'interface affiche ; ce qui se stocke
 
 - Cœur (`packages/core`) sans dépendance à Svelte ni au navigateur ; tout calcul y est testé
@@ -2122,6 +2207,13 @@ la version de l'application, la plus récente, est retenue, et le conflit est re
 version retenue et l'écartée. La différence et les conflits se lisent avant d'appliquer (I10), et le
 projet qui en résulterait passe par la vérification d'un fichier ouvert, tout ou rien. La version 1,
 où une ligne du projet absente du JSON restait, est refusée.
+
+**Amendement du 23 décembre 2026 (#718) : une ligne retirée se désigne encore.** L'application d'un
+budget vérifie le projet obtenu comme un fichier ouvert, lignes supprimées comprises : une ligne
+qu'elle retire reste dans le fichier avec sa date de suppression (D58), et une ligne qui la désigne ne
+fait pas refuser. La différence dit, avant d'appliquer, ce qui désigne encore chaque ligne retirée :
+les opérations, les automatismes et les lignes du budget (I10). Cette règle remplace les exceptions
+faites pour les ordres enregistrés (#407) et pour le solde initial (#483).
 
 ### D94 · Une section par partie du budget, écrite une fois
 

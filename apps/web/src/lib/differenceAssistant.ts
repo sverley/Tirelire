@@ -7,7 +7,7 @@
  * qui en distingue les deux versions — vient du cœur (`differenceDeLAssistant`, #546) ; seules les
  * phrases sont ici. Sans Svelte ni navigateur : le résumé de l'assistant l'affiche.
  */
-import { TABLES, differenceDeLAssistant, ordresTouches, type CleTableBudget, type ConflitBudget, type DifferenceBudget, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
+import { TABLES, differenceDeLAssistant, ordresTouches, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
 import { money } from './format';
 import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 
@@ -132,10 +132,17 @@ export function direOrdresTouches(difference: DifferenceBudget, ordres: PlannedF
 /**
  * La différence et les conflits, dits. `nommer` rend le nom d'une ligne désignée (un compte, une
  * tirelire, une catégorie), pour qu'un lien se lise par son nom. `ordres` : les ordres enregistrés
- * que la validation laisse en place (`direOrdresTouches`).
+ * que la validation laisse en place (`direOrdresTouches`). `designations` : ce qui désigne encore les
+ * lignes retirées (`designationsDesRetraits`).
  */
-export function direDifference(difference: DifferenceBudget, conflits: ConflitBudget[], nommer: (prop: string, id: string) => string | undefined, ordres: PlannedFlow[] = []): DifferenceDite {
-  const v = differenceDeLAssistant(difference, conflits, ordres);
+export function direDifference(
+  difference: DifferenceBudget,
+  conflits: ConflitBudget[],
+  nommer: (prop: string, id: string) => string | undefined,
+  ordres: PlannedFlow[] = [],
+  designations: Designation[] = [],
+): DifferenceDite {
+  const v = differenceDeLAssistant(difference, conflits, ordres, designations);
   const nomDe = (cle: CleTableBudget, l: LigneModele): string => {
     const nom = typeof l['name'] === 'string' && l['name'] ? (l['name'] as string) : undefined;
     if (nom) return `« ${nom} »`;
@@ -146,14 +153,24 @@ export function direDifference(difference: DifferenceBudget, conflits: ConflitBu
     return `« ${l.id} »`;
   };
 
-  const parties: PartieDite[] = v.parties.map(({ cle, ajouts, modifications, retraits, entreesRetirees }) => ({
+  // Ce qui désigne encore une ligne retirée, et que cela ne change pas (#718, point 6).
+  const direDesignation = (d: Designation | undefined): { detail?: string } => {
+    if (!d) return {};
+    const compte = (n: number, mot: string) => (n ? [`${n} ${mot}${n > 1 ? 's' : ''}`] : []);
+    const quoi = [...compte(d.operations, 'opération'), ...compte(d.automatismes, 'automatisme'), ...d.lignes.map((l) => nomDe(l.cle, l.ligne))];
+    const pluriel = d.operations + d.automatismes + d.lignes.length > 1;
+    const liste = quoi.length > 1 ? `${quoi.slice(0, -1).join(', ')} et ${quoi[quoi.length - 1]}` : quoi[0]!;
+    return { detail: `${liste} s’y ${pluriel ? 'rapportent' : 'rapporte'} encore : cela ne change pas` };
+  };
+
+  const parties: PartieDite[] = v.parties.map(({ cle, ajouts, modifications, retraits, entreesRetirees, encoreDesignees }) => ({
     nom: NOMS_DES_PARTIES[cle],
     ajouts: ajouts.map((l) => ({ texte: nomDe(cle, l) })),
     modifications: modifications.map((m) => ({
       texte: nomDe(cle, m.avant['name'] !== m.apres['name'] ? m.apres : m.avant),
       detail: m.colonnes.map((c) => `${CHAMPS[c.prop] ?? c.prop} : ${valeurLisible(c.prop, c.avant, nommer)} → ${valeurLisible(c.prop, c.apres, nommer)}`).join(' ; '),
     })),
-    retraits: retraits.map((l) => ({ texte: nomDe(cle, l) })),
+    retraits: retraits.map((l) => ({ texte: nomDe(cle, l), ...direDesignation(encoreDesignees.find((d) => d.id === l.id)) })),
     entreesRetirees: entreesRetirees.map((l) => ({
       texte: nomDe(cle, l),
       detail: 'tel que le fichier le dit, sans apparaître nulle part comme actif',

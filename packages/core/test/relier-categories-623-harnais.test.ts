@@ -68,7 +68,10 @@ function pointCinq(): Ledger {
   return l;
 }
 const lier = (l: Ledger, past = true, categoryIds = [ALIM], tirelireId = T): CategoryLink => {
-  const r = linkCategories(l, JOUR, { tirelireId, categoryIds, past }, uuidv7);
+  const lire = (answer?: 'aussi-le-passe') => linkCategories(l, JOUR, { tirelireId, categoryIds, past, answer }, uuidv7);
+  const seul = lire();
+  // Un flux prévu déjà passé demande sa réponse (#684) : « Changer aussi le passé », ce que le lien écrivait.
+  const r = seul.ok && seul.question ? lire('aussi-le-passe') : seul;
   if (!r.ok) throw new Error(r.message);
   return r;
 };
