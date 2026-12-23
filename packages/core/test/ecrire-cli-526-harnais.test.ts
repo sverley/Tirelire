@@ -1,5 +1,6 @@
 /**
- * Harnais d'audit de #526 : la ligne de commande écrit comme une instance (D58), après validation
+ * Harnais d'audit de #526, et harnais d'audit de #727 pour le point 13 (`rejeu-sans-sortie.mjs`).
+ * La ligne de commande écrit comme une instance (D58), après validation
  * (principe 4, I10), et revient à l'application par les paquets de Réglages, dans les deux sens.
  * Les tests du codeur, retenus et complétés par l'auditeur ; hors registre.
  */
@@ -377,7 +378,7 @@ function rejouer(jobs: Array<{ nom: string; args: readonly string[]; cwd: string
 }
 
 describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
-  it('chaque commande nouvelle, et chaque proposition, lancée par le point d’entrée avec toute connexion hors de la machine refusée, rend son résultat', async () => {
+  it('chaque commande qui écrit, proposition puis validation, rend son résultat avec toute connexion hors de la machine refusée, le point d’entrée compris', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const chemin = join(dossier, 'app.json');
     await writeFile(chemin, JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
@@ -391,7 +392,7 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
       expect(e.stderr).not.toContain('hors de la machine');
     }
     const pq = lancer(['faire-paquet', 'budget.sqlite']);
-    expect(pq.status, pq.stderr).toBe(0);
+    expect(pq.status, `faire-paquet : ${pq.stderr}`).toBe(0);
     expect(readdirSync(dossier).sort()).toEqual(['app.json', 'budget.sqlite', 'budget.sqlite.instance.json', JSON.parse(pq.stdout).bundle.split('/').at(-1)].sort());
     // Chaque autre commande de la table qui écrit, sur un export à elle, avec son essai (#527) ;
     // toutes dans un même programme (#727).
@@ -403,10 +404,11 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     const rejeu = rejouer(jobs);
     expect(rejeu.manques, rejeu.stderr).toEqual([]);
     expect(rejeu.status, rejeu.stderr).toBe(0);
-    // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
-    const rouge = rejouer(['temoin-echec', 'temoin-avale'].map((nom) => ({ nom, args: [], cwd: dossier })));
+    // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non,
+    // connexion différée après le retour de la commande comprise.
+    const rouge = rejouer(['temoin-echec', 'temoin-avale', 'temoin-differe'].map((nom) => ({ nom, args: [], cwd: dossier })));
     expect(rouge.status, rouge.stderr).toBe(1);
-    for (const nom of ['temoin-echec', 'temoin-avale']) expect(rouge.manques).toContain(`${nom} : connexion hors de la machine tentée vers temoin.invalid:443`);
+    for (const nom of ['temoin-echec', 'temoin-avale', 'temoin-differe']) expect(rouge.manques).toContain(`${nom} : connexion hors de la machine tentée vers temoin.invalid:443`);
     // La connexion interceptée laisse la commande réussir : seul le refus retenu la montre.
     expect(rouge.manques.filter((m) => m.startsWith('temoin-avale'))).toHaveLength(1);
   }, 240_000);
