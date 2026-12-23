@@ -531,7 +531,7 @@ describe('#463 · 11. avertissements du plan, selon leur code', () => {
     Object.assign(l.accounts.find((a) => a.id === 'acc-marie')!, { settlementDirection: 'toThird', settlementThreshold: 0 });
     const [a] = readAlerts(l, septembre, ['settlementBlocked']);
     expect(a && [a.accountId, a.accountName, a.amount]).toEqual(['acc-marie', 'Compte de Marie', euros(-20)]);
-    expect(a!.message).toBe('Un règlement de -2000 centimes avec « Compte de Marie » est bloqué par le sens autorisé.');
+    expect(a!.message).toBe(`« Compte de Marie » doit ${formatCents(euros(20))} au compte principal : ce règlement est bloqué par le sens autorisé.`);
   });
 
   it('bankOrderDrift : le compte d’accueil, l’ordre enregistré, ce que le budget demande (zéro quand il ne demande plus rien), et si le compte est retiré [niveau 2]', () => {
