@@ -13,6 +13,7 @@ import {
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
+  TirelireSection,
   budgetPeriodContaining,
   budgetStart,
   budgetStartText,
@@ -241,6 +242,24 @@ describe('[niveau 1] #684 — relier, délier, changer de tirelire (points 1 à 
     expect(echeance).toMatchObject({ ok: true, row: { action: { categoryId: 'jardin', tirelireId: 'maison' } } });
   });
 
+  it('[niveau 2] catégorie supprimée : en donner une autre à l’ancienne version lui fait suivre celle-ci, avec la question de #676', () => {
+    const b = banc([LOYER], 'maison');
+    b.c.retirer(b.cat(), 'suivante');
+    b.cible.upsert('categories', { id: 'jardin', name: 'Jardin', nature: 'expense', tirelireId: 'autre' } as never);
+    b.cible.upsert('categories', { id: 'divers', name: 'Divers', nature: 'expense' } as never);
+    const vieux = b.versions()[0]!;
+    const donner = (categoryId: string) => {
+      const r = b.s.ligneDuPanneau(vieux, 'fixedCharge', { ...flowAdvancedFields(vieux), categoryId });
+      if (!r.ok) throw new Error(r.message);
+      return b.s.enregistrerLigne(vieux, r.row);
+    };
+    // Sans tirelire, le budget des périodes closes changerait ; d'une tirelire à l'autre, il ne change pas (#676, point 1).
+    expect(donner('divers')).toMatchObject({ ok: false, question: { stops: '2026-06-30' } });
+    expect(b.versions()[0]).toEqual(vieux);
+    expect(donner('jardin')).toMatchObject({ ok: true });
+    expect(['maison', 'autre'].map((t) => reserve(b.l(), '2026-06-30', t))).toEqual([600, -4800]);
+  });
+
   it('[niveau 2] sans question : une tirelire de la période en cours, un flux sans passé, un renommage', () => {
     const b = banc();
     b.cible.upsert('tirelires', { ...b.l().tirelires[0]!, openingDate: '2026-06-01' } as never);
@@ -337,6 +356,21 @@ describe('[niveau 1] #684 — l’assistant et la ligne de commande (points 12 e
     const apres = store.load();
     expect(tableau(apres).slice(0, 3)).toEqual(DELIEE_JUILLET.slice(0, 3));
     expect(apres.operations[0]!.plannedFlowId).toBe(apres.plannedFlows.find((f) => f.activeFrom === '2026-07-01')!.id);
+  });
+
+  it.each(['délier', 'supprimer'])('[niveau 2] %s à partir de la période suivante, puis retirer la tirelire : l’assistant se valide', async (geste) => {
+    const store = await enregistre(banc([LOYER], 'maison').l());
+    const projet = store.load();
+    const brouillon = nouveauBrouillon(projet);
+    let k = 0;
+    const cible = cibleDuBrouillon(projet, brouillon, LE_10, () => `n${++k}`);
+    const c = new CategorySection(cible, () => undefined);
+    const montre = () => montrerLeBrouillon(projet, brouillon);
+    const cat = montre().categories[0]!;
+    expect(geste === 'délier' ? c.enregistrerPanneau(cat, { nature: 'expense', parentId: '', tirelireId: '' }, 'suivante') : c.retirer(cat, 'suivante')).toMatchObject({ ok: true });
+    new TirelireSection(cible).removeTirelire(montre().tirelires.find((t) => t.id === 'maison')!);
+    expect(() => validerLeBrouillon(store, projet, brouillon)).not.toThrow();
+    expect(marge(store.load(), '2026-03')).toBe(2200);
   });
 
   it('tirelires-proposees et garder-tirelire-proposee disent les flux touchés et leurs deux versions', async () => {
