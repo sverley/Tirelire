@@ -31,6 +31,7 @@
   let rows = $state<string[][]>([]);
   // Ce qu'un classeur sait de ses cellules au-delà de leur texte (#598) ; absent pour un texte délimité.
   let valeurs = $state.raw<ValeursClasseur | undefined>(undefined);
+  let lignes: number[] = [];
   let profile = $state<ImportProfile | undefined>(undefined);
   // Un fichier OFX : lu tel quel, sans profil (rien du fichier ne se décrit) ; ses comptes se rattachent par leur numéro.
   let ofx = $state<OfxLecture | undefined>(undefined);
@@ -79,6 +80,7 @@
       ofx = undefined;
       rows = releve.rows;
       valeurs = releve.valeurs;
+      lignes = releve.lignes;
       const pris = profilDuReleve(app.ledger, rows, file.name, app.newId(), valeurs);
       profile = pris.profile;
       isNewProfile = pris.isNew;
@@ -94,7 +96,7 @@
 
   function reparse() {
     if (!profile) return;
-    const r = relireReleve(app.ledger, rows, $state.snapshot(profile), $state.snapshot(rememberNumber), valeurs);
+    const r = relireReleve(app.ledger, rows, $state.snapshot(profile), $state.snapshot(rememberNumber), valeurs, lignes);
     parsed = r.parsed;
     profile = r.profile;
     rememberNumber = r.remember;
