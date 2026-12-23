@@ -224,7 +224,7 @@ describe('[niveau 2] #676 — les opérations déjà reprises et les paiements p
   it('une occurrence d’après la coupure payée en avance ou corrigée ne se compte qu’une fois, et l’opération garde le reste', () => {
     const b = banc({ asOf: '2026-06-29', loyer: { periodicity: mensuel('2026-01-01') } });
     b.l().operations.push(
-      op({ id: 'avance', date: '2026-06-29', amount: euros(-800), state: 'reconciled', categoryId: 'k', plannedFlowId: 'loyer', plannedDate: '2026-07-01' }),
+      op({ id: 'avance', date: '2026-06-29', amount: euros(-800), state: 'reconciled', plannedFlowId: 'loyer', plannedDate: '2026-07-01' }),
       op({ id: 'corrigee', origin: 'manual', date: '2026-08-03', amount: euros(-750), state: 'untreated', plannedFlowId: 'loyer', plannedDate: '2026-08-01' }),
     );
     const avant = structuredClone(b.l().operations);
