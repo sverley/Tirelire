@@ -48,6 +48,7 @@ import {
   type SectionAssistant,
 } from './brouillon';
 import { EnregistrementRefuse, EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, openStore, OuvertureRefusee, scellerLEtat, type OpenedStore } from './db';
+import { quitterLeChamp, suivreLeChamp } from './champEnCours';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
 import { saveFile } from './platform';
@@ -417,9 +418,13 @@ class AppState {
       window.addEventListener('appinstalled', () => this.page === 'active' && void this.demanderPersistance());
       // Une adresse qui ne change que sa partie après « # » ne recharge pas la page.
       window.addEventListener('hashchange', () => this.ready && this.ouvrirParAdresse());
-      // Fermer perdrait des modifications refusées : le navigateur demande confirmation (#594). Sans refus, non.
+      suivreLeChamp();
+      window.addEventListener('pagehide', () => void this.avantDeDisparaitre());
+      // Fermer perdrait des modifications refusées (#594), ou trop grosses pour être mises à l'abri à temps
+      // (#675) : le navigateur demande confirmation. Sinon, non.
       window.addEventListener('beforeunload', (e) => {
-        if (!this.enregistrementRefuse && !this.copieGardee) return;
+        const alAbri = this.avantDeDisparaitre();
+        if (alAbri && !this.enregistrementRefuse && !this.copieGardee) return;
         e.preventDefault();
         e.returnValue = true;
       });
@@ -427,6 +432,16 @@ class AppState {
     this.laMain.surPerte = () => this.perdreLaMain();
     if (await this.laMain.ouvrir()) await this.ouvrirLesDonnees();
     else this.page = 'attente';
+  }
+
+  /**
+   * La page va disparaître (#675) : le champ qu'on n'a pas quitté l'est, puis ce qui n'est pas encore
+   * enregistré est mis à l'abri. Faux si quelque chose se perdrait. Une page qui n'a pas la main n'écrit rien.
+   */
+  private avantDeDisparaitre(): boolean {
+    if (this.page !== 'active') return true;
+    quitterLeChamp();
+    return this.opened?.mettreALAbri() ?? true;
   }
 
   private ouvrirLesDonnees(): Promise<void> {
