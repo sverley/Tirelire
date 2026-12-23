@@ -6,7 +6,7 @@ import type { Account, Cents, Id, ISODate, Ledger, Operation } from './model.js'
 import { alive } from './model.js';
 import { CARTE_DANS_LIBELLE, DATE_DANS_LIBELLE, NUMERO_CARTE_SEUL, normalizeLabel, operationKey } from './ids.js';
 import { parseCents } from './money.js';
-import { diffDays, formatDate } from './dates.js';
+import { diffDays, formatDate, jourExistant, parseDate } from './dates.js';
 
 export interface ImportColumns {
   date: string;
@@ -131,8 +131,8 @@ export function guessDateFormat(samples: string[]): ImportProfile['dateFormat'] 
       iso = true;
       continue;
     }
-    const jourMois = parseDateCell(s, 'DMY');
-    const moisJour = parseDateCell(s, 'MDY');
+    const jourMois = dateEcrite(s, 'DMY');
+    const moisJour = dateEcrite(s, 'MDY');
     if (jourMois || moisJour) barres = true;
     if (jourMois && !moisJour) return 'DMY';
     if (moisJour && !jourMois) return 'MDY';
@@ -172,8 +172,8 @@ export function ambiguiteDesDates(rows: string[][], profile: ImportProfile, vale
   let trouvee: AmbiguiteDate | undefined;
   for (const texte of datesEnTexte(rows, profile.headerRow, colonnes, valeurs)) {
     if (/^\d{4}-/.test(texte)) continue;
-    const jourMois = parseDateCell(texte, 'DMY');
-    const moisJour = parseDateCell(texte, 'MDY');
+    const jourMois = dateEcrite(texte, 'DMY');
+    const moisJour = dateEcrite(texte, 'MDY');
     if (!jourMois && !moisJour) continue;
     if (!jourMois || !moisJour) return undefined;
     if (jourMois === moisJour) continue;
@@ -246,7 +246,11 @@ export function matchAccountByNumber(accounts: Account[], raw: string): Account 
 // Lecture des lignes
 // ---------------------------------------------------------------------------
 
-export function parseDateCell(s: string, format: ImportProfile['dateFormat']): ISODate | undefined {
+/**
+ * La date telle qu'elle s'écrit sous ce format, qu'elle existe ou non au calendrier : « 02/31/2026 »
+ * dit que le relevé écrit le mois d'abord, même si ce jour n'existe pas (#598, #599).
+ */
+function dateEcrite(s: string, format: ImportProfile['dateFormat']): ISODate | undefined {
   const t = s.trim();
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
   if (m) return `${m[1]}-${m[2]}-${m[3]}`;
@@ -260,6 +264,12 @@ export function parseDateCell(s: string, format: ImportProfile['dateFormat']): I
   if (format === 'YMD') return undefined;
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return undefined;
   return formatDate({ y, m: mo, d });
+}
+
+/** La date d'une cellule, si elle existe au calendrier ; « 31/02/2026 » et « 2026-13-45 » sont illisibles (#599). */
+export function parseDateCell(s: string, format: ImportProfile['dateFormat']): ISODate | undefined {
+  const ecrite = dateEcrite(s, format);
+  return ecrite && jourExistant(parseDate(ecrite));
 }
 
 /** La valeur d'une cellule de nombre, au centime, le demi-centime à l'écart de zéro. */
@@ -334,11 +344,13 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
     const r = rows[i]!;
     const cell = (idx: number) => (idx >= 0 ? (r[idx] ?? '').trim() : '');
     const valeur = (idx: number) => (idx >= 0 ? valeurs?.[i]?.[idx] : undefined);
-    const jour = (idx: number) => valeur(idx)?.date ?? parseDateCell(cell(idx), profile.dateFormat);
+    // Le jour d'une cellule de date d'un classeur, lui aussi, doit exister : un `.xlsx` peut écrire « 2026-02-30 » en ISO.
+    const texteDate = (idx: number) => valeur(idx)?.date ?? cell(idx);
+    const jour = (idx: number) => parseDateCell(texteDate(idx), profile.dateFormat);
     const date = jour(iDate);
     if (!date) {
       if (r.every((c) => !c.trim())) continue;
-      errors.push({ line: i + 1, message: `Date illisible : « ${cell(iDate)} »` });
+      errors.push({ line: i + 1, message: `Date illisible : « ${texteDate(iDate)} »` });
       continue;
     }
     const lu =

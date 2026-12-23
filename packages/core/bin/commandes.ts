@@ -236,12 +236,14 @@ import {
   ambiguiteDesDates,
   lireExcel,
   lireReleve,
+  messageEchecImport,
   numeroAMemoriser,
   preparerReleve,
   profilDuReleve,
   profilsEnregistres,
   relireReleve,
   valeursCompte,
+  type BilanImport,
   type ImportColumns,
   type ImportProfile,
   type ParseResult,
@@ -3278,6 +3280,7 @@ export const COMMANDES: readonly Commande[] = [
       apercuImport,
       ecritureImport,
       ecrireImport,
+      messageEchecImport,
     ],
     ecrit: { essai: releveEssai },
     lancer: ecriture(['--releve', '--profil', '--comptes', '--compte-cible', '--memoriser', '--doublons'], async ({ store, lu, io, nouvelId }) => {
@@ -3383,8 +3386,12 @@ export const COMMANDES: readonly Commande[] = [
         }),
         ...[...autresDevises].map(([value, currency]) => ({ value, currency, ignored: true })),
       ];
-      const e = ecritureImport(ledger, { prep, decisions, ...(profile ? { profile } : {}), comptes, remember });
-      const report = ecrireImport(store, e);
+      let report: BilanImport;
+      try {
+        report = ecrireImport(store, ecritureImport(ledger, { prep, decisions, ...(profile ? { profile } : {}), comptes, remember }));
+      } catch (err) {
+        throw new Arret(1, messageEchecImport(err));
+      }
       // Comme l'écran : dit d'un relevé ambigu, avec un profil nouveau seulement (#598).
       const ambigu = profile && isNew && releve.format !== 'ofx' ? ambiguiteDesDates(releve.rows, profile, releve.valeurs) : undefined;
       const rendu = {
@@ -5258,7 +5265,7 @@ export const INTERNES: readonly Interne[] = [
     dit: 'un outil des calculs du cœur — dates, horloge, identifiants, montants — qui n’est ni une lecture ni un geste d’écran ; aucun écran ne l’appelle',
     fonctions: [
       coeur.addDays, coeur.addMonths, coeur.addUnits, coeur.compareDates, coeur.dateInMonth,
-      coeur.daysInMonth, coeur.diffDays, coeur.formatDate, coeur.fromDayNumber, coeur.isLeap, coeur.maxDate,
+      coeur.daysInMonth, coeur.diffDays, coeur.formatDate, coeur.fromDayNumber, coeur.isLeap, coeur.jourExistant, coeur.maxDate,
       coeur.minDate, coeur.toDayNumber, coeur.HLC, coeur.formatTimestamp, coeur.parseTimestamp,
       coeur.normalizeLabel, coeur.operationKey, coeur.sha256Hex, coeur.withIdSource, coeur.euros, coeur.partKey,
       coeur.adjustmentAnswerId, coeur.adjustmentSubjectAnswerId,
