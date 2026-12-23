@@ -24,6 +24,7 @@ import {
   montrerLeBrouillon,
   nouveauBrouillon,
   readAlerts,
+  reglerDansLeBrouillon,
   flowRemovalQuestionText,
   removalQuestionText,
   validerLeBrouillon,
@@ -224,6 +225,78 @@ describe('[niveau 1] #715 — répartir un revenu déjà encaissé (points 1 à 
   });
 });
 
+describe('[niveau 1] #715 — répartir la version ouverte à la période suivante (points 1, 6 et 8)', () => {
+  const MOIS = ['2026-06', '2026-07', '2026-08', '2026-11'];
+  const COCHES = tous(1, '2025-06-15', [6, 11]);
+  const neuve = (b: ReturnType<typeof banc>) => b.versions().at(-1)!;
+  /** Le revenu, celle de juin reprise ou non, et sa version de 1 800,00 ouverte le 1er juillet. */
+  const version = (reprise: boolean, rythme = COCHES) => {
+    const b = banc('2026-06-20', [prime(rythme)]);
+    if (reprise) b.reprise('2026-06-15');
+    return b;
+  };
+  const debuts = (b: { l(): Ledger }) => [b.l().tirelires.map((t) => t.openingDate), b.l().needs.map((n) => n.activeFrom)];
+  const JUILLET = [['2026-07-01'], ['2026-07-01']];
+
+  for (const [nom, reprise, rythme, attendu] of [
+    ['celle de juin reprise, deux mois cochés', true, COCHES, [4200, 3300, 3300, 3300]],
+    ['celle de juin attendue, deux mois cochés', false, COCHES, [4200, 3300, 3300, 3300]],
+    ['celle de juin reprise, semestriel', true, SEMESTRE, [4200, 3300, 3300, 3300]],
+  ] as const)
+    it(`${nom} : dans la même correction, ensuite, ou de nouveau, le même budget`, () => {
+      const un = version(reprise, rythme);
+      expect(un.s.corriger(un.f(), { amount: euros(1800), spread: true }, 'suivante')).toMatchObject({ ok: true });
+      const deux = version(reprise, rythme);
+      expect(deux.s.corriger(deux.f(), { amount: euros(1800) }, 'suivante')).toMatchObject({ ok: true });
+      const avant = deux.marges(...MOIS);
+      expect(deux.s.repartir(neuve(deux), true)).toBe('');
+      for (const b of [un, deux]) {
+        expect(b.marges(...MOIS)).toEqual(attendu);
+        expect(debuts(b)).toEqual(JUILLET);
+        expect(b.s.repartition(neuve(b))).toMatchObject({ steps: [{ from: '2026-07-01' }] });
+        // « Ne plus répartir » rend le budget d'avant ; répartir de nouveau, le même.
+        b.s.repartir(neuve(b), false);
+        expect([b.l().tirelires, b.marges(...MOIS)]).toEqual([[], avant]);
+        b.s.repartir(neuve(b), true);
+        expect([b.marges(...MOIS), debuts(b), b.versions().length]).toEqual([attendu, JUILLET, 2]);
+      }
+    });
+
+  it('[niveau 2] celle de juillet reçue en avance : la version commence en août', () => {
+    const b = banc('2026-06-30', [prime(tous(1, '2025-07-15', [7, 11]))]);
+    b.reprise('2026-07-15', { date: '2026-06-29' });
+    b.s.corriger(b.f(), { amount: euros(1800) }, 'suivante');
+    b.s.repartir(neuve(b), true);
+    expect([b.marges('2026-06', '2026-07', '2026-08'), debuts(b)]).toEqual([[3000, 4800, 3300], [['2026-08-01'], ['2026-08-01']]]);
+  });
+
+  it('recocher la version quand la réserve n’a servi aucune période close : juin ne change pas', () => {
+    const b = version(false);
+    b.cible.asOf = '2026-06-10';
+    b.s.repartir(b.f(), true);
+    b.s.repartir(b.f(), false);
+    b.reprise('2026-06-15');
+    b.cible.asOf = '2026-06-20';
+    b.s.corriger(b.f(), { amount: euros(1800) }, 'suivante');
+    for (let i = 0; i < 2; i++) {
+      b.s.repartir(neuve(b), true);
+      expect([b.marges(...MOIS), debuts(b)]).toEqual([[4200, 3300, 3300, 3300], JUILLET]);
+      b.s.repartir(neuve(b), false);
+    }
+  });
+
+  it('[niveau 2] une réserve qui a servi reprend avec la version, au montant de celle-ci', () => {
+    const b = banc('2026-01-05', [prime(SEMESTRE)]);
+    b.s.repartir(b.f(), true);
+    b.cible.asOf = '2026-06-20';
+    b.s.corriger(b.f(), { amount: euros(1800), spread: false }, 'suivante');
+    expect(b.marges('2026-05', '2026-06')).toEqual([3200, 3200]);
+    b.s.repartir(neuve(b), true);
+    expect(b.marges('2026-05', ...MOIS)).toEqual([3200, 3200, 3300, 3300, 3300]);
+    expect([b.l().tirelires.length, b.versions().length]).toEqual([1, 2]);
+  });
+});
+
 describe('[niveau 1] #715 — retirer le versement d’une réserve (points 9 à 15)', () => {
   /** L'exemple du constat : 1 200,00 répartie le 5 janvier, 1 500,00 depuis le 10 juin ; le nouveau versement commence le 1er juillet. */
   const constat = (asOf: string, date = '2026-03-15') => {
@@ -347,7 +420,7 @@ describe('[niveau 1] #715 — l’assistant et la ligne de commande (points 15 �
     let k = 0;
     const cible = cibleDuBrouillon(projet, b, asOf, () => `n${++k}`);
     const montre = () => montrerLeBrouillon(projet, b);
-    return { cible, montre, s: new IncomeChargesSection(cible), t: new TirelireSection(cible), valider: () => (avantDeValider(projet, b, asOf), validerLeBrouillon(store, projet, b), store.load()) };
+    return { b, cible, montre, s: new IncomeChargesSection(cible), t: new TirelireSection(cible), valider: () => (avantDeValider(projet, b, asOf), validerLeBrouillon(store, projet, b), store.load()) };
   }
 
   it('le brouillon répartit et recoche de même', async () => {
@@ -372,6 +445,33 @@ describe('[niveau 1] #715 — l’assistant et la ligne de commande (points 15 �
     const apres = y.valider();
     expect(margesDe(apres, ...ETE)).toEqual([4400, 3200, 3200, 3200]);
     expect(apres.operations).toMatchObject([{ plannedFlowId: 'prime', plannedDate: '2026-06-15' }]);
+  });
+
+  it('le brouillon répartit de même la version ouverte à la période suivante, et sa validation n’y change rien, même après un autre jour de début', async () => {
+    const [MOIS, COCHES] = [['2026-06', '2026-07', '2026-08', '2026-11'], tous(1, '2025-06-15', [6, 11])];
+    const reprise = () => {
+      const b = banc('2026-06-20', [prime(COCHES)]);
+      b.reprise('2026-06-15');
+      return b;
+    };
+    const x = await brouillonDe(reprise().l(), '2026-06-20');
+    x.s.corriger(x.montre().plannedFlows.find((f) => f.id === 'prime')!, { amount: euros(1800) }, 'suivante');
+    x.s.repartir(x.montre().plannedFlows.find((f) => f.name === 'Prime' && f.id !== 'prime')!, true);
+    expect(margesDe(x.montre(), ...MOIS)).toEqual([4200, 3300, 3300, 3300]);
+    const apres = x.valider();
+    expect(margesDe(apres, ...MOIS)).toEqual([4200, 3300, 3300, 3300]);
+    expect(apres.tirelires.map((t) => t.openingDate)).toEqual(['2026-07-01']);
+
+    // La version déjà au projet, répartie dans le brouillon ; puis des périodes du 15 au 14 : la période en cours porte celle du 15 juin.
+    const p = reprise();
+    p.s.corriger(p.f(), { amount: euros(1800) }, 'suivante');
+    const y = await brouillonDe(p.l(), '2026-06-20');
+    y.s.repartir(y.montre().plannedFlows.find((f) => f.name === 'Prime' && f.id !== 'prime')!, true);
+    reglerDansLeBrouillon(y.b, 'periodStartDay', 15);
+    expect(y.montre().settings.periodStartDay).toBe(15);
+    const quinze = y.valider();
+    expect(quinze.tirelires.map((t) => t.openingDate)).toEqual(['2026-07-15']);
+    expect(quinze.needs.map((n) => n.activeFrom)).toEqual(['2026-07-15']);
   });
 
   it('le brouillon pose la question d’un retrait, sauf pour un revenu qu’il n’a pas encore enregistré', async () => {
