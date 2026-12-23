@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * #594, point 6 : une modification faite pendant un remplacement (tout effacer, l'exemple, un fichier, repartir
- * à neuf) ne le défait pas. Le stockage d'`ecran.ts` est ralenti : chaque écriture met `LENT` ms à aboutir.
+ * à neuf) ne le défait pas : les cas voisins, le cas même étant dans le harnais. Le stockage d'`ecran.ts` est ralenti : chaque écriture met `LENT` ms à aboutir.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, attendre, ouvrirLApplication, pause, rouvrirLApplication, t } from './ecran';
@@ -91,15 +91,6 @@ describe('[niveau 4] #594 · point 6 · une modification pendant un remplacement
   it.each(cas)('%s : une modification pendant le dernier enregistrement', async (_nom, geste) => {
     const fait = geste.faire();
     await pause(100);
-    app.setSetting('orderRounding', 777);
-    await fait;
-    await verifier(geste);
-  });
-
-  it.each(cas)('%s : une modification pendant le remplacement', async (_nom, geste) => {
-    const debut = ecritures;
-    const fait = geste.faire();
-    await attendre(() => ecritures === debut + 2, 'le remplacement');
     app.setSetting('orderRounding', 777);
     await fait;
     await verifier(geste);

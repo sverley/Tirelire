@@ -13,6 +13,10 @@ type Refus = 'erreur' | 'abandon' | 'exception';
 let refus: Refus | undefined;
 /** Les écritures tentées pendant un refus. */
 let essais = 0;
+/** Le temps que met chaque écriture acceptée à aboutir. */
+let lent = 0;
+/** Les écritures commencées, stockage ralenti. */
+let ralenties = 0;
 
 interface Tx {
   error: unknown;
@@ -30,9 +34,52 @@ const ouvrir = vraie.open.bind(vraie);
 vraie.open = (nom) => {
   const r = ouvrir(nom);
   let base: Base | undefined;
-  Object.defineProperty(r, 'result', { configurable: true, get: () => base, set: (b: Base) => void (base = { ...b, transaction: (n, mode) => (refus && mode === 'readwrite' ? refusee(b.transaction(n, mode), refus) : b.transaction(n, mode)) }) });
+  Object.defineProperty(r, 'result', { configurable: true, get: () => base, set: (b: Base) => void (base = { ...b, transaction: (n, mode) => {
+    if (mode !== 'readwrite') return lent ? lecture(() => b.transaction(n, mode)) : b.transaction(n, mode);
+    if (refus) return refusee(b.transaction(n, mode), refus);
+    return lent ? ralentie(() => b.transaction(n, mode)) : b.transaction(n, mode);
+  } }) });
   return r;
 };
+/** Une lecture attend, comme dans le navigateur, l'écriture commencée avant elle. */
+let ecriture = Promise.resolve();
+function lecture(ouvrirReelle: () => Tx): Tx {
+  const avant = ecriture;
+  const get = (c: string) => {
+    const r: { result?: unknown; onsuccess?: () => void } = {};
+    void avant.then(() => {
+      const reelle = ouvrirReelle().objectStore().get(c) as typeof r;
+      reelle.onsuccess = () => ((r.result = reelle.result), r.onsuccess?.());
+    });
+    return r;
+  };
+  return { ...ouvrirReelle(), objectStore: () => ({ get, put: () => undefined, delete: () => undefined }) };
+}
+/** Une transaction qui n'écrit, et n'aboutit, qu'après `lent`. */
+function ralentie(ouvrirReelle: () => Tx): Tx {
+  ralenties++;
+  const ecrits: [('put' | 'delete'), unknown[]][] = [];
+  const noter = (quoi: 'put' | 'delete') => (...a: unknown[]) => void ecrits.push([quoi, a]);
+  let abandon = false;
+  const tx: Tx = {
+    error: null,
+    oncomplete: null,
+    onerror: null,
+    onabort: null,
+    abort: () => void (abandon = true),
+    objectStore: () => ({ get: (c) => ouvrirReelle().objectStore().get(c), put: noter('put'), delete: noter('delete') }),
+  };
+  let finie = () => undefined as void;
+  ecriture = new Promise((fin) => (finie = fin));
+  setTimeout(() => {
+    if (abandon) return finie(), tx.onabort?.();
+    const reelle = ouvrirReelle();
+    const magasin = reelle.objectStore() as unknown as Record<'put' | 'delete', (...a: unknown[]) => void>;
+    for (const [quoi, a] of ecrits) magasin[quoi](...a);
+    reelle.oncomplete = () => (tx.oncomplete?.(), finie());
+  }, lent);
+  return tx;
+}
 /** Une transaction qui lit, mais n'aboutit pas. */
 function refusee(reelle: Tx, forme: Refus): Tx {
   essais++;
@@ -91,6 +138,8 @@ function mainRetirable(): void {
 beforeEach(async () => {
   refus = undefined;
   essais = 0;
+  lent = 0;
+  ralenties = 0;
   remis = [];
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   URL.createObjectURL = (b) => (remis.push(b as Blob), 'blob:x');
@@ -278,6 +327,62 @@ describe('[niveau 0] C4 · #594 · un enregistrement refusé se dit, se copie et
     expect(app.refused).toBeUndefined();
     expect(app.ready).toBe(true);
     expect(message()).toContain(MESSAGE);
+  });
+
+  const LENT = 700; // plus que ce qu'une modification attend avant de s'enregistrer
+  const reglages = () => app.store.load().settings;
+  it.each([
+    ['tout effacer', () => app.eraseAll(), 1],
+    ['l’exemple', () => app.loadExample(), 28],
+    ['un fichier', (f: Uint8Array) => app.importFile(f), 20],
+    ['repartir à neuf', () => app.startOver(false), 1],
+  ] as const)('6. %s : une modification faite pendant ce temps ne le défait pas', async (_nom, faire, attendu) => {
+    app.setSetting('periodStartDay', 20);
+    const fichier = await app.exportBytes();
+    app.setSetting('periodStartDay', 8);
+    await app.ecrireMaintenant();
+    lent = LENT;
+    const fait = faire(fichier);
+    await attendre(() => ralenties === 2, 'le remplacement, après le dernier enregistrement');
+    app.setSetting('orderRounding', 777);
+    await fait;
+    const verifier = (ou: string) => {
+      expect(reglages().periodStartDay, ou).toBe(attendu);
+      expect(reglages().orderRounding, ou).not.toBe(777);
+    };
+    verifier('à l’écran');
+    await pause(600 + 2 * LENT);
+    expect(message()).toBe('');
+    lent = 0;
+    await rouvrirLApplication();
+    verifier('rouverte');
+  });
+
+  it('6. des modifications refusées avant : « Tout effacer » refusé aussi, l’ancien dépôt reprend et tout s’enregistre ; un fichier ouvert, il ne réessaie pas par-dessus', async () => {
+    await modifierRefusee(8);
+    const efface = app.eraseAll().catch((e: unknown) => e);
+    app.setSetting('orderRounding', 777);
+    expect(await efface).toBeInstanceOf(Error);
+    refus = undefined;
+    await attendre(() => message() === '', 'la fin du message');
+    await rouvrirLApplication();
+    expect(reglages()).toMatchObject({ periodStartDay: 8, orderRounding: 777 });
+
+    app.setSetting('periodStartDay', 20);
+    const fichier = await app.exportBytes();
+    await modifierRefusee(9);
+    lent = LENT;
+    const avant = essais;
+    const fait = app.importFile(fichier);
+    await attendre(() => essais > avant, 'le dernier enregistrement, refusé');
+    refus = undefined;
+    await attendre(() => ralenties === 1, 'le remplacement');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await fait;
+    await pause(600 + LENT);
+    lent = 0;
+    await rouvrirLApplication();
+    expect(jour()).toBe(20);
   });
 
   it('7. la main perdue avec des modifications refusées : elle le dit, en garde la copie et la confirmation, et n’écrit plus', async () => {
