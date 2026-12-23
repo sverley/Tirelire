@@ -419,6 +419,40 @@ describe('[niveau 2] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison'
   });
 });
 
+describe('[niveau 2] #626 · 3, 6 et 7. ce qui reste à recevoir', () => {
+  /** Une saisie rangée dans la réserve. */
+  const saisir = (b: Banc, date: ISODate, montant: number) => {
+    const id = importer(b, date, montant, 'Location', { origin: 'manual', state: 'locked' });
+    b.l.subOperations.push({ id: `${id}-1`, operationId: id, tirelireId: b.saison().reserve.id, share: { kind: 'variable' } } as never);
+    return b;
+  };
+  const reste = (b: Banc, le: ISODate) => readToAdjust(b.l, le).awaitingReserves.map((x) => x.season && x.season.remaining / 100);
+  const ligne = (b: Banc, le: ISODate) => reviewSeasons(b.l, le).map((x) => [x.payments, x.received / 100, x.declared / 100, x.expected / 100]);
+
+  it('3 et 6 — sans relevé importé, une part déjà comptée à sa date n’est plus à recevoir ; une saisie à venir l’est', () => {
+    expect((['2026-05-20', '2026-06-10', '2026-07-10'] as const).map((le) => reste(declare(), le))).toEqual([[9600], [7200], [4800]]);
+    // La saisie du 25 juin couvre 1 000,00 de la part de mai : restent elle et trois parts.
+    const b = saisir(declare(), '2026-06-25', 1000);
+    expect(b.parts('2026-06-10')).toEqual([['2026-05-31', 1400], ['2026-06-30', 2400], ['2026-07-31', 2400], ['2026-08-31', 2400]]);
+    expect(reste(b, '2026-06-10')).toEqual([8200]);
+  });
+  it('6 et 7 — un versement saisi à l’avance n’est pas reçu : le reste le compte, et aucune date ne se dit', () => {
+    const b = saisir(recus(declare(), 0, '2026-06-10'), '2026-06-25', 5000);
+    expect(b.parts('2026-06-10')).toEqual([['2026-07-31', 2200], ['2026-08-31', 2400]]);
+    expect(readToAdjust(b.l, '2026-06-10').awaitingReserves[0]!.message).toContain(`en attendant ${formatCents(euros(9600))} de mai à août.`);
+    expect(ligne(b, '2026-06-10')).toEqual([[0, 0, 9600, 9600]]);
+  });
+  it('6 et 7 — déjà reçu, ou saisi au-delà du total : le point et la ligne du Bilan disent le même reste, jamais plus que le total', () => {
+    const recu = saisir(recus(declare(), 1, '2026-06-14'), '2026-06-25', 5000);
+    expect(reste(recu, '2026-06-14')).toEqual([8100]);
+    expect(ligne(recu, '2026-06-14')).toEqual([[1, 1500, 9600, 8100]]);
+    const trop = saisir(recus(declare(), 0, '2026-06-10'), '2026-06-25', 12000);
+    expect(reste(trop, '2026-06-10')).toEqual([9600]);
+    expect(ligne(trop, '2026-06-10')).toEqual([[0, 0, 9600, 9600]]);
+    expect(reste(saisir(declare(), '2026-06-25', 12000), '2026-06-10')).toEqual([9600]);
+  });
+});
+
 describe('[niveau 2] #626 · 8 à 10, 13. où l’argent attend, corriger, ce qui s’enregistre', () => {
   it('8 — sur « Livret » : le 15 août virer 3 200, puis le 2 septembre en ramener 800', () => {
     const b = recus(declare(LE_5, { waitAccountId: 'livret' }), 4, '2026-08-15');
