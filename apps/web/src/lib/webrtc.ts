@@ -150,6 +150,8 @@ export class WebRtcPeer {
   }
 
   close(): void {
+    // Ce qui arriverait encore ne se reçoit plus.
+    this.onMsg = undefined;
     this.channel?.close();
     this.pc.close();
   }

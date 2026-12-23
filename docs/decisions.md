@@ -1418,6 +1418,13 @@ usage (I3) :
   instances, qui convergent sans perte ; un fichier restauré garde l'identité de l'instance qui le
   restaure, sans rien croire savoir de plus que ses lignes, si bien que synchroniser ne perd rien de
   ce que les autres ont reçu entre-temps.
+- **Une instance n'a qu'une page à la fois.** Dans un navigateur, une seule page — onglet, fenêtre ou
+  application installée — lit et écrit une instance : deux pages écriraient sous la même identité, et
+  l'une effacerait ce que l'autre a enregistré. La page ouverte ensuite le dit et propose de prendre la
+  main ; celle qui la perd enregistre ce qu'elle a reçu, le dit aussi et s'arrête. Aucune n'enregistre
+  par-dessus un état plus récent que celui qu'elle a lu, même là où le navigateur ne sait pas dire
+  qu'une autre page est ouverte. La règle porte sur l'instance : deux pages peuvent en ouvrir deux
+  différentes, quand le navigateur en tient plusieurs (D88) (#593).
 - **Le format se dit.** Le fichier et chaque paquet portent leur format et sa version ; un format
   inconnu est refusé sans rien perdre ni écrire (D30, C8).
 

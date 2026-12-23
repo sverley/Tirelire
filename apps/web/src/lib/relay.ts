@@ -64,15 +64,18 @@ export interface RelayResult {
   conflicts: Conflict[];
 }
 
-/** Un aller-retour complet : déposer nos nouveautés, tirer et appliquer celles des autres. */
-export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string): Promise<RelayResult> {
+/**
+ * Un aller-retour complet : déposer nos nouveautés, tirer et appliquer celles des autres. `arret`
+ * l'interrompt : plus rien ne se reçoit ni ne se dépose, et un prochain échange le reprend.
+ */
+export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<RelayResult> {
   const base = cfg.url.replace(/\/+$/, '') + '/r/' + encodeURIComponent(cfg.room);
   const key = await deriveKey(cfg.passphrase, cfg.room);
 
   // Tirer d'abord, tout vérifier avant de rien appliquer : un dépôt d'un autre format arrête
   // l'échange, et rien n'est reçu ni déposé.
   const after = Number(store.getLocal(PULL_KEY) ?? 0);
-  const res = await fetch(`${base}?site=${encodeURIComponent(store.siteId)}&after=${after}`);
+  const res = await fetch(`${base}?site=${encodeURIComponent(store.siteId)}&after=${after}`, { signal: arret ?? null });
   if (!res.ok) throw new Error(`Relais : ${res.status}`);
   const { records } = (await res.json()) as { records: Array<{ id: number; site: string; iv: string; blob: string }> };
   const bundles: StateBundle[] = [];
@@ -94,6 +97,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     bundles.push(b);
     last = Math.max(last, r.id);
   }
+  arret?.throwIfAborted();
   let applied = 0;
   const conflicts: Conflict[] = [];
   for (const b of bundles) {
@@ -108,7 +112,8 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   const bundle = exportBundle(store, pushed, deviceName);
   if (bundle.rows.length) {
     const { iv, blob } = await encrypt(key, JSON.stringify(bundle));
-    const res2 = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site: store.siteId, iv, blob }) });
+    arret?.throwIfAborted();
+    const res2 = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site: store.siteId, iv, blob }), signal: arret ?? null });
     if (!res2.ok) throw new Error(`Relais : ${res2.status}`);
     store.setLocal(PUSH_KEY, JSON.stringify(bundle.knowledge));
   }
