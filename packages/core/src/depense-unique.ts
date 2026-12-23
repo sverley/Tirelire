@@ -12,9 +12,14 @@ import { divideCents } from './money.js';
 import { budgetPeriodContaining, monthCarried, nextPeriod, periodsUntil, type Period } from './periods.js';
 
 /** Un besoin à échéance ou un flux « une seule fois » : sa fin de validité est sa première occurrence. */
-export function isOnce(x: { kind?: string; periodicity?: Periodicity; activeTo?: ISODate }): boolean {
+export function isOnce(x: { id?: Id; tirelireId?: Id; kind?: string; periodicity?: Periodicity; activeTo?: ISODate }, needs?: readonly Need[] | number): boolean {
   if (x.kind === 'recurring' || x.kind === 'goal' || x.kind === 'payout') return false;
-  return !!x.periodicity && x.activeTo === x.periodicity.anchorDate && monthCarried(x.periodicity, x.activeTo);
+  if (!x.periodicity || x.activeTo !== x.periodicity.anchorDate || !monthCarried(x.periodicity, x.activeTo)) return false;
+  // Une version close à la date de son échéance n'est pas « une seule fois » : une version la suit (#591, point 6).
+  // `needs` : les besoins enregistrés ; un nombre est le rang que passe un filtre, qui ne les donne pas.
+  if (!Array.isArray(needs)) return true;
+  const lendemain = addDays(x.activeTo, 1);
+  return !(needs as readonly Need[]).some((b) => !b.deletedAt && b.tirelireId === x.tirelireId && b.id !== x.id && b.activeFrom === lendemain && !isOnce(b, needs));
 }
 
 /** Ce qu'une dépense unique dit à la place d'un rythme et d'une période de validité. */
@@ -39,7 +44,7 @@ export interface OnceReading {
 }
 
 /** La première période qui commence à cette date ou après. */
-function firstPeriodFrom(date: ISODate, startDay: number): Period {
+export function firstPeriodFrom(date: ISODate, startDay: number): Period {
   const p = budgetPeriodContaining(date, startDay);
   return p.start < date ? nextPeriod(p, startDay) : p;
 }
@@ -88,8 +93,8 @@ export function onceFlow(f: PlannedFlow, date: ISODate): PlannedFlow {
 }
 
 /** Ce que demande un besoin unique tel qu'il est enregistré : ses périodes, et sa dotation. */
-export function onceReadingOf(n: Need): { periods: number; perPeriod: Cents } | undefined {
-  if (!isOnce(n)) return undefined;
+export function onceReadingOf(n: Need, needs?: readonly Need[]): { periods: number; perPeriod: Cents } | undefined {
+  if (!isOnce(n, needs)) return undefined;
   const { interval, unit } = n.periodicity!;
   const periods = unit === 'year' ? interval * 12 : interval;
   return { periods, perPeriod: divideCents(n.amount ?? 0, periods) };
@@ -126,10 +131,10 @@ export function correctOnce(ledger: Ledger, n: Need, change: { amount?: Cents | 
 function onceFlows(ledger: Ledger, tirelireId: Id): Map<Id, PlannedFlow> {
   const echeances = alive(ledger.needs).filter((n) => n.tirelireId === tirelireId && n.kind === 'dueDate');
   const tous = alive(ledger.plannedFlows).filter((f) => f.kind === 'dueDate' && flowTirelire(f) === tirelireId);
-  const besoins = echeances.filter(isOnce);
+  const besoins = echeances.filter((n) => isOnce(n, alive(ledger.needs)));
   const out = new Map<Id, PlannedFlow>();
   const pris = new Set<Id>();
-  const servir = (convient: (n: Need, f: PlannedFlow) => boolean, flux = tous.filter(isOnce)) => {
+  const servir = (convient: (n: Need, f: PlannedFlow) => boolean, flux = tous.filter((f) => isOnce(f))) => {
     for (const n of besoins) {
       const f = out.has(n.id) ? undefined : flux.find((x) => !pris.has(x.id) && convient(n, x));
       if (f) out.set(n.id, f), pris.add(f.id);
@@ -140,7 +145,7 @@ function onceFlows(ledger: Ledger, tirelireId: Id): Map<Id, PlannedFlow> {
   servir((n, f) => memeDate(n, f) && memeMontant(n, f));
   servir(memeDate);
   servir(memeMontant);
-  if (besoins.length - out.size === 1 && tous.filter(isOnce).length - pris.size === 1) servir(() => true);
+  if (besoins.length - out.size === 1 && tous.filter((f) => isOnce(f)).length - pris.size === 1) servir(() => true);
   if (echeances.length === 1 && tous.length === 1) servir(memeDate, tous);
   return out;
 }
@@ -153,7 +158,7 @@ function onceFlowsOf(ledger: Ledger, n: Need): PlannedFlow[] {
 
 /** Les prélèvements attendus d'une échéance : le sien pour une dépense unique ; pour une autre, ceux de sa tirelire qui ne paient pas une dépense unique (D40). */
 export function dueDateFlowsOf(ledger: Ledger, n: Need): PlannedFlow[] {
-  if (isOnce(n)) return onceFlowsOf(ledger, n);
+  if (isOnce(n, alive(ledger.needs))) return onceFlowsOf(ledger, n);
   const uniques = new Set([...onceFlows(ledger, n.tirelireId).values()].map((f) => f.id));
   return alive(ledger.plannedFlows).filter((f) => f.kind === 'dueDate' && flowTirelire(f) === n.tirelireId && !uniques.has(f.id));
 }

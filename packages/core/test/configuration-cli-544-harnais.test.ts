@@ -467,10 +467,10 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
       c.tirelires.editOpeningBalance(t(), 3000);
       c.tirelires.editRollover(t(), false);
     });
-    await memesLignes(FABRIQUE, ['corriger-besoin', '--besoin', 'f-impot-n', '--montant', '95000', '--echeance', '2027-04-15', '--prelevement', 'non'], (c) => {
+    await memesLignes(FABRIQUE, ['corriger-besoin', '--besoin', 'f-impot-n', '--montant', '95000', '--echeance', '2027-04-15', '--prelevement', 'non', '--vaut', 'passe'], (c) => {
       const n = () => c.tirelires.needs.find((x) => x.id === 'f-impot-n')!;
-      c.tirelires.editNeedAmount(n(), 95000);
-      c.tirelires.editNeedDueDate(n(), '2027-04-15');
+      c.tirelires.editNeedAmount(n(), 95000, 'passe');
+      c.tirelires.editNeedDueDate(n(), '2027-04-15', 'passe');
       c.tirelires.editPrelevement(c.tirelires.tirelires.find((t) => t.id === 'f-impot')!, n(), false);
     });
     await memesLignes(FABRIQUE, ['corriger-categorie', '--categorie', 'Jardin', '--nom', 'Extérieur'], (c) => c.categories.renommer(c.categories.categories.find((x) => x.id === 'f-jardin')!, 'Extérieur'));
@@ -573,9 +573,9 @@ describe('[niveau 1] #544 · 9 et 10. Un compte clos ; le manque se dit avant', 
     expect(enJson(alerte)).toEqual(s[0]);
     expect(e.json()['changes'].every((ch: any) => !/answer|shortfall/i.test(ch.table))).toBe(true);
     // Seules les échéances que le geste enregistre disent leur manque.
-    const autre = await proposer(FABRIQUE, ['corriger-besoin', '--besoin', 'f-impot-n', '--montant', '90100']);
+    const autre = await proposer(FABRIQUE, ['corriger-besoin', '--besoin', 'f-impot-n', '--montant', '90100', '--vaut', 'passe']);
     expect(autre.json()['shortfalls'].map((x: any) => x.needId)).toEqual(['f-impot-n']);
-    expect((await proposer(FABRIQUE, ['corriger-besoin', '--besoin', 'Marché', '--montant', '8100'])).json()['shortfalls']).toEqual([]);
+    expect((await proposer(FABRIQUE, ['corriger-besoin', '--besoin', 'Marché', '--montant', '8100', '--vaut', 'passe'])).json()['shortfalls']).toEqual([]);
   });
 });
 const enJson = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;

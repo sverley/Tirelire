@@ -170,7 +170,7 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
         const m = periodsUntil(lue, dueDate, startDay);
         const excess = s.held + s.cruise * m - target;
         // Une dépense unique ne se suspend que dans les périodes qui la dotent encore, après la période lue (#592, point 3).
-        const unique = isOnce(n);
+        const unique = isOnce(n, alive(ledger.needs));
         const periods = Math.min(Math.floor(excess / s.cruise), unique ? m - 1 : Infinity);
         if (periods < 1) continue;
         let reprise = suivante;

@@ -1141,6 +1141,17 @@ qui ne se voyait dans aucun test parce que le test du dépôt écrit l'exemple a
 ne peut plus laisser une de ces boucles en arrière ; c'est exactement le genre d'écart que le lot 9
 (tests d'interface) est censé attraper, et qu'il attrapera mieux.
 
+Amendé le 23 décembre 2026 (#591) : la correction en place reste offerte, mais elle ne réécrit plus le
+passé sans le dire. Un besoin a un passé quand il était en vigueur le premier jour d'au moins une
+période close que sa tirelire a dotée (D29, D50). Changer son montant, sa mensualité, sa cible, sa date,
+son rythme ou son genre demande alors, avant de rien écrire, si le changement vaut à partir de la période
+suivante — changer un budget, D50 — ou aussi pour le passé — corriger une erreur. La dépense unique reste
+corrigée sur place, sans question (#592). « Réviser » reste. Une nouvelle version, qu'elle vienne de cette
+réponse, de « Réviser » ou d'« Adopter », garde la fin de validité du besoin ; un besoin qui finit avant la
+période suivante ne se révise pas une seconde fois ; et la version close à la date de son échéance ne se lit
+pas « une seule fois ».
+
+
 ### D52 · Une période à venir se lit en solde prévu
 
 Précise D20 et D29 ; son calcul est celui de D88. Le plan a deux dates : `asOf`, la période qu'on

@@ -15,8 +15,8 @@
 import { readAlerts, readPeriods, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert } from './alertes.js';
 import { computeForecast, type Forecast } from './forecast.js';
 import { needCruise } from './balances.js';
-import { addMonths } from './dates.js';
-import { reviseNeed } from './ecran-tirelires.js';
+import { addMonths, longDate } from './dates.js';
+import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
 import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import type { Period } from './periods.js';
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
@@ -225,6 +225,7 @@ export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate
     .sort((a, b) => needCruise(b) - needCruise(a));
   const need = recurring[0];
   if (!need) return { ok: false, message: `La tirelire « ${tirelire.name} » n’a aucun besoin récurrent en vigueur au ${asOf} : il n’y a rien à réviser.` };
+  if (endsBeforeNextPeriod(ledger, need, asOf)) return { ok: false, message: `Le budget de « ${tirelire.name} » s’arrête le ${longDate(need.activeTo!)}, avant la période suivante : corrigez la version qui suit.` };
   const others = recurring.slice(1).reduce((s, n) => s + needCruise(n), 0);
   const interval = need.periodicity ? monthsOf(need.periodicity) : 1;
   const amount = Math.max(0, r.suggestion - others) * interval;

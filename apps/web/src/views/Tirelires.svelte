@@ -6,6 +6,7 @@
   import PrecisionTotalAnnee from '../lib/PrecisionTotalAnnee.svelte';
   import PrecisionUnique from '../lib/PrecisionUnique.svelte';
   import CarteTirelire from '../lib/CarteTirelire.svelte';
+  import QuestionPasse from '../lib/QuestionPasse.svelte';
   import FormulaireTirelire from '../lib/FormulaireTirelire.svelte';
   import RaccourcisTirelires from '../lib/RaccourcisTirelires.svelte';
   import { EXPLICATION } from '../lib/explicationTirelires';
@@ -23,6 +24,8 @@
     isOnce,
     needKindDefaults,
     needPanelFields,
+    type NeedQuestion,
+    type PastAnswer,
     newNeedPanel,
     readAlerts,
     readAnnualTotal,
@@ -78,6 +81,8 @@
     activeTo: '',
   });
   let needError = $state('');
+  /** La question que « Enregistrer » pose à un besoin qui a un passé (#591) ; la saisie qui change l'efface. */
+  let needQuestion = $state<NeedQuestion | undefined>(undefined);
   /**
    * Les aides des champs (D43) : le nom d'une tirelire de l'exemple ; pour un besoin, les valeurs d'un
    * besoin de l'exemple du type choisi. Un type que l'exemple ne porte pas — le versement — n'a pas d'aide.
@@ -199,6 +204,7 @@
     needForm = needFormDe(newNeedPanel(app.asOf));
     needTitre = `Ajouter un besoin — ${e.name}`;
     needError = '';
+    needQuestion = undefined;
   }
 
   /** Les champs du panneau d'un besoin, mis en texte pour leur saisie. */
@@ -206,12 +212,13 @@
 
   function startEditNeed(n: Need) {
     editingNeed = { need: n, isNew: false };
-    needForm = needFormDe(needPanelFields(n, app.asOf));
+    needForm = needFormDe(needPanelFields(n, app.asOf, needs));
     // Une tirelire peut porter plusieurs besoins (D28) : le panneau nomme les deux.
     const tirelire = tirelires.find((t) => t.id === n.tirelireId);
     const lequel = n.name && n.name !== tirelire?.name ? ` « ${n.name} »` : '';
     needTitre = `Modifier le besoin${lequel} — ${tirelire?.name ?? '?'}`;
     needError = '';
+    needQuestion = undefined;
   }
 
   /**
@@ -223,6 +230,7 @@
     const { closed, opened: copie } = reviser(app.ledger, n, app.asOf, app.newId());
     app.upsert('needs', closed);
     app.upsert('needs', copie);
+    section.abandonner(n.id);
     startEditNeed(copie);
     needTitre = needTitre.replace('Modifier le besoin', 'Réviser le besoin');
   }
@@ -233,7 +241,7 @@
     needForm.interval = String(d.interval);
     // La case n'est que d'une échéance. Revenue à « Échéance », une dépense unique qui existe retrouve sa case
     // et ce que son panneau ne montre pas : rythme, validité, priorité (#592).
-    const sienne = needForm.kind === 'dueDate' && editingNeed && !editingNeed.isNew && isOnce(editingNeed.need) ? needFormDe(needPanelFields(editingNeed.need, app.asOf)) : undefined;
+    const sienne = needForm.kind === 'dueDate' && editingNeed && !editingNeed.isNew && isOnce(editingNeed.need, needs) ? needFormDe(needPanelFields(editingNeed.need, app.asOf, needs)) : undefined;
     needForm.once = !!sienne;
     if (sienne) Object.assign(needForm, { priority: sienne.priority, interval: sienne.interval, activeFrom: sienne.activeFrom, activeTo: sienne.activeTo });
   }
@@ -246,8 +254,8 @@
 
   const lectureAn = $derived(needForm.kind === 'dueDate' && needForm.amountBy === 'year' ? readAnnualTotal(inputToCents(needForm.annualTotal), Number(needForm.interval)) : undefined);
 
-  function saveNeed(ev: Event) {
-    ev.preventDefault();
+  function saveNeed(ev: Event | undefined, reponse?: PastAnswer) {
+    ev?.preventDefault();
     if (!editingNeed) return;
     const r = saveNeedPanel(editingNeed.need, {
       ...needForm,
@@ -259,12 +267,23 @@
     }, { ledger: app.ledger, asOf: app.asOf });
     if (!r.ok) return void (needError = r.message);
     const row = r.row;
-    app.upsert('needs', row);
-    // Le prélèvement d'une dépense unique suit sa correction (#592, point 6).
-    for (const f of r.flows ?? []) app.upsert('plannedFlows', f);
+    let ouvert: string | undefined;
+    if (editingNeed.isNew || r.flows) {
+      app.upsert('needs', row);
+      // Le prélèvement d'une dépense unique suit sa correction (#592, point 6).
+      for (const f of r.flows ?? []) app.upsert('plannedFlows', f);
+    } else {
+      // Un besoin qui a un passé demande d'abord depuis quand le changement vaut (#591).
+      const enregistre = needs.find((n) => n.id === editingNeed!.need.id) ?? editingNeed.need;
+      needQuestion = reponse ? undefined : section.questionDuPanneau(enregistre, row);
+      if (needQuestion) return;
+      const fait = section.enregistrerBesoin(enregistre, row, reponse);
+      if (!fait.ok) return void (needError = fait.message);
+      ouvert = fait.openedId;
+    }
     editingNeed = undefined;
     // Une échéance enregistrée trop près de sa date se dit aussitôt (principe 1.4, #184).
-    section.derniereEcheance = row.kind === 'dueDate' ? row.id : undefined;
+    section.derniereEcheance = row.kind === 'dueDate' ? (ouvert ?? row.id) : undefined;
   }
 
   /*
@@ -397,7 +416,7 @@
 {/snippet}
 
 {#snippet editeurBesoin()}
-  <form class="edit attached" use:revealed onsubmit={saveNeed}>
+  <form class="edit attached" use:revealed onsubmit={saveNeed} oninput={() => (needQuestion = undefined)} onchange={() => (needQuestion = undefined)}>
     <p class="titre-panneau">{needTitre}</p>
     <div class="grid">
       <label class="f">Type
@@ -446,15 +465,16 @@
       <label class="f">Priorité (petit = servi d'abord) <input type="number" min="0" bind:value={needForm.priority} /></label>
       {#if !unique}
       <p class="muted small" style="grid-column:1/-1;margin:0">
-        Un budget qui change ne s'édite pas : on clôt celui-ci et on en ouvre un autre, sinon les
-        périodes déjà passées seraient redotées au montant d'aujourd'hui. Le bouton « Réviser » le
-        fait pour vous à la frontière de période.
+        Quand ce besoin compte déjà dans des périodes passées, « Enregistrer » demande depuis quand
+        le changement vaut : à partir de la période suivante, le passé restant tel qu'il était, ou
+        aussi pour le passé, pour corriger une erreur. « Réviser » ouvre directement la suite.
       </p>
       <label class="f">En vigueur à partir du <input type="date" bind:value={needForm.activeFrom} /></label>
       <label class="f">En vigueur jusqu'au <input type="date" bind:value={needForm.activeTo} /></label>
       {/if}
     </div>
     {#if needError}<div class="err">{needError}</div>{/if}
+    {#if needQuestion}<QuestionPasse question={needQuestion} repondre={(r) => saveNeed(undefined, r)} annuler={() => (needQuestion = undefined)} />{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (editingNeed = undefined)}>Annuler</button>
@@ -498,7 +518,7 @@
       <span class="pill">{NEED_KINDS_SHORT[n.kind]}</span>
       <span class="sub">priorité {n.priority}{#if paidBy} · {paidBy}{/if}</span>
       <span class="actions" style="margin:0">
-        {#if revisable(n, app.asOf)}
+        {#if revisable(n, app.asOf, app.ledger)}
           <button class="btn small" onclick={() => reviseNeed(n)} title="Clore ce budget à la fin de la période et en ouvrir un nouveau">Réviser</button>
         {/if}
         <button class="btn small" onclick={() => startEditNeed(n)}>Modifier</button>
