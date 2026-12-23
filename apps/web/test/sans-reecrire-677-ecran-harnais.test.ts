@@ -33,6 +33,23 @@ describe('[niveau 1] #677 — les questions à l’écran', () => {
     expect(t(carte())).not.toContain('toutes les périodes depuis l’ouverture');
   });
 
+  it('point 10 : recocher « garder » sans répondre abandonne la question et garde le plafond', async () => {
+    const sorties = projet().tirelires[0]!;
+    const plafond = { mode: 'capped' as const, months: 12 };
+    app.upsert('tirelires', { ...sorties, rollover: plafond });
+    await rendu();
+    garder().click();
+    await rendu();
+    expect(t(carte())).toContain('toutes les périodes depuis l’ouverture');
+    garder().click();
+    await rendu();
+    expect(t(carte())).not.toContain('toutes les périodes depuis l’ouverture');
+    expect(garder().checked).toBe(true);
+    expect(projet().tirelires[0]!.rollover).toEqual(plafond);
+    app.upsert('tirelires', sorties);
+    await rendu();
+  });
+
   it('point 4 : retirer remplace la correction en attente, « Annuler » n’écrit rien, quitter l’écran non plus', async () => {
     const questions = () => tous('.question-passe', carte());
     const montant = () => carte().querySelector<HTMLInputElement>('input[aria-label="Par période"]')!;

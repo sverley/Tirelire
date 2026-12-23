@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
   TirelireSection,
@@ -24,6 +25,8 @@ import {
   isOnce,
   newNeedPanel,
   tirelireBalance,
+  type IncomeChargeEntry,
+  type Ledger,
   type Need,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
@@ -43,7 +46,7 @@ function banc({ ouverte = '2026-01-01', asOf = LE_10, besoins }: { ouverte?: str
     ledger: l,
     asOf,
     newId: () => `id${++k}`,
-    periodStart: () => budgetPeriodContaining(asOf, 1).start,
+    periodStart: () => budgetPeriodContaining(cible.asOf, 1).start,
     mainAccountId: () => 'acc-principal',
     upsert(key: (typeof LEDGER_KEYS)[number], row: { id: string }) {
       const t = lignes(key);
@@ -57,7 +60,18 @@ function banc({ ouverte = '2026-01-01', asOf = LE_10, besoins }: { ouverte?: str
   };
   const s = new TirelireSection(cible as never);
   const solde = (d: string) => tirelireBalance(l.tirelires[0]!, indexLedger(l), d);
-  return { l, s, t: () => l.tirelires[0]!, n: (id = 'n') => l.needs.find((x) => x.id === id)!, solde };
+  return { l, cible, s, t: () => l.tirelires[0]!, n: (id = 'n') => l.needs.find((x) => x.id === id)!, solde };
+}
+const PRIME: IncomeChargeEntry = { name: 'Prime', amount: euros(1200), accountId: 'acc-principal', interval: 12, unit: 'month', date: '2026-11-25', spread: true };
+const SAISON: IncomeChargeEntry = { name: 'Location', amount: undefined, accountId: 'acc-principal', seasonal: true, annualTotal: euros(9600), months: [5, 6, 7, 8] };
+/** La réserve d'un revenu réparti déclaré le 5 janvier, lue le 10 juin. */
+function reserve(saisie: IncomeChargeEntry) {
+  const b = banc({ asOf: '2026-01-05' });
+  b.l.tirelires.length = 0;
+  b.l.needs.length = 0;
+  expect(new IncomeChargesSection(b.cible as never).ajouter('income', saisie)).toMatchObject({ ok: true });
+  b.cible.asOf = LE_10;
+  return { ...b, versement: () => b.l.needs.find((n) => n.kind === 'payout')!, revenu: () => b.l.plannedFlows[0]! };
 }
 const soldes = (a: ReturnType<typeof banc>) => [a.solde('2026-03-31'), a.solde(LE_10), a.solde('2026-07-10')];
 
@@ -104,6 +118,61 @@ describe('[niveau 1] #677 — retirer (points 4 à 6)', () => {
     expect(a.n('m').activeTo).toBe('2026-06-30');
     expect(isOnce(a.n('m'))).toBe(false);
     expect([a.solde('2026-03-31'), a.solde(LE_10)]).toEqual(passe);
+  });
+});
+
+describe('[niveau 1] #677 — arrêter le versement d’une réserve (point 5)', () => {
+  it('la prime revient au budget, entière ; le passé et le solde de la réserve ne changent pas, et la question le dit', () => {
+    const b = reserve(PRIME);
+    const avant = [b.solde('2026-03-31'), b.solde(LE_10)];
+    const r = b.s.removeNeed(b.versement());
+    expect(r.ok ? '' : r.message).toContain('le revenu « Prime » au budget, entier, à partir du 1er juillet 2026');
+    expect(b.revenu().action).toBeDefined();
+    expect(b.s.removeNeed(b.versement(), 'arreter').ok).toBe(true);
+    expect(b.versement().activeTo).toBe('2026-06-30');
+    expect(b.revenu().action).toBeUndefined();
+    expect(b.revenu().activeTo).toBeUndefined();
+    expect(b.l.tirelires).toHaveLength(1);
+    expect([b.solde('2026-03-31'), b.solde(LE_10)]).toEqual(avant);
+  });
+  it('deux revenus dans la même réserve : les deux reviennent au budget', () => {
+    const b = reserve(PRIME);
+    b.l.plannedFlows.push({ ...b.revenu(), id: 'autre', name: 'Treizième mois' });
+    const r = b.s.removeNeed(b.versement());
+    expect(r.ok ? '' : r.message).toMatch(/« Prime ».*« Treizième mois »/);
+    b.s.removeNeed(b.versement(), 'arreter');
+    expect(b.l.plannedFlows.map((f) => f.action)).toEqual([undefined, undefined]);
+    expect(b.versement().activeTo).toBe('2026-06-30');
+  });
+  it('tant qu’un autre versement de la réserve continue, même à venir, le revenu ne change pas', () => {
+    const b = reserve(PRIME);
+    b.l.needs.push({ ...b.versement(), id: 'suite', activeFrom: '2026-07-01' });
+    const revenu = { ...b.revenu() };
+    const n = b.versement();
+    const r = b.s.removeNeed(n);
+    expect(r.ok ? '' : r.message).not.toContain('Prime');
+    b.s.removeNeed(n, 'arreter');
+    expect(b.revenu()).toEqual(revenu);
+    expect(b.l.needs.map((x) => x.activeTo)).toEqual(['2026-06-30', undefined]);
+  });
+  it('un revenu saisonnier s’arrête à la même date, et la question le dit', () => {
+    const b = reserve(SAISON);
+    const revenu = { ...b.revenu() };
+    const r = b.s.removeNeed(b.versement());
+    expect(r.ok ? '' : r.message).toContain('le revenu saisonnier « Location » au 30 juin 2026');
+    b.s.removeNeed(b.versement(), 'arreter');
+    expect(b.versement().activeTo).toBe('2026-06-30');
+    expect(b.revenu()).toEqual({ ...revenu, activeTo: '2026-06-30' });
+  });
+  it('un versement qu’aucun revenu réparti n’alimente s’arrête seul', () => {
+    const b = reserve(PRIME);
+    const { action: _a, ...sans } = b.revenu();
+    b.l.plannedFlows[0] = sans;
+    const r = b.s.removeNeed(b.versement());
+    expect(r.ok || r.question!.incomes).toBeUndefined();
+    b.s.removeNeed(b.versement(), 'arreter');
+    expect(b.versement().activeTo).toBe('2026-06-30');
+    expect(b.revenu()).toEqual(sans);
   });
 });
 
@@ -167,6 +236,12 @@ describe('[niveau 1] #677 — le report (points 10 et 11)', () => {
     expect(a.s.editRollover(a.t(), false).ok).toBe(true);
     expect(a.t().rollover).toEqual({ mode: 'none' });
   });
+  it('point 10 : redemander le report enregistré n’écrit rien, le plafond reste', () => {
+    const a = banc();
+    a.l.tirelires[0] = { ...a.t(), rollover: { mode: 'capped', months: 12 } };
+    expect(a.s.editRollover(a.t(), true).ok).toBe(true);
+    expect(a.t().rollover).toEqual({ mode: 'capped', months: 12 });
+  });
   it('point 10 : le plafond qui refait un solde passé pose la question, et la ligne reste telle quelle', () => {
     const a = banc();
     const r = a.s.saveTirelireRow(a.t(), { ...a.t(), rollover: { mode: 'capped', months: 3 } });
@@ -187,8 +262,7 @@ describe('[niveau 1] #677 — le report (points 10 et 11)', () => {
 });
 
 describe('[niveau 1] #677 — la ligne de commande (point 14)', () => {
-  async function fichier() {
-    const { l } = banc({ besoins: [{}, { id: 'm', name: 'Cinéma', amount: euros(50) }] });
+  async function fichier(l: Ledger = banc({ besoins: [{}, { id: 'm', name: 'Cinéma', amount: euros(50) }] }).l) {
     const store = await LedgerStore.create({ sqlJs: SQL });
     for (const k of LEDGER_KEYS) for (const r of l[k] as Array<{ id: string }>) store.upsert(k, r as never);
     store.setSetting('periodStartDay', 1);
@@ -221,7 +295,8 @@ describe('[niveau 1] #677 — la ligne de commande (point 14)', () => {
       [['supprimer-ligne', '--besoin', 'm'], /900,00.*600,00.*--retrait arreter.*--retrait supprimer/s],
       [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non'], /900,00.*150,00.*--vaut aussi-le-passe/s],
       [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none'], /900,00.*150,00.*--vaut aussi-le-passe/s],
-      [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none', '--vaut', 'suivante'], /./],
+      [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none', '--vaut', 'suivante'], /900,00.*150,00.*Seule réponse : --vaut aussi-le-passe/s],
+      [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non', '--vaut', 'suivante'], /900,00.*150,00.*Seule réponse : --vaut aussi-le-passe/s],
       [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'oui', '--vaut', 'aussi-le-passe'], /aucune réponse/],
       [['supprimer-ligne', '--categorie', 'x', '--retrait', 'arreter'], /--retrait/],
     ] as const) {
@@ -240,5 +315,15 @@ describe('[niveau 1] #677 — la ligne de commande (point 14)', () => {
     await valider(f, 'ajouter-besoin', '--tirelire', 'Sorties', '--nom', 'Musée', '--montant', '3000');
     expect((await lire(f)).needs.find((n) => n.amount === 3000)!.activeFrom).toBe('2026-06-01');
     expect((await valider(f, 'corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non', '--vaut', 'aussi-le-passe')).code).toBe(0);
+  });
+  it('points 5 et 14 : arrêter le versement d’une réserve rend le revenu au budget, et le refus sans réponse le dit', async () => {
+    const b = reserve(PRIME);
+    const id = b.versement().id;
+    const f = await fichier(b.l);
+    expect((await jouer(f, 'supprimer-ligne', '--besoin', id)).erreur).toMatch(/« Prime ».*--retrait arreter/s);
+    expect((await valider(f, 'supprimer-ligne', '--besoin', id, '--retrait', 'arreter')).code).toBe(0);
+    const l = await lire(f);
+    expect(l.plannedFlows[0]!.action).toBeUndefined();
+    expect(l.needs[0]!.activeTo).toBe('2026-06-30');
   });
 });

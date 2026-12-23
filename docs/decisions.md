@@ -1037,6 +1037,12 @@ l'année et ses mois, sans date ni montant de chaque versement.
   déclaré et le reste attendu, jusqu'à la saison suivante ; le déclaré est ce que le versement en vigueur à son
   dernier jour demande pour l'année. S'il a manqué de l'argent, une seule proposition ramène le total (D96).
 
+Amendé le 23 décembre 2026 (#677) : **arrêter le versement** d'une réserve (D51) arrête aussi la répartition de
+ses revenus, quand aucun autre versement de la réserve ne continue après la période en cours. Un revenu réparti
+revient au budget, entier, à partir de la période suivante, comme par « Ne plus répartir » ; un revenu saisonnier,
+qui ne se dérépartit pas, s'arrête à la même date que le versement. L'application le dit avant de l'écrire ; la
+réserve garde son passé et son solde.
+
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
 donc un quantième pour un rythme mensuel, et la date entière sinon — l'ancrage étant la première
