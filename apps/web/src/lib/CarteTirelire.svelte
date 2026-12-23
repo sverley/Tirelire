@@ -7,11 +7,12 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { divideCents, isOnce, monthsOf, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
+  import { divideCents, isOnce, monthsOf, needQuestionText, removalQuestionText, rolloverQuestionText, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
   import { money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
   import QuestionPasse from './QuestionPasse.svelte';
+  import { reponsesDeCorrection, reponsesDeReport, reponsesDeRetrait } from './reponsesPasse';
   import { onDestroy } from 'svelte';
   import type { SectionTirelires } from './sectionTirelires.svelte';
 
@@ -58,13 +59,17 @@
   /** Les échéances dont la carte règle le prélèvement : la première de celles qui se répètent, pour la tirelire, et chaque dépense unique, pour elle-même (#592). */
   const aPrelever = $derived([...besoins.filter((n) => n.kind === 'dueDate' && !isOnce(n)).slice(0, 1), ...besoins.filter(isOnce)]);
   /** Quitter l'écran ou l'étape sans répondre n'écrit rien, et la question ne reste pas (#591). */
-  onDestroy(() => besoins.forEach((n) => s.abandonner(n.id)));
+  onDestroy(() => {
+    besoins.forEach((n) => s.abandonner(n.id));
+    s.abandonnerReport(t.id);
+  });
 
   const retirerTirelire = () => {
     if (!confirmer || confirm(`Supprimer la tirelire « ${t.name} » et ses besoins ?`)) s.removeTirelire(t);
   };
   const retirerBesoin = (n: Need) => {
-    if (!confirmer || confirm('Supprimer ce besoin ?')) s.removeNeed(n);
+    // Un besoin qui a un passé pose sa question sous sa ligne, à la place de la confirmation (#677).
+    if (!s.demanderRetrait(n) && (!confirmer || confirm('Supprimer ce besoin ?'))) s.removeNeed(n);
   };
 </script>
 
@@ -79,8 +84,11 @@
 
 {#snippet question(n: Need)}
   {@const q = s.questionDe(n)}
-  {#if q}
-    <div class="suite"><QuestionPasse question={q} repondre={(r) => s.repondre(n, r)} annuler={() => s.abandonner(n.id)} /></div>
+  {@const retrait = s.questionDeRetrait(n)}
+  {#if retrait}
+    <div class="suite"><QuestionPasse texte={removalQuestionText(retrait)} reponses={reponsesDeRetrait(retrait, (r) => s.repondreAuRetrait(n, r))} annuler={() => s.abandonner(n.id)} /></div>
+  {:else if q}
+    <div class="suite"><QuestionPasse texte={needQuestionText(q)} reponses={reponsesDeCorrection(q, (r) => s.repondre(n, r))} annuler={() => s.abandonner(n.id)} /></div>
   {/if}
 {/snippet}
 
@@ -114,11 +122,14 @@
     </label>
     {#if reliquat}
       <label class="garde small" title="Garder ce qui n'a pas été dépensé">
-        <input type="checkbox" checked={t.rollover?.mode !== 'none'} onchange={(e) => s.editRollover(t, e.currentTarget.checked)} /> garder
+        <input type="checkbox" checked={s.gardeAffichee(t)} onchange={(e) => s.editRollover(t, e.currentTarget.checked)} /> garder
       </label>
     {/if}
     <button class="btn small danger" title="Retirer cette tirelire" onclick={retirerTirelire}>×</button>
   </div>
+  {#if s.questionDuReport(t)}
+    <QuestionPasse texte={rolloverQuestionText(s.questionDuReport(t)!)} reponses={reponsesDeReport((r) => s.repondreAuReport(t, r))} annuler={() => s.abandonnerReport(t.id)} />
+  {/if}
   {#if s.soldeSurPlusieursComptes(t)}
     <p class="muted small" id={`plusieurs-${t.id}`}>Déjà de côté sur plusieurs comptes : il se modifie par le formulaire de la tirelire, dans l’écran Tirelires (« Modifier »).</p>
   {/if}

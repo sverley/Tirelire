@@ -9,12 +9,14 @@
  */
 import { budgetSuggestions, suggestedNeed, suggestedTirelire, type TirelireSuggestion } from './suggestions.js';
 import { aideBesoin, aideCourant, aideEpargne, aidePeriodique, recopieBesoin, recopieCourant, recopieEpargne, recopiePeriodique } from './aides.js';
-import { addDays, longDate, maxDate, minDate } from './dates.js';
+import { addDays, addUnits, longDate, maxDate, minDate } from './dates.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
-import { indexLedger, tirelireValidityState } from './balances.js';
+import { indexLedger, tirelireBalance, tirelireValidityState } from './balances.js';
+import { formatCents } from './money.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
 import { closeNeed, correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
-import { incomesOfReserve, stillPays, withoutReserve } from './revenu-reparti.js';
+import { isSeasonal } from './saison.js';
+import { incomesOfReserve, stillPays, stopSpread, withoutReserve } from './revenu-reparti.js';
 import { ANNUAL_TOTAL_REFUSAL, annualTotalOf, readAnnualTotal, variableChargeTotal } from './charge-variable.js';
 import {
   DEFAULT_PRIORITY,
@@ -126,6 +128,7 @@ export interface NeedChange {
 }
 /** Ce que rend l'écriture d'une correction : `openedId`, la version ouverte par « à partir de la période suivante ». */
 export type NeedWrite = { ok: true; openedId?: Id } | { ok: false; message: string; question?: NeedQuestion };
+const SANS_QUESTION = 'Ce geste ne pose pas la question : aucune réponse ne s’y donne.';
 const SANS_SUITE = '« À partir de la période suivante » ne s’offre pas pour cette correction : elle ne pose pas la question.';
 const message = (r: NeedWrite): string => (r.ok ? '' : r.message);
 const nonEcrit = (texte: string): NeedWrite => ({ ok: false, message: texte });
@@ -188,6 +191,125 @@ export function needQuestion(ledger: Ledger, asOf: ISODate, n: Need, proposed: N
   const suivante = nextPeriodStart(ledger, asOf);
   const from = proposed.activeFrom ? maxDate(proposed.activeFrom, suivante) : suivante;
   return proposed.activeTo && proposed.activeTo < from ? { stops: proposed.activeTo } : { from };
+}
+
+/** Le premier jour de la période en cours, à la date de lecture. */
+const currentPeriodStart = (ledger: Ledger, asOf: ISODate): ISODate => budgetPeriodContaining(asOf, ledger.settings.periodStartDay).start;
+
+/** La tirelire a un passé (#677) : le premier jour d'au moins une période close tombe à son ouverture ou après, qu'elle ait eu des besoins alors ou non. */
+function tirelireHasPast(ledger: Ledger, t: Tirelire, asOf: ISODate): boolean {
+  return firstPeriodFrom(t.openingDate, ledger.settings.periodStartDay).start < currentPeriodStart(ledger, asOf);
+}
+
+/** Le début de validité d'un besoin qu'on ajoute (#677) : la période en cours sur une tirelire qui a un passé, aucun sinon. */
+export function addedNeedStart(ledger: Ledger, tirelireId: Id, asOf: ISODate): ISODate | '' {
+  const t = alive(ledger.tirelires).find((x) => x.id === tirelireId);
+  return t && tirelireHasPast(ledger, t, asOf) ? currentPeriodStart(ledger, asOf) : '';
+}
+
+/** Ce que dit l'ajout d'un besoin qui doterait des périodes closes (#677). */
+export const ADDED_NEED_PAST_NOTICE = 'Ce besoin comptera aussi dans des périodes passées.';
+
+/** Un besoin ajouté avec cette validité doterait-il au moins une période close (#677) ? */
+export function addedNeedReachesPast(ledger: Ledger, asOf: ISODate, tirelireId: Id, activeFrom: ISODate | '', activeTo: ISODate | '' = ''): boolean {
+  const probe: Need = { id: '', tirelireId, kind: 'recurring', priority: 0, ...(activeFrom ? { activeFrom } : {}), ...(activeTo ? { activeTo } : {}) };
+  return needHasPast(ledger, probe, asOf);
+}
+
+/** La réponse à la question que pose le retrait d'un besoin qui a un passé (#677). */
+export type RemovalAnswer = 'arreter' | 'supprimer';
+/**
+ * La question d'un retrait : le solde de la tirelire à la date de lecture, avant et après la suppression ;
+ * `end`, le dernier jour de la période en cours quand « Arrêter » s'offre ; sinon `stops`, le jour où le
+ * besoin s'arrête ; `last`, son dernier besoin, que la suppression fait suivre de la tirelire. `incomes` : les
+ * revenus répartis que l'arrêt du dernier versement d'une réserve rend au budget, à partir de `next`, ou, d'une
+ * saison, arrête à `end` (D48).
+ */
+export interface RemovalQuestion {
+  asOf: ISODate;
+  before: Cents;
+  after: Cents;
+  end?: ISODate;
+  stops?: ISODate;
+  last: boolean;
+  incomes?: { names: string[]; seasonal: string[]; next: ISODate };
+}
+export type RemovalWrite = { ok: true } | { ok: false; message: string; question?: RemovalQuestion };
+/** La question d'un changement de report qui refait un solde passé (#677) : le solde à la date de lecture, avant et après. */
+export interface RolloverQuestion {
+  asOf: ISODate;
+  before: Cents;
+  after: Cents;
+}
+export type RolloverWrite = { ok: true } | { ok: false; message: string; question?: RolloverQuestion };
+
+/** Ce que l'arrêt d'un versement fait des revenus de sa réserve. */
+function stoppedIncomesText(q: RemovalQuestion): string[] {
+  if (!q.incomes || !q.end) return [];
+  const { names, seasonal, next } = q.incomes;
+  const { end } = q;
+  return [
+    ...names.map((n) => `L’arrêter rendra aussi le revenu « ${n} » au budget, entier, à partir du ${longDate(next)}.`),
+    ...seasonal.map((n) => `L’arrêter arrêtera aussi le revenu saisonnier « ${n} » au ${longDate(end)}.`),
+  ];
+}
+
+export function removalQuestionText(q: RemovalQuestion): string {
+  return [
+    'Ce besoin compte déjà dans des périodes passées.',
+    q.stops ? `Il s’arrête le ${longDate(q.stops)}.` : '',
+    ...stoppedIncomesText(q),
+    `Le supprimer, passé compris, ferait passer le solde de la tirelire au ${longDate(q.asOf)} de ${formatCents(q.before)} à ${formatCents(q.after)}.`,
+    q.last ? 'C’est son dernier besoin : « Supprimer » emporte la tirelire.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** La tirelire garde-t-elle ce qui n'est pas dépensé, plafonné ou non ? */
+const keepsRest = (t: Tirelire): boolean => t.rollover?.mode !== 'none';
+
+export function rolloverQuestionText(q: RolloverQuestion): string {
+  return `Le report vaut pour toutes les périodes depuis l’ouverture de la tirelire : le changer refait son passé. Son solde au ${longDate(q.asOf)} passerait de ${formatCents(q.before)} à ${formatCents(q.after)}.`;
+}
+
+/**
+ * La question que pose l'écriture de `row` sur la tirelire `current`, ou rien (#677) : son report change le
+ * solde à la fin d'au moins une période close ou à la date de lecture. Sans période close depuis son
+ * ouverture, rien.
+ */
+export function rolloverQuestion(ledger: Ledger, asOf: ISODate, current: Tirelire, row: Tirelire): RolloverQuestion | undefined {
+  const mode = (t: Tirelire) => (t.rollover?.mode === 'capped' ? `capped ${t.rollover.months}` : (t.rollover?.mode ?? 'unlimited'));
+  if (mode(current) === mode(row)) return undefined;
+  const { periodStartDay } = ledger.settings;
+  const enCours = currentPeriodStart(ledger, asOf);
+  let p = budgetPeriodContaining(row.openingDate, periodStartDay);
+  if (p.start >= enCours) return undefined;
+  const fins: ISODate[] = [];
+  for (; p.start < enCours; p = nextPeriod(p, periodStartDay)) fins.push(p.end);
+  // Le report seul : le reste de la ligne est le même des deux côtés.
+  const { rollover: _r, ...sans } = row;
+  const ancienne: Tirelire = current.rollover ? { ...sans, rollover: current.rollover } : sans;
+  const lire = (t: Tirelire) => {
+    const idx = indexLedger({ ...ledger, tirelires: ledger.tirelires.map((x) => (x.id === t.id ? t : x)) });
+    return (d: ISODate) => tirelireBalance(t, idx, d);
+  };
+  const avant = lire(ancienne);
+  const apres = lire(row);
+  if ([...fins, asOf].every((d) => avant(d) === apres(d))) return undefined;
+  return { asOf, before: tirelireBalance(current, indexLedger(ledger), asOf), after: apres(asOf) };
+}
+
+/** Un prélèvement arrêté à `end`, ou à sa propre fin si elle vient avant, sans se lire « une seule fois » : clos à son ancrage, celui-ci recule d'un cycle. */
+function closeFlow(f: PlannedFlow, end: ISODate): PlannedFlow {
+  if (f.activeTo && f.activeTo <= end) return f;
+  const closed: PlannedFlow = { ...f, activeTo: end };
+  if (!isOnce(closed)) return closed;
+  const { interval, unit, anchorDate } = f.periodicity;
+  let cycles = 1;
+  const recule = () => addUnits(anchorDate, -cycles * interval, unit);
+  while (addUnits(recule(), cycles * interval, unit) !== anchorDate) cycles++;
+  return { ...closed, periodicity: { ...f.periodicity, anchorDate: recule() }, activeFrom: f.activeFrom ? maxDate(f.activeFrom, anchorDate) : anchorDate };
 }
 
 export class TirelireSection {
@@ -402,8 +524,12 @@ export class TirelireSection {
     if (!nom) return refused('Donnez un nom à ce besoin.');
     if (s.amount === undefined || s.amount <= 0) return refused('Indiquez un montant par période, en positif.');
     const aide = this.aideBesoinAjoute;
-    if (aide && recopieBesoin({ name: nom, amount: s.amount }, aide)) this.#d.upsert('needs', suggestedNeed(aide.ligne, { id: this.#d.newId(), tirelireId: t.id }));
-    else
+    // Sur une tirelire qui a un passé, il compte à partir de la période en cours (#677).
+    const debut = addedNeedStart(this.#d.ledger, t.id, this.#d.asOf);
+    if (aide && recopieBesoin({ name: nom, amount: s.amount }, aide)) {
+      const copie = suggestedNeed(aide.ligne, { id: this.#d.newId(), tirelireId: t.id });
+      this.#d.upsert('needs', debut ? { ...copie, activeFrom: copie.activeFrom ? maxDate(copie.activeFrom, debut) : debut } : copie);
+    } else
       this.#d.upsert('needs', {
         id: this.#d.newId(),
         tirelireId: t.id,
@@ -412,6 +538,7 @@ export class TirelireSection {
         amount: s.amount,
         periodicity: { interval: 1, unit: 'month' as const, anchorDate: this.#d.periodStart() },
         priority: DEFAULT_PRIORITY.recurring,
+        ...(debut ? { activeFrom: debut } : {}),
       } satisfies Need);
     return added(false);
   }
@@ -528,8 +655,24 @@ export class TirelireSection {
     if (!v || !n.periodicity || v === n.periodicity.anchorDate) return '';
     return message(this.correctNeed(n, { dueDate: v }, answer));
   }
-  editRollover(t: Tirelire, keep: boolean): void {
-    this.#d.upsert('tirelires', { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } });
+  /**
+   * Garder ou non ce qui n'est pas dépensé ; la question d'abord quand un solde passé en change (#677). Redemander
+   * ce qui est enregistré n'écrit rien : un report plafonné garde son plafond.
+   */
+  editRollover(t: Tirelire, keep: boolean, answer?: PastAnswer): RolloverWrite {
+    return this.saveTirelireRow(t, keep === keepsRest(t) ? t : { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } }, answer);
+  }
+  /** Ce que demande l'écriture de cette ligne de tirelire avant sa réponse ; rien si elle s'écrit sans question (#677). */
+  rolloverQuestionFor(current: Tirelire, row: Tirelire): RolloverQuestion | undefined {
+    return rolloverQuestion(this.#d.ledger, this.#d.asOf, current, row);
+  }
+  /** Écrit la ligne d'une tirelire, avec la réponse quand le report pose la question (#677). */
+  saveTirelireRow(current: Tirelire, row: Tirelire, answer?: PastAnswer): RolloverWrite {
+    const question = this.rolloverQuestionFor(current, row);
+    if (question && answer !== 'aussi-le-passe') return { ok: false, message: rolloverQuestionText(question), question };
+    if (answer && !question) return { ok: false, message: SANS_QUESTION };
+    if (row !== current) this.#d.upsert('tirelires', row);
+    return { ok: true };
   }
   /** Attendre un prélèvement pour une échéance, ou ne plus l'attendre : le flux d'échéance se crée ou se retire. */
   editPrelevement(t: Tirelire, n: Need, attendu: boolean): void {
@@ -566,11 +709,84 @@ export class TirelireSection {
   #neRepartitPlus(revenus: PlannedFlow[], tirelireId: Id): void {
     for (const f of revenus) this.#d.upsert('plannedFlows', withoutReserve(f, tirelireId));
   }
+  /** La question que pose le retrait d'un besoin, ou rien : un besoin sans passé se retire comme avant (#677). */
+  removalQuestionFor(n: Need): RemovalQuestion | undefined {
+    const { ledger, asOf } = this.#d;
+    const t = this.tirelires.find((e) => e.id === n.tirelireId);
+    if (!t || !needHasPast(ledger, n, asOf)) return undefined;
+    const essai: Ledger = { ...ledger, tirelires: [...ledger.tirelires], needs: [...ledger.needs], plannedFlows: [...ledger.plannedFlows], categories: [...ledger.categories] };
+    const lignes = (key: string) => (essai as unknown as Record<string, Array<{ id: Id }>>)[key]!;
+    new TirelireSection({
+      ...this.#d,
+      ledger: essai,
+      asOf,
+      upsert: (key, row) => {
+        (essai as unknown as Record<string, unknown>)[key] = [...lignes(key).filter((x) => x.id !== row.id), row];
+      },
+      remove: (key, id) => {
+        (essai as unknown as Record<string, unknown>)[key] = lignes(key).filter((x) => x.id !== id);
+      },
+    } as TirelireTarget).#retirer(n);
+    const reste = alive(essai.tirelires).find((x) => x.id === t.id);
+    const arret = !isOnce(n) && !endsBeforeNextPeriod(ledger, n, asOf);
+    const periode = budgetPeriodContaining(asOf, ledger.settings.periodStartDay);
+    const revenus = arret ? this.#revenusArretes(n, periode.end) : [];
+    const saisons = revenus.filter((f) => isSeasonal(ledger, f));
+    return {
+      asOf,
+      before: tirelireBalance(t, indexLedger(ledger), asOf),
+      after: reste ? tirelireBalance(reste, indexLedger(essai), asOf) : 0,
+      last: !this.needs.some((x) => x.tirelireId === t.id && x.id !== n.id),
+      ...(arret ? { end: periode.end } : n.activeTo ? { stops: n.activeTo } : {}),
+      ...(revenus.length
+        ? { incomes: { names: revenus.filter((f) => !saisons.includes(f)).map((f) => f.name), seasonal: saisons.map((f) => f.name), next: nextPeriod(periode, ledger.settings.periodStartDay).start } }
+        : {}),
+    };
+  }
+  /** Les revenus répartis que l'arrêt de ce versement à `end` laisserait dans une réserve qui ne verse plus rien ; aucun si un autre versement continue. */
+  #revenusArretes(n: Need, end: ISODate): PlannedFlow[] {
+    const t = this.tirelires.find((e) => e.id === n.tirelireId);
+    if (!t || n.kind !== 'payout' || stillPays(this.#d.ledger, n, this.#d.asOf)) return [];
+    return incomesOfReserve(this.#d.ledger, t).filter((f) => !f.activeTo || f.activeTo > end);
+  }
   /**
-   * Retire un besoin ; le dernier d'une tirelire emporte la tirelire ; une dépense unique, son prélèvement qu'aucune
+   * Retire un besoin. Qui a un passé attend sa réponse (#677) : « arreter » le clôt à la fin de la période en
+   * cours — le dernier d'une tirelire clôt avec lui ses prélèvements attendus, la tirelire reste ; le dernier
+   * versement d'une réserve arrête la répartition de ses revenus, et un revenu saisonnier avec lui (D48) —,
+   * « supprimer » l'emporte, passé compris.
+   */
+  removeNeed(n: Need, answer?: RemovalAnswer): RemovalWrite {
+    const question = this.removalQuestionFor(n);
+    if (!question) {
+      if (answer) return { ok: false, message: SANS_QUESTION };
+      this.#retirer(n);
+      return { ok: true };
+    }
+    if (!answer || (answer === 'arreter' && !question.end)) return { ok: false, message: removalQuestionText(question), question };
+    if (answer === 'supprimer') this.#retirer(n);
+    else this.#arreter(n, question.end!, question.last);
+    return { ok: true };
+  }
+  #arreter(n: Need, end: ISODate, dernier: boolean): void {
+    const t = this.tirelires.find((e) => e.id === n.tirelireId)!;
+    const revenus = this.#revenusArretes(n, end);
+    const saisons = new Set(revenus.filter((f) => isSeasonal(this.#d.ledger, f)).map((f) => f.id));
+    this.#d.upsert('needs', closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, end) : end));
+    for (const f of revenus) {
+      if (saisons.has(f.id)) this.#d.upsert('plannedFlows', { ...f, activeTo: end });
+      else stopSpread(this.#d, f, f);
+    }
+    if (!dernier) return;
+    for (const f of this.prelevementsDe(t)) {
+      const clos = closeFlow(f, end);
+      if (clos !== f) this.#d.upsert('plannedFlows', clos);
+    }
+  }
+  /**
+   * Retire un besoin, passé compris ; le dernier d'une tirelire emporte la tirelire ; une dépense unique, son prélèvement qu'aucune
    * opération n'a repris (#592) ; le versement d'une réserve, la répartition des revenus qu'elle reçoit (#587).
    */
-  removeNeed(n: Need): void {
+  #retirer(n: Need): void {
     const t = this.tirelires.find((e) => e.id === n.tirelireId);
     if (t && !this.needs.some((x) => x.tirelireId === n.tirelireId && x.id !== n.id)) return this.removeTirelire(t);
     if (isOnce(n)) for (const f of this.prelevementsDuBesoin(n)) if (!alive(this.#d.ledger.operations).some((o) => o.plannedFlowId === f.id)) this.#d.remove('plannedFlows', f.id);
@@ -721,9 +937,9 @@ export function needKindDefaults(kind: NeedKind): { priority: number; interval: 
   return { priority: DEFAULT_PRIORITY[kind], interval: kind === 'dueDate' || kind === 'payout' ? 12 : 1 };
 }
 
-/** Le panneau d'ajout d'un besoin sur une tirelire : un besoin par période, à la priorité de son genre, ancré à la date de lecture. */
-export function newNeedPanel(asOf: ISODate): NeedPanel {
-  return { name: '', kind: 'recurring', amount: undefined, interval: 1, anchorDate: asOf, monthlyAmount: undefined, priority: DEFAULT_PRIORITY.recurring, activeFrom: '', activeTo: '' };
+/** Le panneau d'ajout d'un besoin sur une tirelire : un besoin par période, à la priorité de son genre, ancré à la date de lecture, à partir de `activeFrom` (`addedNeedStart`, #677). */
+export function newNeedPanel(asOf: ISODate, activeFrom: ISODate | '' = ''): NeedPanel {
+  return { name: '', kind: 'recurring', amount: undefined, interval: 1, anchorDate: asOf, monthlyAmount: undefined, priority: DEFAULT_PRIORITY.recurring, activeFrom, activeTo: '' };
 }
 
 export function needPanelFields(n: Need, asOf: ISODate): NeedPanel {
