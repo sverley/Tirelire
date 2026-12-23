@@ -1037,6 +1037,21 @@ Ce que cela ne couvre pas encore : l'interface n'expose pas ces dates, et l'assi
 des besoins sans bornes. Tant que ce n'est pas fait, seule une reprise de données peut versionner un
 budget — ce qui suffit au premier import, pas à l'usage courant.
 
+Amendé le 22 décembre 2026 (#592) : une **dépense unique** — un mariage, des travaux — n'est pas un
+genre de besoin de plus (D28). Un besoin à échéance, ou un flux, est « une seule fois » quand sa fin de
+validité (`activeTo`) est la date de son ancrage, qui est aussi sa première occurrence (D48). Déclarée,
+elle est en vigueur du premier jour de la période de sa déclaration à sa date, et son rythme compte
+autant de mois que ce temps compte de périodes budgétaires (D02) : les dotations de ces périodes font
+exactement son montant, le reste d'arrondi dans celle de sa date (D29). Son prélèvement attendu est un
+flux d'une seule occurrence, qui reconnaît un paiement dans toute la fenêtre de cette occurrence (D12),
+après sa fin de validité comprise.
+
+Elle se corrige **sur place**, sans « Réviser » : elle n'a pas de cible par période, mais un seul montant
+pour une seule date, et la réviser rouvrirait ce montant entier en plus de ce qui est déjà de côté.
+Changer son montant ou sa date refait sa répartition depuis le début de sa validité, qui ne change pas,
+et le prélèvement suit tant qu'aucune opération ne l'a repris ; ce qui manque alors de côté se lit au
+suivi (D96).
+
 ### D51 · Les dates de validité se voient, et l'exemple les porte
 
 D50 a donné aux besoins une période de validité, et se terminait en constatant ce qui manquait :
@@ -2065,7 +2080,14 @@ lecture :
 
 - la **provision à sa cible** : un lissage (D88) en `s` parts de moins la croisière, au premier jour
   de chacune des `s` périodes à partir de `from` ; sa dotation y est nulle, puis reprend ; sa cible,
-  son échéance et l'ordre permanent demandé ne changent pas ;
+  son échéance et l'ordre permanent demandé ne changent pas. Exception (ajoutée le 22 décembre 2026,
+  #624) : une tirelire qui porte une charge à montant variable — une échéance dont le flux est marqué
+  « montant variable » (D12) — ne fait naître cette proposition pour aucune de ses échéances. Son montant
+  est une moyenne : ce que la tirelire retient au-delà de la prochaine facture moyenne doit payer les
+  factures fortes, et n'est pas une avance ; le solde étant commun (D28), ce qu'une autre échéance de la
+  tirelire semble avoir d'avance peut être cette réserve. Suspendre la dotation après les factures faibles
+  retirerait ce qui doit payer les suivantes, et « une facture d'électricité réelle » ne produit pas de
+  proposition. Le manque, le déficit et les autres propositions ne changent pas ;
 - l'**objectif atteint**, deux gestes : arrêter sa dotation — une nouvelle version de mensualité
   nulle et de même cible — ou relever sa cible — une nouvelle version de même mensualité et d'une
   cible qui dépasse celle en vigueur ; un objectif de croisière nulle ne fait plus naître de

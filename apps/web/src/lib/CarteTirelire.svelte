@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { divideCents, monthsOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
+  import { divideCents, isOnce, monthsOf, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
   import { money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
@@ -53,7 +53,8 @@
   const perPeriod = (amount: Cents, months: number) => divideCents(amount, Math.max(1, months));
   const ORDRE: NeedKind[] = ['recurring', 'dueDate', 'goal', 'payout'];
   const groupes = $derived(ORDRE.map((kind) => ({ kind, lignes: besoins.filter((n) => n.kind === kind) })).filter((g) => g.lignes.length > 0));
-  const avecEcheance = $derived(besoins.some((n) => n.kind === 'dueDate'));
+  /** Les échéances dont la carte règle le prélèvement : la première de celles qui se répètent, pour la tirelire, et chaque dépense unique, pour elle-même (#592). */
+  const aPrelever = $derived([...besoins.filter((n) => n.kind === 'dueDate' && !isOnce(n)).slice(0, 1), ...besoins.filter(isOnce)]);
 
   const retirerTirelire = () => {
     if (!confirmer || confirm(`Supprimer la tirelire « ${t.name} » et ses besoins ?`)) s.removeTirelire(t);
@@ -121,13 +122,19 @@
           {@render suiteBesoin(n)}
         </div>
       {:else if kind === 'dueDate'}
+        {@const unique = onceReadingOf(n)}
         <div class="ligne ligne-echeance">
           {@render quoi(n, 'La facture')}
           <input class="mt" value={centsToInput(n.amount ?? 0)} inputmode="decimal" aria-label="Montant" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
-          <input class="date" type="date" value={n.periodicity?.anchorDate ?? todayISO()} aria-label="Prochaine échéance" onchange={(e) => s.editNeedDueDate(n, e.currentTarget.value)} />
+          <input class="date" type="date" value={n.periodicity?.anchorDate ?? todayISO()} aria-label={isOnce(n) ? 'Date de la dépense' : 'Prochaine échéance'} onchange={(e) => { s.editNeedDueDate(n, e.currentTarget.value); if (s.refusDuBesoin[n.id]) e.currentTarget.value = n.periodicity?.anchorDate ?? ''; }} />
           {@render suiteBesoin(n)}
+          {#if s.refusDuBesoin[n.id]}<div class="err suite" role="alert">{s.refusDuBesoin[n.id]}</div>{/if}
           <p class="muted small suite">
-            {money(perPeriod(n.amount ?? 0, n.periodicity ? monthsOf(n.periodicity) : 12))} à mettre de côté par mois.
+            {#if unique}
+            {money(unique.perPeriod)} à mettre de côté par période, sur {unique.periods} période{unique.periods > 1 ? 's' : ''}.
+            {:else}
+            {money(perPeriod(n.amount ?? 0, n.periodicity ? monthsOf(n.periodicity) : 12))} à mettre de côté par mois{s.totalDeLAnnee(n) !== undefined ? ` · factures variables, ${money(s.totalDeLAnnee(n)!)} par an` : ''}.
+            {/if}
           </p>
         </div>
       {:else if kind === 'goal'}
@@ -160,16 +167,18 @@
       {#if s.saisieDuBesoin(t).error}<div class="err">{s.saisieDuBesoin(t).error}</div>{/if}
     </form>
   {/if}
-  {#if avecEcheance}
+  {#each aPrelever as n (n.id)}
+    {@const siens = s.prelevementsDuBesoin(n)}
     <!-- L'étape dit, pour chaque échéance, si un prélèvement y est attendu (D40). -->
     <label class="prelevement small">
-      <input type="checkbox" checked={s.prelevementsDe(t).length > 0} onchange={(e) => s.editPrelevement(t, besoins.find((n) => n.kind === 'dueDate')!, e.currentTarget.checked)} />
-      {#if s.prelevementsDe(t).length}
-        Prélèvement attendu : {#each s.prelevementsDe(t) as f, i (f.id)}{i ? ', ' : ''}« {f.name} », {money(Math.abs(f.amount))} sur {s.nomDuCompte(f.accountId)}{/each}
+      <input type="checkbox" checked={siens.length > 0} onchange={(e) => s.editPrelevement(t, n, e.currentTarget.checked)} />
+      {#if aPrelever.length > 1}{n.name ?? t.name} — {/if}
+      {#if siens.length}
+        Prélèvement attendu : {#each siens as f, i (f.id)}{i ? ', ' : ''}« {f.name} », {money(Math.abs(f.amount))} sur {s.nomDuCompte(f.accountId)}{/each}
       {:else}
         Aucun prélèvement attendu
       {/if}
     </label>
-  {/if}
+  {/each}
   {#if pied}{@render pied(t)}{/if}
 </div>

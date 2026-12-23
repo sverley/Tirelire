@@ -13,6 +13,8 @@ import { minDate } from './dates.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { indexLedger, tirelireValidityState } from './balances.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
+import { correctOnce, dueDateFlowsOf, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
+import { ANNUAL_TOTAL_REFUSAL, annualTotalOf, readAnnualTotal, variableChargeTotal } from './charge-variable.js';
 import {
   DEFAULT_PRIORITY,
   MAIN_ACCOUNT_ID,
@@ -65,15 +67,24 @@ export interface EverydayEntry {
   amount: Cents | undefined;
   keep?: boolean | undefined;
 }
+/** Une échéance se saisit par le montant de sa facture, ou par son total de l'année (#624). */
+export type AmountBy = 'bill' | 'year';
 /** Ce que saisit l'ajout d'une dépense à échéance ; un champ laissé à `undefined` prend la valeur de la ligne d'aide. */
 export interface PeriodicEntry {
   name: string;
   amount: Cents | undefined;
+  /** Ce que la saisie donne : le montant de la facture, par défaut, ou le total de l'année, pour des factures variables (#624). */
+  amountBy?: AmountBy | undefined;
+  annualTotal?: Cents | undefined;
   months?: number | undefined;
+  /** Elle n'arrive qu'une fois, à `dueDate` (#592) : sans rythme, elle se répartit de la période en cours à celle de sa date. */
+  once?: boolean | undefined;
   dueDate?: ISODate | '' | undefined;
   withFlow?: boolean | undefined;
   accountId?: Id | undefined;
 }
+/** Le refus d'un rythme, d'un total de l'année ou d'une date de validité donnés avec « Une seule fois » (#592). */
+const ONCE_REFUSAL = 'Une dépense qui n’arrive qu’une fois se dit par son montant et sa date : ni rythme, ni total de l’année, ni dates de validité.';
 /** Ce que saisit l'ajout d'un objectif d'épargne. */
 export interface SavingsEntry {
   name: string;
@@ -120,6 +131,15 @@ export class TirelireSection {
     const needs = this.needs;
     return this.tirelires.map((t) => ({ t, besoins: needs.filter((n) => n.tirelireId === t.id && n.kind === kind) })).filter((x) => x.besoins.length > 0);
   }
+  /** Le total de l'année d'une charge à montant variable (#624) ; rien pour un autre besoin. */
+  annualTotalOf = (n: Need) => variableChargeTotal(this.#d.ledger, n, this.#d.asOf);
+  /** Les prélèvements attendus d'une échéance (D40, #592). */
+  prelevementsDuBesoin = (n: Need) => dueDateFlowsOf(this.#d.ledger, n);
+  /** Ce que demanderait une dépense unique, avant d'enregistrer ; rien tant qu'elle serait refusée (#592). */
+  lectureUnique = (s: { amount: Cents | undefined; date: ISODate | ''; tirelireId?: Id | undefined }): OnceReading | undefined => {
+    const r = readOnce(this.#d.ledger, this.#d.asOf, s.amount, s.date, s.tirelireId);
+    return r.ok ? r.reading : undefined;
+  };
   /** Les prélèvements attendus pour les échéances d'une tirelire : ses flux d'échéance (D40). */
   prelevementsDe = (t: Tirelire) => this.flows.filter((f) => f.kind === 'dueDate' && flowTirelire(f) === t.id);
 
@@ -190,14 +210,21 @@ export class TirelireSection {
     } satisfies Need);
     return added(false);
   }
-  /** Ajoute une dépense à échéance, avec ou sans son flux. Rend le refus, ou rien. */
+  /**
+   * Ajoute une dépense à échéance, avec ou sans son flux. Donnée par son total de l'année, son montant
+   * en est la moyenne par facture, et son flux est marqué variable (#624). « Une seule fois », elle se
+   * répartit jusqu'à sa date, et ne recopie jamais la ligne d'aide (#592). Rend le refus, ou rien.
+   */
   addPeriodic(s: PeriodicEntry): Added {
     const name = s.name.trim();
     if (!name) return refused('Donnez un nom à cette dépense.');
-    if (s.amount === undefined || s.amount <= 0) return refused('Indiquez le montant de la facture.');
     const ev = this.evEcheance(s);
-    if (!ev.dueDate) return refused('Indiquez la date de la prochaine échéance.');
+    if (s.once) return this.#addOnce(name, s, ev);
     const mois = Math.max(1, ev.months || 1);
+    const parAn = s.amountBy === 'year';
+    const amount = parAn ? readAnnualTotal(s.annualTotal, mois)?.amount : s.amount;
+    if (amount === undefined || amount <= 0) return refused(parAn ? ANNUAL_TOTAL_REFUSAL : 'Indiquez le montant de la facture.');
+    if (!ev.dueDate) return refused('Indiquez la date de la prochaine échéance.');
     if (ev.withFlow) {
       const refus = closedAccountRefusal(this.#d.ledger, this.#d.asOf, ev.accountId);
       if (refus) return refused(refus);
@@ -205,7 +232,8 @@ export class TirelireSection {
     const ligne = this.aideEcheance;
     if (
       ligne &&
-      recopiePeriodique({ name, amount: s.amount, months: mois, dueDate: ev.dueDate, withFlow: ev.withFlow, accountId: ev.accountId }, ligne, this.compteNommeOuPrincipal(ligne.accountName))
+      !parAn &&
+      recopiePeriodique({ name, amount, months: mois, dueDate: ev.dueDate, withFlow: ev.withFlow, accountId: ev.accountId }, ligne, this.compteNommeOuPrincipal(ligne.accountName))
     )
       return this.appliquer(ligne.ligne), added(true);
     const tirelireId = this.#nouvelleTirelire(name, true);
@@ -215,7 +243,7 @@ export class TirelireSection {
       id: besoinId,
       tirelireId,
       kind: 'dueDate',
-      amount: s.amount,
+      amount,
       periodicity: { interval: mois, unit: 'month' as const, anchorDate: ev.dueDate },
       priority: DEFAULT_PRIORITY.dueDate,
     } satisfies Need);
@@ -224,13 +252,33 @@ export class TirelireSection {
         id: this.#d.newId(),
         name,
         kind: 'dueDate',
-        amount: -s.amount,
+        amount: -amount,
+        ...(parAn ? { variable: true } : {}),
         accountId: ev.accountId || this.#d.mainAccountId(),
         action: { tirelireId },
         periodicity: { interval: mois, unit: 'month' as const, anchorDate: ev.dueDate },
         dateWindowDays: 7,
       } satisfies PlannedFlow);
     }
+    return added(false);
+  }
+  #addOnce(name: string, s: PeriodicEntry, ev: { dueDate: ISODate | ''; withFlow: boolean; accountId: Id }): Added {
+    if (s.months !== undefined || s.amountBy === 'year') return refused(ONCE_REFUSAL);
+    const lue = readOnce(this.#d.ledger, this.#d.asOf, s.amount, ev.dueDate);
+    if (!lue.ok) return refused(lue.message);
+    const refus = ev.withFlow ? closedAccountRefusal(this.#d.ledger, this.#d.asOf, ev.accountId) : '';
+    if (refus) return refused(refus);
+    const besoin: Need = {
+      id: this.#d.newId(),
+      tirelireId: this.#nouvelleTirelire(name, true),
+      kind: 'dueDate',
+      amount: s.amount!,
+      ...onceValidity(lue.reading, ev.dueDate as ISODate),
+      priority: DEFAULT_PRIORITY.dueDate,
+    };
+    this.#echeance(besoin.id);
+    this.#d.upsert('needs', besoin);
+    if (ev.withFlow) this.#d.upsert('plannedFlows', onceDueDateFlow(this.#d.ledger, besoin, this.#d.newId(), ev.accountId || this.#d.mainAccountId()));
     return added(false);
   }
   /** Ajoute un objectif d'épargne. Rend le refus, ou rien. */
@@ -304,9 +352,18 @@ export class TirelireSection {
   openingOnSeveralAccounts(t: Tirelire): boolean {
     return t.openingBalances.length > 1;
   }
+  /** Le montant ou la date d'une dépense unique : sa répartition se refait, et son prélèvement suit (#592, point 6). Rend le refus, ou rien. */
+  #corrigerUnique(n: Need, change: { amount?: Cents; date?: ISODate }): string {
+    const r = correctOnce(this.#d.ledger, n, change);
+    if (!r.ok) return r.message;
+    if (r.need !== n) this.#d.upsert('needs', r.need);
+    for (const f of r.flows) this.#d.upsert('plannedFlows', f);
+    return '';
+  }
   /** Le montant d'un besoin — la mensualité d'un objectif. Rend le refus d'un montant négatif, ou rien. */
   editNeedAmount(n: Need, c: Cents): string {
     if (c < 0) return 'Le montant d’un besoin ne peut pas être négatif.';
+    if (isOnce(n)) return this.#corrigerUnique(n, { amount: c });
     const champ = n.kind === 'goal' ? 'monthlyAmount' : 'amount';
     if (n[champ] !== c) this.#d.upsert('needs', { ...n, [champ]: c });
     return '';
@@ -317,17 +374,22 @@ export class TirelireSection {
     if (n.amount !== c) this.#d.upsert('needs', { ...n, amount: c });
     return '';
   }
-  editNeedDueDate(n: Need, v: ISODate): void {
-    if (!v || !n.periodicity || v === n.periodicity.anchorDate) return;
+  /** L'échéance d'un besoin. Rend le refus d'une date avant le début d'une dépense unique, ou rien. */
+  editNeedDueDate(n: Need, v: ISODate): string {
+    if (!v || !n.periodicity || v === n.periodicity.anchorDate) return '';
+    if (isOnce(n)) return this.#corrigerUnique(n, { date: v });
     this.#d.upsert('needs', { ...n, periodicity: { ...n.periodicity, anchorDate: v } });
+    return '';
   }
   editRollover(t: Tirelire, keep: boolean): void {
     this.#d.upsert('tirelires', { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } });
   }
   /** Attendre un prélèvement pour une échéance, ou ne plus l'attendre : le flux d'échéance se crée ou se retire. */
   editPrelevement(t: Tirelire, n: Need, attendu: boolean): void {
-    if (!attendu) return this.prelevementsDe(t).forEach((f) => this.#d.remove('plannedFlows', f.id));
-    if (this.prelevementsDe(t).length || !n.periodicity) return;
+    const siens = this.prelevementsDuBesoin(n);
+    if (!attendu) return siens.forEach((f) => this.#d.remove('plannedFlows', f.id));
+    if (siens.length || !n.periodicity) return;
+    if (isOnce(n)) return this.#d.upsert('plannedFlows', onceDueDateFlow(this.#d.ledger, n, this.#d.newId(), this.#d.mainAccountId()));
     this.#d.upsert('plannedFlows', {
       id: this.#d.newId(),
       name: t.name,
@@ -352,10 +414,11 @@ export class TirelireSection {
     }
     d.remove('tirelires', t.id);
   }
-  /** Retire un besoin ; le dernier d'une tirelire emporte la tirelire. */
+  /** Retire un besoin ; le dernier d'une tirelire emporte la tirelire ; une dépense unique, son prélèvement qu'aucune opération n'a repris (#592). */
   removeNeed(n: Need): void {
     const t = this.tirelires.find((e) => e.id === n.tirelireId);
     if (t && !this.needs.some((x) => x.tirelireId === n.tirelireId && x.id !== n.id)) return this.removeTirelire(t);
+    if (isOnce(n)) for (const f of this.prelevementsDuBesoin(n)) if (!alive(this.#d.ledger.operations).some((o) => o.plannedFlowId === f.id)) this.#d.remove('plannedFlows', f.id);
     this.#d.remove('needs', n.id);
   }
 }
@@ -484,7 +547,12 @@ export interface NeedPanel {
   kind: NeedKind;
   /** `undefined` : absent ou illisible. */
   amount: Cents | undefined;
+  /** Pour une échéance : saisie par son montant, par défaut, ou par son total de l'année (#624). */
+  amountBy?: AmountBy | undefined;
+  annualTotal?: Cents | undefined;
   interval: number;
+  /** Une échéance qui n'arrive qu'une fois, à `anchorDate` (#592) : le panneau ne demande alors ni rythme ni validité. Un choix de la déclaration, qui ne change pas ensuite. */
+  once?: boolean | undefined;
   anchorDate: ISODate;
   monthlyAmount: Cents | undefined;
   priority: number;
@@ -503,22 +571,35 @@ export function newNeedPanel(asOf: ISODate): NeedPanel {
 }
 
 export function needPanelFields(n: Need, asOf: ISODate): NeedPanel {
+  const annualTotal = n.kind === 'dueDate' && !isOnce(n) && n.amount !== undefined ? annualTotalOf(n.amount, n.periodicity) : undefined;
   return {
     name: n.name ?? '',
     kind: n.kind,
     amount: n.amount,
-    interval: n.periodicity ? n.periodicity.interval : n.kind === 'dueDate' ? 12 : 1,
+    ...(annualTotal !== undefined ? { annualTotal } : {}),
+    // Le panneau écrit un rythme en mois : une échéance d'un an s'y lit douze mois.
+    interval: n.periodicity ? n.periodicity.interval * (n.periodicity.unit === 'year' ? 12 : 1) : n.kind === 'dueDate' ? 12 : 1,
     anchorDate: n.periodicity?.anchorDate ?? asOf,
     monthlyAmount: n.monthlyAmount,
+    ...(isOnce(n) ? { once: true } : {}),
     priority: n.priority,
     activeFrom: n.activeFrom ?? '',
     activeTo: n.activeTo ?? '',
   };
 }
 
-/** La ligne qu'écrit le panneau d'un besoin — nouveau ou corrigé —, ou son refus. */
-export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel): { ok: true; row: Need } | { ok: false; message: string } {
+/**
+ * La ligne qu'écrit le panneau d'un besoin — nouveau ou corrigé —, ou son refus. Une dépense unique
+ * (#592) se déclare et se corrige à une date de lecture, dans le projet `ici` : son prélèvement qui la
+ * suit est rendu dans `flows`.
+ */
+export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel, ici?: { ledger: Ledger; asOf: ISODate }): { ok: true; row: Need; flows?: PlannedFlow[] } | { ok: false; message: string } {
   const non = (message: string) => ({ ok: false as const, message });
+  if (form.kind === 'dueDate' && ici) {
+    const actuel = alive(ici.ledger.needs).find((n) => n.id === base.id);
+    if (actuel?.kind === 'dueDate' && isOnce(actuel) !== !!form.once) return non('« Une seule fois » ne se change pas après coup : retirez cette dépense, et déclarez-la à nouveau.');
+    if (form.once) return saveOncePanel(base, form, ici, actuel);
+  }
   const interval = Math.max(1, form.interval || 1);
   const row: Need = { id: base.id, tirelireId: base.tirelireId, kind: form.kind, priority: form.priority || DEFAULT_PRIORITY[form.kind] };
   if (form.name.trim()) row.name = form.name.trim();
@@ -531,11 +612,41 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel)
     if (form.amount !== undefined) row.amount = form.amount;
     return { ok: true, row };
   }
-  if (form.amount === undefined)
-    return non(form.kind === 'dueDate' ? 'Montant de l’échéance invalide.' : form.kind === 'recurring' ? 'Montant par période invalide.' : 'Montant à reverser invalide.');
-  row.amount = form.amount;
+  const parAn = form.kind === 'dueDate' && form.amountBy === 'year';
+  const amount = parAn ? readAnnualTotal(form.annualTotal, interval)?.amount : form.amount;
+  if (amount === undefined)
+    return non(parAn ? ANNUAL_TOTAL_REFUSAL : form.kind === 'dueDate' ? 'Montant de l’échéance invalide.' : form.kind === 'recurring' ? 'Montant par période invalide.' : 'Montant à reverser invalide.');
+  row.amount = amount;
   row.periodicity = { interval, unit: 'month', anchorDate: form.anchorDate };
   return { ok: true, row };
+}
+
+/** Le panneau d'une dépense unique : déclarée, elle se répartit jusqu'à sa date ; corrigée, sa répartition se refait et son prélèvement suit (#592, points 1, 2 et 6). */
+function saveOncePanel(base: { id: Id; tirelireId: Id }, form: NeedPanel, { ledger, asOf }: { ledger: Ledger; asOf: ISODate }, actuel: Need | undefined): { ok: true; row: Need; flows: PlannedFlow[] } | { ok: false; message: string } {
+  const non = (message: string) => ({ ok: false as const, message });
+  const unique = actuel && isOnce(actuel) ? actuel : undefined;
+  const porte = unique ? needPanelFields(unique, asOf) : { interval: form.interval, activeFrom: '', activeTo: '' };
+  if (form.amountBy === 'year' || form.interval !== porte.interval || form.activeFrom !== porte.activeFrom || form.activeTo !== porte.activeTo) return non(ONCE_REFUSAL);
+  if (form.amount === undefined || form.amount <= 0) return non('Indiquez le montant de la dépense.');
+  const nom = form.name.trim();
+  const champs = { kind: form.kind, priority: form.priority || DEFAULT_PRIORITY.dueDate, ...(nom ? { name: nom } : {}) };
+  if (unique) {
+    const r = correctOnce(ledger, unique, { amount: form.amount, ...(form.anchorDate ? { date: form.anchorDate } : {}) });
+    if (!r.ok) return non(r.message);
+    const { name: _ancien, ...sans } = r.need;
+    return { ok: true, row: { ...sans, ...champs }, flows: r.flows };
+  }
+  const lue = readOnce(ledger, asOf, form.amount, form.anchorDate, base.tirelireId);
+  if (!lue.ok) return non(lue.message);
+  return { ok: true, row: { id: base.id, tirelireId: base.tirelireId, amount: form.amount, ...champs, ...onceValidity(lue.reading, form.anchorDate) }, flows: [] };
+}
+
+/**
+ * Le geste « Réviser » s'offre-t-il pour ce besoin ? En vigueur, et qui se répète : une dépense unique se
+ * corrige sur place, car la rouvrir demanderait de nouveau son montant entier (D50 amendée, #592).
+ */
+export function revisable(n: Need, asOf: ISODate): boolean {
+  return activeAt(n, asOf) && !isOnce(n);
 }
 
 /**
@@ -553,5 +664,5 @@ export function reviseNeed(ledger: Ledger, n: Need, asOf: ISODate, id: Id): { cl
 /** Le flux qui paie une échéance le jour venu ; `null` si aucun ne la paie ; rien pour un autre besoin. */
 export function dueDatePaidBy(ledger: Ledger, n: Need, asOf: ISODate): PlannedFlow | null | undefined {
   if (n.kind !== 'dueDate') return undefined;
-  return dueDateFlowForNeed(n, ledger.plannedFlows, asOf) ?? null;
+  return dueDateFlowForNeed(n, dueDateFlowsOf(ledger, n), isOnce(n) ? n.activeTo! : asOf) ?? null;
 }

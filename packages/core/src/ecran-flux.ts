@@ -10,6 +10,7 @@ import { budgetSuggestions, suggestedFlow, type FlowSuggestion } from './suggest
 import { aideFlux, parNom, recopieFlux, versionMontree, type AideFlux, type FluxPropose } from './aides.js';
 import { addMonths, dateInMonth, daysInMonth, parseDate, todayISO } from './dates.js';
 import { ALL_MONTHS, checkedMonths, monthlyRhythm, withCheckedMonths, withRhythm } from './periods.js';
+import { isOnce, onceFlow } from './depense-unique.js';
 import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
 import {
   alive,
@@ -235,7 +236,7 @@ export class IncomeChargesSection {
   }
   /** Rythme non mensuel : l'ancrage porte la date entière. */
   changerDate(f: PlannedFlow, v: ISODate): void {
-    if (v && v !== f.periodicity.anchorDate) this.#d.upsert('plannedFlows', { ...f, periodicity: { ...f.periodicity, anchorDate: v } });
+    if (v && v !== f.periodicity.anchorDate) this.#d.upsert('plannedFlows', movedTo(f, v));
   }
   changerRythme(f: PlannedFlow, champ: 'interval', v: number): void;
   changerRythme(f: PlannedFlow, champ: 'unit', v: PeriodUnit): void;
@@ -259,12 +260,15 @@ export class IncomeChargesSection {
     const d = Math.min(31, Math.max(1, jour || 1));
     const { y, m } = parseDate(f.periodicity.anchorDate);
     const anchorDate = dateInMonth(y, m, Math.min(d, daysInMonth(y, m)));
-    if (anchorDate !== f.periodicity.anchorDate) this.#d.upsert('plannedFlows', { ...f, periodicity: { ...f.periodicity, anchorDate } });
+    if (anchorDate !== f.periodicity.anchorDate) this.#d.upsert('plannedFlows', movedTo(f, anchorDate));
   }
   retirer(f: PlannedFlow): void {
     this.#d.remove('plannedFlows', f.id);
   }
 }
+
+/** Le flux à une autre date d'ancrage ; unique, il le reste, et son occurrence s'y déplace (#592). */
+const movedTo = (f: PlannedFlow, anchorDate: ISODate): PlannedFlow => (isOnce(f) ? onceFlow(f, anchorDate) : { ...f, periodicity: { ...f.periodicity, anchorDate } });
 
 /**
  * Ancrage d'un flux sur le jour `day` : la dernière occurrence à cette date qui soit déjà passée à la
@@ -435,7 +439,9 @@ export function newDueDateFlow(ledger: Ledger, id: Id, asOf: ISODate): PlannedFl
  * La ligne qu'écrit le panneau d'un flux, depuis `editing`, le flux ouvert — ou celui que crée
  * « Ajouter une échéance ou un virement » ; ou son refus. L'action (D24) reçoit la catégorie, la
  * tirelire d'une échéance et le verrouillage ; ses parts restent (#393, point 11). Un compte clos que
- * le flux ne désignait pas est refusé (D56).
+ * le flux ne désignait pas est refusé (D56). Un flux unique dont ni le rythme ni la fin de validité ne
+ * changent le reste, à la date saisie ; un rythme changé le fait se répéter, sans la fin qui le rendait
+ * unique (#592, point 7).
  */
 export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlow, form: FlowPanel): { ok: true; row: PlannedFlow } | { ok: false; message: string } {
   const non = (message: string) => ({ ok: false as const, message });
@@ -453,6 +459,10 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
   if (clos) return non(clos);
   const rythme = withCheckedMonths({ ...editing.periodicity, anchorDate: form.anchorDate }, Math.max(1, form.interval || 1), form.unit, form.months);
   if (!rythme.ok) return non(rythme.message);
+  const memeFin = isOnce(editing) && form.activeTo === editing.activeTo;
+  const memeRythme = rythme.periodicity.interval === editing.periodicity.interval && rythme.periodicity.unit === editing.periodicity.unit && String(rythme.periodicity.months) === String(editing.periodicity.months);
+  if (memeFin && memeRythme && form.activeFrom && form.activeFrom > form.anchorDate) return non('La date du flux est avant le début de sa validité.');
+  const activeTo = !memeFin ? form.activeTo : memeRythme ? form.anchorDate : '';
   const action: FlowAction = { ...editing.action };
   if (form.categoryId) action.categoryId = form.categoryId;
   else delete action.categoryId;
@@ -472,7 +482,7 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
       kind: form.kind,
       amount: form.kind === 'income' ? abs : -abs,
       accountId: form.accountId,
-      periodicity: rythme.periodicity,
+      periodicity: memeFin && memeRythme ? onceFlow(editing, form.anchorDate).periodicity : rythme.periodicity,
       dateWindowDays: Math.max(0, form.dateWindowDays || 0),
       ...(form.counterpartAccountId && form.kind === 'transfer' ? { counterpartAccountId: form.counterpartAccountId } : {}),
       ...(tolAbs !== undefined || tolPct !== undefined ? { amountTolerance: { ...(tolAbs !== undefined ? { abs: tolAbs } : {}), ...(tolPct !== undefined ? { pct: tolPct } : {}) } } : {}),
@@ -480,7 +490,7 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
       ...(form.variable ? { variable: true } : {}),
       ...(Object.keys(action).length ? { action } : {}),
       ...(form.activeFrom ? { activeFrom: form.activeFrom } : {}),
-      ...(form.activeTo ? { activeTo: form.activeTo } : {}),
+      ...(activeTo ? { activeTo } : {}),
     },
   };
 }

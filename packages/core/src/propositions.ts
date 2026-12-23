@@ -23,6 +23,8 @@ import { indexLedger, tirelireTimeline, type PeriodSnapshot } from './balances.j
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, periodsUntil, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
 import { computeForecast, withPlannedOperations } from './forecast.js';
+import { isVariableCharge } from './charge-variable.js';
+import { isOnce } from './depense-unique.js';
 import type { Plan } from './plan.js';
 
 /** Ce qu'une proposition concerne : un besoin, et sa tirelire. */
@@ -33,7 +35,7 @@ export interface ProposalNeed {
   tirelireName: string;
 }
 
-/** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation pendant `periods` périodes (point 3). */
+/** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation pendant `periods` périodes (point 3) ; jamais dans une tirelire qui porte une charge à montant variable (#624). */
 export interface ProvisionAtTargetProposal extends ProposalNeed {
   /** Sa croisière, par période. */
   cruise: Cents;
@@ -48,8 +50,8 @@ export interface ProvisionAtTargetProposal extends ProposalNeed {
   periods: number;
   /** Le premier jour de la période suivante, où la suspension commence. */
   from: ISODate;
-  /** Le premier jour de la période où la dotation reprend. */
-  resumesOn: ISODate;
+  /** Le premier jour de la période où la dotation reprend ; absent d'une dépense unique, que rien ne dote après sa date (#592). */
+  resumesOn?: ISODate;
 }
 
 /** Un objectif atteint deux périodes de suite : l'arrêter, ou en relever la cible (point 4, D60). */
@@ -153,20 +155,27 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
       return s !== undefined && s.target !== undefined && s.held >= s.target;
     };
 
+    // Une charge à montant variable garde dans la tirelire de quoi payer ses factures fortes : le solde
+    // commun n'y est pas une avance, et aucune de ses échéances ne propose de suspendre sa dotation (#624, D96).
+    const chargeVariable = cur.needs.some((s) => isVariableCharge(ledger, needs.get(s.needId)!, today));
+
     for (const s of cur.needs) {
       const n = needs.get(s.needId)!;
       if (n.kind === 'dueDate') {
+        if (chargeVariable) continue;
         // Point 3 : une provision à sa cible, constatée deux périodes de suite ; une croisière nulle ne fait rien naître.
         if (s.cruise <= 0 || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
         const target = s.target!;
         const dueDate = s.dueDate!;
         const m = periodsUntil(lue, dueDate, startDay);
         const excess = s.held + s.cruise * m - target;
-        const periods = Math.floor(excess / s.cruise);
+        // Une dépense unique ne se suspend que dans les périodes qui la dotent encore, après la période lue (#592, point 3).
+        const unique = isOnce(n);
+        const periods = Math.min(Math.floor(excess / s.cruise), unique ? m - 1 : Infinity);
         if (periods < 1) continue;
         let reprise = suivante;
         for (let i = 0; i < periods; i++) reprise = nextPeriod(reprise, startDay);
-        out.provisionAtTarget.push({ ...quoi(n), cruise: s.cruise, held: s.held, target, dueDate, excess, periods, from: suivante.start, resumesOn: reprise.start });
+        out.provisionAtTarget.push({ ...quoi(n), cruise: s.cruise, held: s.held, target, dueDate, excess, periods, from: suivante.start, ...(unique ? {} : { resumesOn: reprise.start }) });
       } else if (n.kind === 'goal') {
         // Point 4 : un objectif à cible atteint deux périodes de suite ; sans cible, il n'est jamais atteint.
         // Une croisière nulle — sa dotation arrêtée — ne fait rien naître (#547, point 3).

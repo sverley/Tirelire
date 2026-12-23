@@ -16,6 +16,7 @@ import {
   TirelireSection,
   tirelireGenreOf,
   type Added,
+  type AmountBy,
   type Id,
   type Need,
   type TirelireGenre,
@@ -36,7 +37,7 @@ export const GENRE_DU_BESOIN: Record<GenreDeLaSection, Need['kind']> = NEED_KIND
 export const genreDe = (p: TirelireSuggestion): GenreDeLaSection => tirelireGenreOf(p);
 
 type SaisieCourant = { name: string; amount: string; keep?: boolean | undefined };
-type SaisiePeriodique = { name: string; amount: string; months?: string | undefined; dueDate?: string | undefined; withFlow?: boolean | undefined; accountId?: string | undefined };
+type SaisiePeriodique = { name: string; amount: string; amountBy?: AmountBy | undefined; annualTotal?: string | undefined; months?: string | undefined; once?: boolean | undefined; dueDate?: string | undefined; withFlow?: boolean | undefined; accountId?: string | undefined };
 type SaisieEpargne = { name: string; monthly: string; target: string };
 
 export class SectionTirelires {
@@ -72,7 +73,11 @@ export class SectionTirelires {
   parTirelire(genre: GenreDeLaSection): Array<{ t: Tirelire; besoins: Need[] }> {
     return this.#c.parTirelire(genre);
   }
-  prelevementsDe = (t: Tirelire) => this.#c.prelevementsDe(t);
+  /** Le total de l'année d'une charge à montant variable (#624), lu au cœur. */
+  totalDeLAnnee = (n: Need) => this.#c.annualTotalOf(n);
+  prelevementsDuBesoin = (n: Need) => this.#c.prelevementsDuBesoin(n);
+  /** Ce que demanderait une dépense unique saisie, lu au cœur (#592) ; rien tant qu'elle serait refusée. */
+  lectureUnique = (montant: string, date: string, tirelireId?: Id) => this.#c.lectureUnique({ amount: inputToCents(montant), date, tirelireId });
 
   // --- Raccourcis de l'exemple (D43, D46) ---
   get propositions() {
@@ -140,9 +145,9 @@ export class SectionTirelires {
   }
   addPeriodic(): boolean {
     const per = this.per;
-    const r = this.#c.addPeriodic({ name: per.name, amount: inputToCents(per.amount), months: per.months === undefined ? undefined : Number(per.months), dueDate: per.dueDate, withFlow: per.withFlow, accountId: per.accountId });
+    const r = this.#c.addPeriodic({ name: per.name, amount: inputToCents(per.amount), ...(per.once ? { once: true } : { amountBy: per.amountBy, annualTotal: inputToCents(per.annualTotal ?? ''), months: per.months === undefined ? undefined : Number(per.months) }), dueDate: per.dueDate, withFlow: per.withFlow, accountId: per.accountId });
     if (!this.#fait(r, (m) => (this.perError = m))) return false;
-    this.per = r.shortcut ? { name: '', amount: '' } : { ...per, name: '', amount: '', dueDate: undefined };
+    this.per = r.shortcut ? { name: '', amount: '' } : { ...per, name: '', amount: '', annualTotal: '', dueDate: undefined, once: undefined };
     return true;
   }
   addSavings(): boolean {
@@ -172,6 +177,8 @@ export class SectionTirelires {
   }
   /** Le solde initial porte sur plusieurs comptes : la carte le montre sans le laisser modifier (#483). */
   soldeSurPlusieursComptes = (t: Tirelire) => this.#c.openingOnSeveralAccounts(t);
+  /** Le refus de la dernière correction d'un besoin, par besoin : la carte le dit sous sa ligne (#592). */
+  refusDuBesoin = $state<Record<string, string>>({});
   editNeedAmount(n: Need, v: string) {
     const c = inputToCents(v);
     if (c !== undefined) this.#c.editNeedAmount(n, c);
@@ -181,7 +188,7 @@ export class SectionTirelires {
     if (c !== undefined) this.#c.editNeedTarget(n, c);
   }
   editNeedDueDate(n: Need, v: string) {
-    this.#c.editNeedDueDate(n, v);
+    this.refusDuBesoin[n.id] = this.#c.editNeedDueDate(n, v);
   }
   editRollover(t: Tirelire, keep: boolean) {
     this.#c.editRollover(t, keep);

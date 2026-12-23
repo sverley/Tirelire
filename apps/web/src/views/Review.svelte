@@ -6,7 +6,7 @@
   import RelierCategories from '../lib/RelierCategories.svelte';
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
-  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, adoptSuggestion, hasBudget, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
+  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, hasBudget, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
   import BilanSynthese from '../lib/BilanSynthese.svelte';
 
   /*
@@ -74,6 +74,8 @@
   const comparaison = $derived(readBudgetComparison(app.ledger, periods, periods.length, app.asOf));
   const rows = $derived(comparaison.lines.filter((l) => reviewRowShown(l.review, showIncome)));
   const provisions = $derived(reviewProvisionsAt(app.ledger, app.asOf));
+  /** Les charges à montant variable, l'année face au total déclaré (#624, point 5). */
+  const chargesVariables = $derived(reviewVariableCharges(app.ledger, app.asOf));
   const renflouements = $derived(reviewReplenishments(app.ledger, periods));
   const tirelires = $derived(alive(app.ledger.tirelires));
   const hasOps = $derived(app.ledger.operations.some((o) => !o.deletedAt));
@@ -277,6 +279,12 @@
   {#if provisions.length}
     <h2>Provisions : prévu vs payé</h2>
     <div class="card">
+      {#each chargesVariables as c (c.needId)}
+        <div class="row">
+          <div class="label">{c.name}<span class="sub">sur douze mois : {c.bills} facture{c.bills > 1 ? 's' : ''} · prévu {money(c.planned)}{c.annualTotal !== null ? ` · ${money(c.annualTotal)} déclarés par an` : ''}</span></div>
+          <div class="num {c.variance > 0 ? 'neg' : ''}">{money(c.paid)} ({c.variance === 0 ? 'aucun écart' : `${c.variance > 0 ? '+' : ''}${money(c.variance)}`})</div>
+        </div>
+      {/each}
       {#each provisions as p (p.tirelireId + p.dueDate)}
         <div class="row">
           <div class="label">{p.name}<span class="sub">échéance {shortDate(p.dueDate)} · provisionné {money(p.provisioned)} pour {money(p.target)}</span></div>
