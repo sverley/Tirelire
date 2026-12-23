@@ -109,28 +109,19 @@ niveau :
   a besoin, avec un message.
 - **pré-fusion** (`pre-merge-commit`, et le pré-commit pendant un conflit) et **pré-push** : la
   livraison, jugée sur l'état commis — l'index ou le commit poussé, jamais la copie de travail.
-  - La nature du besoin se lit aux fichiers modifiés des deux côtés, comparés à
-    `packages/gardes/chemins-ignores` : **fonctionnel** (typecheck et tests headless des paquets
-    touchés, tests headless de l'interface ; durée attendue 30 s) ou **organisationnel** (tests de la
-    garde ; durée attendue 50 s), ou les deux. Un dépassement de plus de 20 % s'affiche, sans bloquer.
-  - De ce que la nature retient, ne se joue que ce qui n'est pas déjà vert sur son empreinte, dans
-    l'attestation de la branche, d'un lancement, d'un push ou d'une session à l'autre, ou parce que
-    `main` a la même ; la livraison dit chaque ensemble, joué ou non, et pourquoi, et les fichiers
-    qu'elle joue et qu'elle saute (D83, « Les empreintes »). Les
-    tests navigateur de non-régression (`apps/web/test/navigateur/`) se jouent la nuit, sur `main`,
-    sauf demande : `pnpm livraison --navigateur` ; ceux de l'issue — les fichiers que la branche
-    ajoute ou modifie — se jouent en entier (D83, #307). Le typecheck se joue avant les tests, et les
-    tests navigateur ne partent que si le reste est vert.
-  - Le harnais du besoin est toujours joué, à part et hors durée attendue, sauf vert sur son
-    empreinte. Il **bloque** quand ce qui arrive
-    apporte du code (un fichier hors de `**/test/**`, `**/*.test.*`, `docs/**`, `**/*.md`) ; sinon
-    son verdict s'affiche. La non-régression bloque toujours.
-  - Un push vers une sous-branche (`<branche>--codeur`, `<branche>--auditeur`) ne joue que la
-    non-régression, sans rien attester.
-- **CI** : au passage en Ready de chaque PR, jamais en brouillon, typecheck, tests (dans le
-  navigateur, ceux de l'issue seuls), build, en mode strict
-  (`TIRELIRE_STRICT`) : un outil manquant fait échouer le job. Un fichier de test déjà vert sur son
-  empreinte ne s'y rejoue pas, seuil 1 compris ; au tag, rien ne se saute.
+  - Elle joue le typecheck, puis les fichiers de test que la branche ajoute ou modifie, au seuil 2, et
+    le harnais du besoin, en entier ; puis, si tout est vert, ceux de ces fichiers qui vivent dans le
+    navigateur. Le reste de la suite se joue au Ready (D83, « En brouillon »).
+  - Un fichier de test rouge de la branche bloque toujours ; le harnais du besoin **bloque** quand ce
+    qui arrive apporte du code (un fichier hors de `**/test/**`, `**/*.test.*`, `docs/**`,
+    `**/*.md`), sinon son verdict s'affiche.
+  - `pnpm livraison` joue la même chose à la demande ; `pnpm livraison --navigateur` y ajoute les
+    tests navigateur de non-régression (`apps/web/test/navigateur/`), qui se jouent sinon la nuit, sur
+    `main`.
+- **CI** : au passage en Ready de chaque PR, jamais en brouillon, typecheck, puis la suite au seuil 2,
+  un job par ensemble, et le harnais du besoin, puis les tests navigateur de l'issue et le build (D83,
+  « La CI »), en mode strict (`TIRELIRE_STRICT`) : un outil manquant fait échouer le job. Un fichier de
+  test déjà vert sur son empreinte ne s'y rejoue pas ; au tag, rien ne se saute.
 - **Nuit** (`nuit.yml`) : chaque nuit, les tests navigateur de
   non-régression sur le dernier commit de `main`, au seuil 2, sauf chaque fichier vert sur son
   empreinte ; une nuit rouge ouvre une issue, ou complète celle d'une nuit précédente, sans bloquer

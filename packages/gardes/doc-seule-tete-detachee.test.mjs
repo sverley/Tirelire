@@ -89,7 +89,7 @@ function dépôtInventé(nom, branche) {
   const témoin = join(temporaire(), `${nom}.temoin`);
   writeFileSync(témoin, '');
   for (const f of readdirSync(join(RACINE, '.githooks'))) cpSync(join(RACINE, '.githooks', f), join(dépôt, '.githooks', f));
-  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$|^package\.json$|^chemins-ignores$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
+  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$|^package\.json$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
   const écrire = (f, texte) => {
     mkdirSync(dirname(join(dépôt, f)), { recursive: true });
     writeFileSync(join(dépôt, f), texte);
@@ -159,7 +159,11 @@ const livraison = unefois(async () => {
   f.vider();
   const sha = f.git('rev-parse', 'HEAD');
   const push = await lancer('sh', ['.githooks/livraison.sh', 'push', `refs/heads/${B}`, sha, `refs/heads/${B}`, '0'.repeat(40), 'origin'], { cwd: f.dépôt, env: f.env });
-  return { ...push, joués: f.joués() };
+  const joués = f.joués();
+  // Ce que la CI saurait sauter au Ready, après ce push.
+  const sortie = join(temporaire(), 'livraison-ready.json');
+  execFileSync('node', ['.githooks/attestation.mjs', 'ready', sha, B, 'origin/main', sortie], { cwd: f.dépôt, env: f.env });
+  return { ...push, joués, couverts: JSON.parse(readFileSync(sortie, 'utf8')).ensembles };
 });
 
 describe('#314 · une documentation seule, dans un dépôt inventé', { concurrency: true }, () => {
@@ -195,15 +199,17 @@ describe('#314 · une documentation seule, dans un dépôt inventé', { concurre
     assert.deepEqual(d.coeur3.joués, ['coeur'], d.coeur3.sortie);
   });
 
-  test('[niveau 1] point 2 · la livraison (pré-push) d’une documentation seule joue la garde et l’hébergement, et eux seuls', async () => {
+  test('[niveau 1] point 2 · la livraison (pré-push) d’une documentation seule ne joue rien ; la garde et l’hébergement, qui la lisent, se jouent au Ready (#726)', async () => {
     const push = await livraison();
     assert.equal(push.code, 0, push.sortie);
-    assert.deepEqual(push.joués, ['garde', 'hebergement'], push.sortie);
+    assert.deepEqual(push.joués, [], push.sortie);
+    assert.deepEqual([push.couverts.garde, push.couverts.hebergement], [undefined, undefined], 'rien ne les dit verts');
   });
 
-  test('[niveau 3] point 2 · la livraison d’une documentation seule dit ce qu’elle retient, et pourquoi elle ne joue pas le cœur', async () => {
+  test('[niveau 3] point 2 · la livraison d’une documentation seule dit pourquoi elle ne joue ni le typecheck ni les tests', async () => {
     const push = await livraison();
-    assert.match(push.sortie, /la livraison retient garde hebergement/, push.sortie);
-    assert.match(push.sortie, /cœur : non joué — rien de ce qu'il lit n'a changé depuis main/, push.sortie);
+    assert.match(push.sortie, /typecheck non joué : la branche ne change que docs\/ et des \*\.md/, push.sortie);
+    assert.match(push.sortie, /la branche n'ajoute ni ne modifie aucun fichier de test/, push.sortie);
+    assert.match(push.sortie, /le reste de la suite se joue au Ready/, push.sortie);
   });
 });

@@ -75,9 +75,9 @@ function seuil3PuisPublication(yaml) {
   for (const quoi of Object.keys(PUBLIE)) assert.ok(faites.some((f) => f.startsWith(quoi)), `${CI} : une version forcée, tout vert, ne fait pas ${quoi} ; faits : ${faites.join(', ') || 'rien'}`);
 
   // Sur un rouge avant la publication, rien ne se publie : ni tag, ni dépôt, ni APK, ni release.
-  const test = partie.find((j) => j.nom === 'test');
-  const rouges = test.joués.filter((é) => auSeuil3(é) || nomDeVersion(é) || /\bpnpm typecheck\b/.test(commande(é)));
-  assert.ok(rouges.some(auSeuil3) && rouges.some(nomDeVersion), `${CI} : le job « test » ne joue plus le seuil 3 ou le nom de la version forcée ; le harnais de #274 est à relire`);
+  const avant = partie.filter((j) => ['prealables', 'ensembles', 'test'].includes(j.nom)).flatMap((j) => j.joués);
+  const rouges = avant.filter((é) => auSeuil3(é) || /\btest 3 --navigateur\b/.test(commande(é)) || nomDeVersion(é) || /\bpnpm typecheck\b/.test(commande(é)));
+  assert.ok(rouges.some(auSeuil3) && rouges.some(nomDeVersion), `${CI} : aucun job avant la publication ne joue plus le seuil 3 ou le nom de la version forcée ; le harnais de #274 est à relire`);
   for (const rouge of rouges) {
     const quand = jouer(yaml, FORCÉE, (é) => é.texte === rouge.texte);
     assert.deepEqual(publications(quand), [], `${CI} : pour une version forcée, un rouge à « ${rouge.lignes[0].trim()} » n'empêche pas de publier`);
@@ -223,10 +223,12 @@ describe('[niveau 4] #274 · le déclenchement : manuel, sans autre saisie, et l
     const relu = poseur.joués.find((é) => new RegExp(`^ +id:\\s*${id}\\s*$`, 'm').test(é.texte));
     assert.ok(relu && nomDeVersion(relu), `${CI} : l'étape « ${id} » ne lance pas \`version-forcee.mjs nom\``);
     assert.match(commande(pose), /"\$NOM"\s*!=\s*"\$ATTENDU"/, `${CI} : le nom relu n'est pas comparé à celui trouvé avant les tests`);
-    assert.match(scalaire(pose.lignes, /^ {10}ATTENDU:/), /needs\.test\.outputs\.version_forcee/);
-    const test = partie.find((j) => j.nom === 'test');
-    const i = test.joués.findIndex(nomDeVersion);
-    assert.ok(i >= 0 && i < test.joués.findIndex(auSeuil3), `${CI} : le nom et le refus d'un commit déjà publié ne viennent pas avant le seuil 3`);
+    assert.match(scalaire(pose.lignes, /^ {10}ATTENDU:/), /needs\.prealables\.outputs\.version_forcee/);
+    assert.match(scalaire(partie.find((j) => j.nom === 'prealables').lignes, /^ {6}version_forcee:/), /steps\.version_forcee\.outputs\.nom/, `${CI} : le job « prealables » ne passe plus le nom trouvé avant les tests`);
+    const premier = partie.find((j) => j.joués.some(nomDeVersion));
+    const auxTests = partie.filter((j) => j.joués.some(auSeuil3));
+    assert.equal(premier.nom, 'prealables');
+    assert.ok(auxTests.length && auxTests.every((j) => amonts(partie, j.nom).has(premier.nom)), `${CI} : le nom et le refus d'un commit déjà publié ne viennent pas avant le seuil 3`);
   });
 
   test('[niveau 2] le site de la version forcée s’assemble pour la production, pas pour la recette, et la recette n’est pas redéposée', () => {

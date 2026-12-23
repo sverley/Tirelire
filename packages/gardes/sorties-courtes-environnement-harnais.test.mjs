@@ -30,7 +30,7 @@ function dépôt(nom) {
     writeFileSync(join(d, f), t);
   };
   for (const f of readdirSync(join(RACINE, '.githooks'))) cpSync(join(RACINE, '.githooks', f), join(d, '.githooks', f));
-  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$|^chemins-ignores$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(d, 'packages/gardes', f));
+  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(d, 'packages/gardes', f));
   écrire('packages/core/a.test.mjs', "import { test } from 'node:test';\ntest('a [niveau 1]', () => {});\n");
   écrire('packages/core/s.test.mjs', "import { test } from 'node:test';\ntest('s [niveau 1]', { skip: 'lftp absent' }, () => {});\n");
   const git = (...a) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...a], { cwd: d, env: environnement(false), encoding: 'utf8' }).trim();

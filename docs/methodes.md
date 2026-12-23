@@ -84,6 +84,11 @@ l'a lancée, y renvoie sans le reprendre : une information à un seul endroit (D
 l'auditeur transmet aussi ses retours en direct à l'architecte, en plus de les consigner dans
 l'issue et la PR quand il y en a (porteur, 05/10).
 
+Un besoin qui change le format du fichier ou du budget JSON demande l'accord du porteur avant le
+codage (porteur, #726) : l'architecte le lui demande dans l'issue, avec le changement exact, et ne
+dit le besoin spécifié qu'une fois l'accord donné. Si le changement de format n'apparaît qu'au
+codage, le codeur s'arrête et le soumet dans l'issue.
+
 ### D81 · La garde
 
 Un seul outil, `packages/gardes`, testé par des tests ordinaires dans `pnpm test`. Il vérifie trois
@@ -120,8 +125,8 @@ Un besoin d'outillage qui ne change qu'un réglage ou un texte — une heure, un
 condition, un message, un nom — se vérifie comme la documentation (#382) : l'architecte le dit dans
 l'issue, après la ligne « Usages », par « Vérification : relecture », et son « Fait quand » ne
 demande alors aucun test ; le codeur n'écrit pas de test, l'auditeur pas de harnais, et rien ne
-s'ajoute aux tests de la garde ; l'auditeur relit le diff et joue la garde hors ligne, sans
-`pnpm test 2` (D92). Un auditeur qui juge qu'un test le mérite le dit dans la PR, et le porteur
+s'ajoute aux tests de la garde ; l'auditeur relit le
+diff et joue la garde hors ligne (D92). Un auditeur qui juge qu'un test le mérite le dit dans la PR, et le porteur
 tranche. Un test qui recopie un réglage ne vérifie que la recopie : il est une seconde place pour la
 même valeur (D78), et rougit à chaque changement voulu (05ede00, qui a changé l'heure de la nuit).
 
@@ -232,10 +237,10 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   | Moment | Seuil |
   |---|---|
   | Pré-commit | 0 sur les paquets touchés, plus le harnais du besoin en entier ; sans tests navigateur ; sauf ce qui est vert sur son empreinte |
-  | Livraison (pré-fusion, pré-push) | 2, sans les tests navigateur de non-régression, plus les tests navigateur de l'issue en entier ; sauf ce qui est vert sur son empreinte |
-  | Demande des tests navigateur (`pnpm livraison --navigateur`) | 2, tests navigateur compris, et ceux de l'issue en entier ; sauf ce qui est vert sur son empreinte |
-  | Vérification de l'auditeur, avant le Ready | 2, sans les tests navigateur sauf sa demande ; sauf ce qui est vert sur son empreinte |
-  | CI au Ready | 1, plus le harnais du besoin et les tests navigateur de l'issue, en entier ; sauf ce qui est vert sur son empreinte, seuil 1 compris |
+  | Livraison (pré-fusion, pré-push) | 2, sur les seuls fichiers de test de la branche, plus le harnais du besoin et les tests navigateur de l'issue en entier ; sauf ce qui est vert sur son empreinte |
+  | Demande des tests navigateur (`pnpm livraison --navigateur`) | Comme la livraison, plus la non-régression dans le navigateur au seuil 2 ; sauf ce qui est vert sur son empreinte |
+  | Vérification de l'auditeur, avant le Ready | 4, sur le seul harnais du besoin et les tests existants que le codeur a adaptés (D92) ; sauf ce qui est vert sur son empreinte |
+  | CI au Ready | 2, la suite entière sans les tests navigateur de non-régression, plus le harnais du besoin et les tests navigateur de l'issue, en entier ; sauf ce qui est vert sur son empreinte |
   | CI après la fusion, sur `main` | 1, sans tests navigateur ; sauf ce qui est vert au Ready sur la même empreinte, ou inchangé depuis le premier parent |
   | Chaque nuit, sur le dernier commit de `main` | 2, la suite entière, tests navigateur compris ; sauf ce qu'une nuit a trouvé vert sur son empreinte |
   | Publication d'une version (tag `v*`, poussé ou d'une version forcée) | 3, tests navigateur activés ; rien ne se saute |
@@ -261,7 +266,7 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   chemin oublié de la liste fait jouer plus, jamais moins : tout fichier qu'elle n'écarte pas change
   l'empreinte. La garde et l'hébergement lisent tout le dépôt. Une PR qui ne change que
   des fichiers de `docs/` ne rejoue donc que la garde et l'hébergement, à tout lancement à
-  la main, sur la branche comme sur une tête détachée, à la livraison et au Ready, `docs/decisions.md`
+  la main, sur la branche comme sur une tête détachée, et au Ready, `docs/decisions.md`
   compris : ce qui confronte une décision au code se joue dans l'ensemble de la garde, qui lit tout le dépôt ; le lancement dit, pour chaque autre ensemble, qu'il le saute et pourquoi (#314). Pour les tests navigateur, la liste
   est celle du point 9 de #237 : `docs/`, `.github/`, `.githooks/`, `packages/gardes/`,
   `apps/hebergement/`, `apps/relay/`, les fichiers `*.md` et `.gitignore`. La garde y figure : les
@@ -278,16 +283,17 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   que lit l'ensemble fait rejouer tous ses fichiers. Un fichier ne se rejoue pas sur une empreinte
   déjà trouvée verte, à un seuil au moins égal : pour lui seul, sur la sienne, par tout lancement de
   l'outil de test hors CI sur la branche (voir « L'attestation ») ; ou, sur celle de son ensemble,
-  pour tout son ensemble joué avec lui, par l'outillage sur
-  la branche — à la livraison ou à la demande du codeur ou de l'auditeur, dans cette session ou dans
-  une autre (chaque session a son clone, voir « Crochets ») —, ou par la CI sur une tête de la
-  branche dont toute la CI a fini verte au Ready. L'empreinte qu'a l'ensemble sur la base commune de
-  la branche avec `main` compte aussi comme verte, pour tous ses fichiers, jusqu'au seuil 2 : la
-  branche ne change rien de ce qu'il lit ; sauf pour l'interface dans le navigateur, que rien ne joue
+  pour tout son ensemble joué avec lui, par la CI sur une tête de la branche dont toute la CI a
+  fini verte au Ready, jusqu'au seuil 2, ou, dans le navigateur, par la demande du codeur ou de
+  l'auditeur, dans cette session ou dans une autre (chaque session a son clone, voir « Crochets »).
+  Des fichiers de test de la branche joués verts à la livraison ne couvrent qu'eux-mêmes, jamais leur
+  ensemble : au Ready, les autres fichiers de cet ensemble se jouent (#726). L'empreinte qu'a l'ensemble sur la base commune de
+  la branche avec `main` compte aussi comme verte, pour tous ses fichiers, jusqu'au seuil 2 : le Ready l'y a
+  joué avant la fusion, et la branche ne change rien de ce qu'il lit ; sauf pour l'interface dans le navigateur, que rien ne joue
   avant la fusion (#307) : ni `main`, ni le premier parent, ni une tête verte au Ready ne la disent
-  verte. Un ensemble que la livraison ou la demande joue sans des fichiers qu'elle joue à part — le
-  harnais du besoin et, dans le navigateur, les tests de l'issue — ne les couvre pas (#648) : ne
-  les couvre que leur propre lancement — le vert du harnais du besoin sur son empreinte, pour ses
+  verte. La non-régression dans le navigateur, que la demande joue sans les fichiers joués à part — les tests
+  navigateur de l'issue et du harnais du besoin —, ne les couvre pas (#648) : ne les couvre que leur
+  propre lancement — le vert du harnais du besoin sur son empreinte, pour ses
   fichiers, ou celui du fichier lui-même sur la sienne. Rouge, sauté faute d'outil, non lancé ou
   illisible, un fichier joué à part se rejoue donc au lancement suivant qui le prévoit. La base
   commune avec `main` se calcule depuis la tête extraite, branche ou non : sur une tête détachée,
@@ -295,8 +301,7 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   couvre, sans y lire l'attestation d'aucune branche ni y rien attester ; sur `main`, rien ne se
   saute (#314). Dans un lancement du harnais du besoin, seul ce qui couvre le harnais, ou le
   fichier lui-même, couvre un de ses fichiers. Aucun moment ne fait exception (porteur, 28/09 :
-  « si l'empreinte est verte, on ne joue pas les tests, c'est universel ») : au
-  Ready, le seuil 1 non plus ; la vérification de l'auditeur non plus (porteur, 01/10, #302). Un
+  « si l'empreinte est verte, on ne joue pas les tests, c'est universel ») : ni le Ready, ni la vérification de l'auditeur (porteur, 01/10, #302). Un
   lancement par nom de test (`-t`, `--test-name-pattern`) se joue toujours : c'est la voie pour
   rejouer exprès. Sur `main`, un ensemble ne
   se rejoue pas si son empreinte est celle qu'il a sur la tête d'une PR dont toute la CI a fini verte
@@ -310,7 +315,8 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   pré-commit, pré-fusion, pré-push, demande, CI au Ready, CI sur `main`, tag — dit, pour chaque
   ensemble, s'il l'a joué, à quel seuil et avec quel verdict, ou pourquoi il ne l'a pas joué :
   empreinte trouvée verte (par qui, sur quel commit ou arbre, à quel seuil), ou rien de ce qu'il lit
-  n'a changé depuis `main` ou depuis le premier parent ; au tag, que rien ne se saute. Chaque
+  n'a changé depuis `main` ou depuis le premier parent ; à la livraison, que le reste de la suite se
+  joue au Ready ; au tag, que rien ne se saute. Chaque
   lancement de l'outil de test dit en plus, pour chaque ensemble, les fichiers qu'il joue et ceux
   qu'il saute, avec ce qui les couvre : par qui, sur quel arbre ou quel commit, à quel seuil.
 - **L'attestation** (#237, #266, #302) porte les empreintes trouvées vertes par l'outillage. Elle se
@@ -323,9 +329,10 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   empreinte (voir « Les empreintes ») calculée sur le contenu joué, copie de travail comprise. N'y entrent ni
   un fichier dont un test a rougi, ou s'est sauté faute d'outil, ni rien d'un ensemble dont un
   fichier lu a changé pendant le lancement ; un lancement par nom de test n'atteste rien. La
-  livraison et la demande y ajoutent chaque ensemble joué vert, sans les fichiers joués à part, que
-  l'attestation nomme et que ce vert ne couvre pas (#648) : le harnais du besoin y entre par son propre
-  vert, un test navigateur de l'issue par le sien, fichier par fichier. D'une attestation écrite avant
+  livraison y ajoute le harnais du besoin joué vert, et la demande, la non-régression dans le
+  navigateur jouée verte, sans les fichiers joués à part, que l'attestation nomme et que ce vert ne
+  couvre pas (#648) ; un fichier de test de la branche y entre par son propre vert, fichier par
+  fichier, sans rien dire de son ensemble (#726). D'une attestation écrite avant
   cette règle, qui ne nommait pas ces fichiers, le vert d'un ensemble ne se retient pas, sauf celui du
   harnais du besoin et ceux de la nuit, qui joue chaque ensemble en entier. Une empreinte calculée sur la copie
   de travail n'est retrouvée, à la livraison ou en CI, que si le contenu poussé est le même ; sinon
@@ -392,7 +399,8 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   origine, et son navigateur. À chaque moment qui joue le typecheck, il se joue avant les tests ; les
   tests navigateur — de non-régression demandée, ou de l'issue — ne
   partent que si le typecheck et les tests sans navigateur de ce moment ont fini verts ; un harnais
-  du besoin rouge qui ne bloque pas ne les retient pas. Chaque moment qui ne joue pas les tests
+  du besoin rouge qui ne bloque pas ne les retient pas. La non-régression demandée part la dernière :
+  un test navigateur de l'issue rouge la retient. Chaque moment qui ne joue pas les tests
   navigateur dit pourquoi : joués la nuit faute de demande, palier moins cher rouge, empreinte
   trouvée verte, ou rien de ce qu'ils lisent n'a changé ; au tag, il dit que rien ne se saute.
 - **Crochets.** Une session commence, dans son propre clone, par `pnpm install && pnpm crochets`.
@@ -402,35 +410,38 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   le harnais du besoin s'il existe, la garde à chaque tour, avant son compte rendu (#349), et, s'il
   modifie une fonction de la garde, ses
   tests de développement (D81) — pas la suite : l'auditeur déplacera et modifiera ses tests en
-  composant le harnais (#316) ; l'auditeur vérifie en local ce qu'il relit, au seuil 2 avant le Ready, hors
-  tests navigateur sauf sa demande. Aucune CI ne tourne en brouillon. Les crochets
+  composant le harnais (#316) ; l'auditeur vérifie en local ce que D92 dit, sans la suite non plus.
+  Aucune CI ne tourne en brouillon. Les crochets
   font leur part, sur la copie de travail. Au commit, en moins de 5 s : les
   tests de niveau 0 des paquets que touchent les fichiers indexés — cœur ; garde ; relais ;
   hébergement —, et rien pour la seule documentation, sauf ce qui est vert sur son empreinte. Au pré-commit, la non-régression bloque le
   commit ; le harnais du besoin est joué à part, en entier, hors budget, et le pré-commit ne fait
   qu'en afficher le verdict, sans bloquer, sauf une erreur de syntaxe ; c'est la livraison qui le
   bloque. `--no-verify` est un contournement, qu'aucune consigne ne propose. À la
-  livraison (pré-fusion et pré-push), sur l'état commis, au seuil 2 : la nature du besoin se lit par
-  `packages/gardes/chemins-ignores` — fonctionnel (typecheck et tests des paquets touchés et de
-  l'interface sans navigateur, 30 s ; 630 s de plus avec les tests navigateur demandés, et 80 s plus
-  25 s par fichier pour ceux de l'issue) ou organisationnel (garde, 50 s, et hébergement, 5 s, qui
-  lisent tout le dépôt, #314) —, mesurés sur 2 cœurs comme
-  la CI (#307), et de ce qu'elle retient ne se joue que ce qui n'est pas vert sur
-  son empreinte (voir « Les empreintes ») ; ce qu'elle ne retient pas, la CI le joue au Ready s'il
-  n'est pas vert sur son empreinte. Les tests navigateur de non-régression
-  (`apps/web/test/navigateur/`) se jouent la nuit sauf demande, et la livraison le dit ; ceux de
-  l'issue se jouent en entier ; le harnais du besoin est joué à part, en entier, et bloque quand du
-  code arrive.
+  livraison (pré-fusion et pré-push), sur l'état commis, et rien d'autre (porteur, #726) : le
+  typecheck de tout le dépôt, qui, rouge, arrête tout ; les fichiers de test de la branche — ceux
+  qu'elle ajoute ou modifie depuis sa base commune avec `main`, jamais ceux que `main` apporte par une
+  fusion —, au seuil 2, qui bloquent, et le harnais du besoin, en entier, qui bloque quand du code
+  arrive ; puis, si tout cela est vert, les tests navigateur de l'issue. Une branche qui ne change que
+  `docs/` et des `*.md` ne joue pas le typecheck ; une branche sans fichier de test le dit, et passe
+  après le typecheck. Un push vers une sous-branche (`<branche>--codeur`, `<branche>--auditeur`) joue
+  le typecheck et les fichiers de test de la branche, sans distinguer le harnais ni rien attester. Le
+  reste de la suite se joue au Ready, et la livraison le dit.
 - **La CI** ne joue qu'au passage en Ready d'une PR, une fois par passage, en mode strict, les
-  harnais et la garde : typecheck, `pnpm test 1`, le harnais du besoin en entier, tests navigateur
-  activés, puis les tests navigateur de l'issue en entier, qui ne partent que si le reste est vert,
-  build, version de dev ; un outil manquant y fait échouer le job.
-  Elle vérifie d'abord que la tête de la PR contient le dernier `main` : sinon la branche est à
-  mettre à jour, le job échoue et rien d'autre ne se joue. Elle ne joue que le manque : ce qui est
-  vert sur son empreinte se saute, seuil 1 compris, et elle dit ce qu'elle saute et pourquoi. Avant
-  toute fusion, les niveaux 0 à 2 ont donc été joués, par la livraison et par l'auditeur — hors tests
-  navigateur de non-régression, joués la nuit, sauf demande —, et chaque ensemble sans navigateur a été
-  trouvé vert au seuil 1 au moins sur son empreinte finale. Onze workflows : `nuit.yml` (la suite
+  harnais et la garde ; un outil manquant y fait échouer le job. Elle vérifie d'abord que la tête de la
+  PR contient le dernier `main` — sinon la branche est à mettre à jour — et joue le typecheck : l'un ou
+  l'autre rouge arrête tout. Puis elle joue la suite, une fois, au seuil 2 (porteur, #726) : la garde,
+  le cœur, le relais, l'hébergement, l'interface sans navigateur, et le harnais du besoin en entier,
+  chacun sur sa machine ; aucun n'en attend un autre, et un rouge n'arrête ni n'annule les autres : un
+  seul passage dit tous les rouges. Les tests navigateur de l'issue, en entier, ne partent que si tout
+  cela est vert ; puis viennent le build et la version de dev. Elle ne joue que le manque : ce qui est
+  vert sur son empreinte se saute, et elle dit ce qu'elle saute et pourquoi. Un ensemble rouge, annulé
+  ou jamais lancé ne passe pas pour vert : le statut « Toute la CI sur ce commit » rougit, et rien ne
+  s'assemble. Avant toute fusion, chaque ensemble a donc été trouvé vert au seuil 2 sur son empreinte
+  finale, hors tests navigateur de non-régression, joués la nuit, sauf demande. Un Ready rouge le dit
+  dans un commentaire de la PR (`apercu.yml`), qui nomme chaque fichier de test rouge par son chemin,
+  avec le lien de l'exécution, ou, sans fichier de test rouge, l'étape ; l'architecte repasse la PR en
+  brouillon, qu'aucun workflow n'y repasse (#168), et le codeur reprend sur ces seuls fichiers. Onze workflows : `nuit.yml` (la suite
   entière au seuil 2, chaque nuit, sur `main`, et l'issue d'une nuit rouge), `ci.yml` (tests, version de dev, livraison), `version-forcee.yml` (la version forcée, que le porteur déclenche à la main ; elle appelle `ci.yml`), `validation.yml` (la
   garde), `apercu.yml` (attente et statut de toute la CI au Ready, retrait de l'aperçu),
   `depot-apercu.yml` (dépôt de l'aperçu quand le porteur coche sa case), `pret.yml` (les repères
@@ -573,8 +584,17 @@ que le principe 10.1 demande à la CI vaut pour elle (#351).
   diff depuis le dernier commit qu'elle a vu.
 - **Les sorties longues dans un fichier.** Les sorties longues — installation, tests, crochets —
   s'écrivent dans un fichier, dont la session ne lit que le verdict et ce qui échoue.
+- **La suite se joue une fois, au Ready** (porteur, #726). Aucune session ne joue la suite : plusieurs
+  sessions la rejouaient en même temps sur la même machine, et chaque avancée de `main` changeait les
+  empreintes. L'auditeur joue le typecheck, le harnais du besoin, les tests existants que le codeur a
+  adaptés et la garde hors ligne ; après une fusion de `main` dans la branche, il rejoue cela seul.
+- **Des besoins voisins fondus** (porteur, #726). L'architecte cherche, parmi les issues ouvertes, les
+  besoins voisins qui répondent au même souci ou touchent le même écran ou module, et les fond en un
+  seul, en visant 200 à 500 lignes de produit ; il ne le fait pas si l'ensemble dépasse ce qu'une
+  session de codeur tient. Sur 53 besoins codés les 22 et 23 décembre, 22 changeaient 200 lignes de
+  produit ou moins : 31 % du temps, 9 % des lignes.
 - **L'audit d'un besoin sans code.** Pour un besoin sans code, l'audit est la relecture et la garde
-  hors ligne, sans `pnpm test 2` (D81). Il en va de même d'un besoin d'outillage qui ne change qu'un
+  hors ligne (D81). Il en va de même d'un besoin d'outillage qui ne change qu'un
   réglage ou un texte — une heure, un déclenchement, une condition, un message, un nom —, que
   l'issue dit par « Vérification : relecture » : l'auditeur relit le diff et joue la garde hors
   ligne ; le codeur n'y écrit pas de test, l'auditeur pas de harnais, et rien ne s'ajoute aux tests
@@ -610,5 +630,5 @@ que le principe 10.1 demande à la CI vaut pour elle (#351).
 
 L'hypothèse écartée, tout lire en entier et tout rejouer pour ne rien manquer, ne tenait pas : le
 tour de #349, une modification de documentation, a coûté environ 340 000 tokens à trois sessions,
-qui relisaient fils et sorties en entier et rejouaient `pnpm test 2`, puis un second tour de deux
+qui relisaient fils et sorties en entier et rejouaient la suite, puis un second tour de deux
 sessions pour deux phrases.

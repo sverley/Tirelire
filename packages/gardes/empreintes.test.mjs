@@ -44,6 +44,7 @@ import {
   empreinteDe,
   empreinteDuHarnais,
   empreintes,
+  empreintesDesFichiers,
   ensemblesDeLaDemande,
   fusionner,
   lireLAttestation,
@@ -179,8 +180,7 @@ const SUR_MAIN = { github: { event_name: 'push', ref: 'refs/heads/main', reposit
 const AU_TAG = { github: { event_name: 'push', ref: 'refs/tags/v1.0.0', repository: 'sverley/Tirelire', event: {} }, vars: {}, secrets: {}, inputs: {} };
 const lancementsDeTests = (ctx) =>
   jouer(lireFichier(CI), ctx)
-    .find((j) => j.nom === 'test')
-    .joués.map(commande)
+    .flatMap((j) => j.joués.map(commande))
     .flatMap((c) => c.split('\n'))
     .filter((l) => /\bpnpm\b.*\btest\b|harnais-du-besoin\.sh --jouer/.test(l));
 
@@ -285,7 +285,8 @@ describe('[niveau 4] #266, principe 10.1 · un ensemble ne se saute que vert sur
     for (const d of PAQUETS) assert.equal(couvre(sans, demande(d)).couvert, false, `${d} : tête rouge au Ready, premier parent différent : il se joue`);
     const tete = couvertureApresFusion({ arbre: A, empreintes: e, tetes: [{ sha: 't'.repeat(40), statut: 'success', empreintes: { ...E('x'), coeur: e.coeur } }] });
     assert.equal(couvre(tete, demande('apps/web')).couvert, false, 'interface sur une autre empreinte que la tête verte : jouée');
-    assert.equal(couvre(tete, demande('packages/core', { seuil: 2 })).couvert, false, 'une tête verte au Ready ne couvre le cœur qu’au seuil 1');
+    assert.equal(couvre(tete, demande('packages/core', { seuil: 2 })).couvert, true, 'une tête verte au Ready couvre le cœur au seuil 2 (#726)');
+    assert.equal(couvre(tete, demande('packages/core', { seuil: 3 })).couvert, false, 'et pas au-delà');
     assert.equal(sans.ensembles.harnais, undefined, 'le harnais du besoin ne se joue pas sur main : rien à sauter');
   });
 
@@ -300,18 +301,21 @@ describe('[niveau 4] #266, principe 10.1 · un ensemble ne se saute que vert sur
     for (const c of l) assert.doesNotMatch(c, /--attestation/, `au tag, aucun lancement ne lit d’empreintes : « ${c.trim()} »`);
   });
 
-  test('point 3 · la livraison n’atteste que les ensembles qu’elle a joués verts, chacun sous son nom : ni un rouge, ni un ensemble non joué', async () => {
+  test('point 3 · la livraison n’atteste que les fichiers de test qu’elle a joués verts (#726) : ni un rouge, ni leur ensemble', async () => {
     const f = dépôtFactice('rouge-non-atteste');
     const B = 'codage/995-rouge';
     f.git('checkout', '-q', '-b', B);
     f.écrire('packages/core/lib.mjs', 'export const un = 2;\n');
+    f.modifier('packages/core/c.test.mjs');
     f.écrire('apps/web/etat.txt', 'rouge\n');
+    f.modifier('apps/web/test/w.test.mjs');
     f.git('commit', '-q', '-am', 'cœur, et une interface rouge');
     const r = await f.pousser(B);
     assert.notEqual(r.code, 0, `l'interface rouge refuse le push\n${r.sortie}`);
     const { attestation } = lireLAttestation(f.git('log', '-1', '--format=%B', `refs/attestations/${B}`));
-    assert.deepEqual(attestation.verts.map((v) => `${v.ensemble}:${v.seuil}`), ['coeur:2'], `seul le cœur, joué vert, est attesté ; ni l'interface rouge, ni la garde ou les tests navigateur, non joués\n${r.sortie}`);
-    assert.equal(attestation.verts[0].empreinte, empreintes(lireLesEntreesDe(f, 'HEAD')).coeur, 'sur l’empreinte du cœur de l’arbre jugé');
+    assert.deepEqual(attestation.verts.map((v) => `${v.fichier}:${v.seuil}`), ['packages/core/c.test.mjs:4'], `seul le fichier du cœur, joué vert, est attesté ; ni l'interface rouge, ni aucun ensemble\n${r.sortie}`);
+    const c = 'packages/core/c.test.mjs';
+    assert.equal(attestation.verts[0].empreinte, empreintesDesFichiers([c], lireLesEntreesDe(f, 'HEAD'))[c], 'sur l’empreinte du fichier dans l’arbre jugé');
     assert.throws(() => f.attestationDistante(B), 'une livraison rouge n’envoie pas d’attestation');
   });
 
@@ -356,11 +360,13 @@ function dépôtFactice(nom) {
   const témoin = join(temporaire(), `${nom}.temoin`);
   writeFileSync(témoin, '');
   for (const f of readdirSync(join(RACINE, '.githooks'))) cpSync(join(RACINE, '.githooks', f), join(dépôt, '.githooks', f));
-  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$|^package\.json$|^chemins-ignores$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
+  for (const f of readdirSync(join(RACINE, 'packages/gardes'))) if (/\.mjs$|^package\.json$/.test(f) && !/\.test\.mjs$/.test(f)) cpSync(join(RACINE, 'packages/gardes', f), join(dépôt, 'packages/gardes', f));
   const écrire = (f, texte) => {
     mkdirSync(dirname(join(dépôt, f)), { recursive: true });
     writeFileSync(join(dépôt, f), texte);
   };
+  /** Un fichier de test de la branche : le même, une ligne de plus. */
+  const modifier = (f) => writeFileSync(join(dépôt, f), `${readFileSync(join(dépôt, f), 'utf8')}// modifié\n`);
   const note = (quoi) => `import { appendFileSync, readFileSync } from 'node:fs';\nconst note = () => appendFileSync(process.env.TEMOIN_266, ${JSON.stringify(quoi)} + ' ' + (performance.timeOrigin + performance.now()) + '\\n');\n`;
   écrire('typecheck.mjs', "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.TEMOIN_266, `typecheck-${process.argv[2]} ${performance.timeOrigin + performance.now()}\\n`);\n");
   écrire('packages/gardes/package.json', JSON.stringify({ name: 'f-gardes', private: true, type: 'module', scripts: { test: 'node ./lanceur.mjs node --test', typecheck: 'node ../../typecheck.mjs garde' } }));
@@ -405,7 +411,7 @@ function dépôtFactice(nom) {
     const c = execFileSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branche}--attestation`], { cwd: distant, env, encoding: 'utf8' }).trim();
     return lireLAttestation(execFileSync('git', ['log', '-1', '--format=%B', c], { cwd: distant, env, encoding: 'utf8' })).attestation;
   };
-  /** La CI au Ready sur la tête poussée : un clone du distant, les empreintes vertes, chaque paquet au seuil 1 et le navigateur au seuil 2. */
+  /** La CI au Ready sur la tête poussée : un clone du distant, les empreintes vertes, chaque paquet au seuil 2 et le navigateur au seuil 2. */
   const ready = async (branche, nom) => {
     const ci = join(temporaire(), `${nom}-ci`);
     execFileSync('git', ['clone', '-q', '--branch', branche, distant, ci], { env });
@@ -414,15 +420,15 @@ function dépôtFactice(nom) {
     const dit = execFileSync('node', [ATTESTATION_MJS, 'ready', gitDans(ci, env)('rev-parse', 'HEAD'), branche, 'origin/main', couverture], { cwd: ci, env, encoding: 'utf8' });
     vider();
     const sorties = [dit];
-    for (const p of ['packages/gardes', 'packages/core', 'apps/web']) sorties.push((await lancer('pnpm', ['--dir', join(ci, p), 'run', 'test', '1', '--attestation', couverture], { cwd: ci, env })).sortie);
+    for (const p of ['packages/gardes', 'packages/core', 'apps/web']) sorties.push((await lancer('pnpm', ['--dir', join(ci, p), 'run', 'test', '2', '--attestation', couverture], { cwd: ci, env })).sortie);
     sorties.push((await lancer('pnpm', ['--dir', join(ci, 'apps/web'), 'run', 'test', '2', '--navigateur', '--attestation', couverture, 'test/navigateur'], { cwd: ci, env })).sortie);
     return { joués: tests(), sortie: sorties.join('\n'), couverture: JSON.parse(readFileSync(couverture, 'utf8')) };
   };
-  return { dépôt, distant, env, git, écrire, tests, vider, livrer, pousser, attestationDistante, ready };
+  return { dépôt, distant, env, git, écrire, modifier, tests, vider, livrer, pousser, attestationDistante, ready };
 }
 
 /**
- * Une branche qui touche le cœur : un premier push, un push de documentation, la demande des tests
+ * Une branche qui touche le cœur et un de ses fichiers de test : un premier push, un push de documentation, la demande des tests
  * navigateur, un second push de documentation, puis le Ready sur sa tête. Joué une fois.
  */
 let parcours;
@@ -433,6 +439,7 @@ const parcoursDuCoeur = () =>
     const r = {};
     f.git('checkout', '-q', '-b', B);
     f.écrire('packages/core/lib.mjs', 'export const un = 2;\n');
+    f.modifier('packages/core/c.test.mjs');
     f.git('commit', '-q', '-am', 'cœur');
     r.premier = { ...(await f.pousser(B)), joués: f.tests(), attestation: f.attestationDistante(B) };
     const documentation = async (texte) => {
@@ -450,32 +457,33 @@ const parcoursDuCoeur = () =>
   })());
 
 describe('[niveau 4] #266, points 2 et 4 à 6 · ce qui a tourné ne se rejoue pas', { concurrency: true }, () => {
-  test('[niveau 3] point 2 · au premier push, se joue ce que la nature du besoin retient, sauf ce que main a déjà vert, et c’est attesté', async () => {
+  test('[niveau 3] point 2 · au premier push, se jouent les fichiers de test de la branche, et eux seuls (#726), et c’est attesté', async () => {
     const { premier } = await parcoursDuCoeur();
     assert.equal(premier.code, 0, premier.sortie);
-    assert.deepEqual(premier.joués, ['coeur', 'interface'], `le cœur et l'interface, que retient un besoin fonctionnel du cœur ; ni le navigateur sans demande\n${premier.sortie}`);
-    assert.deepEqual(premier.attestation.verts.map((v) => `${v.ensemble}:${v.seuil}`).sort(), ['coeur:2', 'interface:2'], 'l’attestation envoyée porte ce qui a été joué vert');
+    assert.deepEqual(premier.joués, ['coeur'], `le fichier de test que la branche modifie ; ni l'interface, qui lit le cœur, ni le navigateur\n${premier.sortie}`);
+    assert.deepEqual(premier.attestation.verts.map((v) => `${v.fichier}:${v.seuil}`).sort(), ['packages/core/c.test.mjs:4'], 'l’attestation envoyée porte ce qui a été joué vert, fichier par fichier');
   });
 
-  test('[niveau 3] points 2 et 6 · un push qui ne change que la documentation ne rejoue que ce qui la lit, et garde les empreintes vertes d’avant', async () => {
+  test('[niveau 3] points 2 et 6 · un push qui ne change que la documentation ne rejoue rien, et garde les empreintes vertes d’avant', async () => {
     const { premier, doc } = await parcoursDuCoeur();
     assert.equal(doc.code, 0, doc.sortie);
-    assert.deepEqual(doc.joués, ['garde'], `un push de documentation ne rejoue que la garde, qui la lit\n${doc.sortie}`);
-    for (const v of premier.attestation.verts) assert.ok(doc.attestation.verts.some((w) => w.ensemble === v.ensemble && w.empreinte === v.empreinte), `${v.ensemble} : son empreinte verte se garde d'un push à l'autre`);
+    assert.deepEqual(doc.joués, [], `le fichier de test de la branche, vert sur son empreinte, se saute\n${doc.sortie}`);
+    for (const v of premier.attestation.verts) assert.ok(doc.attestation.verts.some((w) => w.fichier === v.fichier && w.empreinte === v.empreinte), `${v.ensemble} : son empreinte verte se garde d'un push à l'autre`);
   });
 
   test('[niveau 3] point 5 · la demande, qui juge comme un premier push, ne rejoue rien de ce qui est vert : elle ne joue que les tests navigateur, et les atteste', async () => {
     const { demande: d } = await parcoursDuCoeur();
     assert.equal(d.code, 0, d.sortie);
-    assert.deepEqual(d.joués, ['navigateur'], `la demande retient le cœur, l'interface et la garde, déjà verts sur leur empreinte, et ne joue que les tests navigateur\n${d.sortie}`);
+    assert.deepEqual(d.joués, ['navigateur'], `la demande saute le fichier de test de la branche, déjà vert sur son empreinte, et ne joue que les tests navigateur\n${d.sortie}`);
     assert.ok(d.attestation.verts.some((v) => v.ensemble === 'navigateur' && v.seuil === 2), 'les tests navigateur demandés et verts sont attestés sur leur empreinte');
   });
 
-  test('[niveau 3] points 4 et 5 · au Ready, après un push de documentation, rien ne se rejoue : seuil 1 compris, et les tests navigateur demandés', async () => {
+  test('[niveau 3] points 4 et 5 · au Ready, après un push de documentation, ce que la livraison n’a pas joué se joue (#726) ; ni son fichier vert, ni les tests navigateur demandés ne se rejouent', async () => {
     const { doc2, ready } = await parcoursDuCoeur();
     assert.equal(doc2.code, 0, doc2.sortie);
-    assert.deepEqual(ready.joués, [], `au Ready, chaque ensemble vert sur son empreinte se saute, seuil 1 compris (point 4), et les tests navigateur demandés, sur un autre arbre mais la même empreinte (point 5)\n${ready.sortie}`);
-    for (const id of ['garde', 'coeur', 'interface', 'navigateur']) assert.ok(ready.couverture.ensembles[id]?.seuil >= 1, `${id} : couvert au Ready`);
+    assert.deepEqual(ready.joués, ['garde', 'interface'], `au Ready, la garde et l'interface, changées depuis main ; le fichier vert à la livraison se saute (point 4), et les tests navigateur demandés, sur un autre arbre mais la même empreinte (point 5)\n${ready.sortie}`);
+    for (const id of ['garde', 'coeur', 'interface']) assert.equal(ready.couverture.ensembles[id], undefined, `${id} : la livraison ne dit jamais vert un ensemble entier`);
+    assert.ok(ready.couverture.ensembles.navigateur?.seuil >= 2, 'navigateur : couvert au Ready');
   });
 
   test('[niveau 3] point 2 · ce qu’une session a trouvé vert, une autre le lit par le dépôt distant', () => {
@@ -527,17 +535,17 @@ describe('[niveau 4] #266, points 2 et 4 à 6 · ce qui a tourné ne se rejoue p
     const e = E('v');
     const c = couvertureAuReady({ arbre: A, empreintes: e, tetes: [{ sha: 't'.repeat(40), statut: 'success', empreintes: { ...E('w'), navigateur: e.navigateur, coeur: e.coeur } }], main: { commit: 'm'.repeat(40), empreintes: { ...E('w'), relais: e.relais } } });
     assert.equal(couvre(c, NAVIGATEUR).couvert, false, 'la CI au Ready ne joue plus les tests navigateur de non-régression (#307) : une tête verte au Ready ne les couvre pas');
-    assert.equal(couvre(c, demande('packages/core')).couvert, true, 'cœur vert au seuil 1 sur une tête précédente');
+    assert.equal(couvre(c, demande('packages/core')).couvert, true, 'cœur vert sur une tête précédente');
     assert.equal(couvre(c, demande('apps/relay', { seuil: 2 })).couvert, true, 'relais inchangé depuis main');
     const après = couvertureApresFusion({ arbre: A, empreintes: e, tetes: [{ sha: 't'.repeat(40), statut: 'success', empreintes: { ...E('x'), coeur: e.coeur } }], parent: { commit: 'p'.repeat(40), empreintes: { ...E('x'), navigateur: e.navigateur } } });
     assert.equal(couvre(après, demande('packages/core')).couvert, true, 'sur main, cœur sur l’empreinte d’une tête verte au Ready');
     assert.equal(couvre(après, NAVIGATEUR).couvert, false, 'sur main, le premier parent ne couvre pas les tests navigateur, que rien ne joue avant la fusion (#307)');
   });
 
-  test('[niveau 3] point 4 · en CI, au Ready et sur main, chaque lancement des tests lit les empreintes vertes, seuil 1 compris', () => {
-    for (const [nom, ctx] of [['au Ready', AU_READY], ['sur main', SUR_MAIN]]) {
+  test('[niveau 3] point 4 · en CI, au Ready et sur main, chaque lancement des tests lit les empreintes vertes, sans exception', () => {
+    for (const [nom, ctx, seuil] of [['au Ready', AU_READY, 2], ['sur main', SUR_MAIN, 1]]) {
       const l = lancementsDeTests(ctx);
-      assert.ok(l.some((c) => /\bpnpm test 1\b/.test(c)), `${nom} : le seuil 1 se lance\n${l.join('\n')}`);
+      assert.ok(l.some((c) => new RegExp(`\\bpnpm test ${seuil}\\b`).test(c)), `${nom} : le seuil ${seuil} se lance\n${l.join('\n')}`);
       for (const c of l) assert.match(c, /--attestation\s+\S/, `${nom} : « ${c.trim()} » ne lit pas les empreintes vertes`);
     }
   });
@@ -547,15 +555,13 @@ describe('[niveau 4] #266, points 2 et 4 à 6 · ce qui a tourné ne se rejoue p
 // ─── Ce que chaque moment dit ──────────────────────────────────────────────────────────────────
 
 describe('[niveau 4] #266, point 7 · chaque moment dit, pour chaque ensemble, ce qu’il a joué ou pourquoi il ne l’a pas joué', () => {
-  test('[niveau 3] la livraison dit chaque ensemble : joué, à quel seuil, avec quel verdict ; ou non joué, et pourquoi', async () => {
+  test('[niveau 3] la livraison dit ce qu’elle joue, à quel seuil, avec quel verdict, et ce qu’elle ne joue pas, et pourquoi', async () => {
     const { premier, doc, demande: d } = await parcoursDuCoeur();
-    for (const nom of ['cœur', 'interface sans navigateur']) assert.match(premier.sortie, new RegExp(`pré-push : ${nom} : joué au seuil 2 : vert(?: — [^\\n]*)?\\.`), `${nom}\n${premier.sortie}`);
-    assert.match(premier.sortie, /pré-push : relais : non joué — rien de ce qu'il lit n'a changé depuis main \([0-9a-f]{10}\)\./, premier.sortie);
-    assert.match(premier.sortie, /pré-push : garde : non joué — ce qui arrive ne le fait pas jouer à la livraison \(packages\/gardes\/chemins-ignores\) ; au Ready, la CI le joue s'il n'est pas vert sur son empreinte\./, premier.sortie);
-    assert.match(doc.sortie, /pré-push : garde : joué au seuil 2 : vert(?: — [^\n]*)?\./, doc.sortie);
+    assert.match(premier.sortie, /pré-push : fichiers de test de la branche : joués au seuil 2, sauf fichier vert sur son empreinte : vert — 1 joué\(s\), 0 sauté\(s\)\./, premier.sortie);
+    assert.match(premier.sortie, /pré-push : le reste de la suite se joue au Ready/, premier.sortie);
     assert.ok(premier.sortie.includes(`pré-push : interface dans le navigateur : non joué — ${SANS_DEMANDE}.`), premier.sortie);
     assert.match(premier.sortie, /pré-push : harnais du besoin : non joué — aucun harnais du besoin\./);
-    assert.match(doc.sortie, /pré-push : cœur : non joué — empreinte trouvée verte par pré-push, sur le commit [0-9a-f]{10}, au seuil 2\./, doc.sortie);
+    assert.match(doc.sortie, /pré-push : fichiers de test de la branche : [^\n]* : vert — 0 joué\(s\), 1 sauté\(s\) \(1 attesté\(s\) vert\(s\)\)\./, doc.sortie);
     assert.match(d.sortie, /demande : interface dans le navigateur : joué au seuil 2 : vert(?: — [^\n]*)?\./, d.sortie);
   });
 
