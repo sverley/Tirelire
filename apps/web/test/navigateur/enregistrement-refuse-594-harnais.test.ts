@@ -1,7 +1,7 @@
 /**
- * #594 — ce qui n'existe que dans un navigateur, sur le site construit : un stockage réellement plein (point 9),
- * la confirmation de fermeture (point 5), et la mise en page du message à 375 px (point 2). Le reste est dans
- * `../enregistrement-refuse-594.test.ts`.
+ * Harnais d'audit de #594, deuxième fichier : C4, niveau 0, au registre — le test du codeur, retenu. Le cas du
+ * constat (points 9 et 5) sur le site construit, avec un stockage réellement plein et la confirmation de fermeture,
+ * qui n'existent que dans un navigateur.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
@@ -39,7 +39,7 @@ async function saisirLaBanque(p: Page, valeur: string): Promise<void> {
   await p.keyboard.press('Tab');
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #594 · un stockage réellement plein', () => {
+describe.skipIf(!navigateur)('[niveau 0] C4 · #594 · un stockage réellement plein', () => {
   beforeAll(async () => {
     site = await ouvrirLeSite();
   }, 120_000);
@@ -89,69 +89,6 @@ describe.skipIf(!navigateur)('[niveau 4] #594 · un stockage réellement plein',
     expect(dialogues).toHaveLength(1);
     await comptes(p);
     expect(await p.$eval(BANQUE, (i) => (i as HTMLInputElement).value)).toBe('Banque Pleine');
-    await p.close();
-  });
-
-  it.each([812, 420])('2. à 375 × %i px, le message ne recouvre ni le champ qu’on atteint, ni la barre d’onglets, et se voit au bas de la page', async (hauteur) => {
-    const p = await nouvellePage(site, 375, hauteur);
-    await quota(await p.createCDPSession(), 1);
-    await p.goto(site.url, { waitUntil: 'load' });
-    await ouverte(p);
-    await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes("Charger l'exemple"))!.click());
-    await p.waitForSelector(MESSAGE);
-    await p.click('.tabbar button[aria-label="Plus"]');
-    await p.evaluate(() => [...document.querySelectorAll<HTMLElement>('main button, main a')].find((x) => x.textContent?.trim().startsWith('Réglages'))!.click());
-    await pause(200);
-    const r = await p.evaluate((s) => {
-      const message = document.querySelector(s)!;
-      const barre = document.querySelector('.tabbar')!.getBoundingClientRect();
-      const masques: string[] = [];
-      const champs = [...document.querySelectorAll<HTMLElement>('main input:not([hidden]), main select')];
-      for (const c of [...champs, ...champs.toReversed()]) {
-        c.focus();
-        const b = c.getBoundingClientRect();
-        for (const y of [b.top + 2, b.bottom - 2]) {
-          const dessus = document.elementFromPoint(b.left + b.width / 2, y);
-          if (dessus !== c) masques.push(`${c.outerHTML.slice(0, 60)} sous ${dessus?.className}`);
-        }
-      }
-      window.scrollTo(0, document.documentElement.scrollHeight);
-      const m = message.getBoundingClientRect();
-      const bouton = message.querySelector('button')!.getBoundingClientRect();
-      return {
-        champs: champs.length,
-        masques,
-        dansLEcran: m.top > 0 && m.bottom <= barre.top + 0.5 && barre.bottom <= innerHeight + 0.5,
-        bouton: [bouton.height >= 44, bouton.bottom <= m.bottom],
-        largeur: document.documentElement.scrollWidth,
-        finDePage: document.querySelector('main')!.getBoundingClientRect().bottom <= m.top + 16,
-      };
-    }, MESSAGE);
-    expect(r.champs).toBeGreaterThan(3);
-    expect({ ...r, champs: 0 }).toEqual({ champs: 0, masques: [], dansLEcran: true, bouton: [true, true], largeur: 375, finDePage: true });
-    await p.close();
-  });
-
-  it('2. le message qui paraît par-dessus le champ où l’on écrit le laisse visible', async () => {
-    const p = await nouvellePage(site);
-    await quota(await p.createCDPSession(), 1);
-    await p.goto(site.url, { waitUntil: 'load' });
-    await ouverte(p);
-    await comptes(p);
-    // Le champ, juste au-dessus des onglets : là où le message va paraître.
-    await p.evaluate((s) => {
-      const champ = document.querySelector<HTMLElement>(s)!;
-      champ.focus({ preventScroll: true });
-      const barre = document.querySelector('.tabbar')!.getBoundingClientRect().top;
-      document.querySelector('main')!.style.paddingTop = '900px';
-      scrollBy(0, champ.getBoundingClientRect().bottom - barre + 4);
-    }, BANQUE);
-    expect(await p.$(MESSAGE)).toBeNull();
-    await p.keyboard.type('Banque');
-    await p.evaluate(() => document.activeElement!.dispatchEvent(new Event('change', { bubbles: true })));
-    await p.waitForSelector(MESSAGE);
-    await pause(300);
-    expect(await p.evaluate((s) => document.activeElement!.getBoundingClientRect().bottom <= document.querySelector(s)!.getBoundingClientRect().top, MESSAGE)).toBe(true);
     await p.close();
   });
 });

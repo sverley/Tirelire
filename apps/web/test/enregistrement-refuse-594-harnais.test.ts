@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
- * #594 — un enregistrement que le navigateur refuse, sans navigateur : le stockage d'`ecran.ts` refuse ici
- * d'écrire, sous ses formes — une erreur, un simple abandon, une exception. Chaque titre dit le point du
- * « Fait quand » qu'il vérifie ; les points 5 et 9, et la mise en page du point 2, sont dans
- * `navigateur/enregistrement-refuse-594.test.ts`.
+ * Harnais d'audit de #594, premier fichier : C4, niveau 0, au registre — composé des tests du codeur, complétés.
+ * Sans navigateur : le stockage d'`ecran.ts` refuse ici d'écrire, sous ses formes — une erreur, un simple abandon,
+ * une exception. Chaque titre dit le point du « Fait quand » qu'il tranche. Le stockage réellement plein (points 5
+ * et 9) est dans `navigateur/enregistrement-refuse-594-harnais.test.ts` ; la mise en page (point 2) et le signal
+ * de l'accueil (point 8), hors registre, dans les deux fichiers `enregistrement-refuse-594-ecran-harnais.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, attendre, cliquer, ecran, allerA, ouvrirLApplication, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
@@ -102,7 +103,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('[niveau 4] #594 · un enregistrement refusé', () => {
+/** Ce qu'une modification refusée doit montrer. Partagée avec le témoin rouge. */
+function verifierRefusDit(montre: string): void {
+  expect(montre, 'le navigateur a refusé d’enregistrer, et rien ne le dit').toContain(MESSAGE);
+}
+
+describe('[niveau 0] C4 · #594 · un enregistrement refusé se dit, se copie et se rattrape', () => {
+  it.fails('témoin rouge · un enregistrement refusé que rien ne dit', () => {
+    // Le constat de l'issue : l'erreur n'allait qu'à la console, l'écran ne montrait rien.
+    verifierRefusDit('');
+  });
+
   it.each<Refus>(['erreur', 'abandon', 'exception'])('1, 2, 4. refusé par %s : le message vient, reste sur tous les écrans, et s’en va quand une modification s’enregistre', async (forme) => {
     expect(message()).toBe('');
     const debut = performance.now();
@@ -112,6 +123,7 @@ describe('[niveau 4] #594 · un enregistrement refusé', () => {
     expect(message()).toContain('Enregistrez une copie');
     expect(message()).toContain('libérez-en');
     expect(tous('.refus-enregistrement button').map(t)).toEqual(['Enregistrer une copie']);
+    verifierRefusDit(message());
     for (const o of ['Plan', 'Opérations', 'Import', 'Bilan', 'Plus']) {
       await allerA(o);
       expect(message(), o).toContain(MESSAGE);
@@ -176,6 +188,10 @@ describe('[niveau 4] #594 · un enregistrement refusé', () => {
     longs.at(-1)!.f();
     await pause(50);
     expect(essais).toBe(avant + 1);
+    const dernier = longs.length;
+    longs.at(-1)!.f();
+    await pause(50);
+    expect(longs.length, 'refusée encore, elle réessaiera encore').toBeGreaterThan(dernier);
     refus = undefined;
     document.dispatchEvent(new Event('visibilitychange'));
     await attendre(() => message() === '', 'la fin du message');
@@ -300,19 +316,5 @@ describe('[niveau 4] #594 · un enregistrement refusé', () => {
     expect(tous('button').map(t)).toEqual(['Utiliser Tirelire ici']);
     expect(t(document.body)).not.toContain('pas enregistrées');
     expect(confirmation()).toBe(false);
-  });
-
-  it('8. l’accueil ne montre pas en plus son signal sur la sûreté des données ; il revient ensuite', async () => {
-    app.setSetting('periodStartDay', 5);
-    app.persistance = 'refusee';
-    await rendu();
-    const signal = 'Vos données peuvent être effacées par le navigateur';
-    expect(t(document.body)).toContain(signal);
-    await modifierRefusee(6);
-    expect(t(document.body)).not.toContain(signal);
-    refus = undefined;
-    app.setSetting('periodStartDay', 7);
-    await attendre(() => message() === '', 'la fin du message');
-    expect(t(document.body)).toContain(signal);
   });
 });
