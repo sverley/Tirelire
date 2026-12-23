@@ -167,6 +167,19 @@ function sansIdentite(v: unknown, id: string): unknown {
 // Assertions, partagées avec les témoins rouges
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Ce qui reste à virer vers la « Carte enfants », aucun virement fait après septembre, que le Plan dit depuis #701 : en octobre la dotation, en janvier ce qui s'est accumulé. */
+const A_VIRER_ENFANTS: Record<string, number> = { '2026-10-20': 20000, '2027-01-10': 93500 };
+
+/** Le plan sans ce virement et son écart, une fois leur montant constaté. */
+function sansDotationTiers(date: string, plan: unknown): unknown {
+  const attendu = A_VIRER_ENFANTS[date];
+  if (attendu === undefined) return plan;
+  const p = plan as { transfers: Array<{ accountId: string; net: number }>; gaps: Array<{ toAccountId: string; amount: number }> };
+  expect(p.transfers.find((x) => x.accountId === 'acc-enfants')?.net, 'à virer vers « Carte enfants »').toBe(attendu);
+  expect(p.gaps.filter((g) => g.toAccountId === 'acc-enfants').map((g) => g.amount)).toEqual([attendu]);
+  return { ...p, transfers: p.transfers.filter((x) => x.accountId !== 'acc-enfants'), gaps: p.gaps.filter((g) => g.toAccountId !== 'acc-enfants') };
+}
+
 /** Le plan sans le virement vers la « Carte enfants », que le Plan montre depuis #588 (point 9) quand rien n'y reste à virer. */
 function sansDemandeSatisfaite(plan: unknown): unknown {
   const p = plan as { transfers?: Array<{ accountId: string; net: number; orders: unknown[]; bankOrder?: unknown }> };
@@ -174,7 +187,7 @@ function sansDemandeSatisfaite(plan: unknown): unknown {
 }
 
 function verifierMemePlan(plans: Record<string, unknown>): void {
-  for (const [date, attendu] of Object.entries(AVANT.plans)) expect(sansDemandeSatisfaite(plans[date]), `le plan du ${date} n’est plus celui d’avant #209`).toEqual(attendu);
+  for (const [date, attendu] of Object.entries(AVANT.plans)) expect(sansDotationTiers(date, sansDemandeSatisfaite(plans[date])), `le plan du ${date} n’est plus celui d’avant #209`).toEqual(attendu);
 }
 
 function verifierMemeReleve(vu: unknown): void {
