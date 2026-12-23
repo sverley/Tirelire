@@ -28,7 +28,8 @@ import {
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
 import { flowOccurrences, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
-import { computeForecast, withPlannedOperations, type Forecast } from './forecast.js';
+import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } from './forecast.js';
+import { readReserves } from './reserves.js';
 import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { actionAllocation } from './automations.js';
 import { countedLines, resolveShares } from './suboperations.js';
@@ -420,15 +421,25 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     lines.filter((l) => !rend(l)),
     totalIncomes - totalFixed + apport,
   );
+  const reserves = lines.some((l) => l.kind === 'payout' && l.held < l.cruise) ? readReserves(ledger, today, [period]) : undefined;
+  const neLaPortePlus = (tirelireId: Id) => {
+    if (reserves?.reserves.get(tirelireId)?.awaiting) return false;
+    // Dans la période qui contient la date de lecture, le solde prévu se lit depuis elle (D88).
+    const depuis = period.start <= today && today <= period.end ? today : period.start;
+    const livre = prevu ? idx : indexLedger(withPlannedOperations(ledger, today, period.end).ledger);
+    return tirelirePath(idx.tireliresById.get(tirelireId)!, livre, depuis, period.end).some((x) => x.amount < 0);
+  };
   for (const l of lines) {
     if (l.kind === 'payout') {
       /*
        * Le versement verse sa part déclarée, quel que soit le solde de sa tirelire (D29, D48) : sa
        * ligne ne se dit pas « réduite ». Quand la part du solde qui lui revient, au début de la
-       * période, est inférieure à cette part, la réserve ne la porte plus, et le plan le dit.
+       * période, est inférieure à cette part, et que son solde prévu est négatif dans la période, la
+       * réserve ne la porte plus, et le plan le dit ; sauf d'une réserve en attente, qui avance l'argent
+       * qu'elle attend (D96, #665, points 4 et 9).
        */
       l.status = 'ok';
-      if (l.held < l.cruise)
+      if (l.held < l.cruise && neLaPortePlus(l.tirelireId))
         warnings.push({
           code: 'payoutShort',
           message: `La réserve de « ${l.name} » ne porte plus sa part déclarée.`,
