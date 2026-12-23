@@ -1,7 +1,8 @@
 /**
- * #666 — le budget compte toutes les parts de lissage décidé que le solde de la tirelire compte (D96).
+ * Harnais d'audit de #666 — le cœur et la ligne de commande : le budget compte toutes les parts de lissage décidé que le solde de la tirelire compte (D96).
  * L'exemple « A » : salaire de 3 000 € le 2 ; « Voiture », dotée de 100 € par mois ; 700 € dépensés le
  * 10 février 2026 ; lecture du 5 mars 2026.
+ * L'écran : `apps/web/test/lissage-au-budget-666-ecran-harnais.test.ts`.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,7 +68,7 @@ const revise = (l: Ledger, changes: Partial<Need>, de = '2026-04-01', veille = '
   needs: l.needs.flatMap((n) => [{ ...n, activeTo: veille }, { ...n, id: `${n.id}2`, activeFrom: de, ...changes }]),
 });
 
-describe('[niveau 4] #666 · le budget et les soldes', () => {
+describe('[niveau 2] #666 · le budget et les soldes (points 1, 2, 9)', () => {
   const genres: Array<[NeedKind, Need]> = [
     ['recurring', BUDGET],
     ['goal', { id: 'b', tirelireId: 't', kind: 'goal', monthlyAmount: euros(100), priority: 30 }],
@@ -95,7 +96,7 @@ describe('[niveau 4] #666 · le budget et les soldes', () => {
   });
 });
 
-describe('[niveau 4] #666 · quelle ligne porte la part', () => {
+describe('[niveau 2] #666 · quelle ligne porte la part (points 3, 4, 10)', () => {
   it('le besoin révisé : la nouvelle version, au budget comme à l’échéance', () => {
     const l = revise(rattraper(base()), { amount: euros(150) });
     expect(totaux(l, '2026-04')).toEqual([650, 2350]);
@@ -108,6 +109,16 @@ describe('[niveau 4] #666 · quelle ligne porte la part', () => {
     const l = rattraper(base());
     l.needs = [{ ...l.needs[0]!, deletedAt: 'x' }, { ...BUDGET, id: 'z', priority: 25 }, { ...BUDGET, id: 'y', priority: 21 }, { ...BUDGET, id: 'g', kind: 'goal', monthlyAmount: 0, priority: 1 }];
     expect(plan(l, '2026-04').lines.map((x) => [x.needId, x.smoothing / 100])).toEqual([['g', 0], ['y', 500], ['z', 0]]);
+  });
+
+  it('un besoin qui commence dans la période porte la part sans croisière ; une part négative plus grande que la croisière rend la différence', () => {
+    const tard = revise(rattraper(base()), {}, '2026-04-10', '2026-03-31');
+    expect(totaux(tard, '2026-04')).toEqual([500, 2500]);
+    expect(plan(tard, '2026-04').lines).toMatchObject([{ needId: 'b2', cruise: 0, smoothing: euros(500), requested: euros(500) }]);
+    const l = revise(rattraper(base()), { amount: euros(30) });
+    l.subOperations = l.subOperations.map((s) => (s.id === 'dl' ? s : { ...s, share: { kind: 'fixed', amount: -euros(100) } }));
+    expect(totaux(l, '2026-04')).toEqual([-70, 3070]);
+    expect(plan(l, '2026-04').lines).toMatchObject([{ needId: 'b2', cruise: euros(30), funded: -euros(70) }]);
   });
 
   it.each([['sans besoin', () => rattraper(base({ needs: [], initial: 200 }))], ['besoin clos le 31 mars', () => { const l = rattraper(base()); l.needs[0] = { ...BUDGET, activeTo: '2026-03-31' }; return l; }]] as const)('%s : la ligne propre à la tirelire', (_n, faire) => {
@@ -148,13 +159,24 @@ describe('[niveau 4] #666 · quelle ligne porte la part', () => {
   });
 });
 
-describe('[niveau 4] #666 · revenus insuffisants et virements', () => {
+describe('[niveau 2] #666 · revenus insuffisants et virements (points 5, 6)', () => {
   it('sans besoin, salaire de 400 : 400 couverts, 100 non couverts, au nom de la tirelire', () => {
     const l = rattraper(base({ needs: [], initial: 200, salaire: 400 }));
     expect(plan(l, '2026-04').lines).toMatchObject([{ requested: euros(500), funded: euros(400), status: 'reduced' }]);
     const [a] = readAlerts(l, { today: LECTURE, from: '2026-04-01' }, ['reduced', 'unfunded']);
     expect(a).toMatchObject({ code: 'reduced', tirelireId: 't', tirelireName: 'Voiture', uncovered: euros(100), message: expect.stringContaining('« Voiture »') });
     expect(a).not.toHaveProperty('needId');
+  });
+
+  it('la part suit la priorité de son besoin, et le plancher pour une échéance seulement', () => {
+    const financer = (need: Need) => {
+      const l = rattraper(base({ salaire: 700, needs: [need] }));
+      l.tirelires.push({ ...l.tirelires[0]!, id: 'u', name: 'Zoo' });
+      l.needs.push({ ...BUDGET, id: 'z', tirelireId: 'u', amount: euros(200), priority: 15 });
+      return Object.fromEntries(plan(l, '2026-04').lines.map((x) => [x.needId, x.funded / 100]));
+    };
+    expect(financer(BUDGET)).toEqual({ z: 200, b: 500 });
+    expect(financer({ id: 'b', tirelireId: 't', kind: 'dueDate', amount: euros(1200), periodicity: annuel('2026-12-15'), priority: 40 })).toEqual({ z: 100, b: 600 });
   });
 
   it('la ligne propre se sert après tous les besoins', () => {
@@ -171,7 +193,7 @@ describe('[niveau 4] #666 · revenus insuffisants et virements', () => {
   });
 });
 
-describe('[niveau 4] #666 · une ouverture en cours de période', () => {
+describe('[niveau 2] #666 · une ouverture en cours de période (point 7)', () => {
   const ouvrir = (livret: boolean) => {
     const l = base({ livret, depense: 0, tirelire: { openingDate: '2026-03-04' }, needs: [{ id: 'e', tirelireId: 't', kind: 'dueDate', amount: euros(600), periodicity: annuel('2026-05-15'), priority: 10 }] });
     const w = smoothingAnswer(l, 'e', '2026-05-15', dueDateShortfalls(l, LECTURE)[0]!.proposal!);
@@ -190,7 +212,7 @@ describe('[niveau 4] #666 · une ouverture en cours de période', () => {
   });
 });
 
-describe('[niveau 4] #666 · ce que le suivi en tire', () => {
+describe('[niveau 2] #666 · ce que le suivi en tire (point 8)', () => {
   const deficits = (l: Ledger, today: string) => readAlerts(l, { today }, ['deficitCatchUp']);
   it('A : au 5 avril « depuis deux périodes », accepté ; au 5 mai, plus rien', () => {
     const l = rattraper(base());
@@ -220,7 +242,7 @@ describe('[niveau 4] #666 · ce que le suivi en tire', () => {
   });
 });
 
-describe('[niveau 4] #666 · la ligne de commande', () => {
+describe('[niveau 1] #666 · la ligne de commande (points 10 et 11, I12)', () => {
   it('plan, bilan, situation : les montants du cœur, la ligne propre sans besoin', async () => {
     const l = rattraper(base({ needs: [], initial: 200 }));
     const store = await LedgerStore.create({ sqlJs: SQL });

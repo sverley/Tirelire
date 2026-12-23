@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 /**
- * #666, points 4, 5 et 10 à l'écran : un rattrapage accepté sur une tirelire sans besoin se montre au
- * Plan et au budget par période, au nom de la tirelire, « lissage décidé », sans croisière ni nombre de besoins.
+ * Harnais d'audit de #666 — points 4, 5 et 10 à l'écran : un rattrapage accepté sur une
+ * tirelire sans besoin se montre au Plan et au budget par période, au nom de la tirelire, « lissage
+ * décidé », sans croisière ni nombre de besoins.
  */
 import { describe, expect, it } from 'vitest';
 import { acceptAdjustment, emptyLedger, euros } from '@tirelire/core';
 import { JOUR, allerA, app, ouvrirLApplication, rendu, t, tous } from './ecran';
 
-describe('[niveau 4] #666 · la ligne propre à la tirelire, à l’écran', () => {
+describe('[niveau 2] #666 · la ligne propre à la tirelire, à l’écran', () => {
   it('au Plan de la période suivante, et dans le détail de cette période', async () => {
     const l = emptyLedger();
     l.accounts = [{ id: 'acc-principal', name: 'Courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2026-07-01' }];
