@@ -8,6 +8,7 @@
  * ces sections le rendent à l'interface et à la ligne de commande.
  */
 import { homeAccount, needCruise } from './balances.js';
+import { occurrenceDates, reprisesDuFlux } from './correspondance.js';
 import { addDays, maxDate, minDate } from './dates.js';
 import { closedAccountRefusal, type SectionTarget } from './ecran-configuration.js';
 import { newTirelire, reviseNeed, tirelirePlaceeSur } from './ecran-tirelires.js';
@@ -111,7 +112,9 @@ function nextIncome(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: I
     return f.activeTo && f.activeTo < debut && !seasonReserve(ledger, f) ? undefined : debut;
   }
   const siennes = new Set(alive(ledger.subOperations).filter((s) => reserveId && s.tirelireId === reserveId).map((s) => s.operationId));
-  const ailleurs = new Set(alive(ledger.operations).filter((o) => o.plannedFlowId === f.id && !siennes.has(o.id)).map((o) => o.plannedDate));
+  const reprises = reprisesDuFlux(ledger, f.id);
+  const dates = occurrenceDates(ledger, f, reprises);
+  const ailleurs = new Set(reprises.filter((o) => !siennes.has(o.id)).map((o) => dates.get(o.plannedDate!)));
   let d = nextOccurrence(f.periodicity, maxDate(currentPeriod(ledger, asOf).start, f.activeFrom ?? ''));
   while (ailleurs.has(d)) d = nextOccurrence(f.periodicity, addDays(d, 1));
   return f.activeTo && d > f.activeTo ? undefined : d;

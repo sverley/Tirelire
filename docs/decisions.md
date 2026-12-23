@@ -336,6 +336,9 @@ proposition ou hors tolérance ; il ne reconnaît ni ne propose jamais rien pour
 le disait que de la dépense unique. Un salaire du 28 versé le 26 revient ainsi à la version qui commence le 28, et
 un loyer du 30 prélevé le 2, à celle qui s'est arrêtée la veille du 1er.
 
+Amendé le 23 décembre 2026 (#681) : quand le rythme d'un flux change, un rapprochement établi suit son occurrence par la
+correspondance de D88, et ne se refait pas.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -464,6 +467,9 @@ qui a repris une occurrence de l'ancienne la reprend toujours. Une occurrence d'
 corrigée ou masquée le reste sous la nouvelle version, si celle-ci en a une à la même date : l'opération garde son
 montant, sa ventilation, sa catégorie et son état, et seul change le flux qu'elle désigne. Préparée dans
 l'assistant, la suite se fait à la validation.
+
+Amendé le 23 décembre 2026 (#681) : quand le rythme change, sur place comme à partir de la période suivante, « à la même
+date » se lit par la correspondance de D88 ; corriger un flux sur place ne réécrit toujours aucune opération.
 
 ### D25 · Abandon de l'année budgétaire
 
@@ -2006,6 +2012,31 @@ c'est son total de l'année qui se corrige. Elle n'est jamais « attendue, non r
 
 Amendé le 23 décembre 2026 (#588) : l'ordre permanent que le budget demande n'est plus la seule somme des
 croisières ; il compte aussi les charges fixes payées du compte (D60).
+
+Amendé le 23 décembre 2026 (#681) : une opération désigne l'occurrence qu'elle rapproche par son flux et sa date ; quand
+le rythme du flux change, cette date désigne l'occurrence qui lui correspond. La correspondance se recalcule à chaque
+lecture, au cœur, et ne s'enregistre pas (D89) : aucune opération n'est réécrite (D24), et remettre le rythme d'avant rend
+à chacune l'occurrence qu'elle avait. Une **date du rythme** est une date que donnent l'ancrage, l'intervalle et l'unité,
+prolongés avant l'ancrage comme après, sans lire ni les mois décochés ni la validité. Une reprise — le lien d'une
+opération, bancaire ou saisie, avec une occurrence qu'elle réalise, corrige ou masque — vaut pour une date du rythme,
+trouvée dans cet ordre, chaque étape pour toutes les reprises du flux, de la plus ancienne occurrence à la plus récente,
+avant l'étape suivante :
+
+1. la même date, si elle est toujours une date du rythme ;
+2. pour une opération bancaire, la date du rythme la plus proche de la sienne propre, si l'écart tient dans la fenêtre du
+   flux ;
+3. pour un rythme en mois ou en années, la date du même mois que l'ancienne ; pour un rythme en semaines, celle de la même
+   semaine, du lundi au dimanche ;
+4. la date du rythme la plus proche de l'ancienne.
+
+À égale distance, la plus ancienne. Une date déjà prise par une autre reprise n'est pas disponible : la reprise passe à
+l'étape suivante. Les étapes 2 et 4 ne valent que pour une reprise dont l'ancienne occurrence est à au moins trois quarts
+d'un rythme de celle de toute autre reprise du flux : un rythme rallongé laisse des reprises en trop, et elles ne prennent
+pas une occurrence à venir. Des opérations qui rapprochent la même occurrence (un double rapprochement, #481) vont
+ensemble. Sans correspondance, ou quand la date trouvée n'est pas une occurrence — mois décoché, hors de la validité,
+avant l'ancrage —, l'opération reste rapprochée de son flux et ne prend la place d'aucune occurrence. Un flux qui n'arrive
+qu'une fois n'a qu'une occurrence : si une seule des siennes est reprise, cette reprise vaut pour elle, quelle que soit la
+nouvelle date.
 
 ### D89 · Le cœur calcule, l'interface affiche ; ce qui se stocke
 

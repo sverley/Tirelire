@@ -1,0 +1,266 @@
+/**
+ * Tests du codeur de #681 : changer le rythme d'un flux ne défait pas les rapprochements établis (D88, D24). Données
+ * inventées (D84) : l'exemple de référence de l'issue.
+ */
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
+import { describe, expect, it } from 'vitest';
+import {
+  IncomeChargesSection,
+  LEDGER_KEYS,
+  LedgerStore,
+  applyPatchToLedger,
+  budgetPeriodContaining,
+  computeForecast,
+  correctPlannedOperation,
+  doublesRapprochements,
+  emptyLedger,
+  entryReading,
+  euros,
+  flowOccurrences,
+  hidePlannedOperation,
+  missingFlows,
+  movementCorrection,
+  occurrenceAnswer,
+  offeredFlows,
+  offeredOperations,
+  proposeMatches,
+  readAlerts,
+  resumeEntry,
+  resumeOccurrence,
+  resumptionOf,
+  undoResumption,
+  type FlowChange,
+  type ISODate,
+  type Ledger,
+  type Operation,
+  type PastAnswer,
+  type Periodicity,
+  type PlannedFlow,
+} from '../src/index.js';
+import { executer } from '../bin/commandes.js';
+
+const P = 'acc-principal';
+const LE_20 = '2026-06-20';
+const mois = [1, 2, 3, 4, 5, 6];
+const le = (jour: number, m: number) => `2026-${String(m).padStart(2, '0')}-${String(jour).padStart(2, '0')}`;
+const op = (id: string, date: ISODate, amount: number, de: Partial<Operation> = {}): Operation => ({ id, accountId: P, origin: 'imported', date, label: 'LOYER', normalizedLabel: 'LOYER', amount: euros(amount), state: 'reconciled', ...de });
+const reprise = (date: ISODate, occurrence: ISODate = date, id = `op-${date}`): Operation => op(id, date, -800, { plannedFlowId: 'loyer', plannedDate: occurrence });
+
+function banc(operations: Operation[] = mois.map((m) => reprise(le(5, m))), flux: Partial<PlannedFlow> = {}, connu: ISODate = LE_20): Ledger {
+  const l = emptyLedger({ periodStartDay: 1 });
+  l.accounts.push({ id: P, name: 'Compte courant', kind: 'principal', openingBalance: euros(10000), openingDate: '2026-01-01' });
+  l.plannedFlows.push({ id: 'loyer', name: 'Loyer', kind: 'fixedCharge', amount: euros(-800), accountId: P, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-05' }, labelPattern: 'LOYER', dateWindowDays: 5, ...flux });
+  l.operations.push(...operations, op('achat', connu, -50, { label: 'ACHAT', normalizedLabel: 'ACHAT' }));
+  return l;
+}
+const loyer = (l: Ledger) => l.plannedFlows.find((f) => f.id === 'loyer')!;
+const avec = (l: Ledger, f: Partial<PlannedFlow>): Ledger => ({ ...l, plannedFlows: l.plannedFlows.map((x) => (x.id === 'loyer' ? { ...x, ...f } : x)) });
+const rythme = (l: Ledger, p: Partial<Periodicity>) => avec(l, { periodicity: { ...loyer(l).periodicity, ...p } });
+const auJour = (l: Ledger, jour: number) => rythme(l, { anchorDate: le(jour, 1) });
+const nonRecues = (l: Ledger, asOf = LE_20) => missingFlows(l, '2026-01-01', asOf).map((m) => m.expectedDate).sort();
+const prevu = (l: Ledger, m: number, asOf = LE_20) => {
+  return computeForecast(l, budgetPeriodContaining(le(1, m), 1), asOf).accounts[0]!.end / 100;
+};
+const soldes = (l: Ledger) => [6, 7, 8].map((m) => prevu(l, m));
+const repris = (l: Ledger, id: string) => {
+  const o = l.operations.find((x) => x.id === id)!;
+  const date = resumptionOf(l, o)!.date;
+  const prise = occurrenceAnswer(l, 'loyer', date)?.operation.id === id && flowOccurrences(l, loyer(l), date, date, LE_20).length === 1;
+  return prise ? date : undefined;
+};
+const section = (l: Ledger, asOf = LE_20) => {
+  const ecrites: string[] = [];
+  let k = 0;
+  const cible = {
+    ledger: l,
+    asOf,
+    newId: () => `id${++k}`,
+    periodStart: () => budgetPeriodContaining(asOf, 1).start,
+    mainAccountId: () => P,
+    upsert(key: keyof Ledger, row: { id: string }) {
+      const t = l[key] as unknown as Array<{ id: string }>;
+      const i = t.findIndex((x) => x.id === row.id);
+      if (i < 0) t.push(row);
+      else t[i] = row;
+      ecrites.push(`${key}:${row.id}`);
+    },
+    remove() {},
+  };
+  const s = new IncomeChargesSection(cible as never);
+  return { ecrites, corriger: (c: FlowChange, r?: PastAnswer) => s.corriger(loyer(l), c, r) };
+};
+
+describe('[niveau 4] #681 — le jour changé, rien ne redevient attendu ni ne compte deux fois', () => {
+  it('points 1 et 9 : du 5 au 12, « Corriger aussi le passé » : aucune non reçue, soldes gardés, et seul le flux s’écrit', () => {
+    const l = banc();
+    expect([nonRecues(l), soldes(l)]).toEqual([[], [5150, 4350, 3550]]);
+    const operations = structuredClone(l.operations);
+    const s = section(l);
+    expect(s.corriger({ anchorDate: '2026-01-12' })).toMatchObject({ ok: false });
+    expect(s.corriger({ anchorDate: '2026-01-12' }, 'aussi-le-passe')).toEqual({ ok: true });
+    expect(loyer(l).periodicity.anchorDate).toBe('2026-01-12');
+    expect(s.ecrites).toEqual(['plannedFlows:loyer']);
+    expect([nonRecues(l), soldes(l), l.operations]).toEqual([[], [5150, 4350, 3550], operations]);
+    expect(readAlerts(l, { today: LE_20 }).filter((a) => a.code === 'missingFlow')).toEqual([]);
+    const retour = auJour(l, 5);
+    expect(mois.map((m) => repris(retour, `op-${le(5, m)}`))).toEqual(mois.map((m) => le(5, m)));
+  });
+  it('point 2 : du 5 au 25, le loyer de juin déjà payé ne compte pas une seconde fois', () => {
+    const l = auJour(banc(), 25);
+    expect([nonRecues(l), prevu(l, 6)]).toEqual([[], 5150]);
+  });
+  it('point 8 : une échéance comme un virement', () => {
+    for (const kind of ['dueDate', 'transfer'] as const) expect(nonRecues(avec(auJour(banc(), 12), { kind }))).toEqual([]);
+  });
+  it('point 12 : le rythme inchangé, une date hors des mois cochés ou de la validité garde sa lecture', () => {
+    const l = avec(banc(), { activeFrom: '2026-02-01', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-05', months: [1, 2, 4, 5, 6] } });
+    expect(resumptionOf(l, l.operations[0]!)!.date).toBe('2026-01-05');
+    expect([repris(l, 'op-2026-01-05'), repris(l, 'op-2026-02-05'), repris(l, 'op-2026-03-05')]).toEqual([undefined, '2026-02-05', undefined]);
+  });
+});
+
+describe('[niveau 4] #681 — la correspondance, par les exemples du point 6 et les points 3 à 5', () => {
+  it('une saisie qui masque ou corrige suit', () => {
+    const base = banc();
+    const masque = applyPatchToLedger(base, hidePlannedOperation(base, 'loyer', '2026-08-05').patch);
+    expect(prevu(masque, 8)).toBe(4350);
+    const l = auJour(masque, 12);
+    expect(occurrenceAnswer(l, 'loyer', '2026-08-12')?.gesture).toBe('hidden');
+    expect(prevu(l, 8)).toBe(4350);
+    const corrige = auJour(applyPatchToLedger(base, correctPlannedOperation(base, 'loyer', '2026-08-05', euros(-700), '2026-08-06')), 12);
+    expect(occurrenceAnswer(corrige, 'loyer', '2026-08-12')?.gesture).toBe('entered');
+    expect(prevu(corrige, 8)).toBe(3650);
+    const saisie = corrige.operations.find((o) => o.origin === 'manual')!;
+    expect(entryReading(corrige, saisie)).toMatchObject({ occurrenceDate: '2026-08-12' });
+    expect(movementCorrection(corrige, { date: '2026-08-06', label: '', amount: 0, origin: 'saisie', operationId: saisie.id })).toMatchObject({ correctedDate: '2026-08-12' });
+  });
+  it('du 30 au 2, payées le 2 du mois suivant : du 2 février au 2 juillet, et le 2 janvier non reçu', () => {
+    const l = auJour(banc(mois.map((m) => reprise(le(2, m + 1), le(m === 2 ? 28 : 30, m))), { periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-30' } }, '2026-07-20'), 2);
+    expect(mois.map((m) => repris(l, `op-${le(2, m + 1)}`))).toEqual(mois.map((m) => le(2, m + 1)));
+    expect(nonRecues(l, '2026-07-20')).toEqual(['2026-01-02']);
+  });
+  it('« tous les 2 mois » : janvier, mars et mai repris, les autres rien, et juillet compte', () => {
+    const l = rythme(banc(), { interval: 2 });
+    expect(mois.map((m) => repris(l, `op-${le(5, m)}`))).toEqual([le(5, 1), undefined, le(5, 3), undefined, le(5, 5), undefined]);
+    expect(prevu(l, 7)).toBe(4350);
+  });
+  it('tous les 3 mois, janvier et avril passés à février : 5 février et 5 mai repris', () => {
+    const l = banc([reprise(le(5, 1)), reprise(le(5, 4))], { periodicity: { interval: 3, unit: 'month', anchorDate: '2026-02-05' } });
+    expect([repris(l, 'op-2026-01-05'), repris(l, 'op-2026-04-05'), nonRecues(l)]).toEqual(['2026-02-05', '2026-05-05', []]);
+  });
+  it('chaque lundi, sept reprises, passé au vendredi : aucune non reçue', () => {
+    const lundis = ['2026-05-04', '2026-05-11', '2026-05-18', '2026-05-25', '2026-06-01', '2026-06-08', '2026-06-15'];
+    const l = banc(lundis.map((d) => reprise(d)), { dateWindowDays: 2, periodicity: { interval: 1, unit: 'week', anchorDate: '2026-05-08' } }, '2026-06-24');
+    expect(nonRecues({ ...l, operations: l.operations.filter((o) => o.id === 'achat') }, '2026-06-24')).toHaveLength(7);
+    expect(nonRecues(l, '2026-06-24')).toEqual([]);
+    expect(repris(l, 'op-2026-06-15')).toBe('2026-06-19');
+  });
+  it('tous les 3 mois passés à tous les 4 : trois quarts d’un rythme, au calendrier', () => {
+    const l = banc([reprise(le(5, 1)), reprise(le(5, 4)), reprise(le(5, 7))], { dateWindowDays: 0, periodicity: { interval: 4, unit: 'month', anchorDate: '2026-02-05' } }, '2026-07-20');
+    // La plus proche du 5 avril est le 5 février, déjà pris : il ne prend rien ; le 5 juillet va au 5 juin.
+    expect([repris(l, 'op-2026-01-05'), repris(l, 'op-2026-04-05'), repris(l, 'op-2026-07-05')]).toEqual(['2026-02-05', undefined, '2026-06-05']);
+  });
+  it('point 4 : un mois décoché, une date d’avant l’ancrage ou hors de la validité ne prennent aucune occurrence', () => {
+    const l = avec(banc(), { activeFrom: '2026-02-01', activeTo: '2026-05-31', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-02-12', months: [1, 2, 4, 5, 6] } });
+    expect(mois.map((m) => repris(l, `op-${le(5, m)}`))).toEqual([undefined, le(12, 2), undefined, le(12, 4), le(12, 5), undefined]);
+    expect(resumptionOf(l, l.operations[2]!)!.date).toBe('2026-03-05');
+    expect(nonRecues(l)).toEqual([]);
+  });
+  it('point 5 : un flux qui n’arrive qu’une fois, repris le 10 juin puis passé au 10 juillet, n’attend rien', () => {
+    const unique = (d: ISODate): Partial<PlannedFlow> => ({ kind: 'dueDate', periodicity: { interval: 1, unit: 'month', anchorDate: d }, activeTo: d });
+    for (const d of ['2026-07-10', '2027-02-17', '2026-05-10']) {
+      const l = avec(banc([reprise(le(10, 6))], unique('2026-06-10')), unique(d));
+      expect(repris(l, 'op-2026-06-10')).toBe(d);
+    }
+    const l = avec(banc([reprise(le(10, 6))], unique('2026-06-10')), unique('2026-07-10'));
+    expect(prevu(l, 7)).toBe(9150);
+  });
+  it('un double rapprochement va ensemble, et la fin ne dépend pas de l’ordre des lignes', () => {
+    const l = auJour(banc([reprise(le(5, 5)), reprise(le(6, 5), le(5, 5)), reprise(le(5, 6))]), 12);
+    expect(doublesRapprochements(l).map((d) => [d.occurrence!.date, d.operations.length])).toEqual([['2026-05-12', 2]]);
+    const envers = { ...l, operations: [...l.operations].reverse() };
+    expect(doublesRapprochements(envers)).toEqual(doublesRapprochements(l));
+  });
+  it('l’opération bancaire qui reprend une saisie se lit à sa propre date', () => {
+    const base = banc([op('banque', '2026-04-02', -800, { state: 'untreated' })], { periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-30' } });
+    const saisi = applyPatchToLedger(base, correctPlannedOperation(base, 'loyer', '2026-03-30', euros(-800), '2026-04-01'));
+    const saisie = saisi.operations.find((o) => o.origin === 'manual')!;
+    const l = auJour(applyPatchToLedger(saisi, resumeEntry(saisi, 'banque', saisie.id)), 2);
+    expect(resumptionOf(l, l.operations.find((o) => o.id === saisie.id)!)!.date).toBe('2026-04-02');
+  });
+});
+
+describe('[niveau 4] #681 — partout la même chose (point 7)', () => {
+  const bis = op('bis', '2026-06-12', -800, { state: 'untreated' });
+  const l = auJour(banc([...mois.map((m) => reprise(le(5, m))), bis]), 12);
+  it('une occurrence reprise n’est plus offerte, ni reprise, ni corrigée, ni masquée ; le refus nomme l’opération', () => {
+    expect(proposeMatches(l, '2026-01-01', '2026-12-31')).toEqual([]);
+    expect(offeredOperations(l, 'loyer', '2026-06-12')).toEqual([]);
+    expect(offeredFlows(l, 'bis').flatMap((o) => o.occurrences.map((x) => x.date))).toEqual(['2026-07-12']);
+    for (const p of [resumeOccurrence(l, 'bis', 'loyer', '2026-06-12'), correctPlannedOperation(l, 'loyer', '2026-06-12', 0, '2026-06-12')]) {
+      expect(p.operations).toEqual([]);
+      expect(p.refus![0]).toMatchObject({ rapprocheuse: { id: 'op-2026-06-05' } });
+    }
+  });
+  it('défaire la reprise la rend libre', () => {
+    const libre = applyPatchToLedger(l, undoResumption(l, 'op-2026-06-05'));
+    expect(proposeMatches(libre, '2026-06-06', '2026-12-31').map((p) => [p.operationId, p.expectedDate])).toEqual([['bis', '2026-06-12']]);
+  });
+});
+
+describe('[niveau 4] #681 — à partir de la période suivante (point 10)', () => {
+  const masquee = () => {
+    const base = banc();
+    return applyPatchToLedger(base, hidePlannedOperation(base, 'loyer', '2026-08-05').patch);
+  };
+  it('le 5 août masqué, le jour passé au 12 : le 12 août l’est, et les occurrences d’avant ne changent pas', () => {
+    const l = masquee();
+    const r = section(l).corriger({ anchorDate: '2026-01-12' }, 'suivante');
+    if (!r.ok) throw new Error(r.message);
+    expect(occurrenceAnswer(l, r.openedId!, '2026-08-12')?.gesture).toBe('hidden');
+    expect(l.operations.find((o) => o.amount === 0)).toMatchObject({ plannedFlowId: r.openedId, plannedDate: '2026-08-05' });
+    expect(prevu(l, 8)).toBe(4350);
+    expect(mois.map((m) => repris(l, `op-${le(5, m)}`))).toEqual(mois.map((m) => le(5, m)));
+    expect(nonRecues(l)).toEqual([]);
+  });
+  it('un jour déjà changé sur place, puis une coupure : la saisie suit encore', () => {
+    const l = auJour(masquee(), 12);
+    const r = section(l).corriger({ anchorDate: '2026-01-20' }, 'suivante');
+    if (!r.ok) throw new Error(r.message);
+    expect(occurrenceAnswer(l, r.openedId!, '2026-08-20')?.gesture).toBe('hidden');
+    expect([prevu(l, 8), nonRecues(l)]).toEqual([4350, []]);
+  });
+  it('un rythme rallongé : la saisie en trop reste à l’ancienne version, et ne masque rien à venir', () => {
+    const l = masquee();
+    const r = section(l).corriger({ interval: 12, anchorDate: '2026-01-12' }, 'suivante');
+    if (!r.ok) throw new Error(r.message);
+    expect(l.operations.find((o) => o.amount === 0)!.plannedFlowId).toBe('loyer');
+  });
+});
+
+describe('[niveau 4] #681 — la ligne de commande lit la même chose (points 7 et 8)', () => {
+  it('montre l’occurrence reprise à sa nouvelle date, et aucune non reçue', async () => {
+    const SQL = await initSqlJs();
+    const l = auJour(banc(), 12);
+    const store = await LedgerStore.create({ sqlJs: SQL });
+    for (const key of LEDGER_KEYS) for (const row of l[key] as Array<{ id: string }>) store.upsert(key, row as never);
+    store.setSetting('periodStartDay', 1);
+    const chemin = join(mkdtempSync(join(tmpdir(), 'tirelire-681-')), 'essai.sqlite');
+    writeFileSync(chemin, store.export());
+    store.close();
+    const avant = readFileSync(chemin);
+    let sortie = '';
+    let erreur = '';
+    const code = await executer(['operation', chemin, '--date', LE_20, '--operation', 'op-2026-06-05'], { cwd: tmpdir(), sortie: (x) => (sortie += x), erreur: (x) => (erreur += x) });
+    expect(code, erreur).toBe(0);
+    const { resumption, operation } = JSON.parse(sortie);
+    expect([resumption.date, operation.plannedDate]).toEqual(['2026-06-12', '2026-06-12']);
+    expect(readFileSync(chemin).equals(avant)).toBe(true);
+    const relu = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(avant) });
+    expect(nonRecues(relu.load())).toEqual([]);
+    relu.close();
+  });
+});

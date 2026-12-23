@@ -8,6 +8,7 @@
  * et du jour où elle s'ouvre (`flowVersionKey`). L'assistant, dont le brouillon ne porte aucune opération, le relit
  * ainsi à sa validation, budget JSON enregistré puis repris compris. Interne au cœur.
  */
+import { rhythmDates } from './correspondance.js';
 import { flowVersionKey } from './ids.js';
 import { alive, type Id, type ISODate, type Ledger, type Operation, type PlannedFlow } from './model.js';
 import { occurrencesBetween } from './periods.js';
@@ -38,25 +39,55 @@ function versionsAfter(ledger: Ledger, f: PlannedFlow): PlannedFlow[] {
 
 /**
  * Les opérations dont l'occurrence passe à la version suivante de leur flux (D24) : elles désignent une date d'après
- * sa fin, et cette version a une occurrence ce jour-là. Leur montant, leur ventilation, leur catégorie et leur état
- * restent ; seul le flux qu'elles désignent change.
+ * sa fin, et cette version a une occurrence qui lui correspond (D88, #681). Leur date, leur montant, leur ventilation,
+ * leur catégorie et leur état restent ; seul le flux qu'elles désignent change.
  */
 export function carriedOperations(ledger: Ledger): Operation[] {
-  const flux = new Map(alive(ledger.plannedFlows).map((f) => [f.id, f]));
   const suites = new Map<Id, PlannedFlow[]>();
-  const out: Operation[] = [];
-  for (const op of alive(ledger.operations)) {
-    const depart = op.plannedFlowId && op.plannedDate ? flux.get(op.plannedFlowId) : undefined;
-    if (!depart) continue;
-    const date = op.plannedDate!;
-    let f: PlannedFlow | undefined = depart;
-    while (f?.activeTo && date > f.activeTo) {
-      if (!suites.has(f.id)) suites.set(f.id, versionsAfter(ledger, f));
-      f = suites.get(f.id)!.find((x) => date >= x.activeFrom!);
-    }
-    if (f && f !== depart && validOccurrences(f, date, date).length) out.push({ ...op, plannedFlowId: f.id });
+  const vers = new Map<Id, PlannedFlow>();
+  const voisines = new Map<Id, ISODate[]>();
+  const reprises = new Map<Id, Operation[]>();
+  for (const o of alive(ledger.operations)) {
+    if (!o.plannedFlowId || !o.plannedDate) continue;
+    const siennes = reprises.get(o.plannedFlowId);
+    if (siennes) siennes.push(o);
+    else reprises.set(o.plannedFlowId, [o]);
   }
-  return out;
+  for (const depart of alive(ledger.plannedFlows)) {
+    const siennes = depart.activeTo ? reprises.get(depart.id) : undefined;
+    if (!siennes) continue;
+    // Le jour de l'ancienne version a pu changer lui aussi : l'occurrence est après la coupure là où elle se lit aujourd'hui.
+    const dates = rhythmDates(ledger, depart, siennes);
+    for (const op of siennes) {
+      const date = dates.get(op.plannedDate!) ?? op.plannedDate!;
+      let f: PlannedFlow | undefined = depart;
+      while (f?.activeTo && date > f.activeTo) {
+        if (!suites.has(f.id)) suites.set(f.id, versionsAfter(ledger, f));
+        f = suites.get(f.id)!.find((x) => date >= x.activeFrom!);
+      }
+      if (!f || f === depart) continue;
+      vers.set(op.id, f);
+      if (!voisines.has(f.id)) voisines.set(f.id, []);
+      voisines.get(f.id)!.push(...siennes.map((o) => o.plannedDate!));
+    }
+  }
+  // Celles qui n'y trouvent pas d'occurrence restent à l'ancienne version : les autres se relisent alors sans elles.
+  // Les reprises de l'ancienne version comptent comme voisines : une reprise qu'un rythme rallongé laisse en trop ne
+  // prend pas plus une occurrence à venir qu'en corrigeant sur place.
+  for (const f of new Set(vers.values())) {
+    const sur = (reprises.get(f.id) ?? []).filter((o) => !vers.has(o.id));
+    for (let encore = true; encore; ) {
+      const venues = [...reprises.values()].flat().filter((o) => vers.get(o.id) === f);
+      const dates = rhythmDates(ledger, f, [...sur, ...venues], voisines.get(f.id));
+      const sans = venues.filter((o) => {
+        const d = dates.get(o.plannedDate!);
+        return !d || !validOccurrences(f, d, d).length;
+      });
+      for (const o of sans) vers.delete(o.id);
+      encore = sans.length > 0;
+    }
+  }
+  return alive(ledger.operations).flatMap((o) => (vers.has(o.id) ? [{ ...o, plannedFlowId: vers.get(o.id)!.id }] : []));
 }
 
 /** Le grand livre avec ces occurrences passées à leur version suivante ; le même, s'il n'y en a pas. */

@@ -628,13 +628,14 @@ export function countedOperations(operations: Operation[]): Operation[] {
 
 /**
  * L'occurrence d'un flux qu'une opération réalise, en suivant ses reprises (D88) : la sienne, ou celle
- * de la saisie qu'elle reprend, de proche en proche. `byId` porte les opérations vivantes.
+ * de la saisie qu'elle reprend, de proche en proche. `byId` porte les opérations vivantes ; `dates`, la date
+ * d'aujourd'hui de chaque occurrence reprise (`occurrenceDatesById`, #681) : qui lit la date la donne.
  */
-export function realizedOccurrence(op: Operation, byId: Map<Id, Operation>): { flowId: Id; date: ISODate } | undefined {
+export function realizedOccurrence(op: Operation, byId: Map<Id, Operation>, dates?: Map<Id, ISODate>): { flowId: Id; date: ISODate } | undefined {
   const vues = new Set<Id>();
   for (let o: Operation | undefined = op; o && !vues.has(o.id); o = o.resumedOperationId ? byId.get(o.resumedOperationId) : undefined) {
     vues.add(o.id);
-    if (o.plannedFlowId && o.plannedDate) return { flowId: o.plannedFlowId, date: o.plannedDate };
+    if (o.plannedFlowId && o.plannedDate) return { flowId: o.plannedFlowId, date: dates?.get(o.id) ?? o.plannedDate };
   }
   return undefined;
 }
