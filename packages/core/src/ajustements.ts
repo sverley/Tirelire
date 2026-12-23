@@ -29,6 +29,7 @@ import { readBudgetPeriod } from './lecture-budget.js';
 import {
   cushionProposal,
   dateProposals,
+  wipesDeficit,
   type CushionProposal,
   type DateProposals,
   type DeficitProposal,
@@ -243,9 +244,15 @@ type Found =
   | { kind: 'deficitCatchUp'; x: DeficitProposal; from: ISODate }
   | { kind: 'cushionCut'; x: CushionProposal; from: ISODate };
 
+const absente = () => new EditError('Cette proposition ne se lit pas à cette date : rien n’a été écrit.');
+
+/** Le déficit d'une tirelire « remise à zéro », que la fin de la période efface : aucun geste ne le rattrape (D96, #666). */
+export function deficitWiped(ledger: Ledger, s: AdjustmentSubject): boolean {
+  return s.kind === 'deficitCatchUp' && alive(ledger.tirelires).some((t) => t.id === s.tirelireId && wipesDeficit(t));
+}
+
 /** La proposition telle qu'elle se lit à la date de lecture ; refusé si elle ne naît pas. */
 function proposalNow(ledger: Ledger, today: ISODate, s: AdjustmentSubject): Found {
-  const absente = () => new EditError('Cette proposition ne se lit pas à cette date : rien n’a été écrit.');
   if (s.kind === 'cushionCut') {
     const startDay = ledger.settings.periodStartDay;
     const period = budgetPeriodContaining(s.periodStart, startDay);
@@ -304,6 +311,8 @@ function prepare(ledger: Ledger, today: ISODate, s: AdjustmentSubject, response:
   const magnitude = magnitudeOf(found);
   const r = adjustmentReading(ledger, today);
   if (validAnswer(r, s, magnitude, found.from)) throw new EditError('Cette proposition a déjà une réponse : rien n’a été écrit.');
+  // Le rattrapage d'une remise à zéro ne se lit plus que pour être retiré (#666, point 8).
+  if (deficitWiped(ledger, s)) throw absente();
   const id = adjustmentSubjectAnswerId(s);
   const ancienne = r.answers.get(id);
   const retired =

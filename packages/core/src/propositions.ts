@@ -85,6 +85,11 @@ export interface PayoutAdjustmentProposal extends ProposalNeed {
   shortfallRemains: boolean;
 }
 
+/** Une tirelire « remise à zéro » (D05) : la fin de la période efface son déficit, qui ne se rattrape pas (D96, #666). */
+export function wipesDeficit(e: Tirelire): boolean {
+  return e.rollover?.mode === 'none';
+}
+
 /** Le déficit d'une tirelire, qui gêne ou qui dure : le rattraper, comme une part de lissage (point 6, D53, D88). */
 export interface DeficitProposal {
   tirelireId: Id;
@@ -96,7 +101,7 @@ export interface DeficitProposal {
   deficit: Cents;
   /** La date de la part : le premier jour de la période suivante. */
   date: ISODate;
-  /** Pourquoi elle naît : il gêne — le solde, dotations de la période comprises, reste négatif —, ou il dure. */
+  /** Pourquoi elle naît : il gêne — le solde, dotations et lissages décidés de la période compris, reste négatif —, ou il dure. */
   reason: 'hinders' | 'lasts';
 }
 
@@ -142,6 +147,9 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
   // Le solde prévu au début de la période lue et de la précédente : rien de ce qui suit la date de
   // lecture n'y compte, le grand livre prévu jusqu'à elle suffit.
   const idx = indexLedger(withPlannedOperations(ledger, today, today).ledger);
+  const rattrapagesAcceptes = new Set(
+    alive(ledger.adjustmentAnswers ?? []).flatMap((a) => (a.kind === 'deficitCatchUp' && a.operationId && idx.smoothingOperations.has(a.operationId) ? [a.tirelireId] : [])),
+  );
 
   for (const e of idx.tireliresById.values()) {
     const tl = tirelireTimeline(e, idx, today);
@@ -188,8 +196,10 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
     }
 
     // Point 6 : le déficit, au début de la période lue, qui gêne ou qui dure.
-    if (cur.balanceBefore < 0) {
-      const dotations = cur.needs.reduce((t, x) => t + x.requested, 0);
+    // La remise à zéro l'efface à la fin de la période (D05, D29) : rien à rattraper. Un rattrapage
+    // déjà accepté se lit encore, pour pouvoir être retiré (#666, point 8).
+    if (cur.balanceBefore < 0 && (!wipesDeficit(e) || rattrapagesAcceptes.has(e.id))) {
+      const dotations = cur.needs.reduce((t, x) => t + x.requested, cur.ownSmoothing);
       const reason: DeficitProposal['reason'] | undefined = cur.balanceBefore + dotations < 0 ? 'hinders' : prev && prev.balanceBefore < 0 ? 'lasts' : undefined;
       if (reason) {
         const porteur = cur.needs.find((x) => x.held < 0);
@@ -330,13 +340,13 @@ export function cushionProposal(plan: Plan): CushionProposal | undefined {
   const cuts: CushionCut[] = [];
   const candidates = plan.lines
     .map((l, i) => ({ l, i }))
-    .filter(({ l }) => l.kind !== 'dueDate' && l.kind !== 'payout' && l.cruise > 0)
-    .sort((a, b) => b.l.priority - a.l.priority || b.i - a.i);
+    .filter(({ l }) => l.needId && l.kind !== 'dueDate' && l.kind !== 'payout' && l.cruise > 0)
+    .sort((a, b) => (b.l.priority ?? 0) - (a.l.priority ?? 0) || b.i - a.i);
   for (const { l } of candidates) {
     if (remaining <= 0) break;
     const baisse = Math.min(l.cruise, remaining);
     remaining -= baisse;
-    cuts.push({ needId: l.needId, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, cruise: l.cruise, proposedCruise: l.cruise - baisse });
+    cuts.push({ needId: l.needId!, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, cruise: l.cruise, proposedCruise: l.cruise - baisse });
   }
   return { period: plan.period, margin, cushion, gap, cuts, remaining };
 }

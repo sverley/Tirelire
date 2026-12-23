@@ -44,6 +44,7 @@
     placementsDemandes,
     planDuResume,
     recalerLesClotures,
+    recalerLesReserves,
     brouillonSeSeme,
     semerEtape,
     tirelirePlaceeSur,
@@ -163,6 +164,8 @@
     startDay = String(d);
     if (app.assistantLedger.settings.periodStartDay !== d) app.assistantSetSetting('periodStartDay', d);
     recalerLesClotures_();
+    // Une réserve créée à cette étape suit le début de période qui s'y choisit (#587).
+    recalerLesReserves(app.ledger, brouillon, app.asOf);
   }
   /** Jour du plus gros revenu déclaré : ce que l'assistant propose comme début de période. */
   const jourDuRevenu = $derived(jourDuPlusGrosRevenu(app.assistantLedger));
@@ -179,6 +182,7 @@
       return app.asOf;
     },
     mainAccountId,
+    tirelireEnregistree: (id) => tirelireEnregistree(app.ledger, id),
   });
 
   // --- Tirelires : la section, écrite une fois (#361), qui écrit ici dans le brouillon (#210) ---

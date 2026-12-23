@@ -37,7 +37,7 @@ import {
   type PayoutAdjustmentProposal,
   type ProvisionAtTargetProposal,
 } from './propositions.js';
-import { adjustmentMagnitude, adjustmentReading, adjustmentState, cushionFrom, type AdjustmentReading, type AdjustmentState } from './ajustements.js';
+import { adjustmentMagnitude, adjustmentReading, adjustmentState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState } from './ajustements.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
 const JOURS_AVANT_RETARD = 15;
@@ -201,10 +201,13 @@ export interface DeficitCatchUpAlert extends Said, DeficitProposal, AdjustmentSt
 /** Un avertissement du plan d'une période lue : le message que le Plan en montre, et ce que porte son code. */
 type InPlan<T> = Said & InPeriod & T;
 
-/** Un besoin que les revenus de la période ne couvrent pas entièrement (`unfunded`, `reduced`). */
+/**
+ * Un besoin que les revenus de la période ne couvrent pas entièrement (`unfunded`, `reduced`), ou la
+ * ligne propre à une tirelire (D96, #666), sans besoin.
+ */
 interface UncoveredNeed {
-  needId: Id;
-  needName: string;
+  needId?: Id;
+  needName?: string;
   tirelireId: Id;
   tirelireName: string;
   /** La dotation demandée. */
@@ -448,13 +451,18 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
           ? `Aucune part ne le garde positif jusqu’au ${shortDate(x.horizonEnd)} : il vous est proposé de ramener sa part de ${formatCents(x.declaredPart)} à ${formatCents(x.proposedPart)} à partir du ${shortDate(x.from)}, et le manque demeure.`
           : `Il vous est proposé de ramener sa part de ${formatCents(x.declaredPart)} à ${formatCents(x.proposedPart)} par période à partir du ${shortDate(x.from)}, soit ${formatCents(x.proposedAmount)} pour sa périodicité.`),
     });
-  for (const x of p.deficitCatchUp)
+  for (const x of p.deficitCatchUp) {
+    const sujet = { kind: 'deficitCatchUp', tirelireId: x.tirelireId } as const;
+    const etat = adjustmentState(r, sujet, adjustmentMagnitude.deficitCatchUp(x), x.date);
+    // Sur une remise à zéro, seul un rattrapage accepté qui vaut encore se montre (#666, point 8).
+    if (!etat.answer && deficitWiped(ledger, sujet)) continue;
     out.push({
       code: 'deficitCatchUp',
       ...x,
-      ...adjustmentState(r, { kind: 'deficitCatchUp', tirelireId: x.tirelireId }, adjustmentMagnitude.deficitCatchUp(x), x.date),
+      ...etat,
       message: `La tirelire « ${x.tirelireName} » est en déficit de ${formatCents(x.deficit)}${x.reason === 'lasts' ? ' depuis deux périodes' : ', que ses dotations de la période ne comblent pas'}. Il vous est proposé de le rattraper par une part de lissage de ${formatCents(x.deficit)} le ${shortDate(x.date)}${x.needName ? `, sur « ${x.needName} »` : ''}.`,
     });
+  }
   return out.map(markAnswer);
 }
 
@@ -741,13 +749,13 @@ function planWarningAlert(ledger: Ledger, plan: Plan, lu: BudgetPeriodReading, w
       return { code: w.code, ...base, margin: plan.totals.margin, cushion: plan.totals.cushion };
     case 'unfunded':
     case 'reduced': {
-      const n = lu.needs.find((x) => x.needId === w.needId)!;
-      const besoin: UncoveredNeed = { needId: n.needId, needName: n.name, tirelireId: n.tirelireId, tirelireName: n.tirelireName, requested: n.requested, funded: n.funded, uncovered: n.uncovered };
+      const n = lu.needs.find((x) => x.needId === w.needId && x.tirelireId === w.tirelireId)!;
+      const besoin: UncoveredNeed = { ...(n.needId ? { needId: n.needId, needName: n.name } : {}), tirelireId: n.tirelireId, tirelireName: n.tirelireName, requested: n.requested, funded: n.funded, uncovered: n.uncovered };
       return { code: w.code, ...base, ...besoin } as Extract<PlanWarningAlert, { code: 'unfunded' | 'reduced' }>;
     }
     case 'payoutShort': {
       const l = plan.lines.find((x) => x.needId === w.needId)!;
-      return { code: w.code, ...base, needId: l.needId, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, held: l.held, cruise: l.cruise };
+      return { code: w.code, ...base, needId: l.needId!, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, held: l.held, cruise: l.cruise };
     }
     case 'principalOverdrawn':
       return { code: w.code, ...base, accountId: w.accountId!, accountName: compte(w.accountId), unallocated: plan.totals.principalUnallocated };
