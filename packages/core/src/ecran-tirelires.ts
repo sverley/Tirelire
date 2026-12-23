@@ -18,6 +18,7 @@ import { closeNeed, correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDu
 import { isSeasonal } from './saison.js';
 import { incomesOfReserve, returnedIncomes, stillPays, stopSpreadAfter, withoutReserve, type CutIncome, type ReturnedIncomes } from './revenu-reparti.js';
 import { closeFlow } from './version-flux.js';
+import { keptInTirelire } from './lien-categorie.js';
 import { ANNUAL_TOTAL_REFUSAL, annualTotalOf, readAnnualTotal, variableChargeTotal } from './charge-variable.js';
 import {
   DEFAULT_PRIORITY,
@@ -704,10 +705,10 @@ export class TirelireSection {
   }
 
   // --- Retrait ---
-  /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3), et un revenu réparti qu'elle recevait ne la désigne plus (#587). */
+  /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3), et un revenu réparti qu'elle recevait ne la désigne plus (#587), ni un flux qui l'a gardée d'avant un changement de sa catégorie (#684). */
   removeTirelire(t: Tirelire): void {
     const d = this.#d;
-    this.#neRepartitPlus(incomesOfReserve(d.ledger, t), t.id);
+    this.#neRepartitPlus([...incomesOfReserve(d.ledger, t), ...keptInTirelire(d.ledger, t.id)], t.id);
     for (const f of this.prelevementsDe(t)) d.remove('plannedFlows', f.id);
     for (const n of this.needs.filter((n) => n.tirelireId === t.id)) d.remove('needs', n.id);
     for (const c of this.categories.filter((c) => c.tirelireId === t.id)) {
@@ -716,7 +717,7 @@ export class TirelireSection {
     }
     d.remove('tirelires', t.id);
   }
-  /** Les revenus que cette réserve recevait comptent de nouveau dans leur période. */
+  /** Ces flux n'envoient plus rien à cette tirelire : ils comptent de nouveau dans leur période. */
   #neRepartitPlus(revenus: PlannedFlow[], tirelireId: Id): void {
     for (const f of revenus) this.#d.upsert('plannedFlows', withoutReserve(f, tirelireId));
   }

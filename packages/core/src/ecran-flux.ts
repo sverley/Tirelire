@@ -714,9 +714,10 @@ function motifRefuse(motif: string): string {
  * Pose sur le flux ce que disent ses champs avancés (D59) : fenêtre, tolérances, motif, validité,
  * montant variable, les mois de son rythme mensuel (#550), et, dans son action (D24), la catégorie et le
  * verrouillage — les parts de l'action restent (#393, point 11). Un champ vide retire ce qu'il portait.
- * Rend le refus d'un motif invalide ou d'aucun mois coché, ou rien.
+ * `current` : le flux d'avant la saisie, quand `row` en a déjà changé le genre. Rend le refus d'un motif invalide ou
+ * d'aucun mois coché, ou rien.
  */
-export function completerAvecLesChampsAvances(row: PlannedFlow, v: FlowAdvancedFields): string {
+export function completerAvecLesChampsAvances(row: PlannedFlow, v: FlowAdvancedFields, current: PlannedFlow = { ...row }): string {
   const motif = v.labelPattern.trim();
   const refus = motifRefuse(motif);
   if (refus) return refus;
@@ -735,7 +736,7 @@ export function completerAvecLesChampsAvances(row: PlannedFlow, v: FlowAdvancedF
   if (v.activeFrom) row.activeFrom = v.activeFrom;
   delete row.activeTo;
   if (v.activeTo) row.activeTo = v.activeTo;
-  const action = withActionCategory(row.action, v.categoryId);
+  const action = withActionCategory(current, v.categoryId);
   if (v.locks) action.state = 'lock';
   else delete action.state;
   delete row.action;
@@ -767,7 +768,7 @@ export function flowAdvancedFields(f: PlannedFlow): FlowAdvancedFields {
  */
 export function saveAdvancedFlowPanel(current: PlannedFlow, genre: IncomeChargeKind, v: FlowAdvancedFields): { ok: true; row: PlannedFlow } | { ok: false; message: string } {
   const row: PlannedFlow = { ...current, kind: genre, amount: genre === 'income' ? Math.abs(current.amount) : -Math.abs(current.amount) };
-  const refus = completerAvecLesChampsAvances(row, v);
+  const refus = completerAvecLesChampsAvances(row, v, current);
   return refus ? { ok: false, message: refus } : { ok: true, row };
 }
 
@@ -877,9 +878,9 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
   const memeRythme = rythme.periodicity.interval === editing.periodicity.interval && rythme.periodicity.unit === editing.periodicity.unit && String(rythme.periodicity.months) === String(editing.periodicity.months);
   if (memeFin && memeRythme && form.activeFrom && form.activeFrom > form.anchorDate) return non('La date du flux est avant le début de sa validité.');
   const activeTo = !memeFin ? form.activeTo : memeRythme ? form.anchorDate : '';
-  let action = withActionCategory(editing.action, form.categoryId);
+  let action = withActionCategory(editing, form.categoryId);
   if (form.kind === 'dueDate' && form.tirelireId !== (flowTirelire({ ...editing, action }) ?? '')) {
-    action = withoutKeptTirelire(action);
+    action = withoutKeptTirelire({ ...editing, action });
     if (form.tirelireId) action.tirelireId = form.tirelireId;
     else delete action.tirelireId;
   } else if (form.kind !== 'dueDate' && editing.kind === 'dueDate') delete action.tirelireId;

@@ -9,7 +9,7 @@
  */
 import { addDays, longDate, maxDate } from './dates.js';
 import { currentPeriodStart, nextPeriodStart, type PastAnswer } from './ecran-tirelires.js';
-import { alive, type Category, type Cents, type FlowAction, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
+import { alive, flowTirelireIds, type Category, type Cents, type FlowAction, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
 import { formatCents } from './money.js';
 import { nextOccurrence } from './periods.js';
 import { reservePartsReader } from './plan.js';
@@ -63,23 +63,34 @@ export function occurrenceEffectReader(ledger: Ledger): (f: PlannedFlow, date: I
   };
 }
 
-/** Le flux garde sa catégorie sans suivre la tirelire par défaut de celle-ci : il l'a gardée d'avant un geste. */
-const detached = (a: FlowAction | undefined): boolean =>
-  !!a?.categoryId && !a.tirelireId && a.allocation?.length === 1 && a.allocation[0]!.share.kind === 'variable' && a.allocation[0]!.categoryId === a.categoryId;
+/**
+ * Le flux garde d'avant un geste où il se payait, sans suivre la tirelire par défaut d'une catégorie : une seule part
+ * variable, de sa catégorie. La catégorie supprimée, sa version close n'en porte plus : une charge fixe nomme sa
+ * tirelire, un revenu garde sa part, car nommer la sienne est ce que fait un revenu réparti (#587).
+ */
+function keepsPast(f: PlannedFlow): boolean {
+  const { categoryId, tirelireId, allocation } = f.action ?? {};
+  if (f.kind === 'transfer') return false;
+  if (!allocation) return f.kind === 'fixedCharge' && !!f.activeTo && !!tirelireId && !categoryId;
+  const [part, ...autres] = allocation;
+  return !!part && !autres.length && !tirelireId && part.share.kind === 'variable' && part.categoryId === categoryId && (!!categoryId || (f.kind === 'income' && !!f.activeTo));
+}
 
-/** L'action avec cette catégorie, ou sans : une autre que la sienne se suit, comme pour tout flux (#684, point 6). */
-export function withActionCategory(action: FlowAction | undefined, categoryId: Id | ''): FlowAction {
-  const { categoryId: actuelle, ...reste } = action ?? {};
-  if ((actuelle ?? '') !== categoryId && detached(action)) delete reste.allocation;
+/** L'action de ce flux sans la tirelire qu'il a gardée d'avant un geste ; telle quelle s'il n'en a pas gardé. */
+export function withoutKeptTirelire(f: PlannedFlow): FlowAction {
+  if (!keepsPast(f)) return { ...f.action };
+  const { allocation: _part, tirelireId: _gardee, ...reste } = f.action!;
+  return reste;
+}
+
+/** L'action de ce flux avec cette catégorie, ou sans : une autre que la sienne se suit, comme pour tout flux (#684, point 6). */
+export function withActionCategory(f: PlannedFlow, categoryId: Id | ''): FlowAction {
+  const { categoryId: _avant, ...reste } = (f.action?.categoryId ?? '') === categoryId ? { ...f.action } : withoutKeptTirelire(f);
   return { ...reste, ...(categoryId ? { categoryId } : {}) };
 }
 
-/** L'action d'une échéance dont le panneau change la tirelire : la sienne ne reste pas à côté. */
-export const withoutKeptTirelire = (action: FlowAction): FlowAction => {
-  if (!detached(action)) return action;
-  const { allocation: _gardee, ...reste } = action;
-  return reste;
-};
+/** Les flux qui ont gardé d'avant un geste cette tirelire, que l'on retire : leur part devient directe (D96). */
+export const keptInTirelire = (ledger: Ledger, tirelireId: Id): PlannedFlow[] => alive(ledger.plannedFlows).filter((f) => keepsPast(f) && flowTirelireIds(f).includes(tirelireId));
 
 const withAction = (f: PlannedFlow, action: FlowAction): PlannedFlow => {
   const { action: _avant, ...sans } = f;
@@ -88,10 +99,10 @@ const withAction = (f: PlannedFlow, action: FlowAction): PlannedFlow => {
 
 /** Le flux sans sa catégorie, que l'on supprime ; la tirelire qu'il a gardée d'avant un geste reste la sienne. */
 export function flowWithoutCategory(f: PlannedFlow): PlannedFlow {
-  const { categoryId: _retiree, allocation, ...reste } = f.action ?? {};
-  if (!detached(f.action)) return withAction(f, { ...reste, ...(allocation ? { allocation } : {}) });
-  const { tirelireId } = allocation![0]!;
-  return withAction(f, { ...reste, ...(tirelireId ? { tirelireId } : {}) });
+  const { categoryId: _retiree, ...reste } = withoutKeptTirelire(f);
+  const tirelireId = keepsPast(f) ? flowTirelireIds(f)[0] : undefined;
+  if (!tirelireId) return withAction(f, reste);
+  return withAction(f, { ...reste, ...(f.kind === 'income' ? { allocation: [{ tirelireId, share: { kind: 'variable' } }] } : { tirelireId }) });
 }
 
 /** Le flux tel qu'il se payait avant le geste, et qui n'en suit plus aucun autre. */
@@ -255,7 +266,7 @@ export function categoryLinkQuestionText(q: CategoryLinkQuestion): string {
     return `« ${f.name} »${version}, ${f.count} occurrence${f.count > 1 ? 's' : ''}, pour un montant prévu de ${formatCents(f.total)}`;
   });
   return [
-    q.flows.length > 1 ? 'Des flux prévus de ce geste comptent déjà dans des périodes passées, où il changerait où ils se paient :' : 'Un flux prévu de ce geste compte déjà dans des périodes passées, où il changerait où il se paie :',
+    q.flows.length > 1 ? 'Des flux prévus comptent déjà dans des périodes passées, et ce geste y changerait la façon dont ils se paient :' : 'Un flux prévu compte déjà dans des périodes passées, et ce geste y changerait la façon dont il se paie :',
     `${lus.join(' ; ')}.`,
     q.removal ? 'Les opérations déjà classées avec cette catégorie gardent leur ventilation.' : '',
   ]
