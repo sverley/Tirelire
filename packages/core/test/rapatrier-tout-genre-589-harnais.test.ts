@@ -1,7 +1,7 @@
 /**
- * #589 — l'argent non affecté d'un compte d'accueil se lit de la même façon quel que soit son genre (D45, D52).
+ * Harnais d'audit de #589 — le cœur et la ligne de commande : l'argent non affecté d'un compte d'accueil se lit de la même façon quel que soit son genre (D45, D52).
  * Les numéros sont ceux du « Fait quand ». Exemples inventés (D84).
- * L'écran : `apps/web/test/rapatrier-tout-genre-589-ecran.test.ts`.
+ * L'écran : `apps/web/test/rapatrier-tout-genre-589-ecran-harnais.test.ts`.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -49,7 +49,7 @@ const lire = (l: Ledger, date: string) => {
 const surplus = (l: Ledger, date: string) => (lire(l, date)?.surplus ?? 0) / 100;
 const net = (l: Ledger, date: string) => principalNetOut(computePlan(l, date)) / 100;
 
-describe('[niveau 4] #589 · tout genre de compte (points 1, 2, 7, 9, 13)', () => {
+describe('[niveau 2] #589 · tout genre de compte (points 1, 2, 7, 9, 13)', () => {
   it('1 · un compte courant et un compte d’épargne donnent la même proposition et le même total', () => {
     for (const kind of GENRES) {
       const trop = cas({ kind, solde: 700, loyer: false, courses: false });
@@ -57,10 +57,14 @@ describe('[niveau 4] #589 · tout genre de compte (points 1, 2, 7, 9, 13)', () =
       const manque = cas({ kind, solde: 450, loyer: false, initial: 500 });
       expect(lire(manque, PREMIER)).toMatchObject({ surplus: euros(-50), surplusReading: { kind: 'uncovered', status: 'todo' } });
     }
+    // La même situation, tirelire, loyer et virement compris : le même virement entier, au genre près.
+    const [courant, epargne] = GENRES.map((kind) => ({ ...lire(virer(cas({ kind, solde: 300 }), '2027-01-02', 1450, 500), '2027-01-03')!, accountKind: '' }));
+    expect(courant).toEqual(epargne);
+    expect(courant!.surplus).toBe(euros(350));
   });
   it('2 · un compte tiers n’a que son règlement', () => {
     const joint = { tracksSettlement: true };
-    for (const l of [cas({ joint, solde: 700, loyer: false, courses: false }), cas({ joint, solde: 450, loyer: false, initial: 500 }), virer(cas({ joint, courses: false }), '2027-01-02', 1450)])
+    for (const l of [cas({ joint, solde: 700, loyer: false, courses: false }), cas({ joint, solde: 450, loyer: false, initial: 500 }), virer(cas({ joint, courses: false }), '2027-01-02', 1450), op(cas({ joint, courses: false, plus: [flux('Paie', 2000)] }), JOINT, PREMIER, 2000)])
       expect(surplus(l, '2027-01-10')).toBe(0);
     expect(net(op(cas({ joint, courses: false }), JOINT, '2027-01-05', -900, { origin: 'manual' }), '2027-01-10')).toBe(900);
   });
@@ -89,12 +93,14 @@ describe('[niveau 4] #589 · tout genre de compte (points 1, 2, 7, 9, 13)', () =
   });
 });
 
-describe('[niveau 4] #589 · l’argent des charges du compte (points 3 à 5)', () => {
+describe('[niveau 2] #589 · l’argent des charges du compte (points 3 à 5)', () => {
   it('3 · l’argent qui attend le loyer ne se propose pas ; ce qui le dépasse, si', () => {
-    expect(surplus(virer(cas(), '2027-01-02', 1400, 500), '2027-01-03')).toBe(0);
-    expect(surplus(virer(cas(), '2027-01-02', 1450, 500), '2027-01-03')).toBe(50);
-    const l = op(cas(), JOINT, '2027-01-05', -900, { origin: 'manual' });
-    expect([surplus(l, '2027-01-10'), net(l, '2027-01-10')]).toEqual([0, 1400]);
+    for (const kind of GENRES) {
+      expect(surplus(virer(cas({ kind }), '2027-01-02', 1400, 500), '2027-01-03')).toBe(0);
+      expect(surplus(virer(cas({ kind }), '2027-01-02', 1450, 500), '2027-01-03')).toBe(50);
+      const l = op(cas({ kind }), JOINT, '2027-01-05', -900, { origin: 'manual' });
+      expect([surplus(l, '2027-01-10'), net(l, '2027-01-10')]).toEqual([0, 1400]);
+    }
   });
   const troisVirements = () => ['2027-01-02', '2027-02-02', '2027-03-02'].reduce((l, d) => virer(l, d, 900), cas({ courses: false }));
   it('4 · une charge échue et non vue compte comme payée', () => {
@@ -136,7 +142,7 @@ describe('[niveau 4] #589 · l’argent des charges du compte (points 3 à 5)', 
   });
 });
 
-describe('[niveau 4] #589 · un relevé en retard, et ce que le texte dit (points 6, 8, 11)', () => {
+describe('[niveau 2] #589 · un relevé en retard, et ce que le texte dit (points 6, 8, 11)', () => {
   /** « Joint », dont le relevé s'arrête au 20 janvier, sur une dépense de « Courses ». */
   const enRetard = (solde: number) => op(cas({ solde, loyer: false, initial: 500 }), JOINT, '2027-01-20', -80, {}, -80);
   const cinqFevrier = (l: Ledger) => op(l, JOINT, '2027-02-05', -10, {}, -10);
@@ -149,6 +155,19 @@ describe('[niveau 4] #589 · un relevé en retard, et ce que le texte dit (point
     expect(surplus(retour, '2027-02-01')).toBe(700);
     expect(surplus(retour, '2027-02-10')).toBe(0);
     expect(surplus(cinqFevrier(retour), '2027-02-10')).toBe(700);
+  });
+  it('6 · le relevé d’un autre compte d’accueil compte de même ; un virement dans ce que couvre le relevé, ou à venir, non', () => {
+    const l = enRetard(500);
+    l.accounts.push({ id: 'livret', name: 'Livret', kind: 'epargne', openingBalance: euros(2000), openingDate: PREMIER });
+    op(l, 'livret', '2027-02-02', -300, { transferAccountId: JOINT });
+    expect(surplus(l, '2027-02-01')).toBe(0);
+    expect(surplus(l, '2027-02-10')).toBe(300);
+    expect(surplus(virer(enRetard(500), '2027-01-20', 300), '2027-02-10')).toBe(0);
+    // Un virement dont les deux côtés sont appariés ne compte qu'une fois.
+    const paire = virer(enRetard(500), '2027-02-02', 300);
+    op(paire, JOINT, '2027-02-02', 300, { origin: 'manual', transferAccountId: CC, transferOperationId: paire.operations.at(-1)!.id });
+    paire.operations.at(-2)!.transferOperationId = paire.operations.at(-1)!.id;
+    expect(surplus(paire, '2027-02-10')).toBe(300);
   });
   it('6 · l’autre côté déjà là, même sans être apparié, ne compte pas deux fois', () => {
     const l = virer(enRetard(500), '2027-02-02', 500, 500);

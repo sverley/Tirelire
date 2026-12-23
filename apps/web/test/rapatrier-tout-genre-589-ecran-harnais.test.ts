@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #589 — ce que le Bilan dit du non affecté d'un compte d'accueil, et l'étiquette « accueil » de l'écran Comptes
+ * Harnais d'audit de #589 — ce que le Bilan dit du non affecté d'un compte d'accueil, et l'étiquette « accueil » de l'écran Comptes
  * (points 1, 8 et 10). Sans navigateur (jsdom).
  */
 import { describe, expect, it } from 'vitest';
@@ -24,8 +24,8 @@ async function ouvrir(l: Ledger): Promise<void> {
   await rendu();
 }
 
-describe('[niveau 4] #589 · les écrans', () => {
-  it('1 et 8 · le Bilan dit le montant d’un compte courant, et le solde négatif d’un compte sans tirelire', async () => {
+describe('#589 · les écrans', () => {
+  it('[niveau 2] 1 et 8 · le Bilan dit le montant d’un compte courant, et le solde négatif d’un compte sans tirelire', async () => {
     for (const [solde, seuil, texte] of [
       [70000, 0, 'Non affecté sur ce compte, à rapatrier 700,00 €'],
       [-5000, 0, 'Solde du compte négatif, à couvrir depuis le compte principal 50,00 €'],
@@ -33,10 +33,11 @@ describe('[niveau 4] #589 · les écrans', () => {
     ] as const) {
       await ouvrir(cas(solde, seuil));
       await allerAuBilan('À ajuster');
+      // Seul « Joint » : ni le livret à zéro, ni le compte tiers n'ont de ligne.
       expect(tous('[data-non-affecte]').map(t)).toEqual([texte]);
     }
   });
-  it('10 · tout compte autre que le compte principal porte l’étiquette « accueil »', async () => {
+  it('[niveau 3] 10 · tout compte autre que le compte principal porte l’étiquette « accueil »', async () => {
     await ouvrir(cas(0));
     app.view = 'accounts' as never;
     await rendu();
