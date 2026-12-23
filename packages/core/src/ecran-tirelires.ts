@@ -196,7 +196,7 @@ export function needQuestion(ledger: Ledger, asOf: ISODate, n: Need, proposed: N
 const currentPeriodStart = (ledger: Ledger, asOf: ISODate): ISODate => budgetPeriodContaining(asOf, ledger.settings.periodStartDay).start;
 
 /** La tirelire a un passé (#677) : le premier jour d'au moins une période close tombe à son ouverture ou après, qu'elle ait eu des besoins alors ou non. */
-export function tirelireHasPast(ledger: Ledger, t: Tirelire, asOf: ISODate): boolean {
+function tirelireHasPast(ledger: Ledger, t: Tirelire, asOf: ISODate): boolean {
   return firstPeriodFrom(t.openingDate, ledger.settings.periodStartDay).start < currentPeriodStart(ledger, asOf);
 }
 
