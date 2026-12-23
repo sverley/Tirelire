@@ -14,6 +14,7 @@ import { alive } from './model.js';
 import { addDays, diffDays, toDayNumber } from './dates.js';
 import { nextOccurrence, occurrencesBetween } from './periods.js';
 import { applyMatch, emptyPatch, freeOccurrence, occurrenceIndex, occurrenceKey, occurrenceProposals, refusDeRapprochement, refusPatch, resumesSomething, type OccurrenceIndex, type OccurrenceProposal, type Patch } from './matching.js';
+import { isSeasonal, nearestShare, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
 
 /**
  * Point 1 : l'opération peut-elle reprendre une occurrence choisie ? Une opération bancaire (importée)
@@ -37,6 +38,8 @@ export interface OfferedOccurrence {
   gap: Cents;
   /** L'écart en jours, en valeur absolue, entre l'occurrence et l'opération. */
   days: number;
+  /** La saison entière, une seule attente (#626) : `date` en est la part la plus proche, et l'opération y compte pour son montant. */
+  season?: SeasonRef;
 }
 
 /** Un flux offert au choix (point 2), avec ses occurrences offertes (point 3). */
@@ -68,8 +71,10 @@ function upTo(f: PlannedFlow, date: ISODate): ISODate[] {
 }
 
 /** Le flux a-t-il au moins une occurrence libre dans sa période de validité ? Une occurrence n'est reprise qu'une fois (D12). */
-function hasFreeOccurrence(index: OccurrenceIndex, f: PlannedFlow): boolean {
+function hasFreeOccurrence(ledger: Ledger, index: OccurrenceIndex, f: PlannedFlow): boolean {
   // Les occurrences reprises sont en nombre fini : sans fin de validité, une libre vient toujours.
+  // Une saison reçoit autant d'opérations qu'il en vient (#626) : elle le reste toujours.
+  if (isSeasonal(ledger, f)) return true;
   for (const d of forward(f, validFrom(f))) if (freeOccurrence(index, f.id, d)) return true;
   return false;
 }
@@ -80,6 +85,14 @@ function offered(index: OccurrenceIndex, f: PlannedFlow, op: Operation, date: IS
   if (!libre) return undefined;
   const amount = libre.entry ? libre.entry.amount : f.amount;
   return { flowId: f.id, date, ...(libre.entry ? { entry: libre.entry } : {}), amount, gap: op.amount - amount, days: Math.abs(diffDays(date, op.date)) };
+}
+
+/** La saison offerte à une opération (#626, point 5) : celle de sa date ; hors des dates, la plus proche. */
+function offeredSeason(s: SeasonalIncome, op: Operation): OfferedOccurrence | undefined {
+  const season = seasonOf(s, op.date);
+  if (!season) return undefined;
+  const days = op.date < season.start ? diffDays(op.date, season.start) : Math.max(0, diffDays(season.end, op.date));
+  return { flowId: s.flow.id, date: nearestShare(season, op.date), amount: op.amount, gap: 0, days, season: seasonRef(season) };
 }
 
 /** La plus proche en jours d'abord ; à égalité, la plus ancienne (point 3). */
@@ -120,7 +133,10 @@ export function offeredFlows(ledger: Ledger, operationId: Id): OfferedFlow[] {
   const index = occurrenceIndex(ledger);
   return alive(ledger.plannedFlows)
     .filter((f) => sameAccountAndSign(f, op))
-    .map((flow) => ({ flow, occurrences: offeredOccurrences(index, flow, op) }))
+    .map((flow) => {
+      const s = seasonalIncome(ledger, flow);
+      return { flow, occurrences: s ? [offeredSeason(s, op)].filter((o) => !!o) : offeredOccurrences(index, flow, op) };
+    })
     .filter((o) => o.occurrences.length > 0)
     .sort((a, b) => Math.abs(a.flow.amount - op.amount) - Math.abs(b.flow.amount - op.amount) || a.flow.name.localeCompare(b.flow.name, 'fr'));
 }
@@ -146,7 +162,8 @@ export interface OfferedOperation {
  */
 export function offeredOperations(ledger: Ledger, flowId: Id, date: ISODate): OfferedOperation[] {
   const f = alive(ledger.plannedFlows).find((x) => x.id === flowId);
-  if (!f || date < validFrom(f) || (f.activeTo && date > f.activeTo) || !occurrencesBetween(f.periodicity, date, date).length) return [];
+  // Une saison n'est jamais « attendue, non reçue » (#626) : elle s'offre depuis l'opération.
+  if (!f || isSeasonal(ledger, f) || date < validFrom(f) || (f.activeTo && date > f.activeTo) || !occurrencesBetween(f.periodicity, date, date).length) return [];
   const index = occurrenceIndex(ledger);
   if (index.takers.has(occurrenceKey(f.id, date))) return [];
   const libre = (d: ISODate) => !!freeOccurrence(index, f.id, d);
@@ -172,7 +189,7 @@ export function offeredOperations(ledger: Ledger, flowId: Id, date: ISODate): Of
 
 /** Les flux qui ont une occurrence libre, par compte et par sens. */
 function flowsWithFreeOccurrence(ledger: Ledger, index: OccurrenceIndex): PlannedFlow[] {
-  return alive(ledger.plannedFlows).filter((f) => hasFreeOccurrence(index, f));
+  return alive(ledger.plannedFlows).filter((f) => hasFreeOccurrence(ledger, index, f));
 }
 
 /**
@@ -206,6 +223,14 @@ function resumeWith(ledger: Ledger, index: OccurrenceIndex, operationId: Id, flo
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   const f = alive(ledger.plannedFlows).find((x) => x.id === flowId);
   if (!op || !f || !canResumeOccurrence(op) || !sameAccountAndSign(f, op)) return emptyPatch();
+  const saisonnier = seasonalIncome(ledger, f);
+  if (saisonnier) {
+    // La saison offerte à cette opération, la seule, désignée par l'une ou l'autre de ses dates (#626, point 5).
+    const season = seasonOf(saisonnier, op.date);
+    if (!season || date < season.start || date > season.end) return emptyPatch();
+    const p = applyMatch(ledger, { operationId: op.id, flowId: f.id, expectedDate: nearestShare(season, op.date), expectedAmount: f.amount, score: 1, auto: false, reasons: [], season: seasonRef(season) });
+    return { ...p, operations: p.operations.map((o) => (o.id === op.id ? { ...o, state: 'locked' } : o)) };
+  }
   if (date < validFrom(f) || (f.activeTo && date > f.activeTo) || !occurrencesBetween(f.periodicity, date, date).length) return emptyPatch();
   const libre = freeOccurrence(index, f.id, date);
   if (!libre) {
@@ -300,7 +325,12 @@ function planWith(ledger: Ledger, index: OccurrenceIndex, targetIds: Id[], flowI
   const targets = targetIds.flatMap((id) => (ops.has(id) ? [ops.get(id)!] : []));
   const concerned = targets.filter(canResumeOccurrence);
   const f = offeredToTargets(ledger, index, concerned).flows.find((x) => x.id === flowId);
-  const taken = f ? serveCouples(index, f, concerned) : new Map<Id, OfferedOccurrence>();
+  const s = f && seasonalIncome(ledger, f);
+  const taken = s
+    ? new Map(concerned.flatMap((op) => (offeredSeason(s, op) ? [[op.id, offeredSeason(s, op)!] as const] : [])))
+    : f
+      ? serveCouples(index, f, concerned)
+      : new Map<Id, OfferedOccurrence>();
   const outcomes = targets.map((op): BulkOccurrenceOutcome => {
     const occurrence = taken.get(op.id);
     if (occurrence) return { operationId: op.id, occurrence };
@@ -473,6 +503,12 @@ export function applyBulkOccurrence(ledger: Ledger, targetIds: Id[], flowId: Id,
     if (!o.occurrence) continue;
     const op = ops.get(o.operationId);
     if (!op) continue;
+    if (o.occurrence.season) {
+      const p = resumeWith({ ...ledger, operations: [op], subOperations: sous.get(op.id) ?? [], plannedFlows: [flow] }, index, op.id, flowId, o.occurrence.date);
+      patch.operations.push(...p.operations);
+      patch.subOperations.push(...p.subOperations);
+      continue;
+    }
     // La saisie que l'occurrence a maintenant, lue sur le grand livre d'aujourd'hui, non sur l'aperçu (#481).
     const entry = freeOccurrence(index, flowId, o.occurrence.date)?.entry;
     const reduit: Ledger = {

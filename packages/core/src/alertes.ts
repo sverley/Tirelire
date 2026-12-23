@@ -36,6 +36,7 @@ import {
   type GoalReachedProposal,
   type PayoutAdjustmentProposal,
   type ProvisionAtTargetProposal,
+  type SeasonShortfall,
 } from './propositions.js';
 import { awaitingReserves, bilanPeriods, readReserves, type AwaitingReserve, type ReserveReading } from './reserves.js';
 import { adjustmentMagnitude, adjustmentReading, adjustmentState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState } from './ajustements.js';
@@ -406,10 +407,15 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   // Les réserves des périodes lues et de celles du Bilan, que lisent les propositions : une réserve dont
   // une période se tait a son point (#665).
   const reserves = voulu('awaitingReserve') || voulu('forecastShortfall') ? readReserves(ledger, today, [...periods, ...bilanPeriods(ledger, today)]) : undefined;
-  if (reserves && voulu('awaitingReserve')) out.push(...awaitingReserveAlerts(reserves, today, periods));
   // Les réponses aux propositions d'ajustement, lues une fois pour toutes les propositions (#547).
   const reponses = adjustmentReading(ledger, today);
-  if (PROPOSAL_CODES.some(voulu)) out.push(...proposalAlerts(ledger, today, reponses).filter((a) => voulu(a.code)));
+  const propositions = PROPOSAL_CODES.some(voulu) || voulu('awaitingReserve') ? proposalAlerts(ledger, today, reponses) : [];
+  if (reserves && voulu('awaitingReserve')) {
+    // Une saison finie où il a manqué de l'argent parle seule, tant qu'on ne lui a pas répondu (#626, point 7).
+    const parlent = new Set(propositions.flatMap((a) => (a.code === 'payoutAdjustment' && a.season && !a.answer ? [a.tirelireId] : [])));
+    out.push(...awaitingReserveAlerts(ledger, reserves, today, periods).filter((a) => !parlent.has(a.tirelireId)));
+  }
+  out.push(...propositions.filter((a) => voulu(a.code)));
   if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
       const { plan, reading: lu } = readBudgetPeriod(ledger, p, today);
@@ -455,17 +461,23 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
       ...adjustmentState(r, { kind: 'goalReached', needId: x.needId }, adjustmentMagnitude.goalReached(x), x.from),
       message: `L’objectif ${quoi(x.needName, x.tirelireName)} est atteint : il retient ${formatCents(x.held)} pour une cible de ${formatCents(x.target)}. Il vous est proposé d’arrêter sa dotation de ${formatCents(x.cruise)} à partir du ${shortDate(x.from)}, ou d’en relever la cible.`,
     });
-  for (const x of p.payoutAdjustment)
+  for (const x of p.payoutAdjustment) {
+    const etat = adjustmentState(r, { kind: 'payoutAdjustment', needId: x.needId }, adjustmentMagnitude.payoutAdjustment(x), x.from);
+    if (x.season) {
+      out.push({ code: 'payoutAdjustment', ...x, ...etat, options: etat.options.map((o) => (o.gesture === 'accept' ? { ...o, label: x.season!.stopsOn ? 'Arrêter ce revenu' : 'Ramener le total' } : o)), message: seasonMessage(x, x.season) });
+      continue;
+    }
     out.push({
       code: 'payoutAdjustment',
       ...x,
-      ...adjustmentState(r, { kind: 'payoutAdjustment', needId: x.needId }, adjustmentMagnitude.payoutAdjustment(x), x.from),
+      ...etat,
       message:
         `La réserve de ${quoi(x.needName, x.tirelireName)} ne tiendra pas : son solde prévu passe sous zéro le ${shortDate(x.shortfallDate)}, et descend à ${formatCents(x.lowest.amount)} le ${shortDate(x.lowest.date)}. ` +
         (x.shortfallRemains
           ? `Aucune part ne le garde positif jusqu’au ${shortDate(x.horizonEnd)} : il vous est proposé de ramener sa part de ${formatCents(x.declaredPart)} à ${formatCents(x.proposedPart)} à partir du ${shortDate(x.from)}, et le manque demeure.`
           : `Il vous est proposé de ramener sa part de ${formatCents(x.declaredPart)} à ${formatCents(x.proposedPart)} par période à partir du ${shortDate(x.from)}, soit ${formatCents(x.proposedAmount)} pour sa périodicité.`),
     });
+  }
   for (const x of p.deficitCatchUp) {
     const sujet = { kind: 'deficitCatchUp', tirelireId: x.tirelireId } as const;
     const etat = adjustmentState(r, sujet, adjustmentMagnitude.deficitCatchUp(x), x.date);
@@ -479,6 +491,13 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
     });
   }
   return out.map(markAnswer);
+}
+
+/** Ce qu'une saison finie propose quand il y a manqué de l'argent (#626, point 7). */
+function seasonMessage(x: PayoutAdjustmentProposal, s: SeasonShortfall): string {
+  if (s.stopsOn)
+    return `La saison de « ${s.flowName} », ${s.label}, n’a rien donné des ${formatCents(s.declared)} déclarés. Il vous est proposé d’arrêter ce revenu, et les ${formatCents(x.declaredPart)} par période qu’il verse au budget, le ${shortDate(s.stopsOn)}.`;
+  return `La saison de « ${s.flowName} », ${s.label}, a donné ${formatCents(s.received)} sur les ${formatCents(s.declared)} déclarés : il a manqué ${formatCents(s.missing)}. Il vous est proposé de ramener son total de l’année de ${formatCents(s.annualTotal)} à ${formatCents(s.proposedAnnualTotal)}, soit de ${formatCents(x.declaredPart)} à ${formatCents(x.proposedPart)} par période à partir du ${shortDate(x.from)}.`;
 }
 
 /** Une proposition à laquelle une réponse vaut le dit à la fin de son message (#547, point 1). */
@@ -799,12 +818,12 @@ function planWarningAlert(ledger: Ledger, plan: Plan, lu: BudgetPeriodReading, w
 }
 
 /** Le point unique d'une réserve en attente (#665, points 1 et 2). */
-function awaitingReserveAlerts(reserves: ReserveReading, today: ISODate, periods: Period[]): AwaitingReserveAlert[] {
-  return awaitingReserves(reserves, today, periods).map((x) => ({
+function awaitingReserveAlerts(ledger: Ledger, reserves: ReserveReading, today: ISODate, periods: Period[]): AwaitingReserveAlert[] {
+  return awaitingReserves(ledger, reserves, today, periods).map((x) => ({
     code: 'awaitingReserve',
     ...x,
     message:
-      `La réserve de « ${x.tirelireName} » avance sa part de ${formatCents(x.part)} par période, jusqu’à ${formatCents(x.advance)} au plus, en attendant ${formatCents(x.arrival.amount)} le ${shortDate(x.arrival.date)}. Votre budget ne change pas.` +
+      `La réserve de « ${x.tirelireName} » avance sa part de ${formatCents(x.part)} par période, jusqu’à ${formatCents(x.advance)} au plus, en attendant ${x.season ? `${formatCents(x.season.remaining)} ${x.season.months}` : `${formatCents(x.arrival.amount)} le ${shortDate(x.arrival.date)}`}. Votre budget ne change pas.` +
       (x.canSetAside ? ' Si de l’argent y est déjà, vous pouvez l’indiquer dans « Déjà de côté », à l’écran Tirelires.' : ''),
   }));
 }

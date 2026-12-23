@@ -210,7 +210,8 @@
     e.preventDefault();
     if (!avance) return;
     const actuel = flows.find((f) => f.id === avance!.id) ?? avance;
-    errorAvance = section.enregistrerPanneau(actuel, genreAvance, formAvance);
+    // Les mois d'un revenu saisonnier se corrigent sur sa ligne, panneau ouvert compris (#626).
+    errorAvance = section.enregistrerPanneau(actuel, genreAvance, section.saison(actuel) ? { ...formAvance, months: actuel.periodicity.months ?? [] } : formAvance);
     if (!errorAvance) avance = undefined;
   }
   function supprimerDeLaSection(f: PlannedFlow) {
@@ -258,6 +259,8 @@
   /** Le flux du panneau « Modifier » d'un revenu ou d'une charge fixe, tel que sa ligne le dit maintenant : son rythme est sur la ligne. */
   const ligneAvance = $derived(avance ? (flows.find((f) => f.id === avance!.id) ?? avance) : undefined);
 
+  const saisonAvance = $derived(!!ligneAvance && !!section.saison(ligneAvance));
+
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? '?';
 </script>
 
@@ -279,8 +282,9 @@
 {/if}
 
 <!-- Les champs avancés d'un revenu ou d'une charge fixe (D59), dans son panneau et dans le formulaire d'ajout de l'écran ; `mensuel` : son rythme choisit ses mois (#550). -->
-{#snippet champsAvances(v: ValeursAvancees, poser: <K extends keyof ValeursAvancees>(k: K, val: ValeursAvancees[K]) => void, mensuel: boolean, aide: { toleranceAbs: string | undefined; labelPattern: string | undefined } | undefined)}
-  {#if mensuel}<ChampMois mois={v.months} poser={(m) => poser('months', m)} />{/if}
+{#snippet champsAvances(v: ValeursAvancees, poser: <K extends keyof ValeursAvancees>(k: K, val: ValeursAvancees[K]) => void, mensuel: boolean, aide: { toleranceAbs: string | undefined; labelPattern: string | undefined } | undefined, saison = false)}
+  <!-- Un revenu saisonnier (#626) a ses mois sur sa ligne ou dans son formulaire, et son montant est toujours variable. -->
+  {#if mensuel && !saison}<ChampMois mois={v.months} poser={(m) => poser('months', m)} />{/if}
   <label class="f">Catégorie
     <select value={v.categoryId} onchange={(e) => poser('categoryId', e.currentTarget.value)}>
       <option value="">—</option>
@@ -288,12 +292,14 @@
     </select>
   </label>
   <label class="f">Fenêtre des échéances (± jours) <input type="number" min="0" value={v.dateWindowDays} oninput={(e) => poser('dateWindowDays', e.currentTarget.value)} /></label>
+  {#if !saison}
   <label class="f">Tolérance de montant (€) <input value={v.toleranceAbs} inputmode="decimal" placeholder={aide?.toleranceAbs} oninput={(e) => poser('toleranceAbs', e.currentTarget.value)} /></label>
   <label class="f">Tolérance de montant (%) <input type="number" min="0" value={v.tolerancePct} oninput={(e) => poser('tolerancePct', e.currentTarget.value)} /></label>
+  {/if}
   <label class="f">Motif de libellé (regex) <input value={v.labelPattern} placeholder={aide?.labelPattern} oninput={(e) => poser('labelPattern', e.currentTarget.value)} /></label>
   <label class="f">Actif à partir du <input type="date" value={v.activeFrom} oninput={(e) => poser('activeFrom', e.currentTarget.value)} /></label>
   <label class="f">Actif jusqu'au <input type="date" value={v.activeTo} oninput={(e) => poser('activeTo', e.currentTarget.value)} /></label>
-  <label class="f check"><input type="checkbox" checked={v.variable} onchange={(e) => poser('variable', e.currentTarget.checked)} /> Montant variable (reprise à confirmer)</label>
+  {#if !saison}<label class="f check"><input type="checkbox" checked={v.variable} onchange={(e) => poser('variable', e.currentTarget.checked)} /> Montant variable (reprise à confirmer)</label>{/if}
   <label class="f check"><input type="checkbox" checked={v.locks} onchange={(e) => poser('locks', e.currentTarget.checked)} /> Verrouiller les opérations que ce flux reprend</label>
 {/snippet}
 
@@ -301,12 +307,14 @@
   <form class="edit attached" use:revealed onsubmit={saveAvance}>
     <p class="titre-panneau">{titreAvance}</p>
     <div class="grid">
+      {#if !saisonAvance}
       <label class="f">Type
         <select bind:value={genreAvance}>
           {#each GENRES as k}<option value={k}>{FLOW_KINDS[k]}</option>{/each}
         </select>
       </label>
-      {@render champsAvances(formAvance, (k, val) => (formAvance[k] = val), !!ligneAvance && monthlyRhythm(ligneAvance.periodicity), undefined)}
+      {/if}
+      {@render champsAvances(formAvance, (k, val) => (formAvance[k] = val), !!ligneAvance && monthlyRhythm(ligneAvance.periodicity), undefined, saisonAvance)}
     </div>
     {#if errorAvance}<div class="err">{errorAvance}</div>{/if}
     <div class="actions" style="margin:0">
@@ -320,7 +328,7 @@
   {#if ajout}
     {@const genre = ajout}
     {@const rythme = section.valeurs(genre)}
-    {@render champsAvances(section.valeursAvancees(genre), (k, val) => (section.avancees[genre][k] = val), choisitSesMois(rythme.interval, rythme.unit), section.aidesAvancees(genre))}
+    {@render champsAvances(section.valeursAvancees(genre), (k, val) => (section.avancees[genre][k] = val), choisitSesMois(rythme.interval, rythme.unit), section.saisies[genre].saisonnier ? undefined : section.aidesAvancees(genre), genre === 'income' && !!section.saisies[genre].saisonnier)}
   {/if}
 {/snippet}
 

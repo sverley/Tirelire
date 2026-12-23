@@ -91,6 +91,15 @@ import {
   transfersToOrderByAccount,
   withdrawnAnswer,
   writeSmoothingAnswer,
+  writeAdjustment,
+  writeWithdrawnAdjustment,
+  acceptAdjustment,
+  refuseAdjustment,
+  withdrawnAdjustmentAnswer,
+  isSeasonal,
+  seasonMonthsLabel,
+  reviewSeasons,
+  type PayoutAdjustmentAlert,
   writeWithdrawnAnswer,
   type Alert,
   type AnswerWrite,
@@ -1873,13 +1882,24 @@ function soldeInitialDemande(lu: Lu): TirelirePanel['openingBalances'] | undefin
 }
 
 const ARG_REPARTIR: Argument = { forme: '--repartir oui|non', dit: 'un revenu qui saute des mois : le répartir sur l’année, ou ne plus le répartir (#587, D48)' };
-const ARG_ATTEND: Argument = { forme: '--attend-sur <id|nom>|aucun', dit: 'un revenu réparti : le compte où son argent attend, le placement voulu de sa réserve (D38) ; aucun, peu importe' };
+const ARG_TOTAL_SAISON: Argument = { forme: '--total-annee <centimes>', dit: 'un revenu saisonnier : son total de l’année (#626)' };
+/** Ce qui se donne d'un revenu daté, et jamais d'un revenu saisonnier (#626) : son total de l'année et ses mois en tiennent lieu. */
+const HORS_SAISON = ['--montant', '--jour', '--tous-les', '--unite', '--le'] as const;
+function refuserHorsSaison(lu: Lu, autres: readonly string[] = []): void {
+  const donnees = [...HORS_SAISON, ...autres].filter((o) => lu.options.has(o));
+  if (donnees.length) refuser(`${donnees.join(', ')} : un revenu saisonnier se donne par son total de l’année (--total-annee) et ses mois (--mois), sans date ni montant de chaque versement.`);
+}
+const ARG_ATTEND: Argument = { forme: '--attend-sur <id|nom>|aucun', dit: 'un revenu réparti ou saisonnier : le compte où son argent attend, le placement voulu de sa réserve (D38) ; aucun, peu importe' };
 /** Le compte où l'argent d'un revenu réparti attend, s'il est donné ; vide pour `aucun`. */
 const attendSur = (ledger: Ledger, lu: Lu): Id | '' | undefined => idDesigne(ledger.accounts, lu, '--attend-sur', (a) => a.name, 'compte');
 
 /** Ce que la ligne d'un revenu dit de sa répartition sur l'année (#587) ; rien pour un autre flux. */
 function repartitionRendue(section: IncomeChargesSection, f: PlannedFlow) {
-  const r = section.repartition(f);
+  const saison = section.saison(f);
+  if (saison) return { season: { annualTotal: saison.annualTotal, months: saison.months, label: saison.monthsLabel }, ...repartie(section, section.repartition(f)) };
+  return repartie(section, section.repartition(f));
+}
+function repartie(section: IncomeChargesSection, r: ReturnType<IncomeChargesSection['repartition']>) {
   if (!r) return {};
   if (r.status === 'offered') return { spread: r };
   if (r.status === 'elsewhere') return { spread: { status: r.status, tirelires: r.tirelires.map((t) => ({ tirelireId: t.id, tirelireName: t.name })) } };
@@ -1907,7 +1927,8 @@ function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: 
     ...(action ? { action: { ...action } } : {}),
     state: validityState(f, today),
     // Un flux unique n'a pas de prochaine occurrence à dire (#592, point 7).
-    ...(isOnce(f) ? { once: { label: onceLabel(f.activeTo!) } } : { nextOccurrence: nextOccurrence(f.periodicity, today) }),
+    // Un revenu saisonnier non plus : sa saison n'a pas de date de versement (#626, point 9).
+    ...(isOnce(f) ? { once: { label: onceLabel(f.activeTo!) } } : isSeasonal(ledger, f) ? {} : { nextOccurrence: nextOccurrence(f.periodicity, today) }),
     standingOrder: standingOrderTarget(f, principalId) !== undefined,
     ...(standingOrderTarget(f, principalId) !== undefined ? { recentOccurrences: recentOrderOccurrences(ledger, f, principalId, today).map((o) => ({ date: o.date, status: o.status })) } : {}),
     ...(provision ? { provision: provision.status === 'none' ? { status: 'none' } : { status: provision.status, tirelireId: provision.tirelire.id } } : {}),
@@ -2703,7 +2724,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'operation',
     rend:
-      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « doubles », les doubles rapprochements dont elle est. Ce sont des propositions : rien ne se choisit d’office.',
+      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « doubles », les doubles rapprochements dont elle est. Ce sont des propositions : rien ne se choisit d’office.',
     arguments: [...SOURCE, DATE, OPERATION],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier est refusé (le verdict de verifier-fichier), ou l’opération est inconnue : le dit, sur la sortie d’erreur' },
     fait: [
@@ -2742,7 +2763,7 @@ export const COMMANDES: readonly Commande[] = [
           };
         }),
         countedLines: countedLines(op, subs),
-        resumption: reprise ? { ...(reprise.flow ? { flowId: reprise.flow.id } : {}), date: reprise.date, ...(reprise.operation ? { operationId: reprise.operation.id } : {}), amount: reprise.amount, gap: reprise.gap } : null,
+        resumption: reprise ? { ...(reprise.flow ? { flowId: reprise.flow.id } : {}), date: reprise.date, ...(reprise.season ? { season: reprise.season } : {}), ...(reprise.operation ? { operationId: reprise.operation.id } : {}), amount: reprise.amount, gap: reprise.gap } : null,
         resumedBy: alive(ledger.operations).filter((o) => o.resumedOperationId === op.id).map(operationRendue),
         matchProposals: alerts.filter((a) => a.code === 'matchProposal' && a.operationId === op.id),
         transferPairs: alerts.filter((a) => a.code === 'transferPairProposal' && (a.debitId === op.id || a.creditId === op.id)),
@@ -3634,10 +3655,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'flux-prevus',
     rend:
-      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
+      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. Un revenu saisonnier porte « season » (#626) : « annualTotal », son total de l’année, « months », ses mois dans l’ordre de la saison, et « label », ces mois en toutes lettres ; il est toujours réparti, et n’a pas de « nextOccurrence ». « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, openAccounts, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
+    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, isSeasonal, seasonMonthsLabel, openAccounts, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { flux, cible } = sectionsLues(ledger, today);
@@ -3837,7 +3858,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'ajouter-flux',
     rend:
-      'l’ajout d’un flux prévu à l’écran Flux prévus : pour un revenu ou une charge fixe, le formulaire de la section, avec ses champs avancés — le montant en positif ; « tous les 1 mois », la première occurrence au dernier jour passé de ce jour ; à tout autre rythme, à la date donnée (--le), sans laquelle il est refusé (#587) —, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) ; un revenu qui saute des mois se répartit sur l’année (--repartir oui, #587) : sa réserve et son versement se créent avec lui, « spread » le rend ; pour une échéance ou un virement, le panneau « Ajouter une échéance ou un virement ». Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, un motif invalide, une échéance sans tirelire, un virement sans contrepartie — : le message de l’écran ; un compte clos, que les menus n’offrent pas, est refusé (D56). « shortcut » : la saisie recopiait la ligne d’aide.',
+      'l’ajout d’un flux prévu à l’écran Flux prévus : pour un revenu ou une charge fixe, le formulaire de la section, avec ses champs avancés — le montant en positif ; « tous les 1 mois », la première occurrence au dernier jour passé de ce jour ; à tout autre rythme, à la date donnée (--le), sans laquelle il est refusé (#587) —, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) ; un revenu qui saute des mois se répartit sur l’année (--repartir oui, #587) : sa réserve et son versement se créent avec lui, « spread » le rend ; un revenu saisonnier (--saisonnier oui, #626) se donne par son total de l’année et ses mois, sans montant, rythme ni date : il est toujours réparti, et « season » rend le total qui résulte de ses mois ; un total absent, nul ou négatif, aucun mois ou les douze sont refusés ; pour une échéance ou un virement, le panneau « Ajouter une échéance ou un virement ». Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, un motif invalide, une échéance sans tirelire, un virement sans contrepartie — : le message de l’écran ; un compte clos, que les menus n’offrent pas, est refusé (D56). « shortcut » : la saisie recopiait la ligne d’aide.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -3851,6 +3872,8 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--tirelire <id|nom>', dit: 'échéance : la tirelire qui la paie' },
       { forme: '--contrepartie <id|nom>', dit: 'virement : le compte de contrepartie' },
       { forme: '--le AAAA-MM-JJ', dit: 'la première occurrence : d’un revenu ou d’une charge fixe à un autre rythme que « tous les 1 mois » ; d’une échéance ou d’un virement, sans elle, la date de lecture' },
+      { forme: '--saisonnier oui|non', dit: 'un revenu saisonnier, donné par --total-annee et --mois (#626)' },
+      ARG_TOTAL_SAISON,
       ARG_REPARTIR,
       ARG_ATTEND,
       ...ARGS_AVANCES,
@@ -3859,12 +3882,23 @@ export const COMMANDES: readonly Commande[] = [
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, IncomeChargesSection, lastDayOnOrBefore, completerAvecLesChampsAvances, recopieFlux, newDueDateFlow, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, writeEcriture],
     ecrit: { essai: async () => ['--genre', 'fixedCharge', '--nom', 'Charge d’essai', '--montant', '2500', '--jour', '3'] },
-    lancer: configuration(['--genre', '--nom', '--montant', '--jour', '--tous-les', '--unite', '--compte', '--tirelire', '--contrepartie', '--le', '--repartir', '--attend-sur', ...OPTIONS_AVANCEES], ({ cible, lu, today }) => {
+    lancer: configuration(['--genre', '--nom', '--montant', '--jour', '--tous-les', '--unite', '--compte', '--tirelire', '--contrepartie', '--le', '--saisonnier', '--total-annee', '--repartir', '--attend-sur', ...OPTIONS_AVANCEES], ({ cible, lu, today }) => {
       const genre = parmi(lu, '--genre', PLANNED_FLOW_KINDS) ?? (() => { throw new MalAppelee('Donnez le genre du flux : --genre.'); })();
       const ledger = cible.ledger;
       if (genre === 'income' || genre === 'fixedCharge') {
         const flux = sectionsDe(cible).flux;
         const compte = idDesigne(ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
+        const deja = new Set(flux.flows.map((f) => f.id));
+        const cree = () => flux.flows.find((f) => !deja.has(f.id))!;
+        if (ouiNon(lu, '--saisonnier')) {
+          refuserHorsSaison(lu, ['--repartir', '--variable', '--tolerance-montant', '--tolerance-pct']);
+          const mois = moisDemandes(lu, { interval: 1, unit: 'month' });
+          const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre), { interval: 1, unit: 'month' });
+          const saisie = { name: lu.options.get('--nom') ?? '', amount: undefined, accountId: compte || undefined, seasonal: true, annualTotal: montantLu(lu, '--total-annee'), months: mois, waitAccountId: attendSur(ledger, lu) };
+          const shortcut = ajoute(flux.ajouter(genre, saisie, avance));
+          return { shortcut, ...repartitionRendue(flux, cree()) };
+        }
+        if (lu.options.has('--total-annee')) refuser('Le total de l’année ne se donne que pour un revenu saisonnier : --saisonnier oui.');
         const entree = { name: lu.options.get('--nom') ?? '', amount: montantLu(lu, '--montant'), interval: entierLu(lu, '--tous-les'), unit: parmi(lu, '--unite', UNITES), day: entierLu(lu, '--jour'), date: dateLue(lu, '--le'), accountId: compte || undefined, spread: ouiNon(lu, '--repartir') };
         const valeurs = flux.valeurs(genre, entree);
         const mensuel = monthlyRhythm({ interval: Math.max(1, valeurs.interval || 1), unit: valeurs.unit });
@@ -3873,14 +3907,13 @@ export const COMMANDES: readonly Commande[] = [
         const attend = attendSur(ledger, lu);
         if (attend !== undefined && !entree.spread) refuser('Seul un revenu réparti sur l’année a un compte où son argent attend : --attend-sur se donne avec --repartir oui.');
         const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre), valeurs);
-        const deja = new Set(flux.flows.map((f) => f.id));
         const shortcut = ajoute(flux.ajouter(genre, entree, avance));
         if (!entree.spread) return { shortcut };
-        const cree = () => flux.flows.find((f) => !deja.has(f.id))!;
         if (attend !== undefined) siRefus(flux.changerCompteDAttente(cree(), attend));
         return { shortcut, ...repartitionRendue(flux, cree()) };
       }
       if (lu.options.has('--repartir') || lu.options.has('--attend-sur')) refuser('Seul un revenu se répartit sur l’année.');
+      if (lu.options.has('--saisonnier') || lu.options.has('--total-annee')) refuser('Seul un revenu peut être saisonnier.');
       const nouveau = newDueDateFlow(ledger, uuidv7(), today);
       const form = panneauFluxDemande(ledger, lu, { ...flowPanelFields(nouveau), kind: genre, amount: undefined });
       const r = saveFlowPanel(ledger, today, nouveau, form);
@@ -4041,7 +4074,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-flux',
     rend:
-      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne. Un revenu qui saute des mois se répartit sur l’année, ou ne se répartit plus (--repartir), et son argent attend sur le compte donné (--attend-sur) ; réparti, le versement de sa réserve suit son montant, sa date et son rythme tant qu’il est celui que le revenu donnait : sur place si aucune période finie n’a été versée, sinon à partir de la période suivante ; un rythme non concerné arrête la répartition ; répartir de nouveau dans la même période reprend la réserve arrêtée, sans en créer une seconde (#587). « spread » rend ce que la ligne en dit. Une échéance ou un virement se corrige par son panneau (panneau-flux).',
+      'la correction sur place de la ligne d’un revenu ou d’une charge fixe, à l’écran Flux prévus : le nom, le montant — qui garde le signe de son genre —, le jour (rythme mensuel : il se pose dans le mois de la première occurrence) ou la date de la première occurrence (un autre rythme), le rythme (D47) et le compte — un compte clos qu’il ne désignait pas est refusé (D56). Les mois d’un flux « tous les 1 mois » se choisissent dans le panneau (panneau-flux --mois), pas sur la ligne ; ceux d’un revenu saisonnier s’y corrigent (--mois), comme son total de l’année (--total-annee) : les mois changés, le total reste, et la réserve suit ; « season » rend ce que la ligne en dit, et il ne se dérépartit pas (#626). Un revenu qui saute des mois se répartit sur l’année, ou ne se répartit plus (--repartir), et son argent attend sur le compte donné (--attend-sur) ; réparti, le versement de sa réserve suit son montant, sa date et son rythme tant qu’il est celui que le revenu donnait : sur place si aucune période finie n’a été versée, sinon à partir de la période suivante ; un rythme non concerné arrête la répartition ; répartir de nouveau dans la même période reprend la réserve arrêtée, sans en créer une seconde (#587). « spread » rend ce que la ligne en dit. Une échéance ou un virement se corrige par son panneau (panneau-flux).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4053,6 +4086,8 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--tous-les <n>', dit: 'tous les n…' },
       { forme: '--unite day|week|month|year', dit: '… jours, semaines, mois ou ans' },
       { forme: '--compte <id|nom>', dit: 'le compte' },
+      ARG_TOTAL_SAISON,
+      { forme: '--mois <liste>', dit: 'un revenu saisonnier : ses mois, des numéros de 1 à 12 séparés par des virgules (#626)' },
       ARG_REPARTIR,
       ARG_ATTEND,
       VALIDER,
@@ -4060,7 +4095,7 @@ export const COMMANDES: readonly Commande[] = [
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, IncomeChargesSection, closedAccountRefusal, writeEcriture],
     ecrit: { essai: async (dossier) => ['--flux', (await configurationEssai(dossier)).flux, '--montant', '51000'] },
-    lancer: configuration(['--flux', '--nom', '--montant', '--jour', '--le', '--tous-les', '--unite', '--compte', '--repartir', '--attend-sur'], ({ cible, lu }) => {
+    lancer: configuration(['--flux', '--nom', '--montant', '--jour', '--le', '--tous-les', '--unite', '--compte', '--total-annee', '--mois', '--repartir', '--attend-sur'], ({ cible, lu }) => {
       const s = sectionsDe(cible).flux;
       const f0 = unFlux(cible.ledger, lu);
       if (f0.kind !== 'income' && f0.kind !== 'fixedCharge') refuser('Une échéance ou un virement se corrige par son panneau : panneau-flux.');
@@ -4069,6 +4104,15 @@ export const COMMANDES: readonly Commande[] = [
       if (nom !== undefined) {
         if (!nom.trim()) refuser('Le nom d’un flux ne se vide pas.');
         s.renommer(actuel(), nom);
+      }
+      if (s.saison(actuel())) {
+        refuserHorsSaison(lu);
+        const total = montantLu(lu, '--total-annee');
+        const mois = moisDemandes(lu, actuel().periodicity);
+        if (total !== undefined || mois) siRefus(s.corrigerSaison(actuel(), { ...(total !== undefined ? { annualTotal: total } : {}), ...(mois ? { months: mois } : {}) }));
+      } else {
+        if (lu.options.has('--total-annee')) refuser('Le total de l’année ne se corrige que pour un revenu saisonnier.');
+        if (lu.options.has('--mois')) refuser('Les mois de ce flux se choisissent dans son panneau : panneau-flux --mois.');
       }
       const montant = montantLu(lu, '--montant');
       if (montant !== undefined) s.changerMontant(actuel(), montant);
@@ -4224,7 +4268,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-flux',
     rend:
-      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). La réserve d’un revenu réparti sur l’année suit ses mois et sa fin ; en faire une charge fixe arrête la répartition (#587). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
+      'le panneau d’un flux à l’écran Flux prévus (D59), depuis le flux tel qu’il est : pour un revenu ou une charge fixe, le panneau de ses champs avancés — son genre (revenu ou charge fixe), sa catégorie, sa fenêtre, ses tolérances, son motif, sa validité, son montant variable, son verrouillage, les mois d’un rythme « tous les 1 mois » — ; pour une échéance ou un virement, le panneau « Modifier le flux », tous ses champs, son genre parmi les quatre. Les parts de son action restent (#393, point 11) ; aucune opération reprise n’est réécrite (D24). Un flux qui n’arrive qu’une fois le reste tant que son rythme et sa fin ne changent pas : sa date déplace son occurrence (#592). La réserve d’un revenu réparti sur l’année suit ses mois et sa fin ; en faire une charge fixe arrête la répartition (#587). Un revenu saisonnier garde son genre et son montant variable, et son total quand ses mois changent (#626). Ce que le panneau refuse : le message de l’écran ; un compte clos qu’il ne désignait pas est refusé (D56).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'le flux' }, ...ARGS_PANNEAU_FLUX, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, IncomeChargesSection, flowAdvancedFields, saveAdvancedFlowPanel, completerAvecLesChampsAvances, flowPanelFields, saveFlowPanel, closedAccountRefusal, monthlyRhythm, checkedMonths, writeEcriture],
@@ -4756,6 +4800,40 @@ export const COMMANDES: readonly Commande[] = [
       return { gesture, ...w };
     }),
   },
+  {
+    nom: 'repondre-part-reserve',
+    rend: 'la réponse à la proposition de « À ajuster » sur la part qu’une réserve verse au budget (D48, D96) : l’accepter — une nouvelle version du versement à la période suivante (D50) ; après une saison où il a manqué de l’argent, le total de l’année du revenu saisonnier change avec lui, ou, si rien n’a été reçu, le revenu et son versement s’arrêtent à la fin de la période en cours (#626) —, la refuser, ou revenir sur ce refus. La proposition et ses gestes se lisent par a-ajuster. « answerId » : la réponse ; « needs », « flows » : ce que l’accepter a écrit. Une proposition qui ne naît pas à cette date, ou qui n’offre pas ce geste : la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le versement de la réserve (« needId » de la proposition)' }, { forme: '--reponse accepter|refuser|revenir', dit: 'le geste ; revenir : sur un refus' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, readAlerts, acceptAdjustment, refuseAdjustment, withdrawnAdjustmentAnswer, writeAdjustment, writeWithdrawnAdjustment],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store) => {
+          // Une réserve ouverte vide, que rien n'alimente : sa part ne tiendra pas.
+          store.upsert('tirelires', { id: 'env-essai-reserve', name: 'Réserve d’essai', openingBalances: [], openingDate: '2026-08-28', placement: [], rollover: { mode: 'unlimited' }, rank: 99 } as never);
+          store.upsert('needs', { id: 'need-essai-reserve', tirelireId: 'env-essai-reserve', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 3 } as never);
+        });
+        return ['--date', e.date, '--besoin', 'need-essai-reserve', '--reponse', 'refuser'];
+      },
+    },
+    lancer: geste(['--besoin', '--reponse'], ({ store, ledger, lu, today }) => {
+      const { id: needId } = unBesoin(ledger, lu);
+      const geste = parmi(lu, '--reponse', ['accepter', 'refuser', 'revenir'] as const);
+      if (!geste) throw new MalAppelee('Donnez la réponse : --reponse accepter, refuser ou revenir.');
+      const a = readAlerts(ledger, { today }, ['payoutAdjustment']).find((x: PayoutAdjustmentAlert) => x.needId === needId);
+      if (!a) refuser('Aucune proposition ne porte sur ce versement à cette date de lecture. Rien n’a été écrit.');
+      const voulu = ({ accepter: 'accept', refuser: 'refuse', revenir: 'withdraw' } as const)[geste];
+      if (!a.options.some((o) => o.gesture === voulu)) refuser(a.answer ? 'Cette proposition a déjà une réponse. Rien n’a été écrit.' : 'Cette proposition n’a pas de réponse à retirer. Rien n’a été écrit.');
+      if (voulu === 'withdraw') {
+        const w = withdrawnAdjustmentAnswer(ledger, a.answer!.answerId);
+        writeWithdrawnAdjustment(store, w);
+        return { gesture: voulu, answerId: w.answerId };
+      }
+      const w = voulu === 'accept' ? acceptAdjustment(ledger, today, a.subject) : refuseAdjustment(ledger, today, a.subject);
+      writeAdjustment(store, w);
+      return { gesture: voulu, answerId: w.answer.id, needs: w.needs, flows: w.flows ?? [] };
+    }),
+  },
   // ── L'assistant (#546) ──
   {
     nom: 'budget',
@@ -4988,10 +5066,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'situation',
     rend:
-      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin ou un lissage décidé (sans besoin ni opération, l’écran montre son accueil au lieu de ses groupes) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « held » : ce que chaque besoin d’une tirelire retient dans la période ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « missing » : les attendus non reçus, chacun avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals », #549 ; ses gestes : attendu-non-recu) ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin ou un lissage décidé (sans besoin ni opération, l’écran montre son accueil au lieu de ses groupes) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « held » : ce que chaque besoin d’une tirelire retient dans la période ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « seasons » : la dernière saison commencée de chaque revenu saisonnier sur un compte suivi, jusqu’à la suivante (#626) — « season », son premier et son dernier jour, et ses mois (« label »), « payments », le nombre de versements, dont « toConfirm » à confirmer, « received », le reçu, « declared », le déclaré, « expected », ce qui reste attendu, et « finished », si elle est finie — ; « missing » : les attendus non reçus, chacun avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals », #549 ; ses gestes : attendu-non-recu) ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire, l’une des quatre de l’écran ; sans elle, la période en cours' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, hasBudget, bilanPeriods, readSituation, forecastFromReading, computePlan, readAlerts, movementCorrection],
+    fait: [...OUVERTURE, hasBudget, bilanPeriods, readSituation, reviewSeasons, forecastFromReading, computePlan, readAlerts, movementCorrection],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const periods = bilanPeriods(ledger, today);
       const jour = lireDate(lu, '--periode', today);
@@ -5006,6 +5084,7 @@ export const COMMANDES: readonly Commande[] = [
         held: s.plan.lines.filter((l) => l.needId).map((l) => ({ tirelireId: l.tirelireId, needId: l.needId, needName: l.name, held: l.held })),
         principalUnallocated: s.principalUnknown ? null : s.principalUnallocated,
         principalUnknown: s.principalUnknown,
+        seasons: reviewSeasons(ledger, today),
         missing: s.missing,
         standingOrders: s.plan.transfers.filter((t) => t.occurrences?.length).map((t) => ({ accountId: t.accountId, accountName: t.accountName, occurrences: t.occurrences })),
       };
@@ -5014,7 +5093,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'a-ajuster',
     rend:
-      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec son message ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller), « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier (négatif : les tirelires non couvertes par le solde) —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « otherGaps », les écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec son message, ce qui la concerne (« subject »), sa réponse s’il y en a une et les gestes offerts (« options ») — celle de la part d’une réserve se répond par repondre-part-reserve ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller), « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier (négatif : les tirelires non couvertes par le solde) —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « otherGaps », les écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, gapsBetweenOtherAccounts, remainingToTransfer, smoothingTotal, shortfallGestures, hasImportedOperations, readDetectedSeries, seriesKey, readTirelireProposals],
@@ -5379,8 +5458,8 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'autre',
-    dit: 'les options d’une proposition d’ajustement et les gestes qui y répondent ou retirent la réponse (#547), qu’aucun écran ne montre ni ne fait encore : la tâche qui les mettra à l’écran les fera aussi par une commande (I12)',
-    fonctions: [coeur.adjustmentReading, coeur.adjustmentState, coeur.acceptAdjustment, coeur.refuseAdjustment, coeur.withdrawnAdjustmentAnswer],
+    dit: 'l’état d’une proposition d’ajustement, sa réponse et ses gestes (#547), que readAlerts lit et rend avec elle ; seule la proposition sur la part d’une réserve a déjà sa commande, repondre-part-reserve : la tâche qui mettra les autres à l’écran les fera aussi par une commande (I12)',
+    fonctions: [coeur.adjustmentReading, coeur.adjustmentState],
   },
 ];
 

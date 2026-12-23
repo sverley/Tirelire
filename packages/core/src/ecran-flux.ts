@@ -9,9 +9,11 @@
 import { budgetSuggestions, suggestedFlow, type FlowSuggestion } from './suggestions.js';
 import { aideFlux, parNom, recopieFlux, versionMontree, type AideFlux, type FluxPropose } from './aides.js';
 import { addMonths, dateInMonth, daysInMonth, parseDate, todayISO } from './dates.js';
-import { ALL_MONTHS, checkedMonths, monthlyRhythm, withCheckedMonths, withRhythm } from './periods.js';
+import { divideCents } from './money.js';
+import { ALL_MONTHS, budgetPeriodContaining, checkedMonths, monthlyRhythm, withCheckedMonths, withRhythm } from './periods.js';
 import { isOnce, onceFlow } from './depense-unique.js';
 import { placeReserve, placedAsOne, readSpread, spreadIncome, stopSpread, writeIncome, type SpreadReading, type SpreadTarget } from './revenu-reparti.js';
+import { seasonMonths, seasonMonthsLabel, seasonReserve } from './saison.js';
 import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
 import {
   alive,
@@ -60,6 +62,51 @@ export interface IncomeChargeEntry {
   accountId?: Id | undefined;
   /** Répartir ce revenu sur l'année (#587) : refusé pour un revenu à qui cela ne se propose pas. */
   spread?: boolean | undefined;
+  /** Un revenu saisonnier (#626) : son total de l'année, ses mois et le compte où son argent attend tiennent lieu de montant, de rythme et de date. */
+  seasonal?: boolean | undefined;
+  annualTotal?: Cents | undefined;
+  months?: number[] | undefined;
+  /** Vide ou absent : « Peu importe ». */
+  waitAccountId?: Id | '' | undefined;
+}
+/** Les refus d'un revenu saisonnier (#626, points 1 et 9). */
+const SEASON_TOTAL_REFUSAL = 'Indiquez le total de l’année, en positif.';
+const SEASON_NO_MONTH = 'Cochez au moins un mois.';
+const SEASON_ALL_MONTHS = 'Décochez au moins un mois : un revenu de toute l’année n’est pas saisonnier.';
+const SEASON_KEPT = 'Un revenu saisonnier le reste : retirez-le, puis déclarez-le à nouveau.';
+/** Le refus d'un total de l'année et de ses mois, ou rien. */
+function seasonRefusal(total: Cents | undefined, months: readonly number[]): string {
+  const n = ALL_MONTHS.filter((m) => months.includes(m)).length;
+  if (total === undefined || !(Math.round(total / Math.max(1, n)) > 0)) return SEASON_TOTAL_REFUSAL;
+  return n === 0 ? SEASON_NO_MONTH : n === ALL_MONTHS.length ? SEASON_ALL_MONTHS : '';
+}
+/** Ce que donne un total de l'année sur ces mois (#626, point 10) : le montant d'un mois, au centime, et le total qui en résulte. */
+function seasonAmounts(total: Cents, months: readonly number[]): { month: Cents; annualTotal: Cents } {
+  const month = Math.round(total / months.length);
+  return { month, annualTotal: month * months.length };
+}
+/**
+ * L'ancrage d'un revenu saisonnier : le dernier jour d'un mois de trente et un jours, avant le premier mois qui
+ * compte à partir de la période de cette date. Chaque part tombe ainsi au dernier jour de son mois.
+ */
+function seasonAnchor(ledger: Ledger, months: readonly number[], date: ISODate): ISODate {
+  let { y, m } = parseDate(`${budgetPeriodContaining(date, ledger.settings.periodStartDay).key}-01`);
+  const pas = (n: 1 | -1) => {
+    m += n;
+    if (m > 12) [y, m] = [y + 1, 1];
+    if (m < 1) [y, m] = [y - 1, 12];
+  };
+  while (!months.includes(m)) pas(1);
+  do pas(-1);
+  while (daysInMonth(y, m) < 31);
+  return dateInMonth(y, m, 31);
+}
+/** Ce que la ligne d'un revenu saisonnier dit (#626, point 9). */
+export interface SeasonRow {
+  annualTotal: Cents;
+  /** Ses mois, dans l'ordre de la saison, et en toutes lettres : « de mai à août ». */
+  months: number[];
+  monthsLabel: string;
 }
 /** Le refus d'un rythme non mensuel sans sa date (#587). */
 const DATE_REFUSAL = 'Indiquez la prochaine date : ce rythme ne tombe pas le même jour chaque mois.';
@@ -212,6 +259,7 @@ export class IncomeChargesSection {
    * donnerait par période ; rien quand la case ne se propose pas.
    */
   readonly repartitionSaisie = (genre: IncomeChargeKind, s: Partial<IncomeChargeEntry> = {}, avances?: FlowAdvancedFields): { perPeriod: Cents } | undefined => {
+    if (s.seasonal) return undefined;
     const row = this.#ligneSaisie(genre, '', s.amount ?? 0, this.valeurs(genre, s), '');
     if (avances && completerAvecLesChampsAvances(row, { ...avances, labelPattern: '' })) return undefined;
     const lue = readSpread(this.#d.ledger, row, this.#d.asOf);
@@ -226,6 +274,7 @@ export class IncomeChargesSection {
   ajouter(genre: IncomeChargeKind, s: IncomeChargeEntry, avances?: FlowAdvancedFields): Added {
     const name = s.name.trim();
     if (!name) return refused(INCOME_CHARGE_RULES[genre].sansNom);
+    if (s.seasonal) return this.#ajouterSaison(genre, name, s, avances);
     if (s.amount === undefined || s.amount <= 0) return refused('Indiquez un montant, en positif.');
     const ev = this.valeurs(genre, s);
     const interval = Math.max(1, ev.interval || 1);
@@ -258,6 +307,68 @@ export class IncomeChargesSection {
     return added(false);
   }
 
+  // --- Le revenu saisonnier (#626, D48) ---
+  /** Ce que dit le formulaire d'un revenu saisonnier : sa part par période, et le total de l'année qui résulte de ses mois ; rien tant que la saisie se refuse. */
+  readonly saisonSaisie = (s: Pick<IncomeChargeEntry, 'annualTotal' | 'months'>): { perPeriod: Cents; annualTotal: Cents } | undefined => {
+    const months = checkedInYear(s.months);
+    if (seasonRefusal(s.annualTotal, months)) return undefined;
+    const { annualTotal } = seasonAmounts(s.annualTotal!, months);
+    return { perPeriod: divideCents(annualTotal, 12), annualTotal };
+  };
+  /** Déclare un revenu saisonnier : le revenu, variable et mensuel sur ses mois, réparti, et le compte où son argent attend. */
+  #ajouterSaison(genre: IncomeChargeKind, name: string, s: IncomeChargeEntry, avances?: FlowAdvancedFields): Added {
+    if (genre !== 'income') return refused('Seul un revenu peut être saisonnier.');
+    const months = checkedInYear(s.months);
+    const accountId = this.valeurs(genre, s).accountId || this.#d.mainAccountId();
+    const { ledger, asOf } = this.#d;
+    const refus = seasonRefusal(s.annualTotal, months) || closedAccountRefusal(ledger, asOf, accountId) || closedAccountRefusal(ledger, asOf, s.waitAccountId || undefined);
+    if (refus) return refused(refus);
+    const row: PlannedFlow = {
+      id: this.#d.newId(),
+      name,
+      kind: 'income',
+      amount: seasonAmounts(s.annualTotal!, months).month,
+      accountId,
+      periodicity: { interval: 1, unit: 'month', anchorDate: seasonAnchor(ledger, months, asOf), months },
+      dateWindowDays: 5,
+      variable: true,
+    };
+    if (avances) {
+      const refusAvance = completerAvecLesChampsAvances(row, { ...avances, variable: true, months });
+      if (refusAvance) return refused(refusAvance);
+    }
+    const reserve = spreadIncome(this.#d, row);
+    placeReserve(this.#d, reserve, s.waitAccountId ?? '');
+    return added(false);
+  }
+  /** Ce que dit la ligne d'un revenu saisonnier ; rien pour tout autre flux. */
+  readonly saison = (f: PlannedFlow): SeasonRow | undefined => {
+    if (!seasonReserve(this.#d.ledger, f)) return undefined;
+    const { months } = f.periodicity;
+    return { annualTotal: f.amount * months!.length, months: seasonMonths(months!), monthsLabel: seasonMonthsLabel(months!) };
+  };
+  /** Corrige le total de l'année d'un revenu saisonnier, ses mois, ou les deux ; les mois changés, le total reste. Rend le refus, ou rien. */
+  corrigerSaison(f: PlannedFlow, v: { annualTotal?: Cents | undefined; months?: readonly number[] | undefined }): string {
+    const r = this.#saisonCorrigee(f, v);
+    if (typeof r === 'string') return r;
+    if (r !== f) this.#corriger(f, r);
+    return '';
+  }
+  #saisonCorrigee(f: PlannedFlow, v: { annualTotal?: Cents | undefined; months?: readonly number[] | undefined }): PlannedFlow | string {
+    const reserve = seasonReserve(this.#d.ledger, f);
+    if (!reserve) return 'Seul un revenu saisonnier se corrige par son total de l’année.';
+    const actuels = f.periodicity.months!;
+    const months = 'months' in v ? checkedInYear(v.months) : actuels;
+    const total = 'annualTotal' in v ? v.annualTotal : f.amount * actuels.length;
+    const refus = seasonRefusal(total, months);
+    if (refus) return refus;
+    const memesMois = String(months) === String(actuels);
+    const { month } = seasonAmounts(total!, months);
+    if (memesMois && month === f.amount) return f;
+    const anchorDate = memesMois ? f.periodicity.anchorDate : seasonAnchor(this.#d.ledger, months, reserve.openingDate);
+    return { ...f, amount: month, periodicity: { ...f.periodicity, anchorDate, months } };
+  }
+
   // --- Répartir un revenu sur l'année (#587, D48) ---
   /** Ce que la ligne d'un revenu dit de sa répartition : offerte, en place, ou un revenu qui va déjà ailleurs ; rien pour un flux non concerné. */
   readonly repartition = (f: PlannedFlow): SpreadReading | undefined => readSpread(this.#d.ledger, f, this.#d.asOf);
@@ -274,6 +385,7 @@ export class IncomeChargesSection {
       if (!refus && lue?.status === 'offered') spreadIncome(this.#d, f);
       return refus;
     }
+    if (this.saison(f)) return SEASON_KEPT;
     if (lue?.status === 'spread') stopSpread(this.#d, f, f);
     return '';
   }
@@ -335,7 +447,12 @@ export class IncomeChargesSection {
   }
   /** Le panneau des champs avancés (D59) : écrit ce qu'il enregistre (`saveAdvancedFlowPanel`), et la réserve d'un revenu réparti le suit. Rend le refus, ou rien. */
   enregistrerPanneau(f: PlannedFlow, genre: IncomeChargeKind, v: FlowAdvancedFields): string {
-    const r = saveAdvancedFlowPanel(f, genre, v);
+    // Un revenu saisonnier le reste, et garde son total quand ses mois changent (#626, point 9).
+    const saison = !!this.saison(f);
+    if (saison && (genre !== 'income' || !v.variable)) return SEASON_KEPT;
+    const corrige = saison && v.months ? this.#saisonCorrigee(f, { months: v.months }) : f;
+    if (typeof corrige === 'string') return corrige;
+    const r = saveAdvancedFlowPanel(corrige, genre, v);
     if (!r.ok) return r.message;
     this.#corriger(f, r.row);
     return '';
@@ -345,6 +462,9 @@ export class IncomeChargesSection {
     stopSpread(this.#d, f);
   }
 }
+
+/** Les mois cochés, dans l'ordre de l'année. */
+const checkedInYear = (months: readonly number[] | undefined): number[] => ALL_MONTHS.filter((m) => months?.includes(m));
 
 /** Le flux à une autre date d'ancrage ; unique, il le reste, et son occurrence s'y déplace (#592). */
 const movedTo = (f: PlannedFlow, anchorDate: ISODate): PlannedFlow => (isOnce(f) ? onceFlow(f, anchorDate) : { ...f, periodicity: { ...f.periodicity, anchorDate } });

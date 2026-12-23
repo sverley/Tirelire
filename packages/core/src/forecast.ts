@@ -28,7 +28,7 @@ import { alive, openingTotal } from './model.js';
 import { accountBalance, accountBalanceStart, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
 import { addDays } from './dates.js';
-import { flowOccurrencesThatCount, hasKnownBalance, knownUntil, occurrenceProposals, tracksOperations } from './matching.js';
+import { flowOccurrencesThatCount, flowVentilation, hasKnownBalance, knownUntil, occurrenceProposals, tracksOperations } from './matching.js';
 import { actionAllocation } from './automations.js';
 import { markAsRead, operationsAsRead } from './retours-virement.js';
 
@@ -104,6 +104,9 @@ export function isPlannedOperation(op: Operation): boolean {
   return op.id.startsWith(PREVUE);
 }
 
+/** Les versements d'une saison à confirmer, ventilés dans le seul grand livre prévu (#626, point 5) : ce que leur part donne à la réserve est un mouvement, pas un solde réel. */
+const versementsRetenus = new WeakSet<Operation>();
+
 /**
  * Le grand livre prévu : les opérations prévues qui comptent jusqu'à `until`, ajoutées en mémoire au
  * grand livre. Une occurrence attendue, non reçue ne compte pas, et ne se signale que dans le bloc
@@ -136,7 +139,7 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     const counterpart = flow.kind === 'transfer' && flow.counterpartAccountId && accounts.has(flow.counterpartAccountId) ? flow.counterpartAccountId : undefined;
     // Comme le solde du compte (`accountBalance`), une opération compte dès le jour d'ouverture.
     for (const o of flowOccurrencesThatCount(ledger, flow, accountBalanceStart(account), until, today, isTracked(flow.accountId), proposals).counted) {
-      const op = plannedOperation(flow, o.date);
+      const op = plannedOperation(o.amount === undefined ? flow : { ...flow, amount: o.amount }, o.date);
       operations.push(op);
       /*
        * Un virement prévu sort d'un compte et entre sur l'autre : deux opérations appariées, comme
@@ -160,8 +163,21 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     }
   }
 
+  // Un versement qui se propose pour une saison y compte déjà comme s'il était confirmé (`applyMatch`, #626) : dans la réserve, sauf s'il porte sa ventilation.
+  const flux = new Map(alive(ledger.plannedFlows).map((f) => [f.id, f]));
+  const ventilees = new Set(alive(ledger.subOperations).map((s) => s.operationId));
+  const retenus = new Map([...proposals.values()].flat().flatMap((p) => (p.season && p.retained && !ventilees.has(p.operationId) ? [[p.operationId, flux.get(p.flowId)!] as const] : [])));
+  const lues = operationsAsRead(ledger).map((o) => {
+    const f = retenus.get(o.id);
+    if (!f) return o;
+    const versement = { ...o };
+    versementsRetenus.add(versement);
+    subOperations.push(...flowVentilation(ledger, f, o.id));
+    return versement;
+  });
+
   // Un retour proposé se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
-  return { ledger: { ...ledger, operations: markAsRead([...operationsAsRead(ledger), ...operations]), subOperations: [...ledger.subOperations, ...subOperations] } };
+  return { ledger: { ...ledger, operations: markAsRead([...lues, ...operations]), subOperations: [...ledger.subOperations, ...subOperations] } };
 }
 
 /**
@@ -252,7 +268,7 @@ function tirelireMovements(e: Tirelire, idx: LedgerIndex, today: ISODate, end: I
     out.push({ date: e.openingDate, label: 'Solde initial', amount: openingTotal(e), origin: 'ouverture' });
   for (const entry of idx.entriesByTirelire.get(e.id) ?? []) {
     // Une ligne compte dans la tirelire à sa propre date (#184), qui peut différer de celle de l'opération.
-    if (entry.date < e.openingDate || !compte({ ...entry.operation, date: entry.date }) || entry.effect === 0) continue;
+    if (entry.date < e.openingDate || !(compte({ ...entry.operation, date: entry.date }) || (versementsRetenus.has(entry.operation) && entry.date <= end)) || entry.effect === 0) continue;
     const m = movementOf(entry.operation, entry.effect);
     // Une part d'un lissage décidé compte comme une dotation, à sa date (D88, #184) : son libellé dit
     // qu'elle vient du lissage.

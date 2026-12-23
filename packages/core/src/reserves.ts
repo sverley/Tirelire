@@ -13,6 +13,7 @@ import { indexLedger, needCruise, type LedgerIndex } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { addMonths, addUnits, maxDate } from './dates.js';
 import { isPlannedOperation, tirelirePath, withPlannedOperations, type DayBalance } from './forecast.js';
+import { seasonForecast, seasonMonthsLabel, seasonReceipts, seasonRef, seasonRemaining, seasonalIncome, type SeasonRef } from './saison.js';
 
 /** Les périodes que le Bilan lit (#473, points 2 et 3) : la période en cours et les trois suivantes. */
 export const BILAN_PERIODS = 4;
@@ -114,12 +115,14 @@ export interface AwaitingReserve {
   advanceDate: ISODate;
   /** Le jour où le passage finit, et ce qui entre ce jour-là dans la tirelire. */
   arrival: { date: ISODate; amount: Cents };
+  /** L'arrivée est une part d'une saison (#626, point 6) : la saison, ses mois en toutes lettres, et ce qui en reste à recevoir. Aucun versement n'a de date. */
+  season?: SeasonRef & { flowId: Id; months: string; remaining: Cents };
   /** Elle n'a rien reçu depuis son ouverture : on peut indiquer ce qui est « Déjà de côté ». */
   canSetAside: boolean;
 }
 
 /** Les réserves en attente dont un passage sous zéro touche une des périodes lues : le premier, une fois par réserve. */
-export function awaitingReserves(lues: ReserveReading, today: ISODate, periods: readonly Period[]): AwaitingReserve[] {
+export function awaitingReserves(ledger: Ledger, lues: ReserveReading, today: ISODate, periods: readonly Period[]): AwaitingReserve[] {
   const out: AwaitingReserve[] = [];
   for (const { tirelire: e, payouts, passages, awaiting } of lues.reserves.values()) {
     if (!awaiting) continue;
@@ -129,6 +132,7 @@ export function awaitingReserves(lues: ReserveReading, today: ISODate, periods: 
     const part =
       partLe(budgetPeriodContaining(passage.lowest.date, lues.idx!.startDay).start) || periods.reduce((s, p) => partLe(p.start) || s, 0);
     const aRecu = (lues.idx!.entriesByTirelire.get(e.id) ?? []).some((x) => x.effect > 0 && x.date >= e.openingDate && x.date <= today && !isPlannedOperation(x.operation));
+    const saison = awaitedSeason(ledger, e, passage.arrival.date, today);
     out.push({
       tirelireId: e.id,
       tirelireName: e.name,
@@ -136,8 +140,26 @@ export function awaitingReserves(lues: ReserveReading, today: ISODate, periods: 
       advance: -passage.lowest.amount,
       advanceDate: passage.lowest.date,
       arrival: passage.arrival,
+      ...(saison ? { season: saison } : {}),
       canSetAside: openingTotal(e) === 0 && !aRecu,
     });
   }
   return out;
+}
+
+/**
+ * La saison qu'une réserve attend, quand une de ses parts, ou un versement saisi à l'avance, la ramène à zéro ce
+ * jour-là : ce qui en reste à recevoir en entier. Une saison dont il ne reste rien à recevoir n'est plus attendue.
+ */
+function awaitedSeason(ledger: Ledger, reserve: Tirelire, date: ISODate, today: ISODate): AwaitingReserve['season'] {
+  for (const f of alive(ledger.plannedFlows)) {
+    const s = seasonalIncome(ledger, f);
+    if (s?.reserve.id !== reserve.id) continue;
+    const receipts = seasonReceipts(ledger, s);
+    const season =
+      seasonForecast(ledger, s, date, date, today).find((p) => p.date === date)?.season ?? receipts.find((r) => r.operation.date === date && date > today)?.season;
+    const remaining = season ? seasonRemaining(ledger, s, season, today, receipts) : 0;
+    if (season && remaining > 0) return { flowId: f.id, ...seasonRef(season), months: seasonMonthsLabel(f.periodicity.months!), remaining };
+  }
+  return undefined;
 }

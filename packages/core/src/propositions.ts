@@ -26,6 +26,8 @@ import { tirelirePath, withPlannedOperations } from './forecast.js';
 import { passagesBelowZero, bilanPeriods, readReserves, reserveCycleEnd, reserveOutlook } from './reserves.js';
 import { isVariableCharge } from './charge-variable.js';
 import { isOnce } from './depense-unique.js';
+import { divideCents } from './money.js';
+import { payoutsAt, readSeason, seasonMonthsLabel, seasonalIncome, type SeasonRef } from './saison.js';
 import type { Plan } from './plan.js';
 
 /** Ce qu'une proposition concerne : un besoin, et sa tirelire. */
@@ -87,6 +89,26 @@ export interface PayoutAdjustmentProposal extends ProposalNeed {
   lowest: { date: ISODate; amount: Cents };
   /** Aucune part ne tient, ni jusqu'à la fin de l'horizon, ni sur un cycle : le manque demeure, même à la part proposée. */
   shortfallRemains: boolean;
+  /** Elle vient d'une saison finie qui a donné moins que son total déclaré (#626, point 7) : ce total se ramène à ce qu'il était moins ce qui a manqué. */
+  season?: SeasonShortfall;
+}
+
+/** La saison finie dont il a manqué de l'argent, et ce que l'accepter change du revenu (#626, point 7). */
+export interface SeasonShortfall extends SeasonRef {
+  flowId: Id;
+  flowName: string;
+  /** Ses mois, en toutes lettres : « de mai à août ». */
+  months: string;
+  received: Cents;
+  declared: Cents;
+  missing: Cents;
+  /** Le total de l'année déclaré, et celui qui se propose, tel que le montant d'un mois le donne. */
+  annualTotal: Cents;
+  proposedAnnualTotal: Cents;
+  /** Le montant d'un mois qu'écrit l'acceptation, dans le revenu. */
+  proposedMonth: Cents;
+  /** Rien n'a été reçu : l'accepter arrête le revenu et son versement ce jour-là, la fin de la période en cours. */
+  stopsOn?: ISODate;
 }
 
 /** Une tirelire « remise à zéro » (D05) : la fin de la période efface son déficit, qui ne se rattrape pas (D96, #666). */
@@ -157,6 +179,8 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
 
   // Une réserve en attente ne fait naître ni la baisse de sa part, ni le rattrapage de son déficit (#665, point 4).
   const lues = readReserves(ledger, today, bilanPeriods(ledger, today));
+  // Une saison finie où il a manqué de l'argent propose seule, à la place de la baisse et du rattrapage (#626, point 7).
+  const saisons = seasonProposals(ledger, today, lues.idx, suivante, startDay);
 
   for (const e of idx.tireliresById.values()) {
     const reserve = lues.reserves.get(e.id);
@@ -198,6 +222,11 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
         if (s.cruise <= 0 || s.target === undefined || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
         out.goalReached.push({ ...quoi(n), cruise: s.cruise, held: s.held, target: s.target, from: suivante.start });
       } else if (n.kind === 'payout') {
+        const saison = saisons.get(e.id);
+        if (saison) {
+          if (saison.payout?.id === n.id) out.payoutAdjustment.push({ ...quoi(n), ...saison.proposal! });
+          continue;
+        }
         const p = reserve && !reserve.awaiting && s.cruise > 0 ? payoutProposal(lues.idx!, e, n, reserve.payouts, s.cruise, today, suivante, startDay) : undefined;
         if (p) out.payoutAdjustment.push({ ...quoi(n), ...p });
       }
@@ -206,7 +235,7 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
     // Point 6 : le déficit, au début de la période lue, qui gêne ou qui dure.
     // La remise à zéro l'efface à la fin de la période (D05, D29) : rien à rattraper. Un rattrapage
     // déjà accepté se lit encore, pour pouvoir être retiré (#666, point 8).
-    if (!reserve?.awaiting && cur.balanceBefore < 0 && (!wipesDeficit(e) || rattrapagesAcceptes.has(e.id))) {
+    if (!reserve?.awaiting && !saisons.has(e.id) && cur.balanceBefore < 0 && (!wipesDeficit(e) || rattrapagesAcceptes.has(e.id))) {
       const dotations = cur.needs.reduce((t, x) => t + x.requested, cur.ownSmoothing);
       const reason: DeficitProposal['reason'] | undefined = cur.balanceBefore + dotations < 0 ? 'hinders' : prev && prev.balanceBefore < 0 ? 'lasts' : undefined;
       if (reason) {
@@ -222,6 +251,81 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
         });
       }
     }
+  }
+  return out;
+}
+
+/**
+ * Ce qu'une saison finie propose, par réserve (#626, point 7), jusqu'au premier jour de la suivante : ramener le
+ * total de l'année à ce total moins ce qui a manqué, ou, sans rien de reçu, arrêter le revenu. La proposition naît
+ * si la baisse par période dépasse le pas d'arrondi des ordres (D96), si le solde prévu de la réserve passe sous
+ * zéro avant la fin de la saison suivante, et si le total n'a pas changé depuis la saison.
+ * Une réserve dont l'utilisateur a accepté la proposition de cette saison y est aussi, sans proposition : la
+ * baisse et le rattrapage lui feraient payer deux fois la même saison.
+ */
+function seasonProposals(ledger: Ledger, today: ISODate, idx: LedgerIndex | undefined, suivante: Period, startDay: number): Map<Id, { payout?: Need; proposal?: Omit<PayoutAdjustmentProposal, keyof ProposalNeed> }> {
+  const out = new Map<Id, { payout?: Need; proposal?: Omit<PayoutAdjustmentProposal, keyof ProposalNeed> }>();
+  for (const f of alive(ledger.plannedFlows)) {
+    const s = seasonalIncome(ledger, f);
+    if (!s || out.has(s.reserve.id)) continue;
+    const lue = readSeason(ledger, s, today);
+    if (!lue?.finished) continue;
+    const missing = lue.declared - lue.received;
+    const alors = payoutsAt(ledger, s, lue.current.end);
+    if (missing <= 0 || alors.length === 0) continue;
+    const acceptee = alive(ledger.adjustmentAnswers ?? []).some((a) => a.kind === 'payoutAdjustment' && a.response === 'accepted' && a.date > lue.current.end && a.date <= today && alors.some((n) => n.id === a.needId));
+    if (acceptee) {
+      out.set(s.reserve.id, {});
+      continue;
+    }
+    const [n, ...autres] = alive(ledger.needs).filter((x) => x.tirelireId === s.reserve.id && x.kind === 'payout' && (!x.activeTo || x.activeTo >= today));
+    // Le total a changé depuis la saison : une autre version verse, ou versera (D50).
+    if (!n || autres.length || !idx || alors.length !== 1 || alors[0]!.id !== n.id || n.activeTo) continue;
+    const mois = f.periodicity.months!.length;
+    const annualTotal = f.amount * mois;
+    const periodicityMonths = n.periodicity ? monthsOf(n.periodicity) : 12;
+    const demande = Math.round(((n.amount ?? 0) * 12) / periodicityMonths);
+    const arret = lue.received === 0;
+    const proposedMonth = arret ? 0 : Math.max(0, Math.round((annualTotal - missing) / mois));
+    // Le versement suit le revenu ; corrigé à part, il baisse d'autant (#587, point 8).
+    const nouveau = arret ? 0 : demande === annualTotal ? proposedMonth * mois : Math.max(0, demande - missing);
+    const proposedAmount = Math.round((nouveau * periodicityMonths) / 12);
+    const declaredPart = divideCents(n.amount ?? 0, periodicityMonths);
+    const proposedPart = divideCents(proposedAmount, periodicityMonths);
+    if (declaredPart - proposedPart <= ledger.settings.orderRounding) continue;
+    // La saison suivante finit un an après celle-ci, ses mois entiers.
+    const horizonEnd = addDays(addMonths(addDays(lue.current.end, 1), 12), -1);
+    const chemin = tirelirePath(s.reserve, idx, today, horizonEnd);
+    const sousZero = chemin.find((x) => x.amount < 0);
+    if (!sousZero) continue;
+    const bas = chemin.reduce((a, b) => (b.amount < a.amount ? b : a));
+    out.set(s.reserve.id, {
+      payout: n,
+      proposal: {
+        declaredPart,
+        proposedPart,
+        periodicityMonths,
+        proposedAmount,
+        from: suivante.start,
+        horizonEnd,
+        shortfallDate: sousZero.date,
+        lowest: { date: bas.date, amount: bas.amount },
+        shortfallRemains: false,
+        season: {
+          ...lue.season,
+          flowId: f.id,
+          flowName: f.name,
+          months: seasonMonthsLabel(f.periodicity.months!),
+          received: lue.received,
+          declared: lue.declared,
+          missing,
+          annualTotal,
+          proposedAnnualTotal: proposedMonth * mois,
+          proposedMonth,
+          ...(arret ? { stopsOn: addDays(suivante.start, -1) } : {}),
+        },
+      },
+    });
   }
   return out;
 }
