@@ -161,8 +161,8 @@ fichiers de données, que seuls les tests qui en ont besoin chargent.
 Deux actes, qui ne se confondent pas : **la vérification**, par l'auditeur — le travail est conforme à
 ce que l'issue demande, et ne contrevient ni aux autres entrées de son catalogue, ni aux
 fondamentaux ; il l'écrit dans la PR — et **la validation**, par le porteur, par la fusion, sans
-autre geste (principe 11). Rien ne la bloque techniquement (dépôt privé, offre gratuite) : c'est
-au porteur de ne fusionner qu'au vert.
+autre geste (principe 11). Rien ne la bloque techniquement (aucune protection de branche n'est en place) :
+c'est au porteur de ne fusionner qu'au vert.
 
 Le codeur ouvre la PR en brouillon (D80), avec le corps du modèle
 `.github/pull_request_template.md` — `Close #n` et la case de l'aperçu, rien d'autre. Une PR ouverte
@@ -466,8 +466,8 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   `.github/actions/`), sauf quand l'issue le demande. Un workflow déclenché par
   `pull_request_target` tourne avec les droits du dépôt et ses secrets : il n'exécute rien de la PR ;
   il peut en lire les données — description, cases, fichiers lus par git ou par l'API —, jamais
-  extraire sa tête ni sa référence de fusion (#248). Dépôt privé sur l'offre gratuite, les
-  identifiants FTP sont au niveau du dépôt : un workflow qu'une branche ajoute les lit dès son premier
+  extraire sa tête ni sa référence de fusion (#248). Les identifiants FTP sont au niveau du
+  dépôt : un workflow qu'une branche ajoute les lit dès son premier
   `push`, avant toute PR (#176, risque accepté par le porteur). Au Ready, une PR qui en touche un
   porte l'étiquette « touche un workflow » (`pret.yml`).
 - Un harnais joué en local ne lit que des fichiers suivis et ne sort pas de la machine : la boucle
@@ -501,9 +501,11 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
 
 ### D84 · Le dépôt et les commits
 
-- **Aucune donnée bancaire réelle dans le dépôt.** Les fichiers bancaires servent à vérifier
-  l'import en local et ne se versionnent jamais (`*.csv`, `*.sqlite` ignorés) ; les tests portent
-  sur des données inventées.
+- **Aucun fichier ni aucune donnée personnelle** dans le dépôt, ses issues, ses PR ni leurs
+  commentaires (porteur, 23 décembre 2026 : description, « Dans #730 »). Un exemple s'invente,
+  visiblement ; ce qui vient de données réelles reste hors du dépôt. Cela vaut que le dépôt soit
+  public ou privé. Les fichiers bancaires servent à vérifier l'import en local et ne se versionnent
+  jamais (`*.csv`, `*.sqlite` ignorés).
 - **Signature des APK de test** : `apps/web/android/keystore/tirelire-test.jks` (mot de passe
   `tirelire-test`) signe les APK de test, pour que les mises à jour s'installent par-dessus. Jamais
   pour un magasin ; des secrets `ANDROID_KEYSTORE_*` la remplacent en CI.

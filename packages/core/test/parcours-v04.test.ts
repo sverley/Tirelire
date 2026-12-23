@@ -103,7 +103,7 @@ const PRINCIPAL = MAIN_ACCOUNT_ID;
 // ─── Les relevés ───────────────────────────────────────────────────────────────────────────────
 
 const NUMÉRO = '00098765432';
-const CHÈQUE = 'CHEQUE EMIS 7000123';
+const CHÈQUE = 'CHEQUE EMIS 0000123';
 const VIREMENT = 'VIR SEPA EMIS VERS M DUPONT MOTIF EPARGNE MENSUELLE';
 const SUPERMARCHÉ = 'SUPERMARCHE DU PARC';
 const STATION = 'STATION SERVICE NORD';
@@ -116,7 +116,7 @@ const jour = (mois: number, j: number): ISODate => `2026-${deux(mois)}-${deux(j)
 /** Un paiement par carte, débité le lendemain de l'achat : la date de l'achat est dans le libellé. */
 const carte = (date: ISODate, marchand: string, montant: number): Ligne => {
   const achat = new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString();
-  return { date, libellé: `CARTE X2009 ${achat.slice(8, 10)}/${achat.slice(5, 7)} ${marchand}`, montant: -montant };
+  return { date, libellé: `CARTE X1234 ${achat.slice(8, 10)}/${achat.slice(5, 7)} ${marchand}`, montant: -montant };
 };
 
 /** Les 145 opérations de l'année, dans l'ordre des dates. */

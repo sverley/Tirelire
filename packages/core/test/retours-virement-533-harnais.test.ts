@@ -119,7 +119,7 @@ describe('#533 · A. ce qui désigne un compte du foyer', () => {
   it('[niveau 2] un numéro mémorisé (D18) cité dans le libellé désigne le compte, et l’emporte sur une contrepartie', () => {
     const l = importe(
       base([ordre('o-charges', CHARGES, 'PROVISIONS CHARGES')], [aller, op('r', '2026-02-10', 'VIR RECU DE: M. DUPONT CPTE 00012345678', euros(40))], {
-        [LIVRET]: { accountNumber: 'FR76 3000 4000 0001 2345 678' },
+        [LIVRET]: { accountNumber: 'FR76 1111 2222 0001 2345 678' },
       }),
     );
     const d = doute(l, 'r')!;

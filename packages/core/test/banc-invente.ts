@@ -177,9 +177,9 @@ const hebdo = (anchorDate: ISODate) => ({ interval: 1, unit: 'week' as const, an
 
 /** Les flux ajoutés pour que la part des opérations prévues au plan soit celle du réel (29 %). */
 const FLUX_DE_LA_PART_PREVUE: Array<{ id: Id; name: string; jour: number; montant: number; motif: string; libelle: string; categorie?: Id; hebdo?: ISODate }> = [
-  { id: 'flow-mutuelle', name: 'Mutuelle santé', jour: 3, montant: -42.1, motif: 'MUTUELLE SANTE', libelle: 'PRLV SEPA MUTUELLE SANTE PLUS ADH 448812', categorie: 'cat-assurance' },
+  { id: 'flow-mutuelle', name: 'Mutuelle santé', jour: 3, montant: -42.1, motif: 'MUTUELLE SANTE', libelle: 'PRLV SEPA MUTUELLE SANTE PLUS ADH 444444', categorie: 'cat-assurance' },
   { id: 'flow-frais', name: 'Frais bancaires', jour: 4, montant: -2.9, motif: 'COTISATION FORMULE', libelle: 'COTISATION FORMULE ESSENTIELLE' },
-  { id: 'flow-eau', name: 'Eau', jour: 7, montant: -38, motif: 'EAUX DE LA VALLEE', libelle: 'PRLV SEPA EAUX DE LA VALLEE CONTRAT 7781', categorie: 'cat-logement' },
+  { id: 'flow-eau', name: 'Eau', jour: 7, montant: -38, motif: 'EAUX DE LA VALLEE', libelle: 'PRLV SEPA EAUX DE LA VALLEE CONTRAT 7777', categorie: 'cat-logement' },
   { id: 'flow-cineflix', name: 'Vidéo à la demande', jour: 11, montant: -13.49, motif: 'CINEFLIX', libelle: 'PRLV SEPA CINEFLIX ABONNEMENT', categorie: 'cat-abos' },
   { id: 'flow-gaz', name: 'Gaz', jour: 16, montant: -41, motif: 'GAZ NATUREL', libelle: 'PRLV SEPA GAZ NATUREL DU SUD', categorie: 'cat-logement' },
   { id: 'flow-sonora', name: 'Musique', jour: 19, montant: -10.99, motif: 'SONORA', libelle: 'PRLV SEPA SONORA MUSIQUE', categorie: 'cat-abos' },
@@ -336,6 +336,9 @@ interface Alea {
   choix: <T>(xs: readonly T[]) => T;
 }
 
+/** Une référence visiblement inventée (D84) : chaque chiffre du tirage répété, donc autant de valeurs distinctes. */
+const invente = (n: number) => String(n).replace(/\d/g, '$&$&$&');
+
 function alea(graine: number): Alea {
   const r = semer(graine);
   const entre = (min: number, max: number) => min + Math.floor(r() * (max - min + 1));
@@ -410,7 +413,7 @@ function historique(budget: Ledger, a: Alea): Brouillon[] {
     const f = flux.get('flow-caf')!;
     for (const d of occ(f.id)) {
       const apres = d >= CHANGEMENT_CAF;
-      prevu(f, addDays(d, a.entre(0, 2)), `VIR CAF ALLOCATIONS REF ${2027000000 + a.entre(100000, 999999)}`, apres ? CAF_APRES : CAF_CENTIMES, {
+      prevu(f, addDays(d, a.entre(0, 2)), `VIR CAF ALLOCATIONS REF ${invente(a.entre(100000, 999999))}`, apres ? CAF_APRES : CAF_CENTIMES, {
         cas: ['T6', apres ? 'changement-durable' : 'centimes', 'reference-variable'],
       });
     }
@@ -437,7 +440,7 @@ function historique(budget: Ledger, a: Alea): Brouillon[] {
       const janvier = parseDate(d).m === 1;
       const facteur = janvier ? 1.22 + a.r() * 0.05 : 0.82 + a.r() * 0.3;
       const date = addDays(d, a.entre(0, 2));
-      const label = `PRLV SEPA ENERGIES DU SUD ECH ${a.entre(1000, 9999)}`;
+      const label = `PRLV SEPA ENERGIES DU SUD ECH ${invente(a.entre(1000, 9999))}`;
       if (d === OCCURRENCE_DISPUTEE) {
         // #539, point 8 : le cas du constat, l'aléa tiré comme les autres mois pour que rien d'autre ne change.
         push({ date: d, label: 'VIR SEPA MARIE DUPONT', amount: euros(-110.82), mouvementInterne: true, compte: 'Compte de Marie', contrepartie: 'Marie Dupont', cas: ['charge-sans-motif-disputee'] });
@@ -472,7 +475,7 @@ function historique(budget: Ledger, a: Alea): Brouillon[] {
   // ── Les flux des écarts ──
   {
     const f = flux.get('flow-cantine')!;
-    for (const d of occ(f.id)) prevu(f, addDays(d, a.entre(0, 1)), `PRLV SEPA MAIRIE CANTINE SCOLAIRE ${a.entre(1000, 9999)}`, f.amount, { cas: ['T8'] });
+    for (const d of occ(f.id)) prevu(f, addDays(d, a.entre(0, 1)), `PRLV SEPA MAIRIE CANTINE SCOLAIRE ${invente(a.entre(1000, 9999))}`, f.amount, { cas: ['T8'] });
   }
   {
     const f = flux.get('flow-pret-auto')!;
@@ -524,7 +527,7 @@ function historique(budget: Ledger, a: Alea): Brouillon[] {
     recurrent(1, 'CINEMA LE PALACE', 9, 24, 'Divers et sorties');
     recurrent(1, 'LIBRAIRIE LA PAGE', 8, 30, 'Divers et sorties');
     recurrent(1, 'BRICOLAGE DU SUD', 12, 80, 'Divers et sorties');
-    for (let i = 0; i < 3; i++) achat(jour(), `CB MARKETPLACE EN LIGNE REF ${a.entre(1000, 9999)}`, -a.centimes(10, 90), 'Marketplace en ligne', 'Divers et sorties');
+    for (let i = 0; i < 3; i++) achat(jour(), `CB MARKETPLACE EN LIGNE REF ${invente(a.entre(1000, 9999))}`, -a.centimes(10, 90), 'Marketplace en ligne', 'Divers et sorties');
     // Deux titres de transport le même jour, identiques, puis un troisième.
     {
       const d = jour();
@@ -537,7 +540,7 @@ function historique(budget: Ledger, a: Alea): Brouillon[] {
     {
       const d = jour();
       const sens = a.r() < 0.6 ? -1 : 1;
-      push({ date: d, label: `VIR INST MME MARIE DUPONT REF ${a.entre(1000, 9999)}`, amount: sens * a.centimes(20, 100), mouvementInterne: true, compte: 'Compte de Marie', contrepartie: 'Marie Dupont' });
+      push({ date: d, label: `VIR INST MME MARIE DUPONT REF ${invente(a.entre(1000, 9999))}`, amount: sens * a.centimes(20, 100), mouvementInterne: true, compte: 'Compte de Marie', contrepartie: 'Marie Dupont' });
     }
     // Sans régularité : des commerçants qui ne reviennent pas.
     for (let i = 0; i < 16; i++) {

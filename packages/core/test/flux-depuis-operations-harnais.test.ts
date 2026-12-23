@@ -61,7 +61,7 @@ const CC = 'acc-principal';
 const LIVRET = 'livret';
 const JOINT = 'joint';
 const LECTURE = '2026-09-06';
-const EDF = 'PRELEVEMENT EUROPEEN EDF ELEC CLIENT 4521';
+const EDF = 'PRELEVEMENT EUROPEEN EDF ELEC CLIENT 4321';
 const SALAIRE = 'VIR SEPA RECU SALAIRE ACME';
 const EPARGNE = 'VIR SEPA EPARGNE LIVRET A M DUPONT';
 
@@ -144,7 +144,7 @@ describe('[niveau 2] #456 · 1. l’opération dont on fait un flux', () => {
   });
 
   it('des libellés qui proposent des motifs différents : le motif commun d’une sélection (D26), qui les reconnaît toutes, et un rythme inconnu', () => {
-    const l = avec(comptes(), op('a', '2026-03-05', EDF, -euros(80)), op('b', '2026-04-05', 'PRELEVEMENT EUROPEEN EDF GAZ CLIENT 4521', -euros(30)), op('c', '2026-05-05', EDF, -euros(80)));
+    const l = avec(comptes(), op('a', '2026-03-05', EDF, -euros(80)), op('b', '2026-04-05', 'PRELEVEMENT EUROPEEN EDF GAZ CLIENT 4321', -euros(30)), op('c', '2026-05-05', EDF, -euros(80)));
     const p = proposer(l, ['a', 'b', 'c'])!;
     expect([p.flow.labelPattern, p.flow.name, rhythmKnown(p.flow)]).toEqual(['PRELEVEMENT.*EUROPEEN.*EDF', 'PRELEVEMENT EUROPEEN EDF', false]);
   });

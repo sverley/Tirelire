@@ -77,7 +77,7 @@ de travail : une version prévue attend que les précédentes soient publiées (
      relevés importés et classés, des soldes justes, chaque tirelire comparée à ce qui a été
      dépensé, et aucune fausse alerte ;
   2. le porteur fait ses comptes avec son plan et ses relevés, et les chiffres de ses classeurs sont
-     retrouvés, ou chaque écart est expliqué ; cette confrontation se joue hors du dépôt (D17, D84) ;
+     retrouvés, ou chaque écart est expliqué ; cette confrontation se joue hors du dépôt (D84) ;
   3. le porteur a fait `VM-I3-u3-rapprochement` sur chacune des deux cibles.
 - **Tag** · `v0.4`.
 

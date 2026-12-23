@@ -63,7 +63,7 @@ export function uuidv7(now?: number): string {
  * lit (`importer.ts`). Les motifs s'appliquent au libellé en majuscules, sans accents.
  */
 export const DATE_DANS_LIBELLE = /\b\d{2}[\/.-]\d{2}(?:[\/.-]\d{2,4})?\b/g; // 02/09, 04/08/26
-export const CARTE_DANS_LIBELLE = /\b(?:CARTE|CB|CARD)\s*[X*]+\d{2,}\b/g; // « CARTE X2009 »
+export const CARTE_DANS_LIBELLE = /\b(?:CARTE|CB|CARD)\s*[X*]+\d{2,}\b/g; // « CARTE X1234 »
 export const NUMERO_CARTE_SEUL = /\bX\d{4}\b/g;
 
 /**

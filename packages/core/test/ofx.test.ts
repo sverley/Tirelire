@@ -7,7 +7,7 @@ function releve(version: 1 | 2, nl = '\r\n'): string {
   const f = (k: string, v: string) => (version === 2 ? `<${k}>${v}</${k}>` : `<${k}>${v}`);
   const ops = [
     ['20260828000000', '3400.00', 'VIR RECU DE: EMPLOYEUR SA'],
-    ['20260903000000', '-85.40', 'CARTE X2009 02/09 SUPERMARCHE LYON'],
+    ['20260903000000', '-85.40', 'CARTE X1234 02/09 SUPERMARCHE LYON'],
     ['20260905000000', '-950.00', 'ECHEANCE PRET 0001234'],
   ].flatMap(([d, m, n]) => ['<STMTTRN>', f('TRNTYPE', 'OTHER'), f('DTPOSTED', d!), f('TRNAMT', m!), f('FITID', 'ID' + d), f('NAME', n!), '</STMTTRN>']);
   const corps = ['<OFX>', '<BANKMSGSRSV1>', '<STMTTRNRS>', '<STMTRS>', '<BANKACCTFROM>', f('ACCTID', '00011111111'), '</BANKACCTFROM>', '<BANKTRANLIST>', ...ops, '</BANKTRANLIST>', '</STMTRS>', '</STMTTRNRS>', '</BANKMSGSRSV1>', '</OFX>'];

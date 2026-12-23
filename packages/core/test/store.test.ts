@@ -103,9 +103,9 @@ describe('identifiants (D09)', () => {
 
   describe('[niveau 0] une opération importée a la même clé sur toute instance (D09, D58)', () => {
     it('normalisation des libellés', () => {
-      expect(normalizeLabel('CARTE X2009 02/09 SUPERMARCHE LYON')).toBe('SUPERMARCHE LYON');
-      expect(normalizeLabel('Prélèvement européen 6303920409 DE: EAU DU VILLAGE')).toBe('PRELEVEMENT EUROPEEN DE EAU DU VILLAGE');
-      expect(normalizeLabel('VIR RECU    6584639237S DE: DUPONT')).toBe('VIR RECU DE DUPONT');
+      expect(normalizeLabel('CARTE X1234 02/09 SUPERMARCHE LYON')).toBe('SUPERMARCHE LYON');
+      expect(normalizeLabel('Prélèvement européen 1234567890 DE: EAU DU VILLAGE')).toBe('PRELEVEMENT EUROPEEN DE EAU DU VILLAGE');
+      expect(normalizeLabel('VIR RECU    1234567890S DE: DUPONT')).toBe('VIR RECU DE DUPONT');
       expect(normalizeLabel('VIR PERM TIRELIRE TAXE FONCIERE')).toBe('VIR PERM TIRELIRE TAXE FONCIERE');
     });
 

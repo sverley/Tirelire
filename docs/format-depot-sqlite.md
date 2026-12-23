@@ -610,7 +610,7 @@ le compte de Tirelire qu'elle désigne. Colonne : `import_profiles.account_map`.
 | `{}` | oui | identifiant d'un compte, pour chaque valeur de colonne compte | `accounts` | — |
 
 ```json
-{ "FR76 3000 1234": "acc-principal", "FR76 3000 5678": "acc-livret" }
+{ "FR76 0000 1234": "acc-principal", "FR76 0000 5678": "acc-livret" }
 ```
 
 ## Les réglages
@@ -664,7 +664,7 @@ libellé.
 
 ```csv
 Date;Libellé;Montant
-15/09/2026;CARTE X2009 CARREFOUR MARKET 12/09;-54,30
+15/09/2026;CARTE X1234 CARREFOUR MARKET 12/09;-54,30
 ```
 
 Le libellé normalisé est `CARREFOUR MARKET` ; la ligne est la première de son espèce.

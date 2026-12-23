@@ -45,7 +45,7 @@ function ofx(releves: Array<{ acct: string; devise?: string; ops: string[][] }>)
 const OPS = [
   ['20261001000000', '-76.00', 'PRELEVEMENT EUROPEEN DE: EAU DU VILLAGE', 'PRELEVEMENT EUROPEEN DE: EAU DU VILLAGE MOTIF: Facture'],
   ['20261002000000', '3400.00', 'VIR RECU DE: EMPLOYEUR SA'],
-  ['20261003000000', '-24.90', 'CARTE X3001 31/08 LIBRAIRIE'],
+  ['20261003000000', '-24.90', 'CARTE X4321 31/08 LIBRAIRIE'],
 ];
 
 /** L'exemple chargé, le compte principal (et, si on le demande, le Livret A) portant son numéro, puis l'écran Import. */
@@ -136,7 +136,7 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
         [
           ['acc-principal', '2026-10-01', -7600, 'PRELEVEMENT EUROPEEN DE: EAU DU VILLAGE', 'PRELEVEMENT EUROPEEN DE: EAU DU VILLAGE MOTIF: Facture'],
           ['acc-principal', '2026-10-02', 340000, 'VIR RECU DE: EMPLOYEUR SA', undefined],
-          ['acc-principal', '2026-10-03', -2490, 'CARTE X3001 31/08 LIBRAIRIE', undefined],
+          ['acc-principal', '2026-10-03', -2490, 'CARTE X4321 31/08 LIBRAIRIE', undefined],
         ].sort(),
       );
       for (const o of ajoutees) {
@@ -299,8 +299,8 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
       // Principal : un achat classé par l'automatisme, un virement vers le Livret A, deux achats identiques du même jour.
       // Le virement porte le libellé de l'ordre de l'exemple vers le Livret A : sa destination est connue, il s'apparie (#488, point 2).
       const courant: string[][] = [
-        ['20261001', '-85.40', 'CARTE X2009 01/10 SUPERMARCHE LYON', 'CARTE X2009 01/10 SUPERMARCHE LYON FACTURE 12'],
-        ['20261001', '-85.40', 'CARTE X2009 01/10 SUPERMARCHE LYON', 'CARTE X2009 01/10 SUPERMARCHE LYON FACTURE 12'],
+        ['20261001', '-85.40', 'CARTE X1234 01/10 SUPERMARCHE LYON', 'CARTE X1234 01/10 SUPERMARCHE LYON FACTURE 12'],
+        ['20261001', '-85.40', 'CARTE X1234 01/10 SUPERMARCHE LYON', 'CARTE X1234 01/10 SUPERMARCHE LYON FACTURE 12'],
         ['20261002', '-200.00', 'VIR PERM TIRELIRE LIVRET A', 'VIR PERM TIRELIRE LIVRET A MOTIF: EPARGNE'],
       ];
       const livret: string[][] = [['20261003', '200.00', 'VIR RECU COMPTE COURANT']];

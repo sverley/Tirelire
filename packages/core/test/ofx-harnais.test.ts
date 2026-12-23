@@ -60,8 +60,8 @@ function op2(champs: Record<string, string>, payee?: Record<string, string>): st
 
 const OPS = [
   { DTPOSTED: '20260828000000', TRNAMT: '3400.00', NAME: 'VIR RECU DE: EMPLOYEUR SA', MEMO: 'VIR RECU 123456789S DE: EMPLOYEUR SA MOTIF: SALAIRE AOUT' },
-  { DTPOSTED: '20260903000000', TRNAMT: '-85.40', NAME: 'CARTE X2009 02/09 SUPERMARCHE LYON' },
-  { DTPOSTED: '20260903000000', TRNAMT: '-85.40', NAME: 'CARTE X2009 02/09 SUPERMARCHE LYON' },
+  { DTPOSTED: '20260903000000', TRNAMT: '-85.40', NAME: 'CARTE X1234 02/09 SUPERMARCHE LYON' },
+  { DTPOSTED: '20260903000000', TRNAMT: '-85.40', NAME: 'CARTE X1234 02/09 SUPERMARCHE LYON' },
   { DTPOSTED: '20260905000000', TRNAMT: '-950.00', NAME: 'ECHEANCE PRET 0001234', MEMO: 'ECHEANCE PRET 0001234 CAPITAL 700 INTERETS 250' },
 ];
 
@@ -135,13 +135,13 @@ describe('lecture d’un OFX · #443', () => {
       const l = lireOfx(
         fichier(1, [
           { acct: '00011111111', ops: OPS },
-          { acct: 'CARTE-0042', carte: true, ops: [{ DTPOSTED: '20260910', TRNAMT: '-12.50', NAME: 'BOULANGERIE' }] },
+          { acct: 'CARTE-0000', carte: true, ops: [{ DTPOSTED: '20260910', TRNAMT: '-12.50', NAME: 'BOULANGERIE' }] },
         ]),
       );
       expect(l.errors).toEqual([]);
       expect(l.comptes).toEqual([
         { numero: '00011111111', devise: 'EUR', euro: true, carte: false, operations: 4 },
-        { numero: 'CARTE-0042', devise: 'EUR', euro: true, carte: true, operations: 1 },
+        { numero: 'CARTE-0000', devise: 'EUR', euro: true, carte: true, operations: 1 },
       ]);
       expect(l.rows).toHaveLength(5);
       expect(l.rows[0]).toEqual({
@@ -152,8 +152,8 @@ describe('lecture d’un OFX · #443', () => {
         amount: euros(3400),
         accountKey: '00011111111',
       });
-      expect(l.rows[1]).toEqual({ line: 2, date: '2026-09-03', label: 'CARTE X2009 02/09 SUPERMARCHE LYON', amount: euros(-85.4), accountKey: '00011111111' });
-      expect(l.rows[4]).toMatchObject({ accountKey: 'CARTE-0042', amount: euros(-12.5), date: '2026-09-10' });
+      expect(l.rows[1]).toEqual({ line: 2, date: '2026-09-03', label: 'CARTE X1234 02/09 SUPERMARCHE LYON', amount: euros(-85.4), accountKey: '00011111111' });
+      expect(l.rows[4]).toMatchObject({ accountKey: 'CARTE-0000', amount: euros(-12.5), date: '2026-09-10' });
       // Ni FITID, ni TRNTYPE, ni soldes, ni catégorie, ni seconde date.
       for (const r of l.rows) expect(Object.keys(r).sort()).toEqual(['accountKey', 'amount', 'date', 'label', 'line', ...('fullLabel' in r ? ['fullLabel'] : [])].sort());
     });
@@ -312,8 +312,8 @@ describe('lecture d’un OFX · #443', () => {
     const CSV = [
       'Date transaction;Date comptabilisation;Num Compte;Libellé Compte;Libellé opération;Libellé complet;Catégorie;Sous-Catégorie;Montant;Pointée;',
       '28/08/2026;28/08/2026;00011111111;Compte Joint;VIR RECU DE: EMPLOYEUR SA;VIR RECU 123456789S DE: EMPLOYEUR SA MOTIF: SALAIRE AOUT;;;3400,00;Non;',
-      '03/09/2026;03/09/2026;00011111111;Compte Joint;CARTE X2009 02/09 SUPERMARCHE LYON;CARTE X2009 02/09 SUPERMARCHE LYON;;;-85,40;Non;',
-      '03/09/2026;03/09/2026;00011111111;Compte Joint;CARTE X2009 02/09 SUPERMARCHE LYON;CARTE X2009 02/09 SUPERMARCHE LYON;;;-85,40;Non;',
+      '03/09/2026;03/09/2026;00011111111;Compte Joint;CARTE X1234 02/09 SUPERMARCHE LYON;CARTE X1234 02/09 SUPERMARCHE LYON;;;-85,40;Non;',
+      '03/09/2026;03/09/2026;00011111111;Compte Joint;CARTE X1234 02/09 SUPERMARCHE LYON;CARTE X1234 02/09 SUPERMARCHE LYON;;;-85,40;Non;',
       '05/09/2026;05/09/2026;00011111111;Compte Joint;ECHEANCE PRET 0001234;ECHEANCE PRET 0001234 CAPITAL 700 INTERETS 250;;;-950,00;Non;',
     ].join('\r\n');
     const profil = () => ({ ...bankMultiAccountProfile('p'), accountMap: { '00011111111': 'acc-principal' } });

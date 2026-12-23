@@ -85,7 +85,7 @@ describe('[niveau 2] #511 · 1. la contrepartie et le motif de paiement', () => 
     expect(c).toEqual({ payment: 'PROVISIONS' });
   });
   it('le libellé complet porte la contrepartie quand le libellé ne la porte pas', () => {
-    const o = op('2026-01-01', 'VIR SEPA RECU', euros(10), { details: 'VIR SEPA RECU DE: MUTUELLE SANTE REF: 99812 MOTIF: REMBT 03/2026' });
+    const o = op('2026-01-01', 'VIR SEPA RECU', euros(10), { details: 'VIR SEPA RECU DE: MUTUELLE SANTE REF: 99999 MOTIF: REMBT 03/2026' });
     expect(readCounterpart(o)).toEqual({ counterpart: 'MUTUELLE SANTE', payment: 'REMBT' });
   });
 });
@@ -209,7 +209,7 @@ function historique(): { ledger: Ledger; attendus: { nom: string; ops: Operation
     ...flux('épargne 80', K.map((k) => op(date(k, 10), 'VIR PERM POUR: M. DUPONT REF: 2 MOTIF: EPARGNE', -euros(80)))),
     ...flux('streaming', K.map((k) => op(date(k, 3), `CARTE X1234 ${date(k, 3).slice(8, 10)}/${date(k, 3).slice(5, 7)} STREAMING`, -euros(13.49)))),
     ...K.flatMap((k) => [8, 19].map((j) => op(date(k, j), `CARTE X1234 ${date(k, j).slice(8, 10)}/${date(k, j).slice(5, 7)} SUPERMARCHE`, -euros(40 + 3 * k + j)))),
-    ...flux('électricité', K.map((k) => op(date(k, 12), 'PRELEVEMENT EUROPEEN EDF ELEC CLIENT 4521', -euros(80)))),
+    ...flux('électricité', K.map((k) => op(date(k, 12), 'PRELEVEMENT EUROPEEN EDF ELEC CLIENT 4321', -euros(80)))),
     ...flux('assurance', [0, 3, 6, 9, 12].map((k) => op(date(k, 15), 'PRLV ASSURANCE HABITATION', -euros(300)))),
   ];
   return { ledger: avec(...ops), attendus };

@@ -110,7 +110,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #675 · fermer ne perd aucune sai
       const p = await ouvrir(chrome);
       await comptes(p);
       await pause(600);
-      await taper(p, 'FR76 0004', true);
+      await taper(p, 'FR76 0000', true);
       const autre = await chrome.newPage();
       await autre.bringToFront();
       expect(await p.evaluate(() => document.visibilityState)).toBe('hidden');
@@ -121,7 +121,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #675 · fermer ne perd aucune sai
       chrome = await lancer();
       const q = await ouvrir(chrome);
       await comptes(q);
-      expect(await numero(q)).toBe('FR76 0004');
+      expect(await numero(q)).toBe('FR76 0000');
     } finally {
       await chrome?.close();
       rmSync(dossier, { recursive: true, force: true, maxRetries: 5 });
@@ -148,7 +148,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #675 · fermer ne perd aucune sai
         }
       }
     });
-    await taper(p, 'FR76 0005', true);
+    await taper(p, 'FR76 1111', true);
     void p.evaluate(() => location.reload()).catch(() => undefined);
     for (let i = 0; i < 60 && !dialogues.length; i++) await pause(50);
     expect(dialogues).toEqual(['beforeunload']);
@@ -156,7 +156,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #675 · fermer ne perd aucune sai
     await p.reload({ waitUntil: 'load' });
     await comptes(p);
     expect(dialogues).toHaveLength(1);
-    expect(await numero(p)).toBe('FR76 0005');
+    expect(await numero(p)).toBe('FR76 1111');
   });
 
   it('7 · la page active fermée aussitôt après une saisie : la page en attente qui prend la main la montre', async () => {

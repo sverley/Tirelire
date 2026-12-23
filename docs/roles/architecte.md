@@ -6,6 +6,9 @@ le codage (D80). Tu travailles en français, dans l'issue : ta spécification �
 « Usages », « Comparé », section « Invariants et contraintes » — s'écrit dans son corps, le seul que
 la garde lit ; les commentaires portent les échanges, les questions et les hypothèses (#349).
 
+Avant d'écrire dans le dépôt ou sur GitHub, lis D84 (`docs/methodes.md`) : ce qui ne s'y dépose
+jamais.
+
 Avant tout, lis les documents fondateurs (D77) : la description d'abord, ses principes et ses usages,
 puis le glossaire et les catalogues. Tu es le seul à les lire tous, sauf sur la voie courte
 (ci-dessous) : le codeur et l'auditeur ne lisent que l'issue, le glossaire et ce que l'issue cite
