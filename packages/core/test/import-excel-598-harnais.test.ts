@@ -1,3 +1,12 @@
+/**
+ * Harnais d'audit de #598 : un classeur s'importe aux jours et aux montants que ses cellules
+ * contiennent, et un relevé en texte qui ne tranche pas entre jour/mois et mois/jour se dit.
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. Niveau 0 pour les points 1 à 6 :
+ * une opération enregistrée à un autre jour ou pour un autre montant reste fausse après correction
+ * du code, et une clé changée ferait importer deux fois (D09). Niveau 1 pour les points 7 à 10
+ * (principes 1.3 et 4, I12). Le point 11 se relit. Relevés inventés, composés ici (D84).
+ */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +14,17 @@ import initSqlJs from 'sql.js';
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import { executer } from '../bin/commandes.js';
-import { ambiguiteDesDates, emptyLedger, LedgerStore, lireReleve, parseRows, profilDuReleve, relireReleve } from '../src/index.js';
+import {
+  ambiguiteDesDates,
+  emptyLedger,
+  LedgerStore,
+  lireReleve,
+  parseRows,
+  preparerReleve,
+  profilDuReleve,
+  relireReleve,
+  type ImportProfile,
+} from '../src/index.js';
 
 /** Numéro de série Excel (calendrier 1900) d'un jour. */
 const serie = (y: number, m: number, d: number) => (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5;
@@ -34,7 +53,7 @@ async function lire(octets: Uint8Array, nom = 'r.xlsx') {
 
 const ENTETE = ['Date', 'Libellé', 'Montant'];
 
-describe('[niveau 4] classeur Excel : dates et montants par leur valeur (#598)', () => {
+describe('[niveau 0] classeur Excel : dates et montants par leur valeur (#598)', () => {
   it.each(['xlsx', 'biff8'] as const)('points 1 et 4, %s : jour exact et centime, quel que soit l’affichage', async (bt) => {
     const formats = ['0', '0.0', '0.000', '#,##0.00_);(#,##0.00)'];
     const affichages = ['m/d/yy', 'dd/mm/yyyy', 'mmm-yy', 'dd/mm'];
@@ -45,10 +64,26 @@ describe('[niveau 4] classeur Excel : dates et montants par leur valeur (#598)',
     expect(parsed.errors).toEqual([]);
     expect(parsed.rows.map((r) => r.date)).toEqual(['2026-03-02', '2026-03-05', '2026-03-02', '2026-03-05']);
     expect(parsed.rows.map((r) => r.amount)).toEqual([-123456, -123456, -123456, -123456]);
-    for (const dateFormat of ['MDY', 'YMD'] as const) {
+    for (const dateFormat of ['DMY', 'MDY', 'YMD'] as const) {
       const releve = await lireReleve(classeur([ENTETE, [date(serie(2026, 3, 2)), 'X', nombre(1)]]), 'r.xlsx');
       if (releve.format === 'ofx') throw new Error('ofx');
       expect(parseRows(releve.rows, { ...profile, dateFormat }, releve.valeurs).rows[0]!.date).toBe('2026-03-02');
+    }
+  });
+
+  it('point 1 : date de valeur comprise, sous tout fuseau', async () => {
+    const fuseau = process.env.TZ;
+    try {
+      for (const tz of ['Pacific/Auckland', 'America/Sao_Paulo']) {
+        process.env.TZ = tz;
+        const { parsed } = await lire(
+          classeur([['Date', 'Date de valeur', 'Libellé', 'Montant'], [date(serie(2026, 3, 2)), date(serie(2026, 3, 5), 'mmm-yy'), 'X', nombre(1)]]),
+        );
+        expect(parsed.rows.map((r) => [r.date, r.valueDate])).toEqual([['2026-03-02', '2026-03-05']]);
+      }
+    } finally {
+      if (fuseau === undefined) delete process.env.TZ;
+      else process.env.TZ = fuseau;
     }
   });
 
@@ -74,17 +109,52 @@ describe('[niveau 4] classeur Excel : dates et montants par leur valeur (#598)',
     expect(parsed.rows.map((r) => r.amount)).toEqual([15000]);
   });
 
+  it('point 4 : débit et crédit en cellules de nombre, signe compris', async () => {
+    const { parsed } = await lire(
+      classeur([
+        ['Date', 'Libellé', 'Débit', 'Crédit'],
+        [date(serie(2026, 3, 2)), 'X', nombre(1234.56, '0'), ''],
+        [date(serie(2026, 3, 3)), 'Y', '', nombre(1234.56, '0.000')],
+      ]),
+    );
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rows.map((r) => r.amount)).toEqual([-123456, 123456]);
+  });
+
+  it('point 5 : un classeur déjà importé aux bons jours et montants ne donne que des « Déjà connues »', async () => {
+    const releve = await lireReleve(
+      classeur([
+        ENTETE,
+        [date(serie(2026, 3, 2), 'dd/mm/yyyy'), 'ACHAT INVENTE', nombre(-1234.56, '0.00')],
+        [date(serie(2026, 3, 15), 'dd/mm/yyyy'), 'AUTRE INVENTE', nombre(12, '0.00')],
+      ]),
+      'r.xlsx',
+    );
+    if (releve.format === 'ofx') throw new Error('ofx');
+    const ledger = emptyLedger();
+    const profile: ImportProfile = { ...profilDuReleve(ledger, releve.rows, 'r.xlsx', 'p', releve.valeurs).profile, accountId: 'a' };
+    const preparer = (valeurs: typeof releve.valeurs) => {
+      const r = preparerReleve(ledger, { parsed: parseRows(releve.rows, profile, valeurs), profile });
+      if (!r.ok) throw new Error(r.message);
+      return r.prep;
+    };
+    // Sans les valeurs, la lecture est celle du texte affiché, comme avant #598.
+    ledger.operations.push(...preparer(undefined).candidates.map((c) => c.operation));
+    expect(ledger.operations.map((o) => [o.date, o.amount])).toEqual([['2026-03-02', -123456], ['2026-03-15', 1200]]);
+    expect(preparer(releve.valeurs).counts).toMatchObject({ total: 2, exact: 2, new: 0, probable: 0 });
+  });
+
   it('point 5 : le texte des autres colonnes ne change pas', async () => {
     const { parsed } = await lire(classeur([ENTETE, [date(serie(2026, 3, 2)), nombre(12.5, '0.000') as never, nombre(1)]]));
     expect(parsed.rows[0]!.label).toBe('12.500');
   });
 });
 
-describe('[niveau 4] dates en texte qui ne tranchent pas (#598)', () => {
+describe('[niveau 1] dates en texte qui ne tranchent pas (#598)', () => {
   const lignes = (dates: string[]) => [ENTETE, ...dates.map((d) => [d, 'X', '-1,00'])];
   const profilDe = (rows: string[][]) => profilDuReleve(emptyLedger(), rows, 'r.csv', 'p').profile;
 
-  it('point 6 : la 40e ligne décide, date de valeur comprise', () => {
+  it('[niveau 0] point 6 : la 40e ligne décide, date de valeur comprise', () => {
     const rows = lignes([...Array<string>(39).fill('03/02/2026'), '03/13/2026']);
     expect(profilDe(rows).dateFormat).toBe('MDY');
     expect(profilDe([['Date', 'Date de valeur', 'Libellé', 'Montant'], ['03/02/2026', '03/13/2026', 'X', '1']]).dateFormat).toBe('MDY');
@@ -99,7 +169,7 @@ describe('[niveau 4] dates en texte qui ne tranchent pas (#598)', () => {
   });
 });
 
-describe('[niveau 4] commande importer (#598)', () => {
+describe('[niveau 1] commande importer (#598)', () => {
   it('point 10 : la proposition rend l’ambiguïté et l’aide la dit', async () => {
     const dossier = mkdtempSync(join(tmpdir(), 'i598-'));
     writeFileSync(join(dossier, 'releve.csv'), 'Date;Libellé;Montant\n03/02/2026;ACHAT INVENTE;-1,00\n');
@@ -109,10 +179,20 @@ describe('[niveau 4] commande importer (#598)', () => {
     store.close();
     let sortie = '';
     const io = { cwd: dossier, sortie: (t: string) => void (sortie += t), erreur: (t: string) => void (sortie += t) };
-    expect(await executer(['importer', 'f.sqlite', '--releve', 'releve.csv', '--compte-cible', id], io)).toBe(0);
-    expect(sortie).toContain('"ambiguousDates"');
-    expect(sortie).toContain('2026-02-03');
-    expect(sortie).toContain('2026-03-02');
+    const args = ['importer', 'f.sqlite', '--releve', 'releve.csv', '--compte-cible', id];
+    const jouer = async (a: string[]) => {
+      sortie = '';
+      expect(await executer(a, io), sortie).toBe(0);
+      return JSON.parse(sortie) as Record<string, unknown>;
+    };
+    const proposition = await jouer(args);
+    expect(proposition['ambiguousDates']).toEqual({ text: '03/02/2026', read: '2026-02-03', other: '2026-03-02' });
+    // Validée, la proposition enregistre le profil : au relevé suivant, plus rien ne se dit (point 9).
+    await jouer([...args, '--valider', proposition['proposal'] as string]);
+    writeFileSync(join(dossier, 'releve.csv'), 'Date;Libellé;Montant\n04/05/2026;AUTRE INVENTE;-2,00\n');
+    const suivante = await jouer(args);
+    expect(suivante['profile']).toMatchObject({ isNew: false });
+    expect(suivante).not.toHaveProperty('ambiguousDates');
     sortie = '';
     await executer(['aide', 'importer'], io);
     expect(sortie).toContain('ambiguousDates');
