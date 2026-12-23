@@ -574,6 +574,9 @@ remplace la ventilation entière par une division, dont une seule part est varia
 { "allocation": [{ "tirelireId": "tir-vacances", "share": { "kind": "fixed", "amount": -5000 } }] }
 ```
 
+Dans `planned_flows.action`, une part fixe d'`allocation` s'écrit dans le sens de `planned_flows.amount` ;
+pour un ordre permanent (`transfer`), l'autre signe se lit de même (D60).
+
 ### Forme « colonnes »
 
 Quelle colonne du relevé porte quoi, par le nom de son en-tête. Colonne : `import_profiles.columns`.

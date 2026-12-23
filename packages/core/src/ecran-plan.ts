@@ -21,7 +21,7 @@ import { alive, type AllocationLine, type Cents, type Id, type ISODate, type Led
 import { keepStandingOrder, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
 import { withdrawnAnswer, type AnswerWrite, type DueDateShortfall, type SmoothingPart } from './shortfall.js';
 import type { LedgerStore } from './store.js';
-import { withOrderAllocation, type OrderPartInput } from './ventilation-ordre.js';
+import { signedAllocation, withOrderAllocation, type OrderPartInput } from './ventilation-ordre.js';
 
 // ── La base ───────────────────────────────────────────────────────────────────────────────────
 
@@ -229,11 +229,11 @@ export function recordOrderPanel(ledger: Ledger, plan: Plan, t: PlanTransfer, id
 
 /** Des parts d'une ventilation, en positif, telles que le panneau les saisit. */
 export function orderPartsOf(allocation: AllocationLine[] | undefined): OrderPartInput[] {
-  return (allocation ?? []).map((l) => ({
+  return signedAllocation(allocation ?? [], 1).map((l) => ({
     kind: l.share.kind,
     ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}),
     ...(l.categoryId ? { categoryId: l.categoryId } : {}),
-    ...(l.share.kind === 'fixed' ? { amount: Math.abs(l.share.amount) } : l.share.kind === 'percent' ? { pct: l.share.pct } : {}),
+    ...(l.share.kind === 'fixed' ? { amount: l.share.amount } : l.share.kind === 'percent' ? { pct: l.share.pct } : {}),
   }));
 }
 

@@ -20,7 +20,7 @@ export function plannedOperation(flow: PlannedFlow, date: ISODate): Operation {
   };
 }
 
-/** Les sous-opérations d'une opération prévue : les parts de l'action de son flux (`actionAllocation`). */
+/** Les sous-opérations d'une opération prévue : les parts de l'action de son flux (`flowAllocation`). */
 export function plannedSubOperations(op: Operation, parts: AllocationLine[]): SubOperation[] {
   return parts.map((l, i) => ({
     id: `${op.id}:part-${i}`,

@@ -8,7 +8,7 @@
  * reçu de chacune, ce qui en reste attendu, et la ligne que le Bilan en montre. Une saison est une seule
  * attente, que réalisent autant d'opérations qu'il en vient (D12, D88). Rien ne s'écrit (I10).
  */
-import { actionAllocation } from './automations.js';
+import { flowAllocation } from './automations.js';
 import { indexLedger } from './balances.js';
 import { annualTotalOf } from './charge-variable.js';
 import { MONTHS_FR, addDays, addMonths, diffDays, formatDate, daysInMonth, maxDate, minDate, parseDate } from './dates.js';
@@ -22,7 +22,7 @@ import { countedLines } from './suboperations.js';
 
 /** Les tirelires où va ce flux, et s'il y va tout entier, comme son opération prévue s'y ventile (D24, D27, D32). */
 export function flowDestinations(ledger: Ledger, f: PlannedFlow): { tirelires: Tirelire[]; whole: boolean } {
-  const parts = actionAllocation(f.action, new Map(alive(ledger.categories).map((c) => [c.id, c])));
+  const parts = flowAllocation({ ...f, amount: f.amount || 100 }, new Map(alive(ledger.categories).map((c) => [c.id, c])));
   if (!parts) return { tirelires: [], whole: false };
   const op = plannedOperation({ ...f, amount: f.amount || 100 }, f.periodicity.anchorDate);
   const lignes = countedLines(op, plannedSubOperations(op, parts)).filter((l) => l.amount !== 0);

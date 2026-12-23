@@ -13,7 +13,7 @@ import { validOccurrences } from './version-flux.js';
 import { occurrenceDateOf, occurrenceDates, occurrenceDatesById, reprisesDuFlux } from './correspondance.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
-import { actionAllocation, applyAutomations } from './automations.js';
+import { applyAutomations, flowAllocation } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
 import { transferDoubts } from './retours-virement.js';
 import { isSeasonal, nearestShare, seasonForecast, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
@@ -954,7 +954,7 @@ function horsToleranceDe(op: Operation, flows: PlannedFlow[], lecteurs: Map<Id, 
 /**
  * La ventilation d'un flux pour l'opération qui reprend une de ses occurrences, ou la saisie qui la
  * corrige (D24, D88) : celle de son action, par le même calcul que l'action d'un automatisme sur une
- * opération qu'il retient (`actionAllocation`), tirelire par défaut de la catégorie comprise (D32).
+ * opération qu'il retient (`actionAllocation`), dans le sens de l'ordre pour un ordre permanent (`flowAllocation`), tirelire par défaut de la catégorie comprise (D32).
  * Les parts en pourcentage et la part variable se calculent sur le montant de l'opération ; ce que
  * les parts n'absorbent pas reste sans tirelire, le non affecté du compte (D21, D29). Aucune
  * ventilation ne se calcule depuis l'état du plan ou des tirelires au jour de l'opération (D27).
@@ -962,7 +962,7 @@ function horsToleranceDe(op: Operation, flows: PlannedFlow[], lecteurs: Map<Id, 
  */
 export function flowVentilation(ledger: Ledger, f: PlannedFlow, operationId: Id): SubOperation[] {
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
-  return (actionAllocation(f.action, categories) ?? []).map((l, i) => ({
+  return (flowAllocation(f, categories) ?? []).map((l, i) => ({
     id: partKey(operationId, i),
     operationId,
     share: l.share,

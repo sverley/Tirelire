@@ -36,7 +36,8 @@ import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } f
 import { readReserves } from './reserves.js';
 import { seasonShareDates, seasonalIncome } from './saison.js';
 import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
-import { actionAllocation } from './automations.js';
+import { flowAllocation } from './automations.js';
+import { signedAllocation } from './ventilation-ordre.js';
 import { countedLines, resolveShares } from './suboperations.js';
 import { gapsWithPayments, pairGaps, readUpcomingPayments } from './retours-echeance.js';
 
@@ -851,7 +852,7 @@ function isActive(f: PlannedFlow, p: Period): boolean {
 function reserveReader(ledger: Ledger, idx: Pick<LedgerIndex, 'accountsById' | 'tireliresById'>): (f: PlannedFlow, date: ISODate) => PlanReservePart[] {
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   return (f, date) => {
-    const parts = actionAllocation(f.action, categories);
+    const parts = flowAllocation(f, categories);
     if (!parts || !idx.accountsById.has(f.accountId)) return [];
     const op = plannedOperation(f, date);
     return countedLines(op, plannedSubOperations(op, parts)).flatMap((l) => {
@@ -1138,11 +1139,12 @@ function compareOrders(ordres: PlannedFlow[], permanent: Cents, breakdown: PlanT
   for (const f of ordres) {
     // L'action d'un ordre sans parts, qui nomme une tirelire, lui donne tout le montant (`actionAllocation`).
     const lignes = f.action?.allocation ?? (f.action?.tirelireId ? [{ tirelireId: f.action.tirelireId, share: { kind: 'variable' as const } }] : []);
+    const lues = signedAllocation(lignes, 1);
     const montants = resolveShares(
       Math.abs(f.amount),
-      lignes.map((l, i) => ({ id: `p${i}`, operationId: f.id, share: l.share.kind === 'fixed' ? { kind: 'fixed' as const, amount: Math.abs(l.share.amount) } : l.share })),
+      lues.map((l, i) => ({ id: `p${i}`, operationId: f.id, share: l.share })),
     );
-    lignes.forEach((l, i) => {
+    lues.forEach((l, i) => {
       if (!l.tirelireId) return;
       if (retirees.has(l.tirelireId)) deRetirees.set(l.tirelireId, (deRetirees.get(l.tirelireId) ?? 0) + monthlyEquivalent(montants.get(`p${i}`) ?? 0, f));
       else if (l.share.kind === 'fixed') fixes.set(l.tirelireId, (fixes.get(l.tirelireId) ?? 0) + monthlyEquivalent(l.share.amount, f));
