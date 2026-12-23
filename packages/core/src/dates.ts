@@ -109,6 +109,12 @@ export function shortDate(iso: ISODate): string {
   return `${d} ${MOIS_ABREGES[m - 1]!} ${y}`;
 }
 
+/** La date en toutes lettres, comme une phrase la dit : « 1er juillet 2026 ». */
+export function longDate(iso: ISODate): string {
+  const { y, m, d } = parseDate(iso);
+  return `${d === 1 ? '1er' : d} ${MONTHS_FR[m - 1]!} ${y}`;
+}
+
 /** Avance `iso` de `n` unités (n peut être négatif). */
 export function addUnits(iso: ISODate, n: number, unit: 'day' | 'week' | 'month' | 'year'): ISODate {
   if (unit === 'day') return addDays(iso, n);
