@@ -1,6 +1,7 @@
 /**
- * Le parcours de bout en bout de la v0.4 (#644) : d'une base vide, une année de comptes sur un plan qui
- * porte des dépenses et des revenus irréguliers, et son témoin rouge.
+ * Harnais d'audit de #644 : le parcours de bout en bout de la v0.4, au registre (I3, U3), avec son
+ * témoin rouge. D'une base vide, une année de comptes sur un plan qui porte des dépenses et des revenus
+ * irréguliers.
  *
  * L'usage est U3 — le budget d'abord, l'import ensuite —, que la v0.4 prolonge : le plan se déclare le
  * 5 janvier 2026 ; un premier relevé, lu le 11 juillet, un second, qui le recouvre, lu le 31 décembre.
@@ -613,7 +614,7 @@ async function parcoursV04(site: string, attendus: LireLesAttendus): Promise<voi
   base.fermer();
 }
 
-describe('[niveau 4] parcours de la v0.4 · une année de comptes sur un plan irrégulier (#644)', () => {
+describe('[niveau 1] harnais du registre · I3 (U3), la v0.4', () => {
   it('parcours v0.4 · d’une base vide à une année de comptes, sur un plan qui porte des dépenses et des revenus irréguliers', async () => {
     await parcoursV04('parcours-v04', lireLesAttendus);
   }, 60_000);
