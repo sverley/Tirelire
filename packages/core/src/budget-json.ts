@@ -19,7 +19,7 @@
  * les mêmes lignes.
  */
 import type { Ledger, Settings } from './model.js';
-import { MAIN_ACCOUNT_ID, standingOrderTarget } from './model.js';
+import { MAIN_ACCOUNT_ID } from './model.js';
 import { CLES_REGLAGES, settingProblem, referencesDe } from './formes.js';
 import { sha256Hex } from './ids.js';
 import { rowProblem, TABLES, type ColumnDef, type TableDef } from './schema.js';
@@ -205,7 +205,7 @@ export function lireBudgetJson(source: string | unknown): LectureBudgetJson {
  * code sert à la lecture, qui les vérifie, et à l'écriture, qui porte les lignes retirées désignées
  * (D94, #409).
  */
-function referencesDeLaLigne(t: TableDef, l: LigneBudget): Array<{ table: string; id: string; colonne: string; chemin: string }> {
+function referencesDeLaLigne(t: TableDef, l: Pick<LigneBudget, 'v'>): Array<{ table: string; id: string; colonne: string; chemin: string }> {
   const refs: Array<{ table: string; id: string; colonne: string; chemin: string }> = [];
   for (const c of t.columns) {
     const x = l.v[c.col];
@@ -605,32 +605,43 @@ export function preparerApplication(difference: DifferenceBudget, etatLu: Budget
 }
 
 /**
- * Le projet qui résulterait de l'application, vérifié comme un fichier ouvert (D58) : chaque ligne
- * écrite, et ce qui lie les lignes — une ligne retirée qu'une autre ligne vivante, une opération
- * comprise, désigne encore. Seuls comptent les problèmes que l'application fait naître : ceux que le
- * projet avait déjà ne sont pas les siens.
- *
- * Sauf ce qu'un ordre enregistré désigne (#407, point 4) : une tirelire ou un compte que
- * l'application retire reste dans le fichier, avec sa date de suppression, et un ordre permanent
- * que le projet porte peut encore le désigner — il reste ce que l'utilisateur a validé (D60, I10),
- * et le plan le signale. Une part ne refuse le tout que si sa tirelire n'est pas dans le fichier, ni
- * vivante ni retirée. De même, le solde initial d'une tirelire peut encore désigner un compte que
- * l'application retire : chaque montant reste sur le compte où il est, l'écart se lit au suivi
- * (#483 ; porteur, 20/12 ; D38).
+ * Les lignes du projet, aux valeurs du fichier, une fois l'application faite : une ligne retirée y
+ * reste, avec sa date de suppression (D58) ; une ligne écrite y prend sa version.
+ */
+function lignesApres(projet: Ledger, ecritures: ApplicationBudget['ecritures'], retraits: ApplicationBudget['retraits']): Map<string, LigneLue[]> {
+  const retirees = new Set(retraits.map((r) => `${TABLES[r.cle]!.name}\u0000${r.id}`));
+  const m = new Map<string, LigneLue[]>();
+  for (const k of Object.keys(TABLES)) {
+    const t = TABLES[k]!;
+    const parId = new Map<string, LigneLue>();
+    for (const r of (projet[k as keyof Ledger] as unknown as Array<Record<string, unknown>>) ?? []) {
+      const id = r['id'] as string;
+      const v = enValeurs(t, r);
+      parId.set(id, { id, hlc: '', v: retirees.has(`${t.name}\u0000${id}`) ? { ...v, deleted_at: 'retirée' } : v });
+    }
+    for (const e of ecritures) if (e.cle === k) parId.set(e.ligne.id, { id: e.ligne.id, hlc: '', v: enValeurs(t, e.ligne) });
+    m.set(t.name, [...parId.values()]);
+  }
+  return m;
+}
+
+/**
+ * Le projet qui résulterait de l'application, vérifié comme un fichier ouvert (D58, D93) : chaque
+ * ligne écrite, et ce qui lie les lignes, lignes supprimées comprises. Une ligne que l'application
+ * retire reste dans le fichier avec sa date de suppression : la désigner ne fait donc pas faute.
+ * Seuls comptent les problèmes que l'application fait naître : ceux que le projet avait déjà ne sont
+ * pas les siens.
  */
 function verifierResultat(projet: Ledger, ecritures: ApplicationBudget['ecritures'], retraits: ApplicationBudget['retraits'], reglages: Record<string, unknown>): Probleme[] {
   const problemes: Probleme[] = [];
-  const ecrites = new Set<string>();
   for (const { cle, ligne } of ecritures) {
     const t = TABLES[cle]!;
-    ecrites.add(`${t.name}\u0000${ligne.id}`);
     const pb = rowProblem(t, ligne.id, enValeurs(t, ligne));
     if (pb) {
       const m = new RegExp(`^${t.name}\\.(\\w+)`).exec(pb);
       problemes.push({ table: t.name, id: ligne.id, ...(m ? { colonne: m[1]! } : {}), message: pb });
     }
   }
-  const retirees = new Set(retraits.map((r) => `${TABLES[r.cle]!.name}\u0000${r.id}`));
   for (const r of retraits) {
     const t = TABLES[r.cle]!;
     const ligne = (projet[r.cle] as unknown as Array<Record<string, unknown>>).find((x) => x['id'] === r.id)!;
@@ -642,62 +653,63 @@ function verifierResultat(projet: Ledger, ecritures: ApplicationBudget['ecriture
     if (pb) problemes.push({ table: 'settings', id: cle, colonne: 'value', message: pb });
   }
 
-  // Les liens, sur le projet avant et après : une ligne retirée n'est plus désignable.
-  const lignesDe = (apres: boolean): Map<string, LigneLue[]> => {
-    const m = new Map<string, LigneLue[]>();
-    for (const k of Object.keys(TABLES)) {
-      const t = TABLES[k]!;
-      const parId = new Map<string, LigneLue>();
-      for (const r of (projet[k as keyof Ledger] as unknown as Array<Record<string, unknown>>) ?? []) {
-        const id = r['id'] as string;
-        if (apres && retirees.has(`${t.name}\u0000${id}`)) continue;
-        parId.set(id, { id, hlc: '', v: enValeurs(t, r) });
-      }
-      if (apres) for (const e of ecritures) if (e.cle === k) parId.set(e.ligne.id, { id: e.ligne.id, hlc: '', v: enValeurs(t, e.ligne) });
-      m.set(t.name, [...parId.values()]);
-    }
-    return m;
-  };
   const cleDe = (p: Probleme) => `${p.table}\u0000${p.id ?? ''}\u0000${p.colonne ?? ''}\u0000${p.message}`;
   const avant: Probleme[] = [];
-  verifierLiens(lignesDe(false), avant);
+  verifierLiens(lignesApres(projet, [], []), avant);
   const dejaLa = new Set(avant.map(cleDe));
-  const apres = lignesDe(true);
-  const vivantes = new Map<string, boolean>();
-  for (const [nom, l] of apres) for (const x of l) vivantes.set(`${nom}\u0000${x.id}`, x.v['deleted_at'] === null || x.v['deleted_at'] === undefined);
   const liens: Probleme[] = [];
-  verifierLiens(apres, liens);
-  // Les mêmes liens, les tirelires et les comptes retirés restés dans le fichier : un problème qui n'y
-  // est plus vient d'une de ces lignes retirées, et ne compte pas quand un ordre enregistré le porte,
-  // ni quand c'est le solde initial d'une tirelire (#483).
-  const ordres = ordresEnregistres(projet);
-  const sansRetires = new Set<string>();
-  const avecRetires = new Map(apres);
-  for (const k of ['tirelires', 'accounts'] as const) {
-    const t = TABLES[k]!;
-    const presentes = new Set(apres.get(t.name)!.map((x) => x.id));
-    const retireesIci = (projet[k] as unknown as Array<Record<string, unknown>>).filter((r) => retirees.has(`${t.name}\u0000${r['id'] as string}`) && !presentes.has(r['id'] as string));
-    avecRetires.set(t.name, [...apres.get(t.name)!, ...retireesIci.map((r) => ({ id: r['id'] as string, hlc: '', v: { ...enValeurs(t, r), deleted_at: 'retirée' } }))]);
-  }
-  const encore: Probleme[] = [];
-  verifierLiens(avecRetires, encore);
-  const restent = new Set(encore.map(cleDe));
-  for (const p of liens) if (!restent.has(cleDe(p))) sansRetires.add(cleDe(p));
-  for (const p of liens) {
-    if (dejaLa.has(cleDe(p))) continue;
-    if (p.table === 'planned_flows' && p.id && ordres.has(p.id) && sansRetires.has(cleDe(p))) continue;
-    if (p.table === 'tirelires' && p.colonne === 'opening_balances' && sansRetires.has(cleDe(p))) continue;
-    const source = `${p.table}\u0000${p.id ?? ''}`;
-    // Une ligne déjà supprimée qui désigne une ligne retirée ne compte pas : elle n'existe plus.
-    if (!ecrites.has(source) && vivantes.get(source) === false) continue;
-    problemes.push(p);
-  }
+  verifierLiens(lignesApres(projet, ecritures, retraits), liens);
+  problemes.push(...liens.filter((p) => !dejaLa.has(cleDe(p))));
   return problemes;
 }
 
-/** Les ordres permanents que le projet porte (D57, D60) : un flux de virement vivant du compte principal vers un autre compte. */
-function ordresEnregistres(projet: Ledger): Set<string> {
-  return new Set(projet.plannedFlows.filter((f) => !f.deletedAt && standingOrderTarget(f, MAIN_ACCOUNT_ID) !== undefined).map((f) => f.id));
+/** Une ligne que l'application retire, et ce qui la désigne encore une fois le budget appliqué (#718, point 6). */
+export interface Designation {
+  cle: CleTableBudget;
+  id: string;
+  /** Les opérations qui la désignent, chacune comptée une fois, ses parts comprises. */
+  operations: number;
+  automatismes: number;
+  /** Les lignes du budget qui la désignent. */
+  lignes: Array<{ cle: CleTableBudget; ligne: LigneModele }>;
+}
+
+/**
+ * Pour chaque ligne que la différence retire et que d'autres désignent encore une fois l'application
+ * faite : ce qui la désigne. Une ligne supprimée, ou retirée par le même budget, ne compte pas. Les
+ * réponses et les profils d'import ne se comptent pas : sans la ligne qu'ils visent, ils n'ont pas
+ * d'effet.
+ */
+export function designationsDesRetraits(difference: DifferenceBudget, projet: Ledger, application: Pick<ApplicationBudget, 'ecritures' | 'retraits'>): Designation[] {
+  const retirees = new Map<string, Designation & { parOperation: Set<string> }>();
+  for (const k of CLES_TABLES)
+    for (const { id } of difference.tables[k]?.retraits ?? [])
+      retirees.set(`${TABLES[k]!.name}\u0000${id}`, { cle: k, id, operations: 0, automatismes: 0, lignes: [], parOperation: new Set() });
+  if (!retirees.size) return [];
+
+  const apres = lignesApres(projet, application.ecritures, application.retraits);
+  const vivantes = (table: string) => (apres.get(table) ?? []).filter((l) => !estRetiree(l.v));
+  const designees = (t: TableDef, l: LigneLue) =>
+    new Set(referencesDeLaLigne(t, l).flatMap((r) => retirees.get(`${r.table}\u0000${r.id}`) ?? []));
+
+  const operations = new Set(vivantes(TABLES['operations']!.name).map((l) => l.id));
+  for (const key of ['operations', 'subOperations']) {
+    const t = TABLES[key]!;
+    for (const l of vivantes(t.name)) {
+      const operation = key === 'operations' ? l.id : String(l.v['operation_id']);
+      if (operations.has(operation)) for (const d of designees(t, l)) d.parOperation.add(operation);
+    }
+  }
+  const automatismes = TABLES['automations']!;
+  for (const l of vivantes(automatismes.name)) for (const d of designees(automatismes, l)) d.automatismes += 1;
+  for (const k of CLES_TABLES) {
+    const t = TABLES[k]!;
+    for (const l of vivantes(t.name)) for (const d of designees(t, l)) d.lignes.push({ cle: k, ligne: versModele(t, l) });
+  }
+
+  return [...retirees.values()]
+    .map(({ parOperation, ...d }) => ({ ...d, operations: parOperation.size }))
+    .filter((d) => d.operations || d.automatismes || d.lignes.length);
 }
 
 /**

@@ -124,12 +124,11 @@ describe('[niveau 0] #379 · 4 — la validation n’applique que la différence
 });
 
 describe('[niveau 2] #379 · 4 — un refus', () => {
-  it('un refus — une ligne retirée encore désignée — dit le premier problème, n’écrit rien, et le brouillon reste', async () => {
+  it('un refus — une ligne désignée que rien ne porte — dit le premier problème, n’écrit rien, et le brouillon reste', async () => {
     const store = await projetBudgete();
     const projet = store.load();
     const b = nouveauBrouillon(projet);
-    ecrire(b, 'plannedFlows', flux('f-livret', 'Intérêts', 1000, 'livret'));
-    retirer(b, projet, 'accounts', 'livret');
+    ecrire(b, 'plannedFlows', flux('f-livret', 'Intérêts', 1000, 'inconnu'));
     const fichier = JSON.stringify(b.fichier);
     const avant = JSON.stringify(store.load());
     let refus: unknown;
@@ -139,7 +138,7 @@ describe('[niveau 2] #379 · 4 — un refus', () => {
       refus = e;
     }
     expect(refus).toBeInstanceOf(RowRefused);
-    expect((refus as Error).message).toMatch(/livret/);
+    expect((refus as Error).message).toMatch(/inconnu/);
     expect(JSON.stringify(store.load())).toBe(avant);
     expect(JSON.stringify(b.fichier)).toBe(fichier);
   });
