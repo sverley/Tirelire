@@ -7,18 +7,25 @@
  */
 import type { Cents, Id, ISODate, Ledger, NeedKind } from './model.js';
 import { alive } from './model.js';
+import { indexLedger } from './balances.js';
 import { computePlan, periodReadingDate, type LineStatus, type Plan } from './plan.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { dueDateShortfalls, type DueDateShortfall } from './shortfall.js';
 
-/** Ce qu'un besoin demande sur une période, et ce que les revenus en couvrent (lecture D06, D29). */
+/**
+ * Ce qu'un besoin demande sur une période, et ce que les revenus en couvrent (lecture D06, D29) ; ou
+ * la ligne propre à une tirelire (D96, #666), au nom de la tirelire, sans besoin ni genre.
+ */
 export interface BudgetNeedReading {
-  needId: Id;
+  /** Le besoin ; absent de la ligne propre à la tirelire. */
+  needId?: Id;
   tirelireId: Id;
   name: string;
   tirelireName: string;
-  kind: NeedKind;
-  /** La dotation de la période ; négative pour un besoin qui verse au budget (D48). */
+  kind?: NeedKind;
+  /** Le lissage décidé que dit la ligne propre à la tirelire (#666) ; absent d'un besoin. */
+  smoothing?: Cents;
+  /** La dotation de la période, lissage décidé compris ; négative pour un besoin qui verse au budget (D48). */
   requested: Cents;
   /** Ce que les revenus de la période en couvrent. */
   funded: Cents;
@@ -40,9 +47,9 @@ export interface BudgetPeriodReading {
     funded: Cents;
     margin: Cents;
   };
-  /** Chaque besoin de la période, dans l'ordre du Plan (priorité, genre, nom). */
+  /** Chaque besoin de la période, dans l'ordre du Plan (priorité, genre, nom), puis les lignes propres aux tirelires (#666), qui n'en sont pas. */
   needs: BudgetNeedReading[];
-  /** Les besoins que les revenus ne couvrent pas entièrement, comme le Plan les signale. */
+  /** Les lignes que les revenus ne couvrent pas entièrement, comme le Plan les signale. */
   uncovered: BudgetNeedReading[];
 }
 
@@ -52,10 +59,13 @@ export interface BudgetReading {
   shortfalls: DueDateShortfall[];
 }
 
-/** Y a-t-il un budget à lire : au moins un besoin vivant, sur une tirelire vivante (D28) ? */
+/**
+ * Y a-t-il un budget à lire : au moins un besoin vivant, sur une tirelire vivante (D28), ou un lissage
+ * décidé qu'une tirelire compte (D96, #666) ?
+ */
 export function hasBudget(ledger: Ledger): boolean {
   const tirelires = new Set(alive(ledger.tirelires).map((t) => t.id));
-  return alive(ledger.needs).some((n) => tirelires.has(n.tirelireId));
+  return alive(ledger.needs).some((n) => tirelires.has(n.tirelireId)) || indexLedger(ledger).smoothingByTirelire.size > 0;
 }
 
 /**
@@ -69,11 +79,11 @@ export function readBudgetPeriod(ledger: Ledger, period: Period, today: ISODate)
   const plan = computePlan(ledger, asOf, today);
   const needs = plan.lines.map(
     (l): BudgetNeedReading => ({
-      needId: l.needId,
+      ...(l.needId ? { needId: l.needId } : { smoothing: l.smoothing }),
       tirelireId: l.tirelireId,
       name: l.name,
       tirelireName: l.tirelireName,
-      kind: l.kind,
+      ...(l.kind ? { kind: l.kind } : {}),
       requested: l.requested,
       funded: l.funded,
       uncovered: l.kind === 'payout' ? 0 : l.requested - l.funded,
