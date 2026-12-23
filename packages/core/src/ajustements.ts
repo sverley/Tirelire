@@ -23,6 +23,7 @@ import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { addDays } from './dates.js';
 import { closeNeed } from './depense-unique.js';
 import { uuidv7 } from './ids.js';
+import { formatCents } from './money.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { EditError } from './edit.js';
 import { smoothingPatch, type SmoothingPart } from './shortfall.js';
@@ -383,7 +384,7 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
       const { need } = needAndTirelire(ledger, found.x.needId);
       if (choice.gesture === 'raiseTarget') {
         if (!Number.isInteger(choice.target) || choice.target <= found.x.target)
-          throw new EditError(`La nouvelle cible doit dépasser la cible en vigueur, ${found.x.target} centimes : rien n’a été écrit.`);
+          throw new EditError(`La nouvelle cible doit dépasser la cible en vigueur, ${formatCents(found.x.target)} : rien n’a été écrit.`);
         out.needs = newVersion(ledger, need, found.from, { amount: choice.target });
       } else out.needs = newVersion(ledger, need, found.from, { monthlyAmount: 0 });
       break;
