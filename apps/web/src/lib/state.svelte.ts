@@ -622,6 +622,20 @@ class AppState {
     return true;
   }
 
+  /**
+   * Combien de retours séparent l'écran affiché de la sortie (#658) : ceux de la pile, puis celui qui ramène
+   * au Plan depuis la racine d'un autre onglet. Aucun tant qu'aucun écran n'est affiché.
+   */
+  get profondeur(): number {
+    if (this.page !== 'active' || !this.ready) return 0;
+    return this.history.length + ((this.history[0] ?? this.view) === 'plan' ? 0 : 1);
+  }
+
+  /** Le retour du téléphone ou du navigateur (#658) : celui de l'application ; à la racine d'un autre onglet, le Plan. */
+  retourner(): void {
+    if (!this.back() && this.view !== 'plan') this.switchTab('plan');
+  }
+
   /** Écrit un patch (opérations + ventilations) d'un seul coup. */
   applyPatch(patch: Patch): void {
     for (const o of patch.operations) this.store.upsert('operations', o);
