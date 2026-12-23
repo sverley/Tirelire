@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { app, type View } from './lib/state.svelte';
   import { shortDate } from './lib/format';
   import { isNative, saveFile } from './lib/platform';
   import { BETA, texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
+  import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
   import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
   import { readAlerts } from '@tirelire/core';
@@ -51,6 +52,18 @@
       }).then((h) => (handle = h));
     });
     return () => handle?.remove();
+  });
+
+  // Le même geste dans l'application web (#658) : l'historique du navigateur suit l'écran affiché.
+  let navigation = $state.raw<Navigation | undefined>(undefined);
+  onMount(() => {
+    if (isNative) return;
+    navigation = relierAuNavigateur(() => app.profondeur, () => app.retourner());
+    return () => navigation?.arreter();
+  });
+  $effect(() => {
+    void app.profondeur;
+    untrack(() => navigation?.suivre());
   });
 </script>
 
