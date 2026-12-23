@@ -1,6 +1,7 @@
 /**
- * #701 — tests du codeur : ce qu'il reste à virer pour une tirelire placée sur un compte tiers se dit,
- * par le même partage que le solde à régler (D04). Les numéros sont ceux du « Fait quand » ; données inventées (D84).
+ * Harnais d'audit de #701 — ce qu'il reste à virer pour une tirelire placée sur un compte tiers se dit,
+ * par le même partage que le solde à régler (D04, D20, D52). Composé des tests du codeur, complétés.
+ * Les numéros sont ceux du « Fait quand » ; données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -54,11 +55,13 @@ function lu(l: Ledger, date = LE_10, today = LE_10) {
     const t = plan.transfers.find((x) => x.accountId === id);
     return { aVirer: ((t?.standing ?? 0) + (t?.exceptional ?? 0)) / 100, reglement: (t?.settlement ?? 0) / 100 };
   };
+  // Point 11 : un compte tiers qui suit son solde n'a ni non affecté à rapatrier, ni manque au solde (#589).
+  if (l.accounts.find((a) => a.id === 'carte')!.tracksSettlement) expect(plan.transfers.find((x) => x.accountId === 'carte')?.surplus ?? 0).toBe(0);
   return { plan, carte: vers('carte'), livret: vers('livret'), net: principalNetOut(plan) / 100 };
 }
 const carte = (aVirer: number, reglement = 0) => ({ aVirer, reglement });
 
-describe('[niveau 4] #701 — à virer vers un compte tiers', () => {
+describe('[niveau 2] #701 — à virer vers un compte tiers', () => {
   it('1 · ce qui reste à virer se dit, l’ordre restant à 200,00', () => {
     const l = cas();
     for (const [date, aVirer, exceptionnel, today] of [
@@ -92,8 +95,14 @@ describe('[niveau 4] #701 — à virer vers un compte tiers', () => {
     const l = depenser(virer(cas(), 200), 50, CC);
     const r = lu(l);
     expect([r.carte, r.net]).toEqual([carte(-50), -50]);
-    const bilan = readToAdjust(l, LE_10).transfers;
-    expect(bilan.accounts.find((t) => t.accountId === 'carte')!.net).toBe(euros(-50));
+    const auBilan = (x: Ledger) => {
+      const t = readToAdjust(x, LE_10).transfers.accounts.find((a) => a.accountId === 'carte')!;
+      return { net: t.net, standing: t.standing, exceptional: t.exceptional, orders: t.orders };
+    };
+    expect(auBilan(l).net).toBe(euros(-50));
+    // « comme pour un compte d’accueil ordinaire » : le même compte sans solde à régler se lit pareil.
+    const ordinaire = depenser(virer(cas(undefined, { tracksSettlement: false }), 200), 50, CC);
+    expect(auBilan(l)).toEqual(auBilan(ordinaire));
   });
   it('6 · plusieurs comptes', () => {
     const r = lu(depenser(cas([{ accountId: 'carte', share: { kind: 'fixed', amount: euros(50) } }, reste('livret')]), 80));
@@ -101,12 +110,33 @@ describe('[niveau 4] #701 — à virer vers un compte tiers', () => {
   });
   it('7 · les réglages du règlement ne valent que pour lui', () => {
     expect(lu(cas(undefined, { settlementThreshold: euros(1000), settlementDirection: 'fromThird' })).carte).toEqual(carte(200));
+    // Dans l’autre sens aussi, un sens autorisé contraire ne retient rien.
+    expect(lu(depenser(virer(cas(undefined, { settlementThreshold: euros(1000), settlementDirection: 'toThird' }), 200), 50, CC)).carte).toEqual(carte(-50));
     const petit = cas();
     petit.settings.transferThreshold = euros(500);
     expect(lu(petit).plan.transfers.find((t) => t.accountId === 'carte')!.orders[0]!.status).toBe('watch');
     const inconnu = cas();
     delete inconnu.accounts.find((a) => a.id === 'carte')!.openingBalance;
     expect(lu(inconnu, '2027-02-10', '2027-02-10').carte).toEqual(carte(200));
+  });
+  it('8 · dans une période à venir, ce qui est à virer vaut ce que demandent les tirelires placées là', () => {
+    const lectures: Array<[Ledger, string]> = [
+      [cas(), LE_10],
+      [depenser(cas(), 80, 'carte', false), LE_10],
+      [exampleLedger(), '2026-09-06'],
+    ];
+    for (const [l, today] of lectures) {
+      const tiers = l.accounts.filter((a) => a.tracksSettlement).map((a) => a.id);
+      const date = today === LE_10 ? FEVRIER : '2026-10-06';
+      const plan = computePlan(l, date, today);
+      for (const id of tiers) {
+        const demande = plan.lines.filter((x) => x.accountId === id).reduce((s, x) => s + x.requested, 0);
+        const t = plan.transfers.find((x) => x.accountId === id);
+        if (l.tirelires.every((e) => e.placement.every((p) => p.accountId !== id))) continue;
+        expect((t?.standing ?? 0) + (t?.exceptional ?? 0)).toBe(demande);
+        expect(demande).toBeGreaterThan(0);
+      }
+    }
   });
   it('9 · l’exemple embarqué : rien en septembre, 200,00 en octobre', () => {
     const vers = (date: string) => computePlan(exampleLedger(), date, '2026-09-06').transfers.find((t) => t.accountId === 'acc-enfants')!.net;
