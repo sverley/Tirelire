@@ -61,7 +61,8 @@ export function lignesDePage(page: string): string[][] {
   const tableau = fin < 0 ? nette.slice(debut) : nette.slice(debut, debut + fin);
 
   const grille: string[][] = [];
-  const occupees = new Set<string>();
+  // Par colonne, la dernière ligne qu'une cellule des lignes précédentes occupe (`rowspan`).
+  const occupees = new Map<number, number>();
   let ligne = -1;
   let colonne = 0;
   let cellule: { texte: string; ligne: number; colonne: number } | undefined;
@@ -87,11 +88,12 @@ export function lignesDePage(page: string): string[][] {
       fermer();
       if (ferme) continue;
       if (ligne < 0) nouvelleLigne();
-      while (occupees.has(`${ligne},${colonne}`)) colonne++;
+      while ((occupees.get(colonne) ?? -1) >= ligne) colonne++;
       cellule = { texte: '', ligne, colonne };
       const largeur = etendue(attributs, 'colspan');
       const hauteur = etendue(attributs, 'rowspan');
-      for (let l = 1; l < hauteur; l++) for (let c = 0; c < largeur; c++) occupees.add(`${ligne + l},${colonne + c}`);
+      if (hauteur > 1)
+        for (let c = colonne; c < colonne + largeur; c++) occupees.set(c, Math.max(occupees.get(c) ?? -1, ligne + hauteur - 1));
       colonne += largeur;
     } else if (cellule && SEPARE.test(nom)) cellule.texte += ' ';
   }

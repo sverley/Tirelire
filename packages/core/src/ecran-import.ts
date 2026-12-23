@@ -63,7 +63,11 @@ function estClasseur(octets: Uint8Array): boolean {
   if (debute(0x50, 0x4b, 0x03, 0x04) || debute(0xd0, 0xcf, 0x11, 0xe0)) return true;
   // Un fichier BIFF sans enveloppe (avant Excel 5) commence par son enregistrement « BOF ».
   if (octets[0] === 0x09 && [0x00, 0x02, 0x04, 0x08].includes(octets[1]!)) return true;
-  return /^\s*(?:(?:<\?[^>]*>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>)\s*)*<(\w+:)?Workbook\b/.test(decodeBytes(octets.subarray(0, 4096)));
+  // Un commentaire ne contient pas « --> » : le préambule ne se découpe que d'une façon, et se lit en
+  // un temps proportionnel à sa longueur.
+  return /^\s*(?:(?:<\?[^>]*>|<!--(?:(?!-->)[\s\S])*-->|<!DOCTYPE[^>]*>)\s*)*<(\w+:)?Workbook\b/.test(
+    decodeBytes(octets.subarray(0, 4096)),
+  );
 }
 
 /** Ce que la lecture d'un classeur garde de ses fichiers (un `.xlsx` est une archive). */
