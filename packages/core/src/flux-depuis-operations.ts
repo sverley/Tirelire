@@ -18,7 +18,7 @@ import type { AllocationLine, Cents, Id, ISODate, Ledger, Operation, Periodicity
 import { alive, monthsOf } from './model.js';
 import { addDays, addMonths, diffDays, parseDate, shortDate, MONTHS_FR } from './dates.js';
 import { monthCarried, occurrencesBetween } from './periods.js';
-import { computePlan, newStandingOrder, proposedOrderAllocation, type Plan, type PlanTransfer } from './plan.js';
+import { computePlan, newStandingOrder, proposedOrderAllocation, type AccountCharges, type Plan, type PlanTransfer } from './plan.js';
 import { amountWithinTolerance, applyMatch, emptyPatch, labelMatcher, readLabelPattern, resumesSomething, type Patch } from './matching.js';
 import { inferSelection, suggestPattern } from './automations.js';
 import { transferTarget } from './ordre-depuis-virement.js';
@@ -494,6 +494,8 @@ export interface FlowProposal {
   founders: Operation[];
   /** L'écart de la série qui le fonde, s'il y en a une. */
   gap?: SeriesGap;
+  /** D'un ordre que le plan ventile : la part des charges du compte d'accueil, par occurrence (D60, #588), que son non affecté sert d'abord. */
+  charges?: AccountCharges;
 }
 
 /**
@@ -551,7 +553,7 @@ function nameFromPattern(pattern: string): string {
 
 /**
  * Ce que le budget demande à chaque occurrence d'un ordre de rythme `rythme` vers le compte de
- * `transfer` : la dotation mensuelle de chaque tirelire, multipliée par l'équivalent en mois du rythme
+ * `transfer` : la dotation mensuelle de chaque tirelire et la part des charges du compte (#588), multipliées par l'équivalent en mois du rythme
  * (`monthsOf`, D47) — trois mois pour un trimestre. Le plan compare un ordre par son équivalent mensuel,
  * parts fixes comprises (point 10) : la ventilation qu'il propose pour un ordre de 900 € par trimestre,
  * quand le budget demande 300 € par mois, est d'une part fixe de 900 €, que la comparaison ramène à
@@ -559,7 +561,14 @@ function nameFromPattern(pattern: string): string {
  */
 function perOccurrence(transfer: PlanTransfer, rythme: Periodicity | undefined): PlanTransfer {
   const mois = rythme ? monthsOf(rythme) : 1;
-  return mois === 1 ? transfer : { ...transfer, breakdown: transfer.breakdown.map((b) => ({ ...b, cruise: Math.round(b.cruise * mois) })) };
+  if (mois === 1) return transfer;
+  const parOccurrence = (montant: Cents) => Math.round(montant * mois);
+  const lines = transfer.charges?.lines.map((l) => ({ ...l, amount: parOccurrence(l.amount) }));
+  return {
+    ...transfer,
+    breakdown: transfer.breakdown.map((b) => ({ ...b, cruise: parOccurrence(b.cruise) })),
+    ...(transfer.charges && lines ? { charges: { ...transfer.charges, lines, amount: lines.reduce((s, l) => s + l.amount, 0) } } : {}),
+  };
 }
 
 /**
@@ -590,11 +599,14 @@ function buildProposal(ledger: Ledger, d: Designation, founders: Operation[], ga
   const ventilation = () => commonVentilation(d.ops, lines);
   const rythme = gap ? { interval: gap.interval, unit: gap.unit, anchorDate, ...(gap.months ? { months: [...gap.months] } : {}) } : undefined;
   let flow: ProposedFlow;
+  let charges: AccountCharges | undefined;
   if (d.target && d.principalId) {
     const compte = ledger.accounts.find((a) => a.id === d.target)!;
     const lu = plan();
     const transfer = lu.transfers.find((t) => t.accountId === d.target);
-    const allocation = transfer?.proposal ? proposedOrderAllocation(lu, perOccurrence(transfer, rythme), -amount) : ventilation();
+    const demande = transfer?.proposal ? perOccurrence(transfer, rythme) : undefined;
+    const allocation = demande ? proposedOrderAllocation(lu, demande, -amount) : ventilation();
+    if (demande?.charges) charges = { amount: demande.charges.amount, lines: demande.charges.lines };
     const ordre = newStandingOrder(d.principalId, { id: compte.id, name: compte.name }, id, -amount, anchorDate, allocation, d.pattern);
     flow = { ...ordre, ...(rythme ? { periodicity: rythme } : {}), ...(pct !== undefined ? { variable: true, amountTolerance: { pct: Math.max(pct, ordre.amountTolerance?.pct ?? 0) } } : {}) };
   } else {
@@ -612,7 +624,7 @@ function buildProposal(ledger: Ledger, d: Designation, founders: Operation[], ga
       ...(allocation.length ? { action: { allocation } } : {}),
     };
   }
-  return { flow, operations: d.ops, founders, ...(gap ? { gap } : {}) };
+  return { flow, operations: d.ops, founders, ...(gap ? { gap } : {}), ...(charges ? { charges } : {}) };
 }
 
 /**

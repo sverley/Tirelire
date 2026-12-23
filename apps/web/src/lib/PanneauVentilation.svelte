@@ -11,7 +11,7 @@
   l'écran d'un téléphone à son ouverture, parts fermées (C9).
 -->
 <script lang="ts">
-  import type { AllocationLine, Cents } from '@tirelire/core';
+  import type { AccountCharges, AllocationLine, Cents } from '@tirelire/core';
   import type { Snippet } from 'svelte';
   import { revealed } from './actions';
   import { centsToInput, inputToCents } from './format';
@@ -24,6 +24,7 @@
     allocation,
     compte,
     noms,
+    charges,
     suivre,
     aide,
     onenregistrer,
@@ -34,6 +35,8 @@
     allocation: AllocationLine[] | undefined;
     compte: string;
     noms: Noms;
+    /** Sur une proposition : la part des charges du compte d'accueil (#588). */
+    charges?: AccountCharges | undefined;
     /** Sur une proposition : la ventilation proposée pour un montant (#393, point 9). */
     suivre?: ((montant: Cents) => AllocationLine[]) | undefined;
     aide?: Snippet;
@@ -102,6 +105,7 @@
     allocation={allocationDeSaisie(parts)}
     {compte}
     {noms}
+    {charges}
     modifier={ouvrir}
     {ouverte}
     reste={!!apercu}

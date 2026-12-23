@@ -1,7 +1,7 @@
 <!--
   La ventilation d'un ordre permanent, lue (#394, point 1) : une ligne par part — ce qu'elle nomme,
   sa forme, son montant pour le montant de l'ordre —, puis ce que les parts n'absorbent pas, non
-  affecté sur le compte d'accueil (D21). Écrite une fois, pour l'écran Plan et l'assistant (D94).
+  affecté sur le compte d'accueil (D21), dont ce qui sert ses charges fixes (`charges`, #588). Écrite une fois, pour l'écran Plan et l'assistant (D94).
   `ecarts` marque les parts fixes dont l'écart se signale, avec ce que le budget demande (point 6).
   La part d'une tirelire retirée se lit sous son nom, marquée comme retirée, quel que soit son genre
   (#407, points 5 et 8) : le budget ne lui demande plus rien.
@@ -10,16 +10,17 @@
   et `reste` à faux retient le non affecté tant que les parts ne sont pas complètes.
 -->
 <script lang="ts">
-  import type { AllocationLine, Cents, Id } from '@tirelire/core';
+  import type { AccountCharges, AllocationLine, Cents, Id } from '@tirelire/core';
   import type { Snippet } from 'svelte';
   import { money } from './format';
-  import { ligneNonAffecte, lireVentilation, type Noms } from './ventilationOrdre';
+  import { chargesEnMots, ligneNonAffecte, lireVentilation, type Noms } from './ventilationOrdre';
 
   let {
     montant,
     allocation,
     compte,
     noms,
+    charges,
     ecarts = new Map(),
     modifier,
     ouverte,
@@ -30,6 +31,8 @@
     allocation: AllocationLine[] | undefined;
     compte: string;
     noms: Noms;
+    /** Sur une ventilation que le plan propose : la part des charges du compte d'accueil, que le reste sans part sert d'abord (#588). */
+    charges?: AccountCharges | undefined;
     ecarts?: Map<Id, Cents>;
     /** Ouvre la part `i` pour la corriger (#408, point 3). */
     modifier?: ((i: number) => void) | undefined;
@@ -39,8 +42,9 @@
     reste?: boolean;
   } = $props();
 
-  const lecture = $derived(lireVentilation(montant, allocation, noms));
-  const reste = $derived(direReste ? ligneNonAffecte(lecture.nonAffecte, compte) : undefined);
+  const lecture = $derived(lireVentilation(montant, allocation, noms, charges?.amount));
+  const nonAffecte = $derived(lecture.nonAffecte - lecture.pourLesCharges);
+  const reste = $derived(direReste ? ligneNonAffecte(nonAffecte, compte) : undefined);
 </script>
 
 <div class="ventilation">
@@ -62,10 +66,16 @@
       {/if}
     {/if}
   {/each}
+  {#if direReste && charges && lecture.pourLesCharges > 0}
+    <div class="row part pour-les-charges">
+      <div class="label">Pour les charges fixes payées de « {compte} »<span class="sub">sans part, non affecté : {chargesEnMots(charges)}</span></div>
+      <div class="num">{money(lecture.pourLesCharges)}</div>
+    </div>
+  {/if}
   {#if reste}
     <div class="row part non-affecte">
       <div class="label">{reste.libelle}{#if reste.detail}<span class="sub neg">{reste.detail}</span>{/if}</div>
-      <div class="num {lecture.nonAffecte < 0 ? 'neg' : ''}">{money(lecture.nonAffecte)}</div>
+      <div class="num {nonAffecte < 0 ? 'neg' : ''}">{money(nonAffecte)}</div>
     </div>
   {/if}
 </div>

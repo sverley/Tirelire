@@ -8,7 +8,7 @@
  * tirelire (D96, #666) ; le manque qui resterait s'annonce (`dueDateShortfalls`).
  */
 import type { Account, AllocationLine, Cents, Id, ISODate, Ledger, NeedKind, PlannedFlow, Tirelire } from './model.js';
-import { activeAt, alive, monthsOf, needActive, needName, standingOrderTarget } from './model.js';
+import { activeAt, alive, monthsOf, needActive, needName, realizedOccurrence, standingOrderTarget } from './model.js';
 import { formatCents } from './money.js';
 import {
   homeAccount,
@@ -25,8 +25,9 @@ import {
   unallocated,
   type LedgerIndex,
 } from './balances.js';
-import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
-import { addDays, addMonths } from './dates.js';
+import { occurrencesBetween, budgetPeriodContaining, nextOccurrence, previousPeriod, type Period } from './periods.js';
+import { addDays, addMonths, diffDays } from './dates.js';
+import { isOnce } from './depense-unique.js';
 import { flowOccurrences, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
 import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } from './forecast.js';
 import { readReserves } from './reserves.js';
@@ -140,6 +141,26 @@ export interface StandingOrder {
   status: 'todo' | 'watch';
 }
 
+/**
+ * Une charge fixe ou un revenu déclaré sur un compte d'accueil, dans la part des charges de ce compte
+ * (D60, #588) : l'équivalent mensuel (D47) de sa part directe (D96), positif pour une charge, négatif
+ * pour un revenu, qui la réduit.
+ */
+export interface AccountChargeLine {
+  flowId: Id;
+  name: string;
+  amount: Cents;
+}
+
+/**
+ * La part des charges d'un compte d'accueil (D60, #588) : ce que l'ordre permanent y vire pour les
+ * charges fixes qui s'y paient, nettes des revenus qui y arrivent. `amount` est la somme des lignes.
+ */
+export interface AccountCharges {
+  amount: Cents;
+  lines: AccountChargeLine[];
+}
+
 export interface PlanTransfer {
   accountId: Id;
   accountName: string;
@@ -165,7 +186,7 @@ export interface PlanTransfer {
   standing: Cents;
   /**
    * Ce que le budget demande comme **ordre permanent** vers ce compte (D60) : la croisière des
-   * tirelires qui y sont placées, indépendante de ce qui a déjà été viré. `standing`, lui, fond à
+   * tirelires qui y sont placées, plus la part des charges du compte (`charges`), indépendante de ce qui a déjà été viré. `standing`, lui, fond à
    * mesure que la période s'exécute — le comparer à l'ordre de la banque ferait crier « ordre
    * inutile » le lendemain du virement.
    */
@@ -175,18 +196,31 @@ export interface PlanTransfer {
    * L'écran l'affiche sous « Détail » — la carte montre une somme, pas quatre lignes.
    */
   breakdown: Array<{ tirelireId: Id; tirelireName: string; cruise: Cents }>;
+  /**
+   * La part des charges du compte (D60, #588), comprise dans `permanent`, avec le détail qui la fait, et
+   * `remaining`, ce qu'il en reste à virer dans la période (D52), compris dans `net` : toute la part
+   * dans une période à venir ; dans celle où l'on lit, la part moins ce que les virements du compte
+   * principal y ont déjà apporté sans tirelire. `status` : au seuil d'un écart de placement. Absente
+   * quand elle est nulle, et pour un compte tiers, dont le règlement couvre les charges (D04).
+   */
+  charges?: AccountCharges & { remaining: Cents; status: 'todo' | 'watch' };
   /** Somme des compléments exceptionnels. */
   exceptional: Cents;
   /** Compte tiers : règlement de la dette. Positif = principal → tiers, négatif = tiers → principal. */
   settlement: Cents;
-  /** Compte d'accueil : argent du compte qui n'appartient à aucune tirelire. Positif = à rapatrier vers le compte principal. */
+  /**
+   * Compte d'accueil : argent du compte qui n'appartient à aucune tirelire. Positif = à rapatrier vers le
+   * compte principal, au-delà de l'argent qui attend les charges du compte ; négatif = tirelires non
+   * couvertes par le solde, une fois compté ce qui reste à virer pour les charges (D52, #588).
+   */
   surplus: Cents;
   /** Total net à virer ce mois-ci depuis le compte principal (négatif = vers le compte principal). */
   net: Cents;
   /**
    * Les ordres permanents enregistrés vers ce compte (D57, D60, `standingOrderFlows`), comparés à ce
    * que le budget demande — le **fait**, en regard de `permanent` qui est le **calcul** —, dès que
-   * le budget a une tirelire ; absent sinon, ou sans ordre. `amount` est la somme de leurs
+   * le budget a une tirelire, ou que la part des charges du compte n'est pas nulle ; absent sinon, ou
+   * sans ordre. `amount` est la somme de leurs
    * équivalents mensuels (D47), `drift` ce que le budget demande moins cette somme. `parts` compare
    * les parts fixes de chaque tirelire à sa ligne du détail (`breakdown`). `flowId` et `since`
    * n'existent que pour un compte qui a exactement un ordre : le seul que le plan sache enregistrer.
@@ -323,7 +357,7 @@ const KIND_ORDER: Record<NeedKind, number> = { payout: -1, dueDate: 0, recurring
  * `today` est la date jusqu'à laquelle les soldes bancaires sont connus (D52) ; par défaut `asOf`,
  * c'est-à-dire « tout est connu jusqu'à la date de calcul ». Jusqu'à la période qui la contient, les
  * virements se lisent sur les positions réelles. Au-delà, ce qu'il faut virer vers un compte est ce
- * que les tirelires placées là demandent pour la période (`periodDemand`), et rien d'autre (#183) ;
+ * que les tirelires placées là demandent pour la période (`periodDemand`), et la part des charges du compte (#183, #588) ;
  * le solde prévu des comptes et des tirelires s'y ajoute (`forecast`, D52, D88).
  */
 export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf): Plan {
@@ -539,17 +573,17 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     }
   }
 
-  // Sans aucune tirelire (U5), le budget ne parle d'aucun compte : aucun ordre ne se compare (D60).
+  // Sans aucune tirelire (U5), le budget ne parle que des comptes qui ont une part des charges : ailleurs, aucun ordre ne se compare (D60).
   const aDesTirelires = alive(ledger.tirelires).length > 0;
   const transfers: PlanTransfer[] = [];
   /*
    * Ce que le budget demande vient d'être calculé ; ce que la banque exécute, lui, ne se devine
-   * pas (D60). Les deux se comparent ici, dès que le budget a une tirelire, et l'écart se dit
+   * pas (D60). Les deux se comparent ici, dès que le budget parle du compte, et l'écart se dit
    * au-delà du pas d'arrondi, dans un sens comme dans l'autre — c'est le seul endroit du plan qui
    * demande un geste hors de l'application. Rien ne s'y réécrit (I10).
    */
   const lireOrdres = (a: Account, ordres: PlannedFlow[], permanent: Cents, breakdown: PlanTransfer['breakdown'], compteRetire = false) => {
-    const bankOrder = aDesTirelires && ordres.length > 0 ? compareOrders(ordres, permanent, breakdown, ledger, ledger.settings.orderRounding) : undefined;
+    const bankOrder = (aDesTirelires || permanent > 0) && ordres.length > 0 ? compareOrders(ordres, permanent, breakdown, ledger, ledger.settings.orderRounding) : undefined;
     // Un ordre gardé tel quel reste lisible, à surveiller : il ne compte plus parmi les avertissements (#205, D20).
     if (bankOrder && ordres.length === 1 && keptOrderHolds(ordres[0]!, bankOrder, permanent, ledger.settings.orderRounding)) bankOrder.kept = true;
     if (bankOrder?.signaled && !bankOrder.kept)
@@ -616,6 +650,9 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     orders.sort((x, y) => Math.abs(y.amount) - Math.abs(x.amount));
     const standing = orders.reduce((s, o) => s + o.standing, 0);
     const exceptional = orders.reduce((s, o) => s + o.exceptional, 0);
+    const { charges: part, waiting } = principal && !a.tracksSettlement ? accountCharges(ledger, a.id, period.start, inReserve) : { charges: undefined, waiting: 0 };
+    const resteCharges = part ? Math.max(0, part.amount - (upcoming ? 0 : broughtWithoutTirelire(ledger, idx, principal!.id, a.id, period, known))) : 0;
+    const charges = part ? { ...part, remaining: resteCharges, status: resteCharges > 0 && resteCharges < threshold ? ('watch' as const) : ('todo' as const) } : undefined;
     let settlement = 0;
     let surplus = 0;
     // Règlements et surplus sont des positions de compte, lues sur le réel : ils appartiennent à la
@@ -636,16 +673,19 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
           });
       }
     } else if (!upcoming && a.kind === 'epargne' && !sansReel) {
-      surplus = unallocated(a, ledger, idx, known);
+      const nonAffecte = unallocated(a, ledger, idx, known);
+      // Ni l'argent qui attend les charges du compte ne se rapatrie, ni ce qui reste à virer pour elles ne se demande deux fois (#588).
+      surplus = nonAffecte > 0 ? Math.max(0, nonAffecte - waiting) : Math.min(0, nonAffecte + resteCharges);
     }
     const breakdown = wantedByAccount.get(a.id) ?? [];
-    const permanent = Math.max(0, breakdown.reduce((s, b) => s + b.cruise, 0));
+    const permanent = Math.max(0, breakdown.reduce((s, b) => s + b.cruise, 0)) + (part?.amount ?? 0);
     const ordres = principal ? standingOrderFlows(ledger.plannedFlows, principal.id, a.id, asOf) : [];
     const lu = lireOrdres(a, ordres, permanent, breakdown);
     const montantPropose = roundOrderUp(permanent, ledger.settings.orderRounding);
-    const proposal = permanent > 0 ? { amount: montantPropose, allocation: orderAllocation(breakdown, lines, montantPropose, -1) } : undefined;
-    const net = standing + exceptional + settlement - surplus;
-    if (orders.length === 0 && settlement === 0 && surplus === 0 && !lu.bankOrder) continue;
+    const proposal = permanent > 0 ? { amount: montantPropose, allocation: orderAllocation({ breakdown, ...(part ? { charges: part } : {}) }, lines, montantPropose, -1) } : undefined;
+    const net = standing + resteCharges + exceptional + settlement - surplus;
+    // Ce que le budget demande reste affiché, même quand plus rien ne reste à virer dans la période (#588).
+    if (orders.length === 0 && settlement === 0 && surplus === 0 && permanent === 0 && !lu.bankOrder) continue;
     transfers.push({
       accountId: a.id,
       accountName: a.name,
@@ -655,6 +695,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       standing,
       permanent,
       breakdown,
+      ...(charges ? { charges } : {}),
       exceptional,
       settlement,
       surplus,
@@ -790,6 +831,75 @@ function reserveReader(ledger: Ledger, idx: LedgerIndex): (f: PlannedFlow, date:
       return t && date >= t.openingDate ? [{ tirelireId: t.id, tirelireName: t.name, amount: l.amount }] : [];
     });
   };
+}
+
+/**
+ * La part des charges du compte `accountId` (D60, #588), lue au premier jour `start` d'une période : la
+ * somme des équivalents mensuels (D47) des parts directes (D96) des charges fixes qui y sont déclarées,
+ * moins celle de ses revenus ; `charges` absente quand elle est nulle, les revenus ne réduisant que les
+ * charges. Un flux y entre s'il est en vigueur ce jour-là, comme un besoin, et s'il est régulier : un
+ * flux « une seule fois » (D50) n'y entre pas. Sa part directe est celle de sa prochaine occurrence.
+ *
+ * `waiting` est l'argent qui attend ces charges sur le compte, et ne se rapatrie pas : pour chacune, la
+ * part directe d'une occurrence ou son équivalent mensuel, le plus grand des deux, et douze équivalents
+ * mensuels pour un rythme de certains mois.
+ */
+function accountCharges(ledger: Ledger, accountId: Id, start: ISODate, inReserve: ReturnType<typeof reserveReader>): { charges: AccountCharges | undefined; waiting: Cents } {
+  const lines: AccountChargeLine[] = [];
+  let waiting = 0;
+  for (const f of alive(ledger.plannedFlows)) {
+    if (f.accountId !== accountId || (f.kind !== 'income' && f.kind !== 'fixedCharge') || !activeAt(f, start) || isOnce(f)) continue;
+    const direct = f.amount - inReserve(f, nextOccurrence(f.periodicity, start)).reduce((s, x) => s + x.amount, 0);
+    const mensuel = monthlyEquivalent(direct, f);
+    if (mensuel === 0) continue;
+    lines.push({ flowId: f.id, name: f.name, amount: direct < 0 ? mensuel : -mensuel });
+    if (f.kind === 'fixedCharge') waiting += f.periodicity.months ? 12 * mensuel : Math.max(Math.abs(direct), mensuel);
+  }
+  lines.sort((x, y) => y.amount - x.amount || x.name.localeCompare(y.name, 'fr') || x.flowId.localeCompare(y.flowId));
+  const amount = lines.reduce((s, l) => s + l.amount, 0);
+  return { charges: amount > 0 ? { amount, lines } : undefined, waiting };
+}
+
+/**
+ * Ce que les virements du compte principal vers `accountId` ont déjà apporté sans tirelire dans la
+ * période (D52, #588), jusqu'à `known`. Un virement compte dans la période de l'occurrence qu'il
+ * rapproche, sinon dans celle de sa date. Importé des deux côtés, il compte une seule fois : ses deux
+ * côtés sont appariés, ou, s'ils ne le sont pas, du même montant à quelques jours d'écart ; la part d'une
+ * tirelire est alors celle que porte l'un ou l'autre.
+ */
+function broughtWithoutTirelire(ledger: Ledger, idx: LedgerIndex, principalId: Id, accountId: Id, period: Period, known: ISODate): Cents {
+  const vivantes = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const operations = [...idx.operationsById.values()];
+  const departs = operations.filter((o) => o.accountId === principalId && o.transferAccountId === accountId && o.amount < 0);
+  const arrivees = operations.filter((o) => o.accountId === accountId && o.transferAccountId === principalId && o.amount > 0);
+  const cotes = new Map(departs.map((d) => [d.id, [d]]));
+  const seules = arrivees.filter((a) => {
+    const depart = departs.find((d) => d.transferOperationId === a.id || a.transferOperationId === d.id);
+    if (depart) cotes.get(depart.id)!.push(a);
+    return !depart;
+  });
+  const virements = [...cotes.values()];
+  for (const a of seules) {
+    const memes = virements.filter((v) => v.length === 1 && v[0]!.accountId === principalId && v[0]!.amount === -a.amount && Math.abs(diffDays(v[0]!.date, a.date)) <= 5);
+    const proche = memes.sort((x, y) => Math.abs(diffDays(x[0]!.date, a.date)) - Math.abs(diffDays(y[0]!.date, a.date)))[0];
+    if (proche) proche.push(a);
+    else virements.push([a]);
+  }
+  let apporte = 0;
+  for (const v of virements) {
+    if (v.every((o) => o.date > known)) continue;
+    const date = v.map((o) => realizedOccurrence(o, vivantes)?.date).find((d) => d) ?? v[0]!.date;
+    if (date < period.start || date > period.end) continue;
+    const parTirelire = new Map<Id, Cents>();
+    for (const o of v) {
+      const deCeCote = new Map<Id, Cents>();
+      for (const l of idx.linesByOperation.get(o.id) ?? [])
+        if (l.tirelireId && idx.tireliresById.has(l.tirelireId)) deCeCote.set(l.tirelireId, (deCeCote.get(l.tirelireId) ?? 0) + Math.sign(o.amount) * l.amount);
+      for (const [id, montant] of deCeCote) if (!parTirelire.has(id)) parTirelire.set(id, montant);
+    }
+    apporte += Math.abs(v[0]!.amount) - [...parTirelire.values()].reduce((s, x) => s + x, 0);
+  }
+  return apporte;
 }
 
 function flowLines(ledger: Ledger, flows: PlannedFlow[], p: Period, inReserve: ReturnType<typeof reserveReader>): PlanFlowLine[] {
@@ -971,10 +1081,11 @@ function compareOrders(ordres: PlannedFlow[], permanent: Cents, breakdown: PlanT
  * (`breakdown`), chacune jusqu'à sa ligne du détail, dans l'ordre de financement de D06 — d'abord les
  * tirelires qui portent un besoin à échéance actif, puis les autres ; dans chaque groupe, par la
  * priorité de leur besoin le plus prioritaire, puis l'échéance la plus proche, puis le nom —, jusqu'à
- * épuiser le montant. Une tirelire qui ne reçoit rien n'a pas de part ; ce que le montant a de plus
- * que la somme demandée reste sans part, non affecté sur le compte d'accueil (D21).
+ * épuiser ce que le montant laisse après la part des charges du compte, servie avant elles (D06, D60,
+ * #588). Une tirelire qui ne reçoit rien n'a pas de part ; la part des charges, et ce que le montant a de
+ * plus que la somme demandée, restent sans part, non affectés sur le compte d'accueil (D21).
  */
-function orderAllocation(breakdown: PlanTransfer['breakdown'], lines: PlanLine[], amount: Cents, sign: 1 | -1): AllocationLine[] {
+function orderAllocation({ breakdown, charges }: { breakdown: PlanTransfer['breakdown']; charges?: AccountCharges }, lines: PlanLine[], amount: Cents, sign: 1 | -1): AllocationLine[] {
   const rangs = breakdown
     .filter((b) => b.cruise > 0)
     .map((b) => {
@@ -989,7 +1100,7 @@ function orderAllocation(breakdown: PlanTransfer['breakdown'], lines: PlanLine[]
     })
     .sort((x, y) => x.echeance - y.echeance || x.priority - y.priority || x.dueDate.localeCompare(y.dueDate) || x.b.tirelireName.localeCompare(y.b.tirelireName, 'fr'));
   const out: AllocationLine[] = [];
-  let reste = Math.max(0, amount);
+  let reste = Math.max(0, amount - (charges?.amount ?? 0));
   for (const r of rangs) {
     const part = Math.min(r.b.cruise, reste);
     if (part <= 0) continue;
@@ -1005,7 +1116,7 @@ function orderAllocation(breakdown: PlanTransfer['breakdown'], lines: PlanLine[]
  * elle se recalcule pour le montant que l'utilisateur valide.
  */
 export function proposedOrderAllocation(plan: Plan, transfer: PlanTransfer, amount: Cents): AllocationLine[] {
-  return orderAllocation(transfer.breakdown, plan.lines, amount, -1);
+  return orderAllocation(transfer, plan.lines, amount, -1);
 }
 
 /**
@@ -1031,7 +1142,7 @@ export function standingTransferFlow(
   if (ordres.length > 1 || (ordres.length === 1 && existing?.id !== ordres[0]) || (ordres.length === 0 && existing)) return undefined;
   if (existing) {
     const sign = existing.amount > 0 ? 1 : -1;
-    const allocation = orderAllocation(transfer.breakdown, plan.lines, amount, sign);
+    const allocation = orderAllocation(transfer, plan.lines, amount, sign);
     const state = existing.action?.state;
     const action = { ...(allocation.length ? { allocation } : {}), ...(state ? { state } : {}) };
     const next: PlannedFlow = { ...existing, amount: sign * amount };
@@ -1089,7 +1200,7 @@ export function principalNetOut(plan: Plan): Cents {
 /**
  * Les comptes au solde inconnu que le total net à sortir du compte principal laisse de côté (#535,
  * point 6), dans l'ordre des virements : chaque compte d'un virement de la période où l'on lit dont
- * le solde est inconnu — le total n'y compte que la part permanente qui reste à virer, et le
+ * le solde est inconnu — le total n'y compte que la part permanente qui reste à virer, celle des charges comprise, et le
  * règlement s'il est tiers —, et le compte principal lui-même quand c'est le sien. Vide sinon.
  */
 export function principalNetOutLeftAside(ledger: Ledger, plan: Plan): Id[] {

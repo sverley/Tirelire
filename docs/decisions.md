@@ -198,6 +198,9 @@ confirmation de chacune.
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
 
+Amendé le 23 décembre 2026 (#588) : le plan propose un ordre permanent vers chaque compte d'accueil où le
+budget en demande un, que ce soit pour des tirelires ou pour des charges fixes (D60).
+
 ### D12 · Pointage prudent
 
 ~~Un flux prévu est pointé automatiquement seulement si le montant est exact (ou dans la tolérance
@@ -333,6 +336,10 @@ Une tirelire par objectif, chacune avec son solde. Le nom public se décidera pl
 sait des autres ; l'autre lui envoie les lignes plus récentes (D58). Transports : fichier, direct
 WebRTC à signalisation manuelle, relais privé chiffré (Node, ou PHP servi avec le site). Wi‑Fi
 Direct et Bluetooth demanderaient un module natif Capacitor.
+
+Amendé le 23 décembre 2026 (#667) : ce protocole, sans utilisateur, est à remplacer avant `v1` par deux
+messages de données dans une enveloppe chiffrée, les mêmes sur tous les transports
+(`docs/synchronisation.md`, « Le protocole visé » ; dette : #672, #673).
 
 ### D18 · Numéro de compte mémorisé sur le compte, indépendant du profil d'import
 
@@ -566,8 +573,8 @@ en arrière, ni étape de migration, ni synonyme d'une valeur ancienne. À parti
 version lit les formats publiés depuis `v1` : un changement de format fournit une migration ou reste
 rétrocompatible. Une migration s'écrit quand un format publié depuis `v1` l'exige, et seulement
 alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retirée d'un tel format
-n'est plus lue qu'à cette occasion. Tolérer l'écart entre deux instances de versions différentes se
-décide à part (C8).
+n'est plus lue qu'à cette occasion. L'écart entre deux instances de versions différentes se tolère
+selon D100 (`format_min`), à partir de `v1`.
 
 ### D31 · Rang d'une règle = clé triable
 
@@ -1278,6 +1285,21 @@ compte principal fait taire aussi ce qui part de lui. Ce que le budget vire vers
 permanent et la part permanente qui reste à virer — ne change pas, et le total net à sortir du compte
 principal la compte, en nommant les comptes au solde inconnu qu'il laisse de côté.
 
+Amendé le 23 décembre 2026 (#588) : l'invariant ci-dessus compte aussi la **part des charges** du compte (D60) :
+pour chaque période, ce que le budget vire vers un compte d'accueil vaut exactement ce que demandent les
+tirelires placées là, plus cette part. Ce qui en reste à virer se lit à part, et compte dans le total net
+à sortir du compte principal : dans une période à venir, toute la part ; dans celle où l'on lit, la part
+moins ce que les virements du compte principal vers ce compte y ont déjà apporté sans tirelire, jamais
+moins de zéro. Un virement y compte dans la période de l'occurrence qu'il rapproche, sinon dans celle de
+sa date, et une seule fois quand ses deux côtés sont importés. Ce reste se lit de même sur un solde
+inconnu, et un petit reste est « à surveiller » au même seuil qu'un écart de placement (D20).
+
+Rien ne se vire deux fois, ni ne se rapatrie à tort. Là où le suivi lit le non affecté d'un compte pour
+un virement, « à rapatrier » ne compte que ce qui dépasse l'argent qui attend les charges du compte :
+pour chaque charge comptée, la part directe d'une occurrence ou son équivalent mensuel, le plus grand des
+deux, et douze équivalents mensuels pour un rythme de certains mois. « Tirelires non couvertes par le
+solde » ne compte que ce qui manque encore une fois ajouté ce qui reste à virer pour les charges.
+
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
 Reprise du signalement « le jeu d'exemple ne contient aucun besoin ». Le défaut
@@ -1498,6 +1520,9 @@ Ce qui se fige, c'est ce que la banque a fait — les opérations — et ce que 
 jamais une photo de ce que le budget prévoit : une photo cesse d'être vraie sans que rien ne le
 dise.
 
+Amendé le 23 décembre 2026 (#588) : un flux de virement vers un compte d'accueil se compare aussi dès que des
+charges fixes de ce compte font une demande, même sans tirelire. Ce que le budget demande est dit à D60.
+
 ### D58 · Le fichier est un état : pas de journal, une horloge par ligne
 
 Un journal de changements ne sert qu'à la synchronisation, et fait grossir le fichier avec les
@@ -1581,6 +1606,14 @@ fichier s'ouvre ou il est refusé, car l'ouvrir en écartant des lignes cacherai
 d'autres il y a ; la commande `verifier-fichier` du cœur rend le même verdict hors de l'interface,
 sur la machine, chaque problème nommé. Le format est documenté dans
 `docs/format-depot-sqlite.md` pour pouvoir être fabriqué depuis l'extérieur.
+
+Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #671, #672, #43). Le fichier dit son
+jeu de données. À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
+d'une version plus récente que l'application peut lire : elle se garde, à part, et se retransmet ; c'est
+la seule place que le format fait à ce qu'une version ne comprend pas. Une instance qui ouvre un
+fichier sans l'état qu'elle en gardait ne redéduit plus de ses lignes ce qu'elle sait des autres. Deux
+instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
+l'autre.
 
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
 recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount` et
@@ -1748,6 +1781,25 @@ l'assistant.
 Ce que cela ne couvre pas encore : l'application ne sait pas préparer l'ordre chez la banque
 (virement SEPA, QR code).
 
+Amendé le 23 décembre 2026 (#588) : ce que le budget demande vers un compte est la somme des dotations mensuelles des
+tirelires qui y sont placées, plus la **part des charges** de ce compte : par mois, la somme des
+équivalents mensuels (D47), au centime, des parts directes (D96) des charges fixes qui y sont déclarées,
+moins celle de ses revenus, jamais moins de zéro. Les revenus du compte ne réduisent donc que ses charges,
+jamais ce que ses tirelires demandent. Un flux y compte s'il est en vigueur le premier jour de la période
+lue, comme un besoin ; un flux « une seule fois » (D50) n'est pas régulier et n'y entre pas : un manque le
+dit s'il y a lieu (D88). Un compte qui n'a que des charges reçoit aussi son ordre, et un compte tiers a une
+part nulle : le règlement couvre ses charges (D04). Le détail dit une ligne par tirelire, une par charge
+comptée, et une en moins par revenu compté.
+
+Les charges passent avant les tirelires (D06) : la ventilation proposée donne aux tirelires ce que le
+montant laisse après la part des charges, dans l'ordre de financement. L'argent des charges reste sans
+part, non affecté sur le compte d'où elles se paient (D21), et la ventilation proposée le dit.
+
+Sans aucune tirelire, l'ordre se compare vers les seuls comptes dont la part des charges n'est pas nulle ;
+un ordre vers un compte qui n'a plus de tirelire, mais a une part des charges, n'est pas dit « plus
+demandé ». Tant que le budget demande un ordre, le Plan montre ce montant et l'ordre qu'il propose, même
+quand plus rien ne reste à virer dans la période.
+
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
 Parmi les catégories vivantes d'une même nature, deux ne portent pas le même nom. Les noms se
@@ -1890,7 +1942,7 @@ les mêmes gestes (#547).
 (U6 à U8) — partagent chacun leurs données par leurs clés. Un même navigateur doit pouvoir tenir
 plusieurs instances, chacune avec ses clés ; l'application n'en tient qu'une aujourd'hui (`DB_NAME`,
 `apps/web/src/lib/db.ts`). Le partage de certaines opérations seulement, pour une gestion
-individuelle, reste pour la suite.
+individuelle, passe par un compte lié (D100).
 
 **Ce qui ne change pas.** Ce qui se fige (D57) ; l'ordre permanent, somme des croisières, et ce qui se
 recalcule, qui ne se stocke pas (D60) ; les fenêtres et tolérances du rapprochement (D12) ; les
@@ -1901,6 +1953,9 @@ d'opérations qu'il en vient, chacune comptant pour son propre montant ; aucune 
 bancaire, elle, garde la règle : elle rapproche au plus une saison, et une seule fois. Son lien porte le flux et
 le dernier jour du mois de la saison le plus proche. Une saison ne se corrige ni ne se masque par une saisie :
 c'est son total de l'année qui se corrige. Elle n'est jamais « attendue, non reçue » (D12).
+
+Amendé le 23 décembre 2026 (#588) : l'ordre permanent que le budget demande n'est plus la seule somme des
+croisières ; il compte aussi les charges fixes payées du compte (D60).
 
 ### D89 · Le cœur calcule, l'interface affiche ; ce qui se stocke
 
@@ -2309,6 +2364,9 @@ nouvelle version à la période suivante (D50) ; elle ne renaît pas pour cette 
 l'accepter arrête le revenu et son versement à la fin de la période en cours. En attendant, une réserve en attente
 d'une saison la nomme par ce qui en reste à recevoir et ses mois, jamais par une date de versement.
 
+Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
+demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
+
 ### D97 · Ranger écrit au clic, composer attend Enregistrer
 
 Deux sortes de panneaux (#81), selon le porteur (13 septembre 2026) :
@@ -2421,3 +2479,154 @@ toutes les opérations qui le fondent portent la même ; sinon, celle de la cat�
 « Garder » l'enregistre tel quel, au dernier rang : les automatismes existants l'emportent sur lui.
 Une proposition contredite ne se garde pas d'un geste : elle se modifie, par le chemin de création de
 tout automatisme (D36, D39), ou s'écarte.
+
+### D100 · Un jeu de données, une clé, un groupe
+
+Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
+entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
+ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application n'en
+tient encore rien (dette : #671, #43 et #299 avant `v1` ; #298 et les versions d'U6 à U8, #300,
+ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
+
+**Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
+tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
+par la séparation des jeux, jamais par des lignes cachées dans un jeu : la synchronisation résume ce
+qu'une instance sait par une horloge par instance (D58), et retenir une ligne ferait croire à
+l'autre qu'il l'a reçue. Une application tient plusieurs jeux (#299).
+
+| Cas | Jeux de données | Ce qui le porte |
+|---|---|---|
+| Une personne, plusieurs appareils | un jeu | la synchronisation |
+| Couple ou colocation qui se montre tout | un jeu commun | comptes et tirelires **avec titulaire** (individuels) ou **sans** (communs) |
+| Couple ou colocation qui garde des comptes pour soi | le jeu commun, et un jeu individuel par personne | un **compte lié** dans le jeu individuel |
+| Vacances, pot commun sans banque | un jeu par groupe | des **comptes hors banque** : un par personne qui avance de l'argent, et le pot |
+
+**La personne** (D88) est une donnée du jeu, pas un utilisateur identifié. Quelle personne tient
+l'appareil est un choix de l'instance, gardé à côté du fichier : il ne sert qu'à préremplir. Aucune
+liste d'appareils (#484).
+
+**Qui doit quoi** se calcule et ne se stocke pas (D89). Ce qui est dû à une personne : ce que ses
+comptes ont payé pour le groupe ou versé aux autres comptes du jeu, moins ce qu'ils en ont reçu,
+moins les parts qu'elle supporte. Rembourser est un virement entre deux comptes, pas une dépense.
+
+**Le compte lié : pour un jeu individuel, le jeu commun se lit comme une banque.** Exemple, en
+vacances à quatre : Ana paie 120 € de restaurant avec sa carte.
+
+- Dans son jeu individuel, l'opération bancaire de −120 € est un virement vers son compte lié
+  « Vacances », qui reçoit +120 €.
+- Dans le jeu des amis, l'application écrit une opération de −120 € sur le compte hors banque d'Ana,
+  répartie entre les quatre.
+- Le compte lié reçoit, comme une ligne de relevé, la part d'Ana : −30 €. Son solde, 90 €, est ce
+  que le groupe lui doit.
+- Les amis ne voient que l'opération qu'Ana a partagée ; son jeu individuel ne reçoit du jeu des
+  amis que ce qui la concerne.
+
+Ce pont ne passe par aucun réseau : il se fait sur un appareil qui tient les deux jeux, donc les
+deux clés, et ce qu'il écrit se valide (I10). Le virement mensuel vers le compte joint suit la même
+voie.
+
+**Visible ou caché, au choix de chacun** (porteur, 23 décembre 2026) : un compte individuel se tient
+dans le jeu commun, avec son titulaire, et tous le voient ; ou dans un jeu à soi, relié au commun
+par un compte lié, et personne d'autre ne le voit.
+
+**L'identité du jeu** (#671).
+
+- `meta` porte `dataset_id` : un UUID v4, tiré à la création du jeu. Un fichier fabriqué peut
+  l'omettre ; l'ouverture le complète. Un tel fichier s'ouvre sur un seul appareil, qui invite les
+  autres.
+- Chaque paquet le porte. Un paquet d'un autre jeu est refusé avant toute écriture, en le disant.
+- Une instance vierge qui rejoint un jeu en prend l'identité. Une invitation pour un jeu que
+  l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
+  l'ouvre **à côté** : deux jeux ne se fusionnent pas. Reprendre des données de l'un dans l'autre
+  est un import, à spécifier à part.
+- Exporté puis ouvert ailleurs, un fichier garde l'identité du jeu ; l'instance, elle, est nouvelle
+  (D58).
+- Continuer chacun de son côté, après une séparation, c'est copier le jeu sous un nouveau
+  `dataset_id` et une nouvelle clé.
+
+**La tolérance entre versions, à partir de `v1`** (C8, #43). Une version plus ancienne garde ce
+qu'elle ne comprend pas.
+
+- Le fichier et les paquets portent deux nombres : `format_version`, la version qui les a écrits, et
+  `format_min`, la plus ancienne qui peut les lire **et les modifier** sans rien fausser. Celui d'un
+  fichier est le plus grand entre la constante de la version qui l'écrit et ceux des paquets qu'il a
+  reçus ; un message porte celui du fichier. Un appareil intermédiaire ne peut donc pas abaisser
+  l'exigence d'un plus récent.
+- Seul `format_min` fait refuser : s'il dépasse la version de l'application, elle demande de mettre
+  à jour **cet** appareil. Une version récente accepte toujours les paquets d'une plus ancienne,
+  depuis `v1`.
+- **Garder l'inconnu.** Une table, une colonne, un réglage ou un champ JSON inconnus sont gardés et
+  retransmis. Une clé de `meta` inconnue se garde dans le fichier et ne voyage pas : ce qui doit
+  voyager est un réglage. Dans le fichier, une colonne inconnue va dans la colonne `extra` (JSON) de
+  sa ligne, une ligne d'une table inconnue dans la table `extra_rows` (clé `table`, `id`). Un champ
+  d'en-tête inconnu s'ignore, un type de message inconnu se passe.
+- **Une seule forme en voyage.** Dans un paquet, une ligne porte toujours sa table d'origine et ses
+  colonnes à plat ; `extra` et `extra_rows` ne sont qu'un rangement local. Dans un paquet, un nom
+  inconnu se garde quelle que soit la version annoncée : un appareil ancien peut relayer ce qu'un
+  plus récent a écrit. Les lignes d'`extra_rows` voyagent, se comparent et se datent comme les
+  autres, et `extra` compte dans la comparaison d'un conflit.
+- **Ranger.** À chaque ouverture et à chaque réception, l'application met à leur place les noms
+  qu'elle connaît. Une valeur gardée qui ne passerait pas la vérification reste dans `extra`, voyage
+  telle quelle et se signale. Ranger ne change ni l'horloge ni la valeur d'une ligne, et ne rend
+  jamais illisible un fichier déjà tenu.
+- **Modifier** une ligne garde son `extra`. Une valeur JSON se modifie champ par champ : les champs
+  inconnus restent, y compris dans les éléments de liste conservés.
+- **Ne pas défaire une ventilation qu'on ne comprend pas.** Une ventilation dont une part porte un
+  `extra` non vide ne se remplace ni ne se découpe, ni à la main ni par un automatisme :
+  l'application le dit et demande de se mettre à jour. Sinon, reventiler sur un vieil appareil un
+  restaurant partagé en quatre le ferait porter à une seule personne, sans rien dire.
+- Un fichier de sa propre version ou d'une plus ancienne, que l'utilisateur ouvre, reste refusé s'il
+  porte un nom inconnu hors d'`extra` : c'est une erreur de fabrication (D58).
+- Ajouter une table, une colonne facultative, un réglage ou un champ facultatif laisse `format_min`
+  inchangé, si l'ignorer ne fausse aucun montant. Ajouter une valeur à une énumération, rendre une
+  colonne obligatoire ou changer un sens le relève.
+
+**Ce que U6, U7 et U8 ajouteront.**
+
+Les noms ci-dessous sont réservés. Ils n'entrent pas dans le fichier de `v1`, et la tolérance entre
+versions permet de les y ajouter plus tard. L'issue qui code chaque ajout dit s'il relève
+`format_min` ; le compte hors banque et le compte lié le feront si `v1`, qui les ignore, compte leur
+solde comme de l'argent disponible.
+
+| Où | Ajout | Sens |
+|---|---|---|
+| table `persons` | `id`, `name` | Les personnes du jeu. Une personne qui part ne se supprime pas : une répartition datée ne la compte plus. |
+| table `splits` | `id`, `parts` (JSON `[{ personId, weight }]`), `tirelire_id`, `active_from` | La répartition par défaut à partir d'une date, jusqu'à la suivante ; `tirelire_id` vide, elle vaut pour tout le jeu. |
+| `accounts` | `person_id` | Le titulaire ; vide, le compte est commun. |
+| `accounts` | `off_bank` | Compte sans banque : ni import, ni virement permanent proposé, ni alerte s'il est négatif. |
+| `accounts` | `linked_dataset_id`, `linked_person_id` | Compte lié : le jeu qu'il reflète, et la personne qu'on y est. |
+| `tirelires` | `person_id` | Le titulaire ; vide, la tirelire est commune. |
+| `sub_operations` | `person_id` | La personne qui supporte la part, ou à qui revient le revenu ; vide, celle du niveau qui la contient, sinon la répartition par défaut. |
+| forme « action » | `personId`, `allocation[].personId` | La même chose, posée par un flux ou un automatisme. |
+| réglage | `datasetName` | Le nom du jeu, pour le choisir parmi plusieurs. |
+
+- **Une répartition est une ventilation** (D88) : 60/40 entre deux personnes, ce sont deux
+  sous-opérations. Une application qui ignore la personne y voit deux parts dont la somme est juste.
+- **Le passé ne se redivise pas.** Créer la deuxième personne écrit la répartition d'origine, à
+  parts égales, `active_from` vide. Ajouter ou retirer une personne en écrit une nouvelle, datée.
+  L'identifiant d'une répartition est `repartition:<tirelire ou jeu>:<active_from>` : deux appareils
+  qui la créent écrivent la même ligne.
+- **Partager une opération** l'écrit dans le jeu commun sous l'identité `pub_` + 16 hexadécimaux du
+  SHA-256 de (`dataset_id` individuel, `dataset_id` commun, identifiant de l'opération), séparés par
+  U+001F ; ses parts prennent l'identité `part_` de D09. Deux appareils d'Ana qui partagent la même
+  opération écrivent les mêmes lignes. Le partage n'écrit rien si la ligne existe déjà, même
+  supprimée : la suite se corrige dans le jeu commun. Le `dataset_id` individuel n'étant jamais
+  communiqué, les amis ne peuvent pas remonter à l'opération bancaire.
+- **Refléter le jeu commun** : le compte lié reçoit tout ce qui concerne la personne, ses parts (−),
+  ce que ses comptes ont payé ou versé (+), ce qu'ils ont reçu (−). Une ligne reflétée a l'identité
+  `lie_` + 16 hexadécimaux du SHA-256 de (`dataset_id` commun, identifiant de la ligne reflétée,
+  rôle), séparés par U+001F, où le rôle est `part`, `paye` ou `recu` : corrigée ou supprimée dans le
+  jeu commun, elle l'est au pont suivant, après validation. La ligne « payé » s'apparie à
+  l'opération bancaire comme un virement entre deux comptes ; payée en espèces, elle reste seule, et
+  le solde est juste. La catégorie du groupe arrive comme `suggested_category`. Le pont montre tout
+  écart entre le solde du compte lié et le dû calculé.
+- **Le compte principal** existe dans tout jeu (D40). Dans un jeu de vacances, c'est le pot commun ;
+  sans pot, il reste vide.
+
+**Hors d'ici.**
+
+- **Les devises.** Un montant en devise mal compris fausse un solde : les ajouter relèvera
+  `format_min`. À traiter avec U8 si le besoin est confirmé.
+- **Des droits à l'intérieur d'un jeu** (lecture seule, administrateur) : contraires au modèle des
+  pairs.
+- **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.

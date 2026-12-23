@@ -15,7 +15,8 @@ l'organisation du code dans `docs/architecture.md`.
 
 La synchronisation n'est exigée par aucune version d'usage définie ; elle se conçoit dans le socle
 et se code dans la première version qui l'exerce (D87). Ce que le fichier doit garantir dès qu'il
-porte de vraies données, pour qu'elle vienne sans migration cassante, est dans D58.
+porte de vraies données, pour qu'elle vienne sans migration cassante, est dans D58 ; ce que plusieurs appareils, plusieurs personnes et un pot commun lui demanderont,
+dans D100.
 
 **Contraintes.** I7 : rien ne sort sans relais, et seulement chiffré avec lui. I8 : les instances qui
 partagent les clés convergent sans perte, en direct comme par un relais. C2 : aucune voie ne dépend
