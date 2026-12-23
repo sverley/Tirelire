@@ -15,7 +15,7 @@
     {#if question.from}
       <button class="btn small primary" type="button" onclick={() => repondre('suivante')}>À partir du {longDate(question.from)}</button>
     {/if}
-    <button class="btn small" type="button" onclick={() => repondre('passe')}>Corriger aussi le passé</button>
+    <button class="btn small" type="button" onclick={() => repondre('aussi-le-passe')}>Corriger aussi le passé</button>
     <button class="btn small" type="button" onclick={annuler}>Annuler</button>
   </div>
 </div>

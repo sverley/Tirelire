@@ -1790,13 +1790,13 @@ function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
   return v;
 }
 /** La réponse à la question que pose la correction d'un besoin qui a un passé (#591). */
-const ARG_VAUT: Argument = { forme: '--vaut suivante|passe', dit: 'depuis quand le changement vaut, pour un besoin qui compte déjà dans des périodes passées : à partir de la période suivante, ou aussi pour le passé' };
-const vautLu = (lu: Lu) => parmi(lu, '--vaut', ['suivante', 'passe'] as const);
+const ARG_VAUT: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'depuis quand le changement vaut, pour un besoin qui compte déjà dans des périodes passées : à partir de la période suivante, ou aussi pour le passé' };
+const vautLu = (lu: Lu) => parmi(lu, '--vaut', ['suivante', 'aussi-le-passe'] as const);
 /** Refuse la correction qui n'a pas sa réponse, en disant les réponses possibles. */
 function siQuestion(r: NeedWrite): { openedNeedId?: string } {
   if (r.ok) return r.openedId ? { openedNeedId: r.openedId } : {};
   if (!r.question) refuser(r.message);
-  const passe = '--vaut passe (corriger aussi le passé)';
+  const passe = '--vaut aussi-le-passe (corriger aussi le passé)';
   refuser(`${r.message} ${r.question.from ? `Répondez par --vaut suivante (à partir du ${longDate(r.question.from)}) ou ${passe}` : `Seule réponse : ${passe}`}.`);
 }
 const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--total-annee', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
@@ -4091,7 +4091,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'corriger-besoin',
     rend:
-      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire. Le montant ou la date d’une dépense qui n’arrive qu’une fois refont sa répartition depuis le début de sa validité, et son prélèvement suit tant qu’aucune opération ne l’a repris ; une date avant ce début est refusée ; « once » rend ce qu’elle demande par période, et sur combien de périodes (#592). Un montant négatif est refusé. Sur un besoin qui a un passé, changer le montant, la cible ou l’échéance demande depuis quand (--vaut) : sans réponse, rien ne s’écrit ; « suivante » ouvre une nouvelle version, « openedNeedId », et laisse le passé ; « passe » corrige en place, passé compris (#591). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'la correction sur place d’une ligne de besoin : son nom propre (vide : celui de sa tirelire), son montant — la mensualité d’un objectif —, la cible d’un objectif, l’échéance d’une dépense à échéance, et son prélèvement attendu — coché, il crée son flux ; décoché, il retire les flux d’échéance de la tirelire. Le montant ou la date d’une dépense qui n’arrive qu’une fois refont sa répartition depuis le début de sa validité, et son prélèvement suit tant qu’aucune opération ne l’a repris ; une date avant ce début est refusée ; « once » rend ce qu’elle demande par période, et sur combien de périodes (#592). Un montant négatif est refusé. Sur un besoin qui a un passé, changer le montant, la cible ou l’échéance demande depuis quand (--vaut) : sans réponse, rien ne s’écrit ; « suivante » ouvre une nouvelle version, « openedNeedId », et laisse le passé ; « aussi-le-passe » corrige en place, passé compris (#591). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4106,7 +4106,7 @@ export const COMMANDES: readonly Commande[] = [
     ],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, TirelireSection, needQuestion, needQuestionText, needHasPast, needWithChange, firstPeriodFrom, longDate, readAlerts, writeEcriture],
-    ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--montant', '6000', '--vaut', 'passe'] },
+    ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--montant', '6000', '--vaut', 'aussi-le-passe'] },
     lancer: configuration(['--besoin', '--nom', '--montant', '--cible', '--echeance', '--prelevement', '--vaut'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
       const id = unBesoin(cible.ledger, lu).id;

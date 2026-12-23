@@ -67,7 +67,7 @@ describe('[niveau 4] #591 · la question et ses réponses', () => {
     expect([a.solde('2026-03-31'), a.solde(LE_10), a.solde('2026-07-10')]).toEqual([euros(300), euros(600), euros(750)]);
     expect(a.l.needs).toMatchObject([{ id: 'n', amount: euros(100), activeTo: '2026-06-30' }, { amount: euros(150), activeFrom: '2026-07-01' }]);
     const b = banc();
-    expect(b.s.editNeedAmount(b.n(), euros(150), 'passe')).toBe('');
+    expect(b.s.editNeedAmount(b.n(), euros(150), 'aussi-le-passe')).toBe('');
     expect([b.solde('2026-03-31'), b.solde(LE_10)]).toEqual([euros(450), euros(900)]);
   });
 
@@ -142,7 +142,7 @@ describe('[niveau 4] #591 · la ligne de commande (point 9)', () => {
       const base = [commande, f, '--date', LE_10, '--besoin', 'n', '--montant', '15000'];
       const sans = await jouer(...base);
       expect(sans.code).not.toBe(0);
-      expect(sans.erreur).toMatch(/--vaut suivante.*1er juillet 2026.*--vaut passe/);
+      expect(sans.erreur).toMatch(/--vaut suivante.*1er juillet 2026.*--vaut aussi-le-passe/);
       const r = await jouer(...base, '--vaut', 'suivante', '--valider');
       expect(r.erreur).toBe('');
       const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(f)) });

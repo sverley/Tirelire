@@ -112,7 +112,7 @@ export function tirelirePlaceeSur(e: Tirelire, accountId: string, nouvelle?: { p
 }
 
 /** La réponse à la question que pose la correction d'un besoin qui a un passé (#591) : depuis quand le changement vaut. */
-export type PastAnswer = 'suivante' | 'passe';
+export type PastAnswer = 'suivante' | 'aussi-le-passe';
 /** La question : `from`, le premier jour d'où « à partir de » vaudrait ; sans lui, `stops`, le jour où le besoin s'arrête. */
 export interface NeedQuestion {
   from?: ISODate;
@@ -503,7 +503,7 @@ export class TirelireSection {
       return { ok: true };
     }
     if (!answer) return { ok: false, message: needQuestionText(question), question };
-    if (answer === 'passe') {
+    if (answer === 'aussi-le-passe') {
       this.#d.upsert('needs', proposed);
       return { ok: true };
     }
