@@ -238,6 +238,12 @@ describe('#463 · 3. ce que porte une alerte', () => {
     }
   });
 
+  // Ajouté par l'audit de #595 : un montant d'un message se dit en euros.
+  it('aucun message n’écrit « centime » [niveau 3]', () => {
+    expect(lues.filter((x) => x.a.code === 'settlementBlocked').length).toBeGreaterThan(0);
+    for (const { f, a } of lues) expect(a.message, `${f} · ${a.code}`).not.toMatch(/centime/i);
+  });
+
   it('ce qu’elle concerne, par ses identifiants et ses noms [niveau 2]', () => {
     for (const { f, a } of lues) {
       const x = a as unknown as Record<string, unknown>;
