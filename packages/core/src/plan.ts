@@ -515,12 +515,15 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   else if (margin < cushion)
     warnings.push({ code: 'belowCushion', message: 'La marge est inférieure au coussin minimum du compte principal.' });
 
-  // Écarts de placement (D20), tous comptes, sauf les tiers (le règlement les couvre).
+  // Écarts de placement (D20), tous comptes. Avec un compte tiers, ceux des seules tirelires placées là : des autres,
+  // le règlement couvre tout (D04, #701). C'est le partage de `settlementBalance` : ce qui est dans l'un n'est pas dans l'autre.
   const threshold = ledger.settings.transferThreshold ?? 0;
   const gaps: PlacementGap[] = [];
   for (const e of idx.tireliresById.values()) {
     // Un excédent sur un compte doit rejoindre un compte où il manque (D38) : on apparie les deux.
-    const excess = (upcoming ? demandGaps(e, idx, asOf) : placementGaps(e, idx, asOf)).filter((g) => !idx.accountsById.get(g.accountId)?.tracksSettlement);
+    const excess = (upcoming ? demandGaps(e, idx, asOf) : placementGaps(e, idx, asOf)).filter(
+      (g) => !idx.accountsById.get(g.accountId)?.tracksSettlement || e.placement.some((p) => p.accountId === g.accountId),
+    );
     const surplus = excess.filter((g) => g.amount > 0).sort((a, b) => b.amount - a.amount);
     const missing = excess.filter((g) => g.amount < 0).sort((a, b) => a.amount - b.amount);
     let mi = 0;

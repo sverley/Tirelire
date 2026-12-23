@@ -442,6 +442,18 @@ function verifierRienEcrit(avant: string, apres: string): void {
   expect(apres, 'l’instance a écrit en recevant le format précédent').toBe(avant);
 }
 
+/** Ce qui reste à virer vers la « Carte enfants », aucun virement fait après septembre, que le Plan dit depuis #701 : en octobre la dotation, en janvier ce qui s'est accumulé. */
+const A_VIRER_ENFANTS: Record<string, number> = { '2026-10-20': 20000, '2027-01-10': 93500 };
+
+/** Le plan sans ce virement et son écart, une fois leur montant constaté. */
+function sansDotationTiers(date: string, plan: Plan): Plan {
+  const attendu = A_VIRER_ENFANTS[date];
+  if (attendu === undefined) return plan;
+  expect(plan.transfers.find((x) => x.accountId === 'acc-enfants')?.net, 'à virer vers « Carte enfants »').toBe(attendu);
+  expect(plan.gaps.filter((g) => g.toAccountId === 'acc-enfants').map((g) => g.amount)).toEqual([attendu]);
+  return { ...plan, transfers: plan.transfers.filter((x) => x.accountId !== 'acc-enfants'), gaps: plan.gaps.filter((g) => g.toAccountId !== 'acc-enfants') };
+}
+
 /** Le plan sans le virement vers la « Carte enfants », que le Plan montre depuis #588 (point 9) quand rien n'y reste à virer. */
 function sansDemandeSatisfaite(plan: Plan): Plan {
   return { ...plan, transfers: plan.transfers.filter((x) => x.accountId !== 'acc-enfants' || x.net !== 0 || x.orders.length > 0 || x.bankOrder) };
@@ -449,7 +461,7 @@ function sansDemandeSatisfaite(plan: Plan): Plan {
 
 function verifierMemePlan(store: LedgerStore): void {
   const avant = deplier(PLANS_AVANT) as Record<string, unknown>;
-  for (const [date, plan] of Object.entries(avant)) expect(JSON.parse(JSON.stringify(sansDemandeSatisfaite(computePlan(store.load(), date)))), `le plan du ${date} a changé`).toEqual(plan);
+  for (const [date, plan] of Object.entries(avant)) expect(JSON.parse(JSON.stringify(sansDotationTiers(date, sansDemandeSatisfaite(computePlan(store.load(), date))))), `le plan du ${date} a changé`).toEqual(plan);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────

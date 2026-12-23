@@ -208,8 +208,6 @@ describe('[niveau 1] points 3 et 4 — pour une période à venir, ce qu’il fa
     let comptes = 0;
     for (const p of périodes) {
       for (const t of p.transfers) {
-        // Un compte tiers se règle, il ne se dote pas ; ce que le budget y demande s'affiche sans règlement aussi (#588, point 9).
-        if (l.accounts.find((a) => a.id === t.accountId)!.tracksSettlement) continue;
         comptes++;
         expect(
           { période: p.period.label, compte: t.accountName, àVirer: t.net },
