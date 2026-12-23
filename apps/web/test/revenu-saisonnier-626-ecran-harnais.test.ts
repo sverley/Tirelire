@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 /**
- * #626, côté écran — le revenu saisonnier à l'écran Flux prévus, à l'étape de l'assistant, aux Opérations et au
- * Bilan. Données inventées (D84) : l'exemple de référence de l'issue. Le cœur : `packages/core/test/revenu-saisonnier-626.test.ts`.
+ * Harnais d'audit de #626, côté écran — composé des tests du codeur : le revenu saisonnier à l'écran Flux prévus,
+ * à l'étape de l'assistant, aux Opérations et au Bilan, sans navigateur. Données inventées (D84) : l'exemple de
+ * référence de l'issue. Le cœur : `packages/core/test/revenu-saisonnier-626-harnais.test.ts`.
+ *
+ * Niveau (D83) : 2, ce que l'écran demande, refuse, dit et écrit (points 1, 5, 7, 8, 9 et 10).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app, arriverAuxComptes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous, validerTelQuel } from './ecran';
@@ -37,7 +40,7 @@ async function credit(id: string, date: string, amount: number, label: string) {
   await rendu();
 }
 
-describe('[niveau 4] #626 — l’écran Flux prévus', () => {
+describe('[niveau 2] #626 — l’écran Flux prévus', () => {
   beforeAll(async () => {
     fixerLeJour('2026-01-05');
     await ouvrirLApplication();
@@ -120,7 +123,7 @@ describe('[niveau 4] #626 — l’écran Flux prévus', () => {
   });
 });
 
-describe('[niveau 4] #626 — l’assistant, les Opérations, le Bilan', () => {
+describe('[niveau 2] #626 — l’assistant, les Opérations, le Bilan', () => {
   it('1 — déclaré à l’étape de l’assistant, il n’entre au projet, avec sa réserve, qu’à la validation', async () => {
     fixerLeJour('2026-01-05');
     await ouvrirLApplication();

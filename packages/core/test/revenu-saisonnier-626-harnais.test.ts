@@ -1,7 +1,14 @@
 /**
- * #626 — le revenu saisonnier : le cœur et la ligne de commande (D48, D12, D88, D96). Chaque titre reprend le
- * « Fait quand » sous son numéro. L'écran : `apps/web/test/revenu-saisonnier-626-ecran.test.ts`.
- * Données inventées (D84) : l'exemple de référence de l'issue.
+ * Harnais d'audit de #626 — le revenu saisonnier : le cœur et la ligne de commande (D48, D12, D88, D96). Composé
+ * des tests du codeur, complétés (« ajouté par l'auditeur »). Chaque titre reprend le « Fait quand » sous son
+ * numéro. Données inventées (D84) : l'exemple de référence de l'issue.
+ * L'écran : `apps/web/test/revenu-saisonnier-626-ecran-harnais.test.ts`.
+ *
+ * Niveaux (D83), par le besoin couvert :
+ * - 0 · l'irréparable : changer les mois ne réécrit aucune opération, et corriger ou ramener le total ne change
+ *   aucun solde passé (points 5, 7 et 9 ; D24, D50) ;
+ * - 1 · une promesse tombe : la ligne de commande fait ce que fait l'écran (I12, point 11) ;
+ * - 2 · un cas est faux : ce que le budget, le solde prévu, le rapprochement et le suivi font d'une saison.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,9 +23,11 @@ import {
   acceptAdjustment,
   addMonths,
   appliquerBudget,
+  applyBulkOccurrence,
   applyMatch,
   applyPatchToLedger,
   budgetPeriodContaining,
+  bulkOccurrencePlan,
   computePlan,
   doublesRapprochements,
   ecrireBudgetJson,
@@ -134,7 +143,7 @@ function recus(b: Banc, combien: number, releve: ISODate, versements = QUATRE): 
 }
 const propositions = (b: Banc, le: ISODate) => readAlerts(b.l, { today: le }, ['payoutAdjustment', 'deficitCatchUp']);
 
-describe('[niveau 4] #626 · 1. déclarer', () => {
+describe('[niveau 2] #626 · 1. déclarer', () => {
   it('le formulaire dit la part par période, et le total qui résulte des mois', () => {
     const { s } = banc();
     expect(s.saisonSaisie({ annualTotal: euros(9600), months: [5, 6, 7, 8] })).toEqual({ perPeriod: euros(800), annualTotal: euros(9600) });
@@ -165,11 +174,16 @@ describe('[niveau 4] #626 · 1. déclarer', () => {
   });
 });
 
-describe('[niveau 4] #626 · 2 à 4. ce que le budget compte, ce que la saison laisse attendre', () => {
+describe('[niveau 2] #626 · 2 à 4. ce que le budget compte, ce que la saison laisse attendre', () => {
   it('2 — un douzième dès la déclaration, chaque revenu une fois', () => {
     const b = declare();
     expect(b.marges()).toEqual([4500, 4500, 4500, 4500, 3800, 3800, 3800, 3800, 4550, 4550, 4550, 4550]);
     expect(b.marges().reduce((t, m) => t + m, 0)).toBe(51400);
+  });
+  it('2 — deux revenus saisonniers aux mêmes mois s’additionnent (ajouté par l’auditeur)', () => {
+    const b = declare();
+    expect(b.s.ajouter('income', { ...SAISON, name: 'Gîte', annualTotal: euros(2400), months: [7, 8] }).ok).toBe(true);
+    expect(b.marges()).toEqual([4700, 4700, 4700, 4700, 4000, 4000, 4000, 4000, 4750, 4750, 4750, 4750]);
   });
   it('3 — sans versement, la réserve prévue : −4 000, 0, 3 200, 0', () => {
     const b = declare();
@@ -199,7 +213,7 @@ describe('[niveau 4] #626 · 2 à 4. ce que le budget compte, ce que la saison l
   });
 });
 
-describe('[niveau 4] #626 · 5. les versements', () => {
+describe('[niveau 2] #626 · 5. les versements', () => {
   it('chacun se propose, à confirmer, quel que soit son montant ; ni le salaire, ni un loyer, ni rien sans motif', () => {
     const b = declare();
     for (const [d, m] of QUATRE) importer(b, d, m);
@@ -213,6 +227,26 @@ describe('[niveau 4] #626 · 5. les versements', () => {
     const sans = declare(LE_5, {}, 1, '');
     for (const [d, m] of QUATRE) importer(sans, d, m);
     expect(proposees(sans)).toEqual([]);
+  });
+  it('ni un débit, ni un autre compte, ni ce qu’un autre flux retient, ni avant l’ouverture de la réserve (ajouté par l’auditeur)', () => {
+    const b = declare('2026-07-10');
+    b.l.plannedFlows.find((f) => f.id === 'loyer2')!.labelPattern = 'location';
+    importer(b, '2026-06-25', 500);
+    importer(b, '2026-07-12', -50);
+    importer(b, '2026-07-12', 60, 'VIR LOCATION', { accountId: 'livret' });
+    const loyer = importer(b, '2026-09-05', 750);
+    expect(proposees(b)).toEqual([]);
+    expect(proposeMatches(b.l, '2026-01-01', '2026-12-31')).toMatchObject([{ operationId: loyer, flowId: 'loyer2' }]);
+  });
+  it('en masse, chaque cible rejoint la saison (ajouté par l’auditeur)', () => {
+    const b = declare();
+    const ids = (['2026-06-12', '2026-07-12', '2026-07-13'] as ISODate[]).map((d) => importer(b, d, 1500, 'CHEQUE'));
+    const plan = bulkOccurrencePlan(b.l, ids, b.ete().id);
+    expect(plan.map((x) => x.occurrence?.season?.label)).toEqual(Array(3).fill('mai à août 2026'));
+    b.appliquer(applyBulkOccurrence(b.l, ids, b.ete().id, plan));
+    expect(b.parts('2026-07-15')).toEqual([['2026-07-31', 2700], ['2026-08-31', 2400]]);
+    expect(tirelireBalance(b.saison().reserve, indexLedger(b.l), '2026-07-15')).toBe(euros(4500 - 5600));
+    expect(doublesRapprochements(b.l)).toEqual([]);
   });
   it('confirmés, ils rejoignent la réserve, sans double rapprochement ; les soldes réels ne changent pas avant', () => {
     const b = declare();
@@ -252,7 +286,7 @@ describe('[niveau 4] #626 · 5. les versements', () => {
     expect(b.parts('2026-06-20')).toEqual([['2026-06-30', 4200], ['2026-07-31', 2400], ['2026-08-31', 2400]]);
     expect(reviewSeasons(b.l, '2026-06-20')).toMatchObject([{ payments: 1, received: euros(600) }]);
   });
-  it('changer les mois ne réécrit aucune opération déjà reprise ; elle compte pour la saison la plus proche', () => {
+  it('[niveau 0] changer les mois ne réécrit aucune opération déjà reprise ; elle compte pour la saison la plus proche', () => {
     const b = recus(declare(), 2, '2026-07-01');
     const ops = structuredClone(b.l.operations);
     expect(b.s.corrigerSaison(b.ete(), { months: [7, 8] })).toBe('');
@@ -261,7 +295,7 @@ describe('[niveau 4] #626 · 5. les versements', () => {
   });
 });
 
-describe('[niveau 4] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison', () => {
+describe('[niveau 2] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison', () => {
   it('6 — jamais « attendue, non reçue » ; portée, ni baisse ni rattrapage ; nommée par son reste et ses mois', () => {
     for (const [combien, le] of [[0, '2026-05-20'], [0, '2026-07-15'], [2, '2026-07-01'], [3, '2026-09-20'], [4, '2026-09-20']] as Array<[number, ISODate]>)
       expect(missingFlows(recus(declare(), combien, le).l, '2026-01-01', le).filter((m) => m.name === 'Location d’été'), le).toEqual([]);
@@ -271,6 +305,13 @@ describe('[niveau 4] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison'
     expect(attente).toMatchObject({ season: { months: 'de mai à août', remaining: euros(9600) } });
     expect(attente!.message).toContain(`en attendant ${formatCents(euros(9600))} de mai à août. Votre budget ne change pas.`);
     expect(attente!.message).not.toMatch(/2026/);
+  });
+  it('6 — à chaque date avant la fin de la fenêtre, ni baisse, ni rattrapage, ni manque, ni « ne porte plus » (ajouté par l’auditeur)', () => {
+    for (const recu of [0, 2, 4])
+      for (const le of ['2026-01-28', '2026-05-15', '2026-06-30', '2026-07-15', '2026-08-28', '2026-09-02', '2026-09-05'] as ISODate[]) {
+        const b = recus(declare(), recu, le, QUATRE.filter(([d]) => d <= le));
+        expect(readAlerts(b.l, { today: le }, ['payoutAdjustment', 'deficitCatchUp', 'payoutShort', 'forecastShortfall']), `${recu} reçus, le ${le}`).toEqual([]);
+      }
   });
   it('7 — la ligne du Bilan, du premier jour de la saison jusqu’à la suivante', () => {
     expect(reviewSeasons(recus(declare(), 0, '2026-04-30').l, '2026-04-30')).toEqual([]);
@@ -306,12 +347,49 @@ describe('[niveau 4] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison'
     expect(b.s.corrigerSaison(b.ete(), { annualTotal: euros(8000) })).toBe('');
     expect(propositions(b, '2026-10-20').filter((x) => x.code === 'payoutAdjustment' && x.season)).toEqual([]);
   });
+  it('6 et 7 — tant qu’elle attend une réponse, la proposition parle seule ; refusée ou acceptée, la réserve en attente se dit de nouveau (ajouté par l’auditeur)', () => {
+    const attente = (b: Banc, le: ISODate) => readToAdjust(b.l, le).awaitingReserves.map((x) => x.season);
+    for (const [geste, reste] of [[refuseAdjustment, 9600], [acceptAdjustment, 7200]] as const) {
+      const b = recus(declare(), 3, '2026-09-20');
+      expect(attente(b, '2026-09-20')).toEqual([]);
+      expect(readToAdjust(b.l, '2026-09-20').count).toBe(1);
+      b.ecrire(geste(b.l, '2026-09-20', propositions(b, '2026-09-20')[0]!.subject));
+      expect(attente(b, '2026-09-20')).toMatchObject([{ remaining: euros(reste), months: 'de mai à août', label: 'mai à août 2027' }]);
+    }
+  });
+  it('7 — un refus ne vaut que pour sa saison ; assez « Déjà de côté », rien ne se propose (ajouté par l’auditeur)', () => {
+    const b = recus(declare(), 3, '2026-09-20');
+    b.ecrire(refuseAdjustment(b.l, '2026-09-20', propositions(b, '2026-09-20')[0]!.subject));
+    const id = importer(b, '2027-06-10', 7200);
+    b.appliquer(applyMatch(b.l, proposees(b).find((p) => p.operationId === id)!));
+    importer(b, '2027-09-20', -1, 'CB');
+    const [p] = propositions(b, '2027-09-20');
+    expect(p).toMatchObject({ season: { label: 'mai à août 2027', missing: euros(2400) } });
+    expect(p).not.toHaveProperty('answer');
+    const riche = recus(declare(), 3, '2026-09-20');
+    riche.saison().reserve.openingBalances = [{ accountId: 'c', amount: euros(7000) }];
+    expect(propositions(riche, '2026-09-20')).toEqual([]);
+  });
+  it('7 — première saison partielle : le total de l’année entière, moins ce qui a manqué aux mois comptés (ajouté par l’auditeur)', () => {
+    const b = recus(declare('2026-07-10'), 1, '2026-09-20', [['2026-07-20', 2000]]);
+    expect(reviewSeasons(b.l, '2026-09-20')).toMatchObject([{ received: euros(2000), declared: euros(4800) }]);
+    expect(propositions(b, '2026-09-20')).toMatchObject([{ season: { missing: euros(2800), annualTotal: euros(9600), proposedAnnualTotal: euros(6800) } }]);
+  });
   it('7 — le seuil : un manque dont la baisse ne dépasse pas le pas d’arrondi des ordres ne propose rien', () => {
     const b = recus(declare(), 4, '2026-09-20', [...QUATRE.slice(0, 3), ['2026-08-14', 2390]]);
     b.l.settings.orderRounding = euros(1);
     expect(propositions(b, '2026-09-20')).toEqual([]);
     b.l.settings.orderRounding = 0;
     expect(propositions(b, '2026-09-20')).toMatchObject([{ season: { missing: euros(10) } }]);
+  });
+  it('[niveau 0] 7 — acceptée, aucun solde passé ne change, aucune opération ne se réécrit (ajouté par l’auditeur)', () => {
+    const b = recus(declare(), 3, '2026-09-20');
+    const passes = () => (['2026-01-31', '2026-06-30', '2026-09-20', '2026-09-30'] as ISODate[]).map((j) => tirelireBalance(b.saison().reserve, indexLedger(b.l), j) / 100);
+    const ops = structuredClone(b.l.operations);
+    expect(passes()).toEqual([-800, -700, 0, 0]);
+    b.ecrire(acceptAdjustment(b.l, '2026-09-20', propositions(b, '2026-09-20')[0]!.subject));
+    expect(passes()).toEqual([-800, -700, 0, 0]);
+    expect(b.l.operations).toEqual(ops);
   });
   it('7 — acceptée : le total, le versement à la période suivante, et elle ne renaît pas ; refusée : elle attend', () => {
     const b = recus(declare(), 3, '2026-09-20');
@@ -341,7 +419,7 @@ describe('[niveau 4] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison'
   });
 });
 
-describe('[niveau 4] #626 · 8 à 10, 13. où l’argent attend, corriger, ce qui s’enregistre', () => {
+describe('[niveau 2] #626 · 8 à 10, 13. où l’argent attend, corriger, ce qui s’enregistre', () => {
   it('8 — sur « Livret » : le 15 août virer 3 200, puis le 2 septembre en ramener 800', () => {
     const b = recus(declare(LE_5, { waitAccountId: 'livret' }), 4, '2026-08-15');
     const suivi = (le: ISODate) => readToAdjust(b.l, le).transfers.accounts.find((t) => t.accountId === 'livret')!;
@@ -372,10 +450,13 @@ describe('[niveau 4] #626 · 8 à 10, 13. où l’argent attend, corriger, ce qu
     expect(b.s.enregistrerPanneau(b.ete(), 'income', { ...flowAdvancedFields(b.ete()), variable: false })).toContain('retirez-le');
     expect(b.l).toEqual(avant);
   });
-  it('9 — corrigée après une période versée, le passé ne se réécrit pas (D50) ; close en cours de saison, les mois suivants s’en vont', () => {
+  it('[niveau 0] 9 — corrigée après une période versée, le passé ne se réécrit pas (D50) ; close en cours de saison, les mois suivants s’en vont', () => {
     const b = declare();
     b.cible.asOf = '2026-03-10';
+    const passes = () => ['2026-01-31', '2026-02-28', '2026-03-31'].map((j) => tirelireBalance(b.saison().reserve, indexLedger(b.l), j as ISODate) / 100);
+    expect(passes()).toEqual([-800, -1600, -2400]);
     b.s.corrigerSaison(b.ete(), { annualTotal: euros(12000) });
+    expect(passes()).toEqual([-800, -1600, -2400]);
     expect(b.versements()).toMatchObject([{ amount: euros(9600), activeTo: '2026-03-31' }, { amount: euros(12000), activeFrom: '2026-04-01' }]);
     b.cible.asOf = '2026-06-10';
     expect(b.s.enregistrerPanneau(b.ete(), 'income', { ...flowAdvancedFields(b.ete()), activeTo: '2026-06-30' })).toBe('');
@@ -419,7 +500,7 @@ describe('[niveau 4] #626 · 8 à 10, 13. où l’argent attend, corriger, ce qu
   });
 });
 
-describe('[niveau 4] #626 · 11. la ligne de commande (I12)', () => {
+describe('[niveau 1] #626 · 11. la ligne de commande (I12)', () => {
   const jouer = async (...a: string[]): Promise<{ code: number; erreur: string; json: () => any }> => {
     if (a.at(-1) === '--valider') return ((p) => (p.code === 0 ? jouer(...a, p.json().proposal) : p))(await jouer(...a.slice(0, -1)));
     let sortie = '';
