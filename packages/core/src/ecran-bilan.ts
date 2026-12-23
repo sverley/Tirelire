@@ -12,8 +12,9 @@
  *
  * Rien ne s'écrit ici (I10).
  */
-import { readAlerts, readPeriods, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert } from './alertes.js';
+import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert, type AwaitingReserveAlert } from './alertes.js';
 import { computeForecast, type Forecast } from './forecast.js';
+import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
 import { addMonths, longDate } from './dates.js';
 import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
@@ -21,14 +22,6 @@ import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Le
 import type { Period } from './periods.js';
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
 import { reviewProvisions, type CategoryReview, type ProvisionReview } from './review.js';
-
-/** Les périodes que le Bilan lit (#473, points 2 et 3) : la période en cours et les trois suivantes. */
-export const BILAN_PERIODS = 4;
-
-/** Les périodes du Bilan, la première contenant la date de lecture. */
-export function bilanPeriods(ledger: Ledger, today: ISODate): Period[] {
-  return readPeriods(ledger, { today, count: BILAN_PERIODS });
-}
 
 // ── Où j'en suis ──────────────────────────────────────────────────────────────────────────────
 
@@ -104,13 +97,15 @@ export interface ToAdjust {
   dueDates: DueDateShortfallAlert[];
   /** ii. Les manques des soldes prévus, un par compte ou tirelire, à sa première période ; période par période, comptes puis tirelires. */
   shortfalls: BalanceShortfall[];
+  /** Les réserves en attente (#665) : un point chacune, sans geste ni réponse. */
+  awaitingReserves: AwaitingReserveAlert[];
   /** iii. Les propositions que le réel fait au budget. */
   proposals: RealProposal[];
   /** iv. Pour la période en cours : son plan, les comptes qui ont un virement tiré du réel, le total net, les écarts entre deux comptes. */
   transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; leftAside: Id[]; otherGaps: PlacementGap[] };
   /** v. Les avertissements qui se lisent sur un solde, avec leur période. */
   warnings: BalanceWarningAlert[];
-  /** Le nombre de points (i à v) ; les séries repérées (vi) et les tirelires proposées (vii) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
+  /** Le nombre de points (i à v, et les réserves en attente) ; les séries repérées (vi) et les tirelires proposées (vii) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
   count: number;
 }
 
@@ -126,6 +121,8 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const dueDates = readAlerts(ledger, reading, ['dueDateShortfall']).filter((a) => a.signaledIn.length > 0);
   // Un même compte ou une même tirelire en manque dans plusieurs périodes ne se propose qu'une fois, à
   // la première, avec le nombre des autres (#473, point 3, ii : pas de proposition intempestive).
+  // Une réserve en attente n'est pas en manque : elle a son point à elle (#665, point 4).
+  const { reserves } = readReserves(ledger, today, periods);
   const firsts = new Map<string, BalanceShortfall>();
   for (const p of periods) {
     const f = forecastFromReading(ledger, p, today);
@@ -134,7 +131,7 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
       ...f.tirelires.map((t) => ({ kind: 'tirelire' as const, b: t })),
     ];
     for (const { kind, b } of lus) {
-      if (!b.shortfall) continue;
+      if (!b.shortfall || (kind === 'tirelire' && reserves.get(b.id)?.awaiting)) continue;
       const key = `${kind}|${b.id}`;
       const first = firsts.get(key);
       if (first) first.recurs++;
@@ -142,14 +139,15 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
     }
   }
   const shortfalls = [...firsts.values()];
+  const awaitingReserves = readAlerts(ledger, reading, ['awaitingReserve']);
   const proposals = readAlerts(ledger, reading, REAL_PROPOSAL_CODES);
   const plan = computePlan(ledger, today, today);
   const accounts = plan.transfers.filter(hasRealTransfer);
   const otherGaps = gapsBetweenOtherAccounts(ledger, plan);
   const warnings = readAlerts(ledger, reading, BALANCE_WARNING_CODES);
   const count =
-    dueDates.filter((d) => !d.answer).length + shortfalls.length + proposals.filter((p) => !p.answer).length + accounts.length + otherGaps.length + warnings.length;
-  return { dueDates, shortfalls, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), otherGaps }, warnings, count };
+    dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + proposals.filter((p) => !p.answer).length + accounts.length + otherGaps.length + warnings.length;
+  return { dueDates, shortfalls, awaitingReserves, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), otherGaps }, warnings, count };
 }
 
 // ── Ce qui a été dépensé, et le budget période par période (#530) ─────────────────────────────
@@ -171,7 +169,7 @@ export function reviewProvisionsAt(ledger: Ledger, asOf: ISODate): ProvisionRevi
 
 /** Ce que le Bilan signale sur son horizon (#463). */
 export interface ReviewAlerts {
-  /** Les besoins que les revenus ne couvrent pas, ou qu'en partie, période par période. */
+  /** Les lignes que les revenus ne couvrent pas, ou qu'en partie, chacune dans sa période. */
   uncovered: Array<Extract<Alert, { code: 'unfunded' | 'reduced' }>>;
   /** Les échéances en manque, ou déjà répondues, dont la date tombe dans l'horizon. */
   dueDateShortfalls: DueDateShortfallAlert[];

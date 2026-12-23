@@ -85,6 +85,14 @@ moyenne, le total divisé par le nombre de factures, au centime. Le total ne se 
 recalcule du montant et du rythme (D89). La réserve de la tirelire absorbe les factures fortes et
 faibles ; elle n'est pas une avance (D96).
 
+## Réserve en attente
+
+Une tirelire qui verse au budget (**besoin** de genre versement, D48) et dont le solde prévu passe sous
+zéro, puis revient à zéro ou au-dessus grâce à l'argent qu'elle attend — une prime, une saison —, dans les
+douze mois, ou dans le rythme du versement s'il est plus long. Elle avance cet argent au budget : le
+**suivi** le dit une fois, sans rien proposer (D96). Une réserve sous zéro sans être en attente ne tiendra
+pas, et sa part se propose à la baisse.
+
 ## Objectif
 
 Un besoin objectif (D28) : un montant à réunir sans échéance de vidage, ou avec une cible
