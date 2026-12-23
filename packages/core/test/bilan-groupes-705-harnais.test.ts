@@ -1,6 +1,6 @@
 /**
- * Tests du codeur de #705 : quand le Bilan montre ses groupes plutôt que son accueil (cœur), et `situation`
- * qui le dit (I12). Les numéros sont ceux du « Fait quand ». Exemple inventé (D84).
+ * Harnais d'audit de #705 — quand le Bilan montre ses groupes plutôt que son accueil (cœur, points 1 à 4),
+ * et `situation` qui le dit (point 6, I12). Les tests sont ceux du codeur, retenus et complétés. Exemple inventé (D84).
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,7 +26,7 @@ function cas({ solde = 700, salaire = true, loyer = false, joint = true, kind = 
   return l;
 }
 
-describe('[niveau 4] #705 · les groupes ou l’accueil', () => {
+describe('[niveau 2] #705 · les groupes ou l’accueil', () => {
   it('2 · l’exemple : les groupes et un point, que « Joint » soit courant ou d’épargne', () => {
     for (const kind of ['courant', 'epargne'] as const) {
       const l = cas({ kind });
@@ -52,8 +52,22 @@ describe('[niveau 4] #705 · les groupes ou l’accueil', () => {
     supprime.plannedFlows[0]!.deletedAt = PREMIER;
     expect(readBilanOpening(supprime, LECTURE).showsGroups).toBe(false);
   });
+  it('1 · un flux prévu de chacun des quatre genres, ou une opération seule, suffit ; une opération supprimée ne compte pas', () => {
+    for (const kind of ['income', 'fixedCharge', 'dueDate', 'transfer'] as const) {
+      const l = cas({ salaire: false, joint: false });
+      // Daté après la fenêtre du Bilan : aucun point à ajuster, seul le flux décide.
+      l.plannedFlows.push({ ...flux(kind, kind === 'income' ? 10 : -10, defaultMainAccount().id, '2028-06-01'), kind });
+      expect([kind, readBilanOpening(l, LECTURE).showsGroups, readToAdjust(l, LECTURE).count]).toEqual([kind, true, 0]);
+    }
+    const l = cas({ salaire: false });
+    l.operations.push({ id: 'op', accountId: defaultMainAccount().id, origin: 'manual', date: PREMIER, label: 'PAIN', normalizedLabel: 'PAIN', amount: -300, state: 'locked' });
+    expect(readBilanOpening(l, LECTURE).showsGroups).toBe(true);
+    l.operations[0]!.deletedAt = PREMIER;
+    expect(readBilanOpening(l, LECTURE).showsGroups).toBe(false);
+  });
   it('6 · situation dit « showsGroups » ; « hasBudget » garde son sens', async () => {
-    for (const [l, attendu] of [[cas(), true], [emptyLedger(), false]] as const) {
+    const manque = cas({ solde: -50, salaire: false });
+    for (const [l, attendu] of [[cas(), true], [manque, true], [cas({ salaire: false }), false], [emptyLedger(), false]] as const) {
       const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur' });
       for (const [k, v] of Object.entries(l.settings)) store.setSetting(k as never, v as never);
       for (const key of LEDGER_KEYS) for (const row of l[key] as Array<{ id: string }>) store.upsert(key, row as never);
