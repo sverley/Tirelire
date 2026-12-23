@@ -116,9 +116,12 @@ Dans le fichier, chaque table et chaque colonne porte le nom du domaine, la prop
 3. Lecture du financement (D06) : planchers par priorité, puis dotations, dans la limite de
    revenus − charges fixes. Une dotation reste acquise même non couverte ; le plan le dit.
 4. Écarts de placement (D20) : composantes hors du compte de placement, marquées « à faire »
-   au-dessus du seuil, « à surveiller » en dessous. Sur une période à venir, l'écart est la seule
-   demande de la période, répartie par placement sur le solde de la tirelire (`periodDemand`, D52) :
-   ni position lue, ni virement supposé fait.
+   au-dessus du seuil, « à surveiller » en dessous. La position voulue a pour somme le solde de la
+   tirelire : sans part « le reste », le surplus reste où il est ; en déficit, aucune part ne se place,
+   et ce que la tirelire porte encore revient combler ses comptes négatifs (D38, #586). Sur une période
+   à venir, l'écart est la seule demande de la période, répartie par placement sur le solde de la
+   tirelire (`periodDemand`, D52), un déficit compté comme zéro : ni position lue, ni virement supposé
+   fait.
 5. Virements : un par couple de comptes (D21), détaillé par tirelire, plus règlements des tiers
    et surplus des comptes d'accueil dans la période où l'on lit ; avec suivi des opérations, les
    occurrences des ordres permanents du compte dans la période, chacune lue sur son flux et nommée

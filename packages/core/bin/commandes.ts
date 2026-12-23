@@ -5420,7 +5420,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.actionAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
       coeur.lineEffects, coeur.needCruise, coeur.needRoundingIn, coeur.needSnapshots,
-      coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementShares,
+      coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementShares, coeur.settledForTirelire,
       coeur.smoothingPartsIn, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
