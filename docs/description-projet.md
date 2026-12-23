@@ -1111,3 +1111,21 @@ Puis, sur les revenus irréguliers (location saisonnière, crédit d'impôts) qu
 
 Ce qui en est tiré : D87 amendée ; la `v0.4` porte aussi des revenus irréguliers, que la `v0.5` ne porte
 plus (`docs/versions.md`).
+
+## 23 décembre 2026 · plusieurs appareils, plusieurs personnes, un pot commun
+
+Dans #667 :
+
+> Avant la v1, je voudrais qu'on gère le multi appareil, notamment pour ne pas casser le format des fichiers que le protocole de synchro va utiliser, ainsi que la gestion multi utilisateur avec comptes et tirelire communes en plus de compte et tirelire individuelle ainsi que la gestion compte virtuel entre amis pour les vacances ou autre gestion commune d'un pot commun sans compte bancaire. Tous ces cas d'usage n'ont pas besoin d'être inclus dans la v1, mais il faudrait au moins définir avant la v1 l'ensemble des protocoles d'échanges et des formats et donnees pour éviter trop de casse au moment des implémentations de ces fonctionnalités
+
+Puis, sur la synchronisation existante :
+
+> Il y a déjà un début de protocole de synchro p2p et avec serveur intermédiaire
+
+> Mais il peut être intégralement repris car inutilisé pour le moment
+
+À la question « Garder les comptes individuels invisibles des autres membres du groupe ? », réponse
+choisie parmi trois : « Au choix de chacun ».
+
+Ce qui en est tiré : D100 ; D16, D30, D58 et D88 amendées ; le protocole visé
+(`docs/synchronisation.md`) ; le glossaire (jeu de données, compte lié, compte hors banque).
