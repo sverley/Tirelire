@@ -11,8 +11,6 @@ Quatre transports, un seul protocole (`packages/core/src/sync.ts`) :
 
 ## Protocole
 
-S## Protocole
-
 Le fichier est un état (D58) : chaque ligne porte l'horloge logique de sa dernière écriture, qui
 nomme l'instance qui l'a faite. Chaque instance sait, pour chaque autre, la plus grande horloge
 qu'elle en a vue.
@@ -29,6 +27,80 @@ sinon il applique les lignes, et un autre échange comblera le reste. Le relais 
 `site`, `iv` et `blob` : le paquet est chiffré avant de partir.
 
 Un message ou un paquet d'un autre format arrête l'échange en le disant, avant toute écriture.
+
+## Le protocole visé
+
+Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
+inutilisé pour le moment ». Celui-ci le remplace avant `v1`, sans compatibilité avec lui (dette :
+#672, le relais #673, la mise en relation #31). Le principe de D58 reste : un état, une horloge par
+ligne, la plus récente gagne. Le jeu de données et la tolérance entre versions sont dans D100.
+
+### La clé, l'invitation, l'enveloppe
+
+- **La clé du jeu** : 32 octets aléatoires. Le salon du relais, la clé de chiffrement et l'empreinte
+  de la clé, `kid`, s'en dérivent par HKDF-SHA-256, chacun avec son étiquette. Plus de phrase ni de
+  salon à saisir. Elle reste à côté du fichier, jamais dedans.
+- **L'invitation** : un texte, montré en QR code ou copié, `<adresse de
+  l'application>#rejoindre=<base64url>`, qui code `{ v, dataset, name, key, relay?, offer? }`. Ce
+  qui suit `#` n'est pas envoyé au serveur, et l'application le retire de l'adresse après lecture.
+  Qui a l'invitation a accès au jeu : l'écran le dit.
+- **L'enveloppe**, la même en direct, par relais et par fichier (#377) : `{ format:
+  "tirelire-enveloppe", v: 1, kid, iv, blob }`. `blob` est le message compressé (deflate-raw) puis
+  chiffré en AES-256-GCM ; `format`, `v` et `kid` sont authentifiés avec lui. Qui n'a pas la clé
+  courante ne peut donc pas synchroniser, même en direct.
+- **Exclure quelqu'un**, c'est tirer une nouvelle clé et réinviter les autres. Un message
+  `cle_remplacee`, sans la nouvelle clé, se dépose dans l'ancien salon : qui le lit demande une
+  nouvelle invitation. Il s'efface comme les autres ; une instance dont la demande reste sans
+  réponse au-delà de la durée de garde le dit, et propose de redemander une invitation. L'instance
+  réinvitée garde ses données, repart de curseurs neufs et redépose son état. Ce que la personne exclue a
+  déjà reçu, elle le garde ; et tant qu'une instance n'est pas réinvitée, elle lit encore l'ancien
+  salon, et ce que la personne exclue y écrit peut revenir dans le jeu avec elle.
+
+### Deux messages de données, trois transports
+
+Les transports sont le direct, le relais et le fichier ; les deux relais, Node et PHP, tiennent le même
+contrat et n'en font qu'un.
+
+Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, dataset, site, type }`.
+
+- **`demande`** `{ knowledge }` : ce que je sais, envoyez-moi le reste. **`lignes`** `{ base,
+  knowledge, rows }` : les lignes au-delà de `base`, et ce que l'émetteur sait.
+- **En direct** : chacun envoie sa `demande`, l'autre répond par `lignes`. **Par relais ou par
+  fichier** : chacun dépose ses `lignes`, au-delà de son dépôt ordinaire précédent.
+- **Apprendre.** Qui reçoit `lignes` applique toujours les lignes. Il n'apprend `knowledge` que s'il
+  savait déjà tout `base`, et n'apprend jamais rien de l'horloge des lignes elles-mêmes.
+- **Une `demande` se dépose** quand on rejoint le jeu, quand un paquet suppose connu ce qu'on n'a
+  pas, ou quand le relais a effacé des dépôts non lus. L'instance lit d'abord le salon jusqu'à
+  `latest`, dépose ses `lignes`, puis sa demande ; elle n'en dépose pas d'autre tant qu'aucun dépôt
+  d'une autre instance n'a suivi la précédente.
+- **Répondre à une `demande`**, après avoir lu tous les dépôts : `base` est le `knowledge` de la
+  demande, et la réponse porte toutes les lignes au-delà. Une instance ne répond pas si un dépôt
+  postérieur y répond déjà en entier : son `base` est couvert par la demande, et son `knowledge`
+  couvre le sien. Une réponse ne déplace pas le point de départ des dépôts ordinaires.
+- **Savoir sans se tromper.** Une instance qui ouvre un fichier sans l'état qu'elle en gardait
+  (ouvert ailleurs, restauré) ne sait rien des autres et redemande tout.
+- **Contrat du relais** : `POST /r/<salon>` reçoit `{ site, envelope }` et rend `{ id }` ; `GET
+  /r/<salon>?site=&after=` rend `{ generation, oldest, latest, records }`. `latest` est le dernier
+  `id` donné, même effacé ; `oldest`, le plus ancien encore gardé, absent d'un salon vide. Les `id` se suivent de 1 en 1 (#603) et ne
+  resservent jamais ; un salon qui perd son compteur change de
+  `generation`. Si elle change, ou si le curseur dépasse `latest`, l'instance relit depuis le début
+  et redépose son état. Des dépôts non lus ont été effacés quand `oldest` dépasse le curseur de plus
+  de 1, ou quand le salon est vide et `latest` au-delà du curseur. `site`, vu du relais, est un pseudonyme propre au
+  salon. Le relais ne rend pas à une instance ses propres dépôts : après une lecture, le curseur vaut
+  `latest`, qui les compte.
+- **Les curseurs** se gardent par jeu et par salon (#601). Un dépôt qui ne sera jamais lisible
+  (corrompu, autre clé) se passe et se signale (#602). Devant un dépôt trop récent (`min` au-delà de
+  sa version), l'instance n'avance pas son curseur, demande la mise à jour, et continue de déposer.
+- **Mise en relation en un scan** (#31) : avec un relais, l'offre et la réponse du direct passent
+  par le salon, chiffrées. Sans relais, `offer` est dans l'invitation et la réponse revient par un
+  second scan ou un copier-coller.
+- **Durée de garde proposée** : 90 jours, puisque l'usage projeté est d'une ou deux synchronisations
+  par mois.
+
+### L'horloge
+
+Elle garde sa forme : 13 chiffres, 4 hexadécimaux, l'instance. À `ffff`, elle avance d'une
+milliseconde et le compteur repart de 0 ; recevoir une ligne déjà connue n'avance rien (#604).
 
 ## Conflits
 

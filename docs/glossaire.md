@@ -272,6 +272,22 @@ opérations importées (D88).
 La copie d'un jeu de données sur un appareil ; les instances qui partagent les mêmes clés se
 synchronisent (I8). Un navigateur doit pouvoir en tenir plusieurs, de jeux différents (D88).
 
+## Jeu de données
+
+Ce qu'un groupe de personnes tient ensemble — un foyer, une colocation, des amis en vacances —, sous une
+seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux jeux ne se mélangent pas
+(D100).
+
+## Compte lié
+
+Dans un jeu individuel, le compte qui reflète un jeu commun, comme une banque : son solde est ce que le
+groupe doit à la personne (D100). L'application ne le connaît pas encore (dette : #300).
+
+## Compte hors banque
+
+Un compte saisi à la main, sans banque derrière : le pot commun, ou ce qu'une personne avance au groupe
+(D100). L'application ne le distingue pas encore (dette : #300).
+
 ## Période budgétaire
 
 L'intervalle sur lequel se lit un budget : de date de paie à date de paie, ou le mois calendaire
