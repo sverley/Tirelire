@@ -17,6 +17,9 @@ class MiseAJour {
   /** L'utilisateur a remis à plus tard, pour cette version-là. */
   masquee = $state(false);
 
+  /** Le rechargement demandé attend : des modifications ne sont pas enregistrées, et il les perdrait (#594). */
+  retenue = $state(false);
+
   private appliquer: ((recharger?: boolean) => Promise<void>) | undefined;
   private inscription: ServiceWorkerRegistration | undefined;
   private demarree = false;
@@ -45,10 +48,12 @@ class MiseAJour {
 
   /**
    * Recharge la page sur la nouvelle version, après avoir écrit ce qui attendait de l'être
-   * (`avant`) : rien de ce qui a été saisi ne se perd.
+   * (`avant`) : rien de ce qui a été saisi ne se perd. `avant` rend faux si le navigateur l'a refusé : la
+   * page ne se recharge pas, et le message de l'enregistrement refusé dit pourquoi (#594).
    */
-  async recharger(avant: () => Promise<void>): Promise<void> {
-    await avant();
+  async recharger(avant: () => Promise<boolean>): Promise<void> {
+    this.retenue = !(await avant());
+    if (this.retenue) return;
     // Une page que le service worker contrôle : la nouvelle version s'active, puis la page se
     // recharge quand elle en prend le contrôle.
     if (this.appliquer && navigator.serviceWorker.controller && this.inscription?.waiting) {
