@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * #684 à l'écran, sans navigateur : ce que disent et demandent le panneau « Relier une catégorie » du Bilan, celui
- * d'une catégorie, sa suppression, l'étape de l'assistant et un budget proposé, quand le geste touche des flux prévus.
- * Le cœur et la ligne de commande : `packages/core/test/categorie-sans-reecrire-684.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #684, composé parmi les tests du codeur : à l'écran, sans navigateur, ce que disent et demandent
+ * le panneau « Relier une catégorie » du Bilan, celui d'une catégorie, sa suppression, l'étape de l'assistant et un
+ * budget proposé, quand le geste touche des flux prévus.
+ * Le cœur et la ligne de commande : `packages/core/test/categorie-sans-reecrire-684-harnais.test.ts`. Données inventées (D84).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyLedger, euros, type Ledger } from '@tirelire/core';
@@ -38,7 +39,7 @@ async function ouvrir(tirelireId?: string, sansBesoin = false, sansAchat = false
 }
 const COUPE = [[undefined, '2026-06-30', { ...UN, allocation: [{ ...UN, tirelireId: 'maison', share: { kind: 'variable' } }] }], ['2026-07-01', undefined, UN]];
 
-describe('[niveau 4] #684 — la question d’un lien de catégorie', () => {
+describe('[niveau 1] #684 — la question d’un lien de catégorie', () => {
   const accord = vi.fn(() => true);
   beforeEach(() => {
     accord.mockClear();

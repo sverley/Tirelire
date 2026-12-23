@@ -1,7 +1,7 @@
 /**
- * #684 : relier, délier ou supprimer une catégorie, ou garder un budget proposé, sans réécrire sans le dire ce que les
- * flux prévus payaient, au cœur et par la ligne de commande. L'écran :
- * `apps/web/test/categorie-sans-reecrire-684-ecran.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #684, composé parmi les tests du codeur et complété : relier, délier ou supprimer une catégorie, ou
+ * garder un budget proposé, sans réécrire sans le dire ce que les flux prévus payaient, au cœur et par la ligne de
+ * commande. L'écran : `apps/web/test/categorie-sans-reecrire-684-ecran-harnais.test.ts`. Données inventées (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,7 +99,7 @@ const RELIEE = [2900, 2900, 2900, -4200, -4900];
 const RELIEE_JUILLET = [2100, 2100, 2900, 600, -100];
 const DELIEE_JUILLET = [2900, 2900, 2100, -4200, -4100];
 
-describe('[niveau 4] #684 — relier, délier, changer de tirelire (points 1 à 9)', () => {
+describe('[niveau 1] #684 — relier, délier, changer de tirelire (points 1 à 9)', () => {
   it('au Bilan : rien ne s’écrit sans réponse, et chaque réponse donne sa ligne du tableau', () => {
     const b = banc();
     const [avant, soldes] = [JSON.stringify(b.l()), compte(b.l())];
@@ -187,7 +187,43 @@ describe('[niveau 4] #684 — relier, délier, changer de tirelire (points 1 à 
     for (const m of ['2026-03', '2026-05', '2026-06']) expect(computePlan(c.l(), `${m}-10`).totals).toEqual(computePlan(avant, `${m}-10`).totals);
   });
 
-  it('corriger l’ancienne version la garde ; lui donner une autre catégorie la fait suivre', () => {
+  it('tous les rythmes, deux catégories à la fois : rien ne change avant le 1er juillet, tout suit ensuite', () => {
+    const f = (id: string, x: Partial<PlannedFlow> = {}): PlannedFlow => ({ ...LOYER, id, name: id, amount: euros(-100), ...x });
+    const jardin = { action: { categoryId: 'jardin' } };
+    const b = banc([
+      f('hebdo', { periodicity: { interval: 1, unit: 'week', anchorDate: '2026-01-07' } }),
+      f('quinzaine', { periodicity: { interval: 2, unit: 'week', anchorDate: '2025-12-24' } }),
+      f('saison', { periodicity: { ...mensuel('2026-01-07'), months: [1, 2, 9] } }),
+      f('annuel', { periodicity: { interval: 1, unit: 'year', anchorDate: '2025-06-20' } }),
+      f('fin de mois', { periodicity: mensuel('2026-01-31') }),
+      f('borné', { activeFrom: '2026-03-01', activeTo: '2026-07-20' }),
+      f('échéance', { kind: 'dueDate', ...jardin }),
+      f('remboursement', { kind: 'income', amount: euros(50), ...jardin }),
+    ]);
+    b.cible.upsert('categories', { id: 'jardin', name: 'Jardin', nature: 'expense' } as never);
+    const avant = b.l();
+    // « Autre » n'ouvre qu'en avril : avant, une part qui la vise est directe (D96).
+    b.cible.upsert('tirelires', { ...avant.tirelires.find((t) => t.id === 'autre')!, openingDate: '2026-04-01' } as never);
+    const depart = b.l();
+    for (const tirelireId of ['maison', 'autre']) {
+      const apres = (answer: PastAnswer) => {
+        const r = linkCategories(depart, LE_10, { tirelireId, categoryIds: ['logement', 'jardin'], past: false, answer }, b.cible.newId);
+        if (!r.ok) throw new Error(r.message);
+        for (const key of ['tirelires', 'categories', 'plannedFlows'] as const) for (const row of depart[key]) b.cible.upsert(key, row);
+        b.ecrire(r.ecriture);
+        const l = b.l();
+        for (const x of l.plannedFlows.filter((y) => !depart.plannedFlows.some((z) => z.id === y.id))) b.cible.remove('plannedFlows', x.id);
+        return l;
+      };
+      const [suivante, partout] = [apres('suivante'), apres('aussi-le-passe')];
+      for (const m of ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06']) expect(computePlan(suivante, `${m}-10`).totals, `${tirelireId} ${m}`).toEqual(computePlan(depart, `${m}-10`).totals);
+      for (const m of ['2026-07', '2026-08', '2026-09', '2027-01', '2027-06']) expect(marge(suivante, m), `${tirelireId} ${m}`).toBe(marge(partout, m));
+      for (const t of ['maison', 'autre']) expect(reserve(suivante, '2026-06-30', t)).toBe(reserve(depart, '2026-06-30', t));
+      expect(compte(suivante)).toEqual(compte(depart));
+    }
+  });
+
+  it('[niveau 2] corriger l’ancienne version la garde ; lui donner une autre catégorie la fait suivre', () => {
     const b = banc([LOYER], 'maison');
     b.c.enregistrerPanneau(b.cat(), { nature: 'expense', parentId: '', tirelireId: '' }, 'suivante');
     b.cible.upsert('categories', { id: 'jardin', name: 'Jardin', nature: 'expense' } as never);
@@ -205,7 +241,7 @@ describe('[niveau 4] #684 — relier, délier, changer de tirelire (points 1 à 
     expect(echeance).toMatchObject({ ok: true, row: { action: { categoryId: 'jardin', tirelireId: 'maison' } } });
   });
 
-  it('sans question : une tirelire de la période en cours, un flux sans passé, un renommage', () => {
+  it('[niveau 2] sans question : une tirelire de la période en cours, un flux sans passé, un renommage', () => {
     const b = banc();
     b.cible.upsert('tirelires', { ...b.l().tirelires[0]!, openingDate: '2026-06-01' } as never);
     expect(b.relier()).toMatchObject({ ok: true, touched: { flows: [{ count: 0 }] } });
@@ -237,25 +273,25 @@ describe('[niveau 4] #684 — relier, délier, changer de tirelire (points 1 à 
   });
 });
 
-describe('[niveau 4] #684 — garder un budget proposé (points 10 et 11)', () => {
-  function avecDepenses(tirelireId?: string) {
-    const b = banc([LOYER], tirelireId);
-    b.cible.upsert('needs', { ...b.l().needs[0]!, id: 'b2', tirelireId: 'autre', kind: 'goal', amount: euros(1000), monthly: euros(0) } as never);
-    for (const m of ['01', '02', '03', '04', '05']) {
-      const id = `achat-${m}`;
-      b.cible.upsert('operations', { id, accountId: P, origin: 'imported', date: `2026-${m}-12`, label: `BRICO ${m}`, normalizedLabel: normalizeLabel(`BRICO ${m}`), amount: euros(-50), state: 'locked' } as never);
-      b.cible.upsert('subOperations', { id: `${id}-s`, operationId: id, categoryId: 'logement', share: { kind: 'variable' } } as never);
-    }
-    const p = () => readTirelireProposals(b.l(), LE_10).proposals.find((x): x is BudgetProposal => x.kind === 'recurring' && x.categories.some((c) => c.categoryId === 'logement'))!;
-    const garder = (choix: ProposalChoice) => {
-      const r = keepTirelireProposal(b.l(), LE_10, p().key, choix, b.cible.newId);
-      if (!r.ok) throw new Error(r.message);
-      b.ecrire(r.ecriture);
-      return r;
-    };
-    return { ...b, p, garder };
+function avecDepenses(tirelireId?: string) {
+  const b = banc([LOYER], tirelireId);
+  b.cible.upsert('needs', { ...b.l().needs[0]!, id: 'b2', tirelireId: 'autre', kind: 'goal', amount: euros(1000), monthly: euros(0) } as never);
+  for (const m of ['01', '02', '03', '04', '05']) {
+    const id = `achat-${m}`;
+    b.cible.upsert('operations', { id, accountId: P, origin: 'imported', date: `2026-${m}-12`, label: `BRICO ${m}`, normalizedLabel: normalizeLabel(`BRICO ${m}`), amount: euros(-50), state: 'locked' } as never);
+    b.cible.upsert('subOperations', { id: `${id}-s`, operationId: id, categoryId: 'logement', share: { kind: 'variable' } } as never);
   }
+  const p = () => readTirelireProposals(b.l(), LE_10).proposals.find((x): x is BudgetProposal => x.kind === 'recurring' && x.categories.some((c) => c.categoryId === 'logement'))!;
+  const garder = (choix: ProposalChoice) => {
+    const r = keepTirelireProposal(b.l(), LE_10, p().key, choix, b.cible.newId);
+    if (!r.ok) throw new Error(r.message);
+    b.ecrire(r.ecriture);
+    return r;
+  };
+  return { ...b, p, garder };
+}
 
+describe('[niveau 1] #684 — garder un budget proposé (points 10 et 11)', () => {
   it('dans une tirelire qui existe : le passé reste, la période en cours suit, et c’est dit', () => {
     const b = avecDepenses();
     const start = budgetStart(b.l(), LE_10, b.p(), { existingId: 'maison' })!;
@@ -266,7 +302,7 @@ describe('[niveau 4] #684 — garder un budget proposé (points 10 et 11)', () =
     expect(r.budgetStart).toMatchObject({ from: '2026-06-01', pastKept: true, flows: [{ closedFlowId: 'loyer', openedFlowId: b.versions()[1]!.id }] });
   });
 
-  it('dans une tirelire nouvelle : rien d’avant ne change, un seul flux', () => {
+  it('[niveau 2] dans une tirelire nouvelle : rien d’avant ne change, un seul flux', () => {
     const b = avecDepenses();
     expect(b.p().start).toMatchObject({ from: '2026-06-01', pastKept: true, destination: { name: 'Logement' } });
     b.garder({});
@@ -274,7 +310,7 @@ describe('[niveau 4] #684 — garder un budget proposé (points 10 et 11)', () =
   });
 });
 
-describe('[niveau 4] #684 — l’assistant et la ligne de commande (points 12 et 13)', () => {
+describe('[niveau 1] #684 — l’assistant et la ligne de commande (points 12 et 13)', () => {
   async function enregistre(l: Ledger) {
     const store = await LedgerStore.create({ sqlJs: SQL });
     for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
@@ -301,6 +337,24 @@ describe('[niveau 4] #684 — l’assistant et la ligne de commande (points 12 e
     const apres = store.load();
     expect(tableau(apres).slice(0, 3)).toEqual(DELIEE_JUILLET.slice(0, 3));
     expect(apres.operations[0]!.plannedFlowId).toBe(apres.plannedFlows.find((f) => f.activeFrom === '2026-07-01')!.id);
+  });
+
+  it('tirelires-proposees et garder-tirelire-proposee disent les flux touchés et leurs deux versions', async () => {
+    const fichier = join(mkdtempSync(join(tmpdir(), 'tirelire-684-')), 'budget.sqlite');
+    writeFileSync(fichier, (await enregistre(avecDepenses().l())).export());
+    const jouer = async (...args: string[]) => {
+      const sortie: string[] = [];
+      expect(await executer([args[0]!, fichier, '--date', LE_10, ...args.slice(1)], { sortie: (x: string) => sortie.push(x), erreur: (x: string) => sortie.push(x) } as never), sortie.join('\n')).toBe(0);
+      return JSON.parse(sortie.join('\n'));
+    };
+    const p = (await jouer('tirelires-proposees')).proposals.find((x: { kind: string }) => x.kind === 'recurring');
+    expect(p.start).toMatchObject({ from: '2026-06-01', pastKept: true, flows: [{ flowId: 'loyer' }], text: expect.stringMatching(/« Loyer » se paiera .* à partir du 1er juin 2026 ; avant, il reste ce qu’il était/) });
+    const commande = ['garder-tirelire-proposee', '--cle', p.key, '--montant', '5000', '--tirelire', 'Maison'];
+    const fait = await jouer(...commande, '--valider', (await jouer(...commande)).proposal);
+    const l = (await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) })).load();
+    expect([marge(l, '2026-03'), marge(l, '2026-06')]).toEqual([2100, 2850]);
+    const ouvert = l.plannedFlows.find((f) => f.activeFrom === '2026-06-01')!.id;
+    expect(fait.touched).toMatchObject({ from: '2026-06-01', destination: { name: 'Maison' }, flows: [{ flowId: 'loyer', count: 5, total: euros(4000), closedFlowId: 'loyer', openedFlowId: ouvert }], text: expect.stringContaining('« Maison » à partir du 1er juin 2026') });
   });
 
   it('relier-categories, panneau-categorie, supprimer-ligne : refusées sans réponse, puis écrites', async () => {
