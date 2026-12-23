@@ -1,10 +1,12 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { revealed } from '../lib/actions';
-  import { alive, categoryRows, possibleParents, saveCategoryPanel, type Category, type CategoryNature } from '@tirelire/core';
+  import { alive, categoryLinkQuestionText, categoryRows, possibleParents, touchedFlowsText, type Category, type CategoryLinkQuestion, type CategoryNature, type PastAnswer } from '@tirelire/core';
   import { aideCategorieDeNature } from '../lib/aides';
   import SectionCategories from '../lib/SectionCategories.svelte';
   import FormulaireCategorie from '../lib/FormulaireCategorie.svelte';
+  import QuestionPasse from '../lib/QuestionPasse.svelte';
+  import { reponsesDeLien } from '../lib/reponsesPasse';
   import { NATURES_DE_CATEGORIE, SectionCategories as SectionDesCategories } from '../lib/sectionCategories.svelte';
 
   /**
@@ -23,6 +25,9 @@
       upsert: (key, row) => app.upsert(key, row),
       remove: (key, id) => app.remove(key, id),
       newId: () => app.newId(),
+      get asOf() {
+        return app.asOf;
+      },
     },
     // Hors de l'assistant, l'aide du nom est une catégorie de l'exemple de la nature choisie (D43).
     (restantes, toutes, nature) => aideCategorieDeNature(restantes, toutes, nature ?? 'expense'),
@@ -37,6 +42,10 @@
   let titre = $state('');
   let form = $state({ nature: 'expense' as CategoryNature, parentId: '', tirelireId: '' });
   let error = $state('');
+  /** La question que « Enregistrer » a posée (#684) : toute autre saisie la retire. */
+  let question = $state<CategoryLinkQuestion | undefined>(undefined);
+  /** Les flux prévus que cette saisie ferait payer ailleurs, dits avant de valider. */
+  const touches = $derived(editing ? touchedFlowsText(section.fluxDuPanneau(categories.find((c) => c.id === editing!.id) ?? editing, form)) : '');
 
   /** Le formulaire d'ajout de la section, ouvert sous le bouton de sa nature (D59) ; ses champs avancés. */
   let ajout = $state(false);
@@ -67,23 +76,27 @@
     form = { nature: c.nature, parentId: c.parentId ?? '', tirelireId: c.tirelireId ?? '' };
     titre = `Modifier la catégorie — ${c.name}`;
     error = '';
+    question = undefined;
+    section.retrait = undefined;
   }
   function onNatureChange() {
     if (!parentsPossibles(form.nature, editing?.id).some((c) => c.id === form.parentId)) form.parentId = '';
     if (form.nature !== 'expense') form.tirelireId = '';
   }
-  function save(e: Event) {
-    e.preventDefault();
+  function save(e?: Event, reponse?: PastAnswer) {
+    e?.preventDefault();
     if (!editing) return;
+    section.retrait = undefined;
     const actuelle = categories.find((c) => c.id === editing!.id) ?? editing;
-    const r = saveCategoryPanel(app.ledger, actuelle, form);
-    if (!r.ok) return void (error = r.message);
-    app.upsert('categories', r.row);
-    editing = undefined;
+    const r = section.enregistrerPanneau(actuelle, form, reponse);
+    question = r.ok ? undefined : r.question;
+    error = r.ok || r.question ? '' : r.message;
+    if (r.ok) editing = undefined;
   }
 
   /** Supprimer retire la catégorie des flux qui la portent, comme dans l'assistant ; les opérations gardent leur ventilation. */
   function remove(c: Category) {
+    question = undefined;
     section.retirer(c, () =>
       confirm(`Supprimer la catégorie « ${c.name} » ?\nElle est retirée des flux prévus qui la portent. Les opérations déjà classées avec elle gardent leur ventilation.`),
     );
@@ -97,7 +110,7 @@
 <p class="actions"><a class="btn" href="#top" onclick={(e) => { e.preventDefault(); app.demanderAssistant('categories'); }}>Compléter avec l’assistant</a></p>
 
 {#snippet editeur()}
-  <form class="edit attached" use:revealed onsubmit={save}>
+  <form class="edit attached" use:revealed onsubmit={save} oninput={() => (question = undefined)} onchange={() => (question = undefined)}>
     <p class="titre-panneau">{titre}</p>
     <div class="grid">
       <label class="f">Nature
@@ -107,7 +120,11 @@
       </label>
       {@render champsAvances(form, form.nature, editing?.id)}
     </div>
+    {#if touches}<p class="small" style="margin:0" data-flux-touches>{touches}</p>{/if}
     {#if error}<div class="err">{error}</div>{/if}
+    {#if question}
+      <QuestionPasse texte={categoryLinkQuestionText(question)} reponses={reponsesDeLien(question, (r) => save(undefined, r))} annuler={() => (question = undefined)} />
+    {/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (editing = undefined)}>Annuler</button>
@@ -171,4 +188,4 @@
   {/if}
 {/snippet}
 
-<SectionCategories s={section} explicationRepliee titreNature="h2" formulaire={false} enEdition={editing?.id} {ranger} {avantNature} {actions} {apresLigne} />
+<SectionCategories s={section} explicationRepliee titreNature="h2" formulaire={false} enEdition={editing?.id} {ranger} {avantNature} {actions} {apresLigne} apresRetrait={(c) => { if (editing?.id === c.id) editing = undefined; }} />

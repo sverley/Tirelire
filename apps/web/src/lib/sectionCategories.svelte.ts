@@ -15,11 +15,11 @@
  * commandes du cœur emploient aussi ; ici ne restent que les textes, la saisie en cours et les erreurs
  * affichées.
  */
-import { CategorySection, type Category, type CategoryHelpPicker, type CategoryNature, type CategorySuggestion, type PlannedFlow, type SectionTarget } from '@tirelire/core';
+import { CategorySection, type Category, type CategoryHelpPicker, type CategoryLinkQuestion, type CategoryNature, type CategoryPanel, type CategorySuggestion, type CategoryTarget, type CategoryWrite, type PastAnswer, type PlannedFlow, type TouchedFlows } from '@tirelire/core';
 import type { AideCategorie } from './aides';
 
 /** Où la section lit et écrit : le brouillon de l'assistant, ou le projet. */
-export type DestinationDesCategories = SectionTarget;
+export type DestinationDesCategories = CategoryTarget;
 
 /** Où l'endroit prend la ligne d'aide du formulaire : parmi les raccourcis restants et l'exemple, pour la nature choisie s'il y en a une (D43). */
 export type AideDuFormulaire = CategoryHelpPicker;
@@ -109,6 +109,7 @@ export class SectionCategories {
   effacerErreurs() {
     this.ligneError = '';
     this.saisieError = '';
+    this.retrait = undefined;
   }
   /** Renomme une catégorie ; le refus se dit sous la liste. Rend faux quand le champ doit reprendre le nom d'avant. */
   renommer(c: Category, valeur: string): boolean {
@@ -120,12 +121,32 @@ export class SectionCategories {
   refusDuRetrait(c: Category): string {
     return this.#c.refusDuRetrait(c);
   }
-  /** Retire une catégorie après l'accord que l'endroit demande (`confirmer`) ; une catégorie qui en porte d'autres ne se retire pas, et la ligne le dit. */
+  /** La catégorie dont le retrait attend sa réponse (#684) : sa ligne montre la question. */
+  retrait = $state<string | undefined>(undefined);
+  readonly questionDeRetrait = (c: Category): CategoryLinkQuestion | undefined => (this.retrait === c.id ? this.#c.questionDuRetrait(c) : undefined);
+  /**
+   * Retire une catégorie après l'accord que l'endroit demande (`confirmer`) ; une catégorie qui en porte d'autres ne se
+   * retire pas, et la ligne le dit. Quand un flux prévu se paierait ailleurs dans des périodes passées, la question se
+   * pose sous la ligne à la place de cet accord, et rien ne s'écrit (#684).
+   */
   retirer(c: Category, confirmer: () => boolean = () => true) {
     this.saisieError = '';
+    this.retrait = undefined;
     const refus = this.refusDuRetrait(c);
     this.ligneError = refus;
-    if (refus || !confirmer()) return;
-    this.#c.retirer(c);
+    if (refus) return;
+    if (this.#c.questionDuRetrait(c)) return void (this.retrait = c.id);
+    if (confirmer()) this.#c.retirer(c);
+  }
+  repondreAuRetrait(c: Category, r: PastAnswer) {
+    this.retrait = undefined;
+    this.#c.retirer(c, r);
+  }
+
+  // --- Le panneau « Modifier la catégorie » (D59) ---
+  /** Les flux prévus que la saisie du panneau ferait payer ailleurs (#684). */
+  readonly fluxDuPanneau = (c: Category, form: CategoryPanel): TouchedFlows => this.#c.fluxDuPanneau(c, form);
+  enregistrerPanneau(c: Category, form: CategoryPanel, reponse?: PastAnswer): CategoryWrite {
+    return this.#c.enregistrerPanneau(c, form, reponse);
   }
 }

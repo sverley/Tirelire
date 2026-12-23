@@ -33,8 +33,8 @@ import { addDays, diffDays, longDate } from './dates.js';
 import { budgetPeriodContaining, nextOccurrence, occurrencesBetween, type Period } from './periods.js';
 import { isOnce } from './depense-unique.js';
 import { occurrenceProposals } from './matching.js';
-import { reservePartsReader } from './plan.js';
-import { carriedOperations, closeFlow, newFlowVersionId, validOccurrences } from './version-flux.js';
+import { linkFrom, occurrenceEffectReader, touchedFlowsText, type TouchedFlows } from './lien-categorie.js';
+import { carriedOperations, closeFlow, newFlowVersionId, validOccurrences, withCarriedInto } from './version-flux.js';
 import { calibrate, completePeriods, historyStart, lastPeriods, reviewedLines, unclassifiedOperations, type ToClassify } from './review.js';
 import { flowMatchers, readDetectedSeries, recognizedByFlow, seriesKey, type SeriesReading } from './series-reperees.js';
 import { dueDateProvision } from './ecran-flux.js';
@@ -82,6 +82,16 @@ export interface BudgetProposal extends ProposalBase {
   periodsRead: number;
   firstPeriod: Period;
   lastPeriod: Period;
+  /** Les flux prévus de ces catégories qui se paieront dans la tirelire, la proposition gardée telle quelle ; absent s'il n'y en a aucun. */
+  start?: BudgetStart;
+}
+
+/** Les flux prévus qu'un budget gardé fait payer par sa tirelire, et depuis quand (#684, points 10 et 11). */
+export interface BudgetStart extends TouchedFlows {
+  /** Le premier jour de la période en cours, celui où le besoin commence à doter (D50). */
+  from: ISODate;
+  /** Au moins un de ces flux compte dans une période close, où il reste ce qu'il était. */
+  pastKept: boolean;
 }
 
 /** Une échéance proposée : un besoin à échéance, que le flux paiera (point 6, D53). */
@@ -331,7 +341,11 @@ function lire(ledger: Ledger, today: ISODate) {
   const realises = fluxRealises(ledger);
   const portee = porteeParUnFlux(ledger, realises);
   const b = budgets(ledger, idx, periods, complete, today, portee);
-  const proposals = [...b.proposals, ...echeances(ledger, today, realises)].sort(
+  const avecDebut = b.proposals.map((p) => {
+    const start = budgetStart(ledger, today, p);
+    return start ? { ...p, start } : p;
+  });
+  const proposals = [...avecDebut, ...echeances(ledger, today, realises)].sort(
     (x, y) => y.cruise - x.cruise || x.tirelire.name.localeCompare(y.tirelire.name, 'fr') || (x.key < y.key ? -1 : 1),
   );
   return { ...b, proposals, idx, periods, complete, portee };
@@ -378,6 +392,8 @@ export interface KeptProposal {
   newNeed: boolean;
   /** Le flux devenu l'échéance de la tirelire, depuis quand, et, s'il reste avant ce qu'il était, le flux clos. */
   dueDateFlow?: DueDateStart & { flowId: Id; closedId?: Id };
+  /** Pour un budget, les flux prévus de ses catégories qui se paient dans la tirelire, depuis quand, et leurs deux versions pour ceux qui se coupent (#684). */
+  budgetStart?: BudgetStart;
   ecriture: Ecriture;
 }
 
@@ -406,14 +422,7 @@ const devenuEcheance = (f: PlannedFlow, tirelireId: Id): PlannedFlow => ({ ...f,
  */
 function dueDateStartReader(ledger: Ledger, today: ISODate): (f: PlannedFlow, tirelireId?: Id) => DueDateStart {
   const from = budgetPeriodContaining(today, ledger.settings.periodStartDay).start;
-  const parts = reservePartsReader(ledger);
-  const compte = (f: PlannedFlow, date: ISODate): string => {
-    const reserve = parts(f, date);
-    const direct = f.kind === 'dueDate' ? 0 : f.amount - reserve.reduce((s, p) => s + p.amount, 0);
-    const paye = new Map<Id, Cents>();
-    for (const p of reserve) paye.set(p.tirelireId, (paye.get(p.tirelireId) ?? 0) + p.amount);
-    return JSON.stringify([direct, [...paye].filter(([, m]) => m !== 0).sort()]);
-  };
+  const compte = occurrenceEffectReader(ledger);
   return (f, tirelireId = '') => {
     const apres = devenuEcheance(f, tirelireId);
     return { from, pastKept: validOccurrences(f, f.periodicity.anchorDate, addDays(from, -1)).some((d) => compte(f, d) !== compte(apres, d)) };
@@ -430,12 +439,41 @@ export function dueDateStart(ledger: Ledger, today: ISODate, p: DueDateProposal,
 export const dueDateStartText = (flowName: string, { from, pastKept }: DueDateStart, kept = false): string =>
   `Le flux « ${flowName} » ${kept ? 'est' : 'deviendra'} l’échéance de cette tirelire à partir du ${longDate(from)}${pastKept ? ' ; avant, il reste ce qu’il était' : ''}.`;
 
+/** Les catégories de ce budget, reliées à la tirelire choisie. */
+const reliees = (ledger: Ledger, p: BudgetProposal, tirelireId: Id): Category[] => {
+  const ids = new Set(p.categories.map((c) => c.categoryId));
+  return alive(ledger.categories).filter((c) => ids.has(c.id) && c.tirelireId !== tirelireId).map((c) => ({ ...c, tirelireId }));
+};
+
+/** Ce que le lien d'un budget gardé dans cette tirelire fait des flux prévus de ses catégories, à partir de la période en cours (#684, point 10). */
+function lienDuBudget(ledger: Ledger, today: ISODate, categories: Category[], nouvelle?: Tirelire): { start?: BudgetStart; plannedFlows: PlannedFlow[] } {
+  const from = budgetPeriodContaining(today, ledger.settings.periodStartDay).start;
+  const { touched, plannedFlows } = linkFrom(ledger, today, categories, from, nouvelle);
+  const passe = (id: Id) => {
+    const f = ledger.plannedFlows.find((x) => x.id === id)!;
+    return validOccurrences(f, f.periodicity.anchorDate, addDays(from, -1)).length > 0;
+  };
+  return { plannedFlows, ...(touched.flows.length ? { start: { ...touched, from, pastKept: touched.flows.some((f) => passe(f.flowId)) } } : {}) };
+}
+
+/** Les flux prévus qui se paieraient dans la tirelire choisie — celle de la proposition, sans choix — ; rien s'il n'y en a aucun. */
+export function budgetStart(ledger: Ledger, today: ISODate, p: BudgetProposal, choice?: ProposalChoice['tirelire']): BudgetStart | undefined {
+  const voulue = choice ?? (p.tirelire.existingId ? { existingId: p.tirelire.existingId } : { name: p.tirelire.name });
+  if ('existingId' in voulue) return lienDuBudget(ledger, today, reliees(ledger, p, voulue.existingId)).start;
+  const nouvelle = newTirelire('nouvelle-tirelire', voulue.name.trim(), budgetPeriodContaining(today, ledger.settings.periodStartDay).start, false);
+  return lienDuBudget(ledger, today, reliees(ledger, p, nouvelle.id), nouvelle).start;
+}
+
+/** Ce qu'une proposition de budget en dit avant qu'on la garde, et le message qui confirme (#684, point 11). */
+export const budgetStartText = (start: BudgetStart): string => touchedFlowsText(start, { date: start.from, pastKept: start.pastKept });
+
 /**
  * « Garder » une proposition (points 9 et 12), telle qu'elle se lit à `today` ou avec un autre montant et
  * une autre tirelire : la tirelire, si elle est nouvelle, comme le formulaire d'ajout l'écrit ; le besoin,
  * en vigueur à partir de la période en cours (D50) ; pour un budget, la tirelire par défaut de chaque
  * catégorie (D32) ; pour une échéance, le flux, qui en devient l'échéance (D53) à partir de cette période : s'il en
- * changeait le passé, il se clôt la veille et un autre lui succède (#682). Aucune opération n'est
+ * changeait le passé, il se clôt la veille et un autre lui succède (#682) ; le lien d'un budget vaut de même pour les flux
+ * prévus de ses catégories à partir de cette période (#684). Aucune opération n'est
  * réécrite (D24). Refusé, en le disant, pour une proposition qui ne se propose plus, un montant qui n'est
  * pas positif, une tirelire inconnue ou un nom vide.
  */
@@ -465,9 +503,10 @@ export function keepTirelireProposal(ledger: Ledger, today: ISODate, key: string
   if (p.kind === 'recurring') {
     const need: Need = { id: newId(), tirelireId: tirelire.id, kind: 'recurring', amount, periodicity: { interval: 1, unit: 'month', anchorDate: debut }, priority: DEFAULT_PRIORITY.recurring, activeFrom: debut };
     ecriture.needs = [need];
-    const ids = new Set(p.categories.map((c) => c.categoryId));
-    ecriture.categories = alive(ledger.categories).filter((c) => ids.has(c.id) && c.tirelireId !== tirelire.id).map((c) => ({ ...c, tirelireId: tirelire.id }));
-    return { ok: true, proposal: p, tirelire, need, newTirelire: nouvelle, newNeed: true, ecriture };
+    ecriture.categories = reliees(ledger, p, tirelire.id);
+    const { start, plannedFlows } = lienDuBudget(ledger, today, ecriture.categories, nouvelle ? tirelire : undefined);
+    if (plannedFlows.length) ecriture.plannedFlows = plannedFlows;
+    return { ok: true, proposal: p, tirelire, need, newTirelire: nouvelle, newNeed: true, ...(start ? { budgetStart: start } : {}), ecriture: withCarriedInto(ledger, ecriture) };
   }
 
   const flux = alive(ledger.plannedFlows).find((f) => f.id === p.flowId)!;

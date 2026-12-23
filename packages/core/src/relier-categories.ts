@@ -12,6 +12,9 @@ import { applyPatchToLedger } from './matching.js';
 import { divisionOf, REMAINDER_SUFFIX, type CountedLine } from './suboperations.js';
 import { ANY_DATE, reviewedLines, unattachedByCategory, type UnattachedCategory } from './review.js';
 import { emptyEcriture, type Ecriture } from './ecran-operations.js';
+import { SANS_QUESTION, type PastAnswer } from './ecran-tirelires.js';
+import { categoryLinkEffect, type CategoryLinkQuestion, type TouchedFlows } from './lien-categorie.js';
+import { withCarriedInto } from './version-flux.js';
 
 const parNom = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'fr');
 
@@ -42,6 +45,8 @@ export interface LinkRequest {
   categoryIds: readonly Id[];
   /** Rattacher aussi les opérations déjà classées que les automatismes ne reclassent pas. */
   past: boolean;
+  /** Depuis quand le lien vaut pour les flux prévus qui comptent déjà dans des périodes passées (#684) ; `past` ne parle que des opérations. */
+  answer?: PastAnswer | undefined;
 }
 
 /** Une part qui serait rattachée. */
@@ -75,6 +80,10 @@ export interface CategoryLink {
   /** Le solde de la tirelire à la date de lecture, avant et après. */
   balanceBefore: Cents;
   balanceAfter: Cents;
+  /** Les flux prévus que ce lien touche (#684). */
+  touched: TouchedFlows;
+  /** La question qu'ils posent, sans réponse encore : `ecriture` est alors vide, et rien ne s'écrit. */
+  question?: CategoryLinkQuestion;
   ecriture: Ecriture;
 }
 
@@ -94,7 +103,8 @@ function rattachee(line: CountedLine, subs: SubOperation[], op: Operation, tirel
  * prennent aussi, et leur opération se verrouille (D22). Une opération non verrouillée que ce passage
  * changerait encore autrement compte parmi ces autres : sa catégorie et ses parts ne changent pas. Refusé,
  * en le disant, pour une tirelire ou une catégorie inconnue ou supprimée, une catégorie de revenu, ou
- * reliée à une autre tirelire.
+ * reliée à une autre tirelire. Les flux prévus que le lien touche dans une période close demandent une réponse
+ * (`answer`, #684) ; « suivante » coupe ces flux à la période suivante.
  */
 export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequest, newId: () => Id): CategoryLink | { ok: false; message: string } {
   const non = (message: string) => ({ ok: false as const, message });
@@ -117,6 +127,9 @@ export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequ
   const ecriture = emptyEcriture();
   const choisies = new Set(categories.map((c) => c.id));
   ecriture.categories = categories.filter((c) => c.tirelireId !== tirelireId).map((c) => ({ ...c, tirelireId }));
+  const lien = categoryLinkEffect(ledger, today, { changed: ecriture.categories }, request.answer);
+  if (lien.unexpected) return non(SANS_QUESTION);
+  if (lien.plannedFlows.length) ecriture.plannedFlows = lien.plannedFlows;
   const reliees = new Map(ecriture.categories.map((c) => [c.id, c]));
   const relie: Ledger = { ...ledger, categories: ledger.categories.map((c) => reliees.get(c.id) ?? c) };
 
@@ -178,6 +191,8 @@ export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequ
     left,
     balanceBefore: tirelireBalance(tirelire, idx, today),
     balanceAfter: tirelireBalance(tirelire, indexLedger(apres), today),
-    ecriture,
+    touched: lien.touched,
+    ...(lien.question ? { question: lien.question } : {}),
+    ecriture: lien.question ? emptyEcriture() : withCarriedInto(ledger, ecriture),
   };
 }

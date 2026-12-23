@@ -74,7 +74,11 @@ const CAS = RETIRABLES.flatMap((key) => alive(lignes(REFERENCE, key)).filter((x)
 /** Le geste « Supprimer » d'une ligne par la section du cœur, celle de l'écran comme celle de l'assistant (D94). */
 function geste(cible: CibleDuBrouillon, key: Retirable, id: string, reponse?: RemovalAnswer): string {
   const ligne = lignes(cible.ledger, key).find((x) => x.id === id)! as never;
-  if (key === 'categories') return new CategorySection(cible, () => undefined as never).retirer(ligne);
+  if (key === 'categories') {
+    // Aucun flux de l'exemple n'y pose la question de #684 ; ses réponses : `categorie-sans-reecrire-684-harnais.test.ts`.
+    const c = new CategorySection(cible, () => undefined as never).retirer(ligne);
+    return c.ok ? '' : c.message;
+  }
   if (key === 'accounts') return (new AccountsSection(cible).retirer(ligne), '');
   if (key === 'tirelires') return (new TirelireSection(cible).removeTirelire(ligne), '');
   const r = key === 'needs' ? new TirelireSection(cible).removeNeed(ligne, reponse) : new IncomeChargesSection(cible).retirer(ligne, reponse);

@@ -52,6 +52,7 @@ export * from './ecran-comptes.js';
 export * from './ecran-flux.js';
 export * from './ecran-tirelires.js';
 export * from './ecran-categories.js';
+export { categoryLinkQuestionText, touchedFlowsText, type CategoryLinkQuestion, type TouchedFlow, type TouchedFlows } from './lien-categorie.js';
 export * from './ecran-plan.js';
 export * from './ecran-bilan.js';
 export * from './assistant-brouillon.js';

@@ -8,7 +8,7 @@
   ou le bouton primaire du panneau (I10).
 -->
 <script lang="ts">
-  import { alive, dueDateStart, dueDateStartText, keepTirelireProposal, readTirelireProposals, type Id, type ProposalChoice, type ProposalOperation, type TirelireProposal } from '@tirelire/core';
+  import { alive, budgetStart, budgetStartText, dueDateStart, dueDateStartText, keepTirelireProposal, readTirelireProposals, type Id, type ProposalChoice, type ProposalOperation, type TirelireProposal } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, periodicityLabel, shortDate } from './format';
   import { propositionsEcartees, propositionsProposees } from './propositionsEcartees.svelte';
@@ -79,6 +79,11 @@
   /** Quand le flux deviendra l'échéance de la tirelire (#682, point 12) : celle de la proposition, ou celle que choisit le panneau ouvert. */
   const debutDe = (p: Extract<TirelireProposal, { kind: 'dueDate' }>): string =>
     dueDateStartText(p.flowName, dueDateStart(app.ledger, app.asOf, p, panneau?.cle === p.key ? choixDuPanneau(panneau) : undefined));
+  /** Les flux prévus que le budget ferait payer par la tirelire (#684, point 11), de même ; rien s'il n'en touche aucun. */
+  const fluxDe = (p: Extract<TirelireProposal, { kind: 'recurring' }>): string => {
+    const start = panneau?.cle === p.key ? budgetStart(app.ledger, app.asOf, p, choixDuPanneau(panneau)) : p.start;
+    return start ? budgetStartText(start) : '';
+  };
   const choixDuPanneau = (x: NonNullable<typeof panneau>) => (x.tirelireId === NOUVELLE ? { name: x.nom } : { existingId: x.tirelireId });
 
   function garder(p: TirelireProposal, choix: ProposalChoice) {
@@ -97,7 +102,7 @@
         : r.newNeed
           ? `échéance « ${p.flowName} » de ${money(r.need.amount ?? 0)}`
           : `le flux « ${p.flowName} » est l’échéance « ${r.need.name ?? r.tirelire.name} », de ${money(r.need.amount ?? 0)}, qu’elle portait déjà`;
-    const echeance = p.kind === 'dueDate' && r.dueDateFlow ? ` ${dueDateStartText(p.flowName, r.dueDateFlow, true)}` : '';
+    const echeance = p.kind === 'dueDate' && r.dueDateFlow ? ` ${dueDateStartText(p.flowName, r.dueDateFlow, true)}` : r.budgetStart ? ` ${budgetStartText(r.budgetStart)}` : '';
     enregistrees = [...enregistrees, `Enregistré : ${tirelire}, ${besoin}.${echeance}`];
   }
 
@@ -193,6 +198,7 @@
               {#if p.kind === 'recurring'}
                 <span class="sub">moyenne de {money(p.average)} par période, sur {p.periodsRead} périodes, de {p.firstPeriod.label} à {p.lastPeriod.label}</span>
                 <span class="sub">Les prochaines dépenses classées dans {enumerer(p.categories.map((c) => c.name))} iront dans cette tirelire.</span>
+                {#if fluxDe(p)}<span class="sub" data-flux-touches>{fluxDe(p)}</span>{/if}
               {:else}
                 <span class="sub">{periodicityLabel(p.periodicity)} · sur « {compteDe(p.accountId)} » · prochaine le {shortDate(p.nextDueDate)}</span>
                 {#if p.existingNeed}
