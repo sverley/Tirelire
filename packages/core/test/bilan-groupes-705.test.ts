@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
-import { LEDGER_KEYS, LedgerStore, bilanShowsGroups, defaultMainAccount, emptyLedger, euros, hasBudgetOrFlow, readToAdjust, type Ledger, type PlannedFlow } from '../src/index.js';
+import { LEDGER_KEYS, LedgerStore, readBilanOpening, defaultMainAccount, emptyLedger, euros, readToAdjust, type Ledger, type PlannedFlow } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 
 const SQL = await initSqlJs();
@@ -30,27 +30,27 @@ describe('[niveau 4] #705 · les groupes ou l’accueil', () => {
   it('2 · l’exemple : les groupes et un point, que « Joint » soit courant ou d’épargne', () => {
     for (const kind of ['courant', 'epargne'] as const) {
       const l = cas({ kind });
-      expect(bilanShowsGroups(l, LECTURE)).toBe(true);
+      expect(readBilanOpening(l, LECTURE).showsGroups).toBe(true);
       expect(readToAdjust(l, LECTURE).count).toBe(1);
     }
   });
   it('1, 3 · un flux prévu suffit ; un point à ajuster aussi', () => {
     const loyer = cas({ solde: 0, loyer: true });
-    expect([bilanShowsGroups(loyer, LECTURE), readToAdjust(loyer, LECTURE).count]).toEqual([true, 2]);
+    expect([readBilanOpening(loyer, LECTURE).showsGroups, readToAdjust(loyer, LECTURE).count]).toEqual([true, 2]);
     const manque = cas({ solde: -50, salaire: false });
-    expect([bilanShowsGroups(manque, LECTURE), readToAdjust(manque, LECTURE).count, hasBudgetOrFlow(manque)]).toEqual([true, 1, false]);
+    expect([readBilanOpening(manque, LECTURE).showsGroups, readToAdjust(manque, LECTURE).count, readBilanOpening(manque, LECTURE).budgetStarted]).toEqual([true, 1, false]);
     const salaire = cas({ joint: false });
-    expect([bilanShowsGroups(salaire, LECTURE), readToAdjust(salaire, LECTURE).count]).toEqual([true, 0]);
+    expect([readBilanOpening(salaire, LECTURE).showsGroups, readToAdjust(salaire, LECTURE).count]).toEqual([true, 0]);
   });
   it('1, 4 · l’accueil sur une base vide, des soldes positifs ou inconnus, ou des flux supprimés', () => {
-    expect(bilanShowsGroups(emptyLedger(), LECTURE)).toBe(false);
-    expect(bilanShowsGroups(cas({ salaire: false }), LECTURE)).toBe(false); // des soldes positifs seuls
+    expect(readBilanOpening(emptyLedger(), LECTURE).showsGroups).toBe(false);
+    expect(readBilanOpening(cas({ salaire: false }), LECTURE).showsGroups).toBe(false); // des soldes positifs seuls
     const inconnu = cas({ salaire: false });
     delete inconnu.accounts[1]!.openingBalance;
-    expect(bilanShowsGroups(inconnu, LECTURE)).toBe(false);
+    expect(readBilanOpening(inconnu, LECTURE).showsGroups).toBe(false);
     const supprime = cas({ joint: false });
     supprime.plannedFlows[0]!.deletedAt = PREMIER;
-    expect(bilanShowsGroups(supprime, LECTURE)).toBe(false);
+    expect(readBilanOpening(supprime, LECTURE).showsGroups).toBe(false);
   });
   it('6 · situation dit « showsGroups » ; « hasBudget » garde son sens', async () => {
     for (const [l, attendu] of [[cas(), true], [emptyLedger(), false]] as const) {

@@ -153,18 +153,21 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
 
 // ── Les groupes ou l'accueil (#705) ───────────────────────────────────────────────────────────
 
-/** Un budget a-t-il été commencé : un besoin ou un lissage décidé (`hasBudget`), ou un flux prévu (#705). */
-export function hasBudgetOrFlow(ledger: Ledger): boolean {
-  return hasBudget(ledger) || alive(ledger.plannedFlows).length > 0;
+export interface BilanOpening {
+  /** L'écran montre ses trois groupes ; sinon, son accueil. */
+  showsGroups: boolean;
+  /** Un budget a été commencé : un besoin ou un lissage décidé (`hasBudget`), ou un flux prévu. */
+  budgetStarted: boolean;
 }
 
 /**
- * L'écran Bilan montre-t-il ses trois groupes, plutôt que son accueil (#705) : dès qu'il y a un besoin,
- * un lissage décidé, une opération, un flux prévu, ou un point que compte « À ajuster » (#473, point 3).
- * Les séries et les tirelires proposées, que ce compte ajoute à l'écran, supposent déjà une opération.
+ * Ce que l'écran Bilan ouvre (#705) : ses trois groupes dès qu'il y a un besoin, un lissage décidé, une
+ * opération, un flux prévu, ou un point que compte « À ajuster » (#473, point 3). Les séries et les
+ * tirelires proposées, que ce compte ajoute à l'écran, supposent déjà une opération.
  */
-export function bilanShowsGroups(ledger: Ledger, today: ISODate): boolean {
-  return hasBudgetOrFlow(ledger) || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0;
+export function readBilanOpening(ledger: Ledger, today: ISODate): BilanOpening {
+  const budgetStarted = hasBudget(ledger) || alive(ledger.plannedFlows).length > 0;
+  return { showsGroups: budgetStarted || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0, budgetStarted };
 }
 
 // ── Ce qui a été dépensé, et le budget période par période (#530) ─────────────────────────────

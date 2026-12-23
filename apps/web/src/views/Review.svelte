@@ -6,7 +6,7 @@
   import RelierCategories from '../lib/RelierCategories.svelte';
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
-  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, bilanShowsGroups, hasBudgetOrFlow, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
+  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, readBilanOpening, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
   import BilanSynthese from '../lib/BilanSynthese.svelte';
 
   /*
@@ -81,8 +81,8 @@
   const hasOps = $derived(app.ledger.operations.some((o) => !o.deletedAt));
   /** Les blocs « Séries repérées » (#458, point 1) et « Tirelires proposées » (#459, point 1) : la condition est lue au cœur. */
   const hasImported = $derived(hasImportedOperations(app.ledger));
-  /** Les trois groupes, ou l'accueil (#705) : lu au cœur, comme la ligne de commande le lit. */
-  const groupes = $derived(bilanShowsGroups(app.ledger, app.asOf));
+  /** Les trois groupes ou l'accueil, et si un budget a été commencé (#705) : lu au cœur. */
+  const ouverture = $derived(readBilanOpening(app.ledger, app.asOf));
 
   /** « À ajuster », lu au cœur (#473, point 3), et son nombre de points, séries (vi) et tirelires (vii) proposées comprises. */
   const aAjuster = $derived(readToAdjust(app.ledger, app.asOf));
@@ -136,7 +136,7 @@
 
 <h1>Bilan</h1>
 
-{#if !groupes}
+{#if !ouverture.showsGroups}
   <div class="card accent">
     <p style="margin-top:0">Le Bilan lira votre budget, période par période, dès qu’il y en aura un ; et ce que vous avez dépensé dès qu’il y aura des opérations, importées ou saisies.</p>
     <div class="actions" style="margin-bottom:0">
@@ -296,7 +296,7 @@
   {/if}
   {:else}
     <h2>Ce qui a été dépensé</h2>
-    <div class="empty">Avec des opérations, importées ou saisies, le Bilan ajoutera ici ce qui a été dépensé{hasBudgetOrFlow(app.ledger) ? ', face à ce budget' : ''}.</div>
+    <div class="empty">Avec des opérations, importées ou saisies, le Bilan ajoutera ici ce qui a été dépensé{ouverture.budgetStarted ? ', face à ce budget' : ''}.</div>
   {/if}
 {/if}
 
