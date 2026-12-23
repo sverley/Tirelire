@@ -13,14 +13,15 @@
  * Rien ne s'écrit ici (I10).
  */
 import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert, type AwaitingReserveAlert } from './alertes.js';
-import { computeForecast, type Forecast } from './forecast.js';
+import { computeForecast, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
 import { addMonths, longDate } from './dates.js';
 import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
 import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import type { Period } from './periods.js';
-import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
+import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, transfersBack, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
+import { returnsForPeriod } from './retours-echeance.js';
 import { hasBudget } from './lecture-budget.js';
 import { reviewProvisions, type CategoryReview, type ProvisionReview } from './review.js';
 
@@ -41,6 +42,8 @@ export interface Situation {
   principalUnallocated: Cents;
   /** Le solde du compte principal est inconnu à la date de lecture (#535) : son non affecté ne se dit pas. */
   principalUnknown: boolean;
+  /** Pour chaque compte en manque dans la période, les virements qui le couvrent (#590, point 8) ; absent des autres. */
+  covers: Array<ShortfallCover & { accountId: Id }>;
 }
 
 /**
@@ -56,14 +59,95 @@ export function forecastFromReading(ledger: Ledger, period: Period, today: ISODa
   return { ...computeForecast(ledger, { ...period, start: today }, today), period };
 }
 
+/** Un virement qu'appelle un paiement à venir, avec sa date limite (D20, #590), tel qu'un manque le nomme. */
+export interface CoveringTransfer {
+  tirelireId: Id;
+  tirelireName: string;
+  fromAccountId: Id;
+  fromAccountName: string;
+  amount: Cents;
+  before: ISODate;
+  late?: true;
+  /** Il part du compte principal : il est à virer, et non à ramener. */
+  fromPrincipal: boolean;
+}
+
+/** Ce qui couvre le manque d'un compte (D88, #590, point 8). */
+export interface ShortfallCover {
+  /** Les virements qui amènent de l'argent sur le compte d'ici la date du manque. */
+  transfers: CoveringTransfer[];
+  /** Le point le plus bas du solde prévu une fois ces virements faits, s'il reste négatif ; absent : le manque est couvert. */
+  remaining?: Shortfall;
+}
+
+/**
+ * Le remède des manques, période par période (#590, point 8) : pour chaque période de `periods`, une
+ * lecture d'un compte à partir de son solde prévu. Les virements d'une période sont ceux du plan dans la
+ * période en cours, et ceux que sa position prévue appelle dans une période à venir. Une période à venir
+ * ne les suppose pas faits, et compte donc de nouveau ce qu'une précédente appelait déjà : seul ce qu'elle
+ * y ajoute, pour une même tirelire et les deux mêmes comptes, s'additionne.
+ */
+function readCovers(ledger: Ledger, today: ISODate, periods: Period[]): Array<(b: ForecastBalance) => { cover?: ShortfallCover; remains: boolean }> {
+  const comptes = new Map(ledger.accounts.map((a) => [a.id, a]));
+  const appeles: Array<CoveringTransfer & { toAccountId: Id }> = [];
+  return periods.map((p) => {
+    const gaps = p.start <= today ? computePlan(ledger, today, today).gaps : returnsForPeriod(ledger, p, today);
+    for (const g of gaps) {
+      if (!g.before) continue;
+      const deja = appeles.reduce((s, x) => (x.tirelireId === g.tirelireId && x.fromAccountId === g.fromAccountId && x.toAccountId === g.toAccountId ? s + x.amount : s), 0);
+      if (g.amount <= deja) continue;
+      const from = comptes.get(g.fromAccountId);
+      appeles.push({
+        tirelireId: g.tirelireId,
+        tirelireName: g.tirelireName,
+        fromAccountId: g.fromAccountId,
+        fromAccountName: from?.name ?? g.fromAccountId,
+        toAccountId: g.toAccountId,
+        amount: g.amount - deja,
+        before: g.before,
+        ...(g.late ? { late: g.late } : {}),
+        fromPrincipal: from?.kind === 'principal',
+      });
+    }
+    const connus = [...appeles];
+    return (b) => {
+      if (!b.shortfall) return { remains: false };
+      const arrivent = connus.filter((x) => x.toAccountId === b.id);
+      const bas = lowestWith(b, p.start > today ? p.start : today, arrivent);
+      const transfers = arrivent.filter((x) => x.before <= b.shortfall!.date).map(({ toAccountId: _, ...x }) => x);
+      return { remains: bas.amount < 0, ...(transfers.length ? { cover: { transfers, ...(bas.amount < 0 ? { remaining: bas } : {}) } } : {}) };
+    };
+  });
+}
+
+/** Le point le plus bas d'un solde prévu depuis `from`, chaque virement de `transfers` arrivé à sa date limite. */
+function lowestWith(b: ForecastBalance, from: ISODate, transfers: CoveringTransfer[]): Shortfall {
+  const events = [...b.movements, ...transfers.map((x) => ({ date: x.before, amount: x.amount }))];
+  let solde = b.start + events.reduce((s, m) => (m.date <= from ? s + m.amount : s), 0);
+  let low: Shortfall = { date: from, amount: solde };
+  for (const date of [...new Set(events.map((m) => m.date))].filter((d) => d > from).sort()) {
+    solde += events.reduce((s, m) => (m.date === date ? s + m.amount : s), 0);
+    if (solde < low.amount) low = { date, amount: solde };
+  }
+  return low;
+}
+
 /** « Où j'en suis » pour la période choisie (#473, point 2). */
 export function readSituation(ledger: Ledger, period: Period, today: ISODate): Situation {
   const plan = computePlan(ledger, periodReadingDate(period, today), today);
   const principal = alive(ledger.accounts).find((a) => a.kind === 'principal')?.id;
   const enCours = plan.simulated ? computePlan(ledger, today, today) : plan;
+  const forecast = plan.forecast ?? forecastFromReading(ledger, period, today);
+  const enManque = forecast.accounts.filter((a) => a.shortfall);
+  // Un virement qu'appelle une période précédente du Bilan compte aussi dans celle-ci.
+  const lire = enManque.length ? readCovers(ledger, today, bilanPeriods(ledger, today).filter((p) => p.start <= period.start)).at(-1) : undefined;
   return {
     plan,
-    forecast: plan.forecast ?? forecastFromReading(ledger, period, today),
+    forecast,
+    covers: enManque.flatMap((a) => {
+      const cover = lire?.(a).cover;
+      return cover ? [{ accountId: a.id, ...cover }] : [];
+    }),
     missing: readAlerts(ledger, { today, from: period.start }, ['missingFlow']),
     principalUnallocated: enCours.totals.principalUnallocated,
     principalUnknown: !!principal && (enCours.unknownBalances ?? []).includes(principal),
@@ -81,8 +165,13 @@ export interface BalanceShortfall {
   /** Le point le plus bas du solde prévu, négatif, dans la première période où il manque. */
   amount: Cents;
   date: ISODate;
-  /** Le nombre des autres périodes du Bilan où ce compte ou cette tirelire manque encore (#473, point 3, ii). */
+  /**
+   * Le nombre des autres périodes du Bilan où ce compte ou cette tirelire manque encore (#473, point 3,
+   * ii), une fois comptés les virements qui couvrent les manques (#590, point 8).
+   */
   recurs: number;
+  /** Pour un compte, les virements qui couvrent ce manque, et ce qu'il en reste (#590) ; absent sans virement. */
+  cover?: ShortfallCover;
 }
 
 export type RealProposal = ProvisionAtTargetAlert | GoalReachedAlert | PayoutAdjustmentAlert | DeficitCatchUpAlert | CushionCutAlert;
@@ -102,8 +191,8 @@ export interface ToAdjust {
   awaitingReserves: AwaitingReserveAlert[];
   /** iii. Les propositions que le réel fait au budget. */
   proposals: RealProposal[];
-  /** iv. Pour la période en cours : son plan, les comptes qui ont un virement tiré du réel, le total net, les écarts entre deux comptes. */
-  transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; leftAside: Id[]; otherGaps: PlacementGap[] };
+  /** iv. Pour la période en cours : son plan, les comptes qui ont un virement tiré du réel, le total net, ce qui est à ramener (`transfersBack`, #590), les autres écarts entre deux comptes. */
+  transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; leftAside: Id[]; back: PlacementGap[]; otherGaps: PlacementGap[] };
   /** v. Les avertissements qui se lisent sur un solde, avec leur période. */
   warnings: BalanceWarningAlert[];
   /** Le nombre de points (i à v, et les réserves en attente) ; les séries repérées (vi) et les tirelires proposées (vii) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
@@ -125,7 +214,8 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   // Une réserve en attente n'est pas en manque : elle a son point à elle (#665, point 4).
   const { reserves } = readReserves(ledger, today, periods);
   const firsts = new Map<string, BalanceShortfall>();
-  for (const p of periods) {
+  const covers = readCovers(ledger, today, periods);
+  for (const [i, p] of periods.entries()) {
     const f = forecastFromReading(ledger, p, today);
     const lus = [
       ...f.accounts.map((a) => ({ kind: 'account' as const, b: a })),
@@ -135,8 +225,9 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
       if (!b.shortfall || (kind === 'tirelire' && reserves.get(b.id)?.awaiting)) continue;
       const key = `${kind}|${b.id}`;
       const first = firsts.get(key);
-      if (first) first.recurs++;
-      else firsts.set(key, { period: p, kind, id: b.id, name: b.name, amount: b.shortfall.amount, date: b.shortfall.date, recurs: 0 });
+      const { cover, remains } = kind === 'account' ? covers[i]!(b) : { cover: undefined, remains: true };
+      if (first) first.recurs += remains ? 1 : 0;
+      else firsts.set(key, { period: p, kind, id: b.id, name: b.name, amount: b.shortfall.amount, date: b.shortfall.date, recurs: 0, ...(cover ? { cover } : {}) });
     }
   }
   const shortfalls = [...firsts.values()];
@@ -144,11 +235,14 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const proposals = readAlerts(ledger, reading, REAL_PROPOSAL_CODES);
   const plan = computePlan(ledger, today, today);
   const accounts = plan.transfers.filter(hasRealTransfer);
-  const otherGaps = gapsBetweenOtherAccounts(ledger, plan);
+  const back = transfersBack(ledger, plan);
+  const otherGaps = gapsBetweenOtherAccounts(ledger, plan).filter((g) => !back.includes(g));
+  // Ce qui revient au compte principal est déjà dans le virement de son compte : il ne compte pas deux fois.
+  const entreAutres = back.filter((g) => !accounts.some((t) => t.accountId === g.fromAccountId && t.orders.some((o) => o.tirelireId === g.tirelireId && o.back)));
   const warnings = readAlerts(ledger, reading, BALANCE_WARNING_CODES);
   const count =
-    dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + proposals.filter((p) => !p.answer).length + accounts.length + otherGaps.length + warnings.length;
-  return { dueDates, shortfalls, awaitingReserves, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), otherGaps }, warnings, count };
+    dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + proposals.filter((p) => !p.answer).length + accounts.length + entreAutres.length + otherGaps.length + warnings.length;
+  return { dueDates, shortfalls, awaitingReserves, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), back, otherGaps }, warnings, count };
 }
 
 // ── Les groupes ou l'accueil (#705) ───────────────────────────────────────────────────────────

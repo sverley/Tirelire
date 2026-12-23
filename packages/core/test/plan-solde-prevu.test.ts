@@ -471,9 +471,12 @@ describe('[niveau 2] point 10 — la dotation du solde prévu d’une tirelire e
     const sans = planDe({ ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'f-tf') }, LECTURE);
     expect(avec.simulated).toBe(false);
     expect(avec.lines.length).toBeGreaterThan(0);
-    // Ce que le plan lit sur le réel : ses lignes, ce qu'il vire, ses totaux (dont le non affecté du compte principal), ses écarts de placement.
-    const lu = (p: Plan) => ({ lignes: p.lines.map((x) => [x.needId, x.balance, x.requested]), virements: p.transfers, totaux: p.totals, écarts: p.gaps, alertes: p.warnings });
+    // Ce que le plan lit sur le réel : ses lignes, ce qu'il demande comme ordres, ses totaux (dont le non affecté du compte principal).
+    const lu = (p: Plan) => ({ lignes: p.lines.map((x) => [x.needId, x.balance, x.requested]), ordres: p.transfers.map((t) => [t.accountId, t.permanent, t.proposal]), totaux: p.totals, alertes: p.warnings });
     expect(lu(avec)).toEqual(lu(sans));
+    // Ses écarts de placement comptent ce prélèvement comme fait (D20, #590).
+    const deLaTaxe = (p: Plan) => p.gaps.filter((g) => g.tirelireId === avec.lines.find((x) => x.needId === l.needs[0]!.id)!.tirelireId);
+    expect(deLaTaxe(avec)).not.toEqual(deLaTaxe(sans));
   });
 });
 
