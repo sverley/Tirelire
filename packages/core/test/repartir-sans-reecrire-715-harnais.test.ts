@@ -287,8 +287,8 @@ describe('[niveau 1] #715 — retirer le versement d’une réserve (points 9 à
     const saison = () => b.l().plannedFlows.find((f) => f.name === 'Location')!;
     // Le versement d'avant est clos fin juin ; un autre lui succède.
     const [n] = b.l().needs;
-    b.cible.upsert('needs', { ...n!, activeTo: '2026-06-30' });
-    b.cible.upsert('needs', { ...n!, id: 'neuf', activeFrom: '2026-07-01' });
+    b.cible.upsert('needs', { ...n!, activeTo: '2026-06-30' } as never);
+    b.cible.upsert('needs', { ...n!, id: 'neuf', activeFrom: '2026-07-01' } as never);
     b.cible.asOf = '2026-07-05';
     const neuf = () => b.l().needs.find((x) => x.id === 'neuf')!;
     expect(b.t.removeNeed(neuf())).toMatchObject({ ok: false, question: { sansPasse: true, end: '2026-07-31', returned: { names: ['Location'], count: 2 } } });
