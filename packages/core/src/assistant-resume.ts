@@ -22,7 +22,7 @@ import {
   type CarteDOrdre,
   type SectionAssistant,
 } from './assistant-brouillon.js';
-import { CLES_TABLES_BUDGET, ligneBudgetDuModele, type CleTableBudget, type ConflitBudget, type DifferenceBudget, type LigneModele } from './budget-json.js';
+import { CLES_TABLES_BUDGET, designationsDesRetraits, ligneBudgetDuModele, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele } from './budget-json.js';
 import { conflictDifferences, type ConflictDifferences } from './echange.js';
 import { AccountsSection, type AccountsTarget } from './ecran-comptes.js';
 import { IncomeChargesSection, type FlowsTarget, type IncomeChargeKind } from './ecran-flux.js';
@@ -472,6 +472,8 @@ export interface DifferenceDeLAssistant {
     modifications: ModificationDite[];
     retraits: LigneModele[];
     entreesRetirees: LigneModele[];
+    /** Les lignes retirées de la partie que d'autres désignent encore, et ce qui les désigne (#718, point 6). */
+    encoreDesignees: Designation[];
   }>;
   ordres: OrdreTouche[];
   reglages: DifferenceBudget['reglages'];
@@ -540,7 +542,17 @@ function differencesDuConflit(c: ConflitBudget): ConflictDifferences {
  * retirées (#409) ; les réglages changés ; les ordres enregistrés qu'un retrait touche ; chaque
  * conflit et ce qui en distingue les deux versions. Les mots sont ceux de l'interface.
  */
-export function differenceDeLAssistant(difference: DifferenceBudget, conflits: ConflitBudget[], ordres: PlannedFlow[] = []): DifferenceDeLAssistant {
+export function differenceDeLAssistant(
+  difference: DifferenceBudget,
+  conflits: ConflitBudget[],
+  ordres: PlannedFlow[] = [],
+  designations: Designation[] = [],
+): DifferenceDeLAssistant {
+  const touches = ordresTouches(difference, ordres);
+  // Un ordre enregistré qui a déjà sa phrase pour une ligne retirée ne s'y répète pas (#407, point 7).
+  const designees = designations
+    .map((d) => ({ ...d, lignes: d.lignes.filter((l) => !touches.some((o) => o.ordre.id === l.ligne.id && o.retrait.id === d.id)) }))
+    .filter((d) => d.operations || d.automatismes || d.lignes.length);
   const parties: DifferenceDeLAssistant['parties'] = [];
   for (const cle of CLES_TABLES_BUDGET) {
     const d = difference.tables[cle];
@@ -558,6 +570,7 @@ export function differenceDeLAssistant(difference: DifferenceBudget, conflits: C
       })),
       retraits: d.retraits,
       entreesRetirees: entrees,
+      encoreDesignees: designees.filter((x) => x.cle === cle),
     });
   }
   const dits = conflits.map((c): ConflitDit => {
@@ -573,7 +586,7 @@ export function differenceDeLAssistant(difference: DifferenceBudget, conflits: C
   });
   return {
     parties,
-    ordres: ordresTouches(difference, ordres),
+    ordres: touches,
     reglages: difference.reglages,
     conflits: dits,
     vide: !parties.length && !difference.reglages.length,
@@ -664,7 +677,12 @@ export function resumeDeLAssistant(projet: Ledger, b: Brouillon, asOf: ISODate):
   const ordres = ordresMontres(montre, principal);
   return {
     montre,
-    difference: differenceDeLAssistant(difference, preparation.ok ? preparation.conflits : [], ordresEnregistresLaisses(projet, montre, principal)),
+    difference: differenceDeLAssistant(
+      difference,
+      preparation.ok ? preparation.conflits : [],
+      ordresEnregistresLaisses(projet, montre, principal),
+      preparation.ok ? designationsDesRetraits(difference, projet, preparation) : [],
+    ),
     plan,
     placements: placementsDemandes(montre, asOf, b.section),
     ordres: ordres.map((f) => ({

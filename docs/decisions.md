@@ -2179,6 +2179,13 @@ version retenue et l'écartée. La différence et les conflits se lisent avant d
 projet qui en résulterait passe par la vérification d'un fichier ouvert, tout ou rien. La version 1,
 où une ligne du projet absente du JSON restait, est refusée.
 
+**Amendement du 23 décembre 2026 (#718) : une ligne retirée se désigne encore.** L'application d'un
+budget vérifie le projet obtenu comme un fichier ouvert, lignes supprimées comprises : une ligne
+qu'elle retire reste dans le fichier avec sa date de suppression (D58), et une ligne qui la désigne ne
+fait pas refuser. La différence dit, avant d'appliquer, ce qui désigne encore chaque ligne retirée :
+les opérations, les automatismes et les lignes du budget (I10). Cette règle remplace les exceptions
+faites pour les ordres enregistrés (#407) et pour le solde initial (#483).
+
 ### D94 · Une section par partie du budget, écrite une fois
 
 Chaque partie du budget — comptes, revenus et charges fixes, tirelires, catégories, et plus tard les

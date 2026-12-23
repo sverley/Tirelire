@@ -227,27 +227,29 @@ describe('[niveau 2] #407 · 4 — la validation de l’assistant accepte ce qu�
     expect(apres.plannedFlows.find((f) => f.id === ORDRE)).toEqual(avant);
   });
 
-  it('tout autre lien vers une ligne retirée refuse toujours (#378, point 8) : le placement d’une tirelire sur le compte retiré', async () => {
+  it('tout autre lien vers une ligne retirée ne refuse pas non plus (#718) : le placement d’une tirelire sur le compte retiré', async () => {
     const s = await depot();
+    const placements = s.load().tirelires;
     const prep = preparer(s, ['accounts'], (f) => {
       f.tables.accounts = f.tables.accounts!.filter((a) => a.id !== 'acc-livret');
     });
-    expect(prep.ok).toBe(false);
-    if (!prep.ok) {
-      expect(prep.problemes.some((p) => p.table === 'tirelires')).toBe(true);
-      expect(prep.problemes.some((p) => p.table === 'planned_flows')).toBe(false);
-    }
+    if (!prep.ok) throw new Error(prep.message);
+    appliquerBudget(s, prep);
+    const apres = s.load();
+    expect(apres.accounts.find((a) => a.id === 'acc-livret')!.deletedAt).toBeTruthy();
+    expect(apres.tirelires).toEqual(placements);
   });
 
-  it('un ordre que le projet ne porte pas encore ne désigne pas une tirelire que la validation retire', async () => {
+  it('un ordre que le projet ne porte pas encore désigne aussi une tirelire que la validation retire (#718)', async () => {
     const s = await depot();
     const prep = preparer(s, ['tirelires', 'needs', 'plannedFlows'], (f) => {
       sansAuto(f);
       const ordre = f.tables.plannedFlows!.find((l) => l.id === ORDRE)!;
       f.tables.plannedFlows!.push({ id: 'flow-nouveau', v: { ...ordre.v, name: 'Nouvel ordre' } });
     });
-    expect(prep.ok).toBe(false);
-    if (!prep.ok) expect(prep.problemes.map((p) => [p.table, p.id])).toEqual([['planned_flows', 'flow-nouveau']]);
+    if (!prep.ok) throw new Error(prep.message);
+    appliquerBudget(s, prep);
+    expect(s.load().plannedFlows.some((f) => f.id === 'flow-nouveau' && !f.deletedAt)).toBe(true);
   });
 
   it('une part dont la tirelire n’est pas dans le fichier, ni vivante ni retirée, refuse (#393, point 12)', async () => {
