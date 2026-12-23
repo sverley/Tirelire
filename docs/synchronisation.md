@@ -52,10 +52,14 @@ ligne, la plus récente gagne. Le jeu de données et la tolérance entre version
   `cle_remplacee`, sans la nouvelle clé, se dépose dans l'ancien salon : qui le lit demande une
   nouvelle invitation. Il s'efface comme les autres ; une instance dont la demande reste sans
   réponse au-delà de la durée de garde le dit, et propose de redemander une invitation. L'instance
-  réinvitée garde ses données, repart de curseurs neufs et redépose son état. Ce que la personne
-  exclue a déjà reçu, elle le garde.
+  réinvitée garde ses données, repart de curseurs neufs et redépose son état. Ce que la personne exclue a
+  déjà reçu, elle le garde ; et tant qu'une instance n'est pas réinvitée, elle lit encore l'ancien
+  salon, et ce que la personne exclue y écrit peut revenir dans le jeu avec elle.
 
 ### Deux messages de données, trois transports
+
+Les transports sont le direct, le relais et le fichier ; les deux relais, Node et PHP, tiennent le même
+contrat et n'en font qu'un.
 
 Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, dataset, site, type }`.
 
@@ -77,12 +81,13 @@ Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, datase
   (ouvert ailleurs, restauré) ne sait rien des autres et redemande tout.
 - **Contrat du relais** : `POST /r/<salon>` reçoit `{ site, envelope }` et rend `{ id }` ; `GET
   /r/<salon>?site=&after=` rend `{ generation, oldest, latest, records }`. `latest` est le dernier
-  `id` donné, même effacé ; `oldest`, le plus ancien encore gardé, absent d'un salon vide. Les `id`
-  sont uniques, croissants (#603) et ne resservent jamais ; un salon qui perd son compteur change de
+  `id` donné, même effacé ; `oldest`, le plus ancien encore gardé, absent d'un salon vide. Les `id` se suivent de 1 en 1 (#603) et ne
+  resservent jamais ; un salon qui perd son compteur change de
   `generation`. Si elle change, ou si le curseur dépasse `latest`, l'instance relit depuis le début
   et redépose son état. Des dépôts non lus ont été effacés quand `oldest` dépasse le curseur de plus
-  de 1, ou quand le salon est vide et `latest` au-delà du curseur. `site`, vu du relais, est un
-  pseudonyme propre au salon.
+  de 1, ou quand le salon est vide et `latest` au-delà du curseur. `site`, vu du relais, est un pseudonyme propre au
+  salon. Le relais ne rend pas à une instance ses propres dépôts : après une lecture, le curseur vaut
+  `latest`, qui les compte.
 - **Les curseurs** se gardent par jeu et par salon (#601). Un dépôt qui ne sera jamais lisible
   (corrompu, autre clé) se passe et se signale (#602). Devant un dépôt trop récent (`min` au-delà de
   sa version), l'instance n'avance pas son curseur, demande la mise à jour, et continue de déposer.
