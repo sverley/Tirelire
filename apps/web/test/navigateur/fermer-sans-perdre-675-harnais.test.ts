@@ -1,6 +1,8 @@
 /**
- * #675 — fermer ou recharger ne perd aucune saisie, sur le site construit : les points 1, 2, 4, 5 et 7 ; le reste
- * est sans navigateur, dans `fermer-sans-perdre-675.test.ts`. `FOIS` répète le geste (60 pour la mesure de l'issue).
+ * Harnais d'audit de #675, deuxième fichier du registre : C4, niveau 0 — les tests du codeur, retenus. Fermer ou
+ * recharger ne perd aucune saisie, sur le site construit : les points 1, 2, 4, 5 et 7, qui n'existent que dans un
+ * navigateur. Le geste se répète `FOIS` fois par cas : la perte est irrégulière quand la page se ferme pendant
+ * l'écriture (6 à 15 % des gestes sur `main`), et un geste seul la manquerait presque toujours.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,7 +11,7 @@ import { join } from 'node:path';
 import puppeteer, { type Browser, type BrowserContext, type Page } from 'puppeteer-core';
 import { navigateur, ouvrirLeSite, type Site } from '../harnais.js';
 
-const FOIS = Number(process.env['FOIS'] ?? 6);
+const FOIS = Number(process.env['FOIS'] ?? 10);
 const NUMERO = 'main .principal input[placeholder^="FR76"]';
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,7 +47,7 @@ function noter(p: Page): string[] {
   return dialogues;
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #675 · fermer ne perd aucune saisie', () => {
+describe.skipIf(!navigateur)('[niveau 0] C4 · #675 · fermer ne perd aucune saisie', () => {
   beforeAll(async () => {
     site = await ouvrirLeSite();
   }, 120_000);

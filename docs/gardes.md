@@ -490,7 +490,7 @@ le dire — se garde dans le navigateur, sur le site construit, données de `mai
 adresse comprises ; la vérification manuelle garde ce que le harnais ne rejoue pas : les données
 d'une vraie version antérieure, retrouvées à la même adresse.
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
 
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
@@ -508,6 +508,12 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/persistance.ts`, `apps/web
   se rattrape sans perte dès que le navigateur accepte ; aucun geste qui enregistre avant d'agir ne reste
   bloqué ni ne perd ce qui n'est pas enregistré, et une page qui a perdu la main garde sa copie (#594).
   Témoin rouge : « témoin rouge · un enregistrement refusé que rien ne dit »
+- **Harnais** · `apps/web/test/fermer-sans-perdre-675-harnais.test.ts`, `apps/web/test/navigateur/fermer-sans-perdre-675-harnais.test.ts` — recharger ou
+  fermer aussitôt après une saisie, champ non quitté compris, ne la perd pas : la page suivante la montre,
+  avec l'état de l'instance qui va avec ; rien de plus ancien ne revient, ni après un effacement ou un
+  remplacement, ni d'une page qui a perdu la main ; ce qui ne peut pas être mis à l'abri à temps fait
+  demander confirmation (#675).
+  Témoin rouge : « témoin rouge · une saisie que rien ne met à l’abri quand la page se ferme »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater
