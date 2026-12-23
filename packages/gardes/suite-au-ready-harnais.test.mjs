@@ -1,5 +1,5 @@
 /**
- * Tests du codeur de #726 : en session, les crochets ne jouent que le typecheck, les fichiers de test de
+ * Harnais d'audit de #726 : en session, les crochets ne jouent que le typecheck, les fichiers de test de
  * la branche et le harnais du besoin ; la suite entière se joue une fois, au Ready, au seuil 2.
  *
  * Les livraisons tournent dans un petit dépôt inventé qui porte les crochets et la garde de celui-ci ;
@@ -7,14 +7,14 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { ENSEMBLES, SEUILS_DU_READY, lireLAttestation } from './attestation.mjs';
 import { RACINE } from './gardes.mjs';
 import { FICHIERS_MAX, lignesDuReadyRouge } from './ready-rouge.mjs';
-import { besoins, commande, jobs, scalaire, étapes } from './workflow-a-blanc.mjs';
+import { STATUT, besoins, commande, jobs, jouer, scalaire, étapes } from './workflow-a-blanc.mjs';
 
 const temporaire = mkdtempSync(join(tmpdir(), 'ready-726-'));
 after(() => rmSync(temporaire, { recursive: true, force: true }));
@@ -76,14 +76,15 @@ function depotInvente(nom) {
   git('fetch', '-q', 'origin');
   execFileSync('node', [join(RACINE, '.githooks/extraire.mjs'), RACINE, depot], { env });
   git('checkout', '-q', '-b', BRANCHE);
-  const livrer = async (...args) => {
+  const suivre = async (cmd, args) => {
     writeFileSync(temoin, '');
-    const r = await lancer('sh', ['.githooks/livraison.sh', ...args], { cwd: depot, env });
+    const r = await lancer(cmd, args, { cwd: depot, env });
     const notes = readFileSync(temoin, 'utf8').split('\n').filter(Boolean);
     return { ...r, typechecks: notes.filter((n) => n === 'typecheck').length, joues: [...new Set(notes.filter((n) => n !== 'typecheck'))].sort() };
   };
+  const livrer = (...args) => suivre('sh', ['.githooks/livraison.sh', ...args]);
   return {
-    depot, git, ecrire, ecrireTest, commettre, livrer,
+    git, ecrire, ecrireTest, commettre, suivre, livrer,
     pousser: (branche = BRANCHE) => livrer('push', `refs/heads/${BRANCHE}`, git('rev-parse', 'HEAD'), `refs/heads/${branche}`, '0'.repeat(40), 'origin'),
     verts: () => (git('for-each-ref', `refs/attestations/${BRANCHE}`) ? lireLAttestation(git('log', '-1', '--format=%B', `refs/attestations/${BRANCHE}`)).attestation.verts : []),
   };
@@ -91,8 +92,8 @@ function depotInvente(nom) {
 
 const RESTE = /le reste de la suite se joue au Ready/;
 
-describe('[niveau 4] #726 · en session', { concurrency: true }, () => {
-  test('points 1, 3 et 4 · au push : le typecheck de tout le dépôt, puis les seuls fichiers de la branche ; rien n’est dit de leur ensemble', async () => {
+describe('[niveau 2] #726 · en session', { concurrency: true }, () => {
+  test('points 1, 2 et 4 · au push : le typecheck de tout le dépôt, puis les seuls fichiers de la branche ; un second push ne rejoue rien', async () => {
     const f = depotInvente('push');
     f.ecrire('packages/core/code.mjs', 'export {};\n');
     f.ecrireTest('packages/core/neuf.test.mjs');
@@ -106,12 +107,26 @@ describe('[niveau 4] #726 · en session', { concurrency: true }, () => {
     assert.equal(r.typechecks, PAQUETS.length, r.sortie);
     assert.deepEqual(r.joues, [`${NAV}/neuf.test.mjs`, 'apps/web/test/neuf.test.mjs', 'packages/core/besoin.test.mjs', 'packages/core/neuf.test.mjs'].sort(), r.sortie);
     assert.match(r.sortie, RESTE);
-    assert.deepEqual(f.verts().filter((v) => !v.fichier).map((v) => v.ensemble), ['harnais'], r.sortie);
-    assert.ok(f.verts().some((v) => v.fichier === 'packages/core/neuf.test.mjs'));
-
     const encore = await f.pousser();
     assert.equal(encore.code, 0, encore.sortie);
     assert.deepEqual(encore.joues, [], encore.sortie);
+  });
+
+  test('[niveau 1] points 3 et 7, principe 10.1 · la livraison verte ne dit rien de l’ensemble : au Ready, au seuil 2, un test de niveau 2 rouge que la branche n’a pas touché rougit', async () => {
+    const f = depotInvente('jamais-l-ensemble');
+    f.ecrire('packages/core/code.mjs', 'export {};\n');
+    f.ecrireTest('packages/core/neuf.test.mjs');
+    f.ecrireTest('packages/core/besoin.test.mjs', 'vert', { harnais: true });
+    f.commettre('besoin #997');
+    const r = await f.pousser();
+    assert.equal(r.code, 0, r.sortie);
+    assert.deepEqual(f.verts().map((v) => v.fichier ?? v.ensemble).filter((v) => v !== 'packages/core/besoin.test.mjs').sort(), ['harnais', 'packages/core/neuf.test.mjs'], r.sortie);
+    const couverture = join(temporaire, 'jamais-l-ensemble.json');
+    const pret = await f.suivre('node', ['.githooks/attestation.mjs', 'ready', f.git('rev-parse', 'HEAD'), BRANCHE, 'origin/main', couverture]);
+    assert.equal(pret.code, 0, pret.sortie);
+    const ready = await f.suivre('pnpm', ['--dir', 'packages/core', 'run', 'test', '2', '--attestation', couverture]);
+    assert.notEqual(ready.code, 0, ready.sortie);
+    assert.deepEqual(ready.joues, ['packages/core/ailleurs.test.mjs'], ready.sortie);
   });
 
   test('point 1 · ce que main apporte par une fusion n’est pas un fichier de la branche', async () => {
@@ -188,11 +203,18 @@ describe('[niveau 4] #726 · en session', { concurrency: true }, () => {
   });
 });
 
-describe('[niveau 4] #726 · au Ready', () => {
+describe('[niveau 1] #726, principe 10.1 · au Ready', () => {
   const yaml = readFileSync(join(RACINE, '.github/workflows/ci.yml'), 'utf8');
   const blocs = jobs(yaml);
   const lignes = (nom) => blocs.get(nom).lignes;
   const texte = (nom) => lignes(nom).join('\n');
+  const contexte = (event_name, ref, inputs = {}) => ({ github: { event_name, ref, repository: 'sverley/Tirelire', event: event_name === 'pull_request' ? { pull_request: { draft: false, number: 1, head: { sha: 'a'.repeat(40) } } } : {} }, vars: {}, secrets: {}, inputs, matrix: { id: 'coeur', nom: 'cœur' }, job: {}, runner: {} });
+  const MOMENTS = [
+    ['au Ready', contexte('pull_request', 'refs/pull/1/merge'), 2],
+    ['sur main', contexte('push', 'refs/heads/main'), 1],
+    ['au tag', contexte('push', 'refs/tags/v1.0.0'), 3],
+    ['version forcée', contexte('workflow_dispatch', 'refs/heads/main', { version_forcee: true }), 3],
+  ];
 
   test('point 7 · chaque paquet qui a des tests a son job, au seuil 2 ; une tête verte couvre ces ensembles au seuil 2', () => {
     const dossiers = [...texte('ensembles').matchAll(/dossier: ([\w/]+) \}/g)].map((m) => m[1]).sort();
@@ -219,7 +241,19 @@ describe('[niveau 4] #726 · au Ready', () => {
     assert.doesNotMatch(texte('ensembles'), /continue-on-error/);
     assert.deepEqual(besoins(lignes('ensembles')), ['prealables']);
     assert.deepEqual(besoins(lignes('test')).sort(), ['ensembles', 'prealables']);
-    assert.equal(scalaire(lignes('test'), /^ {4}if:/), '', 'sans condition, `test` ne part que si tout est vert');
+    for (const nom of ['ensembles', 'test']) assert.equal(scalaire(lignes(nom), /^ {4}if:/), '', `sans condition, \`${nom}\` ne part que si ce qu'il attend est vert`);
+    for (const nom of blocs.keys()) {
+      assert.doesNotMatch(texte(nom).replace(/ {6}- [\s\S]*/, ''), /continue-on-error/, nom);
+      assert.ok(!STATUT.test(scalaire(lignes(nom), /^ {4}if:/)), `${nom} : une condition de statut le ferait partir après un rouge`);
+    }
+    for (const [moment, ctx, seuil] of MOMENTS) {
+      const suite = new RegExp(`\\bpnpm test ${seuil}\\b`);
+      const tournent = (échoue) => jouer(yaml, ctx, échoue).filter((j) => j.tourne).map((j) => j.nom);
+      assert.ok(jouer(yaml, ctx).find((j) => j.nom === 'ensembles').joués.some((é) => suite.test(commande(é))), `${moment} : le seuil ${seuil}`);
+      assert.ok(tournent().includes('test'), moment);
+      assert.deepEqual(tournent((é) => suite.test(commande(é))), ['prealables', 'ensembles'], `${moment} : un ensemble rouge`);
+      assert.deepEqual(tournent((é) => /pnpm typecheck/.test(commande(é))), ['prealables'], `${moment} : typecheck rouge`);
+    }
     const attend = (nom, vus = new Set()) => {
       if (vus.has(nom)) return vus;
       vus.add(nom);
@@ -232,7 +266,7 @@ describe('[niveau 4] #726 · au Ready', () => {
     }
   });
 
-  test('point 11 · le commentaire nomme l’étape et chaque fichier rouge ; ce que la PR y glisserait n’en sort pas', () => {
+  test('[niveau 2] point 11 · le commentaire nomme l’étape et chaque fichier rouge ; ce que la PR y glisserait n’en sort pas', () => {
     const jobsRouges = [
       { name: 'Tests : cœur', conclusion: 'failure', steps: [{ name: 'Tests au seuil 2', conclusion: 'failure' }, { name: 'x', conclusion: 'success' }] },
       { name: 'Tests : relais', conclusion: 'success', steps: [] },
@@ -253,5 +287,35 @@ describe('[niveau 4] #726 · au Ready', () => {
     const beaucoup = lignesDuReadyRouge({ bilans: [{ fichiers: Array.from({ length: FICHIERS_MAX + 3 }, (_, i) => ({ fichier: `apps/web/test/f${i}.test.ts`, etat: 'rouge' })) }] });
     assert.match(beaucoup.at(-1), /et 3 autre\(s\)/);
     assert.deepEqual(lignesDuReadyRouge({}), []);
+  });
+
+  test('[niveau 2] point 11 · l’attente, jouée avec un `gh` inventé, attend toute la CI et passe au commentaire l’exécution, l’étape et le fichier rouges', async () => {
+    const apercu = jobs(readFileSync(join(RACINE, '.github/workflows/apercu.yml'), 'utf8')).get('attente').lignes;
+    const étape = étapes(apercu).find((é) => /ready-rouge\.mjs "/.test(é.texte));
+    const début = étape.lignes.findIndex((l) => /^ {8}run: \|/.test(l));
+    const script = étape.lignes.slice(début + 1).map((l) => l.slice(10)).join('\n');
+    const d = join(temporaire, 'attente');
+    mkdirSync(join(d, 'bin'), { recursive: true });
+    // `sleep` fait finir la CI : au premier passage, seule la garde a fini.
+    writeFileSync(join(d, 'bin/sleep'), '#!/bin/sh\ntouch "$RUNNER_TEMP/finie"\n');
+    writeFileSync(join(d, 'bin/gh'), `#!/bin/sh
+case "$*" in
+  *actions/runs/22/jobs*) echo '{"jobs":[{"name":"Tests : cœur","conclusion":"failure","steps":[{"name":"Tests au seuil 2","conclusion":"failure"}]}]}' ;;
+  *'run download 22'*) mkdir -p "$RUNNER_TEMP/rouges/bilans/bilan-coeur"; echo '{"fichiers":[{"fichier":"packages/core/test/a.test.ts","etat":"rouge"}]}' > "$RUNNER_TEMP/rouges/bilans/bilan-coeur/coeur.bilan" ;;
+  *actions/runs/99*) echo 2026-01-01T00:00:00Z ;;
+  *validation.yml*) echo '11 completed success Validation|https://exemple.invalid/11' ;;
+  *ci.yml*) [ -f "$RUNNER_TEMP/finie" ] && echo '22 completed failure CI et livraison|https://exemple.invalid/22' || echo '22 in_progress - CI et livraison|https://exemple.invalid/22' ;;
+  *) exit 1 ;;
+esac
+`);
+    for (const x of ['sleep', 'gh']) chmodSync(join(d, 'bin', x), 0o755);
+    const env = { ...process.env, PATH: `${join(d, 'bin')}:${process.env.PATH}`, RUNNER_TEMP: d, GITHUB_OUTPUT: join(d, 'sortie'), GITHUB_STEP_SUMMARY: join(d, 'resume'), GITHUB_RUN_ID: '99', GH_REPO: 'a/b', NUMERO: '1', SHA: 'a'.repeat(40) };
+    const r = await lancer('bash', ['-c', script], { cwd: RACINE, env });
+    assert.notEqual(r.code, 0, r.sortie);
+    assert.ok(existsSync(join(d, 'finie')), 'elle a attendu la fin de la CI');
+    const dit = readFileSync(join(d, 'sortie'), 'utf8');
+    assert.match(dit, /« CI et livraison » : failure — https:\/\/exemple\.invalid\/22/, dit + r.sortie);
+    assert.match(dit, /job « Tests : cœur » : rouge à l'étape « Tests au seuil 2 »/);
+    assert.match(dit, /^- `packages\/core\/test\/a\.test\.ts`$/m);
   });
 });
