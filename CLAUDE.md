@@ -54,7 +54,7 @@ La façon de travailler dans l'environnement des sessions (porteur, #403).
 - Écris chaque fichier (corps d'issue, commentaire) dans une commande à part, avant celle qui
   l'envoie ; une écriture sur GitHub par commande.
 - Tests navigateur (crochets au push, `pnpm livraison`) : le navigateur est
-  `TIRELIRE_NAV=/opt/pw-browsers/chromium-1194/chrome-linux/chrome` ; `/usr/bin/chromium-browser`
+  `TIRELIRE_NAV=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome` ; `/usr/bin/chromium-browser`
   ne se lance pas ici. Si ce chemin ne répond plus, cherche le Chromium présent sous
   `/opt/pw-browsers/`.
 - Si tu lances un agent, quel que soit son rôle (architecte, codeur, auditeur), rapporte les trois
