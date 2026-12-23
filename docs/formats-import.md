@@ -46,7 +46,14 @@ La première feuille se lit ; le profil (colonnes, format de date) se décrit co
 - **De la valeur de la cellule.** Une *cellule de type date* — un nombre auquel le classeur donne un format de date, avec ou sans heure —, dans la colonne de date ou de date de valeur, donne le jour qu'elle contient, quels que soient son format d'affichage, le format de date du profil et le fuseau de l'appareil ; l'heure ne compte pas, et un classeur au calendrier 1904 donne ses jours exacts. Une cellule de date qu'un `.xlsx` écrit en ISO 8601 (type `d`, au lieu d'un nombre) donne de même le jour écrit. Une cellule de nombre, dans la colonne de montant, de débit ou de crédit, donne sa valeur, signe compris, arrondie au centime, quel que soit son format d'affichage.
 - **Du texte affiché.** Tout le reste : les autres colonnes (libellé, compte, catégorie), une date ou un montant écrits en texte, lus comme dans un texte délimité. Une cellule qui ne contient qu'une heure est une date illisible.
 - Une même colonne peut mélanger cellules de type date et dates en texte : les deux se lisent, et le format de date ne se devine que sur les dates en texte (JJ/MM/AAAA s'il n'y en a aucune).
-- Un fichier nommé `.xls` ou `.xlsx` qui n'est en réalité que du texte (valeurs séparées par des tabulations ou des points-virgules, page HTML) n'a pas de cellules à lire par leur valeur : ses dates et ses montants se lisent du texte que rend la bibliothèque qui ouvre les classeurs.
+### Texte nommé `.xls` ou `.xlsx`
+
+Un fichier de ce nom dont le contenu n'est pas un classeur (archive `.xlsx`, `.xls` binaire, feuille XML d'Excel 2003) est du texte ; la bibliothèque des classeurs ne le lit pas.
+
+- **Valeurs séparées** (tabulations, points-virgules, virgules) : il se lit exactement comme le même fichier nommé `.csv`.
+- **Page HTML** : le premier tableau de la page. Chaque cellule porte le texte que la page affiche (balises retirées, entités décodées, espace insécable comprise), lu comme une cellule d'un texte délimité ; les lignes vides sont ignorées, et une cellule étendue (`colspan`, `rowspan`) garde les colonnes des suivantes à leur place.
+- **Encodage** : reconnu au contenu (UTF-8, Windows-1252 et ISO-8859-1, UTF-16), que la page le déclare ou non.
+- Rien ne dépend du fuseau de l'appareil.
 
 ## Dates en texte qui ne tranchent pas
 
