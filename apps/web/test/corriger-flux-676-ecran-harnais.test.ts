@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #676 à l'écran, sans navigateur : la question sur la ligne d'un flux, dans ses panneaux et à
- * l'étape de l'assistant. Le cœur et la ligne de commande : `packages/core/test/corriger-flux-676.test.ts`.
- * Données inventées (D84) : l'exemple de référence de l'issue.
+ * Harnais d'audit de #676 à l'écran, sans navigateur, composé des tests du codeur : la question sur la ligne d'un flux,
+ * dans ses panneaux et à l'étape de l'assistant. Le cœur et la ligne de commande :
+ * `packages/core/test/corriger-flux-676-harnais.test.ts`. Données inventées (D84) : l'exemple de référence de l'issue.
+ *
+ * Niveau 1 (D83) : rien d'écrit sans réponse (principe 4, I10), et la même question dans l'assistant (I11).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirAuxComptes, saisir, t, tous, validerTelQuel } from './ecran';
@@ -15,7 +17,7 @@ const versions = (nom: string) => projet().plannedFlows.filter((f) => f.name ===
 const etiquette = (l: ParentNode, debut: string) => tous('label', l).find((x) => t(x).startsWith(debut))!.querySelector<HTMLInputElement>('input, select')!;
 const mensuel = (jour: string) => ({ interval: 1, unit: 'month' as const, anchorDate: `2026-01-${jour}` });
 
-describe('[niveau 4] #676 — la question sur la ligne, dans les panneaux et dans l’assistant', () => {
+describe('[niveau 1] #676 — la question sur la ligne, dans les panneaux et dans l’assistant', () => {
   beforeAll(async () => {
     fixerLeJour('2026-06-10');
     await ouvrirLApplication();

@@ -1,7 +1,10 @@
 /**
- * Tests du codeur de #676 : corriger un revenu ou une charge fixe sans réécrire le passé sans le dire, au cœur, dans
- * le brouillon de l'assistant et par la ligne de commande. L'écran : `apps/web/test/corriger-flux-676-ecran.test.ts`.
- * Données inventées (D84) : l'exemple de référence de l'issue.
+ * Harnais d'audit de #676, composé parmi les tests du codeur et complété : corriger un revenu ou une charge fixe sans
+ * réécrire le passé sans le dire, au cœur, dans le brouillon de l'assistant et par la ligne de commande. L'écran :
+ * `apps/web/test/corriger-flux-676-ecran-harnais.test.ts`. Données inventées (D84) : l'exemple de référence de l'issue.
+ *
+ * Niveaux (D83) : 1 pour la question et ses deux réponses (principe 4, I10) et la ligne de commande (I12) ; 2 pour les
+ * règles des points 5 à 10.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -91,10 +94,10 @@ function banc({ asOf = LE_10, debut = 1, loyer = {}, salaire = {} }: { asOf?: st
 const marge = (l: Ledger, mois: string) => computePlan(l, `2026-${mois}-10`).totals.margin / 100;
 const solde = (l: Ledger, fin: string) => computeForecast(l, budgetPeriodContaining(fin, 1), LE_10).accounts.find((a) => a.id === P)!.end / 100;
 /** Ce que le Plan montre des périodes closes et de la période en cours. */
-const passe = (l: Ledger) => ['01', '02', '03', '04', '05', '06'].map((m) => computePlan(l, `2026-${m}-10`).totals);
+const passe = (l: Ledger) => ['01', '02', '03', '04', '05', '06'].map((m) => computePlan(l, `2026-${m}-10`));
 const op = (x: Partial<Operation>): Operation => ({ id: 'op', accountId: P, origin: 'imported', date: '2026-07-01', label: 'X', normalizedLabel: 'X', amount: 0, state: 'classified', ...x }) as Operation;
 
-describe('[niveau 4] #676 — la question et ses réponses (points 1 à 4)', () => {
+describe('[niveau 1] #676 — la question et ses réponses (points 1 à 4)', () => {
   it('« Loyer » à 900,00 : rien sans réponse ; la question a les mots de #591', () => {
     const b = banc();
     const avant = JSON.stringify(b.l());
@@ -149,7 +152,7 @@ describe('[niveau 4] #676 — la question et ses réponses (points 1 à 4)', () 
   });
 });
 
-describe('[niveau 4] #676 — sans question (points 7, 8 et 10)', () => {
+describe('[niveau 2] #676 — sans question (points 7, 8 et 10)', () => {
   it('un flux clos ou qui finit avant la période suivante n’offre que le passé, et dit quand il s’arrête', () => {
     for (const activeTo of ['2026-04-30', '2026-06-30']) {
       const b = banc({ loyer: { activeTo } });
@@ -198,7 +201,7 @@ describe('[niveau 4] #676 — sans question (points 7, 8 et 10)', () => {
   });
 });
 
-describe('[niveau 4] #676 — les opérations déjà reprises et les paiements près de la coupure (points 5 et 6)', () => {
+describe('[niveau 2] #676 — les opérations déjà reprises et les paiements près de la coupure (points 5 et 6)', () => {
   const masque = () => {
     const b = banc();
     b.appliquer(hidePlannedOperation(b.l(), 'loyer', '2026-08-05').patch);
@@ -217,6 +220,19 @@ describe('[niveau 4] #676 — les opérations déjà reprises et les paiements p
     const avant = structuredClone(b.l().operations);
     b.corriger('loyer', { amount: euros(900), anchorDate: '2026-01-07' }, 'suivante');
     expect(b.l().operations).toEqual(avant);
+  });
+  it('une occurrence d’après la coupure payée en avance ou corrigée ne se compte qu’une fois, et l’opération garde le reste', () => {
+    const b = banc({ asOf: '2026-06-29', loyer: { periodicity: mensuel('2026-01-01') } });
+    b.l().operations.push(
+      op({ id: 'avance', date: '2026-06-29', amount: euros(-800), state: 'reconciled', categoryId: 'k', plannedFlowId: 'loyer', plannedDate: '2026-07-01' }),
+      op({ id: 'corrigee', origin: 'manual', date: '2026-08-03', amount: euros(-750), state: 'untreated', plannedFlowId: 'loyer', plannedDate: '2026-08-01' }),
+    );
+    const avant = structuredClone(b.l().operations);
+    const fins = () => ['2026-07-31', '2026-08-31', '2026-09-30'].map((d) => solde(b.l(), d));
+    const [juillet, aout, septembre] = fins();
+    const r = b.corriger('loyer', { amount: euros(900) }, 'suivante');
+    expect(b.l().operations).toEqual(avant.map((o) => ({ ...o, plannedFlowId: r.ok && r.openedId })));
+    expect(fins()).toEqual([juillet, aout, septembre! - 100]);
   });
   it('dans l’assistant : le brouillon le montre, la validation l’écrit', async () => {
     const b = masque();
@@ -258,6 +274,12 @@ describe('[niveau 4] #676 — les opérations déjà reprises et les paiements p
     b.l().operations.push(op({ date: '2026-07-02', amount: euros(-800), label: 'LOYER', normalizedLabel: 'LOYER' }));
     expect(d_office(b)).toEqual([['loyer', '2026-06-30']]);
   });
+  it('hors tolérance aussi, et pour un flux borné à la main : le paiement se propose à la version qui a l’occurrence', () => {
+    const b = banc({ loyer: { periodicity: mensuel('2026-01-30'), labelPattern: 'LOYER', dateWindowDays: 5, activeTo: '2026-06-30' } });
+    b.l().plannedFlows.push({ ...b.flux('loyer'), id: 'suite', amount: euros(-900), activeFrom: '2026-07-01', activeTo: undefined } as never);
+    b.l().operations.push(op({ date: '2026-07-02', amount: euros(-830), label: 'LOYER', normalizedLabel: 'LOYER', state: 'untreated' }));
+    expect(proposeMatches(b.l(), '2026-01-01', '2026-12-31')).toMatchObject([{ flowId: 'loyer', expectedDate: '2026-06-30', auto: false }]);
+  });
   it('rien ne se reconnaît ni ne se propose pour une date hors de la validité', () => {
     const b = banc({ loyer: { labelPattern: 'LOYER', activeTo: '2026-06-30', activeFrom: '2026-03-01' } });
     for (const [date, montant] of [['2026-07-04', -800], ['2026-07-05', -900], ['2026-02-06', -800]] as const) {
@@ -267,7 +289,7 @@ describe('[niveau 4] #676 — les opérations déjà reprises et les paiements p
   });
 });
 
-describe('[niveau 4] #676 — un revenu réparti ou saisonnier (point 9)', () => {
+describe('[niveau 2] #676 — un revenu réparti ou saisonnier (point 9)', () => {
   const reparti = (saisie: object = {}, asOf = '2026-01-05') => {
     const b = banc({ asOf });
     expect(b.s.ajouter('income', { name: 'Prime', amount: euros(1200), accountId: P, interval: 12, unit: 'month', date: '2026-03-25', spread: true, ...saisie } as never).ok).toBe(true);
@@ -279,9 +301,10 @@ describe('[niveau 4] #676 — un revenu réparti ou saisonnier (point 9)', () =>
   it('montant, date et rythme sans question', () => {
     for (const c of [{ amount: euros(2400) }, { anchorDate: '2026-02-20' }, { interval: 6 }] as FlowChange[]) {
       const b = reparti();
-      const avant = passe(b.l());
+      const marges = () => passe(b.l()).map((p) => p.totals);
+      const avant = marges();
       expect(b.corriger(b.id, c)).toEqual({ ok: true });
-      expect(passe(b.l())).toEqual(avant);
+      expect(marges()).toEqual(avant);
     }
     const s = reparti({ amount: undefined, seasonal: true, annualTotal: euros(9600), months: [3, 4, 5, 6], date: undefined, spread: undefined });
     expect(s.s.corrigerSaison(s.flux(s.id), { annualTotal: euros(12000) })).toBe('');
@@ -299,6 +322,11 @@ describe('[niveau 4] #676 — un revenu réparti ou saisonnier (point 9)', () =>
     expect(b.l().needs.filter((n) => n.kind === 'payout')).toMatchObject([{ activeTo: '2026-06-30' }]);
     expect(passe(b.l())).toEqual(avant);
     expect(reserve(b.l(), '2026-05-31')).toBe(solde31);
+    // Répartie de nouveau dans la même période, la nouvelle version reprend la même réserve ; le passé ne bouge pas.
+    expect(b.corriger(neuve!.id, { spread: true })).toEqual({ ok: true });
+    expect(b.l().tirelires).toHaveLength(1);
+    expect(passe(b.l())).toEqual(avant);
+    expect(marge(b.l(), '07')).toBe(2300);
   });
 
   it('une occurrence antérieure à la réserve la pose ; la nouvelle version reste répartie sur la même réserve', () => {
@@ -315,7 +343,7 @@ describe('[niveau 4] #676 — un revenu réparti ou saisonnier (point 9)', () =>
   });
 });
 
-describe('[niveau 4] #676 — la ligne de commande (point 12)', () => {
+describe('[niveau 1] #676 — la ligne de commande (point 12)', () => {
   async function fichier() {
     const store = await LedgerStore.create({ sqlJs: SQL });
     const l = banc().l();
