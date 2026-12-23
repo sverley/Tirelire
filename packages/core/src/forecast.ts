@@ -29,7 +29,7 @@ import { accountBalance, accountBalanceStart, indexLedger, transferEffectOn, tir
 import type { Period } from './periods.js';
 import { addDays } from './dates.js';
 import { flowOccurrencesThatCount, flowVentilation, hasKnownBalance, knownUntil, occurrenceProposals, tracksOperations } from './matching.js';
-import { actionAllocation } from './automations.js';
+import { flowAllocation } from './automations.js';
 import { markAsRead, operationsAsRead } from './retours-virement.js';
 
 /** D'où vient un mouvement du solde prévu. */
@@ -131,11 +131,11 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
     if (!account) continue;
     /*
      * L'opération prévue compte avec la ventilation que prendrait l'opération qui la reprend (D24,
-     * D88) : celle de l'action du flux, calculée sur son montant (`actionAllocation`). Ce que ses
+     * D88) : celle de l'action du flux, calculée sur son montant (`flowAllocation`). Ce que ses
      * parts n'absorbent pas reste sans tirelire, le non affecté du compte (D21, I2) ; aucune
      * répartition ne se tire de l'état des tirelires à la date.
      */
-    const parts = actionAllocation(flow.action, categories) ?? [];
+    const parts = flowAllocation(flow, categories) ?? [];
     const counterpart = flow.kind === 'transfer' && flow.counterpartAccountId && accounts.has(flow.counterpartAccountId) ? flow.counterpartAccountId : undefined;
     // Comme le solde du compte (`accountBalance`), une opération compte dès le jour d'ouverture.
     for (const o of flowOccurrencesThatCount(ledger, flow, accountBalanceStart(account), until, today, isTracked(flow.accountId), proposals).counted) {

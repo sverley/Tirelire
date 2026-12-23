@@ -35,11 +35,6 @@ export function orderPartName(l: { tirelireId?: Id | undefined; categoryId?: Id 
   return [t, c].filter(Boolean).join(' · ');
 }
 
-/** Une part, en positif. */
-function positive(share: Share): Share {
-  return share.kind === 'fixed' ? { kind: 'fixed', amount: Math.abs(share.amount) } : share;
-}
-
 /** Une part d'un ordre, lue : sa forme en positif, son montant pour le montant de l'ordre. */
 export interface OrderAllocationLine {
   share: Share;
@@ -68,7 +63,7 @@ export interface OrderAllocationReading {
  * d'accueil, pour une ventilation que le plan propose (#588).
  */
 export function readOrderAllocation(amount: Cents, allocation: AllocationLine[] | undefined, names: PartNames, charges: Cents = 0): OrderAllocationReading {
-  const parts = (allocation ?? []).map((l, i) => ({ ...l, share: positive(l.share), id: `p${i}`, operationId: 'ordre' }) as SubOperation);
+  const parts = signedAllocation(allocation ?? [], 1).map((l, i) => ({ ...l, id: `p${i}`, operationId: 'ordre' }) as SubOperation);
   const resolved = resolveShares(Math.abs(amount), parts);
   const lines = parts.map((p) => ({
     share: p.share,
@@ -135,7 +130,11 @@ export function checkOrderCorrection(amount: Cents | undefined, parts: OrderPart
   return { ok: true, amount, allocation };
 }
 
-/** Les parts lues en positif, dans le signe de l'ordre. */
+/**
+ * La seule règle du sens d'une part fixe d'un ordre permanent (D60, #724) : elle vaut son montant dans
+ * le sens `sign`, quel que soit le signe écrit. `1` la lit en positif ; le signe du montant d'un ordre
+ * la lit, et l'écrit, dans le sens de cet ordre.
+ */
 export function signedAllocation(allocation: AllocationLine[], sign: 1 | -1): AllocationLine[] {
   return allocation.map((l) => ({ ...l, share: l.share.kind === 'fixed' ? { kind: 'fixed', amount: sign * Math.abs(l.share.amount) } : l.share }));
 }

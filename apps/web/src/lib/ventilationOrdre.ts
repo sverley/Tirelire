@@ -105,11 +105,11 @@ export interface PartEnSaisie {
 
 /** Les parts d'une ventilation, en saisie. */
 export function enSaisie(allocation: AllocationLine[] | undefined): PartEnSaisie[] {
-  return (allocation ?? []).map((l) => ({
+  return signedAllocation(allocation ?? [], 1).map((l) => ({
     tirelireId: l.tirelireId ?? '',
     categoryId: l.categoryId ?? '',
     forme: l.share.kind,
-    valeur: l.share.kind === 'fixed' ? centsToInput(Math.abs(l.share.amount)) : l.share.kind === 'percent' ? String(l.share.pct).replace('.', ',') : '',
+    valeur: l.share.kind === 'fixed' ? centsToInput(l.share.amount) : l.share.kind === 'percent' ? String(l.share.pct).replace('.', ',') : '',
   }));
 }
 

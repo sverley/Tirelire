@@ -17,6 +17,7 @@
 import { parseDate } from './dates.js';
 import { exampleLedger } from './example.js';
 import { liveSubOperations } from './suboperations.js';
+import { signedAllocation } from './ventilation-ordre.js';
 import {
   alive,
   flowTirelire,
@@ -262,10 +263,10 @@ function orderSuggestions(l: Ledger): OrderSuggestion[] {
     .flatMap((f) => {
       const vers = comptes.find((a) => a.id === f.counterpartAccountId);
       if (!vers) return [];
-      const parts = (f.action?.allocation ?? []).flatMap((a): OrderPartSuggestion[] => {
+      const parts = signedAllocation(f.action?.allocation ?? [], 1).flatMap((a): OrderPartSuggestion[] => {
         const t = l.tirelires.find((x) => x.id === a.tirelireId);
         if (!t) return [];
-        return [{ tirelireName: t.name, share: a.share.kind === 'fixed' ? { kind: 'fixed', amount: Math.abs(a.share.amount) } : { ...a.share } }];
+        return [{ tirelireName: t.name, share: { ...a.share } }];
       });
       return [{ ...flowSuggestion(f, comptes), toAccountName: vers.name, parts }];
     });

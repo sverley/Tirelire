@@ -12,7 +12,8 @@
  * laissant en place. Il n'y a pas de détection de conflit ; le rang tranche.
  */
 import { liveSubOperations } from './suboperations.js';
-import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction } from './model.js';
+import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
+import { signedAllocation } from './ventilation-ordre.js';
 import { alive, isLocked } from './model.js';
 import { emptyPatch, readLabelPattern, type Patch } from './matching.js';
 import { partKey, uuidv7 } from './ids.js';
@@ -170,6 +171,15 @@ export function actionAllocation(action: AutomationAction | FlowAction | undefin
   if (action.allocation) return action.allocation.map((l) => ({ ...l, share: { ...l.share } }));
   if (action.categoryId || action.tirelireId) return singleLine(action, categories);
   return undefined;
+}
+
+/**
+ * La ventilation d'un flux : celle de son action (`actionAllocation`). Celle d'un ordre permanent se lit
+ * dans le sens de l'ordre, quel que soit le signe écrit (D60, #724) ; les autres flux gardent le leur.
+ */
+export function flowAllocation(f: Pick<PlannedFlow, 'kind' | 'amount' | 'action'>, categories: Map<Id, Category>): AllocationLine[] | undefined {
+  const parts = actionAllocation(f.action, categories);
+  return parts && f.kind === 'transfer' ? signedAllocation(parts, f.amount > 0 ? 1 : -1) : parts;
 }
 
 /**

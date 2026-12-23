@@ -1975,6 +1975,9 @@ Amendé le 23 décembre 2026 (#586) : une tirelire en déficit demande son ordre
 zéro (D38) : son déficit ne le fait plus disparaître, et la carte du compte reste au Plan, même sans rien à
 virer.
 
+Amendé le 23 décembre 2026 (#724) : une part fixe d'un ordre permanent vaut son montant dans le sens de l'ordre,
+quel que soit le signe écrit, partout où l'application lit les parts d'un ordre.
+
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
 Parmi les catégories vivantes d'une même nature, deux ne portent pas le même nom. Les noms se
