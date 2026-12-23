@@ -953,7 +953,9 @@ Trois choix, pris pour éviter des pièges :
   déclarée à chaque période, quel que soit le solde de la tirelire (D29) ; le solde prévu de la
   tirelire dit au suivi la date où elle ne la portera plus — un manque (D88) —, et l'application
   propose d'ajuster le versement (D96). Réduire le train de vie ou puiser ailleurs reste une
-  décision du foyer, pas de l'application.
+  décision du foyer, pas de l'application. Amendé le 23 décembre 2026 (#665) : une réserve que son
+  revenu prévu ramène à zéro ou au-dessus ne s'épuise pas, elle avance ce qu'elle attend ; elle est
+  **en attente**, et le suivi le dit par un seul point, sans proposition (D96, « La réserve en attente »).
 
 Le reste vient sans travail : le virement depuis un livret se propose au suivi par l'écart de
 placement (D20, D38), et le Bilan sait comparer une dotation à la réalité observée, donc le
@@ -2092,6 +2094,39 @@ période précédente depuis l'ouverture de la tirelire, il ne dure pas. En deç
 montant et le flux variable absorbent déjà les petites
 variations à l'import (D12), et le pas d'arrondi des ordres fait taire les petits écarts d'un ordre
 permanent (I10, D60).
+
+**La réserve en attente** — ajouté le 23 décembre 2026 (#665). Une réserve qui verse au budget (D48)
+avance l'argent de la prime ou de la saison qu'elle attend ; une réserve que cet argent ramène à zéro ou
+au-dessus tient, et son versement ne se propose pas à la baisse.
+
+- **Réserve** : une tirelire dont un versement de part non nulle est en vigueur dans l'une des périodes
+  lues ; au Bilan, la période en cours et les trois suivantes.
+- **Passage sous zéro** : une suite de jours où son solde prévu (D88) est négatif ; celui qui est en
+  cours commence à la date de lecture.
+- **En attente** : elle a au moins un passage sous zéro qui commence dans les douze mois suivant la date
+  de lecture, et chacun de ces passages revient à zéro ou au-dessus dans les douze mois qui suivent son
+  début. Un rythme du versement plus long que douze mois les remplace.
+
+Seul le solde prévu décide : une prime « attendue, non reçue » n'y compte plus (D12), donc ne met pas une
+réserve en attente.
+
+*Un point unique.* « À ajuster » dit une réserve en attente une fois, pour son premier passage sous zéro
+qui touche une des périodes lues : la part qu'elle avance par période, ce qu'elle avancera au plus — le
+point le plus bas du passage —, ce qu'elle attend et quand — ce qui entre dans la tirelire le jour où le
+passage finit —, et que le budget ne change pas ; tant qu'elle n'a rien reçu depuis son ouverture, que ce
+qui est « Déjà de côté » peut s'indiquer. Ce point n'a ni geste, ni réponse, et disparaît seul. Tant
+qu'elle est en attente, ni baisse de sa part, ni rattrapage de son déficit, ni manque de cette tirelire,
+ni avertissement « ne porte plus sa part déclarée » ne paraît ; les échéances en manque de la même
+tirelire se signalent toujours. Pour toute autre réserve, cet avertissement ne paraît que dans une période
+où le solde prévu de la tirelire est négatif.
+
+*La part proposée* à une réserve qui ne tiendra pas — sous zéro sans être en attente — est la plus grande
+des deux suivantes, sans dépasser la part déclarée : celle qui garde le solde prévu positif jusqu'à la
+veille de la prochaine occurrence du versement ; celle avec laquelle la réserve est en attente, ou ne passe
+pas sous zéro, sans que son solde prévu soit plus bas au bout du cycle — douze mois, ou le rythme du
+versement s'il est plus long — qu'à la date de lecture. Zéro, avec un manque qui demeure, ne reste que si
+aucune part ne remplit ni l'une ni l'autre condition. Limite : après une prime perdue, la part acceptée ne
+remonte pas seule ; l'utilisateur la révise (D51).
 
 **Ce que chaque acceptation écrit, et la réponse** (#547). Une proposition d'ajustement s'accepte ou
 se refuse ; tant qu'elle attend, les calculs gardent le budget déclaré, et elle n'empêche aucun autre

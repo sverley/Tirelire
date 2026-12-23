@@ -10,7 +10,7 @@
  * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), les reprises proposées
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
  * virements qui peuvent devenir un ordre (`transfersToOrder`), les propositions que le réel tire du
- * budget (`dateProposals`, `cushionProposal`, #478, D96) —, et ses
+ * budget (`dateProposals`, `cushionProposal`, #478, D96), les réserves en attente (`readReserves`, #665) —, et ses
  * montants et ses dates sont ceux que ce calcul rend, portés à part du message : qui lit l'alerte n'a
  * rien à extraire du message ni à recalculer (point 3).
  *
@@ -37,6 +37,7 @@ import {
   type PayoutAdjustmentProposal,
   type ProvisionAtTargetProposal,
 } from './propositions.js';
+import { awaitingReserves, bilanPeriods, readReserves, type AwaitingReserve, type ReserveReading } from './reserves.js';
 import { adjustmentMagnitude, adjustmentReading, adjustmentState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState } from './ajustements.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
@@ -174,6 +175,14 @@ export interface DueDateShortfallAlert extends Said, DueDateShortfall {
   signaledIn: string[];
   /** Sa date tombe dans les périodes lues (#320). */
   inReading: boolean;
+}
+
+/**
+ * Une réserve en attente (#665, D48, D96) : elle avance sa part de versement en attendant l'argent prévu.
+ * Une fois par réserve, pour son premier passage sous zéro qui touche une des périodes lues ; ni geste, ni réponse.
+ */
+export interface AwaitingReserveAlert extends Said, AwaitingReserve {
+  code: 'awaitingReserve';
 }
 
 /** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation (#478, point 3, D96). */
@@ -316,6 +325,7 @@ export type Alert =
   | TransferAccountProposalAlert
   | TransferToOrderAlert
   | DueDateShortfallAlert
+  | AwaitingReserveAlert
   | ProvisionAtTargetAlert
   | GoalReachedAlert
   | PayoutAdjustmentAlert
@@ -340,6 +350,7 @@ export const ALERT_CODES = [
   'transferAccountProposal',
   'transferToOrder',
   'dueDateShortfall',
+  'awaitingReserve',
   'provisionAtTarget',
   'goalReached',
   'payoutAdjustment',
@@ -392,6 +403,10 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('transferAccountProposal')) out.push(...transferAccountProposals(ledger));
   if (voulu('transferToOrder')) out.push(...transfersToOrderAlerts(ledger, today));
   if (voulu('dueDateShortfall')) out.push(...dueDateShortfallAlerts(ledger, today, periods));
+  // Les réserves des périodes lues et de celles du Bilan, que lisent les propositions : une réserve dont
+  // une période se tait a son point (#665).
+  const reserves = voulu('awaitingReserve') || voulu('forecastShortfall') ? readReserves(ledger, today, [...periods, ...bilanPeriods(ledger, today)]) : undefined;
+  if (reserves && voulu('awaitingReserve')) out.push(...awaitingReserveAlerts(reserves, today, periods));
   // Les réponses aux propositions d'ajustement, lues une fois pour toutes les propositions (#547).
   const reponses = adjustmentReading(ledger, today);
   if (PROPOSAL_CODES.some(voulu)) out.push(...proposalAlerts(ledger, today, reponses).filter((a) => voulu(a.code)));
@@ -399,7 +414,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
     for (const p of periods) {
       const { plan, reading: lu } = readBudgetPeriod(ledger, p, today);
       for (const w of plan.warnings) if (voulu(w.code)) out.push(planWarningAlert(ledger, plan, lu, w));
-      if (voulu('forecastShortfall')) out.push(...forecastShortfalls(plan));
+      if (voulu('forecastShortfall')) out.push(...forecastShortfalls(plan, reserves!));
       if (voulu('cushionCut')) out.push(...cushionCutAlerts(plan, reponses));
     }
   if (voulu('missingFlow')) {
@@ -783,7 +798,19 @@ function planWarningAlert(ledger: Ledger, plan: Plan, lu: BudgetPeriodReading, w
   }
 }
 
-function forecastShortfalls(plan: Plan): ForecastShortfallAlert[] {
+/** Le point unique d'une réserve en attente (#665, points 1 et 2). */
+function awaitingReserveAlerts(reserves: ReserveReading, today: ISODate, periods: Period[]): AwaitingReserveAlert[] {
+  return awaitingReserves(reserves, today, periods).map((x) => ({
+    code: 'awaitingReserve',
+    ...x,
+    message:
+      `La réserve de « ${x.tirelireName} » avance sa part de ${formatCents(x.part)} par période, jusqu’à ${formatCents(x.advance)} au plus, en attendant ${formatCents(x.arrival.amount)} le ${shortDate(x.arrival.date)}. Votre budget ne change pas.` +
+      (x.canSetAside ? ' Si de l’argent y est déjà, vous pouvez l’indiquer dans « Déjà de côté », à l’écran Tirelires.' : ''),
+  }));
+}
+
+/** Les manques des soldes prévus ; pas celui d'une réserve en attente, qui a son point à elle (#665, point 4). */
+function forecastShortfalls(plan: Plan, { reserves }: ReserveReading): ForecastShortfallAlert[] {
   const f = plan.forecast;
   if (!f) return [];
   const message = (nom: string, amount: Cents, date: ISODate) => `Manque : le solde prévu de « ${nom} » descend à ${formatCents(amount)} le ${shortDate(date)}.`;
@@ -792,7 +819,7 @@ function forecastShortfalls(plan: Plan): ForecastShortfallAlert[] {
     if (a.shortfall)
       out.push({ code: 'forecastShortfall', period: plan.period, accountId: a.id, accountName: a.name, amount: a.shortfall.amount, date: a.shortfall.date, message: message(a.name, a.shortfall.amount, a.shortfall.date) });
   for (const t of f.tirelires)
-    if (t.shortfall)
+    if (t.shortfall && !reserves.get(t.id)?.awaiting)
       out.push({ code: 'forecastShortfall', period: plan.period, tirelireId: t.id, tirelireName: t.name, amount: t.shortfall.amount, date: t.shortfall.date, message: message(t.name, t.shortfall.amount, t.shortfall.date) });
   return out;
 }
