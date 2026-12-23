@@ -675,7 +675,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
         else
           warnings.push({
             code: 'settlementBlocked',
-            message: `Un règlement de ${owes} centimes avec « ${a.name} » est bloqué par le sens autorisé.`,
+            message: `${owes > 0 ? `Le compte principal doit ${formatCents(owes)} à « ${a.name} »` : `« ${a.name} » doit ${formatCents(-owes)} au compte principal`} : ce règlement est bloqué par le sens autorisé.`,
             accountId: a.id,
             amount: owes,
           });
