@@ -267,6 +267,38 @@ function tirelireMovements(e: Tirelire, idx: LedgerIndex, today: ISODate, end: I
   return out;
 }
 
+/** Le solde d'une tirelire à la fin d'un jour où il bouge, et ce qui y entre ce jour-là. */
+export interface DayBalance {
+  date: ISODate;
+  amount: Cents;
+  /** La somme des mouvements positifs du jour ; zéro au premier point, qui porte tout ce qui le précède. */
+  received: Cents;
+}
+
+/**
+ * Le solde prévu d'une tirelire jour par jour, de `from` à `end` : à `from`, puis à la fin de chaque jour
+ * où il bouge. `idx` est l'index du grand livre prévu jusqu'à `end` au moins (`withPlannedOperations`).
+ */
+export function tirelirePath(e: Tirelire, idx: LedgerIndex, from: ISODate, end: ISODate): DayBalance[] {
+  if (e.openingDate > end) return [];
+  const ms = tirelireMovements(e, idx, from, end, (op) => op.date > from && op.date <= end).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const total = [...tirelireComponents(e, idx, end).values()].reduce((s, v) => s + v, 0);
+  let amount = total - ms.reduce((s, m) => s + m.amount, 0);
+  let i = 0;
+  for (; i < ms.length && ms[i]!.date <= from; i++) amount += ms[i]!.amount;
+  const out: DayBalance[] = [{ date: from, amount, received: 0 }];
+  while (i < ms.length) {
+    const date = ms[i]!.date;
+    let received = 0;
+    for (; i < ms.length && ms[i]!.date === date; i++) {
+      amount += ms[i]!.amount;
+      received += Math.max(0, ms[i]!.amount);
+    }
+    out.push({ date, amount, received });
+  }
+  return out;
+}
+
 /** Trie les mouvements, en déduit le solde de départ et le manque au point le plus bas de la période. */
 function balance(id: Id, name: string, end: Cents, movements: ForecastMovement[], period: Period): ForecastBalance {
   movements.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

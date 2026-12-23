@@ -19,10 +19,11 @@
  */
 import type { Cents, Id, ISODate, Ledger, Need, Tirelire } from './model.js';
 import { alive, monthsOf, needName } from './model.js';
-import { indexLedger, tirelireTimeline, type PeriodSnapshot } from './balances.js';
+import { indexLedger, tirelireTimeline, type LedgerIndex, type PeriodSnapshot } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, periodsUntil, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
-import { computeForecast, withPlannedOperations } from './forecast.js';
+import { tirelirePath, withPlannedOperations } from './forecast.js';
+import { passagesBelowZero, bilanPeriods, readReserves, reserveCycleEnd, reserveOutlook } from './reserves.js';
 import { isVariableCharge } from './charge-variable.js';
 import { isOnce } from './depense-unique.js';
 import type { Plan } from './plan.js';
@@ -67,7 +68,10 @@ export interface GoalReachedProposal extends ProposalNeed {
 export interface PayoutAdjustmentProposal extends ProposalNeed {
   /** La part déclarée, par période. */
   declaredPart: Cents;
-  /** La part proposée, par période : la plus grande qui garde le solde prévu positif ou nul jusqu'à la fin de l'horizon ; zéro si aucune. */
+  /**
+   * La part proposée, par période : la plus grande des deux qui tiennent (#665, point 7) — celle qui garde
+   * le solde prévu positif ou nul jusqu'à la fin de l'horizon, et celle qui tient sur un cycle ; zéro si aucune.
+   */
   proposedPart: Cents;
   /** Le nombre de mois de sa périodicité, douze sans périodicité. */
   periodicityMonths: number;
@@ -81,7 +85,7 @@ export interface PayoutAdjustmentProposal extends ProposalNeed {
   shortfallDate: ISODate;
   /** Le point le plus bas de ce solde prévu dans l'horizon, et sa date. */
   lowest: { date: ISODate; amount: Cents };
-  /** Aucune part ne garde le solde prévu positif ou nul : le manque demeure, même à la part proposée. */
+  /** Aucune part ne tient, ni jusqu'à la fin de l'horizon, ni sur un cycle : le manque demeure, même à la part proposée. */
   shortfallRemains: boolean;
 }
 
@@ -151,7 +155,11 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
     alive(ledger.adjustmentAnswers ?? []).flatMap((a) => (a.kind === 'deficitCatchUp' && a.operationId && idx.smoothingOperations.has(a.operationId) ? [a.tirelireId] : [])),
   );
 
+  // Une réserve en attente ne fait naître ni la baisse de sa part, ni le rattrapage de son déficit (#665, point 4).
+  const lues = readReserves(ledger, today, bilanPeriods(ledger, today));
+
   for (const e of idx.tireliresById.values()) {
+    const reserve = lues.reserves.get(e.id);
     const tl = tirelireTimeline(e, idx, today);
     const cur = tl.find((s) => s.period.start === lue.start);
     if (!cur) continue;
@@ -190,7 +198,7 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
         if (s.cruise <= 0 || s.target === undefined || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
         out.goalReached.push({ ...quoi(n), cruise: s.cruise, held: s.held, target: s.target, from: suivante.start });
       } else if (n.kind === 'payout') {
-        const p = payoutProposal(ledger, e, n, s.cruise, today, suivante, startDay);
+        const p = reserve && !reserve.awaiting && s.cruise > 0 ? payoutProposal(lues.idx!, e, n, reserve.payouts, s.cruise, today, suivante, startDay) : undefined;
         if (p) out.payoutAdjustment.push({ ...quoi(n), ...p });
       }
     }
@@ -198,7 +206,7 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
     // Point 6 : le déficit, au début de la période lue, qui gêne ou qui dure.
     // La remise à zéro l'efface à la fin de la période (D05, D29) : rien à rattraper. Un rattrapage
     // déjà accepté se lit encore, pour pouvoir être retiré (#666, point 8).
-    if (cur.balanceBefore < 0 && (!wipesDeficit(e) || rattrapagesAcceptes.has(e.id))) {
+    if (!reserve?.awaiting && cur.balanceBefore < 0 && (!wipesDeficit(e) || rattrapagesAcceptes.has(e.id))) {
       const dotations = cur.needs.reduce((t, x) => t + x.requested, cur.ownSmoothing);
       const reason: DeficitProposal['reason'] | undefined = cur.balanceBefore + dotations < 0 ? 'hinders' : prev && prev.balanceBefore < 0 ? 'lasts' : undefined;
       if (reason) {
@@ -218,45 +226,30 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
   return out;
 }
 
-/** Le solde prévu d'une tirelire à la fin de chaque jour où il bouge, de la date de lecture à `end`. */
-function forecastPath(ledger: Ledger, tirelireId: Id, today: ISODate, end: ISODate): Array<{ date: ISODate; amount: Cents }> {
-  const f = computeForecast(ledger, { start: today, end, label: '', key: '' }, today);
-  const t = f.tirelires.find((x) => x.id === tirelireId);
-  if (!t) return [];
-  const ms = t.movements;
-  let solde = t.start;
-  let i = 0;
-  for (; i < ms.length && ms[i]!.date <= today; i++) solde += ms[i]!.amount;
-  const out = [{ date: today, amount: solde }];
-  while (i < ms.length) {
-    const date = ms[i]!.date;
-    for (; i < ms.length && ms[i]!.date === date; i++) solde += ms[i]!.amount;
-    out.push({ date, amount: solde });
-  }
-  return out;
-}
-
 /**
  * Point 5 : l'horizon d'un versement va de la date de lecture à la veille de la prochaine occurrence
  * de sa périodicité qui la suit strictement — douze mois sans périodicité. Quand le solde prévu de sa
  * tirelire y passe sous zéro, la part proposée est la plus grande, au centime, qui, versée à partir de
  * la période suivante à la place de la part déclarée, le garde positif ou nul jusqu'à la fin de
- * l'horizon ; zéro si aucune ne le garde.
+ * l'horizon ; ou, si elle est plus grande, celle qui tient sur un cycle (#665, point 7) : la réserve
+ * est en attente, ou ne passe pas sous zéro, sans que son solde prévu soit plus bas au bout du cycle qu'à
+ * la date de lecture. Zéro si aucune ne tient. `idx` est l'index du grand livre prévu (`readReserves`).
  */
 function payoutProposal(
-  ledger: Ledger,
+  idx: LedgerIndex,
   e: Tirelire,
   n: Need,
+  payouts: Need[],
   declaredPart: Cents,
   today: ISODate,
   suivante: Period,
   startDay: number,
 ): Omit<PayoutAdjustmentProposal, keyof ProposalNeed> | undefined {
   const horizonEnd = addDays(n.periodicity ? nextOccurrence(n.periodicity, addDays(today, 1)) : addMonths(today, 12), -1);
-  const chemin = forecastPath(ledger, e.id, today, horizonEnd);
+  const chemin = tirelirePath(e, idx, today, horizonEnd);
   const sousZero = chemin.find((x) => x.amount < 0);
   if (!sousZero) return undefined;
-  const lowest = chemin.reduce((a, b) => (b.amount < a.amount ? b : a));
+  const bas = chemin.reduce((a, b) => (b.amount < a.amount ? b : a));
   const periodicityMonths = n.periodicity ? monthsOf(n.periodicity) : 12;
 
   /*
@@ -282,20 +275,17 @@ function payoutProposal(
   let part = x === undefined ? declaredPart : x;
   // Une libération de fin de période (D29) peut dépendre du solde : la part se vérifie sur le solde
   // prévu qu'elle donnerait, et se cherche plus bas si elle ne tient pas.
-  const tient = (p: Cents) => p >= 0 && forecastPath(withPart(ledger, n, p, suivante, periodicityMonths), e.id, today, horizonEnd).every((y) => y.amount >= 0);
-  if (part >= 0 && !tient(part)) {
-    let lo = 0;
-    let hi = part - 1;
-    part = -1;
-    if (tient(0))
-      while (lo <= hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (tient(mid)) {
-          part = mid;
-          lo = mid + 1;
-        } else hi = mid - 1;
-      }
-  }
+  const cheminAvec = (p: Cents, end: ISODate) => tirelirePath(e, withPart(idx, n, p, suivante, periodicityMonths), today, end);
+  const tient = (p: Cents) => p >= 0 && cheminAvec(p, horizonEnd).every((y) => y.amount >= 0);
+  if (part >= 0 && !tient(part)) part = largestPart(part - 1, tient);
+  // Sur un cycle : plus la part est petite, plus le solde prévu est haut, et plus elle tient.
+  const finDuCycle = reserveCycleEnd(payouts, today);
+  const tientSurUnCycle = (p: Cents) => {
+    const c = cheminAvec(p, reserveCycleEnd(payouts, finDuCycle));
+    const auBout = c.filter((y) => y.date <= finDuCycle).at(-1)!;
+    return auBout.amount >= c[0]!.amount && reserveOutlook(passagesBelowZero(c), payouts, today) !== 'short';
+  };
+  part = Math.max(part, largestPart(declaredPart, tientSurUnCycle));
   const shortfallRemains = part < 0;
   const proposedPart = Math.max(part, 0);
   // Une part proposée égale à la part déclarée ne propose rien à changer (#547, point 4).
@@ -308,17 +298,32 @@ function payoutProposal(
     from: suivante.start,
     horizonEnd,
     shortfallDate: sousZero.date,
-    lowest,
+    lowest: { date: bas.date, amount: bas.amount },
     shortfallRemains,
   };
 }
 
-/** Le grand livre où le versement verse `part` à partir de la période suivante : une copie, en mémoire seulement. */
-function withPart(ledger: Ledger, n: Need, part: Cents, suivante: Period, months: number): Ledger {
+/** La plus grande part de zéro à `max`, au centime, qui tient, quand toute part plus petite qu'une qui tient tient aussi ; −1 si aucune. */
+function largestPart(max: Cents, tient: (part: Cents) => boolean): Cents {
+  if (max < 0 || !tient(0)) return -1;
+  let lo = 0; // tient(lo)
+  let hi = max;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (tient(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** L'index où le versement verse `part` à partir de la période suivante : une copie, en mémoire seulement. */
+function withPart(idx: LedgerIndex, n: Need, part: Cents, suivante: Period, months: number): LedgerIndex {
   const veille = addDays(suivante.start, -1);
   const avant: Need = { ...n, activeTo: n.activeTo && n.activeTo < veille ? n.activeTo : veille };
   const apres: Need = { ...n, id: `${n.id}~proposé`, amount: part * months, activeFrom: n.activeFrom && n.activeFrom > suivante.start ? n.activeFrom : suivante.start };
-  return { ...ledger, needs: [...ledger.needs.filter((x) => x.id !== n.id), avant, apres] };
+  const besoins = (idx.needsByTirelire.get(n.tirelireId) ?? []).flatMap((x) => (x.id === n.id ? [avant, apres] : [x]));
+  // Les chronologies dépendent des besoins : elles se recalculent.
+  return { ...idx, needsByTirelire: new Map(idx.needsByTirelire).set(n.tirelireId, besoins), timelines: new Map() };
 }
 
 /**
