@@ -441,6 +441,9 @@ import {
   type UnclassifiedRestriction,
   unclassifiedSpending,
   reviewProvisionsAt,
+  reviewVariableCharges,
+  readAnnualTotal,
+  variableChargeTotal,
   reviewRowShown,
   type ReviewHorizon,
   lastPeriods,
@@ -1719,6 +1722,19 @@ const ARGS_PANNEAU_FLUX: readonly Argument[] = [
   ...ARGS_AVANCES,
 ];
 
+const TOTAL_ECHEANCE_SEULE = '--total-annee ne se donne que pour une dépense à échéance.';
+const TOTAL_ANNEE: Argument = { forme: '--total-annee <centimes>', dit: 'échéance : le total de l’année, pour des factures variables, à la place de --montant' };
+
+/** Une échéance donnée par son total de l'année (#624) ; rien si l'option n'est pas donnée. Un montant et un total à la fois sont refusés. */
+function totalAnneeLu(lu: Lu): { amountBy: 'year'; annualTotal: Cents | undefined } | undefined {
+  if (!lu.options.has('--total-annee')) return undefined;
+  if (lu.options.has('--montant')) throw new MalAppelee('Donnez le montant de la facture (--montant) ou le total de l’année (--total-annee), pas les deux.');
+  return { amountBy: 'year', annualTotal: montantLu(lu, '--total-annee') };
+}
+
+/** Ce que le formulaire dit d'un total de l'année avant d'enregistrer (#624) : la facture moyenne, par mois, et le total qui en résulte. */
+const lectureDuTotal = (total: ReturnType<typeof totalAnneeLu>, months: number) => (total ? { annual: readAnnualTotal(total.annualTotal, months) } : {});
+
 /** Les champs du panneau d'un besoin que la demande donne, sur ceux de `base`. */
 function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
   const v: NeedPanel = { ...base };
@@ -1726,6 +1742,11 @@ function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
   if (genre !== undefined && genre !== v.kind) Object.assign(v, { kind: genre }, needKindDefaults(genre));
   const nom = texteLu(lu, '--nom');
   if (nom !== undefined) v.name = nom;
+  const total = totalAnneeLu(lu);
+  if (total) {
+    if (v.kind !== 'dueDate') throw new MalAppelee(TOTAL_ECHEANCE_SEULE);
+    Object.assign(v, total);
+  }
   if (lu.options.has('--montant')) v.amount = lu.options.get('--montant') === 'aucun' ? undefined : montantLu(lu, '--montant');
   if (lu.options.has('--mensualite')) v.monthlyAmount = montantLu(lu, '--mensualite');
   const tous = entierLu(lu, '--tous-les');
@@ -1740,11 +1761,12 @@ function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
   if (fin !== undefined) v.activeTo = fin;
   return v;
 }
-const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
+const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--total-annee', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
 const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
   { forme: '--genre recurring|dueDate|goal|payout', dit: 'le genre du besoin ; le changer pose la priorité et le rythme de ce genre' },
   { forme: '--nom <nom>|aucun', dit: 'le nom propre du besoin ; sans, celui de sa tirelire' },
   { forme: '--montant <centimes>|aucun', dit: 'le montant par période, de l’échéance, à reverser, ou la cible d’un objectif' },
+  TOTAL_ANNEE,
   { forme: '--mensualite <centimes>', dit: 'la mensualité d’un objectif' },
   { forme: '--tous-les <mois>', dit: 'le rythme, en mois' },
   { forme: '--ancrage AAAA-MM-JJ', dit: 'l’échéance, ou le début du rythme' },
@@ -1812,7 +1834,8 @@ function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: 
 function besoinRendu(ledger: Ledger, n: Need, today: ISODate) {
   const { id, tirelireId: _t, ...champs } = n;
   const paidBy = dueDatePaidBy(ledger, n, today);
-  return { needId: id, ...champs, state: validityState(n, today), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
+  const annualTotal = variableChargeTotal(ledger, n, today);
+  return { needId: id, ...champs, state: validityState(n, today), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
 }
 
 /** Les sections, lues sur l'exemple ou sur un fichier, en lecture seule. */
@@ -3558,10 +3581,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires',
     rend:
-      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
+    fait: [...OUVERTURE, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, variableChargeTotal, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { tirelires } = sectionsLues(ledger, today);
@@ -3755,13 +3778,14 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'ajouter-tirelire',
     rend:
-      'le formulaire « Ajouter une tirelire » de l’écran Tirelires, pour chacun de ses trois genres : un budget par période (montant par période, report), une dépense à échéance (montant de la facture, rythme en mois, prochaine échéance, avec ou sans son flux, son compte), un objectif d’épargne (mensualité, cible). Une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, une échéance sans date — : le message de l’écran ; un compte clos est refusé (D56). « shortfalls » : le manque de l’échéance enregistrée (principe 1.4).',
+      'le formulaire « Ajouter une tirelire » de l’écran Tirelires, pour chacun de ses trois genres : un budget par période (montant par période, report), une dépense à échéance (montant de la facture, rythme en mois, prochaine échéance, avec ou sans son flux, son compte), un objectif d’épargne (mensualité, cible). Une saisie qui recopie la ligne d’aide crée ce que crée son raccourci (#214). Ce que le formulaire refuse — un nom vide, un montant absent ou non positif, une échéance sans date — : le message de l’écran ; un compte clos est refusé (D56). Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal »), et son flux est marqué variable. « shortfalls » : le manque de l’échéance enregistrée (principe 1.4).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
       { forme: '--genre budget|echeance|objectif', dit: 'le genre de la tirelire' },
       { forme: '--nom <nom>', dit: 'le nom' },
       { forme: '--montant <centimes>', dit: 'budget : par période ; échéance : la facture' },
+      TOTAL_ANNEE,
       { forme: '--garder oui|non', dit: 'budget : garder ce qui n’a pas été dépensé ; sans lui, comme la ligne d’aide' },
       { forme: '--tous-les-mois <n>', dit: 'échéance : le rythme, en mois' },
       { forme: '--echeance AAAA-MM-JJ', dit: 'échéance : la prochaine échéance' },
@@ -3772,20 +3796,25 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, recopieCourant, recopiePeriodique, recopieEpargne, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, recopieCourant, recopiePeriodique, recopieEpargne, readAnnualTotal, readAlerts, writeEcriture],
     ecrit: { essai: async () => ['--genre', 'objectif', '--nom', 'Objectif d’essai', '--mensualite', '5000'] },
     lancer: configuration(
-      ['--genre', '--nom', '--montant', '--garder', '--tous-les-mois', '--echeance', '--prelevement', '--compte', '--mensualite', '--cible'],
+      ['--genre', '--nom', '--montant', '--total-annee', '--garder', '--tous-les-mois', '--echeance', '--prelevement', '--compte', '--mensualite', '--cible'],
       ({ cible, lu }) => {
         const genre = parmi(lu, '--genre', ['budget', 'echeance', 'objectif'] as const) ?? (() => { throw new MalAppelee('Donnez le genre de la tirelire : --genre.'); })();
         const t = sectionsDe(cible).tirelires;
         const name = lu.options.get('--nom') ?? '';
+        const total = totalAnneeLu(lu);
+        if (total && genre !== 'echeance') throw new MalAppelee(TOTAL_ECHEANCE_SEULE);
         if (genre === 'budget') return { shortcut: ajoute(t.addEveryday({ name, amount: montantLu(lu, '--montant'), keep: ouiNon(lu, '--garder') })) };
         if (genre === 'objectif') return { shortcut: ajoute(t.addSavings({ name, monthly: montantLu(lu, '--mensualite'), target: montantLu(lu, '--cible') })) };
         const compte = idDesigne(cible.ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
         const echeance = dateLue(lu, '--echeance');
+        const months = entierLu(lu, '--tous-les-mois');
+        const lecture = lectureDuTotal(total, t.evEcheance({ months }).months);
         return {
-          shortcut: ajoute(t.addPeriodic({ name, amount: montantLu(lu, '--montant'), months: entierLu(lu, '--tous-les-mois'), ...(echeance !== undefined ? { dueDate: echeance } : {}), withFlow: ouiNon(lu, '--prelevement'), accountId: compte || undefined })),
+          ...lecture,
+          shortcut: ajoute(t.addPeriodic({ name, amount: montantLu(lu, '--montant'), ...total, months, ...(echeance !== undefined ? { dueDate: echeance } : {}), withFlow: ouiNon(lu, '--prelevement'), accountId: compte || undefined })),
         };
       },
     ),
@@ -3793,23 +3822,25 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'ajouter-besoin',
     rend:
-      'l’ajout d’un besoin à une tirelire : sans --panneau, le formulaire de sa carte — un besoin par période, en vigueur dès la période en cours, à la priorité par défaut, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) — ; avec --panneau, le panneau « Ajouter un besoin », de tout genre, à la priorité par défaut de son genre. Ce que le formulaire ou le panneau refusent : le message de l’écran. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'l’ajout d’un besoin à une tirelire : sans --panneau, le formulaire de sa carte — un besoin par période, en vigueur dès la période en cours, à la priorité par défaut, une saisie qui recopie la ligne d’aide créant ce que crée son raccourci (#214) — ; avec --panneau, le panneau « Ajouter un besoin », de tout genre, à la priorité par défaut de son genre. Ce que le formulaire ou le panneau refusent : le message de l’écran. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal »). « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--panneau', dit: 'par le panneau « Ajouter un besoin » plutôt que par la carte' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, recopieBesoin, newNeedPanel, needKindDefaults, saveNeedPanel, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, recopieBesoin, newNeedPanel, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--nom', 'Besoin d’essai', '--montant', '1500'] },
     lancer: configuration(
       ['--tirelire', ...OPTIONS_PANNEAU_BESOIN],
       ({ cible, lu, today }) => {
         const t = uneTirelire(cible.ledger, lu);
         if (!lu.options.has('--panneau')) {
+          if (lu.options.has('--total-annee')) throw new MalAppelee('--total-annee se donne avec --panneau : la carte n’ajoute qu’un besoin par période.');
           const shortcut = ajoute(sectionsDe(cible).tirelires.addNeedTo(t, { name: lu.options.get('--nom') ?? '', amount: montantLu(lu, '--montant') }));
           return { tirelireId: t.id, shortcut };
         }
-        const r = saveNeedPanel({ id: uuidv7(), tirelireId: t.id }, panneauBesoinDemande(lu, newNeedPanel(today)));
+        const panneau = panneauBesoinDemande(lu, newNeedPanel(today));
+        const r = saveNeedPanel({ id: uuidv7(), tirelireId: t.id }, panneau);
         if (!r.ok) refuser(r.message);
         cible.upsert('needs', r.row);
-        return { tirelireId: t.id, needId: r.row.id };
+        return { tirelireId: t.id, needId: r.row.id, ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
       },
       ['--panneau'],
     ),
@@ -4128,36 +4159,38 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-besoin',
     rend:
-      'le panneau « Modifier le besoin » de l’écran Tirelires, depuis le besoin tel qu’il est : son genre, son nom, ses montants, son rythme, son échéance, sa priorité, sa validité (D50). Une fin de validité avant le début, un montant absent pour son genre : le message de l’écran. Pour changer un budget à partir d’une période, reviser-besoin garde les périodes passées. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'le panneau « Modifier le besoin » de l’écran Tirelires, depuis le besoin tel qu’il est : son genre, son nom, ses montants, son rythme, son échéance, sa priorité, sa validité (D50). Une fin de validité avant le début, un montant absent pour son genre : le message de l’écran. Pour changer un budget à partir d’une période, reviser-besoin garde les périodes passées. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, needPanelFields, needKindDefaults, saveNeedPanel, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, needPanelFields, needKindDefaults, saveNeedPanel, readAnnualTotal, readAlerts, writeEcriture],
     ecrit: { essai: async (dossier) => ['--besoin', (await configurationEssai(dossier)).besoin, '--priorite', '30'] },
     lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
       const n = unBesoin(cible.ledger, lu);
-      const r = saveNeedPanel(n, panneauBesoinDemande(lu, needPanelFields(n, today)));
+      const panneau = panneauBesoinDemande(lu, needPanelFields(n, today));
+      const r = saveNeedPanel(n, panneau);
       if (!r.ok) refuser(r.message);
       cible.upsert('needs', r.row);
-      return { needId: n.id };
+      return { needId: n.id, ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
     }),
   },
   {
     nom: 'reviser-besoin',
     rend:
-      'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui n’est pas en vigueur ne se révise pas. « openedNeedId » : le besoin ouvert. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
+      'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui n’est pas en vigueur ne se révise pas. « openedNeedId » : le besoin ouvert. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le besoin en vigueur' }, ...ARGS_PANNEAU_BESOIN, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, reviseNeed, needPanelFields, saveNeedPanel, activeAt, readAlerts, writeEcriture],
+    fait: [verifierFichier, LedgerStore, reviseNeed, needPanelFields, saveNeedPanel, readAnnualTotal, activeAt, readAlerts, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await configurationEssai(dossier); return ['--date', e.date, '--besoin', e.besoin, '--montant', '7000']; } },
     lancer: configuration(['--besoin', ...OPTIONS_PANNEAU_BESOIN], ({ cible, lu, today }) => {
       const n = unBesoin(cible.ledger, lu);
       if (!activeAt(n, today)) refuser('Seul un besoin en vigueur se révise : l’écran ne propose « Réviser » que pour lui.');
       const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
-      const r = saveNeedPanel(opened, panneauBesoinDemande(lu, needPanelFields(opened, today)));
+      const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today));
+      const r = saveNeedPanel(opened, panneau);
       if (!r.ok) refuser(r.message);
       cible.upsert('needs', closed);
       cible.upsert('needs', r.row);
-      return { needId: n.id, openedNeedId: r.row.id };
+      return { needId: n.id, openedNeedId: r.row.id, ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
     }),
   },
   {
@@ -4874,10 +4907,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'bilan',
     rend:
-      'ce que l’écran Bilan montre dans « Ce qui a été dépensé », pour un nombre de périodes qu’il offre, avec ou sans les revenus ; et, pour le même nombre de périodes, le budget période par période, que l’écran Plan montre en bas (#473), et les automatismes, que l’onglet Opérations montre (#472). Les deux autres groupes du Bilan se lisent par situation (« Où j’en suis ») et a-ajuster (« À ajuster »). « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon, qu’aucun écran ne montre sur cet horizon (« À ajuster » les montre sur ses quatre périodes) ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534), ou à rattacher à la tirelire de la ligne (#623) —, et, pour la ligne « Budget » d’une tirelire seulement, « attachment », pourquoi elle ne se compare pas (#623), null si rien n’est à en dire : « reason » unattached, des dépenses de ces périodes, sans tirelire, sont dans une catégorie qui lui est reliée, avec leur nombre (« count »), leur somme (« total ») et leurs catégories (« categories »), et « toAttach », les mêmes catégories comptées à toute date, celles que « Les rattacher » offre ; no-category, aucune catégorie ne lui est reliée et aucune dépense ne lui est rattachée, à aucune date (rien n’est à faire si elle sert à épargner ou à alimenter un virement) ; no-spending, rien n’a été dépensé sur ces périodes ; « categoriesToLink » : les catégories de dépense qui ne sont reliées à aucune tirelire, celles que « Relier une catégorie » offre, chacune avec le nombre et la somme de ses dépenses sans tirelire, à toute date (relier-categories fait le geste) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Avec une durée donnée (--periodes, --tout, ou --du et --au), tout cela se lit sur ses périodes, et « summary » dit sa synthèse (#560) : pour chaque période (« periods » : « key », « label », « partial », « current ») et sur la durée (« total », avec « partialPeriods » et « currentLast »), « income », « expense » et « balance », les entrées, les sorties et leur solde, virements internes exclus, « setAside » et « takenBack », ce qui est mis de côté sur les comptes d’accueil et ce qui en est repris, « unclassifiedIncome » et « unclassifiedExpense », le nombre d’opérations et la somme de ce qui n’est pas classé ; « average » est alors la moyenne de la durée. Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « Ce qui a été dépensé », pour un nombre de périodes qu’il offre, avec ou sans les revenus ; et, pour le même nombre de périodes, le budget période par période, que l’écran Plan montre en bas (#473), et les automatismes, que l’onglet Opérations montre (#472). Les deux autres groupes du Bilan se lisent par situation (« Où j’en suis ») et a-ajuster (« À ajuster »). « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget), « uncovered », les besoins que les revenus ne couvrent pas ou qu’en partie, chacun dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon, qu’aucun écran ne montre sur cet horizon (« À ajuster » les montre sur ses quatre périodes) ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534), ou à rattacher à la tirelire de la ligne (#623) —, et, pour la ligne « Budget » d’une tirelire seulement, « attachment », pourquoi elle ne se compare pas (#623), null si rien n’est à en dire : « reason » unattached, des dépenses de ces périodes, sans tirelire, sont dans une catégorie qui lui est reliée, avec leur nombre (« count »), leur somme (« total ») et leurs catégories (« categories »), et « toAttach », les mêmes catégories comptées à toute date, celles que « Les rattacher » offre ; no-category, aucune catégorie ne lui est reliée et aucune dépense ne lui est rattachée, à aucune date (rien n’est à faire si elle sert à épargner ou à alimenter un virement) ; no-spending, rien n’a été dépensé sur ces périodes ; « categoriesToLink » : les catégories de dépense qui ne sont reliées à aucune tirelire, celles que « Relier une catégorie » offre, chacune avec le nombre et la somme de ses dépenses sans tirelire, à toute date (relier-categories fait le geste) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « variableCharges » : chaque charge à montant variable (#624), une fois, sur les douze mois qui finissent à la date de lecture, quelle que soit la durée lue (« from », « to ») : « bills », le nombre de ses factures payées, « paid », leur somme, « planned », ce qui était prévu pour elles, « variance », l’écart, et « annualTotal », le total déclaré pour l’année (null si la charge n’est plus en vigueur) ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Avec une durée donnée (--periodes, --tout, ou --du et --au), tout cela se lit sur ses périodes, et « summary » dit sa synthèse (#560) : pour chaque période (« periods » : « key », « label », « partial », « current ») et sur la durée (« total », avec « partialPeriods » et « currentLast »), « income », « expense » et « balance », les entrées, les sorties et leur solde, virements internes exclus, « setAside » et « takenBack », ce qui est mis de côté sur les comptes d’accueil et ce qui en est repris, « unclassifiedIncome » et « unclassifiedExpense », le nombre d’opérations et la somme de ce qui n’est pas classé ; « average » est alors la moyenne de la durée. Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, ...DUREE_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, lastPeriods, durationPeriods, readDurationTotals, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel, isTirelireLine, categoriesToLink, categoriesToAttach],
+    fait: [...OUVERTURE, lastPeriods, durationPeriods, readDurationTotals, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, reviewVariableCharges, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel, isTirelireLine, categoriesToLink, categoriesToAttach],
     lancer: lecture(
       ['--periodes', '--du', '--au'],
       ({ ledger }, lu, today) => {
@@ -4908,6 +4941,7 @@ export const COMMANDES: readonly Commande[] = [
           toClassify: comparaison.toClassify ?? null,
           replenishments: reviewReplenishments(ledger, periods),
           provisions: reviewProvisionsAt(ledger, today),
+          variableCharges: reviewVariableCharges(ledger, today),
           automations: automationsByRank(ledger).map((a) => ({ automationId: a.id, label: automationLabel(a), selection: a.selection, action: a.action, rank: a.rank, ...(a.validFrom ? { validFrom: a.validFrom } : {}), ...(a.validTo ? { validTo: a.validTo } : {}) })),
         };
       },
@@ -5190,7 +5224,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate,
-      coeur.unclassifiedOperations, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
+      coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
     ],
   },
   {

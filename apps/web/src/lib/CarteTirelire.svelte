@@ -127,7 +127,7 @@
           <input class="date" type="date" value={n.periodicity?.anchorDate ?? todayISO()} aria-label="Prochaine échéance" onchange={(e) => s.editNeedDueDate(n, e.currentTarget.value)} />
           {@render suiteBesoin(n)}
           <p class="muted small suite">
-            {money(perPeriod(n.amount ?? 0, n.periodicity ? monthsOf(n.periodicity) : 12))} à mettre de côté par mois.
+            {money(perPeriod(n.amount ?? 0, n.periodicity ? monthsOf(n.periodicity) : 12))} à mettre de côté par mois{s.totalDeLAnnee(n) !== undefined ? ` · factures variables, ${money(s.totalDeLAnnee(n)!)} par an` : ''}.
           </p>
         </div>
       {:else if kind === 'goal'}

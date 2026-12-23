@@ -16,6 +16,7 @@ import {
   TirelireSection,
   tirelireGenreOf,
   type Added,
+  type AmountBy,
   type Id,
   type Need,
   type TirelireGenre,
@@ -36,7 +37,7 @@ export const GENRE_DU_BESOIN: Record<GenreDeLaSection, Need['kind']> = NEED_KIND
 export const genreDe = (p: TirelireSuggestion): GenreDeLaSection => tirelireGenreOf(p);
 
 type SaisieCourant = { name: string; amount: string; keep?: boolean | undefined };
-type SaisiePeriodique = { name: string; amount: string; months?: string | undefined; dueDate?: string | undefined; withFlow?: boolean | undefined; accountId?: string | undefined };
+type SaisiePeriodique = { name: string; amount: string; amountBy?: AmountBy | undefined; annualTotal?: string | undefined; months?: string | undefined; dueDate?: string | undefined; withFlow?: boolean | undefined; accountId?: string | undefined };
 type SaisieEpargne = { name: string; monthly: string; target: string };
 
 export class SectionTirelires {
@@ -72,6 +73,8 @@ export class SectionTirelires {
   parTirelire(genre: GenreDeLaSection): Array<{ t: Tirelire; besoins: Need[] }> {
     return this.#c.parTirelire(genre);
   }
+  /** Le total de l'année d'une charge à montant variable (#624), lu au cœur. */
+  totalDeLAnnee = (n: Need) => this.#c.annualTotalOf(n);
   prelevementsDe = (t: Tirelire) => this.#c.prelevementsDe(t);
 
   // --- Raccourcis de l'exemple (D43, D46) ---
@@ -140,9 +143,9 @@ export class SectionTirelires {
   }
   addPeriodic(): boolean {
     const per = this.per;
-    const r = this.#c.addPeriodic({ name: per.name, amount: inputToCents(per.amount), months: per.months === undefined ? undefined : Number(per.months), dueDate: per.dueDate, withFlow: per.withFlow, accountId: per.accountId });
+    const r = this.#c.addPeriodic({ name: per.name, amount: inputToCents(per.amount), amountBy: per.amountBy, annualTotal: inputToCents(per.annualTotal ?? ''), months: per.months === undefined ? undefined : Number(per.months), dueDate: per.dueDate, withFlow: per.withFlow, accountId: per.accountId });
     if (!this.#fait(r, (m) => (this.perError = m))) return false;
-    this.per = r.shortcut ? { name: '', amount: '' } : { ...per, name: '', amount: '', dueDate: undefined };
+    this.per = r.shortcut ? { name: '', amount: '' } : { ...per, name: '', amount: '', annualTotal: '', dueDate: undefined };
     return true;
   }
   addSavings(): boolean {

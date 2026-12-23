@@ -13,6 +13,7 @@ import { minDate } from './dates.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { indexLedger, tirelireValidityState } from './balances.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
+import { ANNUAL_TOTAL_REFUSAL, annualTotalOf, readAnnualTotal, variableChargeTotal } from './charge-variable.js';
 import {
   DEFAULT_PRIORITY,
   MAIN_ACCOUNT_ID,
@@ -65,10 +66,15 @@ export interface EverydayEntry {
   amount: Cents | undefined;
   keep?: boolean | undefined;
 }
+/** Une échéance se saisit par le montant de sa facture, ou par son total de l'année (#624). */
+export type AmountBy = 'bill' | 'year';
 /** Ce que saisit l'ajout d'une dépense à échéance ; un champ laissé à `undefined` prend la valeur de la ligne d'aide. */
 export interface PeriodicEntry {
   name: string;
   amount: Cents | undefined;
+  /** Ce que la saisie donne : le montant de la facture, par défaut, ou le total de l'année, pour des factures variables (#624). */
+  amountBy?: AmountBy | undefined;
+  annualTotal?: Cents | undefined;
   months?: number | undefined;
   dueDate?: ISODate | '' | undefined;
   withFlow?: boolean | undefined;
@@ -120,6 +126,8 @@ export class TirelireSection {
     const needs = this.needs;
     return this.tirelires.map((t) => ({ t, besoins: needs.filter((n) => n.tirelireId === t.id && n.kind === kind) })).filter((x) => x.besoins.length > 0);
   }
+  /** Le total de l'année d'une charge à montant variable (#624) ; rien pour un autre besoin. */
+  annualTotalOf = (n: Need) => variableChargeTotal(this.#d.ledger, n, this.#d.asOf);
   /** Les prélèvements attendus pour les échéances d'une tirelire : ses flux d'échéance (D40). */
   prelevementsDe = (t: Tirelire) => this.flows.filter((f) => f.kind === 'dueDate' && flowTirelire(f) === t.id);
 
@@ -190,14 +198,19 @@ export class TirelireSection {
     } satisfies Need);
     return added(false);
   }
-  /** Ajoute une dépense à échéance, avec ou sans son flux. Rend le refus, ou rien. */
+  /**
+   * Ajoute une dépense à échéance, avec ou sans son flux. Donnée par son total de l'année, son montant
+   * en est la moyenne par facture, et son flux est marqué variable (#624). Rend le refus, ou rien.
+   */
   addPeriodic(s: PeriodicEntry): Added {
     const name = s.name.trim();
     if (!name) return refused('Donnez un nom à cette dépense.');
-    if (s.amount === undefined || s.amount <= 0) return refused('Indiquez le montant de la facture.');
     const ev = this.evEcheance(s);
-    if (!ev.dueDate) return refused('Indiquez la date de la prochaine échéance.');
     const mois = Math.max(1, ev.months || 1);
+    const parAn = s.amountBy === 'year';
+    const amount = parAn ? readAnnualTotal(s.annualTotal, mois)?.amount : s.amount;
+    if (amount === undefined || amount <= 0) return refused(parAn ? ANNUAL_TOTAL_REFUSAL : 'Indiquez le montant de la facture.');
+    if (!ev.dueDate) return refused('Indiquez la date de la prochaine échéance.');
     if (ev.withFlow) {
       const refus = closedAccountRefusal(this.#d.ledger, this.#d.asOf, ev.accountId);
       if (refus) return refused(refus);
@@ -205,7 +218,8 @@ export class TirelireSection {
     const ligne = this.aideEcheance;
     if (
       ligne &&
-      recopiePeriodique({ name, amount: s.amount, months: mois, dueDate: ev.dueDate, withFlow: ev.withFlow, accountId: ev.accountId }, ligne, this.compteNommeOuPrincipal(ligne.accountName))
+      !parAn &&
+      recopiePeriodique({ name, amount, months: mois, dueDate: ev.dueDate, withFlow: ev.withFlow, accountId: ev.accountId }, ligne, this.compteNommeOuPrincipal(ligne.accountName))
     )
       return this.appliquer(ligne.ligne), added(true);
     const tirelireId = this.#nouvelleTirelire(name, true);
@@ -215,7 +229,7 @@ export class TirelireSection {
       id: besoinId,
       tirelireId,
       kind: 'dueDate',
-      amount: s.amount,
+      amount,
       periodicity: { interval: mois, unit: 'month' as const, anchorDate: ev.dueDate },
       priority: DEFAULT_PRIORITY.dueDate,
     } satisfies Need);
@@ -224,7 +238,8 @@ export class TirelireSection {
         id: this.#d.newId(),
         name,
         kind: 'dueDate',
-        amount: -s.amount,
+        amount: -amount,
+        ...(parAn ? { variable: true } : {}),
         accountId: ev.accountId || this.#d.mainAccountId(),
         action: { tirelireId },
         periodicity: { interval: mois, unit: 'month' as const, anchorDate: ev.dueDate },
@@ -484,6 +499,9 @@ export interface NeedPanel {
   kind: NeedKind;
   /** `undefined` : absent ou illisible. */
   amount: Cents | undefined;
+  /** Pour une échéance : saisie par son montant, par défaut, ou par son total de l'année (#624). */
+  amountBy?: AmountBy | undefined;
+  annualTotal?: Cents | undefined;
   interval: number;
   anchorDate: ISODate;
   monthlyAmount: Cents | undefined;
@@ -503,11 +521,14 @@ export function newNeedPanel(asOf: ISODate): NeedPanel {
 }
 
 export function needPanelFields(n: Need, asOf: ISODate): NeedPanel {
+  const annualTotal = n.kind === 'dueDate' && n.amount !== undefined ? annualTotalOf(n.amount, n.periodicity) : undefined;
   return {
     name: n.name ?? '',
     kind: n.kind,
     amount: n.amount,
-    interval: n.periodicity ? n.periodicity.interval : n.kind === 'dueDate' ? 12 : 1,
+    ...(annualTotal !== undefined ? { annualTotal } : {}),
+    // Le panneau écrit un rythme en mois : une échéance d'un an s'y lit douze mois.
+    interval: n.periodicity ? n.periodicity.interval * (n.periodicity.unit === 'year' ? 12 : 1) : n.kind === 'dueDate' ? 12 : 1,
     anchorDate: n.periodicity?.anchorDate ?? asOf,
     monthlyAmount: n.monthlyAmount,
     priority: n.priority,
@@ -531,9 +552,11 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel)
     if (form.amount !== undefined) row.amount = form.amount;
     return { ok: true, row };
   }
-  if (form.amount === undefined)
-    return non(form.kind === 'dueDate' ? 'Montant de l’échéance invalide.' : form.kind === 'recurring' ? 'Montant par période invalide.' : 'Montant à reverser invalide.');
-  row.amount = form.amount;
+  const parAn = form.kind === 'dueDate' && form.amountBy === 'year';
+  const amount = parAn ? readAnnualTotal(form.annualTotal, interval)?.amount : form.amount;
+  if (amount === undefined)
+    return non(parAn ? ANNUAL_TOTAL_REFUSAL : form.kind === 'dueDate' ? 'Montant de l’échéance invalide.' : form.kind === 'recurring' ? 'Montant par période invalide.' : 'Montant à reverser invalide.');
+  row.amount = amount;
   row.periodicity = { interval, unit: 'month', anchorDate: form.anchorDate };
   return { ok: true, row };
 }

@@ -3,6 +3,7 @@
   import { revealed } from '../lib/actions';
   import FiltreEtat from '../lib/FiltreEtat.svelte';
   import Manque from '../lib/Manque.svelte';
+  import PrecisionTotalAnnee from '../lib/PrecisionTotalAnnee.svelte';
   import CarteTirelire from '../lib/CarteTirelire.svelte';
   import FormulaireTirelire from '../lib/FormulaireTirelire.svelte';
   import RaccourcisTirelires from '../lib/RaccourcisTirelires.svelte';
@@ -23,6 +24,7 @@
     needPanelFields,
     newNeedPanel,
     readAlerts,
+    readAnnualTotal,
     reviseNeed as reviser,
     saveNeedPanel,
     saveTirelirePanel,
@@ -33,6 +35,7 @@
     DEFAULT_PRIORITY,
     DEFAULT_VISIBILITY,
     MAIN_ACCOUNT_ID,
+    type AmountBy,
     type Tirelire,
     type Need,
     type NeedKind,
@@ -61,6 +64,8 @@
     name: '',
     kind: 'recurring' as NeedKind,
     amount: '',
+    amountBy: 'bill' as AmountBy,
+    annualTotal: '',
     interval: '1',
     anchorDate: app.asOf,
     monthlyAmount: '',
@@ -203,7 +208,7 @@
   }
 
   /** Les champs du panneau d'un besoin, mis en texte pour leur saisie. */
-  const needFormDe = (c: NeedPanel) => ({ ...c, amount: centsToInput(c.amount), interval: String(c.interval), monthlyAmount: centsToInput(c.monthlyAmount), priority: String(c.priority) });
+  const needFormDe = (c: NeedPanel) => ({ ...c, amount: centsToInput(c.amount), amountBy: c.amountBy ?? ('bill' as AmountBy), annualTotal: centsToInput(c.annualTotal), interval: String(c.interval), monthlyAmount: centsToInput(c.monthlyAmount), priority: String(c.priority) });
 
   function startEditNeed(n: Need) {
     editingNeed = { need: n, isNew: false };
@@ -234,12 +239,15 @@
     needForm.interval = String(d.interval);
   }
 
+  const lectureAn = $derived(needForm.kind === 'dueDate' && needForm.amountBy === 'year' ? readAnnualTotal(inputToCents(needForm.annualTotal), Number(needForm.interval)) : undefined);
+
   function saveNeed(ev: Event) {
     ev.preventDefault();
     if (!editingNeed) return;
     const r = saveNeedPanel(editingNeed.need, {
       ...needForm,
       amount: inputToCents(needForm.amount),
+      annualTotal: inputToCents(needForm.annualTotal),
       interval: Number(needForm.interval),
       monthlyAmount: inputToCents(needForm.monthlyAmount),
       priority: Number(needForm.priority),
@@ -388,9 +396,20 @@
       </label>
       <label class="f">Nom (facultatif) <input bind:value={needForm.name} placeholder={aidesBesoin.name} /></label>
       {#if needForm.kind === 'dueDate'}
-        <label class="f">Montant de l'échéance <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
+        <label class="f">Ce que vous connaissez
+          <select bind:value={needForm.amountBy}>
+            <option value="bill">Le montant de la facture</option>
+            <option value="year">Le total de l'année (factures variables)</option>
+          </select>
+        </label>
+        {#if needForm.amountBy === 'year'}
+          <label class="f">Total de l'année <input bind:value={needForm.annualTotal} inputmode="decimal" /></label>
+        {:else}
+          <label class="f">Montant de l'échéance <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
+        {/if}
         <label class="f">Tous les (mois) <input type="number" min="1" bind:value={needForm.interval} /></label>
         <label class="f">Première échéance <input type="date" bind:value={needForm.anchorDate} /></label>
+        {#if lectureAn}<PrecisionTotalAnnee lecture={lectureAn} saisi={inputToCents(needForm.annualTotal)} />{/if}
       {:else if needForm.kind === 'recurring'}
         <label class="f">Montant <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
         <label class="f">Par période de (mois) <input type="number" min="1" bind:value={needForm.interval} /></label>

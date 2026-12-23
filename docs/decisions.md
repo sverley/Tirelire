@@ -2065,7 +2065,14 @@ lecture :
 
 - la **provision à sa cible** : un lissage (D88) en `s` parts de moins la croisière, au premier jour
   de chacune des `s` périodes à partir de `from` ; sa dotation y est nulle, puis reprend ; sa cible,
-  son échéance et l'ordre permanent demandé ne changent pas ;
+  son échéance et l'ordre permanent demandé ne changent pas. Exception (ajoutée le 22 décembre 2026,
+  #624) : une tirelire qui porte une charge à montant variable — une échéance dont le flux est marqué
+  « montant variable » (D12) — ne fait naître cette proposition pour aucune de ses échéances. Son montant
+  est une moyenne : ce que la tirelire retient au-delà de la prochaine facture moyenne doit payer les
+  factures fortes, et n'est pas une avance ; le solde étant commun (D28), ce qu'une autre échéance de la
+  tirelire semble avoir d'avance peut être cette réserve. Suspendre la dotation après les factures faibles
+  retirerait ce qui doit payer les suivantes, et « une facture d'électricité réelle » ne produit pas de
+  proposition. Le manque, le déficit et les autres propositions ne changent pas ;
 - l'**objectif atteint**, deux gestes : arrêter sa dotation — une nouvelle version de mensualité
   nulle et de même cible — ou relever sa cible — une nouvelle version de même mensualité et d'une
   cible qui dépasse celle en vigueur ; un objectif de croisière nulle ne fait plus naître de

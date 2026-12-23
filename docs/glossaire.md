@@ -75,6 +75,13 @@ est la charge répartie sur sa périodicité ; ce qui ne sera pas réuni à temp
 **manque**, et ne se répartit sur les périodes restantes que par un **lissage** décidé par
 l'utilisateur (D88).
 
+Une **charge à montant variable** est une provision dont le prélèvement — son flux — est marqué
+« montant variable » (D12) : l'électricité, prélevée tous les deux mois et jamais au même montant. Elle
+se déclare par son **total de l'année** et son rythme ; le montant de l'échéance est alors la facture
+moyenne, le total divisé par le nombre de factures, au centime. Le total ne se stocke pas : il se
+recalcule du montant et du rythme (D89). La réserve de la tirelire absorbe les factures fortes et
+faibles ; elle n'est pas une avance (D96).
+
 ## Objectif
 
 Un besoin objectif (D28) : un montant à réunir sans échéance de vidage, ou avec une cible

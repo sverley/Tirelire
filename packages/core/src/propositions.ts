@@ -23,6 +23,7 @@ import { indexLedger, tirelireTimeline, type PeriodSnapshot } from './balances.j
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, periodsUntil, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
 import { computeForecast, withPlannedOperations } from './forecast.js';
+import { isVariableCharge } from './charge-variable.js';
 import type { Plan } from './plan.js';
 
 /** Ce qu'une proposition concerne : un besoin, et sa tirelire. */
@@ -33,7 +34,7 @@ export interface ProposalNeed {
   tirelireName: string;
 }
 
-/** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation pendant `periods` périodes (point 3). */
+/** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation pendant `periods` périodes (point 3) ; jamais dans une tirelire qui porte une charge à montant variable (#624). */
 export interface ProvisionAtTargetProposal extends ProposalNeed {
   /** Sa croisière, par période. */
   cruise: Cents;
@@ -153,9 +154,14 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
       return s !== undefined && s.target !== undefined && s.held >= s.target;
     };
 
+    // Une charge à montant variable garde dans la tirelire de quoi payer ses factures fortes : le solde
+    // commun n'y est pas une avance, et aucune de ses échéances ne propose de suspendre sa dotation (#624, D96).
+    const chargeVariable = cur.needs.some((s) => isVariableCharge(ledger, needs.get(s.needId)!, today));
+
     for (const s of cur.needs) {
       const n = needs.get(s.needId)!;
       if (n.kind === 'dueDate') {
+        if (chargeVariable) continue;
         // Point 3 : une provision à sa cible, constatée deux périodes de suite ; une croisière nulle ne fait rien naître.
         if (s.cruise <= 0 || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
         const target = s.target!;
