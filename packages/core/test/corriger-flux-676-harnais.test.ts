@@ -345,6 +345,58 @@ describe('[niveau 2] #676 — un revenu réparti ou saisonnier (point 9)', () =>
   });
 });
 
+describe('[niveau 1] #676 — répartir dans la correction même, à partir de la période suivante (point 3)', () => {
+  const avecPrime = (x: Partial<PlannedFlow> = {}) => {
+    const b = banc();
+    b.l().plannedFlows.push({ id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200), accountId: P, periodicity: mensuel('2026-03-25', 12), dateWindowDays: 3, ...x });
+    return b;
+  };
+  const ouvrir = (b: ReturnType<typeof banc>, c: FlowChange) => {
+    const r = b.corriger('prime', c, 'suivante');
+    expect(r).toMatchObject({ ok: true });
+    return b.versions('Prime').at(-1)!;
+  };
+
+  it('le montant ou le rythme avec la case : la réserve commence avec la version, le mois en cours ne change pas', () => {
+    for (const [prime, c, juillet] of [
+      [{}, { amount: euros(2400), spread: true }, 2400],
+      [{ periodicity: mensuel('2026-01-25') }, { interval: 6, spread: true }, 2400],
+    ] as const) {
+      const b = avecPrime(prime);
+      const avant = passe(b.l());
+      const neuve = ouvrir(b, c);
+      expect(passe(b.l())).toEqual(avant);
+      expect(b.l().tirelires).toMatchObject([{ openingDate: '2026-07-01' }]);
+      expect(marge(b.l(), '07')).toBe(juillet);
+      // Corrigée encore avant de commencer, elle garde son début.
+      expect(b.corriger(neuve.id, { amount: euros(3600) })).toEqual({ ok: true });
+      expect(passe(b.l())).toEqual(avant);
+    }
+  });
+
+  it('une réserve arrêtée dans la même période reprend à la suivante, au nouveau montant, sans toucher au mois en cours', () => {
+    for (const debut of ['2026-06-05', '2026-02-05']) {
+      const b = avecPrime();
+      b.cible.asOf = debut;
+      expect(b.corriger('prime', { spread: true }).ok).toBe(true);
+      b.cible.asOf = LE_10;
+      const reserve = b.l().tirelires[0]!.id;
+      // Une opération y est allée : arrêtée, la réserve reste.
+      b.l().operations.push(op({ date: '2026-06-06', amount: euros(10) }));
+      b.l().subOperations.push({ id: 'sop', operationId: 'op', share: { kind: 'variable' }, tirelireId: reserve });
+      expect(b.corriger('prime', { spread: false }, b.s.questionDe(b.flux('prime'), { spread: false }) && 'aussi-le-passe').ok).toBe(true);
+      // Reprise, elle porte de nouveau sa part déclarée : l'avertissement né de l'arrêt s'en va, seul.
+      const chiffres = () => passe(b.l()).map(({ warnings: _avertissements, ...p }) => p);
+      const avant = chiffres();
+      const neuve = ouvrir(b, { amount: euros(2400), spread: true });
+      expect(chiffres()).toEqual(avant);
+      expect(b.l().tirelires).toHaveLength(1);
+      expect(b.s.repartition(neuve)).toMatchObject({ status: 'spread', tirelire: { id: reserve } });
+      expect(marge(b.l(), '07')).toBe(2400);
+    }
+  });
+});
+
 describe('[niveau 1] #676 — la ligne de commande (point 12)', () => {
   async function fichier() {
     const store = await LedgerStore.create({ sqlJs: SQL });
