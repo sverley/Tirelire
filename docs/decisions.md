@@ -1090,6 +1090,11 @@ suivi (D96).
 
 Amendé le 23 décembre 2026 (#591) : un besoin qui vaut déjà un cycle avant sa date se répète, même s'il finit
 ce jour-là ; une dépense écrite par un budget JSON avec un rythme plus court que sa validité se lit donc répétée.
+Une exception garde uniques les dépenses que l'application déclare quand les périodes commencent le 29, le 30
+ou le 31, et que l'une d'elles s'ouvre le dernier jour d'un mois plus court : un cycle qui tombe exactement au
+début du besoin ne compte pas quand ce début est le dernier jour d'un mois de moins de 31 jours. Limite : avec
+ces mêmes réglages, une version close (D51) qui commence ainsi, au premier jour d'une période, a les champs d'une
+dépense unique et se lit « une seule fois » ; aucun solde n'en change.
 
 ### D51 · Les dates de validité se voient, et l'exemple les porte
 
@@ -1158,8 +1163,7 @@ suivante — changer un budget, D50 — ou aussi pour le passé — corriger une
 corrigée sur place, sans question (#592). « Réviser » reste. Une nouvelle version, qu'elle vienne de cette
 réponse, de « Réviser » ou d'« Adopter », garde la fin de validité du besoin ; un besoin qui finit avant la
 période suivante ne se révise pas une seconde fois ; et la version close à la date de son échéance ne se lit
-pas « une seule fois ».
-
+pas « une seule fois », sauf la limite que dit D50.
 
 ### D52 · Une période à venir se lit en solde prévu
 

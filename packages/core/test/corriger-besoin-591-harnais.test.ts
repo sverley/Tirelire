@@ -23,6 +23,8 @@ import {
   isOnce,
   needPanelFields,
   onceReadingOf,
+  onceValidity,
+  readOnce,
   revisable,
   reviseNeed,
   saveNeedPanel,
@@ -151,6 +153,36 @@ describe('[niveau 2] #591 · une nouvelle version ne casse rien (point 6)', () =
     expect(b.s.editNeedAmount(b.n(), euros(900), 'suivante')).toBe('');
     expect(isOnce(b.n())).toBe(false);
     expect(onceReadingOf(b.n())).toBeUndefined();
+  });
+
+  it('la version close se lit de même quand sa suite est retirée, même si elle valait depuis plus d’un cycle ; ses soldes ne changent pas', () => {
+    for (const interval of [3, 6]) {
+      const b = banc({ kind: 'dueDate', amount: 10001, periodicity: { interval, unit: 'month', anchorDate: '2026-06-30' } });
+      const soldes = () => ['2026-03-31', '2026-05-31', '2026-06-30'].map(b.solde);
+      const avant = soldes();
+      expect(b.s.editNeedAmount(b.n(), euros(900), 'suivante')).toBe('');
+      expect(soldes()).toEqual(avant);
+      b.l.needs.splice(1);
+      expect(isOnce(b.n()), `tous les ${interval} mois`).toBe(false);
+      expect(soldes()).toEqual(avant);
+    }
+  });
+
+  it('point 7 — une dépense unique le reste, et se corrige sans question, quand un besoin voisin s’ouvre le lendemain de sa date', () => {
+    const b = banc();
+    b.l.needs.push({ id: 'u', tirelireId: 't', kind: 'dueDate', amount: euros(600), periodicity: { interval: 3, unit: 'month', anchorDate: '2026-06-30' }, priority: 10, activeFrom: '2026-04-01', activeTo: '2026-06-30' });
+    expect(b.s.editNeedAmount(b.n(), euros(150), 'suivante')).toBe('');
+    const u = () => b.l.needs.find((x) => x.id === 'u')!;
+    expect(isOnce(u())).toBe(true);
+    expect(b.s.correctNeed(u(), { amount: euros(900) })).toEqual({ ok: true });
+    expect(onceReadingOf(u())).toEqual({ periods: 3, perPeriod: euros(300) });
+  });
+
+  it('point 7 — périodes au 30 : une dépense au 28 mars, déclarée dans la période ouverte le 28 février, est unique', () => {
+    const r = readOnce(emptyLedger({ periodStartDay: 30 }), '2026-03-10', euros(90), '2026-03-28');
+    if (!r.ok) throw new Error(r.message);
+    expect(r.reading).toMatchObject({ from: '2026-02-28', periods: 1 });
+    expect(isOnce({ kind: 'dueDate', tirelireId: 't', ...onceValidity(r.reading, '2026-03-28') })).toBe(true);
   });
 });
 
