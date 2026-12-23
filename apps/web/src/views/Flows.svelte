@@ -4,6 +4,7 @@
   import FiltreEtat from '../lib/FiltreEtat.svelte';
   import SectionRevenusCharges from '../lib/SectionRevenusCharges.svelte';
   import FormulaireFlux from '../lib/FormulaireFlux.svelte';
+  import ChampMois from '../lib/ChampMois.svelte';
   import {
     GENRES_DE_FLUX,
     SectionRevenusCharges as SectionDesFlux,
@@ -15,12 +16,14 @@
   import { money, shortDate, centsToInput, inputToCents, openAccounts, FLOW_KINDS, FLOW_GROUP_TITLES, periodicityLabel, UNITS, validityLabel, validityBadge } from '../lib/format';
   import { aidesDeFluxPrevu } from '../lib/aides';
   import {
+    ALL_MONTHS,
     alive,
     countStates,
     dueDateProvision,
     flowAdvancedFields,
     flowGroups,
     flowPanelFields,
+    monthlyRhythm,
     newDueDateFlow,
     recentOrderOccurrences,
     saveAdvancedFlowPanel,
@@ -82,6 +85,7 @@
     activeTo: '',
     variable: false,
     locks: false,
+    months: [...ALL_MONTHS],
   });
   let errorAvance = $state('');
 
@@ -99,6 +103,7 @@
     counterpartAccountId: '',
     interval: '1',
     unit: 'month' as PeriodUnit,
+    months: [...ALL_MONTHS],
     anchorDate: app.asOf,
     dateWindowDays: '3',
     toleranceAbs: '',
@@ -153,6 +158,7 @@
       ...c,
       amount: centsToInput(c.amount),
       interval: String(c.interval),
+      months: [...(c.months ?? ALL_MONTHS)],
       dateWindowDays: String(c.dateWindowDays),
       toleranceAbs: centsToInput(c.toleranceAbs),
       tolerancePct: c.tolerancePct !== undefined ? String(c.tolerancePct) : '',
@@ -246,6 +252,11 @@
     if (confirm(`Supprimer « ${f.name} » ?`)) app.remove('plannedFlows', f.id);
   }
 
+  /** Le rythme en cours dans un panneau choisit-il ses mois (#550) ? Un intervalle vide s'enregistre à 1. */
+  const choisitSesMois = (interval: number | string, unit: PeriodUnit) => monthlyRhythm({ interval: Math.max(1, Number(interval) || 1), unit });
+  /** Le flux du panneau « Modifier » d'un revenu ou d'une charge fixe, tel que sa ligne le dit maintenant : son rythme est sur la ligne. */
+  const ligneAvance = $derived(avance ? (flows.find((f) => f.id === avance!.id) ?? avance) : undefined);
+
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? '?';
 </script>
 
@@ -266,8 +277,9 @@
   <div class="empty">Aucun flux prévu. Commencez par les revenus, puis les charges fixes.</div>
 {/if}
 
-<!-- Les champs avancés d'un revenu ou d'une charge fixe (D59), dans son panneau et dans le formulaire d'ajout de l'écran. -->
-{#snippet champsAvances(v: ValeursAvancees, poser: <K extends keyof ValeursAvancees>(k: K, val: ValeursAvancees[K]) => void, aide: { toleranceAbs: string | undefined; labelPattern: string | undefined } | undefined)}
+<!-- Les champs avancés d'un revenu ou d'une charge fixe (D59), dans son panneau et dans le formulaire d'ajout de l'écran ; `mensuel` : son rythme choisit ses mois (#550). -->
+{#snippet champsAvances(v: ValeursAvancees, poser: <K extends keyof ValeursAvancees>(k: K, val: ValeursAvancees[K]) => void, mensuel: boolean, aide: { toleranceAbs: string | undefined; labelPattern: string | undefined } | undefined)}
+  {#if mensuel}<ChampMois mois={v.months} poser={(m) => poser('months', m)} />{/if}
   <label class="f">Catégorie
     <select value={v.categoryId} onchange={(e) => poser('categoryId', e.currentTarget.value)}>
       <option value="">—</option>
@@ -293,7 +305,7 @@
           {#each GENRES as k}<option value={k}>{FLOW_KINDS[k]}</option>{/each}
         </select>
       </label>
-      {@render champsAvances(formAvance, (k, val) => (formAvance[k] = val), undefined)}
+      {@render champsAvances(formAvance, (k, val) => (formAvance[k] = val), !!ligneAvance && monthlyRhythm(ligneAvance.periodicity), undefined)}
     </div>
     {#if errorAvance}<div class="err">{errorAvance}</div>{/if}
     <div class="actions" style="margin:0">
@@ -306,7 +318,8 @@
 {#snippet avancesAjout()}
   {#if ajout}
     {@const genre = ajout}
-    {@render champsAvances(section.valeursAvancees(genre), (k, val) => (section.avancees[genre][k] = val), section.aidesAvancees(genre))}
+    {@const rythme = section.valeurs(genre)}
+    {@render champsAvances(section.valeursAvancees(genre), (k, val) => (section.avancees[genre][k] = val), choisitSesMois(rythme.interval, rythme.unit), section.aidesAvancees(genre))}
   {/if}
 {/snippet}
 
@@ -367,6 +380,7 @@
           {#each Object.entries(UNITS) as [u, l]}<option value={u}>{l.pluriel}</option>{/each}
         </select>
       </label>
+      {#if choisitSesMois(form.interval, form.unit)}<ChampMois mois={form.months} poser={(m) => (form.months = m)} />{/if}
       <label class="f">Première date <input type="date" bind:value={form.anchorDate} /></label>
       <label class="f">Fenêtre des échéances (± jours) <input type="number" min="0" bind:value={form.dateWindowDays} /></label>
       <label class="f">Tolérance de montant (€) <input bind:value={form.toleranceAbs} inputmode="decimal" /></label>

@@ -17,6 +17,24 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 - `Pointée` : `Oui` / `Non` (pointage côté banque, sans rapport avec notre rapprochement).
 - Préfixes de libellé utiles pour les règles : `VIR PERM` (virements permanents), `PRELEVEMENT EUROPEEN`, `ECHEANCE PRET`, `VIR RECU`, `VIR INST`, `CARTE …`.
 
+## Débit et crédit en colonnes séparées (texte délimité ou Excel)
+
+Quand le profil donne une colonne de débit, une colonne de crédit ou les deux, et que le montant de la ligne ne vient pas d'une colonne « Montant », chacune des deux cellules (une colonne que le profil ne donne pas compte pour vide) est :
+
+- **vide**, si elle ne porte aucun chiffre : rien, des espaces, un tiret, « € » ;
+- **à zéro**, si elle se lit comme un montant nul : `0,00`, `0`, `0.00`, `-0,00`, `0,00 €` ;
+- **un montant**, si elle se lit comme un montant non nul ;
+- **illisible**, si elle porte un chiffre sans se lire comme un montant : `20,00 EUR`.
+
+La ligne se lit ainsi :
+
+- **un seul montant**, l'autre cellule vide ou à zéro : la ligne prend ce montant, quelle que soit la colonne. Le crédit entre ; le débit sort, ou garde le signe écrit quand « Le débit est écrit en positif » est décoché ;
+- **deux montants** : la ligne est illisible, avec une raison qui donne les deux valeurs ;
+- **une cellule illisible** : la ligne est illisible, quoi que porte l'autre, avec une raison qui cite la cellule ;
+- **aucun montant** : deux cellules à zéro, ou l'une à zéro et l'autre vide, donnent une opération de 0,00 € ; deux cellules vides, une ligne illisible.
+
+Une ligne illisible ne s'importe pas ; elle est comptée et listée avec son numéro et sa raison, et les autres s'importent.
+
 ## Fichier OFX (`.ofx`, `.qfx`)
 
 Lu pour ce qu'il contient, quelle que soit l'extension : l'utilisateur ne décrit rien (pas de profil, de colonne, de format de date, d'encodage ni de séparateur).

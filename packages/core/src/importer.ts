@@ -195,6 +195,42 @@ export function parseDateCell(s: string, format: ImportProfile['dateFormat']): I
   return formatDate({ y, m: mo, d });
 }
 
+/**
+ * Une cellule de débit ou de crédit (#597) : vide sans aucun chiffre, sinon à zéro, un montant
+ * (« valeur »), ou illisible (pas de « valeur »).
+ */
+function celluleDeMontant(texte: string): { vide: boolean; valeur?: Cents } {
+  if (!/\d/.test(texte)) return { vide: true };
+  const valeur = parseCents(texte);
+  return valeur === undefined ? { vide: false } : { vide: false, valeur };
+}
+
+/**
+ * Le montant d'une ligne lue sur les colonnes de débit et de crédit, ou la raison qui la rend
+ * illisible : une cellule qui ne se lit pas, ou deux montants — aucun n'est choisi à la place de
+ * l'utilisateur (#597).
+ */
+function montantDebitCredit(debit: string, credit: string, debitPositive: boolean | undefined): { montant: Cents } | { raison: string } {
+  const d = celluleDeMontant(debit);
+  const c = celluleDeMontant(credit);
+  const illisibles = [
+    ...(!d.vide && d.valeur === undefined ? [`Débit illisible : « ${debit} »`] : []),
+    ...(!c.vide && c.valeur === undefined ? [`Crédit illisible : « ${credit} »`] : []),
+  ];
+  if (illisibles.length) return { raison: `${illisibles.join(', ')}.` };
+  if (d.valeur && c.valeur) return { raison: `Débit et crédit tous deux remplis : « ${debit} » et « ${credit} ».` };
+  if (d.valeur) return { montant: debitPositive === false ? d.valeur : -Math.abs(d.valeur) };
+  if (c.valeur) return { montant: Math.abs(c.valeur) };
+  if (d.vide && c.vide) return { raison: 'Montant illisible.' };
+  return { montant: 0 };
+}
+
+/** Le montant d'une cellule remplie de la colonne « Montant », lue sur elle seule. */
+function montantColonne(texte: string): { montant: Cents } | { raison: string } {
+  const montant = parseCents(texte);
+  return montant === undefined ? { raison: 'Montant illisible.' } : { montant };
+}
+
 export function parseRows(rows: string[][], profile: ImportProfile): ParseResult {
   const headers = (rows[profile.headerRow] ?? []).map((h) => h.trim());
   const col = (name: string | undefined): number => (name ? headers.indexOf(name) : -1);
@@ -223,18 +259,15 @@ export function parseRows(rows: string[][], profile: ImportProfile): ParseResult
       errors.push({ line: i + 1, message: `Date illisible : « ${cell(iDate)} »` });
       continue;
     }
-    let amount: Cents | undefined;
-    if (iAmount >= 0 && cell(iAmount) !== '') amount = parseCents(cell(iAmount));
-    else {
-      const d = iDebit >= 0 && cell(iDebit) !== '' ? parseCents(cell(iDebit)) : undefined;
-      const c = iCredit >= 0 && cell(iCredit) !== '' ? parseCents(cell(iCredit)) : undefined;
-      if (d !== undefined) amount = profile.debitPositive === false ? d : -Math.abs(d);
-      else if (c !== undefined) amount = Math.abs(c);
-    }
-    if (amount === undefined) {
-      errors.push({ line: i + 1, message: 'Montant illisible.' });
+    const lu =
+      iAmount >= 0 && cell(iAmount) !== ''
+        ? montantColonne(cell(iAmount))
+        : montantDebitCredit(cell(iDebit), cell(iCredit), profile.debitPositive);
+    if ('raison' in lu) {
+      errors.push({ line: i + 1, message: lu.raison });
       continue;
     }
+    const amount = lu.montant;
     const label = cell(iLabel) || cell(iFull);
     const valueDate = iValue >= 0 ? parseDateCell(cell(iValue), profile.dateFormat) : undefined;
     const cat = [cell(iCat), cell(iSub)].filter(Boolean).join(' / ');
