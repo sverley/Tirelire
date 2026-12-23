@@ -9,6 +9,7 @@
     ecritureImport,
     enTetes,
     lireReleve,
+    messageEchecImport,
     numeroAMemoriser,
     preparerReleve,
     profilDuReleve,
@@ -121,7 +122,9 @@
 
   function doImport() {
     if (!prep || !(profile || ofx)) return;
+    error = '';
     busy = true;
+    const avant = app.ledger;
     try {
       // Le profil d'un CSV (avec la correspondance des comptes), les numéros à mémoriser, les opérations,
       // puis la chaîne automatique ; un OFX n'a pas de profil.
@@ -137,7 +140,9 @@
       report = r;
       step = 'done';
     } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+      // L'import s'est défait en entier (#599) : les écrans montrent de nouveau les données d'avant.
+      app.ledger = avant;
+      error = messageEchecImport(err);
     } finally {
       busy = false;
     }
@@ -340,7 +345,7 @@
   {#if error}<div class="err">{error}</div>{/if}
   <div class="actions">
     <button class="btn primary" onclick={doImport} disabled={busy || !apercu?.operations.length}>Importer {apercu?.operations.length ?? 0} opérations</button>
-    <button class="btn" onclick={() => (step = 'profile')}>Retour</button>
+    <button class="btn" onclick={() => { error = ''; step = 'profile'; }}>Retour</button>
   </div>
 {/if}
 

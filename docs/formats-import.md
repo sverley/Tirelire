@@ -17,6 +17,10 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 - `Pointée` : `Oui` / `Non` (pointage côté banque, sans rapport avec notre rapprochement).
 - Préfixes de libellé utiles pour les règles : `VIR PERM` (virements permanents), `PRELEVEMENT EUROPEEN`, `ECHEANCE PRET`, `VIR RECU`, `VIR INST`, `CARTE …`.
 
+## Ce qui ne se lit pas (texte délimité ou Excel)
+
+Une opération dont la date n'existe pas au calendrier (`31/02/2026`, `2026-13-45`) ou dont le montant est illisible est une ligne illisible : elle est comptée et listée avec son numéro et la raison, et ne s'importe pas ; les autres s'importent. Une date de valeur qui n'existe pas n'écarte pas sa ligne : elle ne s'enregistre pas.
+
 ## Débit et crédit en colonnes séparées (texte délimité ou Excel)
 
 Quand le profil donne une colonne de débit, une colonne de crédit ou les deux, et que le montant de la ligne ne vient pas d'une colonne « Montant », chacune des deux cellules (une colonne que le profil ne donne pas compte pour vide) est :
