@@ -226,4 +226,22 @@ describe('[niveau 0] un import s’écrit en entier ou pas du tout (#599)', () =
     expect(tout(s)).toEqual(avant);
     expect(messageEchecImport(new Error('la mémoire manque.'))).toBe('L’import a échoué : la mémoire manque. Rien n’a été écrit.');
   });
+
+  it('[niveau 1] point 5 : quand SQLite a déjà défait la transaction, la raison dite est celle de l’échec', async () => {
+    const s = await LedgerStore.create({ sqlJs: SQL });
+    for (const key of LEDGER_KEYS) for (const row of exampleLedger()[key] as never[]) s.upsert(key, row);
+    const db = (s as unknown as { db: { run(q: string): void; exec(q: string): { values: number[][] }[] } }).db;
+    const avant = s.load();
+    db.run(`PRAGMA max_page_count = ${db.exec('PRAGMA page_count')[0]!.values[0]![0]! + 1}`);
+    let message = '';
+    try {
+      s.toutOuRien(() => {
+        for (let i = 0; i < 500; i++) s.upsert('operations', { ...avant.operations[0]!, id: `x${i}`, label: 'y'.repeat(300) });
+      });
+    } catch (err) {
+      message = messageEchecImport(err);
+    }
+    expect(message).toBe('L’import a échoué : database or disk is full. Rien n’a été écrit.');
+    expect(s.load()).toEqual(avant);
+  });
 });
