@@ -10,7 +10,7 @@
 import { homeAccount, needCruise } from './balances.js';
 import { occurrenceDates, reprisesDuFlux } from './correspondance.js';
 import { addDays, maxDate, minDate } from './dates.js';
-import { carriedOperations, closeFlow, newFlowVersionId, validOccurrences, withCarriedOperations } from './version-flux.js';
+import { carriedOperations, closeFlow, newFlowVersionId, validOccurrences, versionBefore, withCarriedOperations } from './version-flux.js';
 import { directPartReader, reservePartsReader } from './plan.js';
 import { isOnce } from './depense-unique.js';
 import { closedAccountRefusal, type SectionTarget } from './ecran-configuration.js';
@@ -119,7 +119,9 @@ const followed = (f: PlannedFlow): boolean => hasSeasonShape(f) || (rhythmSkipsM
 const spreadable = (f: PlannedFlow): boolean => skipsMonths(f) || hasSeasonShape(f);
 
 /** Les occurrences du flux déjà reprises — réalisées, corrigées ou masquées — par une opération qui ne met rien dans cette réserve. */
-function takenElsewhere(ledger: Ledger, f: PlannedFlow, reserveId?: Id): Set<ISODate> {
+function takenElsewhere(origine: Ledger, f: PlannedFlow, reserveId?: Id): Set<ISODate> {
+  // Dans le brouillon, une version n'a pas encore reçu les occurrences déjà reprises sous celle d'avant (D24).
+  const ledger = versionBefore(origine, f) ? withCarriedOperations(origine) : origine;
   const reprises = reprisesDuFlux(ledger, f.id);
   if (!reprises.length) return new Set();
   const siennes = new Set(alive(ledger.subOperations).filter((s) => reserveId && s.tirelireId === reserveId).map((s) => s.operationId));
@@ -146,19 +148,33 @@ function nextIncome(ledger: Ledger, f: PlannedFlow, start: ISODate, reserveId?: 
 }
 
 /**
- * La période où commence une répartition (#715) : celle en cours, ou celle qui suit la dernière occurrence de la
- * période en cours ou de la suivante qu'une opération a déjà reprise hors de la réserve. Cette occurrence compte
- * directement au budget, et le reste. Une saison commence toujours à la période en cours (#626). `opened` : le revenu
- * est une version qui s'ouvre plus tard (#676), et rien ne commence avant elle.
+ * La première période où cette répartition peut commencer : celle en cours, ou, d'une version du revenu qui s'ouvre plus
+ * tard (#676), la sienne — rien ne change avant elle, qu'on la répartisse dans la correction qui l'ouvre ou ensuite
+ * (#715). Quand la version d'avant va déjà à cette réserve, celle-ci a commencé avec elle.
  */
-function spreadPeriod(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: Id, opened = false): Period {
+function earliestSpread(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: Id): Period {
   const enCours = currentPeriod(ledger, asOf);
-  const debut = opened ? currentPeriod(ledger, f.activeFrom!) : enCours;
+  const avant = versionBefore(ledger, f);
+  if (!avant || f.activeFrom! <= enCours.end) return enCours;
+  const suit = !!reserveId && flowTirelireIds(f).includes(reserveId) && flowTirelireIds(avant).includes(reserveId);
+  return suit ? enCours : currentPeriod(ledger, f.activeFrom!);
+}
+
+/**
+ * La période où commence une répartition (#715) : la première possible (`earliestSpread`), ou celle qui suit la dernière
+ * occurrence de la période en cours ou de la suivante qu'une opération a déjà reprise hors de la réserve, sous cette
+ * version du revenu ou sous celle d'avant. Cette occurrence compte directement au budget, et le reste. Une saison
+ * n'attend aucune occurrence (#626).
+ */
+function spreadPeriod(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: Id): Period {
+  const debut = earliestSpread(ledger, f, asOf, reserveId);
   if (hasSeasonShape(f)) return debut;
   const { periodStartDay } = ledger.settings;
-  const ailleurs = takenElsewhere(ledger, f, reserveId);
+  const avant = versionBefore(ledger, f);
+  const versions = (avant ? [f, avant] : [f]).map((v) => ({ v, ailleurs: takenElsewhere(ledger, v, reserveId) }));
+  const enCours = currentPeriod(ledger, asOf);
   const suivante = nextPeriod(enCours, periodStartDay);
-  const reprise = [suivante, enCours].find((p) => validOccurrences(f, p.start, p.end).some((d) => ailleurs.has(d)));
+  const reprise = [suivante, enCours].find((p) => versions.some(({ v, ailleurs }) => validOccurrences(v, p.start, p.end).some((d) => ailleurs.has(d))));
   const apres = reprise && nextPeriod(reprise, periodStartDay);
   return apres && apres.start > debut.start ? apres : debut;
 }
@@ -273,7 +289,7 @@ function stoppedReserve(ledger: Ledger, f: PlannedFlow, asOf: ISODate): { tireli
 }
 
 /** Une répartition qui commence à cette période laisse-t-elle au budget une occurrence d'avant (#715) ? */
-const startsLater = (ledger: Ledger, f: PlannedFlow, asOf: ISODate, from: ISODate, opened = false): boolean => from > (opened ? f.activeFrom! : currentPeriod(ledger, asOf).start);
+const startsLater = (ledger: Ledger, f: PlannedFlow, asOf: ISODate, from: ISODate, reserveId: Id): boolean => from > earliestSpread(ledger, f, asOf, reserveId).start;
 
 /**
  * Le revenu tel que le répartir de nouveau l'écrirait : vers la réserve arrêtée dans la période en cours, s'il en a une.
@@ -281,7 +297,7 @@ const startsLater = (ledger: Ledger, f: PlannedFlow, asOf: ISODate, from: ISODat
  */
 export function respreadIncome(ledger: Ledger, f: PlannedFlow, asOf: ISODate): PlannedFlow {
   const arretee = stoppedReserve(ledger, f, asOf);
-  if (!arretee || startsLater(ledger, f, asOf, spreadPeriod(ledger, f, asOf, arretee.tirelire.id).start)) return f;
+  if (!arretee || startsLater(ledger, f, asOf, spreadPeriod(ledger, f, asOf, arretee.tirelire.id).start, arretee.tirelire.id)) return f;
   return sentTo(f, arretee.tirelire.id);
 }
 
@@ -299,24 +315,22 @@ export interface SpreadWritten {
  *
  * Une occurrence déjà reprise hors de la réserve reste au budget (#715, `spreadPeriod`) : la réserve neuve s'ouvre après
  * elle ; celle qui reprend est déjà ouverte, et une nouvelle version du revenu y va à partir de cette période (#676).
- * `opened` : le revenu est la version qui s'ouvre « à partir de la période suivante » (#676) ; la réserve et son
- * versement ne commencent pas avant elle, et rien ne change avant.
+ * D'une version qui s'ouvre plus tard (#676), la réserve et son versement ne commencent pas avant elle.
  */
-export function spreadIncome(d: SpreadTarget, f: PlannedFlow, opened = false): SpreadWritten {
+export function spreadIncome(d: SpreadTarget, f: PlannedFlow): SpreadWritten {
   const arretee = stoppedReserve(d.ledger, f, d.asOf);
-  // La version qui s'ouvre n'a pas encore reçu les occurrences déjà reprises sous l'ancienne (D24).
-  const lu = opened ? withCarriedOperations(d.ledger) : d.ledger;
-  const { start } = spreadPeriod(lu, f, d.asOf, arretee?.tirelire.id, opened);
+  const { start } = spreadPeriod(d.ledger, f, d.asOf, arretee?.tirelire.id);
   if (arretee) {
     const { tirelire, payout } = arretee;
     const versee = sentTo(f, tirelire.id);
-    if (startsLater(lu, f, d.asOf, start, opened)) {
+    if (startsLater(d.ledger, f, d.asOf, start, tirelire.id)) {
       resumePayout(d, payout, payoutOf(d.ledger, f), start);
       const openedId = newFlowVersionId(d.ledger, f.id, start);
       openFlowVersion(d, f, { ...versee, id: openedId, activeFrom: start });
       carryOccurrences(d);
       return { tirelire, openedId };
     }
+    const opened = start > currentPeriod(d.ledger, d.asOf).start;
     if (opened) resumePayout(d, payout, payoutOf(d.ledger, f), start);
     else d.upsert('needs', withoutEnd(payout));
     d.upsert('plannedFlows', versee);
@@ -330,7 +344,7 @@ export function spreadIncome(d: SpreadTarget, f: PlannedFlow, opened = false): S
     kind: 'payout',
     ...payoutOf(d.ledger, f),
     priority: DEFAULT_PRIORITY.payout,
-    activeFrom: payoutStart(lu, f, start) ?? start,
+    activeFrom: payoutStart(d.ledger, f, start) ?? start,
   };
   d.upsert('tirelires', tirelire);
   d.upsert('needs', versement);
@@ -657,12 +671,10 @@ export function realignReserve(ledger: Ledger, f: PlannedFlow, asOf: ISODate): {
   const reparti = spreadOf(ledger, f, asOf);
   if (!reparti) return undefined;
   const { tirelire, payouts } = reparti;
-  const lu = withCarriedOperations(ledger);
-  const version = !!f.activeFrom && f.activeFrom > currentPeriod(ledger, asOf).start && tirelire.openingDate >= f.activeFrom;
-  const { start } = spreadPeriod(lu, f, asOf, tirelire.id, version);
+  const { start } = spreadPeriod(ledger, f, asOf, tirelire.id);
   if (tirelire.openingDate === start) return undefined;
   const n = payouts[0]!;
   const { activeTo: _fin, ...attendu } = payoutOf(ledger, f);
   const suit = payouts.length === 1 && samePayout({ ...n, activeTo: undefined } as unknown as Need, attendu);
-  return { tirelire: { ...tirelire, openingDate: start }, ...(suit ? { need: { ...follows(n, payoutOf(ledger, f)), activeFrom: payoutStart(lu, f, start, tirelire.id) ?? start } } : {}) };
+  return { tirelire: { ...tirelire, openingDate: start }, ...(suit ? { need: { ...follows(n, payoutOf(ledger, f)), activeFrom: payoutStart(ledger, f, start, tirelire.id) ?? start } } : {}) };
 }
