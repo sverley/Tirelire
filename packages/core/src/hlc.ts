@@ -39,6 +39,11 @@ export class HLC {
     this.counter = t.counter;
   }
 
+  /** L'état de l'horloge, que `restore` rétablit. */
+  etat(): string {
+    return formatTimestamp({ wall: this.wall, counter: this.counter, site: this.site });
+  }
+
   /** Nouvel horodatage pour un changement local. */
   tick(): string {
     const now = this.now();

@@ -376,15 +376,16 @@ export type BilanImport = PipelineReport & { inserted: number };
  * reconnus, flux prévus rapprochés d'office, automatismes. Rend le bilan de « Import terminé ».
  * `relire` rend le grand livre après l'écriture des opérations, `appliquer` pose chaque patch de
  * l'enchaînement et rend le grand livre relu ; sans eux, le magasin.
+ *
+ * L'import s'écrit en entier ou pas du tout (#599) : si une écriture ou un calcul échoue, l'erreur
+ * remonte et le magasin est celui d'avant ; ce que `relire` et `appliquer` ont gardé ailleurs est à
+ * remettre par l'appelant. `messageEchecImport` dit l'échec.
  */
 export function ecrireImport(
   store: LedgerStore,
   e: EcritureImport,
   opts: { relire?: () => Ledger; appliquer?: (p: Patch) => Ledger } = {},
 ): BilanImport {
-  if (e.importProfile) store.upsert('importProfiles', e.importProfile);
-  for (const a of e.accounts) store.upsert('accounts', a);
-  for (const o of e.operations) store.upsert('operations', o);
   const relire = opts.relire ?? (() => store.load());
   const appliquer =
     opts.appliquer ??
@@ -394,8 +395,20 @@ export function ecrireImport(
       for (const id of p.removedSubOperations ?? []) store.remove('subOperations', id);
       return store.load();
     });
-  const r = runPipeline(relire(), e.from, e.to, appliquer);
-  return { ...r, inserted: e.operations.length };
+  return store.toutOuRien(() => {
+    if (e.importProfile) store.upsert('importProfiles', e.importProfile);
+    for (const a of e.accounts) store.upsert('accounts', a);
+    for (const o of e.operations) store.upsert('operations', o);
+    const r = runPipeline(relire(), e.from, e.to, appliquer);
+    return { ...r, inserted: e.operations.length };
+  });
+}
+
+/** L'échec d'un import, avec sa raison, et que rien n'a été écrit, dit une seule fois (#599) : une ligne refusée le dit déjà. */
+export function messageEchecImport(err: unknown): string {
+  const raison = (err instanceof Error ? err.message : String(err)).trim();
+  if (/rien n[’']a été écrit/i.test(raison)) return raison;
+  return `L’import a échoué${raison ? ` : ${raison.replace(/[.\s]+$/, '')}` : ''}. Rien n’a été écrit.`;
 }
 
 // ── Les profils enregistrés ───────────────────────────────────────────────────────────────────
