@@ -21,6 +21,7 @@ import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
 import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import type { Period } from './periods.js';
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
+import { hasBudget } from './lecture-budget.js';
 import { reviewProvisions, type CategoryReview, type ProvisionReview } from './review.js';
 
 // ── Où j'en suis ──────────────────────────────────────────────────────────────────────────────
@@ -148,6 +149,25 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const count =
     dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + proposals.filter((p) => !p.answer).length + accounts.length + otherGaps.length + warnings.length;
   return { dueDates, shortfalls, awaitingReserves, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), otherGaps }, warnings, count };
+}
+
+// ── Les groupes ou l'accueil (#705) ───────────────────────────────────────────────────────────
+
+export interface BilanOpening {
+  /** L'écran montre ses trois groupes ; sinon, son accueil. */
+  showsGroups: boolean;
+  /** Un budget a été commencé : un besoin ou un lissage décidé (`hasBudget`), ou un flux prévu. */
+  budgetStarted: boolean;
+}
+
+/**
+ * Ce que l'écran Bilan ouvre (#705) : ses trois groupes dès qu'il y a un besoin, un lissage décidé, une
+ * opération, un flux prévu, ou un point que compte « À ajuster » (#473, point 3). Les séries et les
+ * tirelires proposées, que ce compte ajoute à l'écran, supposent déjà une opération.
+ */
+export function readBilanOpening(ledger: Ledger, today: ISODate): BilanOpening {
+  const budgetStarted = hasBudget(ledger) || alive(ledger.plannedFlows).length > 0;
+  return { showsGroups: budgetStarted || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0, budgetStarted };
 }
 
 // ── Ce qui a été dépensé, et le budget période par période (#530) ─────────────────────────────
