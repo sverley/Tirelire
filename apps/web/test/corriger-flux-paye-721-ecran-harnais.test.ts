@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #721 à l'écran, sans navigateur : les questions d'une échéance, d'un prélèvement qu'on n'attend plus
- * et d'une tirelire, aux écrans Flux prévus et Tirelires et dans l'assistant. Le cœur et la ligne de commande :
- * `packages/core/test/corriger-flux-paye-721.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #721 à l'écran, sans navigateur, composé parmi les tests du codeur : les questions d'une échéance, d'un prélèvement
+ * qu'on n'attend plus et d'une tirelire, aux écrans Flux prévus et Tirelires et dans l'assistant. Le cœur et la ligne de
+ * commande : `packages/core/test/corriger-flux-paye-721-harnais.test.ts`. Données inventées (D84).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirAuxComptes, saisir, t, tous, validerTelQuel } from './ecran';
@@ -21,7 +21,7 @@ const carte = (nom: string) => tous('main .card.tirelire').find((c) => c.querySe
 const prelevement = (nom: string) => carte(nom).querySelector<HTMLInputElement>('.prelevement input')!;
 const retirerLaCarte = (nom: string) => presser(carte(nom).querySelector<HTMLButtonElement>('button[title="Retirer cette tirelire"]')!);
 
-describe('[niveau 4] #721 — les questions à l’écran', () => {
+describe('[niveau 1] #721 — les questions à l’écran', () => {
   beforeAll(async () => {
     fixerLeJour('2026-06-10');
     await ouvrirLApplication();

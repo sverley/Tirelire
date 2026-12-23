@@ -1,7 +1,7 @@
 /**
- * Tests du codeur de #721 : une seule mesure de ce qu'un geste change au passé, au budget ou dans une tirelire, au cœur,
- * dans le brouillon de l'assistant et par la ligne de commande. Données inventées (D84) : l'exemple de référence de
- * l'issue. L'écran : `apps/web/test/corriger-flux-paye-721-ecran.test.ts`.
+ * Harnais d'audit de #721, composé parmi les tests du codeur et complété : une seule mesure de ce qu'un geste change au
+ * passé, au budget ou dans une tirelire, au cœur, dans le brouillon de l'assistant et par la ligne de commande. Données
+ * inventées (D84) : l'exemple de référence de l'issue. L'écran : `apps/web/test/corriger-flux-paye-721-ecran-harnais.test.ts`.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -102,7 +102,7 @@ const reserve = (l: Ledger, id: string) => ['2026-06-30', '2026-07-31'].map((fin
 const deux = (l: Ledger) => [...reserve(l, 'maison'), ...reserve(l, 'autre')];
 const simple = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
 
-describe('[niveau 4] #721 — corriger un flux (points 1 à 4)', () => {
+describe('[niveau 1] #721 — corriger un flux (points 1 à 4)', () => {
   type Geste = (b: ReturnType<typeof banc>, r?: PastAnswer) => unknown;
   const CAS: Array<[string, PlannedFlow, Geste, number[], number[], number[]]> = [
     ['« Loyer » porte « Jardin »', LOYER, (b, r) => b.categorie('loyer', 'jardin', r), [-4200, -4900, 0, 0], [-4200, -4100, 0, -800], [600, 700, -4800, -5600]],
@@ -128,7 +128,7 @@ describe('[niveau 4] #721 — corriger un flux (points 1 à 4)', () => {
     for (const c of [{ anchorDate: '2026-01-07' }, { interval: 2 }, { accountId: 'c2' }]) expect(b.s.corriger(b.f('loyer'), c), JSON.stringify(c)).toMatchObject({ ok: false, question: { from: '2026-07-01' } });
   });
 
-  it('sans question : ce que la mesure ne voit pas changer', () => {
+  it('[niveau 2] sans question : ce que la mesure ne voit pas changer', () => {
     const b = banc([LOYER, TAXE, { ...LOYER, id: 'vir', name: 'Virement', kind: 'transfer', counterpartAccountId: 'c2', action: {} }, { ...LOYER, id: 'neuf', name: 'Neuf', periodicity: tous(1, '2026-06-05') }]);
     expect(b.categorie('loyer', 'abri')).toEqual({ ok: true });
     expect(b.panneau('taxe', { name: 'Impôt', dateWindowDays: 9, activeFrom: '2026-01-01' })).toEqual({ ok: true });
@@ -141,6 +141,15 @@ describe('[niveau 4] #721 — corriger un flux (points 1 à 4)', () => {
     // Un flux que le projet n'enregistre pas encore, dans l'assistant.
     const a = banc([LOYER], {}, () => false);
     expect(a.s.corriger(a.f('loyer'), { amount: euros(900) })).toEqual({ ok: true });
+    // Ni qui n'arrive qu'une fois (D50).
+    const u = banc([{ ...TAXE, periodicity: tous(12, '2026-03-15'), activeFrom: '2026-03-15', activeTo: '2026-03-15' }]);
+    expect(u.panneau('taxe', { amount: euros(400) })).toEqual({ ok: true });
+  });
+
+  it('une opération qui a repris l’occurrence n’y change rien ; faire d’une échéance un virement retire son occurrence', () => {
+    const b = banc([TAXE]);
+    b.cible.upsert('operations', { id: 'op', accountId: P, date: '2026-03-15', amount: euros(-300), label: 'TAXE', plannedFlowId: 'taxe', occurrenceDate: '2026-03-15', splits: [] } as never);
+    for (const v of [{ amount: euros(400) }, { kind: 'transfer', counterpartAccountId: 'c2' }] as Array<Partial<FlowPanel>>) expect(b.panneau('taxe', v), JSON.stringify(v)).toMatchObject({ ok: false, question: { from: '2026-07-01' } });
   });
 
   it('l’ancienne version d’un flux coupé par #684 ne se corrige que passé compris', () => {
@@ -176,7 +185,7 @@ describe('[niveau 4] #721 — corriger un flux (points 1 à 4)', () => {
     }
   });
 
-  it('coupée, une échéance se lit encore provisionnée, sans nouvelle alerte', () => {
+  it('[niveau 2] coupée, une échéance se lit encore provisionnée, sans nouvelle alerte', () => {
     const b = banc([TAXE], { kind: 'dueDate', amount: euros(300), periodicity: tous(12, '2026-03-15') });
     const alertes = (asOf: string) => readAlerts(b.l(), { today: asOf }).map((a) => a.code);
     const avant = [LE_10, '2026-07-10'].map(alertes);
@@ -187,7 +196,7 @@ describe('[niveau 4] #721 — corriger un flux (points 1 à 4)', () => {
   });
 });
 
-describe('[niveau 4] #721 — supprimer une échéance, ou ne plus l’attendre (points 5 et 6)', () => {
+describe('[niveau 1] #721 — supprimer une échéance, ou ne plus l’attendre (points 5 et 6)', () => {
   it('« Taxe » : arrêtée, « Maison » garde ce qu’elle a payé ; supprimée, passé compris', () => {
     const b = banc([TAXE]);
     expect(b.s.retirer(b.f('taxe'))).toMatchObject({ ok: false, question: { count: 1, total: euros(300), end: '2026-06-30' } });
@@ -220,7 +229,7 @@ describe('[niveau 4] #721 — supprimer une échéance, ou ne plus l’attendre 
   });
 });
 
-describe('[niveau 4] #721 — une tirelire (points 7 à 9)', () => {
+describe('[niveau 1] #721 — une tirelire (points 7 à 9)', () => {
   it('la date du solde initial : les flux touchés, avec le report en une seule question', () => {
     const b = banc([LOYER, TAXE]);
     const r = b.ouvrirLe('2026-06-01');
@@ -267,9 +276,26 @@ describe('[niveau 4] #721 — une tirelire (points 7 à 9)', () => {
     d.cible.upsert('needs', { ...RECURRENT, id: 'b2' } as Need);
     expect(d.t.removeNeed(d.l().needs.find((n) => n.id === 'b')!)).toEqual({ ok: true });
   });
+
+  it('un dernier besoin qui n’a pas commencé : l’arrêter le retire, et la tirelire garde ce que ses flux y ont payé', () => {
+    const b = banc([LOYER, TAXE], { activeFrom: '2026-08-01' });
+    const [maison, m] = [reserve(b.l(), 'maison')[0], marges(b.l())];
+    expect(b.t.removeNeed(b.l().needs[0]!)).toMatchObject({ ok: false, question: { sansPasse: true, end: '2026-06-30', flows: [{ name: 'Loyer' }, { name: 'Taxe' }] } });
+    expect(b.t.removeNeed(b.l().needs[0]!, 'arreter')).toEqual({ ok: true });
+    expect([b.l().needs, b.f('taxe').activeTo, reserve(b.l(), 'maison')[0], marges(b.l())]).toEqual([[], '2026-06-30', maison, m]);
+  });
+
+  it('dans l’assistant, des flux que le projet n’enregistre pas : aucune question', () => {
+    const neuf = () => banc([LOYER, TAXE], { kind: 'dueDate', amount: euros(300), periodicity: tous(12, '2026-03-15'), activeFrom: '2026-06-01' }, () => false);
+    const [a, b, c, d] = [neuf(), neuf(), neuf(), neuf()] as const;
+    expect(a.t.editPrelevement(a.tirelire(), a.l().needs[0]!, false)).toEqual({ ok: true });
+    expect(b.ouvrirLe('2026-06-01')).toEqual({ ok: true });
+    expect(c.t.removeTirelire(c.tirelire())).toEqual({ ok: true });
+    expect(d.t.removalQuestionFor(d.l().needs[0]!)?.flows).toBeUndefined();
+  });
 });
 
-describe('[niveau 4] #721 — l’assistant et la ligne de commande (points 10 et 11)', () => {
+describe('[niveau 1] #721 — l’assistant et la ligne de commande (points 10 et 11)', () => {
   const enregistre = async (l: Ledger) => {
     const store = await LedgerStore.create({ sqlJs: SQL });
     for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
