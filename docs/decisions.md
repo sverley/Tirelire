@@ -556,6 +556,12 @@ dans l'ordre des priorités, les échéances jusqu'à leur cible. Le plafond du 
 réserve qu'un report `none` ou `capped` ne libère pas. Une tirelire sans matelas s'attribue comme
 avant. L'application ne connaît pas encore le matelas (dette : #633).
 
+Amendé le 23 décembre 2026 (#677) : le report n'a pas de date, il vaut pour toutes les périodes depuis
+l'ouverture de la tirelire, et la libération, calculée, se refait. Quand un changement de report change le solde
+à la fin d'une période close ou à la date de lecture, l'application le dit, avec le solde avant et après, et
+n'écrit qu'après une réponse. Changer le report à partir d'une date demanderait un report daté, donc un autre
+format (#680).
+
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
 Le fichier et chaque paquet de synchronisation portent leur format et sa version (D58). Une
@@ -1045,6 +1051,12 @@ l'année et ses mois, sans date ni montant de chaque versement.
   déclaré et le reste attendu, jusqu'à la saison suivante ; le déclaré est ce que le versement en vigueur à son
   dernier jour demande pour l'année. S'il a manqué de l'argent, une seule proposition ramène le total (D96).
 
+Amendé le 23 décembre 2026 (#677) : **arrêter le versement** d'une réserve (D51) arrête aussi la répartition de
+ses revenus, quand aucun autre versement de la réserve ne continue après la période en cours. Un revenu réparti
+revient au budget, entier, à partir de la période suivante, comme par « Ne plus répartir » ; un revenu saisonnier,
+qui ne se dérépartit pas, s'arrête à la même date que le versement. L'application le dit avant de l'écrire ; la
+réserve garde son passé et son solde.
+
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
 donc un quantième pour un rythme mensuel, et la date entière sinon — l'ancrage étant la première
@@ -1210,6 +1222,14 @@ corrigée sur place, sans question (#592). « Réviser » reste. Une nouvelle ve
 réponse, de « Réviser » ou d'« Adopter », garde la fin de validité du besoin ; un besoin qui finit avant la
 période suivante ne se révise pas une seconde fois ; et la version close à la date de son échéance ne se lit
 pas « une seule fois », sauf la limite que dit D50.
+
+Amendé le 23 décembre 2026 (#677) : un besoin ajouté à une tirelire qui a un passé — le premier jour d'au
+moins une période close tombe à sa date d'ouverture ou après — commence à la période en cours, et ne dote pas
+les périodes closes ; le panneau « Ajouter un besoin » le propose ainsi, et dit, quand le début saisi ou vidé
+les ferait doter, qu'il comptera dans des périodes passées. Retirer un besoin qui a un passé, c'est l'arrêter à
+la fin de la période en cours ou le supprimer avec son passé, et l'application le demande avant de rien écrire,
+avec le solde de la tirelire avant et après. Arrêter le dernier besoin d'une tirelire la garde, et clôt avec lui
+ses prélèvements attendus.
 
 ### D52 · Une période à venir se lit en solde prévu
 

@@ -7,6 +7,7 @@
   import PrecisionUnique from '../lib/PrecisionUnique.svelte';
   import CarteTirelire from '../lib/CarteTirelire.svelte';
   import QuestionPasse from '../lib/QuestionPasse.svelte';
+  import { reponsesDeCorrection, reponsesDeReport } from '../lib/reponsesPasse';
   import FormulaireTirelire from '../lib/FormulaireTirelire.svelte';
   import RaccourcisTirelires from '../lib/RaccourcisTirelires.svelte';
   import { EXPLICATION } from '../lib/explicationTirelires';
@@ -25,6 +26,12 @@
     needKindDefaults,
     needPanelFields,
     type NeedQuestion,
+    type RolloverQuestion,
+    needQuestionText,
+    rolloverQuestionText,
+    addedNeedStart,
+    addedNeedReachesPast,
+    ADDED_NEED_PAST_NOTICE,
     type PastAnswer,
     newNeedPanel,
     readAlerts,
@@ -62,6 +69,8 @@
     rolloverMonths: '3',
   });
   let error = $state('');
+  /** La question que « Enregistrer » pose quand le report refait un solde passé (#677) ; la saisie qui change l'efface. */
+  let reportQuestion = $state<RolloverQuestion | undefined>(undefined);
 
   // Besoin : un ou plusieurs par tirelire (D28).
   let editingNeed = $state<{ need: Need; isNew: boolean } | undefined>(undefined);
@@ -171,13 +180,15 @@
     };
     titre = `Modifier la tirelire — ${e.name}`;
     error = '';
+    reportQuestion = undefined;
   }
 
-  function save(ev: Event) {
-    ev.preventDefault();
+  function save(ev: Event | undefined, reponse?: PastAnswer) {
+    ev?.preventDefault();
     if (!editing) return;
     // La carte corrige le nom sur place : le panneau repart de la tirelire telle qu'elle est maintenant.
-    const r = saveTirelirePanel(app.ledger, app.asOf, tirelires.find((x) => x.id === editing!.id) ?? editing, {
+    const actuelle = tirelires.find((x) => x.id === editing!.id) ?? editing;
+    const r = saveTirelirePanel(app.ledger, app.asOf, actuelle, {
       placement: form.placement.map((p) => ({
         accountId: p.accountId,
         share:
@@ -194,14 +205,18 @@
     });
     if (!r.ok) return void (error = r.message);
     const row = r.row;
-    app.upsert('tirelires', row);
+    // Un report qui refait un solde passé demande d'abord sa réponse (#677).
+    reportQuestion = reponse ? undefined : section.questionDuPanneauTirelire(actuelle, row);
+    if (reportQuestion) return;
+    const fait = section.enregistrerTirelire(actuelle, row, reponse && section.questionDuPanneauTirelire(actuelle, row) ? reponse : undefined);
+    if (!fait.ok) return void (error = fait.message);
     editing = undefined;
   }
 
   /** L'ajout d'un besoin de tout type — échéance, objectif, versement — sur une tirelire existante, par un panneau nommé (D59). */
   function startNewNeed(e: Tirelire) {
     editingNeed = { need: { id: app.newId(), tirelireId: e.id, kind: 'recurring', priority: DEFAULT_PRIORITY.recurring }, isNew: true };
-    needForm = needFormDe(newNeedPanel(app.asOf));
+    needForm = needFormDe(newNeedPanel(app.asOf, addedNeedStart(app.ledger, e.id, app.asOf)));
     needTitre = `Ajouter un besoin — ${e.name}`;
     needError = '';
     needQuestion = undefined;
@@ -242,15 +257,21 @@
     // La case n'est que d'une échéance. Revenue à « Échéance », une dépense unique qui existe retrouve sa case
     // et ce que son panneau ne montre pas : rythme, validité, priorité (#592).
     const sienne = needForm.kind === 'dueDate' && editingNeed && !editingNeed.isNew && isOnce(editingNeed.need) ? needFormDe(needPanelFields(editingNeed.need, app.asOf)) : undefined;
+    // Quitter « Une seule fois » sur un besoin qu'on ajoute lui rend son début (#677).
+    if (needForm.once && !sienne && editingNeed?.isNew) needForm.activeFrom = addedNeedStart(app.ledger, editingNeed.need.tirelireId, app.asOf);
     needForm.once = !!sienne;
     if (sienne) Object.assign(needForm, { priority: sienne.priority, interval: sienne.interval, activeFrom: sienne.activeFrom, activeTo: sienne.activeTo });
   }
   /** « Une seule fois », à la déclaration : ni rythme, ni total de l'année, ni validité à donner (#592). */
   function onceChange(once: boolean) {
-    Object.assign(needForm, { once, amountBy: 'bill', activeFrom: '', activeTo: '' });
+    const debut = !once && editingNeed?.isNew ? addedNeedStart(app.ledger, editingNeed.need.tirelireId, app.asOf) : '';
+    Object.assign(needForm, { once, amountBy: 'bill', activeFrom: debut, activeTo: '' });
   }
   const unique = $derived(needForm.kind === 'dueDate' && needForm.once);
   const lectureUnique = $derived(unique && editingNeed?.isNew ? section.lectureUnique(needForm.amount, needForm.anchorDate, editingNeed.need.tirelireId) : undefined);
+
+  /** Le besoin qu'on ajoute doterait-il des périodes passées (#677) ? */
+  const ajoutDansLePasse = $derived(!!editingNeed?.isNew && !unique && addedNeedReachesPast(app.ledger, app.asOf, editingNeed.need.tirelireId, needForm.activeFrom, needForm.activeTo));
 
   const lectureAn = $derived(needForm.kind === 'dueDate' && needForm.amountBy === 'year' ? readAnnualTotal(inputToCents(needForm.annualTotal), Number(needForm.interval)) : undefined);
 
@@ -343,7 +364,7 @@
 <FiltreEtat bind:value={etatsVisibles} counts={états} quoi="les tirelires" />
 
 {#snippet editeurTirelire()}
-  <form class="edit attached" use:revealed onsubmit={save}>
+  <form class="edit attached" use:revealed onsubmit={(e) => save(e)} oninput={() => (reportQuestion = undefined)} onchange={() => (reportQuestion = undefined)}>
     <p class="titre-panneau">{titre}</p>
     <div class="grid">
       <div class="f" style="grid-column:1/-1">
@@ -404,6 +425,7 @@
       {/if}
     </div>
     {#if error}<div class="err">{error}</div>{/if}
+    {#if reportQuestion}<QuestionPasse texte={rolloverQuestionText(reportQuestion)} reponses={reponsesDeReport((r) => save(undefined, r))} annuler={() => (reportQuestion = undefined)} />{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (editing = undefined)}>Annuler</button>
@@ -469,12 +491,14 @@
         le changement vaut : à partir de la période suivante, le passé restant tel qu'il était, ou
         aussi pour le passé, pour corriger une erreur. « Réviser » ouvre directement la suite.
       </p>
-      <label class="f">En vigueur à partir du <input type="date" bind:value={needForm.activeFrom} /></label>
+      <label class="f">En vigueur à partir du <input type="date" bind:value={needForm.activeFrom} />
+        {#if ajoutDansLePasse}<span class="muted small" role="status">{ADDED_NEED_PAST_NOTICE}</span>{/if}
+      </label>
       <label class="f">En vigueur jusqu'au <input type="date" bind:value={needForm.activeTo} /></label>
       {/if}
     </div>
     {#if needError}<div class="err">{needError}</div>{/if}
-    {#if needQuestion}<QuestionPasse question={needQuestion} repondre={(r) => saveNeed(undefined, r)} annuler={() => (needQuestion = undefined)} />{/if}
+    {#if needQuestion}<QuestionPasse texte={needQuestionText(needQuestion)} reponses={reponsesDeCorrection(needQuestion, (r) => saveNeed(undefined, r))} annuler={() => (needQuestion = undefined)} />{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (editingNeed = undefined)}>Annuler</button>
