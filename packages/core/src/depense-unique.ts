@@ -36,14 +36,6 @@ function cycleSince({ interval, unit, anchorDate }: Periodicity, start: ISODate)
 /** Ce qu'une dépense unique dit à la place d'un rythme et d'une période de validité. */
 export const onceLabel = (date: ISODate): string => `une seule fois, le ${shortDate(date)}`;
 
-/**
- * Le dernier jour où une opération peut réaliser une occurrence du flux : sa fin de validité (D23) ; pour un
- * flux unique, la fin de la fenêtre de sa seule occurrence (D12), qui reconnaît ainsi un paiement en retard.
- */
-export function lastMatchDate(f: PlannedFlow): ISODate | undefined {
-  return f.activeTo && isOnce(f) ? addDays(f.activeTo, f.dateWindowDays) : f.activeTo;
-}
-
 /** Ce qu'une dépense unique demande : dès quand, sur combien de périodes, et combien par période. */
 export interface OnceReading {
   /** Le premier jour de la première période qui la dote. */

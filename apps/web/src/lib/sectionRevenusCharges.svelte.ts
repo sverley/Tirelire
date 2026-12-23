@@ -8,6 +8,9 @@
  * commandes du cœur emploient aussi ; ici ne restent que les textes, la saisie en cours, en texte, et
  * les erreurs affichées.
  *
+ * Une correction qui change le budget des périodes closes attend sa réponse (#676) : elle se garde ici, par
+ * flux, et la ligne la montre ; rien ne s'écrit avant.
+ *
  * Ce qui change d'un endroit à l'autre se donne à la construction : la destination des écritures (le
  * brouillon de l'assistant, #210, ou le projet). Le garnissage d'office ne se fait que sur demande de
  * l'endroit (`garnir`), que l'assistant seul fait (D46). Les champs avancés du formulaire d'ajout
@@ -19,8 +22,13 @@ import {
   IncomeChargesSection,
   type FlowAdvancedEntry,
   type FlowAdvancedFields,
+  type FlowChange,
+  type FlowQuestion,
+  type FlowWrite,
   type FlowsTarget,
   type ISODate,
+  type Id,
+  type PastAnswer,
   type PeriodUnit,
   type PlannedFlow,
   type Tirelire,
@@ -256,24 +264,56 @@ export class SectionRevenusCharges {
   /** Le signe est porté par le genre du flux, pas par la saisie. */
   changerMontant(f: PlannedFlow, v: string) {
     const c = inputToCents(v);
-    if (c !== undefined) this.#c.changerMontant(f, c);
+    if (c !== undefined) this.#changer(f, { amount: c });
   }
   changerDate(f: PlannedFlow, v: string) {
-    this.#c.changerDate(f, v);
+    if (v) this.#changer(f, { anchorDate: v });
   }
   changerRythme(f: PlannedFlow, champ: 'interval' | 'unit', v: string) {
-    if (champ === 'interval') this.#c.changerRythme(f, 'interval', Number(v));
-    else this.#c.changerRythme(f, 'unit', v as PeriodUnit);
+    this.#changer(f, champ === 'interval' ? { interval: Number(v) } : { unit: v as PeriodUnit });
   }
   changerCompte(f: PlannedFlow, v: string) {
-    this.#c.changerCompte(f, v);
+    if (v) this.#changer(f, { accountId: v });
   }
   changerJour(f: PlannedFlow, v: string) {
-    this.#c.changerJour(f, Number(v));
+    this.#changer(f, { anchorDate: this.#c.dateDuJour(this.vu(f), Number(v)) });
   }
-  /** Le panneau des champs avancés (D59) : rend son refus, ou rien. */
-  enregistrerPanneau(f: PlannedFlow, genre: GenreDeFlux, v: ValeursAvancees): string {
-    return this.#c.enregistrerPanneau(f, genre, champsAvancesLus(v));
+
+  // --- Depuis quand la correction vaut (#676) : une seconde correction de la même ligne s'ajoute à celle qui attend ---
+  attente = $state<Record<string, FlowChange>>({});
+  /** Le flux tel que sa ligne le montre : avec la correction qui attend sa réponse. */
+  readonly vu = (f: PlannedFlow): PlannedFlow => {
+    const c = this.attente[f.id];
+    return c ? this.#c.ligneCorrigee(f, c) : f;
+  };
+  /** La question que la ligne d'un flux attend, ou rien. */
+  readonly questionDe = (f: PlannedFlow): FlowQuestion | undefined => {
+    const c = this.attente[f.id];
+    return c ? this.#c.questionDe(f, c) : undefined;
+  };
+  repondre(f: PlannedFlow, r: PastAnswer) {
+    const c = this.attente[f.id];
+    if (c) this.#corriger(f, c, r);
+  }
+  /** « Annuler », ou quitter : la ligne revient à ce qui est enregistré, sans rien écrire. */
+  abandonner(id: Id) {
+    delete this.attente[id];
+  }
+  #corriger(f: PlannedFlow, c: FlowChange, r?: PastAnswer) {
+    const fait = this.#c.corriger(f, c, r);
+    if (fait.ok) this.abandonner(f.id);
+    else if (fait.question) this.attente[f.id] = c;
+  }
+  #changer(f: PlannedFlow, c: FlowChange) {
+    this.#corriger(f, { ...this.attente[f.id], ...c });
+  }
+  /** Le panneau des champs avancés (D59) : la ligne qu'il écrirait, ou son refus. */
+  readonly ligneDuPanneau = (f: PlannedFlow, genre: GenreDeFlux, v: ValeursAvancees) => this.#c.ligneDuPanneau(f, genre, champsAvancesLus(v));
+  /** Écrit la ligne d'un panneau, celui d'une échéance ou d'un virement compris ; sans réponse, rend la question quand elle se pose. */
+  enregistrerLigne(f: PlannedFlow, row: PlannedFlow, r?: PastAnswer): FlowWrite {
+    const fait = this.#c.enregistrerLigne(f, row, r);
+    if (fait.ok) this.abandonner(f.id);
+    return fait;
   }
 
   // --- Le revenu saisonnier (#626) ---
@@ -288,8 +328,10 @@ export class SectionRevenusCharges {
 
   // --- Répartir un revenu sur l'année (#587) ---
   readonly repartition = (f: PlannedFlow) => this.#c.repartition(f);
+  /** Ce que montre la case : ce qui est enregistré, ou la réponse attendue sur elle (#676). */
+  readonly caseRepartie = (f: PlannedFlow): boolean => this.attente[f.id]?.spread ?? this.repartition(f)?.status === 'spread';
   repartir(f: PlannedFlow, oui: boolean) {
-    this.#c.repartir(f, oui);
+    this.#changer(f, { spread: oui });
   }
   readonly comptesDAttente = (t: Tirelire) => this.#c.comptesDAttente(t);
   readonly attendEnUnLieu = (t: Tirelire) => this.#c.attendEnUnLieu(t);
@@ -298,6 +340,8 @@ export class SectionRevenusCharges {
   }
   /** Retire le flux. `confirmer` est l'accord que l'endroit demande avant : l'écran Flux prévus le demande, l'assistant non. */
   retirer(f: PlannedFlow, confirmer: () => boolean = () => true) {
-    if (confirmer()) this.#c.retirer(f);
+    if (!confirmer()) return;
+    this.abandonner(f.id);
+    this.#c.retirer(f);
   }
 }

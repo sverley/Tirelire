@@ -190,10 +190,13 @@ describe('[niveau 2] #592 · propositions, paiement et clôture (points 3 à 5)'
     expect(occurrenceProposals(court.l).size).toBe(0);
   });
 
-  it('un flux borné qui se répète ne reconnaît toujours rien après sa fin', () => {
+  it('un flux borné qui se répète reconnaît, lui aussi, sa dernière occurrence dans toute sa fenêtre, et rien d’autre (#676)', () => {
     const { l } = mariage();
     l.plannedFlows[0] = { ...l.plannedFlows[0]!, periodicity: { interval: 1, unit: 'month', anchorDate: '2027-07-15' } };
     payer(l, '2027-08-18');
+    expect([...occurrenceProposals(l).values()].flat()).toMatchObject([{ operationId: 'op-2027-08-18', expectedDate: '2027-08-15' }]);
+    l.operations.length = 0;
+    payer(l, '2027-09-15');
     expect(occurrenceProposals(l).size).toBe(0);
   });
 

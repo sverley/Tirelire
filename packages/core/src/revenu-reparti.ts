@@ -9,6 +9,7 @@
  */
 import { homeAccount, needCruise } from './balances.js';
 import { addDays, maxDate, minDate } from './dates.js';
+import { isOnce } from './depense-unique.js';
 import { closedAccountRefusal, type SectionTarget } from './ecran-configuration.js';
 import { newTirelire, reviseNeed, tirelirePlaceeSur } from './ecran-tirelires.js';
 import {
@@ -36,6 +37,8 @@ export interface SpreadTarget extends SectionTarget {
   mainAccountId(): Id;
   /** La tirelire est-elle portée par le projet (#483) ? Absent : la destination est le projet, où toute tirelire l'est. */
   tirelireEnregistree?(id: Id): boolean;
+  /** Le flux est-il porté par le projet (#676) ? Absent : la destination est le projet, où tout flux l'est, et où ses opérations s'écrivent. */
+  fluxEnregistre?(id: Id): boolean;
 }
 
 /** Ce qu'une réserve verse par période, à partir d'une période ; sans date, dès la période en cours. */
@@ -53,18 +56,25 @@ export type SpreadReading =
   /** Il va déjà, en tout ou partie, à ces tirelires, sans que ce soit une répartition. */
   | { status: 'elsewhere'; tirelires: Tirelire[] };
 
+/** Un revenu dont le rythme se compte en mois ou en années et saute des mois. */
+function rhythmSkipsMonths({ kind, periodicity }: Pick<PlannedFlow, 'kind' | 'periodicity'>): boolean {
+  if (kind !== 'income' || (periodicity.unit !== 'month' && periodicity.unit !== 'year')) return false;
+  return !monthlyRhythm(periodicity) || !!periodicity.months;
+}
+
 /** Un revenu concerné : son rythme se compte en mois ou en années et saute des mois, et il arrive plus d'une fois. */
-export function skipsMonths(f: Pick<PlannedFlow, 'kind' | 'periodicity' | 'activeFrom' | 'activeTo'>): boolean {
-  if (f.kind !== 'income') return false;
-  const { unit, months, anchorDate } = f.periodicity;
-  if (unit !== 'month' && unit !== 'year') return false;
-  if (monthlyRhythm(f.periodicity) && !months) return false;
+function skipsMonths(f: PlannedFlow): boolean {
+  if (!rhythmSkipsMonths(f)) return false;
   if (!f.activeTo) return true;
+  const { anchorDate } = f.periodicity;
   const premiere = nextOccurrence(f.periodicity, f.activeFrom ?? anchorDate);
   return nextOccurrence(f.periodicity, addDays(premiere, 1)) <= f.activeTo;
 }
 
 const currentPeriod = (ledger: Ledger, asOf: ISODate) => budgetPeriodContaining(asOf, ledger.settings.periodStartDay);
+
+/** Le flux a-t-il fini à cette date ? */
+const endsBy = (f: PlannedFlow, date: ISODate): boolean => !!f.activeTo && f.activeTo <= date;
 
 /** Le premier jour de la première période qui commence à cette date ou après. */
 function firstPeriodStart(ledger: Ledger, date: ISODate): ISODate {
@@ -95,8 +105,15 @@ const perPeriodOf = (ledger: Ledger, f: PlannedFlow): Cents => {
   return divideCents(p.amount, p.periodicity.interval);
 };
 
-/** Un revenu dont la réserve peut suivre : un revenu concerné, ou une saison, même close dans sa première année (#626). */
-const followed = (f: PlannedFlow): boolean => skipsMonths(f) || hasSeasonShape(f);
+/**
+ * Un revenu dont la réserve peut suivre : au rythme d'un revenu concerné, ou une saison, même close dans sa première
+ * année (#626). Une version d'un revenu réparti peut n'avoir qu'une occurrence dans sa validité (#676, point 9) : sa
+ * réserve la suit encore. Un flux unique (D50) n'en a pas.
+ */
+const followed = (f: PlannedFlow): boolean => hasSeasonShape(f) || (rhythmSkipsMonths(f) && !isOnce(f));
+
+/** Un revenu qui se répartit : un revenu concerné, ou une saison. */
+const spreadable = (f: PlannedFlow): boolean => skipsMonths(f) || hasSeasonShape(f);
 
 /** La première occurrence, depuis le début de la période en cours, qu'aucune opération n'a déjà réalisée hors de cette réserve. */
 function nextIncome(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: Id): ISODate | undefined {
@@ -114,12 +131,12 @@ function nextIncome(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: I
 
 /**
  * Le premier jour de la première période qui verse (#587, point 6) : la période en cours, ou, si le revenu est
- * plus loin qu'un cycle, celle d'où un cycle de périodes mène à la sienne. Rien s'il n'arrive plus.
+ * plus loin qu'un cycle, celle d'où un cycle de périodes mène à la sienne. Rien s'il n'arrive plus. `start` : le
+ * premier jour de la première période qui puisse verser.
  */
-function payoutStart(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: Id): ISODate | undefined {
+function payoutStart(ledger: Ledger, f: PlannedFlow, asOf: ISODate, reserveId?: Id, { start } = currentPeriod(ledger, asOf)): ISODate | undefined {
   const arrivee = nextIncome(ledger, f, asOf, reserveId);
   if (arrivee === undefined) return undefined;
-  const { start } = currentPeriod(ledger, asOf);
   const cycle = payoutOf(ledger, f).periodicity.interval;
   // Les périodes d'un cycle, comptées en arrière depuis celle du revenu, comprise.
   let p = currentPeriod(ledger, arrivee);
@@ -167,10 +184,12 @@ export function readSpread(ledger: Ledger, f: PlannedFlow, asOf: ISODate): Sprea
   if (!followed(f)) return undefined;
   const reparti = spreadOf(ledger, f, asOf);
   if (reparti) return { status: 'spread', tirelire: reparti.tirelire, steps: spreadSteps(ledger, reparti.tirelire, reparti.payouts, asOf) };
-  if (!skipsMonths(f)) return undefined;
+  const arretee = stoppedReserve(ledger, f, asOf);
+  // Une version qui n'a plus qu'une occurrence ne se répartit pas, mais reprend la réserve qu'elle vient d'arrêter (#587, point 18).
+  if (!skipsMonths(f) && !arretee) return undefined;
   const { tirelires } = flowDestinations(ledger, f);
   if (tirelires.length) return { status: 'elsewhere', tirelires };
-  return nextIncome(ledger, f, asOf, stoppedReserve(ledger, f, asOf)?.tirelire.id) === undefined ? undefined : { status: 'offered', perPeriod: perPeriodOf(ledger, f) };
+  return nextIncome(ledger, f, asOf, arretee?.tirelire.id) === undefined ? undefined : { status: 'offered', perPeriod: perPeriodOf(ledger, f) };
 }
 
 // ── Répartir ──────────────────────────────────────────────────────────────────────────────────
@@ -200,12 +219,12 @@ export function withoutReserve(f: PlannedFlow, tirelireId: Id): PlannedFlow {
 /**
  * La réserve qu'une répartition arrêtée dans la période en cours a laissée à ce revenu (#587, point 18). Rien ne
  * garde ce lien : elle se reconnaît à son nom, celui du revenu, à son seul besoin encore en vigueur, un versement
- * clos à la fin de cette période, et à ce qu'aucun flux n'y envoie plus rien. De plusieurs, celle dont le
- * versement a commencé le plus tard.
+ * clos à la fin de cette période, et à ce qu'aucun flux n'y envoie plus rien après elle — la version close de ce
+ * revenu (#676) y reste. De plusieurs, celle dont le versement a commencé le plus tard.
  */
 function stoppedReserve(ledger: Ledger, f: PlannedFlow, asOf: ISODate): { tirelire: Tirelire; payout: Need } | undefined {
   const { start, end } = currentPeriod(ledger, asOf);
-  const flux = alive(ledger.plannedFlows);
+  const flux = alive(ledger.plannedFlows).filter((x) => !endsBy(x, end));
   return alive(ledger.tirelires)
     .filter((t) => t.name.trim() === f.name.trim())
     .flatMap((tirelire) => {
@@ -216,14 +235,28 @@ function stoppedReserve(ledger: Ledger, f: PlannedFlow, asOf: ISODate): { tireli
     .sort((a, b) => firstPaid(ledger, b.tirelire, b.payout).localeCompare(firstPaid(ledger, a.tirelire, a.payout)))[0];
 }
 
+/** Le revenu tel que le répartir de nouveau l'écrirait : vers la réserve arrêtée dans la période en cours, s'il en a une. */
+export function respreadIncome(ledger: Ledger, f: PlannedFlow, asOf: ISODate): PlannedFlow {
+  const arretee = stoppedReserve(ledger, f, asOf);
+  return arretee ? sentTo(f, arretee.tirelire.id) : f;
+}
+
 /**
  * Répartit ce revenu (#587). Arrêté dans la période en cours, il reprend sa réserve : le versement perd sa fin, puis
  * suit ce que le revenu donne maintenant (points 8 et 18). Sinon, une réserve neuve (points 5 et 6) : une tirelire à
  * son nom, ouverte au début de la période en cours, à zéro, sans placement, qui garde son reliquat ; son versement ;
  * et l'action du revenu. Écrit le tout, et rend la réserve. Le revenu est de ceux dont `readSpread` offre la répartition.
+ * `opened` : le revenu est la version qui s'ouvre « à partir de la période suivante » (#676) ; la réserve et son
+ * versement commencent avec elle, à la période où elle s'ouvre, et rien ne change avant.
  */
-export function spreadIncome(d: SpreadTarget, f: PlannedFlow): Tirelire {
+export function spreadIncome(d: SpreadTarget, f: PlannedFlow, opened = false): Tirelire {
   const arretee = stoppedReserve(d.ledger, f, d.asOf);
+  const periode = currentPeriod(d.ledger, opened ? f.activeFrom! : d.asOf);
+  if (arretee && opened) {
+    resumePayout(d, arretee.payout, payoutOf(d.ledger, f), periode.start);
+    d.upsert('plannedFlows', sentTo(f, arretee.tirelire.id));
+    return arretee.tirelire;
+  }
   if (arretee) {
     const { activeTo: _fin, ...rouvert } = arretee.payout;
     d.upsert('needs', rouvert);
@@ -231,7 +264,7 @@ export function spreadIncome(d: SpreadTarget, f: PlannedFlow): Tirelire {
     if (!samePayout(rouvert, payoutOf(d.ledger, f))) followIncome(d, arretee.tirelire, rouvert, f, true);
     return arretee.tirelire;
   }
-  const { start } = currentPeriod(d.ledger, d.asOf);
+  const { start } = periode;
   const tirelire = newTirelire(d.newId(), f.name, start, true);
   const versement: Need = {
     id: d.newId(),
@@ -239,12 +272,19 @@ export function spreadIncome(d: SpreadTarget, f: PlannedFlow): Tirelire {
     kind: 'payout',
     ...payoutOf(d.ledger, f),
     priority: DEFAULT_PRIORITY.payout,
-    activeFrom: payoutStart(d.ledger, f, d.asOf) ?? start,
+    activeFrom: payoutStart(d.ledger, f, d.asOf, undefined, periode) ?? start,
   };
   d.upsert('tirelires', tirelire);
   d.upsert('needs', versement);
   d.upsert('plannedFlows', sentTo(f, tirelire.id));
   return tirelire;
+}
+
+/** Le versement `n`, arrêté à la fin de la période en cours, reprend à la suivante, `from` : il perd sa fin s'il ne change pas ; sinon, un autre lui succède. */
+function resumePayout(d: SpreadTarget, n: Need, attendu: Payout, from: ISODate): void {
+  const { activeTo: _fin, ...rouvert } = n;
+  if (samePayout(rouvert, attendu)) return d.upsert('needs', rouvert);
+  d.upsert('needs', { ...follows(n, attendu), id: d.newId(), activeFrom: from });
 }
 
 // ── La réserve suit le revenu ─────────────────────────────────────────────────────────────────
@@ -273,22 +313,24 @@ function follows(n: Need, p: Payout): Need {
 /**
  * Le versement `n` suit le revenu tel qu'il est maintenant (#587, point 8) : sur place, son début compris s'il était
  * celui que le revenu donnait (`debutDonne`), si aucune période finie n'a été versée ; sinon, à partir de la période
- * suivante, comme par « Réviser » (D50, D51).
+ * suivante, comme par « Réviser » (D50, D51). `veille` : une version du revenu s'ouvre le lendemain (#676), et le
+ * versement ne change qu'à partir de la période qui suit, versée ou non.
  */
-function followIncome(d: SpreadTarget, tirelire: Tirelire, n: Need, f: PlannedFlow, debutDonne: boolean): void {
+function followIncome(d: SpreadTarget, tirelire: Tirelire, n: Need, f: PlannedFlow, debutDonne: boolean, veille?: ISODate): void {
   const attendu = payoutOf(d.ledger, f);
   const suivi = follows(n, attendu);
-  if (!hasPaid(d.ledger, tirelire, d.asOf)) {
+  if (!veille && !hasPaid(d.ledger, tirelire, d.asOf)) {
     const unique = payoutsOf(d.ledger, tirelire.id).length === 1;
     const nouveau = payoutStart(d.ledger, f, d.asOf, tirelire.id);
     return d.upsert('needs', unique && nouveau && debutDonne && nouveau !== firstPaid(d.ledger, tirelire, n) ? { ...suivi, activeFrom: nouveau } : suivi);
   }
-  const { end } = currentPeriod(d.ledger, d.asOf);
+  const date = veille ?? d.asOf;
+  const { end } = currentPeriod(d.ledger, date);
   // Sur place aussi, ce qui ne change aucune période passée : une version à venir, la seule fin, ou la seule date d'un montant sans reste d'arrondi (D29).
   const memePart = n.amount === attendu.amount && sameRhythm(n.periodicity, attendu.periodicity);
   const sansReste = needCruise(suivi) * attendu.periodicity.interval === attendu.amount;
   if (firstPaid(d.ledger, tirelire, n) > end || (memePart && (sansReste || sameDate(n.periodicity, attendu.periodicity)))) return d.upsert('needs', suivi);
-  const { closed, opened } = reviseNeed(d.ledger, n, d.asOf, d.newId());
+  const { closed, opened } = reviseNeed(d.ledger, n, date, d.newId());
   if (attendu.activeTo && attendu.activeTo <= end) return d.upsert('needs', { ...n, activeTo: attendu.activeTo });
   d.upsert('needs', closed);
   d.upsert('needs', follows(opened, attendu));
@@ -302,17 +344,67 @@ function followIncome(d: SpreadTarget, tirelire: Tirelire, n: Need, f: PlannedFl
 export function writeIncome(d: SpreadTarget, avant: PlannedFlow, apres: PlannedFlow): void {
   const reparti = spreadOf(d.ledger, avant, d.asOf);
   if (!reparti) return d.upsert('plannedFlows', apres);
-  const { tirelire, payouts } = reparti;
-  const arrive = (f: PlannedFlow) => nextIncome(d.ledger, f, d.asOf, tirelire.id) !== undefined;
-  if (!followed(apres) || (arrive(avant) && !arrive(apres))) return stopSpread(d, avant, apres);
-  const donnait = payoutOf(d.ledger, avant);
-  const attendu = payoutOf(d.ledger, apres);
-  const n = payouts.at(-1)!;
-  const seul = payouts.every((x) => x === n || (x.activeTo && x.activeTo < firstPaid(d.ledger, tirelire, n)));
+  const { tirelire } = reparti;
+  if (endsSpread(d.ledger, tirelire, avant, apres, d.asOf)) return stopSpread(d, avant, apres);
+  const n = followingPayout(d.ledger, reparti, avant, apres);
   const debut = payoutStart(d.ledger, avant, d.asOf, tirelire.id);
   d.upsert('plannedFlows', apres);
-  if (!seul || samePayout(donnait, attendu) || !samePayout(n, donnait)) return;
-  followIncome(d, tirelire, n, apres, debut === firstPaid(d.ledger, tirelire, n));
+  if (n) followIncome(d, tirelire, n, apres, debut === firstPaid(d.ledger, tirelire, n));
+}
+
+/** Cette correction arrête-t-elle la répartition (#587, point 9) : un revenu qui n'est plus concerné, qui n'arrive plus, ou plus qu'une fois ? */
+function endsSpread(ledger: Ledger, t: Tirelire, avant: PlannedFlow, apres: PlannedFlow, asOf: ISODate): boolean {
+  return versionEndsSpread(ledger, t, avant, apres, asOf) || (spreadable(avant) && !spreadable(apres));
+}
+
+/** De même pour une version qui succède à `avant` (#676, point 9) : n'avoir plus qu'une occurrence devant elle ne l'arrête pas. */
+function versionEndsSpread(ledger: Ledger, t: Tirelire, avant: PlannedFlow, apres: PlannedFlow, asOf: ISODate): boolean {
+  const arrive = (f: PlannedFlow) => nextIncome(ledger, f, asOf, t.id) !== undefined;
+  return !followed(apres) || (arrive(avant) && !arrive(apres));
+}
+
+/** Le versement qui suit cette correction du revenu : le dernier, tant qu'il est celui que le revenu donnait ; rien s'il n'a pas à changer. */
+function followingPayout(ledger: Ledger, { tirelire, payouts }: { tirelire: Tirelire; payouts: Need[] }, avant: PlannedFlow, apres: PlannedFlow): Need | undefined {
+  const donnait = payoutOf(ledger, avant);
+  const n = payouts.at(-1)!;
+  const seul = payouts.every((x) => x === n || (x.activeTo && x.activeTo < firstPaid(ledger, tirelire, n)));
+  return seul && !samePayout(donnait, payoutOf(ledger, apres)) && samePayout(n, donnait) ? n : undefined;
+}
+
+// ── À partir de la période suivante (#676) ────────────────────────────────────────────────────
+
+/**
+ * Le revenu tel que `writeIncome` l'écrirait : sans sa réserve quand la correction arrête sa répartition. `version` :
+ * `apres` est la version qui lui succède, à son jour d'ouverture.
+ */
+export function writtenIncome(ledger: Ledger, avant: PlannedFlow, apres: PlannedFlow, asOf: ISODate, version = false): PlannedFlow {
+  const reparti = spreadOf(ledger, avant, asOf);
+  return reparti && (version ? versionEndsSpread : endsSpread)(ledger, reparti.tirelire, avant, apres, asOf) ? withoutReserve(apres, reparti.tirelire.id) : apres;
+}
+
+/** Le revenu qui n'est plus réparti ; tel quel s'il ne l'est pas. */
+export function unspreadIncome(ledger: Ledger, f: PlannedFlow, asOf: ISODate): PlannedFlow {
+  const reparti = spreadOf(ledger, f, asOf);
+  return reparti ? withoutReserve(f, reparti.tirelire.id) : f;
+}
+
+/**
+ * Clôt le flux `f` la veille du jour où s'ouvre sa version `opened`, et écrit celle-ci (#676, D51). L'ancienne garde
+ * sa réserve. La nouvelle y va encore : le versement la suit à partir de la période d'après. Elle n'y va plus : il
+ * se clôt avec l'ancienne, à la fin de sa période (#587, point 9), sauf si un autre revenu l'alimente encore.
+ */
+export function openFlowVersion(d: SpreadTarget, f: PlannedFlow, opened: PlannedFlow): void {
+  const { ledger } = d;
+  const veille = addDays(opened.activeFrom!, -1);
+  const reparti = spreadOf(ledger, f, d.asOf);
+  const fin = currentPeriod(ledger, veille).end;
+  const garde = !!reparti && flowTirelireIds(opened).includes(reparti.tirelire.id);
+  const n = reparti && garde ? followingPayout(ledger, reparti, f, opened) : undefined;
+  const partagee = !!reparti && fedByAnother(ledger, reparti.tirelire, f, fin);
+  d.upsert('plannedFlows', { ...f, activeTo: f.activeTo ? minDate(f.activeTo, veille) : veille });
+  d.upsert('plannedFlows', opened);
+  if (n) followIncome(d, reparti!.tirelire, n, opened, false, veille);
+  else if (reparti && !garde && !partagee) closePayouts(d, reparti.tirelire, reparti.payouts, fin);
 }
 
 // ── Ne plus répartir ──────────────────────────────────────────────────────────────────────────
@@ -344,16 +436,23 @@ export function stopSpread(d: SpreadTarget, f: PlannedFlow, apres?: PlannedFlow)
   const ecrire = () => (apres ? d.upsert('plannedFlows', reparti ? withoutReserve(apres, reparti.tirelire.id) : apres) : d.remove('plannedFlows', f.id));
   if (!reparti) return ecrire();
   const { tirelire, payouts } = reparti;
-  const partagee = alive(ledger.plannedFlows).some((x) => x.id !== f.id && reserveOf(ledger, x)?.id === tirelire.id);
+  const { end } = currentPeriod(ledger, d.asOf);
+  const partagee = fedByAnother(ledger, tirelire, f, end);
   const retirer = !hasServed(ledger, tirelire, d.asOf) && !hasOtherUse(ledger, tirelire, f);
   const siens = payoutsOf(ledger, tirelire.id);
-  const { end } = currentPeriod(ledger, d.asOf);
   ecrire();
   if (partagee) return;
   if (retirer) return removeReserve(d, tirelire, siens);
+  closePayouts(d, tirelire, payouts, end);
+}
+
+/** Un autre revenu alimente-t-il encore cette réserve après cette date ? La version close d'un revenu (#676) ne l'alimente plus. */
+const fedByAnother = (ledger: Ledger, t: Tirelire, f: PlannedFlow, end: ISODate): boolean => alive(ledger.plannedFlows).some((x) => x.id !== f.id && !endsBy(x, end) && reserveOf(ledger, x)?.id === t.id);
+
+/** Clôt les versements d'une réserve à cette date ; une version qui n'a pas commencé n'a rien à clore. */
+function closePayouts(d: SpreadTarget, t: Tirelire, payouts: Need[], end: ISODate): void {
   for (const n of payouts) {
-    // Une version qui n'a pas commencé n'a rien à clore.
-    if (firstPaid(ledger, tirelire, n) > end) d.remove('needs', n.id);
+    if (firstPaid(d.ledger, t, n) > end) d.remove('needs', n.id);
     else d.upsert('needs', { ...n, activeTo: n.activeTo ? minDate(n.activeTo, end) : end });
   }
 }

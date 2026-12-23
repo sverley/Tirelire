@@ -5,6 +5,8 @@
   import SectionRevenusCharges from '../lib/SectionRevenusCharges.svelte';
   import FormulaireFlux from '../lib/FormulaireFlux.svelte';
   import ChampMois from '../lib/ChampMois.svelte';
+  import QuestionPasse from '../lib/QuestionPasse.svelte';
+  import { reponsesDeCorrection } from '../lib/reponsesPasse';
   import {
     GENRES_DE_FLUX,
     SectionRevenusCharges as SectionDesFlux,
@@ -22,6 +24,7 @@
     flowAdvancedFields,
     flowGroups,
     flowPanelFields,
+    flowQuestionText,
     monthlyRhythm,
     newDueDateFlow,
     recentOrderOccurrences,
@@ -34,6 +37,8 @@
     DEFAULT_VISIBILITY,
     MAIN_ACCOUNT_ID,
     type FlowPanel,
+    type FlowQuestion,
+    type PastAnswer,
     type PlannedFlow,
     type PlannedFlowKind,
     type PeriodUnit,
@@ -87,6 +92,8 @@
     months: [...ALL_MONTHS],
   });
   let errorAvance = $state('');
+  /** La question que pose le panneau ouvert, s'il change le budget des périodes closes (#676) : un seul panneau, une seule question ; toucher à la saisie l'efface. */
+  let question = $state<FlowQuestion | undefined>(undefined);
 
   /** Le panneau d'une échéance ou d'un virement : celui d'aujourd'hui (#364, point 7). */
   let editing = $state<PlannedFlow | undefined>(undefined);
@@ -169,6 +176,7 @@
     ajout = undefined;
     avance = undefined;
     editing = undefined;
+    question = undefined;
   }
 
   /** « Ajouter une échéance ou un virement » : le panneau d'aujourd'hui, son type limité à ces deux genres (#364, point 7). */
@@ -206,13 +214,20 @@
    * garde le flux, donc ses occurrences reprises (D88) ; aucune opération déjà reprise n'est réécrite (D24).
    * La réserve d'un revenu réparti le suit (#587) : la section l'écrit avec lui.
    */
-  function saveAvance(e: Event) {
-    e.preventDefault();
+  function saveAvance(e: Event | undefined, reponse?: PastAnswer) {
+    e?.preventDefault();
     if (!avance) return;
     const actuel = flows.find((f) => f.id === avance!.id) ?? avance;
     // Les mois d'un revenu saisonnier se corrigent sur sa ligne, panneau ouvert compris (#626).
-    errorAvance = section.enregistrerPanneau(actuel, genreAvance, section.saison(actuel) ? { ...formAvance, months: actuel.periodicity.months ?? [] } : formAvance);
-    if (!errorAvance) avance = undefined;
+    const r = section.ligneDuPanneau(actuel, genreAvance, section.saison(actuel) ? { ...formAvance, months: actuel.periodicity.months ?? [] } : formAvance);
+    errorAvance = r.ok ? enregistrer(actuel, r.row, reponse) : r.message;
+    if (!errorAvance && !question) avance = undefined;
+  }
+  /** Écrit la ligne d'un panneau, ou pose sa question ; rend le refus, ou rien. */
+  function enregistrer(f: PlannedFlow, row: PlannedFlow, reponse?: PastAnswer): string {
+    const fait = section.enregistrerLigne(f, row, reponse);
+    question = fait.ok ? undefined : fait.question;
+    return fait.ok || fait.question ? '' : fait.message;
   }
   function supprimerDeLaSection(f: PlannedFlow) {
     section.retirer(f, () => confirm(`Supprimer « ${f.name} » ?`));
@@ -230,8 +245,8 @@
     error = '';
   }
 
-  function save(e: Event) {
-    e.preventDefault();
+  function save(e: Event | undefined, reponse?: PastAnswer) {
+    e?.preventDefault();
     if (!editing) return;
     const { tolerancePct: pct, ...saisi } = form;
     const tolPct = pct.trim() ? Number(pct) : undefined;
@@ -246,8 +261,10 @@
     if (!r.ok) return void (error = r.message);
     const row = r.row;
     // D24 : modifier un flux ne réécrit aucune opération déjà reprise ; il vaut pour celles qu'il reprendra.
-    app.upsert('plannedFlows', row);
-    editing = undefined;
+    error = '';
+    if (nouveau) app.upsert('plannedFlows', row);
+    else error = enregistrer(flows.find((f) => f.id === row.id)!, row, reponse);
+    if (!error && !question) editing = undefined;
   }
 
   function remove(f: PlannedFlow) {
@@ -303,8 +320,12 @@
   <label class="f check"><input type="checkbox" checked={v.locks} onchange={(e) => poser('locks', e.currentTarget.checked)} /> Verrouiller les opérations que ce flux reprend</label>
 {/snippet}
 
+{#snippet questionDuPanneau(q: FlowQuestion, repondre: (r: PastAnswer) => void)}
+  <QuestionPasse texte={flowQuestionText(q)} reponses={reponsesDeCorrection(q, repondre)} annuler={() => (question = undefined)} />
+{/snippet}
+
 {#snippet editeurAvance()}
-  <form class="edit attached" use:revealed onsubmit={saveAvance}>
+  <form class="edit attached" use:revealed onsubmit={saveAvance} oninput={() => (question = undefined)} onchange={() => (question = undefined)}>
     <p class="titre-panneau">{titreAvance}</p>
     <div class="grid">
       {#if !saisonAvance}
@@ -317,6 +338,7 @@
       {@render champsAvances(formAvance, (k, val) => (formAvance[k] = val), !!ligneAvance && monthlyRhythm(ligneAvance.periodicity), undefined, saisonAvance)}
     </div>
     {#if errorAvance}<div class="err">{errorAvance}</div>{/if}
+    {#if question}{@render questionDuPanneau(question, (r) => saveAvance(undefined, r))}{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (avance = undefined)}>Annuler</button>
@@ -346,7 +368,7 @@
 {/snippet}
 
 {#snippet editeur()}
-  <form class="edit attached" use:revealed onsubmit={save}>
+  <form class="edit attached" use:revealed onsubmit={save} oninput={() => (question = undefined)} onchange={() => (question = undefined)}>
     <p class="titre-panneau">{titre}</p>
     <div class="grid">
       <label class="f">Nom <input bind:value={form.name} placeholder={aides.name} /></label>
@@ -405,6 +427,7 @@
       <label class="f check"><input type="checkbox" bind:checked={form.locks} /> Verrouiller les opérations que ce flux reprend</label>
     </div>
     {#if error}<div class="err">{error}</div>{/if}
+    {#if question}{@render questionDuPanneau(question, (r) => save(undefined, r))}{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (editing = undefined)}>Annuler</button>

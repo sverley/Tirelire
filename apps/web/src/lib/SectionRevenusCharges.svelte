@@ -4,7 +4,7 @@
   première occurrence, « Tous les », unité, compte quand plus d'un compte est ouvert —, avec ce
   qu'elles disent dessous (prochaine occurrence, dates de validité, D51 ; pour un revenu qui saute des mois, s'il
   se répartit sur l'année et où son argent attend, #587 ; pour un revenu saisonnier, son total de l'année et ses mois,
-  corrigés là, sans date, #626) ; leur retrait ; les
+  corrigés là, sans date, #626) ; la question qui précède une correction qui changerait le passé (#676) ; leur retrait ; les
   raccourcis de l'exemple (D46) ; le formulaire d'ajout et ses aides (#214). Écrite une fois ; l'endroit
   qui l'emploie donne la section (où elle écrit) et ce qu'il garde en propre : si le texte et le titre
   sont affichés (l'assistant) ou non (l'écran, qui replie le texte), les lignes qu'il montre (`ranger`),
@@ -13,11 +13,13 @@
   (l'assistant) ou ouvert à la demande (un écran).
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
-  import { exceptMonths, isOnce, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
+  import { onDestroy, type Snippet } from 'svelte';
+  import { exceptMonths, flowQuestionText, isOnce, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
   import { UNITS, centsToInput, money, placementLisible, shortDate, validityBadge, validityLabel } from './format';
   import ChampMois from './ChampMois.svelte';
   import FormulaireFlux from './FormulaireFlux.svelte';
+  import QuestionPasse from './QuestionPasse.svelte';
+  import { reponsesDeCorrection } from './reponsesPasse';
   import { GENRES_DE_FLUX, type GenreDeFlux, type SectionRevenusCharges } from './sectionRevenusCharges.svelte';
 
   let {
@@ -53,6 +55,8 @@
 
   const g = $derived(GENRES_DE_FLUX[genre]);
   const lignes = $derived(ranger?.(genre) ?? s.deGenre(genre));
+  /** Quitter l'écran ou l'étape sans répondre n'écrit rien, et la question ne reste pas (#676). */
+  onDestroy(() => lignes.forEach((f) => s.abandonner(f.id)));
   const avecCompte = $derived(s.comptesOuverts.length > 1);
   const restants = $derived(s.restants(genre));
   /** Ce que la ligne dit de ses champs avancés, là où l'endroit les montre (D59). */
@@ -110,8 +114,8 @@
     {#if r.status === 'elsewhere'}
       <p class="muted" style="margin:0">Mis de côté dans {r.tirelires.map((t) => `« ${t.name} »`).join(', ')}.</p>
     {:else}
-      <!-- Refusée ou non, la case dit ce qui est enregistré. -->
-      <label class="check"><input type="checkbox" checked={r.status === 'spread'} onchange={(e) => { s.repartir(f, e.currentTarget.checked); e.currentTarget.checked = s.repartition(f)?.status === 'spread'; }} /> Le répartir sur l’année</label>
+      <!-- Refusée ou non, la case dit ce qui est enregistré, ou ce que la question attend. -->
+      <label class="check"><input type="checkbox" checked={s.caseRepartie(f)} onchange={(e) => { s.repartir(f, e.currentTarget.checked); e.currentTarget.checked = s.caseRepartie(s.flows.find((x) => x.id === f.id) ?? f); }} /> Le répartir sur l’année</label>
       {#if r.status === 'offered'}
         <span class="muted">Soit {money(r.perPeriod)} par période</span>
       {:else}
@@ -132,25 +136,27 @@
 <div class="tete tete-flux" class:avec-compte={avecCompte} class:avec-actions={!!actions}><span>Quoi ?</span><span class="d">Combien</span><span>Le</span><span>Tous les</span><span>Unité</span>{#if avecCompte}<span>Compte</span>{/if}{#if !actions}<span></span>{/if}</div>
 {#each lignes as f (f.id)}
   {@const saison = s.saison(f)}
+  {@const v = s.vu(f)}
+  {@const q = s.questionDe(f)}
   <div class="card ligne ligne-flux" class:avec-compte={avecCompte} class:avec-actions={!!actions} class:editing={enEdition === f.id}>
     <input class="nom" value={f.name} aria-label="Nom" onchange={(e) => s.renommer(f, e.currentTarget.value)} />
     {#if saison}
       <input class="mt" value={centsToInput(saison.annualTotal)} inputmode="decimal" aria-label="Total de l’année" onchange={(e) => corrigerTotal(f, e.currentTarget)} />
       <span class="saison-rythme muted small">par an</span>
     {:else}
-    <input class="mt" value={centsToInput(Math.abs(f.amount))} inputmode="decimal" aria-label="Montant" onchange={(e) => s.changerMontant(f, e.currentTarget.value)} />
-    {#if f.periodicity.unit === 'month' && f.periodicity.interval === 1}
-      <input class="jour" type="number" min="1" max="31" value={parseDate(f.periodicity.anchorDate).d} aria-label="Jour du mois" onchange={(e) => s.changerJour(f, e.currentTarget.value)} />
+    <input class="mt" value={centsToInput(Math.abs(v.amount))} inputmode="decimal" aria-label="Montant" onchange={(e) => s.changerMontant(f, e.currentTarget.value)} />
+    {#if v.periodicity.unit === 'month' && v.periodicity.interval === 1}
+      <input class="jour" type="number" min="1" max="31" value={parseDate(v.periodicity.anchorDate).d} aria-label="Jour du mois" onchange={(e) => s.changerJour(f, e.currentTarget.value)} />
     {:else}
-      <input class="date" type="date" value={f.periodicity.anchorDate} aria-label="Première échéance" onchange={(e) => s.changerDate(f, e.currentTarget.value)} title="Première échéance ; les suivantes en découlent" />
+      <input class="date" type="date" value={v.periodicity.anchorDate} aria-label="Première échéance" onchange={(e) => s.changerDate(f, e.currentTarget.value)} title="Première échéance ; les suivantes en découlent" />
     {/if}
-    <input class="jour" type="number" min="1" value={f.periodicity.interval} aria-label="Tous les" onchange={(e) => s.changerRythme(f, 'interval', e.currentTarget.value)} />
-    <select class="unite" value={f.periodicity.unit} aria-label="Unité" onchange={(e) => s.changerRythme(f, 'unit', e.currentTarget.value)}>
-      {#each Object.entries(UNITS) as [u, l]}<option value={u}>{f.periodicity.interval > 1 ? l.pluriel : l.un}</option>{/each}
+    <input class="jour" type="number" min="1" value={v.periodicity.interval} aria-label="Tous les" onchange={(e) => s.changerRythme(f, 'interval', e.currentTarget.value)} />
+    <select class="unite" value={v.periodicity.unit} aria-label="Unité" onchange={(e) => s.changerRythme(f, 'unit', e.currentTarget.value)}>
+      {#each Object.entries(UNITS) as [u, l]}<option value={u}>{v.periodicity.interval > 1 ? l.pluriel : l.un}</option>{/each}
     </select>
     {/if}
     {#if avecCompte}
-      <select class="cpt" value={f.accountId} aria-label="Compte" onchange={(e) => s.changerCompte(f, e.currentTarget.value)}>
+      <select class="cpt" value={v.accountId} aria-label="Compte" onchange={(e) => s.changerCompte(f, e.currentTarget.value)}>
         {#each s.comptesDeLaLigne(f) as a}<option value={a.id}>{a.name}</option>{/each}
       </select>
     {/if}
@@ -159,14 +165,17 @@
     {:else}
       <button class="btn small danger" onclick={() => s.retirer(f)}>×</button>
     {/if}
+    {#if q}
+      <div class="suite"><QuestionPasse texte={flowQuestionText(q)} reponses={reponsesDeCorrection(q, (r) => s.repondre(f, r))} annuler={() => s.abandonner(f.id)} /></div>
+    {/if}
     {#if saison}
       {@render saisonnier(f, saison)}
     {:else if isOnce(f)}
       <!-- Sa seule date se dit plus bas, à la place d'une validité (#592). -->
-    {:else if f.periodicity.unit !== 'month' || f.periodicity.interval !== 1}
-      <p class="muted small suite">Prochaine : {shortDate(nextOccurrence(f.periodicity, s.asOf))}</p>
-    {:else if f.periodicity.months}
-      <p class="muted small suite">Tous les mois{exceptMonths(f.periodicity)} · prochaine : {shortDate(nextOccurrence(f.periodicity, s.asOf))}</p>
+    {:else if v.periodicity.unit !== 'month' || v.periodicity.interval !== 1}
+      <p class="muted small suite">Prochaine : {shortDate(nextOccurrence(v.periodicity, s.asOf))}</p>
+    {:else if v.periodicity.months}
+      <p class="muted small suite">Tous les mois{exceptMonths(v.periodicity)} · prochaine : {shortDate(nextOccurrence(v.periodicity, s.asOf))}</p>
     {/if}
     {#if validityLabel(f)}
       <!-- Une ligne que l'exemple borne le dit, avec sa date : deux versions d'un flux sont deux lignes du même nom (D51). -->

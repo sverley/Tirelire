@@ -9,8 +9,7 @@ import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, Plan
 import { alive, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
-import { occurrencesBetween } from './periods.js';
-import { isOnce, lastMatchDate } from './depense-unique.js';
+import { validOccurrences } from './version-flux.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { actionAllocation, applyAutomations } from './automations.js';
@@ -716,7 +715,9 @@ export function labelMatcher(motif: string): (op: Operation) => boolean {
  * montant et la fenêtre de ses occurrences (D12). Ce qu'elle ne reconnaît pas, le flux ne le reprend
  * ni ne le classe.
  *
- * Un flux unique retient encore une opération après sa date, dans la fenêtre de sa seule occurrence (#592).
+ * C'est l'occurrence qui est dans la validité du flux, pas la date du paiement (#676) : un flux borné retient une
+ * opération datée avant son début ou après sa fin, dans la fenêtre d'une de ses occurrences, et rien pour une date
+ * hors de sa validité.
  *
  * Automatique selon D12 amendée (#501) — flux non variable, montant exact ou dans la tolérance, date dans
  * la fenêtre, libellé reconnu par le motif du flux, exactement ou souplement ; un flux sans motif ne
@@ -783,15 +784,13 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
     const retenus: { score: number; libelle: boolean; reprise?: MatchProposal }[] = [];
     for (const f of flows) {
       if (f.accountId !== op.accountId) continue;
-      if (f.activeFrom && op.date < f.activeFrom) continue;
-      if (op.date > (lastMatchDate(f) ?? op.date)) continue;
       const vers = f.kind === 'transfer' ? f.counterpartAccountId : undefined;
       if (vers !== undefined && destination !== undefined && vers !== destination) continue;
       const amt = amountWithinTolerance(f, op.amount);
       if (!amt.ok) continue;
       const label = lecteurs.has(f.id) ? lecteurs.get(f.id)!(op) !== undefined : undefined;
       if (label === false) continue;
-      const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays)).filter((d) => !isOnce(f) || d === f.activeTo);
+      const occ = validOccurrences(f, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays));
       if (occ.length === 0) continue;
       // La plus proche des occurrences libres de la fenêtre, à égale distance la plus ancienne ; aucune
       // n'étant libre, la plus proche, dont la note seule compte : le flux retient l'opération sans rien offrir.
@@ -902,7 +901,7 @@ function seasonProposal(s: SeasonalIncome, op: Operation, lire: ((op: Operation)
 /**
  * Ce qu'une opération que la sélection d'aucun flux ne retient se propose hors tolérance (#512, D12
  * amendée, points 1 à 3) : les flux qui ont un motif de libellé, et dont le motif la reconnaît, exactement
- * ou souplement ; elle est datée dans la fenêtre d'une de leurs occurrences, dans leur période de
+ * ou souplement ; elle est datée dans la fenêtre d'une de leurs occurrences de leur période de
  * validité, sur leur compte, d'un montant du même signe ; un virement dont la destination est connue
  * (D11) ne se propose qu'à un ordre vers ce compte. Seul le montant sort de la tolérance. Un flux sans
  * motif ne propose rien hors de sa tolérance. Jamais d'office : entre les flux qui la reconnaissent, le
@@ -914,13 +913,11 @@ function horsToleranceDe(op: Operation, flows: PlannedFlow[], lecteurs: Map<Id, 
   for (const f of flows) {
     const lire = lecteurs.get(f.id);
     if (!lire || f.accountId !== op.accountId) continue;
-    if (f.activeFrom && op.date < f.activeFrom) continue;
-    if (op.date > (lastMatchDate(f) ?? op.date)) continue;
     if (op.amount === 0 || Math.sign(f.amount) !== Math.sign(op.amount)) continue;
     if (destination !== undefined && (f.kind !== 'transfer' || f.counterpartAccountId !== destination)) continue;
     if (lire(op) === undefined) continue;
     const amt = amountWithinTolerance(f, op.amount);
-    const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays)).filter((d) => !isOnce(f) || d === f.activeTo);
+    const occ = validOccurrences(f, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays));
     if (occ.length === 0) continue;
     occ.sort((a, b) => Math.abs(diffDays(a, op.date)) - Math.abs(diffDays(b, op.date)) || (a < b ? -1 : a > b ? 1 : 0));
     let expectedDate = occ[0]!;
@@ -1502,9 +1499,7 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
   // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
   const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const out: FlowOccurrence[] = [];
-  for (const d of occurrencesBetween(flow.periodicity, from, to)) {
-    if (flow.activeFrom && d < flow.activeFrom) continue;
-    if (flow.activeTo && d > flow.activeTo) continue;
+  for (const d of validOccurrences(flow, from, to)) {
     const windowEnd = addDays(d, flow.dateWindowDays);
     const op = takers.get(d);
     const proposees = proposals.get(occurrenceKey(flow.id, d));
