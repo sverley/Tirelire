@@ -70,7 +70,8 @@ export function reprisesDuFlux(ledger: Ledger, flowId: Id): Operation[] {
  * dates, de la plus ancienne à la plus récente, avant la suivante, et une date du rythme ne sert qu'une fois. Les
  * opérations qui désignent la même date, un double rapprochement (#481), vont ensemble. L'opération bancaire qui
  * reprend la saisie d'une occurrence réalise cette occurrence (D88) : sa date se lit comme celle d'une reprise directe.
- * `voisines` : d'autres dates reprises, qui ne se servent pas ici mais comptent pour juger si une reprise est seule.
+ * `voisines` : d'autres dates reprises, qui ne se servent pas ici, ne donnent pas le décalage, mais comptent pour juger
+ * si une reprise est seule.
  */
 export function rhythmDates(ledger: Ledger, f: PlannedFlow, reprises: Operation[], voisines: ISODate[] = []): Map<ISODate, ISODate> {
   const p = f.periodicity;
@@ -99,12 +100,16 @@ export function rhythmDates(ledger: Ledger, f: PlannedFlow, reprises: Operation[
     const d = o.origin !== 'imported' ? undefined : (saisies.get(o.id) ?? (o.resumedOperationId ? saisies.get(o.resumedOperationId) : undefined));
     if (d) ajouter(payees, d, o.date);
   }
-  etape((d) => {
-    if (!isolees.has(d)) return undefined;
-    const proches = (payees.get(d) ?? []).map((jour) => ({ date: laPlusProche(p, jour), jour }));
-    const ecart = (x: { date: ISODate; jour: ISODate }) => Math.abs(diffDays(x.date, x.jour));
-    return proches.filter((x) => ecart(x) <= f.dateWindowDays).sort((a, b) => ecart(a) - ecart(b) || (a.date < b.date ? -1 : 1))[0]?.date;
-  });
+  // Les prélèvements tombaient-ils déjà au nouveau jour ? La dernière reprise bancaire le dit, et toutes se décalent comme elle.
+  const derniere = anciennes.filter((d) => !out.has(d) && payees.has(d)).at(-1);
+  if (derniere && isolees.has(derniere)) {
+    const ecart = (x: { jour: ISODate; date: ISODate }) => Math.abs(diffDays(x.jour, x.date));
+    const lue = payees.get(derniere)!.map((jour) => ({ jour, date: laPlusProche(p, jour) })).sort((a, b) => ecart(a) - ecart(b) || (a.jour < b.jour ? -1 : 1))[0]!;
+    if (ecart(lue) <= Math.abs(diffDays(derniere, lue.jour)) && ecart(lue) <= f.dateWindowDays) {
+      const decalage = diffDays(derniere, lue.date);
+      etape((d) => (isolees.has(d) ? laPlusProche(p, addDays(d, decalage)) : undefined));
+    }
+  }
   if (parMois(p)) etape((d) => duMois(p, d));
   else if (p.unit === 'week') etape((d) => deLaSemaine(p, d));
   etape((d) => (isolees.has(d) ? laPlusProche(p, d) : undefined));

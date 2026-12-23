@@ -151,12 +151,52 @@ describe('[niveau 4] #681 — la correspondance, par les exemples du point 6 et 
     const l = banc([reprise(le(5, 1)), reprise(le(5, 4))], { periodicity: { interval: 3, unit: 'month', anchorDate: '2026-02-05' } });
     expect([repris(l, 'op-2026-01-05'), repris(l, 'op-2026-04-05'), nonRecues(l)]).toEqual(['2026-02-05', '2026-05-05', []]);
   });
-  it('chaque lundi, sept reprises, passé au vendredi : aucune non reçue', () => {
-    const lundis = ['2026-05-04', '2026-05-11', '2026-05-18', '2026-05-25', '2026-06-01', '2026-06-08', '2026-06-15'];
-    const l = banc(lundis.map((d) => reprise(d)), { dateWindowDays: 2, periodicity: { interval: 1, unit: 'week', anchorDate: '2026-05-08' } }, '2026-06-24');
-    expect(nonRecues({ ...l, operations: l.operations.filter((o) => o.id === 'achat') }, '2026-06-24')).toHaveLength(7);
-    expect(nonRecues(l, '2026-06-24')).toEqual([]);
-    expect(repris(l, 'op-2026-06-15')).toBe('2026-06-19');
+  it('du 30 au 2 : l’occurrence du 30 août masquée avant le changement, celle du 2 septembre est masquée', () => {
+    const base = banc(mois.map((m) => reprise(le(2, m + 1), le(m === 2 ? 28 : 30, m))), { periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-30' } }, '2026-07-20');
+    const l = auJour(applyPatchToLedger(base, hidePlannedOperation(base, 'loyer', '2026-08-30').patch), 2);
+    expect(occurrenceAnswer(l, 'loyer', '2026-09-02')?.gesture).toBe('hidden');
+    expect(occurrenceAnswer(l, 'loyer', '2026-08-02')).toBeUndefined();
+  });
+  it('du 1er au 30, payées le 1er : du 30 janvier au 30 juin, quelle que soit la fenêtre', () => {
+    for (const dateWindowDays of [0, 2, 5, 10]) {
+      const l = auJour(banc(mois.map((m) => reprise(le(1, m))), { dateWindowDays, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' } }, '2026-07-10'), 30);
+      expect(mois.map((m) => repris(l, `op-${le(1, m)}`))).toEqual(mois.map((m) => le(m === 2 ? 28 : 30, m)));
+      expect(nonRecues(l, '2026-07-10')).toEqual([]);
+    }
+  });
+  const plus = (d: ISODate, n: number) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
+  const semaines = (premier: ISODate, n = 7) => Array.from({ length: n }, (_, i) => plus(premier, 7 * i));
+  const chaque = (anchorDate: ISODate, dateWindowDays = 5): Partial<PlannedFlow> => ({ dateWindowDays, periodicity: { interval: 1, unit: 'week', anchorDate } });
+  it('chaque lundi, sept reprises, passé au vendredi : aucune non reçue, quelle que soit la fenêtre', () => {
+    for (const fenetre of [0, 3, 4, 5]) {
+      const l = banc(semaines('2026-05-04').map((d) => reprise(d)), chaque('2026-05-08', fenetre), '2026-06-24');
+      if (!fenetre) expect(nonRecues({ ...l, operations: l.operations.filter((o) => o.id === 'achat') }, '2026-06-24')).toHaveLength(7);
+      expect(nonRecues(l, '2026-06-24')).toEqual([]);
+      expect(repris(l, 'op-2026-06-15')).toBe('2026-06-19');
+    }
+  });
+  it('chaque vendredi, prélevé le lundi suivant, passé au lundi : chacune vaut pour son lundi', () => {
+    for (const fenetre of [0, 3, 5]) {
+      const l = banc(semaines('2026-05-08').map((d) => reprise(plus(d, 3), d)), chaque('2026-05-11', fenetre), '2026-06-28');
+      expect(nonRecues(l, '2026-06-28')).toEqual([]);
+      expect(semaines('2026-05-11').map((d) => repris(l, `op-${d}`))).toEqual(semaines('2026-05-11'));
+    }
+  });
+  it('chaque vendredi, prélevé le jour même puis, à la fin, le lundi suivant : aucune non reçue', () => {
+    const l = banc(semaines('2026-05-08', 6).map((d, i) => reprise(i < 4 ? d : plus(d, 3), d)), chaque('2026-05-11'), '2026-06-21');
+    expect(nonRecues(l, '2026-06-21')).toEqual([]);
+  });
+  it('le cas laissé : la dernière prélevée le vendredi vaut pour le lundi de sa semaine, et le 22 juin reste attendu', () => {
+    const l = banc(semaines('2026-05-08').map((d, i) => reprise(i < 6 ? plus(d, 3) : d, d)), chaque('2026-05-11'), '2026-06-28');
+    expect(repris(l, 'op-2026-06-19')).toBe('2026-06-15');
+    expect(nonRecues(l, '2026-06-28')).toEqual(['2026-06-22']);
+    const paye = { ...l, operations: [...l.operations, op('le-22', '2026-06-22', -800, { state: 'untreated' })] };
+    expect(proposeMatches(paye, '2026-06-20', '2026-06-28').map((p) => [p.operationId, p.expectedDate])).toEqual([['le-22', '2026-06-22']]);
+  });
+  it('l’étape 2 ne lit pas une dernière reprise bancaire trop proche d’une autre', () => {
+    // Le 12 juin, trop près du 5, ne décale pas les autres au mois suivant : chacune garde son mois.
+    const l = banc([reprise('2026-05-30', le(5, 5)), reprise(le(5, 6)), reprise('2026-07-02', le(12, 6))], { periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-02' } }, '2026-07-20');
+    expect([repris(l, 'op-2026-05-30'), repris(l, 'op-2026-06-05'), repris(l, 'op-2026-07-02')]).toEqual([le(2, 5), le(2, 6), undefined]);
   });
   it('tous les 3 mois passés à tous les 4 : trois quarts d’un rythme, au calendrier', () => {
     const l = banc([reprise(le(5, 1)), reprise(le(5, 4)), reprise(le(5, 7))], { dateWindowDays: 0, periodicity: { interval: 4, unit: 'month', anchorDate: '2026-02-05' } }, '2026-07-20');
@@ -184,7 +224,7 @@ describe('[niveau 4] #681 — la correspondance, par les exemples du point 6 et 
     const envers = { ...l, operations: [...l.operations].reverse() };
     expect(doublesRapprochements(envers)).toEqual(doublesRapprochements(l));
   });
-  it('l’opération bancaire qui reprend une saisie se lit à sa propre date', () => {
+  it('l’opération bancaire qui reprend une saisie se lit comme une reprise directe', () => {
     const base = banc([op('banque', '2026-04-02', -800, { state: 'untreated' })], { periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-30' } });
     const saisi = applyPatchToLedger(base, correctPlannedOperation(base, 'loyer', '2026-03-30', euros(-800), '2026-04-01'));
     const saisie = saisi.operations.find((o) => o.origin === 'manual')!;

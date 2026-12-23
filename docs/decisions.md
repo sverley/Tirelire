@@ -2035,16 +2035,21 @@ trouvée dans cet ordre, chaque étape pour toutes les reprises du flux, de la p
 avant l'étape suivante :
 
 1. la même date, si elle est toujours une date du rythme ;
-2. pour une opération bancaire, la date du rythme la plus proche de la sienne propre, si l'écart tient dans la fenêtre du
-   flux ;
+2. si les prélèvements tombaient déjà au nouveau jour : la date du rythme la plus proche de l'ancienne décalée comme la
+   **dernière reprise bancaire**. Celle-ci est, parmi les reprises que l'étape 1 laisse et qu'une opération bancaire
+   réalise, celle de l'occurrence la plus récente. L'étape ne joue que si la date du rythme la plus proche de cette
+   opération bancaire est au moins aussi proche d'elle que son ancienne occurrence, et si l'écart tient dans la fenêtre du
+   flux ; le décalage, en jours, va de cette ancienne occurrence à cette date du rythme, et vaut pour toutes les reprises,
+   saisies comprises. L'opération bancaire qui reprend une saisie se lit comme une reprise directe ; de plusieurs qui
+   rapprochent la même occurrence, celle qui tombe le plus près d'une date du rythme ;
 3. pour un rythme en mois ou en années, la date du même mois que l'ancienne ; pour un rythme en semaines, celle de la même
    semaine, du lundi au dimanche ;
 4. la date du rythme la plus proche de l'ancienne.
 
 À égale distance, la plus ancienne. Une date déjà prise par une autre reprise n'est pas disponible : la reprise passe à
-l'étape suivante. Les étapes 2 et 4 ne valent que pour une reprise dont l'ancienne occurrence est à au moins trois quarts
-d'un rythme de celle de toute autre reprise du flux : un rythme rallongé laisse des reprises en trop, et elles ne prennent
-pas une occurrence à venir. Des opérations qui rapprochent la même occurrence (un double rapprochement, #481) vont
+l'étape suivante. Les étapes 2 et 4, dernière reprise bancaire comprise, ne valent que pour une reprise dont l'ancienne
+occurrence est à au moins trois quarts d'un rythme de celle de toute autre reprise du flux : un rythme rallongé laisse des
+reprises en trop, et elles ne prennent pas une occurrence à venir. Des opérations qui rapprochent la même occurrence (un double rapprochement, #481) vont
 ensemble. Sans correspondance, ou quand la date trouvée n'est pas une occurrence — mois décoché, hors de la validité,
 avant l'ancrage —, l'opération reste rapprochée de son flux et ne prend la place d'aucune occurrence. Un flux qui n'arrive
 qu'une fois n'a qu'une occurrence : si une seule des siennes est reprise, cette reprise vaut pour elle, quelle que soit la
