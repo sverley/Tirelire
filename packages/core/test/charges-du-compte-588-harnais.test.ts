@@ -1,6 +1,7 @@
 /**
- * #588 — l'ordre permanent vers un compte compte aussi les charges fixes qu'on y a déclarées (tests du
- * codeur). Les numéros sont ceux du « Fait quand ».
+ * Harnais d'audit de #588 — le cœur et la ligne de commande : l'ordre permanent vers un compte compte aussi
+ * les charges fixes qu'on y a déclarées (D60, D52). Les numéros sont ceux du « Fait quand ». Exemples inventés (D84).
+ * L'écran : `apps/web/test/charges-du-compte-588-ecran-harnais.test.ts`.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ import {
   defaultMainAccount,
   emptyLedger,
   euros,
+  exampleLedger,
   flowFromOperations,
   ordresAPoserDuResume,
   orderFromTransfer,
@@ -76,14 +78,14 @@ const ordre = (montant: number, courses: number): PlannedFlow => ({
   ...(courses ? { action: { allocation: [{ tirelireId: 'Courses', share: { kind: 'fixed' as const, amount: euros(-courses) } }] } } : {}),
 });
 
-describe('[niveau 4] #588 · l’ordre demandé (points 1 à 6)', () => {
+describe('[niveau 2] #588 · l’ordre demandé (points 1 à 6)', () => {
   it('1, 3 et 5 · compte le loyer, le détaille, et ne change pas la marge', () => {
     const plan = computePlan(cas(), PREMIER);
     const t = plan.transfers.find((x) => x.accountId === JOINT)!;
     expect([t.permanent, t.proposal!.amount]).toEqual([euros(1400), euros(1400)]);
     expect(t.charges!.lines).toEqual([{ flowId: 'Loyer', name: 'Loyer', amount: euros(900) }]);
     expect(t.breakdown.map((b) => [b.tirelireName, b.cruise])).toEqual([['Courses', euros(500)]]);
-    expect(plan.totals.margin).toBe(euros(1600));
+    expect(plan.totals).toMatchObject({ incomes: euros(3000), fixedCharges: euros(900), funded: euros(500), margin: euros(1600) });
     expect(demande(cas({ courses: false }))).toBe(900);
   });
   it('1 · l’arrondi se prend sur le total, et ne va pas aux tirelires', () => {
@@ -117,14 +119,23 @@ describe('[niveau 4] #588 · l’ordre demandé (points 1 à 6)', () => {
     expect(versJoint(grand)).toMatchObject({ permanent: euros(500), net: euros(500) });
     expect(versJoint(grand)!.charges).toBeUndefined();
   });
-  it('6 · un compte tiers garde le règlement pour ses charges', () => {
+  it('6 · un compte tiers garde le règlement pour ses charges, et sa demande reste affichée sans règlement (point 9)', () => {
     const l = payer(cas({ joint: { tracksSettlement: true } }));
+    expect(versJoint(l, '2027-01-04')).toMatchObject({ permanent: euros(500), proposal: { amount: euros(500) }, settlement: 0, net: 0 });
     expect(versJoint(l, LE_10)).toMatchObject({ permanent: euros(500), settlement: euros(900) });
     expect(versJoint(l, LE_10)!.charges).toBeUndefined();
   });
+  it('14 · dans l’exemple embarqué, aucun compte n’a de part des charges', () => {
+    const l = exampleLedger();
+    for (const d of ['2026-09-06', '2026-10-28', '2027-01-28']) {
+      const { transfers } = computePlan(l, d, '2026-09-06');
+      expect(transfers.length).toBeGreaterThan(0);
+      for (const t of transfers) expect([t.charges, t.permanent]).toEqual([undefined, t.breakdown.reduce((s, b) => s + b.cruise, 0)]);
+    }
+  });
 });
 
-describe('[niveau 4] #588 · la ventilation, l’ordre enregistré et sa demande (points 4, 7 à 9, 12)', () => {
+describe('[niveau 2] #588 · la ventilation, l’ordre enregistré et sa demande (points 4, 7 à 9, 12)', () => {
   it('4 · les charges passent avant les tirelires', () => {
     const plan = computePlan(cas(), PREMIER);
     const t = plan.transfers.find((x) => x.accountId === JOINT)!;
@@ -164,6 +175,12 @@ describe('[niveau 4] #588 · la ventilation, l’ordre enregistré et sa demande
     l.plannedFlows = l.plannedFlows.filter((f) => f.id !== 'Loyer');
     expect(versJoint(l)).toBeUndefined();
   });
+  it('8 · vers un compte sans tirelire, dans un budget qui en a ailleurs, l’ordre n’est pas dit plus demandé', () => {
+    const l = cas({ plus: [ordre(900, 0)] });
+    l.tirelires[0]!.placement = [{ accountId: CC, share: { kind: 'variable' } }];
+    expect(versJoint(l)).toMatchObject({ permanent: euros(900), breakdown: [], bankOrder: { drift: 0, signaled: false } });
+    expect(readAlerts(l, { today: PREMIER }, ['bankOrderDrift', 'bankOrderPartDrift'])).toEqual([]);
+  });
   it('9 · la demande et la proposition restent quand plus rien ne reste à virer', () => {
     for (const l of [virer(cas(), 1400, 500), virer(cas({ courses: false }), 900, 0)]) {
       const t = versJoint(l, LE_10)!;
@@ -179,7 +196,7 @@ describe('[niveau 4] #588 · la ventilation, l’ordre enregistré et sa demande
   });
 });
 
-describe('[niveau 4] #588 · ce qui reste à virer, et ce qui se rapatrie (points 10 et 11)', () => {
+describe('[niveau 2] #588 · ce qui reste à virer, et ce qui se rapatrie (points 10 et 11)', () => {
   const reste = (l: Ledger, date = LE_10) => {
     const t = versJoint(l, date)!;
     return [t.charges!.remaining / 100, t.standing / 100, principalNetOut(computePlan(l, date)) / 100];
@@ -225,13 +242,18 @@ describe('[niveau 4] #588 · ce qui reste à virer, et ce qui se rapatrie (point
     expect(surplus(l, LE_10)).toBe(0);
     expect(principalNetOut(computePlan(l, LE_10))).toBe(euros(1400));
   });
+  it('11 · le loyer reste gardé quand un revenu du compte le couvre', () => {
+    const l = cas({ courses: false, joint: { kind: 'epargne' }, plus: [flux('Aide', 1000, { periodicity: mensuel('2027-01-03') })] });
+    l.operations.push({ id: 'aide', accountId: JOINT, origin: 'manual', date: '2027-01-03', label: 'AIDE', normalizedLabel: 'AIDE', amount: euros(1000), state: 'locked' });
+    expect(versJoint(l, '2027-01-03')).toMatchObject({ permanent: 0, surplus: euros(100) });
+  });
   it('11 · une charge non mensuelle garde sa somme, celle de certains mois douze équivalents', () => {
     const l = cas({ courses: false, joint: { kind: 'epargne', openingBalance: euros(5000) }, plus: [flux('Taxe', -1200, { periodicity: { interval: 1, unit: 'year', anchorDate: '2027-10-15' } }), flux('Cantine', -120, { periodicity: { ...mensuel('2027-01-08'), months: [1, 2, 3, 4, 5, 6, 7, 10, 11, 12] } })] });
     expect(versJoint(l)!.surplus).toBe(euros(5000 - 900 - 1200 - 1200));
   });
 });
 
-describe('[niveau 4] #588 · la ligne de commande (point 12)', () => {
+describe('[niveau 2] #588 · la ligne de commande (point 12)', () => {
   it('rend la demande, son détail, la ventilation et ce qui reste à virer', async () => {
     const l = cas();
     const store = await LedgerStore.create({ sqlJs: SQL });
