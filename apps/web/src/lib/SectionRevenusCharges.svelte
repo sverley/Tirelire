@@ -3,7 +3,8 @@
   ses flux sous leur en-tête de colonnes, corrigées sur place — nom, montant, jour ou date de la
   première occurrence, « Tous les », unité, compte quand plus d'un compte est ouvert —, avec ce
   qu'elles disent dessous (prochaine occurrence, dates de validité, D51 ; pour un revenu qui saute des mois, s'il
-  se répartit sur l'année et où son argent attend, #587) ; leur retrait ; les
+  se répartit sur l'année et où son argent attend, #587 ; pour un revenu saisonnier, son total de l'année et ses mois,
+  corrigés là, sans date, #626) ; leur retrait ; les
   raccourcis de l'exemple (D46) ; le formulaire d'ajout et ses aides (#214). Écrite une fois ; l'endroit
   qui l'emploie donne la section (où elle écrit) et ce qu'il garde en propre : si le texte et le titre
   sont affichés (l'assistant) ou non (l'écran, qui replie le texte), les lignes qu'il montre (`ranger`),
@@ -13,8 +14,9 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { exceptMonths, isOnce, nextOccurrence, parseDate, type PlannedFlow, type SpreadReading, type SpreadStep } from '@tirelire/core';
+  import { exceptMonths, isOnce, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
   import { UNITS, centsToInput, money, placementLisible, shortDate, validityBadge, validityLabel } from './format';
+  import ChampMois from './ChampMois.svelte';
   import FormulaireFlux from './FormulaireFlux.svelte';
   import { GENRES_DE_FLUX, type GenreDeFlux, type SectionRevenusCharges } from './sectionRevenusCharges.svelte';
 
@@ -57,8 +59,51 @@
   const avance = (f: PlannedFlow) => [f.variable ? 'montant variable' : '', f.action?.state === 'lock' ? 'verrouille les opérations reprises' : ''].filter(Boolean).join(' · ');
   /** Ce qu'un revenu réparti donne par période, maintenant, puis à chaque changement qui vient. */
   const parPeriode = (steps: SpreadStep[]) => steps.map((e) => `${money(e.perPeriod)} par période${e.from ? ` à partir du ${shortDate(e.from)}` : ''}`).join(', puis ');
+  /** Les mois d'un revenu saisonnier en cours de correction, et le refus de sa ligne (#626) : rien ne s'écrit avant « Enregistrer les mois ». */
+  let moisSaisis = $state<Record<string, number[] | undefined>>({});
+  let refusSaison = $state<Record<string, string>>({});
+  function corrigerTotal(f: PlannedFlow, champ: HTMLInputElement) {
+    refusSaison[f.id] = s.changerTotal(f, champ.value);
+    const enregistre = s.flows.find((x) => x.id === f.id);
+    champ.value = centsToInput(enregistre ? s.saison(enregistre)?.annualTotal : undefined);
+  }
+  function enregistrerMois(f: PlannedFlow) {
+    refusSaison[f.id] = s.changerMois(f, moisSaisis[f.id]!);
+    if (!refusSaison[f.id]) moisSaisis[f.id] = undefined;
+  }
   const nomDuCompte = (id: string) => s.accounts.find((a) => a.id === id)?.name ?? '?';
 </script>
+
+{#snippet attente(f: PlannedFlow, r: Extract<SpreadReading, { status: 'spread' }>)}
+  {#if s.attendEnUnLieu(r.tirelire)}
+    <label>L’argent attend sur
+      <select onchange={(e) => s.changerCompteDAttente(f, e.currentTarget.value)}>
+        <option value="" selected={r.tirelire.placement.length === 0}>Peu importe</option>
+        {#each s.comptesDAttente(r.tirelire) as a (a.id)}<option value={a.id} selected={r.tirelire.placement[0]?.accountId === a.id}>{a.name}</option>{/each}
+      </select>
+    </label>
+  {:else}
+    <span class="muted">L’argent attend sur : {placementLisible(r.tirelire.placement, nomDuCompte)}</span>
+  {/if}
+{/snippet}
+
+{#snippet saisonnier(f: PlannedFlow, x: SeasonRow)}
+  {@const r = s.repartition(f)}
+  <div class="suite small repartition" data-saison={f.id}>
+    <span class="muted">Revenu saisonnier : {money(x.annualTotal)} par an, {x.monthsLabel}{r?.status === 'spread' ? ` · ${parPeriode(r.steps)}` : ''}</span>
+    {#if r?.status === 'spread'}{@render attente(f, r)}{/if}
+  </div>
+  <div class="suite small">
+    <ChampMois saison mois={moisSaisis[f.id] ?? x.months} poser={(m) => (moisSaisis[f.id] = m)} />
+    {#if moisSaisis[f.id]}
+      <div class="actions" style="margin:0">
+        <button class="btn small primary" type="button" onclick={() => enregistrerMois(f)}>Enregistrer les mois</button>
+        <button class="btn small" type="button" onclick={() => { moisSaisis[f.id] = undefined; refusSaison[f.id] = ''; }}>Annuler</button>
+      </div>
+    {/if}
+    {#if refusSaison[f.id]}<div class="err">{refusSaison[f.id]}</div>{/if}
+  </div>
+{/snippet}
 
 {#snippet repartition(f: PlannedFlow, r: SpreadReading)}
   <div class="suite small repartition">
@@ -71,18 +116,7 @@
         <span class="muted">Soit {money(r.perPeriod)} par période</span>
       {:else}
         <span class="muted">Réparti : {parPeriode(r.steps)}</span>
-        {#if s.comptesOuverts.length > 1}
-          {#if s.attendEnUnLieu(r.tirelire)}
-            <label>L’argent attend sur
-              <select onchange={(e) => s.changerCompteDAttente(f, e.currentTarget.value)}>
-                <option value="" selected={r.tirelire.placement.length === 0}>Peu importe</option>
-                {#each s.comptesDAttente(r.tirelire) as a (a.id)}<option value={a.id} selected={r.tirelire.placement[0]?.accountId === a.id}>{a.name}</option>{/each}
-              </select>
-            </label>
-          {:else}
-            <span class="muted">L’argent attend sur : {placementLisible(r.tirelire.placement, nomDuCompte)}</span>
-          {/if}
-        {/if}
+        {#if s.comptesOuverts.length > 1}{@render attente(f, r)}{/if}
       {/if}
     {/if}
   </div>
@@ -97,8 +131,13 @@
 {#if titre}<h3>{g.titre}</h3>{/if}
 <div class="tete tete-flux" class:avec-compte={avecCompte} class:avec-actions={!!actions}><span>Quoi ?</span><span class="d">Combien</span><span>Le</span><span>Tous les</span><span>Unité</span>{#if avecCompte}<span>Compte</span>{/if}{#if !actions}<span></span>{/if}</div>
 {#each lignes as f (f.id)}
+  {@const saison = s.saison(f)}
   <div class="card ligne ligne-flux" class:avec-compte={avecCompte} class:avec-actions={!!actions} class:editing={enEdition === f.id}>
     <input class="nom" value={f.name} aria-label="Nom" onchange={(e) => s.renommer(f, e.currentTarget.value)} />
+    {#if saison}
+      <input class="mt" value={centsToInput(saison.annualTotal)} inputmode="decimal" aria-label="Total de l’année" onchange={(e) => corrigerTotal(f, e.currentTarget)} />
+      <span class="saison-rythme muted small">par an</span>
+    {:else}
     <input class="mt" value={centsToInput(Math.abs(f.amount))} inputmode="decimal" aria-label="Montant" onchange={(e) => s.changerMontant(f, e.currentTarget.value)} />
     {#if f.periodicity.unit === 'month' && f.periodicity.interval === 1}
       <input class="jour" type="number" min="1" max="31" value={parseDate(f.periodicity.anchorDate).d} aria-label="Jour du mois" onchange={(e) => s.changerJour(f, e.currentTarget.value)} />
@@ -109,6 +148,7 @@
     <select class="unite" value={f.periodicity.unit} aria-label="Unité" onchange={(e) => s.changerRythme(f, 'unit', e.currentTarget.value)}>
       {#each Object.entries(UNITS) as [u, l]}<option value={u}>{f.periodicity.interval > 1 ? l.pluriel : l.un}</option>{/each}
     </select>
+    {/if}
     {#if avecCompte}
       <select class="cpt" value={f.accountId} aria-label="Compte" onchange={(e) => s.changerCompte(f, e.currentTarget.value)}>
         {#each s.comptesDeLaLigne(f) as a}<option value={a.id}>{a.name}</option>{/each}
@@ -119,7 +159,9 @@
     {:else}
       <button class="btn small danger" onclick={() => s.retirer(f)}>×</button>
     {/if}
-    {#if isOnce(f)}
+    {#if saison}
+      {@render saisonnier(f, saison)}
+    {:else if isOnce(f)}
       <!-- Sa seule date se dit plus bas, à la place d'une validité (#592). -->
     {:else if f.periodicity.unit !== 'month' || f.periodicity.interval !== 1}
       <p class="muted small suite">Prochaine : {shortDate(nextOccurrence(f.periodicity, s.asOf))}</p>
@@ -132,7 +174,7 @@
         {#if validityBadge(f, s.asOf)}<span class="pill dim">{validityBadge(f, s.asOf)}</span> {/if}{validityLabel(f)}
       </p>
     {/if}
-    {#if s.repartition(f)}{@render repartition(f, s.repartition(f)!)}{/if}
+    {#if !saison && s.repartition(f)}{@render repartition(f, s.repartition(f)!)}{/if}
     {#if detailAvance && avance(f)}
       <p class="muted small suite">{avance(f)}</p>
     {/if}

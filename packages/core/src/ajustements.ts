@@ -16,7 +16,7 @@
  * Calculer les propositions, leurs options et leurs réponses n'écrit rien (I10) : seuls les gestes
  * rendent ce qu'il faut écrire, et l'appelant l'enregistre, comme `smoothingAnswer`.
  */
-import type { AdjustmentAnswer, AdjustmentKind, AdjustmentResponse, Cents, Id, ISODate, Ledger, Need, Tirelire } from './model.js';
+import type { AdjustmentAnswer, AdjustmentKind, AdjustmentResponse, Cents, Id, ISODate, Ledger, Need, PlannedFlow, Tirelire } from './model.js';
 import { adjustmentAnswerId, alive, needActive, needName } from './model.js';
 import { needCruise } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
@@ -228,6 +228,8 @@ export interface AdjustmentWrite {
   answer: AdjustmentAnswer;
   /** Les besoins à écrire : pour chaque besoin changé, la version close la veille de `from`, puis la nouvelle (D50). */
   needs: Need[];
+  /** Le revenu saisonnier que l'acceptation change ou arrête, avec son versement (#626, point 7) ; absent sinon. */
+  flows?: PlannedFlow[];
   /** La saisie d'un lissage et ses sous-opérations (D88) ; vide sinon. */
   patch: Patch;
   /** Le lissage d'une réponse qui ne vaut plus et que celle-ci remplace : sa saisie et ses sous-opérations, à retirer. */
@@ -388,7 +390,12 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
     case 'payoutAdjustment': {
       // Point 4 : le montant déclaré que donne la part proposée.
       const { need } = needAndTirelire(ledger, found.x.needId);
-      out.needs = newVersion(need, found.from, { amount: found.x.proposedAmount });
+      const { season } = found.x;
+      const flow = season && alive(ledger.plannedFlows).find((f) => f.id === season.flowId);
+      if (season?.stopsOn) out.needs = [{ ...need, activeTo: season.stopsOn }];
+      else out.needs = newVersion(need, found.from, { amount: found.x.proposedAmount });
+      // Une saison change aussi le total de son revenu, ou l'arrête (#626, point 7).
+      if (season && flow) out.flows = [season.stopsOn ? { ...flow, activeTo: season.stopsOn } : { ...flow, amount: season.proposedMonth }];
       break;
     }
     case 'deficitCatchUp': {

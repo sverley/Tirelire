@@ -312,6 +312,17 @@ et un montant presque exacts, et deux opérations également plausibles se dépa
 quelques euros, la seconde n'étant proposée nulle part ; une opération proposée pour deux occurrences les
 ôtait toutes deux du solde prévu.
 
+Amendé le 23 décembre 2026 (#626) : un **revenu saisonnier** (D48) est une seule attente par saison, que
+rapprochent autant d'opérations qu'il en vient, de n'importe quel montant. Une opération se propose pour la
+saison, toujours à confirmer, quand elle est un crédit du compte du revenu, dans la saison ou sa fenêtre —
+celle du flux, avant son premier jour et après son dernier —, que le motif du flux reconnaît son libellé et
+qu'aucun autre flux ne la retient par sa sélection entière ; sans motif, aucune ne se propose. À la main, elle
+rejoint la saison la plus proche de sa date. En attendant la décision, les calculs du solde prévu comptent
+l'opération proposée, dans la réserve aussi. Sur un compte suivi, une saison n'est jamais « attendue, non
+reçue » : ce qui reste d'un mois passé se reporte à la fin du mois en cours, au plus tard au dernier jour de
+la saison, et elle n'attend plus rien une fois finie — sa fenêtre passée, et le relevé importé au-delà ; ce
+qui y a manqué se dit au Bilan et se propose (D96).
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -930,6 +941,10 @@ elle n'a pas d'occurrence à reprendre, et ne reprend jamais celle d'un autre mo
 reste montrée en le disant, et l'enregistrement est refusé tant qu'elle est cochée ; non désignée, elle
 n'est pas proposée. Modifier les mois d'un flux ne réécrit aucune opération déjà reprise (D24).
 
+Amendé le 23 décembre 2026 (#626) : les mois d'un **revenu saisonnier** (D48) sont sa déclaration même. Ils se
+choisissent donc dans le formulaire d'ajout, assistant compris, où ils sont tous décochés au départ, et se
+corrigent sur sa ligne ; son panneau « Modifier » ne les montre pas. Aucun mois, ou les douze, sont refusés.
+
 ### D48 · Une tirelire peut verser au budget au lieu de le consommer
 
 Certains revenus tombent par à-coups sur trois ou quatre mois puis cessent — une saison touristique,
@@ -998,6 +1013,23 @@ l'année », là où le revenu se déclare et sur sa ligne :
   encore en vigueur est un versement clos à la fin de la période en cours, et vers laquelle aucun flux
   n'envoie plus rien ; s'il y en a plusieurs, celle dont le versement a commencé le plus tard. Non
   reconnue, ou à une période suivante, une réserve neuve se crée.
+
+Amendé le 23 décembre 2026 (#626) : un **revenu saisonnier** — une location d'été — se déclare par son total de
+l'année et ses mois, sans date ni montant de chaque versement.
+
+- **Rien de neuf ne s'enregistre** : c'est un revenu à montant variable (D12), mensuel avec une liste de mois
+  (D47) et réparti, toujours. Son montant est celui d'un mois, le total divisé par le nombre de mois, au
+  centime ; le total se recalcule (D89), et c'est lui que le formulaire et la ligne disent. Il ne devient pas
+  un autre revenu après coup : on le retire et on déclare à nouveau.
+- **Le budget** en compte un douzième dès la période de la déclaration, avant même la première saison.
+- **Ce qui s'attend** n'est pas un encaissement : le total se partage à parts égales entre les mois, chacune
+  comptée au dernier jour du sien, la date la plus prudente. Ce qui est reçu couvre les parts les plus
+  anciennes (D12). Seuls comptent les mois à partir de celui de la période où la réserve s'ouvre, dans la
+  validité du revenu.
+- **La saison** commence après la plus longue suite de mois non cochés, à égalité au plus tôt dans l'année
+  civile. À partir de son premier jour, sur un compte suivi, le Bilan dit le nombre de versements, le reçu, le
+  déclaré et le reste attendu, jusqu'à la saison suivante ; le déclaré est ce que le versement en vigueur à son
+  dernier jour demande pour l'année. S'il a manqué de l'argent, une seule proposition ramène le total (D96).
 
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
@@ -1826,6 +1858,12 @@ individuelle, reste pour la suite.
 recalcule, qui ne se stocke pas (D60) ; les fenêtres et tolérances du rapprochement (D12) ; les
 états d'une opération (D22).
 
+Amendé le 23 décembre 2026 (#626) : la saison d'un **revenu saisonnier** (D48) est rapprochée par autant
+d'opérations qu'il en vient, chacune comptant pour son propre montant ; aucune n'est un double. L'opération
+bancaire, elle, garde la règle : elle rapproche au plus une saison, et une seule fois. Son lien porte le flux et
+le dernier jour du mois de la saison le plus proche. Une saison ne se corrige ni ne se masque par une saisie :
+c'est son total de l'année qui se corrige. Elle n'est jamais « attendue, non reçue » (D12).
+
 ### D89 · Le cœur calcule, l'interface affiche ; ce qui se stocke
 
 - Cœur (`packages/core`) sans dépendance à Svelte ni au navigateur ; tout calcul y est testé
@@ -2221,6 +2259,17 @@ validation, au fil du réel, et mêlait à des montants par période des soldes 
 affecté du compte principal en est venu à se lire dans le budget, alors que c'est un solde (I2). La
 même information, une provision pleine ou une réserve qui s'épuise, devient ici une proposition :
 l'utilisateur la voit et décide (#468).
+
+**La saison où il a manqué de l'argent** — ajouté le 23 décembre 2026 (#626). Une fois finie la saison d'un
+revenu saisonnier (D48), si le reçu est sous le déclaré, une seule proposition ramène le total de l'année à ce
+total moins ce qui a manqué ; elle remplace, pour cette réserve, l'ajustement de la part et le rattrapage du
+déficit, qui feraient payer deux fois la même saison faible, et, tant qu'elle attend une réponse, le point de la
+réserve en attente. Elle naît si la baisse par période dépasse le pas d'arrondi des ordres, si le solde prévu de la
+réserve passe sous zéro avant la fin de la saison suivante, et si le total n'a pas changé depuis la saison ; elle
+cesse au premier jour de la saison suivante. L'accepter change le total du revenu, et son versement par une
+nouvelle version à la période suivante (D50) ; elle ne renaît pas pour cette saison. Rien de reçu du tout,
+l'accepter arrête le revenu et son versement à la fin de la période en cours. En attendant, une réserve en attente
+d'une saison la nomme par ce qui en reste à recevoir et ses mois, jamais par une date de versement.
 
 ### D97 · Ranger écrit au clic, composer attend Enregistrer
 

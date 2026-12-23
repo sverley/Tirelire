@@ -236,12 +236,14 @@
   function repriseText(op: Operation): string {
     const r = resumptionOf(app.ledger, op);
     if (!r) return '';
+    if (r.season) return `rejoint la saison « ${r.flow?.name ?? '?'}, ${r.season.label} »`;
     const quoi = r.operation ? `la saisie « ${r.operation.label} » du ${shortDate(r.date)}` : `l’opération prévue « ${r.flow?.name ?? '?'} » du ${shortDate(r.date)}`;
     return `reprend ${quoi} · écart ${r.gap === 0 ? 'nul' : money(r.gap)}`;
   }
 
   /** Ce que propose un flux : l'occurrence qu'il reconnaît, ou la saisie qui la corrige déjà. */
   function propositionText(p: MatchProposal): string {
+    if (p.season) return `« ${flowName(p.flowId)}, ${p.season.label} »`;
     const quoi = `l’opération prévue « ${flowName(p.flowId)} » du ${shortDate(p.expectedDate)}`;
     return p.resumedOperationId ? `${quoi}, par la saisie qui la corrige` : quoi;
   }
@@ -592,6 +594,7 @@
 
   /** Ce qu'une cible reprendra : l'occurrence, ou la saisie qui la corrige ou la masque (D88). */
   function occurrenceText(flowId: string, occ: OfferedOccurrence): string {
+    if (occ.season) return `« ${flowName(flowId)}, ${occ.season.label} »`;
     const prevue = `l’opération prévue « ${flowName(flowId)} » du ${shortDate(occ.date)}`;
     return occ.entry ? `la saisie « ${occ.entry.label} » du ${shortDate(occ.entry.date)}, qui ${occ.entry.amount === 0 ? 'masque' : 'corrige'} ${prevue}` : prevue;
   }
@@ -996,7 +999,7 @@
               <span class="sub">
                 {shortDate(o.date)} · {money(o.amount)} ·
                 {#if r.occurrence}
-                  {stateLabel(o.state)} → reprend {occurrenceText(bulkFlowChoisi, r.occurrence)} · écart {r.occurrence.gap === 0 ? 'nul' : money(r.occurrence.gap)} · verrouillée
+                  {stateLabel(o.state)} → reprend {occurrenceText(bulkFlowChoisi, r.occurrence)}{r.occurrence.season ? '' : ` · écart ${r.occurrence.gap === 0 ? 'nul' : money(r.occurrence.gap)}`} · verrouillée
                 {:else if r.refusal === 'notConcerned'}
                   non concernée : {o.origin === 'imported' ? 'elle reprend déjà une opération' : 'c’est une saisie'}
                 {:else}
@@ -1065,7 +1068,7 @@
         {/each}
         {#if op.state !== 'locked'}
           {#each props as prop (prop.flowId)}
-            <span class="sub" style="color:var(--accent)">Proposition : reprendre {propositionText(prop)} ({Math.round(prop.score * 100)} %, {prop.reasons.join(', ')})</span>
+            <span class="sub" style="color:var(--accent)">Proposition : reprendre {propositionText(prop)} ({prop.season ? '' : `${Math.round(prop.score * 100)} %, `}{prop.reasons.join(', ')})</span>
           {/each}
         {/if}
       </button>
@@ -1127,7 +1130,7 @@
           {/if}
           {#if repriseText(op)}
             <h3>Reprise</h3>
-            <p class="small">Cette opération {repriseText(op)} : elle compte à sa place, pour son propre montant.</p>
+            <p class="small">Cette opération {repriseText(op)} : elle compte {resumptionOf(app.ledger, op)?.season ? '' : 'à sa place, '}pour son propre montant.</p>
             <div class="actions" style="margin:0"><button class="btn" type="button" onclick={() => undoReprise(op)}>Défaire la reprise</button></div>
           {:else if op.origin === 'imported'}
             {@const saisies = entryCandidates(app.ledger, op.id).slice(0, 3)}
