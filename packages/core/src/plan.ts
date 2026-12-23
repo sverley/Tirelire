@@ -38,6 +38,7 @@ import { seasonShareDates, seasonalIncome } from './saison.js';
 import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { actionAllocation } from './automations.js';
 import { countedLines, resolveShares } from './suboperations.js';
+import { gapsWithPayments, pairGaps, readUpcomingPayments } from './retours-echeance.js';
 
 export interface PlanFlowLine {
   flowId: Id;
@@ -129,6 +130,13 @@ export interface PlacementGap {
   amount: Cents;
   /** `todo` : au-dessus du seuil `settings.transferThreshold` ; `watch` : petit écart, à surveiller. */
   status: 'todo' | 'watch';
+  /**
+   * La date limite d'un virement qu'appelle un paiement à venir (D20, #590) : le jour du premier paiement
+   * que le compte `to` ne pourrait pas faire avec ce que la tirelire y tient. Absente des autres écarts.
+   */
+  before?: ISODate;
+  /** La date limite est passée à la date de lecture : le virement est en retard. */
+  late?: true;
 }
 
 /** Ligne d'un virement par compte : part de l'écart qui concerne une tirelire. */
@@ -142,6 +150,15 @@ export interface StandingOrder {
   /** Montant total signé : positif = principal → compte. */
   amount: Cents;
   status: 'todo' | 'watch';
+  /**
+   * Ce qui est à ramener du compte vers le compte principal, en positif (#590), compris en négatif dans
+   * `exceptional` et `amount` ; absent quand rien n'est à ramener. Ce qui reste à virer dans l'autre sens
+   * est `amount` plus ce montant (`remainingToTransfer`).
+   */
+  back?: Cents;
+  /** La date limite de ce qui est à virer, ou à ramener, avant un paiement à venir (`PlacementGap`, #590). */
+  before?: ISODate;
+  late?: true;
 }
 
 /**
@@ -521,26 +538,21 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   // le règlement couvre tout (D04, #701). C'est le partage de `settlementBalance` : ce qui est dans l'un n'est pas dans l'autre.
   const threshold = ledger.settings.transferThreshold ?? 0;
   const gaps: PlacementGap[] = [];
+  // Un paiement à venir se lit comme fait (#590) : dans la période où l'on lit, et elle seule.
+  const paiements = !upcoming && today <= period.end ? readUpcomingPayments(ledger, period, known, today) : undefined;
+  const ordresAVenir = new Map<Id, Map<Id, Cents>>();
   for (const e of idx.tireliresById.values()) {
+    const avecPaiements = paiements && gapsWithPayments(e, paiements, idx, threshold);
+    if (avecPaiements) {
+      gaps.push(...avecPaiements.gaps);
+      ordresAVenir.set(e.id, avecPaiements.orders);
+      continue;
+    }
     // Un excédent sur un compte doit rejoindre un compte où il manque (D38) : on apparie les deux.
     const excess = (upcoming ? demandGaps(e, idx, asOf) : placementGaps(e, idx, asOf)).filter(
       (g) => !settledForTirelire(e, idx.accountsById.get(g.accountId)),
     );
-    const surplus = excess.filter((g) => g.amount > 0).sort((a, b) => b.amount - a.amount);
-    const missing = excess.filter((g) => g.amount < 0).sort((a, b) => a.amount - b.amount);
-    let mi = 0;
-    for (const from of surplus) {
-      let left = from.amount;
-      while (left > 0 && mi < missing.length) {
-        const to = missing[mi]!;
-        const amount = Math.min(left, -to.amount);
-        const status: PlacementGap['status'] = amount >= threshold ? 'todo' : 'watch';
-        gaps.push({ tirelireId: e.id, tirelireName: e.name, fromAccountId: from.accountId, toAccountId: to.accountId, amount, status });
-        left -= amount;
-        to.amount += amount;
-        if (to.amount === 0) mi++;
-      }
-    }
+    gaps.push(...pairGaps(e, excess, threshold));
   }
 
   // Virements par compte (vue principal ↔ compte), règlements des tiers, surplus des autres comptes d'accueil.
@@ -632,27 +644,35 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
           g.tirelireId === e.id &&
           ((g.toAccountId === a.id && (!principal || g.fromAccountId === principal.id)) || (g.fromAccountId === a.id && (!principal || g.toAccountId === principal.id))),
       );
-      if (gapsHere.length === 0) continue;
+      // Un ordre enregistré que la lecture des paiements à venir a déjà compté reste à virer (#590, point 2).
+      const ordre = ordresAVenir.get(e.id)?.get(a.id) ?? 0;
+      if (gapsHere.length === 0 && ordre === 0) continue;
       // Positif = principal → compte.
       const ecart = gapsHere.reduce((s, g) => s + (g.toAccountId === a.id ? g.amount : -g.amount), 0);
-      if (ecart === 0) continue;
+      if (ecart === 0 && ordre === 0) continue;
+      const aRamener = sansReel ? 0 : Math.max(0, -ecart);
+      const aVirer = Math.max(0, ecart) + ordre;
       // Ce qu'un versement donne au budget n'est jamais une part permanente (D48, D60).
       const cruise = (idx.needsByTirelire.get(e.id) ?? []).filter((n) => n.kind !== 'payout' && needActive(n, asOf)).reduce((s, n) => s + needCruise(n), 0);
       // Un lissage décidé est exceptionnel (D60) : dans une période qui ne dote pas la tirelire, où elle s'ouvre, il ne prend pas la place de la croisière (#666).
       const dotee = lines.some((l) => l.tirelireId === e.id && l.kind !== 'payout' && l.cruise > 0);
-      const permanentAVirer = dotee ? ecart : ecart - Math.max(0, lissageParTirelire.get(e.id) ?? 0);
+      const permanentAVirer = dotee ? aVirer : aVirer - Math.max(0, lissageParTirelire.get(e.id) ?? 0);
       const standing = Math.max(0, Math.min(permanentAVirer, cruise));
       // Sur un solde inconnu, seule la part permanente reste à virer : le complément se lirait sur le réel (#535).
-      const exceptional = sansReel ? 0 : ecart - standing;
+      const exceptional = sansReel ? 0 : aVirer - aRamener - standing;
       const amount = standing + exceptional;
-      if (amount === 0) continue;
+      if (amount === 0 && aRamener === 0) continue;
+      const limite = gapsHere.find((g) => g.before);
       orders.push({
         tirelireId: e.id,
         tirelireName: e.name,
         standing,
         exceptional,
         amount,
-        status: gapsHere.some((g) => g.status === 'todo') ? 'todo' : 'watch',
+        status: gapsHere.some((g) => g.status === 'todo') || ordre >= Math.max(1, threshold) ? 'todo' : 'watch',
+        ...(aRamener > 0 ? { back: aRamener } : {}),
+        ...(limite?.before ? { before: limite.before } : {}),
+        ...(limite?.late ? { late: limite.late } : {}),
       });
     }
     orders.sort((x, y) => Math.abs(y.amount) - Math.abs(x.amount));
@@ -1280,12 +1300,25 @@ export function principalNetOutLeftAside(ledger: Ledger, plan: Plan): Id[] {
 
 /**
  * Ce qu'il reste à virer pour une tirelire vers le compte d'un virement, la dotation étant déjà
- * affichée : sa part permanente et son complément exceptionnel, avec le statut de l'ordre (#464).
- * `undefined` quand le virement n'a rien pour elle : l'écran Plan dit « rien à virer ce mois-ci ».
+ * affichée : sa part permanente et son complément exceptionnel, avec le statut de l'ordre (#464), et la
+ * date limite quand un paiement à venir l'appelle (#590). `undefined` quand rien n'est à virer pour
+ * elle ; ce qui est à ramener se lit à part (`StandingOrder.back`, `transfersBack`).
  */
-export function remainingToTransfer(transfer: PlanTransfer, tirelireId: Id): { amount: Cents; status: StandingOrder['status'] } | undefined {
+export function remainingToTransfer(transfer: PlanTransfer, tirelireId: Id): { amount: Cents; status: StandingOrder['status']; before?: ISODate; late?: true } | undefined {
   const o = transfer.orders.find((x) => x.tirelireId === tirelireId);
-  return o ? { amount: o.standing + o.exceptional, status: o.status } : undefined;
+  const amount = o ? o.amount + (o.back ?? 0) : 0;
+  if (!o || amount === 0) return undefined;
+  const limite = o.back ? undefined : o.before;
+  return { amount, status: o.status, ...(limite ? { before: limite } : {}), ...(limite && o.late ? { late: o.late } : {}) };
+}
+
+/**
+ * Ce qui est à ramener, dans la période du plan (D20, #590, point 9) : chaque écart qui revient vers le
+ * compte principal, et chaque écart entre deux autres comptes qu'un paiement à venir appelle.
+ */
+export function transfersBack(ledger: Ledger, plan: Plan): PlacementGap[] {
+  const principalId = alive(ledger.accounts).find((a) => a.kind === 'principal')?.id;
+  return plan.gaps.filter((g) => g.toAccountId === principalId || (g.before && g.fromAccountId !== principalId));
 }
 
 /**

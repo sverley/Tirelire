@@ -257,15 +257,16 @@ opérations saisies à une date future et les opérations prévues qui comptent 
 
 ## Manque
 
-Un solde prévu négatif à une date (D88). Une opération « attendue, non reçue » (D12) n'en est pas un :
-elle cesse de compter dans le solde prévu, qui peut alors en montrer un.
+Un solde prévu négatif à une date (D88). Celui d'un compte nomme le retour qui le couvre, avec sa date
+limite, quand l'argent d'une tirelire dort sur un autre compte (D20). Une opération « attendue, non
+reçue » (D12) n'en est pas un : elle cesse de compter dans le solde prévu, qui peut alors en montrer un.
 
 ## Suivi
 
 La partie de l'application qui lit le réel à une date : soldes réels et prévus des comptes et des
 tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
-exceptionnel, à rapatrier, écarts entre comptes, règlements —, et les propositions d'ajustement qu'il
-en tire. Il vit dans le Bilan (D96). À ne pas confondre avec un compte **suivi**, qui porte des
+exceptionnel, à rapatrier, écarts entre comptes, dont le retour avant une échéance (D20), règlements —,
+et les propositions d'ajustement qu'il en tire. Il vit dans le Bilan (D96). À ne pas confondre avec un compte **suivi**, qui porte des
 opérations importées (D88).
 
 ## Instance

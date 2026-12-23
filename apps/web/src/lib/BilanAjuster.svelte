@@ -1,7 +1,7 @@
 <!--
   « À ajuster », le deuxième groupe du Bilan (#473, point 3) : sur la période en cours et les trois
   suivantes, dans cet ordre, les échéances en manque et leur réponse, les manques des soldes prévus, les
-  réserves en attente (#665), les propositions que le réel fait au budget, les virements tirés du réel de la période en cours, les
+  réserves en attente (#665), les propositions que le réel fait au budget, les virements tirés du réel de la période en cours, ce qui est à ramener d'abord (#590), les
   avertissements qui se lisent sur un solde, puis les séries repérées et les tirelires proposées. Le cœur les lit et les compte
   (`readToAdjust`, D89) ; ce groupe les affiche. Les propositions se montrent sans geste (#547).
 -->
@@ -9,6 +9,7 @@
   import { app } from './state.svelte';
   import { money, shortDate } from './format';
   import Manque from './Manque.svelte';
+  import RemedeManque from './RemedeManque.svelte';
   import SeriesReperees from './SeriesReperees.svelte';
   import TireliresProposees from './TireliresProposees.svelte';
   import { remainingToTransfer, surplusReading, type PlanTransfer, type SurplusReading, type ToAdjust } from '@tirelire/core';
@@ -35,8 +36,17 @@
   function aVirer(t: PlanTransfer, tirelireId: string): string | undefined {
     const reste = remainingToTransfer(t, tirelireId);
     if (!reste) return undefined;
-    return `à virer : ${money(reste.amount)}${reste.status === 'watch' ? ' · petit écart, à surveiller' : ''}`;
+    return `à virer : ${money(reste.amount)}${limite(reste)}${reste.status === 'watch' ? ' · petit écart, à surveiller' : ''}`;
   }
+  /** La date limite d'un virement qu'appelle un paiement à venir (#590). */
+  const limite = (x: { before?: string; late?: true }) => (x.before ? ` avant le ${shortDate(x.before)}${x.late ? ', en retard' : ''}` : '');
+  /** Les tirelires d'un virement : celles que le compte dote, puis celles qu'un paiement à venir y amène. */
+  const tireliresDe = (t: PlanTransfer) => [
+    ...t.breakdown.map((b) => ({ tirelireId: b.tirelireId, tirelireName: b.tirelireName })),
+    ...t.orders.filter((o) => !t.breakdown.some((b) => b.tirelireId === o.tirelireId)),
+  ];
+  /** La carte d'un compte dont le seul virement est à ramener n'aurait rien à dire : ce qui est à ramener a ses lignes. */
+  const cartes = $derived(v.accounts.filter((t) => (t.charges?.remaining ?? 0) > 0 || t.exceptional > 0 || t.settlement !== 0 || t.surplus !== 0 || t.orders.some((o) => remainingToTransfer(t, o.tirelireId))));
 </script>
 
 {#if vide}
@@ -63,6 +73,7 @@
         <div class="label">
           {s.name}<span class="sub">{s.kind === 'account' ? 'compte' : 'tirelire'} · {s.period.label}</span>
           <span class="sub neg">Manque : <span class="num">{money(s.amount)}</span> le {shortDate(s.date)}</span>
+          <RemedeManque cover={s.cover} />
           {#if s.recurs}<span class="sub" data-manque-revient={s.recurs}>Revient dans {s.recurs === 1 ? 'une autre période' : `${s.recurs} autres périodes`} du Bilan.</span>{/if}
         </div>
         <div class="num neg">{money(s.amount)}</div>
@@ -95,13 +106,26 @@
   </div>
 {/if}
 
-{#if v.accounts.length || v.otherGaps.length}
+{#if v.accounts.length || v.back.length || v.otherGaps.length}
   <h2>Virements à faire ce mois-ci</h2>
   <p class="muted small">Lus sur les soldes au {shortDate(app.asOf)}, pour la période en cours : à faire chez votre banque.</p>
-  {#each v.accounts as t (t.accountId)}
+  {#if v.back.length}
+    <div class="card" data-a-ramener>
+      {#each v.back as g (g.tirelireId + g.fromAccountId + g.toAccountId)}
+        <div class="row" data-retour={g.tirelireId}>
+          <div class="label">
+            {g.tirelireName}
+            <span class="sub">à ramener de « {nomDuCompte(g.fromAccountId)} » vers « {nomDuCompte(g.toAccountId)} »{limite(g)}{g.status === 'watch' ? ' · petit écart, à surveiller' : ''}</span>
+          </div>
+          <div class="num">{money(g.amount)}</div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+  {#each cartes as t (t.accountId)}
     <div class="card" data-virements-compte={t.accountId}>
       <div class="row"><div class="label"><strong>{t.accountName}</strong></div></div>
-      {#each t.breakdown as b (b.tirelireId)}
+      {#each tireliresDe(t) as b (b.tirelireId)}
         {@const texte = aVirer(t, b.tirelireId)}
         {#if texte}
           <div class="row"><div class="label">{b.tirelireName}<span class="sub">{texte}</span></div></div>

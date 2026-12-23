@@ -122,6 +122,8 @@ Dans le fichier, chaque table et chaque colonne porte le nom du domaine, la prop
    à venir, l'écart est la seule demande de la période, répartie par placement sur le solde de la
    tirelire (`periodDemand`, D52), un déficit compté comme zéro : ni position lue, ni virement supposé
    fait.
+   Dans la période où l'on lit, une tirelire qui a un paiement à venir lit ses écarts comme si ce
+   paiement était fait, avec une date limite (`retours-echeance.ts`, D20, #590).
 5. Virements : un par couple de comptes (D21), détaillé par tirelire, plus règlements des tiers
    et surplus des comptes d'accueil dans la période où l'on lit ; avec suivi des opérations, les
    occurrences des ordres permanents du compte dans la période, chacune lue sur son flux et nommée

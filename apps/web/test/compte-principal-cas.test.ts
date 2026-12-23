@@ -186,6 +186,16 @@ function sansDemandeSatisfaite(plan: unknown): unknown {
   return { ...p, transfers: p.transfers?.filter((x) => x.accountId !== 'acc-enfants' || x.net !== 0 || x.orders.length > 0 || x.bankOrder) };
 }
 
+/**
+ * Le grand livre sans le prélèvement de la taxe foncière, le 20 octobre, une fois constaté ce qu'il change depuis
+ * #590 : 900,00 à ramener du livret, avant le 15 octobre. Le reste du plan est celui d'avant.
+ */
+function sansRetour(date: string, l: ReturnType<LedgerStore['load']>): ReturnType<LedgerStore['load']> {
+  if (date !== '2026-10-20') return l;
+  expect(computePlan(l, date).gaps.filter((g) => g.tirelireId === 'env-tf')).toMatchObject([{ fromAccountId: 'acc-livret', amount: 90000, before: '2026-10-15', late: true }]);
+  return { ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'flow-tf') };
+}
+
 function verifierMemePlan(plans: Record<string, unknown>): void {
   for (const [date, attendu] of Object.entries(AVANT.plans)) expect(sansDotationTiers(date, sansDemandeSatisfaite(plans[date])), `le plan du ${date} n’est plus celui d’avant #209`).toEqual(attendu);
 }
@@ -203,7 +213,7 @@ describe('#209 · 6. ce qui tenait tient encore', () => {
     const s = await instance();
     charger(s);
     const id = principal(s).id;
-    verifierMemePlan(Object.fromEntries(DATES.map((d) => [d, sansIdentite(computePlan(s.load(), d), id)])));
+    verifierMemePlan(Object.fromEntries(DATES.map((d) => [d, sansIdentite(computePlan(sansRetour(d, s.load()), d), id)])));
   });
 
   it('un relevé importé sur le compte principal donne les mêmes opérations, classements compris [niveau 2]', async () => {
