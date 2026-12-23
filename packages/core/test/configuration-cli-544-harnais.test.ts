@@ -431,7 +431,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
     await memesLignes(FABRIQUE, ['ajouter-tirelire', '--genre', 'objectif', '--nom', 'Vélo', '--mensualite', '5000', '--cible', '60000'], (c) => c.tirelires.addSavings({ name: 'Vélo', monthly: 5000, target: 60000 }));
     await memesLignes(FABRIQUE, ['ajouter-besoin', '--tirelire', 'Courses', '--nom', 'Cantine', '--montant', '7000'], (c) => c.tirelires.addNeedTo(c.ledger.tirelires.find((t) => t.id === 'f-courses')!, { name: 'Cantine', amount: 7000 }));
     await memesLignes(FABRIQUE, ['ajouter-besoin', '--tirelire', 'f-courses', '--panneau', '--genre', 'goal', '--mensualite', '2000'], (c) =>
-      c.d.upsert('needs', ok(saveNeedPanel({ id: coeur.uuidv7(), tirelireId: 'f-courses' }, { ...newNeedPanel(DATE), kind: 'goal', priority: coeur.DEFAULT_PRIORITY.goal, interval: 1, monthlyAmount: 2000 }))),
+      c.d.upsert('needs', ok(saveNeedPanel({ id: coeur.uuidv7(), tirelireId: 'f-courses' }, { ...newNeedPanel(DATE, coeur.addedNeedStart(c.ledger, 'f-courses', DATE)), kind: 'goal', priority: coeur.DEFAULT_PRIORITY.goal, interval: 1, monthlyAmount: 2000 }))),
     );
     await memesLignes(FABRIQUE, ['ajouter-categorie', '--nom', 'Potager', '--nature', 'expense', '--parente', 'Jardin', '--tirelire', 'Courses'], (c) => c.categories.ajouter({ name: 'Potager', nature: 'expense' }, { parentId: 'f-jardin', tirelireId: 'f-courses' }));
   });
@@ -461,11 +461,11 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
       c.flux.changerJour(f(), 27);
       c.flux.changerCompte(f(), 'f-courant');
     });
-    await memesLignes(FABRIQUE, ['corriger-tirelire', '--tirelire', 'Courses', '--nom', 'Épicerie', '--solde-initial', '3000', '--garder', 'non'], (c) => {
+    await memesLignes(FABRIQUE, ['corriger-tirelire', '--tirelire', 'Courses', '--nom', 'Épicerie', '--solde-initial', '3000', '--garder', 'non', '--vaut', 'aussi-le-passe'], (c) => {
       const t = () => c.tirelires.tirelires.find((x) => x.id === 'f-courses')!;
       c.tirelires.editTirelireName(t(), 'Épicerie');
       c.tirelires.editOpeningBalance(t(), 3000);
-      c.tirelires.editRollover(t(), false);
+      c.tirelires.editRollover(t(), false, 'aussi-le-passe');
     });
     await memesLignes(FABRIQUE, ['corriger-besoin', '--besoin', 'f-impot-n', '--montant', '95000', '--echeance', '2027-04-15', '--prelevement', 'non', '--vaut', 'aussi-le-passe'], (c) => {
       const n = () => c.tirelires.needs.find((x) => x.id === 'f-impot-n')!;
@@ -536,7 +536,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
     await memesLignes(FABRIQUE, ['supprimer-ligne', '--flux', 'Eau'], (c) => c.flux.retirer(c.flux.flows.find((f) => f.id === 'f-eau')!));
     const t = await memesLignes(FABRIQUE, ['supprimer-ligne', '--tirelire', 'f-impot'], (c) => c.tirelires.removeTirelire(c.tirelires.tirelires.find((x) => x.id === 'f-impot')!));
     expect(t['changes'].map((ch: any) => ch.id).sort()).toEqual(['f-impot', 'f-impot-f', 'f-impot-n', 'f-maison'].sort());
-    await memesLignes(FABRIQUE, ['supprimer-ligne', '--besoin', 'f-impot-n'], (c) => c.tirelires.removeNeed(c.tirelires.needs.find((x) => x.id === 'f-impot-n')!));
+    await memesLignes(FABRIQUE, ['supprimer-ligne', '--besoin', 'f-impot-n', '--retrait', 'supprimer'], (c) => c.tirelires.removeNeed(c.tirelires.needs.find((x) => x.id === 'f-impot-n')!, 'supprimer'));
     await memesLignes(FABRIQUE, ['supprimer-ligne', '--categorie', 'Jardin'], (c) => c.categories.retirer(c.categories.categories.find((x) => x.id === 'f-jardin')!));
     await refuse(FABRIQUE, ['supprimer-ligne', '--compte', MAIN_ACCOUNT_ID], 'Le compte principal ne se supprime pas');
     await refuse(FABRIQUE, ['supprimer-ligne', '--categorie', 'Maison'], '« Maison » a 1 sous-catégorie(s)');
@@ -595,7 +595,7 @@ describe('[niveau 0] #544 · 6 et 8. Aucune opération touchée, les parts de l�
     let octets = EXEMPLE;
     for (const n of besoinsSante) {
       // Le dernier besoin emporte sa tirelire, que des parts désignent.
-      const p = await proposer(octets, ['supprimer-ligne', '--besoin', n.id]);
+      const p = await proposer(octets, ['supprimer-ligne', '--besoin', n.id, '--retrait', 'supprimer']);
       expect(p.code, p.erreur).toBe(0);
       expect((await p.valider()).code).toBe(0);
       octets = new Uint8Array(readFileSync(p.chemin));
