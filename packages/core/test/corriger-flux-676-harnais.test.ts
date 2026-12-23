@@ -214,12 +214,14 @@ describe('[niveau 2] #676 — les opérations déjà reprises et les paiements p
     expect(solde(b.l(), '2026-08-31')).toBe(23300);
     expect(b.l().operations).toEqual([{ ...avant, plannedFlowId: r.ok && r.openedId }]);
   });
-  it('une reprise d’avant la coupure reste à l’ancienne ; à une autre date, la nouvelle n’en prend pas', () => {
+  it('une reprise d’avant la coupure reste à l’ancienne ; d’après, elle suit la nouvelle, même à une autre date (#681)', () => {
     const b = masque();
     b.l().operations.push(op({ id: 'mai', date: '2026-05-05', amount: euros(-800), state: 'reconciled', plannedFlowId: 'loyer', plannedDate: '2026-05-05' }));
     const avant = structuredClone(b.l().operations);
-    b.corriger('loyer', { amount: euros(900), anchorDate: '2026-01-07' }, 'suivante');
-    expect(b.l().operations).toEqual(avant);
+    const r = b.corriger('loyer', { amount: euros(900), anchorDate: '2026-01-07' }, 'suivante');
+    expect(b.l().operations).toEqual([{ ...avant[0]!, plannedFlowId: r.ok && r.openedId }, avant[1]]);
+    // 5 000,00, quatre salaires, les loyers de mai et juin à 800,00, celui de juillet à 900,00 ; août est masqué.
+    expect(solde(b.l(), '2026-08-31')).toBe(14500);
   });
   it('une occurrence d’après la coupure payée en avance ou corrigée ne se compte qu’une fois, et l’opération garde le reste', () => {
     const b = banc({ asOf: '2026-06-29', loyer: { periodicity: mensuel('2026-01-01') } });
