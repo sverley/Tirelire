@@ -8,6 +8,7 @@
  * et du jour où elle s'ouvre (`flowVersionKey`). L'assistant, dont le brouillon ne porte aucune opération, le relit
  * ainsi à sa validation, budget JSON enregistré puis repris compris. Interne au cœur.
  */
+import type { Ecriture } from './ecran-operations.js';
 import { rhythmDates } from './correspondance.js';
 import { addUnits, maxDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
@@ -108,4 +109,15 @@ export function carriedOperations(ledger: Ledger): Operation[] {
 export function withCarriedOperations(ledger: Ledger): Ledger {
   const portees = new Map(carriedOperations(ledger).map((o) => [o.id, o]));
   return portees.size ? { ...ledger, operations: ledger.operations.map((o) => portees.get(o.id) ?? o) } : ledger;
+}
+
+/** L'écriture qui coupe des flux, avec les opérations dont l'occurrence passe à leur version suivante (D24) ; la même, si elle n'en coupe aucun. */
+export function withCarriedInto(ledger: Ledger, ecriture: Ecriture): Ecriture {
+  if (!ecriture.plannedFlows?.length) return ecriture;
+  const flux = new Map(ecriture.plannedFlows.map((f) => [f.id, f]));
+  const operations = new Map(ledger.operations.map((o) => [o.id, o]));
+  for (const o of ecriture.operations) operations.set(o.id, o);
+  const portees = carriedOperations({ ...ledger, operations: [...operations.values()], plannedFlows: [...ledger.plannedFlows.filter((f) => !flux.has(f.id)), ...flux.values()] });
+  const ids = new Set(portees.map((o) => o.id));
+  return { ...ecriture, operations: [...ecriture.operations.filter((o) => !ids.has(o.id)), ...portees] };
 }

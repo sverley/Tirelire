@@ -232,6 +232,10 @@
       upsert: (key, row) => app.assistantUpsert(key, row),
       remove: (key, id) => app.assistantRemove(key, id),
       newId: () => app.newId(),
+      get asOf() {
+        return app.asOf;
+      },
+      fluxEnregistre: (id) => ordreEnregistre(app.ledger, id),
     },
     // L'aide du formulaire : la ligne du premier raccourci restant de l'étape, à défaut la première de l'exemple (D43).
     (restantes, toutes) => aideCategorie(restantes, toutes),

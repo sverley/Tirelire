@@ -639,6 +639,16 @@ règles s'appliquent de la fin de la liste vers le rang 1.
 pose une catégorie sans tirelire, la ventilation prend la tirelire par défaut de la catégorie. Ce
 n'est qu'un raccourci de saisie, pas un lien comptable.
 
+Amendé le 23 décembre 2026 (#684) : un flux prévu qui ne nomme pas de tirelire suit la tirelire par défaut de sa
+catégorie. Quand ce lien change — la catégorie reliée, déliée, reliée à une autre tirelire ou supprimée —,
+l'application dit quels flux il touche ; si l'un d'eux se paierait autrement dans une période close, elle demande,
+avant de rien écrire, si le lien change pour les flux à partir de la période suivante ou aussi pour le passé. À partir
+de la période suivante, le flux se clôt la veille et un autre lui succède (D51) ; l'ancienne version garde sa
+catégorie, sauf si elle est supprimée, et la tirelire où elle se payait, sans plus suivre le lien. Un budget proposé
+qu'on garde relie ses catégories à partir de la période en cours, où son besoin commence à doter (D50), sans
+question, et l'application le dit. Une opération déjà classée, un virement (D60) et un automatisme (D23) ne changent
+pas de règle.
+
 ### D33 · Le moteur de règles part de ce que l'import a établi
 
 D23 fait repartir les règles de zéro à chaque passage sur les opérations non verrouillées, pour
@@ -1333,6 +1343,9 @@ Amendé le 23 décembre 2026 (#715) : retirer un versement (D48) pose la questio
 ce retrait rendrait au budget au moins une occurrence d'une période close allée à sa réserve. La question nomme alors les
 revenus concernés, et dit le nombre de ces occurrences et leur montant prévu. L'arrêter avant qu'il ait commencé le
 retire : un besoin ne se clôt pas avant son début (D50).
+
+Amendé le 23 décembre 2026 (#684) : la même question se pose quand c'est la tirelire par défaut de la catégorie d'un flux
+qui change, comme D32 le dit.
 
 ### D52 · Une période à venir se lit en solde prévu
 

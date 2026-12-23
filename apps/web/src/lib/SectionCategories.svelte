@@ -11,8 +11,10 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Category, CategoryNature } from '@tirelire/core';
+  import { categoryLinkQuestionText, type Category, type CategoryNature } from '@tirelire/core';
   import FormulaireCategorie from './FormulaireCategorie.svelte';
+  import QuestionPasse from './QuestionPasse.svelte';
+  import { reponsesDeLien } from './reponsesPasse';
   import { NATURES_DE_CATEGORIE, type SectionCategories } from './sectionCategories.svelte';
 
   let {
@@ -25,6 +27,7 @@
     avantNature,
     actions,
     apresLigne,
+    apresRetrait,
   }: {
     s: SectionCategories;
     explicationRepliee?: boolean;
@@ -39,6 +42,8 @@
     /** Les gestes de la ligne, à la place du « × » de la section. */
     actions?: Snippet<[Category]>;
     apresLigne?: Snippet<[Category]>;
+    /** Après la réponse qui retire une catégorie : l'endroit ferme ce qu'il ouvrait sur elle. */
+    apresRetrait?: (c: Category) => void;
   } = $props();
 
   const lignes = (nature: CategoryNature) => ranger?.(nature) ?? s.deNature(nature).map((c) => ({ c, retrait: false }));
@@ -64,6 +69,7 @@
   {@render avantNature?.(g.nature)}
   {#each lignes(g.nature) as { c, retrait } (c.id)}
     {@const detail = s.detail(c)}
+    {@const enPasse = s.questionDeRetrait(c)}
     <div class="card ligne ligne-categorie" class:avec-actions={!!actions} class:sous={retrait} class:editing={enEdition === c.id}>
       <input
         class="nom"
@@ -78,6 +84,9 @@
         {@render actions(c)}
       {:else}
         <button class="btn small danger" title="Retirer cette catégorie" onclick={() => s.retirer(c)}>×</button>
+      {/if}
+      {#if enPasse}
+        <div class="suite"><QuestionPasse texte={categoryLinkQuestionText(enPasse)} reponses={reponsesDeLien(enPasse, (r) => { s.repondreAuRetrait(c, r); apresRetrait?.(c); })} annuler={() => (s.retrait = undefined)} /></div>
       {/if}
       {#if detail}<p class="muted small suite">{detail}</p>{/if}
     </div>

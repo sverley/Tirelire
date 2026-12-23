@@ -5,10 +5,12 @@
   (`linkCategories`, D89) ; rien ne s'écrit avant « Valider » (I10).
 -->
 <script lang="ts">
-  import { categoriesToAttach, categoriesToLink, linkCategories, type Id } from '@tirelire/core';
+  import { categoriesToAttach, categoriesToLink, categoryLinkQuestionText, linkCategories, touchedFlowsText, type Id, type PastAnswer } from '@tirelire/core';
   import { app } from './state.svelte';
   import { money, shortDate } from './format';
   import { revealedEntier } from './actions';
+  import QuestionPasse from './QuestionPasse.svelte';
+  import { reponsesDeLien } from './reponsesPasse';
 
   /** `rattacher` : ouvert par « Les rattacher », sur les catégories déjà reliées. `titre` et `nom` : figés à l'ouverture (D59). */
   let { tirelireId, nom, titre, rattacher, onfermer }: { tirelireId: Id; nom: string; titre: string; rattacher: boolean; onfermer: (message?: string) => void } = $props();
@@ -21,14 +23,22 @@
   let ouverte = $state(false);
   let vues = $state(TRANCHE);
   let refus = $state<string | undefined>(undefined);
+  /** « Valider » a posé la question des flux prévus qui ont un passé (#684) : elle reste jusqu'à sa réponse, ou jusqu'à une autre saisie. */
+  let attend = $state(false);
 
   const cochees = $derived(offertes.filter((c) => choix[c.categoryId] ?? rattacher).map((c) => c.categoryId));
-  const lien = $derived(cochees.length ? linkCategories(app.ledger, app.asOf, { tirelireId, categoryIds: cochees, past: rattacher || reprendre }, () => app.newId()) : undefined);
+  const lire = (answer?: PastAnswer) => linkCategories(app.ledger, app.asOf, { tirelireId, categoryIds: cochees, past: rattacher || reprendre, answer }, () => app.newId());
+  const lien = $derived(cochees.length ? lire() : undefined);
   const apercu = $derived(lien?.ok ? lien : undefined);
   const s = (n: number) => (n > 1 ? 's' : '');
 
   function valider(e: SubmitEvent) {
     e.preventDefault();
+    if (lien?.ok && lien.question) attend = true;
+    else ecrire(lien);
+  }
+  function ecrire(lien: ReturnType<typeof lire> | undefined) {
+    attend = false;
     if (!lien) return;
     if (!lien.ok) {
       refus = lien.message;
@@ -42,7 +52,7 @@
   }
 </script>
 
-<form class="edit attached relier-categories" onsubmit={valider} use:revealedEntier>
+<form class="edit attached relier-categories" onsubmit={valider} onchange={() => (attend = false)} use:revealedEntier>
   <p class="titre-panneau">{titre}</p>
   {#if offertes.length}
     <div class="choix-categories">
@@ -55,6 +65,7 @@
     </div>
     <p class="small" style="margin:0" data-prochaines>Les prochaines opérations classées dans ces catégories iront dans cette tirelire, sauf si un automatisme, un flux ou vous-même leur en donnez une autre.</p>
     <p class="small muted" style="margin:0" data-partager>Une catégorie n’a qu’une tirelire par défaut. Pour en partager une entre plusieurs tirelires : créez une sous-catégorie par tirelire, faites un automatisme qui donne la tirelire, ou choisissez la tirelire sur l’opération.</p>
+    {#if apercu?.touched.flows.length}<p class="small" style="margin:0" data-flux-touches>{touchedFlowsText(apercu.touched)}</p>{/if}
     {#if apercu?.concerned}
       {#if !rattacher}
         <label class="choix"><input type="checkbox" class="reprendre" bind:checked={reprendre} /> <span>Rattacher aussi les opérations déjà classées</span></label>
@@ -96,6 +107,9 @@
     <p class="small" style="margin:0" data-rien-a-relier>Aucune catégorie de dépense n’est à relier : chacune a déjà sa tirelire, ou il n’y en a pas encore. Elles s’ajoutent et se modifient à l’écran Catégories.</p>
   {/if}
   {#if refus}<div class="err" role="alert">{refus}</div>{/if}
+  {#if attend && apercu?.question}
+    <QuestionPasse texte={categoryLinkQuestionText(apercu.question)} reponses={reponsesDeLien(apercu.question, (r) => ecrire(lire(r)))} annuler={() => (attend = false)} />
+  {/if}
   <div class="actions" style="margin:6px 0 0">
     {#if offertes.length}
       <button class="btn primary" type="submit" disabled={!cochees.length}>Valider</button>

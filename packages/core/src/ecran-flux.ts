@@ -30,6 +30,7 @@ import {
   type SpreadTarget,
 } from './revenu-reparti.js';
 import { SANS_QUESTION, SANS_SUITE, currentPeriodStart, needQuestionText, nextPeriodStart, type NeedQuestion, type PastAnswer, type RemovalAnswer } from './ecran-tirelires.js';
+import { withActionCategory, withoutKeptTirelire } from './lien-categorie.js';
 import { directPartReader } from './plan.js';
 import { closeFlow, inValidity, newFlowVersionId, validOccurrences } from './version-flux.js';
 import { isSeasonal, seasonMonths, seasonMonthsLabel, seasonReserve, seasonShareDates, seasonalIncome } from './saison.js';
@@ -734,9 +735,7 @@ export function completerAvecLesChampsAvances(row: PlannedFlow, v: FlowAdvancedF
   if (v.activeFrom) row.activeFrom = v.activeFrom;
   delete row.activeTo;
   if (v.activeTo) row.activeTo = v.activeTo;
-  const action: FlowAction = { ...row.action };
-  if (v.categoryId) action.categoryId = v.categoryId;
-  else delete action.categoryId;
+  const action = withActionCategory(row.action, v.categoryId);
   if (v.locks) action.state = 'lock';
   else delete action.state;
   delete row.action;
@@ -878,10 +877,9 @@ export function saveFlowPanel(ledger: Ledger, asOf: ISODate, editing: PlannedFlo
   const memeRythme = rythme.periodicity.interval === editing.periodicity.interval && rythme.periodicity.unit === editing.periodicity.unit && String(rythme.periodicity.months) === String(editing.periodicity.months);
   if (memeFin && memeRythme && form.activeFrom && form.activeFrom > form.anchorDate) return non('La date du flux est avant le début de sa validité.');
   const activeTo = !memeFin ? form.activeTo : memeRythme ? form.anchorDate : '';
-  const action: FlowAction = { ...editing.action };
-  if (form.categoryId) action.categoryId = form.categoryId;
-  else delete action.categoryId;
-  if (form.kind === 'dueDate' && form.tirelireId !== (flowTirelire(editing) ?? '')) {
+  let action = withActionCategory(editing.action, form.categoryId);
+  if (form.kind === 'dueDate' && form.tirelireId !== (flowTirelire({ ...editing, action }) ?? '')) {
+    action = withoutKeptTirelire(action);
     if (form.tirelireId) action.tirelireId = form.tirelireId;
     else delete action.tirelireId;
   } else if (form.kind !== 'dueDate' && editing.kind === 'dueDate') delete action.tirelireId;
