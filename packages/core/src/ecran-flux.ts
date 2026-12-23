@@ -9,8 +9,8 @@
 import { budgetSuggestions, suggestedFlow, type FlowSuggestion } from './suggestions.js';
 import { aideFlux, parNom, recopieFlux, versionMontree, type AideFlux, type FluxPropose } from './aides.js';
 import { addDays, addMonths, dateInMonth, daysInMonth, longDate, maxDate, parseDate, todayISO } from './dates.js';
-import { divideCents, formatCents } from './money.js';
-import { ALL_MONTHS, budgetPeriodContaining, checkedMonths, monthlyRhythm, nextOccurrence, withCheckedMonths, withRhythm } from './periods.js';
+import { divideCents } from './money.js';
+import { ALL_MONTHS, budgetPeriodContaining, checkedMonths, monthlyRhythm, withCheckedMonths, withRhythm } from './periods.js';
 import { isOnce, onceFlow } from './depense-unique.js';
 import {
   carryOccurrences,
@@ -29,11 +29,11 @@ import {
   type SpreadReading,
   type SpreadTarget,
 } from './revenu-reparti.js';
-import { SANS_QUESTION, SANS_SUITE, currentPeriodStart, needQuestionText, nextPeriodStart, type NeedQuestion, type PastAnswer, type RemovalAnswer } from './ecran-tirelires.js';
+import { SANS_QUESTION, SANS_SUITE, needQuestionText, nextPeriodStart, type NeedQuestion, type PastAnswer, type RemovalAnswer } from './ecran-tirelires.js';
 import { withActionCategory, withoutKeptTirelire } from './lien-categorie.js';
-import { directPartReader } from './plan.js';
-import { closeFlow, inValidity, newFlowVersionId, validOccurrences } from './version-flux.js';
-import { isSeasonal, seasonMonths, seasonMonthsLabel, seasonReserve, seasonShareDates, seasonalIncome } from './saison.js';
+import { closedOccurrences, flowHasPast, occurrencesText, samePast } from './passe-flux.js';
+import { closeFlow, newFlowVersionId } from './version-flux.js';
+import { isSeasonal, seasonMonths, seasonMonthsLabel, seasonReserve } from './saison.js';
 import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
 import {
   alive,
@@ -187,34 +187,6 @@ const messageDe = (r: FlowWrite): string => (r.ok ? '' : r.message);
 /** Ce que la question dit à l'utilisateur, avec les mots de celle d'un besoin (#676, point 2). */
 export const flowQuestionText = (q: FlowQuestion): string => needQuestionText(q, 'Ce flux');
 
-/** Le flux a un passé (#676) : au moins une occurrence de sa validité tombe dans une période close, reprise ou non. */
-export function flowHasPast(ledger: Ledger, f: PlannedFlow, asOf: ISODate): boolean {
-  const premiere = nextOccurrence(f.periodicity, f.activeFrom ?? f.periodicity.anchorDate);
-  return premiere < currentPeriodStart(ledger, asOf) && inValidity(f, premiere);
-}
-
-/** Les occurrences des périodes closes qui comptent directement au budget (D96), une à une : date, part directe, compte et genre. */
-function* directPast(ledger: Ledger, f: PlannedFlow, asOf: ISODate): Generator<string, undefined> {
-  if (f.kind !== 'income' && f.kind !== 'fixedCharge') return undefined;
-  const direct = directPartReader(ledger);
-  const fin = currentPeriodStart(ledger, asOf);
-  for (let d = nextOccurrence(f.periodicity, f.activeFrom ?? f.periodicity.anchorDate); d < fin && inValidity(f, d); d = nextOccurrence(f.periodicity, addDays(d, 1))) {
-    const part = direct(f, d);
-    if (part !== 0) yield [d, part, f.accountId, f.kind].join('|');
-  }
-  return undefined;
-}
-/** Les deux flux donnent-ils le même budget aux périodes closes ? La lecture s'arrête à la première différence. */
-function samePast(ledger: Ledger, a: PlannedFlow, b: PlannedFlow, asOf: ISODate): boolean {
-  const x = directPast(ledger, a, asOf);
-  const y = directPast(ledger, b, asOf);
-  for (;;) {
-    const u = x.next().value;
-    if (u !== y.next().value) return false;
-    if (u === undefined) return true;
-  }
-}
-
 /** Le flux, sa validité mise à part, sous une forme qui se compare : l'ordre des clés et une valeur absente n'y comptent pas. */
 function withoutValidity({ activeFrom: _debut, activeTo: _fin, ...f }: PlannedFlow): string {
   const trie = (x: unknown): unknown =>
@@ -225,7 +197,7 @@ function withoutValidity({ activeFrom: _debut, activeTo: _fin, ...f }: PlannedFl
 /**
  * La question que pose la correction d'un flux (#676, points 1, 7 et 8), ou rien si elle s'écrit sans question : un
  * flux sans passé, qui n'arrive qu'une fois (D50) ou saisonnier (#626), une correction de sa seule validité, ou qui
- * laisse le budget des périodes closes tel qu'il est. `proposed` est la ligne qui s'écrirait ; `base`, le flux tel
+ * laisse tel quel ce que les périodes closes en comptent, au budget ou dans une tirelire (#721). `proposed` est la ligne qui s'écrirait ; `base`, le flux tel
  * qu'il se lirait de même sans rien changer.
  */
 export function flowQuestion(ledger: Ledger, asOf: ISODate, f: PlannedFlow, proposed: PlannedFlow, base: PlannedFlow = f): FlowQuestion | undefined {
@@ -239,12 +211,13 @@ export function flowQuestion(ledger: Ledger, asOf: ISODate, f: PlannedFlow, prop
 // ── Supprimer un flux qui a un passé (#682, D51) ──────────────────────────────────────────────
 
 /**
- * La question que pose la suppression d'un revenu ou d'une charge fixe : ce qu'elle retirerait des périodes closes —
+ * La question que pose la suppression d'un revenu, d'une charge fixe ou d'une échéance (#721) : ce qu'elle retirerait des périodes closes —
  * `count` occurrences, et leur montant prévu, sans signe — ; `end`, le dernier jour de la période en cours quand
  * « Arrêter » s'offre ; sinon `stops`, le jour où le flux s'arrête ; `reserve`, ce que l'arrêt d'un revenu réparti fait
- * de la sienne (D48).
+ * de la sienne (D48) ; `flows`, le nombre de flux que le geste supprime d'un coup, s'il y en a plusieurs.
  */
 export interface FlowRemovalQuestion {
+  flows?: number;
   count: number;
   total: Cents;
   end?: ISODate;
@@ -253,16 +226,9 @@ export interface FlowRemovalQuestion {
 }
 export type FlowRemovalWrite = { ok: true } | { ok: false; message: string; question?: FlowRemovalQuestion };
 
-/** Les occurrences du flux tombées dans une période close ; d'un revenu saisonnier, les parts de ses mois comptés (#626). */
-function closedOccurrences(ledger: Ledger, f: PlannedFlow, asOf: ISODate): ISODate[] {
-  const fin = addDays(currentPeriodStart(ledger, asOf), -1);
-  const saison = seasonalIncome(ledger, f);
-  return fin < f.periodicity.anchorDate ? [] : saison ? seasonShareDates(saison, f.periodicity.anchorDate, fin) : validOccurrences(f, f.periodicity.anchorDate, fin);
-}
-
-/** La question que pose la suppression d'un flux, ou rien : un flux sans passé, une échéance et un virement se suppriment sans elle. */
+/** La question que pose la suppression d'un flux, ou rien : un flux sans passé et un virement se suppriment sans elle. */
 export function flowRemovalQuestion(ledger: Ledger, asOf: ISODate, f: PlannedFlow): FlowRemovalQuestion | undefined {
-  if (f.kind !== 'income' && f.kind !== 'fixedCharge') return undefined;
+  if (f.kind === 'transfer') return undefined;
   const count = closedOccurrences(ledger, f, asOf).length;
   if (!count) return undefined;
   const lu = { count, total: count * Math.abs(f.amount) };
@@ -274,14 +240,15 @@ export function flowRemovalQuestion(ledger: Ledger, asOf: ISODate, f: PlannedFlo
 
 /** Ce que cette question dit à l'utilisateur. */
 export function flowRemovalQuestionText(q: FlowRemovalQuestion): string {
+  const plusieurs = (q.flows ?? 1) > 1;
   return [
-    'Ce flux compte déjà dans des périodes passées.',
+    plusieurs ? 'Ces flux comptent déjà dans des périodes passées.' : 'Ce flux compte déjà dans des périodes passées.',
     q.stops ? `Il s’arrête le ${longDate(q.stops)}.` : '',
     q.reserve?.removed
       ? `L’arrêter retirera aussi sa réserve « ${q.reserve.name} », qui n’a pas encore servi${q.reserve.changesPeriod ? ' : le budget de la période en cours changera, compté comme si ce revenu n’avait pas été réparti' : ''}.`
       : '',
     q.reserve && !q.reserve.removed ? `L’arrêter arrêtera aussi le versement de sa réserve « ${q.reserve.name} », qui garde son solde.` : '',
-    `Le supprimer, passé compris, en retirerait ${q.count} occurrence${q.count > 1 ? 's' : ''}, pour un montant prévu de ${formatCents(q.total)}.`,
+    `${plusieurs ? 'Les' : 'Le'} supprimer, passé compris, en retirerait ${occurrencesText(q.count, q.total)}.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -576,7 +543,7 @@ export class IncomeChargesSection {
   }
   /**
    * La correction d'une ligne — montant, rythme, date, compte, répartition —, en une fois (#676). Quand elle change
-   * le budget des périodes closes, elle attend la réponse : sans elle, rien ne s'écrit et la question est rendue.
+   * ce que comptent les périodes closes (#721), elle attend la réponse : sans elle, rien ne s'écrit et la question est rendue.
    */
   corriger(f: PlannedFlow, c: FlowChange, answer?: PastAnswer): FlowWrite {
     const compte = c.accountId && c.accountId !== f.accountId ? closedAccountRefusal(this.#d.ledger, this.#d.asOf, c.accountId, f.accountId) : '';

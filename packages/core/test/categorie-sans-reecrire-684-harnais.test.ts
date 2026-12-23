@@ -250,15 +250,15 @@ describe('[niveau 1] #684 — relier, délier, changer de tirelire (points 1 à 
     b.cible.upsert('categories', { id: 'jardin', name: 'Jardin', nature: 'expense', tirelireId: 'autre' } as never);
     b.cible.upsert('categories', { id: 'divers', name: 'Divers', nature: 'expense' } as never);
     const vieux = b.versions()[0]!;
-    const donner = (categoryId: string) => {
+    const donner = (categoryId: string, reponse?: PastAnswer) => {
       const r = b.s.ligneDuPanneau(vieux, 'fixedCharge', { ...flowAdvancedFields(vieux), categoryId });
       if (!r.ok) throw new Error(r.message);
-      return b.s.enregistrerLigne(vieux, r.row);
+      return b.s.enregistrerLigne(vieux, r.row, reponse);
     };
-    // Sans tirelire, le budget des périodes closes changerait ; d'une tirelire à l'autre, il ne change pas (#676, point 1).
-    expect(donner('divers')).toMatchObject({ ok: false, question: { stops: '2026-06-30' } });
+    // Sans tirelire, le budget des périodes closes changerait ; d'une tirelire à l'autre, ce qu'elles y ont payé (#721, point 2).
+    for (const categorie of ['divers', 'jardin']) expect(donner(categorie)).toMatchObject({ ok: false, question: { stops: '2026-06-30' } });
     expect(b.versions()[0]).toEqual(vieux);
-    expect(donner('jardin')).toMatchObject({ ok: true });
+    expect(donner('jardin', 'aussi-le-passe')).toMatchObject({ ok: true });
     expect(['maison', 'autre'].map((t) => reserve(b.l(), '2026-06-30', t))).toEqual([600, -4800]);
   });
 
@@ -370,7 +370,7 @@ describe('[niveau 1] #684 — l’assistant et la ligne de commande (points 12 e
     const montre = () => montrerLeBrouillon(projet, brouillon);
     const cat = montre().categories[0]!;
     expect(geste === 'délier' ? c.enregistrerPanneau(cat, { nature: 'expense', parentId: '', tirelireId: '' }, 'suivante') : c.retirer(cat, 'suivante')).toMatchObject({ ok: true });
-    new TirelireSection(cible).removeTirelire(montre().tirelires.find((t) => t.id === 'maison')!);
+    new TirelireSection(cible).removeTirelire(montre().tirelires.find((t) => t.id === 'maison')!, 'supprimer');
     expect(() => validerLeBrouillon(store, projet, brouillon)).not.toThrow();
     expect(marge(store.load(), '2026-03')).toBe(2200);
   });

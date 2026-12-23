@@ -9,32 +9,15 @@
  */
 import { addDays, longDate, maxDate } from './dates.js';
 import { currentPeriodStart, nextPeriodStart, type PastAnswer } from './ecran-tirelires.js';
-import { alive, flowTirelireIds, type Category, type Cents, type FlowAction, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
-import { formatCents } from './money.js';
+import { alive, flowTirelireIds, type Category, type FlowAction, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
+import { occurrenceEffectReader, touchedFlow, touchedPastText, type TouchedFlow } from './passe-flux.js';
 import { nextOccurrence } from './periods.js';
-import { reservePartsReader } from './plan.js';
 import { closeFlow, inValidity, newFlowVersionId, validOccurrences } from './version-flux.js';
 
 /** Un geste sur le lien de catégories : leurs lignes telles qu'elles s'écriraient, ou celle qu'il supprime. */
 export interface CategoryLinkGesture {
   changed?: readonly Category[];
   removed?: Id;
-}
-
-/**
- * Un flux prévu qu'un geste touche (#684) : `count` et `total`, ses occurrences touchées tombées dans une période close
- * et leur montant prévu, sans signe ; une fois écrit, s'il se coupe, le flux clos et celui qui s'ouvre.
- */
-export interface TouchedFlow {
-  flowId: Id;
-  name: string;
-  income?: true;
-  /** Le jour où il finit : ce qui distingue deux versions du même nom. */
-  activeTo?: ISODate;
-  count: number;
-  total: Cents;
-  closedFlowId?: Id;
-  openedFlowId?: Id;
 }
 
 /** Les flux qu'un geste touche, et la tirelire où ils se paieront ; sans elle, directement sur le compte. */
@@ -49,18 +32,6 @@ export interface CategoryLinkQuestion {
   flows: TouchedFlow[];
   /** Le geste supprime la catégorie. */
   removal?: true;
-}
-
-/** Ce qui compte directement au budget d'une occurrence, et ce qu'elle apporte ou prend à chaque tirelire (D96), sous une forme qui se compare. */
-export function occurrenceEffectReader(ledger: Ledger): (f: PlannedFlow, date: ISODate) => string {
-  const parts = reservePartsReader(ledger);
-  return (f, date) => {
-    const reserve = parts(f, date);
-    const direct = f.kind === 'dueDate' ? 0 : f.amount - reserve.reduce((s, p) => s + p.amount, 0);
-    const paye = new Map<Id, Cents>();
-    for (const p of reserve) paye.set(p.tirelireId, (paye.get(p.tirelireId) ?? 0) + p.amount);
-    return JSON.stringify([direct, [...paye].filter(([, m]) => m !== 0).sort()]);
-  };
 }
 
 /**
@@ -165,8 +136,7 @@ class LinkReading {
     return date <= f.periodicity.anchorDate ? [] : validOccurrences(f, f.periodicity.anchorDate, addDays(date, -1)).filter((d) => this.#change(f, d));
   }
   #lu(f: PlannedFlow): TouchedFlow {
-    const count = this.#avantLe(f, this.#periode).length;
-    return { flowId: f.id, name: f.name, ...(f.kind === 'income' ? { income: true as const } : {}), ...(f.activeTo ? { activeTo: f.activeTo } : {}), count, total: count * Math.abs(f.amount) };
+    return touchedFlow(f, this.#avantLe(f, this.#periode).length);
   }
 
   /** Les flux touchés ; à partir de `debut` seulement, s'il est donné. */
@@ -260,14 +230,9 @@ export function touchedFlowsText({ destination, flows }: TouchedFlows, from?: { 
 
 /** Ce que la question dit à l'utilisateur : les flux, et ce que chacun en compte dans les périodes passées. */
 export function categoryLinkQuestionText(q: CategoryLinkQuestion): string {
-  const doubles = q.flows.filter((f, i) => q.flows.some((x, j) => i !== j && x.name === f.name));
-  const lus = q.flows.map((f) => {
-    const version = doubles.includes(f) && f.activeTo ? ` jusqu’au ${longDate(f.activeTo)}` : '';
-    return `« ${f.name} »${version}, ${f.count} occurrence${f.count > 1 ? 's' : ''}, pour un montant prévu de ${formatCents(f.total)}`;
-  });
   return [
     q.flows.length > 1 ? 'Des flux prévus comptent déjà dans des périodes passées, et ce geste y changerait la façon dont ils se paient :' : 'Un flux prévu compte déjà dans des périodes passées, et ce geste y changerait la façon dont il se paie :',
-    `${lus.join(' ; ')}.`,
+    `${touchedPastText(q.flows)}.`,
     q.removal ? 'Les opérations déjà classées avec cette catégorie gardent leur ventilation.' : '',
   ]
     .filter(Boolean)
