@@ -95,6 +95,12 @@ const marge = (l: Ledger, mois: string) => computePlan(l, `2026-${mois}-10`).tot
 const solde = (l: Ledger, fin: string) => computeForecast(l, budgetPeriodContaining(fin, 1), LE_10).accounts.find((a) => a.id === P)!.end / 100;
 /** Ce que le Plan montre des périodes closes et de la période en cours. */
 const passe = (l: Ledger) => ['01', '02', '03', '04', '05', '06'].map((m) => computePlan(l, `2026-${m}-10`));
+/** Le banc et une prime annuelle de 1 200,00 en mars, non répartie. */
+const avecPrime = (x: Partial<PlannedFlow> = {}) => {
+  const b = banc();
+  b.l().plannedFlows.push({ id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200), accountId: P, periodicity: mensuel('2026-03-25', 12), dateWindowDays: 3, ...x });
+  return b;
+};
 const op = (x: Partial<Operation>): Operation => ({ id: 'op', accountId: P, origin: 'imported', date: '2026-07-01', label: 'X', normalizedLabel: 'X', amount: 0, state: 'classified', ...x }) as Operation;
 
 describe('[niveau 1] #676 — la question et ses réponses (points 1 à 4)', () => {
@@ -344,11 +350,6 @@ describe('[niveau 2] #676 — un revenu réparti ou saisonnier (point 9)', () =>
 });
 
 describe('[niveau 1] #676 — répartir dans la correction même, à partir de la période suivante (point 3)', () => {
-  const avecPrime = (x: Partial<PlannedFlow> = {}) => {
-    const b = banc();
-    b.l().plannedFlows.push({ id: 'prime', name: 'Prime', kind: 'income', amount: euros(1200), accountId: P, periodicity: mensuel('2026-03-25', 12), dateWindowDays: 3, ...x });
-    return b;
-  };
   const ouvrir = (b: ReturnType<typeof banc>, c: FlowChange) => {
     const r = b.corriger('prime', c, 'suivante');
     expect(r).toMatchObject({ ok: true });
@@ -392,6 +393,79 @@ describe('[niveau 1] #676 — répartir dans la correction même, à partir de l
       expect(b.s.repartition(neuve)).toMatchObject({ status: 'spread', tirelire: { id: reserve } });
       expect(marge(b.l(), '07')).toBe(2400);
     }
+  });
+});
+
+describe('[niveau 2] #676 — un revenu réparti dont la nouvelle version n’a plus qu’une occurrence (point 9)', () => {
+  /** Une prime valide jusqu'en avril 2027, répartie à cette date, ou pas encore. */
+  const prime = (le?: string, x: Partial<PlannedFlow> = {}) => {
+    const b = avecPrime({ activeTo: '2027-04-30', ...x });
+    if (le) {
+      b.cible.asOf = le;
+      expect(b.corriger('prime', { spread: true }).ok).toBe(true);
+      b.cible.asOf = LE_10;
+    }
+    return b;
+  };
+  /** Sans les avertissements : « ne porte plus sa part déclarée » lit la prime attendue (D96), que la correction change. */
+  const chiffres = (l: Ledger) => passe(l).map(({ warnings: _avertissements, ...p }) => p);
+  const marges = (l: Ledger, ...mois: string[]) => mois.map((m) => computePlan(l, `${m}-10`).totals.margin / 100);
+  /** Répartie avant, ou par la correction même : la version ouverte, et le passé d'avant. */
+  const ouvrir = (avant: boolean, c: FlowChange = {}) => {
+    const b = prime(avant ? '2026-04-10' : undefined);
+    const passeAvant = chiffres(b.l());
+    expect(b.corriger('prime', { amount: euros(2400), ...(avant ? {} : { spread: true }), ...c }, 'suivante')).toMatchObject({ ok: true });
+    return { ...b, passeAvant, neuve: () => b.versions('Prime').at(-1)! };
+  };
+
+  it('elle reste répartie sur la même réserve : le versement suit sa correction, et s’arrête quand on la retire ou la décoche', () => {
+    for (const avant of [true, false]) {
+      const b = ouvrir(avant);
+      expect(b.s.repartition(b.neuve())).toMatchObject({ status: 'spread', tirelire: { id: b.l().tirelires[0]!.id } });
+      expect(marges(b.l(), '2026-07', '2027-04', '2027-05')).toEqual([2400, 2400, 2200]);
+      expect(b.corriger(b.neuve().id, { amount: euros(3600) })).toEqual({ ok: true });
+      expect(marges(b.l(), '2026-07', '2027-04', '2027-05')).toEqual([2500, 2500, 2200]);
+      expect(b.l().tirelires).toHaveLength(1);
+      expect(chiffres(b.l())).toEqual(b.passeAvant);
+      b.s.retirer(b.neuve());
+      expect(marges(b.l(), '2026-07', '2027-03', '2027-04')).toEqual([2200, 2200, 2200]);
+      expect(chiffres(b.l())).toEqual(b.passeAvant);
+
+      const d = ouvrir(avant);
+      expect(d.corriger(d.neuve().id, { spread: false })).toEqual({ ok: true });
+      expect(d.s.repartition(d.neuve())?.status).not.toBe('spread');
+      expect(marges(d.l(), '2026-07', '2027-03', '2027-04')).toEqual([2200, 4600, 2200]);
+      expect(chiffres(d.l())).toEqual(d.passeAvant);
+    }
+  });
+
+  it('une date avancée ou un début saisi au panneau la garde répartie ; recochée, elle reprend sa réserve', () => {
+    const date = ouvrir(true, { anchorDate: '2027-03-20' });
+    expect(date.s.repartition(date.neuve())?.status).toBe('spread');
+    const p = prime('2026-04-10');
+    expect(p.panneau('prime', { activeFrom: '2026-07-01', activeTo: '2027-03-31', months: [3, 4] }, 'suivante').ok).toBe(true);
+    expect(p.s.repartition(p.versions('Prime')[1]!)?.status).toBe('spread');
+    const r = ouvrir(true);
+    for (const spread of [false, true]) expect(r.corriger(r.neuve().id, { spread })).toEqual({ ok: true });
+    expect(r.l().tirelires).toHaveLength(1);
+    expect(marges(r.l(), '2026-07', '2027-05')).toEqual([2400, 2200]);
+  });
+
+  it('plus rien à venir, ou plus répartie : le versement se clôt ; l’ancienne version, close, se lit répartie tant qu’il court', () => {
+    const vide = prime('2026-04-10', { activeTo: '2027-01-31', periodicity: mensuel('2025-06-25', 12) });
+    expect(vide.corriger('prime', { amount: euros(2400) }, 'suivante').ok).toBe(true);
+    expect(vide.s.repartition(vide.versions('Prime')[1]!)).toBeUndefined();
+    expect(marges(vide.l(), '2026-07')).toEqual([2200]);
+    const fin = prime('2026-01-05');
+    expect(fin.corriger('prime', { spread: false }, 'suivante').ok).toBe(true);
+    expect(fin.versions('Prime').map((v) => fin.s.repartition(v)?.status)).toEqual(['spread', 'offered']);
+    expect(marges(fin.l(), '2026-07', '2027-03')).toEqual([2200, 3400]);
+  });
+
+  it('une prime qui n’arrive qu’une fois, jamais répartie, ne se répartit toujours pas', () => {
+    const b = prime(undefined, { activeTo: '2026-12-31' });
+    expect(b.s.repartition(b.flux('prime'))).toBeUndefined();
+    expect(b.s.repartir(b.flux('prime'), true)).not.toBe('');
   });
 });
 
