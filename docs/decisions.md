@@ -986,6 +986,12 @@ l'année », là où le revenu se déclare et sur sa ligne :
   Elle se retire si elle n'a jamais servi — ni opération, ni montant déjà de côté, ni période finie
   versée ; sinon son versement se clôt à la fin de la période en cours, et la tirelire reste avec son
   solde (D56).
+- **Recocher dans la même période** reprend cette réserve, sans en créer une seconde : son versement perd
+  cette fin, le revenu y va de nouveau, et ce qui a changé du revenu entre-temps suit la règle ci-dessus.
+  Elle se reconnaît sans rien ajouter au format : une tirelire au nom du revenu, dont le seul besoin
+  encore en vigueur est un versement clos à la fin de la période en cours, et vers laquelle aucun flux
+  n'envoie plus rien ; s'il y en a plusieurs, celle dont le versement a commencé le plus tard. Non
+  reconnue, ou à une période suivante, une réserve neuve se crée.
 
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
