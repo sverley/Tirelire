@@ -1,6 +1,10 @@
 /**
- * Tests du codeur de #677 : ajouter, retirer, changer le report sans réécrire le passé sans le dire, au cœur et
- * par la ligne de commande. Données inventées (D84) : l'exemple de référence de l'issue.
+ * Harnais d'audit de #677, composé parmi les tests du codeur et complété : ajouter, retirer, changer le report
+ * sans réécrire le passé sans le dire, au cœur et par la ligne de commande. L'écran et l'assistant :
+ * `apps/web/test/sans-reecrire-677-ecran-harnais.test.ts`. Données inventées (D84) : l'exemple de l'issue.
+ *
+ * Niveaux (D83) : 1 pour le passé que rien ne refait sans réponse (principe 4, I10) et la ligne de commande (I12) ;
+ * 2 pour les règles des points 2, 7, 8, 9 et 11.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,7 +61,7 @@ function banc({ ouverte = '2026-01-01', asOf = LE_10, besoins }: { ouverte?: str
 }
 const soldes = (a: ReturnType<typeof banc>) => [a.solde('2026-03-31'), a.solde(LE_10), a.solde('2026-07-10')];
 
-describe('[niveau 4] #677 — ajouter', () => {
+describe('[niveau 1] #677 — ajouter (points 1 à 3)', () => {
   it('points 1 et 3 : la carte date le besoin de la période en cours sur une tirelire qui a un passé, pas sinon', () => {
     const a = banc();
     a.s.addNeedTo(a.t(), { name: 'Cinéma', amount: euros(50) });
@@ -77,21 +81,45 @@ describe('[niveau 4] #677 — ajouter', () => {
   });
 });
 
-describe('[niveau 4] #677 — retirer', () => {
+describe('[niveau 1] #677 — retirer (points 4 à 6)', () => {
   const deux = () => banc({ besoins: [{}, { id: 'm', amount: euros(50) }] });
   it('points 4 à 6 : rien sans réponse ; arrêter garde le passé ; supprimer l’emporte', () => {
     const a = deux();
     const r = a.s.removeNeed(a.n('m'));
     expect(r).toMatchObject({ ok: false, question: { before: euros(900), after: euros(600), end: '2026-06-30', last: false } });
+    expect(r.ok ? '' : r.message).toMatch(/périodes passées.*10 juin 2026.*900,00.*600,00/);
     expect(a.l.needs).toHaveLength(2);
+    const avant = { ...a.n('m') };
     expect(a.s.removeNeed(a.n('m'), 'arreter').ok).toBe(true);
-    expect(a.n('m').activeTo).toBe('2026-06-30');
+    expect(a.n('m')).toEqual({ ...avant, activeTo: '2026-06-30' });
     expect(soldes(a)).toEqual([euros(450), euros(900), euros(1000)]);
     const b = deux();
     b.s.removeNeed(b.n('m'), 'supprimer');
     expect([b.solde('2026-03-31'), b.solde(LE_10)]).toEqual([euros(300), euros(600)]);
   });
-  it('point 7 : un besoin clos ou une dépense unique ne s’arrête pas', () => {
+  it('point 5 : une échéance arrêtée le jour même de son ancrage ne se lit pas « une seule fois »', () => {
+    const a = banc({ besoins: [{}, { id: 'm', kind: 'dueDate', amount: euros(50), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-06-30' } }] });
+    const passe = [a.solde('2026-03-31'), a.solde(LE_10)];
+    expect(a.s.removeNeed(a.n('m'), 'arreter').ok).toBe(true);
+    expect(a.n('m').activeTo).toBe('2026-06-30');
+    expect(isOnce(a.n('m'))).toBe(false);
+    expect([a.solde('2026-03-31'), a.solde(LE_10)]).toEqual(passe);
+  });
+});
+
+describe('[niveau 2] #677 — retirer, les cas à part (points 7 à 9)', () => {
+  it('point 7 : une dépense unique ne propose que la suppression, et dit sa fin', () => {
+    const a = banc({ besoins: [{}, { id: 'u', kind: 'dueDate', amount: euros(900), periodicity: { interval: 9, unit: 'month', anchorDate: '2026-09-30' }, activeFrom: '2026-01-01', activeTo: '2026-09-30' }] });
+    expect(isOnce(a.n('u'))).toBe(true);
+    const r = a.s.removeNeed(a.n('u'), 'arreter');
+    expect(r).toMatchObject({ ok: false, question: { stops: '2026-09-30' } });
+    expect(r.ok ? '' : r.message).toContain('30 septembre 2026');
+    expect(r.ok || r.question!.end).toBeUndefined();
+    expect(a.n('u').activeTo).toBe('2026-09-30');
+    expect(a.s.removeNeed(a.n('u'), 'supprimer').ok).toBe(true);
+    expect(a.l.needs.map((n) => n.id)).toEqual(['n']);
+  });
+  it('point 7 : un besoin clos ne s’arrête pas', () => {
     const a = banc({ besoins: [{}, { id: 'm', activeTo: '2026-06-30' }] });
     const r = a.s.removeNeed(a.n('m'));
     expect(r).toMatchObject({ ok: false, question: { stops: '2026-06-30' } });
@@ -112,17 +140,39 @@ describe('[niveau 4] #677 — retirer', () => {
       { id: 'f', name: 'Prélèvement', kind: 'dueDate', amount: -euros(100), accountId: 'acc-principal', action: { tirelireId: 't' }, periodicity, dateWindowDays: 7 },
       { id: 'g', name: 'Ancien', kind: 'dueDate', amount: -euros(10), accountId: 'acc-principal', action: { tirelireId: 't' }, periodicity, activeTo: '2026-05-31', dateWindowDays: 7 },
     );
+    a.l.categories.push({ id: 'c', name: 'Cinéma', nature: 'expense', tirelireId: 't' });
+    const solde = a.solde(LE_10);
     const r = a.s.removeNeed(a.n());
     expect(r).toMatchObject({ ok: false, question: { last: true, after: 0 } });
+    expect(r.ok ? '' : r.message).toContain('emporte la tirelire');
     a.s.removeNeed(a.n(), 'arreter');
     expect(a.l.tirelires).toHaveLength(1);
+    expect(a.l.categories[0]!.tirelireId).toBe('t');
+    expect(a.solde(LE_10)).toBe(solde);
     expect(a.n().activeTo).toBe('2026-06-30');
     expect(a.l.plannedFlows.map((f) => f.activeTo)).toEqual(['2026-06-30', '2026-05-31']);
     expect(a.l.plannedFlows.map((f) => isOnce(f))).toEqual([false, false]);
   });
 });
 
-describe('[niveau 4] #677 — le report', () => {
+describe('[niveau 1] #677 — le report (points 10 et 11)', () => {
+  it('point 11 : tout est dépensé chaque période, aucun solde ne change, aucune question', () => {
+    const a = banc();
+    for (let m = 1; m <= 6; m++) {
+      const date = `2026-0${m}-05`;
+      a.l.operations.push({ id: `o${m}`, accountId: 'acc-principal', date, plannedDate: date, amount: -euros(100), label: 'Sorties', source: 'manual' } as never);
+      a.l.subOperations.push({ id: `s${m}`, operationId: `o${m}`, share: { kind: 'variable' }, tirelireId: 't' } as never);
+    }
+    expect(soldes(a).slice(0, 2)).toEqual([0, 0]);
+    expect(a.s.editRollover(a.t(), false).ok).toBe(true);
+    expect(a.t().rollover).toEqual({ mode: 'none' });
+  });
+  it('point 10 : le plafond qui refait un solde passé pose la question, et la ligne reste telle quelle', () => {
+    const a = banc();
+    const r = a.s.saveTirelireRow(a.t(), { ...a.t(), rollover: { mode: 'capped', months: 3 } });
+    expect(r).toMatchObject({ ok: false, question: { before: euros(600), after: euros(400) } });
+    expect(a.t().rollover).toEqual({ mode: 'unlimited' });
+  });
   it('points 10 et 11 : la question avec les deux soldes, rien sans réponse', () => {
     const a = banc();
     const r = a.s.editRollover(a.t(), false);
@@ -136,7 +186,7 @@ describe('[niveau 4] #677 — le report', () => {
   });
 });
 
-describe('[niveau 4] #677 — la ligne de commande', () => {
+describe('[niveau 1] #677 — la ligne de commande (point 14)', () => {
   async function fichier() {
     const { l } = banc({ besoins: [{}, { id: 'm', name: 'Cinéma', amount: euros(50) }] });
     const store = await LedgerStore.create({ sqlJs: SQL });
@@ -169,8 +219,10 @@ describe('[niveau 4] #677 — la ligne de commande', () => {
     const avant = readFileSync(f);
     for (const [args, attendu] of [
       [['supprimer-ligne', '--besoin', 'm'], /900,00.*600,00.*--retrait arreter.*--retrait supprimer/s],
-      [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non'], /--vaut aussi-le-passe/],
-      [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none'], /--vaut aussi-le-passe/],
+      [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non'], /900,00.*150,00.*--vaut aussi-le-passe/s],
+      [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none'], /900,00.*150,00.*--vaut aussi-le-passe/s],
+      [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none', '--vaut', 'suivante'], /./],
+      [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'oui', '--vaut', 'aussi-le-passe'], /aucune réponse/],
       [['supprimer-ligne', '--categorie', 'x', '--retrait', 'arreter'], /--retrait/],
     ] as const) {
       const r = await jouer(f, ...args);
@@ -185,6 +237,8 @@ describe('[niveau 4] #677 — la ligne de commande', () => {
     expect(r.sortie).toContain('périodes passées');
     await valider(f, 'ajouter-besoin', '--tirelire', 'Sorties', '--panneau', '--montant', '2000');
     expect((await lire(f)).needs.find((n) => n.amount === 2000)!.activeFrom).toBe('2026-06-01');
+    await valider(f, 'ajouter-besoin', '--tirelire', 'Sorties', '--nom', 'Musée', '--montant', '3000');
+    expect((await lire(f)).needs.find((n) => n.amount === 3000)!.activeFrom).toBe('2026-06-01');
     expect((await valider(f, 'corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non', '--vaut', 'aussi-le-passe')).code).toBe(0);
   });
 });
