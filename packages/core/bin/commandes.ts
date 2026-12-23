@@ -5490,7 +5490,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une étape des calculs du cœur, exportée pour ses tests ou pour ses autres modules ; aucun écran ne l’appelle, et elle n’est ni une lecture ni un geste d’écran',
     fonctions: [
-      coeur.actionAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.rankBetween,
+      coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
       coeur.lineEffects, coeur.needCruise, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.placementShares, coeur.settledForTirelire,
