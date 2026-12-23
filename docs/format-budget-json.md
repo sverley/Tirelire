@@ -122,9 +122,12 @@ d'appliquer (I10).
 
 **Tout ou rien.** Le projet qui résulterait de l'application passe par la même vérification qu'un
 fichier ouvert (D58) : valeurs obligatoires, énumérations, montants en centimes entiers, dates,
-forme des objets JSON, une seule part variable par placement, références — une ligne retirée
-qu'une autre ligne, une opération comprise, désigne encore —, identifiants répétés, un seul compte
-principal. Une seule faute refuse le tout ; le refus nomme le premier problème — la partie, la
+forme des objets JSON, une seule part variable par placement, références, identifiants répétés, un
+seul compte principal. Une ligne que l'application retire reste dans le fichier, avec sa date de
+suppression : qu'une autre ligne la désigne — opération, sous-opération, réponse, automatisme, profil
+d'import, flux, tirelire, besoin, catégorie —, qu'elle existe déjà ou que le même budget l'écrive, ne
+fait jamais refuser ; la différence dit ce qui la désigne. Une référence vers une ligne que le projet
+qui en résulte ne porte ni vivante ni supprimée refuse le tout. Une seule faute refuse le tout ; le refus nomme le premier problème — la partie, la
 ligne, la colonne — et dit combien d'autres il y a. Rien n'est écrit. Une ligne qui entre retirée est
 présente dans le projet qui en résulte : une ligne qui la désigne n'y fait pas faute.
 

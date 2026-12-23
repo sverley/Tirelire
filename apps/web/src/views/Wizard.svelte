@@ -44,6 +44,7 @@
     placementsDemandes,
     planDuResume,
     recalerLesClotures,
+    designationsDesRetraits,
     recalerLesReserves,
     brouillonSeSeme,
     semerEtape,
@@ -323,7 +324,8 @@
     };
     // Les ordres enregistrés que la validation laisse en place, tels que l'assistant les montre (#407, point 7).
     const enregistres = ordresEnregistresLaisses(app.ledger, montre, mainAccountId());
-    return direDifference(difference, preparation.ok ? preparation.conflits : [], nommer, enregistres);
+    const designations = preparation.ok ? designationsDesRetraits(difference, app.ledger, preparation) : [];
+    return direDifference(difference, preparation.ok ? preparation.conflits : [], nommer, enregistres, designations);
   });
 
   /**
@@ -682,7 +684,7 @@
       <ul>
         {#each partie.ajouts as l, i (i)}<li><span class="pill">Ajouté</span> {l.texte}</li>{/each}
         {#each partie.modifications as l, i (i)}<li><span class="pill">Modifié</span> {l.texte}{#if l.detail}<span class="muted small"> — {l.detail}</span>{/if}</li>{/each}
-        {#each partie.retraits as l, i (i)}<li><span class="pill neg">Retiré</span> {l.texte}</li>{/each}
+        {#each partie.retraits as l, i (i)}<li><span class="pill neg">Retiré</span> {l.texte}{#if l.detail}<span class="muted small"> — {l.detail}</span>{/if}</li>{/each}
         <!-- Une ligne qui entre déjà retirée, telle que le fichier la dit : ce n'est pas un ajout (#409, point 5). -->
         {#each partie.entreesRetirees as l, i (i)}<li class="entree-retiree"><span class="pill">Ajouté, déjà retiré</span> {l.texte}{#if l.detail}<span class="muted small"> — {l.detail}</span>{/if}</li>{/each}
       </ul>

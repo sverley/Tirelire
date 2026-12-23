@@ -432,6 +432,7 @@ import {
   demandeVersLeCompte,
   differenceBudget,
   differenceDeLAssistant,
+  designationsDesRetraits,
   dueDateShortfalls,
   ecrireBudgetJson,
   ecrireDansLeBrouillon,
@@ -2389,6 +2390,17 @@ function resumeRendu(r: ResumeDeLAssistant) {
           })),
         })),
         removed: p.retraits,
+        // Ce qui désigne encore une ligne retirée, et que la validation ne change pas (#718, point 7).
+        ...(p.encoreDesignees.length
+          ? {
+              stillReferenced: p.encoreDesignees.map((d) => ({
+                id: d.id,
+                operations: d.operations,
+                automations: d.automatismes,
+                rows: d.lignes.map((l) => ({ part: l.cle, id: l.ligne.id, name: l.ligne['name'] ?? null })),
+              })),
+            }
+          : {}),
         enteringRemoved: p.entreesRetirees,
       })),
       settings: r.difference.reglages.map((x) => ({
@@ -5018,7 +5030,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'appliquer-budget',
-    rend: 'l’application d’un budget JSON au fichier par sa différence (D93), par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées, celles qui entrent retirées ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera non affecté ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « plan » (ce que le Plan dira de la période en cours une fois le budget validé : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».',
+    rend: 'l’application d’un budget JSON au fichier par sa différence (D93), par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera non affecté ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « plan » (ce que le Plan dira de la période en cours une fois le budget validé : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -5060,6 +5072,7 @@ export const COMMANDES: readonly Commande[] = [
       montrerLeBrouillon,
       resumeDeLAssistant,
       differenceDeLAssistant,
+      designationsDesRetraits,
       ordresTouches,
       ordresEnregistresLaisses,
       conflictDifferences,

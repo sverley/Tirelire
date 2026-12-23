@@ -31,9 +31,11 @@ import {
   normalizeLabel,
   nouveauBrouillon,
   readTirelireProposals,
+  resumeDeLAssistant,
   saveFlowPanel,
   touchedFlowsText,
   validerLeBrouillon,
+  verifierFichier,
   type BudgetProposal,
   type Ecriture,
   type Ledger,
@@ -371,6 +373,38 @@ describe('[niveau 1] #684 — l’assistant et la ligne de commande (points 12 e
     new TirelireSection(cible).removeTirelire(montre().tirelires.find((t) => t.id === 'maison')!);
     expect(() => validerLeBrouillon(store, projet, brouillon)).not.toThrow();
     expect(marge(store.load(), '2026-03')).toBe(2200);
+  });
+
+  it.each(['suivante', 'aussi-le-passe'] as const)('[niveau 2] supprimer une catégorie que portent des opérations, réponse « %s » : l’assistant se valide et donne le projet de l’écran', async (reponse) => {
+    const depart = avecDepenses('maison');
+    // Une occurrence reprise de chaque côté de la coupure, et une opération classée sans flux (`achat-…`).
+    for (const [id, date] of [['mars', '2026-03-05'], ['aout', '2026-08-05']] as const) {
+      depart.cible.upsert('operations', { id, accountId: P, origin: 'manual', date, label: 'LOYER', normalizedLabel: 'LOYER', amount: euros(-800), state: 'untreated', plannedFlowId: 'loyer', plannedDate: date } as never);
+      depart.cible.upsert('subOperations', { id: `${id}-s`, operationId: id, categoryId: 'logement', tirelireId: 'maison', share: { kind: 'variable' } } as never);
+    }
+    const ecran = await enregistre(depart.l());
+    const auProjet = { get ledger() { return ecran.load(); }, asOf: LE_10, newId: () => 'x', upsert: ecran.upsert.bind(ecran), remove: ecran.remove.bind(ecran) };
+    const retirer = (cible: unknown, l: Ledger) => new CategorySection(cible as never, () => undefined).retirer(l.categories[0]!, reponse);
+    expect(retirer(auProjet, ecran.load())).toMatchObject({ ok: true });
+    const contenu = (l: Ledger) => LEDGER_KEYS.map((k) => (l[k] as unknown as Array<{ id: string; deletedAt?: string }>).map((x) => ({ ...x, deletedAt: !!x.deletedAt })).sort((a, b) => a.id.localeCompare(b.id)));
+    for (const section of [undefined, 'categories'] as const) {
+      const store = await enregistre(depart.l());
+      const projet = store.load();
+      const brouillon = nouveauBrouillon(projet, section);
+      expect(retirer(cibleDuBrouillon(projet, brouillon, LE_10, () => 'x'), projet)).toMatchObject({ ok: true });
+      // La différence dit les opérations qui la portent encore (#718) : cinq achats, deux loyers.
+      const retirees = resumeDeLAssistant(projet, brouillon, LE_10).difference.parties.find((p) => p.cle === 'categories')!.encoreDesignees;
+      expect(retirees).toMatchObject([{ id: 'logement', operations: 7, lignes: [] }]);
+      validerLeBrouillon(store, projet, brouillon);
+      const apres = store.load();
+      expect(contenu(apres)).toEqual(contenu(ecran.load()));
+      expect(apres.categories[0]!.deletedAt).toBeTruthy();
+      expect(apres.subOperations).toEqual(projet.subOperations);
+      const neuf = apres.plannedFlows.find((f) => f.activeFrom === '2026-07-01')?.id;
+      expect(!!neuf).toBe(reponse === 'suivante');
+      expect(['mars', 'aout'].map((id) => apres.operations.find((o) => o.id === id)!.plannedFlowId)).toEqual(['loyer', neuf ?? 'loyer']);
+      expect((await verifierFichier(store.export(), { sqlJs: SQL })).ouvre).toBe(true);
+    }
   });
 
   it('tirelires-proposees et garder-tirelire-proposee disent les flux touchés et leurs deux versions', async () => {
