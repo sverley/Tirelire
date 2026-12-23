@@ -820,7 +820,7 @@ function isActive(f: PlannedFlow, p: Period): boolean {
  * prévue, ventilée comme le solde prévu la ventile (D24, D27, D32, D88), qui visent une tirelire
  * ouverte à sa date. Une tirelire retirée, ou pas encore ouverte, ne reçoit rien : la part est directe.
  */
-function reserveReader(ledger: Ledger, idx: LedgerIndex): (f: PlannedFlow, date: ISODate) => PlanReservePart[] {
+function reserveReader(ledger: Ledger, idx: Pick<LedgerIndex, 'accountsById' | 'tireliresById'>): (f: PlannedFlow, date: ISODate) => PlanReservePart[] {
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   return (f, date) => {
     const parts = actionAllocation(f.action, categories);
@@ -831,6 +831,13 @@ function reserveReader(ledger: Ledger, idx: LedgerIndex): (f: PlannedFlow, date:
       return t && date >= t.openingDate ? [{ tirelireId: t.id, tirelireName: t.name, amount: l.amount }] : [];
     });
   };
+}
+
+/** La part directe d'une occurrence d'un flux, signée (D96) : son montant, moins ce qu'elle ventile sur une tirelire ouverte à sa date. */
+export function directPartReader(ledger: Ledger): (f: PlannedFlow, date: ISODate) => Cents {
+  const parId = <T extends { id: Id }>(lignes: T[]) => new Map(lignes.map((x) => [x.id, x]));
+  const inReserve = reserveReader(ledger, { accountsById: parId(alive(ledger.accounts)), tireliresById: parId(alive(ledger.tirelires)) });
+  return (f, date) => f.amount - inReserve(f, date).reduce((s, x) => s + x.amount, 0);
 }
 
 /**

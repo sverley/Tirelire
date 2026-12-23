@@ -129,15 +129,15 @@ export interface NeedChange {
 /** Ce que rend l'écriture d'une correction : `openedId`, la version ouverte par « à partir de la période suivante ». */
 export type NeedWrite = { ok: true; openedId?: Id } | { ok: false; message: string; question?: NeedQuestion };
 const SANS_QUESTION = 'Ce geste ne pose pas la question : aucune réponse ne s’y donne.';
-const SANS_SUITE = '« À partir de la période suivante » ne s’offre pas pour cette correction : elle ne pose pas la question.';
+export const SANS_SUITE = '« À partir de la période suivante » ne s’offre pas pour cette correction : elle ne pose pas la question.';
 const message = (r: NeedWrite): string => (r.ok ? '' : r.message);
 const nonEcrit = (texte: string): NeedWrite => ({ ok: false, message: texte });
 
 /** Ce que la question dit à l'utilisateur (#591, points 1 et 4). */
-export function needQuestionText(q: NeedQuestion): string {
+export function needQuestionText(q: NeedQuestion, quoi = 'Ce besoin'): string {
   return q.from
-    ? `Ce besoin compte déjà dans des périodes passées : le changement vaut-il à partir du ${longDate(q.from)}, ou aussi pour le passé ?`
-    : `Ce besoin compte déjà dans des périodes passées, et il s’arrête le ${longDate(q.stops!)} : le changement ne peut que corriger aussi le passé.`;
+    ? `${quoi} compte déjà dans des périodes passées : le changement vaut-il à partir du ${longDate(q.from)}, ou aussi pour le passé ?`
+    : `${quoi} compte déjà dans des périodes passées, et il s’arrête le ${longDate(q.stops!)} : le changement ne peut que corriger aussi le passé.`;
 }
 
 /** Le besoin avec la correction de sa ligne. */
@@ -158,7 +158,7 @@ function samePastFields(a: Need, b: Need): boolean {
 }
 
 /** Le début de la période qui suit celle de la date de lecture. */
-function nextPeriodStart(ledger: Ledger, asOf: ISODate): ISODate {
+export function nextPeriodStart(ledger: Ledger, asOf: ISODate): ISODate {
   const { periodStartDay } = ledger.settings;
   return nextPeriod(budgetPeriodContaining(asOf, periodStartDay), periodStartDay).start;
 }
@@ -194,7 +194,7 @@ export function needQuestion(ledger: Ledger, asOf: ISODate, n: Need, proposed: N
 }
 
 /** Le premier jour de la période en cours, à la date de lecture. */
-const currentPeriodStart = (ledger: Ledger, asOf: ISODate): ISODate => budgetPeriodContaining(asOf, ledger.settings.periodStartDay).start;
+export const currentPeriodStart = (ledger: Ledger, asOf: ISODate): ISODate => budgetPeriodContaining(asOf, ledger.settings.periodStartDay).start;
 
 /** La tirelire a un passé (#677) : le premier jour d'au moins une période close tombe à son ouverture ou après, qu'elle ait eu des besoins alors ou non. */
 function tirelireHasPast(ledger: Ledger, t: Tirelire, asOf: ISODate): boolean {
