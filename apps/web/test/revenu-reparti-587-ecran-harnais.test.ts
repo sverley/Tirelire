@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #587, côté écran : un revenu réparti sur l'année, à l'écran Flux prévus et à l'étape de
+ * Harnais d'audit de #587, côté écran — composé des tests du codeur : l'écran Flux prévus et l'étape de
  * l'assistant, sans navigateur. Données inventées (D84) : l'exemple de référence de l'issue.
+ *
+ * Niveaux (D83) : 2, ce que l'écran demande, propose, dit et écrit (points 1, 2, 7 et 9).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app, arriverAuxComptes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous, validerTelQuel } from './ecran';
@@ -31,7 +33,7 @@ async function saisirLaPrime() {
 const repartition = () => document.querySelector<HTMLElement>('main .repartition')!;
 const vivants = <T extends { deletedAt?: string }>(x: T[]) => x.filter((r) => !r.deletedAt);
 
-describe('[niveau 4] #587 — l’écran Flux prévus', () => {
+describe('[niveau 2] #587 — l’écran Flux prévus', () => {
   beforeAll(async () => {
     fixerLeJour('2026-01-05');
     await ouvrirLApplication();
@@ -41,7 +43,7 @@ describe('[niveau 4] #587 — l’écran Flux prévus', () => {
     await presser(bouton('Ajouter un revenu')!);
   });
 
-  it('points 1 et 2 — à un autre rythme, la date remplace le jour ; la case dit la part, décochée, et ne survit pas à un rythme mensuel', async () => {
+  it('points 1 et 2 — à un autre rythme, la date remplace le jour ; la case dit la part, décochée', async () => {
     expect(champDe('Vers le (jour)', formulaire())).toBeDefined();
     expect(champDe('Prochaine date', formulaire())).toBeUndefined();
     expect(champDe('Le répartir', formulaire())).toBeUndefined();
@@ -50,6 +52,12 @@ describe('[niveau 4] #587 — l’écran Flux prévus', () => {
     await mettre('Prochaine date', '2026-06-15', formulaire());
     expect(champDe('Le répartir', formulaire())!.checked).toBe(false);
     expect(t(formulaire())).toContain('Soit 200,00 € par période');
+    // Ajouté par l'auditeur : vide, la date est refusée en le disant, et rien ne s'ajoute.
+    await mettre('Prochaine date', '', formulaire());
+    await envoyer();
+    expect(t(formulaire())).toContain('Indiquez la prochaine date');
+    expect(vivants(projet().plannedFlows)).toEqual([]);
+    await mettre('Prochaine date', '2026-06-15', formulaire());
   });
 
   it('points 2 et 7 — la case cochée répartit à l’ajout ; la ligne le dit et place l’argent', async () => {
@@ -74,7 +82,7 @@ describe('[niveau 4] #587 — l’écran Flux prévus', () => {
   });
 });
 
-describe('[niveau 4] #587 — à l’étape de l’assistant', () => {
+describe('[niveau 2] #587 — à l’étape de l’assistant', () => {
   it('point 2 — déclaré et réparti dans l’étape, le revenu n’entre au projet, avec sa réserve, qu’à la validation', async () => {
     fixerLeJour('2026-01-05');
     await ouvrirLApplication();

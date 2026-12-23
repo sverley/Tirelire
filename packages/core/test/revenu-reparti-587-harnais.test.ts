@@ -1,6 +1,13 @@
 /**
- * Tests du codeur de #587 : un revenu réparti sur l'année, au cœur et par la ligne de commande. Données inventées
- * (D84) : l'exemple de référence de l'issue.
+ * Harnais d'audit de #587 — un revenu réparti sur l'année : le cœur et la ligne de commande. Composé des tests
+ * du codeur, complétés (« ajouté par l'auditeur »). Données inventées (D84) : l'exemple de référence de l'issue.
+ * L'écran : `apps/web/test/revenu-reparti-587-ecran-harnais.test.ts`.
+ *
+ * Niveaux (D83), par le besoin couvert :
+ * - 0 · l'irréparable : une correction après une période versée ne réécrit pas les soldes passés, et une
+ *   réserve qui a servi ne se retire pas (points 8 et 9) ;
+ * - 1 · une promesse tombe : la ligne de commande répartit, corrige et refuse comme l'écran (I12, point 14) ;
+ * - 2 · un cas est faux : ce qui se propose, se crée, se lit, et ce que le budget et le suivi en font.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -84,7 +91,7 @@ const reparti = (asOf?: ISODate, saisie: Partial<IncomeChargeEntry> = {}, startD
 };
 const douze = (v: number) => Array(12).fill(v);
 
-describe('[niveau 4] #587 — déclarer et répartir', () => {
+describe('[niveau 2] #587 — déclarer et répartir', () => {
   it('point 1 — un rythme non mensuel demande sa date, première occurrence, et la refuse vide ; un flux mensuel garde son jour', () => {
     const b = banc();
     for (const genre of ['income', 'fixedCharge'] as const) {
@@ -109,6 +116,22 @@ describe('[niveau 4] #587 — déclarer et répartir', () => {
     expect(part({}, { activeTo: '2027-06-14' })).toBeUndefined();
     expect(s.repartitionSaisie('fixedCharge', PRIME)).toBeUndefined();
     expect(s.ajouter('income', { ...PRIME, unit: 'month', day: 5 })).toMatchObject({ ok: false, message: expect.stringContaining('saute des mois') });
+  });
+
+  it('points 1 et 2 — une ligne d’aide annuelle propose sa date ; la recopier est son raccourci, sauf à répartir ou à une autre date (ajouté par l’auditeur)', () => {
+    const { s } = banc();
+    const a = s.aide('income')!;
+    const annuelle = { ...a, interval: 1, unit: 'year' as const, version: { ...a.version, interval: 1, unit: 'year' as const, anchorDate: '2026-06-15' } };
+    const essai = (x: Partial<IncomeChargeEntry> = {}) => {
+      const b = banc();
+      (b.s as { aide: unknown }).aide = () => annuelle;
+      expect(b.s.valeurs('income').date).toBe('2026-06-15');
+      return b.s.ajouter('income', { name: a.name, amount: a.amount, ...x });
+    };
+    expect(essai()).toEqual({ ok: true, shortcut: true });
+    expect(essai({ spread: true })).toEqual({ ok: true, shortcut: false });
+    expect(essai({ date: '2026-07-15' })).toEqual({ ok: true, shortcut: false });
+    expect(essai({ date: '' }).ok).toBe(false);
   });
 
   it('points 3 et 4 — 3 200,00 de marge chaque mois ; sans la case, tout compte en juin', () => {
@@ -167,7 +190,7 @@ describe('[niveau 4] #587 — déclarer et répartir', () => {
   });
 });
 
-describe('[niveau 4] #587 — la ligne d’un revenu réparti', () => {
+describe('[niveau 2] #587 — la ligne d’un revenu réparti', () => {
   it('point 7 — la part et le compte où l’argent attend', () => {
     const b = reparti();
     expect(b.lire()).toMatchObject({ status: 'spread', steps: [{ perPeriod: euros(200) }] });
@@ -201,7 +224,7 @@ describe('[niveau 4] #587 — la ligne d’un revenu réparti', () => {
     expect(m.versements()).toMatchObject([{ amount: euros(1200) }]);
   });
 
-  it('point 8 — après une période versée, à partir de la suivante ; les soldes passés ne changent pas', () => {
+  it('[niveau 0] point 8 — après une période versée, à partir de la suivante ; les soldes passés ne changent pas', () => {
     const b = reparti();
     b.cible.asOf = '2026-03-10';
     const soldes = () => ['2026-01-31', '2026-02-28', '2026-03-31'].map((d) => tirelireBalance(b.l.tirelires[0]!, indexLedger(b.l), d));
@@ -230,7 +253,7 @@ describe('[niveau 4] #587 — la ligne d’un revenu réparti', () => {
     expect(b.lire()).toMatchObject({ status: 'spread', steps: [{ perPeriod: euros(100) }] });
   });
 
-  it('point 9 — la réserve qui n’a jamais servi se retire, par chacun des gestes', () => {
+  it('[niveau 0] point 9 — la réserve qui n’a jamais servi se retire, par chacun des gestes ; servie, elle reste', () => {
     type Banc = ReturnType<typeof banc>;
     const gestes: Array<[string, (b: Banc) => void]> = [
       ['décocher', (b) => b.s.repartir(b.prime(), false)],
@@ -264,6 +287,19 @@ describe('[niveau 4] #587 — la ligne d’un revenu réparti', () => {
     r.s.changerMontant(r.prime(), euros(3600));
     r.s.repartir(r.prime(), false);
     expect(r.versements()).toMatchObject([{ amount: euros(2400), activeTo: '2026-03-31' }]);
+  });
+
+  it('[niveau 0] point 9 — une seule opération ventilée sur la réserve, dès la première période, la garde (ajouté par l’auditeur)', () => {
+    for (const geste of ['décocher', 'supprimer'] as const) {
+      const b = reparti('2026-06-16');
+      const { id } = b.l.tirelires[0]!;
+      b.l.operations.push({ id: 'o', accountId: 'c', origin: 'imported', date: '2026-06-15', label: 'PRIME', normalizedLabel: 'PRIME', amount: euros(2400), state: 'reconciled', plannedFlowId: b.prime().id, plannedDate: '2026-06-15' });
+      b.l.subOperations.push({ id: 'so', operationId: 'o', tirelireId: id, share: { kind: 'variable' } });
+      if (geste === 'décocher') b.s.repartir(b.prime(), false);
+      else b.s.retirer(b.prime());
+      expect(b.versements(), geste).toMatchObject([{ tirelireId: id, activeTo: '2026-06-30' }]);
+      expect(tirelireBalance(b.l.tirelires[0]!, indexLedger(b.l), '2026-07-31'), geste).toBe(euros(2200));
+    }
   });
 
   it('point 10 — retirer la réserve ou son versement décoche la case', () => {
@@ -300,7 +336,7 @@ describe('[niveau 4] #587 — la ligne d’un revenu réparti', () => {
   });
 });
 
-describe('[niveau 4] #587 — le suivi, l’assistant, le format', () => {
+describe('[niveau 2] #587 — le suivi, l’assistant, le format', () => {
   it('point 12 — rien ne s’annonce avec 1 200,00 déjà de côté ; sans, le suivi annonce la réserve', () => {
     const b = reparti();
     const surLaReserve = (d: ISODate) => readAlerts(b.l, { today: d }).filter((a) => JSON.stringify(a).includes(b.l.tirelires[0]!.id));
@@ -358,7 +394,7 @@ describe('[niveau 4] #587 — le suivi, l’assistant, le format', () => {
   });
 });
 
-describe('[niveau 4] #587 — la ligne de commande (I12)', () => {
+describe('[niveau 1] #587 — la ligne de commande (I12)', () => {
   const jouer = async (...a: string[]): Promise<{ code: number; erreur: string; json: () => any }> => {
     if (a.at(-1) === '--valider') return ((p) => (p.code === 0 ? jouer(...a, p.json().proposal) : p))(await jouer(...a.slice(0, -1)));
     let sortie = '';
