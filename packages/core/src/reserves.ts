@@ -13,7 +13,7 @@ import { indexLedger, needCruise, type LedgerIndex } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { addMonths, addUnits, maxDate } from './dates.js';
 import { isPlannedOperation, tirelirePath, withPlannedOperations, type DayBalance } from './forecast.js';
-import { seasonForecast, seasonMonthsLabel, seasonRef, seasonalIncome, type SeasonRef } from './saison.js';
+import { seasonForecast, seasonMonthsLabel, seasonReceipts, seasonRef, seasonRemaining, seasonalIncome, type SeasonRef } from './saison.js';
 
 /** Les périodes que le Bilan lit (#473, points 2 et 3) : la période en cours et les trois suivantes. */
 export const BILAN_PERIODS = 4;
@@ -147,14 +147,19 @@ export function awaitingReserves(ledger: Ledger, lues: ReserveReading, today: IS
   return out;
 }
 
-/** La saison qu'une réserve attend, quand une de ses parts la ramène à zéro ce jour-là : ce qui en reste à recevoir en entier. */
+/**
+ * La saison qu'une réserve attend, quand une de ses parts, ou un versement saisi à l'avance, la ramène à zéro ce
+ * jour-là : ce qui en reste à recevoir en entier. Une saison dont il ne reste rien à recevoir n'est plus attendue.
+ */
 function awaitedSeason(ledger: Ledger, reserve: Tirelire, date: ISODate, today: ISODate): AwaitingReserve['season'] {
   for (const f of alive(ledger.plannedFlows)) {
     const s = seasonalIncome(ledger, f);
     if (s?.reserve.id !== reserve.id) continue;
-    const parts = seasonForecast(ledger, s, reserve.openingDate, addMonths(date, 12), today);
-    const season = parts.find((p) => p.date === date)?.season;
-    if (season) return { flowId: f.id, ...seasonRef(season), months: seasonMonthsLabel(f.periodicity.months!), remaining: parts.filter((p) => p.season.start === season.start).reduce((t, p) => t + p.amount, 0) };
+    const receipts = seasonReceipts(ledger, s);
+    const season =
+      seasonForecast(ledger, s, date, date, today).find((p) => p.date === date)?.season ?? receipts.find((r) => r.operation.date === date && date > today)?.season;
+    const remaining = season ? seasonRemaining(ledger, s, season, today, receipts) : 0;
+    if (season && remaining > 0) return { flowId: f.id, ...seasonRef(season), months: seasonMonthsLabel(f.periodicity.months!), remaining };
   }
   return undefined;
 }

@@ -251,6 +251,21 @@ export function expectedShares(ledger: Ledger, s: SeasonalIncome, season: Season
   return [...out].map(([date, amount]) => ({ date, amount }));
 }
 
+/**
+ * Ce qui reste à recevoir d'une saison à la date de lecture (points 6 et 7) : une saisie datée d'après n'est pas
+ * encore reçue. Sur un compte suivi, le déclaré moins le reçu ; sans relevé importé, les parts passées comptent
+ * déjà à leur date (point 3) : restent celles à venir, et les saisies à venir qui en couvrent, sans dépasser le total.
+ */
+export function seasonRemaining(ledger: Ledger, s: SeasonalIncome, season: Season, asOf: ISODate, receipts: SeasonReceipt[]): Cents {
+  const tracked = tracksOperations(ledger, s.flow.accountId);
+  const somme = (xs: Array<{ amount: Cents }>) => xs.reduce((t, x) => t + x.amount, 0);
+  const siens = receipts.filter((r) => r.season.start === season.start);
+  const recus = siens.filter((r) => r.operation.date <= asOf);
+  if (tracked) return somme(expectedShares(ledger, s, season, asOf, recus, true));
+  const aVenir = somme(expectedShares(ledger, s, season, asOf, siens, false).filter((p) => p.date > asOf)) + somme(siens) - somme(recus);
+  return Math.min(aVenir, Math.max(0, s.flow.amount * season.shares.length - somme(recus)));
+}
+
 /** Toutes les parts attendues d'un revenu saisonnier entre deux dates, avec leur saison : ses opérations prévues. */
 export function seasonForecast(ledger: Ledger, s: SeasonalIncome, from: ISODate, to: ISODate, asOf: ISODate, proposals?: Map<string, OccurrenceProposal[]>, tracked?: boolean): Array<SeasonShare & { season: Season }> {
   const receipts = seasonReceipts(ledger, s, proposals);
@@ -284,7 +299,7 @@ export interface SeasonReview {
   toConfirm: number;
   received: Cents;
   declared: Cents;
-  /** Ce qui reste attendu ; zéro une fois la saison finie. */
+  /** Ce qui reste à recevoir, une saisie à venir comprise ; zéro une fois la saison finie. */
   expected: Cents;
   finished: boolean;
 }
@@ -309,7 +324,7 @@ export function readSeason(ledger: Ledger, s: SeasonalIncome, asOf: ISODate): (S
     toConfirm: siens.filter((r) => r.toConfirm).length,
     received: siens.reduce((t, r) => t + r.amount, 0),
     declared: declaredFor(ledger, s, current, minDate(current.end, asOf)),
-    expected: expectedShares(ledger, s, current, asOf, receipts).reduce((t, p) => t + p.amount, 0),
+    expected: seasonRemaining(ledger, s, current, asOf, receipts),
     finished: seasonFinished(ledger, s, current, asOf),
     current,
   };
