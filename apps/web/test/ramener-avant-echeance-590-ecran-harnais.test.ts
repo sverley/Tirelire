@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #590 — tests du codeur, l'écran sans navigateur : le Bilan montre le retour avec sa date limite, et le
+ * Harnais d'audit de #590 — l'écran, sans navigateur : le Bilan montre le retour avec sa date limite, et le
  * manque son remède (points 8 et 9) ; le Plan n'en dit rien. Exemple inventé (D84).
  */
 import { describe, expect, it } from 'vitest';
@@ -25,7 +25,7 @@ function cas(principal: number, payeur: string): Ledger {
 }
 const texte = () => t(document.querySelector('main')).replace(/\s/g, ' ');
 
-describe('[niveau 4] #590 · points 8 et 9 — le retour à l’écran', () => {
+describe('[niveau 2] #590 · points 8 et 9 — le retour à l’écran', () => {
   it('« à ramener », avec les comptes, la tirelire, le montant et la date limite ; le manque dit son remède', async () => {
     await ouvrirLApplication();
     await app.replaceWith(cas(1000, 'acc-principal'));

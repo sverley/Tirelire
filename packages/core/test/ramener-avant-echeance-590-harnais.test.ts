@@ -1,5 +1,5 @@
 /**
- * #590 — tests du codeur : l'argent d'une échéance revient d'un autre compte avant elle (D20, D52, D88).
+ * Harnais d'audit de #590 — l'argent d'une échéance revient d'un autre compte avant elle (D20, D52, D88).
  * Les numéros sont ceux du « Fait quand » ; l'exemple de référence est celui de l'issue, inventé (D84).
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -89,7 +89,7 @@ function lu(l: Ledger, date: string) {
 const RIEN = { ramener: [], virer: [], net: 0 };
 const manque = (l: Ledger, date: string, id = CC) => readToAdjust(l, date).shortfalls.find((s) => s.id === id);
 
-describe('[niveau 4] #590 — ramener l’argent avant l’échéance', () => {
+describe('[niveau 2] #590 — ramener l’argent avant l’échéance', () => {
   it('1 · le retour se propose avec sa date limite, puis se dit en retard', () => {
     expect(lu(cas(), '2027-02-10')).toEqual({ ramener: ['livret>acc-principal 1100 avant 2027-02-15'], virer: [], net: -1100 });
     expect(lu(cas(), '2027-02-15').ramener).toEqual(['livret>acc-principal 1100 avant 2027-02-15']);
@@ -134,6 +134,10 @@ describe('[niveau 4] #590 — ramener l’argent avant l’échéance', () => {
       expect(lu(payer(l), '2027-02-16'), date).toEqual(RIEN);
     }
     expect(lu(virer(cas(), '2027-02-20', 1100, 'livret', CC), '2027-02-10').ramener).toHaveLength(1);
+    // Importé et ventilé sur la tirelire : le compte principal devient suivi, son prélèvement reste attendu.
+    const importe = saisir(cas(), '2027-02-08', 1100, CC, { origin: 'imported', transferAccountId: 'livret' });
+    expect(lu(importe, '2027-02-10')).toEqual(RIEN);
+    expect(lu(payer(importe), '2027-02-16')).toEqual(RIEN);
     expect(lu(payer(cas()), '2027-02-16')).toEqual({ ramener: ['livret>acc-principal 1100'], virer: [], net: -1100 });
   });
   it('5 · un retour d’avance ne se renvoie pas', () => {
@@ -171,6 +175,21 @@ describe('[niveau 4] #590 — ramener l’argent avant l’échéance', () => {
     seuil.settings.transferThreshold = euros(2000);
     expect(computePlan(seuil, '2027-02-10').gaps.map((g) => g.status)).toEqual(['watch']);
   });
+  it('7 · deux comptes qui paient ont chacun leur retour et leur date limite', () => {
+    const l = cas({ payeur: 'joint' });
+    l.plannedFlows[0]!.amount = euros(-600);
+    l.plannedFlows.push(flux('impot-2', 'dueDate', -500, CC, { ...AN, anchorDate: '2027-02-20' }));
+    // 1 300,00 en tout : 600,00 pour le compte joint ; au compte principal, qui en tient 100,00, il en manque 400,00.
+    expect(lu(l, '2027-02-10').ramener.sort()).toEqual(['livret>acc-principal 400 avant 2027-02-20', 'livret>joint 600 avant 2027-02-15']);
+  });
+  it('7 · de deux livrets, seul celui dont le solde est connu a un retour', () => {
+    const l = cas();
+    l.accounts.push({ id: 'autre', name: 'Autre', kind: 'epargne', openingBalance: euros(300), openingDate: PREMIER });
+    l.tirelires[0]!.openingBalances = [{ accountId: 'livret', amount: euros(800) }, { accountId: 'autre', amount: euros(300) }];
+    expect(lu(l, '2027-02-10').ramener).toEqual(['livret>acc-principal 800 avant 2027-02-15', 'autre>acc-principal 300 avant 2027-02-15']);
+    delete l.accounts.at(-1)!.openingBalance;
+    expect(lu(l, '2027-02-10').ramener).toEqual(['livret>acc-principal 800 avant 2027-02-15']);
+  });
   it('8 · le manque nomme son remède', () => {
     const retour = { tirelireId: 'taxe', tirelireName: 'Taxe', fromAccountId: 'livret', fromAccountName: 'Livret', amount: euros(1100), before: '2027-02-15', fromPrincipal: false };
     expect(manque(cas(), '2027-01-10')).toMatchObject({ amount: euros(-700), date: '2027-02-15', recurs: 0, cover: { transfers: [retour] } });
@@ -203,6 +222,11 @@ describe('[niveau 4] #590 — ramener l’argent avant l’échéance', () => {
     expect(c).toEqual({ accountId: CC, ...manque(cas(), '2027-01-10')!.cover });
     expect(readSituation(cas(), mars!, '2027-01-10').covers[0]!.remaining).toBeUndefined();
   });
+  it('1, 8 · sur un compte suivi, un prélèvement encore attendu garde son retour, en retard, à la période suivante', () => {
+    const l = saisir(cas(), '2027-02-12', 0, CC, { origin: 'imported' });
+    expect(lu(l, '2027-03-02').ramener).toEqual([expect.stringMatching(/^livret>acc-principal \d+ avant 2027-02-15 en retard$/)]);
+    expect(manque(l, '2027-03-02')!.cover!.transfers[0]).toMatchObject({ fromAccountId: 'livret', before: '2027-02-15', late: true });
+  });
   it('9 · le nombre de points ne compte pas deux fois un retour', () => {
     // Le manque, puis un point par virement ; le reste vient des propositions sur le budget.
     const points = (l: Ledger) => {
@@ -211,6 +235,13 @@ describe('[niveau 4] #590 — ramener l’argent avant l’échéance', () => {
     };
     expect(points(cas())).toBe(2);
     expect(points(cas({ payeur: 'joint' }))).toBe(3);
+  });
+  it('10 · la lecture ne change rien au grand livre', () => {
+    const l = cas({ payeur: 'joint' });
+    const avant = JSON.stringify(l);
+    readToAdjust(l, '2027-02-10');
+    readSituation(l, bilanPeriods(l, '2027-02-10')[0]!, '2027-02-10');
+    expect(JSON.stringify(l)).toBe(avant);
   });
   it('11 · la ligne de commande rend les mêmes retours, dates limites et manques couverts', async () => {
     const sql = await initSqlJs();
