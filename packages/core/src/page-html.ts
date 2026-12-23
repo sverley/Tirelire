@@ -2,6 +2,7 @@
  * Le tableau d'une page HTML qu'une banque nomme `.xls` (#686) : le texte de chaque cellule, tel que la
  * page l'affiche, sans qu'aucune valeur en soit interprétée. Le tableau lu est le premier de la page.
  */
+import type { LignesLues } from './csv.js';
 
 /** Les noms d'entités des caractères U+00A0 à U+00FF, dans l'ordre. */
 const LATIN1 = (
@@ -51,12 +52,13 @@ function etendue(attributs: string, nom: string): number {
 
 /**
  * Les lignes du premier tableau de la page, cellules placées selon leurs étendues ; les lignes vides
- * sont ignorées, comme dans un texte délimité.
+ * sont ignorées, comme dans un texte délimité. Le numéro d'une ligne est son rang dans le tableau, la
+ * rangée qu'un tableur lui donne : les rangées vides comptent (#664).
  */
-export function lignesDePage(page: string): string[][] {
+export function lignesDePage(page: string): LignesLues {
   const nette = page.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<![\s\S]*?>|<\?[\s\S]*?>/gi, '');
   const debut = nette.search(/<table\b/i);
-  if (debut < 0) return [];
+  if (debut < 0) return { rows: [], lignes: [] };
   const fin = nette.slice(debut).search(/<\/table\b/i);
   const tableau = fin < 0 ? nette.slice(debut) : nette.slice(debut, debut + fin);
 
@@ -99,5 +101,7 @@ export function lignesDePage(page: string): string[][] {
   }
   if (cellule) cellule.texte += tableau.slice(lu);
   fermer();
-  return grille.map((l) => Array.from(l, (c) => c ?? '')).filter((l) => l.some((c) => c.trim() !== ''));
+  const toutes = grille.map((l, i) => ({ numero: i + 1, cellules: Array.from(l, (c) => c ?? '') }));
+  const pleines = toutes.filter((l) => l.cellules.some((c) => c.trim() !== ''));
+  return { rows: pleines.map((l) => l.cellules), lignes: pleines.map((l) => l.numero) };
 }

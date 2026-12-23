@@ -48,6 +48,7 @@ export interface ImportProfile {
 }
 
 export interface ParsedRow {
+  /** Le numéro de la ligne dans le fichier, ou de la rangée dans le tableur, la première valant 1 (#664). */
   line: number;
   date: ISODate;
   valueDate?: ISODate;
@@ -321,7 +322,12 @@ function montantColonne(texte: string, nombre?: number): { montant: Cents } | { 
   return montant === undefined ? { raison: 'Montant illisible.' } : { montant };
 }
 
-export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: ValeursClasseur): ParseResult {
+/**
+ * Lit les lignes d'un relevé sous le profil. `lignes` donne le numéro de chacune dans le fichier
+ * (#664) ; sans lui, les lignes se suivent à partir de la ligne 1.
+ */
+export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: ValeursClasseur, lignes?: number[]): ParseResult {
+  const numero = (i: number) => lignes?.[i] ?? i + 1;
   const headers = (rows[profile.headerRow] ?? []).map((h) => h.trim());
   const col = (name: string | undefined): number => (name ? headers.indexOf(name) : -1);
   const iDate = col(profile.columns.date);
@@ -336,8 +342,8 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
   const iSub = col(profile.columns.subCategory);
   const errors: ParseResult['errors'] = [];
   const out: ParsedRow[] = [];
-  if (iDate < 0) errors.push({ line: profile.headerRow, message: 'Colonne de date introuvable.' });
-  if (iAmount < 0 && iDebit < 0 && iCredit < 0) errors.push({ line: profile.headerRow, message: 'Colonne de montant introuvable.' });
+  if (iDate < 0) errors.push({ line: numero(profile.headerRow), message: 'Colonne de date introuvable.' });
+  if (iAmount < 0 && iDebit < 0 && iCredit < 0) errors.push({ line: numero(profile.headerRow), message: 'Colonne de montant introuvable.' });
   if (errors.length) return { rows: [], errors, headers };
 
   for (let i = profile.headerRow + 1; i < rows.length; i++) {
@@ -350,7 +356,7 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
     const date = jour(iDate);
     if (!date) {
       if (r.every((c) => !c.trim())) continue;
-      errors.push({ line: i + 1, message: `Date illisible : « ${texteDate(iDate)} »` });
+      errors.push({ line: numero(i), message: `Date illisible : « ${texteDate(iDate)} »` });
       continue;
     }
     const lu =
@@ -361,7 +367,7 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
             credit: valeur(iCredit)?.nombre,
           });
     if ('raison' in lu) {
-      errors.push({ line: i + 1, message: lu.raison });
+      errors.push({ line: numero(i), message: lu.raison });
       continue;
     }
     const amount = lu.montant;
@@ -369,7 +375,7 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
     const valueDate = iValue >= 0 ? jour(iValue) : undefined;
     const cat = [cell(iCat), cell(iSub)].filter(Boolean).join(' / ');
     out.push({
-      line: i + 1,
+      line: numero(i),
       date,
       ...(valueDate ? { valueDate } : {}),
       label,
