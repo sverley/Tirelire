@@ -54,14 +54,20 @@ export interface OrderAllocationReading {
   lines: OrderAllocationLine[];
   /** Le montant de l'ordre moins la somme des parts : négatif quand les parts le dépassent. */
   unallocated: Cents;
+  /**
+   * Sur une ventilation que le plan propose : ce que le non affecté apporte aux charges fixes du compte
+   * d'accueil, à hauteur de leur part (D60, #588) ; absent quand il n'y en a pas.
+   */
+  forCharges?: Cents;
 }
 
 /**
  * La ventilation d'un ordre de `amount` : une ligne par part, par le calcul même de l'opération qui
  * reprend une occurrence de l'ordre (`resolveShares`, #393 point 2), et le non affecté. Les parts
- * peuvent être signées : elles se lisent en positif.
+ * peuvent être signées : elles se lisent en positif. `charges` est la part des charges du compte
+ * d'accueil, pour une ventilation que le plan propose (#588).
  */
-export function readOrderAllocation(amount: Cents, allocation: AllocationLine[] | undefined, names: PartNames): OrderAllocationReading {
+export function readOrderAllocation(amount: Cents, allocation: AllocationLine[] | undefined, names: PartNames, charges: Cents = 0): OrderAllocationReading {
   const parts = (allocation ?? []).map((l, i) => ({ ...l, share: positive(l.share), id: `p${i}`, operationId: 'ordre' }) as SubOperation);
   const resolved = resolveShares(Math.abs(amount), parts);
   const lines = parts.map((p) => ({
@@ -71,7 +77,9 @@ export function readOrderAllocation(amount: Cents, allocation: AllocationLine[] 
     ...(p.categoryId ? { categoryId: p.categoryId } : {}),
     ...(retiredTirelire(p, names) ? { retired: true as const } : {}),
   }));
-  return { lines, unallocated: Math.abs(amount) - lines.reduce((s, l) => s + l.amount, 0) };
+  const unallocated = Math.abs(amount) - lines.reduce((s, l) => s + l.amount, 0);
+  const forCharges = Math.max(0, Math.min(unallocated, charges));
+  return { lines, unallocated, ...(forCharges > 0 ? { forCharges } : {}) };
 }
 
 /**

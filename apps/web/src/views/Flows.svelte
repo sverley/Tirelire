@@ -8,7 +8,6 @@
   import {
     GENRES_DE_FLUX,
     SectionRevenusCharges as SectionDesFlux,
-    champsAvancesLus,
     champsAvancesMontres,
     type GenreDeFlux,
     type ValeursAvancees,
@@ -26,9 +25,9 @@
     monthlyRhythm,
     newDueDateFlow,
     recentOrderOccurrences,
-    saveAdvancedFlowPanel,
     saveFlowPanel,
     standingOrderTarget,
+    isOnce,
     nextOccurrence,
     stateShown,
     validityState,
@@ -205,20 +204,23 @@
    * Enregistre les champs avancés et le genre, sur le flux tel qu'il est maintenant : ce que la ligne a
    * corrigé, panneau ouvert, reste, comme les parts de son action (#393, point 11). Changer de genre
    * garde le flux, donc ses occurrences reprises (D88) ; aucune opération déjà reprise n'est réécrite (D24).
+   * La réserve d'un revenu réparti le suit (#587) : la section l'écrit avec lui.
    */
   function saveAvance(e: Event) {
     e.preventDefault();
     if (!avance) return;
     const actuel = flows.find((f) => f.id === avance!.id) ?? avance;
-    const r = saveAdvancedFlowPanel(actuel, genreAvance, champsAvancesLus(formAvance));
-    if (!r.ok) return void (errorAvance = r.message);
-    app.upsert('plannedFlows', r.row);
-    avance = undefined;
+    // Les mois d'un revenu saisonnier se corrigent sur sa ligne, panneau ouvert compris (#626).
+    errorAvance = section.enregistrerPanneau(actuel, genreAvance, section.saison(actuel) ? { ...formAvance, months: actuel.periodicity.months ?? [] } : formAvance);
+    if (!errorAvance) avance = undefined;
   }
   function supprimerDeLaSection(f: PlannedFlow) {
     section.retirer(f, () => confirm(`Supprimer « ${f.name} » ?`));
     if (avance?.id === f.id && !flows.some((x) => x.id === f.id)) avance = undefined;
   }
+
+  /** Un flux unique dont le rythme n'a pas été touché le reste (#592, point 7) : sa fin de validité est sa date. */
+  const resteUnique = $derived(!!editing && isOnce(editing) && Number(form.interval) === editing.periodicity.interval && form.unit === editing.periodicity.unit);
 
   function startEdit(f: PlannedFlow) {
     fermer();
@@ -257,6 +259,8 @@
   /** Le flux du panneau « Modifier » d'un revenu ou d'une charge fixe, tel que sa ligne le dit maintenant : son rythme est sur la ligne. */
   const ligneAvance = $derived(avance ? (flows.find((f) => f.id === avance!.id) ?? avance) : undefined);
 
+  const saisonAvance = $derived(!!ligneAvance && !!section.saison(ligneAvance));
+
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? '?';
 </script>
 
@@ -278,8 +282,9 @@
 {/if}
 
 <!-- Les champs avancés d'un revenu ou d'une charge fixe (D59), dans son panneau et dans le formulaire d'ajout de l'écran ; `mensuel` : son rythme choisit ses mois (#550). -->
-{#snippet champsAvances(v: ValeursAvancees, poser: <K extends keyof ValeursAvancees>(k: K, val: ValeursAvancees[K]) => void, mensuel: boolean, aide: { toleranceAbs: string | undefined; labelPattern: string | undefined } | undefined)}
-  {#if mensuel}<ChampMois mois={v.months} poser={(m) => poser('months', m)} />{/if}
+{#snippet champsAvances(v: ValeursAvancees, poser: <K extends keyof ValeursAvancees>(k: K, val: ValeursAvancees[K]) => void, mensuel: boolean, aide: { toleranceAbs: string | undefined; labelPattern: string | undefined } | undefined, saison = false)}
+  <!-- Un revenu saisonnier (#626) a ses mois sur sa ligne ou dans son formulaire, et son montant est toujours variable. -->
+  {#if mensuel && !saison}<ChampMois mois={v.months} poser={(m) => poser('months', m)} />{/if}
   <label class="f">Catégorie
     <select value={v.categoryId} onchange={(e) => poser('categoryId', e.currentTarget.value)}>
       <option value="">—</option>
@@ -287,12 +292,14 @@
     </select>
   </label>
   <label class="f">Fenêtre des échéances (± jours) <input type="number" min="0" value={v.dateWindowDays} oninput={(e) => poser('dateWindowDays', e.currentTarget.value)} /></label>
+  {#if !saison}
   <label class="f">Tolérance de montant (€) <input value={v.toleranceAbs} inputmode="decimal" placeholder={aide?.toleranceAbs} oninput={(e) => poser('toleranceAbs', e.currentTarget.value)} /></label>
   <label class="f">Tolérance de montant (%) <input type="number" min="0" value={v.tolerancePct} oninput={(e) => poser('tolerancePct', e.currentTarget.value)} /></label>
+  {/if}
   <label class="f">Motif de libellé (regex) <input value={v.labelPattern} placeholder={aide?.labelPattern} oninput={(e) => poser('labelPattern', e.currentTarget.value)} /></label>
   <label class="f">Actif à partir du <input type="date" value={v.activeFrom} oninput={(e) => poser('activeFrom', e.currentTarget.value)} /></label>
   <label class="f">Actif jusqu'au <input type="date" value={v.activeTo} oninput={(e) => poser('activeTo', e.currentTarget.value)} /></label>
-  <label class="f check"><input type="checkbox" checked={v.variable} onchange={(e) => poser('variable', e.currentTarget.checked)} /> Montant variable (reprise à confirmer)</label>
+  {#if !saison}<label class="f check"><input type="checkbox" checked={v.variable} onchange={(e) => poser('variable', e.currentTarget.checked)} /> Montant variable (reprise à confirmer)</label>{/if}
   <label class="f check"><input type="checkbox" checked={v.locks} onchange={(e) => poser('locks', e.currentTarget.checked)} /> Verrouiller les opérations que ce flux reprend</label>
 {/snippet}
 
@@ -300,12 +307,14 @@
   <form class="edit attached" use:revealed onsubmit={saveAvance}>
     <p class="titre-panneau">{titreAvance}</p>
     <div class="grid">
+      {#if !saisonAvance}
       <label class="f">Type
         <select bind:value={genreAvance}>
           {#each GENRES as k}<option value={k}>{FLOW_KINDS[k]}</option>{/each}
         </select>
       </label>
-      {@render champsAvances(formAvance, (k, val) => (formAvance[k] = val), !!ligneAvance && monthlyRhythm(ligneAvance.periodicity), undefined)}
+      {/if}
+      {@render champsAvances(formAvance, (k, val) => (formAvance[k] = val), !!ligneAvance && monthlyRhythm(ligneAvance.periodicity), undefined, saisonAvance)}
     </div>
     {#if errorAvance}<div class="err">{errorAvance}</div>{/if}
     <div class="actions" style="margin:0">
@@ -319,7 +328,7 @@
   {#if ajout}
     {@const genre = ajout}
     {@const rythme = section.valeurs(genre)}
-    {@render champsAvances(section.valeursAvancees(genre), (k, val) => (section.avancees[genre][k] = val), choisitSesMois(rythme.interval, rythme.unit), section.aidesAvancees(genre))}
+    {@render champsAvances(section.valeursAvancees(genre), (k, val) => (section.avancees[genre][k] = val), choisitSesMois(rythme.interval, rythme.unit), section.saisies[genre].saisonnier ? undefined : section.aidesAvancees(genre), genre === 'income' && !!section.saisies[genre].saisonnier)}
   {/if}
 {/snippet}
 
@@ -387,7 +396,11 @@
       <label class="f">Tolérance de montant (%) <input type="number" min="0" bind:value={form.tolerancePct} /></label>
       <label class="f">Motif de libellé (regex) <input bind:value={form.labelPattern} placeholder={aides.labelPattern} /></label>
       <label class="f">Actif à partir du <input type="date" bind:value={form.activeFrom} /></label>
-      <label class="f">Actif jusqu'au <input type="date" bind:value={form.activeTo} /></label>
+      {#if resteUnique}
+        <p class="muted small" style="grid-column:1/-1;margin:0">Ce flux arrive une seule fois, à sa première date. Changer son rythme le fait se répéter.</p>
+      {:else}
+        <label class="f">Actif jusqu'au <input type="date" value={editing && isOnce(editing) && form.activeTo === editing.activeTo ? '' : form.activeTo} oninput={(e) => (form.activeTo = e.currentTarget.value)} /></label>
+      {/if}
       <label class="f check"><input type="checkbox" bind:checked={form.variable} /> Montant variable (reprise à confirmer)</label>
       <label class="f check"><input type="checkbox" bind:checked={form.locks} /> Verrouiller les opérations que ce flux reprend</label>
     </div>
@@ -424,7 +437,7 @@
             <strong>{f.name}</strong>{f.variable ? ' (variable)' : ''}{f.action?.state === 'lock' ? ' · verrouille' : ''}
             {#if badge}<span class="pill dim">{badge}</span>{/if}
             {#if estOrdre(f)}<span class="pill dim">ordre permanent</span>{/if}
-            <span class="sub">{accountName(f.accountId)} · {periodicityLabel(f.periodicity)} · prochaine : {shortDate(nextOccurrence(f.periodicity, app.asOf))}{validite ? ` · ${validite}` : ''}</span>
+            <span class="sub">{accountName(f.accountId)} · {isOnce(f) ? validite : `${periodicityLabel(f.periodicity)} · prochaine : ${shortDate(nextOccurrence(f.periodicity, app.asOf))}`}{validite && !isOnce(f) ? ` · ${validite}` : ''}</span>
             {#if provision}<span class="sub">{provision}</span>{/if}
             {#if estOrdre(f)}<span class="sub">montant de l’ordre permanent chez la banque</span>{/if}
             {#if estOrdre(f)}

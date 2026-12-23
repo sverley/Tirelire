@@ -2,7 +2,7 @@
   « Où j'en suis », le premier groupe du Bilan (#473, point 2) : pour la période choisie — la période en
   cours, ou l'une des trois suivantes —, le solde réel et le solde prévu des comptes et des tirelires,
   leur manque, les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
-  date de lecture ; les attendus non reçus ; l'état des occurrences des ordres. Ce que le Plan montrait,
+  date de lecture ; ce que chaque saison a donné (#626) ; les attendus non reçus ; l'état des occurrences des ordres. Ce que le Plan montrait,
   sur les mêmes fonctions du cœur (`readSituation`, D89) ; les gestes écrivent les mêmes lignes.
 
   Le choix de la période est un curseur de ce groupe : il ne déplace pas la date de lecture (D52).
@@ -14,7 +14,7 @@
   import { centsToInput, inputToCents } from './format';
   import AttendusNonRecus from './AttendusNonRecus.svelte';
   import { supprimerOperations } from './suppression';
-  import { applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readSituation, type ForecastMovement, type Operation } from '@tirelire/core';
+  import { applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
 
   const periodes = $derived(bilanPeriods(app.ledger, app.asOf));
   let choisie = $state<string | undefined>(undefined);
@@ -22,6 +22,8 @@
   const periode = $derived(periodes.find((p) => p.key === choisie) ?? periodes[0]!);
   const situation = $derived(readSituation(app.ledger, periode, app.asOf));
   const f = $derived(situation.forecast);
+  /** La dernière saison commencée de chaque revenu saisonnier, à la date de lecture. */
+  const saisons = $derived(reviewSeasons(app.ledger, app.asOf));
   const ordres = $derived(situation.plan.transfers.filter((t) => t.occurrences?.length));
 
   /*
@@ -42,7 +44,7 @@
   };
   const tirelireNom = $derived(new Map(app.ledger.tirelires.map((t) => [t.id, t.name])));
   /** Les besoins d'une tirelire dans la période, avec ce qu'elle en retient (« retenu ») au début de la période. */
-  const besoinsDe = (tirelireId: string) => situation.plan.lines.filter((l) => l.tirelireId === tirelireId);
+  const besoinsDe = (tirelireId: string) => situation.plan.lines.filter((l) => l.needId && l.tirelireId === tirelireId);
 
   /*
    * Corriger ou masquer une opération prévue (D88, porteur, 30/09) : une saisie qui la reprend — elle
@@ -225,6 +227,21 @@
   <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : solde inconnu.</p>
 {:else}
   <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
+{/if}
+
+{#if saisons.length}
+  <h2>Revenus saisonniers</h2>
+  <div class="card">
+    {#each saisons as x (x.flowId)}
+      <div class="row" data-saison={x.flowId}>
+        <div class="label">
+          {x.name}, {x.season.label}
+          <span class="sub">{x.payments === 0 ? 'aucun versement' : `${x.payments} versement${x.payments > 1 ? 's' : ''}`}{x.toConfirm ? `, dont ${x.toConfirm} à confirmer` : ''}{x.expected > 0 ? ` · ${money(x.expected)} encore attendus` : ''}</span>
+        </div>
+        <div class="num">{money(x.received)} sur {money(x.declared)}</div>
+      </div>
+    {/each}
+  </div>
 {/if}
 
 <AttendusNonRecus missing={situation.missing} />

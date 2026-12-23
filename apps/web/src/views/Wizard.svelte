@@ -44,6 +44,7 @@
     placementsDemandes,
     planDuResume,
     recalerLesClotures,
+    recalerLesReserves,
     brouillonSeSeme,
     semerEtape,
     tirelirePlaceeSur,
@@ -163,6 +164,8 @@
     startDay = String(d);
     if (app.assistantLedger.settings.periodStartDay !== d) app.assistantSetSetting('periodStartDay', d);
     recalerLesClotures_();
+    // Une réserve créée à cette étape suit le début de période qui s'y choisit (#587).
+    recalerLesReserves(app.ledger, brouillon, app.asOf);
   }
   /** Jour du plus gros revenu déclaré : ce que l'assistant propose comme début de période. */
   const jourDuRevenu = $derived(jourDuPlusGrosRevenu(app.assistantLedger));
@@ -179,6 +182,7 @@
       return app.asOf;
     },
     mainAccountId,
+    tirelireEnregistree: (id) => tirelireEnregistree(app.ledger, id),
   });
 
   // --- Tirelires : la section, écrite une fois (#361), qui écrit ici dans le brouillon (#210) ---
@@ -574,7 +578,7 @@
     {/if}
   {/if}
 
-  {#if !valide && tirelires.length}
+  {#if !valide && (tirelires.length || aPoser.length)}
     {#if aPoser.length}
       <h3>Vos ordres permanents à poser</h3>
       <p class="muted small">
@@ -589,7 +593,7 @@
             <div class="label"><strong>{o.t.accountName}</strong><span class="sub">ordre permanent à poser, chaque mois</span></div>
             <div class="num">{money(o.proposal.amount)}</div>
           </div>
-          <VentilationOrdre montant={o.proposal.amount} allocation={o.proposal.allocation} compte={o.t.accountName} noms={{ tirelires, categories }} />
+          <VentilationOrdre montant={o.proposal.amount} allocation={o.proposal.allocation} compte={o.t.accountName} noms={{ tirelires, categories }} charges={o.t.charges} />
           <ConsigneOrdre ordre={o.ordre} />
         </div>
       {/each}

@@ -79,6 +79,7 @@ import {
   runPipeline,
   runSync,
   type Ledger,
+  type Plan,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
 
@@ -441,9 +442,14 @@ function verifierRienEcrit(avant: string, apres: string): void {
   expect(apres, 'l’instance a écrit en recevant le format précédent').toBe(avant);
 }
 
+/** Le plan sans le virement vers la « Carte enfants », que le Plan montre depuis #588 (point 9) quand rien n'y reste à virer. */
+function sansDemandeSatisfaite(plan: Plan): Plan {
+  return { ...plan, transfers: plan.transfers.filter((x) => x.accountId !== 'acc-enfants' || x.net !== 0 || x.orders.length > 0 || x.bankOrder) };
+}
+
 function verifierMemePlan(store: LedgerStore): void {
   const avant = deplier(PLANS_AVANT) as Record<string, unknown>;
-  for (const [date, plan] of Object.entries(avant)) expect(JSON.parse(JSON.stringify(computePlan(store.load(), date))), `le plan du ${date} a changé`).toEqual(plan);
+  for (const [date, plan] of Object.entries(avant)) expect(JSON.parse(JSON.stringify(sansDemandeSatisfaite(computePlan(store.load(), date)))), `le plan du ${date} a changé`).toEqual(plan);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────

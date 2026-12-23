@@ -3,27 +3,35 @@
   import { revealed } from '../lib/actions';
   import FiltreEtat from '../lib/FiltreEtat.svelte';
   import Manque from '../lib/Manque.svelte';
+  import PrecisionTotalAnnee from '../lib/PrecisionTotalAnnee.svelte';
+  import PrecisionUnique from '../lib/PrecisionUnique.svelte';
   import CarteTirelire from '../lib/CarteTirelire.svelte';
+  import QuestionPasse from '../lib/QuestionPasse.svelte';
   import FormulaireTirelire from '../lib/FormulaireTirelire.svelte';
   import RaccourcisTirelires from '../lib/RaccourcisTirelires.svelte';
   import { EXPLICATION } from '../lib/explicationTirelires';
   import { SectionTirelires as Section, type GenreDeLaSection } from '../lib/sectionTirelires.svelte';
-  import { money, centsToInput, inputToCents, openAccounts, NEED_KINDS, NEED_KINDS_SHORT, ROLLOVER_LABELS } from '../lib/format';
+  import { money, centsToInput, inputToCents, openAccounts, NEED_KINDS, NEED_KINDS_SHORT, ROLLOVER_LABELS, placementLisible } from '../lib/format';
   import { aidesDeBesoin } from '../lib/aides';
   import type { LigneSoldeInitial } from '../lib/soldeInitial';
   import {
     alive,
-    activeAt,
     budgetPeriodContaining,
     tirelireBalance,
     tirelireRealPosition,
     indexLedger,
     dueDatePaidBy,
+    isOnce,
     needKindDefaults,
     needPanelFields,
+    type NeedQuestion,
+    type PastAnswer,
     newNeedPanel,
     readAlerts,
+    readAnnualTotal,
+    onceLabel,
     reviseNeed as reviser,
+    revisable,
     saveNeedPanel,
     saveTirelirePanel,
     tirelireFilter,
@@ -33,6 +41,7 @@
     DEFAULT_PRIORITY,
     DEFAULT_VISIBILITY,
     MAIN_ACCOUNT_ID,
+    type AmountBy,
     type Tirelire,
     type Need,
     type NeedKind,
@@ -61,7 +70,10 @@
     name: '',
     kind: 'recurring' as NeedKind,
     amount: '',
+    amountBy: 'bill' as AmountBy,
+    annualTotal: '',
     interval: '1',
+    once: false,
     anchorDate: app.asOf,
     monthlyAmount: '',
     priority: '20',
@@ -69,6 +81,8 @@
     activeTo: '',
   });
   let needError = $state('');
+  /** La question que « Enregistrer » pose à un besoin qui a un passé (#591) ; la saisie qui change l'efface. */
+  let needQuestion = $state<NeedQuestion | undefined>(undefined);
   /**
    * Les aides des champs (D43) : le nom d'une tirelire de l'exemple ; pour un besoin, les valeurs d'un
    * besoin de l'exemple du type choisi. Un type que l'exemple ne porte pas — le versement — n'a pas d'aide.
@@ -139,17 +153,7 @@
   /** Comptes offerts au solde initial : les vivants, plus ceux qu'il désigne déjà (D56). */
   const comptesSolde = $derived(openAccounts(accounts, app.asOf, ...form.openingBalance.map((p) => p.accountId)));
 
-  function placementText(e: Tirelire): string {
-    if (e.placement.length === 0) return 'libre, aucun écart proposé';
-    return e.placement
-      .map((p) => {
-        const where = accountName(p.accountId);
-        if (p.share.kind === 'fixed') return `${money(p.share.amount)} sur ${where}`;
-        if (p.share.kind === 'percent') return `${p.share.pct} % sur ${where}`;
-        return `le reste sur ${where}`;
-      })
-      .join(', ');
-  }
+  const placementText = (e: Tirelire): string => (e.placement.length === 0 ? 'libre, aucun écart proposé' : placementLisible(e.placement, accountName));
 
   function startEdit(e: Tirelire) {
     editing = e;
@@ -200,10 +204,11 @@
     needForm = needFormDe(newNeedPanel(app.asOf));
     needTitre = `Ajouter un besoin — ${e.name}`;
     needError = '';
+    needQuestion = undefined;
   }
 
   /** Les champs du panneau d'un besoin, mis en texte pour leur saisie. */
-  const needFormDe = (c: NeedPanel) => ({ ...c, amount: centsToInput(c.amount), interval: String(c.interval), monthlyAmount: centsToInput(c.monthlyAmount), priority: String(c.priority) });
+  const needFormDe = (c: NeedPanel) => ({ ...c, once: !!c.once, amount: centsToInput(c.amount), amountBy: c.amountBy ?? ('bill' as AmountBy), annualTotal: centsToInput(c.annualTotal), interval: String(c.interval), monthlyAmount: centsToInput(c.monthlyAmount), priority: String(c.priority) });
 
   function startEditNeed(n: Need) {
     editingNeed = { need: n, isNew: false };
@@ -213,6 +218,7 @@
     const lequel = n.name && n.name !== tirelire?.name ? ` « ${n.name} »` : '';
     needTitre = `Modifier le besoin${lequel} — ${tirelire?.name ?? '?'}`;
     needError = '';
+    needQuestion = undefined;
   }
 
   /**
@@ -224,6 +230,7 @@
     const { closed, opened: copie } = reviser(app.ledger, n, app.asOf, app.newId());
     app.upsert('needs', closed);
     app.upsert('needs', copie);
+    section.abandonner(n.id);
     startEditNeed(copie);
     needTitre = needTitre.replace('Modifier le besoin', 'Réviser le besoin');
   }
@@ -232,24 +239,51 @@
     const d = needKindDefaults(needForm.kind);
     needForm.priority = String(d.priority);
     needForm.interval = String(d.interval);
+    // La case n'est que d'une échéance. Revenue à « Échéance », une dépense unique qui existe retrouve sa case
+    // et ce que son panneau ne montre pas : rythme, validité, priorité (#592).
+    const sienne = needForm.kind === 'dueDate' && editingNeed && !editingNeed.isNew && isOnce(editingNeed.need) ? needFormDe(needPanelFields(editingNeed.need, app.asOf)) : undefined;
+    needForm.once = !!sienne;
+    if (sienne) Object.assign(needForm, { priority: sienne.priority, interval: sienne.interval, activeFrom: sienne.activeFrom, activeTo: sienne.activeTo });
   }
+  /** « Une seule fois », à la déclaration : ni rythme, ni total de l'année, ni validité à donner (#592). */
+  function onceChange(once: boolean) {
+    Object.assign(needForm, { once, amountBy: 'bill', activeFrom: '', activeTo: '' });
+  }
+  const unique = $derived(needForm.kind === 'dueDate' && needForm.once);
+  const lectureUnique = $derived(unique && editingNeed?.isNew ? section.lectureUnique(needForm.amount, needForm.anchorDate, editingNeed.need.tirelireId) : undefined);
 
-  function saveNeed(ev: Event) {
-    ev.preventDefault();
+  const lectureAn = $derived(needForm.kind === 'dueDate' && needForm.amountBy === 'year' ? readAnnualTotal(inputToCents(needForm.annualTotal), Number(needForm.interval)) : undefined);
+
+  function saveNeed(ev: Event | undefined, reponse?: PastAnswer) {
+    ev?.preventDefault();
     if (!editingNeed) return;
     const r = saveNeedPanel(editingNeed.need, {
       ...needForm,
       amount: inputToCents(needForm.amount),
+      annualTotal: inputToCents(needForm.annualTotal),
       interval: Number(needForm.interval),
       monthlyAmount: inputToCents(needForm.monthlyAmount),
       priority: Number(needForm.priority),
-    });
+    }, { ledger: app.ledger, asOf: app.asOf });
     if (!r.ok) return void (needError = r.message);
     const row = r.row;
-    app.upsert('needs', row);
+    let ouvert: string | undefined;
+    if (editingNeed.isNew || r.flows) {
+      app.upsert('needs', row);
+      // Le prélèvement d'une dépense unique suit sa correction (#592, point 6).
+      for (const f of r.flows ?? []) app.upsert('plannedFlows', f);
+    } else {
+      // Un besoin qui a un passé demande d'abord depuis quand le changement vaut (#591).
+      const enregistre = needs.find((n) => n.id === editingNeed!.need.id) ?? editingNeed.need;
+      needQuestion = reponse ? undefined : section.questionDuPanneau(enregistre, row);
+      if (needQuestion) return;
+      const fait = section.enregistrerBesoin(enregistre, row, reponse);
+      if (!fait.ok) return void (needError = fait.message);
+      ouvert = fait.openedId;
+    }
     editingNeed = undefined;
     // Une échéance enregistrée trop près de sa date se dit aussitôt (principe 1.4, #184).
-    section.derniereEcheance = row.kind === 'dueDate' ? row.id : undefined;
+    section.derniereEcheance = row.kind === 'dueDate' ? (ouvert ?? row.id) : undefined;
   }
 
   /*
@@ -377,8 +411,12 @@
   </form>
 {/snippet}
 
+{#snippet caseUnique()}
+  <label class="f check"><input type="checkbox" checked={needForm.once} onchange={(e) => onceChange(e.currentTarget.checked)} /> Une seule fois</label>
+{/snippet}
+
 {#snippet editeurBesoin()}
-  <form class="edit attached" use:revealed onsubmit={saveNeed}>
+  <form class="edit attached" use:revealed onsubmit={saveNeed} oninput={() => (needQuestion = undefined)} onchange={() => (needQuestion = undefined)}>
     <p class="titre-panneau">{needTitre}</p>
     <div class="grid">
       <label class="f">Type
@@ -387,10 +425,27 @@
         </select>
       </label>
       <label class="f">Nom (facultatif) <input bind:value={needForm.name} placeholder={aidesBesoin.name} /></label>
-      {#if needForm.kind === 'dueDate'}
-        <label class="f">Montant de l'échéance <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
+      {#if unique}
+        {#if editingNeed?.isNew}{@render caseUnique()}{:else if editingNeed}<p class="muted small" style="grid-column:1/-1;margin:0">Cette dépense arrive {onceLabel(editingNeed.need.activeTo ?? needForm.anchorDate)}. Changer son montant ou sa date refait sa répartition depuis le début ; pour qu'elle se répète, retirez-la et déclarez-la à nouveau.</p>{/if}
+        <label class="f">Montant de la dépense <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
+        <label class="f">Date de la dépense <input type="date" bind:value={needForm.anchorDate} /></label>
+        {#if lectureUnique}<PrecisionUnique lecture={lectureUnique} />{/if}
+      {:else if needForm.kind === 'dueDate'}
+        {#if editingNeed?.isNew}{@render caseUnique()}{/if}
+        <label class="f">Ce que vous connaissez
+          <select bind:value={needForm.amountBy}>
+            <option value="bill">Le montant de la facture</option>
+            <option value="year">Le total de l'année (factures variables)</option>
+          </select>
+        </label>
+        {#if needForm.amountBy === 'year'}
+          <label class="f">Total de l'année <input bind:value={needForm.annualTotal} inputmode="decimal" /></label>
+        {:else}
+          <label class="f">Montant de l'échéance <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
+        {/if}
         <label class="f">Tous les (mois) <input type="number" min="1" bind:value={needForm.interval} /></label>
         <label class="f">Première échéance <input type="date" bind:value={needForm.anchorDate} /></label>
+        {#if lectureAn}<PrecisionTotalAnnee lecture={lectureAn} saisi={inputToCents(needForm.annualTotal)} />{/if}
       {:else if needForm.kind === 'recurring'}
         <label class="f">Montant <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
         <label class="f">Par période de (mois) <input type="number" min="1" bind:value={needForm.interval} /></label>
@@ -408,15 +463,18 @@
         <label class="f">Cible (facultatif) <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
       {/if}
       <label class="f">Priorité (petit = servi d'abord) <input type="number" min="0" bind:value={needForm.priority} /></label>
+      {#if !unique}
       <p class="muted small" style="grid-column:1/-1;margin:0">
-        Un budget qui change ne s'édite pas : on clôt celui-ci et on en ouvre un autre, sinon les
-        périodes déjà passées seraient redotées au montant d'aujourd'hui. Le bouton « Réviser » le
-        fait pour vous à la frontière de période.
+        Quand ce besoin compte déjà dans des périodes passées, « Enregistrer » demande depuis quand
+        le changement vaut : à partir de la période suivante, le passé restant tel qu'il était, ou
+        aussi pour le passé, pour corriger une erreur. « Réviser » ouvre directement la suite.
       </p>
       <label class="f">En vigueur à partir du <input type="date" bind:value={needForm.activeFrom} /></label>
       <label class="f">En vigueur jusqu'au <input type="date" bind:value={needForm.activeTo} /></label>
+      {/if}
     </div>
     {#if needError}<div class="err">{needError}</div>{/if}
+    {#if needQuestion}<QuestionPasse question={needQuestion} repondre={(r) => saveNeed(undefined, r)} annuler={() => (needQuestion = undefined)} />{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (editingNeed = undefined)}>Annuler</button>
@@ -460,7 +518,7 @@
       <span class="pill">{NEED_KINDS_SHORT[n.kind]}</span>
       <span class="sub">priorité {n.priority}{#if paidBy} · {paidBy}{/if}</span>
       <span class="actions" style="margin:0">
-        {#if activeAt(n, app.asOf)}
+        {#if revisable(n, app.asOf, app.ledger)}
           <button class="btn small" onclick={() => reviseNeed(n)} title="Clore ce budget à la fin de la période et en ouvrir un nouveau">Réviser</button>
         {/if}
         <button class="btn small" onclick={() => startEditNeed(n)}>Modifier</button>

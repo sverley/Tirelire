@@ -9,7 +9,7 @@
  * la banque (`FITID`), le type, les soldes et les autres dates ne se lisent pas.
  */
 import type { Cents, ISODate, Ledger } from './model.js';
-import { daysInMonth, formatDate } from './dates.js';
+import { jourExistant } from './dates.js';
 import { decodeBytes } from './csv.js';
 import { prepareImport, type ImportPreparation, type ParsedRow } from './importer.js';
 
@@ -187,11 +187,7 @@ function valeurDe(n: Noeud | undefined, nom: string): string | undefined {
 export function dateOfx(s: string): ISODate | undefined {
   const m = /^(\d{4})(\d{2})(\d{2})/.exec(s.trim());
   if (!m) return undefined;
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
-  if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return undefined;
-  return formatDate({ y, m: mo, d });
+  return jourExistant({ y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) });
 }
 
 /** Un montant OFX, signé, au centime exact : `-76.00` et `-76,00` valent −7600, `+1250.5` vaut 125050. */

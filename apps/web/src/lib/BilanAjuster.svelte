@@ -1,7 +1,7 @@
 <!--
   « À ajuster », le deuxième groupe du Bilan (#473, point 3) : sur la période en cours et les trois
   suivantes, dans cet ordre, les échéances en manque et leur réponse, les manques des soldes prévus, les
-  propositions que le réel fait au budget, les virements tirés du réel de la période en cours, les
+  réserves en attente (#665), les propositions que le réel fait au budget, les virements tirés du réel de la période en cours, les
   avertissements qui se lisent sur un solde, puis les séries repérées et les tirelires proposées. Le cœur les lit et les compte
   (`readToAdjust`, D89) ; ce groupe les affiche. Les propositions se montrent sans geste (#547).
 -->
@@ -34,7 +34,7 @@
 
 {#if vide}
   <div class="empty" data-rien-a-ajuster>
-    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées ou que vos dépenses demandent une tirelire' : ''}.
+    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand une réserve avance sa part en attendant un revenu, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées ou que vos dépenses demandent une tirelire' : ''}.
   </div>
 {/if}
 
@@ -59,6 +59,17 @@
           {#if s.recurs}<span class="sub" data-manque-revient={s.recurs}>Revient dans {s.recurs === 1 ? 'une autre période' : `${s.recurs} autres périodes`} du Bilan.</span>{/if}
         </div>
         <div class="num neg">{money(s.amount)}</div>
+      </div>
+    {/each}
+  </div>
+{/if}
+
+{#if aAjuster.awaitingReserves.length}
+  <h2>Réserves en attente</h2>
+  <div class="card">
+    {#each aAjuster.awaitingReserves as r (r.tirelireId)}
+      <div class="row" data-reserve-en-attente={r.tirelireId}>
+        <div class="label">{r.message}</div>
       </div>
     {/each}
   </div>
@@ -89,6 +100,9 @@
           <div class="row"><div class="label">{b.tirelireName}<span class="sub">{texte}</span></div></div>
         {/if}
       {/each}
+      {#if t.charges && t.charges.remaining > 0}
+        <div class="row" data-reste-charges><div class="label">Charges fixes payées de ce compte<span class="sub">à virer : {money(t.charges.remaining)}{t.charges.status === 'watch' ? ' · petit écart, à surveiller' : ''}</span></div></div>
+      {/if}
       {#if t.exceptional > 0}
         <div class="row"><div class="label">Complément exceptionnel ce mois</div><div class="num neg">{money(t.exceptional)}</div></div>
       {/if}

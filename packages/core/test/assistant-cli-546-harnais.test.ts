@@ -573,14 +573,14 @@ describe('[niveau 1] #546 · 9. Chaque fonction faite', () => {
     // « --no-isolate », un fichier joué avant a déjà chargé le cœur, et l'espion n'y prendrait pas.
     const espion = vi.fn(coeur.tirelirePlaceeSur);
     vi.resetModules();
-    vi.doMock('../src/assistant-resume.js', async (original) => ({ ...(await original<typeof import('../src/assistant-resume.js')>()), tirelirePlaceeSur: espion }));
+    vi.doMock('../src/ecran-tirelires.js', async (original) => ({ ...(await original<typeof import('../src/ecran-tirelires.js')>()), tirelirePlaceeSur: espion }));
     try {
       const { executer: executerEspionne } = await import('../bin/commandes.js');
       const args = ['appliquer-budget', fichier, '--budget', budget, '--placements', `${t.id}=`, '--date', DATE];
       expect(await executerEspionne(args, { cwd: dossier, sortie: () => {}, erreur: () => {} })).toBe(0);
       expect(espion).toHaveBeenCalled();
     } finally {
-      vi.doUnmock('../src/assistant-resume.js');
+      vi.doUnmock('../src/ecran-tirelires.js');
       vi.resetModules();
     }
   });

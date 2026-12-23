@@ -62,7 +62,9 @@ physiquement là.
 Chaque tirelire a une `priority` (petit = financé d'abord ; défauts : provision 10, budget 20,
 objectif 30). Les planchers (ce qu'une échéance demande, lissage décidé compris, D88) sont servis
 avant tout le reste, puis le demandé dans l'ordre des priorités. Le plan dit quelles lignes sont
-réduites ou non financées.
+réduites ou non financées. Ajouté le 22 décembre 2026 (#666) : la part d'un lissage décidé suit la ligne
+qui la porte (D96) — la priorité du besoin, et le plancher pour une échéance seulement ; la ligne propre
+à une tirelire, qui n'a pas de priorité, se sert en dernier, après tous les besoins.
 
 Ce que l'hypothèse « il y a toujours assez » cachait : le mois où les revenus ne couvrent pas les
 charges, les provisions, l'épargne et les budgets, quelqu'un doit céder. L'épargne se décale ; une
@@ -196,6 +198,9 @@ confirmation de chacune.
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
 
+Amendé le 23 décembre 2026 (#588) : le plan propose un ordre permanent vers chaque compte d'accueil où le
+budget en demande un, que ce soit pour des tirelires ou pour des charges fixes (D60).
+
 ### D12 · Pointage prudent
 
 ~~Un flux prévu est pointé automatiquement seulement si le montant est exact (ou dans la tolérance
@@ -309,6 +314,17 @@ Ce qu'écarte l'hypothèse d'avant : sans motif, le seuil « élevée » de 0,7 
 et un montant presque exacts, et deux opérations également plausibles se départageaient sur un jour ou
 quelques euros, la seconde n'étant proposée nulle part ; une opération proposée pour deux occurrences les
 ôtait toutes deux du solde prévu.
+
+Amendé le 23 décembre 2026 (#626) : un **revenu saisonnier** (D48) est une seule attente par saison, que
+rapprochent autant d'opérations qu'il en vient, de n'importe quel montant. Une opération se propose pour la
+saison, toujours à confirmer, quand elle est un crédit du compte du revenu, dans la saison ou sa fenêtre —
+celle du flux, avant son premier jour et après son dernier —, que le motif du flux reconnaît son libellé et
+qu'aucun autre flux ne la retient par sa sélection entière ; sans motif, aucune ne se propose. À la main, elle
+rejoint la saison la plus proche de sa date. En attendant la décision, les calculs du solde prévu comptent
+l'opération proposée, dans la réserve aussi. Sur un compte suivi, une saison n'est jamais « attendue, non
+reçue » : ce qui reste d'un mois passé se reporte à la fin du mois en cours, au plus tard au dernier jour de
+la saison, et elle n'attend plus rien une fois finie — sa fenêtre passée, et le relevé importé au-delà ; ce
+qui y a manqué se dit au Bilan et se propose (D96).
 
 ### D13 · Nom de code « Tirelire »
 
@@ -490,7 +506,9 @@ compte de placement s'il n'y a pas de principal)~~ — amendé le 19 décembre 2
 principal existe dès la naissance de la base (D40) —, jamais stockée. Une provision qui a déjà sa cible,
 un objectif atteint, un déficit, une réserve qui ne tiendra pas ne changent pas la dotation : le
 suivi les lit, et chacun devient une proposition d'ajustement, que l'utilisateur valide ou refuse
-(D96). Un virement interne ventilé sur une tirelire **ne change pas son solde** :
+(D96). Quelle ligne du budget porte la part d'un lissage décidé, y compris quand la tirelire n'a aucun
+besoin en vigueur, est dit à D96, « Ce que le budget compte d'un lissage décidé » (ajouté le 22 décembre
+2026, #666). Un virement interne ventilé sur une tirelire **ne change pas son solde** :
 il déplace une composante d'un compte vers un autre ; le solde ne bouge que par les dotations, les
 revenus ventilés et les dépenses. Le financement par priorité de D06 devient une **lecture** : le
 budget de la période dit ce que les revenus couvrent et signale les lignes réduites ; la dotation,
@@ -930,6 +948,10 @@ elle n'a pas d'occurrence à reprendre, et ne reprend jamais celle d'un autre mo
 reste montrée en le disant, et l'enregistrement est refusé tant qu'elle est cochée ; non désignée, elle
 n'est pas proposée. Modifier les mois d'un flux ne réécrit aucune opération déjà reprise (D24).
 
+Amendé le 23 décembre 2026 (#626) : les mois d'un **revenu saisonnier** (D48) sont sa déclaration même. Ils se
+choisissent donc dans le formulaire d'ajout, assistant compris, où ils sont tous décochés au départ, et se
+corrigent sur sa ligne ; son panneau « Modifier » ne les montre pas. Aucun mois, ou les douze, sont refusés.
+
 ### D48 · Une tirelire peut verser au budget au lieu de le consommer
 
 Certains revenus tombent par à-coups sur trois ou quatre mois puis cessent — une saison touristique,
@@ -953,7 +975,9 @@ Trois choix, pris pour éviter des pièges :
   déclarée à chaque période, quel que soit le solde de la tirelire (D29) ; le solde prévu de la
   tirelire dit au suivi la date où elle ne la portera plus — un manque (D88) —, et l'application
   propose d'ajuster le versement (D96). Réduire le train de vie ou puiser ailleurs reste une
-  décision du foyer, pas de l'application.
+  décision du foyer, pas de l'application. Amendé le 23 décembre 2026 (#665) : une réserve que son
+  revenu prévu ramène à zéro ou au-dessus ne s'épuise pas, elle avance ce qu'elle attend ; elle est
+  **en attente**, et le suivi le dit par un seul point, sans proposition (D96, « La réserve en attente »).
 
 Le reste vient sans travail : le virement depuis un livret se propose au suivi par l'écart de
 placement (D20, D38), et le Bilan sait comparer une dotation à la réalité observée, donc le
@@ -966,6 +990,53 @@ anticiper, si on y tient, par un flux de revenu annuel `variable` sur le compte 
 
 Amendé le 22 décembre 2026 (#585) : le revenu qui alimente la réserve ne compte pas en plus dans le
 budget ; la règle est à D96, « Ce qu'un flux ventile sur une tirelire ».
+
+Amendé le 23 décembre 2026 (#587) : pour un revenu dont le rythme se compte en mois ou en années et
+saute des mois — une prime, un treizième mois —, ce montage se fait d'une question, « Le répartir sur
+l'année », là où le revenu se déclare et sur sa ligne :
+
+- **Ce qui se crée** : une tirelire au nom du revenu, ouverte à zéro au début de la période en cours,
+  sans placement, qui garde son reliquat ; un seul besoin, un versement, de priorité `0` ; et l'action
+  du revenu, qui envoie tout son montant à cette tirelire, sans toucher à sa catégorie ni à son
+  verrouillage. Le versement a pour montant ce que le revenu apporte en un cycle, pour rythme ce cycle
+  en mois — douze pour un rythme annuel ou une liste de mois, l'intervalle sinon (D47) — et pour ancrage
+  la date du revenu.
+- **Quand le versement commence** : à la période en cours, ou plus tard si la première occurrence tombe
+  plus loin qu'un cycle, pour que les périodes qui versent jusqu'à elle, la sienne comprise, ne dépassent
+  pas un cycle. La réserve verserait sinon une part de trop.
+- **La réserve suit le revenu** : changer le montant, la date, le rythme ou les mois du revenu change le
+  versement de même, tant que ce versement est celui que le revenu donnait ; corrigé à part, il ne bouge
+  plus. Sans période finie déjà versée, il se corrige sur place, son début compris ; sinon, un montant
+  ou un rythme nouveau vaut à partir de la période suivante (D50, D51), et les soldes passés ne changent
+  pas. Renommer le revenu ne renomme pas la réserve.
+- **Ne plus répartir** : décocher la case, supprimer le revenu, en faire une charge fixe ou lui donner un
+  rythme qui ne saute plus de mois arrête la répartition, et le revenu n'envoie plus rien à la réserve.
+  Elle se retire si elle n'a jamais servi — ni opération, ni montant déjà de côté, ni période finie
+  versée ; sinon son versement se clôt à la fin de la période en cours, et la tirelire reste avec son
+  solde (D56).
+- **Recocher dans la même période** reprend cette réserve, sans en créer une seconde : son versement perd
+  cette fin, le revenu y va de nouveau, et ce qui a changé du revenu entre-temps suit la règle ci-dessus.
+  Elle se reconnaît sans rien ajouter au format : une tirelire au nom du revenu, dont le seul besoin
+  encore en vigueur est un versement clos à la fin de la période en cours, et vers laquelle aucun flux
+  n'envoie plus rien ; s'il y en a plusieurs, celle dont le versement a commencé le plus tard. Non
+  reconnue, ou à une période suivante, une réserve neuve se crée.
+
+Amendé le 23 décembre 2026 (#626) : un **revenu saisonnier** — une location d'été — se déclare par son total de
+l'année et ses mois, sans date ni montant de chaque versement.
+
+- **Rien de neuf ne s'enregistre** : c'est un revenu à montant variable (D12), mensuel avec une liste de mois
+  (D47) et réparti, toujours. Son montant est celui d'un mois, le total divisé par le nombre de mois, au
+  centime ; le total se recalcule (D89), et c'est lui que le formulaire et la ligne disent. Il ne devient pas
+  un autre revenu après coup : on le retire et on déclare à nouveau.
+- **Le budget** en compte un douzième dès la période de la déclaration, avant même la première saison.
+- **Ce qui s'attend** n'est pas un encaissement : le total se partage à parts égales entre les mois, chacune
+  comptée au dernier jour du sien, la date la plus prudente. Ce qui est reçu couvre les parts les plus
+  anciennes (D12). Seuls comptent les mois à partir de celui de la période où la réserve s'ouvre, dans la
+  validité du revenu.
+- **La saison** commence après la plus longue suite de mois non cochés, à égalité au plus tôt dans l'année
+  civile. À partir de son premier jour, sur un compte suivi, le Bilan dit le nombre de versements, le reçu, le
+  déclaré et le reste attendu, jusqu'à la saison suivante ; le déclaré est ce que le versement en vigueur à son
+  dernier jour demande pour l'année. S'il a manqué de l'argent, une seule proposition ramène le total (D96).
 
 **Ancrage des rythmes non mensuels.** Le quantième affiché sur une ligne suffisait tant que tout
 était mensuel ; il ne dit pas dans quel mois tombe un revenu annuel ni un semestriel. La ligne montre
@@ -1041,6 +1112,29 @@ Ce que cela ne couvre pas encore : l'interface n'expose pas ces dates, et l'assi
 des besoins sans bornes. Tant que ce n'est pas fait, seule une reprise de données peut versionner un
 budget — ce qui suffit au premier import, pas à l'usage courant.
 
+Amendé le 22 décembre 2026 (#592) : une **dépense unique** — un mariage, des travaux — n'est pas un
+genre de besoin de plus (D28). Un besoin à échéance, ou un flux, est « une seule fois » quand sa fin de
+validité (`activeTo`) est la date de son ancrage, qui est aussi sa première occurrence (D48). Déclarée,
+elle est en vigueur du premier jour de la période de sa déclaration à sa date, et son rythme compte
+autant de mois que ce temps compte de périodes budgétaires (D02) : les dotations de ces périodes font
+exactement son montant, le reste d'arrondi dans celle de sa date (D29). Son prélèvement attendu est un
+flux d'une seule occurrence, qui reconnaît un paiement dans toute la fenêtre de cette occurrence (D12),
+après sa fin de validité comprise.
+
+Elle se corrige **sur place**, sans « Réviser » : elle n'a pas de cible par période, mais un seul montant
+pour une seule date, et la réviser rouvrirait ce montant entier en plus de ce qui est déjà de côté.
+Changer son montant ou sa date refait sa répartition depuis le début de sa validité, qui ne change pas,
+et le prélèvement suit tant qu'aucune opération ne l'a repris ; ce qui manque alors de côté se lit au
+suivi (D96).
+
+Amendé le 23 décembre 2026 (#591) : un besoin qui vaut déjà un cycle avant sa date se répète, même s'il finit
+ce jour-là ; une dépense écrite par un budget JSON avec un rythme plus court que sa validité se lit donc répétée.
+Une exception garde uniques les dépenses que l'application déclare quand les périodes commencent le 29, le 30
+ou le 31, et que l'une d'elles s'ouvre le dernier jour d'un mois plus court : un cycle qui tombe exactement au
+début du besoin ne compte pas quand ce début est le dernier jour d'un mois de moins de 31 jours. Limite : avec
+ces mêmes réglages, une version close (D51) qui commence ainsi, au premier jour d'une période, a les champs d'une
+dépense unique et se lit « une seule fois » ; aucun solde n'en change.
+
 ### D51 · Les dates de validité se voient, et l'exemple les porte
 
 D50 a donné aux besoins une période de validité, et se terminait en constatant ce qui manquait :
@@ -1099,6 +1193,16 @@ qui ne se voyait dans aucun test parce que le test du dépôt écrit l'exemple a
 `LEDGER_KEYS`, et un test garde cette liste alignée sur le grand livre. Ajouter une table au modèle
 ne peut plus laisser une de ces boucles en arrière ; c'est exactement le genre d'écart que le lot 9
 (tests d'interface) est censé attraper, et qu'il attrapera mieux.
+
+Amendé le 23 décembre 2026 (#591) : la correction en place reste offerte, mais elle ne réécrit plus le
+passé sans le dire. Un besoin a un passé quand il était en vigueur le premier jour d'au moins une
+période close que sa tirelire a dotée (D29, D50). Changer son montant, sa mensualité, sa cible, sa date,
+son rythme ou son genre demande alors, avant de rien écrire, si le changement vaut à partir de la période
+suivante — changer un budget, D50 — ou aussi pour le passé — corriger une erreur. La dépense unique reste
+corrigée sur place, sans question (#592). « Réviser » reste. Une nouvelle version, qu'elle vienne de cette
+réponse, de « Réviser » ou d'« Adopter », garde la fin de validité du besoin ; un besoin qui finit avant la
+période suivante ne se révise pas une seconde fois ; et la version close à la date de son échéance ne se lit
+pas « une seule fois », sauf la limite que dit D50.
 
 ### D52 · Une période à venir se lit en solde prévu
 
@@ -1161,6 +1265,21 @@ compte principal fait taire aussi ce qui part de lui. Ce que le budget vire vers
 permanent et la part permanente qui reste à virer — ne change pas, et le total net à sortir du compte
 principal la compte, en nommant les comptes au solde inconnu qu'il laisse de côté.
 
+Amendé le 23 décembre 2026 (#588) : l'invariant ci-dessus compte aussi la **part des charges** du compte (D60) :
+pour chaque période, ce que le budget vire vers un compte d'accueil vaut exactement ce que demandent les
+tirelires placées là, plus cette part. Ce qui en reste à virer se lit à part, et compte dans le total net
+à sortir du compte principal : dans une période à venir, toute la part ; dans celle où l'on lit, la part
+moins ce que les virements du compte principal vers ce compte y ont déjà apporté sans tirelire, jamais
+moins de zéro. Un virement y compte dans la période de l'occurrence qu'il rapproche, sinon dans celle de
+sa date, et une seule fois quand ses deux côtés sont importés. Ce reste se lit de même sur un solde
+inconnu, et un petit reste est « à surveiller » au même seuil qu'un écart de placement (D20).
+
+Rien ne se vire deux fois, ni ne se rapatrie à tort. Là où le suivi lit le non affecté d'un compte pour
+un virement, « à rapatrier » ne compte que ce qui dépasse l'argent qui attend les charges du compte :
+pour chaque charge comptée, la part directe d'une occurrence ou son équivalent mensuel, le plus grand des
+deux, et douze équivalents mensuels pour un rythme de certains mois. « Tirelires non couvertes par le
+solde » ne compte que ce qui manque encore une fois ajouté ce qui reste à virer pour les charges.
+
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
 Reprise du signalement « le jeu d'exemple ne contient aucun besoin ». Le défaut
@@ -1175,7 +1294,8 @@ besoins disparaissaient à nouveau. `test/exemple-complet.test.ts` fige donc les
 l'exemple doit garder quoi qu'on retouche à ses montants : une tirelire ne reste pas muette, le plan
 de la période en cours a des lignes et un total réservé non nul, les trois genres de besoin sont
 représentés dont deux échéances, aucune tirelire en déficit n'est laissée sans proposition de
-rattrapage, au-delà du seuil de D96 (amendé le 4 décembre 2026, #478), et la
+rattrapage, au-delà du seuil de D96 (amendé le 4 décembre 2026, #478), sauf une tirelire « remise à
+zéro », dont la fin de la période efface le déficit (D05, D96 ; ajouté le 22 décembre 2026, #666), et la
 marge reste inférieure au demandé — au-delà, l'ordre de financement de D06 ne se voit plus.
 
 **Le rattachement ne se voyait pas.** Une échéance a deux faces : le besoin qui la provisionne, sur
@@ -1379,6 +1499,9 @@ plan ou l'assistant, ou créé depuis une opération importée (U4, #16). Ce qui
 Ce qui se fige, c'est ce que la banque a fait — les opérations — et ce que l'utilisateur a validé,
 jamais une photo de ce que le budget prévoit : une photo cesse d'être vraie sans que rien ne le
 dise.
+
+Amendé le 23 décembre 2026 (#588) : un flux de virement vers un compte d'accueil se compare aussi dès que des
+charges fixes de ce compte font une demande, même sans tirelire. Ce que le budget demande est dit à D60.
 
 ### D58 · Le fichier est un état : pas de journal, une horloge par ligne
 
@@ -1638,6 +1761,25 @@ l'assistant.
 Ce que cela ne couvre pas encore : l'application ne sait pas préparer l'ordre chez la banque
 (virement SEPA, QR code).
 
+Amendé le 23 décembre 2026 (#588) : ce que le budget demande vers un compte est la somme des dotations mensuelles des
+tirelires qui y sont placées, plus la **part des charges** de ce compte : par mois, la somme des
+équivalents mensuels (D47), au centime, des parts directes (D96) des charges fixes qui y sont déclarées,
+moins celle de ses revenus, jamais moins de zéro. Les revenus du compte ne réduisent donc que ses charges,
+jamais ce que ses tirelires demandent. Un flux y compte s'il est en vigueur le premier jour de la période
+lue, comme un besoin ; un flux « une seule fois » (D50) n'est pas régulier et n'y entre pas : un manque le
+dit s'il y a lieu (D88). Un compte qui n'a que des charges reçoit aussi son ordre, et un compte tiers a une
+part nulle : le règlement couvre ses charges (D04). Le détail dit une ligne par tirelire, une par charge
+comptée, et une en moins par revenu compté.
+
+Les charges passent avant les tirelires (D06) : la ventilation proposée donne aux tirelires ce que le
+montant laisse après la part des charges, dans l'ordre de financement. L'argent des charges reste sans
+part, non affecté sur le compte d'où elles se paient (D21), et la ventilation proposée le dit.
+
+Sans aucune tirelire, l'ordre se compare vers les seuls comptes dont la part des charges n'est pas nulle ;
+un ordre vers un compte qui n'a plus de tirelire, mais a une part des charges, n'est pas dit « plus
+demandé ». Tant que le budget demande un ordre, le Plan montre ce montant et l'ordre qu'il propose, même
+quand plus rien ne reste à virer dans la période.
+
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
 Parmi les catégories vivantes d'une même nature, deux ne portent pas le même nom. Les noms se
@@ -1785,6 +1927,15 @@ individuelle, passe par un compte lié (D100).
 **Ce qui ne change pas.** Ce qui se fige (D57) ; l'ordre permanent, somme des croisières, et ce qui se
 recalcule, qui ne se stocke pas (D60) ; les fenêtres et tolérances du rapprochement (D12) ; les
 états d'une opération (D22).
+
+Amendé le 23 décembre 2026 (#626) : la saison d'un **revenu saisonnier** (D48) est rapprochée par autant
+d'opérations qu'il en vient, chacune comptant pour son propre montant ; aucune n'est un double. L'opération
+bancaire, elle, garde la règle : elle rapproche au plus une saison, et une seule fois. Son lien porte le flux et
+le dernier jour du mois de la saison le plus proche. Une saison ne se corrige ni ne se masque par une saisie :
+c'est son total de l'année qui se corrige. Elle n'est jamais « attendue, non reçue » (D12).
+
+Amendé le 23 décembre 2026 (#588) : l'ordre permanent que le budget demande n'est plus la seule somme des
+croisières ; il compte aussi les charges fixes payées du compte (D60).
 
 ### D89 · Le cœur calcule, l'interface affiche ; ce qui se stocke
 
@@ -2043,6 +2194,23 @@ une part fixe y restant un plafond de position : c'est la seule lecture d'un sol
 budget demande ; elle change l'ordre demandé, jamais la dotation, et l'écart avec un ordre enregistré
 se propose sans réécriture (I10, D60).
 
+**Ce que le budget compte d'un lissage décidé** — ajouté le 22 décembre 2026 (#666). Pour chaque période
+et chaque tirelire vivante, le budget compte toutes les parts de lissage décidé datées dans la période
+que le solde de la tirelire compte, une fois chacune, quel que soit leur signe : celles d'une échéance
+en manque, de la suspension d'une provision, du rattrapage d'un déficit. Une tirelire qui s'ouvre en
+cours de période n'y est pas dotée, mais ses parts y comptent, sans croisière.
+
+- **La ligne qui porte la part** : celle du besoin que désigne la réponse, s'il est en vigueur dans la
+  période ; sinon, celle du premier besoin en vigueur du même genre dans la tirelire, dans l'ordre des
+  priorités ; sinon, et toujours pour un versement, une ligne propre à la tirelire.
+- **La ligne propre à la tirelire** porte le nom de la tirelire et dit « lissage décidé », avec son
+  montant. Elle n'a ni croisière, ni cible, ni priorité, et n'est pas un besoin : elle n'entre dans
+  aucun nombre de besoins affiché. Une part négative y rend son montant au budget. Son rang de
+  financement est à D06.
+
+L'ordre permanent demandé ne change pas ; le virement de la période porte la part en complément
+exceptionnel (D60).
+
 **Ce qu'un flux ventile sur une tirelire** — amendé le 22 décembre 2026 (#585). Ce qu'un revenu ou une
 charge fixe ventile sur une tirelire passe par cette tirelire, et ne compte dans le budget que par ce
 qu'elle demande ou verse : ses dotations et ses versements. Le reste compte directement, en revenu ou
@@ -2068,6 +2236,39 @@ montant et le flux variable absorbent déjà les petites
 variations à l'import (D12), et le pas d'arrondi des ordres fait taire les petits écarts d'un ordre
 permanent (I10, D60).
 
+**La réserve en attente** — ajouté le 23 décembre 2026 (#665). Une réserve qui verse au budget (D48)
+avance l'argent de la prime ou de la saison qu'elle attend ; une réserve que cet argent ramène à zéro ou
+au-dessus tient, et son versement ne se propose pas à la baisse.
+
+- **Réserve** : une tirelire dont un versement de part non nulle est en vigueur dans l'une des périodes
+  lues ; au Bilan, la période en cours et les trois suivantes.
+- **Passage sous zéro** : une suite de jours où son solde prévu (D88) est négatif ; celui qui est en
+  cours commence à la date de lecture.
+- **En attente** : elle a au moins un passage sous zéro qui commence dans les douze mois suivant la date
+  de lecture, et chacun de ces passages revient à zéro ou au-dessus dans les douze mois qui suivent son
+  début. Un rythme du versement plus long que douze mois les remplace.
+
+Seul le solde prévu décide : une prime « attendue, non reçue » n'y compte plus (D12), donc ne met pas une
+réserve en attente.
+
+*Un point unique.* « À ajuster » dit une réserve en attente une fois, pour son premier passage sous zéro
+qui touche une des périodes lues : la part qu'elle avance par période, ce qu'elle avancera au plus — le
+point le plus bas du passage —, ce qu'elle attend et quand — ce qui entre dans la tirelire le jour où le
+passage finit —, et que le budget ne change pas ; tant qu'elle n'a rien reçu depuis son ouverture, que ce
+qui est « Déjà de côté » peut s'indiquer. Ce point n'a ni geste, ni réponse, et disparaît seul. Tant
+qu'elle est en attente, ni baisse de sa part, ni rattrapage de son déficit, ni manque de cette tirelire,
+ni avertissement « ne porte plus sa part déclarée » ne paraît ; les échéances en manque de la même
+tirelire se signalent toujours. Pour toute autre réserve, cet avertissement ne paraît que dans une période
+où le solde prévu de la tirelire est négatif.
+
+*La part proposée* à une réserve qui ne tiendra pas — sous zéro sans être en attente — est la plus grande
+des deux suivantes, sans dépasser la part déclarée : celle qui garde le solde prévu positif jusqu'à la
+veille de la prochaine occurrence du versement ; celle avec laquelle la réserve est en attente, ou ne passe
+pas sous zéro, sans que son solde prévu soit plus bas au bout du cycle — douze mois, ou le rythme du
+versement s'il est plus long — qu'à la date de lecture. Zéro, avec un manque qui demeure, ne reste que si
+aucune part ne remplit ni l'une ni l'autre condition. Limite : après une prime perdue, la part acceptée ne
+remonte pas seule ; l'utilisateur la révise (D51).
+
 **Ce que chaque acceptation écrit, et la réponse** (#547). Une proposition d'ajustement s'accepte ou
 se refuse ; tant qu'elle attend, les calculs gardent le budget déclaré, et elle n'empêche aucun autre
 geste. Chaque acceptation écrit l'une des deux formes déjà connues, à partir de `from`, le premier
@@ -2077,7 +2278,14 @@ lecture :
 
 - la **provision à sa cible** : un lissage (D88) en `s` parts de moins la croisière, au premier jour
   de chacune des `s` périodes à partir de `from` ; sa dotation y est nulle, puis reprend ; sa cible,
-  son échéance et l'ordre permanent demandé ne changent pas ;
+  son échéance et l'ordre permanent demandé ne changent pas. Exception (ajoutée le 22 décembre 2026,
+  #624) : une tirelire qui porte une charge à montant variable — une échéance dont le flux est marqué
+  « montant variable » (D12) — ne fait naître cette proposition pour aucune de ses échéances. Son montant
+  est une moyenne : ce que la tirelire retient au-delà de la prochaine facture moyenne doit payer les
+  factures fortes, et n'est pas une avance ; le solde étant commun (D28), ce qu'une autre échéance de la
+  tirelire semble avoir d'avance peut être cette réserve. Suspendre la dotation après les factures faibles
+  retirerait ce qui doit payer les suivantes, et « une facture d'électricité réelle » ne produit pas de
+  proposition. Le manque, le déficit et les autres propositions ne changent pas ;
 - l'**objectif atteint**, deux gestes : arrêter sa dotation — une nouvelle version de mensualité
   nulle et de même cible — ou relever sa cible — une nouvelle version de même mensualité et d'une
   cible qui dépasse celle en vigueur ; un objectif de croisière nulle ne fait plus naître de
@@ -2085,7 +2293,9 @@ lecture :
 - la **réserve qui ne tiendra pas** : une nouvelle version du versement, au montant que donne la part
   proposée ; une part proposée égale à la part déclarée ne fait pas naître de proposition ;
 - le **déficit** : un lissage d'une part, du déficit, sur la tirelire, au premier jour de la période
-  suivante ;
+  suivante. Exception (ajoutée le 22 décembre 2026, #666) : une tirelire « remise à zéro » (D05) ne fait
+  pas naître cette proposition, car la fin de la période efface son déficit (D29) ; une réponse déjà
+  acceptée sur une telle tirelire reste comptée, et se retire ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
   croisière proposée ; qui veut couper autrement révise ses besoins (D51) ;
 - le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
@@ -2122,6 +2332,20 @@ validation, au fil du réel, et mêlait à des montants par période des soldes 
 affecté du compte principal en est venu à se lire dans le budget, alors que c'est un solde (I2). La
 même information, une provision pleine ou une réserve qui s'épuise, devient ici une proposition :
 l'utilisateur la voit et décide (#468).
+
+**La saison où il a manqué de l'argent** — ajouté le 23 décembre 2026 (#626). Une fois finie la saison d'un
+revenu saisonnier (D48), si le reçu est sous le déclaré, une seule proposition ramène le total de l'année à ce
+total moins ce qui a manqué ; elle remplace, pour cette réserve, l'ajustement de la part et le rattrapage du
+déficit, qui feraient payer deux fois la même saison faible, et, tant qu'elle attend une réponse, le point de la
+réserve en attente. Elle naît si la baisse par période dépasse le pas d'arrondi des ordres, si le solde prévu de la
+réserve passe sous zéro avant la fin de la saison suivante, et si le total n'a pas changé depuis la saison ; elle
+cesse au premier jour de la saison suivante. L'accepter change le total du revenu, et son versement par une
+nouvelle version à la période suivante (D50) ; elle ne renaît pas pour cette saison. Rien de reçu du tout,
+l'accepter arrête le revenu et son versement à la fin de la période en cours. En attendant, une réserve en attente
+d'une saison la nomme par ce qui en reste à recevoir et ses mois, jamais par une date de versement.
+
+Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
+demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
 
 ### D97 · Ranger écrit au clic, composer attend Enregistrer
 

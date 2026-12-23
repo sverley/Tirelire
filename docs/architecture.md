@@ -21,6 +21,8 @@ Tirelire/
 │   ├── src/suboperations.ts  sous-opérations à tous les niveaux : parts par division, lignes comptées avec ce qui vaut pour elles, sous-opérations vivantes
 │   ├── src/edit.ts         édition manuelle : verrouillage, division à parts d'un niveau, à tout niveau
 │   ├── src/review.ts       bilan par catégorie, calibrage, provisions prévu vs payé
+│   ├── src/charge-variable.ts  charge à montant variable : total de l'année, facture moyenne, l'année payée face au total
+│   ├── src/revenu-reparti.ts  revenu réparti sur l'année : sa réserve, son versement et l'action du revenu, créés, suivis, arrêtés
 │   ├── src/hlc.ts          horloge logique hybride
 │   ├── src/schema.ts       définition des tables aux noms du domaine, colonnes obligatoires et énumérées (une source pour SQL, lecture, écriture, échange), format du fichier, décrit pour qui le fabrique dans `docs/format-depot-sqlite.md`
 │   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format

@@ -16,11 +16,12 @@
  * Calculer les propositions, leurs options et leurs réponses n'écrit rien (I10) : seuls les gestes
  * rendent ce qu'il faut écrire, et l'appelant l'enregistre, comme `smoothingAnswer`.
  */
-import type { AdjustmentAnswer, AdjustmentKind, AdjustmentResponse, Cents, Id, ISODate, Ledger, Need, Tirelire } from './model.js';
+import type { AdjustmentAnswer, AdjustmentKind, AdjustmentResponse, Cents, Id, ISODate, Ledger, Need, PlannedFlow, Tirelire } from './model.js';
 import { adjustmentAnswerId, alive, needActive, needName } from './model.js';
 import { needCruise } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { addDays } from './dates.js';
+import { closeNeed } from './depense-unique.js';
 import { uuidv7 } from './ids.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { EditError } from './edit.js';
@@ -29,6 +30,7 @@ import { readBudgetPeriod } from './lecture-budget.js';
 import {
   cushionProposal,
   dateProposals,
+  wipesDeficit,
   type CushionProposal,
   type DateProposals,
   type DeficitProposal,
@@ -227,6 +229,8 @@ export interface AdjustmentWrite {
   answer: AdjustmentAnswer;
   /** Les besoins à écrire : pour chaque besoin changé, la version close la veille de `from`, puis la nouvelle (D50). */
   needs: Need[];
+  /** Le revenu saisonnier que l'acceptation change ou arrête, avec son versement (#626, point 7) ; absent sinon. */
+  flows?: PlannedFlow[];
   /** La saisie d'un lissage et ses sous-opérations (D88) ; vide sinon. */
   patch: Patch;
   /** Le lissage d'une réponse qui ne vaut plus et que celle-ci remplace : sa saisie et ses sous-opérations, à retirer. */
@@ -243,9 +247,15 @@ type Found =
   | { kind: 'deficitCatchUp'; x: DeficitProposal; from: ISODate }
   | { kind: 'cushionCut'; x: CushionProposal; from: ISODate };
 
+const absente = () => new EditError('Cette proposition ne se lit pas à cette date : rien n’a été écrit.');
+
+/** Le déficit d'une tirelire « remise à zéro », que la fin de la période efface : aucun geste ne le rattrape (D96, #666). */
+export function deficitWiped(ledger: Ledger, s: AdjustmentSubject): boolean {
+  return s.kind === 'deficitCatchUp' && alive(ledger.tirelires).some((t) => t.id === s.tirelireId && wipesDeficit(t));
+}
+
 /** La proposition telle qu'elle se lit à la date de lecture ; refusé si elle ne naît pas. */
 function proposalNow(ledger: Ledger, today: ISODate, s: AdjustmentSubject): Found {
-  const absente = () => new EditError('Cette proposition ne se lit pas à cette date : rien n’a été écrit.');
   if (s.kind === 'cushionCut') {
     const startDay = ledger.settings.periodStartDay;
     const period = budgetPeriodContaining(s.periodStart, startDay);
@@ -304,6 +314,8 @@ function prepare(ledger: Ledger, today: ISODate, s: AdjustmentSubject, response:
   const magnitude = magnitudeOf(found);
   const r = adjustmentReading(ledger, today);
   if (validAnswer(r, s, magnitude, found.from)) throw new EditError('Cette proposition a déjà une réponse : rien n’a été écrit.');
+  // Le rattrapage d'une remise à zéro ne se lit plus que pour être retiré (#666, point 8).
+  if (deficitWiped(ledger, s)) throw absente();
   const id = adjustmentSubjectAnswerId(s);
   const ancienne = r.answers.get(id);
   const retired =
@@ -325,10 +337,10 @@ function prepare(ledger: Ledger, today: ISODate, s: AdjustmentSubject, response:
  * une copie ouverte à `from`, qui garde la fin de l'ancienne. Une version qui commence à `from` ou
  * après — aucune période commencée ne la lit — change en place.
  */
-function newVersion(n: Need, from: ISODate, changes: Partial<Need>): Need[] {
+function newVersion(ledger: Ledger, n: Need, from: ISODate, changes: Partial<Need>): Need[] {
   if (n.activeFrom && n.activeFrom >= from) return [{ ...n, ...changes }];
   return [
-    { ...n, activeTo: addDays(from, -1) },
+    closeNeed(ledger, n, addDays(from, -1)),
     { ...n, id: uuidv7(), activeFrom: from, ...changes },
   ];
 }
@@ -372,14 +384,19 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
       if (choice.gesture === 'raiseTarget') {
         if (!Number.isInteger(choice.target) || choice.target <= found.x.target)
           throw new EditError(`La nouvelle cible doit dépasser la cible en vigueur, ${found.x.target} centimes : rien n’a été écrit.`);
-        out.needs = newVersion(need, found.from, { amount: choice.target });
-      } else out.needs = newVersion(need, found.from, { monthlyAmount: 0 });
+        out.needs = newVersion(ledger, need, found.from, { amount: choice.target });
+      } else out.needs = newVersion(ledger, need, found.from, { monthlyAmount: 0 });
       break;
     }
     case 'payoutAdjustment': {
       // Point 4 : le montant déclaré que donne la part proposée.
       const { need } = needAndTirelire(ledger, found.x.needId);
-      out.needs = newVersion(need, found.from, { amount: found.x.proposedAmount });
+      const { season } = found.x;
+      const flow = season && alive(ledger.plannedFlows).find((f) => f.id === season.flowId);
+      if (season?.stopsOn) out.needs = [{ ...need, activeTo: season.stopsOn }];
+      else out.needs = newVersion(ledger, need, found.from, { amount: found.x.proposedAmount });
+      // Une saison change aussi le total de son revenu, ou l'arrête (#626, point 7).
+      if (season && flow) out.flows = [season.stopsOn ? { ...flow, activeTo: season.stopsOn } : { ...flow, amount: season.proposedMonth }];
       break;
     }
     case 'deficitCatchUp': {
@@ -396,7 +413,7 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
         if (!need || !needActive(need, found.from)) continue;
         const changes: Partial<Need> =
           need.kind === 'goal' ? { monthlyAmount: cut.proposedCruise } : { amount: amountForCruise(need, cut.proposedCruise) };
-        out.needs.push(...newVersion(need, found.from, changes));
+        out.needs.push(...newVersion(ledger, need, found.from, changes));
       }
       if (out.needs.length === 0) throw new EditError('Aucune dotation ne peut être baissée : rien n’a été écrit.');
       break;

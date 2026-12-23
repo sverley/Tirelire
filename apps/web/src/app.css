@@ -36,9 +36,9 @@
   }
 }
 * { box-sizing: border-box; }
-html { scroll-padding-top: 60px; scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+html { scroll-padding-top: 60px; scroll-padding-bottom: calc(76px + var(--refus-hauteur, 0px) + env(safe-area-inset-bottom)); }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.45; }
-body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+body { padding-bottom: calc(76px + var(--refus-hauteur, 0px) + env(safe-area-inset-bottom)); }
 h1, h2, h3 { line-height: 1.2; margin: 0; text-wrap: balance; }
 h1 { font-size: 20px; }
 h2 { font-size: 18px; margin: 24px 0 10px; }
@@ -70,7 +70,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 main { max-width: 860px; margin: 0 auto; padding: 16px; }
 
-.tabbar { position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface); border-top: 1px solid var(--line); display: flex; padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+.bas { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; }
+.tabbar { background: var(--surface); border-top: 1px solid var(--line); display: flex; padding-bottom: env(safe-area-inset-bottom); }
+/* Un enregistrement refusé (#594) se dit au-dessus des onglets, sur tous les écrans. Sa hauteur
+   (`--refus-hauteur`) s'ajoute à la réserve du bas de page et du défilement : il ne recouvre pas un champ
+   qu'on atteint. Sur un écran bas, son texte défile et son bouton reste. */
+.refus-enregistrement { background: var(--warn-soft); border-top: 3px solid var(--warn); max-height: 40vh; padding: 8px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.refus-enregistrement > * { width: 100%; max-width: 828px; margin: 0 auto; }
+.refus-enregistrement .texte { overflow-y: auto; min-height: 0; }
+.refus-enregistrement .actions { flex: none; }
 .tabbar button { flex: 1; border: 0; background: none; padding: 8px 2px 6px; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
 .tabbar button .ico { font-size: 18px; line-height: 1; }
 .tabbar button.active { color: var(--accent); font-weight: 600; }
@@ -173,6 +181,7 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 .ligne .btn.danger { padding: 4px 9px; line-height: 1.1; }
 
 .tete-flux, .ligne-flux { grid-template-columns: minmax(0, 1fr) 96px 52px 52px 84px var(--col-compte, 0px) 32px; }
+.ligne-flux > .saison-rythme { grid-column: span 3; }
 .tete-courant, .ligne-courant { grid-template-columns: minmax(0, 1fr) 96px 74px 32px; }
 .tete-echeance, .ligne-echeance { grid-template-columns: minmax(0, 1fr) 96px 140px 32px; }
 .tete-epargne, .ligne-epargne { grid-template-columns: minmax(0, 1fr) 96px 96px 32px; }
@@ -190,11 +199,16 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 @media (max-width: 640px) {
   .tete { display: none; }
   .ligne, .ligne-compte { grid-template-columns: minmax(0, 1fr) 96px 32px; }
-  .ligne-flux > .unite { grid-column: 1 / -1; }
+  .ligne-flux > .unite, .ligne-flux > .saison-rythme { grid-column: 1 / -1; }
   .ligne-compte > select, .ligne-flux > select { grid-column: 1 / -1; }
   .ligne-echeance > .date, .ligne-compte > input:nth-child(2), .ligne-compte > input:nth-child(3) { grid-column: 1 / -1; }
 }
 .ligne > .suite, .ligne-compte > .suite { grid-column: 1 / -1; margin: 2px 0 0; }
+/* Un revenu réparti sur l'année : sa case, ce qu'il donne par période, et où son argent attend, à la ligne sur un téléphone (#587, C9). */
+.repartition { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.ligne .repartition input, .ligne .repartition select { width: auto; }
+.repartition label { display: flex; align-items: center; gap: 8px; min-height: 44px; min-width: 0; }
+.repartition select { max-width: 100%; min-width: 0; min-height: 44px; }
 .ligne-compte > .coussin { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 6px; align-items: center; margin: 2px 0 0; }
 /* Une catégorie de l'assistant : son nom et de quoi la retirer ; ce qu'elle porte (tirelire par défaut, flux) vient dessous (#212). */
 .ligne.ligne-categorie { grid-template-columns: minmax(0, 1fr) 44px; } /* 44 px : la cible tactile du bouton (C9), pour qu'il ne déborde pas de la carte */

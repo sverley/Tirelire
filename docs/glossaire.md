@@ -15,13 +15,15 @@ Ces définitions viennent de l'analyse du besoin du 6 septembre 2026, corrigées
 
 ## Compte principal
 
-Le compte bancaire réel par lequel transitent tous les flux : revenus en entrée, prélèvements,
-dépenses courantes et virements sortants.
+Le compte bancaire réel d'où partent les virements vers les autres comptes, et où naissent les
+dotations (D29). Les flux du budget s'y déclarent d'ordinaire ; un revenu ou une charge fixe peut se
+déclarer sur un autre compte.
 
 ## Compte d'accueil
 
 Tout autre compte réel — livret, compte secondaire, PEL, assurance-vie — qui reçoit des virements du
-compte principal et héberge une ou plusieurs composantes de tirelires.
+compte principal, pour les tirelires dont il héberge une composante et pour les charges fixes qui s'y
+paient (D60).
 
 ## Compte tiers
 
@@ -63,7 +65,9 @@ date : il se lit dans le **suivi**, jamais comme un montant de la période (D96)
 
 Ce que le budget compte d'un besoin, chaque période : sa croisière, plus son reste d'arrondi dans la
 période de chaque occurrence de sa périodicité (hors de l'ordre permanent), plus la part d'un lissage
-décidé ; pour un versement, sa part déclarée, reste d'arrondi compris (D29, D48). Elle ne dépend d'aucun solde : ce que le réel en dit —
+décidé ; pour un versement, sa part déclarée, reste d'arrondi compris (D29, D48). D'une tirelire sans besoin en vigueur, le budget ne compte que la
+part d'un lissage décidé, sur une ligne propre à la tirelire, qui n'est pas un besoin (D96). La dotation
+ne dépend d'aucun solde : ce que le réel en dit —
 une provision qui a déjà sa cible, un objectif atteint, une réserve qui ne tiendra pas — devient une
 proposition d'ajustement, que l'utilisateur valide ou refuse (D96).
 
@@ -73,7 +77,32 @@ Un besoin à échéance (D28) : une charge plurimensuelle ou annuelle — taxe f
 vacances —, pour laquelle sa tirelire accumule ; elle se vide à l'échéance et repart. Sa croisière
 est la charge répartie sur sa périodicité ; ce qui ne sera pas réuni à temps s'annonce comme un
 **manque**, et ne se répartit sur les périodes restantes que par un **lissage** décidé par
-l'utilisateur (D88).
+l'utilisateur (D88). Elle peut n'arriver qu'**une fois** — un mariage, des travaux : sa croisière est
+alors son montant réparti sur les périodes jusqu'à sa date, et la tirelire ne repart pas (D50).
+
+Une **charge à montant variable** est une provision dont le prélèvement — son flux — est marqué
+« montant variable » (D12) : l'électricité, prélevée tous les deux mois et jamais au même montant. Elle
+se déclare par son **total de l'année** et son rythme ; le montant de l'échéance est alors la facture
+moyenne, le total divisé par le nombre de factures, au centime. Le total ne se stocke pas : il se
+recalcule du montant et du rythme (D89). La réserve de la tirelire absorbe les factures fortes et
+faibles ; elle n'est pas une avance (D96).
+
+## Réserve en attente
+
+Une tirelire qui verse au budget (**besoin** de genre versement, D48) et dont le solde prévu passe sous
+zéro, puis revient à zéro ou au-dessus grâce à l'argent qu'elle attend — une prime, une saison —, dans les
+douze mois, ou dans le rythme du versement s'il est plus long. Elle avance cet argent au budget : le
+**suivi** le dit une fois, sans rien proposer (D96). Une réserve sous zéro sans être en attente ne tiendra
+pas, et sa part se propose à la baisse.
+
+## Revenu saisonnier
+
+Un revenu qui n'arrive que certains mois, à des dates et de montants que personne ne connaît d'avance : une
+location d'été. Il se déclare par son **total de l'année** et ses mois ; il est toujours réparti sur l'année,
+par une tirelire qui verse au budget (D48). Une **saison** va du premier au dernier de ses mois, qui peuvent se
+suivre d'une année sur l'autre ou laisser un trou ; elle est une seule attente, que réalisent autant de
+versements qu'il en vient, et n'est jamais « attendue, non reçue » (D12). Rien ne le marque : c'est un flux à
+montant variable, mensuel sur certains mois et réparti, et son total se recalcule du montant d'un mois (D89).
 
 ## Objectif
 
@@ -149,7 +178,8 @@ Le lien entre deux opérations qui désignent le même mouvement. L'opération b
 l'opération prévue qu'elle réalise, désignée par son flux et sa date, ou une saisie : celle qui
 annonçait le même mouvement, ou celle qui corrige ou masque cette opération prévue ; une saisie
 rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. Une opération en rapproche
-au plus une autre, et n'est rapprochée qu'une fois. L'opération rapprochée ne compte plus : celle qui
+au plus une autre, et n'est rapprochée qu'une fois — sauf la saison d'un **revenu saisonnier**, que
+rapprochent autant d'opérations qu'il en vient (D12, D88). L'opération rapprochée ne compte plus : celle qui
 la rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible
 (D12, D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
 automatique quand la sélection d'un flux le permet — le motif du flux reconnaît le libellé, exactement ou souplement — et que le candidat se distingue — entre les flux qui

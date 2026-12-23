@@ -29,6 +29,11 @@ export function daysInMonth(y: number, m: number): number {
   return [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]!;
 }
 
+/** Le jour, s'il existe au calendrier : ni 31 février, ni mois 13 (#599). */
+export function jourExistant({ y, m, d }: YMD): ISODate | undefined {
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m) ? formatDate({ y, m, d }) : undefined;
+}
+
 /** Nombre de jours depuis le 1er janvier 1970 (calcul purement civil). */
 export function toDayNumber(iso: ISODate): number {
   const { y, m, d } = parseDate(iso);
@@ -102,6 +107,12 @@ const MOIS_ABREGES = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.',
 export function shortDate(iso: ISODate): string {
   const { y, m, d } = parseDate(iso);
   return `${d} ${MOIS_ABREGES[m - 1]!} ${y}`;
+}
+
+/** La date en toutes lettres, comme une phrase la dit : « 1er juillet 2026 ». */
+export function longDate(iso: ISODate): string {
+  const { y, m, d } = parseDate(iso);
+  return `${d === 1 ? '1er' : d} ${MONTHS_FR[m - 1]!} ${y}`;
 }
 
 /** Avance `iso` de `n` unités (n peut être négatif). */

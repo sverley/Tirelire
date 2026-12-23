@@ -399,8 +399,11 @@ describe('[niveau 2] point 6 — la période où l’on lit se lit sur le réel 
   });
 
   it('pour une période à venir, ce qu’on vire vers un compte d’accueil vaut ce que les tirelires placées là demandent', () => {
-    for (const p of àVenir(exampleLedger(), LECTURE_EXEMPLE)) {
+    const l = exampleLedger();
+    for (const p of àVenir(l, LECTURE_EXEMPLE)) {
       for (const t of p.transfers) {
+        // Un compte tiers se règle, il ne se dote pas ; ce que le budget y demande s'affiche (#588, point 9).
+        if (l.accounts.find((a) => a.id === t.accountId)!.tracksSettlement) continue;
         const demande = p.lines.filter((x) => x.accountId === t.accountId).reduce((s, x) => s + x.requested, 0);
         expect({ période: p.period.label, compte: t.accountName, viré: t.net }).toEqual({ période: p.period.label, compte: t.accountName, viré: demande });
       }

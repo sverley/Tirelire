@@ -14,10 +14,16 @@
 import {
   NEED_KIND_OF_GENRE,
   TirelireSection,
+  needWithChange,
   tirelireGenreOf,
   type Added,
+  type AmountBy,
   type Id,
   type Need,
+  type NeedChange,
+  type NeedQuestion,
+  type NeedWrite,
+  type PastAnswer,
   type TirelireGenre,
   type Tirelire,
   type TirelireSuggestion,
@@ -36,7 +42,7 @@ export const GENRE_DU_BESOIN: Record<GenreDeLaSection, Need['kind']> = NEED_KIND
 export const genreDe = (p: TirelireSuggestion): GenreDeLaSection => tirelireGenreOf(p);
 
 type SaisieCourant = { name: string; amount: string; keep?: boolean | undefined };
-type SaisiePeriodique = { name: string; amount: string; months?: string | undefined; dueDate?: string | undefined; withFlow?: boolean | undefined; accountId?: string | undefined };
+type SaisiePeriodique = { name: string; amount: string; amountBy?: AmountBy | undefined; annualTotal?: string | undefined; months?: string | undefined; once?: boolean | undefined; dueDate?: string | undefined; withFlow?: boolean | undefined; accountId?: string | undefined };
 type SaisieEpargne = { name: string; monthly: string; target: string };
 
 export class SectionTirelires {
@@ -72,7 +78,11 @@ export class SectionTirelires {
   parTirelire(genre: GenreDeLaSection): Array<{ t: Tirelire; besoins: Need[] }> {
     return this.#c.parTirelire(genre);
   }
-  prelevementsDe = (t: Tirelire) => this.#c.prelevementsDe(t);
+  /** Le total de l'année d'une charge à montant variable (#624), lu au cœur. */
+  totalDeLAnnee = (n: Need) => this.#c.annualTotalOf(n);
+  prelevementsDuBesoin = (n: Need) => this.#c.prelevementsDuBesoin(n);
+  /** Ce que demanderait une dépense unique saisie, lu au cœur (#592) ; rien tant qu'elle serait refusée. */
+  lectureUnique = (montant: string, date: string, tirelireId?: Id) => this.#c.lectureUnique({ amount: inputToCents(montant), date, tirelireId });
 
   // --- Raccourcis de l'exemple (D43, D46) ---
   get propositions() {
@@ -140,9 +150,9 @@ export class SectionTirelires {
   }
   addPeriodic(): boolean {
     const per = this.per;
-    const r = this.#c.addPeriodic({ name: per.name, amount: inputToCents(per.amount), months: per.months === undefined ? undefined : Number(per.months), dueDate: per.dueDate, withFlow: per.withFlow, accountId: per.accountId });
+    const r = this.#c.addPeriodic({ name: per.name, amount: inputToCents(per.amount), ...(per.once ? { once: true } : { amountBy: per.amountBy, annualTotal: inputToCents(per.annualTotal ?? ''), months: per.months === undefined ? undefined : Number(per.months) }), dueDate: per.dueDate, withFlow: per.withFlow, accountId: per.accountId });
     if (!this.#fait(r, (m) => (this.perError = m))) return false;
-    this.per = r.shortcut ? { name: '', amount: '' } : { ...per, name: '', amount: '', dueDate: undefined };
+    this.per = r.shortcut ? { name: '', amount: '' } : { ...per, name: '', amount: '', annualTotal: '', dueDate: undefined, once: undefined };
     return true;
   }
   addSavings(): boolean {
@@ -172,16 +182,60 @@ export class SectionTirelires {
   }
   /** Le solde initial porte sur plusieurs comptes : la carte le montre sans le laisser modifier (#483). */
   soldeSurPlusieursComptes = (t: Tirelire) => this.#c.openingOnSeveralAccounts(t);
+  /** Le refus de la dernière correction d'un besoin, par besoin : la carte le dit sous sa ligne (#592). */
+  refusDuBesoin = $state<Record<string, string>>({});
+  /*
+   * La correction d'un besoin qui a un passé attend sa réponse (#591) : elle se garde ici, par besoin,
+   * sans rien écrire ; une seconde correction de la même ligne s'y ajoute. Ce que la question demande, et
+   * ce qu'écrit chaque réponse, est au cœur.
+   */
+  attente = $state<Record<string, NeedChange>>({});
+  /** Le besoin tel que sa ligne le montre : avec la correction qui attend sa réponse. */
+  vu = (n: Need): Need => {
+    const c = this.attente[n.id];
+    return c ? needWithChange(n, c) : n;
+  };
+  /** La question que la ligne d'un besoin attend, ou rien. */
+  questionDe = (n: Need): NeedQuestion | undefined => {
+    const c = this.attente[n.id];
+    return c ? this.#c.needQuestionFor(n, c) : undefined;
+  };
+  /** Ce besoin a-t-il un passé (#591) ? */
+  aUnPasse = (n: Need) => this.#c.hasPast(n);
+  repondre(n: Need, r: PastAnswer) {
+    const c = this.attente[n.id];
+    if (c) this.#corriger(n, c, r);
+  }
+  abandonner(id: Id) {
+    delete this.attente[id];
+  }
+  #corriger(n: Need, c: NeedChange, r?: PastAnswer) {
+    const fait = this.#c.correctNeed(n, c, r);
+    this.refusDuBesoin[n.id] = fait.ok || fait.question ? '' : fait.message;
+    // Une correction qui revient à la valeur enregistrée ne demande plus rien.
+    if (fait.ok) this.abandonner(n.id);
+    else if (fait.question) this.attente[n.id] = c;
+  }
+  #changer(n: Need, c: NeedChange) {
+    this.#corriger(n, { ...this.attente[n.id], ...c });
+  }
   editNeedAmount(n: Need, v: string) {
     const c = inputToCents(v);
-    if (c !== undefined) this.#c.editNeedAmount(n, c);
+    if (c !== undefined) this.#changer(n, { amount: c });
   }
   editNeedTarget(n: Need, v: string) {
     const c = inputToCents(v);
-    if (c !== undefined) this.#c.editNeedTarget(n, c);
+    if (c !== undefined) this.#changer(n, { target: c });
   }
   editNeedDueDate(n: Need, v: string) {
-    this.#c.editNeedDueDate(n, v);
+    if (v && n.periodicity) this.#changer(n, { dueDate: v });
+  }
+  /** Ce que demande le panneau d'un besoin à « Enregistrer », et son écriture (#591). */
+  questionDuPanneau = (n: Need, row: Need): NeedQuestion | undefined => this.#c.panelQuestionFor(n, row);
+  enregistrerBesoin(n: Need, row: Need, r?: PastAnswer): NeedWrite {
+    const fait = this.#c.saveNeedRow(n, row, r);
+    if (fait.ok) this.abandonner(n.id);
+    return fait;
   }
   editRollover(t: Tirelire, keep: boolean) {
     this.#c.editRollover(t, keep);

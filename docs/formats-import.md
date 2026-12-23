@@ -17,6 +17,10 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 - `Pointée` : `Oui` / `Non` (pointage côté banque, sans rapport avec notre rapprochement).
 - Préfixes de libellé utiles pour les règles : `VIR PERM` (virements permanents), `PRELEVEMENT EUROPEEN`, `ECHEANCE PRET`, `VIR RECU`, `VIR INST`, `CARTE …`.
 
+## Ce qui ne se lit pas (texte délimité ou Excel)
+
+Une opération dont la date n'existe pas au calendrier (`31/02/2026`, `2026-13-45`) ou dont le montant est illisible est une ligne illisible : elle est comptée et listée avec son numéro et la raison, et ne s'importe pas ; les autres s'importent. Une date de valeur qui n'existe pas n'écarte pas sa ligne : elle ne s'enregistre pas.
+
 ## Débit et crédit en colonnes séparées (texte délimité ou Excel)
 
 Quand le profil donne une colonne de débit, une colonne de crédit ou les deux, et que le montant de la ligne ne vient pas d'une colonne « Montant », chacune des deux cellules (une colonne que le profil ne donne pas compte pour vide) est :
@@ -34,6 +38,26 @@ La ligne se lit ainsi :
 - **aucun montant** : deux cellules à zéro, ou l'une à zéro et l'autre vide, donnent une opération de 0,00 € ; deux cellules vides, une ligne illisible.
 
 Une ligne illisible ne s'importe pas ; elle est comptée et listée avec son numéro et sa raison, et les autres s'importent.
+
+## Classeur Excel (`.xlsx`, `.xls`)
+
+La première feuille se lit ; le profil (colonnes, format de date) se décrit comme pour un texte délimité.
+
+- **De la valeur de la cellule.** Une *cellule de type date* — un nombre auquel le classeur donne un format de date, avec ou sans heure —, dans la colonne de date ou de date de valeur, donne le jour qu'elle contient, quels que soient son format d'affichage, le format de date du profil et le fuseau de l'appareil ; l'heure ne compte pas, et un classeur au calendrier 1904 donne ses jours exacts. Une cellule de date qu'un `.xlsx` écrit en ISO 8601 (type `d`, au lieu d'un nombre) donne de même le jour écrit. Une cellule de nombre, dans la colonne de montant, de débit ou de crédit, donne sa valeur, signe compris, arrondie au centime, quel que soit son format d'affichage.
+- **Du texte affiché.** Tout le reste : les autres colonnes (libellé, compte, catégorie), une date ou un montant écrits en texte, lus comme dans un texte délimité. Une cellule qui ne contient qu'une heure est une date illisible.
+- Une même colonne peut mélanger cellules de type date et dates en texte : les deux se lisent, et le format de date ne se devine que sur les dates en texte (JJ/MM/AAAA s'il n'y en a aucune).
+### Texte nommé `.xls` ou `.xlsx`
+
+Un fichier de ce nom dont le contenu n'est pas un classeur (archive `.xlsx`, `.xls` binaire, feuille XML d'Excel 2003) est du texte ; la bibliothèque des classeurs ne le lit pas.
+
+- **Valeurs séparées** (tabulations, points-virgules, virgules) : il se lit exactement comme le même fichier nommé `.csv`.
+- **Page HTML** : le premier tableau de la page. Chaque cellule porte le texte que la page affiche (balises retirées, entités décodées, espace insécable comprise), lu comme une cellule d'un texte délimité ; les lignes vides sont ignorées, et une cellule étendue (`colspan`, `rowspan`) garde les colonnes des suivantes à leur place.
+- **Encodage** : reconnu au contenu (UTF-8, Windows-1252 et ISO-8859-1, UTF-16), que la page le déclare ou non.
+- Rien ne dépend du fuseau de l'appareil.
+
+## Dates en texte qui ne tranchent pas
+
+Le format de date se devine sur toutes les lignes du relevé, colonnes de date et de date de valeur. Un relevé est ambigu quand au moins une de ses dates en texte donne deux jours différents selon qu'on lit jour/mois ou mois/jour, et qu'aucune ne tranche (ni une cellule de type date ni une date AAAA-MM-JJ ne sont ambiguës). Quand son profil est nouveau, l'application le dit avant « Vérifier les doublons », avec une date du fichier, le jour lu et l'autre jour possible ; le champ « Format de date » le corrige, et l'import n'est pas bloqué. La commande `importer` le rend dans `ambiguousDates`. Avec un profil enregistré, son format a déjà été validé : rien ne se dit.
 
 ## Fichier OFX (`.ofx`, `.qfx`)
 

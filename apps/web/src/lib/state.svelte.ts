@@ -47,13 +47,30 @@ import {
   type Brouillon,
   type SectionAssistant,
 } from './brouillon';
-import { EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, openStore, OuvertureRefusee, scellerLEtat, type OpenedStore } from './db';
+import { EnregistrementRefuse, EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, openStore, OuvertureRefusee, scellerLEtat, type OpenedStore } from './db';
+import { quitterLeChamp, suivreLeChamp } from './champEnCours';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 
 export type View = 'plan' | 'operations' | 'import' | 'review' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
+
+/** La date de lecture à laquelle l'exemple se montre. */
+const JOUR_DE_L_EXEMPLE = '2026-09-06';
+
+/**
+ * Écrit un grand livre complet dans un dépôt neuf.
+ *
+ * Les tables sont parcourues depuis `LEDGER_KEYS`, jamais énumérées à la main : la liste écrite à la main
+ * avait oublié les besoins (D28), et charger l'exemple donnait des tirelires vides, donc un plan sans une
+ * seule ligne. Une table ajoutée au modèle est reprise ici d'office. Les réglages suivent le même principe,
+ * à une exception près : `siteId` désigne *cette* instance (D58) et n'appartient pas au grand livre recopié.
+ */
+const contenuDe = (l: Ledger) => (store: LedgerStore): void => {
+  for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
+  for (const key of Object.keys(l.settings) as Array<keyof Settings>) if (key !== 'siteId') store.setSetting(key, l.settings[key]);
+};
 
 class AppState {
   /**
@@ -118,6 +135,16 @@ class AppState {
   page = $state<'ouverture' | 'active' | 'attente'>('ouverture');
   /** La page a perdu la main avec des saisies qu'elle n'a pas pu enregistrer : le message le dit. */
   saisiesNonEnregistrees = $state(false);
+  /**
+   * Le navigateur a refusé d'enregistrer les dernières modifications (#594) : elles ne sont qu'en mémoire.
+   * Le message le dit tant que c'est vrai ; il s'en va dès qu'un enregistrement réussit.
+   */
+  enregistrementRefuse = $state(false);
+  /**
+   * La page a perdu la main avec des modifications que le navigateur avait refusées (#594) : le fichier
+   * qu'elle avait en mémoire, pour en enregistrer une copie. Rien n'en sera plus écrit dans le navigateur.
+   */
+  copieGardee = $state.raw<Uint8Array | undefined>(undefined);
   /** Le geste « Utiliser Tirelire ici » est en cours. */
   priseEnCours = $state(false);
   private readonly laMain = new UneSeulePage(NOM_DE_L_INSTANCE);
@@ -131,8 +158,9 @@ class AppState {
     return this.finDeMain.signal;
   }
 
+  /** Un remplacement à la fois : le suivant attend que le précédent ait installé son dépôt, ou renoncé. */
   private enBloc<T>(faire: () => Promise<T>): Promise<T> {
-    const fait = faire();
+    const fait = this.bloc.then(faire);
     this.bloc = Promise.allSettled([this.bloc, fait]);
     return this.surveiller(fait);
   }
@@ -151,13 +179,47 @@ class AppState {
     void this.perdreLaMain().then(() => this.laMain.lacher());
   }
 
-  private ouvrirLeDepot(bytes?: Uint8Array): Promise<OpenedStore> {
-    return openStore(bytes, () => this.arreter());
+  private ouvrirLeDepot(contenu?: Uint8Array | ((store: LedgerStore) => void)): Promise<OpenedStore> {
+    const tenue = contenu ? this.opened?.store.instanceState() : undefined;
+    return openStore(contenu, () => this.arreter(), () => this.suivreLEnregistrement(), tenue);
+  }
+
+  /** Relit si des modifications sont refusées par le navigateur. Pendant qu'elle perd la main, la page garde ce qu'elle savait. */
+  private suivreLEnregistrement(): void {
+    if (!this.perte) this.enregistrementRefuse = this.opened?.refuse() ?? false;
+  }
+
+  /**
+   * Remplace le dépôt que la page tient par celui que `ouvrir` rend. L'ancien s'enregistre une dernière fois,
+   * puis n'écrit plus : une modification faite pendant ce temps ne défait pas le remplacement (#594). Si
+   * celui-ci échoue, l'ancien reprend, et cette modification s'enregistre.
+   */
+  private async remplacerLeDepot(ouvrir: () => Promise<OpenedStore>): Promise<OpenedStore> {
+    const ancien = this.opened;
+    try {
+      await ancien?.suspendre();
+      const suivant = await ouvrir();
+      this.installerLeDepot(suivant);
+      return suivant;
+    } catch (err) {
+      ancien?.reprendre();
+      throw err;
+    }
+  }
+
+  /** Ce dépôt remplace celui que la page tenait, et le brouillon de l'assistant, qui ne parlait que des données remplacées, s'en va. */
+  private installerLeDepot(suivant: OpenedStore): void {
+    this.opened?.fermer();
+    this.opened = suivant;
+    this.assistant = undefined;
+    this.suivreLEnregistrement();
+    this.reload();
   }
 
   /**
    * La main passe à une autre page : celle-ci montre aussitôt le message, arrête ce qui s'échange,
-   * enregistre ce qu'elle venait de recevoir — ou retient qu'elle ne l'a pas pu —, et ferme sa base.
+   * enregistre ce qu'elle venait de recevoir — ou retient qu'elle ne l'a pas pu —, et ferme sa base. De ce
+   * que le navigateur a refusé, elle garde le fichier, pour une copie (#594).
    */
   private perdreLaMain(): Promise<void> {
     this.perte ??= (async () => {
@@ -170,8 +232,10 @@ class AppState {
       try {
         await ouvert?.vider();
       } catch {
-        this.saisiesNonEnregistrees = true;
+        if (ouvert?.refuse()) this.copieGardee = ouvert.store.export();
+        else this.saisiesNonEnregistrees = true;
       }
+      this.enregistrementRefuse = false;
       ouvert?.fermer();
     })();
     return this.perte;
@@ -185,14 +249,16 @@ class AppState {
     if (this.priseEnCours) return;
     this.priseEnCours = true;
     // Ce qu'elle avait à enregistrer l'est avant de repartir ; sinon elle le dit d'abord, et attend un autre geste.
-    const dejaDit = this.saisiesNonEnregistrees;
+    const aDire = () => this.saisiesNonEnregistrees || !!this.copieGardee;
+    const dejaDit = aDire();
     await this.perte;
-    if (this.saisiesNonEnregistrees && !dejaDit) {
+    if (aDire() && !dejaDit) {
       this.priseEnCours = false;
       return;
     }
     if (await this.laMain.prendre()) await scellerLEtat().catch(() => undefined);
     if (this.perte) {
+      this.copieGardee = undefined; // le message l'a dit : ces modifications sont abandonnées, sans autre confirmation
       window.location.reload();
       return;
     }
@@ -352,10 +418,30 @@ class AppState {
       window.addEventListener('appinstalled', () => this.page === 'active' && void this.demanderPersistance());
       // Une adresse qui ne change que sa partie après « # » ne recharge pas la page.
       window.addEventListener('hashchange', () => this.ready && this.ouvrirParAdresse());
+      suivreLeChamp();
+      window.addEventListener('pagehide', () => void this.avantDeDisparaitre());
+      // Fermer perdrait des modifications refusées (#594), ou trop grosses pour être mises à l'abri à temps
+      // (#675) : le navigateur demande confirmation. Sinon, non.
+      window.addEventListener('beforeunload', (e) => {
+        const alAbri = this.avantDeDisparaitre();
+        if (alAbri && !this.enregistrementRefuse && !this.copieGardee) return;
+        e.preventDefault();
+        e.returnValue = true;
+      });
     }
     this.laMain.surPerte = () => this.perdreLaMain();
     if (await this.laMain.ouvrir()) await this.ouvrirLesDonnees();
     else this.page = 'attente';
+  }
+
+  /**
+   * La page va disparaître (#675) : le champ qu'on n'a pas quitté l'est, puis ce qui n'est pas encore
+   * enregistré est mis à l'abri. Faux si quelque chose se perdrait. Une page qui n'a pas la main n'écrit rien.
+   */
+  private avantDeDisparaitre(): boolean {
+    if (this.page !== 'active') return true;
+    quitterLeChamp();
+    return this.opened?.mettreALAbri() ?? true;
   }
 
   private ouvrirLesDonnees(): Promise<void> {
@@ -386,19 +472,16 @@ class AppState {
     this.persistance = await demanderPersistance();
   }
 
-  /** Après un refus : repartir d'un fichier neuf, ou de l'exemple. C'est ici seulement que l'ancien est effacé. */
+  /** Après un refus : repartir d'un fichier neuf, ou de l'exemple. C'est ici seulement que l'ancien est remplacé. */
   startOver(example: boolean): Promise<void> {
     return this.enBloc(() => this.repartir(example));
   }
 
   private async repartir(example: boolean): Promise<void> {
-    await eraseStore();
-    this.opened = await this.ouvrirLeDepot();
+    await this.remplacerLeDepot(() => this.ouvrirLeDepot(example ? contenuDe(exampleLedger()) : () => undefined));
     this.refused = undefined;
-    this.assistant = undefined;
-    this.reload();
     this.ready = !this.perte;
-    if (example) await this.loadExample();
+    if (example) this.asOf = JOUR_DE_L_EXEMPLE;
   }
 
   reload(): void {
@@ -539,6 +622,20 @@ class AppState {
     return true;
   }
 
+  /**
+   * Combien de retours séparent l'écran affiché de la sortie (#658) : ceux de la pile, puis celui qui ramène
+   * au Plan depuis la racine d'un autre onglet. Aucun tant qu'aucun écran n'est affiché.
+   */
+  get profondeur(): number {
+    if (this.page !== 'active' || !this.ready) return 0;
+    return this.history.length + ((this.history[0] ?? this.view) === 'plan' ? 0 : 1);
+  }
+
+  /** Le retour du téléphone ou du navigateur (#658) : celui de l'application ; à la racine d'un autre onglet, le Plan. */
+  retourner(): void {
+    if (!this.back() && this.view !== 'plan') this.switchTab('plan');
+  }
+
   /** Écrit un patch (opérations + ventilations) d'un seul coup. */
   applyPatch(patch: Patch): void {
     for (const o of patch.operations) this.store.upsert('operations', o);
@@ -592,70 +689,57 @@ class AppState {
   /** Charge le jeu d'exemple de l'analyse (remplace les données courantes). */
   async loadExample(): Promise<void> {
     await this.replaceWith(exampleLedger());
-    this.asOf = '2026-09-06';
+    this.asOf = JOUR_DE_L_EXEMPLE;
   }
 
   /**
-   * Remplace le dépôt par un grand livre complet (l'exemple, un jeu de démonstration).
-   *
-   * Les tables sont parcourues depuis `LEDGER_KEYS`, jamais énumérées à la main : la liste écrite
-   * à la main avait oublié les besoins (D28), et charger l'exemple donnait des tirelires vides,
-   * donc un plan sans une seule ligne. Une table ajoutée au modèle est reprise ici d'office.
-   *
-   * Les réglages suivent le même principe, à une exception près : `siteId` désigne *cette*
-   * instance (D58) et n'appartient pas au grand livre recopié.
+   * Remplace le dépôt par un grand livre complet (l'exemple, un jeu de démonstration). Le navigateur le
+   * refuse : ce qu'il gardait reste, le grand livre est à l'écran, et le message dit qu'il n'est pas enregistré (#594).
    */
   replaceWith(l: Ledger): Promise<void> {
     return this.enBloc(() => this.remplacerPar(l));
   }
 
   private async remplacerPar(l: Ledger): Promise<void> {
-    await this.toutEffacer();
-    const s = this.store;
-    // Boucle sur `LEDGER_KEYS` plutôt qu'une table après l'autre : la liste écrite à la main avait
-    // oublié `needs`, si bien que charger l'exemple donnait des tirelires sans aucun besoin — donc
-    // un plan vide. Ajouter une table au modèle ne peut plus laisser cette fonction en arrière.
-    for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
-    // Les réglages suivent la même règle, pour la même raison : on les parcourt au lieu de les
-    // citer un par un. Seul `siteId` reste dehors — il désigne cette instance, pas les données (D58).
-    for (const key of Object.keys(l.settings) as Array<keyof Settings>) {
-      if (key === 'siteId') continue;
-      s.setSetting(key, l.settings[key]);
-    }
-    this.reload();
+    await this.remplacerLeDepot(() => this.ouvrirLeDepot(contenuDe(l)));
   }
 
-  /** Efface tout et repart d'un dépôt vide. Le brouillon de l'assistant ne parlait que des données effacées : il s'en va. */
+  /** Efface tout et repart d'un dépôt vide. Le navigateur le refuse : rien n'est effacé, et l'erreur `EnregistrementRefuse` le dit. */
   eraseAll(): Promise<void> {
     return this.enBloc(() => this.toutEffacer());
   }
 
   private async toutEffacer(): Promise<void> {
-    this.assistant = undefined;
-    await this.opened?.flush();
-    this.opened?.fermer();
-    this.opened = undefined;
-    await eraseStore();
-    this.opened = await this.ouvrirLeDepot();
-    this.reload();
+    await this.remplacerLeDepot(async () => {
+      try {
+        await eraseStore(this.opened?.store.instanceState());
+      } catch (err) {
+        if (err instanceof EtatPlusRecent) throw err;
+        throw new EnregistrementRefuse('rien n’a été effacé', err);
+      }
+      this.opened?.oublierLEnregistre(); // si l'ouverture qui suit échoue, l'écran garde ces données : elles s'enregistrent de nouveau
+      return this.ouvrirLeDepot();
+    });
   }
 
-  /** Écrit aussitôt ce qui attendait de l'être : avant de recharger la page (#142). */
-  async ecrireMaintenant(): Promise<void> {
-    if (this.opened) await this.surveiller(this.opened.flush());
+  /** Écrit aussitôt ce qui attendait de l'être, avant de recharger la page (#142) ; faux si le navigateur le refuse (#594). Un remplacement en cours s'achève d'abord. */
+  async ecrireMaintenant(): Promise<boolean> {
+    await this.bloc;
+    return this.opened ? this.surveiller(this.opened.flush()) : true;
   }
 
-  /** Export du fichier SQLite. */
+  /** Export du fichier SQLite, tel qu'il est en mémoire : il n'attend rien du stockage du navigateur (#594). */
   async exportBytes(): Promise<Uint8Array> {
-    await this.ecrireMaintenant();
     return this.store.export();
   }
 
   /**
    * Remet à l'utilisateur une copie du fichier : sa sauvegarde (C5), qui se réimporte dans Réglages.
-   * Elle se date aussitôt, avec la marque des données qu'elle porte : le rappel disparaît.
+   * Elle se date aussitôt, avec la marque des données qu'elle porte : le rappel disparaît. Une page qui a
+   * perdu la main la fait de ce qu'elle a gardé (#594), sans la dater : elle n'écrit plus rien.
    */
   async saveBackup(): Promise<void> {
+    if (this.copieGardee) return saveFile(`tirelire-${this.asOf}.sqlite`, this.copieGardee, 'application/x-sqlite3');
     const bytes = await this.exportBytes();
     const marque = marqueDesDonnees(this.store);
     await saveFile(`tirelire-${this.asOf}.sqlite`, bytes, 'application/x-sqlite3');
@@ -665,19 +749,16 @@ class AppState {
 
   /**
    * Remplace la base par un fichier SQLite importé. Le fichier est ouvert avant que rien ne soit
-   * remplacé : refusé (autre format), les données courantes restent telles quelles.
+   * remplacé : refusé (autre format), les données courantes restent telles quelles. Rend faux si le
+   * navigateur ne l'a pas enregistré : le fichier est ouvert, et le message dit qu'il n'est pas enregistré (#594).
    */
-  importFile(bytes: Uint8Array): Promise<void> {
+  importFile(bytes: Uint8Array): Promise<boolean> {
     return this.enBloc(() => this.remplacerParLeFichier(bytes));
   }
 
-  private async remplacerParLeFichier(bytes: Uint8Array): Promise<void> {
-    await this.opened?.flush();
-    const next = await this.ouvrirLeDepot(bytes);
-    this.opened?.fermer();
-    this.opened = next;
-    this.assistant = undefined;
-    this.reload();
+  private async remplacerParLeFichier(bytes: Uint8Array): Promise<boolean> {
+    const suivant = await this.remplacerLeDepot(() => this.ouvrirLeDepot(bytes));
+    return !suivant.refuse();
   }
 }
 

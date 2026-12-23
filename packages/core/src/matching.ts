@@ -10,11 +10,13 @@ import { alive, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderT
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { occurrencesBetween } from './periods.js';
+import { isOnce, lastMatchDate } from './depense-unique.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { actionAllocation, applyAutomations } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
 import { transferDoubts } from './retours-virement.js';
+import { isSeasonal, nearestShare, seasonForecast, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
 
 export interface Patch {
   operations: Operation[];
@@ -509,6 +511,8 @@ export interface MatchProposal {
   /** Assez sûr pour être appliqué sans confirmation (D12). */
   auto: boolean;
   reasons: string[];
+  /** La saison qu'elle réaliserait, avec d'autres (#626) : `expectedDate` en est alors la part la plus proche. */
+  season?: SeasonRef;
 }
 
 /**
@@ -712,6 +716,8 @@ export function labelMatcher(motif: string): (op: Operation) => boolean {
  * montant et la fenêtre de ses occurrences (D12). Ce qu'elle ne reconnaît pas, le flux ne le reprend
  * ni ne le classe.
  *
+ * Un flux unique retient encore une opération après sa date, dans la fenêtre de sa seule occurrence (#592).
+ *
  * Automatique selon D12 amendée (#501) — flux non variable, montant exact ou dans la tolérance, date dans
  * la fenêtre, libellé reconnu par le motif du flux, exactement ou souplement ; un flux sans motif ne
  * rapproche rien d'office —, proposée sinon. Une reprise automatique n'a qu'un candidat sérieux (#488, point 8 : dans
@@ -749,18 +755,25 @@ export function labelMatcher(motif: string): (op: Operation) => boolean {
  * aux flux dont le motif la reconnaît (`horsToleranceDe`, D12 amendée, #512) : jamais d'office, jamais
  * parmi les candidats ci-dessus, et seulement pour une occurrence que rien d'autre ne prend ni ne se voit
  * proposer ; entre elles, la même règle, dans les deux sens.
+ * Un revenu saisonnier n'a pas d'occurrence à disputer (#626, D48) : une saison reçoit autant d'opérations
+ * qu'il en vient. Un crédit de son compte, daté dans une saison ou sa fenêtre, que son motif reconnaît et
+ * qu'aucun autre flux ne retient par sa sélection entière, se propose pour elle, quel que soit son montant ;
+ * jamais d'office, et jamais sans motif.
  */
 export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): MatchProposal[] {
-  const flows = alive(ledger.plannedFlows);
+  const vivants = alive(ledger.plannedFlows);
+  const saisonniers = vivants.flatMap((f) => seasonalIncome(ledger, f) ?? []);
+  const flows = saisonniers.length ? vivants.filter((f) => !saisonniers.some((s) => s.flow.id === f.id)) : vivants;
   const index = occurrenceIndex(ledger);
   const resumed = index.resumed;
   const ops = alive(ledger.operations).filter((o) => o.origin === 'imported' && !isLocked(o) && !resumesSomething(o) && !resumed.has(o.id) && o.date >= from && o.date <= to);
-  const lecteurs = new Map(flows.map((f) => [f.id, readLabelPattern(f.labelPattern)] as const).flatMap(([id, motif]) => (motif ? [[id, labelRecognizer(motif)] as const] : [])));
+  const lecteurs = new Map(vivants.map((f) => [f.id, readLabelPattern(f.labelPattern)] as const).flatMap(([id, motif]) => (motif ? [[id, labelRecognizer(motif)] as const] : [])));
   const reconnus = transferRecognitions(ledger);
   const candidates: MatchProposal[] = [];
   const douteuses = new Set<Id>();
   // Les propositions hors tolérance (#512, points 1 à 3) : jamais d'office, jamais candidates de D12.
   const horsTolerance: MatchProposal[] = [];
+  const desSaisons: MatchProposal[] = [];
   for (const op of ops) {
     // La destination connue : le compte déjà désigné, ou celui que reconnaissent les libellés des ordres seuls.
     const destination = op.transferAccountId ?? reconnus.get(op.id);
@@ -771,14 +784,14 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
     for (const f of flows) {
       if (f.accountId !== op.accountId) continue;
       if (f.activeFrom && op.date < f.activeFrom) continue;
-      if (f.activeTo && op.date > f.activeTo) continue;
+      if (op.date > (lastMatchDate(f) ?? op.date)) continue;
       const vers = f.kind === 'transfer' ? f.counterpartAccountId : undefined;
       if (vers !== undefined && destination !== undefined && vers !== destination) continue;
       const amt = amountWithinTolerance(f, op.amount);
       if (!amt.ok) continue;
       const label = lecteurs.has(f.id) ? lecteurs.get(f.id)!(op) !== undefined : undefined;
       if (label === false) continue;
-      const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays));
+      const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays)).filter((d) => !isOnce(f) || d === f.activeTo);
       if (occ.length === 0) continue;
       // La plus proche des occurrences libres de la fenêtre, à égale distance la plus ancienne ; aucune
       // n'étant libre, la plus proche, dont la note seule compte : le flux retient l'opération sans rien offrir.
@@ -825,6 +838,7 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
     }
     // Aucun flux ne la retient : les flux dont le motif la reconnaît, hors de leur tolérance seule, se proposent (#512).
     if (retenus.length === 0) horsTolerance.push(...horsToleranceDe(op, flows, lecteurs, index, destination));
+    if (retenus.length === 0 && destination === undefined) desSaisons.push(...saisonniers.flatMap((s) => seasonProposal(s, op, lecteurs.get(s.flow.id)) ?? []));
     // Le mieux noté, s'il se distingue ; sinon, dans le doute, chacun se propose (#488, point 8).
     const { meilleur, distingue } = seDistingue(retenus, (r) => r.libelle);
     const douteuse = sansDestination || (retenus.length > 0 && !distingue);
@@ -863,8 +877,26 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
     const { meilleur, distingue } = seDistingue(ceux);
     horsProposes.push(...(distingue ? [meilleur!] : ceux));
   }
-  const out = [...pris.sort(parNote), ...proposes.sort(parNote), ...horsProposes.sort(parNote)];
+  const out = [...pris.sort(parNote), ...proposes.sort(parNote), ...horsProposes.sort(parNote), ...desSaisons];
   return out;
+}
+
+/** Ce crédit, proposé pour une saison de ce revenu (#626, point 5), ou rien. */
+function seasonProposal(s: SeasonalIncome, op: Operation, lire: ((op: Operation) => LabelRecognition) | undefined): MatchProposal | undefined {
+  if (!lire || op.accountId !== s.flow.accountId || op.amount <= 0) return undefined;
+  const season = seasonOf(s, op.date);
+  if (!season || op.date < season.windowStart || op.date > season.windowEnd || lire(op) === undefined) return undefined;
+  return {
+    operationId: op.id,
+    flowId: s.flow.id,
+    expectedDate: nearestShare(season, op.date),
+    expectedAmount: s.flow.amount,
+    // Son libellé et ses dates la désignent ; son montant ne dit rien : elle passe avant une proposition hors tolérance.
+    score: 1,
+    auto: false,
+    reasons: ['libellé reconnu', `dans la saison, ${season.label}`],
+    season: seasonRef(season),
+  };
 }
 
 /**
@@ -883,12 +915,12 @@ function horsToleranceDe(op: Operation, flows: PlannedFlow[], lecteurs: Map<Id, 
     const lire = lecteurs.get(f.id);
     if (!lire || f.accountId !== op.accountId) continue;
     if (f.activeFrom && op.date < f.activeFrom) continue;
-    if (f.activeTo && op.date > f.activeTo) continue;
+    if (op.date > (lastMatchDate(f) ?? op.date)) continue;
     if (op.amount === 0 || Math.sign(f.amount) !== Math.sign(op.amount)) continue;
     if (destination !== undefined && (f.kind !== 'transfer' || f.counterpartAccountId !== destination)) continue;
     if (lire(op) === undefined) continue;
     const amt = amountWithinTolerance(f, op.amount);
-    const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays));
+    const occ = occurrencesBetween(f.periodicity, addDays(op.date, -f.dateWindowDays), addDays(op.date, f.dateWindowDays)).filter((d) => !isOnce(f) || d === f.activeTo);
     if (occ.length === 0) continue;
     occ.sort((a, b) => Math.abs(diffDays(a, op.date)) - Math.abs(diffDays(b, op.date)) || (a < b ? -1 : a > b ? 1 : 0));
     let expectedDate = occ[0]!;
@@ -956,7 +988,8 @@ export function applyMatch(ledger: Ledger, m: MatchProposal): Patch {
   const op = alive(ledger.operations).find((o) => o.id === m.operationId);
   const f = alive(ledger.plannedFlows).find((x) => x.id === m.flowId);
   if (!op || !f) return patch;
-  const refus = refusDeRapprochement(ledger, op, { flowId: f.id, date: m.expectedDate, ...(m.resumedOperationId ? { entryId: m.resumedOperationId } : {}) });
+  // Une saison reçoit autant d'opérations qu'il en vient (#626) : rien ne la rapproche déjà.
+  const refus = isSeasonal(ledger, f) ? undefined : refusDeRapprochement(ledger, op, { flowId: f.id, date: m.expectedDate, ...(m.resumedOperationId ? { entryId: m.resumedOperationId } : {}) });
   if (refus) return refusPatch(refus);
   if (m.resumedOperationId) return resumeEntryWith(ledger, op, m.resumedOperationId, f);
   const next: Operation = { ...op, state: stateOnResumption(op, f), plannedFlowId: f.id, plannedDate: m.expectedDate };
@@ -1045,7 +1078,7 @@ function resumeEntryWith(ledger: Ledger, op: Operation, entryId: Id, flow: Plann
 /**
  * Un double rapprochement (#481, point 3) : deux opérations vivantes ou plus rapprochent la même occurrence
  * d'un flux, ou la même saisie — deux instances qui ont rapproché chacune la leur, puis se sont
- * synchronisées (I8). Il se lit sur l'état du fichier, ne s'enregistre pas (D58) et ne change aucun
+ * synchronisées (I8). Plusieurs opérations d'une même saison n'en sont pas un (#626). Il se lit sur l'état du fichier, ne s'enregistre pas (D58) et ne change aucun
  * format ; chacune des opérations garde son rapprochement et compte pour son propre montant, l'occurrence
  * ou la saisie rapprochée ne compte pas.
  */
@@ -1069,6 +1102,7 @@ export function doublesRapprochements(ledger: Ledger): DoubleRapprochement[] {
     if (ops.length < 2) continue;
     const { plannedFlowId: flowId, plannedDate: date } = ops[0]!;
     const flow = flows.get(flowId!);
+    if (flow && isSeasonal(ledger, flow)) continue;
     occurrences.push({ occurrence: { flowId: flowId!, ...(flow ? { flow } : {}), date: date! }, operations: ops });
   }
   occurrences.sort((a, b) => (a.occurrence!.flowId < b.occurrence!.flowId ? -1 : a.occurrence!.flowId > b.occurrence!.flowId ? 1 : a.occurrence!.date < b.occurrence!.date ? -1 : a.occurrence!.date > b.occurrence!.date ? 1 : 0));
@@ -1139,11 +1173,16 @@ export interface Resumption {
   amount: Cents;
   /** Écart : le montant de l'opération qui reprend, moins celui de ce qu'elle reprend. */
   gap: Cents;
+  /** La saison qu'elle réalise avec d'autres (#626) : elle y compte pour son montant, sans écart à dire. */
+  season?: SeasonRef;
 }
 
 export function resumptionOf(ledger: Ledger, op: Operation): Resumption | undefined {
   if (op.plannedFlowId && op.plannedDate) {
     const flow = ledger.plannedFlows.find((f) => f.id === op.plannedFlowId);
+    const saisonnier = flow && !flow.deletedAt ? seasonalIncome(ledger, flow) : undefined;
+    const season = saisonnier && seasonOf(saisonnier, op.date);
+    if (season) return { flow: flow!, date: op.plannedDate, amount: op.amount, gap: 0, season: seasonRef(season) };
     const amount = flow?.amount ?? 0;
     return { ...(flow ? { flow } : {}), date: op.plannedDate, amount, gap: op.amount - amount };
   }
@@ -1189,7 +1228,8 @@ export function removalBlockers(ledger: Ledger, operationIds: Id[]): Operation[]
 export function correctPlannedOperation(ledger: Ledger, flowId: Id, occurrenceDate: ISODate, amount: Cents, date: ISODate): Patch {
   const patch = emptyPatch();
   const f = alive(ledger.plannedFlows).find((x) => x.id === flowId);
-  if (!f) return patch;
+  // Une saison n'a pas d'occurrence à corriger ni à masquer (#626).
+  if (!f || isSeasonal(ledger, f)) return patch;
   // Une occurrence que rapproche déjà une opération vivante ne se corrige ni ne se masque : refusé, en le disant (#481, point 1).
   const refus = refusDeRapprochement(ledger, undefined, { flowId: f.id, date: occurrenceDate });
   if (refus) return refusPatch(refus);
@@ -1321,7 +1361,8 @@ function propositionsRetenues(propositions: OccurrenceProposal[]): Set<Occurrenc
   const retenues = new Set<OccurrenceProposal>();
   for (const p of ordre) {
     const key = occurrenceKey(p.flowId, p.expectedDate);
-    if (ops.has(p.operationId) || occurrences.has(key)) continue;
+    // Une saison retient toutes celles qui se proposent pour elle (#626).
+    if (ops.has(p.operationId) || (!p.season && occurrences.has(key))) continue;
     ops.add(p.operationId);
     occurrences.add(key);
     retenues.add(p);
@@ -1404,6 +1445,8 @@ export interface FlowOccurrence {
    * retenue les garde, et reste attendue ou attendue non reçue (#539, point 5).
    */
   proposals?: OccurrenceProposal[];
+  /** Ce qui reste attendu d'une saison à cette date (#626), à la place du montant du flux. */
+  amount?: Cents;
 }
 
 /**
@@ -1447,9 +1490,12 @@ export function unknownBalanceAccounts(ledger: Ledger): Account[] {
  * point 5 ; #539, point 4), attendue dans
  * sa fenêtre, ou attendue non reçue. Une opération reprend
  * l'occurrence que désignent son flux et sa date (D88) : saisie qui la corrige ou la masque, ou
- * opération bancaire qui la réalise.
+ * opération bancaire qui la réalise. Un revenu saisonnier n'a que ce que ses saisons laissent attendre
+ * (`seasonForecast`, #626) : jamais « attendu, non reçu ».
  */
 export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate, to: ISODate, asOf: ISODate, proposals: Map<string, OccurrenceProposal[]> = occurrenceProposals(ledger)): FlowOccurrence[] {
+  const saisonnier = seasonalIncome(ledger, flow);
+  if (saisonnier) return seasonForecast(ledger, saisonnier, from, to, asOf, proposals).map((p) => ({ date: p.date, windowEnd: p.season.windowEnd, status: 'attendue', amount: p.amount }));
   const takers = new Map<ISODate, Operation>();
   // Deux opérations qui reprennent la même occurrence (un double rapprochement, #481) : la plus petite par son identifiant, quel que soit l'ordre des lignes.
   for (const o of [...alive(ledger.operations)].sort(parId).reverse()) if (o.plannedFlowId === flow.id && o.plannedDate) takers.set(o.plannedDate, o);
@@ -1484,7 +1530,8 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
  * - sur un compte suivi (`tracksOperations`), une occurrence sans reprise dont la fenêtre se ferme avant
  *   la date jusqu'à laquelle le compte est connu (`knownUntil`, #600) est « attendue, non reçue », et ne
  *   compte plus ;
- * - sur un compte sans suivi (U1), rien ne se confronte : toute autre occurrence compte à sa date.
+ * - sur un compte sans suivi (U1), rien ne se confronte : toute autre occurrence compte à sa date ;
+ * - un revenu saisonnier compte pour ce que ses saisons laissent attendre (`FlowOccurrence.amount`, #626).
  */
 export function flowOccurrencesThatCount(
   ledger: Ledger,

@@ -32,9 +32,10 @@ import { openAccounts } from './ecran-configuration.js';
 import { orderToPlace } from './ecran-plan.js';
 import { aideCategorie, type FluxPropose } from './aides.js';
 import { addDays, parseDate } from './dates.js';
-import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, openingFollowingPlacement, standingOrderTarget, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
+import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
 import { budgetPeriodContaining, type Period } from './periods.js';
 import { computePlan, type Plan, type PlanTransfer } from './plan.js';
+import { realignReserve } from './revenu-reparti.js';
 import { TABLES, type LedgerKey } from './schema.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
 import { budgetSuggestions, suggestedOrder, type AccountSuggestion, type CategorySuggestion, type OrderSuggestion, type TirelireSuggestion } from './suggestions.js';
@@ -57,18 +58,6 @@ export function jourDuPlusGrosRevenu(montre: Ledger): number | undefined {
     .filter((f) => f.kind === 'income')
     .sort((a, b) => b.amount - a.amount)[0];
   return principal ? parseDate(principal.periodicity.anchorDate).d : undefined;
-}
-
-/**
- * La ligne qu'écrit « Où dort chaque tirelire ? » : son placement voulu (D38), tout sur un compte, ou
- * rien de déclaré. Le montant « Déjà de côté » d'une tirelire que l'assistant crée (`nouvelle`, avec le
- * compte principal) suit le compte par défaut du placement préparé (#483, point 5) ; celui d'une
- * tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi (D38).
- */
-export function tirelirePlaceeSur(e: Tirelire, accountId: string, nouvelle?: { principalId: Id }): Tirelire {
-  const placement = accountId ? [{ accountId, share: { kind: 'variable' as const } }] : [];
-  const openingBalances = nouvelle ? openingFollowingPlacement(e, placement, nouvelle.principalId) : e.openingBalances;
-  return { ...e, placement, openingBalances };
 }
 
 /** Les comptes que « Où dort chaque tirelire ? » offre pour cette tirelire : les comptes ouverts, et celui où elle dort déjà. */
@@ -406,13 +395,31 @@ export function recalerLesClotures(projet: Ledger, b: Brouillon, veille: ISODate
 }
 
 /**
+ * Recale sur le début de la période que l'assistant retient les réserves des revenus répartis qu'il a
+ * lui-même créées (#587) : le jour de début de période se choisit à l'étape des revenus, souvent après eux
+ * (D44). Une réserve du projet n'est jamais touchée.
+ */
+export function recalerLesReserves(projet: Ledger, b: Brouillon, asOf: ISODate): void {
+  const montre = montrerLeBrouillon(projet, b);
+  for (const f of alive(montre.plannedFlows)) {
+    const recale = realignReserve(montre, f, asOf);
+    if (!recale || tirelireEnregistree(projet, recale.tirelire.id)) continue;
+    ecrireDansLeBrouillon(b, 'tirelires', recale.tirelire);
+    if (recale.need) ecrireDansLeBrouillon(b, 'needs', recale.need);
+  }
+}
+
+/**
  * Ce que l'assistant fait au brouillon juste avant de le valider : il recale les clôtures sur la
- * veille de la période retenue (un budget importé garde ses clôtures telles que le JSON les dit), puis
- * élague les parts des ordres que le projet ne porte pas. `veille` : sans elle, celle de la période
+ * veille de la période retenue, et les réserves des revenus répartis sur son début (un budget importé garde les
+ * siennes telles que le JSON les dit), puis élague les parts des ordres que le projet ne porte pas. `veille` : sans elle, celle de la période
  * en cours au jour de début que montre le brouillon.
  */
 export function avantDeValider(projet: Ledger, b: Brouillon, asOf: ISODate, veille?: ISODate): void {
-  if (!b.budgetImporte) recalerLesClotures(projet, b, veille ?? veilleDeLaPeriode(montrerLeBrouillon(projet, b), asOf));
+  if (!b.budgetImporte) {
+    recalerLesClotures(projet, b, veille ?? veilleDeLaPeriode(montrerLeBrouillon(projet, b), asOf));
+    recalerLesReserves(projet, b, asOf);
+  }
   elaguerLesParts(projet, b);
 }
 

@@ -10,10 +10,12 @@
  * Rien ne s'écrit ici sans qu'on le demande (I10) : chaque geste rend ce qu'il écrirait, que l'écran
  * et la ligne de commande posent sur le magasin.
  */
+import type { AdjustmentWrite, withdrawnAdjustmentAnswer } from './ajustements.js';
 import type { Alert, DueDateShortfallAlert, TransferToOrderAlert } from './alertes.js';
 import { parseDate } from './dates.js';
 import type { ForecastMovement } from './forecast.js';
 import { correctPlannedOperation, readLabelPattern, type Patch } from './matching.js';
+import { isSeasonal } from './saison.js';
 import { alive, type AllocationLine, type Cents, type Id, type ISODate, type Ledger, type Operation, type Periodicity, type PlannedFlow } from './model.js';
 import { keepStandingOrder, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
 import { withdrawnAnswer, type AnswerWrite, type DueDateShortfall, type SmoothingPart } from './shortfall.js';
@@ -263,7 +265,11 @@ export function transfersToOrderByAccount(alerts: readonly Alert[]): Map<Id, Tra
  * flux —, et, pour une saisie qui corrige ou masque une opération prévue, cette saisie.
  */
 export function movementCorrection(ledger: Ledger, m: ForecastMovement): { correctable: boolean; correction?: Operation } {
-  if (m.origin === 'flux' && m.flowId) return { correctable: true };
+  if (m.origin === 'flux' && m.flowId) {
+    // Une saison n'a ni date ni montant par versement à corriger (#626) : son total se corrige sur la ligne du revenu.
+    const flux = alive(ledger.plannedFlows).find((f) => f.id === m.flowId);
+    return { correctable: !(flux && isSeasonal(ledger, flux)) };
+  }
   const op = m.origin === 'saisie' && m.operationId ? alive(ledger.operations).find((o) => o.id === m.operationId) : undefined;
   return op?.plannedFlowId && op.plannedDate ? { correctable: false, correction: op } : { correctable: false };
 }
@@ -347,6 +353,26 @@ export function writeSmoothingAnswer(store: LedgerStore, w: AnswerWrite): void {
   for (const o of w.patch.operations) store.upsert('operations', o);
   for (const a of w.patch.subOperations) store.upsert('subOperations', a);
   store.upsert('shortfallAnswers', w.answer);
+}
+
+/** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse. */
+export function writeAdjustment(store: LedgerStore, w: AdjustmentWrite): void {
+  if (w.retired) {
+    for (const id of w.retired.subOperationIds) store.remove('subOperations', id);
+    store.remove('operations', w.retired.operationId);
+  }
+  for (const n of w.needs) store.upsert('needs', n);
+  for (const f of w.flows ?? []) store.upsert('plannedFlows', f);
+  for (const o of w.patch.operations) store.upsert('operations', o);
+  for (const a of w.patch.subOperations) store.upsert('subOperations', a);
+  store.upsert('adjustmentAnswers', w.answer);
+}
+
+/** Retire la réponse à une proposition d'ajustement, et son lissage s'il y en a un : la proposition revient. */
+export function writeWithdrawnAdjustment(store: LedgerStore, w: ReturnType<typeof withdrawnAdjustmentAnswer>): void {
+  for (const id of w.subOperationIds) store.remove('subOperations', id);
+  if (w.operationId) store.remove('operations', w.operationId);
+  store.remove('adjustmentAnswers', w.answerId);
 }
 
 /** Retire une réponse (#184) : les parts du lissage, sa saisie, puis la réponse ; la proposition revient. */

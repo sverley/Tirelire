@@ -2,7 +2,7 @@
   « Le budget, période par période » (#320, D57 : le budget d'abord), au bas du Plan depuis #473 (point 5),
   tel qu'il se montrait au Bilan : la période en cours et les suivantes, autant que son propre choix du
   nombre de périodes en demande, chacune telle que le Plan la dit (D06, D29, D52). Sans moyenne : les
-  montants du budget, période par période. Absent sans besoin (U5).
+  montants du budget, période par période. Absent sans besoin ni lissage décidé (U5, #666).
 -->
 <script lang="ts">
   import { app } from './state.svelte';
@@ -21,9 +21,13 @@
   function basculerPeriode(cle: string) {
     periodesDepliees = periodesDepliees.includes(cle) ? periodesDepliees.filter((x) => x !== cle) : [...periodesDepliees, cle];
   }
+  /** La clé d'une ligne : son besoin, ou sa tirelire pour la ligne propre d'un lissage décidé (#666). */
+  const cleDe = (n: { needId?: string; tirelireId: string }) => n.needId ?? `lissage:${n.tirelireId}`;
+  /** Ce que dit le bouton du détail : le nombre des besoins, sans les lignes propres aux tirelires (#666). */
+  const detail = (besoins: number) => (besoins ? `Détail · ${besoins} besoin${besoins > 1 ? 's' : ''}` : 'Détail');
   /** Ce que le Plan dit d'un besoin que les revenus ne couvrent pas entièrement. */
   const nonCouvert = (n: Extract<PlanWarningAlert, { code: 'unfunded' | 'reduced' }>) =>
-    n.code === 'unfunded' ? `« ${n.needName} » n’est pas couverte par les revenus` : `« ${n.needName} » n’est couverte qu’en partie par les revenus`;
+    n.code === 'unfunded' ? `« ${n.needName ?? n.tirelireName} » n’est pas couverte par les revenus` : `« ${n.needName ?? n.tirelireName} » n’est couverte qu’en partie par les revenus`;
 </script>
 
 {#if budget}
@@ -52,7 +56,7 @@
           <div style="display:flex;justify-content:space-between;gap:8px"><span class="muted">{k}</span><span class="num">{money(v as number)}</span></div>
         {/each}
       </div>
-      {#each signales as n (n.needId)}
+      {#each signales as n (cleDe(n))}
         <div class="row">
           <div class="label neg">{nonCouvert(n)}</div>
           <div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>
@@ -60,18 +64,18 @@
       {/each}
       {#if p.needs.length}
         <div class="actions" style="margin:6px 0 0">
-          <button class="btn small" aria-expanded={periodesDepliees.includes(cle)} onclick={() => basculerPeriode(cle)}>{periodesDepliees.includes(cle) ? 'Masquer le détail' : `Détail · ${p.needs.length} besoin${p.needs.length > 1 ? 's' : ''}`}</button>
+          <button class="btn small" aria-expanded={periodesDepliees.includes(cle)} onclick={() => basculerPeriode(cle)}>{periodesDepliees.includes(cle) ? 'Masquer le détail' : detail(p.needs.filter((n) => n.needId).length)}</button>
         </div>
       {/if}
       {#if periodesDepliees.includes(cle)}
         <div class="orders">
-          {#each p.needs as n (n.needId)}
+          {#each p.needs as n (cleDe(n))}
             <div class="row">
               <div class="label">
                 {n.name}{#if n.name !== n.tirelireName}<span class="sub"> dans {n.tirelireName}</span>{/if}
-                <span class="sub">{n.kind === 'payout' ? `verse au budget ${money(-n.requested)}` : `demandé ${money(n.requested)} · couvert ${money(n.funded)}`}</span>
+                <span class="sub">{n.needId ? '' : 'lissage décidé · '}{!n.needId && n.requested < 0 ? `rend au budget ${money(-n.requested)}` : n.kind === 'payout' ? `verse au budget ${money(-n.requested)}` : `demandé ${money(n.requested)} · couvert ${money(n.funded)}`}</span>
               </div>
-              {#if n.uncovered > 0}<div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>{:else if n.kind !== 'payout'}<div class="sub">couvert</div>{/if}
+              {#if n.uncovered > 0}<div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>{:else if n.requested >= 0 && n.kind !== 'payout'}<div class="sub">couvert</div>{/if}
             </div>
           {/each}
         </div>

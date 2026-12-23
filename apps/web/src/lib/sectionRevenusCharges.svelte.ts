@@ -23,6 +23,7 @@ import {
   type ISODate,
   type PeriodUnit,
   type PlannedFlow,
+  type Tirelire,
 } from '@tirelire/core';
 import { montantAide, type AideFlux, type FluxPropose } from './aides';
 import { centsToInput, inputToCents } from './format';
@@ -48,12 +49,15 @@ export const GENRES_DE_FLUX: Record<GenreDeFlux, { titre: string; explication: s
   },
 };
 
+/** Un revenu saisonnier (#626), sa case décochée au départ : son total de l'année, ses mois, et le compte où son argent attend, « Peu importe » d'abord. */
+export type SaisieDeSaison = { saisonnier?: boolean | undefined; total?: string | undefined; mois?: number[] | undefined; attendSur?: string | undefined };
+
 /**
  * Les champs du formulaire d'ajout. Le nom et le montant se saisissent, et leur aide est un texte
  * indicatif ; les autres champs, tant qu'on n'y a pas touché (`undefined`), prennent la valeur de la
- * ligne d'aide (#214).
+ * ligne d'aide (#214). `repartir` : la case « Le répartir sur l'année » d'un revenu (#587), décochée au départ.
  */
-export type SaisieDeFlux = { name: string; amount: string; interval?: string | undefined; unit?: PeriodUnit | undefined; day?: string | undefined; accountId?: string | undefined };
+export type SaisieDeFlux = { name: string; amount: string; interval?: string | undefined; unit?: PeriodUnit | undefined; day?: string | undefined; date?: string | undefined; accountId?: string | undefined; repartir?: boolean | undefined } & SaisieDeSaison;
 
 /** Les champs avancés du formulaire d'ajout, saisis en texte ou cochés ; `undefined` : la valeur de la ligne d'aide (D43, #214). */
 export type SaisieAvancee = {
@@ -177,9 +181,20 @@ export class SectionRevenusCharges {
   /** Ce que montrent les champs sans texte indicatif : ce qu'on y a posé, sinon la valeur de la ligne d'aide. */
   readonly valeurs = (genre: GenreDeFlux) => {
     const s = this.saisies[genre];
-    const v = this.#c.valeurs(genre, { unit: s.unit, accountId: s.accountId });
-    return { interval: s.interval ?? String(v.interval), unit: v.unit, day: s.day ?? String(v.day), accountId: v.accountId };
+    const v = this.#c.valeurs(genre, { unit: s.unit, date: s.date, accountId: s.accountId });
+    return { interval: s.interval ?? String(v.interval), unit: v.unit, day: s.day ?? String(v.day), date: v.date, accountId: v.accountId };
   };
+  /** Ce que la saisie en cours donne au cœur. */
+  #saisieLue(genre: GenreDeFlux) {
+    const s = this.saisies[genre];
+    return { name: s.name, amount: inputToCents(s.amount), interval: nombre(s.interval), unit: s.unit, day: nombre(s.day), date: s.date, accountId: s.accountId, ...(genre === 'income' && s.saisonnier ? { seasonal: true, annualTotal: inputToCents(s.total ?? ''), months: s.mois ?? [], waitAccountId: s.attendSur ?? '' } : {}) };
+  }
+  /** Ce que dit le formulaire d'un revenu saisonnier (#626) : sa part par période et le total qui résulte de ses mois ; rien tant qu'il se refuse. */
+  readonly saisonSaisie = (genre: GenreDeFlux) => this.#c.saisonSaisie(this.#saisieLue(genre));
+  readonly totalSaisi = (genre: GenreDeFlux) => inputToCents(this.saisies[genre].total ?? '');
+  /** La case « Le répartir sur l'année » du formulaire (#587) : ce qu'elle donnerait par période ; rien quand elle ne se propose pas. */
+  readonly repartitionSaisie = (genre: GenreDeFlux, avances = false) =>
+    this.#c.repartitionSaisie(genre, this.#saisieLue(genre), avances ? this.#c.valeursAvancees(genre, this.#avanceesLues(genre)) : undefined);
   /** Les aides des champs avancés qui montrent un texte indicatif : la tolérance en euros et le motif de la ligne d'aide. */
   readonly aidesAvancees = (genre: GenreDeFlux): { toleranceAbs: string | undefined; labelPattern: string | undefined } => {
     const v = this.aide(genre)?.version;
@@ -223,12 +238,13 @@ export class SectionRevenusCharges {
     const s = this.saisies[genre];
     const r = this.#c.ajouter(
       genre,
-      { name: s.name, amount: inputToCents(s.amount), interval: nombre(s.interval), unit: s.unit, day: nombre(s.day), accountId: s.accountId },
+      // Une case cochée, puis retirée du formulaire par un autre rythme, ne répartit rien.
+      { ...this.#saisieLue(genre), spread: !!s.repartir && !!this.repartitionSaisie(genre, avances) },
       avances ? this.#c.valeursAvancees(genre, this.#avanceesLues(genre)) : undefined,
     );
     if (!r.ok) return void (this.erreurs[genre] = r.message), false;
     // Le raccourci d'une ligne d'aide recopiée remet le formulaire à neuf ; un flux saisi garde ses autres champs.
-    this.saisies[genre] = r.shortcut ? { name: '', amount: '' } : { ...s, name: '', amount: '' };
+    this.saisies[genre] = r.shortcut ? { name: '', amount: '' } : { ...s, name: '', amount: '', date: undefined, repartir: undefined, saisonnier: undefined, total: undefined, mois: undefined, attendSur: undefined };
     this.erreurs[genre] = '';
     return true;
   }
@@ -254,6 +270,31 @@ export class SectionRevenusCharges {
   }
   changerJour(f: PlannedFlow, v: string) {
     this.#c.changerJour(f, Number(v));
+  }
+  /** Le panneau des champs avancés (D59) : rend son refus, ou rien. */
+  enregistrerPanneau(f: PlannedFlow, genre: GenreDeFlux, v: ValeursAvancees): string {
+    return this.#c.enregistrerPanneau(f, genre, champsAvancesLus(v));
+  }
+
+  // --- Le revenu saisonnier (#626) ---
+  readonly saison = (f: PlannedFlow) => this.#c.saison(f);
+  /** Corrige le total de l'année, ou les mois, d'un revenu saisonnier ; rend le refus, ou rien. */
+  changerTotal(f: PlannedFlow, v: string): string {
+    return this.#c.corrigerSaison(f, { annualTotal: inputToCents(v) });
+  }
+  changerMois(f: PlannedFlow, mois: number[]): string {
+    return this.#c.corrigerSaison(f, { months: mois });
+  }
+
+  // --- Répartir un revenu sur l'année (#587) ---
+  readonly repartition = (f: PlannedFlow) => this.#c.repartition(f);
+  repartir(f: PlannedFlow, oui: boolean) {
+    this.#c.repartir(f, oui);
+  }
+  readonly comptesDAttente = (t: Tirelire) => this.#c.comptesDAttente(t);
+  readonly attendEnUnLieu = (t: Tirelire) => this.#c.attendEnUnLieu(t);
+  changerCompteDAttente(f: PlannedFlow, v: string) {
+    this.#c.changerCompteDAttente(f, v);
   }
   /** Retire le flux. `confirmer` est l'accord que l'endroit demande avant : l'écran Flux prévus le demande, l'assistant non. */
   retirer(f: PlannedFlow, confirmer: () => boolean = () => true) {

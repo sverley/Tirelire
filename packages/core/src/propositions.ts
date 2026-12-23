@@ -19,10 +19,15 @@
  */
 import type { Cents, Id, ISODate, Ledger, Need, Tirelire } from './model.js';
 import { alive, monthsOf, needName } from './model.js';
-import { indexLedger, tirelireTimeline, type PeriodSnapshot } from './balances.js';
+import { indexLedger, tirelireTimeline, type LedgerIndex, type PeriodSnapshot } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, periodsUntil, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
-import { computeForecast, withPlannedOperations } from './forecast.js';
+import { tirelirePath, withPlannedOperations } from './forecast.js';
+import { passagesBelowZero, bilanPeriods, readReserves, reserveCycleEnd, reserveOutlook } from './reserves.js';
+import { isVariableCharge } from './charge-variable.js';
+import { isOnce } from './depense-unique.js';
+import { divideCents } from './money.js';
+import { payoutsAt, readSeason, seasonMonthsLabel, seasonalIncome, type SeasonRef } from './saison.js';
 import type { Plan } from './plan.js';
 
 /** Ce qu'une proposition concerne : un besoin, et sa tirelire. */
@@ -33,7 +38,7 @@ export interface ProposalNeed {
   tirelireName: string;
 }
 
-/** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation pendant `periods` périodes (point 3). */
+/** Une provision qui a sa cible deux périodes de suite : suspendre sa dotation pendant `periods` périodes (point 3) ; jamais dans une tirelire qui porte une charge à montant variable (#624). */
 export interface ProvisionAtTargetProposal extends ProposalNeed {
   /** Sa croisière, par période. */
   cruise: Cents;
@@ -48,8 +53,8 @@ export interface ProvisionAtTargetProposal extends ProposalNeed {
   periods: number;
   /** Le premier jour de la période suivante, où la suspension commence. */
   from: ISODate;
-  /** Le premier jour de la période où la dotation reprend. */
-  resumesOn: ISODate;
+  /** Le premier jour de la période où la dotation reprend ; absent d'une dépense unique, que rien ne dote après sa date (#592). */
+  resumesOn?: ISODate;
 }
 
 /** Un objectif atteint deux périodes de suite : l'arrêter, ou en relever la cible (point 4, D60). */
@@ -65,7 +70,10 @@ export interface GoalReachedProposal extends ProposalNeed {
 export interface PayoutAdjustmentProposal extends ProposalNeed {
   /** La part déclarée, par période. */
   declaredPart: Cents;
-  /** La part proposée, par période : la plus grande qui garde le solde prévu positif ou nul jusqu'à la fin de l'horizon ; zéro si aucune. */
+  /**
+   * La part proposée, par période : la plus grande des deux qui tiennent (#665, point 7) — celle qui garde
+   * le solde prévu positif ou nul jusqu'à la fin de l'horizon, et celle qui tient sur un cycle ; zéro si aucune.
+   */
   proposedPart: Cents;
   /** Le nombre de mois de sa périodicité, douze sans périodicité. */
   periodicityMonths: number;
@@ -79,8 +87,33 @@ export interface PayoutAdjustmentProposal extends ProposalNeed {
   shortfallDate: ISODate;
   /** Le point le plus bas de ce solde prévu dans l'horizon, et sa date. */
   lowest: { date: ISODate; amount: Cents };
-  /** Aucune part ne garde le solde prévu positif ou nul : le manque demeure, même à la part proposée. */
+  /** Aucune part ne tient, ni jusqu'à la fin de l'horizon, ni sur un cycle : le manque demeure, même à la part proposée. */
   shortfallRemains: boolean;
+  /** Elle vient d'une saison finie qui a donné moins que son total déclaré (#626, point 7) : ce total se ramène à ce qu'il était moins ce qui a manqué. */
+  season?: SeasonShortfall;
+}
+
+/** La saison finie dont il a manqué de l'argent, et ce que l'accepter change du revenu (#626, point 7). */
+export interface SeasonShortfall extends SeasonRef {
+  flowId: Id;
+  flowName: string;
+  /** Ses mois, en toutes lettres : « de mai à août ». */
+  months: string;
+  received: Cents;
+  declared: Cents;
+  missing: Cents;
+  /** Le total de l'année déclaré, et celui qui se propose, tel que le montant d'un mois le donne. */
+  annualTotal: Cents;
+  proposedAnnualTotal: Cents;
+  /** Le montant d'un mois qu'écrit l'acceptation, dans le revenu. */
+  proposedMonth: Cents;
+  /** Rien n'a été reçu : l'accepter arrête le revenu et son versement ce jour-là, la fin de la période en cours. */
+  stopsOn?: ISODate;
+}
+
+/** Une tirelire « remise à zéro » (D05) : la fin de la période efface son déficit, qui ne se rattrape pas (D96, #666). */
+export function wipesDeficit(e: Tirelire): boolean {
+  return e.rollover?.mode === 'none';
 }
 
 /** Le déficit d'une tirelire, qui gêne ou qui dure : le rattraper, comme une part de lissage (point 6, D53, D88). */
@@ -94,7 +127,7 @@ export interface DeficitProposal {
   deficit: Cents;
   /** La date de la part : le premier jour de la période suivante. */
   date: ISODate;
-  /** Pourquoi elle naît : il gêne — le solde, dotations de la période comprises, reste négatif —, ou il dure. */
+  /** Pourquoi elle naît : il gêne — le solde, dotations et lissages décidés de la période compris, reste négatif —, ou il dure. */
   reason: 'hinders' | 'lasts';
 }
 
@@ -140,8 +173,17 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
   // Le solde prévu au début de la période lue et de la précédente : rien de ce qui suit la date de
   // lecture n'y compte, le grand livre prévu jusqu'à elle suffit.
   const idx = indexLedger(withPlannedOperations(ledger, today, today).ledger);
+  const rattrapagesAcceptes = new Set(
+    alive(ledger.adjustmentAnswers ?? []).flatMap((a) => (a.kind === 'deficitCatchUp' && a.operationId && idx.smoothingOperations.has(a.operationId) ? [a.tirelireId] : [])),
+  );
+
+  // Une réserve en attente ne fait naître ni la baisse de sa part, ni le rattrapage de son déficit (#665, point 4).
+  const lues = readReserves(ledger, today, bilanPeriods(ledger, today));
+  // Une saison finie où il a manqué de l'argent propose seule, à la place de la baisse et du rattrapage (#626, point 7).
+  const saisons = seasonProposals(ledger, today, lues.idx, suivante, startDay);
 
   for (const e of idx.tireliresById.values()) {
+    const reserve = lues.reserves.get(e.id);
     const tl = tirelireTimeline(e, idx, today);
     const cur = tl.find((s) => s.period.start === lue.start);
     if (!cur) continue;
@@ -153,34 +195,48 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
       return s !== undefined && s.target !== undefined && s.held >= s.target;
     };
 
+    // Une charge à montant variable garde dans la tirelire de quoi payer ses factures fortes : le solde
+    // commun n'y est pas une avance, et aucune de ses échéances ne propose de suspendre sa dotation (#624, D96).
+    const chargeVariable = cur.needs.some((s) => isVariableCharge(ledger, needs.get(s.needId)!, today));
+
     for (const s of cur.needs) {
       const n = needs.get(s.needId)!;
       if (n.kind === 'dueDate') {
+        if (chargeVariable) continue;
         // Point 3 : une provision à sa cible, constatée deux périodes de suite ; une croisière nulle ne fait rien naître.
         if (s.cruise <= 0 || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
         const target = s.target!;
         const dueDate = s.dueDate!;
         const m = periodsUntil(lue, dueDate, startDay);
         const excess = s.held + s.cruise * m - target;
-        const periods = Math.floor(excess / s.cruise);
+        // Une dépense unique ne se suspend que dans les périodes qui la dotent encore, après la période lue (#592, point 3).
+        const unique = isOnce(n);
+        const periods = Math.min(Math.floor(excess / s.cruise), unique ? m - 1 : Infinity);
         if (periods < 1) continue;
         let reprise = suivante;
         for (let i = 0; i < periods; i++) reprise = nextPeriod(reprise, startDay);
-        out.provisionAtTarget.push({ ...quoi(n), cruise: s.cruise, held: s.held, target, dueDate, excess, periods, from: suivante.start, resumesOn: reprise.start });
+        out.provisionAtTarget.push({ ...quoi(n), cruise: s.cruise, held: s.held, target, dueDate, excess, periods, from: suivante.start, ...(unique ? {} : { resumesOn: reprise.start }) });
       } else if (n.kind === 'goal') {
         // Point 4 : un objectif à cible atteint deux périodes de suite ; sans cible, il n'est jamais atteint.
         // Une croisière nulle — sa dotation arrêtée — ne fait rien naître (#547, point 3).
         if (s.cruise <= 0 || s.target === undefined || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
         out.goalReached.push({ ...quoi(n), cruise: s.cruise, held: s.held, target: s.target, from: suivante.start });
       } else if (n.kind === 'payout') {
-        const p = payoutProposal(ledger, e, n, s.cruise, today, suivante, startDay);
+        const saison = saisons.get(e.id);
+        if (saison) {
+          if (saison.payout?.id === n.id) out.payoutAdjustment.push({ ...quoi(n), ...saison.proposal! });
+          continue;
+        }
+        const p = reserve && !reserve.awaiting && s.cruise > 0 ? payoutProposal(lues.idx!, e, n, reserve.payouts, s.cruise, today, suivante, startDay) : undefined;
         if (p) out.payoutAdjustment.push({ ...quoi(n), ...p });
       }
     }
 
     // Point 6 : le déficit, au début de la période lue, qui gêne ou qui dure.
-    if (cur.balanceBefore < 0) {
-      const dotations = cur.needs.reduce((t, x) => t + x.requested, 0);
+    // La remise à zéro l'efface à la fin de la période (D05, D29) : rien à rattraper. Un rattrapage
+    // déjà accepté se lit encore, pour pouvoir être retiré (#666, point 8).
+    if (!reserve?.awaiting && !saisons.has(e.id) && cur.balanceBefore < 0 && (!wipesDeficit(e) || rattrapagesAcceptes.has(e.id))) {
+      const dotations = cur.needs.reduce((t, x) => t + x.requested, cur.ownSmoothing);
       const reason: DeficitProposal['reason'] | undefined = cur.balanceBefore + dotations < 0 ? 'hinders' : prev && prev.balanceBefore < 0 ? 'lasts' : undefined;
       if (reason) {
         const porteur = cur.needs.find((x) => x.held < 0);
@@ -199,20 +255,77 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
   return out;
 }
 
-/** Le solde prévu d'une tirelire à la fin de chaque jour où il bouge, de la date de lecture à `end`. */
-function forecastPath(ledger: Ledger, tirelireId: Id, today: ISODate, end: ISODate): Array<{ date: ISODate; amount: Cents }> {
-  const f = computeForecast(ledger, { start: today, end, label: '', key: '' }, today);
-  const t = f.tirelires.find((x) => x.id === tirelireId);
-  if (!t) return [];
-  const ms = t.movements;
-  let solde = t.start;
-  let i = 0;
-  for (; i < ms.length && ms[i]!.date <= today; i++) solde += ms[i]!.amount;
-  const out = [{ date: today, amount: solde }];
-  while (i < ms.length) {
-    const date = ms[i]!.date;
-    for (; i < ms.length && ms[i]!.date === date; i++) solde += ms[i]!.amount;
-    out.push({ date, amount: solde });
+/**
+ * Ce qu'une saison finie propose, par réserve (#626, point 7), jusqu'au premier jour de la suivante : ramener le
+ * total de l'année à ce total moins ce qui a manqué, ou, sans rien de reçu, arrêter le revenu. La proposition naît
+ * si la baisse par période dépasse le pas d'arrondi des ordres (D96), si le solde prévu de la réserve passe sous
+ * zéro avant la fin de la saison suivante, et si le total n'a pas changé depuis la saison.
+ * Une réserve dont l'utilisateur a accepté la proposition de cette saison y est aussi, sans proposition : la
+ * baisse et le rattrapage lui feraient payer deux fois la même saison.
+ */
+function seasonProposals(ledger: Ledger, today: ISODate, idx: LedgerIndex | undefined, suivante: Period, startDay: number): Map<Id, { payout?: Need; proposal?: Omit<PayoutAdjustmentProposal, keyof ProposalNeed> }> {
+  const out = new Map<Id, { payout?: Need; proposal?: Omit<PayoutAdjustmentProposal, keyof ProposalNeed> }>();
+  for (const f of alive(ledger.plannedFlows)) {
+    const s = seasonalIncome(ledger, f);
+    if (!s || out.has(s.reserve.id)) continue;
+    const lue = readSeason(ledger, s, today);
+    if (!lue?.finished) continue;
+    const missing = lue.declared - lue.received;
+    const alors = payoutsAt(ledger, s, lue.current.end);
+    if (missing <= 0 || alors.length === 0) continue;
+    const acceptee = alive(ledger.adjustmentAnswers ?? []).some((a) => a.kind === 'payoutAdjustment' && a.response === 'accepted' && a.date > lue.current.end && a.date <= today && alors.some((n) => n.id === a.needId));
+    if (acceptee) {
+      out.set(s.reserve.id, {});
+      continue;
+    }
+    const [n, ...autres] = alive(ledger.needs).filter((x) => x.tirelireId === s.reserve.id && x.kind === 'payout' && (!x.activeTo || x.activeTo >= today));
+    // Le total a changé depuis la saison : une autre version verse, ou versera (D50).
+    if (!n || autres.length || !idx || alors.length !== 1 || alors[0]!.id !== n.id || n.activeTo) continue;
+    const mois = f.periodicity.months!.length;
+    const annualTotal = f.amount * mois;
+    const periodicityMonths = n.periodicity ? monthsOf(n.periodicity) : 12;
+    const demande = Math.round(((n.amount ?? 0) * 12) / periodicityMonths);
+    const arret = lue.received === 0;
+    const proposedMonth = arret ? 0 : Math.max(0, Math.round((annualTotal - missing) / mois));
+    // Le versement suit le revenu ; corrigé à part, il baisse d'autant (#587, point 8).
+    const nouveau = arret ? 0 : demande === annualTotal ? proposedMonth * mois : Math.max(0, demande - missing);
+    const proposedAmount = Math.round((nouveau * periodicityMonths) / 12);
+    const declaredPart = divideCents(n.amount ?? 0, periodicityMonths);
+    const proposedPart = divideCents(proposedAmount, periodicityMonths);
+    if (declaredPart - proposedPart <= ledger.settings.orderRounding) continue;
+    // La saison suivante finit un an après celle-ci, ses mois entiers.
+    const horizonEnd = addDays(addMonths(addDays(lue.current.end, 1), 12), -1);
+    const chemin = tirelirePath(s.reserve, idx, today, horizonEnd);
+    const sousZero = chemin.find((x) => x.amount < 0);
+    if (!sousZero) continue;
+    const bas = chemin.reduce((a, b) => (b.amount < a.amount ? b : a));
+    out.set(s.reserve.id, {
+      payout: n,
+      proposal: {
+        declaredPart,
+        proposedPart,
+        periodicityMonths,
+        proposedAmount,
+        from: suivante.start,
+        horizonEnd,
+        shortfallDate: sousZero.date,
+        lowest: { date: bas.date, amount: bas.amount },
+        shortfallRemains: false,
+        season: {
+          ...lue.season,
+          flowId: f.id,
+          flowName: f.name,
+          months: seasonMonthsLabel(f.periodicity.months!),
+          received: lue.received,
+          declared: lue.declared,
+          missing,
+          annualTotal,
+          proposedAnnualTotal: proposedMonth * mois,
+          proposedMonth,
+          ...(arret ? { stopsOn: addDays(suivante.start, -1) } : {}),
+        },
+      },
+    });
   }
   return out;
 }
@@ -222,22 +335,25 @@ function forecastPath(ledger: Ledger, tirelireId: Id, today: ISODate, end: ISODa
  * de sa périodicité qui la suit strictement — douze mois sans périodicité. Quand le solde prévu de sa
  * tirelire y passe sous zéro, la part proposée est la plus grande, au centime, qui, versée à partir de
  * la période suivante à la place de la part déclarée, le garde positif ou nul jusqu'à la fin de
- * l'horizon ; zéro si aucune ne le garde.
+ * l'horizon ; ou, si elle est plus grande, celle qui tient sur un cycle (#665, point 7) : la réserve
+ * est en attente, ou ne passe pas sous zéro, sans que son solde prévu soit plus bas au bout du cycle qu'à
+ * la date de lecture. Zéro si aucune ne tient. `idx` est l'index du grand livre prévu (`readReserves`).
  */
 function payoutProposal(
-  ledger: Ledger,
+  idx: LedgerIndex,
   e: Tirelire,
   n: Need,
+  payouts: Need[],
   declaredPart: Cents,
   today: ISODate,
   suivante: Period,
   startDay: number,
 ): Omit<PayoutAdjustmentProposal, keyof ProposalNeed> | undefined {
   const horizonEnd = addDays(n.periodicity ? nextOccurrence(n.periodicity, addDays(today, 1)) : addMonths(today, 12), -1);
-  const chemin = forecastPath(ledger, e.id, today, horizonEnd);
+  const chemin = tirelirePath(e, idx, today, horizonEnd);
   const sousZero = chemin.find((x) => x.amount < 0);
   if (!sousZero) return undefined;
-  const lowest = chemin.reduce((a, b) => (b.amount < a.amount ? b : a));
+  const bas = chemin.reduce((a, b) => (b.amount < a.amount ? b : a));
   const periodicityMonths = n.periodicity ? monthsOf(n.periodicity) : 12;
 
   /*
@@ -263,20 +379,17 @@ function payoutProposal(
   let part = x === undefined ? declaredPart : x;
   // Une libération de fin de période (D29) peut dépendre du solde : la part se vérifie sur le solde
   // prévu qu'elle donnerait, et se cherche plus bas si elle ne tient pas.
-  const tient = (p: Cents) => p >= 0 && forecastPath(withPart(ledger, n, p, suivante, periodicityMonths), e.id, today, horizonEnd).every((y) => y.amount >= 0);
-  if (part >= 0 && !tient(part)) {
-    let lo = 0;
-    let hi = part - 1;
-    part = -1;
-    if (tient(0))
-      while (lo <= hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (tient(mid)) {
-          part = mid;
-          lo = mid + 1;
-        } else hi = mid - 1;
-      }
-  }
+  const cheminAvec = (p: Cents, end: ISODate) => tirelirePath(e, withPart(idx, n, p, suivante, periodicityMonths), today, end);
+  const tient = (p: Cents) => p >= 0 && cheminAvec(p, horizonEnd).every((y) => y.amount >= 0);
+  if (part >= 0 && !tient(part)) part = largestPart(part - 1, tient);
+  // Sur un cycle : plus la part est petite, plus le solde prévu est haut, et plus elle tient.
+  const finDuCycle = reserveCycleEnd(payouts, today);
+  const tientSurUnCycle = (p: Cents) => {
+    const c = cheminAvec(p, reserveCycleEnd(payouts, finDuCycle));
+    const auBout = c.filter((y) => y.date <= finDuCycle).at(-1)!;
+    return auBout.amount >= c[0]!.amount && reserveOutlook(passagesBelowZero(c), payouts, today) !== 'short';
+  };
+  part = Math.max(part, largestPart(declaredPart, tientSurUnCycle));
   const shortfallRemains = part < 0;
   const proposedPart = Math.max(part, 0);
   // Une part proposée égale à la part déclarée ne propose rien à changer (#547, point 4).
@@ -289,17 +402,32 @@ function payoutProposal(
     from: suivante.start,
     horizonEnd,
     shortfallDate: sousZero.date,
-    lowest,
+    lowest: { date: bas.date, amount: bas.amount },
     shortfallRemains,
   };
 }
 
-/** Le grand livre où le versement verse `part` à partir de la période suivante : une copie, en mémoire seulement. */
-function withPart(ledger: Ledger, n: Need, part: Cents, suivante: Period, months: number): Ledger {
+/** La plus grande part de zéro à `max`, au centime, qui tient, quand toute part plus petite qu'une qui tient tient aussi ; −1 si aucune. */
+function largestPart(max: Cents, tient: (part: Cents) => boolean): Cents {
+  if (max < 0 || !tient(0)) return -1;
+  let lo = 0; // tient(lo)
+  let hi = max;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (tient(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** L'index où le versement verse `part` à partir de la période suivante : une copie, en mémoire seulement. */
+function withPart(idx: LedgerIndex, n: Need, part: Cents, suivante: Period, months: number): LedgerIndex {
   const veille = addDays(suivante.start, -1);
   const avant: Need = { ...n, activeTo: n.activeTo && n.activeTo < veille ? n.activeTo : veille };
   const apres: Need = { ...n, id: `${n.id}~proposé`, amount: part * months, activeFrom: n.activeFrom && n.activeFrom > suivante.start ? n.activeFrom : suivante.start };
-  return { ...ledger, needs: [...ledger.needs.filter((x) => x.id !== n.id), avant, apres] };
+  const besoins = (idx.needsByTirelire.get(n.tirelireId) ?? []).flatMap((x) => (x.id === n.id ? [avant, apres] : [x]));
+  // Les chronologies dépendent des besoins : elles se recalculent.
+  return { ...idx, needsByTirelire: new Map(idx.needsByTirelire).set(n.tirelireId, besoins), timelines: new Map() };
 }
 
 /**
@@ -321,13 +449,13 @@ export function cushionProposal(plan: Plan): CushionProposal | undefined {
   const cuts: CushionCut[] = [];
   const candidates = plan.lines
     .map((l, i) => ({ l, i }))
-    .filter(({ l }) => l.kind !== 'dueDate' && l.kind !== 'payout' && l.cruise > 0)
-    .sort((a, b) => b.l.priority - a.l.priority || b.i - a.i);
+    .filter(({ l }) => l.needId && l.kind !== 'dueDate' && l.kind !== 'payout' && l.cruise > 0)
+    .sort((a, b) => (b.l.priority ?? 0) - (a.l.priority ?? 0) || b.i - a.i);
   for (const { l } of candidates) {
     if (remaining <= 0) break;
     const baisse = Math.min(l.cruise, remaining);
     remaining -= baisse;
-    cuts.push({ needId: l.needId, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, cruise: l.cruise, proposedCruise: l.cruise - baisse });
+    cuts.push({ needId: l.needId!, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, cruise: l.cruise, proposedCruise: l.cruise - baisse });
   }
   return { period: plan.period, margin, cushion, gap, cuts, remaining };
 }

@@ -2,12 +2,15 @@ import {
   activeAt,
   exceptMonths,
   formatCents,
+  isOnce,
+  onceLabel,
   parseCents,
   shortDate,
   validityState,
   type Account,
   type Cents,
   type NeedKind,
+  type PlacementPart,
   type AccountKind,
   type PlannedFlowKind,
   type PeriodUnit,
@@ -106,11 +109,25 @@ export function periodicityLabel(p: Periodicity | undefined): string {
  * Période de validité d'un besoin (D50) ou d'un flux (D23), en clair. Vide quand il n'y en a pas :
  * la plupart des lignes n'ont pas de bornes, et l'écrire à chaque fois n'apprendrait rien.
  */
-export function validityLabel(x: { activeFrom?: string; activeTo?: string }): string {
+export function validityLabel(x: { kind?: string; periodicity?: Periodicity; activeFrom?: string; activeTo?: string }): string {
+  // Une dépense unique n'a ni rythme ni période de validité à dire (#592).
+  if (x.activeTo && isOnce(x)) return onceLabel(x.activeTo);
   if (x.activeFrom && x.activeTo) return `en vigueur du ${shortDate(x.activeFrom)} au ${shortDate(x.activeTo)}`;
   if (x.activeFrom) return `à partir du ${shortDate(x.activeFrom)}`;
   if (x.activeTo) return `jusqu’au ${shortDate(x.activeTo)}`;
   return '';
+}
+
+/** Un placement voulu (D38), en clair : chaque part et son compte. */
+export function placementLisible(placement: PlacementPart[], nomDuCompte: (id: string) => string): string {
+  return placement
+    .map(({ accountId, share }) => {
+      const ou = nomDuCompte(accountId);
+      if (share.kind === 'fixed') return `${money(share.amount)} sur ${ou}`;
+      if (share.kind === 'percent') return `${share.pct} % sur ${ou}`;
+      return `le reste sur ${ou}`;
+    })
+    .join(', ');
 }
 
 /** Nom de chaque état, tel qu'il s'écrit sur son interrupteur (D56). */

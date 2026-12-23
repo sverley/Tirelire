@@ -184,6 +184,9 @@ export class LedgerStore {
   readonly siteId: string;
   private readonly hlc: HLC;
   private listeners = new Set<() => void>();
+  /** Un geste « tout ou rien » est en cours : a-t-il changé quelque chose ? */
+  private enSuspens: { change: boolean } | undefined;
+  private enTransaction = false;
   private knowledge: Knowledge;
   private lastHlc: string | undefined;
   private peers: Record<string, PeerInfo>;
@@ -630,21 +633,65 @@ export class LedgerStore {
     this.db.close();
   }
 
+  /**
+   * Fait `f`, ce qu'elle écrit compris, en entier ou pas du tout (#599) : si elle échoue, le fichier,
+   * l'horloge et ce que l'instance sait d'elle-même et des autres (D58) sont ceux d'avant, et l'erreur
+   * remonte. Chaque ligne passe toujours par `upsert`, `remove` ou `setSetting`. Ceux qui écoutent les
+   * changements ne sont prévenus qu'à la fin, une seule fois, et jamais d'un essai défait. `f` ne doit
+   * ni attendre, ni exporter le fichier.
+   */
+  toutOuRien<T>(f: () => T): T {
+    if (this.enSuspens) return f();
+    const avant = { hlc: this.hlc.etat(), lastHlc: this.lastHlc, knowledge: { ...this.knowledge }, peers: { ...this.peers }, local: { ...this.local } };
+    const suspens = (this.enSuspens = { change: false });
+    let rendu!: T;
+    try {
+      this.transaction(() => {
+        rendu = f();
+      });
+    } catch (err) {
+      this.hlc.restore(avant.hlc);
+      this.lastHlc = avant.lastHlc;
+      this.knowledge = avant.knowledge;
+      this.peers = avant.peers;
+      this.local = avant.local;
+      throw err;
+    } finally {
+      this.enSuspens = undefined;
+    }
+    if (suspens.change) this.notify();
+    return rendu;
+  }
+
   private notify(): void {
+    if (this.enSuspens) {
+      this.enSuspens.change = true;
+      return;
+    }
     for (const l of this.listeners) l();
   }
 
+  /** Une transaction ; dans une autre, un point de reprise de celle-ci. */
   private transaction(fn: () => void): void {
-    this.db.run('BEGIN');
+    const dedans = this.enTransaction;
+    this.db.run(dedans ? 'SAVEPOINT ligne' : 'BEGIN');
+    this.enTransaction = true;
     try {
       fn();
-      this.db.run('COMMIT');
+      this.db.run(dedans ? 'RELEASE ligne' : 'COMMIT');
     } catch (err) {
-      this.db.run('ROLLBACK');
+      // Sur certaines erreurs (fichier ou mémoire pleins), SQLite a déjà défait la transaction : l'échec
+      // de ce retour ne doit pas remplacer la raison de l'échec.
+      try {
+        this.db.run(dedans ? 'ROLLBACK TO ligne; RELEASE ligne' : 'ROLLBACK');
+      } catch {
+        // rien à défaire
+      }
       throw err;
+    } finally {
+      this.enTransaction = dedans;
     }
   }
-
 }
 
 // ---------------------------------------------------------------------------
