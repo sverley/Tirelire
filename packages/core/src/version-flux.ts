@@ -51,6 +51,10 @@ function versionsAfter(ledger: Ledger, f: PlannedFlow): PlannedFlow[] {
   return out;
 }
 
+/** La version vivante à laquelle ce flux succède, close avant qu'il s'ouvre ; rien s'il n'en suit aucune. */
+export const versionBefore = (ledger: Ledger, f: PlannedFlow): PlannedFlow | undefined =>
+  f.activeFrom ? alive(ledger.plannedFlows).find((x) => !!x.activeTo && x.activeTo < f.activeFrom! && versionsAfter(ledger, x).some((y) => y.id === f.id)) : undefined;
+
 /**
  * Les opérations dont l'occurrence passe à la version suivante de leur flux (D24) : elles désignent une date d'après
  * sa fin, et cette version a une occurrence qui lui correspond (D88, #681). Leur date, leur montant, leur ventilation,
