@@ -92,8 +92,9 @@
     if (!confirm('Remplacer toutes les données par ce fichier ?')) return void (input.value = '');
     const bytes = new Uint8Array(await file.arrayBuffer());
     try {
-      await app.importFile(bytes);
-      msg = 'Fichier importé.';
+      msg = (await app.importFile(bytes))
+        ? 'Fichier importé.'
+        : 'Le fichier est ouvert, mais votre navigateur a refusé de l’enregistrer.';
     } catch (err) {
       msg = `Import impossible : ${err instanceof Error ? err.message : String(err)} Vos données n’ont pas changé.`;
     }
@@ -102,8 +103,12 @@
 
   async function erase() {
     if (!confirm('Effacer toutes les données de cet appareil ? (pensez à exporter avant)')) return;
-    await app.eraseAll();
-    msg = 'Données effacées.';
+    try {
+      await app.eraseAll();
+      msg = 'Données effacées.';
+    } catch (err) {
+      msg = err instanceof Error ? err.message : String(err);
+    }
   }
 
   async function loadExample() {
