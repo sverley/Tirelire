@@ -1,4 +1,5 @@
-/** #742, point 8 : `changer-cle`, sur un fichier d'essai (D84). */
+// Harnais d'audit de #742, hors registre : la ligne de commande (point 8). Test du codeur retenu.
+/** `changer-cle`, sur un fichier d'essai (D84). */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,8 +24,8 @@ async function dossier() {
 }
 const cle = (chemin: string) => readInvitation(readFileSync(chemin, 'utf8')).key;
 
-describe('[niveau 4] I12 · #742 · 8. changer-cle', () => {
-  it('sans clé, refuse ; propose sans rien écrire ; validée, écrit l’invitation et l’instance, jamais le fichier, et ne montre aucune clé', async () => {
+describe('[niveau 1] I12 · #742 · 8. changer-cle', () => {
+  it('[niveau 0] sans clé, refuse ; propose sans rien écrire ; validée, écrit l’invitation et l’instance, jamais le fichier, et ne montre aucune clé', async () => {
     const { cwd, fichier, jouer, instance } = await dossier();
     expect(await jouer('changer-cle', fichier)).toMatchObject({ code: 1, texte: expect.stringMatching(/pas de clé/) });
     const invitation = `${fichier}.invitation.txt`;
@@ -44,6 +45,8 @@ describe('[niveau 4] I12 · #742 · 8. changer-cle', () => {
     expect(JSON.parse(instance()).instance.local.dataset_key).toBe(nouvelle);
     expect(readFileSync(fichier).equals(octets)).toBe(true);
     for (const c of [ancienne, nouvelle]) expect(p.texte + e.texte).not.toContain(c);
+    // Ni l'invitation, qui porte la clé sous un autre codage.
+    for (const t of [p.texte, e.texte]) expect(t).not.toContain('rejoindre=');
     expect((await jouer('changer-cle', fichier, '--sortie', sortie, '--valider', p.json()['proposal'])).code).toBe(1);
     await jouer('inviter', fichier);
     expect(cle(invitation)).toBe(nouvelle);
