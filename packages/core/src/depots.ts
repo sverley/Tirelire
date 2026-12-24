@@ -211,9 +211,12 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     if (erased > cursor || skipped.size) need.wanted = true;
     // Ce qui attend et porte du nouveau manque ; ce qui n'en porte pas n'est pas un manque.
     for (const { message: b } of waiting) if (!knowledgeCovers(known, b.knowledge)) need.missing = knowledgeUnion(need.missing ?? {}, b.knowledge);
-    // Une demande effacée est à refaire, et le silence se compte toujours depuis la première (#742).
+    // Une demande effacée est à refaire. Le silence se compte toujours depuis la première, si elle attendait
+    // encore (#742) ; sinon, depuis que quelque chose manque à nouveau : ici, ou au prochain dépôt de la demande.
     const gone = id !== undefined && id <= erased;
-    writeRequest(store, followed ? need : gone ? { ...need, ...(at !== undefined ? { at } : {}) } : { ...request, ...need });
+    if (followed) writeRequest(store, need);
+    else if (gone) writeRequest(store, { ...need, ...(at !== undefined ? { at } : {}) });
+    else writeRequest(store, { ...request, ...need, ...(id !== undefined ? { at: at ?? store.now() } : {}) });
 
     const requests = [...readJson<ToAnswer[]>(store, CLE_RELAIS_A_REPONDRE, []), ...read.flatMap(({ id, message: m }) => (m.type === 'demande' ? [{ id, site: m.site, knowledge: m.knowledge }] : []))];
     const answered = (r: ToAnswer) => bundles.some((d) => d.id > r.id && !skipped.has(d.id) && d.message.site !== r.site && knowledgeCovers(r.knowledge, d.message.base) && knowledgeCovers(d.message.knowledge, known));
