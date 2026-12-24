@@ -320,9 +320,9 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
 - **Harnais** · `apps/web/test/copilote-616-harnais.test.ts` — « [niveau 0] I7 · #616 · ce qui part au copilote » :
   aucun échange sans message envoyé, ni sans accord ; un échange ne porte que la consigne et la liste, les
   messages, leurs notes et ce que les commandes ont rendu, sans rien de ce qui décrit l'instance ; interrompu,
-  plus rien ne part, et ce qui a été dit à un service ne part pas à un autre ; une réponse s'affiche comme du
-  texte et ne charge rien ; rien de la conversation n'est gardé, ni dans le navigateur, ni dans le fichier, ni
-  dans un paquet (D103, #616).
+  plus rien ne part, et ce qui a été dit ne part ni à un autre service, ni d'un autre jeu de données ; une
+  réponse s'affiche comme du texte et ne charge rien ; rien de la conversation n'est gardé, ni dans le
+  navigateur, ni dans le fichier, ni dans un paquet (D103, #616).
   Témoin rouge : « témoin rouge · un échange parti sans message »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés

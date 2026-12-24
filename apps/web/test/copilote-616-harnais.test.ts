@@ -189,6 +189,30 @@ describe('[niveau 0] I7 · #616 · ce qui part au copilote', () => {
     }
   });
 
+  it('8, 21. ouvrir un autre jeu interrompt et efface, même si l’autre a le même copilote ; la conversation y repart, et s’y interrompt encore', async () => {
+    const attente = () => new Promise<Response>(() => undefined);
+    const premier = app.jeu;
+    await converser();
+    await demander('Bonjour', dire(null, [commande('comptes')]), dire('Lu.'));
+    expect(app.conversation.tours).toHaveLength(1);
+    leServiceRepond(attente);
+    await ecrire('Et ensuite ?');
+    await attendre(() => envois.length === 3, 'le troisième échange');
+    const { signal } = envois.at(-1)!.init;
+    await app.creerJeu({ nom: 'Second', nomDuSeul: 'Premier' });
+    expect([signal!.aborted, app.conversation.enCours, app.conversation.tours.length, app.copilotePret]).toEqual([true, undefined, 0, false]);
+    // Le même service, dans le second jeu.
+    await preparer();
+    await converser();
+    leServiceRepond(attente);
+    await ecrire('Bonjour encore');
+    await attendre(() => envois.length === 4, 'l’échange du second jeu');
+    expect(JSON.stringify(envois.at(-1)!.corps.messages)).not.toContain('Et ensuite');
+    await app.ouvrirJeu(premier);
+    await rendu();
+    expect([envois.at(-1)!.init.signal!.aborted, app.jeu, app.conversation.tours.length, app.copilotePret, envois.length]).toEqual([true, premier, 0, true, 4]);
+  });
+
   it('21. ce qui a été dit à un service ne part pas à un autre ; changer de modèle garde la conversation', async () => {
     await converser();
     await demander('phrase-temoin-616');

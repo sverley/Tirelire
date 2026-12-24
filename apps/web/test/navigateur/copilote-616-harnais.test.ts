@@ -73,6 +73,8 @@ describe.skipIf(!navigateur)('[niveau 2] #616 · dans le navigateur', () => {
     const page = await avecUnCopilote();
     for (const vue of [{ width: 375, height: 667 }, { width: 1280, height: 800 }]) {
       await page.setViewport(vue);
+      // Quitter le mode mobile recharge la page : un toucher fait avant que l'application soit ouverte se perd.
+      await page.waitForSelector('.ouvrir-copilote, main textarea');
       await allerÀ(page, 'Plus');
       await cliquer(page, 'Réglages');
       const avec = await barres(page);

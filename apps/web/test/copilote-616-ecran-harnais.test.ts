@@ -6,9 +6,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { removeCopilot, saveCopilot, TABLES } from '@tirelire/core';
+import { type Operation, removeCopilot, saveCopilot, TABLES } from '@tirelire/core';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { direLaProposition, nomDeLaColonne, NOMS_DES_TABLES, nomsDuProjet, valeurEnMots } from '../src/lib/enMots';
+import { direLaProposition, nomDeLaColonne, NOMS_DES_TABLES, nomsDuProjet, valeurEnMots, type LigneProposee } from '../src/lib/enMots';
 import { allerA, app, attendre, ecran, rendu, t, tous } from './ecran';
 import { ADRESSE, bouton, CLE, commande, converser, demander, dernier, dire, ecrire, envois, finie, ici, leServiceRepond, ouvrir, toucher } from './copilote-616';
 
@@ -246,6 +246,10 @@ describe('[niveau 2] #616 · répondre à une proposition', () => {
   });
 });
 
+const espaces = (s: string) => s.replace(/\s/g, ' ');
+const operation = (id: string, date: string, amount: number, state: Operation['state'] = 'reconciled'): Operation =>
+  ({ id, accountId: app.ledger.accounts[0]!.id, origin: 'imported', date, label: 'CARTE MARCHE', normalizedLabel: 'carte marche', amount, state });
+
 describe('[niveau 2] #616 · 14. les mots d’une proposition', () => {
   beforeEach(() => converser());
   const nommer = () => 'Nom';
@@ -292,6 +296,42 @@ describe('[niveau 2] #616 · 14. les mots d’une proposition', () => {
     expect(ligne('deleted', null, instant)).toEqual({ quoi: 'Besoin', nom: nomsDuProjet(app.ledger)('tirelires', sansNom.tirelireId), sort: 'supprimée', colonnes: [] });
     expect(ligne('modified', instant, null).sort).toBe('rétablie');
     expect(ligne('created', null, instant).sort).toBe('créée, déjà supprimée');
+  });
+
+  it('deux opérations de même libellé se distinguent, partout où elles sont nommées', () => {
+    const ledger = { ...app.ledger, operations: [...app.ledger.operations, operation('o1', '2026-09-03', -1200), operation('o2', '2026-09-10', -3450)] };
+    const nom1 = 'CARTE MARCHE · 3 sept. 2026 · -12,00 €';
+    const nom2 = 'CARTE MARCHE · 10 sept. 2026 · -34,50 €';
+    const ligne = (table: string, id: string, change: string, columns: Record<string, unknown>): LigneProposee => ({ table, id, name: id, change, columns: Object.entries(columns).map(([column, after]) => ({ column, before: null, after: after as never })) });
+    const dites = direLaProposition(
+      [
+        ligne('operations', 'o1', 'modified', { state: 'locked' }),
+        ligne('operations', 'o2', 'deleted', { deleted_at: '2026-10-01T00:00:00.000Z' }),
+        ligne('operations', 'o2', 'removed', { label: null, date: null, amount: null }),
+        ligne('sub_operations', 'p', 'created', { operation_id: 'o1', share: '{"kind":"rest"}' }),
+        ligne('distinct_pairs', 'd', 'created', { first_operation_id: 'o1', second_operation_id: 'o2' }),
+        ligne('operations', 'o3', 'created', { label: 'Saisie', date: '2026-09-12', amount: -500, resumed_operation_id: 'o2' }),
+      ],
+      ledger,
+    );
+    // Le signe des montants négatifs est celui de l'application.
+    const lu = (s: string) => espaces(s).replace(/[−–]/g, '-');
+    expect(lu(dites[0]!.nom)).toBe(nom1);
+    expect(lu(dites[1]!.nom)).toBe(nom2);
+    expect(lu(dites[3]!.nom)).toBe(`part de ${nom1}`);
+    expect(lu(dites[4]!.nom)).toBe(`${nom1} et ${nom2}`);
+    expect(dites[4]!.colonnes.map((c) => lu(c.apres))).toEqual([`« ${nom1} »`, `« ${nom2} »`]);
+    expect(lu(dites[5]!.nom)).toBe('Saisie · 12 sept. 2026 · -5,00 €');
+    expect(lu(dites[5]!.colonnes.at(-1)!.apres)).toBe(`« ${nom2} »`);
+    // Une ligne retirée se nomme par ce qu'elle était.
+    expect(lu(direLaProposition([ligne('operations', 'o2', 'removed', { label: null, date: null, amount: null })], ledger)[0]!.nom)).toBe(nom2);
+  });
+
+  it('un vide qui a un sens se dit par lui', () => {
+    const nommer = nomsDuProjet(app.ledger);
+    expect(valeurEnMots('tirelires', 'rollover', null, nommer)).toBe('gardé');
+    expect([valeurEnMots('operations', 'one_off', null, nommer), valeurEnMots('planned_flows', 'kept', null, nommer)]).toEqual(['non', 'non']);
+    expect(valeurEnMots('accounts', 'bank', null, nommer)).toBe('(vide)');
   });
 
   it('une proposition d’ensemble : aucune ligne ni colonne tue, aucun nom de colonne ni JSON, les suivantes se déplient', async () => {
