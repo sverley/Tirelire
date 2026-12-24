@@ -27,8 +27,14 @@ const rapprocheEncore = (o: Operation) => !o.deletedAt && o.origin === 'imported
 
 /** La copie qu'une opération importée rapproche directement : une opération importée vivante d'une autre source. */
 export function copyOf(ledger: Ledger, op: Operation): Operation | undefined {
-  if (!rapprocheEncore(op) || crossedResumptions(ledger.operations).some((c) => c.ignoredId === op.id)) return undefined;
-  return ledger.operations.find((o) => o.id === op.resumedOperationId && o.id !== op.id && !o.deletedAt && o.origin === 'imported');
+  return rapprocheEncore(op) ? copieLue(ledger)(op) : undefined;
+}
+
+/** `copyOf`, pour qui la lit de plusieurs opérations : le grand livre ne se parcourt qu'une fois (#792). */
+function copieLue(ledger: Ledger): (op: Operation) => Operation | undefined {
+  const ignorees = new Set(crossedResumptions(ledger.operations).map((c) => c.ignoredId));
+  const importees = new Map(ledger.operations.flatMap((o) => (!o.deletedAt && o.origin === 'imported' ? [[o.id, o] as const] : [])));
+  return (op) => (rapprocheEncore(op) && !ignorees.has(op.id) && op.resumedOperationId !== op.id ? importees.get(op.resumedOperationId!) : undefined);
 }
 
 /**
@@ -39,13 +45,14 @@ export function copyOf(ledger: Ledger, op: Operation): Operation | undefined {
 export function chainClosures(ledger: Ledger, operationIds: Iterable<Id>): Map<Id, Id> {
   const retirees = new Set(operationIds);
   const out = new Map<Id, Id>();
+  const copieDe = copieLue(ledger);
   for (const o of ledger.operations) {
     if (retirees.has(o.id) || !o.resumedOperationId || !retirees.has(o.resumedOperationId)) continue;
     const vues = new Set<Id>([o.id]);
-    let copie = copyOf(ledger, o);
+    let copie = copieDe(o);
     while (copie && retirees.has(copie.id) && !vues.has(copie.id)) {
       vues.add(copie.id);
-      copie = copyOf(ledger, copie);
+      copie = copieDe(copie);
     }
     if (copie && !vues.has(copie.id)) out.set(o.id, copie.id);
   }
