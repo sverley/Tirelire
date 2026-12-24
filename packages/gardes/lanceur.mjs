@@ -115,6 +115,63 @@ const dire = (texte) => console.log(`attestation : ${texte}`);
 const detail = [];
 const relatif = (racine, f) => relative(racine, f).split('\\').join('/');
 
+// ─── Les fichiers de vitest ─────────────────────────────────────────────────────────────────────
+
+/** Exécutable de vitest : celui du paquet ou d'un dossier parent, sinon celui du PATH. */
+function binaireVitest() {
+  for (let d = process.cwd(); ; d = dirname(d)) {
+    const b = join(d, 'node_modules', '.bin', 'vitest');
+    if (existsSync(b)) return b;
+    if (dirname(d) === d) return 'vitest';
+  }
+}
+
+/** Options de vitest qui prennent une valeur dans l'argument suivant, et qui ne disent pas quels fichiers jouer. */
+const SANS_EFFET_SUR_LES_FICHIERS = /^(?:-t|--testNamePattern|--test-name-pattern|--reporter|--outputFile(?:\.[a-z]+)?)$/;
+const SANS_EFFET_AVEC_VALEUR = /^(?:-t|--testNamePattern|--test-name-pattern|--reporter|--outputFile(?:\.[a-z]+)?)=/;
+
+/**
+ * Les fichiers que vitest jouerait avec ces arguments (`vitest list`), chemins absolus ; `null` s'il ne le
+ * dit pas. La liste part tout de suite, et se lit pendant que git dit le contenu joué.
+ */
+function fichiersVitest(args) {
+  const pour = [];
+  for (let i = 0; i < args.length; i++) {
+    if (SANS_EFFET_SUR_LES_FICHIERS.test(args[i])) i++;
+    else if (!SANS_EFFET_AVEC_VALEUR.test(args[i])) pour.push(args[i]);
+  }
+  const sortie = join(travail, 'liste.json');
+  const p = spawn(binaireVitest(), ['list', '--filesOnly', `--json=${sortie}`, ...pour], { stdio: 'ignore' });
+  return new Promise((fini) => {
+    p.on('error', () => fini(null));
+    p.on('close', (code) => fini(code === 0 ? essaie(() => JSON.parse(readFileSync(sortie, 'utf8')).map((x) => x.file)) : null));
+  });
+}
+
+/** Arguments de vitest du lancement, avant l'exclusion des fichiers sautés. */
+const argsVitest = vitest ? [...argv.slice(1, fin + 1), ...reste] : [];
+/** Le dossier où vitest cherche ses fichiers, dont partent ses exclusions : `--dir`, sinon celui du paquet. */
+function baseVitest() {
+  const i = reste.findIndex((a) => a === '--dir' || a.startsWith('--dir='));
+  return i < 0 ? process.cwd() : resolve(reste[i].startsWith('--dir=') ? reste[i].slice(6) : reste[i + 1]);
+}
+/** Sans `--navigateur`, les tests navigateur sont écartés et comptés sans être chargés. */
+function testsNavigateur() {
+  const dossierNav = join(baseVitest(), 'test', 'navigateur');
+  if (!existsSync(dossierNav)) return null;
+  const compte = { fichiers: 0, tests: 0 };
+  for (const f of readdirSync(dossierNav, { recursive: true })) {
+    if (!/\.test\.[cm]?[jt]s$/.test(f)) continue;
+    compte.fichiers++;
+    compte.tests += appelsDeTests(readFileSync(join(dossierNav, f), 'utf8')).filter((a) => !a.suite).length;
+  }
+  return compte;
+}
+const sansNavigateur = vitest && !navigateur ? testsNavigateur() : null;
+if (sansNavigateur !== null) argsVitest.push('--exclude', 'test/navigateur/**');
+
+const listeVitest = vitest && !nomme ? fichiersVitest(argsVitest.slice(fin)) : null;
+
 // ─── Le contenu joué, et ce qui le couvre (#302) ────────────────────────────────────────────────
 
 /** La racine du dépôt : celle de git, sinon le premier dossier parent qui porte l'espace de travail pnpm. */
@@ -201,32 +258,6 @@ const parFichier = Boolean(attester || (fichierBilan && !nomme) || court);
 
 // ─── Les fichiers que le lancement jouerait ─────────────────────────────────────────────────────
 
-/** Exécutable de vitest : celui du paquet ou d'un dossier parent, sinon celui du PATH. */
-function binaireVitest() {
-  for (let d = process.cwd(); ; d = dirname(d)) {
-    const b = join(d, 'node_modules', '.bin', 'vitest');
-    if (existsSync(b)) return b;
-    if (dirname(d) === d) return 'vitest';
-  }
-}
-
-/** Options de vitest qui prennent une valeur dans l'argument suivant, et qui ne disent pas quels fichiers jouer. */
-const SANS_EFFET_SUR_LES_FICHIERS = /^(?:-t|--testNamePattern|--test-name-pattern|--reporter|--outputFile(?:\.[a-z]+)?)$/;
-const SANS_EFFET_AVEC_VALEUR = /^(?:-t|--testNamePattern|--test-name-pattern|--reporter|--outputFile(?:\.[a-z]+)?)=/;
-
-/** Les fichiers que vitest jouerait avec ces arguments (`vitest list`), chemins absolus ; `null` s'il ne le dit pas. */
-function fichiersVitest(args) {
-  const pour = [];
-  for (let i = 0; i < args.length; i++) {
-    if (SANS_EFFET_SUR_LES_FICHIERS.test(args[i])) i++;
-    else if (!SANS_EFFET_AVEC_VALEUR.test(args[i])) pour.push(args[i]);
-  }
-  const sortie = join(travail, 'liste.json');
-  const r = spawnSync(binaireVitest(), ['list', '--filesOnly', `--json=${sortie}`, ...pour], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  if (r.status !== 0) return null;
-  return essaie(() => JSON.parse(readFileSync(sortie, 'utf8')).map((x) => x.file));
-}
-
 /** Motifs par défaut de `node --test` (Node 22), hors `node_modules`. */
 const MOTIFS_NODE = ['**/*.test.{cjs,mjs,js}', '**/*-test.{cjs,mjs,js}', '**/*_test.{cjs,mjs,js}', '**/test-*.{cjs,mjs,js}', '**/test.{cjs,mjs,js}', '**/test/**/*.{cjs,mjs,js}'];
 const horsNodeModules = (f) => !f.split(/[\\/]/).includes('node_modules');
@@ -248,35 +279,13 @@ function fichiersNode(cibles) {
   return [...trouves].sort();
 }
 
-/** Arguments de vitest du lancement, avant l'exclusion des fichiers sautés. */
-const argsVitest = vitest ? [...argv.slice(1, fin + 1), ...reste] : [];
-/** Le dossier où vitest cherche ses fichiers, dont partent ses exclusions : `--dir`, sinon celui du paquet. */
-function baseVitest() {
-  const i = reste.findIndex((a) => a === '--dir' || a.startsWith('--dir='));
-  return i < 0 ? process.cwd() : resolve(reste[i].startsWith('--dir=') ? reste[i].slice(6) : reste[i + 1]);
-}
-/** Sans `--navigateur`, les tests navigateur sont écartés et comptés sans être chargés. */
-function testsNavigateur() {
-  const dossierNav = join(baseVitest(), 'test', 'navigateur');
-  if (!existsSync(dossierNav)) return null;
-  const compte = { fichiers: 0, tests: 0 };
-  for (const f of readdirSync(dossierNav, { recursive: true })) {
-    if (!/\.test\.[cm]?[jt]s$/.test(f)) continue;
-    compte.fichiers++;
-    compte.tests += appelsDeTests(readFileSync(join(dossierNav, f), 'utf8')).filter((a) => !a.suite).length;
-  }
-  return compte;
-}
-const sansNavigateur = vitest && !navigateur ? testsNavigateur() : null;
-if (sansNavigateur !== null) argsVitest.push('--exclude', 'test/navigateur/**');
-
 /** Les cibles de node, telles qu'écrites, et ses autres arguments. */
 const { options: optionsNode, cibles: ciblesNode } = vitest ? { options: [], cibles: [] } : separerLesCibles(reste);
 
 let decisions = [];
 let candidats = null;
 if ((couverture && !nomme && racine) || filtre) {
-  candidats = vitest ? fichiersVitest(argsVitest.slice(fin)) : fichiersNode(ciblesNode);
+  candidats = vitest ? await listeVitest : fichiersNode(ciblesNode);
   if (!candidats) annonces.push('la liste des fichiers ne se lit pas : tout se joue');
   else if (couverture && racine) {
     const dedans = candidats.filter((f) => !relatif(racine, f).startsWith('..'));

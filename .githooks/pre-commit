@@ -135,7 +135,8 @@ lances=''
 
 # Non-régression au seuil 0, sans les fichiers du harnais du besoin.
 if [ -n "$coeur" ]; then
-  set -- 0 --no-isolate --passWithNoTests --reporter=default --reporter=json "--outputFile.json=$journaux/cœur.rapport"
+  # Un exécuteur par cœur : ceux qui attendent un programme qu'ils ont lancé ne retiennent pas les autres.
+  set -- 0 --no-isolate --maxWorkers=100% --minWorkers=100% --passWithNoTests --reporter=default --reporter=json "--outputFile.json=$journaux/cœur.rapport"
   for f in $(dans packages/core); do set -- "$@" --exclude "$f"; done
   lance cœur packages/core "$@"
   lances="$lances cœur:packages/core:vitest"

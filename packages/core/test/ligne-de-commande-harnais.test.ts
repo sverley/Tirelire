@@ -208,7 +208,7 @@ describe('[niveau 2] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l�
     expect((await jouer(['verifier-fichier', 'budget.sqlite'], dossier)).sortie).toContain('table automations absente : ouverte vide');
     const r = await jouer(['soldes', 'budget.sqlite', '--date', DATE], dossier);
     expect(r.code, r.erreur).toBe(0);
-    expect(new Uint8Array(readFileSync(chemin))).toEqual(octets);
+    expect(readFileSync(chemin).equals(octets)).toBe(true);
   });
 
   it('[niveau 0] après chaque commande, le fichier est identique à l’octet près, et rien n’est apparu ni n’a changé dans son dossier', async () => {
@@ -217,7 +217,7 @@ describe('[niveau 2] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l�
     const avant = etat();
     for (const c of ['verifier-fichier', ...LECTURES]) {
       await jouer(c === 'verifier-fichier' ? [c, 'budget.sqlite'] : [c, 'budget.sqlite', '--date', DATE], dossier);
-      expect(new Uint8Array(readFileSync(chemin)), c).toEqual(FABRIQUE);
+      expect(readFileSync(chemin).equals(FABRIQUE), c).toBe(true);
       expect(etat(), c).toEqual(avant);
     }
   }, 60_000);
