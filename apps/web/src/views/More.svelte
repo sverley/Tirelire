@@ -10,6 +10,7 @@
     { id: 'importBudget', label: 'Importer un budget (JSON)', desc: 'Un fichier ou un texte : il s’ouvre dans l’assistant, pour le valider' },
     { id: 'sync', label: 'Synchronisation', desc: 'Par un relais, ou en direct d’appareil à appareil' },
     { id: 'settings', label: 'Réglages', desc: 'Année budgétaire, marge minimum, sauvegarde' },
+    { id: 'copilot', label: 'Copilote', desc: 'Avancé et facultatif : brancher un LLM que vous avez déjà' },
   ];
 </script>
 

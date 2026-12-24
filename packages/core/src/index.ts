@@ -54,6 +54,8 @@ export * from './invitation.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
+export * from './adresse.js';
+export * from './copilote.js';
 export * from './ecran-reglages.js';
 export * from './budget-json.js';
 export * from './retours-virement.js';

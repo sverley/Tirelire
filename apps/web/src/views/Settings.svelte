@@ -98,7 +98,8 @@
   }
 
   async function erase() {
-    if (!confirm('Effacer toutes les données de cet appareil ? (pensez à exporter avant)')) return;
+    const avecLeCopilote = app.copilote ? ' Votre copilote sera retiré aussi, avec sa clé et votre accord.' : '';
+    if (!confirm(`Effacer toutes les données de cet appareil ? (pensez à exporter avant)${avecLeCopilote}`)) return;
     try {
       await app.eraseAll();
       msg = 'Données effacées.';
