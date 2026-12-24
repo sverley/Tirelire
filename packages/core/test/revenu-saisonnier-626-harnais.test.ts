@@ -356,7 +356,7 @@ describe('[niveau 2] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison'
       const autres = readToAdjust(b.l, '2026-09-20').proposals.flatMap((x) => (x.code === 'flowAdjustment' ? [x.stopsOn] : []));
       expect(autres).toEqual(['2026-09-30', '2026-09-30']);
       expect(readToAdjust(b.l, '2026-09-20').count - autres.length).toBe(1);
-      b.ecrire(geste(b.l, '2026-09-20', propositions(b, '2026-09-20')[0]!.subject));
+      b.ecrire(geste(b.l, '2026-09-20', propositions(b, '2026-09-20')[0]!.subject) as AdjustmentWrite);
       expect(attente(b, '2026-09-20')).toMatchObject([{ remaining: euros(reste), months: 'de mai à août', label: 'mai à août 2027' }]);
     }
   });

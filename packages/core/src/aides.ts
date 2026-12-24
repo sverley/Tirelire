@@ -17,6 +17,7 @@
  *    que l'exemple ne renseigne pas.
  */
 import { activeAt, monthsOf, type AccountKind, type CategoryNature, type Cents, type ISODate, type NeedKind, type PeriodUnit, type PlannedFlowKind } from './model.js';
+import { keepsRest } from './report.js';
 import {
   budgetSuggestions,
   entrySuggestions,
@@ -110,7 +111,7 @@ export interface AideCourant {
 }
 export function aideCourant(restantes: readonly TirelireSuggestion[], toutes: readonly TirelireSuggestion[], asOf: ISODate): AideCourant | undefined {
   const ligne = ligneDAide(restantes, toutes);
-  return ligne ? { ligne, name: ligne.name, amount: montantDeLaTirelire(ligne, asOf), keep: ligne.rollover?.mode !== 'none' } : undefined;
+  return ligne ? { ligne, name: ligne.name, amount: montantDeLaTirelire(ligne, asOf), keep: keepsRest(ligne) } : undefined;
 }
 export const recopieCourant = (s: { name: string; amount: Cents | undefined; keep: boolean }, a: AideCourant): boolean =>
   s.name === a.name && s.amount === a.amount && s.keep === a.keep;

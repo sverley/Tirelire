@@ -193,7 +193,7 @@ describe('[niveau 2] #483 · 5 bis — le solde initial d’une tirelire enregis
     const projet = s.load();
     const b = nouveauBrouillon(projet);
     const livret = 'acc-livret';
-    ecrire(b, 'tirelires', { id: 'neuve', name: 'Neuve', placement: [{ accountId: livret, share: { kind: 'variable' } }], openingBalances: [{ accountId: livret, amount: 30000 }], openingDate: '2026-08-28', rollover: { mode: 'none' } });
+    ecrire(b, 'tirelires', { id: 'neuve', name: 'Neuve', placement: [{ accountId: livret, share: { kind: 'variable' } }], openingBalances: [{ accountId: livret, amount: 30000 }], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] });
     const section = new SectionComptes({
       get ledger() {
         return montrer(projet, b);

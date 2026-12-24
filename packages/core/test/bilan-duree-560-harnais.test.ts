@@ -97,7 +97,7 @@ describe('[niveau 2] #560 · la synthèse (points 3 à 7 et 9)', () => {
       ],
       [sub('s1', 'interne', { replenishment: 'internal', tirelireId: 't' }), sub('s2', 'cadeau', { replenishment: 'external', tirelireId: 't' })],
     );
-    l.tirelires = [{ id: 't', name: 'T', placement: [], openingBalances: [], openingDate: '2030-01-01', rollover: { mode: 'none' } }];
+    l.tirelires = [{ id: 't', name: 'T', placement: [], openingBalances: [], openingDate: '2030-01-01', rollover: [{ mode: 'none' }] }];
     l.needs = [{ id: 'n', tirelireId: 't', kind: 'recurring', amount: 1, priority: 1 } as Ledger['needs'][number]];
     l.shortfallAnswers = [{ id: 'r', needId: 'n', operationId: 'lissage' } as NonNullable<Ledger['shortfallAnswers']>[number]];
     const t = lire(l, 1).periods[0]!;
@@ -137,7 +137,7 @@ describe('[niveau 2] #560 · la synthèse (points 3 à 7 et 9)', () => {
       ],
     );
     l.categories = [{ id: 'mere', name: 'Mère', nature: 'expense' }, { id: 'fille', name: 'Fille', nature: 'expense', parentId: 'mere' } as Ledger['categories'][number]];
-    l.tirelires = [{ id: 't', name: 'T', placement: [], openingBalances: [], openingDate: '2030-01-01', rollover: { mode: 'none' } }];
+    l.tirelires = [{ id: 't', name: 'T', placement: [], openingBalances: [], openingDate: '2030-01-01', rollover: [{ mode: 'none' }] }];
     const periods = lastPeriods(l, JOUR, 3);
     const t = readDurationTotals(l, periods, JOUR);
     expect(t.total.unclassifiedExpense).toEqual({ count: 1, total: 5_00 });

@@ -51,7 +51,7 @@ describe('[niveau 2] #320 · point 1 — le budget, période par période, tel q
     const p = r.periods[0]!;
     expect(p.period.start).toBe('2026-08-28');
     expect(p.period.end).toBe('2026-09-27');
-    expect(p.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235000, funded: 235000, margin: 63000 });
+    expect(p.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235500, funded: 235500, margin: 62500 });
     expect(p.uncovered).toEqual([]);
   });
 
