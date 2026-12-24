@@ -83,7 +83,7 @@ const solde = (l: Ledger, fin: string, asOf = LE_10) => prevu(l, fin, asOf).acco
 const reserve = (l: Ledger, id: string, fin: string) => prevu(l, fin).tirelires.find((t) => t.id === id)!.end / 100;
 const op = (x: Partial<Operation>): Operation => ({ id: 'op', accountId: P, origin: 'manual', date: '2026-07-01', label: 'X', normalizedLabel: 'X', amount: 0, state: 'untreated', ...x }) as Operation;
 const impots = (b: ReturnType<typeof banc>) => {
-  b.cible.upsert('tirelires', { id: 'impots', name: 'Impôts', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } } as never);
+  b.cible.upsert('tirelires', { id: 'impots', name: 'Impôts', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] } as never);
   b.cible.upsert('needs', { id: 'b', tirelireId: 'impots', kind: 'recurring', amount: euros(100), periodicity: mensuel('2026-01-01'), priority: 20 } as never);
 };
 

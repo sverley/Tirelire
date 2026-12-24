@@ -5,6 +5,7 @@
 import type { Cents, Tirelire, Id, ISODate, Ledger, Need, Operation } from './model.js';
 import type { PartScope } from './perimetre.js';
 import type { CountedLine } from './suboperations.js';
+import { expectedReserves } from './reserve-attendue.js';
 import { alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
 import { tirelireBalance, indexLedger, needCruise, needSnapshots, type LedgerIndex, type TirelireEntry } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
@@ -430,7 +431,7 @@ export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): 
     for (const due of occurrencesBetween(n.periodicity, debut, fin)) {
       const veille = addDays(due, -1);
       const actifs = (idx.needsByTirelire.get(e.id) ?? []).filter((x) => needActive(x, budgetPeriodContaining(veille, idx.startDay).start));
-      const part = needSnapshots(e, actifs, tirelireBalance(e, idx, veille), budgetPeriodContaining(veille, idx.startDay), idx.startDay).find((x) => x.needId === n.id);
+      const part = needSnapshots(e, actifs, tirelireBalance(e, idx, veille), budgetPeriodContaining(veille, idx.startDay), idx.startDay, undefined, expectedReserves(e, actifs, idx, veille, true)).find((x) => x.needId === n.id);
       const provisioned = part?.held ?? 0;
       const prelevement = dueDateFlowForNeed(n, ledger.plannedFlows, due);
       const paid = prelevement ? provisionPayments(idx, vivantes, e.id, prelevement.id, due).reduce((s, x) => s - x.effect, 0) : 0;

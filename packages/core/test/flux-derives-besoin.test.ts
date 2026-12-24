@@ -190,7 +190,7 @@ function sommeDesDotations(l: Ledger, compte: string, asOf: string): number {
     if ((n.activeFrom && asOf < n.activeFrom) || (n.activeTo && asOf > n.activeTo)) continue;
     if (n.kind === 'goal') total += n.monthlyAmount ?? 0;
     else if (n.kind === 'recurring') total += Math.round((n.amount ?? 0) / (n.periodicity ? moisDe(n.periodicity) : 1));
-    else if (n.kind === 'dueDate') total += Math.round((n.amount ?? 0) / (n.periodicity ? moisDe(n.periodicity) : 12));
+    else if (n.kind === 'dueDate' || n.kind === 'buffer') total += Math.round((n.amount ?? 0) / (n.periodicity ? moisDe(n.periodicity) : 12));
   }
   return total;
 }
@@ -223,14 +223,14 @@ const dotationRevue = (l: Ledger): Ledger => ({
 describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
   describe('#393 · la ventilation est celle de l’ordre, enregistrée avec lui', () => {
     it('le flux enregistré porte la ventilation proposée pour son montant : une part fixe par tirelire, sans catégorie', () => {
-      const l = enregistrerOrdre(exampleLedger(), euros(650));
+      const l = enregistrerOrdre(exampleLedger(), euros(655));
       const f = ordre(l);
       expect(f.labelPattern).toBeTruthy();
       expect(f.amountTolerance).toBeTruthy();
       // Les échéances d'abord, par priorité puis par date ; l'objectif ensuite (D06).
       expect(f.action?.allocation).toEqual([
         { tirelireId: 'env-tf', share: { kind: 'fixed', amount: -euros(100) } },
-        { tirelireId: 'env-auto', share: { kind: 'fixed', amount: -euros(50) } },
+        { tirelireId: 'env-auto', share: { kind: 'fixed', amount: -euros(55) } },
         { tirelireId: 'env-vac', share: { kind: 'fixed', amount: -euros(200) } },
         { tirelireId: 'env-precaution', share: { kind: 'fixed', amount: -euros(300) } },
       ]);
@@ -417,7 +417,7 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
         id: 'flow-main',
         name: 'Virement saisi',
         kind: 'transfer',
-        amount: -euros(650),
+        amount: -euros(655),
         accountId: PRINCIPAL,
         counterpartAccountId: LIVRET,
         periodicity: { interval: 1, unit: 'month', anchorDate: '2026-08-28' },
@@ -425,7 +425,7 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
       };
       const avec: Ledger = { ...l, plannedFlows: [...l.plannedFlows, main] };
       expect(standingOrderFlows(avec.plannedFlows, PRINCIPAL, LIVRET, AVANT)).toEqual([main]);
-      expect(transfert(avec, AVANT).t?.bankOrder).toMatchObject({ flowId: 'flow-main', amount: euros(650), drift: 0, signaled: false });
+      expect(transfert(avec, AVANT).t?.bankOrder).toMatchObject({ flowId: 'flow-main', amount: euros(655), drift: 0, signaled: false });
     });
 
     describe('[niveau 0] D57 · un flux n’est jamais réécrit', () => {
@@ -496,10 +496,10 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
   // ---------------------------------------------------------------------------------------------
 
   describe('#14 · arbitrage : l’ordre voulu est la somme des dotations mensuelles', () => {
-    it('le harnais recalcule bien la somme de l’exemple (650 € vers le Livret A, 1 150 € dès la paie de décembre)', () => {
+    it('le harnais recalcule bien la somme de l’exemple (655 € vers le Livret A, 1 155 € dès la paie de décembre)', () => {
       const l = exampleLedger();
-      expect(sommeDesDotations(l, LIVRET, AVANT)).toBe(euros(650));
-      expect(sommeDesDotations(l, LIVRET, '2026-12-29')).toBe(euros(1150));
+      expect(sommeDesDotations(l, LIVRET, AVANT)).toBe(euros(655));
+      expect(sommeDesDotations(l, LIVRET, '2026-12-29')).toBe(euros(1155));
     });
 
     it('avant tout virement, le plan compare l’ordre à cette somme, période après période', () => {
@@ -573,7 +573,7 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
       };
       const plan = computePlan(l, AVANT);
       const total = plan.transfers.filter((t) => t.accountId === LIVRET || t.accountId === LDD).reduce((s, t) => s + t.permanent, 0);
-      expect(total).toBe(euros(650));
+      expect(total).toBe(euros(655));
     });
 
     it('une tirelire versante (payout, D48) ne fait pas monter l’ordre demandé : elle verse, elle ne réclame pas', () => {
@@ -634,7 +634,7 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
       // …il ne peut pas, dans le même temps, demander un ordre permanent qui l'y renvoie.
       const t = plan.transfers.find((x) => x.accountId === LIVRET)!;
       expect(t.breakdown.map((b) => b.tirelireId)).not.toContain('env-precaution');
-      expect(t.permanent).toBe(euros(350));
+      expect(t.permanent).toBe(euros(355));
     });
   });
 

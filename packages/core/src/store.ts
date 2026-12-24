@@ -27,7 +27,7 @@ import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
-import { DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
+import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
 import { CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE } from './sauvegarde.js';
 import {
   createTableSQL,
@@ -395,6 +395,9 @@ export class LedgerStore {
     const existing = this.readRowState(t.name, r['id'] as string);
     if (existing && sameValues(existing.v, v)) return;
     this.transaction(() => this.writeRow({ t: t.name, id: r['id'] as string, hlc: this.tick(), v }));
+    // Changer un placement retire le refus de le corriger (#748) : il gardait celui d'avant, et sa ligne, qui ne
+    // désigne que la tirelire, ne dirait pas entre quels comptes.
+    if (key === 'tirelires' && existing && existing.v['placement'] !== v['placement']) this.remove('adjustmentAnswers', adjustmentAnswerId('placementAdjustment', r['id'] as string));
     this.notify();
   }
 

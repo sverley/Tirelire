@@ -72,7 +72,7 @@ function depense(l: Ledger, date: string, categoryId: string | undefined, montan
   return o;
 }
 function tirelire(l: Ledger, id: string, besoin?: 'recurring' | 'dueDate'): void {
-  l.tirelires.push({ id, name: id, placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: { mode: 'unlimited' } });
+  l.tirelires.push({ id, name: id, placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: [{ mode: 'unlimited' }] });
   if (besoin) l.needs.push({ id: `b-${id}`, tirelireId: id, kind: besoin, amount: euros(120), periodicity: { interval: besoin === 'dueDate' ? 12 : 1, unit: 'month', anchorDate: '2025-01-01' }, priority: 10 });
 }
 function flux(l: Ledger, id: string, extra: Partial<PlannedFlow> = {}): PlannedFlow {
@@ -387,7 +387,7 @@ describe('#459 · 12, 14 : garder', () => {
     const r = keepTirelireProposal(avant, JOUR, p.key, { amount: euros(1300), tirelire: { name: ' Impôts locaux ' } }, () => `n${++n}`);
     if (!r.ok) throw new Error(r.message);
     expect(r.need).toMatchObject({ name: 'Taxe', kind: 'dueDate', amount: euros(1300), activeFrom: '2026-09-01', periodicity: f.periodicity, priority: 10 });
-    expect(r.tirelire).toMatchObject({ name: 'Impôts locaux', rollover: { mode: 'unlimited' } });
+    expect(r.tirelire).toMatchObject({ name: 'Impôts locaux', rollover: [{ mode: 'unlimited' }] });
     // L'échéance de septembre 2025 reste une charge fixe : le flux se clôt, et un autre lui succède à la période en cours (#682).
     const suite = r.dueDateFlow!.flowId;
     expect(r.ecriture.plannedFlows).toEqual([
