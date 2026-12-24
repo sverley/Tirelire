@@ -6,7 +6,14 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./copilote": "./bin/copilote.ts"
+  },
+  "imports": {
+    "#machine": {
+      "browser": "./bin/machine-page.ts",
+      "default": "./bin/machine.ts"
+    }
   },
   "scripts": {
     "test": "node ../gardes/lanceur.mjs vitest run",

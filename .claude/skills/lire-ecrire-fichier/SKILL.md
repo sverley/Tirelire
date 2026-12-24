@@ -5,12 +5,12 @@ description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, t
 
 # Lire et écrire un fichier de Tirelire
 
-## Le moteur calcule, la session cite
+## D'abord, la consigne commune
 
-La ligne de commande du cœur rend ce que l'application calcule et montre. La session ne calcule
-rien : ni somme, ni différence, ni moyenne, ni projection, pas même pour vérifier. Elle cite les
-valeurs que les commandes rendent, telles qu'elles les rendent ; quand une valeur n'est pas rendue,
-elle dit qu'elle ne l'est pas, plutôt que de la calculer.
+Avant tout, lis `packages/core/consigne-llm.txt`, dans le clone du dépôt : ce qui vaut pour tout LLM qui
+se sert de Tirelire — le moteur calcule, tu cites ; l'application propose, l'utilisateur décide ; ce qu'il
+faut dire avant chaque geste. Ce skill n'en recopie rien : il dit seulement ce qui ne vaut que pour une
+session qui travaille par la ligne de commande, sur la machine où est le fichier.
 
 ## Les commandes : l'aide
 
@@ -35,41 +35,11 @@ Dis-le à l'utilisateur avant de lire un fichier réel :
 - mais ce que la session lit de sa sortie, le client de la session l'envoie à son fournisseur ;
 - et une session cloud garde le fichier dans son conteneur le temps de la session.
 
-## Avant d'écrire : l'utilisateur décide
+## Valider par la ligne de commande
 
-L'application propose, l'utilisateur décide (principe 4) ; la session ne décide rien seule.
-
-- Une commande qui écrit propose d'abord, sans rien écrire. Montre à l'utilisateur la proposition
-  telle que la commande la rend, en citant ses valeurs — chaque ligne, ce qui lui arrive, chaque
-  valeur avant et après —, demande-lui s'il la valide, et attends sa réponse.
-- Ne valide que la proposition que tu as montrée. Si la demande change, même un peu, fais une
-  nouvelle proposition et montre-la.
-- N'écris rien que l'utilisateur n'a pas validé, même s'il a demandé le geste d'avance.
-- Un refus — le cœur refuse la ligne, ou la proposition ne correspond plus au fichier — se dit à
-  l'utilisateur tel que la commande le rend ; rien n'a été écrit.
-
-## Ce qui se propose, et ce qui se décide
-
-Sur les opérations, l'application propose ; l'utilisateur décide (principe 4.4) :
-
-- les reprises proposées, les occurrences d'un flux et les saisies qu'une opération peut reprendre,
-  le flux prévu qu'elle ou plusieurs opérations proposent, le motif proposé pour un automatisme, la
-  tirelire qu'une catégorie propose à une part et la recherche devinée d'après une sélection sont des
-  propositions de l'application ;
-- montre-les à l'utilisateur telles qu'elles sont rendues, et demande-lui : ne choisis toi-même ni un
-  flux, ni une occurrence, ni une saisie à reprendre, ni une ventilation, même quand une seule
-  proposition se présente ;
-- deux opérations venues de deux relevés que l'application propose comme la même (« samePair ») : montre
-  les deux, dis qu'en attendant la réponse les deux comptent, et demande si c'est la même ; quand elles
-  sont classées autrement, montre les deux classements et demande lequel garder ; celles qui sont évidentes
-  (« obvious ») peuvent se montrer en une liste et s'accepter ensemble, sauf celles que l'utilisateur écarte ;
-- une tirelire proposée par une catégorie ne s'écrit que si l'utilisateur la garde ;
-- la catégorie de la banque, et la catégorie de l'application qu'elle propose, sont des suggestions :
-  montre-les, et n'applique la seconde que sur l'accord de l'utilisateur (principe 4).
-
-Les montants des parts d'une ventilation, ce que prend la part qui prend le reste, le non affecté,
-les nombres d'opérations visées viennent des commandes : cite-les tels qu'elles les rendent, sans les
-recalculer ni les additionner.
+La proposition que tu as montrée et que l'utilisateur a validée s'écrit par `--valider`, avec la
+proposition que la commande a rendue et les mêmes arguments ; l'aide dit comment. Ne valide qu'elle, et
+n'écris rien d'autre.
 
 ## Importer un relevé
 
@@ -113,203 +83,11 @@ les compter, les additionner ni les déduire.
 - Un même relevé importé de nouveau n'ajoute rien de ce qui est déjà connu : dis-le si l'utilisateur
   craint de l'importer deux fois.
 
-## Construire et corriger le budget
+## Le budget JSON sur la machine
 
-Les comptes, les revenus et charges fixes, les tirelires et leurs besoins, les catégories se
-construisent et se corrigent comme dans les écrans de Configuration, par le code même de ces écrans.
-
-### Ce qui se propose, et ce qui se décide
-
-- Les raccourcis de l'exemple et les aides des formulaires sont des propositions de l'application :
-  montre-les à l'utilisateur tels qu'ils sont rendus ; il garde, corrige ou retire.
-- Ne prends toi-même aucun raccourci, et ne garnis pas le budget de l'exemple : demande à
-  l'utilisateur lesquels il veut, et ne prends que ceux qu'il nomme (principe 4).
-
-### Rien ne se calcule à côté
-
-Les soldes, le non affecté, les montants par période, les dates d'occurrence, le manque d'une
-échéance viennent des commandes : cite-les tels qu'elles les rendent, sans les calculer ni les
-déduire. Le manque d'une échéance que la proposition rend se dit à l'utilisateur avant qu'il valide ;
-y répondre se fait comme au Bilan (ci-dessous), seulement si l'utilisateur le demande.
-
-### Changer un budget
-
-Pour changer le montant d'un besoin à partir d'une période, propose la révision : elle clôt le besoin
-à la fin de la période en cours et en ouvre un semblable au début de la suivante, et garde les
-périodes passées telles qu'elles étaient (D50). La correction sur place du montant réécrirait aussi
-les périodes passées : ne la propose que si l'utilisateur veut corriger une erreur de saisie.
-
-### Une charge à montant variable
-
-Pour une charge dont les factures varient, comme l'électricité, demande le total de l'année et le rythme,
-et donne ce total à la commande : elle rend la facture moyenne et ce qu'il faut mettre de côté par mois.
-Ne divise pas le total toi-même. Quand le total rendu diffère de celui donné, dis-le à l'utilisateur.
-
-### Avant de supprimer une ligne du budget
-
-- Dis ce que la suppression emporte, tel que la proposition le rend : les besoins et les flux
-  d'échéance d'une tirelire, le dernier besoin d'une tirelire qui emporte la tirelire, la catégorie
-  retirée des flux qui la portent.
-- Pour un compte, dis que le clore garde son passé, ses opérations et ses soldes, quand le supprimer
-  l'emporte (D56), et propose de le clore si l'utilisateur veut seulement qu'il quitte les listes.
-- Dis que les opérations ne sont pas touchées : celles déjà classées gardent leur ventilation.
-
-## Construire ou reprendre un budget d'ensemble : le budget JSON
-
-Ce que l'utilisateur fait par l'assistant — construire ou reprendre son budget, partie par partie,
-voir ce qui changera, puis valider — se fait par le code même de l'assistant, sur le budget JSON. Son
-format est décrit dans `docs/format-budget-json.md` ; ce skill n'en recopie rien.
-
-### Quand le prendre
-
-- Pour construire ou reprendre un budget d'ensemble, ou une partie entière (les comptes, les revenus
-  et charges fixes, les tirelires, les catégories) : à partir du budget du projet, de ce que
-  l'exemple propose, ou d'un budget que l'utilisateur tient ailleurs.
-- Pour corriger une ligne, prends plutôt les gestes des écrans (ci-dessus) : chacun se propose, puis
-  se valide.
-
-### La lecture, gardée telle quelle
-
-- Le budget JSON porte des données réelles : il se pose **hors du clone du dépôt**, comme le fichier
-  (D84).
-- Garde la lecture du budget du projet telle que la ligne de commande l'a rendue, sans la modifier,
-  hors du clone, à côté de la copie que tu fais évoluer. Donne-la quand tu appliques cette copie : ce
-  que l'application ou une autre écriture a changé entre-temps, et que la copie ne change pas, reste,
-  et les lignes changées des deux côtés se disent comme conflits.
-- Un budget que l'utilisateur tient ailleurs s'applique sans lecture : l'état lu est alors le projet
-  du moment, et la proposition montre comme différence tout ce que ce budget porte autrement.
-
-### Ce que l'exemple propose
-
-- Les raccourcis de l'exemple, les réglages proposés et ce qui reste à renseigner du compte principal
-  sont des propositions : montre-les à l'utilisateur tels qu'ils sont rendus ; il garde, corrige ou
-  retire.
-- Ne pose que les raccourcis qu'il a choisis ; ne garnis rien d'office, et ne prends pas tous les
-  raccourcis sans qu'il l'ait demandé (principe 4, D46).
-
-### La session reporte, elle ne calcule pas
-
-- Dans le budget JSON, ne change que ce que l'utilisateur a dit : une ligne, une valeur, un retrait.
-- Les montants par période, ce que le Plan dira, les manques et les ordres à poser viennent de la
-  proposition : cite-les tels qu'elle les rend, sans les calculer ni les déduire.
-
-### Avant de valider
-
-- Montre ce que la proposition rend : ce qui sera ajouté, modifié — chaque valeur avant et après —,
-  retiré ; les ordres enregistrés qu'un retrait touche, qui restent tels quels ; les conflits, avec
-  la version retenue et l'écartée ; ce que le Plan dira de la période en cours.
-- Attends la réponse de l'utilisateur ; ne valide que la proposition que tu as montrée.
-
-### Où dort chaque tirelire
-
-- Quand la proposition demande où dort une tirelire, transmets la question à l'utilisateur, avec les
-  comptes qu'elle offre et « Peu importe ». Donne sa réponse à l'application du budget, qui la pose
-  comme l'assistant : n'écris pas toi-même le placement dans le budget JSON.
-
-### Les ordres
-
-- Un ordre de l'exemple s'enregistre à la validation, comme un ordre déjà posé chez la banque : à son
-  montant, celui que la banque vire (D60). Demande à l'utilisateur ce montant s'il diffère.
-- Un ordre à poser ne s'enregistre pas par le budget : l'utilisateur le pose chez sa banque, puis
-  l'enregistre par le geste du Plan (ci-dessous).
-
-## Répondre : les ordres permanents au Plan, le manque d'une échéance au Bilan
-
-Ce que l'utilisateur fait à l'écran Plan, et au Bilan pour le manque d'une échéance, se fait par le
-code même de l'écran, et seulement là où l'écran l'offre : la lecture du plan dit, pour chaque compte,
-les gestes que sa carte offre ; celle de ce qui est à ajuster, les réponses qu'offre une échéance en
-manque.
-
-### Ce qui se propose, et ce qui se décide
-
-- L'ordre que le plan propose, son montant et sa ventilation, et le lissage d'un manque sont des
-  propositions de l'application ; les accepter, les modifier ou non est à l'utilisateur, et ne pas
-  accepter est légitime (domaine plan et flux, hypothèse 5).
-- Ne choisis toi-même ni un montant, ni des parts, ni des dates de lissage : demande-les à
-  l'utilisateur, ou prends la proposition telle qu'elle est rendue s'il la retient.
-
-### Un ordre se pose chez la banque d'abord
-
-- Enregistrer, corriger ou supprimer un ordre, c'est enregistrer un fait, une fois l'ordre posé,
-  modifié ou supprimé chez la banque (principe 4.1, D60).
-- Avant de proposer l'écriture, dis la consigne telle que la lecture la rend — le libellé à recopier
-  caractère pour caractère (ou le motif que l'import reconnaît, qui ne se recopie pas), le jour,
-  l'écart de jours admis —, et demande à l'utilisateur si c'est fait chez sa banque.
-- Dis qu'un ordre supprimé ici mais pas chez la banque continue de virer sans être reconnu.
-
-### Garder un ordre tel quel est une réponse
-
-Garder l'ordre tel quel est une réponse légitime à un écart (D60) : l'écart reste lisible, à
-surveiller, et la proposition revient s'il change de fond.
-
-### Un manque ne se rattrape pas par l'ordre
-
-Un manque se lisse, se refuse, ou reste signalé (principe 1.4, D60) : ne propose jamais de relever un
-ordre permanent pour le couvrir.
-
-### Les choix qui ont cessé
-
-Quand la lecture du plan nomme des ordres dont le choix de les garder tel quels a cessé, montre-les à
-l'utilisateur et propose-lui de les enregistrer ; ne les écris jamais sans sa validation.
-
-### Rien ne se calcule à côté
-
-Les montants, l'arrondi au pas, les parts, le non affecté, le total d'un lissage, le solde prévu et
-ses corrections viennent des commandes : cite-les tels qu'elles les rendent, sans les calculer ni
-les additionner.
-
-## Avant une action groupée ou un automatisme
-
-- Montre l'aperçu tel que la commande le rend : combien d'opérations sont visées, et ce qui change sur
-  chacune, avant et après.
-- Pour un automatisme, dis aussi qu'il s'applique aussitôt aux opérations déjà là qu'il reconnaît, et
-  aux opérations qui viendront, à chaque import.
-
-## Avant de supprimer
-
-- Dis qu'une opération importée revient au prochain import du même relevé.
-- Une saisie qu'une opération reprend ne se supprime qu'en défaisant d'abord la reprise : dis-le, et
-  ne défais la reprise que si l'utilisateur le demande.
-
-## Le Bilan : où j'en suis, et ce qui est à ajuster
-
-- Le suivi se lit par les deux premiers groupes de l'écran Bilan : les soldes prévus, le non affecté
-  et les attendus non reçus d'une période, puis les propositions, une par une. Cite-les tels que les
-  commandes les rendent, avec leur date.
-- Ce qui est à ajuster est une proposition : montre-la, et ne réponds à un manque, ne corrige une
-  opération prévue que sur la décision de l'utilisateur (principe 4).
-- Un virement tiré du réel se fait chez la banque : dis-le, et n'enregistre rien à sa place.
-
-## Le Bilan : ce qui a été dépensé, face au budget
-
-- Les moyennes, les cibles suggérées et les séries repérées du Bilan sont des propositions de
-  l'application : montre-les à l'utilisateur telles que les commandes les rendent, sans les calculer
-  ni les déduire.
-- N'adopte une suggestion, ne garde une série et ne supprime un automatisme que sur la décision de
-  l'utilisateur (principe 4), après lui avoir montré la proposition.
-- Les tirelires proposées d'après les dépenses observées sont, elles aussi, des propositions de
-  l'application : montre chacune avec ce qui la fonde et ce qui manque pour en proposer davantage, et
-  n'en garde une que sur la décision de l'utilisateur, une par une, jamais en bloc (principe 4).
-- L'arbitrage entre ces propositions et les revenus se montre à l'utilisateur tel qu'il est rendu : s'il
-  tient ou non, dans quelles périodes, et ce qui n'est pas couvert. C'est lui qui tranche : ne baisse,
-  n'écarte ni ne garde rien de toi-même, même quand une réponse te semble évidente (principe 4).
-- Quand la lecture du Bilan dit pourquoi une tirelire ne se compare pas — des dépenses de ses catégories
-  ne lui sont pas rattachées, ou aucune catégorie ne lui est reliée —, le geste `relier-categories` relie
-  des catégories à la tirelire et, si l'utilisateur le veut, lui rattache les opérations déjà classées.
-  Demande-lui quelles catégories, et son choix pour le passé ; montre l'aperçu tel qu'il est rendu, et dis
-  que les opérations reprises se verrouillent, sauf celles que les automatismes classent. Une tirelire qui
-  épargne ou qui alimente un virement n'attend pas de dépense : ne propose alors rien.
-- Adopter une suggestion révise le budget à partir de la période suivante : le besoin se clôt à la
-  fin de la période en cours, un besoin pareil s'ouvre au début de la suivante, et les périodes
-  passées ne changent pas (D50). Dis-le avant qu'il décide.
-
-## Les réglages
-
-Le jour de début de la période budgétaire, le coussin du compte principal et le pas d'arrondi des
-ordres permanents se règlent comme à l'écran Réglages.
-
-- Ne change un réglage que sur la décision de l'utilisateur, après lui avoir montré la proposition.
-- Dis-lui qu'un jour hors de 1 à 31 se ramène à la borne, et montre le jour que la proposition rend.
+- Son format est décrit dans `docs/format-budget-json.md` ; ce skill n'en recopie rien.
+- Il porte des données réelles : il se pose **hors du clone du dépôt**, comme le fichier (D84). La lecture
+  du budget du projet se garde de même hors du clone, à côté de la copie que tu fais évoluer.
 
 ## Sauvegarder
 

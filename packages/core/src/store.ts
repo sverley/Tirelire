@@ -427,6 +427,24 @@ export class LedgerStore {
     this.notify();
   }
 
+  /**
+   * Écrit, en entier ou pas du tout, des lignes qu'un geste a composées sur une copie de ces données (#615) :
+   * leurs valeurs telles quelles, date de suppression comprise, et rien d'autre. C'est une écriture de cette
+   * instance : chaque ligne prend une horloge neuve, et ceux qui écoutent les changements sont prévenus.
+   */
+  writeRows(rows: ReadonlyArray<Omit<RowState, 'hlc'>>): void {
+    if (!rows.length) return;
+    this.toutOuRien(() => {
+      for (const { t, id, v } of rows) {
+        const problem = t === SETTINGS_TABLE ? settingProblem(id, v['value'] ?? null) : rowProblem(tableByName(t)!, id, v);
+        if (problem) throw new RowRefused(t, problem);
+        this.writeRow({ t, id, hlc: this.tick(), v });
+      }
+      for (const { t, v } of rows) this.refuserPaireOrpheline(t, v);
+      this.notify();
+    });
+  }
+
   /** Une paire dite distincte désigne deux opérations du fichier (#578, point 11) ; sinon, elle est refusée. */
   private refuserPaireOrpheline(table: string, v: Record<string, SqlValue>): void {
     if (table !== TABLES.distinctPairs!.name) return;
