@@ -237,7 +237,7 @@ export class Conversation {
       if (p.etat === 'nonEcrite') notes.push(`${quoi} n’a pas pu s’écrire : ${p.raison}`);
     }
     if ([...this.#lues].some((m) => m !== marqueDonnees)) {
-      notes.push('Les données ont changé depuis tes lectures : relis avant de citer une valeur ou de proposer.');
+      notes.push('Les données ont changé depuis les dernières lectures : relis avant de citer une valeur ou de proposer.');
       this.#lues.clear();
     }
     return notes;

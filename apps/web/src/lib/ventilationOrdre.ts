@@ -52,7 +52,10 @@ export interface LectureDeVentilation {
 }
 
 /** Les noms que la ventilation montre (`PartNames`, au cœur). */
-export type Noms = PartNames;
+export type Noms = PartNames & {
+  /** Aucune tirelire vivante, à l'écran Opérations : le choix d'une tirelire ne se montre pas (#39). */
+  sansChoixDeTirelire?: boolean;
+};
 
 /** Ce qu'une part nomme : la tirelire, la catégorie, ou « tirelire · catégorie » (au cœur). */
 export const nomDeLaPart = orderPartName;

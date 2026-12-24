@@ -16,7 +16,7 @@
   import BilanMatelas from './BilanMatelas.svelte';
   import RemedeManque from './RemedeManque.svelte';
   import { supprimerOperations } from './suppression';
-  import { applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
+  import { alive, applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
 
   const periodes = $derived(bilanPeriods(app.ledger, app.asOf));
   let choisie = $state<string | undefined>(undefined);
@@ -44,6 +44,7 @@
     releve: 'relevé',
     ouverture: 'solde initial',
   };
+  const avecTirelire = $derived(alive(app.ledger.tirelires).length > 0);
   const tirelireNom = $derived(new Map(app.ledger.tirelires.map((t) => [t.id, t.name])));
   /** Les besoins d'une tirelire dans la période, avec ce qu'elle en retient (« retenu ») au début de la période. */
   const besoinsDe = (tirelireId: string) => situation.plan.lines.filter((l) => l.needId && l.tirelireId === tirelireId);
@@ -220,10 +221,13 @@
 </div>
 {/if}
 
-{#if situation.principalUnknown}
-  <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : solde inconnu.</p>
-{:else}
-  <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
+<!-- Sans tirelire, le non affecté est le solde, que la carte du compte montre déjà (#39). -->
+{#if avecTirelire}
+  {#if situation.principalUnknown}
+    <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : solde inconnu.</p>
+  {:else}
+    <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
+  {/if}
 {/if}
 
 <BilanMatelas />

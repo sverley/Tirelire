@@ -161,7 +161,7 @@ describe('[niveau 2] #616 · parler', () => {
     await converser();
     await demander('?', dire('Un\nDeux'));
     expect(document.querySelector('.reponse .texte')!.textContent).toBe('Un\nDeux');
-    expect(ici()).toMatch(/Aucune lecture : cette réponse ne s'appuie sur rien/);
+    expect(ici()).toMatch(/Aucune lecture : cette réponse ne repose sur rien/);
     await demander('?', dire(null, [commande('comptes')]), dire('Lu.'));
     expect(t(tous('.tour').at(-1))).not.toMatch(/Aucune lecture/);
   });

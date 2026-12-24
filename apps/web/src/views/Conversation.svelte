@@ -74,7 +74,7 @@
     <ul class="small">
       <li>Vos messages, et ce que le copilote lit de vos comptes pour y répondre, partent à {service}.</li>
       <li>Rien ne s'écrit dans vos données sans que vous l'ayez validé.</li>
-      <li>La conversation ne se garde pas : elle s'efface quand vous fermez ou rechargez Tirelire.</li>
+      <li>La conversation ne se garde pas : elle disparaît quand vous fermez ou rechargez Tirelire.</li>
     </ul>
   </div>
 {/if}
@@ -117,7 +117,7 @@
       {#if t.aides.length}<p class="small muted">Il a aussi lu l'aide de : {t.aides.join(', ')}.</p>{/if}
       {#if t.etat === 'fini' && !t.lu}
         <p class="small">
-          Aucune lecture : {t.propositions.length ? 'hors de sa proposition, ' : ''}cette réponse ne s'appuie sur rien que le moteur ait rendu pour ce message.
+          Aucune lecture : {t.propositions.length ? 'hors de sa proposition, ' : ''}cette réponse ne repose sur rien que le moteur ait rendu pour ce message.
         </p>
       {/if}
       {#each t.propositions as p (p)}<PropositionDuCopilote proposition={p} />{/each}

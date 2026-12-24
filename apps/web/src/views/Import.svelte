@@ -52,6 +52,7 @@
   let busy = $state(false);
 
   const accounts = $derived(alive(app.ledger.accounts));
+  const avecFlux = $derived(alive(app.ledger.plannedFlows).length > 0);
   const profiles = $derived(profilsEnregistres(app.ledger));
   const headers = $derived(profile ? enTetes(rows, profile) : []);
   const accountKeys = $derived(parsed ? valeursCompte(parsed) : []);
@@ -394,8 +395,9 @@
     <div class="row"><div class="label">Virements internes appariés</div><div class="num">{report.transfersPaired}</div></div>
     <div class="row"><div class="label">Virements internes à confirmer</div><div class="num">{report.transferProposals}</div></div>
     <div class="row"><div class="label">Virements avec un compte du foyer à confirmer</div><div class="num">{report.transferAccountProposals}</div></div>
-    <div class="row"><div class="label">Virements vers des tirelires reconnus</div><div class="num">{report.tirelireTransfers}</div></div>
-    <div class="row"><div class="label">Flux prévus rapprochés automatiquement</div><div class="num">{report.autoMatched}</div>{#if report.autoMatched > 0}<button class="btn small" data-detail-rapproches aria-expanded={detailRapproches} onclick={() => (detailRapproches = !detailRapproches)}>Détails</button>{/if}</div>
+    <!-- Ce qui parle d'une tirelire ou d'un flux prévu ne se dit que s'il y en a, ou si le nombre n'est pas nul (#39). -->
+    {#if alive(app.ledger.tirelires).length || report.tirelireTransfers}<div class="row"><div class="label">Virements vers des tirelires reconnus</div><div class="num">{report.tirelireTransfers}</div></div>{/if}
+    {#if avecFlux || report.autoMatched}<div class="row"><div class="label">Flux prévus rapprochés automatiquement</div><div class="num">{report.autoMatched}</div>{#if report.autoMatched > 0}<button class="btn small" data-detail-rapproches aria-expanded={detailRapproches} onclick={() => (detailRapproches = !detailRapproches)}>Détails</button>{/if}</div>{/if}
     {#if detailRapproches}
       <ul class="liste-rapproches" data-liste-rapproches>
         {#each report.autoMatchedList as m (m.operationId)}
@@ -403,7 +405,7 @@
         {/each}
       </ul>
     {/if}
-    <div class="row"><div class="label">Rapprochements de flux à confirmer</div><div class="num">{report.proposals.length}</div></div>
+    {#if avecFlux || report.proposals.length}<div class="row"><div class="label">Rapprochements de flux à confirmer</div><div class="num">{report.proposals.length}</div></div>{/if}
     <div class="row"><div class="label">Classées par un automatisme</div><div class="num">{report.ruled}</div></div>
     {#if report.classement}
       {@const c = report.classement}

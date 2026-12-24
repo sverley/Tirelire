@@ -30,7 +30,7 @@ function verifierDuTexte(dans: ParentNode): void {
 const NOTES = [
   /^Date de lecture de l’écran : \d{4}-\d\d-\d\d\.$/,
   /^La proposition de la commande [a-z-]+ \(\d+ lignes?\) (n’a pas encore de réponse de l’utilisateur : rien n’est écrit\.|est validée par l’utilisateur, et écrite dans ses données\.|est refusée par l’utilisateur : rien n’est écrit\.|n’a pas pu s’écrire : .+)$/,
-  /^Les données ont changé depuis tes lectures : relis avant de citer une valeur ou de proposer\.$/,
+  /^Les données ont changé depuis les dernières lectures : relis avant de citer une valeur ou de proposer\.$/,
 ];
 /** Ce qui décrit l'instance, sa clé, son relais et le réglage du copilote. */
 function verifierSansInstance(corps: string): void {
