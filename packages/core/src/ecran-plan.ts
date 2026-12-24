@@ -12,14 +12,16 @@
  */
 import type { AdjustmentWrite, withdrawnAdjustmentAnswer } from './ajustements.js';
 import type { CorrectionWrite } from './contredits.js';
-import type { Alert, DueDateShortfallAlert, TransferToOrderAlert } from './alertes.js';
+import { readAlerts, type Alert, type DueDateShortfallAlert, type PlanWarningAlert, type TransferToOrderAlert } from './alertes.js';
 import { occurrenceDateOf } from './correspondance.js';
+import { BALANCE_WARNING_CODES } from './ecran-bilan.js';
 import { parseDate } from './dates.js';
 import type { ForecastMovement } from './forecast.js';
+import { hasBudget } from './lecture-budget.js';
 import { correctPlannedOperation, readLabelPattern, type Patch } from './matching.js';
 import { isSeasonal } from './saison.js';
 import { alive, type AllocationLine, type Cents, type Id, type ISODate, type Ledger, type Operation, type Periodicity, type PlannedFlow } from './model.js';
-import { keepStandingOrder, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
+import { keepStandingOrder, PLAN_WARNING_CODES, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
 import { withdrawnAnswer, type AnswerWrite, type DueDateShortfall, type SmoothingPart } from './shortfall.js';
 import type { LedgerStore } from './store.js';
 import { signedAllocation, withOrderAllocation, type OrderPartInput } from './ventilation-ordre.js';
@@ -43,6 +45,28 @@ export function hasUserData(ledger: Ledger): boolean {
 /** Le compte principal vivant, s'il y en a un. */
 function principalId(ledger: Ledger): Id | undefined {
   return ledger.accounts.find((a) => a.kind === 'principal' && !a.deletedAt)?.id;
+}
+
+// ── Les avertissements (#548) ────────────────────────────────────────────────────────────────
+
+/**
+ * Les avertissements du budget d'une période — celle qui contient `from`, à défaut la date de lecture —,
+ * dans l'ordre où le Plan et le résumé de l'assistant les montrent : sans ceux qui se lisent sur un solde, que le
+ * Bilan dit (#473), dans l'ordre du plan, la marge négative juste avant les besoins qu'elle laisse non
+ * couverts, le premier servi d'abord (#548, D06).
+ */
+export function orderedPlanWarnings(ledger: Ledger, today: ISODate, from: ISODate = today): PlanWarningAlert[] {
+  const auBilan: readonly string[] = BALANCE_WARNING_CODES;
+  const lus = readAlerts(ledger, { today, from }, PLAN_WARNING_CODES.filter((c) => !auBilan.includes(c)));
+  const marge = lus.filter((a) => a.code === 'negativeMargin');
+  const autres = lus.filter((a) => a.code !== 'negativeMargin');
+  const premier = autres.findIndex((a) => a.code === 'unfunded' || a.code === 'reduced');
+  return premier < 0 ? lus : [...autres.slice(0, premier), ...marge, ...autres.slice(premier)];
+}
+
+/** Ceux que l'écran Plan montre : aucun tant qu'aucun budget n'est commencé, ni besoin, ni lissage décidé, ni flux prévu (U5, #548, point 8). */
+export function readPlanScreenWarnings(ledger: Ledger, today: ISODate, from: ISODate = today): PlanWarningAlert[] {
+  return hasBudget(ledger) || alive(ledger.plannedFlows).length > 0 ? orderedPlanWarnings(ledger, today, from) : [];
 }
 
 // ── La consigne d'un ordre (#13) ──────────────────────────────────────────────────────────────

@@ -364,7 +364,8 @@ describe('#297 · 3. tout ce qui lit la ventilation la lit à tous les niveaux, 
     const periode = budgetPeriodContaining(op.date, ledger.settings.periodStartDay);
     const resto = reviewCategories(ledger, [periode]).find((r) => r.categoryId === RESTAURANT)!;
     expect(resto.periods[0]!.spent).toBe(euros(100));
-    expect(resto.periods[0]!.count).toBe(2);
+    // Ses deux parts sont d'une même opération : elle compte une fois (#566, point 4).
+    expect(resto.periods[0]!.count).toBe(1);
   });
 
   it('[niveau 2] le solde prévu d’une période à venir lit une saisie future divisée (D52)', () => {
