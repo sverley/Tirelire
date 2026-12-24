@@ -152,6 +152,7 @@ import {
   writeWithdrawnAnswer,
   type Alert,
   type AnswerWrite,
+  type DivisionLevel,
   type DueDateShortfallAlert,
   type Forecast,
   type ForecastMovement,
@@ -1338,8 +1339,8 @@ function lecture(options: readonly string[], lire: (source: Source, lu: Lu, toda
   };
 }
 
-/** Les options qui donnent un périmètre sans écrire un patron entier (#734), et le genre que chacune porte. */
-const OPTIONS_PERIMETRE = [['--categories', 'categories'], ['--tirelires', 'tirelires'], ['--comptes', 'accounts'], ['--flux', 'flows']] as const;
+/** Les options qui donnent un périmètre sans écrire un patron entier (#734), le genre que chacune porte, et ce que ses identifiants désignent. */
+const OPTIONS_PERIMETRE = [['--categories', 'categories', 'categorie'], ['--tirelires', 'tirelires', 'tirelire'], ['--comptes', 'accounts', 'compte'], ['--flux', 'flows', 'flux']] as const;
 
 /** Le patron, avec le périmètre que la commande donne à la place du sien, s'il en donne un. */
 function avecPerimetre(patron: ReportPattern, lu: Lu): ReportPattern {
@@ -1419,6 +1420,10 @@ function gestePatron(options: readonly string[], faire: (g: Geste) => ReportTemp
   return ecriture(
     options,
     async (g) => {
+      const projet = g.store.load();
+      // Le périmètre du patron modifié garde la ligne supprimée qu'il porte déjà, comme à l'écran (#630, point 5 ; #798).
+      const porte = projet.reportTemplates.find((t) => t.id === g.lu.options.get('--patron'))?.scope;
+      for (const [option, genre, designe] of OPTIONS_PERIMETRE) for (const id of listeIds(g.lu, option) ?? []) vivant(projet, designe, id, option, porte?.[genre]);
       const r = await faire(g);
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       g.store.upsert('reportTemplates', r.template);
@@ -1526,6 +1531,40 @@ function requis(lu: Lu, option: string, dit: string): string {
   return v;
 }
 
+/** Ce qu'un argument peut désigner parmi les lignes du projet, et comment se dit qu'il n'y est pas (#798). */
+const DESIGNABLES = {
+  compte: { lignes: (l: Ledger) => l.accounts, aucun: 'aucun compte vivant' },
+  tirelire: { lignes: (l: Ledger) => l.tirelires, aucun: 'aucune tirelire vivante' },
+  categorie: { lignes: (l: Ledger) => l.categories, aucun: 'aucune catégorie vivante' },
+  flux: { lignes: (l: Ledger) => l.plannedFlows, aucun: 'aucun flux vivant' },
+} as const satisfies Record<string, { lignes: (l: Ledger) => ReadonlyArray<{ id: Id; deletedAt?: string }>; aucun: string }>;
+
+/**
+ * L'identifiant donné, s'il est celui d'une ligne vivante, ou d'une ligne supprimée que l'objet modifié porte déjà
+ * (`portees`) ; sinon un refus, code 1, qui nomme l'argument (`ou`) et la valeur (#798).
+ */
+function vivant(ledger: Ledger, genre: keyof typeof DESIGNABLES, id: unknown, ou: string, portees: readonly (Id | undefined)[] = []): Id {
+  const { lignes, aucun } = DESIGNABLES[genre];
+  if (typeof id === 'string' && lignes(ledger).some((x) => x.id === id && (!x.deletedAt || portees.includes(id)))) return id;
+  throw new Arret(1, `${ou} : ${aucun} n’a l’identifiant « ${typeof id === 'string' ? id : JSON.stringify(id)} ». Rien n’a été écrit.`);
+}
+
+/** Comme `vivant`, pour ce que des options désignent par un identifiant ; une option absente ou vide ne désigne rien. */
+function vivants(ledger: Ledger, lu: Lu, options: Readonly<Record<string, keyof typeof DESIGNABLES>>): void {
+  for (const [option, genre] of Object.entries(options)) {
+    const id = lu.options.get(option);
+    if (id) vivant(ledger, genre, id, option);
+  }
+}
+
+/** Comme `vivant`, pour ce que désigne une part ou une ligne d'un tableau JSON ; un champ absent, nul ou vide ne désigne rien. `portees` : les parts ou les lignes que l'objet modifié a déjà. */
+function partVivante(ledger: Ledger, p: Record<string, unknown>, ou: string, portees: ReadonlyArray<{ categoryId?: Id; tirelireId?: Id; accountId?: Id }> = []): void {
+  for (const [champ, genre] of [['categoryId', 'categorie'], ['tirelireId', 'tirelire'], ['accountId', 'compte']] as const) {
+    const id = p[champ];
+    if (id !== undefined && id !== null && id !== '') vivant(ledger, genre, id, `${ou}, « ${champ} »`, portees.map((l) => l[champ]));
+  }
+}
+
 /** Les champs de la recherche, tels que l'écran les lit. */
 function champsRecherche(lu: Lu): SearchFields {
   return {
@@ -1629,8 +1668,11 @@ function ecrire(store: LedgerStore, e: Ecriture, rien: string): void {
 
 const refusRendus = (p: Patch) => (p.refus ?? []).map((r) => ({ ...(r.operationId ? { operationId: r.operationId } : {}), message: r.message, byOperationId: r.rapprocheuse.id }));
 
-/** Les parts d'une ventilation, en JSON : `[{"kind":"fixed","amount":-1200,"categoryId":"…"}, …]`. */
-function partsVentilation(lu: Lu): SubOperationDraft[] {
+/**
+ * Les parts d'une ventilation, en JSON : `[{"kind":"fixed","amount":-1200,"categoryId":"…"}, …]`. `depart` : les parts
+ * du niveau ouvert ; une ligne supprimée qu'elles portent se garde, comme à l'écran (#798).
+ */
+function partsVentilation(ledger: Ledger, lu: Lu, depart: DivisionLevel['division']): SubOperationDraft[] {
   const brut = requis(lu, '--parts', 'les parts de la ventilation, en JSON');
   let v: unknown;
   try {
@@ -1652,14 +1694,18 @@ function partsVentilation(lu: Lu): SubOperationDraft[] {
             : (() => {
                 throw new MalAppelee(`${n} : « kind » vaut fixed (avec « amount », en centimes signés), percent (avec « pct ») ou variable.`);
               })();
+    partVivante(ledger, p, n, depart);
     const texte = (k: string) => (typeof p[k] === 'string' && p[k] ? { [k]: p[k] as string } : {});
     if (p['replenishment'] !== undefined && p['replenishment'] !== 'internal' && p['replenishment'] !== 'external') throw new MalAppelee(`${n} : « replenishment » vaut internal ou external.`);
     return { ...texte('id'), ...texte('categoryId'), ...texte('tirelireId'), ...texte('replenishment'), ...texte('date'), share } as SubOperationDraft;
   });
 }
 
-/** Les parts d'un ordre, en JSON : `[{"tirelireId":"…","kind":"fixed","amount":5000}, …]`, en positif. */
-function partsOrdre(lu: Lu, option: string): OrderPartInput[] | undefined {
+/**
+ * Les parts d'un ordre, en JSON : `[{"tirelireId":"…","kind":"fixed","amount":5000}, …]`, en positif. `depart` : la
+ * ventilation que le panneau montre à son ouverture ; une ligne supprimée qu'elle porte se garde, comme à l'écran (#407, #798).
+ */
+function partsOrdre(ledger: Ledger, lu: Lu, option: string, depart: readonly AllocationLine[] | undefined): OrderPartInput[] | undefined {
   const brut = lu.options.get(option);
   if (brut === undefined) return undefined;
   let v: unknown;
@@ -1670,6 +1716,7 @@ function partsOrdre(lu: Lu, option: string): OrderPartInput[] | undefined {
   }
   if (!Array.isArray(v) || v.some((p) => typeof p !== 'object' || p === null || !['fixed', 'percent', 'variable'].includes((p as { kind?: string }).kind ?? '')))
     throw new MalAppelee(`${option} attend un tableau JSON de parts, chacune avec « kind » : fixed (et « amount », en centimes), percent (et « pct ») ou variable.`);
+  (v as Array<Record<string, unknown>>).forEach((p, i) => partVivante(ledger, p, `${option}, part ${i + 1}`, depart));
   return (v as Array<Record<string, unknown>>).map((p) => ({
     kind: p['kind'] as Share['kind'],
     ...(typeof p['tirelireId'] === 'string' && p['tirelireId'] ? { tirelireId: p['tirelireId'] } : {}),
@@ -1680,7 +1727,8 @@ function partsOrdre(lu: Lu, option: string): OrderPartInput[] | undefined {
 }
 
 /** L'action groupée que donnent les options, comme l'écran la compose. */
-function actionDemandee(lu: Lu): AutomationAction {
+function actionDemandee(ledger: Ledger, lu: Lu): AutomationAction {
+  vivants(ledger, lu, { '--categorie': 'categorie', '--tirelire': 'tirelire' });
   const categoryId = lu.options.get('--categorie');
   const tirelireId = lu.options.get('--tirelire');
   const oneOff = ouiNon(lu, '--ponctuelle');
@@ -1897,12 +1945,6 @@ function profilCorrige(profile: ImportProfile, rows: string[][], lu: Lu): Import
     if (h && !entetes.includes(h)) throw new MalAppelee(`--profil : l’en-tête « ${h} » (colonne ${col}) n’est pas dans la ligne d’en-tête du relevé ; ses en-têtes : ${entetes.map((e) => `« ${e} »`).join(', ')}.`);
   }
   return p;
-}
-
-/** Un compte vivant de l'application, ou un refus qui le dit, code 1. */
-function compteVivant(ledger: Ledger, id: string, pour: string): Id {
-  if (!alive(ledger.accounts).some((a) => a.id === id)) throw new Arret(1, `Aucun compte vivant n’a l’identifiant ${id} (${pour}). Rien n’a été écrit.`);
-  return id;
 }
 
 /** Ce que la proposition d'un import rend de la lecture : les opérations lisibles, leur nombre, chaque ligne illisible. */
@@ -2133,12 +2175,12 @@ function moisDemandes(lu: Lu, rythme: { interval: number; unit: PeriodUnit | '' 
 const ARG_MOIS: Argument = { forme: '--mois <liste>|tous', dit: 'les mois qui portent une occurrence, pour un flux « tous les 1 mois » : des numéros de 1 à 12 séparés par des virgules, dans n’importe quel ordre, ou tous (D47)' };
 
 /** Les champs avancés d'un flux que la demande donne, sur ceux de `base` (D59) ; son rythme, `rythme`, dit s'il choisit ses mois (#550). */
-function champsAvancesDemandes(lu: Lu, base: FlowAdvancedFields, rythme: { interval: number; unit: PeriodUnit }): FlowAdvancedFields {
+function champsAvancesDemandes(ledger: Ledger, lu: Lu, base: FlowAdvancedFields, rythme: { interval: number; unit: PeriodUnit }): FlowAdvancedFields {
   const v: FlowAdvancedFields = { ...base };
   const mois = moisDemandes(lu, { interval: Math.max(1, rythme.interval || 1), unit: rythme.unit });
   if (mois) v.months = mois;
   const cat = lu.options.get('--categorie');
-  if (cat !== undefined) v.categoryId = cat === 'aucune' || cat === 'aucun' ? '' : cat;
+  if (cat !== undefined) v.categoryId = cat === 'aucune' || cat === 'aucun' || cat === '' ? '' : vivant(ledger, 'categorie', cat, '--categorie');
   const fen = entierLu(lu, '--fenetre');
   if (fen !== undefined) v.dateWindowDays = fen;
   const tolAbs = lu.options.get('--tolerance-montant');
@@ -2195,7 +2237,7 @@ function panneauFluxDemande(ledger: Ledger, lu: Lu, base: FlowPanel): FlowPanel 
   if (unite !== undefined) v.unit = unite;
   const le = dateLue(lu, '--le');
   if (le) v.anchorDate = le;
-  const av = champsAvancesDemandes(lu, { categoryId: v.categoryId, dateWindowDays: v.dateWindowDays, toleranceAbs: v.toleranceAbs, tolerancePct: v.tolerancePct, labelPattern: v.labelPattern, activeFrom: v.activeFrom, activeTo: v.activeTo, variable: v.variable, locks: v.locks, months: v.months }, v);
+  const av = champsAvancesDemandes(ledger, lu, { categoryId: v.categoryId, dateWindowDays: v.dateWindowDays, toleranceAbs: v.toleranceAbs, tolerancePct: v.tolerancePct, labelPattern: v.labelPattern, activeFrom: v.activeFrom, activeTo: v.activeTo, variable: v.variable, locks: v.locks, months: v.months }, v);
   const { toleranceAbs: _a, tolerancePct: _p, ...sans } = v;
   return { ...sans, ...av };
 }
@@ -2331,8 +2373,8 @@ const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
   { forme: '--fin AAAA-MM-JJ|aucune', dit: 'la fin de validité (D50)' },
 ];
 
-/** Le placement voulu d'une tirelire, en JSON : `[{"accountId":"…","kind":"fixed","amount":1000}, {"accountId":"…","kind":"percent","pct":30}, {"accountId":"…","kind":"variable"}]`, ou `aucun`. */
-function placementDemande(lu: Lu): TirelirePanel['placement'] | undefined {
+/** Le placement voulu d'une tirelire, en JSON : `[{"accountId":"…","kind":"fixed","amount":1000}, {"accountId":"…","kind":"percent","pct":30}, {"accountId":"…","kind":"variable"}]`, ou `aucun`. `depart` : le placement de la tirelire ; un compte supprimé qu'il porte se garde (#798). */
+function placementDemande(ledger: Ledger, lu: Lu, depart: Tirelire['placement']): TirelirePanel['placement'] | undefined {
   const brut = lu.options.get('--placement');
   if (brut === undefined) return undefined;
   if (brut === 'aucun') return [];
@@ -2343,7 +2385,8 @@ function placementDemande(lu: Lu): TirelirePanel['placement'] | undefined {
     throw new MalAppelee('--placement attend un tableau JSON, ou aucun.');
   }
   if (!Array.isArray(v)) throw new MalAppelee('--placement attend un tableau JSON, ou aucun.');
-  return v.map((p: Record<string, unknown>) => {
+  return v.map((p: Record<string, unknown>, i) => {
+    partVivante(ledger, p, `--placement, ligne ${i + 1}`, depart);
     const accountId = typeof p['accountId'] === 'string' ? p['accountId'] : '';
     if (p['kind'] === 'fixed' && Number.isInteger(p['amount'])) return { accountId, share: { kind: 'fixed', amount: p['amount'] as number } };
     if (p['kind'] === 'percent' && typeof p['pct'] === 'number') return { accountId, share: { kind: 'percent', pct: p['pct'] } };
@@ -2352,8 +2395,8 @@ function placementDemande(lu: Lu): TirelirePanel['placement'] | undefined {
   });
 }
 
-/** Le solde initial d'une tirelire, en JSON : `[{"accountId":"…","amount":1000}]`, ou `aucun` (#483). */
-function soldeInitialDemande(lu: Lu): TirelirePanel['openingBalances'] | undefined {
+/** Le solde initial d'une tirelire, en JSON : `[{"accountId":"…","amount":1000}]`, ou `aucun` (#483). `depart` : le solde initial de la tirelire ; un compte supprimé qu'il porte se garde (#798). */
+function soldeInitialDemande(ledger: Ledger, lu: Lu, depart: Tirelire['openingBalances']): TirelirePanel['openingBalances'] | undefined {
   const brut = lu.options.get('--solde-initial');
   if (brut === undefined) return undefined;
   if (brut === 'aucun') return [];
@@ -2364,7 +2407,8 @@ function soldeInitialDemande(lu: Lu): TirelirePanel['openingBalances'] | undefin
     throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
   }
   if (!Array.isArray(v)) throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
-  return v.map((p: Record<string, unknown>) => {
+  return v.map((p: Record<string, unknown>, i) => {
+    partVivante(ledger, p, `--solde-initial, ligne ${i + 1}`, depart);
     if (!Number.isInteger(p['amount'])) throw new MalAppelee('--solde-initial : chaque ligne porte « accountId » et « amount », en centimes entiers.');
     return { accountId: typeof p['accountId'] === 'string' ? p['accountId'] : '', amount: p['amount'] as number };
   });
@@ -2803,9 +2847,9 @@ function poserLesPlacements(projet: Ledger, b: Brouillon, today: ISODate, valeur
     vues.add(tirelireId);
     const montre = montrerLeBrouillon(projet, b);
     const demandee = placementsDemandes(montre, today, b.section).find((t) => t.id === tirelireId);
-    if (!demandee) throw new Arret(1, `Le résumé ne demande pas où dort la tirelire ${tirelireId}. Rien n’a été écrit.`);
+    if (!demandee) throw new Arret(1, `--placements : le résumé ne demande pas où dort la tirelire ${tirelireId}. Rien n’a été écrit.`);
     if (compteId && !comptesOuDort(montre, demandee, today).some((a) => a.id === compteId))
-      throw new Arret(1, `Le résumé n’offre pas le compte ${compteId} pour la tirelire « ${demandee.name} ». Rien n’a été écrit.`);
+      throw new Arret(1, `--placements : le résumé n’offre pas le compte ${compteId} pour la tirelire « ${demandee.name} ». Rien n’a été écrit.`);
     ecrireDansLeBrouillon(b, 'tirelires', tirelirePlaceeSur(demandee, compteId, tirelireEnregistree(projet, demandee.id) ? undefined : { principalId: comptePrincipalMontre(montre) }));
   }
 }
@@ -3419,7 +3463,7 @@ export const COMMANDES: readonly Commande[] = [
       const level = lu.options.get('--niveau');
       const niveau = divisionLevel(ledger, op.id, level);
       if (!niveau) throw new Arret(1, `La sous-opération ${level} n’est pas une part de cette opération. Rien n’a été écrit.`);
-      const drafts = partsVentilation(lu);
+      const drafts = partsVentilation(ledger, lu, niveau.division);
       const m = draftAmounts(niveau.amount, drafts);
       const r = saveDivision(ledger, op.id, drafts, {
         oneOff: ouiNon(lu, '--ponctuelle') ?? !!op.oneOff,
@@ -3509,7 +3553,7 @@ export const COMMANDES: readonly Commande[] = [
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--date', e.date, '--operation', e.importee, '--flux', e.flux]; } },
     lancer: geste(['--operation', '--flux', '--occurrence'], ({ store, ledger, lu, today }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
-      const flowId = requis(lu, '--flux', 'le flux de la reprise proposée');
+      const flowId = vivant(ledger, 'flux', requis(lu, '--flux', 'le flux de la reprise proposée'), '--flux');
       const date = lu.options.has('--occurrence') ? lireDate(lu, '--occurrence', today) : undefined;
       const proposees = readAlerts(ledger, { today }, PROCESS_ALERT_CODES).filter((a): a is MatchProposalAlert => a.code === 'matchProposal' && a.operationId === op.id && a.flowId === flowId && (!date || a.expectedDate === date));
       if (!proposees.length) throw new Arret(1, 'Aucune reprise de ce flux n’est proposée pour cette opération à cette date de lecture. Rien n’a été écrit.');
@@ -3530,7 +3574,7 @@ export const COMMANDES: readonly Commande[] = [
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--operation', e.importee, '--flux', e.flux, '--occurrence', e.occurrence]; } },
     lancer: geste(['--operation', '--flux', '--occurrence'], ({ store, ledger, lu }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
-      const flowId = requis(lu, '--flux', 'le flux dont l’opération reprend une occurrence');
+      const flowId = vivant(ledger, 'flux', requis(lu, '--flux', 'le flux dont l’opération reprend une occurrence'), '--flux');
       const date = lireDate(lu, '--occurrence', requis(lu, '--occurrence', 'la date de l’occurrence'));
       const p = resumeOccurrence(ledger, op.id, flowId, date);
       refusEntier(p);
@@ -3652,8 +3696,9 @@ export const COMMANDES: readonly Commande[] = [
     lancer: geste(
       ['--operations', ...OPTIONS_RECHERCHE, '--flux'],
       ({ store, ledger, lu, today }) => {
+        vivants(ledger, lu, { '--compte': 'compte' });
         const c = cibles(ledger, lu, today);
-        const flowId = requis(lu, '--flux', 'le flux dont reprendre une occurrence');
+        const flowId = vivant(ledger, 'flux', requis(lu, '--flux', 'le flux dont reprendre une occurrence'), '--flux');
         const offerts = bulkOfferedFlows(ledger, c.ids);
         if (!offerts.flows.some((f) => f.id === flowId))
           throw new Arret(1, `Ce flux n’est pas offert à ces opérations${offerts.refusal ? ` : ${bulkOccurrenceRefusalMessage(offerts.refusal) || offerts.refusal}` : '.'} Rien n’a été écrit.`);
@@ -3691,8 +3736,7 @@ export const COMMANDES: readonly Commande[] = [
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--operation', e.entree, '--compte', e.autreCompte]; } },
     lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
-      const accountId = requis(lu, '--compte', 'le compte vers lequel elle vire');
-      if (!alive(ledger.accounts).some((a) => a.id === accountId)) throw new Arret(1, `Aucun compte vivant n’a l’identifiant ${accountId}. Rien n’a été écrit.`);
+      const accountId = vivant(ledger, 'compte', requis(lu, '--compte', 'le compte vers lequel elle vire'), '--compte');
       const p = designateTransfer(ledger, op.id, accountId);
       ecrire(store, p, 'Une opération ne vire pas vers son propre compte.');
       return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
@@ -3708,7 +3752,7 @@ export const COMMANDES: readonly Commande[] = [
     ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operation', d.operation, '--compte', d.compte]; } },
     lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
-      const accountId = requis(lu, '--compte', 'un compte que la proposition offre');
+      const accountId = vivant(ledger, 'compte', requis(lu, '--compte', 'un compte que la proposition offre'), '--compte');
       const p = confirmTransferAccount(ledger, op.id, accountId);
       ecrire(store, p, 'Ce compte n’est pas proposé pour cette opération.');
       return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
@@ -3734,7 +3778,8 @@ export const COMMANDES: readonly Commande[] = [
     lancer: geste(
       ['--operations', ...OPTIONS_RECHERCHE, '--sur-compte'],
       ({ store, ledger, lu, today }) => {
-        const accountId = requis(lu, '--compte', 'un compte que la proposition offre');
+        const accountId = vivant(ledger, 'compte', requis(lu, '--compte', 'un compte que la proposition offre'), '--compte');
+        vivants(ledger, lu, { '--sur-compte': 'compte' });
         // La recherche lit son critère « Compte » sous --sur-compte : --compte dit ici avec quel compte confirmer.
         const options = new Map(lu.options);
         options.delete('--compte');
@@ -3763,8 +3808,9 @@ export const COMMANDES: readonly Commande[] = [
     lancer: geste(
       ['--operations', ...OPTIONS_RECHERCHE, ...OPTIONS_ACTIONS],
       ({ store, ledger, lu, today }) => {
+        vivants(ledger, lu, { '--compte': 'compte' });
         const c = cibles(ledger, lu, today);
-        const action = actionDemandee(lu);
+        const action = actionDemandee(ledger, lu);
         // L'écriture d'abord : l'aperçu refait le même calcul, avec d'autres identifiants neufs, qui ne s'écrivent pas.
         ecrire(store, applyBulkAction(ledger, c.ids, action), 'Aucune opération n’est visée.');
         const preview = bulkPreview(ledger, c.ids, action);
@@ -3785,7 +3831,8 @@ export const COMMANDES: readonly Commande[] = [
     lancer: geste(
       [...OPTIONS_CRITERES, ...OPTIONS_ACTIONS, '--nom'],
       ({ store, ledger, lu }) => {
-        const r = automationFromSearch(ledger, searchSelection(champsRecherche(lu)), actionDemandee(lu), lu.options.get('--nom'));
+        vivants(ledger, lu, { '--compte': 'compte' });
+        const r = automationFromSearch(ledger, searchSelection(champsRecherche(lu)), actionDemandee(ledger, lu), lu.options.get('--nom'));
         if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
         ecrire(store, r.ecriture, 'L’automatisme ne change rien.');
         return {
@@ -3862,7 +3909,7 @@ export const COMMANDES: readonly Commande[] = [
       if (ordre && !base.gap && lu.options.has('--mois')) refuser('« En faire votre ordre permanent » ne choisit pas les mois : enregistrez l’ordre, puis donnez-les par panneau-flux.');
       const mois = moisDemandes(lu, fields.rhythm);
       if (mois) fields.months = mois;
-      const parts = partsOrdre(lu, '--parts');
+      const parts = partsOrdre(ledger, lu, '--parts', base.flow.action?.allocation);
       let correction: { amount: number; allocation: AllocationLine[] } | undefined;
       if (parts) fields.parts = parts;
       if (ordre && !base.gap && (parts || montant !== undefined)) {
@@ -3924,6 +3971,7 @@ export const COMMANDES: readonly Commande[] = [
       const editingId = lu.options.get('--saisie');
       const avant = editingId !== undefined ? operationVivante(ledger, editingId) : undefined;
       if (avant && avant.origin !== 'manual') throw new Arret(1, `${editingId} n’est pas une saisie : une opération importée se ventile par la commande ventiler. Rien n’a été écrit.`);
+      vivants(ledger, lu, { '--compte': 'compte', '--contrepartie': 'compte', '--categorie': 'categorie', '--tirelire': 'tirelire' });
       const part = entryPart(ledger, avant?.id);
       const brut = lu.options.get('--montant');
       const nature = parmi(lu, '--nature', ['expense', 'income', 'transfer'] as const) ?? (avant ? (avant.transferAccountId ? 'transfer' : avant.amount < 0 ? 'expense' : 'income') : 'expense');
@@ -4039,7 +4087,7 @@ export const COMMANDES: readonly Commande[] = [
         profile = r.profile;
         remember = r.remember;
         const cible = lu.options.get('--compte-cible');
-        if (cible !== undefined) profile = { ...profile, accountId: compteVivant(ledger, cible, 'le compte cible') };
+        if (cible !== undefined) profile = { ...profile, accountId: vivant(ledger, 'compte', cible, '--compte-cible') };
         comptes = profile.accountMap;
         valeurs = profile.columns.account ? valeursCompte(parsed) : [];
       }
@@ -4050,7 +4098,7 @@ export const COMMANDES: readonly Commande[] = [
           continue;
         }
         if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est ${releve.format === 'ofx' ? 'pas un compte du relevé' : 'pas une valeur de la colonne compte du relevé'}${valeurs.length ? ` ; ${releve.format === 'ofx' ? 'ses comptes' : 'ses valeurs'} : ${valeurs.map((x) => `« ${x} »`).join(', ')}` : ''}. Rien n’a été écrit.`);
-        comptes[k] = v ? compteVivant(ledger, v as string, `pour « ${k} »`) : '';
+        comptes[k] = v ? vivant(ledger, 'compte', v, `--comptes, pour « ${k} »`) : '';
       }
       remember = { ...remember };
       for (const [k, v] of Object.entries(demandeMemoriser)) {
@@ -4876,6 +4924,9 @@ export const COMMANDES: readonly Commande[] = [
       const genre = parmi(lu, '--genre', PLANNED_FLOW_KINDS) ?? (() => { throw new MalAppelee('Donnez le genre du flux : --genre.'); })();
       const ledger = cible.ledger;
       if (genre === 'income' || genre === 'fixedCharge') {
+        // Ce qu'un revenu ou une charge fixe n'emploie pas se vérifie aussi : une ligne inconnue ne se tait pas (#798).
+        idDesigne(ledger.tirelires, lu, '--tirelire', (t) => t.name, 'tirelire');
+        idDesigne(ledger.accounts, lu, '--contrepartie', (a) => a.name, 'compte');
         const flux = sectionsDe(cible).flux;
         const compte = idDesigne(ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
         const deja = new Set(flux.flows.map((f) => f.id));
@@ -4883,7 +4934,7 @@ export const COMMANDES: readonly Commande[] = [
         if (ouiNon(lu, '--saisonnier')) {
           refuserHorsSaison(lu, ['--repartir', '--variable', '--tolerance-montant', '--tolerance-pct']);
           const mois = moisDemandes(lu, { interval: 1, unit: 'month' });
-          const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre), { interval: 1, unit: 'month' });
+          const avance = champsAvancesDemandes(ledger, lu, flux.valeursAvancees(genre), { interval: 1, unit: 'month' });
           const saisie = { name: lu.options.get('--nom') ?? '', amount: undefined, accountId: compte || undefined, seasonal: true, annualTotal: montantLu(lu, '--total-annee'), months: mois, waitAccountId: attendSur(ledger, lu) };
           const shortcut = ajoute(flux.ajouter(genre, saisie, avance));
           return { shortcut, ...repartitionRendue(flux, cree()) };
@@ -4896,7 +4947,7 @@ export const COMMANDES: readonly Commande[] = [
         if (!mensuel && entree.day !== undefined) refuser('Le jour ne se donne que pour un rythme « tous les 1 mois » ; pour un autre rythme, donnez la date (--le).');
         const attend = attendSur(ledger, lu);
         if (attend !== undefined && !entree.spread) refuser('Seul un revenu réparti sur l’année a un compte où son argent attend : --attend-sur se donne avec --repartir oui.');
-        const avance = champsAvancesDemandes(lu, flux.valeursAvancees(genre), valeurs);
+        const avance = champsAvancesDemandes(ledger, lu, flux.valeursAvancees(genre), valeurs);
         const shortcut = ajoute(flux.ajouter(genre, entree, avance));
         if (!entree.spread) return { shortcut };
         if (attend !== undefined) siRefus(flux.changerCompteDAttente(cree(), attend));
@@ -4947,9 +4998,10 @@ export const COMMANDES: readonly Commande[] = [
         if (total && genre !== 'echeance') throw new MalAppelee(TOTAL_ECHEANCE_SEULE);
         const once = uneSeuleFois(lu, ['--tous-les-mois', '--total-annee']);
         if (once && genre !== 'echeance') throw new MalAppelee('--une-seule-fois ne se donne que pour une dépense à échéance.');
+        // Avant les genres qui ne l'emploient pas : une ligne inconnue ne se tait pas (#798).
+        const compte = idDesigne(cible.ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
         if (genre === 'budget') return { shortcut: ajoute(t.addEveryday({ name, amount: montantLu(lu, '--montant'), keep: ouiNon(lu, '--garder') })) };
         if (genre === 'objectif') return { shortcut: ajoute(t.addSavings({ name, monthly: montantLu(lu, '--mensualite'), target: montantLu(lu, '--cible') })) };
-        const compte = idDesigne(cible.ledger.accounts, lu, '--compte', (a) => a.name, 'compte');
         const echeance = dateLue(lu, '--echeance');
         const months = entierLu(lu, '--tous-les-mois');
         const lecture = lectureDuTotal(total, t.evEcheance({ months }).months);
@@ -5289,7 +5341,7 @@ export const COMMANDES: readonly Commande[] = [
         const horsPanneau = ['--nom', '--montant', '--compte', '--tirelire', '--contrepartie', '--tous-les', '--unite', '--le'].filter((o) => lu.options.has(o));
         if (horsPanneau.length) refuser(`${horsPanneau.join(', ')} : le panneau d’un revenu ou d’une charge fixe ne porte que ses champs avancés et son genre ; le reste se corrige sur la ligne (corriger-flux).`);
         const genre = parmi(lu, '--genre', ['income', 'fixedCharge'] as const) ?? f.kind;
-        r = s.ligneDuPanneau(f, genre, champsAvancesDemandes(lu, flowAdvancedFields(f), f.periodicity));
+        r = s.ligneDuPanneau(f, genre, champsAvancesDemandes(ledger, lu, flowAdvancedFields(f), f.periodicity));
       } else r = saveFlowPanel(ledger, today, f, panneauFluxDemande(ledger, lu, flowPanelFields(f)));
       if (!r.ok) refuser(r.message);
       const openedFlowId = siQuestion(s.enregistrerLigne(f, r.row, vautLu(lu)));
@@ -5319,9 +5371,9 @@ export const COMMANDES: readonly Commande[] = [
     lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois', '--vaut'], ({ cible, lu, today }) => {
       const t = uneTirelire(cible.ledger, lu);
       const form = tirelirePanelFields(t, alive(cible.ledger.accounts).find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID);
-      const placement = placementDemande(lu);
+      const placement = placementDemande(cible.ledger, lu, t.placement);
       if (placement) form.placement = placement;
-      const solde = soldeInitialDemande(lu);
+      const solde = soldeInitialDemande(cible.ledger, lu, t.openingBalances);
       if (solde) form.openingBalances = solde;
       const le = dateLue(lu, '--solde-le');
       if (le) form.openingDate = le;
@@ -5562,7 +5614,7 @@ export const COMMANDES: readonly Commande[] = [
       const surProposition = gesture === 'modifyBeforeRecord';
       const depart = orderPanelStart(ledger, t, surProposition);
       const montant = centimes(lu, '--montant') ?? depart.amount;
-      const donnees = partsOrdre(lu, '--parts');
+      const donnees = partsOrdre(ledger, lu, '--parts', depart.allocation);
       const parts = donnees ?? orderPartsOf(surProposition ? proposedOrderAllocation(plan, t, montant) : depart.allocation);
       const names = nomsDuFichier(ledger);
       const c = checkOrderCorrection(montant, parts, names);
@@ -6138,7 +6190,11 @@ export const COMMANDES: readonly Commande[] = [
       const lecture = cheminLecture === undefined ? undefined : await budgetDuChemin(cheminLecture, io);
       const projet = store.load();
       const lue = brouillonDUnBudget(projet, source, lecture);
-      if (!lue.ok) throw new Arret(1, lue.message);
+      if (!lue.ok) {
+        // Le budget se lit d'abord : la lecture n'est en cause que s'il se lit et qu'elle ne se lit pas.
+        const enCause = lecture !== undefined && lireBudgetJson(source).ok && !lireBudgetJson(lecture).ok ? '--lecture' : '--budget';
+        throw new Arret(1, `${enCause} : ${lue.message} Rien n’a été écrit.`);
+      }
       const b = lue.brouillon;
       poserLesPlacements(projet, b, today, lu.options.get('--placements'));
       const resume = resumeDeLAssistant(projet, b, today);
