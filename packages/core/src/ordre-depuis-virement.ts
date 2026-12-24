@@ -10,6 +10,7 @@
  * occurrence confirmée (`applyMatch`). Rien ne s'écrit ici (I10) : les fonctions rendent ce que
  * l'application écrira au geste de l'utilisateur.
  */
+import { lectureUnie } from './copies.js';
 import type { Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
 import { alive, standingOrderTarget } from './model.js';
 import { computePlan, standingTransferFlow, type PlanTransfer } from './plan.js';
@@ -40,6 +41,7 @@ export function transferTarget(ledger: Ledger, op: Operation, principalId: Id): 
  * et un compte où le plan propose un ordre (D60 ; #393, point 9).
  */
 function transferToOrder(ledger: Ledger, operationId: Id, today: ISODate): { op: Operation; principalId: Id; transfer: PlanTransfer; plan: ReturnType<typeof computePlan> } | undefined {
+  ledger = lectureUnie(ledger);
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   const principal = alive(ledger.accounts).find((a) => a.kind === 'principal');
   if (!op || !principal || !transferTarget(ledger, op, principal.id)) return undefined;
@@ -55,6 +57,7 @@ function transferToOrder(ledger: Ledger, operationId: Id, today: ISODate): { op:
  * appliquée à toutes, sur un seul calcul du plan. Rien ne s'écrit (I10).
  */
 export function transfersToOrder(ledger: Ledger, today: ISODate): Map<Id, Id> {
+  ledger = lectureUnie(ledger);
   const out = new Map<Id, Id>();
   const principal = alive(ledger.accounts).find((a) => a.kind === 'principal');
   if (!principal) return out;

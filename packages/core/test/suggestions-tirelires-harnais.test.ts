@@ -84,10 +84,10 @@ describe('[niveau 2] #336 · 1 — toutes les tirelires et tous leurs besoins, e
     ]);
   });
 
-  it('treize besoins, chacun sous sa tirelire', () => {
+  it('quatorze besoins, chacun sous sa tirelire', () => {
     expect(Object.fromEntries(s.tirelires.map((t) => [t.name, t.needs.length]))).toEqual({
       'Taxe foncière': 1,
-      'Assurance auto': 1,
+      'Assurance auto': 2,
       Vacances: 1,
       'Épargne de précaution': 2,
       Alimentation: 2,
@@ -130,7 +130,7 @@ describe('[niveau 2] #336 · 2 — chaque besoin arrive avec ce que l’exemple 
 
 describe('[niveau 2] #336 · 3 — reliquat et déjà mis de côté', () => {
   it('le reliquat gardé ou non, et ce qui y est déjà mis de côté', () => {
-    const lu = Object.fromEntries(s.tirelires.map((t) => [t.name, [t.rollover?.mode ?? 'unlimited', t.openingBalance]]));
+    const lu = Object.fromEntries(s.tirelires.map((t) => [t.name, [t.rollover?.[0]?.mode ?? 'unlimited', t.openingBalance]]));
     expect(lu).toEqual({
       'Taxe foncière': ['unlimited', euros(900)],
       'Assurance auto': ['unlimited', euros(300)],
@@ -206,16 +206,16 @@ describe('[niveau 2] #336 · 6 — l’ordre permanent de l’exemple, et aucun 
 });
 
 describe('#336 · 7 et 10 — validé tel quel, le plan montre l’ordre et son écart, sans le réécrire', () => {
-  it('[niveau 1] 600 € contre 650 € au 6 septembre 2026, et le montant enregistré reste 600 €', () => {
+  it('[niveau 1] 600 € contre 655 € au 6 septembre 2026, et le montant enregistré reste 600 €', () => {
     const l = valideTelQuel();
     const plan = computePlan(l, '2026-09-06');
     const livret = plan.transfers.find((t) => t.accountName === 'Livret A')!;
-    expect([livret.permanent, livret.bankOrder?.amount, livret.bankOrder?.drift]).toEqual([euros(650), euros(600), euros(50)]);
+    expect([livret.permanent, livret.bankOrder?.amount, livret.bankOrder?.drift]).toEqual([euros(655), euros(600), euros(55)]);
     expect(plan.warnings.some((w) => w.code === 'bankOrderDrift')).toBe(true);
     expect(alive(l.plannedFlows).find((x) => x.kind === 'transfer')!.amount).toBe(-euros(600));
   });
 
-  it('[niveau 2] le projet porte les neuf tirelires, leurs treize besoins, le prélèvement et l’ordre, comme l’exemple (identités et ouverture mises à part)', () => {
+  it('[niveau 2] le projet porte les neuf tirelires, leurs quatorze besoins, le prélèvement et l’ordre, comme l’exemple (identités et ouverture mises à part)', () => {
     const l = valideTelQuel();
     const cle = (x: Ledger) => ({
       tirelires: alive(x.tirelires).map(({ id: _i, openingDate: _d, placement, openingBalances, ...t }) => ({

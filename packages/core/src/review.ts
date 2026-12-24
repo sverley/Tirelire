@@ -2,8 +2,11 @@
  * Bilan et calibrage : budget vs réel par période, moyennes glissantes,
  * suggestions de cibles, provisions provisionné vs payé.
  */
+import { lectureUnie } from './copies.js';
 import type { Cents, Tirelire, Id, ISODate, Ledger, Need, Operation } from './model.js';
+import type { PartScope } from './perimetre.js';
 import type { CountedLine } from './suboperations.js';
+import { expectedReserves } from './reserve-attendue.js';
 import { alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
 import { tirelireBalance, indexLedger, needCruise, needSnapshots, type LedgerIndex, type TirelireEntry } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
@@ -71,6 +74,7 @@ export function lastPeriods(ledger: Ledger, asOf: ISODate, n: number): Period[] 
 
 /** Date de la première opération connue, tous comptes confondus (undefined sans opération). */
 export function historyStart(ledger: Ledger): ISODate | undefined {
+  ledger = lectureUnie(ledger);
   let first: ISODate | undefined;
   for (const o of alive(ledger.operations)) if (first === undefined || o.date < first) first = o.date;
   return first;
@@ -90,13 +94,14 @@ function roundToTen(c: Cents): Cents {
  * tombe : à sa propre date (#184), hors virement interne, hors lissage décidé, qui compte comme des
  * dotations (D88, #184), et hors renflouement (D49), qui fausserait les moyennes — un cadeau gonflerait le
  * revenu moyen, un virement interne compterait deux fois ; `reviewReplenishments` le compte ailleurs.
- * Avec `asOf`, une opération datée d'après la date de lecture ne compte pas (#560).
+ * Avec `asOf`, une opération datée d'après la date de lecture ne compte pas (#560) ; avec `scope`, seules
+ * comptent les parts qu'il retient (#628).
  */
-export function* reviewedLines(idx: LedgerIndex, periods: Period[], asOf?: ISODate): Generator<{ op: Operation; line: CountedLine; period: number }> {
+export function* reviewedLines(idx: LedgerIndex, periods: Period[], asOf?: ISODate, scope?: PartScope): Generator<{ op: Operation; line: CountedLine; period: number }> {
   for (const op of idx.operationsById.values()) {
     if (op.transferAccountId || idx.smoothingOperations.has(op.id) || (asOf !== undefined && op.date > asOf)) continue;
     for (const line of idx.linesByOperation.get(op.id) ?? []) {
-      if (line.replenishment) continue;
+      if (line.replenishment || (scope && !scope.part(op, line))) continue;
       const period = periods.findIndex((p) => line.date >= p.start && line.date <= p.end);
       if (period >= 0) yield { op, line, period };
     }
@@ -177,9 +182,9 @@ export function averagedSpending(periods: PeriodSpend[], complete: ReadonlySet<n
  * Une opération compte dans la période de sa date. Les virements internes sont exclus.
  * Les moyennes et la cible suggérée ne lisent que des périodes terminées à `asOf` (la période
  * en cours n'y entre pas) et complètes (la période partielle, D25, n'y entre pas) ; sans `asOf`,
- * seule la période partielle est écartée.
+ * seule la période partielle est écartée. Avec `scope`, seules comptent les parts qu'il retient (#628).
  */
-export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODate): CategoryReview[] {
+export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODate, scope?: PartScope): CategoryReview[] {
   const idx = indexLedger(ledger);
   const categories = alive(ledger.categories);
   const tirelires = alive(ledger.tirelires);
@@ -220,7 +225,7 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     const e = tirelires.find((x) => x.id === tirelireId)!;
     ensure(`env:${e.id}`, () => ({ tirelireId: e.id, name: `Budget « ${e.name} »`, nature: 'expense', target }));
   }
-  for (const { op, line, period } of reviewedLines(idx, periods, asOf)) {
+  for (const { op, line, period } of reviewedLines(idx, periods, asOf, scope)) {
     const targets: CategoryReview[] = [];
     if (line.categoryId) {
       const c = categories.find((x) => x.id === line.categoryId);
@@ -282,13 +287,14 @@ export function unclassifiedSpending(ledger: Ledger, periods: Period[], asOf?: I
 /**
  * Les dépenses à classer datées dans ces périodes, une par opération, avec la somme signée de ses parts à
  * classer (`unclassifiedSpending`). Avec `sign` à 1, les entrées à classer, à la même définition ; avec
- * `asOf`, seules les opérations datées au plus tard de la date de lecture (#560).
+ * `asOf`, seules les opérations datées au plus tard de la date de lecture (#560) ; avec `scope`, les seules
+ * parts qu'il retient (#628).
  */
-export function unclassifiedOperations(idx: LedgerIndex, periods: Period[], sign: 1 | -1 = -1, asOf?: ISODate): Array<{ op: Operation; amount: Cents }> {
+export function unclassifiedOperations(idx: LedgerIndex, periods: Period[], sign: 1 | -1 = -1, asOf?: ISODate, scope?: PartScope): Array<{ op: Operation; amount: Cents }> {
   const out: Array<{ op: Operation; amount: Cents }> = [];
   for (const op of idx.operationsById.values()) {
     if (op.transferAccountId || idx.smoothingOperations.has(op.id) || (asOf !== undefined && op.date > asOf)) continue;
-    const parts = (idx.linesByOperation.get(op.id) ?? []).filter((l) => !l.categoryId && !l.tirelireId && l.amount * sign > 0 && periods.some((p) => l.date >= p.start && l.date <= p.end));
+    const parts = (idx.linesByOperation.get(op.id) ?? []).filter((l) => !l.categoryId && !l.tirelireId && l.amount * sign > 0 && periods.some((p) => l.date >= p.start && l.date <= p.end) && (!scope || scope.part(op, l)));
     if (parts.length) out.push({ op, amount: parts.reduce((s, l) => s + l.amount, 0) });
   }
   return out;
@@ -427,7 +433,7 @@ export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): 
     for (const due of occurrencesBetween(n.periodicity, debut, fin)) {
       const veille = addDays(due, -1);
       const actifs = (idx.needsByTirelire.get(e.id) ?? []).filter((x) => needActive(x, budgetPeriodContaining(veille, idx.startDay).start));
-      const part = needSnapshots(e, actifs, tirelireBalance(e, idx, veille), budgetPeriodContaining(veille, idx.startDay), idx.startDay).find((x) => x.needId === n.id);
+      const part = needSnapshots(e, actifs, tirelireBalance(e, idx, veille), budgetPeriodContaining(veille, idx.startDay), idx.startDay, undefined, expectedReserves(e, actifs, idx, veille, true)).find((x) => x.needId === n.id);
       const provisioned = part?.held ?? 0;
       const prelevement = dueDateFlowForNeed(n, ledger.plannedFlows, due);
       const paid = prelevement ? provisionPayments(idx, vivantes, e.id, prelevement.id, due).reduce((s, x) => s - x.effect, 0) : 0;

@@ -134,8 +134,8 @@ describe('#664 numéro de ligne', () => {
     const rendu = JSON.parse(oui.sortie);
     expect(rendu.unreadable.map((e: { line: number }) => e.line)).toEqual([6]);
     expect(rendu.rows.map((l: { line: number }) => l.line)).toEqual([4, 7]);
-    expect(rendu.preview.probables.map((d: { line: number; import: boolean }) => [d.line, d.import])).toEqual([[4, true], [7, false]]);
-    expect(rendu.toImport).toBe(1);
+    expect(rendu.preview.probables.map((d: { line: number; same: boolean }) => [d.line, d.same])).toEqual([[4, true], [7, false]]);
+    expect(rendu.toImport).toBe(2);
     expect((await jouer('{"2": true}')).erreur).toContain('La ligne 2 n’est pas un doublon probable');
   });
 });

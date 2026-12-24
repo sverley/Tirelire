@@ -45,6 +45,7 @@ import { pathToFileURL } from 'node:url';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  distinctPair,
   computePlan,
   DEFAULT_SETTINGS,
   exampleLedger,
@@ -162,6 +163,10 @@ function exempleCompletDeToutesLesTables(): Ledger {
   });
   // #547 : la table des réponses aux propositions d'ajustement, pour que ses références se vérifient aussi.
   l.adjustmentAnswers.push({ id: 'ajustement:deficitCatchUp:env-tf', kind: 'deficitCatchUp', tirelireId: 'env-tf', response: 'refused', magnitude: 1000, date: '2026-10-20' });
+  // #578 : une paire d'opérations dites distinctes, pour la même raison.
+  l.distinctPairs.push(distinctPair(l.operations[0]!.id, l.operations[1]!.id));
+  // #630 : un patron de rapport personnel, et les lignes que désigne son périmètre.
+  l.reportTemplates.push({ id: 'patron-198', name: 'Patron', description: 'Une phrase.', blocks: [{ block: 'durationTotals', options: { periods: 6 } }], scope: { categories: ['cat-loyer'], tirelires: ['env-vac'], accounts: [MAIN_ACCOUNT_ID] } });
   return l;
 }
 
@@ -218,6 +223,8 @@ const FLUX = (action: string): Ligne => ({
   date_window_days: 3,
   action,
 });
+/** Un patron de rapport lié, de périmètre `scope` (#630). */
+const PATRON = (scope: string): Ligne => ({ id: 'r-1', name: 'Patron', follows: 'general', scope });
 const PROFIL = (accountMap: string): Ligne => ({
   id: 'p-1',
   name: 'Banque',
@@ -272,6 +279,10 @@ const VIOLATIONS: Violation[] = [
       ['planned_flows.action.allocation[].tirelireId', 'planned_flows', 'f-1', 'action', FLUX('{"allocation":[{"tirelireId":"env-absente","share":{"kind":"variable"}}]}')],
       ['planned_flows.kept.parts[].tirelireId', 'planned_flows', 'f-1', 'kept', { ...FLUX('{}'), action: null, kept: '{"amount":30000,"parts":[{"tirelireId":"env-absente","amount":10000}]}' }],
       ['import_profiles.account_map{}', 'import_profiles', 'p-1', 'account_map', PROFIL('{"FR76 0001":"acc-absent"}')],
+      ['report_templates.scope.categories[]', 'report_templates', 'r-1', 'scope', PATRON('{"categories":["cat-absente"]}')],
+      ['report_templates.scope.tirelires[]', 'report_templates', 'r-1', 'scope', PATRON('{"tirelires":["env-absente"]}')],
+      ['report_templates.scope.accounts[]', 'report_templates', 'r-1', 'scope', PATRON('{"accounts":["acc-absent"]}')],
+      ['report_templates.scope.flows[]', 'report_templates', 'r-1', 'scope', PATRON('{"flows":["f-absent"]}')],
     ] as const
   ).map(([chemin, table, id, colonne, ligne]): Violation => ({ cas: `${chemin} vers une ligne absente`, tables: { [table]: [ligne] }, table, id, colonne, lie: true, chemin })),
   { cas: 'une horloge présente qui ne se lit pas', tables: { operations: [op({ hlc: 'hier' })] }, table: 'operations', id: 'op-1', colonne: 'hlc' },

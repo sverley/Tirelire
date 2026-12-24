@@ -28,7 +28,7 @@ import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
-import { DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
+import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
 import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import {
   createTableSQL,
@@ -401,9 +401,13 @@ export class LedgerStore {
     for (const col of t.columns) if (col.prop !== 'id') v[col.col] = toSql(col, r[col.prop]);
     const problem = rowProblem(t, r['id'], v);
     if (problem) throw new RowRefused(t.name, problem);
+    this.refuserPaireOrpheline(t.name, v);
     const existing = this.readRowState(t.name, r['id'] as string);
     if (existing && sameValues(existing.v, v)) return;
     this.transaction(() => this.writeRow({ t: t.name, id: r['id'] as string, hlc: this.tick(), v }));
+    // Changer un placement retire le refus de le corriger (#748) : il gardait celui d'avant, et sa ligne, qui ne
+    // désigne que la tirelire, ne dirait pas entre quels comptes.
+    if (key === 'tirelires' && existing && existing.v['placement'] !== v['placement']) this.remove('adjustmentAnswers', adjustmentAnswerId('placementAdjustment', r['id'] as string));
     this.notify();
   }
 
@@ -431,6 +435,16 @@ export class LedgerStore {
     if (problem) throw new RowRefused(SETTINGS_TABLE, problem);
     this.transaction(() => this.writeRow({ t: SETTINGS_TABLE, id: key, hlc: this.tick(), v: { value: JSON.stringify(value) } }));
     this.notify();
+  }
+
+  /** Une paire dite distincte désigne deux opérations du fichier (#578, point 11) ; sinon, elle est refusée. */
+  private refuserPaireOrpheline(table: string, v: Record<string, SqlValue>): void {
+    if (table !== TABLES.distinctPairs!.name) return;
+    for (const col of ['first_operation_id', 'second_operation_id']) {
+      const id = v[col] ?? null;
+      if (!this.db.exec(`SELECT 1 FROM ${TABLES.operations!.name} WHERE id = ?`, [id])[0]?.values.length)
+        throw new RowRefused(table, `${table}.${col} désigne « ${String(id)} », absent de la table ${TABLES.operations!.name}.`);
+    }
   }
 
   private tick(): string {
@@ -566,6 +580,8 @@ export class LedgerStore {
             result.stale++;
           }
         }
+        // Un paquet incomplet peut annoncer une paire avant ses opérations : un autre échange les apportera.
+        if (opts.learn) for (const row of rows) this.refuserPaireOrpheline(row.t, row.v);
         this.receiveDivisions(rows.filter((row) => row.t === PARTS_TABLE), opts.senderKnowledge, result);
         this.removeOrphanSubOperations();
         this.retireDiscardedSmoothings(result.conflicts);

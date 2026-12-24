@@ -218,7 +218,7 @@ describe('[niveau 2] #547 · 6 et 8. la marge sous le coussin, sur l’exemple a
   };
   const coussin = (l: Ledger, today = '2026-10-20', from?: string) => deGenre(readAlerts(l, { today, ...(from ? { from } : {}) }, ['cushionCut']), 'cushionCut');
 
-  it('accepter : Divers et sorties à 250 € close le 27 octobre, à 180 € à partir du 28 ; la proposition reste, acceptée ; le plan suivant compte 180 €', () => {
+  it('accepter : Divers et sorties à 250 € close le 27 octobre, à 175 € à partir du 28 ; la proposition reste, acceptée ; le plan suivant compte 175 €', () => {
     const l = exemple(euros(700));
     const [a] = coussin(l);
     expect(a!.from).toBe('2026-10-28');
@@ -232,16 +232,16 @@ describe('[niveau 2] #547 · 6 et 8. la marge sous le coussin, sur l’exemple a
     expect(b!.answer).toMatchObject({ response: 'accepted', withdrawable: false });
     expect(b!.options).toEqual([]);
     const ligne = computePlan(apres, '2026-11-10', '2026-10-20').lines.find((x) => x.tirelireName === 'Divers et sorties');
-    expect(ligne!.cruise).toBe(euros(180));
+    expect(ligne!.cruise).toBe(euros(175));
   });
 
-  it('refusée avec G = 70 € : 705 € ne la fait pas revenir, 790 € la fait revenir', () => {
+  it('refusée avec G = 75 € : 705 € ne la fait pas revenir, 790 € la fait revenir', () => {
     const l = exemple(euros(700));
     const [a] = coussin(l);
-    expect(a!.magnitude).toBe(euros(70));
+    expect(a!.magnitude).toBe(euros(75));
     const apres = ecrire(l, refuseAdjustment(l, '2026-10-20', a!.subject));
     const [r] = coussin(apres);
-    expect(r!.answer).toMatchObject({ response: 'refused', magnitude: euros(70) });
+    expect(r!.answer).toMatchObject({ response: 'refused', magnitude: euros(75) });
     expect(r!.options).toEqual([{ gesture: 'withdraw', label: 'Revenir sur le refus' }]);
     expect(r!.message).toContain('Vous avez refusé cette proposition');
     expect(() => acceptAdjustment(apres, '2026-10-20', a!.subject)).toThrow(/déjà une réponse/);

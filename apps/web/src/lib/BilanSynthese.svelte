@@ -12,7 +12,8 @@
     periods,
     attendLeClassement,
     onnonclasse,
-  }: { totaux: DurationTotals; periods: Period[]; attendLeClassement: boolean; onnonclasse: (sign: 1 | -1) => void } = $props();
+    dansUnBloc = false,
+  }: { totaux: DurationTotals; periods: Period[]; attendLeClassement: boolean; onnonclasse: (sign: 1 | -1) => void; /** Dans un bloc du rapport (#629), qui a déjà sa carte et dit sa durée. */ dansUnBloc?: boolean } = $props();
 
   let detail = $state(false);
   const operations = (n: number) => `${n} opération${n > 1 ? 's' : ''}`;
@@ -29,8 +30,8 @@
   ];
 </script>
 
-<div class="card" data-synthese>
-  <p class="small muted" style="margin:0 0 4px" data-duree>Du {shortDate(periods[0]!.start)} au {shortDate(periods.at(-1)!.end)} · {periods.length} période{periods.length > 1 ? 's' : ''}</p>
+<div class:card={!dansUnBloc} data-synthese>
+  {#if !dansUnBloc}<p class="small muted" style="margin:0 0 4px" data-duree>Du {shortDate(periods[0]!.start)} au {shortDate(periods.at(-1)!.end)} · {periods.length} période{periods.length > 1 ? 's' : ''}</p>{/if}
   {#each lignes(totaux.total) as l (l.cle)}
     <div class="row" data-ligne={l.cle}>
       <div class="label">{l.nom}</div>

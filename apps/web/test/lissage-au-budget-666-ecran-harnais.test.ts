@@ -12,7 +12,7 @@ describe('[niveau 2] #666 · la ligne propre à la tirelire, à l’écran', () 
   it('au Plan de la période suivante, et dans le détail de cette période', async () => {
     const l = emptyLedger();
     l.accounts = [{ id: 'acc-principal', name: 'Courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2026-07-01' }];
-    l.tirelires.push({ id: 't', name: 'Voiture', openingDate: '2026-07-01', openingBalances: [{ accountId: 'acc-principal', amount: -euros(500) }], placement: [], rollover: { mode: 'unlimited' } });
+    l.tirelires.push({ id: 't', name: 'Voiture', openingDate: '2026-07-01', openingBalances: [{ accountId: 'acc-principal', amount: -euros(500) }], placement: [], rollover: [{ mode: 'unlimited' }] });
     l.plannedFlows.push({ id: 's', name: 'Salaire', kind: 'income', amount: euros(400), accountId: 'acc-principal', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-07-02' }, dateWindowDays: 5 });
     const w = acceptAdjustment(l, JOUR, { kind: 'deficitCatchUp', tirelireId: 't' });
     l.operations.push(...w.patch.operations);
