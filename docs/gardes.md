@@ -329,6 +329,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/c
   l'écartée qu'elle ne garde pas telle quelle ; trois instances de même ; deux niveaux différents se
   fusionnent chacun pour soi, et une ventilation écrite tour à tour n'est pas un conflit (#568).
   Témoin rouge : « témoin rouge · une ventilation fusionnée part par part »
+- **Harnais** · `packages/core/test/horloge-en-avance-604-harnais.test.ts` — avec une instance dont
+  l'heure est très en avance, le compteur de l'horloge passe sa limite sans qu'aucune instance cesse
+  d'échanger ou de rouvrir son fichier, l'ordre des écritures gardé, et l'appareil en avance est
+  signalé, lui seul (#604).
+  Témoin rouge : « témoin rouge · un compteur d’horloge sans limite »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
