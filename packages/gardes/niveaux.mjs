@@ -51,10 +51,16 @@ export function motifDuSeuil(seuil) {
   return seuil >= NIVEAU_PAR_DEFAUT ? `^(?!.*\\[niveau \\d\\])|${dernier}` : dernier;
 }
 
-/** Ligne qui dit ce qu'un lancement écarte. */
-export function ligneEcartes(seuil, nombre, nomme = false) {
+/**
+ * Ligne qui dit ce qu'un lancement écarte. `nonLances` : ce qu'en tiennent les fichiers non lancés, faute
+ * de test au seuil (#267), `{ fichiers, tests }`, dont les tests se comptent tels qu'ils sont écrits.
+ */
+export function ligneEcartes(seuil, nombre, nomme = false, nonLances = null) {
   if (nomme) return `seuil : appel nommé, joué quel que soit le niveau — ${nombre} test(s) écarté(s) par le seuil.`;
+  const dont = nonLances?.fichiers
+    ? `, dont ${nonLances.tests} dans ${nonLances.fichiers} fichier(s) non lancé(s) faute de test au seuil, comptés tels qu'écrits (un test écrit dans une boucle compte pour un)`
+    : '';
   if (seuil >= NIVEAU_MAX) return `seuil ${seuil} : ${nombre} test(s) écarté(s), tous les niveaux se jouent.`;
-  return `seuil ${seuil} : ${nombre} test(s) écarté(s), de niveau supérieur à ${seuil}.`;
+  return `seuil ${seuil} : ${nombre} test(s) écarté(s), de niveau supérieur à ${seuil}${dont}.`;
 }
 
