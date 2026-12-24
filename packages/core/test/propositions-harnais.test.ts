@@ -56,6 +56,8 @@ function avec(l: Ledger, t: Partial<Omit<Tirelire, 'openingBalance'>> & { id: st
 }
 
 const lire = (l: Ledger, today = LECTURE, count = 1) => readAlerts(l, { today, count }, PROPOSITIONS);
+/** La période qui suit la lecture : la marge sous le coussin ne se lit que d'une période qui n'a pas commencé (#755). */
+const lireSuivante = (l: Ledger) => readAlerts(l, { today: LECTURE, from: '2026-04-01' }, PROPOSITIONS);
 
 describe('#478 · 1 et 3. la provision à sa cible, deux périodes de suite [niveau 2]', () => {
   const provision = (opening: number, openingDate = '2026-01-01', amount = euros(1200)) =>
@@ -224,7 +226,7 @@ describe('#478 · 7. la marge sous le coussin [niveau 2]', () => {
   });
 
   it('de la dernière priorité vers la première, à égalité dans l’ordre inverse des lignes du plan', () => {
-    const [a] = deGenre(lire(budget(euros(1000))), 'cushionCut');
+    const [a] = deGenre(lireSuivante(budget(euros(1000))), 'cushionCut');
     // Lignes de priorité 40, dans l'ordre du plan : « divers », puis « Sorties ».
     expect(a).toMatchObject({ margin: euros(850), cushion: euros(1000), gap: euros(150), remaining: 0 });
     expect(a!.cuts.map((c) => [c.needId, c.cruise, c.proposedCruise])).toEqual([
@@ -234,7 +236,7 @@ describe('#478 · 7. la marge sous le coussin [niveau 2]', () => {
   });
 
   it('jamais une échéance ; ce qui reste de l’écart quand les croisières ne suffisent pas', () => {
-    const [a] = deGenre(lire(budget(euros(2000))), 'cushionCut');
+    const [a] = deGenre(lireSuivante(budget(euros(2000))), 'cushionCut');
     expect(a!.cuts.map((c) => [c.needId, c.proposedCruise])).toEqual([
       ['n-sorties', 0],
       ['n-divers', 0],
@@ -244,17 +246,17 @@ describe('#478 · 7. la marge sous le coussin [niveau 2]', () => {
     expect(a).toMatchObject({ gap: euros(1150), remaining: euros(100) });
   });
 
-  it('sur l’exemple lu au 20 octobre 2026 : 625 € de marge, rien pour 600 € ; 700 € et 1 000 € de coussin', () => {
+  it('sur l’exemple lu au 20 octobre 2026 : à partir du 28, 730 € de marge, rien pour 700 € ; 805 € et 1 105 € de coussin', () => {
     const coussin = (c: number) => {
       const l = exampleLedger();
       l.settings.principalCushion = c;
-      return deGenre(readAlerts(l, { today: '2026-10-20' }, ['cushionCut']), 'cushionCut');
+      return deGenre(readAlerts(l, { today: '2026-10-20', from: '2026-10-28' }, ['cushionCut']), 'cushionCut');
     };
-    expect(coussin(euros(600))).toEqual([]);
-    const [a] = coussin(euros(700));
-    expect(a!.margin).toBe(euros(625));
+    expect(coussin(euros(700))).toEqual([]);
+    const [a] = coussin(euros(805));
+    expect(a!.margin).toBe(euros(730));
     expect(a!.cuts.map((c) => [c.tirelireName, c.cruise, c.proposedCruise])).toEqual([['Divers et sorties', euros(250), euros(175)]]);
-    const [b] = coussin(euros(1000));
+    const [b] = coussin(euros(1105));
     expect(b!.cuts.map((c) => [c.tirelireName, c.cruise, c.proposedCruise])).toEqual([
       ['Divers et sorties', euros(250), 0],
       ['Épargne de précaution', euros(300), euros(175)],
@@ -281,12 +283,12 @@ const tout = () => {
 describe('#478 · 8. readAlerts les rend [niveau 2]', () => {
   it('chaque genre à part, que `only` demande ; ceux de la date une fois, quelles que soient les périodes lues ; le coussin par période', () => {
     const l = tout();
-    const trois = readAlerts(l, { today: LECTURE, count: 3 });
+    const trois = readAlerts(l, { today: LECTURE, count: 4 });
     const codes = trois.map((a) => a.code).filter((c) => (PROPOSITIONS as readonly string[]).includes(c));
     expect(codes).toEqual(['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut', 'cushionCut', 'cushionCut']);
-    expect(deGenre(trois, 'cushionCut').map((a) => a.period.key)).toEqual(['2026-03', '2026-04', '2026-05']);
+    expect(deGenre(trois, 'cushionCut').map((a) => a.period.key)).toEqual(['2026-04', '2026-05', '2026-06']);
     expect(readAlerts(l, { today: LECTURE, from: '2026-06-01', count: 2 }, ['goalReached'])).toHaveLength(1);
-    for (const c of PROPOSITIONS) expect(readAlerts(l, { today: LECTURE }, [c]).map((a) => a.code)).toEqual([c]);
+    for (const c of PROPOSITIONS) expect(readAlerts(l, { today: LECTURE, count: 2 }, [c]).map((a) => a.code)).toEqual([c]);
   });
 
   it('un message en français, au vouvoiement, ses montants et ses dates portés à part', () => {

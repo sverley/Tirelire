@@ -171,12 +171,13 @@ function portes(a: Alert): { nombres: Set<string>; dates: Set<string> } {
 }
 
 /**
- * L'exemple, son coussin relevé à 700 € : sa marge du 20 octobre, 630 €, est dessous. Depuis #477,
- * l'exemple seul n'y est plus, Enfants et loisirs ne rattrapant plus ses 36 €.
+ * L'exemple, son coussin relevé à 805 € : sa marge du 20 octobre est dessous, et celle de la période qui
+ * suit aussi, 730 € — la seule qui propose de baisser des dotations (#755). Depuis #477, l'exemple seul n'y
+ * est plus, Enfants et loisirs ne rattrapant plus ses 36 €.
  */
 function coussinReleve(): Ledger {
   const l = exampleLedger();
-  l.settings.principalCushion = euros(700);
+  l.settings.principalCushion = euros(805);
   return l;
 }
 
@@ -194,7 +195,7 @@ function fichiersDeTousLesGenres(): Array<{ nom: string; l: Ledger; today: strin
   const vacancesRetirees = exampleLedger();
   vacancesRetirees.tirelires.find((t) => t.id === 'env-vac')!.deletedAt = '2026-09-01T00:00:00.000Z';
   return [
-    { nom: 'coussin relevé', l: coussinReleve(), today: '2026-10-20', count: 1 },
+    { nom: 'coussin relevé', l: coussinReleve(), today: '2026-10-20', count: 2 },
     { nom: 'exemple', l: exampleLedger(), today: '2026-09-06', count: 3 },
     { nom: 'exemple, plus tard', l: exampleLedger(), today: '2027-01-10', count: 1 },
     { nom: 'exemple sans réponse', l: exempleSansReponse(), today: '2026-09-06', count: 2 },

@@ -61,6 +61,7 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'sync', nom: 'Synchronisation', par: 'Configuration', point: 'Synchronisation', marque: 'Synchronisation', amorce: 'Inviter un autre appareil' },
   { vue: 'jeux', nom: 'Jeux de données', par: 'Configuration', point: 'Jeux de données', marque: 'Jeux de données', amorce: 'Créer un jeu de données' },
   { vue: 'settings', nom: 'Réglages', par: 'Configuration', point: 'Réglages', marque: 'Réglages', amorce: 'Exporter le fichier SQLite' },
+  { vue: 'copilot', nom: 'Copilote', par: 'Configuration', point: 'Copilote', marque: 'Copilote', amorce: 'renseignez son adresse' },
 ];
 
 /** Ce qu'une visite relève, écran par écran. */

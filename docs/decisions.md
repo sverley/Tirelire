@@ -2620,8 +2620,10 @@ remonte pas seule ; l'utilisateur la révise (D51).
 se refuse ; tant qu'elle attend, les calculs gardent le budget déclaré, et elle n'empêche aucun autre
 geste. Chaque acceptation écrit l'une des deux formes déjà connues, à partir de `from`, le premier
 jour d'une période qui n'a pas commencé (D50) — pour la marge sous le coussin, le premier jour de la
-période lue si elle commence après la date de lecture, sinon celui de la période qui suit la date de
-lecture :
+période lue ~~si elle commence après la date de lecture, sinon celui de la période qui suit la date de
+lecture~~ — amendé le 24 décembre 2026 (#755) : elle ne se propose que pour une période qui n'a pas commencé,
+c'est-à-dire dont le premier jour suit la date de lecture. La période en cours ne peut plus changer (D50), et
+la suivante a déjà sa propre proposition, avec son propre écart :
 
 - la **provision à sa cible** : un lissage (D88) en `s` parts de moins la croisière, au premier jour
   de chacune des `s` périodes à partir de `from` ; sa dotation y est nulle, puis reprend ; sa cible,
@@ -2645,7 +2647,10 @@ lecture :
   acceptée sur une telle tirelire reste comptée, et se retire ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
   croisière proposée ; qui veut couper autrement révise ses besoins (D51) ; ce que devient la baisse d'un
-  matelas est dit par D06 ;
+  matelas est dit par D06. Les baisses comptent le reste d'arrondi (D29 ; ajouté le 24 décembre 2026, #755) :
+  ce qu'un besoin demande dans la période lue est sa croisière et ce reste, et, en mois ou en années, la
+  nouvelle version vaut exactement `N` croisières proposées, sans reste ; l'acceptation rend ainsi la marge
+  au coussin ;
 - le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
   version de part nulle et de même montant ;
 - le **matelas entamé** dont la part est arrêtée (D98 ; même date) : la reprendre — une nouvelle
@@ -2669,7 +2674,12 @@ cessé de naître — la même qui renaît attend de nouveau ; quand le besoin c
 vigueur à `from` ; pour une acceptation écrite comme un lissage, quand sa saisie n'existe plus. Un
 refus se retire (« Revenir sur le refus ») ; une acceptation écrite comme un lissage aussi, avec sa
 saisie (« Retirer le lissage ») ; une acceptation écrite comme une nouvelle version se révise comme
-toute version (D51). Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
+toute version (D51). Pour la marge sous le coussin, une acceptation cesse aussi de valoir dès qu'une
+dotation peut de nouveau être baissée (ajouté le 24 décembre 2026, #755) : la proposition attend de nouveau,
+et l'accepter remplace la réponse. Sans cela, un nouvel écart de la même période se lirait « acceptée », sans
+geste. Une acceptation qui a tout baissé sans suffire vaut encore tant qu'aucune dotation ne peut être baissée,
+dans la limite d'ampleur ci-dessus ; un refus n'est pas touché. Une réponse enregistrée pour une période
+commencée reste dans le fichier, sans se lire ni rien changer. Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
 refuse, la réponse qui vaut et s'il est possible de la retirer — sont rendues par le cœur, de sorte
 que toute interface les montre de même. Précisé le 24 décembre 2026 (#570) : une acceptation écrite comme une
 nouvelle version remplace elle-même le besoin concerné ; sa réponse vaut jusqu'à la fin de la période du geste.
@@ -2685,8 +2695,7 @@ budget demande, ce qui gênerait. Cocher n'écrit rien et ne se garde pas ; seul
 - **L'ordre** est celui de l'écran, chaque choix étant relu sur le budget que les précédents ont changé ; un choix
   qu'ils ont réglé n'écrit rien, et le dit.
 - **La marge sous le coussin vient en dernier**, de la première période à la dernière : ses baisses se relisent sur
-  ce que les autres choix laissent. Pour la période commencée, qui ne change plus (D50), elles comptent ce que les
-  autres choix rendent à la marge de la période suivante, où elles commencent.
+  ce que les autres choix laissent.
 - **Deux propositions qui portent sur le même besoin se contredisent** : l'écran n'en laisse cocher qu'une, et le
   cœur refuse l'ensemble. Une correction de flux porte aussi sur le besoin qu'elle change (D53). La marge sous le
   coussin n'est pas concernée.
@@ -3214,7 +3223,8 @@ nomme la sous-catégorie de la source, sinon celle que nomme sa catégorie. L'ac
 L'usage U10 met un LLM dans l'application. Il s'appelle le **copilote** : « assistant » désigne déjà ce
 qui guide la construction du budget (D40, I11). C'est « un réglage avancé. Mais pas un usage
 nécessaire » (porteur, #453) : aucun écran n'en dépend, et sans copilote renseigné seul son réglage le
-nomme (C1, I3). L'application ne le connaît pas encore (dette : #614 à #617).
+nomme (C1, I3). L'application sait le renseigner, l'essayer et le retirer (#614) ; lui faire lire les
+comptes, lui parler et lui faire proposer reste à faire (dette : #615 à #617).
 
 **Le moteur calcule, le copilote cite.** Il ne lit et ne fait rien que par les commandes de la table de
 la ligne de commande, la seule liste (I12, principe 13), sur les données que la page tient, à la date de
@@ -3245,8 +3255,8 @@ proposer autre chose, ou lui faire lire, donc envoyer à l'adresse acceptée, pl
 demandait ; elle ne peut rien écrire, ni rien faire partir ailleurs.
 
 **Ce qui part, et quand** (I7). Un échange porte la consigne de travail, l'aide, les messages de la
-conversation et ce que les commandes ont rendu pour y répondre : soldes, montants, noms des comptes,
-libellés d'opérations. Il part **en clair pour le service qui le reçoit**, à la différence du relais, et
+conversation et ce que les commandes ont rendu pour y répondre : soldes, montants, noms des comptes
+et leurs numéros, libellés d'opérations. Il part **en clair pour le service qui le reçoit**, à la différence du relais, et
 ce que ce service en garde ne dépend pas de Tirelire. Le porteur l'accepte : l'utilisateur renseigne
 l'adresse et accepte après avertissement ; le fournisseur lit alors les données échangées et peut les
 garder (porteur, #613). Donc :
@@ -3268,7 +3278,10 @@ garder (porteur, #613). Donc :
 **Le réglage et la clé** : l'adresse, le modèle, la clé et l'accord décrivent l'instance (D58). Ils se
 gardent sur l'appareil, à côté du fichier, comme les secrets du relais ; ils ne sont ni dans le fichier,
 ni dans une sauvegarde, ni dans un paquet, et se renseignent sur chaque appareil. La clé ne part qu'à
-l'adresse acceptée, et n'entre pas dans ce que le copilote lit. Renseigner, essayer et retirer le
+l'adresse acceptée, et n'entre pas dans ce que le copilote lit. Changer d'adresse oublie la clé avec
+l'accord : la clé d'un service ne part jamais chez un autre. Remplacer les données — importer un fichier,
+charger l'exemple — garde le copilote, qui décrit l'instance ; « Tout effacer » le retire, car un secret
+ne survit pas à un effacement de l'appareil. Renseigner, essayer et retirer le
 copilote par la ligne de commande est une dette d'I12, au registre ; la clé n'y passe ni par un argument
 ni par une sortie. **La conversation** n'entre ni dans le fichier ni dans un paquet : elle dure le temps
 de la page. Le format ne change pas.

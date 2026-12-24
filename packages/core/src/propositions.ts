@@ -490,7 +490,8 @@ function withPart(idx: LedgerIndex, n: Need, part: Cents, suivante: Period, mont
  * marge déclarée — revenus − charges fixes − total des dotations — sous le coussin propose de baisser
  * des dotations de l'écart. Elle baisse les croisières des besoins qui ne sont ni des échéances ni des
  * versements (D06), de la dernière priorité vers la première — à égalité, dans l'ordre inverse des
- * lignes du plan —, chacune d'au plus sa croisière ; une part de lissage décidé n'est pas baissée.
+ * lignes du plan —, chacune d'au plus sa croisière et son reste d'arrondi de la période ; une part de
+ * lissage décidé n'est pas baissée.
  */
 export function cushionProposal(plan: Plan): CushionProposal | undefined {
   const { incomes, fixedCharges, requested, cushion } = plan.totals;
@@ -513,9 +514,12 @@ export function cutsFor(plan: Plan, gap: Cents): Pick<CushionProposal, 'cuts' | 
     .sort((a, b) => (b.l.priority ?? 0) - (a.l.priority ?? 0) || b.i - a.i);
   for (const { l } of candidates) {
     if (remaining <= 0) break;
-    const baisse = Math.min(l.cruise, remaining);
-    remaining -= baisse;
-    cuts.push({ needId: l.needId!, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, cruise: l.cruise, proposedCruise: l.cruise - baisse });
+    // La période demande aussi le reste d'arrondi (D29), que la nouvelle version n'a plus : il compte dans ce que la baisse rend.
+    const demande = l.requested - l.smoothing;
+    if (demande <= 0) continue;
+    const proposedCruise = Math.min(l.cruise, Math.max(0, demande - remaining));
+    remaining = Math.max(0, remaining - (demande - proposedCruise));
+    cuts.push({ needId: l.needId!, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, cruise: l.cruise, proposedCruise });
   }
   return { cuts, remaining };
 }

@@ -178,8 +178,8 @@ describe('[niveau 2] #632 · la simulation', () => {
   it('8. pour tout ensemble de choix, le Plan du fichier où ils sont acceptés, au centime', async () => {
     const l = tout();
     const k = cles(l);
-    expect(k.length).toBe(8);
-    for (let n = 1; n < 2 ** k.length; n += 17) await commeLePlan(l, k.filter((_, i) => n & (1 << i)));
+    expect(k.length).toBe(7);
+    for (let n = 1; n < 2 ** k.length; n += 9) await commeLePlan(l, k.filter((_, i) => n & (1 << i)));
   });
 
   it('9. deux choix sur le même ordre s’additionnent : +30 € et −20 € font +10 €', async () => {
@@ -195,7 +195,7 @@ describe('[niveau 2] #632 · la simulation', () => {
   it('9. marge de 50 €, coussin de 100 €, objectif de 60 € arrêté : la marge sous le coussin, cochée avec lui, ne baisse rien, à aucune période', async () => {
     const l = marge50();
     const coussins = readRealProposals(l, LE, ['cushionCut']).map((p) => proposalKey(p.subject));
-    expect(coussins).toHaveLength(4);
+    expect(coussins).toHaveLength(3);
     for (const c of [...coussins.map((x) => [x]), coussins]) {
       const { sim, a } = await commeLePlan(l, ['goalReached:n-prec', ...c]);
       expect(sim.margins.map((m) => [m.before, m.after])).toEqual([1, 2, 3].map(() => [euros(50), euros(110)]));
@@ -204,18 +204,18 @@ describe('[niveau 2] #632 · la simulation', () => {
     }
     // Seule, elle baisse comme son propre geste ; la première règle les suivantes.
     const { sim } = await commeLePlan(l, coussins);
-    expect(sim.outcomes.map((o) => o.outcome)).toEqual(['written', 'settled', 'settled', 'settled']);
+    expect(sim.outcomes.map((o) => o.outcome)).toEqual(['written', 'settled', 'settled']);
     expect(sim.outcomes[0]!.cuts).toEqual([expect.objectContaining({ needId: 'n-prec', cruise: euros(60), proposedCruise: euros(10) })]);
   });
 
   it('9. ce que les autres choix laissent en partie : la baisse se relit, et dit ce qu’elle ferait alors', async () => {
     const l = marge50();
     l.settings.principalCushion = euros(200);
-    const [enCours, suivante] = readRealProposals(l, LE, ['cushionCut']).map((p) => proposalKey(p.subject));
-    for (const c of [enCours!, suivante!]) {
+    const [avril, mai] = readRealProposals(l, LE, ['cushionCut']).map((p) => proposalKey(p.subject));
+    for (const c of [avril!, mai!]) {
       const { sim } = await commeLePlan(l, ['goalReached:n-prec', c]);
       expect(sim.outcomes[1]).toMatchObject({ outcome: 'written', cuts: [{ needName: 'courses', cruise: euros(890), proposedCruise: euros(800) }] });
-      expect(sim.margins[0]!.after).toBe(euros(200));
+      expect(sim.margins.find((m) => c.endsWith(m.period.start))!.after).toBe(euros(200));
     }
   });
 

@@ -4,6 +4,7 @@
  * dit le refus d'un fichier dont l'application tient déjà le jeu. Données inventées (D84).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveCopilot } from '@tirelire/core';
 import { app, attendre, ecran, ouvrirLApplication, rendu } from './ecran';
 import { aLaCategorie, bouton, categorie, deuxJeux, donner, ouvrir, page, presser } from './jeuxDEssai';
 
@@ -98,9 +99,11 @@ describe('[niveau 4] #299 · le rapport, d’un jeu à l’autre', () => {
     app.bilanAuRetour = { duree: { periods: 1 }, showIncome: true };
     app.operationAMontrer = 'op';
     app.aCorriger = { quoi: 'besoin', id: 'n' };
+    saveCopilot(app.store, { address: 'https://llm.exemple.invalid/v1', key: 'cle-du-second' });
+    await app.garderLeCopilote();
     await ouvrir('premier');
     expect(lus()).toEqual(['a', 'a', [{ block: 'a' }]]);
-    expect([app.rapport, app.bilanAuRetour, app.operationAMontrer, app.aCorriger]).toEqual([{}, undefined, undefined, undefined]);
+    expect([app.rapport, app.bilanAuRetour, app.operationAMontrer, app.aCorriger, app.copilote]).toEqual([{}, undefined, undefined, undefined, undefined]);
     await app.retirerJeu(second);
     expect(Object.keys(localStorage).filter((c) => c.includes(second))).toEqual([]);
     expect(lus()).toEqual(['a', 'a', [{ block: 'a' }]]);
