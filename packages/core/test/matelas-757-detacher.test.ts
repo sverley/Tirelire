@@ -46,7 +46,7 @@ it.each([
   const l = await etat();
   const n = l.needs.find((x) => x.kind === 'buffer' && !avant.needs.some((y) => y.id === x.id))!;
   expect(bufferCharges(l, n, JOUR).map((c) => c.name).sort()).toEqual([...couvert].sort());
-  expect(p["detached"] ?? p).toEqual(detached.map((flowId) => ({ flowId })));
+  expect(p["detached"].map((x: { flowId: string }) => x.flowId)).toEqual(detached);
   const rattachee = (id: string) => l.plannedFlows.find((f) => f.id === id)!.bufferTirelireId;
   expect([rattachee('ala'), rattachee('bail')]).toEqual(['au', 'ch']);
 });
