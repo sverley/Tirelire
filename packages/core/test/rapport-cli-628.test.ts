@@ -62,7 +62,7 @@ describe.each([
   });
   it('« À la banque » : la lecture plan, et les virements d’a-ajuster', () => {
     const { plan, cards, enterBalance } = lectures['plan']!;
-    expect(bloc('incomeSplit').values).toEqual({ period: plan.period, ...champs(plan.totals, 'incomes', 'fixedCharges', 'requested', 'funded', 'margin', 'cushion') });
+    expect(bloc('incomeSplit').values).toEqual({ period: plan.period, ...champs(plan.totals, 'incomes', 'fixedCharges', 'requested', 'funded', 'margin', 'cushion'), underCushion: plan.totals.margin < plan.totals.cushion });
     const montrees = cards.filter((c: Doc) => c.requested > 0 || c.bankOrder);
     expect(bloc('standingTransfers').values.accounts.length).toBeGreaterThan(0);
     expect(bloc('standingTransfers').values.accounts.map((a: Doc) => [a.accountId, a.requested, a.breakdown.map((b: Doc) => [b.tirelireId, b.cruise]), a.order.recorded.map((o: Doc) => o.flowId), a.order.recordedAmount])).toEqual(

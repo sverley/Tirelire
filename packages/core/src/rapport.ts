@@ -222,16 +222,27 @@ export interface IncomeSplit {
   funded: Cents;
   margin: Cents;
   cushion: Cents;
+  /** La marge est sous le coussin. */
+  underCushion: boolean;
 }
 
 function incomeSplit(c: Context): Reading<IncomeSplit> | undefined {
   const { period, totals, incomes, fixedCharges, lines } = c.plan();
   if (!incomes.length && !fixedCharges.length && !lines.some((l) => l.requested !== 0)) return undefined;
-  return read({ period, incomes: totals.incomes, fixedCharges: totals.fixedCharges, requested: totals.requested, funded: totals.funded, margin: totals.margin, cushion: totals.cushion });
+  return read({ period, incomes: totals.incomes, fixedCharges: totals.fixedCharges, requested: totals.requested, funded: totals.funded, margin: totals.margin, cushion: totals.cushion, underCushion: totals.margin < totals.cushion });
 }
 
 /** L'ordre vers un compte, comparé à ce que le budget demande (D60) : à créer, à corriger, plus demandé, gardé tel quel, en place. */
 export type StandingTransferState = 'toCreate' | 'toChange' | 'notRequested' | 'kept' | 'inPlace';
+
+/** Les états dont l'ordre est à mettre à jour chez la banque : les points à faire du bloc. */
+const TO_UPDATE: readonly StandingTransferState[] = ['toCreate', 'toChange', 'notRequested'];
+
+/** Les virements permanents : une carte par compte, et le nombre de celles dont l'ordre est à mettre à jour, en place ou gardé tel quel. */
+export interface StandingTransfers {
+  accounts: StandingTransferCard[];
+  counts: { toUpdate: number; inPlace: number; kept: number };
+}
 
 export interface StandingTransferCard {
   accountId: Id;
@@ -253,7 +264,7 @@ export interface StandingTransferCard {
   };
 }
 
-function standingTransfers(c: Context): Reading<{ accounts: StandingTransferCard[] }> | undefined {
+function standingTransfers(c: Context): Reading<StandingTransfers> | undefined {
   const { ledger, scope } = c;
   const plan = c.plan();
   const accounts = plan.transfers
@@ -286,7 +297,9 @@ function standingTransfers(c: Context): Reading<{ accounts: StandingTransferCard
       ];
     });
   if (!accounts.length) return undefined;
-  return read({ accounts }, { actions: accounts.filter((a) => a.order && ['toCreate', 'toChange', 'notRequested'].includes(a.order.state)).length });
+  const count = (states: readonly StandingTransferState[]) => accounts.filter((a) => a.order && states.includes(a.order.state)).length;
+  const counts = { toUpdate: count(TO_UPDATE), inPlace: count(['inPlace']), kept: count(['kept']) };
+  return read({ accounts, counts }, { actions: counts.toUpdate });
 }
 
 /** L'état de l'ordre du compte ; un écart sur la seule part d'une tirelire est aussi à corriger, comme sa carte le propose (#394). */
@@ -831,9 +844,33 @@ export const reportCatalogue = () => ({ parts: REPORT_PARTS, blocks: REPORT_BLOC
 
 // ── Le rapport ────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * L'essentiel d'un rapport, en tête (#629, point 2). `state` : `toDo`, des points sont à faire ; `allInPlace`,
+ * aucun, et les virements permanents du budget sont en place, tous les soldes utiles connus ; `nothingKnown`,
+ * aucun d'après ce que l'application connaît. Sans budget, ou quand un solde inconnu empêche de le savoir, tout
+ * n'est jamais dit en place.
+ */
+export interface ReportHeadline {
+  state: 'toDo' | 'allInPlace' | 'nothingKnown';
+  /** Les blocs qui ont des points à faire, dans l'ordre du rapport, chacun une fois. */
+  blocks: Array<{ block: ReportBlockId; name: string; actions: number }>;
+  /** Ce qui manque pour en dire plus : les soldes inconnus, que le patron porte ou non le bloc qui les nomme, et ce qui manque aux blocs qui ne concluent pas. */
+  missing: ReportMissing[];
+}
+
+function headlineOf(c: Context, blocks: ReportBlock[]): ReportHeadline {
+  const withActions = [...new Map(blocks.map((b) => [b.block, b])).values()].filter((b) => b.actions > 0).map(({ block, name, actions }) => ({ block, name, actions }));
+  const unknown = unknownBalances(c, c.plan());
+  const missing = [...new Map([...unknown, ...blocks.flatMap((b) => (b.status === 'inconclusive' ? b.missing : []))].map((m) => [m.message, m])).values()];
+  const orders = blocks.some((b) => b.block === 'standingTransfers' && b.status === 'read' && b.values.accounts.some((a) => a.order));
+  return { state: withActions.length ? 'toDo' : orders && !unknown.length ? 'allInPlace' : 'nothingKnown', blocks: withActions, missing };
+}
+
 export interface Report {
   pattern: ReportPattern;
   readingDate: ISODate;
+  /** L'essentiel, en tête. */
+  headline: ReportHeadline;
   /** Les blocs qui ont quelque chose à dire, dans l'ordre du patron. */
   blocks: ReportBlock[];
   leftAside: LeftAside[];
@@ -859,11 +896,13 @@ export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODat
     if (scope && !d.acceptsScope) reading = { status: 'notApplicable', missing: [{ reason: 'wholeBudget', message: `« ${d.name} » vaut pour le budget entier : le périmètre ne s’y applique pas.` }], actions: 0 };
     return [{ block: d.id, name: d.name, part: d.part, options: periods ? { periods } : {}, ...reading } as ReportBlock];
   });
+  const headline = headlineOf(c, blocks);
   return {
     pattern: checked.pattern,
     readingDate: today,
+    headline,
     blocks,
     leftAside: [...checked.leftAside, ...leftAside],
-    actions: [...new Map(blocks.map((b) => [b.block, b.actions])).values()].reduce((s, n) => s + n, 0),
+    actions: headline.blocks.reduce((s, b) => s + b.actions, 0),
   };
 }

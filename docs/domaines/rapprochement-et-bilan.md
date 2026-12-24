@@ -38,4 +38,5 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    n'est pas encore dans l'application (dette : #633).
 4. Le **rapport** (glossaire, D101) reprend ce que le Plan, le suivi et le Bilan lisent déjà, dans l'ordre et sur
    le périmètre d'un patron. Il ne calcule rien d'eux une seconde fois et n'écrit rien (#628). La ligne de
-   commande le rend ; aucun écran ne le montre encore (dette : #629).
+   commande le rend ; il se lit depuis le Bilan, sur le dernier patron affiché sur l'appareil, un choix de
+   l'instance gardé hors du fichier (#629).

@@ -8,7 +8,7 @@
  * Tout se lit sur l'ordre — l'ordre enregistré, ou celui que le plan enregistrera
  * (`ordreAPoser`) — : le jour dit est celui qui s'enregistre avec lui.
  */
-import { exceptMonths, isPlainLabel, orderInstruction, orderToPlace, type PlannedFlow } from '@tirelire/core';
+import { exceptMonths, isPlainLabel, orderInstruction, orderToPlace, type OrderInstruction, type PlannedFlow } from '@tirelire/core';
 import { periodicityLabel } from './format';
 
 /**
@@ -44,8 +44,10 @@ export interface Consigne {
  * La consigne d'un ordre : ses valeurs lues au cœur (`orderInstruction`, #545) — son libellé, tel que
  * sa sélection le lit (#26), son jour, sa périodicité et sa fenêtre —, et les phrases qui les disent.
  */
-export function consigneDe(f: PlannedFlow): Consigne {
-  const c = orderInstruction(f);
+export const consigneDe = (f: PlannedFlow): Consigne => consigneEnMots(orderInstruction(f));
+
+/** La même, d'une consigne que le cœur a déjà lue : celle que porte le rapport (#629). */
+export function consigneEnMots(c: OrderInstruction): Consigne {
   const d = c.day;
   const mensuel = c.periodicity.unit === 'month' && c.periodicity.interval === 1;
   const quand = mensuel

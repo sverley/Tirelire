@@ -1,0 +1,86 @@
+<!--
+  Le nom du patron lu (#629, points 10 et 12) : seul, il s'affiche ; à plusieurs, il ouvre la liste, ceux de
+  l'utilisateur d'abord. Elle se parcourt aux flèches ou à la tabulation, Échap la ferme, et le focus revient au nom.
+-->
+<script lang="ts">
+  import { tick } from 'svelte';
+  import type { ReportPattern } from '@tirelire/core';
+  import { patrons } from './patrons.svelte';
+
+  let { lu, onchoisir }: { lu: ReportPattern; onchoisir: (id: string) => void } = $props();
+
+  let ouverte = $state(false);
+  let nom = $state<HTMLButtonElement>();
+  let liste = $state<HTMLElement>();
+  const groupes = $derived([{ cle: 'miens', titre: 'Vos patrons', liste: patrons.miens }, { cle: 'livres', titre: 'Patrons de l’application', liste: patrons.livres }].filter((g) => g.liste.length));
+  const plusieurs = $derived(patrons.miens.length + patrons.livres.length > 1);
+
+  async function basculer() {
+    ouverte = !ouverte;
+    if (!ouverte) return;
+    await tick();
+    liste?.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+  }
+  function fermer() {
+    ouverte = false;
+    nom?.focus();
+  }
+  function choisir(id: string) {
+    fermer();
+    onchoisir(id);
+  }
+  function auClavier(e: KeyboardEvent) {
+    if (!ouverte) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      return fermer();
+    }
+    const boutons = [...(liste?.querySelectorAll('button') ?? [])];
+    const i = boutons.indexOf(document.activeElement as HTMLButtonElement);
+    const vers = { ArrowDown: i + 1, ArrowUp: Math.max(i - 1, 0), Home: 0, End: boutons.length - 1 }[e.key];
+    if (vers === undefined) return;
+    e.preventDefault();
+    boutons[Math.min(vers, boutons.length - 1)]?.focus();
+  }
+</script>
+
+{#if plusieurs}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="choix" onkeydown={auClavier}>
+    <button class="btn" type="button" bind:this={nom} aria-expanded={ouverte} aria-controls="liste-des-patrons" aria-label="Patron lu : {lu.name}. Choisir un autre patron" onclick={basculer} data-patron-lu>{lu.name} <span aria-hidden="true">{ouverte ? '▴' : '▾'}</span></button>
+    {#if ouverte}
+      <div class="card" id="liste-des-patrons" bind:this={liste}>
+        {#each groupes as g (g.cle)}
+          <p class="eyebrow" id="patrons-{g.cle}">{g.titre}</p>
+          <ul aria-labelledby="patrons-{g.cle}">
+            {#each g.liste as p (p.id)}
+              <li>
+                <button type="button" aria-current={p.id === lu.id ? 'true' : undefined} data-patron={p.id} onclick={() => choisir(p.id)}>
+                  <span class="nom">{p.name}{#if p.id === lu.id}<span class="pill ok">✓ affiché</span>{/if}</span>
+                  {#if p.description?.trim()}<span class="small muted phrase">{p.description}</span>{/if}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{:else}
+  <p class="seul" data-patron-lu>{lu.name}</p>
+{/if}
+
+<style>
+  .choix { margin: 0 0 8px; }
+  .choix > .btn { font-weight: 600; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+  .choix > .card { margin: 8px 0 12px; padding: 12px 8px; }
+  .eyebrow { margin: 4px 8px; }
+  ul { list-style: none; margin: 0 0 8px; padding: 0; }
+  li button { width: 100%; min-height: 44px; border: 0; border-radius: 8px; background: none; text-align: left; padding: 8px; cursor: pointer; overflow-wrap: anywhere; }
+  li button[aria-current] { background: var(--accent-soft); }
+  li button[aria-current] .phrase { color: var(--ink-2); }
+  .nom { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 600; }
+  .nom .pill { font-weight: 400; }
+  .phrase { display: block; }
+  .seul { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+</style>

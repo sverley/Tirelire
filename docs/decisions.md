@@ -2870,3 +2870,6 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
   rapports : deux rapports ne s'additionnent pas.
 - **L'évolution d'une tirelire** dans un rapport vient des seuls virements réels, par leur ventilation (D21) ;
   ce n'est pas un solde.
+- **Il se lit depuis le Bilan** (#629), en pleine page, et s'ouvre sur le dernier patron affiché sur
+  l'appareil, à défaut le patron général. Ce souvenir est un choix de l'instance, gardé hors du fichier : il ne
+  se synchronise pas et ne se sauvegarde pas.
