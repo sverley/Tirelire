@@ -258,6 +258,11 @@ export interface BilanOpening {
   showsGroups: boolean;
   /** Un budget a été commencé : un besoin ou un lissage décidé (`hasBudget`), ou un flux prévu. */
   budgetStarted: boolean;
+  /**
+   * Aucun budget (U5, #39) : ni tirelire, ni besoin, ni flux prévu, ni lissage décidé vivants. Une tirelire
+   * sans besoin suffit à ce qu'il y en ait un, sans qu'il soit commencé. Le Plan et Opérations le lisent aussi.
+   */
+  withoutBudget: boolean;
 }
 
 /**
@@ -267,7 +272,11 @@ export interface BilanOpening {
  */
 export function readBilanOpening(ledger: Ledger, today: ISODate): BilanOpening {
   const budgetStarted = hasBudget(ledger) || alive(ledger.plannedFlows).length > 0;
-  return { showsGroups: budgetStarted || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0, budgetStarted };
+  return {
+    showsGroups: budgetStarted || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0,
+    budgetStarted,
+    withoutBudget: !budgetStarted && alive(ledger.tirelires).length === 0 && alive(ledger.needs).length === 0,
+  };
 }
 
 // ── Ce qui a été dépensé, et le budget période par période (#530) ─────────────────────────────
