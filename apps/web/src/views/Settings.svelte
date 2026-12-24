@@ -78,7 +78,7 @@
     const c = inputToCents(cushion);
     if (c === undefined) return void (msg = 'Montant invalide.');
     app.setSetting('principalCushion', c);
-    msg = 'Coussin enregistré.';
+    msg = 'Marge minimum enregistrée.';
   }
 
   async function exportFile() {
@@ -134,11 +134,11 @@
   </div>
 </div>
 
-<h2>Coussin du compte principal</h2>
+<h2>Marge minimum</h2>
 <div class="card">
-  <p class="small muted">Montant minimum à laisser en non affecté sur le compte principal ; le plan avertit si la marge passe en dessous.</p>
+  <p class="small muted">Le montant sous lequel la marge d’une période ne devrait pas descendre : le Plan vous avertit quand elle passe en dessous.</p>
   <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
-    <label class="f">Coussin <input bind:value={cushion} inputmode="decimal" /></label>
+    <label class="f">Marge minimum <input bind:value={cushion} inputmode="decimal" /></label>
     <button class="btn" onclick={saveCushion}>Enregistrer</button>
   </div>
 </div>

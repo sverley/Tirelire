@@ -236,7 +236,7 @@ describe.skipIf(!navigateur)('#394 · l’écran Plan valide un ordre avec sa ve
       const c = await carte(page);
       expect(c.boutons).toEqual(expect.arrayContaining(['Enregistrer mon ordre permanent', 'Modifier avant d’enregistrer']));
       expect(c.débord).toBe(false);
-      const parts = c.proposition.filter((l) => !l.texte.startsWith('Non affecté')).map((l) => centimes(l.montant));
+      const parts = c.proposition.filter((l) => !l.texte.startsWith('Sans tirelire')).map((l) => centimes(l.montant));
       expect(parts.length).toBeGreaterThan(0);
       expect(await cliquerDansLaCarte(page, 'Enregistrer mon ordre permanent')).toBe(true);
       const [nouveau] = await ordresConservés(page);

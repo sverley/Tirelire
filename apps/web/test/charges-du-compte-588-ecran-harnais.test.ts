@@ -29,7 +29,7 @@ async function ouvrir(l: Ledger): Promise<void> {
   await app.replaceWith(l);
   await rendu();
 }
-const RESTE = 'Pour les charges fixes payées de « Joint »sans part, non affecté : Loyer 900,00 € 900,00 €';
+const RESTE = 'Pour les charges fixes payées de « Joint »sans tirelire : Loyer 900,00 € 900,00 €';
 
 describe('#588 · les écrans', () => {
   it('[niveau 3] le Plan montre 1 400 €, son détail, et le reste pour les charges, dans la proposition et son panneau', async () => {

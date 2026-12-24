@@ -88,7 +88,7 @@
 {#snippet editeurLissage()}
   <form class="edit attached" use:revealed onsubmit={enregistrer}>
     <p class="titre-panneau">{titre}</p>
-    <p class="muted small" style="margin:0">Chaque part passe du non affecté à la tirelire, à sa date, au plus tard le {shortDate(manque.dueDate)}.</p>
+    <p class="muted small" style="margin:0">Chaque part est versée à la tirelire à sa date, au plus tard le {shortDate(manque.dueDate)}.</p>
     {#each parts as p, i (i)}
       <div class="grid">
         <label class="f">Date de la part {i + 1} <input type="date" bind:value={p.date} max={manque.dueDate} /></label>

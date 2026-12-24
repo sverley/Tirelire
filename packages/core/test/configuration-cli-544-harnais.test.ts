@@ -475,7 +475,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
     });
     await memesLignes(FABRIQUE, ['corriger-categorie', '--categorie', 'Jardin', '--nom', 'Extérieur'], (c) => c.categories.renommer(c.categories.categories.find((x) => x.id === 'f-jardin')!, 'Extérieur'));
     await refuse(FABRIQUE, ['corriger-categorie', '--categorie', 'Jardin', '--nom', 'MAISON'], 'Une catégorie « Maison » existe déjà pour cette nature.');
-    await refuse(FABRIQUE, ['corriger-compte', '--compte', MAIN_ACCOUNT_ID, '--coussin', '-1'], 'négatif');
+    await refuse(FABRIQUE, ['corriger-compte', '--compte', MAIN_ACCOUNT_ID, '--coussin', '-1'], 'négative');
     await refuse(FABRIQUE, ['corriger-compte', '--compte', 'f-courant', '--nom', 'Compte joint'], 'ne change rien');
     await refuse(FABRIQUE, ['corriger-besoin', '--besoin', 'Marché', '--montant', 'abc'], 'centimes entiers');
   });

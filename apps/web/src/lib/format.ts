@@ -79,8 +79,7 @@ export const FLOW_GROUP_TITLES: Record<PlannedFlowKind, string> = {
 };
 
 export const STATUS_LABELS: Record<string, string> = {
-  ok: 'croisière',
-  ahead: 'en avance',
+  ok: 'normal',
   catchUp: 'rattrapage',
   reduced: 'réduit',
   unfunded: 'non financé',

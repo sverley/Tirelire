@@ -181,7 +181,7 @@ export class AccountsSection {
   }
   /** Le coussin du compte principal (D41). Rend le refus d'un coussin négatif, ou rien. */
   editCoussin(c: Cents): string {
-    if (c < 0) return 'Le coussin ne peut pas être négatif.';
+    if (c < 0) return 'La marge minimum ne peut pas être négative.';
     if (c !== this.#d.coussin) this.#d.setCoussin(c);
     return '';
   }

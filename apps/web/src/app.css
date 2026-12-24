@@ -50,7 +50,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Les montants portent déjà leurs propres espaces insécables (fine avant les milliers, normale
    avant le €) : « 1 200,00 € » ne se coupe donc jamais tout seul. Interdire le retour à la ligne
    à toute la classe était inutile pour eux et nuisible partout ailleurs — une ligne composée
-   (« retenu … · croisière … · demandé … »), un libellé de virement ou un identifiant d'appareil
+   (« … par période · dotation … · dont lissage décidé … »), un libellé de virement ou un identifiant d'appareil
    devenaient une boîte insécable plus large que l'écran, qui poussait la page en largeur.
    `overflow-wrap: anywhere` fait en plus tomber la largeur minimale à un caractère : une colonne
    de nombres peut se laisser comprimer au lieu de déborder. */
@@ -104,7 +104,6 @@ main { max-width: 860px; margin: 0 auto; padding: 16px; }
 .pill.ok { background: var(--accent-soft); color: var(--accent); }
 .pill.catchUp { background: var(--warn-soft); color: var(--warn); }
 .pill.reduced, .pill.unfunded { background: var(--warn); color: #fff; }
-.pill.ahead { background: var(--surface-2); color: var(--good); }
 /* Ligne datée hors de sa période de validité (D50) : lisible, mais visiblement en retrait. */
 .row.dormant { opacity: 0.55; }
 .card.dormant { opacity: 0.7; }

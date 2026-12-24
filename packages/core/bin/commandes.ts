@@ -2443,7 +2443,7 @@ function resumeRendu(r: ResumeDeLAssistant) {
       margin: t.margin,
       cushion: t.cushion,
       announcements: r.plan.annonces,
-      warnings: r.plan.plan.warnings.map((w) => ({
+      warnings: r.plan.avertissements.map((w) => ({
         code: w.code,
         message: w.message,
       })),

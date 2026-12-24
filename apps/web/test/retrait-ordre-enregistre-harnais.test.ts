@@ -123,7 +123,7 @@ describe('#407 · 2 et 4 — retirer un compte dans l’assistant laisse l’ord
 });
 
 describe('[niveau 2] #407 · 7 — le résumé le dit avant la validation', () => {
-  it('une tirelire retirée : la ligne nomme l’ordre, dit que la part reste, non affectée sur le compte d’accueil, et que le Plan la signalera', async () => {
+  it('une tirelire retirée : la ligne nomme l’ordre, dit que la part reste, sans tirelire sur le compte d’accueil, et que le Plan la signalera', async () => {
     const s = await depot();
     const projet = s.load();
     const b = nouveauBrouillon(projet, 'tirelires');
@@ -134,7 +134,7 @@ describe('[niveau 2] #407 · 7 — le résumé le dit avant la validation', () =
     expect(t).toContain('« Virement Livret A »');
     expect(t).toContain('reste enregistré tel quel');
     expect(t).toContain('la part de « Assurance auto » reste dans l’ordre');
-    expect(t).toContain('restera non affecté sur « Livret A »');
+    expect(t).toContain('restera sans tirelire sur « Livret A »');
     expect(t).toContain('le Plan la signalera');
     expect(dite.ordres).toEqual(lignes);
   });

@@ -29,12 +29,13 @@ import { IncomeChargesSection, type FlowsTarget, type IncomeChargeKind } from '.
 import { TirelireSection, type TirelireGenre, type TirelireTarget } from './ecran-tirelires.js';
 import { CategorySection } from './ecran-categories.js';
 import { openAccounts } from './ecran-configuration.js';
+import { BALANCE_WARNING_CODES } from './ecran-bilan.js';
 import { orderToPlace } from './ecran-plan.js';
 import { aideCategorie, type FluxPropose } from './aides.js';
 import { addDays, parseDate } from './dates.js';
 import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
 import { budgetPeriodContaining, type Period } from './periods.js';
-import { computePlan, type Plan, type PlanTransfer } from './plan.js';
+import { computePlan, type Plan, type PlanTransfer, type PlanWarning } from './plan.js';
 import { realignReserve } from './revenu-reparti.js';
 import { TABLES, type LedgerKey } from './schema.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
@@ -601,11 +602,13 @@ export interface PlanDuResume {
   period: Period;
   /** Les échéances en manque que le Plan annoncera (#545, point 5). */
   manques: DueDateShortfall[];
-  /** Ses annonces : les avertissements du plan et les échéances en manque ; aucune, « Tout est finançable ». */
+  /** Les avertissements du plan que l'écran Plan montre : sans ceux qui se lisent sur un solde, que le Bilan dit (#473, #474). */
+  avertissements: PlanWarning[];
+  /** Ses annonces : ces avertissements et les échéances en manque ; aucune, « Tout est finançable ». */
   annonces: number;
   /** Les besoins en vigueur à la date de lecture, dont les dotations sont demandées. */
   besoinsEnVigueur: number;
-  /** Le plan signale-t-il le non affecté du compte principal ? */
+  /** Le plan signale-t-il le non affecté du compte principal ? L'assistant ne le montre plus (#474) ; la ligne de commande le rend encore. */
   nonAffecteSignale: boolean;
   /** Le total des revenus de la période mis en réserve, et ses tirelires (#585) ; absent s'il n'y en a pas. */
   revenusEnReserve?: ReserveDuResume;
@@ -634,6 +637,7 @@ function reserveDuBloc(lignes: Plan['incomes'], sens: 1 | -1): ReserveDuResume |
 /** Ce que le résumé dit du plan, lu sur ce que l'assistant montre comme le Plan le lit (`Plan.svelte`). */
 export function planDuResume(montre: Ledger, asOf: ISODate, plan: Plan = computePlan(montre, asOf)): PlanDuResume {
   const manques = shortfallsForPeriod(dueDateShortfalls(montre, asOf), plan.period, asOf);
+  const avertissements = plan.warnings.filter((w) => !(BALANCE_WARNING_CODES as readonly string[]).includes(w.code));
   const revenusEnReserve = reserveDuBloc(plan.incomes, 1);
   const chargesPayeesParTirelires = reserveDuBloc(plan.fixedCharges, -1);
   return {
@@ -642,7 +646,8 @@ export function planDuResume(montre: Ledger, asOf: ISODate, plan: Plan = compute
     plan,
     period: plan.period,
     manques,
-    annonces: plan.warnings.length + manques.length,
+    avertissements,
+    annonces: avertissements.length + manques.length,
     besoinsEnVigueur: alive(montre.needs).filter((n) => activeAt(n, asOf)).length,
     nonAffecteSignale: plan.warnings.some((w) => w.code === 'principalOverdrawn'),
   };
