@@ -1,6 +1,7 @@
 /**
  * Identifiants.
  *  - `uuidv7()` pour tout ce que l'utilisateur crée : aléatoire mais ordonné dans le temps.
+ *  - `uuidv4()` pour l'identité d'un jeu de données : aléatoire, sans date (D100, #671).
  *  - `operationKey()` pour les opérations importées : déterministe à partir des données
  *    de la banque, donc identique sur tous les appareils qui importent le même relevé.
  *  - `partKey()` pour les parts que l'application établit à la place de l'utilisateur : déterministe
@@ -55,6 +56,20 @@ export function uuidv7(now?: number): string {
   b[8] = (b[8]! & 0x3f) | 0x80;
   const h = bytesToHex(b);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** UUID v4 (RFC 9562), en minuscules : tout aléatoire. */
+export function uuidv4(): string {
+  const b = randomBytes(16);
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = bytesToHex(b);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** L'identité d'un jeu de données (D100) : un UUID v4 en minuscules, et rien d'autre. */
+export function estIdentiteDeJeu(v: unknown): v is string {
+  return typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
 }
 
 /**

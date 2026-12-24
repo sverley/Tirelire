@@ -342,10 +342,6 @@ export const TABLES: Record<string, TableDef> = {
     name: 'automations',
     columns: [ID, c('name'), json('selection', SELECTION, true), json('action', ACTION, true), req('rank'), date('validFrom'), date('validTo'), DELETED_AT],
   },
-  devices: {
-    name: 'devices',
-    columns: [ID, req('name'), c('user'), c('lastSeen', 'text', { form: 'instant' }), DELETED_AT],
-  },
   importProfiles: {
     name: 'import_profiles',
     columns: [
@@ -366,7 +362,7 @@ export const TABLES: Record<string, TableDef> = {
 };
 
 /** Clé de `Ledger` correspondant à chaque table. */
-export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles', 'devices'] as const;
+export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles'] as const;
 export type LedgerKey = (typeof LEDGER_KEYS)[number];
 
 /** Colonne de chaque table, réglages compris : l'horloge logique de la dernière écriture (D58). */
@@ -453,15 +449,20 @@ export const FILE_FORMAT = 'tirelire';
  * (#393) ; la version 8 porte sur le flux le choix de garder un ordre tel quel (#205) ; la version 9 porte
  * le solde initial d'une tirelire par compte, une liste comme son placement (#483) ; la version 10 porte
  * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la
- * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513).
+ * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513) ; la
+ * version 12 porte l'identité du jeu de données, `dataset_id` dans `meta`, et ne tient plus de liste
+ * d'appareils (#671, #484).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 11;
+export const FORMAT_VERSION = 12;
+
+/** Clé, dans `meta`, de l'identité du jeu de données (D100). */
+export const DATASET_ID_KEY = 'dataset_id';
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY NOT NULL, value TEXT, ${HLC_COLUMN} TEXT NOT NULL)`,
-  // Le format du fichier et sa version, rien d'autre : ce qui décrit l'instance n'est pas dans le
+  // Le format du fichier, sa version et l'identité du jeu, rien d'autre : ce qui décrit l'instance n'est pas dans le
   // fichier (D58).
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY NOT NULL, value TEXT)`,
 ];
