@@ -1,6 +1,6 @@
 /**
- * Le rapport au cœur (#628) : le patron, le catalogue, chaque bloc et le périmètre, sur un foyer inventé (D84).
- * La comparaison de chaque bloc aux lectures de la ligne de commande est dans `rapport-cli-628.test.ts`.
+ * Harnais d'audit de #628 (1/2) — le rapport au cœur : le patron, le catalogue, chaque bloc et le périmètre, sur un
+ * foyer inventé (D84). La comparaison aux lectures de la ligne de commande : `rapport-patron-commande-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -41,11 +41,13 @@ const valeurs = (r: Report, id: ReportBlockId) => {
   return b?.status === 'read' ? b.values : b?.status;
 };
 
-describe('[niveau 4] #628 · le patron et le catalogue (points 1 à 6)', () => {
+describe('[niveau 2] #628 · le patron et le catalogue (points 1 à 6)', () => {
   const l = foyer();
   it('composer sans code : l’ordre, un bloc retiré, ajouté, répété avec une autre option (point 1)', () => {
     const deux = readReport(l, patron([{ block: 'categorySpending' }, { block: 'durationTotals', options: { periods: 3 } }]), JOUR);
     expect(ids(deux)).toEqual(['categorySpending', 'durationTotals']);
+    // Trois périodes, dont deux terminées et complètes : de quoi conclure, tout juste (point 8).
+    expect(deux.blocks[1]).toMatchObject({ status: 'read', missing: [] });
     const inverse = readReport(l, patron([{ block: 'durationTotals', options: { periods: 3 } }, { block: 'categorySpending' }]), JOUR);
     expect(inverse.blocks).toEqual([...deux.blocks].reverse());
     const repete = readReport(l, patron([{ block: 'categorySpending' }, { block: 'durationTotals', options: { periods: 3 } }, { block: 'incomeSplit' }, { block: 'durationTotals', options: { periods: 'all' } }]), JOUR);
@@ -115,7 +117,7 @@ describe('[niveau 4] #628 · le patron et le catalogue (points 1 à 6)', () => {
     ];
     for (const [p, motif] of mal) expect(() => readReport(l, p as ReportPattern, JOUR)).toThrow(motif);
   });
-  it('le patron lu, la date de lecture, et rien de modifié (point 6)', () => {
+  it('[niveau 1] I10 · le patron lu, la date de lecture, et rien de modifié (point 6)', () => {
     const avant = JSON.stringify(l);
     const r = lire(l);
     expect(r).toMatchObject({ pattern: GENERAL, readingDate: JOUR, leftAside: [] });
@@ -124,7 +126,7 @@ describe('[niveau 4] #628 · le patron et le catalogue (points 1 à 6)', () => {
   });
 });
 
-describe('[niveau 4] #628 · les blocs (points 7 à 11)', () => {
+describe('[niveau 2] #628 · les blocs (points 7 à 11)', () => {
   const l = foyer();
   const r = lire(l);
   it('les virements permanents : à corriger, en place, à créer, plus demandé, gardé tel quel (points 7 et 9)', () => {
@@ -274,7 +276,7 @@ describe('[niveau 4] #628 · les blocs (points 7 à 11)', () => {
   });
 });
 
-describe('[niveau 4] #628 · le périmètre (points 12 à 14)', () => {
+describe('[niveau 2] #628 · le périmètre (points 12 à 14)', () => {
   const l = foyer();
   const entier = lire(l);
   const total = (scope: ReportPattern['scope'], de = l) => {
@@ -326,7 +328,7 @@ describe('[niveau 4] #628 · le périmètre (points 12 à 14)', () => {
   });
   it('les virements permanents d’un compte hors du périmètre : ses lignes retenues et leur somme, sans l’ordre ni son état (point 13)', () => {
     const m = foyer();
-    // Une charge payée par le livret, moitié pour la maison, moitié pour le marché.
+    // Une charge payée par le livret, 20 € pour la maison, 10 € pour le loyer.
     m.plannedFlows.push({
       id: 'f-charge', name: 'Charge', kind: 'fixedCharge', amount: -3000, accountId: 'livret', dateWindowDays: 3, periodicity: { interval: 1, unit: 'month', anchorDate: '2031-01-20' },
       action: { allocation: [{ categoryId: 'maison', share: { kind: 'fixed', amount: -2000 } }, { categoryId: 'loyer', share: { kind: 'variable' } }] },
@@ -372,12 +374,15 @@ describe('[niveau 4] #628 · le périmètre (points 12 à 14)', () => {
   });
 });
 
-describe('[niveau 4] #628 · chaque usage seul (point 15)', () => {
+describe('[niveau 1] #628 · I3 · chaque usage seul (point 15)', () => {
   it('un projet vide : aucun bloc', () => expect(lire(emptyLedger())).toMatchObject({ blocks: [], leftAside: [], actions: 0 }));
   it('un budget sans opérations : les seuls blocs « À la banque » et « À ajuster »', () => {
-    const lus = ids(lire(budget()));
+    const r = lire(budget());
+    const lus = ids(r);
     expect(lus).toEqual(expect.arrayContaining(['incomeSplit', 'standingTransfers', 'upcomingDueDates']));
-    expect(lus.filter((id) => !A_LA_BANQUE.includes(id) && id !== 'adjustments' && id !== 'missingFlows')).toEqual([]);
+    expect(lus.filter((id) => !A_LA_BANQUE.includes(id) && id !== 'adjustments')).toEqual([]);
+    // Rien n'y attend un import : chaque bloc conclut.
+    for (const b of r.blocks) expect([b.status, b.missing], b.block).toEqual(['read', []]);
   });
   it('des opérations sans budget ni tirelire : les comptes seuls, le règlement d’un compte tiers et le manque d’un compte', () => {
     const l = foyer();
@@ -387,6 +392,8 @@ describe('[niveau 4] #628 · chaque usage seul (point 15)', () => {
     l.subOperations = l.subOperations.map(({ tirelireId: _t, ...s }) => s);
     l.operations = l.operations.map(({ plannedFlowId: _f, plannedDate: _d, ...o }) => o as Operation);
     expect(ids(lire(l))).toEqual([...OPERATIONS]);
+    // Sans aucun solde connu non plus, rien ne demande d'en saisir un.
+    expect(ids(lire({ ...l, accounts: l.accounts.map(({ openingBalance: _o, ...a }) => a) }))).toEqual([...OPERATIONS]);
     l.operations.push(operation('avance', '2031-05-02', -4000, { accountId: 'proche' }));
     expect(ids(lire(l))).toEqual(['oneOffTransfers', ...OPERATIONS, 'adjustments']);
     expect(bloc(lire(l), 'adjustments').values).toMatchObject({ dueDates: [], shortfalls: [{ kind: 'account', id: 'proche' }], awaitingReserves: [], proposals: [], warnings: [] });
