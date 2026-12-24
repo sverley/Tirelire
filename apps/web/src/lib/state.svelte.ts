@@ -98,6 +98,7 @@ import type { BrouillonDePatron } from './rapport/brouillonDePatron';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
+import { perimerLesAdresses } from './retourNavigateur';
 import { nomDeLAppareil } from './nomDeLAppareil';
 import { Conversation } from './conversation.svelte';
 import { propositionsEcartees } from './propositionsEcartees.svelte';
@@ -502,6 +503,7 @@ class AppState {
     const invitation = adressePorteUneInvitation(hash);
     if (!invitation && !adressePorteUnBudget(hash)) return;
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    perimerLesAdresses(); // lue : aucune des adresses données avant elle ne se relit (#785)
     if (invitation) {
       this.invitationRecue = hash;
       this.montrerLInvitation();
@@ -647,6 +649,7 @@ class AppState {
     this.refused = undefined;
     this.ready = !this.perte;
     if (example) this.asOf = JOUR_DE_L_EXEMPLE;
+    if (this.ready) this.ouvrirParAdresse(); // ce que l'adresse portait attendait des données qui s'ouvrent (#785)
   }
 
   reload(): void {
@@ -1233,7 +1236,7 @@ class AppState {
         this.ready = true;
         this.suiteDeRejoindre = suite;
         if (suite) this.montrerLInvitation();
-        else this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore un jeu ouvert
+        this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore un jeu ouvert
       }
     }
     this.ouverture++;
