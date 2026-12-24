@@ -1,4 +1,12 @@
-/** #575 — tests du codeur : un flux gardé dont la dernière occurrence contredit ce qu'il déclare. Les numéros sont ceux du « Fait quand ». */
+/**
+ * Harnais d'audit de #575 — un flux gardé que sa dernière occurrence contredit se propose à corriger ou à arrêter (D96, D12, D51, D60).
+ *
+ * Composé après le codage (auditeur.md, étape 2) : les cas du codeur, chacun tranchant une phrase du « Fait quand », dont le
+ * titre porte le numéro ; ajoutés par l'auditeur, les cas qui le disent.
+ *
+ * Niveaux (D83) : 1 pour ce qui tient un énoncé tel qu'il est écrit — I10 (rien ne s'écrit sans le geste), I2 (aucun solde ne
+ * change), le budget des périodes passées et en cours, U1, U2 et U5 (sans opération ou sans flux, rien) ; 2 pour les règles de D96.
+ */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
   IncomeChargesSection, LEDGER_KEYS, LedgerStore, TirelireSection, acceptAdjustment, accountBalance, addDays, alive, applyMatch, applyPatchToLedger, computePlan, correctPlannedOperation, emptyLedger, euros,
-  missingFlows, occurrencesBetween, readAlerts, readToAdjust, runPipeline, writeAdjustment,
+  missingFlows, occurrencesBetween, indexLedger, tirelireBalance, readAlerts, readToAdjust, resumeOccurrence, runPipeline, writeAdjustment,
   type FlowAdjustmentAlert, type Ledger, type Need, type Operation, type PlannedFlow,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
@@ -65,7 +73,7 @@ function paye(l: Ledger, montant = -800, jour = '05'): Ledger {
   return l;
 }
 
-describe('[niveau 4] #575 · le montant', () => {
+describe('[niveau 2] #575 · le montant', () => {
   it('2, 6, 7, 11, 13. loyer de 800 € prélevé 830 € : porter à 830 € au 1er décembre, dès la première fois', async () => {
     const l = paye(foyer());
     const o = op(l, '2026-11-05', -830, 'PRLV LOYER');
@@ -145,6 +153,15 @@ describe('[niveau 4] #575 · le montant', () => {
     expect(lire(foyer(), '2026-11-20')).toEqual([]);
   });
 
+  it('1. ajouté par l’auditeur : une occurrence de plus de 24 mois ne propose plus rien', () => {
+    for (const [an, attendues] of [['2024', 0], ['2025', 1]] as const) {
+      const l = foyer({ periodicity: { interval: 3, unit: 'year', anchorDate: `${an}-06-05` } });
+      op(l, `${an}-06-05`, -830, 'PRLV LOYER', { state: 'locked', plannedFlowId: 'f', plannedDate: `${an}-06-05` });
+      op(l, '2026-11-05', -12, 'ACHAT');
+      expect(lire(l, '2026-11-06'), an).toHaveLength(attendues);
+    }
+  });
+
   it('2, 7. payé d’avance dans la période en cours : la nouvelle version emporte son occurrence', async () => {
     const l = foyer({ periodicity: mensuel('2026-01-02') });
     const o = op(l, '2026-11-30', -830, 'PRLV LOYER');
@@ -154,7 +171,7 @@ describe('[niveau 4] #575 · le montant', () => {
   });
 });
 
-describe('[niveau 4] #575 · un ordre permanent', () => {
+describe('[niveau 2] #575 · un ordre permanent', () => {
   it('8. l’ordre enregistré passe au montant exécuté, aussitôt ; ancrage, libellé et parts restent, « gardé » prend fin', async () => {
     const ordre = { name: 'Livret', kind: 'transfer' as const, amount: euros(-400), counterpartAccountId: 'l', labelPattern: 'VIR LIVRET', action: { allocation: [{ share: { kind: 'variable' as const }, tirelireId: 't' }] } };
     const l = foyer({ ...ordre, kept: { amount: euros(300) } });
@@ -166,10 +183,12 @@ describe('[niveau 4] #575 · un ordre permanent', () => {
     const { kept: _k, ...attendu } = { ...l.plannedFlows[0]!, amount: euros(-450) };
     const apres = await accepter(l, '2026-11-06');
     expect(apres.plannedFlows).toEqual([attendu]);
+    // Ajouté par l'auditeur : l'écart avec ce que le budget demande se propose toujours, sur le nouveau montant (I10).
+    expect(readAlerts(apres, { today: '2026-11-06' }, ['bankOrderDrift'])).toMatchObject([{ recorded: euros(450) }]);
   });
 });
 
-describe('[niveau 4] #575 · la date', () => {
+describe('[niveau 2] #575 · la date', () => {
   it('3, 7. salaire du 25 payé le 19 : la date au 19, la première fois le 19 janvier', async () => {
     const l = foyer({ name: 'Salaire', kind: 'income', amount: euros(3000), labelPattern: 'SALAIRE', periodicity: mensuel('2026-01-25'), dateWindowDays: 2 });
     const o = op(l, '2026-12-19', 3000, 'VIR SALAIRE');
@@ -192,6 +211,10 @@ describe('[niveau 4] #575 · la date', () => {
     expect(lues).toHaveLength(1);
     expect(lues[0]).toMatchObject({ proposedAmount: euros(-830), proposedDate: '2026-12-15' });
     const apres = await accepter(l, '2026-11-16');
+    // Le montant qui ne se propose pas laisse la date seule (ajouté par l'auditeur).
+    l.plannedFlows[0]!.variable = true;
+    expect(lire(l, '2026-11-16')).toMatchObject([{ proposedDate: '2026-12-15' }]);
+    expect(lire(l, '2026-11-16')[0]!.proposedAmount).toBeUndefined();
     expect(alive(apres.plannedFlows).find((f) => f.activeFrom)).toMatchObject({ amount: euros(-830), activeFrom: '2026-12-01', periodicity: { anchorDate: '2026-12-15' } });
   });
 
@@ -213,6 +236,30 @@ describe('[niveau 4] #575 · la date', () => {
     const tot = foyer({ periodicity: mensuel('2026-01-02'), dateWindowDays: 2 });
     op(tot, '2026-11-29', -800, 'PRLV LOYER', { state: 'locked', plannedFlowId: 'f', plannedDate: '2026-12-02' });
     expect(occurrences(await accepter(tot, '2026-11-30'), '2026-11-01', '2027-02-28')).toEqual(['2026-11-02', '2026-12-02', '2026-12-29', '2027-01-29', '2027-02-28']);
+  });
+
+  it.each([1, 25])('12. ajouté par l’auditeur, période ouverte le %i : quel que soit le jour, une occurrence par cycle, l’ancienne date avant la coupure, la nouvelle après', (periodStartDay) => {
+    for (const jour of ['01', '05', '15', '25', '31'])
+      for (const ecart of [-20, -9, -4, 4, 9, 20]) {
+        const prevue = `2026-03-${jour}`;
+        const payee = addDays(prevue, ecart);
+        const l = foyer({ periodicity: mensuel(prevue) });
+        l.settings.periodStartDay = periodStartDay;
+        op(l, payee, -800, 'PRLV LOYER', { state: 'locked', plannedFlowId: 'f', plannedDate: prevue });
+        const today = ecart > 0 ? payee : prevue;
+        const [a] = lire(l, today);
+        const w = acceptAdjustment(l, today, a!.subject);
+        const lues = occurrences({ ...l, plannedFlows: w.flows }, prevue, '2027-12-31');
+        const anciennes = occurrencesBetween(mensuel(prevue), prevue, '2027-12-31');
+        const suite = w.flows.find((f) => f.id !== 'f')!;
+        const cas = `${prevue} payée le ${payee}`;
+        expect(suite.activeFrom! >= a!.from, cas).toBe(true);
+        for (const [i, d] of anciennes.slice(0, 20).entries()) {
+          const decalage = (Date.parse(lues[i]!) - Date.parse(d)) / 86_400_000;
+          if (lues[i]! < suite.activeFrom!) expect(decalage, cas).toBe(0);
+          else expect(Math.abs(decalage - ecart), cas).toBeLessThanOrEqual(3);
+        }
+      }
   });
 
   it('12. les mois cochés suivent le changement de mois', async () => {
@@ -237,7 +284,7 @@ describe('[niveau 4] #575 · la date', () => {
   });
 });
 
-describe('[niveau 4] #575 · la fin', () => {
+describe('[niveau 2] #575 · la fin', () => {
   const credit = { name: 'Crédit', amount: euros(-400), labelPattern: 'CREDIT', periodicity: mensuel('2026-01-05') };
   const nonRecu = () => {
     const l = foyer(credit);
@@ -271,7 +318,7 @@ describe('[niveau 4] #575 · la fin', () => {
   });
 });
 
-describe('[niveau 4] #575 · un revenu réparti sur l’année', () => {
+describe('[niveau 2] #575 · un revenu réparti sur l’année', () => {
   it.each(['2026-11-15', '2025-11-15'])('9. sa prime du 15 novembre, attendue depuis le %s, n’arrive pas : ce qu’écrit « Arrêter » à l’écran Flux, sa réserve comprise', async (ancre) => {
     const l = foyer({ name: 'Prime', kind: 'income', amount: euros(1200), labelPattern: 'PRIME', periodicity: { interval: 1, unit: 'year', anchorDate: ancre } });
     op(l, '2026-11-20', -12, 'ACHAT');
@@ -290,7 +337,7 @@ describe('[niveau 4] #575 · un revenu réparti sur l’année', () => {
   });
 });
 
-describe('[niveau 4] #575 · une échéance qu’un besoin provisionne', () => {
+describe('[niveau 2] #575 · une échéance qu’un besoin provisionne', () => {
   function assurance(jour = '2026-11-10'): Ledger {
     const p = { interval: 1, unit: 'year' as const, anchorDate: jour };
     const l = foyer({ name: 'Assurance', kind: 'dueDate', amount: euros(-600), labelPattern: 'ASSUR', periodicity: p, action: { tirelireId: 't' } });
@@ -336,18 +383,50 @@ describe('[niveau 4] #575 · une échéance qu’un besoin provisionne', () => {
   });
 });
 
-describe('[niveau 4] #575 · comme les autres', () => {
-  it('13. le budget de la période en cours et des périodes closes ne change pas', async () => {
-    for (const [l, today] of [
-      [(() => { const x = foyer(); op(x, '2026-11-05', -830, 'PRLV LOYER'); return x; })(), '2026-11-06'],
-      [(() => { const x = foyer(); op(x, '2026-11-20', -12, 'ACHAT'); return x; })(), '2026-11-20'],
-    ] as Array<[Ledger, string]>) {
-      const apres = await accepter(l, today);
-      for (const jour of ['2026-09-10', '2026-10-10', today]) expect(computePlan(apres, jour, today).totals).toEqual(computePlan(l, jour, today).totals);
-    }
+describe('[niveau 1] #575 · rien sans le geste, et rien du passé', () => {
+  const loyer = (...ops: Array<[string, number, string]>) => () => {
+    const l = paye(foyer());
+    for (const [d, m, lib] of ops) op(l, d, m, lib);
+    return l;
+  };
+  const provisionnee = (...ops: Array<[string, number, string]>) => () => {
+    const l = foyer({ name: 'Assurance', kind: 'dueDate', amount: euros(-600), labelPattern: 'ASSUR', periodicity: { interval: 1, unit: 'year', anchorDate: '2026-11-10' }, action: { tirelireId: 't' } });
+    l.tirelires.push({ id: 't', name: 'Assurance', placement: [], openingBalances: [{ accountId: 'acc-principal', amount: euros(600) }], openingDate: '2026-01-01' });
+    l.needs.push({ id: 'b', tirelireId: 't', kind: 'dueDate', priority: 10, amount: euros(600), periodicity: { interval: 1, unit: 'year', anchorDate: '2026-11-10' } } as Need);
+    for (const [d, m, lib] of ops) op(l, d, m, lib);
+    return l;
+  };
+  it.each([
+    ['le montant', loyer(['2026-11-05', -830, 'PRLV LOYER']), '2026-11-06'],
+    ['la date', loyer(['2026-11-15', -800, 'PRLV LOYER']), '2026-11-16'],
+    ['la fin', loyer(['2026-11-20', -12, 'ACHAT']), '2026-11-20'],
+    ['la date d’une échéance provisionnée', provisionnee(['2026-11-24', -600, 'ASSUR']), '2026-11-25'],
+    ['la fin d’une échéance provisionnée', provisionnee(['2026-11-20', -12, 'ACHAT']), '2026-11-20'],
+  ] as Array<[string, () => Ledger, string]>)('13, 15, I2, I10. %s : lire n’écrit rien ; l’accepter ne change ni un solde, ni le budget passé ou en cours ; aucun autre geste', async (_, faire, today) => {
+    const l = faire();
+    const avant = structuredClone(l);
+    const [a, ...reste] = lire(l, today);
+    expect([l, reste]).toEqual([avant, []]);
+    expect(a!.options.map((o) => o.gesture)).toEqual(['accept']);
+    expect(() => acceptAdjustment(l, today, a!.subject, { gesture: 'stop' })).toThrow();
+    const apres = await accepter(l, today);
+    // Une tirelire et le non affecté ne bougent que du paiement rapproché, comme par « Reprendre une opération » (point 11).
+    const reprise = a!.matchesOperation ? applyPatchToLedger(l, resumeOccurrence(l, a!.operationId!, 'f', a!.occurrenceDate)) : l;
+    for (const t of l.tirelires) expect(tirelireBalance(apres.tirelires.find((x) => x.id === t.id)!, indexLedger(apres), today)).toBe(tirelireBalance(t, indexLedger(reprise), today));
+    for (const jour of ['2026-09-10', '2026-10-10', today]) expect(computePlan(apres, jour, today).totals).toEqual(computePlan(reprise, jour, today).totals);
   });
 
-  it('14, 17. « À ajuster » la montre et la compte, par a-ajuster aussi ; sans flux ou sans import, aucune', async () => {
+  it('17. sans opération importée (U1, U2) ou sans flux (U5), aucune', () => {
+    const l = loyer(['2026-11-05', -830, 'PRLV LOYER'])();
+    expect(lire(l, '2026-11-06')).toHaveLength(1);
+    expect(lire({ ...l, operations: [] }, '2026-11-06')).toEqual([]);
+    expect(lire({ ...l, operations: l.operations.map((o) => ({ ...o, origin: 'manual' as const })) }, '2026-11-06')).toEqual([]);
+    expect(lire({ ...l, plannedFlows: [] }, '2026-11-06')).toEqual([]);
+  });
+});
+
+describe('[niveau 2] #575 · comme les autres', () => {
+  it('14. « À ajuster » la montre et la compte, par a-ajuster aussi, dont l’aide la nomme', async () => {
     const l = foyer();
     expect(readToAdjust(l, '2026-11-06').proposals).toEqual([]);
     const avant = readToAdjust(l, '2026-11-06').count;
@@ -360,11 +439,13 @@ describe('[niveau 4] #575 · comme les autres', () => {
     let sortie = '';
     expect(await executer(['a-ajuster', chemin, '--date', '2026-11-06'], { cwd: tmpdir(), sortie: (x) => (sortie += x), erreur: () => {} })).toBe(0);
     expect(JSON.parse(sortie).proposals).toMatchObject([{ code: 'flowAdjustment', proposedAmount: euros(-830), from: '2026-12-01' }]);
-    expect(lire({ ...l, plannedFlows: [] }, '2026-11-06')).toEqual([]);
+    sortie = '';
+    await executer(['aide'], { cwd: tmpdir(), sortie: (x) => (sortie += x), erreur: () => {} });
+    expect(sortie).toContain('flowAdjustment');
   });
 });
 
-describe('[niveau 4] #575 · le banc de #515', async () => {
+describe('[niveau 2] #575 · le banc de #515', async () => {
   const banc = bancInvente(GRAINE);
   let l = await projetDuBudget(banc.budget);
   // Le salaire du banc est marqué « montant variable », dont rien ne naît (point 2) : sans cette marque, sa seule tolérance le dit.
