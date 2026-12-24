@@ -248,12 +248,14 @@ Arrêter le relais ne prévient personne et n'efface rien : ce qui y est dépos�
 
 1. L'instance qui invite synchronise : tout son état est au relais. Puis elle montre l'invitation, qui porte `relay`. Si
    le relais ne répond pas, le choix n'est pas retenu, et l'écran propose de réessayer, de changer d'adresse ou de
-   continuer sans relais.
+   continuer sans relais. Un relais qui se tait dix secondes pendant une lecture n'a pas répondu ; un dépôt a trente
+   secondes, et une de plus par 4 Ko, pour qu'une connexion lente aboutisse.
 2. Celle qui rejoint lit le même avertissement ; « Rejoindre » vaut son acceptation. Elle prend la clé, lit le
    salon, y dépose ce qu'elle a, puis sa `demande`. Elle a tout, même si l'autre s'est fermée. Quand elle a lu tous
    les dépôts du salon depuis le premier, dont un `lignes` de `base` vide, rien ne lui manque, et l'application ne le dit pas.
-3. Tant que l'invitation est affichée, l'instance qui invite relit le salon toutes les 4 secondes. La première
-   `demande` qu'elle y lit est celle de l'arrivante : elle y répond, et l'écran dit « Relié avec » et le `name` du message. S'il manque des données à l'arrivante,
+3. Tant que l'invitation est affichée, l'instance qui invite relit le salon toutes les 4 secondes. La
+   `demande` qu'elle y lit, la dernière si une lecture en rend plusieurs, est tenue pour celle de l'arrivante, que
+   cette lecture soit l'une de celles-ci ou celle d'une synchronisation demandée : elle y répond, et l'écran dit « Relié avec » et le `name` du message. S'il manque des données à l'arrivante,
    elle relit de même jusqu'à la réponse.
 4. Ces lectures s'arrêtent une fois l'autre arrivée, l'écran quitté, la page cachée ou la main passée à une autre
    page, et au bout de dix minutes ; l'écran propose de les reprendre. Elles ne déposent rien quand il n'y a rien à dire

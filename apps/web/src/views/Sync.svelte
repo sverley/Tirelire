@@ -89,7 +89,9 @@
   async function echangerSeul(url: string): Promise<Echange> {
     relayBusy = true;
     try {
-      return await echanger(url);
+      const e = await echanger(url);
+      relierSiArrive(e);
+      return e;
     } finally {
       relayBusy = false;
     }
@@ -112,6 +114,22 @@
   let lien = $state<{ nom: string; recues: number; envoyees?: number; conflits?: number } | undefined>(undefined);
   const nomDe = (nom: string | undefined) => nom || 'un autre appareil';
 
+  /**
+   * L'invitation affichée, l'autre appareil est arrivé : le dit et la retire, quel que soit l'échange qui l'a lu.
+   * Rend faux sinon. L'invitation d'une connexion directe attend une réponse, pas le relais.
+   */
+  function relierSiArrive(e: Echange): boolean {
+    if (!invitation || offre) return false;
+    vu = { recues: vu.recues + e.recues, ...((e.arrive ?? vu.arrive) ? { arrive: e.arrive ?? vu.arrive } : {}) };
+    if (e.issue !== 'fait') return false;
+    aDeposer = false;
+    if (!vu.arrive) return false;
+    lien = { nom: nomDe(vu.arrive.name), recues: vu.recues };
+    attenteArretee = undefined;
+    cacherLInvitation();
+    return true;
+  }
+
   async function attendre(cote: Cote) {
     await cesserDAttendre();
     if (quitte || app.arret.aborted) return;
@@ -119,7 +137,7 @@
     const arret = new AbortController();
     const fin = relire(async (signal) => {
       const e = await echanger(app.relais!, signal, true);
-      vu = { recues: vu.recues + e.recues, ...((e.arrive ?? vu.arrive) ? { arrive: e.arrive ?? vu.arrive } : {}) };
+      const relie = cote === 'inviter' && relierSiArrive(e);
       if (cote === 'rejoindre' && lien) lien = { ...lien, recues: lien.recues + e.recues };
       if (signal.aborted && e.issue !== 'fait') return false;
       attenteMuette = e.issue === 'echec' ? e.dit : '';
@@ -129,12 +147,7 @@
         return false;
       }
       if (e.issue === 'echec') return false;
-      aDeposer = false;
-      if (cote === 'rejoindre') return !app.donneesDemandees;
-      if (!vu.arrive) return false;
-      lien = { nom: nomDe(vu.arrive.name), recues: vu.recues };
-      cacherLInvitation();
-      return true;
+      return cote === 'rejoindre' ? !app.donneesDemandees : relie;
     }, arret.signal);
     const moi = (enAttente = { arret, fin });
     const abouti = await fin;
