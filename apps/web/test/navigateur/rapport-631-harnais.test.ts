@@ -1,6 +1,7 @@
 /**
- * #631, point 16 — le panneau du périmètre et la liste des patrons sur un téléphone (C9), ce qui ne se mesure que dans
- * un navigateur : à 320 et 375 px, noms longs, trois niveaux de catégories et cent éléments, données inventées (D84).
+ * Harnais d'audit de #631 (3/3), point 16 — le panneau du périmètre et la liste des patrons sur un téléphone (C9), ce
+ * qui ne se mesure que dans un navigateur, d'où un fichier à part : à 320 et 375 px, noms longs, trois niveaux de
+ * catégories et cent éléments, données inventées (D84).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -36,7 +37,7 @@ const ATTEINDRE: Plugin = {
   },
 };
 
-describe.skipIf(!navigateur)('[niveau 4] #631 · le panneau sur un téléphone (point 16)', () => {
+describe.skipIf(!navigateur)('[niveau 1] C9 · #631 · le panneau sur un téléphone (point 16)', () => {
   let serveur: PreviewServer;
   let chrome: Browser;
   const sortie = mkdtempSync(join(tmpdir(), 'tirelire-631-'));

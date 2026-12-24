@@ -1,4 +1,8 @@
-/** #631 — ce que montre le panneau du périmètre, au cœur et à la ligne de commande (points 4, 5, 7, 12, 15). Données inventées (D84). */
+/**
+ * Harnais d'audit de #631 (1/3) — ce que montre le panneau du périmètre, au cœur et à la ligne de commande (points 1,
+ * 4, 5, 7, 12, 15), sur des données inventées (D84). L'écran : `apps/web/test/rapport-631-ecran-harnais.test.ts` ;
+ * le point 16 : `apps/web/test/navigateur/rapport-631-harnais.test.ts`, à part parce qu'il lui faut un navigateur.
+ */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +27,7 @@ const lire = (l: Ledger, scope = {}) => readScopePanel(l, scope, JOUR);
 const choix = (l: Ledger, id: string, scope = {}) => lire(l, scope).choices.find((c) => c.id === id)!;
 const propositions = (l: Ledger, scope: Record<string, string[]>) => lire(l, scope).proposals.map((p) => [p.kind, p.id, p.brings]);
 
-describe('[niveau 4] #631 · le panneau au cœur (points 4 et 5)', () => {
+describe('[niveau 2] #631 · le panneau au cœur (points 4 et 5)', () => {
   it('rien de retenu, rien de proposé ; les niveaux, les clos, un flux et ses versions sur une ligne', () => {
     const p = lire(donnees());
     expect(p.empty).toBe(false);
@@ -59,7 +63,7 @@ describe('[niveau 4] #631 · le panneau au cœur (points 4 et 5)', () => {
   });
 });
 
-describe('[niveau 4] #631 · enregistrer et dire (points 1, 7, 12)', () => {
+describe('[niveau 2] #631 · enregistrer et dire (points 1, 7, 12)', () => {
   const n = () => 'neuf';
   it('un lié à un patron dédié sans élément ne s’enregistre pas ; un personnel, et un lié au général, si', () => {
     const l = donnees();
@@ -79,7 +83,7 @@ describe('[niveau 4] #631 · enregistrer et dire (points 1, 7, 12)', () => {
   });
 });
 
-describe('[niveau 4] #631 · perimetre-rapport (point 15)', () => {
+describe('[niveau 1] I12 · #631 · perimetre-rapport (point 15)', () => {
   it('rend ce que rend le cœur, et un périmètre vide n’a pas de proposition', async () => {
     const dossier = mkdtempSync(join(tmpdir(), 'perimetre-631-'));
     const l = donnees();
