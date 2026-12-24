@@ -296,7 +296,7 @@ export const flowAdjustments = (ledger: Ledger, today: ISODate): FlowAdjustmentP
 type Row = { id: Id };
 
 /** Une copie du grand livre où des gestes s'écrivent, et ce qu'ils y ont changé. */
-function draft(ledger: Ledger, today: ISODate): { d: SpreadTarget; patch: (p: Patch) => void; written: () => FlowAdjustmentWrite } {
+export function draft(ledger: Ledger, today: ISODate): { d: SpreadTarget; patch: (p: Patch) => void; written: () => FlowAdjustmentWrite } {
   const copy = { ...ledger } as unknown as Record<string, Row[]>;
   const touched = new Map<LedgerKey, Set<Id>>();
   const put = (key: LedgerKey, id: Id, row?: Row) => {

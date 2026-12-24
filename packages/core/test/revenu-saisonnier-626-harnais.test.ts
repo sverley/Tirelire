@@ -588,8 +588,8 @@ describe('[niveau 1] #626 · 11. la ligne de commande (I12)', () => {
     expect((await lecture('operation', '--operation', 'op0')).resumption).toMatchObject({ season: { label: 'mai à août 2026' } });
     expect((await lecture('situation')).seasons).toMatchObject([{ payments: 2, received: 720000, declared: 960000, expected: 0, finished: true }]);
     const proposition = async () => (await lecture('a-ajuster')).proposals.find((p: any) => p.code === 'payoutAdjustment');
-    const { needId } = await proposition();
-    const repondre = (x: string) => jouer('repondre-part-reserve', f, '--date', '2026-09-20', '--besoin', needId, '--reponse', x, '--valider');
+    const { key } = await proposition();
+    const repondre = (x: string) => jouer('repondre-proposition', f, '--date', '2026-09-20', '--proposition', key, '--reponse', x, '--valider');
     expect((await repondre('revenir')).erreur).toContain('pas de réponse');
     expect((await repondre('refuser')).erreur).toBe('');
     expect((await proposition()).answer).toMatchObject({ response: 'refused' });

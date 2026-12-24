@@ -23,7 +23,7 @@ import type { Period } from './periods.js';
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, transfersBack, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
 import { returnsForPeriod } from './retours-echeance.js';
 import { hasBudget } from './lecture-budget.js';
-import { reviewProvisions, type CategoryReview, type ProvisionReview } from './review.js';
+import { reviewProvisions, type BudgetLine, type CategoryReview, type ProvisionReview } from './review.js';
 import { heaviestFirst, recurringAmount } from './version-besoin.js';
 
 // ── Où j'en suis ──────────────────────────────────────────────────────────────────────────────
@@ -205,6 +205,11 @@ export function hasRealTransfer(t: PlanTransfer): boolean {
   return t.orders.length > 0 || (t.charges?.remaining ?? 0) > 0 || t.exceptional > 0 || t.settlement !== 0 || t.surplus !== 0;
 }
 
+/** Les propositions que le réel fait au budget, dans l'ordre d'« À ajuster », sur la période en cours et les trois suivantes. */
+export function readRealProposals<C extends RealProposal['code'] = RealProposal['code']>(ledger: Ledger, today: ISODate, only: readonly C[] = REAL_PROPOSAL_CODES as unknown as readonly C[]): Array<Extract<RealProposal, { code: C }>> {
+  return readAlerts(ledger, { today, count: bilanPeriods(ledger, today).length }, only) as unknown as Array<Extract<RealProposal, { code: C }>>;
+}
+
 /** « À ajuster » (#473, point 3), sur la période en cours et les trois suivantes. */
 export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const periods = bilanPeriods(ledger, today);
@@ -233,7 +238,7 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   }
   const shortfalls = [...firsts.values()];
   const awaitingReserves = readAlerts(ledger, reading, ['awaitingReserve']);
-  const proposals = readAlerts(ledger, reading, REAL_PROPOSAL_CODES);
+  const proposals = readRealProposals(ledger, today);
   const plan = computePlan(ledger, today, today);
   const accounts = plan.transfers.filter(hasRealTransfer);
   const back = transfersBack(ledger, plan);
@@ -342,4 +347,21 @@ export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate
   const amount = recurringAmount(need, Math.max(0, r.suggestion - others));
   const { closed, opened } = reviseNeed(ledger, need, asOf, id);
   return { ok: true, need, amount, interval, effectiveFrom: opened.activeFrom!, closed, opened: { ...opened, amount } };
+}
+
+/** Ce que la ligne offre à la place d'« Adopter », ou « Adopter » lui-même (#570, point 12). */
+export type AdoptionOffer = { kind: 'adopt' } | { kind: 'proposal'; proposal: RecurringAdjustmentAlert } | { kind: 'refused'; message: string };
+
+/**
+ * Le geste d'une cible suggérée : la proposition de recalibrage qui se lit pour la même tirelire (#574), qui écrit
+ * la même chose (principe 13) ; sinon « Adopter », ou la raison pour laquelle il serait refusé. Rien sans
+ * suggestion, ou quand elle est déjà la cible.
+ */
+export function readAdoption(ledger: Ledger, l: Pick<BudgetLine, 'review' | 'suggestion'>, proposals: readonly RealProposal[], asOf: ISODate): AdoptionOffer | undefined {
+  const { tirelireId, target } = l.review;
+  if (l.suggestion === undefined || !tirelireId || l.suggestion === target) return undefined;
+  const proposal = proposals.find((p): p is RecurringAdjustmentAlert => p.code === 'recurringAdjustment' && p.tirelireId === tirelireId);
+  if (proposal) return { kind: 'proposal', proposal };
+  const a = adoptSuggestion(ledger, l.review, asOf, '');
+  return a.ok ? { kind: 'adopt' } : { kind: 'refused', message: a.message };
 }

@@ -35,6 +35,7 @@ import {
   cushionProposal,
   dateProposals,
   wipesDeficit,
+  type CushionCut,
   type CushionProposal,
   type DateProposals,
   type DeficitProposal,
@@ -215,7 +216,11 @@ function validAnswer(r: AdjustmentReading, s: AdjustmentSubject, magnitude: Cent
   // Un besoin qui n'est plus en vigueur à `from` : une nouvelle version le remplace.
   if ('needId' in s) {
     const n = r.needs.get(s.needId);
-    if (!n || !needActive(n, from)) return undefined;
+    if (!n) return undefined;
+    // Jusqu'à la fin de la période du geste, c'est l'acceptation qui l'a remplacé : la proposition se lit encore, répondue (#570).
+    const startDay = r.ledger.settings.periodStartDay;
+    const parLeGeste = a.response === 'accepted' && !a.operationId && budgetPeriodContaining(a.date, startDay).start === budgetPeriodContaining(r.today, startDay).start;
+    if (!needActive(n, from) && !parLeGeste) return undefined;
   }
   // Une acceptation écrite comme un lissage dont la saisie n'existe plus (D88).
   if (a.operationId && !r.operations.has(a.operationId)) return undefined;
@@ -331,7 +336,7 @@ function magnitudeOf(f: Found): Cents {
  * aucune réponse n'y vaut (point 8) ; la réponse qu'il écrira, et le lissage d'une réponse qui ne vaut
  * plus, que la nouvelle remplace.
  */
-function prepare(ledger: Ledger, today: ISODate, s: AdjustmentSubject, response: AdjustmentResponse) {
+export function prepareAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject, response: AdjustmentResponse) {
   const found = proposalNow(ledger, today, s);
   const magnitude = magnitudeOf(found);
   const r = adjustmentReading(ledger, today);
@@ -380,7 +385,7 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
   }
   const offerts = LIBELLES_ACCEPTER[s.kind].map((o) => o.gesture);
   if (!offerts.includes(choice.gesture)) throw new EditError(`Ce geste n’accepte pas cette proposition : ${offerts.join(' ou ')}.`);
-  const { found, answer, retired } = prepare(ledger, today, s, 'accepted');
+  const { found, answer, retired } = prepareAdjustment(ledger, today, s, 'accepted');
   const out: AdjustmentWrite = { answer, needs: [], patch: emptyPatch(), ...(retired ? { retired } : {}) };
   const lissage = (e: Tirelire, nom: string, parts: SmoothingPart[]) => {
     const { patch, operationId } = smoothingPatch(ledger, e, `Lissage — ${nom}`, parts);
@@ -427,18 +432,21 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
     }
     case 'cushionCut': {
       // Point 6 : toutes les coupes d'un seul geste, chacune une nouvelle version à la croisière proposée.
-      for (const cut of found.x.cuts) {
-        const need = alive(ledger.needs).find((n) => n.id === cut.needId);
-        if (!need || !needActive(need, found.from)) continue;
-        const changes: Partial<Need> =
-          need.kind === 'goal' ? { monthlyAmount: cut.proposedCruise } : { amount: amountForCruise(need, cut.proposedCruise) };
-        out.needs.push(...newVersion(ledger, need, found.from, changes));
-      }
+      out.needs = cutNeeds(ledger, found.x.cuts, found.from);
       if (out.needs.length === 0) throw new EditError('Aucune dotation ne peut être baissée : rien n’a été écrit.');
       break;
     }
   }
   return out;
+}
+
+/** Les nouvelles versions des besoins qu'une marge sous le coussin baisse à partir de `from` ; un besoin qui n'y est plus en vigueur n'en a pas. */
+export function cutNeeds(ledger: Ledger, cuts: readonly CushionCut[], from: ISODate): Need[] {
+  return cuts.flatMap((cut) => {
+    const need = alive(ledger.needs).find((n) => n.id === cut.needId);
+    if (!need || !needActive(need, from)) return [];
+    return newVersion(ledger, need, from, need.kind === 'goal' ? { monthlyAmount: cut.proposedCruise } : { amount: amountForCruise(need, cut.proposedCruise) });
+  });
 }
 
 /**
@@ -465,7 +473,7 @@ export function amountForCruise(need: Need, cruise: Cents): Cents {
 
 /** Refuse une proposition d'ajustement (point 7) : une réponse refusée, qui n'est pas une opération et ne change rien au budget. */
 export function refuseAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject): AdjustmentWrite {
-  const { answer, retired } = prepare(ledger, today, s, 'refused');
+  const { answer, retired } = prepareAdjustment(ledger, today, s, 'refused');
   return { answer, needs: [], patch: emptyPatch(), ...(retired ? { retired } : {}) };
 }
 

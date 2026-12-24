@@ -59,6 +59,7 @@ export { categoryLinkQuestionText, touchedFlowsText, type CategoryLinkQuestion, 
 export { flowHasPast, type TouchedFlow } from './passe-flux.js';
 export * from './ecran-plan.js';
 export * from './ecran-bilan.js';
+export * from './choix-ajustements.js';
 export * from './assistant-brouillon.js';
 export * from './assistant-resume.js';
 export * from './tirelires-proposees.js';
