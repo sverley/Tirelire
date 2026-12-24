@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #39, à l'écran, sans navigateur : ce que chaque écran montre sans budget (U5), et
- * comment il revient à celui d'aujourd'hui dès qu'un budget existe, sans recharger. Des données inventées.
+ * Harnais d'audit de #39, second fichier, hors registre, à l'écran et sans navigateur : ce que
+ * chaque écran montre sans budget (U5), et comment il revient à celui d'aujourd'hui dès qu'un budget existe, sans recharger. Des données inventées.
  */
 import { describe, expect, it } from 'vitest';
 import { addDays, alive, emptyLedger, euros, liveSubOperations, shortDate, type Ledger } from '@tirelire/core';
-import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, saisirQuiCommence, t, tous } from './ecran';
 
 const PRINCIPAL = 'acc-principal';
 const TIRELIRE = { id: 'ti', name: 'Vacances', placement: [], openingBalances: [], openingDate: addDays(JOUR, -60) };
@@ -34,8 +34,8 @@ const libelles = () => tous('main label.f').map((l) => t(l));
 const choixDeTirelire = () => libelles().filter((l) => l.startsWith('Tirelire'));
 const DU_PLAN = ['Revenus prévus', 'Charges fixes', 'Dotations', 'Aucun virement', 'Aucun revenu prévu', 'Virements permanents', 'Période du'];
 
-describe('#39 [niveau 4] l’accueil d’une base vide', () => {
-  it('[niveau 4] point 1 : le titre, le texte et les trois boutons restent, un seul primaire ; la phrase et « Importer un relevé », qui ouvre Import', async () => {
+describe('#39 [niveau 3] l’accueil d’une base vide', () => {
+  it('[niveau 3] point 1 : le titre, le texte et les trois boutons restent, un seul primaire ; la phrase et « Importer un relevé », qui ouvre Import', async () => {
     await ouvrirLApplication();
     expect(texte()).toContain('Bienvenue dans Tirelire');
     expect(texte()).toContain('Répondez à quelques questions et Tirelire construit votre budget');
@@ -46,7 +46,7 @@ describe('#39 [niveau 4] l’accueil d’une base vide', () => {
     expect(app.view).toBe('import');
   });
 
-  it('[niveau 4] points 3 et 4 : le Bilan et Opérations vides gardent leur texte et disent l’import', async () => {
+  it('[niveau 3] points 3 et 4 : le Bilan et Opérations vides gardent leur texte et disent l’import', async () => {
     await ouvrirLApplication();
     await allerA('Bilan');
     expect(texte()).toContain('Le Bilan lira votre budget, période par période');
@@ -61,8 +61,8 @@ describe('#39 [niveau 4] l’accueil d’une base vide', () => {
   });
 });
 
-describe('#39 [niveau 4] point 2 : le Plan sans budget', () => {
-  it('[niveau 4] avec des opérations : le seul bloc, « Voir ce qui a été dépensé » ouvre le Bilan sur ce groupe', async () => {
+describe('#39 [niveau 3] point 2 : le Plan sans budget', () => {
+  it('[niveau 3] avec des opérations : le seul bloc, « Voir ce qui a été dépensé » ouvre le Bilan sur ce groupe', async () => {
     await ouvrir(base());
     expect(t(document.querySelector('[data-sans-budget]'))).toContain('Pas de budget pour l\'instant');
     expect(texte()).toContain('Vos opérations se classent et s\'analysent sans budget. Si vous en construisez un, le Plan dira, période par période, ce qu\'il faut mettre de côté et virer.');
@@ -82,7 +82,7 @@ describe('#39 [niveau 4] point 2 : le Plan sans budget', () => {
     expect(tous('main [data-groupes] button[aria-pressed="true"]').map(t)).toEqual(['Où j’en suis']);
   });
 
-  it('[niveau 4] avec une opération saisie : le même bloc ; sans opération, un livret seul : construire, puis importer', async () => {
+  it('[niveau 3] avec une opération saisie : le même bloc ; sans opération, un livret seul : construire, puis importer', async () => {
     const saisie = base({ operations: false });
     saisie.operations.push({ id: 's', accountId: PRINCIPAL, origin: 'manual', date: JOUR, label: 'Marché', normalizedLabel: 'MARCHE', amount: -euros(5), state: 'locked' });
     await ouvrir(saisie);
@@ -98,7 +98,7 @@ describe('#39 [niveau 4] point 2 : le Plan sans budget', () => {
     expect(app.view).toBe('import');
   });
 
-  it('[niveau 4] une tirelire, ou un flux prévu : l’écran d’aujourd’hui, sans recharger ; retirés, le bloc revient', async () => {
+  it('[niveau 2] une tirelire, ou un flux prévu : l’écran d’aujourd’hui, sans recharger ; retirés, le bloc revient', async () => {
     await ouvrir(base());
     for (const [cle, ligne] of [['tirelires', TIRELIRE], ['plannedFlows', FLUX]] as const) {
       app.upsert(cle, ligne as never);
@@ -113,8 +113,8 @@ describe('#39 [niveau 4] point 2 : le Plan sans budget', () => {
   });
 });
 
-describe('#39 [niveau 4] point 5 : aucun choix de tirelire sans tirelire', () => {
-  it('[niveau 4] le panneau d’une opération, les actions groupées, la Saisie, la catégorie ; une tirelire vivante les rend, même close', async () => {
+describe('#39 [niveau 3] point 5 : aucun choix de tirelire sans tirelire', () => {
+  it('[niveau 3] le panneau d’une opération, les actions groupées, la Saisie, la catégorie ; une tirelire vivante les rend, même close', async () => {
     await ouvrir(base());
     const lire = async () => {
       const vus: Record<string, number> = {};
@@ -142,7 +142,7 @@ describe('#39 [niveau 4] point 5 : aucun choix de tirelire sans tirelire', () =>
     expect(await lire()).toEqual({ panneau: 1, groupe: 1, saisie: 1, intro: 1, categorie: 1 });
   });
 
-  it('[niveau 4] « En faire un flux prévu », dans le panneau d’une opération : ses parts se choisissent par catégorie seule', async () => {
+  it('[niveau 3] « En faire un flux prévu », dans le panneau d’une opération : ses parts se choisissent par catégorie seule', async () => {
     await ouvrir(base());
     await allerA('Opérations');
     await presser(tous('main [data-operation="achat"] button.label')[0]!);
@@ -154,7 +154,7 @@ describe('#39 [niveau 4] point 5 : aucun choix de tirelire sans tirelire', () =>
     expect(tous('label.f', part!).map(t).some((x) => x.startsWith('Catégorie'))).toBe(true);
   });
 
-  it('[niveau 4] classer sans tirelire écrit ce qu’écrit le choix laissé vide', async () => {
+  it('[niveau 2] classer, automatiser, diviser et saisir sans tirelire écrivent ce qu’écrit le choix laissé vide', async () => {
     const formes: unknown[] = [];
     for (const avecTirelire of [false, true]) {
       const l = base();
@@ -163,15 +163,39 @@ describe('#39 [niveau 4] point 5 : aucun choix de tirelire sans tirelire', () =>
       await allerA('Opérations');
       await presser(tous('main [data-operation="achat"] button.label')[0]!);
       await saisir(tous<HTMLLabelElement>('main label.f').find((x) => t(x).startsWith('Catégorie'))!.querySelector('select')!, 'courses');
-      formes.push(liveSubOperations(projet().subOperations).map(({ id: _i, ...s }) => s), alive(projet().operations).find((o) => o.id === 'achat')!.state);
+      const caseAutomatisme = () => tous('main form.edit label.check').find((x) => t(x).startsWith('Créer un automatisme'))!.querySelector('input')!;
+      await presser(caseAutomatisme());
+      // Diviser : la première ligne à 50 %, une seconde pour le reste.
+      const parts = () => tous<HTMLLabelElement>('main form.edit label.f').filter((x) => t(x).startsWith('Part')).map((x) => x.querySelector('select')!);
+      await saisir(parts()[0]!, 'percent');
+      await saisir(tous<HTMLLabelElement>('main form.edit label.f').find((x) => t(x) === '%')!.querySelector('input')!, '50');
+      expect(await cliquer('Ajouter une ligne')).toBe(true);
+      await saisir(tous<HTMLLabelElement>('main form.edit label.f').filter((x) => t(x).startsWith('Catégorie'))[1]!.querySelector('select')!, 'courses');
+      expect(await cliquerExactement('Enregistrer')).toBe(true);
+      // Saisir une dépense à la main.
+      await ecran('Saisie');
+      await cliquerExactement('Saisir une opération');
+      await saisirQuiCommence('Libellé', 'Marché');
+      await saisirQuiCommence('Montant', '5');
+      await saisir(tous<HTMLLabelElement>('main label.f').find((x) => t(x).startsWith('Catégorie'))!.querySelector('select')!, 'courses');
+      expect(await cliquerExactement('Enregistrer')).toBe(true);
+      const p = projet();
+      const noms = new Map(alive(p.operations).map((o) => [o.id, o.label]));
+      formes.push({
+        lignes: liveSubOperations(p.subOperations).map(({ id: _i, operationId, ...s }) => ({ ...s, sur: noms.get(operationId) })),
+        operations: alive(p.operations).map(({ id: _i, ...o }) => o),
+        automatismes: alive(p.automations).map(({ id: _i, ...a }) => a),
+      });
     }
-    expect(formes[0]).toHaveLength(1);
-    expect(formes.slice(0, 2)).toEqual(formes.slice(2));
+    const [sans, avec] = formes as Array<{ lignes: Array<{ sur: string }>; operations: unknown[]; automatismes: unknown[] }>;
+    expect(sans!.lignes.map((x) => x.sur).sort()).toEqual(['CARTE EPICERIE', 'CARTE EPICERIE', 'Marché']);
+    expect([sans!.operations.length, sans!.automatismes.length]).toEqual([3, 1]);
+    expect(sans).toEqual(avec);
   });
 });
 
-describe('#39 [niveau 4] points 6 et 7 : ce qui parlait de ce qui n’existe pas', () => {
-  it('[niveau 4] « Non affecté » ne se dit ni au Bilan ni dans Comptes sans tirelire ; le solde reste', async () => {
+describe('#39 [niveau 3] points 6 et 7 : ce qui parlait de ce qui n’existe pas', () => {
+  it('[niveau 3] « Non affecté » ne se dit ni au Bilan ni dans Comptes sans tirelire ; le solde reste', async () => {
     await ouvrir(base());
     const lire = async () => {
       await allerAuBilan('Où j’en suis');
@@ -187,7 +211,7 @@ describe('#39 [niveau 4] points 6 et 7 : ce qui parlait de ce qui n’existe pas
     expect(await lire()).toEqual([true, true]);
   });
 
-  it('[niveau 4] le bandeau des opérations anciennes ne parle d’opérations prévues qu’avec un flux prévu', async () => {
+  it('[niveau 3] le bandeau des opérations anciennes ne parle d’opérations prévues qu’avec un flux prévu', async () => {
     await ouvrir(base({ ilYA: 50 }));
     await presser(tous('main .signal-titre').find((x) => t(x).includes(`Dernière opération le ${shortDate(addDays(JOUR, -50))}`))!);
     expect(texte()).toContain('Il y a 50 jours. Les soldes s\'arrêtent à cette opération : mettez vos opérations à jour, en important un relevé ou en les saisissant, ou lisez à cette date.');
@@ -212,8 +236,8 @@ async function importer(contenu: string, nombre: number) {
   expect(texte()).toContain('Import terminé');
 }
 
-describe('#39 [niveau 4] point 7 : « Import terminé »', () => {
-  it('[niveau 4] ses lignes de tirelires et de flux ne se montrent qu’avec une tirelire, ou un flux prévu, vivants', async () => {
+describe('#39 [niveau 3] point 7 : « Import terminé »', () => {
+  it('[niveau 3] ses lignes de tirelires et de flux ne se montrent qu’avec une tirelire, ou un flux prévu, vivants', async () => {
     const lignes = () => tous('main .card.accent .row .label').map(t).filter((x) => /tirelires|[Ff]lux/.test(x));
     await ouvrir(base({ operations: false }));
     await importer('Date;Libellé;Montant\n05/03/2026;ZZ UN;-10,00\n', 1);

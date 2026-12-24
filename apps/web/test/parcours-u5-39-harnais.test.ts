@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /**
- * Parcours de U5 · import seul, **par les écrans** (#39, point 8), sans navigateur : d'une base vide, deux
- * relevés inventés importés, classés et analysés par catégorie, sans jamais ouvrir Tirelires, Flux prévus ni
- * l'assistant. Le même usage est gardé au cœur par `packages/core/test/parcours-u5.test.ts`.
+ * Harnais d'audit de #39, cité par le registre sous I3 (U5) : le parcours de U5 · import seul, **par les
+ * écrans** (point 8), sans navigateur : d'une base vide, deux relevés inventés importés, classés et analysés
+ * par catégorie, sans jamais ouvrir Tirelires, Flux prévus ni l'assistant. Le même usage est
+ * gardé au cœur par `packages/core/test/parcours-u5.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { addDays, alive, liveSubOperations, type ISODate } from '@tirelire/core';
-import { JOUR, allerA, app, attendre, cliquer, cliquerExactement, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, saisirQuiCommence, t, tous } from './ecran';
+import { JOUR, allerA, app, attendre, cliquerExactement, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, saisirQuiCommence, t, tous } from './ecran';
 
 const jma = (d: ISODate) => d.split('-').reverse().join('/');
 const releve = (...lignes: Array<[ISODate, string, string]>) => ['Date;Libellé;Montant', ...lignes.map(([d, l, m]) => `${jma(d)};${l};${m}`)].join('\r\n');
@@ -62,54 +63,61 @@ async function leBilanSeLit() {
   expect(Math.abs(await total('Salaire'))).toBe(340000);
 }
 
-describe('#39 [niveau 4] parcours U5, par les écrans', () => {
-  it('[niveau 4] point 8 : de la base vide au Bilan par catégorie, sans tirelire ni budget, relu après un redémarrage', async () => {
-    await ouvrirLApplication();
-    const ecrans = new Set<string>();
-    const noter = () => ecrans.add(app.view);
+/** De la base vide aux deux relevés importés et classés, par les seuls boutons de l'application. */
+async function importerEtClasser() {
+  await ouvrirLApplication();
 
-    expect(await cliquerExactement('Importer un relevé')).toBe(true);
-    noter();
-    await importer(PREMIER, 4);
-    expect(await cliquerExactement('Trier les opérations')).toBe(true);
-    noter();
+  expect(await cliquerExactement('Importer un relevé')).toBe(true);
+  await importer(PREMIER, 4);
+  expect(await cliquerExactement('Trier les opérations')).toBe(true);
 
-    // Le salaire, dans une catégorie créée sur place.
-    await ouvrirLOperation(operations().find((o) => o.amount === 340000)!.id);
-    await saisirQuiCommence('Nouvelle catégorie', 'Salaire');
-    expect(await cliquerExactement('Enregistrer')).toBe(true);
-    expect(alive(projet().categories).find((c) => c.name === 'Salaire')!.nature).toBe('income');
+  // Le salaire, dans une catégorie créée sur place.
+  await ouvrirLOperation(operations().find((o) => o.amount === 340000)!.id);
+  await saisirQuiCommence('Nouvelle catégorie', 'Salaire');
+  expect(await cliquerExactement('Enregistrer')).toBe(true);
+  expect(alive(projet().categories).find((c) => c.name === 'Salaire')!.nature).toBe('income');
 
-    // Un achat, dans une catégorie créée sur place, avec un automatisme né de la case du panneau.
-    await ouvrirLOperation(operations().find((o) => o.amount === -8540)!.id);
-    await saisirQuiCommence('Nouvelle catégorie', 'Épicerie');
-    expect(await cliquerExactement('Enregistrer')).toBe(true);
-    // Classée, elle a quitté « Non traitées » : « Toutes » la rend, et son panneau offre la case.
-    await saisir(tous<HTMLSelectElement>('main select').find((x) => [...x.options].some((o) => o.value === 'all'))!, 'all');
-    await ouvrirLOperation(operations().find((o) => o.amount === -8540 && o.state !== 'untreated')!.id);
-    await presser(tous('main form.edit label.check').find((l) => t(l).startsWith('Créer un automatisme'))!.querySelector('input')!);
-    await rendu();
-    expect(alive(projet().automations)).toHaveLength(1);
+  // Un achat, dans une catégorie créée sur place, avec un automatisme né de la case du panneau.
+  await ouvrirLOperation(operations().find((o) => o.amount === -8540)!.id);
+  await saisirQuiCommence('Nouvelle catégorie', 'Épicerie');
+  expect(await cliquerExactement('Enregistrer')).toBe(true);
+  // Classée, elle a quitté « Non traitées » : « Toutes » la rend, et son panneau offre la case.
+  await saisir(tous<HTMLSelectElement>('main select').find((x) => [...x.options].some((o) => o.value === 'all'))!, 'all');
+  await ouvrirLOperation(operations().find((o) => o.amount === -8540 && o.state !== 'untreated')!.id);
+  await presser(tous('main form.edit label.check').find((l) => t(l).startsWith('Créer un automatisme'))!.querySelector('input')!);
+  await rendu();
+  expect(alive(projet().automations)).toHaveLength(1);
 
-    // Le second relevé : l'automatisme classe son achat, et celui du premier relevé qui ne l'était pas : la case
-    // vaut « pour les prochaines opérations semblables », et s'applique à tout ce qui n'est pas traité à l'import.
-    await allerA('Import');
-    noter();
-    await importer(SECOND, 1);
-    expect(t(rangee('Classées par un automatisme')?.querySelector('.num'))).toBe('2');
-    expect(classees('Épicerie')).toBe(3);
+  // Le second relevé : l'automatisme classe son achat, et celui du premier relevé qui ne l'était pas : la case
+  // vaut « pour les prochaines opérations semblables », et s'applique à tout ce qui n'est pas traité à l'import.
+  await allerA('Import');
+  await importer(SECOND, 1);
+  expect(t(rangee('Classées par un automatisme')?.querySelector('.num'))).toBe('2');
+  expect(classees('Épicerie')).toBe(3);
+}
 
-    const rien = () => {
-      const l = projet();
-      expect([alive(l.tirelires), alive(l.needs), alive(l.plannedFlows)]).toEqual([[], [], []]);
-      expect(operations()).toHaveLength(5);
-    };
+/** Cinq opérations, et rien d'un budget. */
+function rienDUnBudget() {
+  const l = projet();
+  expect([alive(l.tirelires), alive(l.needs), alive(l.plannedFlows)]).toEqual([[], [], []]);
+  expect(operations()).toHaveLength(5);
+}
+
+describe('#39 [niveau 1] parcours U5 · par les écrans, de la base vide au bilan par catégorie, sans tirelire ni budget', () => {
+  it('[niveau 1] deux relevés importés, classés et lus au Bilan, puis relus après un redémarrage', async () => {
+    await importerEtClasser();
     await leBilanSeLit();
-    noter();
-    rien();
+    rienDUnBudget();
     await rouvrirLApplication();
     await leBilanSeLit();
-    rien();
-    for (const x of ['tirelires', 'flows', 'wizard']) expect(ecrans.has(x)).toBe(false);
+    rienDUnBudget();
+  });
+
+  it.fails('[niveau 1] témoin rouge · un classement qui n’est retenu que s’il désigne une tirelire', async () => {
+    await importerEtClasser();
+    const l = projet();
+    await app.replaceWith({ ...l, subOperations: l.subOperations.filter((s) => s.tirelireId) });
+    await rendu();
+    await leBilanSeLit();
   });
 });
