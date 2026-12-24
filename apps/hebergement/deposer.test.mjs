@@ -4,11 +4,12 @@
 // `TIRELIRE_STRICT` est posé, comme en CI : il échoue alors (#59).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { demarrerServeurFtp } from './ftp-d-essai.mjs';
 
 const ici = path.dirname(fileURLToPath(import.meta.url));
 const lftp = spawnSync('lftp', ['--version'], { stdio: 'ignore' }).status === 0;
@@ -16,7 +17,8 @@ const pyftpdlib = spawnSync('python3', ['-c', 'import pyftpdlib'], { stdio: 'ign
 const raison = !lftp ? 'lftp absent' : !pyftpdlib ? 'pyftpdlib absent' : false;
 const strict = Boolean(process.env.TIRELIRE_STRICT);
 
-const PORT = 2121;
+/** Le port du serveur FTP que le test a lancé. */
+let port = 0;
 
 function siteDeTest(dir) {
   mkdirSync(path.join(dir, 'assets'), { recursive: true });
@@ -38,26 +40,11 @@ function serveurDeTest(dir) {
   writeFileSync(path.join(dir, 'www/assets/index-vieux.js'), 'console.log(0)');
 }
 
-function demarrerServeur(racine) {
-  const code = `
-import sys
-from pyftpdlib.authorizers import DummyAuthorizer
-from pyftpdlib.handlers import FTPHandler
-from pyftpdlib.servers import FTPServer
-a = DummyAuthorizer()
-a.add_user('simon', 'secret', sys.argv[1], perm='elradfmwMT')
-h = FTPHandler
-h.authorizer = a
-FTPServer(('127.0.0.1', ${PORT}), h).serve_forever()
-`;
-  return spawn('python3', ['-c', code, racine], { stdio: 'ignore' });
-}
-
 function deposer(source, racineDistante, env = {}) {
   const r = spawnSync('bash', [path.join(ici, 'deposer.sh')], {
     env: {
       ...process.env,
-      HOTE: `127.0.0.1:${PORT}`,
+      HOTE: `127.0.0.1:${port}`,
       UTILISATEUR: 'simon',
       MOTDEPASSE: 'secret',
       PROTOCOLE: 'ftp',
@@ -82,8 +69,8 @@ describe('[niveau 2] D37 · le dépôt par lftp : le site monte, ce qui vit sur 
     const distant = path.join(base, 'serveur');
     siteDeTest(source);
     serveurDeTest(distant);
-    const serveur = demarrerServeur(distant);
-    await new Promise((r) => setTimeout(r, 600));
+    const serveur = await demarrerServeurFtp(distant);
+    port = serveur.port;
 
     try {
       await t.test('essai à blanc : rien ne bouge', () => {
@@ -112,8 +99,8 @@ describe('[niveau 2] D37 · le dépôt par lftp : le site monte, ce qui vit sur 
       });
 
       await t.test('adresse copiée avec un schéma ou un chemin : nettoyée', () => {
-        const journal = deposer(source, distant, { HOTE: `ftp://127.0.0.1:${PORT}/www` });
-        assert.match(journal, /ramenée à « 127\.0\.0\.1:2121 »/);
+        const journal = deposer(source, distant, { HOTE: `ftp://127.0.0.1:${port}/www` });
+        assert.match(journal, new RegExp(`ramenée à « 127\\.0\\.0\\.1:${port} »`));
         assert.ok(existsSync(path.join(distant, 'www/index.html')));
       });
 
@@ -126,7 +113,7 @@ describe('[niveau 2] D37 · le dépôt par lftp : le site monte, ce qui vit sur 
         assert.match(r.stderr, /site assemblé/);
       });
     } finally {
-      serveur.kill();
+      await serveur.arreter();
     }
   });
 });
