@@ -59,6 +59,9 @@ Sur les opérations, l'application propose ; l'utilisateur décide (principe 4.4
 - montre-les à l'utilisateur telles qu'elles sont rendues, et demande-lui : ne choisis toi-même ni un
   flux, ni une occurrence, ni une saisie à reprendre, ni une ventilation, même quand une seule
   proposition se présente ;
+- deux opérations venues de deux relevés que l'application propose comme la même (« samePair ») : montre
+  les deux et ce que les calculs retiennent en attendant, et demande si c'est la même ; quand elles sont
+  classées autrement, montre les deux classements et demande lequel garder ;
 - une tirelire proposée par une catégorie ne s'écrit que si l'utilisateur la garde ;
 - la catégorie de la banque, et la catégorie de l'application qu'elle propose, sont des suggestions :
   montre-les, et n'applique la seconde que sur l'accord de l'utilisateur (principe 4).

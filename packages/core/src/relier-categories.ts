@@ -9,6 +9,7 @@ import { alive, isLocked, type Category, type Cents, type Id, type ISODate, type
 import { indexLedger, tirelireBalance } from './balances.js';
 import { previewAutomations } from './automations.js';
 import { applyPatchToLedger } from './matching.js';
+import { sansPairesRetenues } from './paires.js';
 import { divisionOf, REMAINDER_SUFFIX, type CountedLine } from './suboperations.js';
 import { ANY_DATE, reviewedLines, unattachedByCategory, type UnattachedCategory } from './review.js';
 import { emptyEcriture, type Ecriture } from './ecran-operations.js';
@@ -24,7 +25,7 @@ const sansLien = (c: Category, vivantes: Set<Id>) => c.nature === 'expense' && !
 /** Les catégories que « Relier une catégorie » offre, par nom, avec leurs dépenses sans tirelire, à toute date. */
 export function categoriesToLink(ledger: Ledger): UnattachedCategory[] {
   const vivantes = new Set(alive(ledger.tirelires).map((t) => t.id));
-  const sans = unattachedByCategory(ledger, indexLedger(ledger), ANY_DATE);
+  const sans = unattachedByCategory(ledger, indexLedger(sansPairesRetenues(ledger)), ANY_DATE);
   return alive(ledger.categories)
     .filter((c) => sansLien(c, vivantes))
     .map((c) => sans.get(c.id) ?? { categoryId: c.id, name: c.name, count: 0, total: 0 })
@@ -33,7 +34,7 @@ export function categoriesToLink(ledger: Ledger): UnattachedCategory[] {
 
 /** Les catégories que « Les rattacher » offre : celles déjà reliées à cette tirelire qui ont des dépenses sans tirelire, à toute date. */
 export function categoriesToAttach(ledger: Ledger, tirelireId: Id): UnattachedCategory[] {
-  const sans = unattachedByCategory(ledger, indexLedger(ledger), ANY_DATE);
+  const sans = unattachedByCategory(ledger, indexLedger(sansPairesRetenues(ledger)), ANY_DATE);
   return alive(ledger.categories)
     .filter((c) => c.tirelireId === tirelireId)
     .flatMap((c) => sans.get(c.id) ?? [])
@@ -133,7 +134,7 @@ export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequ
   const reliees = new Map(ecriture.categories.map((c) => [c.id, c]));
   const relie: Ledger = { ...ledger, categories: ledger.categories.map((c) => reliees.get(c.id) ?? c) };
 
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(sansPairesRetenues(ledger));
   const parOperation = new Map<Id, CountedLine[]>();
   for (const { op, line } of reviewedLines(idx, ANY_DATE)) {
     if (line.tirelireId || !line.categoryId || !choisies.has(line.categoryId)) continue;
@@ -190,7 +191,7 @@ export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequ
     byAutomations,
     left,
     balanceBefore: tirelireBalance(tirelire, idx, today),
-    balanceAfter: tirelireBalance(tirelire, indexLedger(apres), today),
+    balanceAfter: tirelireBalance(tirelire, indexLedger(sansPairesRetenues(apres)), today),
     touched: lien.touched,
     ...(lien.question ? { question: lien.question } : {}),
     ecriture: lien.question ? emptyEcriture() : withCarriedInto(ledger, ecriture),

@@ -15,6 +15,7 @@ import { MONTHS_FR, addDays, addMonths, diffDays, formatDate, daysInMonth, maxDa
 import { knownUntil, occurrenceProposals, tracksOperations, type OccurrenceProposal } from './matching.js';
 import { alive, flowTirelireIds, needActive, realizedOccurrence, type Cents, type Id, type ISODate, type Ledger, type Need, type Operation, type PlannedFlow, type Tirelire } from './model.js';
 import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
+import { lectureDesCalculs } from './paires.js';
 import { ALL_MONTHS, budgetPeriodContaining, monthlyRhythm } from './periods.js';
 import { countedLines } from './suboperations.js';
 
@@ -197,6 +198,7 @@ export interface SeasonReceipt {
  * saison et sans autre flux, pour la part qui y va. Une opération d'avant l'ouverture de la réserve n'y compte pas.
  */
 export function seasonReceipts(ledger: Ledger, s: SeasonalIncome, proposals: Map<string, OccurrenceProposal[]> = occurrenceProposals(ledger)): SeasonReceipt[] {
+  ledger = lectureDesCalculs(ledger);
   const idx = indexLedger(ledger);
   const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const flux = new Set(alive(ledger.plannedFlows).map((f) => f.id));

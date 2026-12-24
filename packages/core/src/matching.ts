@@ -5,8 +5,8 @@
  * Toutes les fonctions sont pures : elles reçoivent le grand livre et rendent
  * les lignes à écrire (`Patch`). L'application les enregistre dans le dépôt.
  */
-import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
-import { alive, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
+import type { Account, SubOperation, Cents, DistinctPair, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
+import { alive, crossedResumptions, distinctPair, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { validOccurrences } from './version-flux.js';
@@ -16,6 +16,7 @@ import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, surLectureUnie, withoutLinks } from './copies.js';
 import { applyAutomations, flowAllocation } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
+import { lectureDesCalculs } from './paires.js';
 import { transferDoubts } from './retours-virement.js';
 import { isSeasonal, nearestShare, seasonForecast, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
 
@@ -24,6 +25,10 @@ export interface Patch {
   subOperations: SubOperation[];
   /** Sous-opérations à retirer, à tous les niveaux (une édition manuelle ou une règle en retire, D27). */
   removedSubOperations?: Id[];
+  /** Les paires d'opérations que le geste dit distinctes (#578). */
+  distinctPairs?: DistinctPair[];
+  /** Les paires qui ne sont plus dites distinctes. */
+  removedDistinctPairs?: Id[];
   /**
    * Les gestes qui rapprocheraient une occurrence ou une saisie déjà rapprochée par une autre opération
    * vivante, refusés en le disant (#481, D12, D88) : le patch ne change alors rien pour eux. Absent ou
@@ -1144,6 +1149,8 @@ export interface DoubleRapprochement {
   /** Ce qui est rapproché plusieurs fois : une occurrence (`flow`, `date`), ou une saisie (`entry`). */
   occurrence?: { flowId: Id; flow?: PlannedFlow; date: ISODate };
   entry?: Operation;
+  /** Les opérations se rapprochent l'une l'autre (#578, point 6) : une seule compte, `countedId`, jusqu'à ce que l'utilisateur choisisse. */
+  crossed?: { countedId: Id };
   /** Les opérations qui le rapprochent, au moins deux, rangées par identifiant. */
   operations: Operation[];
 }
@@ -1175,7 +1182,10 @@ export function doublesRapprochements(ledger: Ledger): DoubleRapprochement[] {
     if (ops.length >= 2 && entry && (entry.origin === 'imported' || !duCopies(ops))) saisies.push({ entry, operations: ops });
   }
   saisies.sort((a, b) => (a.entry!.id < b.entry!.id ? -1 : a.entry!.id > b.entry!.id ? 1 : 0));
-  return [...occurrences, ...saisies];
+  const croises = crossedResumptions(ledger.operations)
+    .map((c): DoubleRapprochement => ({ crossed: { countedId: c.counted.id }, operations: [...c.operations].sort(parId) }))
+    .sort((a, b) => parId(a.operations[0]!, b.operations[0]!));
+  return [...occurrences, ...saisies, ...croises];
 }
 
 /**
@@ -1189,14 +1199,32 @@ export function trancherDoubleRapprochement(ledger: Ledger, operationId: Id): Pa
   const patch = emptyPatch();
   const groupe = doublesRapprochements(ledger).find((d) => d.operations.some((o) => o.id === operationId));
   if (!groupe) return patch;
+  if (groupe.crossed) return trancherCroisement(ledger, operationId);
   for (const o of groupe.operations) {
     if (o.id === operationId) continue;
     const p = groupe.entry?.origin === 'imported' ? undoResumption(ledger, o.id) : undoOccurrence(ledger, o.id);
     patch.operations.push(...p.operations);
     patch.subOperations.push(...p.subOperations);
     patch.removedSubOperations!.push(...(p.removedSubOperations ?? []));
+    if (p.distinctPairs) patch.distinctPairs = [...(patch.distinctPairs ?? []), ...p.distinctPairs];
   }
   return patch;
+}
+
+/**
+ * Des rapprochements qui se croisent, un seul sens reste (#578, point 6) : `operationId` rapproche toujours
+ * l'autre, et compte ; celle qui la rapprochait ne le fait plus. L'autre côté de son virement la désigne.
+ */
+function trancherCroisement(ledger: Ledger, operationId: Id): Patch {
+  const rond = crossedResumptions(ledger.operations).find((c) => c.operations.some((o) => o.id === operationId));
+  if (!rond) return emptyPatch();
+  const gardee = rond.operations.find((o) => o.id === operationId)!;
+  const autres = new Set(rond.operations.map((o) => o.id));
+  const designent = alive(ledger.operations).filter((o) => o.id === gardee.transferOperationId && !!o.transferOperationId && o.transferOperationId !== gardee.id && autres.has(o.transferOperationId));
+  return {
+    ...emptyPatch(),
+    operations: [withoutLinks(rond.operations.find((o) => o.resumedOperationId === operationId)!), ...designent.map((o) => ({ ...o, transferOperationId: gardee.id }))],
+  };
 }
 
 /**
@@ -1205,9 +1233,17 @@ export function trancherDoubleRapprochement(ledger: Ledger, operationId: Id): Pa
  * l'import a établi et les automatismes la reprennent (D33).
  */
 export function undoResumption(ledger: Ledger, operationId: Id): Patch {
-  const op = alive(ledger.operations).find((o) => o.id === operationId);
-  const there = op && copyOf(ledger, op);
-  if (op && there) return defaireCopie(ledger, op, there);
+  // Rapprochées l'une par l'autre, elles se défont ensemble (#578, point 6).
+  const sens = trancherCroisement(ledger, operationId);
+  const lu = sens.operations.length ? applyPatchToLedger(ledger, sens) : ledger;
+  const op = alive(lu.operations).find((o) => o.id === operationId);
+  const there = op && copyOf(lu, op);
+  if (op && there) {
+    const p = defaireCopie(lu, op, there);
+    const operations = [...new Map([...sens.operations, ...p.operations].map((o) => [o.id, o])).values()];
+    // L'utilisateur dit que ce n'est pas la même opération : la paire ne se propose plus (#578, point 7).
+    return { ...p, operations, distinctPairs: [distinctPair(op.id, there.id)] };
+  }
   return undoOccurrence(ledger, operationId);
 }
 
@@ -1517,6 +1553,7 @@ function empreinteDesPropositions(ledger: Ledger): string {
  * livre.
  */
 export function occurrenceProposals(ledger: Ledger): Map<string, OccurrenceProposal[]> {
+  ledger = lectureDesCalculs(ledger);
   ledger = lectureUnie(ledger);
   const empreinte = empreinteDesPropositions(ledger);
   const c = proposalsCache.get(ledger.operations);
@@ -1581,7 +1618,7 @@ export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
  * importée. Une saisie, ou une opération d'un autre compte, n'y change rien.
  */
 export function knownUntil(ledger: Ledger, accountId: Id, asOf: ISODate): ISODate | undefined {
-  ledger = lectureUnie(ledger);
+  ledger = lectureUnie(lectureDesCalculs(ledger));
   let last: ISODate | undefined;
   for (const o of alive(ledger.operations)) if (o.accountId === accountId && o.origin === 'imported' && (last === undefined || o.date > last)) last = o.date;
   return last === undefined || last < asOf ? last : asOf;
@@ -1612,7 +1649,7 @@ export function unknownBalanceAccounts(ledger: Ledger): Account[] {
  * (`seasonForecast`, #626) : jamais « attendu, non reçu ».
  */
 export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate, to: ISODate, asOf: ISODate, proposals: Map<string, OccurrenceProposal[]> = occurrenceProposals(ledger)): FlowOccurrence[] {
-  ledger = lectureUnie(ledger);
+  ledger = lectureUnie(lectureDesCalculs(ledger));
   const saisonnier = seasonalIncome(ledger, flow);
   if (saisonnier) return seasonForecast(ledger, saisonnier, from, to, asOf, proposals).map((p) => ({ date: p.date, windowEnd: p.season.windowEnd, status: 'attendue', amount: p.amount }));
   const takers = new Map<ISODate, Operation>();
@@ -1762,5 +1799,10 @@ export function applyPatchToLedger(ledger: Ledger, patch: Patch): Ledger {
   const subs = new Map(ledger.subOperations.map((a) => [a.id, a]));
   for (const a of patch.subOperations) subs.set(a.id, a);
   for (const id of patch.removedSubOperations ?? []) subs.delete(id);
-  return { ...ledger, operations: [...ops.values()], subOperations: [...subs.values()] };
+  const next: Ledger = { ...ledger, operations: [...ops.values()], subOperations: [...subs.values()] };
+  if (!patch.distinctPairs?.length && !patch.removedDistinctPairs?.length) return next;
+  const paires = new Map((ledger.distinctPairs ?? []).map((p) => [p.id, p]));
+  for (const p of patch.distinctPairs ?? []) paires.set(p.id, p);
+  for (const id of patch.removedDistinctPairs ?? []) paires.delete(id);
+  return { ...next, distinctPairs: [...paires.values()] };
 }

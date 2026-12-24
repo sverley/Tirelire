@@ -641,10 +641,45 @@ export function isLocked(op: Operation): boolean {
   return op.state === 'locked';
 }
 
+/** Des opérations importées qui se rapprochent en rond (#578, point 6) : acceptées dans des sens opposés sur deux instances. */
+export interface CrossedResumption {
+  /** Celle qui compte : la même sur toutes les instances, d'après sa date puis son identifiant. */
+  counted: Operation;
+  /** Toutes, `counted` d'abord, puis dans l'ordre où chacune rapproche la suivante. */
+  operations: Operation[];
+  /** Celle dont le rapprochement ne se lit pas : elle désigne `counted`. */
+  ignoredId: Id;
+}
+
+export function crossedResumptions(operations: Operation[]): CrossedResumption[] {
+  const suivante = new Map<Id, Operation>();
+  for (const o of operations) if (o.resumedOperationId && !o.deletedAt && o.origin === 'imported') suivante.set(o.id, o);
+  const out: CrossedResumption[] = [];
+  const lues = new Set<Id>();
+  for (const depart of suivante.values()) {
+    const chemin: Operation[] = [];
+    let o: Operation | undefined = depart;
+    while (o && !lues.has(o.id)) {
+      lues.add(o.id);
+      chemin.push(o);
+      o = suivante.get(o.resumedOperationId!);
+    }
+    const i = o ? chemin.indexOf(o) : -1;
+    if (i < 0) continue;
+    const rond = chemin.slice(i);
+    const counted = rond.reduce((a, b) => (b.date < a.date || (b.date === a.date && b.id < a.id) ? b : a));
+    const k = rond.indexOf(counted);
+    const ranges = [...rond.slice(k), ...rond.slice(0, k)];
+    out.push({ counted, operations: ranges, ignoredId: ranges[ranges.length - 1]!.id });
+  }
+  return out;
+}
+
 /** Les opérations reprises par une opération vivante (D88) : elles ne comptent plus. */
 export function resumedOperationIds(operations: Operation[]): Set<Id> {
   const out = new Set<Id>();
-  for (const o of operations) if (!o.deletedAt && o.resumedOperationId) out.add(o.resumedOperationId);
+  const ignorees = new Set(crossedResumptions(operations).map((c) => c.ignoredId));
+  for (const o of operations) if (!o.deletedAt && o.resumedOperationId && !ignorees.has(o.id)) out.add(o.resumedOperationId);
   return out;
 }
 
@@ -767,6 +802,29 @@ export interface ShortfallAnswer {
 /** Identifiant de la réponse à une échéance : le même sur toutes les instances. */
 export function shortfallAnswerId(needId: Id, dueDate: ISODate): Id {
   return `reponse:${needId}:${dueDate}`;
+}
+
+// ---------------------------------------------------------------------------
+// Paire dite distincte (D88, #578)
+// ---------------------------------------------------------------------------
+
+/**
+ * Deux opérations importées qui se ressemblent et que l'utilisateur a dites différentes, ou que l'import sait
+ * l'être : la paire ne se propose plus au rapprochement, sur aucune instance. Son identifiant se tire des deux
+ * (`distinctPair`), si bien que deux instances qui répondent de même écrivent la même ligne (D58).
+ */
+export interface DistinctPair {
+  id: Id;
+  /** La plus petite des deux dans l'ordre du texte. */
+  firstOperationId: Id;
+  secondOperationId: Id;
+  deletedAt?: string;
+}
+
+/** La paire que forment ces deux opérations, dans l'ordre et sous l'identifiant du format. */
+export function distinctPair(a: Id, b: Id): DistinctPair {
+  const [firstOperationId, secondOperationId] = a < b ? [a, b] : [b, a];
+  return { id: `distinctes:${firstOperationId}:${secondOperationId}`, firstOperationId, secondOperationId };
 }
 
 // ---------------------------------------------------------------------------
@@ -945,6 +1003,8 @@ export interface Ledger {
   shortfallAnswers: ShortfallAnswer[];
   /** Réponses aux propositions d'ajustement (D96, #547). */
   adjustmentAnswers: AdjustmentAnswer[];
+  /** Paires d'opérations importées dites distinctes (D88, #578). */
+  distinctPairs: DistinctPair[];
   automations: Automation[];
   importProfiles: ImportProfile[];
   devices: Device[];
@@ -962,6 +1022,7 @@ export function emptyLedger(settings: Partial<Settings> = {}): Ledger {
     subOperations: [],
     shortfallAnswers: [],
     adjustmentAnswers: [],
+    distinctPairs: [],
     automations: [],
     importProfiles: [],
     devices: [],

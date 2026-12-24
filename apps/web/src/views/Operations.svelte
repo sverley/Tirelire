@@ -54,6 +54,12 @@
     designateTransfer,
     confirmTransferAccount,
     type TransferPairProposalAlert,
+    acceptSamePair,
+    refuseSamePair,
+    distinctOperationsOf,
+    withdrawDistinctPair,
+    type SamePairOperation,
+    type SamePairProposalAlert,
     type Patch,
     type PlannedFlow,
     searchSelection,
@@ -127,6 +133,8 @@
   }
   /** Les doubles rapprochements du fichier, tant qu'ils durent (#481, point 3) : l'utilisateur tranche. */
   const doubles = $derived(doublesRapprochements(app.ledger));
+  /** Celles dont le rapprochement, croisé avec un autre, ne se lit pas tant que l'utilisateur n'a pas tranché (#578, point 6). */
+  const croisees = $derived(new Set(doubles.flatMap((d) => (d.crossed ? d.operations.filter((o) => o.id !== d.crossed!.countedId).map((o) => o.id) : []))));
   function trancher(operationId: string) {
     garderALEcran(operationId);
     app.applyPatch(trancherDoubleRapprochement(app.ledger, operationId));
@@ -161,7 +169,7 @@
   /** L'opération qui reprend chacune, quand une autre la reprend (D88) : elle ne compte plus. */
   const resumers = $derived.by(() => {
     const m = new Map<string, Operation>();
-    for (const o of alive(app.ledger.operations)) if (o.resumedOperationId) m.set(o.resumedOperationId, o);
+    for (const o of alive(app.ledger.operations)) if (o.resumedOperationId && !croisees.has(o.id)) m.set(o.resumedOperationId, o);
     return m;
   });
   /*
@@ -180,6 +188,16 @@
       if (a.code !== 'transferPairProposal') continue;
       m.set(a.debitId, [...(m.get(a.debitId) ?? []), { p: a, autre: a.credit }]);
       m.set(a.creditId, [...(m.get(a.creditId) ?? []), { p: a, autre: a.debit }]);
+    }
+    return m;
+  });
+  /** Pour chaque opération d'une paire proposée, l'autre : peut-être la même, importée d'une autre source (#578, point 1). */
+  const memesProposees = $derived.by(() => {
+    const m = new Map<string, { p: SamePairProposalAlert; autre: SamePairOperation }>();
+    for (const a of alertes) {
+      if (a.code !== 'samePairProposal') continue;
+      m.set(a.firstId, { p: a, autre: a.operations[1] });
+      m.set(a.secondId, { p: a, autre: a.operations[0] });
     }
     return m;
   });
@@ -237,6 +255,7 @@
 
   /** Ce qu'une opération reprend (D88), et l'écart de montant entre les deux. */
   function repriseText(op: Operation): string {
+    if (croisees.has(op.id)) return '';
     const r = resumptionOf(app.ledger, op);
     if (!r) return '';
     if (r.season) return `rejoint la saison « ${r.flow?.name ?? '?'}, ${r.season.label} »`;
@@ -689,6 +708,26 @@
     app.applyPatch(acceptInternalTransfer(app.ledger, { debitId: p.debitId, creditId: p.creditId }));
   }
 
+  /** « Même opération » : l'une rapproche l'autre et compte à sa place (#578, point 5) ; `gardee` porte le classement gardé, quand il faut choisir. Les deux restent à l'écran. */
+  function memeOperation(p: SamePairProposalAlert, gardee?: string) {
+    garderALEcran(p.firstId);
+    garderALEcran(p.secondId);
+    const r = acceptSamePair(app.ledger, p.firstId, p.secondId, gardee);
+    if (r.ok) appliquer(r.patch);
+    else refus = [r.message];
+  }
+
+  /** « Deux opérations différentes » : la paire ne se propose plus, ni ici ni sur une autre instance (#578, point 7). */
+  function operationsDifferentes(p: SamePairProposalAlert) {
+    app.applyPatch(refuseSamePair(app.ledger, p.firstId, p.secondId));
+  }
+
+  /** Ce qui classe une opération d'une paire : son virement et sa ventilation. */
+  function classementText(o: SamePairOperation): string {
+    const parts = o.parts.map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), o.parts.length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / '));
+    return [o.transferAccountId ? `→ ${accountName(o.transferAccountId)}` : '', parts.join(' + ')].filter(Boolean).join(' · ') || 'sans catégorie ni tirelire';
+  }
+
   /**
    * L'opération reprend l'occurrence choisie (#445, point 7) : comme une proposition acceptée de ce
    * flux à cette date, et verrouillée (D22). Elle reste à l'écran, quel que soit le filtre d'affichage :
@@ -884,7 +923,7 @@
   {#if selected.size && horsListe}<button class="btn small retirer-hors-liste" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
 </div>
 {#if parProposition}
-  <p class="sub par-proposition" style="margin-top:0">La liste compte {matching.length} opération(s) : {matching.length - parProposition} non traitée(s) et {parProposition} à traiter par proposition (un ordre permanent ou un virement interne).</p>
+  <p class="sub par-proposition" style="margin-top:0">La liste compte {matching.length} opération(s) : {matching.length - parProposition} non traitée(s) et {parProposition} à traiter par proposition (un ordre permanent{memesProposees.size ? ', un virement interne ou une même opération venue de deux relevés' : ' ou un virement interne'}).</p>
 {/if}
 
 {#if saved}<div class="card ok"><div class="sub">{saved}</div></div>{/if}
@@ -899,9 +938,10 @@
   <!-- Un double rapprochement (#481, point 3) : deux opérations rapprochent la même occurrence ou la même saisie, chacune de bon droit (I8). Rien n'est défait sans l'utilisateur (I10) : il choisit celle qui garde le rapprochement. -->
   <div class="card double-rapprochement" data-double-rapprochement>
     <h3 style="margin-top:0">Rapprochement en double</h3>
-    {#each doubles as d (d.occurrence ? `${d.occurrence.flowId}|${d.occurrence.date}` : d.entry!.id)}
+    {#each doubles as d (d.occurrence ? `${d.occurrence.flowId}|${d.occurrence.date}` : (d.entry?.id ?? d.operations.map((o) => o.id).join('|')))}
       <p class="sub" style="margin-top:0">
         {#if d.occurrence}L’occurrence « {d.occurrence.flow?.name ?? '?'} » du {shortDate(d.occurrence.date)} est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.
+        {:else if d.crossed}Ces opérations se rapprochent l’une l’autre : une seule compte, celle du {shortDate(d.operations.find((o) => o.id === d.crossed!.countedId)!.date)}, jusqu’à votre choix. Choisissez celle qui garde le rapprochement, et compte.
         {:else}{d.entry!.origin === 'imported' ? 'L’opération importée' : 'La saisie'} « {d.entry!.label} » du {shortDate(d.entry!.date)}, {money(d.entry!.amount)}, est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.{/if}
       </p>
       {#each d.operations as o (o.id)}
@@ -1082,6 +1122,11 @@
         {#each pairesProposees.get(op.id) ?? [] as { autre } (autre.id)}
           <span class="sub proposition-virement" style="color:var(--accent)">Virement avec {accountName(autre.accountId)} du {shortDate(autre.date)} ?</span>
         {/each}
+        {#if memesProposees.has(op.id)}
+          <!-- La même opération, peut-être, venue d'un autre relevé (#578, point 1) : la ligne dit aussi ce que les calculs retiennent en attendant. -->
+          {@const { p, autre } = memesProposees.get(op.id)!}
+          <span class="sub proposition-meme" style="color:var(--accent)">Même opération que « {autre.label} » du {shortDate(autre.date)} · {accountName(autre.accountId)} · {money(autre.amount)} ? En attendant votre réponse, {p.retained ? 'elles comptent une fois' : 'elles comptent pour deux'}.</span>
+        {/if}
         {#if op.state !== 'locked'}
           {#each props as prop (prop.flowId)}
             <span class="sub" style="color:var(--accent)">Proposition : reprendre {propositionText(prop)} ({prop.season ? '' : `${Math.round(prop.score * 100)} %, `}{prop.reasons.join(', ')})</span>
@@ -1097,6 +1142,18 @@
         <!-- Une paire de virement interne à confirmer (#488, point 3) : un bouton par candidat, à part du bouton de la ligne. -->
         <button class="btn small apparier" type="button" aria-label="Apparier avec « {autre.label} » du {shortDate(autre.date)} sur {accountName(autre.accountId)}" onclick={() => apparier(p)}>Apparier</button>
       {/each}
+      {#if memesProposees.has(op.id)}
+        {@const { p } = memesProposees.get(op.id)!}
+        {#if p.choice}
+          <!-- Verrouillées et classées autrement : un geste par classement (#578, point 4). -->
+          {#each p.operations as o (o.id)}
+            <button class="btn small meme-operation" type="button" onclick={() => memeOperation(p, o.id)}>Même opération, garder « {classementText(o)} » ({shortDate(o.date)})</button>
+          {/each}
+        {:else}
+          <button class="btn small meme-operation" type="button" onclick={() => memeOperation(p)}>Même opération</button>
+        {/if}
+        <button class="btn small operations-differentes" type="button" onclick={() => operationsDifferentes(p)}>Deux opérations différentes</button>
+      {/if}
       {#if avecGeste.has(op.id)}
         <!-- Le geste de la ligne (#445, point 5) : à part du bouton de la ligne, qui ouvre toujours l'opération. -->
         <button class="btn small reprendre-occurrence" type="button" aria-expanded={repriseLigne?.id === op.id} onclick={() => basculerRepriseLigne(op)}>Reprendre une occurrence</button>
@@ -1150,6 +1207,13 @@
             <p class="small">Cette opération {repriseText(op)} : elle compte {resumptionOf(app.ledger, op)?.season ? '' : 'à sa place, '}pour son propre montant.</p>
             <div class="actions" style="margin:0"><button class="btn" type="button" onclick={() => undoReprise(op)}>Défaire la reprise</button></div>
           {/if}
+          {#each distinctOperationsOf(app.ledger, op.id) as { pairId, operation: autre }, i (pairId)}
+            {#if !i}<h3>Opérations différentes</h3>{/if}
+            <div class="row paire-distincte">
+              <div class="label">{autre.label}<span class="sub">{shortDate(autre.date)} · {money(autre.amount)}</span></div>
+              <button class="btn small" type="button" onclick={() => app.applyPatch(withdrawDistinctPair(app.ledger, op.id, autre.id))}>Ne plus les dire différentes</button>
+            </div>
+          {/each}
           {#if op.origin === 'imported'}
             <!-- Une opération qui reprend sa copie d'une autre source peut encore reprendre une saisie ou une occurrence (#577). -->
             {@const saisies = entryCandidates(app.ledger, op.id).slice(0, 3)}

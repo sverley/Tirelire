@@ -7,7 +7,7 @@
  */
 import { partKey } from './ids.js';
 import type { Patch } from './matching.js';
-import { alive, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
+import { alive, crossedResumptions, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
 import { liveSubOperations } from './suboperations.js';
 
 interface Union {
@@ -25,7 +25,7 @@ const rapprocheEncore = (o: Operation) => !o.deletedAt && o.origin === 'imported
 
 /** La copie qu'une opération importée rapproche directement : une opération importée vivante d'une autre source. */
 export function copyOf(ledger: Ledger, op: Operation): Operation | undefined {
-  if (!rapprocheEncore(op)) return undefined;
+  if (!rapprocheEncore(op) || crossedResumptions(ledger.operations).some((c) => c.ignoredId === op.id)) return undefined;
   return ledger.operations.find((o) => o.id === op.resumedOperationId && o.id !== op.id && !o.deletedAt && o.origin === 'imported');
 }
 
@@ -35,7 +35,10 @@ function union(ledger: Ledger): Union | undefined {
   if (!rapprochent.length) return undefined;
   const importees = new Map(ledger.operations.flatMap((o) => (!o.deletedAt && o.origin === 'imported' ? [[o.id, o] as const] : [])));
   const suivante = new Map<Id, Operation>();
+  // Deux opérations qui se rapprochent l'une l'autre se lisent dans un seul sens (#578, point 6).
+  const ignorees = new Set(crossedResumptions(rapprochent).map((c) => c.ignoredId));
   for (const o of rapprochent) {
+    if (ignorees.has(o.id)) continue;
     const c = importees.get(o.resumedOperationId!);
     if (c && c.id !== o.id) suivante.set(o.id, c);
   }
@@ -56,7 +59,7 @@ function union(ledger: Ledger): Union | undefined {
     const unie: Operation = { ...importees.get(id)! };
     delete unie.resumedOperationId;
     if (bout.plannedFlowId && bout.plannedDate) Object.assign(unie, { plannedFlowId: bout.plannedFlowId, plannedDate: bout.plannedDate });
-    if (bout.resumedOperationId) unie.resumedOperationId = bout.resumedOperationId;
+    if (bout.resumedOperationId && !ignorees.has(bout.id)) unie.resumedOperationId = bout.resumedOperationId;
     // Non traitée et sans ventilation, elle n'a rien gardé de sa copie, même classée (`undoOccurrence`).
     if (chaine[0]!.state !== 'untreated' && (unie.state !== 'untreated' || ventilees.has(id))) unie.takenOver = true;
     copies.set(id, chaine);

@@ -28,6 +28,7 @@ import {
   type PlannedFlow,
   type Tirelire,
 } from './model.js';
+import { lectureDesCalculs } from './paires.js';
 import { indexLedger, needCruise, type LedgerIndex } from './balances.js';
 import { addDays, diffDays, longDate } from './dates.js';
 import { budgetPeriodContaining, nextOccurrence, occurrencesBetween, type Period } from './periods.js';
@@ -336,6 +337,7 @@ function echeances(ledger: Ledger, today: ISODate, realises: Map<Id, Id>): DueDa
 
 /** Tout ce que les propositions lisent, sans les séries : ce que garder une proposition relit. */
 function lire(ledger: Ledger, today: ISODate) {
+  ledger = lectureDesCalculs(ledger);
   const idx = indexLedger(ledger);
   const periods = lastPeriods(ledger, today, HORIZON);
   const complete = completePeriods(ledger, periods, today);

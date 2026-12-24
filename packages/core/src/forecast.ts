@@ -31,6 +31,7 @@ import { addDays } from './dates.js';
 import { flowOccurrencesThatCount, flowVentilation, hasKnownBalance, knownUntil, occurrenceProposals, tracksOperations } from './matching.js';
 import { flowAllocation } from './automations.js';
 import { markAsRead, operationsAsRead } from './retours-virement.js';
+import { lectureDesCalculs } from './paires.js';
 
 /** D'où vient un mouvement du solde prévu. */
 export type ForecastOrigin = 'flux' | 'dotation' | 'liberation' | 'saisie' | 'releve' | 'ouverture';
@@ -113,6 +114,7 @@ const versementsRetenus = new WeakSet<Operation>();
  * « Attendus, non reçus » (`missingFlows`, même calcul). Le grand livre reçu n'est pas modifié.
  */
 export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISODate): { ledger: Ledger } {
+  ledger = lectureDesCalculs(ledger);
   const accounts = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const tracked = new Map<Id, boolean>();

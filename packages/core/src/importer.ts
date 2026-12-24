@@ -3,7 +3,7 @@
  * clés déterministes, déduplication exacte et doublons probables.
  */
 import type { Account, Cents, Id, ISODate, Ledger, Operation } from './model.js';
-import { alive, resumedOperationIds } from './model.js';
+import { alive, distinctPair, resumedOperationIds } from './model.js';
 import { copiesByOperation } from './copies.js';
 import { labelsRecognized } from './matching.js';
 import { CARTE_DANS_LIBELLE, DATE_DANS_LIBELLE, NUMERO_CARTE_SEUL, normalizeLabel, operationKey } from './ids.js';
@@ -514,6 +514,59 @@ function ecartDeDates(a: Operation, b: Operation): number {
   return Math.min(...dates(a).flatMap((x) => dates(b).map((y) => Math.abs(diffDays(x, y)))));
 }
 
+const marquesLues = new WeakMap<Operation, Marques>();
+function marquesDe(o: Operation): Marques {
+  let m = marquesLues.get(o);
+  if (!m) marquesLues.set(o, (m = marques(o.label, o.details)));
+  return m;
+}
+
+/** À quel point deux opérations importées se ressemblent, quand elles peuvent être le même mouvement. */
+export interface Resemblance {
+  /** Les libellés se reconnaissent (#577, point 3). */
+  recognized: boolean;
+  /** La ressemblance des libellés, de 0 à 1. */
+  similarity: number;
+  /** Ce qui classe les candidates : la ressemblance, et la même date. */
+  score: number;
+  /** L'écart en jours entre leurs dates les plus proches. */
+  gap: number;
+}
+
+/**
+ * La reconnaissance d'une même opération venue d'une autre source (#577, points 2 et 3), à l'import comme
+ * après une synchronisation (#578) : même compte, même montant, dates à trois jours au plus, rien dans les
+ * libellés qui les distingue, et une ressemblance qui se montre. Chacune se donne avec les copies qu'elle
+ * rapproche, elle d'abord : une copie dit du mouvement ce que l'opération qui la rapproche n'en dit plus.
+ */
+export function resemblanceOf(as: Operation[], bs: Operation[]): Resemblance | undefined {
+  const [a, b] = [as[0]!, bs[0]!];
+  if (a.accountId !== b.accountId || a.amount !== b.amount) return undefined;
+  const gap = ecartDeDates(a, b);
+  if (gap > 3) return undefined;
+  if (as.some((x) => bs.some((y) => seDistinguent(marquesDe(x), marquesDe(y))))) return undefined;
+  const recognized = labelsRecognized(a, b);
+  const similarity = labelSimilarity(a.normalizedLabel, b.normalizedLabel);
+  const memeDate = a.date === b.date;
+  if (!recognized && similarity < 0.34 && !memeDate) return undefined;
+  return { recognized, similarity, score: similarity + (memeDate ? 0.25 : 0), gap };
+}
+
+/**
+ * La candidate qui se montre : la mieux reconnue ; à égalité, la plus proche en date, puis celle qu'aucune
+ * autre ligne ne montre (`shown`) — autant de paiements identiques que de lignes en montrent chacun un —,
+ * puis la plus petite par son identifiant, sur toutes les instances.
+ */
+export function bestCandidate<T extends { operation: Operation; resemblance: Resemblance }>(candidates: T[], shown: ReadonlySet<Id> = new Set()): T | undefined {
+  const rang = (t: T) => (shown.has(t.operation.id) ? 1 : 0);
+  let best: T | undefined;
+  for (const c of candidates) {
+    const mieux = !best || c.resemblance.score - best.resemblance.score || best.resemblance.gap - c.resemblance.gap || rang(best) - rang(c) || (c.operation.id < best.operation.id ? 1 : -1);
+    if (mieux === true || mieux > 0) best = c;
+  }
+  return best;
+}
+
 export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: ImportAccountTarget): ImportPreparation {
   const existing = alive(ledger.operations);
   const byKey = new Map(existing.map((o) => [o.id, o]));
@@ -570,41 +623,30 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
   // relevé n'écrit pas deux fois le même paiement.
   const copies = copiesByOperation(ledger);
   const rapprochees = resumedOperationIds(ledger.operations);
-  const reconnuesPar = new Map<Id, ImportCandidate[]>();
-  const vues: Array<{ c: ImportCandidate; reconnues: Operation[]; montree?: { o: Operation; similarity: number } }> = [];
+  const distinctes = new Set(alive(ledger.distinctPairs ?? []).map((p) => p.id));
+  const reconnuesPar = new Map<Id, number>();
+  const vues: Array<{ c: ImportCandidate; trouvees: Array<{ operation: Operation; resemblance: Resemblance }> }> = [];
   for (const c of candidates) {
     if (c.exact) continue;
-    const { row, operation } = c;
-    const lues = marques(row.label, row.fullLabel);
-    const reconnues: Operation[] = [];
-    let montree: { o: Operation; similarity: number } | undefined;
-    let best = -1;
-    for (const o of byAccount.get(operation.accountId) ?? []) {
-      if (o.amount !== row.amount || o.origin !== 'imported' || rapprochees.has(o.id)) continue;
-      if (ecartDeDates(o, operation) > 3) continue;
-      // Une copie d'une autre source dit du mouvement ce que l'opération qui la rapproche n'en dit plus.
+    const trouvees: Array<{ operation: Operation; resemblance: Resemblance }> = [];
+    for (const o of byAccount.get(c.operation.accountId) ?? []) {
+      if (o.amount !== c.row.amount || o.origin !== 'imported' || rapprochees.has(o.id)) continue;
       const lignes = [o, ...(copies.get(o.id) ?? [])];
-      if (lignes.some((x) => seenInFile.has(x.id) || seDistinguent(marques(x.label, x.details), lues))) continue;
-      const reconnue = labelsRecognized(o, operation);
-      if (reconnue) {
-        reconnues.push(o);
-        reconnuesPar.set(o.id, [...(reconnuesPar.get(o.id) ?? []), c]);
-      }
-      const similarity = labelSimilarity(o.normalizedLabel, operation.normalizedLabel);
-      if (!reconnue && similarity < 0.34 && o.date !== row.date) continue;
-      const score = similarity + (o.date === row.date ? 0.25 : 0);
-      if (score > best) {
-        best = score;
-        montree = { o, similarity };
-      }
+      if (lignes.some((x) => seenInFile.has(x.id) || distinctes.has(distinctPair(x.id, c.operation.id).id))) continue;
+      const resemblance = resemblanceOf(lignes, [c.operation]);
+      if (!resemblance) continue;
+      trouvees.push({ operation: o, resemblance });
+      if (resemblance.recognized) reconnuesPar.set(o.id, (reconnuesPar.get(o.id) ?? 0) + 1);
     }
-    vues.push({ c, reconnues, ...(montree ? { montree } : {}) });
+    if (trouvees.length) vues.push({ c, trouvees });
   }
-  for (const { c, reconnues, montree } of vues) {
-    if (!montree) continue;
-    const seule = reconnues.length === 1 && reconnuesPar.get(reconnues[0]!.id)!.length === 1 ? reconnues[0]! : undefined;
-    if (seule) Object.assign(c, { probable: seule, similarity: labelSimilarity(seule.normalizedLabel, c.operation.normalizedLabel), recognized: true });
-    else Object.assign(c, { probable: montree.o, similarity: montree.similarity });
+  const montrees = new Set<Id>();
+  for (const { c, trouvees } of vues) {
+    const reconnues = trouvees.filter((t) => t.resemblance.recognized);
+    const seule = reconnues.length === 1 && reconnuesPar.get(reconnues[0]!.operation.id) === 1 ? reconnues[0]! : undefined;
+    const montree = seule ?? bestCandidate(trouvees, montrees)!;
+    montrees.add(montree.operation.id);
+    Object.assign(c, { probable: montree.operation, similarity: montree.resemblance.similarity, ...(seule ? { recognized: true } : {}) });
   }
   const counts = {
     total: parsed.length,

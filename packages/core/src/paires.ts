@@ -1,0 +1,451 @@
+/**
+ * La même opération importée de deux sources par deux instances, réunie par la synchronisation (#578 ; D88) :
+ * la paire se propose au rapprochement, reconnue comme à l'import (`resemblanceOf`, #577) ; l'utilisateur
+ * l'accepte ou la dit distincte. En attendant, les calculs retiennent le plus probable (D12, #539) : une paire
+ * que rien d'autre ne dispute compte une fois (`lectureDesCalculs`). Rien ne s'écrit sans un geste (I10).
+ */
+import { applyAutomations } from './automations.js';
+import { copiedVentilation, copiesByOperation, withoutLinks } from './copies.js';
+import { bestCandidate, resemblanceOf, type Resemblance } from './importer.js';
+import { emptyPatch, type Patch } from './matching.js';
+import { alive, distinctPair, isLocked, type DistinctPair, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
+import { liveSubOperations } from './suboperations.js';
+
+/** Deux opérations importées qui se proposent au rapprochement l'une de l'autre. */
+export interface SamePair {
+  /** Les deux, la plus petite par son identifiant d'abord. */
+  firstId: Id;
+  secondId: Id;
+  /** Celle qui rapproche l'autre, et compte à sa place, sauf si l'utilisateur doit choisir. */
+  headId: Id;
+  /** Les deux sont verrouillées et classées autrement : l'utilisateur garde l'un des deux classements. */
+  choice: boolean;
+  /** Les calculs la comptent une fois en attendant la réponse ; sinon, ils comptent deux opérations. */
+  retained: boolean;
+}
+
+// ── Reconnaître ───────────────────────────────────────────────────────────────────────────────
+
+type Voisines = Map<Id, Resemblance>;
+
+interface Graphe {
+  ops: Map<Id, Operation>;
+  /** Chaque opération qui compte, elle d'abord, avec les copies qu'elle rapproche. */
+  chaine: (id: Id) => Operation[];
+  voisines: Map<Id, Voisines>;
+}
+
+/** Deux opérations que seul leur rang distingue (D09) : deux paiements d'une même source. */
+const jumelles = (a: Operation, b: Operation) => a.date === b.date && a.normalizedLabel === b.normalizedLabel && a.amount === b.amount && a.accountId === b.accountId;
+
+/** Les opérations importées qui comptent, et, pour chacune, celles qui peuvent être la même. */
+function graphe(ledger: Ledger): Graphe {
+  const copies = copiesByOperation(ledger);
+  const ops = new Map<Id, Operation>();
+  const groupes = new Map<string, Operation[]>();
+  const rapprochees = new Set([...copies.values()].flatMap((c) => c.map((o) => o.id)));
+  for (const o of ledger.operations) {
+    if (o.deletedAt || o.origin !== 'imported' || rapprochees.has(o.id)) continue;
+    ops.set(o.id, o);
+    const cle = `${o.accountId}|${o.amount}`;
+    const g = groupes.get(cle);
+    if (g) g.push(o);
+    else groupes.set(cle, [o]);
+  }
+  const chaine = (id: Id) => [ops.get(id)!, ...(copies.get(id) ?? [])];
+  const distinctes = new Set(alive(ledger.distinctPairs ?? []).map((p) => p.id));
+  const voisines = new Map<Id, Voisines>();
+  const relier = (a: Id, b: Id, r: Resemblance) => {
+    const v = voisines.get(a);
+    if (v) v.set(b, r);
+    else voisines.set(a, new Map([[b, r]]));
+  };
+  for (const g of groupes.values()) {
+    if (g.length < 2) continue;
+    for (const [i, a] of g.entries()) {
+      const as = chaine(a.id);
+      for (const b of g.slice(i + 1)) {
+        const bs = chaine(b.id);
+        if (as.some((x) => bs.some((y) => jumelles(x, y) || (distinctes.size > 0 && distinctes.has(distinctPair(x.id, y.id).id))))) continue;
+        const r = resemblanceOf(as, bs);
+        if (!r) continue;
+        relier(a.id, b.id, r);
+        relier(b.id, a.id, r);
+      }
+    }
+  }
+  return { ops, chaine, voisines };
+}
+
+const reconnues = (v: Voisines | undefined): Id[] => [...(v ?? [])].flatMap(([id, r]) => (r.recognized ? [id] : []));
+
+/** Celle que l'étape des doublons montrerait à côté de l'opération : la seule reconnue, sinon la mieux reconnue. */
+function montree(g: Graphe, id: Id): Id | undefined {
+  const v = g.voisines.get(id);
+  if (!v?.size) return undefined;
+  const seules = reconnues(v);
+  if (seules.length === 1) return seules[0];
+  return bestCandidate([...v].map(([autre, resemblance]) => ({ operation: g.ops.get(autre)!, resemblance })))!.operation.id;
+}
+
+/** Les paires dont chacune est celle que l'autre montre, dans l'ordre de leurs identifiants. */
+function reciproques(g: Graphe): Array<[Id, Id]> {
+  const vues = new Map<Id, Id>();
+  for (const id of g.voisines.keys()) {
+    const m = montree(g, id);
+    if (m) vues.set(id, m);
+  }
+  const out: Array<[Id, Id]> = [];
+  for (const [a, b] of vues) if (a < b && vues.get(b) === a) out.push([a, b]);
+  return out.sort((x, y) => (x[0] < y[0] ? -1 : 1));
+}
+
+/** Une case cochée d'avance (#577, point 4 a) : chacune ne reconnaît que l'autre. */
+function retenue(g: Graphe, a: Id, b: Id): boolean {
+  const [ra, rb] = [reconnues(g.voisines.get(a)), reconnues(g.voisines.get(b))];
+  return ra.length === 1 && rb.length === 1 && ra[0] === b && rb[0] === a;
+}
+
+interface Lue {
+  operations: Operation[];
+  paires: DistinctPair[];
+  resultat: Paires;
+}
+interface Paires {
+  g: Graphe;
+  toutes: Array<{ a: Id; b: Id; retained: boolean }>;
+}
+const cache = new WeakMap<Operation[], Lue>();
+const memes = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+function lirePaires(ledger: Ledger): Paires {
+  const paires = ledger.distinctPairs ?? [];
+  const vu = cache.get(ledger.operations);
+  if (vu && memes(vu.operations, ledger.operations) && memes(vu.paires, paires)) return vu.resultat;
+  const g = graphe(ledger);
+  const resultat = { g, toutes: reciproques(g).map(([a, b]) => ({ a, b, retained: retenue(g, a, b) })) };
+  cache.set(ledger.operations, { operations: [...ledger.operations], paires: [...paires], resultat });
+  return resultat;
+}
+
+/**
+ * Les paires qui se proposent (#578, point 2) : deux opérations importées qui comptent, que rien ne dit
+ * distinctes ni ne distingue, chacune étant celle que l'étape des doublons montrerait à côté de l'autre. Une
+ * opération se propose au plus avec une autre. Recalculées à chaque lecture, elles ne se gardent pas (D89).
+ */
+export function sameOperationPairs(ledger: Ledger): SamePair[] {
+  const { toutes } = lirePaires(ledger);
+  if (!toutes.length) return [];
+  const livre = new Livre(ledger);
+  return toutes.map(({ a, b, retained }) => ({ firstId: a, secondId: b, ...livre.sens(a, b), retained }));
+}
+
+// ── Rapprocher ────────────────────────────────────────────────────────────────────────────────
+
+type Lien = Pick<Operation, 'plannedFlowId' | 'plannedDate' | 'resumedOperationId'>;
+
+/** Le grand livre pendant qu'on y rapproche des paires, l'une après l'autre : ce qui change, et rien d'autre. */
+class Livre {
+  readonly ops: Map<Id, Operation>;
+  private readonly parts = new Map<Id, SubOperation[]>();
+  /** Les opérations qui désignent chacune comme l'autre côté de leur virement. */
+  private readonly designent = new Map<Id, Set<Id>>();
+  private readonly copies: Map<Id, Operation[]>;
+  readonly ecrites = new Set<Id>();
+  readonly posees = new Map<Id, SubOperation>();
+  readonly retirees = new Set<Id>();
+
+  constructor(private readonly ledger: Ledger) {
+    this.ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+    for (const s of liveSubOperations(ledger.subOperations)) this.parts.set(s.operationId, [...(this.parts.get(s.operationId) ?? []), s]);
+    for (const o of this.ops.values()) if (o.transferOperationId) this.designer(o.transferOperationId, o.id);
+    this.copies = new Map(copiesByOperation(ledger));
+  }
+
+  private designer(vers: Id, par: Id): void {
+    const s = this.designent.get(vers);
+    if (s) s.add(par);
+    else this.designent.set(vers, new Set([par]));
+  }
+
+  private ecrire(o: Operation): void {
+    const avant = this.ops.get(o.id);
+    if (avant?.transferOperationId !== o.transferOperationId) {
+      if (avant?.transferOperationId) this.designent.get(avant.transferOperationId)?.delete(o.id);
+      if (o.transferOperationId) this.designer(o.transferOperationId, o.id);
+    }
+    this.ops.set(o.id, o);
+    this.ecrites.add(o.id);
+  }
+
+  private ventiler(operationId: Id, parts: SubOperation[]): void {
+    for (const s of this.parts.get(operationId) ?? []) {
+      this.retirees.add(s.id);
+      this.posees.delete(s.id);
+    }
+    for (const s of parts) {
+      this.retirees.delete(s.id);
+      this.posees.set(s.id, s);
+    }
+    this.parts.set(operationId, parts);
+  }
+
+  private chaine(id: Id): Operation[] {
+    return [this.ops.get(id)!, ...(this.copies.get(id) ?? []).map((c) => this.ops.get(c.id)!)];
+  }
+
+  /** L'occurrence ou la saisie que l'opération réalise, portée au bout de ses copies ; rien si elle n'en réalise pas. */
+  private realise(id: Id): Lien | undefined {
+    const bout = this.chaine(id).at(-1)!;
+    if (bout.plannedFlowId && bout.plannedDate) return { plannedFlowId: bout.plannedFlowId, plannedDate: bout.plannedDate };
+    if (bout.resumedOperationId && this.ops.get(bout.resumedOperationId)?.origin === 'manual') return { resumedOperationId: bout.resumedOperationId };
+    return undefined;
+  }
+
+  /** Le classement d'une opération, sans les identifiants de ses parts : son virement et sa ventilation. */
+  private classement(id: Id): string {
+    const parts = this.parts.get(id) ?? [];
+    const niveau = (parent?: Id): unknown[] =>
+      parts
+        .filter((s) => s.parentId === parent)
+        .map((s) => JSON.stringify([s.categoryId ?? null, s.tirelireId ?? null, s.share.kind, s.share.kind === 'fixed' ? s.share.amount : s.share.kind === 'percent' ? s.share.pct : null, s.replenishment ?? null, s.date ?? null, niveau(s.id)]))
+        .sort();
+    return JSON.stringify([this.ops.get(id)!.transferAccountId ?? null, niveau()]);
+  }
+
+  /**
+   * Laquelle rapproche l'autre (#578, point 4) : celle qui n'est pas verrouillée, quand l'autre l'est ;
+   * l'utilisateur choisit entre deux classements verrouillés qui diffèrent ; sinon celle qui ne rapproche
+   * rien, puis la plus ancienne, puis la plus petite par son identifiant — le même sens sur toute instance.
+   */
+  sens(a: Id, b: Id): { headId: Id; choice: boolean } {
+    const [oa, ob] = [this.ops.get(a)!, this.ops.get(b)!];
+    if (isLocked(oa) !== isLocked(ob)) return { headId: isLocked(oa) ? b : a, choice: false };
+    const choice = isLocked(oa) && this.classement(a) !== this.classement(b);
+    const [la, lb] = [a, b].map((id) => (this.copies.get(id)?.length ?? 0) > 0 || !!this.realise(id));
+    if (la !== lb) return { headId: la ? b : a, choice };
+    if (oa.date !== ob.date) return { headId: oa.date < ob.date ? a : b, choice };
+    return { headId: a < b ? a : b, choice };
+  }
+
+  /**
+   * L'opération `headId` rapproche `thereId` (#577, point 5 ; D88) : verrouillée, elle garde ce qui a été
+   * décidé sur elle ; sinon elle prend de l'autre la ventilation, l'état, la marque exceptionnelle, le
+   * virement et son appariement, comme à l'import. Une opération n'en rapproche qu'une : ce que `headId`
+   * rapprochait déjà passe au bout de la chaîne.
+   */
+  rapprocher(headId: Id, thereId: Id): void {
+    const head = this.ops.get(headId)!;
+    const there = this.ops.get(thereId)!;
+    const garde = isLocked(head);
+    const partsThere = this.parts.get(thereId) ?? [];
+    const classee = there.state !== 'untreated' || partsThere.length > 0;
+    const [deHead, deThere] = [this.realise(headId), this.realise(thereId)];
+    const lien = garde ? (deHead ?? deThere) : (deThere ?? deHead);
+    const chaineHead = this.chaine(headId).slice(1);
+    const chaineThere = this.chaine(thereId);
+
+    const next: Operation = { ...withoutLinks(head), resumedOperationId: thereId };
+    if (!garde && classee) {
+      next.state = there.state;
+      if (there.oneOff) next.oneOff = true;
+      else delete next.oneOff;
+      this.ventiler(headId, copiedVentilation(partsThere, thereId, headId));
+    }
+    // Le virement : celui de l'autre, avec son autre côté, sauf ce que l'opération verrouillée a décidé.
+    const prend = garde ? !!next.transferAccountId && next.transferAccountId === there.transferAccountId && !next.transferOperationId : isLocked(there) || !!there.transferAccountId;
+    if (prend) {
+      for (const id of [...(this.designent.get(headId) ?? [])]) {
+        if (id === there.transferOperationId) continue;
+        const { transferAccountId: _compte, transferOperationId: _autre, ...libre } = this.ops.get(id)!;
+        this.ecrire(libre);
+      }
+      delete next.transferAccountId;
+      delete next.transferOperationId;
+      if (there.transferAccountId) next.transferAccountId = there.transferAccountId;
+      if (there.transferOperationId && this.ops.has(there.transferOperationId)) next.transferOperationId = there.transferOperationId;
+    }
+    this.ecrire(next);
+    if (prend) for (const id of [...(this.designent.get(thereId) ?? [])]) if (id !== headId) this.ecrire({ ...this.ops.get(id)!, transferOperationId: headId });
+
+    // Les copies se suivent : celles de l'autre, puis les siennes, puis ce que le mouvement réalise.
+    const suite = [...chaineThere, ...chaineHead];
+    for (const [i, c] of suite.entries()) {
+      const apres: Lien = suite[i + 1] ? { resumedOperationId: suite[i + 1]!.id } : (lien ?? {});
+      const suivi: Operation = { ...withoutLinks(c), ...apres };
+      // Ce que l'opération réalisait lui donnait son classement : une copie que rien n'a classée le prend avec.
+      if (!classee && deHead && c.state === 'untreated' && !(this.parts.get(c.id) ?? []).length) {
+        suivi.state = next.state;
+        if (next.transferAccountId && !suivi.transferAccountId) suivi.transferAccountId = next.transferAccountId;
+        this.ventiler(c.id, copiedVentilation(this.parts.get(headId) ?? [], headId, c.id));
+      }
+      if (suivi.plannedFlowId !== c.plannedFlowId || suivi.plannedDate !== c.plannedDate || suivi.resumedOperationId !== c.resumedOperationId || suivi.state !== c.state) this.ecrire(suivi);
+    }
+    this.copies.set(headId, suite);
+    this.copies.delete(thereId);
+  }
+
+  /**
+   * Les automatismes repassent sur ces opérations, non verrouillées, comme à la fin d'un import (D33). Une
+   * règle ne lit que l'opération : elles et leurs copies suffisent.
+   */
+  automatiser(ids: Id[]): void {
+    const cibles = new Set(ids.filter((id) => !isLocked(this.ops.get(id)!)));
+    if (!cibles.size) return;
+    const operations = [...cibles].flatMap((id) => this.chaine(id));
+    const p = applyAutomations({ ...this.ledger, operations, subOperations: operations.flatMap((o) => this.parts.get(o.id) ?? []) });
+    for (const o of p.operations) if (cibles.has(o.id)) this.ecrire(o);
+    const retirees = new Set(p.removedSubOperations ?? []);
+    const nouvelles = new Map<Id, SubOperation[]>();
+    for (const s of p.subOperations) if (cibles.has(s.operationId)) nouvelles.set(s.operationId, [...(nouvelles.get(s.operationId) ?? []), s]);
+    for (const o of p.operations) {
+      if (!cibles.has(o.id)) continue;
+      const apres = new Map((this.parts.get(o.id) ?? []).filter((s) => !retirees.has(s.id)).map((s) => [s.id, s]));
+      for (const s of nouvelles.get(o.id) ?? []) apres.set(s.id, s);
+      this.ventiler(o.id, [...apres.values()]);
+    }
+  }
+
+  patch(): Patch {
+    return { operations: [...this.ecrites].map((id) => this.ops.get(id)!), subOperations: [...this.posees.values()], removedSubOperations: [...this.retirees] };
+  }
+
+  /** Le grand livre avec ce qui a changé, dans l'ordre de ses lignes. */
+  lu(): Ledger {
+    const { ledger } = this;
+    return {
+      ...ledger,
+      operations: ledger.operations.map((o) => (this.ecrites.has(o.id) ? this.ops.get(o.id)! : o)),
+      subOperations: [...ledger.subOperations.filter((s) => !this.retirees.has(s.id) && !this.posees.has(s.id)), ...this.posees.values()],
+    };
+  }
+}
+
+// ── Les calculs, en attendant la réponse ──────────────────────────────────────────────────────
+
+const lues = new WeakSet<Operation[]>();
+const lectures = new WeakMap<Operation[], { de: unknown[][]; empreinte: string; operations: Operation[]; subOperations: SubOperation[] }>();
+
+/** Marque des opérations comme déjà lues par les calculs : les paires retenues n'y comptent plus qu'une fois. */
+export function markCounted(operations: Operation[]): void {
+  lues.add(operations);
+}
+
+/**
+ * Le grand livre tel que les calculs le lisent (#578, point 1) : une paire retenue y compte une fois, comme
+ * acceptée dans le sens de `sens` ; toute autre compte pour deux opérations. Rien ne s'écrit : le grand livre
+ * reçu n'est pas modifié. Ce qui écrit, et ce qui montre les opérations une à une, lit le grand livre reçu.
+ */
+export function lectureDesCalculs(ledger: Ledger): Ledger {
+  if (lues.has(ledger.operations)) return ledger;
+  const { g, toutes } = lirePaires(ledger);
+  const retenues = toutes.filter((p) => p.retained);
+  if (!retenues.length) return ledger;
+  const de = [ledger.operations, ledger.subOperations, ledger.automations, ledger.categories];
+  const empreinte = JSON.stringify(retenues.map(({ a, b }) => [g.ops.get(a), g.ops.get(b)]));
+  let vu = lectures.get(ledger.operations);
+  if (!vu || vu.empreinte !== empreinte || !vu.de.every((x, i) => memes(x, de[i]!))) {
+    const livre = new Livre(ledger);
+    const tetes: Id[] = [];
+    for (const { a, b } of retenues) {
+      const { headId } = livre.sens(a, b);
+      livre.rapprocher(headId, headId === a ? b : a);
+      tetes.push(headId);
+    }
+    livre.automatiser(tetes);
+    const lu = livre.lu();
+    vu = { de: de.map((x) => [...x]), empreinte, operations: lu.operations, subOperations: lu.subOperations };
+    lectures.set(ledger.operations, vu);
+    lues.add(vu.operations);
+  }
+  return { ...ledger, operations: vu.operations, subOperations: vu.subOperations };
+}
+
+/** Le même grand livre, que les calculs lisent tel qu'il est écrit : pour un geste qui réécrit ce qu'il y lit. */
+export function sansPairesRetenues(ledger: Ledger): Ledger {
+  const operations = [...ledger.operations];
+  lues.add(operations);
+  return { ...ledger, operations };
+}
+
+// ── Les gestes ────────────────────────────────────────────────────────────────────────────────
+
+const PLUS_PROPOSEE = 'Cette paire d’opérations n’est pas proposée.';
+
+const proposee = (ledger: Ledger, a: Id, b: Id) => sameOperationPairs(ledger).find((p) => (p.firstId === a && p.secondId === b) || (p.firstId === b && p.secondId === a));
+
+/**
+ * L'utilisateur accepte la paire (#578, points 4 et 5) : l'une rapproche l'autre, et compte à sa place.
+ * `keptId` : l'opération dont il garde le classement, demandée quand les deux sont verrouillées et classées
+ * autrement, et alors seulement ; sans elle, `choice` le dit et rien ne se choisit d'office.
+ */
+export function acceptSamePair(ledger: Ledger, a: Id, b: Id, keptId?: Id): { ok: true; headId: Id; patch: Patch } | { ok: false; choice: boolean; message: string } {
+  const p = proposee(ledger, a, b);
+  if (!p) return { ok: false, choice: false, message: PLUS_PROPOSEE };
+  if (p.choice && keptId !== a && keptId !== b) return { ok: false, choice: true, message: 'Les deux opérations sont verrouillées et classées autrement : dites laquelle garde son classement.' };
+  if (!p.choice && keptId !== undefined && keptId !== p.headId) return { ok: false, choice: true, message: 'Il n’y a pas de classement à choisir entre ces deux opérations.' };
+  const headId = p.choice ? keptId! : p.headId;
+  const livre = new Livre(ledger);
+  livre.rapprocher(headId, headId === a ? b : a);
+  livre.automatiser([headId]);
+  return { ok: true, headId, patch: livre.patch() };
+}
+
+/** L'utilisateur refuse la paire (#578, point 7) : elle est dite distincte. Rien si elle n'est pas proposée. */
+export function refuseSamePair(ledger: Ledger, a: Id, b: Id): Patch {
+  return proposee(ledger, a, b) ? { ...emptyPatch(), distinctPairs: [distinctPair(a, b)] } : emptyPatch();
+}
+
+/** Les opérations dont l'opération est dite distincte (#578, point 8), de la plus récente à la plus ancienne. */
+export function distinctOperationsOf(ledger: Ledger, operationId: Id): Array<{ pairId: Id; operation: Operation }> {
+  const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  return alive(ledger.distinctPairs ?? [])
+    .flatMap((p) => {
+      const autre = p.firstOperationId === operationId ? p.secondOperationId : p.secondOperationId === operationId ? p.firstOperationId : undefined;
+      const operation = autre && ops.get(autre);
+      return operation ? [{ pairId: p.id, operation }] : [];
+    })
+    .sort((x, y) => y.operation.date.localeCompare(x.operation.date) || (x.operation.id < y.operation.id ? -1 : 1));
+}
+
+/** L'utilisateur retire une paire dite distincte (#578, point 8) : elle se propose de nouveau si elle se reconnaît encore. */
+export function withdrawDistinctPair(ledger: Ledger, a: Id, b: Id): Patch {
+  const { id } = distinctPair(a, b);
+  return alive(ledger.distinctPairs ?? []).some((p) => p.id === id) ? { ...emptyPatch(), removedDistinctPairs: [id] } : emptyPatch();
+}
+
+// ── L'import ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Les paires que cet import garde comme distinctes (#578, point 3), lues sur le grand livre où il vient
+ * d'écrire : celles qui se proposeraient sinon entre deux lignes du relevé, qui sont deux opérations, et entre
+ * une nouvelle ligne et une opération déjà là, puisque l'étape des doublons y a répondu. `statement` : les
+ * opérations de toutes les lignes du relevé, déjà connues comprises ; `imported` : les nouvelles. Une paire
+ * que la synchronisation proposait déjà, sans réponse, se propose encore quand une ligne en rapproche un côté.
+ */
+export function pairsAnsweredByImport(ledger: Ledger, statement: ReadonlySet<Id>, imported: ReadonlySet<Id>): DistinctPair[] {
+  const g = graphe(ledger);
+  const reponse = (a: Id, b: Id): DistinctPair | undefined => {
+    const [as, bs] = [g.chaine(a), g.chaine(b)];
+    const [la, lb] = [as, bs].map((c) => c.find((o) => statement.has(o.id)));
+    if (la && lb) return distinctPair(la.id, lb.id);
+    const [ligne, siennes, autre] = la ? [la, as, bs] : lb ? [lb, bs, as] : [];
+    if (!ligne || !imported.has(ligne.id)) return undefined;
+    const rapprochees = siennes!.slice(siennes!.indexOf(ligne) + 1);
+    if (rapprochees.length && resemblanceOf(rapprochees, autre!)) return undefined;
+    return distinctPair(ligne.id, autre![0]!.id);
+  };
+  const out: DistinctPair[] = [];
+  for (;;) {
+    const repondues = reciproques(g).flatMap(([a, b]) => {
+      const p = reponse(a, b);
+      return p ? [{ a, b, p }] : [];
+    });
+    if (!repondues.length) return out;
+    for (const { a, b, p } of repondues) {
+      out.push(p);
+      g.voisines.get(a)!.delete(b);
+      g.voisines.get(b)!.delete(a);
+    }
+  }
+}

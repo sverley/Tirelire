@@ -20,7 +20,7 @@ garde ce qu'une ligne a remplacé. Il porte :
 
 - les tables du format, décrites ci-dessous : `accounts`, `tirelires`, `needs`, `categories`,
   `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `adjustment_answers`,
-  `automations`, `devices`, `import_profiles` ;
+  `distinct_pairs`, `automations`, `devices`, `import_profiles` ;
 - `settings`, les réglages du foyer ;
 - `meta`, qui dit que c'est un fichier Tirelire et de quelle version du format.
 
@@ -33,18 +33,19 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **13** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `13`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **14** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `14`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 13, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 14, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 garde à part la
 catégorie et la sous-catégorie que propose la source, `suggested_category` et `suggested_subcategory`, et
 la forme « colonnes » d'un profil d'import porte `tirelire` et `transferAccount` (#487) ; la version 13
 garde la date de comptabilisation d'une opération importée, `posting_date`, et `resumed_operation_id`
-peut désigner une opération importée (#577) ; un fichier de la version 12 est refusé comme toute autre
-version.
+peut désigner une opération importée (#577) ; la version 14
+garde les paires d'opérations dites distinctes, `distinct_pairs` (#578) ; un fichier de la version 13
+est refusé comme toute autre version.
 
 ## Les conventions
 
@@ -296,6 +297,24 @@ proposition d'ajustement.
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
+### Table `distinct_pairs`
+
+Les paires d'opérations importées que l'utilisateur a dites distinctes (glossaire, « Réponse » ; D88,
+#578) : deux opérations qui se ressemblent et ne sont pas la même. Aucune ne se propose plus au
+rapprochement de l'autre. Deux contraintes de la table : `distinct_pairs.ordre`, l'identifiant de la
+première opération vient avant celui de la seconde dans l'ordre du texte, si bien qu'une opération ne fait
+pas une paire avec elle-même ; `distinct_pairs.id`, l'identifiant d'une paire est
+`distinctes:<première>:<seconde>`, si bien que deux instances qui répondent à la même paire écrivent la
+même ligne. Un fichier sans cette table s'ouvre sans paire distincte.
+
+| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | oui | non | établie | `distinctes:<première>:<seconde>` | — | Identifiant de la paire. |
+| `first_operation_id` | TEXT | oui | non | établie | texte | `operations` | La première des deux opérations, dans l'ordre du texte de leurs identifiants. |
+| `second_operation_id` | TEXT | oui | non | établie | texte | `operations` | La seconde. |
+| `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique : la paire n'est plus dite distincte. |
+| `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
+
 ### Table `automations`
 
 Les automatismes de classement (glossaire, D23) : une sélection et une action, appliquées sans geste
@@ -375,7 +394,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `13` | La version du format que ce document décrit, écrite comme le texte `13`. |
+| `format_version` | `14` | La version du format que ce document décrit, écrite comme le texte `14`. |
 
 ## Les formes JSON
 
@@ -733,7 +752,7 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '13');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '14');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');
@@ -767,6 +786,7 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - table sub_operations absente : ouverte vide
   - table shortfall_answers absente : ouverte vide
   - table adjustment_answers absente : ouverte vide
+  - table distinct_pairs absente : ouverte vide
   - table automations absente : ouverte vide
   - table devices absente : ouverte vide
   - table import_profiles absente : ouverte vide

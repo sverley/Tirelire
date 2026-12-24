@@ -78,6 +78,8 @@ export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
   for (const id of e.removedSubOperations ?? []) (store.remove('subOperations', id), n++);
   for (const id of e.removedOperations ?? []) (store.remove('operations', id), n++);
   for (const a of e.automations ?? []) (store.upsert('automations', a), n++);
+  for (const p of e.distinctPairs ?? []) (store.upsert('distinctPairs', p), n++);
+  for (const id of e.removedDistinctPairs ?? []) (store.remove('distinctPairs', id), n++);
   return n > 0;
 }
 
@@ -95,6 +97,7 @@ function suite(a: Ecriture, b: Ecriture): Ecriture {
     ...(a.plannedFlows || b.plannedFlows ? { plannedFlows: par(a.plannedFlows, b.plannedFlows) } : {}),
     ...(a.automations || b.automations ? { automations: par(a.automations, b.automations) } : {}),
     ...(a.removedOperations || b.removedOperations ? { removedOperations: [...new Set([...(a.removedOperations ?? []), ...(b.removedOperations ?? [])])] } : {}),
+    ...(a.distinctPairs || b.distinctPairs ? { distinctPairs: par(a.distinctPairs, b.distinctPairs) } : {}),
     ...(a.refus?.length || b.refus?.length ? { refus: [...(a.refus ?? []), ...(b.refus ?? [])] } : {}),
   };
 }
@@ -359,7 +362,7 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
   let e = emptyEcriture();
   let l = ledger;
   for (const o of blockers) {
-    const p = undoResumption(l, o.id);
+    const { distinctPairs: _paires, ...p } = undoResumption(l, o.id);
     e = suite(e, p);
     l = applyPatchToLedger(l, p);
   }
@@ -368,7 +371,8 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
   for (const id of ids) {
     const op = alive(l.operations).find((o) => o.id === id);
     if (!op || !copyOf(l, op)) continue;
-    const p = undoResumption(l, id);
+    // Supprimer ne dit pas que ce sont deux opérations différentes (#578).
+    const { distinctPairs: _paires, ...p } = undoResumption(l, id);
     e = suite(e, p);
     l = applyPatchToLedger(l, p);
   }

@@ -27,6 +27,8 @@ import { PLAN_WARNING_CODES, type Plan, type PlanWarning } from './plan.js';
 import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './lecture-budget.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
 import { missingFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal } from './matching.js';
+import { sameOperationPairs, type SamePair } from './paires.js';
+import { countedLines, liveSubOperations } from './suboperations.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
 import { transferDoubts } from './retours-virement.js';
 import {
@@ -131,6 +133,32 @@ export interface TransferPairProposalAlert extends Said {
   creditId: Id;
   debit: AlertOperation;
   credit: AlertOperation;
+}
+
+/** Une part d'une ventilation, telle qu'une proposition la montre. */
+export interface AlertPart {
+  categoryId?: Id;
+  tirelireId?: Id;
+  amount: Cents;
+}
+
+/** Une opération d'une paire, avec ce qui la classe. */
+export interface SamePairOperation extends AlertOperation {
+  /** Le compte de l'autre côté de son virement interne. */
+  transferAccountId?: Id;
+  /** Sa ventilation, telle qu'elle compte (`countedLines`). */
+  parts: AlertPart[];
+}
+
+/**
+ * La même opération, peut-être, importée de deux sources sur deux instances (#578 ; `sameOperationPairs`) :
+ * à rapprocher ou à dire distinctes. `choice` : les deux sont verrouillées et classées autrement, et
+ * accepter demande laquelle garde son classement ; `retained` : les calculs la comptent une fois en attendant.
+ */
+export interface SamePairProposalAlert extends Said, SamePair {
+  code: 'samePairProposal';
+  /** Les deux, dans l'ordre de `firstId` et `secondId`. */
+  operations: [SamePairOperation, SamePairOperation];
 }
 
 /** Un compte du foyer proposé pour une opération (#533, point 9) : son identifiant, son nom, ce qui le désigne. */
@@ -324,6 +352,7 @@ export type Alert =
   | UntreatedOperationsAlert
   | MatchProposalAlert
   | TransferPairProposalAlert
+  | SamePairProposalAlert
   | TransferAccountProposalAlert
   | TransferToOrderAlert
   | DueDateShortfallAlert
@@ -349,6 +378,7 @@ export const ALERT_CODES = [
   'untreatedOperations',
   'matchProposal',
   'transferPairProposal',
+  'samePairProposal',
   'transferAccountProposal',
   'transferToOrder',
   'dueDateShortfall',
@@ -402,6 +432,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('untreatedOperations')) out.push(...untreatedOperations(ledger));
   if (voulu('matchProposal')) out.push(...matchProposals(ledger, today));
   if (voulu('transferPairProposal')) out.push(...transferPairProposals(ledger));
+  if (voulu('samePairProposal')) out.push(...samePairProposals(ledger));
   if (voulu('transferAccountProposal')) out.push(...transferAccountProposals(ledger));
   if (voulu('transferToOrder')) out.push(...transfersToOrderAlerts(ledger, today));
   if (voulu('dueDateShortfall')) out.push(...dueDateShortfallAlerts(ledger, today, periods));
@@ -590,7 +621,7 @@ export function operationListOrder(a: Pick<Operation, 'date' | 'amount'>, b: Pic
 }
 
 /** Les genres d'alerte qui font la liste « Non traitées » d'Opérations (#435, point 2 ; #488, point 3 ; #464). */
-export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'transferAccountProposal', 'transferToOrder'] as const;
+export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'samePairProposal', 'transferAccountProposal', 'transferToOrder'] as const;
 
 /** Une opération de la liste « Non traitées », avec ce qui l'y met (#464, point 14). */
 export interface OperationToProcess {
@@ -601,6 +632,8 @@ export interface OperationToProcess {
   matchProposals: MatchProposalAlert[];
   /** Les paires de virement interne dont elle est un côté. */
   transferPairs: TransferPairProposalAlert[];
+  /** L'opération qui est peut-être la même, importée d'une autre source (#578). */
+  samePair?: SamePairProposalAlert;
   /** Les comptes du foyer que son libellé désigne, proposés comme l'autre côté de son virement (#533, point 9). */
   transferAccounts?: TransferAccountProposalAlert;
   /** Le virement qu'elle peut devenir en ordre permanent, avec son compte d'accueil. */
@@ -610,8 +643,8 @@ export interface OperationToProcess {
 /**
  * La liste qu'Opérations montre sous son filtre par défaut, « Non traitées », sans recherche ni
  * période, dans son ordre (`operationListOrder`) : les opérations vivantes non traitées, plus celles
- * qui se proposent comme ordre permanent ou comme côté d'une paire de virement interne, quel que soit
- * leur état (#435, point 2 ; #488, point 3). `alerts` : celles que `readAlerts` rend à la date de
+ * qui se proposent comme ordre permanent, comme côté d'une paire de virement interne ou comme la même
+ * opération qu'une autre, quel que soit leur état (#435, point 2 ; #488, point 3 ; #578, point 1). `alerts` : celles que `readAlerts` rend à la date de
  * lecture pour `PROCESS_ALERT_CODES` (ou plus) ; les reprises proposées n'ajoutent rien à la liste,
  * elles disent seulement ce que l'on propose sur une opération qui y est.
  */
@@ -619,23 +652,26 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
   const reprises = new Map<Id, MatchProposalAlert[]>();
   const paires = new Map<Id, TransferPairProposalAlert[]>();
   const ordres = new Map<Id, TransferToOrderAlert>();
+  const memes = new Map<Id, SamePairProposalAlert>();
   const comptes = new Map<Id, TransferAccountProposalAlert>();
   for (const a of alerts) {
     if (a.code === 'transferAccountProposal') comptes.set(a.operationId, a);
     if (a.code === 'matchProposal') reprises.set(a.operationId, [...(reprises.get(a.operationId) ?? []), a]);
     else if (a.code === 'transferPairProposal') for (const id of [a.debitId, a.creditId]) paires.set(id, [...(paires.get(id) ?? []), a]);
+    else if (a.code === 'samePairProposal') for (const id of [a.firstId, a.secondId]) memes.set(id, a);
     else if (a.code === 'transferToOrder') ordres.set(a.operationId, a);
   }
   // Telles que le fichier les porte, sans la copie d'une autre source, qui ne compte plus (#577).
   const comptent = new Set(lectureUnie(ledger).operations.map((o) => o.id));
   return alive(ledger.operations)
-    .filter((o) => comptent.has(o.id) && (o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id)))
+    .filter((o) => comptent.has(o.id) && (o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id) || memes.has(o.id)))
     .sort(operationListOrder)
     .map((o) => ({
       operation: o,
       untreated: o.state === 'untreated',
       matchProposals: reprises.get(o.id) ?? [],
       transferPairs: paires.get(o.id) ?? [],
+      ...(memes.has(o.id) ? { samePair: memes.get(o.id)! } : {}),
       ...(comptes.has(o.id) ? { transferAccounts: comptes.get(o.id)! } : {}),
       ...(ordres.has(o.id) ? { transferToOrder: ordres.get(o.id)! } : {}),
     }));
@@ -674,6 +710,42 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
         (m.auto ? ' : elle s’appliquerait sans confirmation.' : ' : à confirmer.'),
     };
   });
+}
+
+/** Les opérations importées de deux sources qui se proposent au rapprochement (#578), dans l'ordre de la liste d'Opérations. */
+function samePairProposals(ledger: Ledger): SamePairProposalAlert[] {
+  const paires = sameOperationPairs(ledger);
+  if (!paires.length) return [];
+  const ops = new Map(ledger.operations.map((o) => [o.id, o]));
+  const comptes = new Map(ledger.accounts.map((a) => [a.id, a.name]));
+  const subs = liveSubOperations(ledger.subOperations);
+  const lue = (id: Id): SamePairOperation => {
+    const o = ops.get(id)!;
+    const lignes = countedLines(o, subs.filter((s) => s.operationId === id)).filter((l) => l.categoryId || l.tirelireId);
+    return {
+      id,
+      label: o.label,
+      accountId: o.accountId,
+      date: o.date,
+      amount: o.amount,
+      ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}),
+      parts: lignes.map((l) => ({ ...(l.categoryId ? { categoryId: l.categoryId } : {}), ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}), amount: l.amount })),
+    };
+  };
+  return paires
+    .map((p): SamePairProposalAlert => {
+      const [a, b] = [lue(p.firstId), lue(p.secondId)];
+      return {
+        code: 'samePairProposal',
+        ...p,
+        operations: [a, b],
+        message:
+          `« ${a.label} » du ${shortDate(a.date)} et « ${b.label} » du ${shortDate(b.date)}, ${formatCents(a.amount)} sur « ${comptes.get(a.accountId) ?? a.accountId} », viennent de deux relevés et sont peut-être la même opération : ` +
+          (p.retained ? 'en attendant votre réponse, elles comptent une fois.' : 'en attendant votre réponse, elles comptent pour deux.') +
+          (p.choice ? ' Elles sont classées autrement : gardez l’un des deux classements.' : ''),
+      };
+    })
+    .sort((x, y) => operationListOrder(x.operations[0], y.operations[0]) || (x.firstId < y.firstId ? -1 : 1));
 }
 
 /** Les paires de virement interne à confirmer, quelles que soient leurs dates, comme les opérations non traitées (#488, point 3). */

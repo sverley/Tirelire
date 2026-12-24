@@ -22,6 +22,7 @@ export * from './csv.js';
 export * from './importer.js';
 export * from './ofx.js';
 export * from './matching.js';
+export * from './paires.js';
 export * from './ordre-depuis-virement.js';
 export * from './reprise-occurrence.js';
 export * from './contrepartie.js';

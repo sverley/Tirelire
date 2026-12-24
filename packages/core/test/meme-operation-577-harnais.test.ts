@@ -103,6 +103,7 @@ function ecrire(store: LedgerStore, p: Patch): void {
   for (const o of p.operations) store.upsert('operations', o);
   for (const s of p.subOperations) store.upsert('subOperations', s);
   for (const id of p.removedSubOperations ?? []) store.remove('subOperations', id);
+  for (const d of p.distinctPairs ?? []) store.upsert('distinctPairs', d);
 }
 const op = (l: Ledger, label: string): Operation => {
   const o = alive(l.operations).filter((x) => x.label === label);

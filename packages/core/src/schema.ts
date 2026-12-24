@@ -340,6 +340,30 @@ export const TABLES: Record<string, TableDef> = {
       },
     ],
   },
+  /** Deux opérations importées dites distinctes (D88, #578) : une ligne par paire, d'identifiant tiré des deux. */
+  distinctPairs: {
+    name: 'distinct_pairs',
+    columns: [ID, ref('firstOperationId', 'operations', true), ref('secondOperationId', 'operations', true), DELETED_AT],
+    constraints: [
+      {
+        name: 'distinct_pairs.ordre',
+        sql: 'first_operation_id < second_operation_id',
+        problem: (id, v) => {
+          const [a, b] = [String(v['first_operation_id']), String(v['second_operation_id'])];
+          if (a === b) return `distinct_pairs.second_operation_id désigne la même opération que first_operation_id pour « ${id} » : une paire est faite de deux opérations.`;
+          return a < b ? undefined : `distinct_pairs.first_operation_id vient après second_operation_id pour « ${id} » : la plus petite des deux, dans l'ordre du texte, vient d'abord.`;
+        },
+      },
+      {
+        name: 'distinct_pairs.id',
+        sql: "id = 'distinctes:' || first_operation_id || ':' || second_operation_id",
+        problem: (id, v) =>
+          id === `distinctes:${String(v['first_operation_id'])}:${String(v['second_operation_id'])}`
+            ? undefined
+            : `distinct_pairs.id vaut « ${id} » : une paire se désigne par ses deux opérations, « distinctes:<première>:<seconde> ».`,
+      },
+    ],
+  },
   automations: {
     name: 'automations',
     columns: [ID, c('name'), json('selection', SELECTION, true), json('action', ACTION, true), req('rank'), date('validFrom'), date('validTo'), DELETED_AT],
@@ -368,7 +392,7 @@ export const TABLES: Record<string, TableDef> = {
 };
 
 /** Clé de `Ledger` correspondant à chaque table. */
-export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles', 'devices'] as const;
+export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'distinctPairs', 'automations', 'importProfiles', 'devices'] as const;
 export type LedgerKey = (typeof LEDGER_KEYS)[number];
 
 /** Colonne de chaque table, réglages compris : l'horloge logique de la dernière écriture (D58). */
@@ -459,10 +483,11 @@ export const FILE_FORMAT = 'tirelire';
  * La version 12 garde à part la catégorie et la sous-catégorie que propose la source,
  * `suggested_category` et `suggested_subcategory`, et donne au profil d'import les colonnes de tirelire
  * et de compte de contrepartie (#487) ; la version 13 garde la date de comptabilisation d'une opération
- * importée, `posting_date`, et une opération importée peut en reprendre une autre (#577).
+ * importée, `posting_date`, et une opération importée peut en reprendre une autre (#577) ; la version 14
+ * garde les paires d'opérations importées dites distinctes, `distinct_pairs` (#578).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 13;
+export const FORMAT_VERSION = 14;
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.

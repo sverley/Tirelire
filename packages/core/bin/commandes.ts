@@ -165,6 +165,10 @@ import {
   FLOW_PREVIEW_ID,
   OPERATION_FILTERS,
   acceptInternalTransfer,
+  acceptSamePair,
+  distinctOperationsOf,
+  refuseSamePair,
+  withdrawDistinctPair,
   activeAt,
   confirmTransferAccount,
   applyAutomations,
@@ -1133,6 +1137,7 @@ function lecture(options: readonly string[], lire: (source: Source, lu: Lu, toda
 const FICHIER_ECRIT: Argument = { forme: '<fichier.sqlite>', dit: 'le fichier où écrire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' };
 const DATE_ECRITURE: Argument = { forme: '--date AAAA-MM-JJ', dit: 'la date de lecture, celle de l’écran ; sans elle, le jour de la machine' };
 const OPERATION: Argument = { forme: '--operation <id>', dit: 'l’opération, par son identifiant' };
+const AUTRE: Argument = { forme: '--autre <id>', dit: 'l’autre opération de la paire' };
 const OPERATIONS: Argument = { forme: '--operations <id,id>', dit: 'les opérations désignées, par leurs identifiants séparés par des virgules' };
 
 /** Les critères de la recherche d'Opérations, et ses critères de consultation (D36). */
@@ -1264,6 +1269,13 @@ function operationVivante(ledger: Ledger, id: string): Operation {
   const op = alive(ledger.operations).find((o) => o.id === id);
   if (!op) throw new Arret(1, `Aucune opération vivante n’a l’identifiant ${id}. Rien n’a été écrit.`);
   return op;
+}
+
+const PAIRE_NON_PROPOSEE = 'Cette paire d’opérations n’est pas proposée.';
+
+/** Les deux opérations d'une paire (#578), désignées par --operation et --autre. */
+function paireNommee(ledger: Ledger, lu: Lu): [Id, Id] {
+  return [operationVivante(ledger, requis(lu, '--operation', 'l’opération')).id, operationVivante(ledger, requis(lu, '--autre', 'l’autre opération de la paire')).id];
 }
 
 /** Ce qu'est une saisie, quand elle est une correction ou un lissage (#472) ; rien pour une autre. */
@@ -1456,6 +1468,29 @@ async function fichierEssaiDoute(dossier: string): Promise<{ operation: Id; comp
     store.upsert('operations', { id: operation, accountId: e.compte, origin: 'imported', date: '2026-01-18', label, normalizedLabel: normalizeLabel(label), amount: 7000, state: 'untreated' });
     await writeFile(e.fichier, store.export());
     return { operation, compte: e.autreCompte };
+  } finally {
+    store.close();
+  }
+}
+
+/**
+ * Le fichier d'essai, avec une même opération importée de deux sources par deux instances (#578) : la paire
+ * se propose ; `distinctes`, l'utilisateur l'a refusée.
+ */
+async function fichierEssaiPaire(dossier: string, distinctes = false): Promise<{ premiere: Id; seconde: Id }> {
+  const e = await fichierEssai(dossier);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(e.fichier)) });
+  try {
+    const op = (label: string, date: ISODate): Id => {
+      const id = uuidv7();
+      store.upsert('operations', { id, accountId: e.compte, origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount: -4321, state: 'untreated' });
+      return id;
+    };
+    const premiere = op('CARTE LIBRAIRIE ESSAI', '2026-01-14');
+    const seconde = op('PAIEMENT CB LIBRAIRIE ESSAI 14/01', '2026-01-15');
+    if (distinctes) writeEcriture(store, refuseSamePair(store.load(), premiere, seconde));
+    await writeFile(e.fichier, store.export());
+    return { premiere, seconde };
   } finally {
     store.close();
   }
@@ -2838,7 +2873,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'operations',
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
     arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods],
@@ -2873,7 +2908,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'operation',
     rend:
-      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « doubles », les doubles rapprochements dont elle est. Ce sont des propositions : rien ne se choisit d’office.',
+      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), si les calculs les comptent une fois en attendant (« retained »), et s’il faut choisir le classement gardé (« choice »), null si aucune ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
     arguments: [...SOURCE, DATE, OPERATION],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier est refusé (le verdict de verifier-fichier), ou l’opération est inconnue : le dit, sur la sortie d’erreur' },
     fait: [
@@ -2894,6 +2929,7 @@ export const COMMANDES: readonly Commande[] = [
       sourceCategoryProposal,
       recognizedCategory,
       doublesRapprochements,
+      distinctOperationsOf,
     ],
     lancer: lecture(['--operation'], ({ ledger }, lu, today) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
@@ -2920,6 +2956,8 @@ export const COMMANDES: readonly Commande[] = [
         resumedBy: alive(ledger.operations).filter((o) => o.resumedOperationId === op.id).map(operationRendue),
         matchProposals: alerts.filter((a) => a.code === 'matchProposal' && a.operationId === op.id),
         transferPairs: alerts.filter((a) => a.code === 'transferPairProposal' && (a.debitId === op.id || a.creditId === op.id)),
+        samePair: alerts.find((a) => a.code === 'samePairProposal' && (a.firstId === op.id || a.secondId === op.id)) ?? null,
+        distinctPairs: distinctOperationsOf(ledger, op.id).map((d) => ({ pairId: d.pairId, operation: operationRendue(d.operation) })),
         transferToOrder: ordre ?? null,
         olderTransfers: ordre ? olderTransfersToSameAccount(ledger, op.id, alerts).map(operationRendue) : [],
         flowProposal: flux ? { flow: flux.flow, founderIds: flux.founders.map((o) => o.id), ...(flux.gap ? { gap: flux.gap } : {}) } : null,
@@ -2930,7 +2968,7 @@ export const COMMANDES: readonly Commande[] = [
         sourceCategory: { text: sourceCategoryText(op), proposal: sourceCategoryProposal(ledger, op) ?? null },
         doubles: doublesRapprochements(ledger)
           .filter((d) => d.operations.some((o) => o.id === op.id))
-          .map((d) => ({ ...(d.occurrence ? { flowId: d.occurrence.flowId, date: d.occurrence.date } : {}), ...(d.entry ? { entry: operationRendue(d.entry) } : {}), operations: d.operations.map(operationRendue) })),
+          .map((d) => ({ ...(d.occurrence ? { flowId: d.occurrence.flowId, date: d.occurrence.date } : {}), ...(d.entry ? { entry: operationRendue(d.entry) } : {}), ...(d.crossed ? { crossed: d.crossed } : {}), operations: d.operations.map(operationRendue) })),
       };
     }),
   },
@@ -3140,7 +3178,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'trancher-double',
-    rend: 'le geste qui choisit, dans un double rapprochement, l’opération qui garde le rapprochement (#481) ; les autres ne rapprochent plus. Les doubles rapprochements se lisent par la commande operation.',
+    rend: 'le geste qui choisit, dans un double rapprochement, l’opération qui garde le rapprochement (#481) ; les autres ne rapprochent plus. Deux opérations qui se rapprochent l’une l’autre (#578) : celle qui est gardée rapproche toujours l’autre, et compte. Les doubles rapprochements se lisent par la commande operation.',
     arguments: [FICHIER_ECRIT, { forme: '--garder <id>', dit: 'l’opération qui garde le rapprochement' }, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, doublesRapprochements, trancherDoubleRapprochement, writeEcriture],
@@ -3149,6 +3187,50 @@ export const COMMANDES: readonly Commande[] = [
       const op = operationVivante(ledger, requis(lu, '--garder', 'l’opération qui garde le rapprochement'));
       ecrire(store, trancherDoubleRapprochement(ledger, op.id), 'Cette opération n’est d’aucun double rapprochement.');
       return { keptOperationId: op.id };
+    }),
+  },
+  {
+    nom: 'accepter-paire',
+    rend: 'le geste « Même opération » d’une paire proposée (#578) : l’une rapproche l’autre et compte à sa place, comme la case cochée à l’import (« headOperationId »). Verrouillées et classées autrement, la demande dit laquelle garde son classement (--garder) : rien ne se choisit d’office. Les paires proposées se lisent par la commande operation.',
+    arguments: [FICHIER_ECRIT, OPERATION, AUTRE, { forme: '--garder <id>', dit: 'l’opération qui garde son classement, quand « choice » le demande' }, VALIDER],
+    sorties: { ...SORTIES_ECRITURE, 2: 'la commande est mal appelée, ou il faut dire quel classement garder' },
+    fait: [verifierFichier, LedgerStore, acceptSamePair, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssaiPaire(dossier); return ['--operation', e.premiere, '--autre', e.seconde]; } },
+    lancer: geste(['--operation', '--autre', '--garder'], ({ store, ledger, lu }) => {
+      const [a, b] = paireNommee(ledger, lu);
+      const r = acceptSamePair(ledger, a, b, lu.options.has('--garder') ? operationVivante(ledger, requis(lu, '--garder', 'l’opération qui garde son classement')).id : undefined);
+      if (!r.ok) {
+        if (r.choice) throw new MalAppelee(`${r.message} --garder ${a}, ou --garder ${b}. Rien n’a été écrit.`);
+        throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      }
+      ecrire(store, r.patch, PAIRE_NON_PROPOSEE);
+      return { headOperationId: r.headId, resumedOperationId: r.headId === a ? b : a };
+    }),
+  },
+  {
+    nom: 'refuser-paire',
+    rend: 'le geste « Deux opérations différentes » d’une paire proposée (#578) : elle ne se propose plus, ni ici ni sur une autre instance. Les paires proposées se lisent par la commande operation.',
+    arguments: [FICHIER_ECRIT, OPERATION, AUTRE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, refuseSamePair, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssaiPaire(dossier); return ['--operation', e.premiere, '--autre', e.seconde]; } },
+    lancer: geste(['--operation', '--autre'], ({ store, ledger, lu }) => {
+      const [a, b] = paireNommee(ledger, lu);
+      ecrire(store, refuseSamePair(ledger, a, b), PAIRE_NON_PROPOSEE);
+      return { distinctOperationIds: [a, b] };
+    }),
+  },
+  {
+    nom: 'retirer-paire-distincte',
+    rend: 'le geste « Ne plus les dire différentes » (#578) : la paire d’opérations dites différentes est retirée, et se propose de nouveau si elle se reconnaît encore. Les opérations dites différentes d’une autre se lisent par la commande operation (« distinctPairs »).',
+    arguments: [FICHIER_ECRIT, OPERATION, AUTRE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, withdrawDistinctPair, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await fichierEssaiPaire(dossier, true); return ['--operation', e.premiere, '--autre', e.seconde]; } },
+    lancer: geste(['--operation', '--autre'], ({ store, ledger, lu }) => {
+      const [a, b] = paireNommee(ledger, lu);
+      ecrire(store, withdrawDistinctPair(ledger, a, b), 'Ces deux opérations ne sont pas dites différentes.');
+      return { withdrawnOperationIds: [a, b] };
     }),
   },
   {
@@ -5802,6 +5884,8 @@ export const INTERNES: readonly Interne[] = [
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
       coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
       coeur.unePeriodeApres, coeur.cushionRefusal,
+      coeur.crossedResumptions, coeur.distinctPair, coeur.resemblanceOf, coeur.bestCandidate, coeur.sameOperationPairs,
+      coeur.lectureDesCalculs, coeur.markCounted, coeur.sansPairesRetenues, coeur.pairsAnsweredByImport,
     ],
   },
   {

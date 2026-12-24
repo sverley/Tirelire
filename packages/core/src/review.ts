@@ -3,6 +3,7 @@
  * suggestions de cibles, provisions provisionné vs payé.
  */
 import { lectureUnie } from './copies.js';
+import { lectureDesCalculs } from './paires.js';
 import type { Cents, Tirelire, Id, ISODate, Ledger, Need, Operation } from './model.js';
 import type { CountedLine } from './suboperations.js';
 import { alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
@@ -72,7 +73,7 @@ export function lastPeriods(ledger: Ledger, asOf: ISODate, n: number): Period[] 
 
 /** Date de la première opération connue, tous comptes confondus (undefined sans opération). */
 export function historyStart(ledger: Ledger): ISODate | undefined {
-  ledger = lectureUnie(ledger);
+  ledger = lectureUnie(lectureDesCalculs(ledger));
   let first: ISODate | undefined;
   for (const o of alive(ledger.operations)) if (first === undefined || o.date < first) first = o.date;
   return first;
@@ -403,6 +404,7 @@ export interface ProvisionReview {
  * rattaché, rien n'est lu comme payé et l'écart est nul).
  */
 export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): ProvisionReview[] {
+  ledger = lectureDesCalculs(ledger);
   const idx = indexLedger(ledger);
   const vivantes = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const out: ProvisionReview[] = [];

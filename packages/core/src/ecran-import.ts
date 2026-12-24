@@ -23,7 +23,8 @@ import {
 } from './importer.js';
 import { resumeCopy } from './copies.js';
 import { applyPatchToLedger, emptyPatch, proposeInternalTransfers, runPipeline, type Patch, type PipelineReport } from './matching.js';
-import { alive, isLocked, type Account, type ISODate, type Id, type Ledger, type Operation } from './model.js';
+import { alive, distinctPair, isLocked, type Account, type DistinctPair, type ISODate, type Id, type Ledger, type Operation } from './model.js';
+import { pairsAnsweredByImport } from './paires.js';
 import { lireOctetsOfx, prepareOfxImport, type OfxLecture } from './ofx.js';
 import { transferDoubts } from './retours-virement.js';
 import type { LedgerStore } from './store.js';
@@ -387,6 +388,10 @@ export interface EcritureImport {
   operations: Operation[];
   /** Les lignes « même opération » : chaque opération importée, et l'opération déjà là qu'elle rapproche (#577). */
   resumptions: Array<{ operationId: Id; resumedOperationId: Id }>;
+  /** Les lignes décochées : chacune et l'opération déjà là qu'elle montrait sont dites distinctes (#578). */
+  distinctPairs?: DistinctPair[];
+  /** Les opérations de toutes les lignes du relevé, déjà connues comprises : deux d'entre elles sont deux opérations différentes (#578). */
+  statementIds?: Id[];
   /** La période de l'enchaînement : du jour de la première opération importée au lendemain de la dernière. */
   from: ISODate;
   to: ISODate;
@@ -406,7 +411,10 @@ export function ecritureImport(
   d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean>; classer?: boolean },
 ): EcritureImport {
   const operations = apercuImport(d.prep, d.decisions).operations;
-  const resumptions = [...rapprochements(d.prep, d.decisions)].map(([c, o]) => ({ operationId: c.operation.id, resumedOperationId: o.id }));
+  const memes = rapprochements(d.prep, d.decisions);
+  const resumptions = [...memes].map(([c, o]) => ({ operationId: c.operation.id, resumedOperationId: o.id }));
+  const distinctPairs = d.prep.candidates.flatMap((c) => (!c.exact && c.probable && !memes.has(c) ? [distinctPair(c.operation.id, c.probable.id)] : []));
+  const statementIds = [...new Set(d.prep.candidates.map((c) => c.operation.id))];
   const cleaned = correspondanceRetenue(d.comptes);
   const accounts: Account[] = [];
   const vivants = alive(ledger.accounts);
@@ -423,7 +431,7 @@ export function ecritureImport(
   const from = dates[0] ?? todayISO();
   const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
   const classement = d.classer && fichierClasse(d.profile) ? d.prep.candidates.filter(aImporter).map((c) => ({ operationId: c.operation.id, row: c.row })) : undefined;
-  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, resumptions, from, to, ...(classement ? { classement } : {}) };
+  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, resumptions, distinctPairs, statementIds, from, to, ...(classement ? { classement } : {}) };
 }
 
 /** Le bilan de « Import terminé ». */
@@ -482,6 +490,9 @@ export function ecrireImport(
       for (const o of pris.operations) store.upsert('operations', o);
       for (const s of pris.subOperations) store.upsert('subOperations', s);
     }
+    // Ce que l'étape des doublons a répondu, et ce que le relevé dit de ses propres lignes, ne se demande plus (#578, point 3).
+    for (const p of e.distinctPairs ?? []) store.upsert('distinctPairs', p);
+    if (e.statementIds) for (const p of pairsAnsweredByImport(store.load(), new Set(e.statementIds), new Set(e.operations.map((o) => o.id)))) store.upsert('distinctPairs', p);
     let l = relire();
     const suivre = (p: Patch) => (l = appliquer(p));
     const r = runPipeline(l, e.from, e.to, suivre, rapprochent);

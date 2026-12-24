@@ -2093,6 +2093,17 @@ une ligne de compte. » Outre sa ventilation, elle en prend l'état, ce qu'elle 
 appariement ; elle peut encore rapprocher une occurrence ou une saisie, qui se lit alors de proche en
 proche. Défait, chacune compte de nouveau, et l'opération qui était là retrouve son appariement.
 
+Amendé le 24 décembre 2026 (#578) : le même rapprochement se propose aussi quand la synchronisation réunit
+deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. En attendant, les
+calculs retiennent le plus probable, sans rien écrire (D12) : une paire que rien ne dispute compte une
+fois. L'application garde la réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import,
+en refusant la proposition ou en défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre
+instance, tant que l'utilisateur ne la retire pas. Porteur, 22 décembre (#578) : « Oui. Une information
+issue de l'utilisateur lève le doute ». C'est la troisième forme de **réponse** (glossaire), une ligne par
+paire, de même identité sur toutes les instances (D58). Deux instances qui acceptent la même paire dans
+des sens opposés font deux rapprochements croisés : ils se lisent comme un seul, le même partout, et se
+montrent à l'utilisateur, qui tranche.
+
 **Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
 catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;
 en porter plusieurs, c'est diviser le montant, et une somme par valeur ne compte jamais deux fois le

@@ -17,6 +17,8 @@ import {
   appliquerBudget,
   applyMatch,
   applyPatchToLedger,
+  distinctPair,
+  pairsAnsweredByImport,
   importerBudgetJson,
   LedgerStore,
   missingFlows,
@@ -78,7 +80,11 @@ export function importer(ledger: Ledger, csv: string): { ledger: Ledger; nouvell
   if (lu.errors.length) throw new Error(`export illisible : ${lu.errors.map((e) => e.message).join(' ; ')}`);
   const prep = prepareImport(ledger, lu.rows, profil);
   const nouvelles = prep.candidates.filter((c) => !c.exact).map((c) => c.operation);
-  return { ledger: { ...ledger, operations: [...ledger.operations, ...nouvelles] }, nouvelles };
+  // Les doublons probables gardés et les lignes d'un même relevé sont des opérations différentes (#578), comme l'écrit `ecrireImport`.
+  const gardees = prep.candidates.flatMap((c) => (!c.exact && c.probable ? [distinctPair(c.operation.id, c.probable.id)] : []));
+  const ecrit = { ...ledger, operations: [...ledger.operations, ...nouvelles], distinctPairs: [...ledger.distinctPairs, ...gardees] };
+  const distinctes = pairsAnsweredByImport(ecrit, new Set(prep.candidates.map((c) => c.operation.id)), new Set(nouvelles.map((o) => o.id)));
+  return { ledger: { ...ecrit, distinctPairs: [...ecrit.distinctPairs, ...distinctes] }, nouvelles };
 }
 
 /** Fait les comptes : budget appliqué, puis chaque mois importé et ses propositions attendues confirmées. */
