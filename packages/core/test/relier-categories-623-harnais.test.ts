@@ -166,6 +166,8 @@ describe('[niveau 2] #623 · points 2 à 4 — les catégories offertes, l’ape
     // Classée par un flux : non verrouillée, qu'aucun passage ne reprendra.
     l.plannedFlows.push({ id: 'f', name: 'Panier', kind: 'fixedCharge', amount: -euros(40), accountId: 'acc-principal', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-15' }, dateWindowDays: 5, action: { categoryId: ALIM } });
     poser(l, 'flux', '2026-08-15', -euros(40), { state: 'reconciled', plannedFlowId: 'f', plannedDate: '2026-08-15', oneOff: true });
+    // Sa marque vient d'une règle : sans quoi un passage la lui retirerait (#793).
+    l.automations.push({ id: 'p', name: 'Ponctuel', selection: { labelPattern: 'CARTE flux' }, action: { oneOff: true }, rank: 'n' });
 
     const sans = lier(l, false);
     expect(sans).toMatchObject({ concerned: 5, count: 1, byAutomations: 1, left: 4, total: euros(30), first: '2026-08-20', last: '2026-08-20' });
