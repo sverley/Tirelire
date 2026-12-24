@@ -210,7 +210,7 @@ describe('[niveau 1] #546 · 3 à 7. Appliquer un budget JSON', () => {
     const attendu = brouillonDUnBudget(ledger, readFileSync(join(dossier, 'faux.json'), 'utf8'));
     store.close();
     expect(attendu.ok).toBe(false);
-    if (!attendu.ok) expect(r.erreur.trim()).toBe(attendu.message);
+    if (!attendu.ok) expect(r.erreur.trim()).toBe(`--budget : ${attendu.message} Rien n’a été écrit.`);
     const clone = await jouer(['appliquer-budget', fichier, '--budget', join(RACINE, 'package.json')], dossier);
     expect(clone.code).toBe(2);
   });

@@ -1350,7 +1350,9 @@ function gestePatron(options: readonly string[], faire: (g: Geste) => ReportTemp
     options,
     async (g) => {
       const projet = g.store.load();
-      for (const [option, , designe] of OPTIONS_PERIMETRE) for (const id of listeIds(g.lu, option) ?? []) vivant(projet, designe, id, option);
+      // Le périmètre du patron modifié garde la ligne supprimée qu'il porte déjà, comme à l'écran (#630, point 5 ; #798).
+      const porte = projet.reportTemplates.find((t) => t.id === g.lu.options.get('--patron'))?.scope;
+      for (const [option, genre, designe] of OPTIONS_PERIMETRE) for (const id of listeIds(g.lu, option) ?? []) vivant(projet, designe, id, option, porte?.[genre]);
       const r = await faire(g);
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       g.store.upsert('reportTemplates', r.template);
@@ -1466,10 +1468,13 @@ const DESIGNABLES = {
   flux: { lignes: (l: Ledger) => l.plannedFlows, aucun: 'aucun flux vivant' },
 } as const satisfies Record<string, { lignes: (l: Ledger) => ReadonlyArray<{ id: Id; deletedAt?: string }>; aucun: string }>;
 
-/** L'identifiant donné, s'il est celui d'une ligne vivante ; sinon un refus, code 1, qui nomme l'argument (`ou`) et la valeur (#798). */
-function vivant(ledger: Ledger, genre: keyof typeof DESIGNABLES, id: unknown, ou: string): Id {
+/**
+ * L'identifiant donné, s'il est celui d'une ligne vivante, ou d'une ligne supprimée que l'objet modifié porte déjà
+ * (`portees`) ; sinon un refus, code 1, qui nomme l'argument (`ou`) et la valeur (#798).
+ */
+function vivant(ledger: Ledger, genre: keyof typeof DESIGNABLES, id: unknown, ou: string, portees: readonly (Id | undefined)[] = []): Id {
   const { lignes, aucun } = DESIGNABLES[genre];
-  if (typeof id === 'string' && lignes(ledger).some((x) => x.id === id && !x.deletedAt)) return id;
+  if (typeof id === 'string' && lignes(ledger).some((x) => x.id === id && (!x.deletedAt || portees.includes(id)))) return id;
   throw new Arret(1, `${ou} : ${aucun} n’a l’identifiant « ${typeof id === 'string' ? id : JSON.stringify(id)} ». Rien n’a été écrit.`);
 }
 
@@ -1481,11 +1486,11 @@ function vivants(ledger: Ledger, lu: Lu, options: Readonly<Record<string, keyof 
   }
 }
 
-/** Comme `vivant`, pour ce que désigne une part ou une ligne d'un tableau JSON ; un champ absent, nul ou vide ne désigne rien. */
-function partVivante(ledger: Ledger, p: Record<string, unknown>, ou: string): void {
+/** Comme `vivant`, pour ce que désigne une part ou une ligne d'un tableau JSON ; un champ absent, nul ou vide ne désigne rien. `portees` : les parts que l'ordre a déjà. */
+function partVivante(ledger: Ledger, p: Record<string, unknown>, ou: string, portees: readonly AllocationLine[] = []): void {
   for (const [champ, genre] of [['categoryId', 'categorie'], ['tirelireId', 'tirelire'], ['accountId', 'compte']] as const) {
     const id = p[champ];
-    if (id !== undefined && id !== null && id !== '') vivant(ledger, genre, id, `${ou}, « ${champ} »`);
+    if (id !== undefined && id !== null && id !== '') vivant(ledger, genre, id, `${ou}, « ${champ} »`, champ === 'accountId' ? [] : portees.map((l) => l[champ]));
   }
 }
 
@@ -1622,8 +1627,11 @@ function partsVentilation(ledger: Ledger, lu: Lu): SubOperationDraft[] {
   });
 }
 
-/** Les parts d'un ordre, en JSON : `[{"tirelireId":"…","kind":"fixed","amount":5000}, …]`, en positif. */
-function partsOrdre(ledger: Ledger, lu: Lu, option: string): OrderPartInput[] | undefined {
+/**
+ * Les parts d'un ordre, en JSON : `[{"tirelireId":"…","kind":"fixed","amount":5000}, …]`, en positif. `depart` : la
+ * ventilation que le panneau montre à son ouverture ; une ligne supprimée qu'elle porte se garde, comme à l'écran (#407, #798).
+ */
+function partsOrdre(ledger: Ledger, lu: Lu, option: string, depart: readonly AllocationLine[] | undefined): OrderPartInput[] | undefined {
   const brut = lu.options.get(option);
   if (brut === undefined) return undefined;
   let v: unknown;
@@ -1634,7 +1642,7 @@ function partsOrdre(ledger: Ledger, lu: Lu, option: string): OrderPartInput[] | 
   }
   if (!Array.isArray(v) || v.some((p) => typeof p !== 'object' || p === null || !['fixed', 'percent', 'variable'].includes((p as { kind?: string }).kind ?? '')))
     throw new MalAppelee(`${option} attend un tableau JSON de parts, chacune avec « kind » : fixed (et « amount », en centimes), percent (et « pct ») ou variable.`);
-  (v as Array<Record<string, unknown>>).forEach((p, i) => partVivante(ledger, p, `${option}, part ${i + 1}`));
+  (v as Array<Record<string, unknown>>).forEach((p, i) => partVivante(ledger, p, `${option}, part ${i + 1}`, depart));
   return (v as Array<Record<string, unknown>>).map((p) => ({
     kind: p['kind'] as Share['kind'],
     ...(typeof p['tirelireId'] === 'string' && p['tirelireId'] ? { tirelireId: p['tirelireId'] } : {}),
@@ -3786,7 +3794,7 @@ export const COMMANDES: readonly Commande[] = [
       if (ordre && !base.gap && lu.options.has('--mois')) refuser('« En faire votre ordre permanent » ne choisit pas les mois : enregistrez l’ordre, puis donnez-les par panneau-flux.');
       const mois = moisDemandes(lu, fields.rhythm);
       if (mois) fields.months = mois;
-      const parts = partsOrdre(ledger, lu, '--parts');
+      const parts = partsOrdre(ledger, lu, '--parts', base.flow.action?.allocation);
       let correction: { amount: number; allocation: AllocationLine[] } | undefined;
       if (parts) fields.parts = parts;
       if (ordre && !base.gap && (parts || montant !== undefined)) {
@@ -5451,7 +5459,7 @@ export const COMMANDES: readonly Commande[] = [
       const surProposition = gesture === 'modifyBeforeRecord';
       const depart = orderPanelStart(ledger, t, surProposition);
       const montant = centimes(lu, '--montant') ?? depart.amount;
-      const donnees = partsOrdre(ledger, lu, '--parts');
+      const donnees = partsOrdre(ledger, lu, '--parts', depart.allocation);
       const parts = donnees ?? orderPartsOf(surProposition ? proposedOrderAllocation(plan, t, montant) : depart.allocation);
       const names = nomsDuFichier(ledger);
       const c = checkOrderCorrection(montant, parts, names);
@@ -6008,7 +6016,11 @@ export const COMMANDES: readonly Commande[] = [
       const lecture = cheminLecture === undefined ? undefined : await budgetDuChemin(cheminLecture, io);
       const projet = store.load();
       const lue = brouillonDUnBudget(projet, source, lecture);
-      if (!lue.ok) throw new Arret(1, lue.message);
+      if (!lue.ok) {
+        // Le budget se lit d'abord : la lecture n'est en cause que s'il se lit et qu'elle ne se lit pas.
+        const enCause = lecture !== undefined && lireBudgetJson(source).ok && !lireBudgetJson(lecture).ok ? '--lecture' : '--budget';
+        throw new Arret(1, `${enCause} : ${lue.message} Rien n’a été écrit.`);
+      }
       const b = lue.brouillon;
       poserLesPlacements(projet, b, today, lu.options.get('--placements'));
       const resume = resumeDeLAssistant(projet, b, today);
