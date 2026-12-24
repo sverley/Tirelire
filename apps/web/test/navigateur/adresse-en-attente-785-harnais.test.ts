@@ -1,6 +1,8 @@
 /**
- * #785 — l'adresse d'une page en attente, sur le site construit : ce qui n'existe que dans un navigateur — deux
- * pages qui partagent un stockage, une page rechargée, l'entrée que le navigateur ajoute.
+ * Harnais d'audit de #785, hors registre, niveau 2 : l'adresse d'une page en attente, sur le site construit — ce
+ * qui n'existe que dans un navigateur : deux pages qui partagent un stockage, une page rechargée, l'entrée que le
+ * navigateur ajoute (points 1, 2, 4 et 5). Composé parmi les tests du codeur, complété. Le reste, sans navigateur :
+ * `adresse-en-attente-785-ecran-harnais.test.ts`.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BrowserContext, Page } from 'puppeteer-core';
@@ -59,7 +61,7 @@ async function neSeRelitPas(p: Page): Promise<void> {
   }
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #785 · l’adresse d’une page en attente', () => {
+describe.skipIf(!navigateur)('[niveau 2] #785 · l’adresse d’une page en attente', () => {
   beforeAll(async () => {
     site = await ouvrirLeSite();
   }, 120_000);
@@ -76,6 +78,11 @@ describe.skipIf(!navigateur)('[niveau 4] #785 · l’adresse d’une page en att
   it('1, 2, 4 · page qui a perdu la main, deux adresses données : seule la dernière reste, se lit, et une fois', async () => {
     const a = await nouvelle();
     await ouverte(a);
+    // La main se perd depuis un écran profond : ses entrées d'historique restent à rendre.
+    for (const nom of ['Plus', 'Synchronisation']) {
+      await a.evaluate((n) => [...document.querySelectorAll('button')].find((x) => x.textContent?.includes(n))!.click(), nom);
+      await pause(300);
+    }
     const b = await nouvelle();
     await enAttente(b);
     await utiliserIci(b);
@@ -121,24 +128,7 @@ describe.skipIf(!navigateur)('[niveau 4] #785 · l’adresse d’une page en att
     expect(await adresse(b)).toBe('#rejoindre=abc');
     await utiliserIci(b);
     await jusqua(b, 'Synchronisation', (t) => t.includes('Rejoindre'));
+    expect(await b.evaluate(() => [...document.querySelectorAll('textarea')].map((z) => z.value))).toContain('#rejoindre=abc');
     expect(await adresse(b)).toBe('');
-  });
-
-  it('3 · une adresse donnée pendant « Ouverture de la base… » se lit une fois la base ouverte', async () => {
-    const p = await contexte.newPage();
-    await p.setRequestInterception(true);
-    let lacher: (() => void) | undefined;
-    p.on('request', (r) => {
-      if (r.url().endsWith('.wasm') && !lacher) lacher = () => void r.continue();
-      else void r.continue();
-    });
-    await p.goto(site.url, { waitUntil: 'domcontentloaded' });
-    await jusqua(p, 'l’attente', (t) => t.includes('Ouverture de la base'));
-    while (!lacher) await pause(30);
-    await donner(p, UN);
-    expect(await adresse(p)).toBe(UN);
-    lacher();
-    await lu(p);
-    expect(await adresse(p)).toBe('');
   });
 });
