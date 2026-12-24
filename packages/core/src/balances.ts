@@ -17,11 +17,11 @@
  * Deux invariants : la somme des composantes d'une tirelire fait son solde ; pour un compte,
  * la somme des composantes qu'il porte plus son non affecté fait son solde bancaire.
  */
-import type { Account, SubOperation, Cents, Tirelire, Id, ISODate, Ledger, Need, NeedKind, Operation, ValidityState } from './model.js';
+import type { Account, SubOperation, Cents, Tirelire, Id, ISODate, Ledger, Need, NeedKind, Operation, PlacementPart, ValidityState } from './model.js';
 import {
   monthsOf, alive, openingTotal, countedOperations, needActive, validityState } from './model.js';
 import { nextOccurrence, occurrencesBetween, budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
-import { divideCents } from './money.js';
+import { divideCents, formatCents } from './money.js';
 import { addDays } from './dates.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
 import { operationsAsRead } from './retours-virement.js';
@@ -550,6 +550,21 @@ function composeComponents(e: Tirelire, idx: LedgerIndex, tl: PeriodSnapshot[], 
 }
 
 /**
+ * Position d'une tirelire au début de la période `p`, avant sa dotation (#574) : ce que la période d'avant
+ * a laissé, sa libération faite ; le solde initial quand la tirelire s'ouvre ce jour-là. Rien si elle s'ouvre après.
+ */
+export function componentsBeforeDotation(e: Tirelire, idx: LedgerIndex, p: Period): Components | undefined {
+  if (e.openingDate > p.start) return undefined;
+  const veille = addDays(p.start, -1);
+  const c = tirelireComponents(e, idx, veille);
+  if (e.openingDate === p.start) for (const o of e.openingBalances) add(c, o.accountId, o.amount);
+  const ended = tirelireTimeline(e, idx, veille).find((s) => s.period.end === veille);
+  if (ended) for (const [k, v] of ended.releaseParts) add(c, k, -v);
+  for (const [k, v] of c) if (v === 0) c.delete(k);
+  return c;
+}
+
+/**
  * La position réelle d'une tirelire au `asOf`, telle que l'écran Tirelires la montre (« réel : … ») :
  * ses composantes non nulles, compte par compte, dans l'ordre de `tirelireComponents` (#464).
  */
@@ -583,6 +598,18 @@ export function tirelireValidityState(e: Tirelire, idx: LedgerIndex, asOf: ISODa
   const states = needs.map((n) => validityState(n, asOf));
   if (states.includes('active')) return 'active';
   return states.includes('upcoming') ? 'upcoming' : 'closed';
+}
+
+/** Un placement voulu (D38), en clair : chaque part et son compte. */
+export function placementText(placement: PlacementPart[], accountName: (id: Id) => string): string {
+  return placement
+    .map(({ accountId, share }) => {
+      const ou = accountName(accountId);
+      if (share.kind === 'fixed') return `${formatCents(share.amount)} sur ${ou}`;
+      if (share.kind === 'percent') return `${share.pct} % sur ${ou}`;
+      return `le reste sur ${ou}`;
+    })
+    .join(', ');
 }
 
 /**

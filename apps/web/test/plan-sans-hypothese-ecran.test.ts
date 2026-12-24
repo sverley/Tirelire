@@ -7,7 +7,7 @@
  * #183 qu'il vérifie, et le numéro du test retiré dans la table de #419 (« sans hypothèse 1 » à « sans hypothèse 7 »).
  *
  * Ce qui se lit ici : l'écran Plan comme le porteur le lit — les boutons de période, la légende de la période, les
- * cartes « Virements à faire depuis le compte principal », la liste « Tirelires » —, et la ligne de chaque flux à
+ * cartes « Virements permanents depuis le compte principal », la liste « Tirelires » —, et la ligne de chaque flux à
  * l'écran Flux prévus. Aucun montant n'est figé : ce que les tirelires demandent est relu dans la liste « Tirelires »
  * du même écran, et recalculé par le cœur sur le même projet, à la même date. Le calcul de chaque point :
  * `packages/core/test/plan-sans-hypothese.test.ts`, sous le même numéro.
@@ -102,7 +102,7 @@ interface Carte {
   texte: string;
 }
 
-/** La carte « Virements à faire depuis le compte principal » d'un compte, telle qu'affichée. */
+/** La carte « Virements permanents depuis le compte principal » d'un compte, telle qu'affichée. */
 function carte(compte = COMPTE): Carte | null {
   const c = tous('main .card').find((x) => t(x.querySelector(':scope > .row strong')) === compte);
   if (!c) return null;
@@ -116,7 +116,7 @@ function carte(compte = COMPTE): Carte | null {
   };
 }
 
-/** La liste « Tirelires » de l'écran : une ligne par besoin, avec le compte où il se place et ce qu'il demande. */
+/** La liste « Tirelires » de l'écran : une ligne par besoin, avec le compte où il se place et son montant par période, que l'ordre permanent vire (#474, point 3). */
 function tirelires(): { lignes: Array<{ nom: string; compte: string; demande: number }>; texte: string } {
   const h = tous('main h2').find((x) => t(x) === 'Tirelires');
   const c = h?.nextElementSibling;
@@ -124,8 +124,7 @@ function tirelires(): { lignes: Array<{ nom: string; compte: string; demande: nu
   const lignes = tous(':scope > .row:not(.total)', c).map((r) => {
     const subs = tous('.sub', r).map(t);
     const compte = (subs[0] ?? '').split(' · ')[1]?.replace(/\s*\(réservé sur place\)$/, '').trim() ?? '';
-    const chiffres = subs.find((s) => /croisière/.test(s)) ?? '';
-    const demande = chiffres.match(/demandé\s+([^·]+)/)?.[1] ?? chiffres.match(/croisière\s+([^·]+)/)?.[1] ?? '';
+    const demande = subs.map((s) => s.match(/^(.*€) par période/)?.[1]).find((x) => x) ?? '';
     return { nom: t(r.querySelector('.label strong')), compte, demande: centimes(demande) };
   });
   return { lignes, texte: t(c) };
@@ -284,10 +283,10 @@ describe('#419 · #183 — le plan sans hypothèse, sans navigateur', () => {
         expect(c, `carte « ${COMPTE} » absente en ${p.label}`).not.toBeNull();
         const demande = demandeALEcran();
         expect(demande, `aucune tirelire du ${COMPTE} ne demande rien en ${p.label} : le test lit mal la liste « Tirelires »`).toBeGreaterThan(0);
-        expect(c!.titre, `${p.label} : la carte du ${COMPTE} ne vire pas ce que ses tirelires demandent — ${c!.texte.slice(0, 300)}`).toBe(demande);
+        expect(c!.titre, `${p.label} : la carte du ${COMPTE} ne vire pas la somme des montants par période de ses tirelires — ${c!.texte.slice(0, 300)}`).toBe(demande);
         // Le même montant, recalculé par le cœur sur le même projet, à la même date.
         const plan = computePlan(exampleLedger(), p.start, LECTURE_EXEMPLE);
-        expect(demande).toBe(plan.lines.filter((l) => l.accountId === 'acc-livret').reduce((s, l) => s + l.requested, 0));
+        expect(demande).toBe(plan.lines.filter((l) => l.accountId === 'acc-livret').reduce((s, l) => s + l.cruise, 0));
       }
     });
 
@@ -308,7 +307,7 @@ describe('#419 · #183 — le plan sans hypothèse, sans navigateur', () => {
       await ouvrirSur(grandLivreAvecTroisVirements());
       const e = lireLEcran();
       expect(e.periode).toBe('septembre 2026');
-      expect(e.legende).toMatch(/soldes au 20 sept/i);
+      expect(e.legende).toMatch(/^Période du 28 août 2026 au 27 sept\S* 2026 : ce que votre budget prévoit pour elle\.$/);
     }
 
     it('[niveau 1] #183 point 5 (table #419, sans hypothèse 4) — le virement pointé se lit « pointé » sur son flux, et n’est pas un manquement', async () => {
