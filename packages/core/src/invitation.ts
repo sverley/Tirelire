@@ -172,11 +172,34 @@ export function holdsInvitation(store: LedgerStore, invitation: Invitation): boo
 }
 
 /**
- * Ce que rejoindre fera, dit avant le geste. `syncs` : l'instance se synchronise aussitôt, par le relais ou en
+ * L'invitation fait-elle prendre une autre clé au jeu de l'instance (#781) ? Faux pour un autre jeu, pour une
+ * instance sans clé, et pour une clé qu'elle sait déjà remplacée : son salon porte l'annonce (#742). Elle se
+ * demande avant de rejoindre.
+ */
+export function replacesKey(store: LedgerStore, invitation: Invitation): boolean {
+  const key = datasetKey(store);
+  return invitation.dataset === store.datasetId && key !== undefined && invitation.key !== key && !needsNewInvitation(store);
+}
+
+const APPAREILS_A_REINVITER = 'Un appareil qui garde l’ancienne ne se synchronisera plus avec celui-ci, et ne le saura pas toujours.';
+
+/** Ce que l'invitation ajoute, avant de rejoindre, quand elle fait prendre une autre clé (#781). */
+export const KEY_REPLACEMENT_WARNING = `Elle remplace la clé qu’avait cet appareil. ${APPAREILS_A_REINVITER} S’il y en a, invitez-les de nouveau après avoir rejoint : leurs données sont gardées.`;
+
+/** Ce qui se dit une fois l'autre clé prise, à qui peut réinviter (#781). */
+export const KEY_REPLACED_NOTICE = `La clé de ces données a changé sur cet appareil. ${APPAREILS_A_REINVITER} S’il y en a, invitez-les de nouveau depuis celui-ci : leurs données sont gardées.`;
+
+/**
+ * Ce que rejoindre fera, dit avant le geste. `replaces` : l'instance y prendra une autre clé (`replacesKey`). `syncs` : l'instance se synchronise aussitôt, par le relais ou en
  * direct (#31) ; sans lui, elle prend la clé et rien ne part. `held` : elle tient déjà ce jeu et cette clé.
  * `heldName` : le nom, sur cet appareil, de l'autre jeu tenu (`other`).
  */
-export function invitationEffectText(effect: InvitationEffect, invitation: Invitation, { syncs = false, held = false, heldName }: { syncs?: boolean; held?: boolean; heldName?: string } = {}): string {
+export function invitationEffectText(effect: InvitationEffect, invitation: Invitation, { replaces = false, ...options }: { syncs?: boolean; held?: boolean; heldName?: string; replaces?: boolean } = {}): string {
+  const dit = effectText(effect, invitation, options);
+  return replaces ? `${dit} ${KEY_REPLACEMENT_WARNING}` : dit;
+}
+
+function effectText(effect: InvitationEffect, invitation: Invitation, { syncs = false, held = false, heldName }: { syncs?: boolean; held?: boolean; heldName?: string }): string {
   if (effect === 'refused') return REFUSAL_MESSAGES['autre-jeu'];
   const de = invitation.name ? ` de « ${invitation.name} »` : '';
   const relais = invitation.relay ? ` Il retiendra aussi l’adresse du relais : ${invitation.relay}.` : invitation.relayRefused ? ` L’adresse du relais que porte l’invitation est écartée. ${invitation.relayRefused}` : '';
