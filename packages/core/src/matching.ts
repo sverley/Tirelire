@@ -13,7 +13,7 @@ import { validOccurrences } from './version-flux.js';
 import { occurrenceDateOf, occurrenceDates, occurrenceDatesById, reprisesDuFlux } from './correspondance.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
-import { copiedVentilation, copyOf, lectureUnie, releaseCopy, surLectureUnie, withoutLinks } from './copies.js';
+import { copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, surLectureUnie, withoutLinks } from './copies.js';
 import { applyAutomations, flowAllocation } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
 import { transferDoubts } from './retours-virement.js';
@@ -1213,19 +1213,34 @@ export function undoResumption(ledger: Ledger, operationId: Id): Patch {
 
 /**
  * Défaire ce qu'une opération réalise — l'occurrence d'un flux, une saisie —, et cela seul : quand elle
- * rapproche aussi sa copie d'une autre source (#577), la copie reste rapprochée.
+ * rapproche aussi sa copie d'une autre source (#577), la copie reste rapprochée. L'opération et ses copies
+ * repartent chacune de ce que l'import établit (D33) ; verrouillée, chacune garde son classement (D22).
  */
 export function undoOccurrence(ledger: Ledger, operationId: Id): Patch {
   const lu = lectureUnie(ledger);
   // Une copie, qui ne compte plus, se défait telle que le fichier la porte.
   if (!lu.operations.some((o) => o.id === operationId)) return defaire(ledger, operationId);
-  return surLectureUnie(ledger, (l) => defaire(l, operationId));
+  const patch = surLectureUnie(ledger, (l) => defaire(l, operationId));
+  const copies = copiesByOperation(ledger).get(operationId);
+  if (!copies || !patch.operations.length) return patch;
+  const operations = new Map(patch.operations.map((o) => [o.id, o]));
+  const removedSubOperations = [...(patch.removedSubOperations ?? [])];
+  for (const c of copies) {
+    // Un virement interne est lui aussi établi par l'import : il garde l'état et la ventilation, comme sans copie.
+    if (isLocked(c) || c.transferAccountId) continue;
+    operations.set(c.id, { ...(operations.get(c.id) ?? c), state: 'untreated' });
+    removedSubOperations.push(...subOperationsOf(ledger, c.id).map((s) => s.id));
+  }
+  return { ...patch, operations: [...operations.values()], removedSubOperations };
 }
 
 function defaire(ledger: Ledger, operationId: Id): Patch {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op || !resumesSomething(op)) return emptyPatch();
-  return repartirDeLImport(ledger, op.id, [withoutLinks(op)]);
+  const next = withoutLinks(op);
+  // Ce qu'elle a pris de sa copie venait de ce qui se défait : ce n'est plus un acquis (#577).
+  delete next.takenOver;
+  return repartirDeLImport(ledger, op.id, [next]);
 }
 
 /**

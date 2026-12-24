@@ -47,6 +47,7 @@ function union(ledger: Ledger): Union | undefined {
   const copiees = new Set([...suivante.values()].map((c) => c.id));
   const copies = new Map<Id, Operation[]>();
   const unies = new Map<Id, Operation>();
+  const ventilees = new Set(liveSubOperations(ledger.subOperations).map((s) => s.operationId));
   for (const id of suivante.keys()) {
     if (copiees.has(id)) continue;
     const chaine: Operation[] = [];
@@ -56,7 +57,8 @@ function union(ledger: Ledger): Union | undefined {
     delete unie.resumedOperationId;
     if (bout.plannedFlowId && bout.plannedDate) Object.assign(unie, { plannedFlowId: bout.plannedFlowId, plannedDate: bout.plannedDate });
     if (bout.resumedOperationId) unie.resumedOperationId = bout.resumedOperationId;
-    if (chaine[0]!.state !== 'untreated') unie.takenOver = true;
+    // Non traitée et sans ventilation, elle n'a rien gardé de sa copie, même classée (`undoOccurrence`).
+    if (chaine[0]!.state !== 'untreated' && (unie.state !== 'untreated' || ventilees.has(id))) unie.takenOver = true;
     copies.set(id, chaine);
     unies.set(id, unie);
   }
