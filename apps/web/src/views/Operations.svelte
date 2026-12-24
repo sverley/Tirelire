@@ -4,6 +4,7 @@
   import { automatismesProposes } from '../lib/automatismesProposes.svelte';
   import { money, shortDate, centsToInput, inputToCents } from '../lib/format';
   import { supprimerOperations } from '../lib/suppression';
+  import OptionsCategories from '../lib/OptionsCategories.svelte';
   import PanneauFlux from '../lib/PanneauFlux.svelte';
   import RepriseOccurrence from '../lib/RepriseOccurrence.svelte';
   import { montrerLaCible, revealed } from '../lib/actions';
@@ -145,7 +146,7 @@
 
   const accounts = $derived(alive(app.ledger.accounts));
   const tirelires = $derived(alive(app.ledger.tirelires));
-  const categories = $derived(alive(app.ledger.categories).sort((a, b) => a.name.localeCompare(b.name, 'fr')));
+  const categories = $derived(alive(app.ledger.categories));
   const flows = $derived(alive(app.ledger.plannedFlows));
   const period = $derived(budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay));
   /** Sous-opérations vivantes par opération, à tous les niveaux. */
@@ -947,7 +948,7 @@
       <label class="f">Catégorie
         <select bind:value={bulkCategory}>
           <option value="">— (ne pas toucher)</option>
-          {#each categories as c}<option value={c.id}>{c.name}</option>{/each}
+          <OptionsCategories />
         </select>
       </label>
       <label class="f">Tirelire
@@ -1185,7 +1186,7 @@
               <label class="f">Catégorie
                 <select bind:value={l.categoryId} onchange={() => { onCategory(i); choisir(op); }}>
                   <option value="">{herite.categoryId ? `— (${categoryName(herite.categoryId)})` : '—'}</option>
-                  {#each categories as c}<option value={c.id}>{c.name}</option>{/each}
+                  <OptionsCategories />
                 </select>
               </label>
               <label class="f">Tirelire
