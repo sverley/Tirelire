@@ -24,7 +24,7 @@ async function foyer() {
   await ouvrirLApplication();
   const P = app.store.load().accounts.find((a) => a.kind === 'principal')!.id;
   for (const [id, name, need] of [['ch', 'Charges', 'Eau'], ['im', 'Impôt', 'Taxe']] as const) {
-    app.upsert('tirelires', { id, name, placement: [], openingBalances: [{ accountId: P, amount: 22000 }], openingDate: '2026-01-01' });
+    app.upsert('tirelires', { id, name, placement: [], openingBalances: [{ accountId: P, amount: id === 'ch' ? 18000 : 22000 }], openingDate: '2026-01-01' });
     app.upsert('needs', { id: `n-${id}`, tirelireId: id, kind: 'dueDate', name: need, amount: id === 'ch' ? 60000 : 30000, periodicity: M(12, '2026-09-10'), priority: 10 });
   }
   app.upsert('plannedFlows', { id: 'rev', name: 'Salaire', kind: 'income', amount: 300000, accountId: P, periodicity: M(1, '2026-01-01'), dateWindowDays: 5 });
@@ -44,7 +44,7 @@ describe('[niveau 2] #757 — prévoir, rattacher et lire un matelas', () => {
     expect(bloc()!.hasAttribute('open')).toBe(false);
     expect(t(bloc())).toContain('Charges sans matelas : 2 820,00 € par an');
     await presser(bouton('Prévoir un matelas', bloc()!));
-    expect(champ('Montant pour l', bloc()!).value).toBe('140,00');
+    expect(champ('Montant pour l', bloc()!).value).toBe('130,00'); // 5 % de 2 520 € : la taxe, qu'il ne couvrira pas, ne compte pas (hypothèse, D98)
     const taxe = bloc()!.querySelector<HTMLElement>('[data-charge="n-im"]')!;
     expect(taxe.querySelector('input')!.disabled).toBe(true);
     expect(t(taxe)).toMatch(/réuni/);
@@ -54,11 +54,12 @@ describe('[niveau 2] #757 — prévoir, rattacher et lire un matelas', () => {
     const energie = bloc()!.querySelector<HTMLInputElement>('[data-charge="ene"] input')!;
     energie.click();
     await rendu();
+    expect(champ('Montant pour l', bloc()!).value).toBe('50,00'); // 5 % de 1 080 €, à la dizaine
     await envoyer(bloc()!.querySelector('form')!);
-    expect(matelas()).toMatchObject([{ tirelireId: 'ch', amount: 14000 }]);
+    expect(matelas()).toMatchObject([{ tirelireId: 'ch', amount: 5000 }]);
     expect([attache('ass'), attache('ene')]).toEqual(['ch', undefined]);
     const c = t(carte('Charges'));
-    expect(c).toContain('11,67 € à mettre de côté par période');
+    expect(c).toContain('4,17 € à mettre de côté par période');
     expect(c).toMatch(/Couvre : .*Eau.*Assurance/);
     expect(t(bloc())).not.toContain('Eau');
   });
@@ -89,9 +90,9 @@ describe('[niveau 2] #757 — prévoir, rattacher et lire un matelas', () => {
   it('point 3 : le Plan met la part sur sa ligne, et donne l’année en charges, matelas et ensemble', async () => {
     await allerA('Plan');
     const an = document.querySelector('[data-annee-matelas]');
-    expect(t(an)).toMatch(/Charges ?1 080,00 €.*Matelas ?140,00 €.*Ensemble ?1 220,00 €/);
+    expect(t(an)).toMatch(/Charges ?1 080,00 €.*Matelas ?50,00 €.*Ensemble ?1 130,00 €/);
     const ligne = tous('main .row').find((r) => t(r.querySelector('strong')) === 'Matelas')!;
-    expect(t(ligne)).toContain('11,67 € par période');
+    expect(t(ligne)).toContain('4,17 € par période');
   });
 
   it('point 4 : un dépassement se lit au Bilan, avec ce que le matelas retient sur son plafond et le total', async () => {
@@ -100,7 +101,7 @@ describe('[niveau 2] #757 — prévoir, rattacher et lire un matelas', () => {
     await rendu();
     await allerAuBilan('Où j’en suis');
     const lu = t(document.querySelector('[data-matelas]'));
-    expect(lu).toContain('sur 140,00 €');
+    expect(lu).toContain('sur 50,00 €');
     expect(lu).toContain('5,00 € absorbés sur les douze dernières périodes');
     expect(lu).toMatch(/Assurance, .*5,00 €/);
     expect(t(document.querySelector('[data-tous-les-matelas]'))).toContain('Tous les matelas');

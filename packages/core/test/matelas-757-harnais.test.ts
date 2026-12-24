@@ -46,8 +46,9 @@ describe('[niveau 2] #757 · 5 — le matelas proposé', () => {
     expect(p.charges.map((c) => [c.name, c.annualTotal])).toEqual([['Eau', 60000], ['Assurance', 48000], ['Énergie', 144000]]);
   });
 
-  it('l’échéance d’une autre tirelire se liste sans se retenir, avec sa raison', () => {
+  it('l’échéance d’une autre tirelire se liste sans se retenir, avec sa raison, et ne compte pas dans le montant (hypothèse, D98)', () => {
     const p = readBufferProposal(foyer(true), JOUR)!;
+    expect(p).toMatchObject({ annualTotal: 282000, coveredTotal: 252000, amount: 13000 });
     const portees = bufferReach(p, 'ch');
     expect(portees.map((x) => [x.charge.name, x.reach])).toEqual([['Eau', 'own'], ['Taxe', 'other'], ['Assurance', 'attach'], ['Énergie', 'attach']]);
     expect(portees[1]!.reason).toMatch(/réuni/);
@@ -148,6 +149,9 @@ describe('[niveau 1] #757 · 5, I12 — la ligne de commande lit et accepte la p
     expect(lu).toMatchObject({ annualTotal: p.annualTotal, proposal: { amount: p.amount, ratePct: 5, tirelireId: 'ch' } });
     expect(lu['charges'].map((c: { id: string; reach: string }) => [c.id, c.reach])).toEqual(bufferReach(p, 'ch').map((x) => [x.charge.id, x.reach]));
 
+    // Sans --montant, le montant suit la tirelire et les charges choisies : 5 % de 780 € (hypothèse, D98).
+    const choisie = await jouer('prevoir-matelas', '--tirelire', 'im', '--charges', 'ass');
+    expect(choisie['changes'].find((c: { table: string }) => c.table === 'needs').columns).toContainEqual({ column: 'amount', before: null, after: 4000 });
     const proposee = await jouer('prevoir-matelas');
     expect((await etat()).needs.some((n) => n.kind === 'buffer')).toBe(false);
     await jouer('prevoir-matelas', '--valider', proposee['proposal']);
