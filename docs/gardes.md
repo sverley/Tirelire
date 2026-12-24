@@ -299,8 +299,9 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   Témoin rouge : « témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair »
 - **Harnais** · `packages/core/test/copilote-propose-615-harnais.test.ts` — rien de ce qui décrit
   l'instance n'est rendu au copilote : aucune lecture, aucune proposition ni aucun refus d'une commande de
-  sa portée ne porte l'identité ou le nom d'une instance, une horloge, la proposition à redonner, ni une date
-  de sauvegarde ou de synchronisation (D103, #615).
+  sa portée ne porte l'identité ou le nom d'une instance, une horloge, la proposition à redonner, une date de
+  sauvegarde ou de synchronisation, la clé du jeu de données, son empreinte, son salon, ni l'adresse du
+  relais (D103, #615).
   Témoin rouge : « témoin rouge · une lecture qui rend au copilote l’identité de l’instance »
 - **À bâtir** · avec un copilote renseigné (D103) : rien ne part avant l'acceptation, ni sans un geste
   de l'utilisateur, et l'essai du réglage ne porte aucune donnée ; changer d'adresse redemande

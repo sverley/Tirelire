@@ -43,7 +43,9 @@ describe('[niveau 2] #615 · la portée, la liste, l’aide et les refus', () =>
   it('5 · un refus est court : ni l’aide, ni la façon d’appeler la ligne de commande ; hors de portée, avec la raison de la table', async () => {
     const s = await page();
     const avant = etat(s);
+    const long = 'x'.repeat(5000);
     const cas: Array<[string, unknown[]]> = [
+      ['plan', [`--${long}`]], ['plan', [long]], ['plan', ['--periode', long]], ['operation', ['--operation', long]],
       ['inconnue', []], ['constructor', []], ...HORS.map((n): [string, unknown[]] => [n, []]),
       ['plan', ['--inconnue']], ['plan', ['--periode']], ['plan', ['--periode', 'demain']], ['operation', ['--operation', 'absente']], ['ventiler', []],
       ['ajouter-compte', ['--nom', '']], ['appliquer-budget', []], ['appliquer-budget', ['--budget', '/etc/hostname']], ['rapport', ['--patron-fichier', '/etc/hostname']], ['catalogue-rapport', ['x']],

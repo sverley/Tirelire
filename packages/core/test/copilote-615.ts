@@ -2,19 +2,22 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
-import { ecrireLeProjet, exampleLedger, JOUR_DE_L_EXEMPLE, LedgerStore, noterSauvegarde, noterSynchronisation, setDeviceName, type RowState } from '../src/index.js';
+import { ecrireLeProjet, exampleLedger, JOUR_DE_L_EXEMPLE, LedgerStore, noterSauvegarde, noterSynchronisation, setDeviceName, setRelayAddress, type RowState } from '../src/index.js';
+import { keyId, roomOfKey } from '../src/enveloppe.js';
 import { COMMANDES, executer, type Commande } from '../bin/commandes.js';
 import { appeler, type Proposition, type Reponse } from '../bin/copilote.js';
+import { CLE, relier } from './jeu-d-essai.js';
 
 export const SQL = await initSqlJs();
-/** Les commandes hors de portée (point 1), parmi celles que la table porte ; les trois dernières touchent à la clé ou à l'invitation. */
-export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'changer-cle'].filter((n) => COMMANDES.some((c) => c.nom === n));
+/** Les commandes hors de portée (point 1) ; les trois dernières touchent à la clé ou à l'invitation. */
+export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'changer-cle'];
 export const PORTEE = COMMANDES.filter((c) => !HORS.includes(c.nom));
 export const JOUR = JOUR_DE_L_EXEMPLE;
 export const SITE = 'abcdef012345';
 /** Des dates que rien d'autre ne porte : les voir rendues, c'est voir l'instance décrite. */
 const SAUVEGARDE = '1999-12-30';
 const SYNCHRONISATION = '1999-11-29';
+const RELAIS = 'https://relais-615.exemple';
 
 export function porteesManquantes(commandes: readonly Commande[]): string[] {
   return commandes.filter((c) => !c.portee || ('hors' in c.portee ? !c.portee.hors.trim() : !c.portee.dit.trim())).map((c) => c.nom);
@@ -24,6 +27,8 @@ export async function page(bytes?: Uint8Array): Promise<LedgerStore> {
   const s = await LedgerStore.create({ sqlJs: SQL, ...(bytes ? { bytes, verifier: true } : {}), siteId: SITE });
   if (!bytes) ecrireLeProjet(s, exampleLedger());
   setDeviceName(s, 'Téléphone d’essai');
+  relier(s);
+  setRelayAddress(s, RELAIS);
   noterSauvegarde(s, { date: SAUVEGARDE, marque: 'marque-essai' });
   noterSynchronisation(s, { date: SYNCHRONISATION, moyen: 'relais' });
   return s;
@@ -50,10 +55,10 @@ export function normal(v: unknown, neufs: ReadonlySet<string>): string {
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<instant>');
 }
 
-/** Ce qui décrit une instance, dans ce qui est rendu au copilote. */
+/** Ce qui décrit une instance, sa clé et son relais compris, dans ce qui est rendu au copilote. */
 export function instanceRendue(v: unknown, store: LedgerStore): string[] {
   const texte = JSON.stringify(v);
-  return [...Object.keys(store.getKnowledge()), 'Téléphone d’essai', SAUVEGARDE, SYNCHRONISATION, 'marque-essai', '"hlc"', '"instance"', '"siteId"', '"lastBackup"', '"lastSync"'].filter((x) => texte.includes(x)).concat(/\b\d{13}:[0-9a-f]{4}:/.test(texte) ? ['une horloge'] : [], /"proposal":"\d{13}\./.test(texte) ? ['proposal'] : []);
+  return [...Object.keys(store.getKnowledge()), 'Téléphone d’essai', SAUVEGARDE, SYNCHRONISATION, 'marque-essai', CLE, keyId(store), roomOfKey(CLE), RELAIS, '"hlc"', '"instance"', '"siteId"', '"lastBackup"', '"lastSync"'].filter((x) => texte.includes(x)).concat(/\b\d{13}:[0-9a-f]{4}:/.test(texte) ? ['une horloge'] : [], /"proposal":"\d{13}\./.test(texte) ? ['proposal'] : []);
 }
 
 /** Les fichiers de l'essai d'une commande, donnés par leur contenu, comme le copilote les donne. */
