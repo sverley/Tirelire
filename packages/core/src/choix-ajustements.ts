@@ -15,7 +15,8 @@ import { emptyPatch } from './matching.js';
 import { EditError } from './edit.js';
 import { bilanPeriods } from './reserves.js';
 import { readBudgetPeriod } from './lecture-budget.js';
-import { cushionProposal, cutsFor, type CushionCut } from './propositions.js';
+import { type CushionCut } from './propositions.js';
+import { upcomingCushionProposal } from './ajustements.js';
 import { draft } from './flux-contredits.js';
 import type { CorrectionSubject, CorrectionWrite } from './contredits.js';
 import {
@@ -160,7 +161,7 @@ export function acceptAdjustments(ledger: Ledger, today: ISODate, keys: readonly
   proposals.forEach((read, i) => {
     const { key } = choices[i]!;
     if (!keys.includes(key)) return;
-    const step = read.code === 'cushionCut' ? cushionStep(ledger, cur, today, read) : readAgain(ledger, cur, today, read);
+    const step = read.code === 'cushionCut' ? cushionStep(cur, today, read) : readAgain(ledger, cur, today, read);
     outcomes.push({ key, ...step.outcome });
     if (!step.write) return;
     const { d } = draft(cur, today);
@@ -192,28 +193,11 @@ function readAgain(base: Ledger, cur: Ledger, today: ISODate, read: RealProposal
   return { p, outcome: { outcome: 'written' }, write: acceptAdjustment(cur, today, p.subject, { gesture: option.gesture as 'accept' | 'stop' }) };
 }
 
-/** La marge déclarée d'une période : revenus − charges fixes − dotations demandées, comme `cushionProposal` la lit. */
-const declaredMargin = (ledger: Ledger, period: Period, today: ISODate): Cents => {
-  const { incomes, fixedCharges, requested } = readBudgetPeriod(ledger, period, today).plan.totals;
-  return incomes - fixedCharges - requested;
-};
-
-/**
- * La marge sous le coussin, sur ce que les autres choix laissent. Une période commencée ne change plus (D50) : ses
- * baisses commencent à la suivante, où les autres choix changent la marge ; ce qu'ils y rendent, ou y prennent, se
- * retire de l'écart à combler, ou s'y ajoute.
- */
-function cushionStep(base: Ledger, cur: Ledger, today: ISODate, read: CushionCutAlert): Step {
-  const { plan } = readBudgetPeriod(cur, read.period, today);
-  const now = cushionProposal(plan);
-  let cuts: CushionCut[] = [];
-  let remaining = 0;
-  if (now && (cur === base || read.period.start > today)) ({ cuts, remaining } = now);
-  else if (now) {
-    const next = nextPeriod(read.period, cur.settings.periodStartDay);
-    const gap = now.gap - (declaredMargin(cur, next, today) - declaredMargin(base, next, today));
-    if (gap > 0) ({ cuts, remaining } = cutsFor(readBudgetPeriod(cur, next, today).plan, gap));
-  }
+/** La marge sous le coussin, relue sur ce que les autres choix laissent. */
+function cushionStep(cur: Ledger, today: ISODate, read: CushionCutAlert): Step {
+  const now = upcomingCushionProposal(readBudgetPeriod(cur, read.period, today).plan, today);
+  const cuts: CushionCut[] = now?.cuts ?? [];
+  let remaining = now?.remaining ?? 0;
   if (cuts.length === 0 && remaining === 0) return { p: read, outcome: { outcome: 'settled', message: REGLE } };
   const needs = cutNeeds(cur, cuts, read.from);
   if (needs.length === 0) return { p: read, outcome: { outcome: 'nothingLeft', message: 'Après vos autres choix, aucune dotation ne peut plus être baissée : elle n’écrit rien.' } };
