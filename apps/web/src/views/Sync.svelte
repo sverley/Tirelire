@@ -27,14 +27,20 @@
   let changement = $state(false);
   async function changerLaCle() {
     const relais = relayAddress(app.store);
-    const annonce = relais ? `Un message chiffré le dira aux autres appareils, par le relais ${relais}.` : 'Aucun relais n’est enregistré : rien ne préviendra les autres appareils.';
+    // Une clé déjà remplacée ailleurs : `changeDatasetKey` n'annonce rien, son salon le sait.
+    const previent = relais !== undefined && !app.cleRemplacee;
+    const annonce = previent
+      ? `Un message chiffré le dira aux autres appareils, par le relais ${relais}.`
+      : app.cleRemplacee
+        ? 'La clé de ce jeu a déjà été remplacée : aucun message ne partira. Les autres appareils n’apprendront pas d’eux-mêmes que vous la changez ; il faut les réinviter.'
+        : 'Aucun relais n’est enregistré : rien ne préviendra les autres appareils.';
     if (!confirm(`Changer la clé de ces données ?\n${KEY_CHANGE_WARNING}\n${annonce}`)) return;
     changement = true;
     try {
       invitation = app.changerLaCle();
       msg = 'La clé est changée. Donnez cette nouvelle invitation aux appareils que vous gardez.';
       invitationQr = await qrDe(invitation);
-      if (relais && !(await app.prevenirDuChangement())) msg += ' L’ancien relais n’a pas pu être prévenu : il le sera à une prochaine synchronisation.';
+      if (previent && !(await app.prevenirDuChangement())) msg += ' L’ancien relais n’a pas pu être prévenu : il le sera à une prochaine synchronisation.';
     } catch (err) {
       msg = err instanceof Error ? err.message : String(err);
     } finally {
