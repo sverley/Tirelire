@@ -1,3 +1,4 @@
+// Harnais d'audit de #798 : niveaux 0 et 2, hors registre. Tests du codeur retenus.
 /**
  * #798 : une commande qui écrit refuse la catégorie, la tirelire, le compte ou le flux qui n'existe pas, ou qui
  * est supprimé, seul ou dans des parts : le refus nomme l'argument et la valeur, et rien ne se propose. La table
@@ -125,14 +126,14 @@ async function manques(c: Commande, commandes: readonly Commande[] = COMMANDES):
   return out;
 }
 
-describe('[niveau 4] #798 · une désignation inconnue', () => {
-  it('chaque commande qui écrit la refuse en clair, et rien ne se propose', async () => {
+describe('#798 · une désignation inconnue', () => {
+  it('[niveau 0] chaque commande qui écrit la refuse en clair, et rien ne se propose', async () => {
     const out: string[] = [];
     for (const c of COMMANDES.filter((c) => c.ecrit)) out.push(...(await manques(c)));
     expect(out).toEqual([]);
   }, 120_000);
 
-  it('témoins : la commande qui laisse passer, ou dont un argument n’est pas connu, se nomme', async () => {
+  it('[niveau 0] témoins : la commande qui laisse passer, ou dont un argument n’est pas connu, se nomme', async () => {
     const temoin = (forme: string): Commande => ({
       nom: 'temoin',
       rend: 'rien, pour le test.',
@@ -147,7 +148,7 @@ describe('[niveau 4] #798 · une désignation inconnue', () => {
     for (const forme of ['--rayon <id>', '--rayon <id|nom>', '--rayon <json>']) expect(await manques(temoin(forme))).toEqual([`temoin ${forme} : ce que cet argument désigne n’est pas dit au test`]);
   });
 
-  it('ce qui existe se propose', async () => {
+  it('[niveau 2] ce qui existe se propose', async () => {
     const [categorie, tirelire] = [vivante('categorie'), vivante('tirelire')];
     const cas: Array<[string, string, string]> = [
       ['action-groupee', '--categorie', categorie],
