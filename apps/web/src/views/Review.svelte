@@ -11,6 +11,8 @@
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
   import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, proposalKey, readAdoption, readBilanOpening, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
+  import BarreEtCible from '../lib/graphiques/BarreEtCible.svelte';
+  import BarresParPeriode from '../lib/graphiques/BarresParPeriode.svelte';
   import BilanSynthese from '../lib/BilanSynthese.svelte';
 
   /*
@@ -91,6 +93,14 @@
   /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
   const comparaison = $derived(readBudgetComparison(app.ledger, periods, periods.length, app.asOf));
   const rows = $derived(comparaison.lines.filter((l) => reviewRowShown(l.review, showIncome)));
+  /*
+   * Les barres des lignes (#475, point 8) : la moyenne d'une dépense, si elle est positive, à une seule échelle pour
+   * toutes les lignes, cibles comprises ; la cible en repère, quand la ligne se compare au budget.
+   */
+  const enBarre = (l: BudgetLine) => l.review.nature === 'expense' && l.verdict !== 'none-classified' && l.average > 0;
+  const cibleDe = (l: BudgetLine) => (l.gap !== undefined ? l.review.target : undefined);
+  const barres = $derived(rows.filter(enBarre));
+  const haut = $derived(Math.max(1, ...barres.flatMap((l) => [l.average, cibleDe(l) ?? 0])));
   const provisions = $derived(reviewProvisionsAt(app.ledger, app.asOf));
   /** Les charges à montant variable, l'année face au total déclaré (#624, point 5). */
   const chargesVariables = $derived(reviewVariableCharges(app.ledger, app.asOf));
@@ -214,6 +224,9 @@
       <label class="btn small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" bind:checked={showIncome} /> revenus</label>
     </div>
 
+  {#if barres.length}
+    <p class="small muted" data-legende-barres>{barres.some((l) => cibleDe(l) !== undefined) ? 'La barre est la moyenne dépensée par période ; le trait vertical, la cible.' : 'La barre est la moyenne dépensée par période.'} Toutes les lignes ont la même échelle.</p>
+  {/if}
   <div class="card" style="padding:0">
     {#each rows as l (keyOf(l))}
       {@const r = l.review}
@@ -233,6 +246,10 @@
           </div>
           {#if l.verdict !== 'none-classified'}<div class="num" style="font-size:17px">{money(r.last)}</div>{/if}
         </button>
+        {#if enBarre(l)}
+          {@const cible = cibleDe(l)}
+          <div class="barre-de-ligne"><BarreEtCible nom="{r.name} : {money(l.average)} dépensés en moyenne par période{cible !== undefined ? `, pour une cible de ${money(cible)}` : ''}" moyenne={l.average} {cible} {haut} /></div>
+        {/if}
         {#if l.attachment && r.tirelireId}
           {@const a = l.attachment}
           {@const id = r.tirelireId}
@@ -249,6 +266,9 @@
           </div>
         {/if}
         {#if openKey === keyOf(l)}
+          {#if r.nature === 'expense' && l.verdict !== 'none-classified' && r.periods.length > 1}
+            <BarresParPeriode nom="Dépensé, « {r.name} », par période" series={[{ nom: 'Dépensé', motif: 'plein' }]} groupes={r.periods.map((p) => ({ cle: p.key, label: p.label, montants: [p.spent] }))} />
+          {/if}
           <div class="tbl" style="margin-top:8px">
             <table>
               <thead><tr><th>Période</th><th class="n">Dépensé</th><th class="n">dont ponctuel</th><th class="n">Opérations</th></tr></thead>
@@ -347,4 +367,6 @@
 <style>
   .entree-rapport { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; text-align: left; cursor: pointer; }
   .entree-rapport .sub { display: block; }
+  /* La barre d'une sous-catégorie part du même bord que celle d'une catégorie principale : une même longueur dit partout le même montant. */
+  .barre-de-ligne { margin-left: calc(-1 * min(var(--crans, 0), 3) * 20px); }
 </style>

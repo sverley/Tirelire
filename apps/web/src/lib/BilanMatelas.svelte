@@ -6,6 +6,7 @@
 <script lang="ts">
   import { app } from './state.svelte';
   import { money, shortDate } from './format';
+  import BarreVersMontant from './graphiques/BarreVersMontant.svelte';
   import { readBuffers } from '@tirelire/core';
 
   const lus = $derived(readBuffers(app.ledger, app.asOf));
@@ -16,7 +17,7 @@
   <p class="muted small">Ce que chaque matelas retient au {shortDate(app.asOf)} pour les aléas des charges, à part de l’épargne des objectifs.</p>
   <div class="card" data-matelas>
     {#each lus.buffers as b (b.needId)}
-      <div class="row" data-matelas-de={b.tirelireId}>
+      <div class="row" style="border-bottom:0" data-matelas-de={b.tirelireId}>
         <div class="label">
           {b.needName}<span class="sub"> dans {b.tirelireName}{b.stopped ? ' · part arrêtée' : ''}</span>
           <span class="sub">{b.absorbed.total ? `${money(b.absorbed.total)} absorbés sur les douze dernières périodes` : 'rien d’absorbé sur les douze dernières périodes'}</span>
@@ -26,6 +27,7 @@
         </div>
         <div class="num">{money(b.held)}<span class="sub">sur {money(b.cap)}</span></div>
       </div>
+      <div style="padding-bottom:10px"><BarreVersMontant nom="{b.needName}, dans {b.tirelireName} : {money(b.held)} retenus sur {money(b.cap)}" montant={b.held} sur={b.cap} /></div>
     {/each}
     <div class="row total" data-tous-les-matelas><div class="label">Tous les matelas</div><div class="num">{money(lus.held)}</div></div>
   </div>
