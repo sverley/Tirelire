@@ -52,6 +52,8 @@ function courses(d: number, depenses: number[], extra: Partial<Need> = {}): Ledg
   op(l, `2026-0${debut}-01`, 100, {}, { categoryId: 'salaire' });
   l.categories.push({ id: 'salaire', name: 'Salaire', nature: 'income' });
   depenses.forEach((x, i) => x && op(l, `2026-0${debut + i}-12`, -x, {}, { categoryId: 'cat', tirelireId: 'Courses' }));
+  // Le relevé du compte principal est importé jusqu'au jour de lecture.
+  op(l, JOUR, 100, {}, { categoryId: 'salaire' });
   return l;
 }
 
@@ -154,6 +156,80 @@ describe('[niveau 4] #574 · un besoin récurrent que les dépenses contredisent
     const prevu = courses(400, [500, 500, 500], { activeTo: '2026-07-31' });
     besoin(prevu, { id: 'n2', tirelireId: 'Courses', kind: 'recurring', amount: euros(530), activeFrom: FROM });
     expect(recurrents(prevu)).toEqual([]);
+  });
+});
+
+/** Les mêmes dépenses mensuelles, de mars à août 2026, puis la dernière opération de chaque compte. */
+function couverture(depense: number, derniere: string, f: (l: Ledger) => void = () => {}): Ledger {
+  const l = courses(400, []);
+  l.operations = [];
+  l.subOperations = [];
+  op(l, '2026-03-01', 100, {}, { categoryId: 'salaire' });
+  for (let m = 3; m <= 8 && depense; m++) op(l, `2026-0${m}-12`, -depense, {}, { categoryId: 'cat', tirelireId: 'Courses' });
+  op(l, derniere, 100, {}, { categoryId: 'salaire' });
+  f(l);
+  return l;
+}
+
+describe('[niveau 4] #574 · une période que l’import ne couvre pas ne se lit pas', () => {
+  const sept = '2026-09-05';
+
+  it('2. import au 5 septembre : août est la dernière période lue le 29 octobre ; le 10 novembre, rien, ni baisse ni arrêt', () => {
+    expect(recurrents(couverture(250, sept), '2026-10-29')[0]).toMatchObject({ proposedAllotment: euros(260), average: euros(250), periods: 6, from: '2026-11-01' });
+    expect(recurrents(couverture(0, sept), '2026-10-29')[0]).toMatchObject({ proposedAllotment: 0, periods: 6 });
+    expect(recurrents(couverture(250, sept), '2026-10-31')).toHaveLength(1);
+    for (const d of [250, 0]) for (const jour of ['2026-11-01', '2026-11-10', '2027-06-10']) expect(recurrents(couverture(d, sept), jour)).toEqual([]);
+  });
+
+  it('une période se lit quand elle finit le jour même où le compte est connu, pas la veille', () => {
+    expect(recurrents(couverture(250, '2026-08-31'), '2026-10-29')).toHaveLength(1);
+    expect(recurrents(couverture(250, '2026-08-30'), '2026-10-29')).toEqual([]);
+    expect(recurrents(couverture(250, '2026-08-30'), '2026-09-10')[0]).toMatchObject({ periods: 3 });
+  });
+
+  it('un livret à jour, ou une saisie sur le compte suivi, ne couvre pas le compte courant', () => {
+    expect(recurrents(couverture(0, sept, (l) => op(l, '2026-11-08', 5, { accountId: 'l' }, { categoryId: 'salaire' })), '2026-11-10')).toEqual([]);
+    expect(recurrents(couverture(0, sept, (l) => op(l, '2026-11-08', 5, { origin: 'manual' }, { categoryId: 'salaire' })), '2026-11-10')).toEqual([]);
+  });
+
+  it('le moins à jour des comptes qui ont payé compte, tant que sa dépense est dans les six périodes', () => {
+    const joint = (date: string) => (l: Ledger) => {
+      l.accounts.push({ id: 'j', name: 'Joint', kind: 'courant', openingBalance: 0, openingDate: '2025-01-01' });
+      op(l, date, -250, { accountId: 'j' }, { categoryId: 'cat', tirelireId: 'Courses' });
+    };
+    expect(recurrents(couverture(250, '2026-11-08', joint('2026-05-20')), '2026-11-10')).toEqual([]);
+    expect(recurrents(couverture(250, '2026-11-08', joint('2026-04-20')), '2026-11-10')).toHaveLength(1);
+  });
+
+  it('à défaut de dépense récente, le compte de la dernière ; à défaut, le compte principal ; sans lui, rien', () => {
+    const ancienne = (l: Ledger) => {
+      op(l, '2026-03-12', -50, { accountId: 'l' }, { categoryId: 'cat', tirelireId: 'Courses' });
+    };
+    // Lue le 10 octobre, la dépense de mars est hors des six périodes ; le livret, lui, n'est connu que jusqu'en mars.
+    expect(recurrents(couverture(0, '2026-10-08'), '2026-10-10')).toHaveLength(1);
+    expect(recurrents(couverture(0, '2026-10-08', ancienne), '2026-10-10')).toEqual([]);
+    expect(recurrents(couverture(0, '2026-10-08', (l) => { ancienne(l); op(l, '2026-10-08', 5, { accountId: 'l' }, { categoryId: 'salaire' }); }), '2026-10-10')).toHaveLength(1);
+    expect(recurrents(couverture(0, '2026-10-08', (l) => (l.accounts[0]!.kind = 'courant')), '2026-10-10')).toEqual([]);
+  });
+
+  it('sans import, le compte est connu jusqu’à sa dernière saisie ; sans opération, il ne couvre rien', () => {
+    const saisi = couverture(0, sept);
+    for (const o of saisi.operations) o.origin = 'manual';
+    expect(recurrents(saisi, '2026-10-29')).toHaveLength(1);
+    expect(recurrents(saisi, '2026-11-10')).toEqual([]);
+    for (const o of saisi.operations) o.accountId = 'l';
+    expect(recurrents(saisi, '2026-10-29')).toEqual([]);
+  });
+
+  it('ce qui reste à classer ne compte que sur les périodes lues', () => {
+    expect(recurrents(couverture(250, sept, (l) => op(l, '2026-09-03', -5)), '2026-10-29')).toHaveLength(1);
+    expect(recurrents(couverture(250, sept, (l) => op(l, '2026-08-03', -5)), '2026-10-29')).toEqual([]);
+  });
+
+  it('4. acceptée avec un import en retard, elle ne se lit plus', async () => {
+    const l = couverture(250, sept);
+    const apres = await ecrire(l, acceptAdjustment(l, '2026-10-29', recurrents(l, '2026-10-29')[0]!.subject));
+    expect(recurrents(apres, '2026-10-29')).toEqual([]);
   });
 });
 

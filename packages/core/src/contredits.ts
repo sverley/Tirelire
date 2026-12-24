@@ -5,7 +5,7 @@
  * distinguent par leur réponse : l'accepter fait dire au budget ce que le réel dit, et la proposition cesse
  * de naître, si bien qu'aucune réponse ne s'enregistre. Leur refus ne s'offre pas.
  *
- * Aucun calcul propre du réel : la règle de calibrage et les périodes complètes sont celles du Bilan
+ * Aucun calcul propre du réel, hors le jour jusqu'auquel les dépenses d'une tirelire sont connues : la règle de calibrage et les périodes complètes sont celles du Bilan
  * (`calibrate`, `reviewCategories`), l'échéance payée celle de `reviewProvisions`, l'écart de placement celui
  * du plan (D20). Rien ne s'écrit (I10) : l'acceptation rend ce qu'il faut écrire, et l'appelant l'enregistre.
  *
@@ -24,7 +24,7 @@ import { amountWithinTolerance, knownUntil } from './matching.js';
 import { computePlan } from './plan.js';
 import { hasBudget } from './lecture-budget.js';
 import { pairGaps } from './retours-echeance.js';
-import { averagedSpending, calibrate, completePeriods, historyStart, isTirelireLine, provisionPayments, reviewCategories, reviewProvisions, unattachedByCategory, unclassifiedOperations } from './review.js';
+import { ANY_DATE, averagedSpending, calibrate, completePeriods, historyStart, isTirelireLine, provisionPayments, reviewCategories, reviewedLines, reviewProvisions, unattachedByCategory, unclassifiedOperations } from './review.js';
 import { dueDateShortfalls, type SmoothingPart } from './shortfall.js';
 import { newVersion, spreadRecurring } from './version-besoin.js';
 import type { ProposalNeed } from './propositions.js';
@@ -108,32 +108,86 @@ function readPeriods(ledger: Ledger, today: ISODate): { lue: Period; precedente:
 
 // ── Un besoin récurrent que les dépenses contredisent ─────────────────────────────────────────
 
-/** Les six dernières périodes complètes au plus (D25), de la plus ancienne à la plus récente. */
-function lastCompletePeriods(ledger: Ledger, lue: Period): Period[] {
-  const first = historyStart(ledger)!;
+/** De combien de périodes terminées l'import peut être en retard : au-delà, le réel est trop ancien pour rien proposer. */
+const LATE_PERIODS = 1;
+
+/** Les `count` périodes terminées qui précèdent `lue`, après les `skip` dernières, de la plus ancienne à la plus récente. */
+function endedPeriods(ledger: Ledger, lue: Period, count: number, skip = 0): Period[] {
   const out: Period[] = [];
-  for (let p = previousPeriod(lue, ledger.settings.periodStartDay); out.length < FULL_CALIBRATION && p.start >= first; p = previousPeriod(p, ledger.settings.periodStartDay)) out.unshift(p);
+  let p = lue;
+  for (let i = 0; i < skip + count; i++) {
+    p = previousPeriod(p, ledger.settings.periodStartDay);
+    if (i >= skip) out.unshift(p);
+  }
   return out;
+}
+
+/**
+ * Le jour jusqu'auquel les dépenses de chaque tirelire sont connues : le moins à jour des comptes qui en ont payé
+ * pendant les six dernières périodes terminées ; à défaut, le compte de la dernière ; à défaut, le compte principal.
+ * Un relevé ne prouve une absence que sur les jours qu'il couvre (D12), et un livret à jour ne dit rien du compte
+ * courant. Un compte suivi est connu jusqu'à sa dernière opération importée (`knownUntil`), un compte sans suivi
+ * jusqu'à sa dernière saisie, un compte sans opération jamais.
+ */
+function spendingKnownUntil(ledger: Ledger, idx: LedgerIndex, lue: Period, today: ISODate): (tirelireId: Id) => ISODate | undefined {
+  const start = endedPeriods(ledger, lue, FULL_CALIBRATION)[0]!.start;
+  const payers = new Map<Id, { recent: Set<Id>; lastDate: ISODate; last: Set<Id> }>();
+  for (const { op, line } of reviewedLines(idx, ANY_DATE, today)) {
+    if (!line.tirelireId || line.amount >= 0 || line.date > today) continue;
+    const x = payers.get(line.tirelireId) ?? { recent: new Set(), lastDate: '', last: new Set() };
+    if (line.date >= start && line.date < lue.start) x.recent.add(op.accountId);
+    if (line.date > x.lastDate) [x.lastDate, x.last] = [line.date, new Set()];
+    if (line.date === x.lastDate) x.last.add(op.accountId);
+    payers.set(line.tirelireId, x);
+  }
+  const entered = new Map<Id, ISODate>();
+  for (const o of alive(ledger.operations)) {
+    if (o.origin === 'manual' && o.date <= today && !idx.smoothingOperations.has(o.id) && o.date > (entered.get(o.accountId) ?? '')) entered.set(o.accountId, o.date);
+  }
+  const accountKnownUntil = (id: Id) => knownUntil(ledger, id, today) ?? entered.get(id);
+  return (tirelireId) => {
+    const x = payers.get(tirelireId);
+    const accounts = x ? [...(x.recent.size > 0 ? x.recent : x.last)] : idx.principal ? [idx.principal.id] : [];
+    const dates = accounts.map(accountKnownUntil);
+    return dates.includes(undefined) ? undefined : (dates as ISODate[]).sort()[0];
+  };
+}
+
+/** Ce que disent les six dernières périodes complètes au plus, quand l'import a `late` périodes de retard ; rien s'il y en a moins de deux. */
+function readSpending(ledger: Ledger, idx: LedgerIndex, lue: Period, suivante: Period, late: number, today: ISODate) {
+  const first = historyStart(ledger)!;
+  const read = endedPeriods(ledger, lue, FULL_CALIBRATION, late).filter((p) => p.start >= first);
+  // Ce qui n'est pas classé ne se lit pas comme « sous le budget » (D32, #534).
+  if (read.length < 2 || unclassifiedOperations(idx, read, -1, today).length > 0) return undefined;
+  // La ligne « Budget » du Bilan, sur ces périodes ; sa cible est la dotation en vigueur à `from`.
+  const periods = [...read, suivante];
+  return {
+    read,
+    unattached: unattachedByCategory(ledger, idx, read, today),
+    complete: new Set(completePeriods(ledger, periods, today)),
+    lines: new Map(reviewCategories(ledger, periods, today).filter(isTirelireLine).map((r) => [r.tirelireId!, r])),
+  };
 }
 
 export function recurringAdjustments(ledger: Ledger, today: ISODate): RecurringAdjustmentProposal[] {
   if (nothingToSay(ledger)) return [];
   const { lue, suivante } = readPeriods(ledger, today);
   const from = suivante.start;
-  const read = lastCompletePeriods(ledger, lue);
-  if (read.length < 2) return [];
   const idx = indexLedger(ledger);
-  // Ce qui n'est pas classé, ou pas rattaché, ne se lit pas comme « sous le budget » (D32, #534, #623).
-  if (unclassifiedOperations(idx, read, -1, today).length > 0) return [];
-  const unattached = unattachedByCategory(ledger, idx, read, today);
-  // La ligne « Budget » du Bilan, sur ces périodes ; sa cible est la dotation en vigueur à `from`.
-  const periods = [...read, suivante];
-  const complete = new Set(completePeriods(ledger, periods, today));
-  const lines = new Map(reviewCategories(ledger, periods, today).filter(isTirelireLine).map((r) => [r.tirelireId!, r]));
+  const known = spendingKnownUntil(ledger, idx, lue, today);
+  // Un retard d'import par lecture ; toutes les tirelires au même retard lisent les mêmes périodes.
+  const ended = endedPeriods(ledger, lue, LATE_PERIODS + 1).reverse();
+  const readings = new Map<number, ReturnType<typeof readSpending>>();
   const out: RecurringAdjustmentProposal[] = [];
   for (const e of idx.tireliresById.values()) {
-    const line = lines.get(e.id);
-    if (line?.target === undefined) continue;
+    const until = known(e.id);
+    const late = until === undefined ? -1 : ended.findIndex((p) => p.end <= until);
+    if (late < 0) continue;
+    if (!readings.has(late)) readings.set(late, readSpending(ledger, idx, lue, suivante, late, today));
+    const reading = readings.get(late);
+    const line = reading?.lines.get(e.id);
+    if (!reading || line?.target === undefined) continue;
+    const { read, unattached, complete } = reading;
     const needs = idx.needsByTirelire.get(e.id) ?? [];
     const overlaps = (n: Need) => (!n.activeFrom || n.activeFrom <= read.at(-1)!.end) && (!n.activeTo || n.activeTo >= read[0]!.start);
     if (needs.some((n) => n.kind !== 'recurring' && (needActive(n, from) || overlaps(n)))) continue;

@@ -2597,11 +2597,17 @@ En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne s
   récurrents. La règle de calibrage du Bilan (#459), lue sur ses six dernières périodes complètes au plus
   (D25), hors ponctuelles (D22), donne le montant proposé. Il se propose quand ce montant, la moyenne et
   chacune des deux dernières périodes sont du même côté de la dotation, et que l'écart dépasse le pas
-  d'arrondi et 5 % de la dotation. Rien ne se propose tant qu'une dépense de ces périodes reste à classer, ou
+  d'arrondi et 5 % de la dotation. Une période que l'import ne couvre pas ne se lit pas : elle finit au plus tard
+  le jour jusqu'auquel les comptes qui paient les dépenses de la tirelire sont connus (D12). Ce sont ceux qui en
+  ont payé pendant les six dernières périodes terminées, à défaut celui de la dernière dépense, à défaut le compte
+  principal ; le moins à jour compte. Un compte suivi (D88) est connu jusqu'à sa dernière opération importée, un
+  autre jusqu'à sa dernière saisie. Au-delà d'une période de retard, rien ne se propose avant le prochain
+  import. Rien ne se propose tant qu'une dépense de ces périodes reste à classer, ou
   à rattacher à la tirelire (D32). Arrêter la dotation demande six périodes, sans aucune dépense.
   L'accepter écrit une nouvelle version du besoin récurrent le plus lourd, au montant qui porte la dotation de
   la tirelire au montant proposé ; s'il n'y suffit pas, le suivant baisse à son tour ; un arrêt les met tous à
-  zéro (D50). « Adopter », au Bilan, est le même calcul.
+  zéro (D50). « Adopter », au Bilan, écrit le même montant quand il suggère la même dotation, mais ne change que
+  le besoin le plus lourd.
 - L'**échéance payée à un autre montant**, une proposition par besoin qui se répète, sur sa dernière échéance
   payée depuis vingt-quatre mois, dès le premier paiement différent : le prochain manquera d'autant. L'écart
   dépasse la tolérance du flux qui la paie (D12) et le pas d'arrondi ; un montant inférieur attend que la
