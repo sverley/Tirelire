@@ -1,14 +1,43 @@
 // @vitest-environment jsdom
+// Harnais d'audit de #31 : niveaux 2 et 3, hors registre. Tests du codeur retenus.
+// Le registre cite `relier-31-harnais.test.ts` et `navigateur/relier-en-direct-31-harnais.test.ts`.
 /**
- * Tests du codeur de #31 : relier deux appareils par une seule invitation, à l'écran, sans navigateur. L'autre
- * appareil est un dépôt du cœur ; le relais est en mémoire. Données inventées (D84).
+ * L'écran Synchronisation (#31), sans navigateur : l'autre appareil est un dépôt du cœur, le relais est en mémoire, et la
+ * connexion directe est remplacée par un transport en mémoire ; l'invitation, la réponse, l'écran et l'échange sont les vrais.
+ * Données inventées (D84).
  */
 import QRCode from 'qrcode';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInvitation, invitationEffect, joinThroughRelay, readInvitation, relayRoom, relayRoomAt, setRelayAddress, type LedgerStore } from '@tirelire/core';
+import { createAnswer, createInvitation, joinWithInvitation, memoryTransportPair, readAnswer, readInvitation, relayRoom, relayRoomAt, runSync, type LedgerStore, type Transport } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 import { deposes, ecrire, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
-import { relaySync } from '../src/lib/relay';
+import { CADENCE, LIMITE, relire } from '../src/lib/attente';
+
+let ici: Transport;
+let refuserLaConnexion: ((e: Error) => void) | undefined;
+let offres = 0;
+const acceptees: string[] = [];
+vi.doMock('../src/lib/webrtc', () => ({
+  WebRtcPeer: class {
+    connecter!: () => void;
+    connected = new Promise<void>((oui, non) => ((this.connecter = oui), (refuserLaConnexion = non)));
+    constructor() {
+      this.connected.catch(() => undefined);
+    }
+    createOffer = async () => ({ code: `offre-${++offres}` });
+    acceptOffer = async (code: string) => {
+      if (code === 'perimee') throw new Error('offre illisible');
+      if (code !== 'muette') this.connecter();
+      return { code: `reponse-a-${code}` };
+    };
+    acceptAnswer = async (code: string) => {
+      acceptees.push(code);
+      if (code !== 'muette') this.connecter();
+    };
+    transport = () => ici;
+    close() {}
+  },
+}));
 
 const page = () => t(document.body);
 const bouton = (nom: string) => tous<HTMLButtonElement>('button').find((b) => t(b) === nom);
@@ -33,53 +62,17 @@ async function inviterPar(url: string) {
   await presser('Utiliser ce relais');
 }
 const memesLignes = (x: LedgerStore) => expect(lignes(x)).toEqual(lignes(app.store));
-const SITE = 'http://localhost:3000';
 
 afterEach(() => {
   vi.restoreAllMocks();
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
 });
 
-describe('[niveau 4] #31 · 1 à 5. le relais se propose à la première mise en lien', () => {
-  it('la question d’abord : ni requête ni invitation ; l’adresse du site et l’avertissement sont là, sans champ à remplir', async () => {
-    await ouvrir();
-    await presser('Inviter un autre appareil');
-    await attendre(() => !!bouton('Utiliser ce relais'), 'la question');
-    expect([relais.requetes, montree(), champ('Adresse du relais'), app.aLaCle]).toEqual([[], undefined, undefined, false]);
-    const site = window.location.origin;
-    expect(site.startsWith(SITE.slice(0, 16))).toBe(true);
-    for (const dit of [`déposées, chiffrées, à l’adresse ${site}`, 'effacées après 90 jours', 'un nom de salon tiré de la clé, un numéro par appareil, l’adresse internet des appareils, la date et la taille de chaque dépôt', 'jamais : vos données, le nom des appareils et la clé'])
-      expect(page()).toContain(dit);
-    expect(document.querySelector('details')).toBeNull();
-    // Le relais ne répond pas : rien n'est retenu.
-    relais.muet = true;
-    await presser('Utiliser ce relais');
-    await attendre(() => !!bouton('Réessayer'), 'l’échec');
-    expect(page()).toContain('Relais injoignable');
-    expect([app.relais, app.sansRelais, montree()]).toEqual([undefined, false, undefined]);
-    expect([!!bouton('Changer d\'adresse'), !!bouton('Continuer sans relais')]).toEqual([true, true]);
-    relais.muet = false;
-    await presser('Réessayer');
-    await attendre(() => !!montree(), 'l’invitation');
-    expect(readInvitation(montree()!).relay).toBe(app.relais);
-    // Tout l'état est au relais avant que l'invitation ne se montre.
-    const b = await neuf('b');
-    joinThroughRelay(b, readInvitation(montree()!) as ReturnType<typeof readInvitation> & { relay: string });
-    await relaySync(b, { url: app.relais! });
-    memesLignes(b);
-  });
-
-  it('une adresse en http:// se refuse dès la saisie, sans requête', async () => {
-    await ouvrir();
-    await presser('Inviter un autre appareil');
-    await presser('Utiliser une autre adresse');
-    for (const [adresse, dit] of [['http://relais.exemple.invalid', 'le navigateur bloquerait l’échange. Utilisez une adresse en https://.'], ['relais', 'Cette adresse n’est pas celle d’un site']] as const) {
-      await remplir('Adresse du relais', adresse);
-      expect([page().includes(dit), bouton('Utiliser ce relais')!.disabled]).toEqual([true, true]);
-    }
-    expect(relais.requetes).toEqual([]);
-  });
-
+async function repondre(texte: string) {
+  await saisir(champ('Réponse de l')! as unknown as HTMLInputElement, texte);
+  await presser('Relier');
+}
+describe('[niveau 2] #31 · 5. le choix du relais', () => {
   it('le choix se retient ; arrêter le relais fait que plus rien ne part ; l’activer redit l’avertissement ; un autre jeu l’oublie', async () => {
     await ouvrir();
     await inviterPar(RELAIS.url);
@@ -113,72 +106,24 @@ describe('[niveau 4] #31 · 1 à 5. le relais se propose à la première mise en
   });
 });
 
-describe('[niveau 4] #31 · 6 à 9. un seul scan, avec un relais', () => {
-  it('rejoindre : un clic, avertissement affiché ; tout est là même si l’autre est fermé ; rien ne part avant', async () => {
-    const a = await neuf('a');
-    for (let i = 0; i < 5; i++) ecrire(a, `a${i}`);
-    createInvitation(a);
-    await sync(a);
-    relais.requetes.length = 0;
-    await ouvrir(false);
-    app.invitationRecue = createInvitation(a, { name: 'Ordinateur' });
-    await rendu();
-    expect(page()).toContain(`déposées, chiffrées, à l’adresse ${RELAIS.url}`);
-    expect(page()).toContain('puis en recevra les données');
-    expect(relais.requetes).toEqual([]);
-    await presser('Rejoindre');
-    await attendre(() => page().includes('Relié avec Ordinateur'), 'le lien');
-    memesLignes(a);
-    expect(page()).toContain(`${lignes(a).length} lignes reçues`);
-    expect(page()).not.toContain('Il manque');
-    // Son arrivée laisse une trace, une fois ; au calme, plus rien ne se dépose.
-    const [avant] = [relais.depots.length];
-    await sync(a);
-    await presser('Synchroniser maintenant');
-    await attendre(() => page().includes('0 lignes déposées'), 'la synchronisation');
-    await sync(a);
-    expect(relais.depots.length).toBe(avant + 1);
+describe('[niveau 2] #31 · 8 et 9. l’attente', () => {
+  it('moins de dix secondes entre deux lectures ; dix minutes au plus ; un tour en cours s’interrompt', async () => {
+    // `ecran.ts` ne fige que la date ; ici, les minuteurs aussi.
+    const jour = new Date();
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: jour });
+    expect([CADENCE < 10_000, LIMITE]).toEqual([true, 600_000]);
+    let tours = 0;
+    const jamais = relire(async () => (tours++, false), new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(LIMITE);
+    expect(await jamais).toBe(false);
+    expect(tours).toBe(LIMITE / CADENCE);
+    const long = relire((arret) => new Promise((r) => arret.addEventListener('abort', () => r(false))), new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(LIMITE);
+    expect(await long).toBe(false);
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date'], now: jour });
   });
-
-  it('rejoindre sans relais : la clé, et rien ne part', async () => {
-    const a = await neuf('a');
-    ecrire(a, 'un');
-    setRelayAddress(a, RELAIS.url);
-    await ouvrir(false);
-    app.invitationRecue = createInvitation(a);
-    await rendu();
-    await presser('Rejoindre sans relais');
-    await attendre(() => app.aLaCle, 'la clé');
-    expect([app.relais, app.sansRelais, relais.requetes]).toEqual([undefined, true, []]);
-  });
-
-  it('qui invite voit arriver l’autre sans geste, même s’il n’a rien à envoyer, et n’a rien déposé en attendant', async () => {
-    await ouvrir();
-    await inviterPar(RELAIS.url);
-    await attendre(() => !!montree(), 'l’invitation');
-    const inv = readInvitation(montree()!) as ReturnType<typeof readInvitation> & { relay: string };
-    const salon = relayRoom(app.store);
-    await new Promise((r) => setTimeout(r, 5_000));
-    expect([deposes(salon).length, page().includes("En attente de l'autre appareil")]).toEqual([1, true]);
-    const b = await neuf('b');
-    joinThroughRelay(b, inv);
-    await relaySync(b, RELAIS, 'Téléphone');
-    await vi.waitFor(() => expect(page()).toContain('Relié avec Téléphone'), { timeout: 10_000 });
-    expect(montree()).toBeUndefined();
-    // Le même appareil, avec la même invitation, se revoit arriver.
-    await presser('Inviter un autre appareil');
-    await attendre(() => !!montree(), 'l’invitation');
-    ecrire(b, 'de-b');
-    expect(invitationEffect(b, inv)).toBe('key');
-    joinThroughRelay(b, inv);
-    await relaySync(b, RELAIS);
-    await vi.waitFor(() => expect(page()).toMatch(/Relié avec Téléphone ?1 lignes reçues/), { timeout: 10_000 });
-    memesLignes(b);
-    const calme = deposes(salon).length;
-    await relaySync(b, RELAIS);
-    await relaySync(app.store, RELAIS);
-    expect(deposes(salon)).toHaveLength(calme);
-  }, 40_000);
 
   it('des dépôts anciens effacés : qui rejoint le dit, relit de lui-même, et finit par tout avoir', async () => {
     const a = await neuf('a');
@@ -221,7 +166,7 @@ describe('[niveau 4] #31 · 6 à 9. un seul scan, avec un relais', () => {
   }, 20_000);
 });
 
-describe('[niveau 4] #31 · 13 et 14. le QR code, et le relais écarté', () => {
+describe('[niveau 2] #31 · 13 et 14. le QR code, et le relais écarté', () => {
   it('le QR code porte le texte à copier ; trop long, l’écran le dit et le texte reste', async () => {
     const qr = vi.spyOn(QRCode, 'toDataURL');
     await ouvrir();
@@ -253,5 +198,82 @@ describe('[niveau 4] #31 · 13 et 14. le QR code, et le relais écarté', () => 
     await attendre(() => page().includes('Relié avec'), 'le lien');
     memesLignes(a);
     expect(app.relais).toBe(RELAIS.url);
+  });
+});
+
+async function inviter() {
+  await ouvrirLApplication();
+  app.upsert('categories', { id: 'ici', name: 'Courses d’ici', nature: 'expense' });
+  app.go('sync');
+  await rendu();
+  await presser('Inviter un autre appareil');
+  await presser('Relier sans relais');
+  await attendre(() => !!champ('Invitation (texte)'), 'l’invitation');
+  return readInvitation(champ('Invitation (texte)')!.value);
+}
+
+describe('[niveau 2] #31 · 10 à 12. sans relais', () => {
+  it('l’appareil qui invite : une réponse d’une autre invitation ou abîmée se refuse et laisse recommencer ; la bonne relie', async () => {
+    const inv = await inviter();
+    expect(page()).toMatch(/Gardez Tirelire ouvert.*Un serveur public.*ne reçoit aucune de vos données/);
+    const b = await neuf('b');
+    joinWithInvitation(b, inv);
+    const bonne = await createAnswer(b, inv.offer!, 'r');
+    for (const [texte, dit] of [[await createAnswer(b, 'autre', 'r'), 'pour une autre invitation'], [bonne.slice(0, -9), 'incomplète ou abîmée']] as const) {
+      await repondre(texte);
+      await attendre(() => page().includes(dit), dit);
+    }
+    expect(acceptees).toEqual([]);
+    const [x, y] = memoryTransportPair();
+    ici = x;
+    const pair = runSync(b, y, { name: 'Portable' });
+    await repondre(bonne);
+    await pair;
+    await attendre(() => page().includes('Relié avec Portable'), 'le lien');
+    expect([lignes(b), relais.requetes, app.synchronisation?.moyen]).toEqual([lignes(app.store), [], 'direct']);
+    // Ensuite, la question ne se repose pas.
+    await presser('Inviter un autre appareil');
+    await attendre(() => !!champ('Invitation (texte)'), 'l’invitation');
+    // La connexion ne s'établit pas : la clé reste, et l'écran propose de recommencer ou un relais.
+    const encore = readInvitation(champ('Invitation (texte)')!.value);
+    expect([encore.key, encore.offer === inv.offer]).toEqual([inv.key, false]);
+    await repondre(await createAnswer(b, encore.offer!, 'muette'));
+    refuserLaConnexion!(new Error('Les deux appareils n’ont pas pu se connecter.'));
+    await attendre(() => !!bouton('Recommencer') && !!bouton('Passer par le relais'), 'la suite');
+    expect(page()).toContain('n’ont pas pu se connecter. Cet appareil garde la clé, et rien n\'est perdu.');
+    await presser('Passer par le relais');
+    await attendre(() => !!bouton('Utiliser ce relais'), 'le relais');
+  });
+
+  it('l’appareil qui rejoint : un clic, puis sa réponse ; une offre qui ne vaut plus garde la clé', async () => {
+    await ouvrirLApplication();
+    const a = await neuf('a');
+    ecrire(a, 'chez-a');
+    app.invitationRecue = createInvitation(a, { name: 'Fixe', offer: 'muette' });
+    app.go('sync');
+    await rendu();
+    expect(page()).toMatch(/gardez les deux ouverts.*Un serveur public/);
+    await presser('Rejoindre');
+    await attendre(() => !!champ('Réponse (texte)'), 'la réponse');
+    expect(await readAnswer(a, 'muette', champ('Réponse (texte)')!.value)).toBe('reponse-a-muette');
+    await presser('Recommencer');
+
+    app.invitationRecue = createInvitation(a, { offer: 'perimee' });
+    await rendu();
+    expect(bouton('Rejoindre')).toBeUndefined();
+    await presser('Accepter la synchronisation');
+    await attendre(() => page().includes('Cet appareil garde la clé'), 'l’échec');
+    expect(app.aLaCle).toBe(true);
+    await presser('Recommencer');
+
+    const [x, y] = memoryTransportPair();
+    ici = x;
+    const pair = runSync(a, y, { name: 'Fixe' });
+    app.invitationRecue = createInvitation(a, { offer: 'bonne' });
+    await rendu();
+    await presser('Accepter la synchronisation');
+    await pair;
+    await attendre(() => page().includes('Relié avec Fixe'), 'le lien');
+    expect([lignes(app.store), relais.requetes]).toEqual([lignes(a), []]);
   });
 });

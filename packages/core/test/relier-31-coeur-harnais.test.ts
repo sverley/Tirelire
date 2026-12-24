@@ -1,4 +1,7 @@
-/** Tests du codeur de #31, au cœur et par la ligne de commande : le choix du relais, l'invitation avec `offer`, la réponse, l'arrivée. Données inventées (D84). */
+// Harnais d'audit de #31 : niveau 2, hors registre. Tests du codeur retenus.
+// Il est au cœur parce que la ligne de commande et le protocole y sont. Le registre cite `apps/web/test/relier-31-harnais.test.ts`
+// et `apps/web/test/navigateur/relier-en-direct-31-harnais.test.ts`.
+/** #31, au cœur et par la ligne de commande : le choix du relais, l'invitation avec `offer`, la réponse, l'arrivée. Données inventées (D84). */
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +18,7 @@ const contenu = (i: string) => JSON.parse(Buffer.from(i.split('=')[1]!, 'base64u
 const invitationDe = (c: unknown) => '#rejoindre=' + Buffer.from(JSON.stringify(c)).toString('base64url');
 const parRelais = (i: string) => ({ ...readInvitation(i), relay: RELAIS });
 
-describe('[niveau 4] #31 · 5 et 14. le choix du relais et son adresse', () => {
+describe('[niveau 2] #31 · 5 et 14. le choix du relais et son adresse', () => {
   it('ni choisi, ni refusé, puis l’un ou l’autre ; une restauration du même jeu le garde, un autre jeu l’oublie', async () => {
     const a = await hote('a');
     ecrire(a, 'un');
@@ -47,7 +50,7 @@ describe('[niveau 4] #31 · 5 et 14. le choix du relais et son adresse', () => {
   });
 });
 
-describe('[niveau 4] #31 · 10, 12 et 14. l’invitation et la réponse', () => {
+describe('[niveau 2] #31 · 10, 12 et 14. l’invitation et la réponse', () => {
   it('avec `offer`, l’invitation ne porte pas de relais ; une adresse en http:// s’écarte, et la clé se prend', async () => {
     const a = await hote('a');
     ecrire(a, 'un');
@@ -90,7 +93,7 @@ describe('[niveau 4] #31 · 10, 12 et 14. l’invitation et la réponse', () => 
   });
 });
 
-describe('[niveau 4] #31 · 6 à 8. l’arrivée par le relais', () => {
+describe('[niveau 2] #31 · 6 à 8. l’arrivée par le relais', () => {
   /** A a déposé son état ; B rejoint par le relais. */
   async function arriver() {
     const salon = new Salon();
@@ -127,7 +130,7 @@ describe('[niveau 4] #31 · 6 à 8. l’arrivée par le relais', () => {
   });
 });
 
-it('[niveau 4] #31 · 17. `rejoindre` lit une invitation qui porte `offer`, et écarte un relais en http://', async () => {
+it('[niveau 2] #31 · 17. `rejoindre` lit une invitation qui porte `offer`, et écarte un relais en http://', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'relier-31-'));
   const a = await hote('a');
   ecrire(a, 'un');

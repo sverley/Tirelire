@@ -1,7 +1,10 @@
+// Harnais d'audit de #31 : niveau 1, cité en entier par le registre (I8, docs/gardes.md). Test du codeur retenu.
+// Il est à part de `../relier-31-harnais.test.ts` parce qu'il lui faut un navigateur : une vraie connexion WebRTC (ligne « Navigateur » de l'issue).
+// Sans navigateur, l'écran du direct : `../relier-31-ecran-harnais.test.ts`.
 /**
- * Test du codeur de #31, point 10 : deux pages se relient en direct, sans relais ni appareil photo, par deux
+ * Point 10 : deux pages se relient en direct, sans relais ni appareil photo, par deux
  * textes, et finissent dans le même état ; et la réponse se lit encore quand elle a mis du temps à revenir —
- * plus que ce que le navigateur attend avant de dire la connexion échouée. Le reste : `../relier-31.test.ts`.
+ * plus que ce que le navigateur attend avant de dire la connexion échouée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
@@ -40,7 +43,7 @@ async function categories(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('.ligne-categorie input.nom')].map((i) => i.value).sort());
 }
 
-describe('[niveau 4] #31 · 10. deux pages reliées en direct, par deux textes', () => {
+describe('[niveau 1] I8 · #31 · deux pages reliées en direct, par deux textes', () => {
   describe.skipIf(!navigateur)('dans le navigateur', () => {
     let site: Site;
     beforeAll(async () => void (site = await ouvrirLeSite()), 120_000);
