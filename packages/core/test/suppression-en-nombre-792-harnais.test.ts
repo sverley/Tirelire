@@ -1,6 +1,8 @@
 /**
- * Tests du codeur pour #792 : supprimer d'un geste beaucoup d'opérations rapprochées rend ce que rend la
- * suppression de chaque groupe d'opérations liées à part, et sans attente. Fichiers inventés (D84).
+ * Harnais d'audit de #792, composé des tests du codeur : supprimer d'un geste beaucoup d'opérations rapprochées
+ * rend ce que rend la suppression de chaque groupe d'opérations liées à part, et sans attente. Fichiers inventés (D84).
+ * Le résultat au niveau 0 — une ligne qui reste, mal réécrite, est perdue pour l'utilisateur —, comme les suppressions
+ * groupées de #578 ; la durée au niveau 3. Ce que rend chaque groupe seul est gardé par les harnais de #577 et #578.
  */
 import { describe, expect, it } from 'vitest';
 import { applyPatchToLedger, exampleLedger, removeOperations, type Ledger, type Operation } from '../src/index.js';
@@ -77,8 +79,8 @@ const CAS: Array<[nom: string, groupe: Groupe, ids: (i: number) => string[], aut
 ];
 const toutes = (ids: (i: number) => string[]) => Array.from({ length: N }, (_, i) => i).flatMap(ids);
 
-describe.each(CAS)('[niveau 4] #792 · %s', (_nom, groupe, ids, autres = 0) => {
-  it(`2. ${N} d’un geste se calculent en moins ${autres ? 'de deux secondes' : 'd’une seconde'}`, { timeout: 60_000 }, () => {
+describe.each(CAS)('#792 · %s', (_nom, groupe, ids, autres = 0) => {
+  it(`[niveau 3] 2 et 3. ${N} d’un geste se calculent en moins ${autres ? 'de deux secondes' : 'd’une seconde'}`, { timeout: 60_000 }, () => {
     const l = fichier(groupe, autres);
     let ms = Infinity;
     // La meilleure de deux : ce qu'une machine occupée ajoute n'est pas du calcul.
@@ -91,8 +93,10 @@ describe.each(CAS)('[niveau 4] #792 · %s', (_nom, groupe, ids, autres = 0) => {
     expect(ms, `${Math.round(ms)} ms`).toBeLessThan(autres ? 2000 : 1000);
   });
 
-  it('1. le geste rend ce que rend chaque groupe supprimé à part, et sans accord nomme les mêmes qui retiennent', { timeout: 60_000 }, () => {
-    const l = fichier(groupe, 0);
+  // Le résultat des deux derniers cas est celui des premiers : les autres opérations n'y changent que la durée.
+  if (autres) return;
+  it('[niveau 0] 1. le geste rend ce que rend chaque groupe supprimé à part, et sans accord nomme les mêmes qui retiennent', { timeout: 60_000 }, () => {
+    const l = fichier(groupe);
     const parId = <T extends { id: string }>(xs: T[]) => [...xs].sort((a, b) => (a.id < b.id ? -1 : 1));
     const seuls = Array.from({ length: N }, (_, i) => {
       const seul = vide();
