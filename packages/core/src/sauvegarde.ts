@@ -6,10 +6,10 @@
  * Une synchronisation n'en dispense pas : elle se date à part, et n'entre pas ici.
  */
 import { addDays, diffDays, minDate } from './dates.js';
-import type { ISODate } from './model.js';
+import type { ISODate, Ledger, Settings } from './model.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
-import { HLC_COLUMN, TABLES } from './schema.js';
-import type { LedgerStore } from './store.js';
+import { HLC_COLUMN, LEDGER_KEYS, TABLES } from './schema.js';
+import type { InstanceState, LedgerStore } from './store.js';
 
 /**
  * Une marque de l'état des données : elle change à chaque écriture qui touche le fichier, locale ou
@@ -66,3 +66,117 @@ export function sauvegardeARappeler(o: { derniere: DerniereSauvegarde | undefine
   if (o.derniere.marque === o.marque) return false;
   return o.aujourdhui > unePeriodeApres(o.derniere.date, o.debutPeriode);
 }
+
+/** Pourquoi rappeler d'enregistrer une copie : aucune n'a encore été faite, ou les données ont changé depuis une copie trop ancienne. */
+export type RaisonDuRappel = 'jamais' | 'changees';
+
+/** La raison du rappel, telle que le signal de l'accueil et la ligne de commande la disent. */
+export const TEXTE_DU_RAPPEL: Record<RaisonDuRappel, string> = {
+  jamais: 'Vous n’en avez encore enregistré aucune copie.',
+  changees: 'Elles ont changé depuis votre dernière copie, qui date de plus d’une période budgétaire.',
+};
+
+/** La raison de rappeler, ou rien s'il n'y a rien à rappeler (`sauvegardeARappeler`). */
+export function raisonDuRappel(o: Parameters<typeof sauvegardeARappeler>[0]): RaisonDuRappel | undefined {
+  if (!sauvegardeARappeler(o)) return undefined;
+  return o.derniere ? 'changees' : 'jamais';
+}
+
+/** Le nom du fichier d'une copie, à la date de lecture de qui la fait : `tirelire-<AAAA-MM-JJ>.sqlite`. */
+export function nomDeLaCopie(asOf: ISODate): string {
+  return `tirelire-${asOf}.sqlite`;
+}
+
+// ---------------------------------------------------------------------------
+// Les dates de la dernière sauvegarde et de la dernière synchronisation (C5, #41, #561)
+// ---------------------------------------------------------------------------
+//
+// Elles décrivent une instance, pas les données : elles restent à côté du fichier, avec son identité et
+// ses curseurs de relais, et ne voyagent ni par la synchronisation ni dans le fichier (D58). Un fichier
+// sauvegardé puis ouvert ailleurs y donne « jamais » pour les deux.
+//
+// Seul un essai qui aboutit se date : une sauvegarde est un fichier des données remis à l'utilisateur ;
+// une synchronisation, un échange avec une autre instance qui a abouti — pour le relais, un aller-retour
+// dont le dépôt a été accepté ; pour un paquet, sa réception.
+
+/** Clés, dans l'état de l'instance, de ses deux dates. */
+const CLE_SAUVEGARDE = 'derniere_sauvegarde';
+const CLE_SYNCHRONISATION = 'derniere_synchronisation';
+/** Clé, dans l'état de l'instance, du dernier dépôt retiré du relais. */
+export const CLE_RELAIS_RETIRE = 'relay_pulled_after';
+
+/** Par où la synchronisation s'est faite. */
+export type Moyen = 'direct' | 'relais' | 'paquet';
+
+export interface DerniereSynchronisation {
+  date: ISODate;
+  moyen: Moyen;
+}
+
+const MOYENS: Moyen[] = ['direct', 'relais', 'paquet'];
+
+function lireLocal(store: LedgerStore, cle: string): Record<string, unknown> | undefined {
+  try {
+    const v = JSON.parse(store.getLocal(cle) ?? '') as unknown;
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const estJour = (v: unknown): v is ISODate => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/** La dernière sauvegarde de cette instance ; rien : jamais. */
+export function lireSauvegarde(store: LedgerStore): DerniereSauvegarde | undefined {
+  const v = lireLocal(store, CLE_SAUVEGARDE);
+  return v && estJour(v['date']) && typeof v['marque'] === 'string' ? { date: v['date'], marque: v['marque'] } : undefined;
+}
+
+/** La dernière synchronisation de cette instance ; rien : jamais. */
+export function lireSynchronisation(store: LedgerStore): DerniereSynchronisation | undefined {
+  const v = lireLocal(store, CLE_SYNCHRONISATION);
+  return v && estJour(v['date']) && MOYENS.includes(v['moyen'] as Moyen) ? { date: v['date'], moyen: v['moyen'] as Moyen } : undefined;
+}
+
+export function noterSauvegarde(store: LedgerStore, s: DerniereSauvegarde): void {
+  store.setLocal(CLE_SAUVEGARDE, JSON.stringify(s));
+}
+
+export function noterSynchronisation(store: LedgerStore, s: DerniereSynchronisation): void {
+  store.setLocal(CLE_SYNCHRONISATION, JSON.stringify(s));
+}
+
+// ---------------------------------------------------------------------------
+// Remplacer les données (D58, #561)
+// ---------------------------------------------------------------------------
+
+/**
+ * Ce que devient l'instance quand ses données sont remplacées : elle garde son identité, son horloge et sa
+ * dernière synchronisation. Ce qu'elle savait ne valait que pour l'état remplacé : absent d'ici, il se
+ * redéduit des lignes à l'ouverture, et le relais se retire depuis le début. La dernière sauvegarde ne
+ * valait, elle aussi, que pour l'état qu'elle a copié : elle redevient « jamais ».
+ */
+export function instanceApresRemplacement(instance: InstanceState): InstanceState {
+  const { [CLE_RELAIS_RETIRE]: _relais, [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
+  return { siteId: instance.siteId, ...(instance.lastHlc ? { lastHlc: instance.lastHlc } : {}), local };
+}
+
+/**
+ * Écrit un projet complet — l'exemple — dans un dépôt neuf.
+ *
+ * Les tables sont parcourues depuis `LEDGER_KEYS`, jamais énumérées à la main : la liste écrite à la main
+ * avait oublié les besoins (D28), et charger l'exemple donnait des tirelires vides, donc un plan sans une
+ * seule ligne. Une table ajoutée au modèle est reprise ici d'office. Les réglages suivent le même principe,
+ * à une exception près : `siteId` désigne l'instance (D58) et n'appartient pas au projet recopié.
+ */
+export function ecrireLeProjet(store: LedgerStore, l: Ledger): void {
+  for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
+  for (const key of Object.keys(l.settings) as Array<keyof Settings>) if (key !== 'siteId') store.setSetting(key, l.settings[key]);
+}
+
+/**
+ * Tirelire est en bêta tant que sa version est `v0.x` (#277) : le format du fichier peut changer à
+ * la version suivante sans migration, l'ancien étant refusé en le disant (D30, D91). L'application et la
+ * ligne de commande le disent. `v1`, qui fige le format, fera tomber ce drapeau.
+ */
+export const BETA = true;
