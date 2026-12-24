@@ -1,12 +1,11 @@
 /**
  * Ce que les écrans de l'échange par fichier et la ligne de commande calculent de la même façon
  * (#526, principe 13, D89) : le nom du fichier d'un paquet (Réglages), le nom d'une ligne et ce qui
- * distingue les deux versions d'un conflit (l'affichage des conflits), la ligne d'un appareil
- * (Synchronisation, « Enregistrer »). Les écrans y posent leurs libellés et leurs formats ; la ligne de
+ * distingue les deux versions d'un conflit (l'affichage des conflits). Le nom sous lequel la ligne de
+ * commande échange y est aussi ; l'application garde le sien avec les préférences de l'appareil. Les écrans y posent leurs libellés et leurs formats ; la ligne de
  * commande rend les valeurs telles quelles.
  */
-import type { Device } from './model.js';
-import type { Conflict, RowState, SqlValue } from './store.js';
+import type { Conflict, LedgerStore, RowState, SqlValue } from './store.js';
 
 /** Le nom du fichier d'un paquet que fait une instance : `tirelire-paquet-<identité>-<AAAA-MM-JJ>.json`. */
 export function bundleFileName(siteId: string, at: Date = new Date()): string {
@@ -47,10 +46,15 @@ export function conflictDifferences(c: Conflict): ConflictDifferences {
   return out;
 }
 
-/**
- * La ligne qu'écrit « Enregistrer » pour une instance (Synchronisation) : son identité, son nom
- * (« Appareil » s'il est vide), la personne si elle est donnée, la date de la visite.
- */
-export function deviceRow(siteId: string, name: string, user: string | undefined, at: Date = new Date()): Device {
-  return { id: siteId, name: name.trim() || 'Appareil', ...(user?.trim() ? { user: user.trim() } : {}), lastSeen: at.toISOString() };
+/** Clé, dans l'état de l'instance, du nom de son appareil. */
+const CLE_NOM = 'nom_appareil';
+
+/** Le nom de l'appareil que tient l'instance à côté du fichier (D58) ; rien : elle n'en a pas. */
+export function deviceName(store: LedgerStore): string | undefined {
+  return store.getLocal(CLE_NOM);
+}
+
+/** Nomme l'appareil de l'instance, à côté du fichier, jamais dedans ; vide, elle n'a plus de nom. */
+export function setDeviceName(store: LedgerStore, name: string): void {
+  store.setLocal(CLE_NOM, name.trim() || undefined);
 }

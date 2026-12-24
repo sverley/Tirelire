@@ -9,8 +9,8 @@ opérations (D23, D39, #761). Ce n'est pas un second stockage : le
 fichier SQLite reste la vérité (D08, D58). Il est aussi le **brouillon de l'assistant** : la
 validation n'applique au projet que la différence entre le fichier et l'état que l'assistant a lu
 (voir « La différence et son application »). Il ne porte ni opération, ni sous-opération, ni
-réponse à un manque, ni profil d'import, ni ce qui décrit une instance (`siteId`,
-les appareils), ni ce qui décrit une session de l'assistant (l'étape en cours, les étapes garnies).
+réponse à un manque, ni profil d'import, ni ce qui décrit une instance
+(`siteId`), ni l'identité du jeu de données (`dataset_id`), ni ce qui décrit une session de l'assistant (l'étape en cours, les étapes garnies).
 Le format est libre de changer jusqu'à `v1`, comme celui du fichier (D30, D91) : une version que
 l'application ne lit pas est refusée en le disant.
 

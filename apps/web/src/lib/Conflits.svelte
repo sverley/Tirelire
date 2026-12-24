@@ -19,7 +19,6 @@
     operations: 'Opération',
     sub_operations: 'Sous-opération',
     automations: 'Automatisme',
-    devices: 'Appareil',
     import_profiles: 'Profil d’import',
     settings: 'Réglage',
   };
@@ -44,7 +43,6 @@
     share: 'Part',
     parent_id: 'Contenue dans',
     value: 'Valeur',
-    user: 'Utilisé par',
   };
   const MONTANTS = new Set(['amount', 'opening_balance', 'monthly_amount', 'settlement_threshold']);
 
