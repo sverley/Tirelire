@@ -11,23 +11,56 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { ElementHandle, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exportBundle, importBundle, LedgerStore } from '@tirelire/core';
+import { createInvitation, exampleLedger, LEDGER_KEYS, LedgerStore, makeBundleFile } from '@tirelire/core';
 import { allerÀ, cliquer, JOUR_DES_TESTS, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
 
 const NOM = 'Téléphone de la salle à manger, celui des courses';
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Le paquet d'une seconde instance du même jeu, en avance de trois jours : elle part du paquet que
- * l'application exporte, puis change le début de période, que l'application change aussi de son côté.
+ * Une seconde instance du même jeu, avec l'exemple : son invitation et deux paquets. Le premier donne ses données à
+ * l'application ; le second, en avance de trois jours, change le début de période, que l'application change aussi de son côté.
  */
-async function paquetDeLAutre(recu: string, dossier: string): Promise<string> {
-  const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'aaaaaaaaaaaa', now: () => Date.parse(JOUR_DES_TESTS) + 3 * 86_400_000 + 3_600_000 });
-  importBundle(store, JSON.parse(recu));
+async function lAutre(dossier: string): Promise<{ invitation: string; donnees: string; enAvance: string }> {
+  let avance = 0;
+  const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'aaaaaaaaaaaa', now: () => Date.parse(JOUR_DES_TESTS) + avance });
+  const l = exampleLedger();
+  for (const cle of LEDGER_KEYS) for (const r of l[cle] as { id: string }[]) store.upsert(cle, r as never);
+  const invitation = createInvitation(store);
+  const ecrire = async (nom: string) => {
+    const chemin = join(dossier, `paquet-${nom}-${Math.random().toString(36).slice(2)}.json`);
+    writeFileSync(chemin, (await makeBundleFile(store, undefined, NOM)).text);
+    return chemin;
+  };
+  const donnees = await ecrire('donnees');
+  avance = 3 * 86_400_000 + 3_600_000;
   store.setSetting('periodStartDay', 7);
-  const chemin = join(dossier, `paquet-${Math.random().toString(36).slice(2)}.json`);
-  writeFileSync(chemin, JSON.stringify(exportBundle(store, undefined, NOM)));
-  return chemin;
+  return { invitation, donnees, enAvance: await ecrire('en-avance') };
+}
+
+/** Rejoint, par l'écran Synchronisation, le jeu dont `invitation` porte la clé (#740). */
+async function rejoindre(page: Page, invitation: string): Promise<void> {
+  await allerÀ(page, 'Plus');
+  expect(await cliquer(page, 'Synchronisation')).toBe(true);
+  await pause();
+  await page.evaluate((texte: string) => {
+    const champ = [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Invitation reçue'))!.querySelector('textarea')!;
+    champ.value = texte;
+    champ.dispatchEvent(new Event('input', { bubbles: true }));
+  }, invitation);
+  await pause();
+  expect(await cliquer(page, 'Rejoindre')).toBe(true);
+  await pause();
+}
+
+/** Importe un paquet par l'écran Réglages, ouvert de nouveau. */
+async function importer(page: Page, fichier: string): Promise<void> {
+  await allerÀ(page, 'Plus');
+  expect(await cliquer(page, 'Réglages')).toBe(true);
+  await pause();
+  const champ = (await page.$('input[type=file][accept^=".json"]')) as ElementHandle<HTMLInputElement>;
+  await champ.uploadFile(fichier);
+  await page.waitForFunction(() => document.body.textContent?.includes('lignes mises à jour') || document.body.textContent?.includes('Import impossible'));
 }
 
 async function cinqSignaux(site: Site, largeur: number, dossier: string): Promise<Page> {
@@ -35,23 +68,12 @@ async function cinqSignaux(site: Site, largeur: number, dossier: string): Promis
   await page.evaluateOnNewDocument(() => {
     Object.defineProperty(navigator.storage, 'persisted', { value: async () => false });
     Object.defineProperty(navigator.storage, 'persist', { value: async () => false });
-    // Le paquet exporté se lit ici, sans téléchargement.
-    const creer = URL.createObjectURL.bind(URL);
-    URL.createObjectURL = (b: Blob) => {
-      void b.text().then((x) => ((window as unknown as { exporte: string }).exporte = x));
-      return creer(b);
-    };
   });
   await page.goto(site.url, { waitUntil: 'networkidle0' });
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => x.textContent?.includes("Charger l'exemple")));
-  expect(await cliquer(page, "Charger l'exemple")).toBe(true);
-  await page.waitForFunction(() => [...document.querySelectorAll('h2')].some((h) => h.textContent === 'Tirelires'));
-  await allerÀ(page, 'Plus');
-  expect(await cliquer(page, 'Réglages')).toBe(true);
-  await pause();
-  expect(await cliquer(page, 'Exporter un paquet')).toBe(true);
-  await page.waitForFunction(() => !!(window as unknown as { exporte?: string }).exporte);
-  const fichier = await paquetDeLAutre(await page.evaluate(() => (window as unknown as { exporte: string }).exporte), dossier);
+  const { invitation, donnees, enAvance } = await lAutre(dossier);
+  await rejoindre(page, invitation);
+  await importer(page, donnees);
   await page.evaluate(() => {
     const h = [...document.querySelectorAll('main h2')].find((x) => x.textContent === 'Début de la période budgétaire')!;
     const champ = h.nextElementSibling!.querySelector<HTMLInputElement>('input')!;
@@ -60,9 +82,8 @@ async function cinqSignaux(site: Site, largeur: number, dossier: string): Promis
     h.nextElementSibling!.querySelector<HTMLButtonElement>('button')!.click();
   });
   await pause();
-  const champ = (await page.$('input[type=file][accept^=".json"]')) as ElementHandle<HTMLInputElement>;
-  await champ.uploadFile(fichier);
-  await page.waitForFunction(() => document.body.textContent?.includes('lignes mises à jour') || document.body.textContent?.includes('Import impossible'));
+  await allerÀ(page, 'Plan');
+  await importer(page, enAvance);
   await allerÀ(page, 'Plan');
   await page.$eval('header input[type=date]', (i) => {
     (i as HTMLInputElement).value = '2026-10-25';
