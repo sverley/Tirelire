@@ -161,18 +161,17 @@
     {/each}
   </div>
   <p class="muted small">
-    Période du {shortDate(plan.period.start)} au {shortDate(plan.period.end)}, {plan.simulated
-      ? 'période à venir : ce que chaque tirelire demande, ce qu’il faut virer pour elle, et le solde prévu des comptes et des tirelires à la fin de la période'
-      : `soldes au ${shortDate(plan.asOf)}`}.
+    Période du {shortDate(plan.period.start)} au {shortDate(plan.period.end)} : ce que votre budget prévoit pour elle.
   </p>
 
   <div class="stats">
     <div class="stat"><div class="v">{money(plan.totals.incomes)}</div><div class="k">Revenus prévus</div></div>
     <div class="stat"><div class="v">{money(plan.totals.fixedCharges)}</div><div class="k">Charges fixes</div></div>
+    <div class="stat"><div class="v">{money(plan.totals.requested)}</div><div class="k">Dotations</div></div>
     <div class="stat"><div class="v">{money(plan.totals.funded)}</div><div class="k">Couvert par les revenus</div></div>
     <div class="stat">
       <div class="v {moneyClass(plan.totals.margin)}">{money(plan.totals.margin)}</div>
-      <div class="k">Marge{plan.totals.cushion ? ` (coussin ${money(plan.totals.cushion)})` : ''}</div>
+      <div class="k">Marge{plan.totals.cushion ? ` (minimum ${money(plan.totals.cushion)})` : ''}</div>
     </div>
   </div>
 
@@ -196,7 +195,7 @@
     </div>
   {/if}
 
-  {#if cartes.length || plan.transfers.length === 0}<h2>Virements à faire depuis le compte principal</h2>{/if}
+  {#if cartes.length || plan.transfers.length === 0}<h2>Virements permanents depuis le compte principal</h2>{/if}
   {#if plan.transfers.length === 0}
     <div class="empty">Aucun virement : toutes les tirelires sont sur le compte principal.</div>
   {/if}
@@ -207,7 +206,7 @@
           <strong>{t.accountName}</strong>
           <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{/if}{#if !plan.simulated && soldeInconnu(t.accountId)} · Solde inconnu{/if}</span>
         </div>
-        <div class="{moneyClass(-t.net)}" style="font-size:18px">{t.net >= 0 ? money(t.net) : `← ${money(-t.net)}`}</div>
+        <div class="{moneyClass(-t.permanent)}" style="font-size:18px">{money(t.permanent)}</div>
       </div>
       <!-- Le libellé se lit avec chaque ordre, sa copie et son jour (#13, points 5 et 6) ; une carte sans ordre ni proposition le dit ici. -->
       {#if !hasOrderInstruction(app.ledger, t)}
@@ -216,7 +215,7 @@
       {#if t.permanent > 0 || t.bankOrder}
         {@const offerts = gestes(t)}
         <div class="row">
-          <div class="label">Virement permanent<span class="sub">somme des dotations des tirelires placées là et des charges fixes payées de ce compte, moins les revenus qui y arrivent, recalculée</span></div>
+          <div class="label">Virement permanent<span class="sub">somme des montants par période des tirelires placées là et des charges fixes payées de ce compte, moins les revenus qui y arrivent, recalculée</span></div>
           <div class="num">{money(t.permanent)}</div>
         </div>
         {#if detaille.includes(t.accountId)}
@@ -345,7 +344,7 @@
             {l.kind ? NEED_KINDS_SHORT[l.kind] : 'lissage décidé'} · {accountsById.get(l.accountId)?.name ?? '?'}{l.virtual ? ' (réservé sur place)' : ''}{l.dueDate ? ` · échéance ${shortDate(l.dueDate)}` : ''}{l.target !== undefined && l.kind !== 'recurring' ? ` · cible ${money(l.target)}` : ''}
           </span>
           <span class="sub num">
-            {#if l.needId}croisière {money(l.cruise)}{l.requested !== l.cruise ? ` · demandé ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}{:else if l.smoothing < 0}rend au budget {money(-l.smoothing)}{:else}demandé {money(l.requested)}{/if}
+            {#if l.kind === 'payout'}verse au budget {money(-l.requested)}{:else if l.needId}{money(l.cruise)} par période{l.requested !== l.cruise ? ` · dotation ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}{:else if l.smoothing < 0}rend au budget {money(-l.smoothing)}{:else}dotation {money(l.requested)}{/if}
           </span>
         </div>
         <div class="num" style="font-size:17px">{money(l.funded)}</div>

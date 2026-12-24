@@ -159,7 +159,7 @@ describe('#418 · #344 — après la validation, sans navigateur', () => {
     return { carte: !!c, ligne: l ? `${(l.querySelector('input.besoin') as HTMLInputElement).value} ${(l.querySelector('input.mt') as HTMLInputElement).value} ${t(l)}`.trim() : '', el: l };
   }
 
-  it('[niveau 2] #344 point 3, D06, D50 (table #418, ajout 6) — validé, « Solfège » est un besoin d’« Enfants et loisirs », sans date, à la priorité 20, et le Plan le dote, 20,00 en croisière, à côté du besoin de la tirelire, 200,00', async () => {
+  it('[niveau 2] #344 point 3, D06, D50 (table #418, ajout 6) — validé, « Solfège » est un besoin d’« Enfants et loisirs », sans date, à la priorité 20, et le Plan le dote, 20,00 par période, à côté du besoin de la tirelire, 200,00', async () => {
     const p = projet();
     const enfants = alive(p.tirelires).find((x) => x.name === TIRELIRE)!;
     const solfege = alive(p.needs).find((n) => n.name === 'Solfège');
@@ -175,8 +175,8 @@ describe('#418 · #344 — après la validation, sans navigateur', () => {
 
     await allerA('Plan');
     const plan = t(document.querySelector('main'));
-    expect(plan, 'le Plan ne dote pas le besoin ajouté').toMatch(/Solfège ?dans Enfants et loisirs[^]*?croisière 20,00/);
-    expect(plan, 'le Plan ne dote plus le besoin de la tirelire').toMatch(/Enfants et loisirs non financé[^]*?croisière 200,00/);
+    expect(plan, 'le Plan ne dote pas le besoin ajouté').toMatch(/Solfège ?dans Enfants et loisirs[^]*?20,00 € par période/);
+    expect(plan, 'le Plan ne dote plus le besoin de la tirelire').toMatch(/Enfants et loisirs non financé[^]*?200,00 € par période/);
   });
 
   it('[niveau 1] #344 point 6, I11 (table #418, ajout 7) — dans Tirelires, la ligne « Solfège » a son « Modifier » ; son montant passé à 25 s’enregistre, et la ligne le dit', async () => {

@@ -1,6 +1,6 @@
 <!--
   « Le budget, période par période » (#320, D57 : le budget d'abord), au bas du Plan depuis #473 (point 5),
-  tel qu'il se montrait au Bilan : la période en cours et les suivantes, autant que son propre choix du
+  avec les mots du Plan (#474) : la période en cours et les suivantes, autant que son propre choix du
   nombre de périodes en demande, chacune telle que le Plan la dit (D06, D29, D52). Sans moyenne : les
   montants du budget, période par période. Absent sans besoin ni lissage décidé (U5, #666).
 -->
@@ -32,7 +32,7 @@
 
 {#if budget}
   <h2>Le budget, période par période</h2>
-  <p class="muted small">La période en cours et les suivantes : ce que le budget demande, ce que les revenus prévus en couvrent et la marge, comme le Plan le dit pour chacune. Des montants du budget, pas des moyennes.</p>
+  <p class="muted small">La période en cours et les suivantes : les dotations de chacune, ce que les revenus prévus en couvrent et la marge. Des montants du budget, pas des moyennes.</p>
   <div class="actions" style="margin-top:0">
     {#each REVIEW_HORIZONS as n}
       <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
@@ -48,11 +48,11 @@
         </div>
         <div style="text-align:right">
           <div class="{moneyClass(p.totals.margin)}" style="font-size:17px">{money(p.totals.margin)}</div>
-          <div class="sub">marge</div>
+          <div class="sub">Marge</div>
         </div>
       </div>
       <div class="small">
-        {#each [['Revenus prévus', p.totals.incomes], ['Charges fixes', p.totals.fixedCharges], ['Demandé', p.totals.requested], ['Couvert par les revenus', p.totals.funded]] as [k, v] (k)}
+        {#each [['Revenus prévus', p.totals.incomes], ['Charges fixes', p.totals.fixedCharges], ['Dotations', p.totals.requested], ['Couvert par les revenus', p.totals.funded]] as [k, v] (k)}
           <div style="display:flex;justify-content:space-between;gap:8px"><span class="muted">{k}</span><span class="num">{money(v as number)}</span></div>
         {/each}
       </div>
@@ -73,7 +73,7 @@
             <div class="row">
               <div class="label">
                 {n.name}{#if n.name !== n.tirelireName}<span class="sub"> dans {n.tirelireName}</span>{/if}
-                <span class="sub">{n.needId ? '' : 'lissage décidé · '}{!n.needId && n.requested < 0 ? `rend au budget ${money(-n.requested)}` : n.kind === 'payout' ? `verse au budget ${money(-n.requested)}` : `demandé ${money(n.requested)} · couvert ${money(n.funded)}`}</span>
+                <span class="sub">{n.needId ? '' : 'lissage décidé · '}{!n.needId && n.requested < 0 ? `rend au budget ${money(-n.requested)}` : n.kind === 'payout' ? `verse au budget ${money(-n.requested)}` : `dotation ${money(n.requested)} · couvert ${money(n.funded)}`}</span>
               </div>
               {#if n.uncovered > 0}<div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>{:else if n.requested >= 0 && n.kind !== 'payout'}<div class="sub">couvert</div>{/if}
             </div>

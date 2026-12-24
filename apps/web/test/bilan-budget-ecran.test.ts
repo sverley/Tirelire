@@ -69,9 +69,9 @@ async function allerAuPlan(): Promise<void> {
   expect(tous('main h2').some((h) => t(h) === 'Tirelires'), 'le Plan ne s’affiche pas').toBe(true);
 }
 
-/** Les quatre totaux que le Plan affiche en tuiles, par leur intitulé (« Marge » sans son coussin). */
+/** Les totaux que le Plan affiche en tuiles, par leur intitulé (« Marge » sans son minimum). */
 const tuilesDuPlan = (): Record<string, string> =>
-  Object.fromEntries(tous('main .stats .stat').map((s) => [t(s.querySelector('.k')).replace(/ \(coussin.*$/, ''), t(s.querySelector('.v'))]));
+  Object.fromEntries(tous('main .stats .stat').map((s) => [t(s.querySelector('.k')).replace(/ \(minimum.*$/, ''), t(s.querySelector('.v'))]));
 
 /** Passe le Plan à la période qui suit celle qu'il regarde, par ses boutons de période (« octobre 2026 »…). */
 async function periodeSuivanteDuPlan(): Promise<boolean> {
@@ -157,7 +157,7 @@ describe('#420 · #320 — sur l’exemple, lu au 6 septembre : un budget et des
   });
 
   // Deux décors : l'exemple, où tout est couvert, et un budget aux revenus réduits, où « Couvert par les revenus »
-  // n'est pas « Demandé » — sans lui, une carte qui montrerait le demandé pour le couvert ne se verrait pas.
+  // n'est pas « Dotations » — sans lui, une carte qui montrerait les dotations pour le couvert ne se verrait pas.
   it.each([
     ['l’exemple lu au 6 septembre', 'exemple'],
     ['un budget aux revenus réduits, lu au jour des tests', 'reduits'],
@@ -176,11 +176,12 @@ describe('#420 · #320 — sur l’exemple, lu au 6 septembre : un budget et des
     for (const i of [0, 1]) {
       if (i === 1) expect(await periodeSuivanteDuPlan(), 'le Plan n’a pas de période suivante').toBe(true);
       const plan = tuilesDuPlan();
-      for (const k of ['Revenus prévus', 'Charges fixes', 'Couvert par les revenus', 'Marge']) expect(plan[k], `le Plan ne montre pas « ${k} »`).toBeTruthy();
+      for (const k of ['Revenus prévus', 'Charges fixes', 'Dotations', 'Couvert par les revenus', 'Marge']) expect(plan[k], `le Plan ne montre pas « ${k} »`).toBeTruthy();
       const carte = b.periodes[i]!.texte;
       // « Couvert par les revenus » du Plan est la part des dotations que les revenus couvrent.
       expect(carte, `période ${i + 1} : revenus prévus`).toMatch(new RegExp(`Revenus prévus\\s*${echapper(plan['Revenus prévus']!)}`));
       expect(carte, `période ${i + 1} : charges fixes`).toMatch(new RegExp(`Charges fixes\\s*${echapper(plan['Charges fixes']!)}`));
+      expect(carte, `période ${i + 1} : dotations`).toMatch(new RegExp(`Dotations\\s*${echapper(plan['Dotations']!)}`));
       expect(carte, `période ${i + 1} : part couverte par les revenus`).toMatch(new RegExp(`Couvert par les revenus\\s*${echapper(plan['Couvert par les revenus']!)}`));
       expect(carte, `période ${i + 1} : marge`).toContain(plan['Marge']);
     }
