@@ -12,7 +12,7 @@
  * tests du codeur (tour 2) sur « Où dort chaque tirelire ? » (points 3 à 5) et sur la commande qui la
  * déclare faite l'appelant (point 9), déplacés ici par l'auditeur.
  */
-import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -52,6 +52,7 @@ import {
   type SectionAssistant,
 } from '../src/index.js';
 import { COMMANDES, executer } from '../bin/commandes.js';
+import { TEMOINS_ROUGES, lancerPointDEntree, rejouer } from './sans-sortie-cli.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -496,34 +497,34 @@ describe('[niveau 0] #546 · 10. Rien ne sort, rien d’autre ne s’écrit', ()
     expect(existsSync(`${fichier}.instance.json`)).toBe(false);
   });
 
-  it('les deux lectures, et la commande qui écrit, lancées par le point d’entrée avec toute connexion hors de la machine refusée : leur résultat, et seulement le fichier et son instance écrits (ajouté par l’auditeur)', async () => {
+  it('les deux lectures, la première par le point d’entrée, et la commande qui écrit, avec toute connexion hors de la machine refusée : leur résultat, et seulement le fichier et son instance écrits (ajouté par l’auditeur)', async () => {
     const { dossier, fichier } = await fichierInvente(true);
     const octets = readFileSync(fichier);
-    const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
-    const lancer = (args: string[]) =>
-      spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...args], {
-        cwd: resolve(import.meta.dirname, '..'),
-        env: { ...process.env, INIT_CWD: dossier },
-        encoding: 'utf8',
-      });
-    for (const args of [['budget', 'budget.sqlite', '--date', DATE], ['propositions-budget', 'budget.sqlite', '--tous', '--date', DATE]]) {
-      const r = lancer(args);
-      expect(r.status, `${args.join(' ')} : ${r.stderr}`).toBe(0);
-      expect(r.stdout.length).toBeGreaterThan(0);
-      expect(r.stderr).not.toContain('hors de la machine');
-      expect(readFileSync(fichier).equals(octets), args[0]).toBe(true);
-      if (args[0] === 'propositions-budget') writeFileSync(join(dossier, 'tous.json'), r.stdout);
-    }
-    expect(readdirSync(dossier).sort()).toEqual(['budget.sqlite', 'tous.json']);
-    const args = ['appliquer-budget', 'budget.sqlite', '--budget', 'tous.json', '--date', DATE];
-    const p = lancer(args);
-    expect(p.status, p.stderr).toBe(0);
+    const r = await lancerPointDEntree(['budget', 'budget.sqlite', '--date', DATE], dossier);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.length).toBeGreaterThan(0);
+    expect(r.stderr).not.toContain('hors de la machine');
     expect(readFileSync(fichier).equals(octets)).toBe(true);
-    const e = lancer([...args, '--valider', (JSON.parse(p.stdout) as { proposal: string }).proposal]);
-    expect(e.status, e.stderr).toBe(0);
-    expect(e.stderr).not.toContain('hors de la machine');
-    expect(readFileSync(fichier).equals(octets)).toBe(false);
-    expect(readdirSync(dossier).sort()).toEqual(['budget.sqlite', 'budget.sqlite.instance.json', 'tous.json']);
+    expect(readdirSync(dossier)).toEqual(['budget.sqlite']);
+    const rejeu = await rejouer([
+      { nom: 'propositions-budget', args: ['budget.sqlite', '--tous', '--date', DATE], cwd: dossier, vers: 'tous.json' },
+      { nom: 'appliquer-budget', args: ['budget.sqlite', '--budget', 'tous.json', '--date', DATE], cwd: dossier, valide: true },
+    ]);
+    expect(rejeu.manques, rejeu.stderr).toEqual([]);
+    const [lecture, proposition, validation] = rejeu.etapes;
+    expect(rejeu.etapes.map((e) => [e.nom, e.etape, e.code, e.sortie.length > 0])).toEqual([
+      ['propositions-budget', 'commande', 0, true],
+      ['appliquer-budget', 'proposition', 0, true],
+      ['appliquer-budget', 'validation', 0, true],
+    ]);
+    const avant = createHash('sha1').update(octets).digest('hex');
+    expect(lecture!.dossier).toEqual({ 'budget.sqlite': avant });
+    expect(Object.keys(proposition!.dossier)).toEqual(['budget.sqlite', 'tous.json']);
+    expect(proposition!.dossier['budget.sqlite']).toBe(avant);
+    expect(Object.keys(validation!.dossier)).toEqual(['budget.sqlite', 'budget.sqlite.instance.json', 'tous.json']);
+    expect(validation!.dossier['budget.sqlite']).not.toBe(avant);
+    // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
+    expect(rejeu.temoins, rejeu.stderr).toEqual(TEMOINS_ROUGES);
   }, 120_000);
 });
 

@@ -38,6 +38,7 @@ import {
   type Ledger,
 } from '../src/index.js';
 import { APPEL, COMMANDES, aide, executer, type Commande } from '../bin/commandes.js';
+import { TEMOINS_ROUGES, lancerPointDEntree, rejouer } from './sans-sortie-cli.js';
 
 const SQL = await initSqlJs();
 const COEUR = resolve(import.meta.dirname, '..');
@@ -223,19 +224,18 @@ describe('[niveau 2] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l�
 });
 
 describe('[niveau 0] #464 · 8. rien ne sort de la machine (I7)', () => {
-  it('chaque commande, lancée par le point d’entrée avec toute connexion hors de la machine refusée, rend pourtant son résultat', () => {
+  it('chaque commande, avec toute connexion hors de la machine refusée, rend pourtant son résultat, la première par le point d’entrée', async () => {
     const { dossier } = poser(FABRIQUE);
-    const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
-    for (const args of [['verifier-fichier', 'budget.sqlite'], ...LECTURES.map((c) => [c, 'budget.sqlite', '--date', DATE]), ['soldes', '--exemple']]) {
-      const r = spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...args], {
-        cwd: COEUR,
-        env: { ...process.env, INIT_CWD: dossier },
-        encoding: 'utf8',
-      });
-      expect(r.status, `${args.join(' ')} : ${r.stderr}`).toBe(0);
-      expect(r.stdout.length, args.join(' ')).toBeGreaterThan(0);
-      expect(r.stderr).not.toContain('hors de la machine');
-    }
+    const r = await lancerPointDEntree(['verifier-fichier', 'budget.sqlite'], dossier);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout.length).toBeGreaterThan(0);
+    expect(r.stderr).not.toContain('hors de la machine');
+    const jobs = [...LECTURES.map((nom) => ({ nom, args: ['budget.sqlite', '--date', DATE], cwd: dossier })), { nom: 'soldes', args: ['--exemple'], cwd: dossier }];
+    const rejeu = await rejouer(jobs);
+    expect(rejeu.manques, rejeu.stderr).toEqual([]);
+    expect(rejeu.etapes.map((e) => [e.nom, e.code, e.sortie.length > 0])).toEqual(jobs.map((j) => [j.nom, 0, true]));
+    // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
+    expect(rejeu.temoins, rejeu.stderr).toEqual(TEMOINS_ROUGES);
   }, 60_000);
 });
 

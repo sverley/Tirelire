@@ -14,7 +14,6 @@
  * la proposition et la validation garantissent de toute commande qui écrit est au harnais de #526,
  * qui joue chaque commande de la table qui écrit (points 1 à 4 et 13 de #526).
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -45,10 +44,10 @@ import {
   type StateBundle,
 } from '../src/index.js';
 import { COMMANDES, executer, generateurIds, type Commande } from '../bin/commandes.js';
+import { TEMOINS_ROUGES, lancerPointDEntree, rejouer } from './sans-sortie-cli.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
-const COEUR = resolve(import.meta.dirname, '..');
 const PRINCIPAL = '0001234567';
 const LIVRET = '0007654321';
 
@@ -466,17 +465,19 @@ describe('[niveau 1] #528 · 8 et 9. l’écran prend du cœur ; chaque fonction
 });
 
 describe('[niveau 0] #528 · 10. rien ne sort (I7)', () => {
-  it('l’import, sa proposition et la lecture des profils, avec toute connexion hors de la machine refusée', () => {
+  it('l’import, sa proposition, celle-ci aussi par le point d’entrée, et la lecture des profils, avec toute connexion hors de la machine refusée', async () => {
     const { dossier } = poser(BASE, { 'r.csv': csvMulti() });
-    const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
-    const lancer = (args: string[]) =>
-      spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...args], { cwd: COEUR, env: { ...process.env, INIT_CWD: dossier }, encoding: 'utf8' });
-    const p = lancer(['importer', 'budget.sqlite', '--releve', 'r.csv']);
+    const p = await lancerPointDEntree(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier);
     expect(p.status, p.stderr).toBe(0);
-    const e = lancer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--valider', (JSON.parse(p.stdout) as { proposal: string }).proposal]);
-    expect(e.status, e.stderr).toBe(0);
-    const l = lancer(['profils-import', 'budget.sqlite']);
-    expect(l.status, l.stderr).toBe(0);
+    expect(typeof (JSON.parse(p.stdout) as { proposal: string }).proposal).toBe('string');
+    const rejeu = await rejouer([
+      { nom: 'importer', args: ['budget.sqlite', '--releve', 'r.csv'], cwd: dossier, valide: true },
+      { nom: 'profils-import', args: ['budget.sqlite'], cwd: dossier },
+    ]);
+    expect(rejeu.manques, rejeu.stderr).toEqual([]);
+    expect(rejeu.etapes.map((e) => [e.nom, e.etape, e.code])).toEqual([['importer', 'proposition', 0], ['importer', 'validation', 0], ['profils-import', 'commande', 0]]);
     expect(readdirSync(dossier).sort()).toEqual(['budget.sqlite', 'budget.sqlite.instance.json', 'r.csv']);
+    // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
+    expect(rejeu.temoins, rejeu.stderr).toEqual(TEMOINS_ROUGES);
   }, 60_000);
 });
