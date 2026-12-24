@@ -78,7 +78,7 @@ describe('[niveau 2] #561 · Réglages', () => {
     expect([champ('Jour').value, app.ledger.settings.periodStartDay]).toEqual(['1', 1]);
   });
 
-  it('[niveau 0] 3 et 11. les données remplacées : identité, horloge et synchronisation gardées, sauvegarde et curseur du relais oubliés ; l’accueil le rappelle', async () => {
+  it('[niveau 0] 3 et 11. les données remplacées : une nouvelle identité (#741), horloge et synchronisation gardées, sauvegarde et curseur du relais oubliés ; l’accueil le rappelle', async () => {
     for (const remplacer of [() => app.loadExample(), () => app.eraseAll(), async () => void (await app.importFile((await relie({ sqlJs: await initSqlJs() })).export()))]) {
       app.setSetting('periodStartDay', 5);
       noterSauvegarde(app.store, { date: '2026-01-02', marque: marqueDesDonnees(app.store) });
@@ -88,7 +88,8 @@ describe('[niveau 2] #561 · Réglages', () => {
       const synchronisation = app.synchronisation;
       expect([app.sauvegarde?.date, synchronisation?.moyen]).toEqual(['2026-01-02', 'relais']);
       await remplacer();
-      expect([app.store.siteId, app.sauvegarde, app.synchronisation, app.store.getLocal('relay_pulled_after')]).toEqual([siteId, undefined, synchronisation, undefined]);
+      expect(app.store.siteId).not.toBe(siteId);
+      expect([app.sauvegarde, app.synchronisation, app.store.getLocal('relay_pulled_after')]).toEqual([undefined, synchronisation, undefined]);
       expect(app.store.instanceState().lastHlc! >= lastHlc!).toBe(true);
     }
     await app.loadExample();

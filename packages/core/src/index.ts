@@ -40,7 +40,11 @@ export * from './ajustements.js';
 export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, PlacementAdjustmentProposal, RecurringAdjustmentProposal } from './contredits.js';
 export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
-export * from './sync.js';
+export {
+  checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, knownPeers, makeBundleFile, memoryTransportPair, receiveBundleFile, runSync, SYNC_FORMAT,
+  type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type DataMessage, type RequestMessage, type StateBundle, type SyncMessage, type SyncResult, type Transport,
+} from './sync.js';
+export { awaitingRest, lastDepositRead, nextDeposit, receiveDeposits, requestRest, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
 export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, openMessage, relayRoom, sealMessage, type Envelope } from './enveloppe.js';
 export * from './invitation.js';
 export * from './echange.js';

@@ -3,8 +3,8 @@
  *
  * Deux entrées, écrites ensemble dans une même transaction : le fichier (les données, D58) et
  * l'état de l'instance — son identité, son horloge, ce qu'elle sait des autres, ses curseurs de
- * relais. Celui-ci n'est jamais dans le fichier : un fichier exporté puis ouvert ailleurs donne
- * une autre instance, et un fichier restauré ici garde l'identité d'ici sans rien croire savoir.
+ * relais. Celui-ci n'est jamais dans le fichier : un fichier exporté puis ouvert ailleurs, ou restauré
+ * ici, donne une nouvelle instance (#741).
  *
  * Un fichier d'un autre format n'est ni ouvert, ni effacé, ni remplacé : `OuvertureRefusee` le
  * rend tel quel, pour que l'utilisateur l'enregistre avant de choisir.
@@ -218,7 +218,7 @@ export async function openStore(
   const known = instanceTenue ?? lireLInstance(repris?.instance) ?? dernierEtat.instance;
   const source = bytes ?? saved;
   // Ce que l'instance sait ne vaut que pour l'état qu'elle a enregistré : un autre état (fichier
-  // importé, départ à neuf) suit la règle du cœur (D58, #561).
+  // importé, départ à neuf) est celui d'une nouvelle instance, par la règle du cœur (D58, #561, #741).
   const continuing = !contenu && saved !== undefined;
   const instance = known && !continuing ? instanceApresRemplacement(known) : known;
   let store: LedgerStore;
@@ -420,8 +420,8 @@ export async function openStore(
 }
 
 /**
- * Efface les données ; l'instance garde son identité et son horloge, celles que la page tient (`instanceTenue`)
- * si elle en tient. Rejette si le navigateur le refuse : rien n'est alors effacé.
+ * Efface les données, et garde l'état de l'instance, celui que la page tient (`instanceTenue`) si elle en
+ * tient un : la nouvelle, à l'ouverture suivante, en prend l'horloge et le nom. Rejette si le navigateur le refuse : rien n'est alors effacé.
  */
 export async function eraseStore(instanceTenue?: InstanceState): Promise<void> {
   await ecrireLEtat(openIdb, (magasin) => {

@@ -114,7 +114,7 @@ describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
     const vus: unknown[] = [];
     const lu = async (m: unknown) => vus.push(((await openMessage(a, m)) as SyncMessage).dataset);
     await Promise.all([runSync(a, { ...x, send: async (m) => (await lu(m), x.send(m)) }), runSync(b, y)]);
-    expect(vus.length).toBeGreaterThan(3);
+    expect(vus.length).toBe(3); // la demande, les lignes, la fin
     expect(new Set(vus)).toEqual(new Set([a.datasetId]));
   });
 
@@ -141,7 +141,7 @@ describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
     expect(() => importBundle(v, { ...p, version: FORMAT_VERSION - 1 })).toThrow(/version antérieure/);
     expect(tout(v)).toEqual(avant);
     const [x, y] = memoryTransportPair();
-    const altere = (m: SyncMessage) => (m.type === 'changes' ? { ...m, rows: [{ ...m.rows[0]!, t: 'inconnue' }] } : m);
+    const altere = (m: SyncMessage) => (m.type === 'lignes' ? { ...m, rows: [{ ...m.rows[0]!, t: 'inconnue' }] } : m);
     const abime = { ...x, send: async (e: Parameters<typeof x.send>[0]) => x.send(await sealMessage(a, altere((await openMessage(a, e)) as SyncMessage))) };
     const rendus = await Promise.allSettled([runSync(a, abime), runSync(v, y)]);
     expect(rendus.map((r) => r.status)).toEqual(['rejected', 'rejected']);
@@ -150,14 +150,15 @@ describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
     expect(a.listPeers().flatMap((p) => Object.keys(p.knowledge))).toEqual([]);
   });
 
-  it('un paquet partiel, qui suppose connu ce qu’elle n’a pas : l’instance n’est plus vierge, et reçoit encore tout ensuite', async () => {
+  it('un paquet partiel, qui suppose connu ce qu’elle n’a pas, se refuse : l’instance reste telle quelle, et reçoit tout ensuite', async () => {
     const a = dansSonJeu(await garni('a'));
     const v = rejoint(a, await neuf('v'));
     const vu = a.getKnowledge();
     categorie(a, 'apres');
-    importBundle(v, voyage(exportBundle(a, vu)));
-    expect([v.datasetId, v.isBlank(), lignes(v).length]).toEqual([a.datasetId, false, 1]);
-    // Un autre jeu ne la prend pas pour vierge : les deux refusent.
+    const avant = tout(v);
+    expect(() => importBundle(v, voyage(exportBundle(a, vu)))).toThrow(/suppose connues des données.*Rien n’a été écrit.*paquet de toutes les données/);
+    expect(tout(v)).toEqual(avant);
+    // Un autre jeu ne se mélange pas à elle pour autant : les deux refusent.
     const autre = dansSonJeu(await garni('b'));
     expect((await direct(autre, v)).map((r) => r.status)).toEqual(['rejected', 'rejected']);
     await direct(v, a);
@@ -177,7 +178,7 @@ describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
 });
 
 describe('[niveau 2] #671 · 10. un jeu remplacé ne laisse rien de l’ancien dans les échanges', () => {
-  it('un autre jeu oublie pairs, curseurs et dépôts ; le même jeu, restauré, garde ce qu’il a déposé', async () => {
+  it('un autre jeu oublie pairs, curseurs et dépôts ; le même jeu, restauré, garde ses pairs et redépose tout', async () => {
     const a = dansSonJeu(await garni('a'));
     const b = rejoint(a, await neuf('b'));
     await direct(a, b);
@@ -189,10 +190,11 @@ describe('[niveau 2] #671 · 10. un jeu remplacé ne laisse rien de l’ancien d
     // Même sans la règle du remplacement : l'état d'un jeu ne s'applique pas à un autre.
     for (const instance of [etat, instanceApresRemplacement(etat)]) {
       const s = await ouvrir(autre.export(), instance);
-      expect(s.instanceState()).toMatchObject({ siteId: 'a', dataset: autre.datasetId, peers: {}, knowledge: autre.getKnowledge(), local: { derniere_synchronisation: 'x' } });
+      expect(s.instanceState()).toMatchObject({ siteId: instance.siteId, dataset: autre.datasetId, peers: {}, knowledge: autre.getKnowledge(), local: { derniere_synchronisation: 'x' } });
       expect(Object.keys(s.instanceState().local!)).toEqual(['derniere_synchronisation']);
     }
-    expect((await ouvrir(a.export(), instanceApresRemplacement(etat))).getLocal('relay_pushed')).toBeDefined();
+    const restaure = await ouvrir(a.export(), instanceApresRemplacement(etat));
+    expect([restaure.siteId === 'a', restaure.listPeers().map((p) => p.site), restaure.getLocal('relay_pushed'), restaure.getLocal('relay_pulled_after')]).toEqual([false, ['b'], undefined, undefined]);
     // Un jeu rejoint.
     const v = await neuf('v');
     v.setLocal('relay_pushed', '{"v":"z"}');

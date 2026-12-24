@@ -11,7 +11,8 @@
  *
  * Ce qui décrit l'instance — son identité, son horloge, ce qu'elle sait des autres, ses curseurs de
  * relais — n'est pas dans le fichier : c'est `InstanceState`, que l'appelant garde à côté
- * (`instanceState()`) et rend à l'ouverture. Un fichier ouvert sans elle donne une instance neuve.
+ * (`instanceState()`) et rend à l'ouverture. Un fichier ouvert sans elle, ou restauré, donne une instance
+ * neuve (`instanceApresRemplacement`, #741).
  *
  * Le compte principal naît avec la base (D40), sous la même identité partout (D58), avant toute
  * écriture : sa ligne par défaut porte une horloge vide, celle d'une ligne que personne n'a écrite.
@@ -28,7 +29,7 @@ import { settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE } from './sauvegarde.js';
+import { CLE_DU_JEU, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import {
   createTableSQL,
   DATASET_ID_KEY,
@@ -93,7 +94,7 @@ export interface InstanceState {
   local?: Record<string, string>;
 }
 
-export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'abime';
+export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'abime' | 'incomplet';
 
 /** Un fichier ou un paquet qui n'est pas au format de cette version : rien n'en a été écrit. */
 export class FormatRefused extends Error {
@@ -143,6 +144,8 @@ export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   'autre-cle':
     'Les deux appareils n’ont pas la même clé : ils ne tiennent pas le même jeu de données, ou l’un des deux a une ancienne clé. Invitez l’un depuis l’autre (Synchronisation, « Inviter un autre appareil »). Rien n’a été écrit.',
   abime: 'Ce paquet est abîmé : il n’est plus tel que l’autre appareil l’a fait. Faites-en un nouveau. Rien n’a été écrit.',
+  incomplet:
+    'Ce paquet ne porte pas tout ce qui manque à cet appareil : il suppose connues des données que celui-ci n’a pas. Rien n’a été écrit. Demandez à l’autre appareil un paquet de toutes les données (Réglages, « Exporter un paquet »).',
 };
 
 /** Des lignes ou une invitation d'un autre jeu de données (D100) : rien n'a été écrit. */
@@ -177,8 +180,8 @@ export interface ReceiveOptions {
   /** Ce que l'émetteur savait quand il a choisi les lignes : sert à reconnaître un conflit. */
   senderKnowledge: Knowledge;
   /**
-   * Ce que la réception complète apprend à cette instance. Seulement quand les lignes reçues
-   * couvrent tout ce que l'émetteur savait au-delà de ce qu'on savait déjà ; sinon rien.
+   * Ce que la réception apprend à cette instance. L'appelant ne reçoit que des lignes qui couvrent tout ce
+   * que l'émetteur savait au-delà de ce que l'instance savait déjà (#741).
    */
   learn?: Knowledge;
   /**
@@ -186,6 +189,11 @@ export interface ReceiveOptions {
    * identité ne se prend que par une invitation (#740).
    */
   dataset?: string;
+  /**
+   * Ce que l'émetteur supposait connu. Si l'instance n'en sait pas tout, il peut manquer des lignes entre ce
+   * qu'elle a et celles-ci : elles se refusent (`incomplet`), pour que le fichier n'ait jamais de trou (#741).
+   */
+  base?: Knowledge;
 }
 
 export interface ReceiveResult {
@@ -221,12 +229,6 @@ export class LedgerStore {
   private lastHlc: string | undefined;
   private peers: Record<string, PeerInfo>;
   private local: Record<string, string>;
-  /**
-   * Plus grande horloge de cette instance dans le fichier à l'ouverture. Quand un pair connaît de
-   * cette instance plus qu'elle-même (une sauvegarde restaurée), ses lignes écrites depuis
-   * l'ouverture lui sont toutes proposées : il ne doit pas les croire vues.
-   */
-  private readonly ownAtOpen: string;
   /** Ce que l'ouverture a complété dans un fichier vérifié ; rien pour un autre. */
   readonly completion: Completion = { tables: [], colonnes: [], horloges: [], comptePrincipal: false, identite: false };
 
@@ -244,7 +246,6 @@ export class LedgerStore {
     // Ce que l'instance retient des échanges d'un autre jeu ne vaut rien pour celui-ci (D100, #671).
     const memeJeu = instance.dataset === this.datasetId;
     this.knowledge = memeJeu && instance.knowledge ? { ...instance.knowledge } : found;
-    this.ownAtOpen = found[this.siteId] ?? '';
     this.peers = memeJeu ? { ...(instance.peers ?? {}) } : {};
     this.local = { ...(instance.local ?? {}) };
     if (!memeJeu) this.oublierLeJeu();
@@ -470,20 +471,12 @@ export class LedgerStore {
 
   /**
    * Les lignes que ne connaît pas une instance qui sait `known` : celles dont l'horloge dépasse ce
-   * qu'elle a vu de leur auteur (voir `ownAtOpen` pour les lignes de cette instance). Une
-   * ventilation part entière dès qu'une de ses parts en est : elle se fusionne entière (#568), et
+   * qu'elle a vu de leur auteur. Une ventilation part entière dès qu'une de ses parts en est : elle se fusionne entière (#568), et
    * l'autre instance a pu remplacer une part qu'elle avait vue de celle-ci.
    */
   rowsNewerThan(known: Knowledge): RowState[] {
     const out: RowState[] = [];
-    const theirs = known[this.siteId];
-    const ownLimit = theirs !== undefined && theirs > (this.knowledge[this.siteId] ?? '') ? minHlc(theirs, this.ownAtOpen) : theirs;
-    const isNewer = (row: RowState): boolean => {
-      if (!row.hlc) return false;
-      const site = siteOf(row.hlc);
-      const limit = site === this.siteId ? ownLimit : known[site];
-      return limit === undefined || row.hlc > limit;
-    };
+    const isNewer = (row: RowState): boolean => !covers(known, row.hlc);
     for (const row of this.allRows()) if (row.t !== PARTS_TABLE && isNewer(row)) out.push(row);
     for (const division of byDivision(this.allRows([TABLES.subOperations!], false)).values()) if (division.some(isNewer)) out.push(...division.filter((row) => row.hlc));
     return out;
@@ -522,10 +515,11 @@ export class LedgerStore {
    * conflit : les deux instances retiennent la même version, et l'écartée est rendue pour être
    * montrée, sans être gardée. Les parts d'une ventilation se fusionnent ensemble
    * (`receiveDivisions`). Tout ou rien : une ligne illisible refuse le paquet entier, sans rien écrire,
-   * et des lignes d'un autre jeu aussi (`ReceiveOptions.dataset`).
+   * et des lignes d'un autre jeu, ou qui en supposent d'autres connues, aussi (`ReceiveOptions`).
    */
   receive(rows: RowState[], opts: ReceiveOptions): ReceiveResult {
     if (opts.dataset !== undefined && opts.dataset !== this.datasetId) throw new OtherDatasetRefused();
+    if (opts.base && !knowledgeCovers(this.knowledge, opts.base)) throw refused('incomplet');
     for (const row of rows) checkRow(row);
     const result: ReceiveResult = { applied: 0, ignored: 0, stale: 0, conflicts: [] };
     const before = { knowledge: { ...this.knowledge }, lastHlc: this.lastHlc };
@@ -585,7 +579,8 @@ export class LedgerStore {
 
   /**
    * Prend la clé du jeu `dataset` ; vierge, l'instance en prend aussi l'identité (D100, #740), et oublie ce
-   * qu'elle retenait du sien. Une clé différente nomme un autre salon : ce qui est retenu du relais repart de zéro.
+   * qu'elle retenait du sien. Une clé différente nomme un autre salon : ce qui est retenu du relais repart de
+   * zéro, et l'instance y demandera ce qui lui manque (#741).
    */
   joinDataset(dataset: string, key: string): void {
     const autre = dataset !== this.datasetId;
@@ -598,6 +593,7 @@ export class LedgerStore {
     if (this.local[CLE_DU_JEU] !== key) {
       this.oublierLeRelais();
       this.local[CLE_DU_JEU] = key;
+      this.local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
     }
     this.notify();
   }
@@ -605,6 +601,8 @@ export class LedgerStore {
   private oublierLeRelais(): void {
     delete this.local[CLE_RELAIS_RETIRE];
     delete this.local[CLE_RELAIS_DEPOSE];
+    delete this.local[CLE_RELAIS_DEMANDE];
+    delete this.local[CLE_RELAIS_A_REPONDRE];
   }
 
   /** Ce que l'instance ne retient que pour un jeu : sa clé, son relais et ce qu'elle en a lu et déposé. */
@@ -866,10 +864,6 @@ export class LedgerStore {
 
 // ---------------------------------------------------------------------------
 
-function newSiteId(): string {
-  return uuidv7().slice(-12);
-}
-
 function readDatasetId(db: Database): string | undefined {
   return (db.exec(`SELECT value FROM meta WHERE key = ?`, [DATASET_ID_KEY])[0]?.values[0]?.[0] as string | null | undefined) || undefined;
 }
@@ -1062,11 +1056,6 @@ function byDivision(rows: Iterable<RowState>): Map<string, RowState[]> {
     else out.set(key, [row]);
   }
   return out;
-}
-
-function minHlc(a: string | undefined, b: string): string | undefined {
-  if (a === undefined) return undefined;
-  return a < b ? a : b;
 }
 
 function toSql(col: ColumnDef, value: unknown): string | number | null {

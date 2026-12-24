@@ -6,6 +6,7 @@
  * Une synchronisation n'en dispense pas : elle se date à part, et n'entre pas ici.
  */
 import { addDays, diffDays, minDate } from './dates.js';
+import { uuidv7 } from './ids.js';
 import type { ISODate, Ledger, Settings } from './model.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { HLC_COLUMN, LEDGER_KEYS, TABLES } from './schema.js';
@@ -106,6 +107,12 @@ const CLE_SYNCHRONISATION = 'derniere_synchronisation';
 export const CLE_RELAIS_RETIRE = 'relay_pulled_after';
 /** Clé, dans l'état de l'instance, de ce que ses dépôts ont déjà porté au relais. */
 export const CLE_RELAIS_DEPOSE = 'relay_pushed';
+/** Clé, dans l'état de l'instance, de la demande qu'elle a à déposer ou dont elle attend la réponse (#741, `depots.ts`). */
+export const CLE_RELAIS_DEMANDE = 'relay_request';
+/** Clé, dans l'état de l'instance, des demandes lues des autres et auxquelles elle doit répondre (#741). */
+export const CLE_RELAIS_A_REPONDRE = 'relay_to_answer';
+/** La valeur de `CLE_RELAIS_DEMANDE` d'une instance qui doit demander et ne l'a pas encore fait. */
+export const DEMANDE_A_FAIRE = JSON.stringify({ wanted: true });
 /** Clé, dans l'état de l'instance, de l'adresse du relais dont le jeu se sert (#740). */
 export const CLE_RELAIS_ADRESSE = 'relay_address';
 /** Clé, dans l'état de l'instance, de la clé de chiffrement du jeu de données (D100, #740). */
@@ -156,16 +163,33 @@ export function noterSynchronisation(store: LedgerStore, s: DerniereSynchronisat
 // Remplacer les données (D58, #561)
 // ---------------------------------------------------------------------------
 
+/** L'identité d'une instance neuve : 12 hexadécimaux tirés au sort. */
+export function newSiteId(): string {
+  return uuidv7().slice(-12);
+}
+
 /**
- * Ce que devient l'instance quand ses données sont remplacées : elle garde son identité, son horloge et sa
- * dernière synchronisation. Ce qu'elle savait ne valait que pour l'état remplacé : absent d'ici, il se
- * redéduit des lignes à l'ouverture, et le relais se retire depuis le début. La clé du jeu reste (#740). La dernière sauvegarde ne
- * valait, elle aussi, que pour l'état qu'elle a copié : elle redevient « jamais ». L'état nomme encore
- * son jeu de données : ouvert sur un autre, le dépôt en oublie le reste des échanges (D100, #671).
+ * L'instance qui prend la suite quand les données sont remplacées, une restauration comprise (D58, #741) :
+ * une nouvelle, d'identité `siteId`. Sous l'ancienne, elle passerait, dès sa première écriture, pour avoir
+ * tout ce que l'ancienne a écrit, même ce que le fichier restauré n'a pas. Ce qu'elle sait se déduit
+ * des lignes à l'ouverture ; ses écritures suivent toutes celles que cet appareil a faites (`lastHlc`).
+ *
+ * De l'ancienne, elle garde ce qui vaut encore : le nom de l'appareil, sa dernière synchronisation, la clé
+ * du jeu (#740), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
+ * le début, et ce que le fichier restauré n'a pas s'y demande. La dernière sauvegarde ne valait que pour
+ * l'état qu'elle a copié : elle redevient « jamais ». L'état nomme encore son jeu de données : ouvert sur un
+ * autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
-export function instanceApresRemplacement(instance: InstanceState): InstanceState {
-  const { [CLE_RELAIS_RETIRE]: _relais, [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
-  return { siteId: instance.siteId, ...(instance.dataset ? { dataset: instance.dataset } : {}), ...(instance.lastHlc ? { lastHlc: instance.lastHlc } : {}), local };
+export function instanceApresRemplacement(instance: InstanceState, siteId: string = newSiteId()): InstanceState {
+  const { [CLE_RELAIS_RETIRE]: _lu, [CLE_RELAIS_DEPOSE]: _depose, [CLE_RELAIS_DEMANDE]: _demande, [CLE_RELAIS_A_REPONDRE]: _reponses, [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
+  if (local[CLE_DU_JEU]) local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
+  return {
+    siteId,
+    ...(instance.dataset ? { dataset: instance.dataset } : {}),
+    ...(instance.lastHlc ? { lastHlc: instance.lastHlc } : {}),
+    ...(instance.peers ? { peers: instance.peers } : {}),
+    local,
+  };
 }
 
 /**
