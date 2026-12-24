@@ -6,7 +6,7 @@
   import RelierCategories from '../lib/RelierCategories.svelte';
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
-  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, readBilanOpening, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
+  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, proposalKey, readAdoption, readBilanOpening, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
   import BilanSynthese from '../lib/BilanSynthese.svelte';
 
   /*
@@ -119,6 +119,13 @@
    * « Adopter » une cible suggérée (D50, D51) : le cœur choisit le besoin récurrent à réviser, son
    * montant et la coupure, la même que « Réviser » de l'écran Tirelires (`adoptSuggestion`).
    */
+  /** La proposition que « À ajuster » montre d'abord, quand une ligne y mène (#570, point 12). */
+  let propositionOuverte = $state<string | undefined>(undefined);
+  function choisirGroupe(g: Groupe, proposition?: string) {
+    propositionOuverte = proposition;
+    groupe = g;
+  }
+
   function adopt(r: CategoryReview) {
     const a = adoptSuggestion(app.ledger, r, app.asOf, app.newId());
     if (!a.ok) return;
@@ -145,15 +152,15 @@
   </div>
 {:else}
   <div class="actions groupes" style="margin-top:0" data-groupes>
-    <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => (groupe = 'situation')}>Où j’en suis</button>
-    <button class="btn" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => (groupe = 'ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
-    <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => (groupe = 'depense')}>Ce qui a été dépensé</button>
+    <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => choisirGroupe('situation')}>Où j’en suis</button>
+    <button class="btn" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => choisirGroupe('ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
+    <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => choisirGroupe('depense')}>Ce qui a été dépensé</button>
   </div>
 
   {#if groupe === 'situation'}
     <BilanSituation />
   {:else if groupe === 'ajuster'}
-    <BilanAjuster {aAjuster} nbPoints={nbAAjuster} {hasImported} />
+    <BilanAjuster {aAjuster} nbPoints={nbAAjuster} {hasImported} ouvrir={propositionOuverte} />
   {:else if hasOps}
     <div class="actions" style="margin-top:0">
       {#each REVIEW_HORIZONS as n}
@@ -222,10 +229,16 @@
             </table>
           </div>
           {#if l.suggestion !== undefined && r.tirelireId}
+            {@const offre = readAdoption(app.ledger, l, aAjuster.proposals, app.asOf)}
             <div class="actions" style="margin:8px 0 0">
               <span class="small">Cible suggérée (moyenne + 5 %, arrondie) : <strong class="num">{money(l.suggestion)}</strong></span>
-              {#if l.suggestion !== r.target}<button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>{/if}
+              {#if offre?.kind === 'adopt'}
+                <button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>
+              {:else if offre?.kind === 'proposal'}
+                <button class="btn small primary" onclick={() => choisirGroupe('ajuster', proposalKey(offre.proposal.subject))}>Voir la proposition</button>
+              {/if}
             </div>
+            {#if offre?.kind === 'refused'}<p class="small muted" style="margin:4px 0 0">{offre.message}</p>{/if}
           {/if}
           {#if isTirelireLine(r) && l.attachment?.reason !== 'no-category'}
             <div class="actions" style="margin:8px 0 0">{@render boutonRelier(r.tirelireId!)}</div>
