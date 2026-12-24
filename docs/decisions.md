@@ -2693,7 +2693,11 @@ elle attend de nouveau une réponse :
   proposition qui en naît se lit déjà refusée ; « Revenir sur le refus » la rouvre ;
 - quand, depuis le geste, le réel a cessé de contredire le budget, puis recommence : une période complète revenue
   dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé. Corriger à la main le
-  montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non ;
+  montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non. Limite : la
+  réponse ne garde pas l'échéance refusée. Si le refus est donné après une échéance qui n'est pas encore au
+  relevé, et le montant corrigé ensuite à la main, un nouvel écart sur cette échéance, ou sur la suivante si
+  celle-là n'est jamais payée, se lit déjà refusé ; la ligne reste visible, « Revenir sur le refus » la rouvre,
+  et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
 - pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
 
 **Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
