@@ -1,6 +1,10 @@
 /**
- * #460 : l'arbitrage — les tirelires proposées face aux revenus déclarés —, au cœur et par la ligne de
- * commande, sur des données inventées (D84). Tests du codeur ; chaque titre dit le point du « Fait quand ».
+ * Harnais d'audit de #460 : l'arbitrage — les tirelires proposées face aux revenus déclarés —, au cœur et par
+ * la ligne de commande, sur des données inventées (D84). Chaque titre dit le point du « Fait quand » qu'il tranche.
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. De niveau 1 : le même calcul que le Plan
+ * (principe 13), aucun revenu tiré des crédits observés (principe 1.3), lire n'écrit rien (I10), la ligne de
+ * commande rend ce que l'écran montre (I12). L'écran est dans `apps/web/test/arbitrage-460-ecran-harnais.test.ts`.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -90,8 +94,8 @@ async function toutGarder(l: Ledger, cles: string[]): Promise<Ledger> {
 const sansIds = (periods: Array<{ period: unknown; asOf: string; totals: unknown; uncovered: Array<{ name: string; tirelireName: string; kind?: unknown; requested: number; funded: number; uncovered: number }> }>) =>
   periods.map((p) => ({ period: p.period, asOf: p.asOf, totals: p.totals, uncovered: p.uncovered.map((u) => [u.name, u.tirelireName, u.kind, u.requested, u.funded, u.uncovered]) }));
 
-describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
-  it('2 · les périodes sont, au centime et dans le même ordre, celles du budget une fois tout gardé, dans un ordre ou dans l’autre', async () => {
+describe('#460 · l’arbitrage, au cœur', () => {
+  it('[niveau 1] 2 · les périodes sont, au centime et dans le même ordre, celles du budget une fois tout gardé, dans un ordre ou dans l’autre', async () => {
     for (const salaire of [0, 1100, 1500, 4000]) {
       const l = projet(salaire);
       const cles = readTirelireProposals(l, JOUR).proposals.map((p) => p.key);
@@ -106,7 +110,7 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
     }
   });
 
-  it('2 · un lissage décidé, qu’aucun besoin ne porte, se lit comme au Plan', async () => {
+  it('[niveau 1] 2 · un lissage décidé, qu’aucun besoin ne porte, se lit comme au Plan', async () => {
     const l = projet(1100);
     l.tirelires.push({ id: 'Voiture', name: 'Voiture', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: { mode: 'unlimited' } });
     const o = op(l, '2026-08-10', 'GARAGE', -euros(700));
@@ -121,7 +125,7 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
     expect(sansIds(a.periods)).toEqual(sansIds(readBudgetAhead(garde, JOUR, 12)!.periods));
   });
 
-  it('2 · une charge fixe proposée en échéance sort des charges fixes, et sa provision entre au demandé', () => {
+  it('[niveau 2] 2 · une charge fixe proposée en échéance sort des charges fixes, et sa provision entre au demandé', () => {
     const l = vide();
     flux(l, 'Salaire', 3000);
     flux(l, 'Assurance', -240, annuel('2025-11-10'));
@@ -130,7 +134,7 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
     expect(a.periods.map((p) => p.totals.requested)).toEqual([2000, 2000, 2000, 2000]);
   });
 
-  it('2 · seul un besoin que la proposition ajoute est marqué ; aucun identifiant provisoire ne sort', () => {
+  it('[niveau 2] 2 · seul un besoin que la proposition ajoute est marqué ; aucun identifiant provisoire ne sort', () => {
     const l = projet(700);
     const a = lire(l)!;
     const u = a.periods[0]!.uncovered;
@@ -140,10 +144,12 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
     expect(JSON.stringify(a)).not.toContain('proposee:');
   });
 
-  it('3, 4 · sans revenu : elle le dit, les périodes se lisent ; un versement de saison est un revenu ; une série de crédit s’annonce sans compter', () => {
+  it('[niveau 1] 3, 4 · sans revenu : elle le dit, les périodes se lisent ; un versement de saison est un revenu ; une série de crédit s’annonce sans compter, une série arrêtée ne s’annonce pas', () => {
     const l = vide();
     depenses(l, 'Courses', 400);
     for (let k = 0; k < 9; k++) op(l, `2026-0${k + 1}-02`, 'VIR EMPLOYEUR SALAIRE', euros(2000));
+    for (let k = 0; k < 6; k++) op(l, `2025-0${k + 4}-20`, 'VIR ANCIEN LOCATAIRE', euros(500));
+    expect(readDetectedSeries(l, JOUR).stopped.map((s) => s.flow.kind)).toEqual(['income']);
     const a = lire(l, 4)!;
     expect(a.verdict).toEqual({ kind: 'noIncome', shortPeriods: 4, worst: euros(420) });
     expect(a.periods.map((p) => p.totals.incomes)).toEqual([0, 0, 0, 0]);
@@ -156,7 +162,7 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
     expect(paye.creditSeries).toEqual([]);
   });
 
-  it('4, 5 · le verdict, et ce que chaque proposition a de non couvert, dans combien de périodes', () => {
+  it('[niveau 2] 4, 5 · le verdict, et ce que chaque proposition a de non couvert, dans combien de périodes', () => {
     const l = vide();
     flux(l, 'Salaire', 400);
     // Un mois sur quatre, un prélèvement de plus.
@@ -170,12 +176,12 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
     expect(lire(l, 4, ['budget:categorie:Sorties'])!.verdict).toEqual({ kind: 'holds', shortPeriods: 0, worst: 0 });
   });
 
-  it('5 · une proposition dont la tirelire porte déjà le besoin dit aussi ce qu’il a de non couvert', () => {
+  it('[niveau 2] 5 · une proposition dont la tirelire porte déjà le besoin dit aussi ce qu’il a de non couvert', () => {
     const a = lire(projet(0), 4)!;
     expect(a.proposals.find((p) => p.key === 'echeance:Assurance auto')).toEqual({ key: 'echeance:Assurance auto', periods: 4, worst: euros(50) });
   });
 
-  it('1, 6, 7 · rien sans proposition comptée ; les montants proposés ne dépendent pas des revenus ; la priorité d’un besoin enregistré se relit', () => {
+  it('[niveau 2] 1, 6, 7 · rien sans proposition comptée ; les montants proposés ne dépendent pas des revenus ; la priorité d’un besoin enregistré se relit', () => {
     const l = projet(1000);
     expect(readArbitration(l, JOUR, [])).toBeUndefined();
     const montants = (s: number) => { n = 0; return readTirelireProposals(projet(s), JOUR).proposals.map((p) => [p.key, p.amount]); };
@@ -186,7 +192,7 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
     expect(loisirs(lire(avant, 4)!)).toBe(0);
   });
 
-  it('8 · lire ne change rien au grand livre', () => {
+  it('[niveau 1] 8 · lire ne change rien au grand livre', () => {
     const l = projet(1100);
     const avant = JSON.stringify(l);
     const budget = JSON.stringify(readBudgetAhead(l, JOUR, 4));
@@ -196,7 +202,7 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
     expect(hasBudget(l)).toBe(true);
   });
 
-  it('9 · 5 000 opérations, 200 flux, 100 catégories, 12 périodes : moins de deux secondes, les propositions déjà lues', () => {
+  it('[niveau 3] 9 · 5 000 opérations, 200 flux, 100 catégories, 12 périodes : moins de deux secondes, les propositions déjà lues', () => {
     let ms = Infinity;
     for (let essai = 0; essai < 3 && ms >= 2000; essai++) {
       const l = vide();
@@ -220,7 +226,7 @@ describe('[niveau 4] #460 · l’arbitrage, au cœur', () => {
   });
 });
 
-describe('[niveau 4] #460 · 12 : par la ligne de commande', () => {
+describe('[niveau 1] #460 · 12 : par la ligne de commande', () => {
   async function jouer(l: Ledger, ...args: string[]) {
     const store = await magasin(l);
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-460-'));

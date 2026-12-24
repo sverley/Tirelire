@@ -1,8 +1,9 @@
 /**
- * #460 : « Ce que vos revenus permettent » au Bilan à 375 px, dans le navigateur, pour les seuls points de la
- * ligne « Navigateur » de l'issue : le bloc ouvert, des besoins non couverts, aux longs noms et aux grands
- * montants : pas de défilement en largeur, aucun libellé sur son montant (D54), des cibles de 44 px (D55).
- * Test du codeur.
+ * Harnais d'audit de #460 : « Ce que vos revenus permettent » au Bilan à 375 px, dans le navigateur, pour les
+ * seuls points de la ligne « Navigateur » de l'issue — le bloc ouvert, des besoins non couverts, aux longs noms
+ * et aux grands montants : pas de défilement en largeur, aucun libellé sur son montant (D54), des cibles de
+ * 44 px (D55).
+ * Repris du test du codeur ; niveau 1, par C9.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -76,7 +77,7 @@ describe.skipIf(!navigateur)('#460 · l’arbitrage à 375 px', () => {
     await site?.fermer();
   });
 
-  it('[niveau 4] C9 · la partie lue sur ses périodes, avec des besoins non couverts : sans défilement en largeur, sans recouvrement, cibles de 44 px', async () => {
+  it('[niveau 1] C9 · la partie lue sur ses périodes, avec des besoins non couverts : sans défilement en largeur, sans recouvrement, cibles de 44 px', async () => {
     page = await pageAvec(site, historique());
     expect(await cliquer(page, 'Voir les propositions')).toBe(true);
     await pause();

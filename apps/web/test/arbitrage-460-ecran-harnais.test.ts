@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 /**
- * #460 : « Ce que vos revenus permettent », dans le bloc « Tirelires proposées » du Bilan, l'application
- * montée sous jsdom sur un projet inventé. Tests du codeur ; chaque titre dit le point du « Fait quand ».
+ * Harnais d'audit de #460 : « Ce que vos revenus permettent », dans le bloc « Tirelires proposées » du Bilan,
+ * l'application montée sous jsdom sur un projet inventé. Chaque titre dit le point du « Fait quand » qu'il tranche.
+ *
+ * Composé par l'auditeur des tests du codeur, retenus et complétés. De niveau 1 : où la partie se lit et ce
+ * qu'elle montre (I5), sans rien écrire (I10). Le calcul et la ligne de commande sont dans
+ * `packages/core/test/arbitrage-460-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, readArbitration, readTirelireProposals, type Ledger, type Operation, type PlannedFlow } from '@tirelire/core';
+import { money } from '../src/lib/format';
 import { allerAuBilan, app, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 
 const CC = 'acc-principal';
@@ -44,8 +49,8 @@ const ouvrir = () => presser(bouton(bloc(), 'Voir les propositions'));
 const NE_TIENT_PAS = /ne tiennent pas dans vos revenus déclarés dans (\d) périodes? sur 4 : jusqu’à ([\d,]+)/;
 const verdict = () => t(partie()!.querySelector('.verdict'));
 
-describe('[niveau 4] #460 · « Ce que vos revenus permettent »', () => {
-  it('1, 2, 4, 5 · en tête de la liste ouverte ; les quatre périodes et leurs rubriques, comme le cœur les lit ; le verdict, seul dit quand le bloc est fermé ; lire n’écrit rien', async () => {
+describe('#460 · « Ce que vos revenus permettent »', () => {
+  it('[niveau 1] 1, 2, 4, 5 · en tête de la liste ouverte ; les quatre périodes et leurs rubriques, comme le cœur les lit ; le verdict, seul dit quand le bloc est fermé ; lire n’écrit rien', async () => {
     await bilanSur(historique(450));
     const avant = JSON.stringify(projet());
     expect(partie()).toBeNull();
@@ -60,6 +65,8 @@ describe('[niveau 4] #460 · « Ce que vos revenus permettent »', () => {
     expect(periodes.map((p) => p.dataset.periodeArbitrage)).toEqual(a.periods.map((p) => p.period.key));
     expect(periodes).toHaveLength(4);
     for (const r of ['Revenus prévus', 'Charges fixes', 'Demandé', 'Couvert par les revenus', 'marge']) expect(t(periodes[0]!)).toContain(r);
+    const [p, b] = [t(periodes[0]!), a.periods[0]!.totals];
+    for (const [libelle, montant] of [['Revenus prévus', b.incomes], ['Charges fixes', b.fixedCharges], ['Demandé', b.requested], ['Couvert par les revenus', b.funded]] as const) expect(p.replace(/\s/g, '')).toContain(`${libelle}${money(montant)}`.replace(/\s/g, ''));
     // 450 € : la taxe (100) puis Courses (320), et 30 € des 110 € de Sorties.
     expect(tous('.non-couvert', periodes[0]!).map((x) => t(x))).toEqual([expect.stringMatching(/Sorties.*proposé.*demandé 110,00.*couvert 30,00.*80,00.*non couverts/)]);
     expect(t(ligne('budget:categorie:Sorties'))).toMatch(/Non couverte par vos revenus dans 4 périodes sur 4 : jusqu’à 80,00/);
@@ -68,9 +75,11 @@ describe('[niveau 4] #460 · « Ce que vos revenus permettent »', () => {
     expect(JSON.stringify(projet())).toBe(avant);
   });
 
-  it('6 · écarter, remettre, modifier puis enregistrer, garder : la partie se recalcule aussitôt ; un bouton ouvre l’écran Tirelires', async () => {
+  it('[niveau 2] 6 · écarter, remettre, modifier puis enregistrer, garder : la partie se recalcule aussitôt ; un bouton ouvre l’écran Tirelires', async () => {
     await bilanSur(historique(450));
     await ouvrir();
+    const gestes = t(partie()!.querySelector('.trancher'));
+    for (const g of ['« Modifier »', 'écartez-la', 'gardez-la quand même', 'sa priorité sur l’écran Tirelires', 'déclarez un revenu']) expect(gestes).toContain(g);
     await presser(bouton(ligne('budget:categorie:Sorties'), 'Écarter'));
     expect(verdict()).toMatch(/ces propositions, gardées telles quelles, tiennent dans vos revenus déclarés sur les 4 périodes lues/);
     expect(partie()!.querySelector('.trancher')).toBeNull();
@@ -88,7 +97,7 @@ describe('[niveau 4] #460 · « Ce que vos revenus permettent »', () => {
     expect(partie()).toBeNull();
   });
 
-  it('6, 7 · la priorité d’un besoin enregistré, changée sur l’écran Tirelires, se relit au retour', async () => {
+  it('[niveau 2] 6, 7 · la priorité d’un besoin enregistré, changée sur l’écran Tirelires, se relit au retour', async () => {
     const l = historique(450);
     l.tirelires.push({ id: 'Loisirs', name: 'Loisirs', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: { mode: 'unlimited' } });
     l.needs.push({ id: 'b', tirelireId: 'Loisirs', kind: 'recurring', amount: euros(50), periodicity: { interval: 1, unit: 'month', anchorDate: '2025-01-01' }, priority: 25 });
@@ -106,7 +115,7 @@ describe('[niveau 4] #460 · « Ce que vos revenus permettent »', () => {
     expect(nonCouverts()).not.toContain('Loisirs');
   });
 
-  it('3, 4 · sans revenu : fermé, rien de plus ; ouvert, elle le dit, et les séries de crédit à garder', async () => {
+  it('[niveau 2] 3, 4 · sans revenu : fermé, rien de plus ; ouvert, elle le dit, et les séries de crédit à garder, sans celles qu’on écarte', async () => {
     await bilanSur(historique(0, true));
     expect(bloc().querySelector('.ne-tient-pas')).toBeNull();
     await ouvrir();
@@ -114,9 +123,35 @@ describe('[niveau 4] #460 · « Ce que vos revenus permettent »', () => {
     expect(verdict()).toContain('l’écran Flux prévus');
     expect(t(partie()!.querySelector('.series-de-credit'))).toContain('1 série de crédit attend dans « Séries repérées »');
     expect(tous('[data-periode-arbitrage]', partie()!)).toHaveLength(4);
+    await presser(document.querySelector<HTMLButtonElement>('.series-reperees .ouvrir-series')!);
+    await presser(bouton(document.querySelector('.series-reperees .serie')!, 'Écarter'));
+    expect(partie()!.querySelector('.series-de-credit')).toBeNull();
   });
 
-  it('4 · quand tout tient, le bloc fermé n’en dit rien de plus', async () => {
+  it('[niveau 2] 1, 4 · au-delà des 12 affichées, toutes les propositions comptent ; toutes écartées, la partie n’existe pas', async () => {
+    const l = historique(1450);
+    for (let c = 0; c < 12; c++) {
+      l.categories.push({ id: `P${c}`, name: `Petite ${c}`, nature: 'expense' });
+      for (let k = 0; k < 14; k++) {
+        const o = op(new Date(Date.UTC(2025, 6 + k, 12)).toISOString().slice(0, 10), `CARTE P${c}-${k}`, -euros(80));
+        l.operations.push(o);
+        l.subOperations.push({ id: `${o.id}-s`, operationId: o.id, categoryId: `P${c}`, share: { kind: 'variable' } });
+      }
+    }
+    // 530 € pour les trois premières, 80 € pour chacune des douze autres : 1 490 € demandés, dont 1 250 € seulement par les 12 affichées.
+    await bilanSur(l);
+    await ouvrir();
+    expect(tous('.proposition', bloc())).toHaveLength(12);
+    expect(verdict()).toMatch(/dans 4 périodes sur 4 : jusqu’à 40,00/);
+    await presser(bloc().querySelector<HTMLButtonElement>('.plus-de-propositions')!);
+    expect(tous('.proposition', bloc())).toHaveLength(15);
+    expect(verdict()).toMatch(/dans 4 périodes sur 4 : jusqu’à 40,00/);
+    while (bloc().querySelector('.proposition')) await presser(bouton(bloc().querySelector('.proposition')!, 'Écarter'));
+    expect(partie()).toBeNull();
+    expect(t(bloc())).not.toMatch(/revenus/);
+  });
+
+  it('[niveau 2] 4 · quand tout tient, le bloc fermé n’en dit rien de plus', async () => {
     await bilanSur(historique(4000));
     expect(t(bloc())).not.toMatch(/revenus/);
     await ouvrir();
