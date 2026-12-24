@@ -4,8 +4,9 @@
  * remplace l'ancienne, et le fichier ne grossit qu'avec les données.
  *
  * Toute écriture locale passe par `upsert` / `remove` / `setSetting` ; ce qui vient d'une autre
- * instance passe par `receive`, qui fusionne ligne par ligne (la plus récente gagne) et rend, pour
- * que l'utilisateur la voie, la version écartée d'une ligne modifiée des deux côtés. Le conflit
+ * instance passe par `receive`, qui fusionne ligne par ligne (la plus récente gagne), une ventilation
+ * entière (#568), et rend, pour que l'utilisateur la voie, la version écartée d'une ligne modifiée des
+ * deux côtés. Le conflit
  * n'est gardé nulle part : il se montre à la synchronisation qui le détecte.
  *
  * Ce qui décrit l'instance — son identité, son horloge, ce qu'elle sait des autres, ses curseurs de
@@ -169,6 +170,7 @@ export interface ReceiveResult {
 type Row = Record<string, unknown>;
 
 const SETTINGS_TABLE = 'settings';
+const PARTS_TABLE = TABLES.subOperations!.name;
 
 /** Instance qui a écrit une horloge. */
 export function siteOf(hlc: string): string {
@@ -420,23 +422,27 @@ export class LedgerStore {
 
   /**
    * Les lignes que ne connaît pas une instance qui sait `known` : celles dont l'horloge dépasse ce
-   * qu'elle a vu de leur auteur (voir `ownAtOpen` pour les lignes de cette instance).
+   * qu'elle a vu de leur auteur (voir `ownAtOpen` pour les lignes de cette instance). Une
+   * ventilation part entière dès qu'une de ses parts en est : elle se fusionne entière (#568), et
+   * l'autre instance a pu remplacer une part qu'elle avait vue de celle-ci.
    */
   rowsNewerThan(known: Knowledge): RowState[] {
     const out: RowState[] = [];
     const theirs = known[this.siteId];
     const ownLimit = theirs !== undefined && theirs > (this.knowledge[this.siteId] ?? '') ? minHlc(theirs, this.ownAtOpen) : theirs;
-    for (const row of this.allRows()) {
-      if (!row.hlc) continue;
+    const isNewer = (row: RowState): boolean => {
+      if (!row.hlc) return false;
       const site = siteOf(row.hlc);
       const limit = site === this.siteId ? ownLimit : known[site];
-      if (limit === undefined || row.hlc > limit) out.push(row);
-    }
+      return limit === undefined || row.hlc > limit;
+    };
+    for (const row of this.allRows()) if (row.t !== PARTS_TABLE && isNewer(row)) out.push(row);
+    for (const division of byDivision(this.allRows([TABLES.subOperations!], false)).values()) if (division.some(isNewer)) out.push(...division.filter((row) => row.hlc));
     return out;
   }
 
-  private *allRows(): Generator<RowState> {
-    for (const t of Object.values(TABLES)) {
+  private *allRows(tables: TableDef[] = Object.values(TABLES), settings = true): Generator<RowState> {
+    for (const t of tables) {
       const cols = t.columns.filter((c) => c.col !== 'id');
       const stmt = this.db.prepare(`SELECT id, ${[...cols.map((c) => c.col), HLC_COLUMN].join(', ')} FROM ${t.name}`);
       try {
@@ -450,6 +456,7 @@ export class LedgerStore {
         stmt.free();
       }
     }
+    if (!settings) return;
     const stmt = this.db.prepare(`SELECT key, value, ${HLC_COLUMN} FROM settings`);
     try {
       while (stmt.step()) {
@@ -465,7 +472,8 @@ export class LedgerStore {
    * Fusionne des lignes venues d'une autre instance, ligne entière, la plus récente gagne,
    * suppression comprise. Une ligne modifiée des deux côtés sans que l'un ait vu l'autre est un
    * conflit : les deux instances retiennent la même version, et l'écartée est rendue pour être
-   * montrée, sans être gardée. Tout ou rien : une ligne illisible refuse le paquet entier, sans rien écrire.
+   * montrée, sans être gardée. Les parts d'une ventilation se fusionnent ensemble
+   * (`receiveDivisions`). Tout ou rien : une ligne illisible refuse le paquet entier, sans rien écrire.
    */
   receive(rows: RowState[], opts: ReceiveOptions): ReceiveResult {
     for (const row of rows) checkRow(row);
@@ -475,6 +483,7 @@ export class LedgerStore {
       this.transaction(() => {
         for (const row of rows) {
           this.hlc.receive(row.hlc);
+          if (row.t === PARTS_TABLE) continue;
           const local = this.readRowState(row.t, row.id);
           if (local && local.hlc === row.hlc) {
             result.ignored++;
@@ -503,8 +512,10 @@ export class LedgerStore {
             result.stale++;
           }
         }
-        if (result.applied > 0) this.removeOrphanSubOperations();
+        this.receiveDivisions(rows.filter((row) => row.t === PARTS_TABLE), opts.senderKnowledge, result);
+        this.removeOrphanSubOperations();
         this.retireDiscardedSmoothings(result.conflicts);
+        result.conflicts = this.partConflictsAsKept(result.conflicts, opts.senderKnowledge);
         if (opts.learn) {
           for (const h of Object.values(opts.learn)) this.hlc.receive(h);
           for (const row of rows) this.learnOne(row.hlc);
@@ -519,6 +530,77 @@ export class LedgerStore {
     }
     this.notify();
     return result;
+  }
+
+  /**
+   * Une ventilation se fusionne entière (D58, #568) : les parts d'un même niveau d'une opération ne
+   * valent qu'ensemble (D27). Des deux versions, celle dont la dernière écriture est la plus récente
+   * est gardée telle quelle, horloges comprises ; une part que seule l'autre porte est retirée. Écrites
+   * sans se voir, elles sont un conflit : chaque part que l'écartée portait ou avait retirée, et qui
+   * n'est pas gardée ainsi, est rendue avec la version retenue de sa ligne.
+   *
+   * La part retirée ici garde l'horloge qu'elle avait, et prend pour date celle de la version retenue :
+   * les deux instances écrivent la même ligne, la version retenue ne paraît pas plus récente qu'elle
+   * n'est, et qui sait avoir vu une horloge a toujours la ligne qui la portait.
+   */
+  private receiveDivisions(rows: RowState[], senderKnowledge: Knowledge, result: ReceiveResult): void {
+    if (!rows.length) return;
+    const ours = byDivision(this.allRows([TABLES.subOperations!], false));
+    for (const [division, incoming] of byDivision(rows)) {
+      const local = new Map((ours.get(division) ?? []).map((row) => [row.id, row]));
+      const remote = new Map(incoming.map((row) => [row.id, row]));
+      // Une instance d'une version antérieure n'envoie que les parts que nous n'avions pas vues : les
+      // autres sont chez elle comme ici.
+      for (const row of local.values()) if (!remote.has(row.id) && covers(senderKnowledge, row.hlc)) remote.set(row.id, row);
+      const localHlc = lastHlcOf(local.values());
+      const remoteHlc = lastHlcOf(remote.values());
+      const incomingWins = remoteHlc > localHlc;
+      const [kept, discarded] = incomingWins ? [remote, local] : [local, remote];
+      const deletedAt = new Date(parseTimestamp(incomingWins ? remoteHlc : localHlc).wall).toISOString();
+
+      const outcome = new Map(kept);
+      for (const row of discarded.values()) {
+        const same = kept.get(row.id);
+        if (!same) outcome.set(row.id, isDeleted(row) ? row : { ...row, v: { ...row.v, deleted_at: deletedAt } });
+        // La même version des deux côtés, chacune passée par d'autres fusions.
+        else if (localHlc === remoteHlc && (row.hlc > same.hlc || (row.hlc === same.hlc && isDeleted(row)))) outcome.set(row.id, row);
+      }
+
+      if (localHlc !== remoteHlc && !covers(senderKnowledge, localHlc) && !covers(this.knowledge, remoteHlc)) {
+        const seenByKept = incomingWins ? senderKnowledge : this.knowledge;
+        for (const row of discarded.values()) {
+          const now = outcome.get(row.id)!;
+          const differs = isDeleted(row) ? !isDeleted(now) && !covers(seenByKept, row.hlc) : !sameValues(row.v, now.v);
+          if (differs) result.conflicts.push({ id: uuidv7(), table: row.t, rowId: row.id, kept: now, discarded: row, at: new Date().toISOString() });
+        }
+      }
+
+      for (const row of outcome.values()) {
+        const before = local.get(row.id);
+        if (!before || before.hlc !== row.hlc || !sameValues(before.v, row.v)) this.writeRow(row);
+      }
+      for (const row of incoming) {
+        const before = local.get(row.id);
+        if (before && before.hlc === row.hlc && sameValues(before.v, row.v)) result.ignored++;
+        else if (outcome.get(row.id) === row) result.applied++;
+        else result.stale++;
+      }
+    }
+  }
+
+  /**
+   * Les conflits des parts, une fois retirées celles que contenait un niveau retiré (#297) : la version
+   * retenue est la ligne que l'instance garde. Une part que la ventilation retenue gardait et qui
+   * disparaît ainsi est elle-même l'écartée, si elle avait été écrite sans que l'autre l'ait vue ;
+   * sinon, retirée partout comme l'autre le voulait, elle n'est pas un conflit.
+   */
+  private partConflictsAsKept(conflicts: Conflict[], senderKnowledge: Knowledge): Conflict[] {
+    return conflicts.flatMap((c) => {
+      if (c.table !== PARTS_TABLE) return [c];
+      const kept = this.readRowState(c.table, c.rowId)!;
+      if (!isDeleted(kept) || !isDeleted(c.discarded)) return [{ ...c, kept }];
+      return covers(senderKnowledge, c.kept.hlc) && covers(this.knowledge, c.kept.hlc) ? [] : [{ ...c, kept, discarded: c.kept }];
+    });
   }
 
   /**
@@ -853,6 +935,34 @@ function sameValues(a: Record<string, SqlValue>, b: Record<string, SqlValue>): b
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) if ((a[k] ?? null) !== (b[k] ?? null)) return false;
   return true;
+}
+
+/** `known` a-t-il vu cette horloge ? Une horloge vide n'est celle d'aucune écriture. */
+function covers(known: Knowledge, hlc: string): boolean {
+  return !hlc || (known[siteOf(hlc)] ?? '') >= hlc;
+}
+
+function isDeleted(row: RowState): boolean {
+  return (row.v['deleted_at'] ?? null) !== null;
+}
+
+/** L'horloge de la dernière écriture d'une ventilation, retraits compris ; vide sans aucune part. */
+function lastHlcOf(rows: Iterable<RowState>): string {
+  let last = '';
+  for (const row of rows) if (row.hlc > last) last = row.hlc;
+  return last;
+}
+
+/** Les parts par ventilation : un niveau d'une opération (D27, D88), dont une part ne change jamais. */
+function byDivision(rows: Iterable<RowState>): Map<string, RowState[]> {
+  const out = new Map<string, RowState[]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.v['operation_id'], row.v['parent_id'] ?? null]);
+    const division = out.get(key);
+    if (division) division.push(row);
+    else out.set(key, [row]);
+  }
+  return out;
 }
 
 function minHlc(a: string | undefined, b: string): string | undefined {

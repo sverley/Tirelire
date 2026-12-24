@@ -636,7 +636,7 @@ curseurs du relais — n'est pas dans le fichier : l'application le garde à cô
 décrit une, comme `siteId`, fait refuser le fichier, et tout réglage hors de ce tableau aussi.
 
 **Ce qui se synchronise** : les tables du format et `settings`, ligne par ligne, la plus récente
-gagnant (D58). **Ce qui ne voyage pas** : `meta`, qui ne dit que le format et sa version.
+gagnant, les parts d'un même niveau d'une opération ensemble (D58). **Ce qui ne voyage pas** : `meta`, qui ne dit que le format et sa version.
 
 ## La clé d'une opération importée
 
