@@ -219,7 +219,10 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   L'outil de test prend un seuil N en entrée — `pnpm test N`, ou `pnpm --dir <paquet> run test N`,
   2 sans entrée — et ne joue, dans tous les ensembles (cœur, interface headless et dans le
   navigateur, garde, relais, hébergement), que les tests de niveau N ou moins ; ce qu'il écarte, il
-  le compte et le dit. Les tests navigateur (`apps/web/test/navigateur/`), qui coûtent cher, ne se
+  le compte et le dit. Un fichier dont tous les tests, lus dans le fichier, sont au-dessus du seuil ne se
+  lance pas, sauf appel nommé ; au moindre doute de lecture, il se lance (#267). Il n'est ni joué, ni
+  sauté, ni attesté, et n'empêche pas son ensemble d'être vert ; le lancement dit combien il y en a, et
+  compte leurs tests parmi les écartés, tels qu'ils sont écrits. Les tests navigateur (`apps/web/test/navigateur/`), qui coûtent cher, ne se
   jouent que si l'option `--navigateur` les active, après le seuil (`pnpm test 2 --navigateur`) ;
   sans elle, ils sont écartés, et comptés tels qu'ils sont écrits dans leurs fichiers, sans être
   exécutés : un test écrit dans une boucle compte pour un, et la sortie dit ce qu'elle compte, pour
