@@ -4,7 +4,7 @@
  * « Automatismes proposés » de l'écran « Automatismes » (points 4 à 9), l'application montée sous jsdom (`ecran.ts`). Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
-import { applyBulkAction, applyPatchToLedger, automationProposals, emptyLedger, normalizeLabel, type Ledger } from '@tirelire/core';
+import { applyBulkAction, applyPatchToLedger, automationProposals, emptyLedger, normalizeLabel, pairsAnsweredByImport, type Ledger } from '@tirelire/core';
 import { allerA, app, cliquer, cliquerExactement, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, t, tous } from './ecran';
 
 /** Chaque contrepartie : ses achats classés à la main, ceux classés autrement, ceux à classer. */
@@ -22,6 +22,9 @@ function fabrique(tiers: Array<[string, number, number, number]>): Ledger {
       else if (i < pour + contre) parCategorie['loisirs']!.push(id);
     }
   for (const [categoryId, ids] of Object.entries(parCategorie)) l = applyPatchToLedger(l, applyBulkAction(l, ids, { categoryId, state: 'lock' }));
+  // Les lignes d'un même relevé : l'import dit distinctes celles qui se ressemblent, comme l'écrit `ecrireImport` (#578).
+  const releve = new Set(l.operations.map((o) => o.id));
+  l.distinctPairs.push(...pairsAnsweredByImport(l, releve, releve));
   return l;
 }
 
