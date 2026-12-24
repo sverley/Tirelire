@@ -300,7 +300,8 @@ proposition d'ajustement.
 ### Table `distinct_pairs`
 
 Les paires d'opérations importées que l'utilisateur a dites distinctes (glossaire, « Réponse » ; D88,
-#578) : deux opérations qui se ressemblent et ne sont pas la même. Aucune ne se propose plus au
+#578), ou que l'import sait l'être : deux opérations qui se ressemblent et ne sont pas la même, chacune des lignes
+d'un même mouvement ayant sa paire. Aucune ne se propose plus au
 rapprochement de l'autre. Deux contraintes de la table : `distinct_pairs.ordre`, l'identifiant de la
 première opération vient avant celui de la seconde dans l'ordre du texte, si bien qu'une opération ne fait
 pas une paire avec elle-même ; `distinct_pairs.id`, l'identifiant d'une paire est

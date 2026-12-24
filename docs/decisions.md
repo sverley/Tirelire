@@ -2110,7 +2110,8 @@ deux opérations importées par deux instances ; l'utilisateur l'accepte ou le r
 calculs retiennent le plus probable, sans rien écrire (D12) : une paire que rien ne dispute compte une
 fois. L'application garde la réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import,
 en refusant la proposition ou en défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre
-instance, tant que l'utilisateur ne la retire pas. Porteur, 22 décembre (#578) : « Oui. Une information
+instance, tant que l'utilisateur ne la retire pas. Elle se garde de ligne à ligne, copies comprises : supprimer
+une copie, ou défaire un rapprochement, ne la perd pas. Porteur, 22 décembre (#578) : « Oui. Une information
 issue de l'utilisateur lève le doute ». C'est la troisième forme de **réponse** (glossaire), une ligne par
 paire, de même identité sur toutes les instances (D58). Deux instances qui acceptent la même paire dans
 des sens opposés font deux rapprochements croisés : ils se lisent comme un seul, le même partout, et se

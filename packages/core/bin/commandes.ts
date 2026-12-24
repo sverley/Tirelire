@@ -5949,7 +5949,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
       coeur.unePeriodeApres, coeur.cushionRefusal,
       coeur.crossedResumptions, coeur.distinctPair, coeur.resemblanceOf, coeur.bestCandidate, coeur.sameOperationPairs, coeur.datesDe, coeur.withCountedOtherSides,
-      coeur.lectureDesCalculs, coeur.markCounted, coeur.sansPairesRetenues, coeur.pairsAnsweredByImport,
+      coeur.lectureDesCalculs, coeur.markCounted, coeur.sansPairesRetenues, coeur.pairsAnsweredByImport, coeur.pairsKeptByRemoval, coeur.distinctPairsBetween, coeur.marksOpposed,
     ],
   },
   {

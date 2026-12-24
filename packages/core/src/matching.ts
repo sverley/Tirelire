@@ -6,7 +6,7 @@
  * les lignes à écrire (`Patch`). L'application les enregistre dans le dépôt.
  */
 import type { Account, SubOperation, Cents, DistinctPair, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
-import { alive, crossedResumptions, distinctPair, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
+import { alive, crossedResumptions, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { validOccurrences } from './version-flux.js';
@@ -16,6 +16,7 @@ import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { chainClosures, copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, resumeCopy, surLectureUnie, withoutLinks } from './copies.js';
 import { applyAutomations, flowAllocation } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
+import { distinctPairsBetween } from './importer.js';
 import { lectureDesCalculs } from './paires.js';
 import { transferDoubts } from './retours-virement.js';
 import { isSeasonal, nearestShare, seasonForecast, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
@@ -1241,8 +1242,10 @@ export function undoResumption(ledger: Ledger, operationId: Id): Patch {
   if (op && there) {
     const p = defaireDansLaChaine(lu, op, there);
     const operations = [...new Map([...sens.operations, ...p.operations].map((o) => [o.id, o])).values()];
-    // L'utilisateur dit que ce n'est pas la même opération : la paire ne se propose plus (#578, point 7).
-    return { ...p, operations, distinctPairs: [distinctPair(op.id, there.id)] };
+    // L'utilisateur dit que ce n'est pas la même opération : ni elle, ni ses copies (#578, point 7).
+    const dessous = [there];
+    for (let c = copyOf(lu, there); c && !dessous.includes(c); c = copyOf(lu, c)) dessous.push(c);
+    return { ...p, operations, distinctPairs: distinctPairsBetween([op, ...chaineAuDessus(lu, op.id)], dessous) };
   }
   return undoOccurrence(ledger, operationId);
 }

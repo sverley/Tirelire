@@ -6,7 +6,7 @@
  */
 import { applyAutomations } from './automations.js';
 import { copiedVentilation, copiesByOperation, withoutLinks } from './copies.js';
-import { ECART_MEME_OPERATION, bestCandidate, datesDe, resemblanceOf, type Resemblance } from './importer.js';
+import { ECART_MEME_OPERATION, bestCandidate, datesDe, distinctPairsBetween, marksOpposed, resemblanceOf, type Resemblance } from './importer.js';
 import { toDayNumber } from './dates.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { alive, distinctPair, isLocked, type DistinctPair, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
@@ -39,6 +39,13 @@ interface Graphe {
 /** Deux opérations que seul leur rang distingue (D09) : deux paiements d'une même source. */
 const jumelles = (a: Operation, b: Operation) => a.date === b.date && a.normalizedLabel === b.normalizedLabel && a.amount === b.amount && a.accountId === b.accountId;
 
+/** Les identifiants des paires dites distinctes. */
+const ditesDistinctes = (ledger: Ledger): Set<Id> => new Set(alive(ledger.distinctPairs ?? []).map((p) => p.id));
+const estDistincte = (distinctes: ReadonlySet<Id>, a: Id, b: Id) => distinctes.size > 0 && distinctes.has(distinctPair(a, b).id);
+
+/** Une réponse, ou leur rang, sépare deux mouvements, chacun donné par ses lignes : une seule suffit. */
+const separes = (as: Operation[], bs: Operation[], distinctes: ReadonlySet<Id>) => as.some((x) => bs.some((y) => jumelles(x, y) || estDistincte(distinctes, x.id, y.id)));
+
 /**
  * Les couples d'un groupe assez proches en date pour être la même opération, chacun une fois, dans l'ordre du
  * groupe. Une opération se range à chacune de ses deux dates : le groupe se parcourt sans tout comparer.
@@ -69,7 +76,7 @@ function graphe(ledger: Ledger): Graphe {
     else groupes.set(cle, [o]);
   }
   const chaine = (id: Id) => [ops.get(id)!, ...(copies.get(id) ?? [])];
-  const distinctes = new Set(alive(ledger.distinctPairs ?? []).map((p) => p.id));
+  const distinctes = ditesDistinctes(ledger);
   const voisines = new Map<Id, Voisines>();
   const relier = (a: Id, b: Id, r: Resemblance) => {
     const v = voisines.get(a);
@@ -80,7 +87,7 @@ function graphe(ledger: Ledger): Graphe {
     if (g.length < 2) continue;
     for (const [a, b] of couplesProches(g)) {
       const [as, bs] = [chaine(a.id), chaine(b.id)];
-      if (as.some((x) => bs.some((y) => jumelles(x, y) || (distinctes.size > 0 && distinctes.has(distinctPair(x.id, y.id).id))))) continue;
+      if (separes(as, bs, distinctes)) continue;
       const r = resemblanceOf(as, bs);
       if (!r) continue;
       relier(a.id, b.id, r);
@@ -410,61 +417,154 @@ export function acceptSamePair(ledger: Ledger, a: Id, b: Id, keptId?: Id): { ok:
   return { ok: true, headId, patch: livre.patch() };
 }
 
-/** L'utilisateur refuse la paire (#578, point 7) : elle est dite distincte. Rien si elle n'est pas proposée. */
-export function refuseSamePair(ledger: Ledger, a: Id, b: Id): Patch {
-  return proposee(ledger, a, b) ? { ...emptyPatch(), distinctPairs: [distinctPair(a, b)] } : emptyPatch();
+/** Les lignes du mouvement d'une opération : elle, celles qui la rapprochent et leurs copies d'autres sources. */
+function lignesDuMouvement(ledger: Ledger, id: Id): Operation[] {
+  const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const lignes = new Map<Id, Operation>();
+  for (const [tete, copies] of copiesByOperation(ledger)) if (tete === id || copies.some((c) => c.id === id)) for (const o of [ops.get(tete)!, ...copies]) lignes.set(o.id, o);
+  return lignes.size ? [...lignes.values()] : ops.has(id) ? [ops.get(id)!] : [];
 }
 
-/** Les opérations dont l'opération est dite distincte (#578, point 8), de la plus récente à la plus ancienne. */
+/** L'utilisateur refuse la paire (#578, point 7) : ses lignes sont dites distinctes. Rien si elle n'est pas proposée. */
+export function refuseSamePair(ledger: Ledger, a: Id, b: Id): Patch {
+  if (!proposee(ledger, a, b)) return emptyPatch();
+  const autour = (id: Id) => lignesDuMouvement(ledger, id).sort((x, y) => Number(y.id === id) - Number(x.id === id));
+  return { ...emptyPatch(), distinctPairs: distinctPairsBetween(autour(a), autour(b)) };
+}
+
+/**
+ * Les opérations dont l'opération est dite distincte (#578, point 8), de la plus récente à la plus ancienne. Les
+ * lignes d'un même mouvement, d'une source à l'autre, n'y sont qu'une fois : celle qui compte, si elle en est.
+ */
 export function distinctOperationsOf(ledger: Ledger, operationId: Id): Array<{ pairId: Id; operation: Operation }> {
   const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
-  return alive(ledger.distinctPairs ?? [])
-    .flatMap((p) => {
-      const autre = p.firstOperationId === operationId ? p.secondOperationId : p.secondOperationId === operationId ? p.firstOperationId : undefined;
-      const operation = autre && ops.get(autre);
-      return operation ? [{ pairId: p.id, operation }] : [];
-    })
-    .sort((x, y) => y.operation.date.localeCompare(x.operation.date) || (x.operation.id < y.operation.id ? -1 : 1));
+  const autres = alive(ledger.distinctPairs ?? []).flatMap((p) => {
+    const autre = p.firstOperationId === operationId ? p.secondOperationId : p.secondOperationId === operationId ? p.firstOperationId : undefined;
+    const operation = autre && ops.get(autre);
+    return operation ? [{ pairId: p.id, operation }] : [];
+  });
+  if (!autres.length) return [];
+  const teteDe = new Map([...copiesByOperation(ledger)].flatMap(([tete, copies]) => copies.map((c) => [c.id, tete] as const)));
+  const parMouvement = new Map<Id, (typeof autres)[number]>();
+  for (const x of autres) {
+    const tete = teteDe.get(x.operation.id) ?? x.operation.id;
+    if (!parMouvement.has(tete) || x.operation.id === tete) parMouvement.set(tete, x);
+  }
+  return [...parMouvement.values()].sort((x, y) => y.operation.date.localeCompare(x.operation.date) || (x.operation.id < y.operation.id ? -1 : 1));
 }
 
-/** L'utilisateur retire une paire dite distincte (#578, point 8) : elle se propose de nouveau si elle se reconnaît encore. */
+/**
+ * L'utilisateur retire une paire dite distincte (#578, point 8) : plus rien de dit ne sépare les lignes de leurs
+ * deux mouvements, et la paire se propose de nouveau si elle se reconnaît encore.
+ */
 export function withdrawDistinctPair(ledger: Ledger, a: Id, b: Id): Patch {
-  const { id } = distinctPair(a, b);
-  return alive(ledger.distinctPairs ?? []).some((p) => p.id === id) ? { ...emptyPatch(), removedDistinctPairs: [id] } : emptyPatch();
+  const dites = ditesDistinctes(ledger);
+  if (!estDistincte(dites, a, b)) return emptyPatch();
+  const [as, bs] = [lignesDuMouvement(ledger, a), lignesDuMouvement(ledger, b)];
+  const ids = new Set([distinctPair(a, b).id, ...as.flatMap((x) => bs.map((y) => distinctPair(x.id, y.id).id))]);
+  return { ...emptyPatch(), removedDistinctPairs: [...ids].filter((id) => dites.has(id)) };
+}
+
+/**
+ * Supprimer une ligne ne rend pas la même une opération que sa réponse, son rang ou son libellé disait différente
+ * de son mouvement (#578) : les lignes du mouvement qui restent en sont dites distinctes à leur tour. Rien quand
+ * la ligne n'a pas de copie. Les opérations se suppriment dans l'ordre donné.
+ */
+export function pairsKeptByRemoval(ledger: Ledger, operationIds: Id[]): DistinctPair[] {
+  const copies = copiesByOperation(ledger);
+  const avecCopie = new Set([...copies].flatMap(([tete, cs]) => [tete, ...cs.map((c) => c.id)]));
+  if (!operationIds.some((id) => avecCopie.has(id))) return [];
+  const { ops, chaine } = lirePaires(ledger).g;
+  const distinctes = ditesDistinctes(ledger);
+  const parties = new Set<Id>();
+  const out = new Map<Id, DistinctPair>();
+  const restantes = (tete: Id) => chaine(tete).filter((o) => !parties.has(o.id));
+  for (const id of operationIds) {
+    if (!avecCopie.has(id)) {
+      parties.add(id);
+      continue;
+    }
+    for (const tete of ops.keys()) {
+      const avant = restantes(tete);
+      const partie = avant.find((o) => o.id === id);
+      const restent = avant.filter((o) => o.id !== id);
+      if (!partie || !restent.length) continue;
+      for (const autre of ops.keys()) {
+        const { accountId, amount } = ops.get(autre)!;
+        if (autre === tete || accountId !== partie.accountId || amount !== partie.amount) continue;
+        const siennes = restantes(autre);
+        if (siennes.some((o) => avant.includes(o))) continue;
+        if (!separes([partie], siennes, distinctes) && !siennes.some((o) => marksOpposed(partie, o))) continue;
+        for (const x of restent)
+          for (const y of siennes) {
+            if (estDistincte(distinctes, x.id, y.id) || jumelles(x, y) || (!estDistincte(distinctes, id, y.id) && !resemblanceOf([x], [y]))) continue;
+            const p = distinctPair(x.id, y.id);
+            out.set(p.id, p);
+          }
+      }
+    }
+    for (const p of out.keys()) distinctes.add(p);
+    parties.add(id);
+  }
+  return [...out.values()].filter((p) => !parties.has(p.firstOperationId) && !parties.has(p.secondOperationId));
 }
 
 // ── L'import ──────────────────────────────────────────────────────────────────────────────────
 
 /**
  * Les paires que cet import garde comme distinctes (#578, point 3), lues sur le grand livre où il vient
- * d'écrire : celles qui se proposeraient sinon entre deux lignes du relevé, qui sont deux opérations, et entre
- * une nouvelle ligne et une opération déjà là, puisque l'étape des doublons y a répondu. `statement` : les
- * opérations de toutes les lignes du relevé, déjà connues comprises ; `imported` : les nouvelles. Une paire
- * que la synchronisation proposait déjà, sans réponse, se propose encore quand une ligne en rapproche un côté.
+ * d'écrire : deux lignes du relevé, qui sont deux opérations, et une nouvelle ligne et chacune des opérations déjà
+ * là que l'étape des doublons n'a pas dite la même, copies comprises. Elles se gardent de ligne à ligne, sans
+ * s'arrêter à celles qu'une copie ou une autre réponse sépare déjà : un geste peut la leur retirer. Seules se
+ * gardent celles qui se ressemblent, à trois jours au plus. `statement` : les opérations de toutes les lignes du
+ * relevé, déjà connues comprises ; `imported` : les nouvelles. Une paire que la synchronisation proposait déjà,
+ * sans réponse, se propose encore quand une ligne en rapproche un côté.
  */
 export function pairsAnsweredByImport(ledger: Ledger, statement: ReadonlySet<Id>, imported: ReadonlySet<Id>): DistinctPair[] {
-  const g = graphe(ledger);
-  const reponse = (a: Id, b: Id): DistinctPair | undefined => {
-    const [as, bs] = [g.chaine(a), g.chaine(b)];
-    const [la, lb] = [as, bs].map((c) => c.find((o) => statement.has(o.id)));
-    if (la && lb) return distinctPair(la.id, lb.id);
-    const [ligne, siennes, autre] = la ? [la, as, bs] : lb ? [lb, bs, as] : [];
-    if (!ligne || !imported.has(ligne.id)) return undefined;
-    const rapprochees = siennes!.slice(siennes!.indexOf(ligne) + 1);
-    if (rapprochees.length && resemblanceOf(rapprochees, autre!)) return undefined;
-    return distinctPair(ligne.id, autre![0]!.id);
+  const distinctes = ditesDistinctes(ledger);
+  const { ops, chaine } = lirePaires(ledger).g;
+  // Chaque ligne, et les mouvements dont elle est : un seul, hors d'un double rapprochement (#481).
+  const tetes = new Map<Id, Id[]>();
+  const groupes = new Map<string, Operation[]>();
+  for (const tete of ops.keys())
+    for (const o of chaine(tete)) {
+      const siennes = tetes.get(o.id);
+      if (siennes) siennes.push(tete);
+      else {
+        tetes.set(o.id, [tete]);
+        const cle = `${o.accountId}|${o.amount}`;
+        const g = groupes.get(cle);
+        if (g) g.push(o);
+        else groupes.set(cle, [o]);
+      }
+    }
+  /** La nouvelle ligne en rapproche une dont la synchronisation proposait déjà ce mouvement, sans réponse. */
+  const enAttente = (ligne: Operation, autre: Operation): boolean => {
+    const rapprochees = chaine(tetes.get(ligne.id)![0]!).filter((o) => o.id !== ligne.id);
+    const siennes = chaine(tetes.get(autre.id)![0]!);
+    if (!rapprochees.length || siennes.some((o) => statement.has(o.id))) return false;
+    return !separes(rapprochees, siennes, distinctes) && !!resemblanceOf(rapprochees, siennes);
   };
-  const out: DistinctPair[] = [];
-  for (;;) {
-    const repondues = reciproques(g).flatMap(([a, b]) => {
-      const p = reponse(a, b);
-      return p ? [{ a, b, p }] : [];
-    });
-    if (!repondues.length) return out;
-    for (const { a, b, p } of repondues) {
-      out.push(p);
-      g.voisines.get(a)!.delete(b);
-      g.voisines.get(b)!.delete(a);
+  const out = new Map<Id, DistinctPair>();
+  const garder = (a: Id, b: Id) => {
+    const p = distinctPair(a, b);
+    if (!distinctes.has(p.id)) out.set(p.id, p);
+  };
+  for (const g of groupes.values()) {
+    if (g.length < 2) continue;
+    for (const [a, b] of couplesProches(g)) {
+      const duReleve = statement.has(a.id) && statement.has(b.id);
+      if (!duReleve && !imported.has(a.id) && !imported.has(b.id)) continue;
+      if (tetes.get(a.id)!.some((t) => tetes.get(b.id)!.includes(t)) || jumelles(a, b) || !resemblanceOf([a], [b])) continue;
+      if (duReleve || !(imported.has(a.id) ? enAttente(a, b) : enAttente(b, a))) garder(a.id, b.id);
     }
   }
+  // Deux lignes du relevé trop loin l'une de l'autre, que d'autres sources rapprochent de deux qui se ressemblent.
+  const { voisines } = graphe({ ...ledger, distinctPairs: [...(ledger.distinctPairs ?? []), ...out.values()] });
+  for (const [a, autres] of voisines)
+    for (const b of autres.keys()) {
+      const [la, lb] = [a, b].map((t) => chaine(t).find((o) => statement.has(o.id)));
+      if (la && lb) garder(la.id, lb.id);
+    }
+  return [...out.values()];
 }

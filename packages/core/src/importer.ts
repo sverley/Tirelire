@@ -2,7 +2,7 @@
  * Import de relevés : profil (colonnes, formats), lecture des lignes,
  * clés déterministes, déduplication exacte et doublons probables.
  */
-import type { Account, Cents, Id, ISODate, Ledger, Operation } from './model.js';
+import type { Account, Cents, DistinctPair, Id, ISODate, Ledger, Operation } from './model.js';
 import { alive, distinctPair, resumedOperationIds } from './model.js';
 import { copiesByOperation } from './copies.js';
 import { labelsRecognized } from './matching.js';
@@ -526,6 +526,9 @@ function marquesDe(o: Operation): Marques {
   return m;
 }
 
+/** Leurs libellés portent deux dates, ou deux cartes, différentes : ce sont deux opérations (#622). */
+export const marksOpposed = (a: Operation, b: Operation): boolean => seDistinguent(marquesDe(a), marquesDe(b));
+
 /** À quel point deux opérations importées se ressemblent, quand elles peuvent être le même mouvement. */
 export interface Resemblance {
   /** Les libellés se reconnaissent (#577, point 3). */
@@ -549,7 +552,7 @@ export function resemblanceOf(as: Operation[], bs: Operation[]): Resemblance | u
   if (a.accountId !== b.accountId || a.amount !== b.amount) return undefined;
   const gap = ecartDeDates(a, b);
   if (gap > ECART_MEME_OPERATION) return undefined;
-  if (as.some((x) => bs.some((y) => seDistinguent(marquesDe(x), marquesDe(y))))) return undefined;
+  if (as.some((x) => bs.some((y) => marksOpposed(x, y)))) return undefined;
   const recognized = labelsRecognized(a, b);
   const similarity = labelSimilarity(a.normalizedLabel, b.normalizedLabel);
   const memeDate = a.date === b.date;
@@ -570,6 +573,15 @@ export function bestCandidate<T extends { operation: Operation; resemblance: Res
     if (mieux === true || mieux > 0) best = c;
   }
   return best;
+}
+
+/**
+ * Les paires que l'on garde quand deux mouvements, chacun donné par ses lignes, sont dits différents (#578) :
+ * leurs premières, et toutes celles de l'un et de l'autre qui se ressemblent, pour qu'aucune ne se propose si un
+ * geste les sépare ensuite de leurs copies.
+ */
+export function distinctPairsBetween(as: Operation[], bs: Operation[]): DistinctPair[] {
+  return as.flatMap((a, i) => bs.flatMap((b, j) => (a.id !== b.id && ((i === 0 && j === 0) || resemblanceOf([a], [b])) ? [distinctPair(a.id, b.id)] : [])));
 }
 
 export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: ImportAccountTarget): ImportPreparation {
