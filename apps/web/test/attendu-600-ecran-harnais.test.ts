@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { addDays, emptyLedger, euros, shortDate, type Ledger } from '@tirelire/core';
-import { JOUR, allerAuBilan, app, cliquer, ecran, ouvrirLApplication, rendu, t, tous } from './ecran';
+import { JOUR, allerAuBilan, app, cliquer, ecran, ouvrirLApplication, ouvrirLesSignaux, rendu, t, tous } from './ecran';
 
 const DERNIER = addDays(JOUR, -20);
 
@@ -68,6 +68,7 @@ describe('#600 [niveau 3] au Bilan, le relevé et ce qu’il ne montre pas encor
     await ouvrirLApplication();
     await app.replaceWith(l);
     await rendu();
+    await ouvrirLesSignaux(); // le détail d'un signal ne se lit qu'ouvert (#279)
     expect(t(document.body)).toContain('les opérations prévues depuis restent attendues');
     expect(t(document.body)).not.toContain('rien passé');
   });

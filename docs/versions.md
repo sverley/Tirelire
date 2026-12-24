@@ -100,8 +100,9 @@ de travail : une version prévue attend que les précédentes soient publiées (
 
 - **Usage** · U5 · Import seul.
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · le parcours U5 d'I3 (`packages/core/test/parcours-u5.test.ts`) est vert, et le porteur a
-  fait `VM-I3-u5-sans-tirelire` sur chacune des deux cibles.
+- **Fin** · le parcours U5 d'I3 est vert, au cœur (`packages/core/test/parcours-u5.test.ts`) et par
+  les écrans (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le porteur a fait
+  `VM-I3-u5-sans-tirelire` sur chacune des deux cibles.
 - **Tag** · `v0.7`.
 
 ## v0.8 · Un LLM dans l'application

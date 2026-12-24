@@ -208,6 +208,13 @@ de son test.
   appliqué et relu après redémarrage ; le bilan par catégorie se lit et le plan ne réclame rien,
   sans qu'aucune tirelire, aucun besoin ni aucun budget n'existe jamais.
   Témoin rouge : « témoin rouge · un bilan qui ne compte que les opérations rattachées à une tirelire »
+- **Harnais** · `apps/web/test/parcours-u5-39-harnais.test.ts` — « #39 [niveau 1] parcours U5 · par les écrans, de la base vide au bilan par catégorie, sans tirelire ni budget » :
+  (U5) le même usage par les écrans, sans navigateur : depuis l'accueil d'une base vide, un relevé
+  inventé importé ; un salaire et un achat classés dans des catégories créées sur place, avec un
+  automatisme qui classe les achats semblables à l'import suivant ; depuis le Plan sans budget, le
+  Bilan par catégorie se lit au centime, relu après un redémarrage, sans qu'aucune tirelire, aucun
+  besoin ni aucun flux prévu n'existe jamais (#39).
+  Témoin rouge : « [niveau 1] témoin rouge · un classement qui n’est retenu que s’il désigne une tirelire »
 - **Vérification manuelle** · `VM-I3-u5-sans-tirelire` — Si la PR touche l'application, ou à la fin
   d'une version (`docs/versions.md`) : (U5) Sur une base vide, importer un relevé inventé, classer
   ses opérations et lire l'analyse par catégorie sans jamais créer de tirelire ni de budget : aucun
