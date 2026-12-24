@@ -349,7 +349,8 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   Témoin rouge : « témoin rouge · une clé que toutes les instances ont, sans invitation »
 - **Harnais** · `packages/core/test/demande-et-lignes-741-harnais.test.ts` — un paquet qui suppose connu ce
   que l'instance n'a pas ne s'écrit pas, et le trou d'un dépôt perdu se comble par le relais seul, par son
-  auteur ou par une troisième instance ; trois instances, dont des dépôts se perdent et qui demandent en
+  auteur ou par une troisième instance ; ce qui attend ne s'oublie pas après un échange avec une instance qui
+  ne l'a pas non plus ; trois instances, dont des dépôts se perdent et qui demandent en
   même temps, finissent dans le même état et ne déposent plus rien ; en direct, aucune n'annonce la
   synchronisation avant que l'autre ait reçu ce qu'elle attendait (#741).
   Témoin rouge : « témoin rouge · un paquet qui suppose connu ce qu’on n’a pas, et s’écrit quand même »
