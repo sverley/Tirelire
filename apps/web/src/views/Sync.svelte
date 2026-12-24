@@ -380,7 +380,9 @@
     try {
       invitant = false;
       p = peer = new WebRtcPeer('answer');
-      const { code } = await p.acceptOffer(offer);
+      const { code } = await p.acceptOffer(offer).catch(() => {
+        throw new Error('Cette invitation ne permet pas, ou plus, de se connecter à l’autre appareil.');
+      });
       const texte = await createAnswer(app.store, offer, code);
       const qr = await qrDe(texte);
       if (peer !== p || quitte) return;

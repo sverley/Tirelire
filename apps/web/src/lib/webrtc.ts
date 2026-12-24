@@ -73,6 +73,7 @@ export class WebRtcPeer {
   private rejectConnected!: (e: Error) => void;
 
   constructor(private readonly role: 'offer' | 'answer') {
+    if (typeof RTCPeerConnection === 'undefined') throw new Error('La connexion directe n’est pas possible sur cet appareil.');
     this.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     this.connected = new Promise((res, rej) => {
       this.resolveConnected = res;
