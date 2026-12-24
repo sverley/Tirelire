@@ -146,6 +146,36 @@ describe('[niveau 2] #741 · 5 à 8. recevoir, demander, répondre', () => {
   });
 });
 
+describe.each(['direct', 'fichier'])('[niveau 2] #741 · 19. ce qui attend ne s’oublie pas, et s’éteint (%s)', (voie) => {
+  const echange = async (b: LedgerStore, autre: LedgerStore) => {
+    if (voie === 'direct') await direct(b, autre);
+    else importBundle(b, voyage(exportBundle(autre)));
+  };
+
+  it.each([false, true])('celle qui l’apporte l’éteint (demande déjà déposée : %s)', async (deposee) => {
+    const { salon, a, b } = await unTrou();
+    if (deposee) salon.synchroniser(b);
+    else salon.lire(b);
+    await echange(b, a);
+    expect(lignes(b)).toEqual(lignes(a));
+    expect(awaitingRest(b)).toBe(false);
+    expect(types(salon.synchroniser(b).deposes)).not.toContain('demande');
+  });
+
+  it('ce que plus personne n’a ne se redemande pas sans fin : la réponse au relais éteint le besoin', async () => {
+    const { salon, a, b } = await unTrou();
+    const c = await invite(a, 'c');
+    salon.synchroniser(c);
+    salon.lire(b);
+    await echange(b, c); // A n'est plus jamais ouverte
+    expect(types(salon.synchroniser(b).deposes)).toContain('demande');
+    for (const s of [c, b, c, b]) salon.synchroniser(s);
+    expect(awaitingRest(b)).toBe(false);
+    for (const s of [c, b]) expect(salon.synchroniser(s).deposes).toEqual([]);
+    expect(lignes(b)).toEqual(lignes(c));
+  });
+});
+
 describe('[niveau 2] #741 · 4 et 16. la ligne de commande', () => {
   it('recevoir-paquet refuse, code 1 et sans rien écrire, un paquet qui suppose connu ce que le fichier n’a pas ; un de toutes les données passe', async () => {
     const a = await hote('a');
