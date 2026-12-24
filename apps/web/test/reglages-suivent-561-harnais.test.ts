@@ -11,7 +11,7 @@ import initSqlJs from 'sql.js';
 import { app, attendre, ecran, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
 const champ = (label: string) => tous<HTMLLabelElement>('label.f').find((l) => t(l).startsWith(label))!.querySelector('input')!;
-const valeurs = () => ['Jour', 'Coussin', 'Pas d’arrondi'].map((l) => champ(l).value);
+const valeurs = () => ['Jour', 'Marge minimum', 'Pas d’arrondi'].map((l) => champ(l).value);
 async function saisir(label: string, v: string) {
   champ(label).value = v;
   champ(label).dispatchEvent(new Event('input', { bubbles: true }));
@@ -42,17 +42,17 @@ describe('[niveau 2] #561 · Réglages', () => {
     await importerUnPaquet({ periodStartDay: 17, principalCushion: 5000, orderRounding: 500 });
     expect(valeurs()).toEqual(['17', '50,00', '5,00']);
     const avant = lignes();
-    for (const l of ['Jour', 'Coussin', 'Pas d’arrondi']) await enregistrer(l);
+    for (const l of ['Jour', 'Marge minimum', 'Pas d’arrondi']) await enregistrer(l);
     expect(lignes()).toBe(avant);
   });
 
   it('18. une saisie pas encore enregistrée reste quand un autre réglage s’enregistre ou qu’un paquet change autre chose', async () => {
     await saisir('Jour', '9');
-    await saisir('Coussin', '33');
+    await saisir('Marge minimum', '33');
     await saisir('Pas d’arrondi', '7');
     await importerUnPaquet({ principalCushion: 5000 });
     expect(valeurs()).toEqual(['9', '50,00', '7']);
-    await saisir('Coussin', '44');
+    await saisir('Marge minimum', '44');
     await enregistrer('Jour');
     expect(valeurs()).toEqual(['9', '44', '7']);
     await enregistrer('Pas d’arrondi');
@@ -61,9 +61,9 @@ describe('[niveau 2] #561 · Réglages', () => {
   });
 
   it('5. un coussin négatif est refusé avec le message de Comptes ; le jour se ramène, un champ vide se lit 1', async () => {
-    await saisir('Coussin', '-5');
-    await enregistrer('Coussin');
-    expect(t(document.querySelector('main'))).toContain('Le coussin ne peut pas être négatif.');
+    await saisir('Marge minimum', '-5');
+    await enregistrer('Marge minimum');
+    expect(t(document.querySelector('main'))).toContain('La marge minimum ne peut pas être négative.');
     expect(app.ledger.settings.principalCushion).toBe(0);
     await saisir('Jour', '45');
     await enregistrer('Jour');

@@ -167,7 +167,7 @@ describe('#417 · #336 — un projet vierge parcouru sans rien changer, sans nav
     expect(o.map((x) => [x.nom, x.montant])).toEqual([['Virement Livret A', '600,00']]);
     expect(o[0]!.texte).toMatch(/Le 28 de chaque mois, de Compte courant vers Livret A/);
     expect(o[0]!.texte).toMatch(/TIRELIRE LIVRET A/);
-    expect(o[0]!.texte).toMatch(/budget demande 650,00 € par mois pour Livret A/);
+    expect(o[0]!.texte).toMatch(/budget demande 650,00 € par période pour Livret A/);
   });
 
   it('[niveau 1] #336 points 7, 10, I10, I11 (table #417, tirelires 5) — validé tel quel : le prélèvement et l’ordre s’enregistrent et se retrouvent dans Flux prévus, où ils se modifient, l’ordre avec « Voir dans le Plan » ; l’ordre se corrige depuis le Plan ; « Cours de piano » est un besoin d’« Enfants et loisirs » dans Tirelires', async () => {

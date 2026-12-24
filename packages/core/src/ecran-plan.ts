@@ -11,6 +11,7 @@
  * et la ligne de commande posent sur le magasin.
  */
 import type { AdjustmentWrite, withdrawnAdjustmentAnswer } from './ajustements.js';
+import type { CorrectionWrite } from './contredits.js';
 import type { Alert, DueDateShortfallAlert, TransferToOrderAlert } from './alertes.js';
 import { occurrenceDateOf } from './correspondance.js';
 import { parseDate } from './dates.js';
@@ -357,8 +358,15 @@ export function writeSmoothingAnswer(store: LedgerStore, w: AnswerWrite): void {
   store.upsert('shortfallAnswers', w.answer);
 }
 
-/** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse. */
-export function writeAdjustment(store: LedgerStore, w: AdjustmentWrite): void {
+/** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse ; sans réponse pour ce que le réel contredit (#574). */
+export function writeAdjustment(store: LedgerStore, w: AdjustmentWrite | CorrectionWrite): void {
+  if (!('answer' in w)) {
+    for (const n of w.needs) store.upsert('needs', n);
+    for (const f of w.flows) store.upsert('plannedFlows', f);
+    for (const o of w.operations) store.upsert('operations', o);
+    for (const t of w.tirelires) store.upsert('tirelires', t);
+    return;
+  }
   if (w.retired) {
     for (const id of w.retired.subOperationIds) store.remove('subOperations', id);
     store.remove('operations', w.retired.operationId);
