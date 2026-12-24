@@ -362,14 +362,4 @@
   .bloc :global(p.small) { margin: 4px 0; }
   .bloc :global(details.explication > summary) { font-size: 14px; color: var(--accent); }
   .card > p:last-child { margin-bottom: 0; }
-
-  /* Les tracés du rapport (point 14) : trois motifs, qui se distinguent sans la teinte. */
-  .bloc { --trait: var(--ink-2); }
-  .bloc :global(.trace) { display: block; border-radius: 2px; box-sizing: border-box; }
-  .bloc :global(.trace.plein) { background-color: var(--accent); }
-  .bloc :global(.trace.hachure) { background-image: repeating-linear-gradient(45deg, var(--trait) 0 2px, transparent 2px 5px); border: 1px solid var(--trait); }
-  .bloc :global(.trace.creux) { border: 2px solid var(--trait); }
-  .bloc :global(.repere-legende) { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; }
-  .bloc :global(.zero.trait) { border-bottom: 1px solid var(--trait); }
-  .bloc :global(.repere.trait) { border-left: 3px solid var(--ink); }
 </style>
