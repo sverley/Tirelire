@@ -1,9 +1,15 @@
-/** Tests du codeur de #604 : l'horloge logique à la limite de son compteur, et l'appareil en avance signalé. */
+// Harnais d'audit de #604 : niveaux 0 et 1, cité en entier par le registre (I8, docs/gardes.md).
+// Tests du codeur retenus et complétés par l'auditeur ; l'écran et le relais sont dans
+// apps/web/test/horloge-en-avance-604-ecran-harnais.test.ts, au niveau 2, hors registre.
+/**
+ * #604 — L'horloge logique à la limite de son compteur (points 1 à 3), l'appareil en avance signalé par le
+ * cœur (4, 5) et par la ligne de commande (7). Données inventées (D84).
+ */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { executer } from '../bin/commandes.js';
 import {
   exportBundle,
@@ -15,6 +21,7 @@ import {
   type InstanceState,
   type Operation,
   type StateBundle,
+  type SubOperation,
   type SyncMessage,
   type Transport,
 } from '../src/index.js';
@@ -46,39 +53,44 @@ async function direct(a: LedgerStore, b: LedgerStore, transforme: (m: SyncMessag
   return { ra, rb };
 }
 
-describe('[niveau 4] #604 · l’horloge logique', () => {
-  it('point 1 : cent échanges, le compteur passant plusieurs fois sa limite, puis tout se rouvre', async () => {
-    const mA = { t: T0 + AN };
-    const mB = { t: T0 };
-    let a = await ouvrir(A, mA);
-    let b = await ouvrir(B, mB);
-    let passages = 0;
-    for (let i = 0; i < 100; i++) {
-      if (i % 10 === 5) {
-        [a, b] = [await presDeLaLimite(a, mA), await presDeLaLimite(b, mB)];
-        passages++;
-      }
-      for (let k = 0; k < 4; k++) {
-        categorie(a, `a${k}`, `A ${i}`);
-        categorie(b, `b${k}`, `B ${i}`);
-      }
-      categorie(i % 2 ? a : b, 'commune', `tour ${i}`);
-      expect(envoyer(a, b).conflicts).toEqual([]);
-      expect(envoyer(b, a).conflicts).toEqual([]);
+/** Les constats du point 1, que le témoin rouge rejoue sur l'horloge d'avant. */
+async function centEchanges(): Promise<void> {
+  const mA = { t: T0 + AN };
+  const mB = { t: T0 };
+  let a = await ouvrir(A, mA);
+  let b = await ouvrir(B, mB);
+  let passages = 0;
+  for (let i = 0; i < 100; i++) {
+    if (i % 10 === 5) {
+      [a, b] = [await presDeLaLimite(a, mA), await presDeLaLimite(b, mB)];
+      passages++;
     }
-    expect(passages).toBe(10);
-    expect(lignes(a)).toEqual(lignes(b));
-    for (const [s, m] of [[a, mA], [b, mB]] as const) {
-      const etat = s.instanceState();
-      for (const h of [...lignes(s).map((r) => r.hlc), etat.lastHlc!, ...Object.values(etat.knowledge!), ...Object.values(etat.peers!).flatMap((p) => Object.values(p.knowledge))]) expect(h).toMatch(FORME);
-      const bytes = s.export();
-      expect(lignes(await ouvrir(s.siteId, m, { bytes, instance: etat }))).toEqual(lignes(s));
-      expect(lignes(await ouvrir(C, m, { bytes }))).toEqual(lignes(s));
-      const fichier = join(mkdtempSync(join(tmpdir(), 'tirelire-604-')), 'budget.sqlite');
-      writeFileSync(fichier, bytes);
-      expect(await executer(['verifier-fichier', fichier], { cwd: tmpdir(), sortie: () => undefined, erreur: () => undefined })).toBe(0);
+    for (let k = 0; k < 4; k++) {
+      categorie(a, `a${k}`, `A ${i}`);
+      categorie(b, `b${k}`, `B ${i}`);
     }
-  });
+    categorie(i % 2 ? a : b, 'commune', `tour ${i}`);
+    expect(envoyer(a, b).conflicts).toEqual([]);
+    expect(envoyer(b, a).conflicts).toEqual([]);
+  }
+  expect(passages).toBe(10);
+  // Une milliseconde de plus à chaque passage : la limite a bien été franchie, dix fois.
+  expect(Math.max(...lignes(a).map((r) => Number(r.hlc.slice(0, 13))))).toBeGreaterThanOrEqual(T0 + AN + 10);
+  expect(lignes(a)).toEqual(lignes(b));
+  for (const [s, m] of [[a, mA], [b, mB]] as const) {
+    const etat = s.instanceState();
+    for (const h of [...lignes(s).map((r) => r.hlc), etat.lastHlc!, ...Object.values(etat.knowledge!), ...Object.values(etat.peers!).flatMap((p) => Object.values(p.knowledge))]) expect(h).toMatch(FORME);
+    const bytes = s.export();
+    expect(lignes(await ouvrir(s.siteId, m, { bytes, instance: etat }))).toEqual(lignes(s));
+    expect(lignes(await ouvrir(C, m, { bytes }))).toEqual(lignes(s));
+    const fichier = join(mkdtempSync(join(tmpdir(), 'tirelire-604-')), 'budget.sqlite');
+    writeFileSync(fichier, bytes);
+    expect(await executer(['verifier-fichier', fichier], { cwd: tmpdir(), sortie: () => undefined, erreur: () => undefined })).toBe(0);
+  }
+}
+
+describe('[niveau 0] #604 · l’horloge logique', () => {
+  it('point 1 : cent échanges, le compteur passant plusieurs fois sa limite, puis tout se rouvre', centEchanges);
 
   it('point 2 a et c : plus de 65 536 écritures dans la même milliseconde restent strictement croissantes', () => {
     const h = new HLC(A, () => T0);
@@ -93,6 +105,16 @@ describe('[niveau 4] #604 · l’horloge logique', () => {
     expect(croissantes).toBe(true);
     expect(vues[65_535]).toBe(`${T0}:ffff:${A}`);
     expect(vues[65_536]).toBe(`${T0 + 1}:0000:${A}`);
+  });
+
+  it('point 2 a : une instance qui écrit à la limite de son compteur passe à la milliseconde d’après, dans le fichier', async () => {
+    const mA = { t: T0 };
+    let a = await ouvrir(A, mA);
+    categorie(a, 'x');
+    const mur = Number(a.instanceState().lastHlc!.slice(0, 13));
+    a = await presDeLaLimite(a, mA);
+    for (let k = 0; k < 4; k++) categorie(a, `y${k}`);
+    expect(lignes(a).filter((r) => r.id.startsWith('y')).map((r) => r.hlc)).toEqual([`${mur}:fffe:${A}`, `${mur}:ffff:${A}`, `${mur + 1}:0000:${A}`, `${mur + 1}:0001:${A}`]);
   });
 
   it('point 2 b : après une ligne reçue à « ffff », l’écriture suivante est à la milliseconde d’après et l’emporte des deux côtés', async () => {
@@ -154,7 +176,32 @@ describe('[niveau 4] #604 · l’horloge logique', () => {
   });
 });
 
-describe('[niveau 4] #604 · l’appareil en avance', () => {
+describe('[niveau 0] #604 · l’horloge logique, sur des ventilations', () => {
+  it('point 3 : recevoir de nouveau des ventilations fusionnées, retirées ou écartées n’avance rien et ne réécrit rien', async () => {
+    const b = await ouvrir(B, { t: T0 });
+    b.upsert('accounts', { id: 'p', name: 'Compte', kind: 'courant', openingBalance: 0, openingDate: '2026-01-01' });
+    for (const id of ['o', 'o2']) b.upsert('operations', { id, accountId: 'p', date: '2026-02-01', amount: -100, label: id, state: 'locked', origin: 'manual' } as Operation);
+    const part = (st: LedgerStore, id: string, operationId: string, parentId?: string) => st.upsert('subOperations', { id, operationId, ...(parentId ? { parentId } : {}), share: { kind: 'variable' } } as SubOperation);
+    part(b, 's', 'o');
+    const a = await ouvrir(A, { t: T0 + AN });
+    envoyer(b, a);
+    // Un niveau retiré par A où B ajoutait une part, et une ventilation écrite des deux côtés.
+    a.remove('subOperations', 's');
+    part(b, 'ss', 'o', 's');
+    part(b, 'deB', 'o2');
+    part(a, 'deA', 'o2');
+    const vieux = exportBundle(a);
+    expect(envoyer(a, b).conflicts.length).toBeGreaterThan(0);
+    const [horloge, etat] = [b.instanceState().lastHlc, lignes(b)];
+    for (let i = 0; i < 100; i++) importBundle(b, vieux);
+    expect(b.instanceState().lastHlc).toBe(horloge);
+    expect(lignes(b)).toEqual(etat);
+    envoyer(b, a);
+    expect(lignes(a)).toEqual(etat);
+  });
+});
+
+describe('[niveau 1] #604 · l’appareil en avance', () => {
   it('point 4 : en direct et par fichier, l’instance, son nom, son avance en jours entiers ; l’autre sens ne signale rien', async () => {
     const a = await ouvrir(A, { t: T0 + AN + JOUR / 2 });
     const b = await ouvrir(B, { t: T0 });
@@ -244,5 +291,25 @@ describe('[niveau 4] #604 · l’appareil en avance', () => {
     const paquet = JSON.parse(readFileSync(fait['bundle'] as string, 'utf8')) as StateBundle;
     const enRetard = await ouvrir(C, { t: vrai - 2 * JOUR });
     expect(importBundle(enRetard, paquet).clockAhead).toEqual({ site: paquet.site, days: 2 });
+  });
+});
+
+// Témoin rouge de la ligne Harnais de I8 (docs/gardes.md) : les constats du point 1 rejoués sur une version
+// volontairement cassée du besoin, dont le compteur ne revient jamais à zéro.
+describe('[niveau 0] #604 · témoin', () => {
+  it.fails('témoin rouge · un compteur d’horloge sans limite', async () => {
+    type Interne = { wall: number; counter: number; now: () => number; etat(): string };
+    const sansLimite = vi.spyOn(HLC.prototype, 'tick').mockImplementation(function (this: HLC) {
+      const h = this as unknown as Interne;
+      const now = h.now();
+      h.counter = now > h.wall ? 0 : h.counter + 1;
+      h.wall = Math.max(h.wall, now);
+      return h.etat();
+    });
+    try {
+      await centEchanges();
+    } finally {
+      sansLimite.mockRestore();
+    }
   });
 });
