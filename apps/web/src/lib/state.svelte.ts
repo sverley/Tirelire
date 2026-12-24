@@ -1154,7 +1154,7 @@ class AppState {
         this.ready = true;
         this.suiteDeRejoindre = suite;
         if (suite) this.montrerLInvitation();
-        else this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore qu'un jeu s'ouvre
+        else this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore un jeu ouvert
       }
     }
     this.ouverture++;

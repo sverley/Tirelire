@@ -110,7 +110,7 @@
 <div class="card">
   {#if creation}
     <NomsDesJeux bind:noms bind:refuses={nomsRefuses} />
-    <p class="small">Le nouveau jeu s'ouvre aussitôt. Celui d'aujourd'hui ne change pas : vous le retrouvez ici.</p>
+    <p class="small">Le nouveau jeu est ouvert aussitôt. Celui d'aujourd'hui ne change pas : vous le retrouvez ici.</p>
     <div class="actions" style="margin-bottom:0">
       <button class="btn primary" onclick={creerVide} disabled={occupe || nomsRefuses}>Créer un jeu vide</button>
       <label class="btn">Créer depuis un fichier… <input type="file" accept=".sqlite,.db,application/x-sqlite3" onchange={creerDUnFichier} disabled={occupe || nomsRefuses} hidden /></label>

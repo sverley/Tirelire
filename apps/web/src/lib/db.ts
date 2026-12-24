@@ -124,9 +124,9 @@ function ecrireLEtat(lieu: Lieu, base: () => Promise<IDBDatabase>, ecrire: (maga
         const jeux = lireLeRegistre(liste.result)?.jeux;
         const ici = jeux?.find((j) => j.id === lieu.id);
         if (ici) suivi.nom = ici.nom;
-        const retire = !!jeux && !ici;
-        if (retire || (!sansVerifier && plusRecent(lue.result as string | undefined, suivi))) {
-          reject(retire ? new JeuRetire() : new EtatPlusRecent());
+        const disparu = !!jeux && !ici;
+        if (disparu || (!sansVerifier && plusRecent(lue.result as string | undefined, suivi))) {
+          reject(disparu ? new JeuRetire() : new EtatPlusRecent());
           tx.abort();
           return;
         }
