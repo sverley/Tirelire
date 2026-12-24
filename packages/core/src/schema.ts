@@ -248,6 +248,7 @@ export const TABLES: Record<string, TableDef> = {
       oneOf('state', OPERATION_STATES, true),
       c('oneOff', 'boolean'),
       c('suggestedCategory'),
+      c('suggestedSubcategory'),
       ref('plannedFlowId', 'planned_flows'), // D88 : l'opération prévue reprise, désignée par son flux…
       date('plannedDate'), // … et sa date
       ref('resumedOperationId', 'operations'), // D88 : la saisie reprise
@@ -454,9 +455,12 @@ export const FILE_FORMAT = 'tirelire';
  * le solde initial d'une tirelire par compte, une liste comme son placement (#483) ; la version 10 porte
  * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la
  * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513).
+ * La version 12 garde à part la catégorie et la sous-catégorie que propose la source,
+ * `suggested_category` et `suggested_subcategory`, et donne au profil d'import les colonnes de tirelire
+ * et de compte de contrepartie (#487).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 11;
+export const FORMAT_VERSION = 12;
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.

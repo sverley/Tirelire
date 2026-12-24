@@ -5,7 +5,7 @@
  * jamais (D89, I10) ; « Garder » est dans `ecran-operations.ts` (`keepAutomationProposal`).
  */
 import type { Automation, AutomationAction, AutomationSelection, Category, Cents, Id, ISODate, Ledger, Operation, SubOperation } from './model.js';
-import { alive, isLocked } from './model.js';
+import { alive, isLocked, sourceCategoryText } from './model.js';
 import { actionAllocation, automationApplies, automationsByRank, outcomeFor, selects } from './automations.js';
 import { counterpartGroups, seriesPattern } from './flux-depuis-operations.js';
 import { resumesSomething } from './matching.js';
@@ -119,7 +119,7 @@ export function automationProposals(ledger: Ledger): AutomationProposal[] {
     // Au dernier rang : tout automatisme existant écrit après lui.
     const last = [...automations, { id: '', selection, action, rank: '' }];
     const wouldClassify = selected.filter((o) => !isLocked(o) && unclassified(o) && outcomeFor(o, last, categories).allocation.some((l) => l.categoryId === categoryId));
-    const bankCategory = shared(wouldClassify.flatMap((o) => (o.suggestedCategory ? [o.suggestedCategory] : [])));
+    const bankCategory = shared(wouldClassify.flatMap((o) => sourceCategoryText(o) || []));
     const contradictions = [...ranked.slice(1).flatMap(([, ops]) => ops), ...split];
     const read = g.counterpart ?? g.payment!;
     const byDate = (a: Operation, b: Operation) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1);

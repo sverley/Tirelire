@@ -20,6 +20,10 @@ export interface ImportColumns {
   account?: string;
   category?: string;
   subCategory?: string;
+  /** Le nom d'une tirelire, pour « Classer d'après le fichier » (#487). */
+  tirelire?: string;
+  /** Le compte de contrepartie d'un virement interne, par son nom ou son numéro (#487). */
+  transferAccount?: string;
 }
 
 export const IMPORT_SOURCES = ['bank', 'linxo', 'other'] as const;
@@ -57,6 +61,11 @@ export interface ParsedRow {
   amount: Cents;
   accountKey?: string;
   suggestedCategory?: string;
+  suggestedSubcategory?: string;
+  /** La cellule de tirelire, vide comprise ; absente quand le relevé n'a pas cette colonne (#487). */
+  tirelire?: string;
+  /** La cellule de compte de contrepartie, vide comprise ; absente quand le relevé n'a pas cette colonne (#487). */
+  transferAccount?: string;
 }
 
 export interface ParseResult {
@@ -72,6 +81,9 @@ export interface ParseResult {
 const HEADER_HINTS: Array<[keyof ImportColumns, RegExp[]]> = [
   ['date', [/^date$/i, /date\s*(d')?\s*op/i, /date transaction/i, /^date op/i]],
   ['valueDate', [/date\s*(de\s*)?valeur/i, /date comptab/i]],
+  // Avant le compte et le libellé : « Numéro de compte de contrepartie » n'est pas le compte de l'opération (#487).
+  ['transferAccount', [/compte.*contrepartie|contrepartie.*compte/i, /contrepartie/i]],
+  ['tirelire', [/^tirelire$/i]],
   ['account', [/^num.*compte/i, /^compte$/i, /libell[eé]\s*compte/i, /^account/i, /nom du compte/i]],
   ['fullLabel', [/libell[eé]\s*complet/i, /d[eé]tail/i, /description longue/i]],
   ['label', [/^libell[eé]$/i, /libell[eé]\s*op/i, /^libell/i, /^label$/i, /^description$/i, /^intitul/i, /^nom$/i]],
@@ -340,6 +352,8 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
   const iAccount = col(profile.columns.account);
   const iCat = col(profile.columns.category);
   const iSub = col(profile.columns.subCategory);
+  const iTirelire = col(profile.columns.tirelire);
+  const iTransfer = col(profile.columns.transferAccount);
   const errors: ParseResult['errors'] = [];
   const out: ParsedRow[] = [];
   if (iDate < 0) errors.push({ line: numero(profile.headerRow), message: 'Colonne de date introuvable.' });
@@ -373,7 +387,6 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
     const amount = lu.montant;
     const label = cell(iLabel) || cell(iFull);
     const valueDate = iValue >= 0 ? jour(iValue) : undefined;
-    const cat = [cell(iCat), cell(iSub)].filter(Boolean).join(' / ');
     out.push({
       line: numero(i),
       date,
@@ -382,7 +395,10 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
       ...(iFull >= 0 && cell(iFull) && cell(iFull) !== label ? { fullLabel: cell(iFull) } : {}),
       amount,
       ...(iAccount >= 0 ? { accountKey: cell(iAccount) } : {}),
-      ...(cat ? { suggestedCategory: cat } : {}),
+      ...(cell(iCat) ? { suggestedCategory: cell(iCat) } : {}),
+      ...(cell(iSub) ? { suggestedSubcategory: cell(iSub) } : {}),
+      ...(iTirelire >= 0 ? { tirelire: cell(iTirelire) } : {}),
+      ...(iTransfer >= 0 ? { transferAccount: cell(iTransfer) } : {}),
     });
   }
   return { rows: out, errors, headers };
@@ -527,6 +543,7 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
       amount: row.amount,
       state: 'untreated',
       ...(row.suggestedCategory ? { suggestedCategory: row.suggestedCategory } : {}),
+      ...(row.suggestedSubcategory ? { suggestedSubcategory: row.suggestedSubcategory } : {}),
     };
     const exact = byKey.has(id) || seenInFile.has(id);
     seenInFile.add(id);

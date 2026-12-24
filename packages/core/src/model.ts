@@ -401,15 +401,18 @@ export interface Category {
   deletedAt?: string;
 }
 
+/** Un nom tel qu'il se compare (D61) : sans tenir compte de la casse, des accents ni des blancs autour. */
+export function foldName(s: string): string {
+  return s
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 /** Compare deux noms de catégorie sans tenir compte de la casse ni des accents. */
 function sameCategoryName(a: string, b: string): boolean {
-  const fold = (s: string) =>
-    s
-      .trim()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-  return fold(a) === fold(b) && fold(a) !== '';
+  return foldName(a) === foldName(b) && foldName(a) !== '';
 }
 
 /**
@@ -419,6 +422,25 @@ function sameCategoryName(a: string, b: string): boolean {
  */
 export function findCategoryByName(categories: Category[], name: string, nature: CategoryNature): Category | undefined {
   return categories.find((c) => !c.deletedAt && c.nature === nature && sameCategoryName(c.name, name));
+}
+
+/**
+ * La catégorie vivante que nomme un relevé, pour une opération de ce montant (#487) : la seule de ce nom,
+ * quelle que soit sa nature ; entre homonymes, la seule de la nature de l'opération, dépense pour un
+ * débit, revenu pour un crédit (D61). Aucune sinon : le nom est inconnu, et rien ne se crée. La case de
+ * l'import et la proposition du panneau d'une opération la lisent toutes deux.
+ */
+export function recognizedCategory(categories: Category[], name: string, amount: Cents): Category | undefined {
+  const homonymes = categories.filter((c) => !c.deletedAt && sameCategoryName(c.name, name));
+  if (homonymes.length === 1) return homonymes[0];
+  const nature: CategoryNature = amount < 0 ? 'expense' : 'income';
+  const deLaNature = homonymes.filter((c) => c.nature === nature);
+  return deLaNature.length === 1 ? deLaNature[0] : undefined;
+}
+
+/** La catégorie de la source, telle qu'elle se montre : la catégorie puis la sous-catégorie, la vide omise (#487). */
+export function sourceCategoryText(o: { suggestedCategory?: string; suggestedSubcategory?: string }): string {
+  return [o.suggestedCategory, o.suggestedSubcategory].filter(Boolean).join(' / ');
 }
 
 // ---------------------------------------------------------------------------
@@ -581,8 +603,9 @@ export interface Operation {
   state: OperationState;
   /** Dépense exceptionnelle : comptée dans les soldes, exclue des moyennes du bilan. */
   oneOff?: boolean;
-  /** Catégorie proposée par la source (banque, Linxo), à confirmer. */
+  /** Catégorie et sous-catégorie proposées par la source (banque, Linxo), telles que lues, à confirmer (#487). */
   suggestedCategory?: string;
+  suggestedSubcategory?: string;
   /**
    * La reprise (D88) : l'opération en reprend au plus une autre, qui désigne le même mouvement et ne
    * compte plus — celle-ci compte à sa place, pour son propre montant (`countedOperations`).

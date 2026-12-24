@@ -61,6 +61,8 @@
     divisionLevel,
     draftAmounts,
     categoryTirelire,
+    sourceCategoryProposal,
+    sourceCategoryText,
     saveDivision,
     resetOperation,
     bulkPreview as apercuGroupe,
@@ -427,6 +429,17 @@
     if (!ecrireDivision(op, '', pattern)) return false;
     openLevel(op, level);
     return true;
+  }
+
+  /**
+   * Accepter la catégorie que propose la banque (#487, point 17) : ce qu'écrit le choix de cette catégorie
+   * dans la liste de la première ligne, ce que les lignes portent d'autre n'étant pas enregistré.
+   */
+  function accepterCategorie(op: Operation, categoryId: string) {
+    openLevel(op, undefined);
+    lines[0]!.categoryId = categoryId;
+    onCategory(0);
+    choisir(op);
   }
 
   /** « Enregistrer » : avec la catégorie nouvelle et le motif, puis le panneau se referme au premier niveau. */
@@ -1056,7 +1069,7 @@
           {#if resumers.get(op.id)} · reprise par « {resumers.get(op.id)!.label} » du {shortDate(resumers.get(op.id)!.date)}, ne compte plus{/if}
           {#if op.transferAccountId} · → {accountName(op.transferAccountId)}{/if}
           {#if lue.kind !== 'smoothing' && counted(op).length} · {counted(op).map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), counted(op).length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / ')).join(' + ')}{/if}
-          {#if op.suggestedCategory && !allocs.length} · banque : {op.suggestedCategory}{/if}
+          {#if sourceCategoryText(op) && !allocs.length} · banque : {sourceCategoryText(op)}{/if}
         </span>
         {#if ordresProposes.has(op.id)}
           <span class="sub proposition-ordre" style="color:var(--accent)">Proposition : en faire votre ordre permanent vers « {accountName(ordresProposes.get(op.id))} »</span>
@@ -1102,6 +1115,7 @@
 
       {#if editingId === op.id}
         {@const fluxPropose = fluxDe(op)}
+        {@const proposee = sourceCategoryProposal(app.ledger, op)}
         {@const fluxOffert = !ordresProposes.has(op.id) ? fluxPropose : undefined}
         {#if fluxPropose && ordresProposes.has(op.id)}
           <!-- Un virement vers un compte où le budget demande un ordre : le panneau, ouvert d'avance (#457, points 1 et 11 ; #435). -->
@@ -1165,6 +1179,12 @@
               {#if herite.categoryId || herite.tirelireId}Une ligne sans catégorie ou sans tirelire prend {[categoryName(herite.categoryId), tirelireName(herite.tirelireId)].filter(Boolean).join(' et ')}.{/if}
             </p>
             <div class="actions" style="margin:0"><button class="btn small" type="button" onclick={() => up(op)}>Remonter d’un niveau</button></div>
+          {/if}
+          {#if proposee}
+            <div data-categorie-banque>
+              <p class="small" style="overflow-wrap:anywhere">Proposition de la banque : {sourceCategoryText(op)}</p>
+              <button class="btn small" type="button" style="max-width:100%;overflow-wrap:anywhere" onclick={() => accepterCategorie(op, proposee.categoryId)}>Classer dans « {proposee.name} »</button>
+            </div>
           {/if}
           {#each lines as l, i (i)}
             {@const herite = inherited(op)}

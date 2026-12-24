@@ -59,7 +59,9 @@ Sur les opérations, l'application propose ; l'utilisateur décide (principe 4.4
 - montre-les à l'utilisateur telles qu'elles sont rendues, et demande-lui : ne choisis toi-même ni un
   flux, ni une occurrence, ni une saisie à reprendre, ni une ventilation, même quand une seule
   proposition se présente ;
-- une tirelire proposée par une catégorie ne s'écrit que si l'utilisateur la garde.
+- une tirelire proposée par une catégorie ne s'écrit que si l'utilisateur la garde ;
+- la catégorie de la banque, et la catégorie de l'application qu'elle propose, sont des suggestions :
+  montre-les, et n'applique la seconde que sur l'accord de l'utilisateur (principe 4).
 
 Les montants des parts d'une ventilation, ce que prend la part qui prend le reste, le non affecté,
 les nombres d'opérations visées viennent des commandes : cite-les tels qu'elles les rendent, sans les
@@ -86,7 +88,10 @@ L'application propose ; l'utilisateur décide (principe 4) :
   l'opération connue à laquelle il ressemble et demande-lui s'il s'agit bien d'une nouvelle
   opération ;
 - ne choisis rien seul : ni un compte, ni un numéro à mémoriser, ni un doublon à importer ou à
-  laisser, même quand la proposition de l'application te semble évidente.
+  laisser, même quand la proposition de l'application te semble évidente ;
+- classer d'après le fichier — ses catégories, ses tirelires, ses virements — est un choix de
+  l'utilisateur : quand le relevé en porte, demande-le-lui à chaque import, et ne le fais jamais seule
+  (principe 4). Montre-lui les désaccords et les noms inconnus tels qu'ils sont rendus.
 
 ### Rien ne se calcule à côté
 

@@ -12,10 +12,17 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 - Montant signé à virgule décimale (`-76,00`).
 - Deux libellés : court (`CARTE X1234 02/09 SUPERMARCHE …`, `VIR PERM …`, `PRELEVEMENT EUROPEEN DE: …`) et complet (avec références, mandats, motifs).
   Le libellé court sert à la clé et au rapprochement de flux ; le complet est conservé pour l'affichage.
-- `Catégorie` / `Sous-Catégorie` : catégorisation de la banque, à importer comme **catégorie suggérée** (pas toujours juste).
+- `Catégorie` / `Sous-Catégorie` : catégorisation de la banque, à importer comme **catégorie suggérée** (pas toujours juste) ; voir « Classer d'après le fichier ».
   Les libellés « Mouvements internes débiteurs / créditeurs » signalent des virements internes.
 - `Pointée` : `Oui` / `Non` (pointage côté banque, sans rapport avec notre rapprochement).
 - Préfixes de libellé utiles pour les règles : `VIR PERM` (virements permanents), `PRELEVEMENT EUROPEEN`, `ECHEANCE PRET`, `VIR RECU`, `VIR INST`, `CARTE …`.
+
+## Classer d'après le fichier (relevé lu par un profil)
+
+- **La catégorie et la sous-catégorie** se gardent à part sur l'opération, chacune telle que lue. Elles restent une suggestion : elles ne classent rien d'elles-mêmes, et se proposent dans le panneau d'une opération sans ventilation (D101).
+- **Deux colonnes facultatives** du profil : la **tirelire**, par son nom, et le **compte de contrepartie** d'un virement interne, par son nom ou son numéro (D18). Un en-tête `Tirelire` et un en-tête qui contient « contrepartie » se proposent. Ces cellules ne se gardent pas sur l'opération.
+- **La case « Classer d'après le fichier »** se montre avant « Importer » quand le profil désigne une colonne de catégorie, de tirelire ou de compte de contrepartie, jamais pour un OFX. Elle est décochée à chaque fichier. Cochée, les catégories, tirelires et virements du fichier classent les opérations que les flux et les automatismes n'ont pas classées, et les verrouillent ; « Import terminé » liste les noms inconnus et les désaccords. La règle est dans D101.
+- **Une cellule à plusieurs catégories** est un nom inconnu : la répartition se fait à la main.
 
 ## Ce qui ne se lit pas (texte délimité ou Excel)
 
@@ -86,5 +93,5 @@ Forme de l'export, sans aucune donnée réelle (D84) :
 - **Notes** porte le libellé entier de la banque (références, motifs) : elle se propose en libellé complet ; la clé de l'opération reste calculée sur le libellé court (D09).
 - Dates `JJ/MM/AAAA` et montant signé à virgule décimale : forme **à vérifier au prochain fichier**.
 - Compte par ligne : quand l'export en porte un, la colonne compte se ventile comme pour la banque (D18) ; **à vérifier au prochain fichier**.
-- Catégorie : importée comme **catégorie suggérée** (#230, #487), pas toujours juste.
+- Catégorie : importée comme **catégorie suggérée** (#230), pas toujours juste ; pour classer d'après elle, voir « Classer d'après le fichier ».
 - Un fichier dont l'encodage n'est pas reconnu (octets nuls restants : PDF, image, UTF-32) est refusé avec : « Ce fichier ne se lit pas comme un texte : son encodage n’est pas reconnu. »

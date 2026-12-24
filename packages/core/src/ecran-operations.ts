@@ -21,6 +21,7 @@ import {
   activeAt,
   alive,
   findCategoryByName,
+  recognizedCategory,
   type AllocationLine,
   type Automation,
   type AutomationAction,
@@ -235,6 +236,23 @@ export function draftAmounts(levelAmount: Cents, drafts: Array<Pick<SubOperation
 /** La tirelire qu'une catégorie propose à une part (D32) : l'écran la remplit d'avance, l'utilisateur la garde ou non. */
 export function categoryTirelire(ledger: Ledger, categoryId: Id | undefined): Id | undefined {
   return categoryId ? ledger.categories.find((c) => c.id === categoryId && !c.deletedAt)?.tirelireId : undefined;
+}
+
+/**
+ * La catégorie de l'application que propose la source d'une opération sans aucune ventilation (#487,
+ * point 15) : celle que nomme sa sous-catégorie, sinon celle que nomme sa catégorie ; avec la tirelire
+ * qu'elle propose (D32). Rien ne s'écrit : l'accepter est un geste de l'utilisateur (D22).
+ */
+export function sourceCategoryProposal(ledger: Ledger, op: Operation): { categoryId: Id; name: string; tirelireId?: Id } | undefined {
+  const noms = [op.suggestedSubcategory, op.suggestedCategory].filter((n): n is string => !!n);
+  if (!noms.length || liveSubOperations(ledger.subOperations).some((s) => s.operationId === op.id)) return undefined;
+  for (const nom of noms) {
+    const c = recognizedCategory(ledger.categories, nom, op.amount);
+    if (!c) continue;
+    const tirelireId = categoryTirelire(ledger, c.id);
+    return { categoryId: c.id, name: c.name, ...(tirelireId ? { tirelireId } : {}) };
+  }
+  return undefined;
 }
 
 /** La catégorie d'un nom, retrouvée parmi les vivantes, ou créée : rien si le nom est vide. */

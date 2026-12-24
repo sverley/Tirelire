@@ -152,11 +152,32 @@ export function pairInternalTransfers(ledger: Ledger, windowDays = 2): Patch {
   const dest = knownDestinations(ledger);
   const ops = alive(ledger.operations).filter(sansAutreCote);
   const parMontant = byAmount(ops);
+  const paires = pairesLesPlusProches(ops.filter((o) => dest.has(o.id)), (a) => (parMontant.get(-a.amount) ?? []).filter((b) => cotesOpposes(a, b, windowDays) && parDestination(a, b, dest)));
+  for (const [d, c] of paires) patch.operations.push(...pairOf(d, c));
+  return patch;
+}
+
+/**
+ * Les deux côtés de chaque virement interne que désigne un relevé (#487, point 8), chacun un virement vers
+ * le compte de l'autre et sans autre côté : appariés selon la même proximité que l'import, et verrouillés.
+ */
+export function pairDesignatedTransfers(operations: Operation[], windowDays = 2): Operation[] {
+  const ops = operations.filter(sansAutreCote);
+  const parMontant = byAmount(ops);
+  const reciproque = (a: Operation, b: Operation) => a.transferAccountId === b.accountId && b.transferAccountId === a.accountId;
+  return pairesLesPlusProches(ops, (a) => (parMontant.get(-a.amount) ?? []).filter((b) => cotesOpposes(a, b, windowDays) && reciproque(a, b))).flatMap(([d, c]) => pairOf(d, c, 'locked'));
+}
+
+/**
+ * Les paires, le débit d'abord, que forment ces opérations avec leurs candidats : deux opérations vont
+ * ensemble quand chacune est, pour l'autre, la plus proche en date et la seule à cette distance, par
+ * tours, chacun sur les opérations que les tours précédents ont laissées (#488).
+ */
+function pairesLesPlusProches(ops: Operation[], candidats: (a: Operation) => Operation[]): Array<[Operation, Operation]> {
+  const paires: Array<[Operation, Operation]> = [];
   const voisins = new Map<Id, Array<{ o: Operation; gap: number }>>();
   for (const a of ops) {
-    if (!dest.has(a.id)) continue;
-    for (const b of parMontant.get(-a.amount) ?? []) {
-      if (!cotesOpposes(a, b, windowDays) || !parDestination(a, b, dest)) continue;
+    for (const b of candidats(a)) {
       const gap = Math.abs(diffDays(a.date, b.date));
       for (const [x, y] of [[a, b], [b, a]] as const) {
         const vs = voisins.get(x.id) ?? [];
@@ -176,7 +197,7 @@ export function pairInternalTransfers(ledger: Ledger, windowDays = 2): Patch {
   for (;;) {
     const tour: Array<[Operation, Operation]> = [];
     for (const a of ops) {
-      if (pris.has(a.id) || !dest.has(a.id)) continue;
+      if (pris.has(a.id)) continue;
       const b = plusProche(a.id);
       if (!b || plusProche(b.id)?.id !== a.id) continue;
       if (tour.some(([x, y]) => x.id === b.id || y.id === b.id)) continue;
@@ -186,10 +207,10 @@ export function pairInternalTransfers(ledger: Ledger, windowDays = 2): Patch {
     for (const [d, c] of tour) {
       pris.add(d.id);
       pris.add(c.id);
-      patch.operations.push(...pairOf(d, c));
+      paires.push([d, c]);
     }
   }
-  return patch;
+  return paires;
 }
 
 /**

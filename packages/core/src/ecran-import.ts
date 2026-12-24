@@ -5,6 +5,7 @@
  * importés d'office, puis l'enchaînement de l'import et sa période (D12, D33). L'écran n'en garde que
  * ce qui est afficher ou saisir.
  */
+import { classerDapresFichier, fichierClasse, type BilanClassement, type LigneClassante } from './classement-fichier.js';
 import { decodeBytes, lireCsv, type LignesLues } from './csv.js';
 import { addDays, formatDate, todayISO } from './dates.js';
 import { lignesDePage } from './page-html.js';
@@ -20,9 +21,10 @@ import {
   type ParseResult,
   type ValeursClasseur,
 } from './importer.js';
-import { runPipeline, type Patch, type PipelineReport } from './matching.js';
-import { alive, type Account, type ISODate, type Id, type Ledger, type Operation } from './model.js';
+import { proposeInternalTransfers, runPipeline, type Patch, type PipelineReport } from './matching.js';
+import { alive, isLocked, type Account, type ISODate, type Id, type Ledger, type Operation } from './model.js';
 import { lireOctetsOfx, prepareOfxImport, type OfxLecture } from './ofx.js';
+import { transferDoubts } from './retours-virement.js';
 import type { LedgerStore } from './store.js';
 
 // ── La lecture ────────────────────────────────────────────────────────────────────────────────
@@ -362,16 +364,20 @@ export interface EcritureImport {
   /** La période de l'enchaînement : du jour de la première opération importée au lendemain de la dernière. */
   from: ISODate;
   to: ISODate;
+  /** « Classer d'après le fichier » (#487) : ce que le relevé dit de chaque opération importée ; absent, la case est décochée. */
+  classement?: LigneClassante[];
 }
 
 /**
  * Compose ce qu'écrit « Importer n opérations » : le profil d'un texte délimité ou d'un Excel avec sa
  * correspondance, aucun pour un OFX ; les numéros mémorisés sur leurs comptes, là où la case est
  * cochée et le compte n'a pas exactement ce numéro ; les opérations ; la période de l'enchaînement.
+ * `classer` : la case « Classer d'après le fichier », sans effet quand le profil ne désigne aucune
+ * colonne de classement (`fichierClasse`), ni pour un OFX.
  */
 export function ecritureImport(
   ledger: Ledger,
-  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean> },
+  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean>; classer?: boolean },
 ): EcritureImport {
   const operations = apercuImport(d.prep, d.decisions).operations;
   const cleaned = correspondanceRetenue(d.comptes);
@@ -389,16 +395,22 @@ export function ecritureImport(
   const dates = operations.map((o) => o.date).sort();
   const from = dates[0] ?? todayISO();
   const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
-  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, from, to };
+  const classement = d.classer && fichierClasse(d.profile) ? d.prep.candidates.filter((c) => aImporter(c, d.decisions)).map((c) => ({ operationId: c.operation.id, row: c.row })) : undefined;
+  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, from, to, ...(classement ? { classement } : {}) };
 }
 
 /** Le bilan de « Import terminé ». */
-export type BilanImport = PipelineReport & { inserted: number };
+export type BilanImport = PipelineReport & {
+  inserted: number;
+  /** Ce que le relevé a classé, et ce qu'il n'a pas classé ; absent quand la case est décochée (#487). */
+  classement?: BilanClassement;
+};
 
 /**
  * Écrit l'import sur le magasin — le profil, les numéros mémorisés, les opérations —, puis l'enchaînement
  * automatique sur sa période (D12, D33) : virements internes appariés, virements vers des tirelires
- * reconnus, flux prévus rapprochés d'office, automatismes. Rend le bilan de « Import terminé ».
+ * reconnus, flux prévus rapprochés d'office, automatismes. Case cochée, le relevé classe ensuite les
+ * opérations importées (`classerDapresFichier`, #487). Rend le bilan de « Import terminé ».
  * `relire` rend le grand livre après l'écriture des opérations, `appliquer` pose chaque patch de
  * l'enchaînement et rend le grand livre relu ; sans eux, le magasin.
  *
@@ -424,8 +436,22 @@ export function ecrireImport(
     if (e.importProfile) store.upsert('importProfiles', e.importProfile);
     for (const a of e.accounts) store.upsert('accounts', a);
     for (const o of e.operations) store.upsert('operations', o);
-    const r = runPipeline(relire(), e.from, e.to, appliquer);
-    return { ...r, inserted: e.operations.length };
+    let l = relire();
+    const suivre = (p: Patch) => (l = appliquer(p));
+    const r = runPipeline(l, e.from, e.to, suivre);
+    if (!e.classement) return { ...r, inserted: e.operations.length };
+    const c = classerDapresFichier(l, e.classement);
+    suivre(c.patch);
+    // Ce qui reste à confirmer après l'import : le relevé vient de lever une part des doutes.
+    const verrouillees = new Set(l.operations.filter(isLocked).map((o) => o.id));
+    return {
+      ...r,
+      transferProposals: proposeInternalTransfers(l).length,
+      transferAccountProposals: transferDoubts(l).length,
+      proposals: r.proposals.filter((p) => !verrouillees.has(p.operationId)),
+      inserted: e.operations.length,
+      classement: c.bilan,
+    };
   });
 }
 

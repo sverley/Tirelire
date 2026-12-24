@@ -8,6 +8,7 @@
     ecrireImport,
     ecritureImport,
     enTetes,
+    fichierClasse,
     lireReleve,
     messageEchecImport,
     numeroAMemoriser,
@@ -15,6 +16,7 @@
     profilDuReleve,
     profilsEnregistres,
     relireReleve,
+    sourceCategoryText,
     valeursCompte,
     alive,
     type ImportProfile,
@@ -22,6 +24,7 @@
     type OfxLecture,
     type ParseResult,
     type BilanImport,
+    type Desaccord,
     type ValeursClasseur,
   } from '@tirelire/core';
 
@@ -41,6 +44,7 @@
   let prep = $state<ImportPreparation | undefined>(undefined);
   let decisions = $state<Record<number, boolean>>({}); // ligne → importer malgré doublon probable
   let rememberNumber = $state<Record<string, boolean>>({}); // valeur de la colonne compte → mémoriser sur le compte choisi
+  let classer = $state(false); // « Classer d'après le fichier » (#487) : décochée à chaque fichier, mémorisée nulle part
   let detailRapproches = $state(false);
   let report = $state<BilanImport | undefined>(undefined);
   let error = $state('');
@@ -62,6 +66,7 @@
     const file = input.files?.[0];
     if (!file) return;
     error = '';
+    classer = false;
     busy = true;
     try {
       fileName = file.name;
@@ -136,6 +141,7 @@
         ...(ofx ? {} : { profile: $state.snapshot(profile!) }),
         comptes: $state.snapshot(ofx ? ofxComptes : profile!.accountMap),
         remember: $state.snapshot(rememberNumber),
+        classer,
       });
       const r = ecrireImport(app.store, e, { relire: () => (app.reload(), app.ledger), appliquer: (p) => app.applyPatchQuiet(p) });
       detailRapproches = false;
@@ -160,6 +166,7 @@
     parsed = undefined;
     prep = undefined;
     report = undefined;
+    classer = false;
     detailRapproches = false;
     error = '';
     rememberNumber = {};
@@ -176,7 +183,23 @@
     ['account', 'Compte (fichier multi-comptes)'],
     ['category', 'Catégorie (suggestion)'],
     ['subCategory', 'Sous-catégorie (suggestion)'],
+    ['tirelire', 'Tirelire (facultatif)'],
+    ['transferAccount', 'Compte de contrepartie (facultatif)'],
   ];
+
+  const nomDe = (table: Array<{ id: string; name: string }>, id: string | undefined) => table.find((x) => x.id === id)?.name;
+  const nomCompte = (id: string | undefined) => `« ${nomDe(app.ledger.accounts, id) ?? '?'} »`;
+  const classe = (p: { categoryId?: string; tirelireId?: string }) =>
+    [nomDe(app.ledger.categories, p.categoryId) ?? 'sans catégorie', nomDe(app.ledger.tirelires, p.tirelireId) ?? 'sans tirelire'].join(' / ');
+  const GENRES = { category: 'Catégorie', tirelire: 'Tirelire', account: 'Compte de contrepartie' } as const;
+
+  /** Ce que dit le fichier, et ce qu'a fait la chaîne (#487, point 9). */
+  function desaccord(d: Desaccord): { fichier: string; chaine: string } {
+    if (d.subject === 'transfer')
+      return { fichier: d.file.accountId ? `virement interne avec ${nomCompte(d.file.accountId)}` : 'pas de virement', chaine: `virement interne avec ${nomCompte(d.chain.accountId)}` };
+    const parts = d.chain.parts.map((p) => (d.chain.parts.length > 1 ? `${classe(p)} (${money(p.amount)})` : classe(p))).join(' + ');
+    return { fichier: classe(d.file), chaine: `${parts || 'sans ventilation'}${d.chain.locked ? ', verrouillée' : ''}` };
+  }
 </script>
 
 <h1>Import d'un relevé</h1>
@@ -308,7 +331,7 @@
     {/if}
     <div class="card">
       {#each parsed.rows.slice(0, 8) as r (r.line)}
-        <div class="row"><div class="label">{r.label}<span class="sub">{shortDate(r.date)}{r.accountKey ? ` · ${r.accountKey}` : ''}{r.suggestedCategory ? ` · ${r.suggestedCategory}` : ''}</span></div><div class="num">{money(r.amount)}</div></div>
+        <div class="row"><div class="label">{r.label}<span class="sub">{shortDate(r.date)}{r.accountKey ? ` · ${r.accountKey}` : ''}{sourceCategoryText(r) ? ` · ${sourceCategoryText(r)}` : ''}</span></div><div class="num">{money(r.amount)}</div></div>
       {/each}
     </div>
     {#if error}<div class="err">{error}</div>{/if}
@@ -344,6 +367,12 @@
       {/each}
     </div>
   {/if}
+  {#if !ofx && fichierClasse(profile)}
+    <form class="edit" data-classer-fichier onsubmit={(e) => e.preventDefault()}>
+      <label class="f check"><input type="checkbox" bind:checked={classer} /> Classer d’après le fichier</label>
+      <p class="small muted" style="margin:0">Les catégories, tirelires et virements du fichier classent les opérations que les flux et les automatismes n’ont pas classées, et ces opérations sont verrouillées.</p>
+    </form>
+  {/if}
   {#if error}<div class="err">{error}</div>{/if}
   <div class="actions">
     <button class="btn primary" onclick={doImport} disabled={busy || !apercu?.operations.length}>Importer {apercu?.operations.length ?? 0} opérations</button>
@@ -369,7 +398,33 @@
     {/if}
     <div class="row"><div class="label">Rapprochements de flux à confirmer</div><div class="num">{report.proposals.length}</div></div>
     <div class="row"><div class="label">Classées par un automatisme</div><div class="num">{report.ruled}</div></div>
+    {#if report.classement}
+      {@const c = report.classement}
+      <div class="row"><div class="label">Classées d’après le fichier</div><div class="num">{c.classified}</div></div>
+      <div class="row"><div class="label">Déjà classées comme le fichier</div><div class="num">{c.alreadyClassified}</div></div>
+      <div class="row"><div class="label">Virements désignés</div><div class="num">{c.transfersDesignated}</div></div>
+      <div class="row"><div class="label">Paires formées</div><div class="num">{c.pairsFormed}</div></div>
+    {/if}
   </div>
+  {#if report.classement?.unknownNames.length}
+    <h2>Noms inconnus</h2>
+    <p class="small muted">Le fichier les nomme, l’application ne les a pas, ou plusieurs éléments portent ce nom : rien n’a été créé, et rien n’a été classé d’après eux.</p>
+    <div class="card" data-noms-inconnus>
+      {#each report.classement.unknownNames as n (n.kind + n.name)}
+        <div class="row"><div class="label">{n.name}<span class="sub">{GENRES[n.kind]}</span></div><div class="num">{n.operations} opération{n.operations > 1 ? 's' : ''}</div></div>
+      {/each}
+    </div>
+  {/if}
+  {#if report.classement?.disagreements.length}
+    <h2>Désaccords</h2>
+    <p class="small muted">Le fichier dit autre chose que ce qu’ont posé les étapes automatiques de l’import, qui l’emportent : ce qu’elles ont posé n’a pas changé, à vous de trancher.</p>
+    <div class="card" data-desaccords>
+      {#each report.classement.disagreements as d (d.operationId + d.subject)}
+        {@const dit = desaccord(d)}
+        <div class="row"><div class="label">{d.label}<span class="sub">{shortDate(d.date)} · {d.subject === 'transfer' ? 'virement' : 'ventilation'}</span><span class="sub">Le fichier : {dit.fichier}</span><span class="sub">L’import : {dit.chaine}</span></div><div class="num">{money(d.amount)}</div></div>
+      {/each}
+    </div>
+  {/if}
   <div class="actions">
     <button class="btn primary" onclick={() => app.switchTab('operations')}>Trier les opérations</button>
     <button class="btn" onclick={reset}>Importer un autre fichier</button>

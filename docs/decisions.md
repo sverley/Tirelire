@@ -122,6 +122,10 @@ instances qui établissent la même ventilation de la même opération écrivent
 convergent sans conflit (D58). Ce que l'utilisateur saisit ou décide lui-même — une ventilation à
 l'éditeur, une action groupée, un lissage accepté — garde l'UUID v7.
 
+Amendé le 24 décembre 2026 (#487) : la part que pose « Classer d'après le fichier » (D101) est de celles
+dont l'identité se calcule : l'application l'établit depuis le relevé, et deux instances qui classent
+d'après le même relevé écrivent les mêmes lignes.
+
 Ce que l'hypothèse de l'import propre cachait : les exports bancaires se chevauchent, les libellés
 changent d'un export à l'autre, certaines banques exportent les opérations en attente. Sans
 déduplication, chaque import double les dépenses.
@@ -1787,8 +1791,8 @@ instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, son
 l'autre.
 
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
-recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount` et
-`suggested_category`, la catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
+recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount`,
+`suggested_category` et `suggested_subcategory`, la catégorie et la sous-catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
 d'une opération saisie à la main. `origin` dit comment la ligne est née ; il ne se lit pas dans la
 forme de l'identifiant, qui n'est qu'une identité (D09). Six colonnes établies sont gardées :
 `state`, que posent l'import, les automatismes ou l'utilisateur (D22) ; `planned_flow_id` et
@@ -2851,3 +2855,42 @@ solde comme de l'argent disponible.
 - **Des droits à l'intérieur d'un jeu** (lecture seule, administrateur) : contraires au modèle des
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
+
+### D101 · Le fichier classe, sur demande
+
+Un relevé peut porter des catégories, et celui qu'on a classé ailleurs, des tirelires et des virements
+(#487). Le porteur, le 25 septembre 2026 : « Le fichier importé peut en effet porter des catégories et
+sous catégories. Mais ces données ne sont pas fiables (meme si elles peuvent aider). L'outil devra
+utiliser sa propre classification (catégorie multi niveau, tag, tirelires). Il faut donc prévoir que les
+catégories importées soient conservées mais pas comme catégorie validées. » La catégorie et la
+sous-catégorie de la source se gardent donc sur l'opération, à part l'une de l'autre, et ne classent que
+sur un geste : la case, pour tout un fichier, ou la proposition du panneau, une opération à la fois. Rien
+d'autre ne les lit comme un classement : ni l'import, ni la chaîne, ni l'ouverture du panneau, ni la
+synchronisation.
+
+**Les noms.** Seuls comptent ceux de la classification de l'application, vivants, comparés sans casse,
+accents ni blancs autour (D61). Entre catégories homonymes, celle de la nature de l'opération ; seule de
+son nom, elle vaut quelle que soit sa nature. Une même reconnaissance sert la case et la proposition. Un
+nom qu'aucun élément ne porte, ou que rien ne départage, est inconnu : il se liste ou reste affiché, et
+rien ne se crée.
+
+**La case « Classer d'après le fichier »** se coche à chaque import ; rien ne la mémorise.
+
+- *Après la chaîne, qui l'emporte.* Le classement se joue sur les seules opérations que l'import ajoute,
+  après l'appariement, la reconnaissance des virements, le rapprochement des flux et les automatismes
+  (D33). Une opération sans ventilation reçoit une ligne, en part variable, avec la catégorie et la
+  tirelire du fichier ; sans colonne de tirelire, celle que la catégorie propose (D32).
+- *Un désaccord se liste.* Quand le fichier dit autre chose que ce que la chaîne a posé, rien ne change,
+  et rien ne se tranche d'office (principe 4).
+- *Un geste verrouille* (D22). Sans verrou, la chaîne de l'import suivant rejouerait les automatismes et
+  retirerait la ventilation (D23).
+- *Les virements.* Un compte de contrepartie, nommé ou désigné par son numéro (D18), fait de l'opération
+  un virement interne vers lui ; vide, ou le compte de l'opération elle-même, il dit « pas de virement ».
+  Deux opérations de l'import que le fichier désigne l'une vers l'autre, de montants opposés à deux jours
+  près, s'apparient quand chacune est, pour l'autre, la plus proche en date et la seule à cette distance,
+  et se verrouillent. Sans paire, chacun des deux côtés
+  porterait la composante des deux comptes (D19), et leur non affecté serait faux (I2).
+
+**La proposition du panneau.** Une opération sans ventilation propose la catégorie de l'application que
+nomme la sous-catégorie de la source, sinon celle que nomme sa catégorie. L'accepter écrit aussitôt
+(D97) ce qu'écrirait le choix de cette catégorie dans la liste, et verrouille (D22).
