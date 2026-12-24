@@ -144,9 +144,9 @@
 {/snippet}
 
 {#snippet entreeDuRapport()}
-  <div class="card" style="padding:0" data-entree-rapport>
-    <button class="row" type="button" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:12px 16px" onclick={ouvrirLeRapport}>
-      <span class="label"><strong>Rapport</strong><span class="sub">Ce qu’il faut mettre en place à la banque, ce que disent les comptes et ce qu’il y aurait à ajuster, sur une page.</span></span>
+  <div data-entree-rapport>
+    <button class="card entree-rapport" type="button" onclick={ouvrirLeRapport}>
+      <span><strong>Rapport</strong><span class="sub small muted">Ce qu’il faut mettre en place à la banque, ce que disent les comptes et ce qu’il y aurait à ajuster, sur une page.</span></span>
       <span class="muted" aria-hidden="true">›</span>
     </button>
   </div>
@@ -320,3 +320,7 @@
   {/if}
 {/if}
 
+<style>
+  .entree-rapport { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; text-align: left; cursor: pointer; }
+  .entree-rapport .sub { display: block; }
+</style>

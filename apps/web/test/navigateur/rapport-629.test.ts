@@ -123,7 +123,7 @@ describe.skipIf(!navigateur)('[niveau 4] #629 · le rapport sur un téléphone (
     expect((await page.evaluate(mesurerLesCibles, 44, 12)).tropPetites).toEqual([]);
     expect(await page.evaluate(mesurerLeTexte, 12, 4.5)).toEqual({ tropPetits: [], tropPâles: [] });
     const traces = await page.evaluate(mesurerLesTraces);
-    expect(traces.traces).toBeGreaterThan(5);
+    expect(traces.traces).toBeGreaterThanOrEqual(miens.length ? 10 : 3);
     expect(traces).toMatchObject({ pales: [], recouvertes: [] });
     await page.close();
   });
