@@ -86,7 +86,11 @@ describe('#463 · 15. ce que les écrans montrent, pris de la fonction', () => {
 
     // Ses avertissements, dans l'ordre, avec le message du plan, sauf les trois qui se lisent sur un solde et vont au Bilan (#473, point 6).
     const auBilan = BALANCE_WARNING_CODES as readonly string[];
-    expect(tous('main .warnings > div').map(t)).toEqual(lues.filter((a) => 'period' in a && a.code !== 'forecastShortfall' && a.code !== 'cushionCut' && !auBilan.includes(a.code)).map((a) => serre(a.message)));
+    // La marge négative y vient juste avant les besoins non couverts (#548, point 2) ; chaque phrase se lit à part de son montant et de son geste.
+    const phrases = lues.filter((a) => 'period' in a && a.code !== 'forecastShortfall' && a.code !== 'cushionCut' && !auBilan.includes(a.code));
+    const premier = phrases.findIndex((a) => a.code === 'unfunded' || a.code === 'reduced');
+    phrases.splice(premier, 0, ...phrases.splice(phrases.findIndex((a) => a.code === 'negativeMargin'), 1));
+    expect(tous('main .warnings .texte').map(t)).toEqual(phrases.map((a) => serre(a.message)));
 
     // Sur la carte du compte d'accueil sans ordre : les virements qui peuvent en devenir l'ordre.
     const virement = lues.find((a) => a.code === 'transferToOrder')!;

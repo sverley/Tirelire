@@ -172,6 +172,9 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 
 .warnings { display: grid; gap: 6px; margin-bottom: 12px; }
 .warnings div { background: var(--warn-soft); border-left: 3px solid var(--warn); padding: 6px 10px; border-radius: 6px; font-size: 14px; }
+.warnings .avertissement { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.warnings .avertissement .texte { flex: 1 1 60%; min-width: 0; overflow-wrap: anywhere; }
+.warnings .avertissement .btn { margin-left: auto; }
 .orders { margin: 6px 0 0 12px; padding-left: 8px; border-left: 2px solid var(--line); }
 
 /* Assistant : raccourcis d'ajout en un geste (D43, D46). */
@@ -230,6 +233,8 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 .ligne.ligne-categorie.sous { margin-left: calc(min(var(--crans, 1), 3) * 24px); }
 .ligne.ligne-categorie.avec-actions > .nom { flex: 1 1 180px; width: auto; min-height: 44px; }
 .ligne.ligne-categorie.avec-actions > .suite { flex-basis: 100%; }
+/* Au Bilan, une sous-catégorie se lit sous sa parente, un cran de plus à chaque niveau, jusqu'au quatrième (#566). */
+.ligne-bilan { padding: 10px 16px 10px calc(16px + min(var(--crans, 0), 3) * 20px); border-bottom: 1px solid var(--line); }
 /* Dans l'écran Flux prévus, la ligne d'un revenu ou d'une charge fixe porte « Modifier » et « Supprimer » sous ses champs (#364). */
 .tete-flux.avec-actions, .ligne-flux.avec-actions { grid-template-columns: minmax(0, 1fr) 96px 52px 52px 84px var(--col-compte, 0px); }
 .ligne-flux.avec-actions > .actions { grid-column: 1 / -1; justify-content: flex-end; }

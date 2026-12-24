@@ -1,5 +1,8 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
+  import RetourConfiguration from '../lib/RetourConfiguration.svelte';
+  import { onMount } from 'svelte';
+  import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
   import { bundleFileName, knownPeers, makeBundleFile, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
@@ -64,6 +67,11 @@
     montrer();
     msg = fait;
   }
+  // « Changer la marge minimum », depuis un avertissement du Plan (#548).
+  const demande = app.aCorriger;
+  app.aCorriger = undefined;
+  onMount(() => montrerLaCible('data-reglage', demande?.quoi === 'marge' ? 'marge' : undefined, 'input'));
+
   // Un jour laissé vide se lit 1.
   const saveStartDay = () => enregistrer({ periodStartDay: Number(startDay) || 1 }, montrerLeJour);
   const saveCushion = () => enregistrer({ principalCushion: inputToCents(cushion) }, montrerLeCoussin, 'Marge minimum enregistrée.');
@@ -106,7 +114,7 @@
   }
 </script>
 
-<p class="small"><a href="#top" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('more'); }}>‹ Configuration</a></p>
+<RetourConfiguration />
 <h1>Réglages</h1>
 
 <h2>Début de la période budgétaire</h2>
@@ -126,7 +134,7 @@
 <div class="card">
   <p class="small muted">Le montant sous lequel la marge d’une période ne devrait pas descendre : le Plan vous avertit quand elle passe en dessous.</p>
   <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
-    <label class="f">Marge minimum <input bind:value={cushion} inputmode="decimal" /></label>
+    <label class="f" data-reglage="marge">Marge minimum <input bind:value={cushion} inputmode="decimal" /></label>
     <button class="btn" onclick={saveCushion}>Enregistrer</button>
   </div>
 </div>
