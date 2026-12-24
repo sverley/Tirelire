@@ -1,6 +1,6 @@
 // Harnais d'audit de #798 : niveau 2, hors registre. Tests du codeur retenus.
 /**
- * #798 : une ligne supprimée que l'ordre ou le patron modifié porte déjà se garde, comme à l'écran ; toute
+ * #798 : une ligne supprimée que l'objet modifié porte déjà se garde, comme à l'écran ; toute
  * autre, et une ligne inconnue, se refusent. Et le refus d'un budget JSON nomme l'argument et dit que rien n'est écrit.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -89,6 +89,55 @@ describe('[niveau 2] #798 · une ligne supprimée déjà portée', () => {
     await refuse(patron('--categories', 'cat-portee,Inconnue'), '--categories', 'Inconnue');
     await refuse(patron('--tirelires', 'cat-portee'), '--tirelires', 'cat-portee');
     await refuse(jouer('creer-patron-rapport', '--suit', 'general', '--categories', 'cat-portee'), '--categories', 'cat-portee');
+  });
+});
+
+describe('[niveau 2] #798 · une ligne supprimée déjà portée, ventilation et panneau d’une tirelire', () => {
+  /** Une opération divisée sur deux niveaux et une tirelire, dont des lignes sont ensuite supprimées. */
+  const appel = () =>
+    fichier((s) => {
+      const l = s.load();
+      const compte = l.accounts.find((a) => a.id === 'acc-livret')!;
+      s.upsert('categories', { id: 'cat-dessous', name: 'Dessous', nature: 'expense' });
+      for (const id of ['acc-place', 'acc-solde', 'acc-autre']) s.upsert('accounts', { ...compte, id, name: id });
+      s.upsert('tirelires', { ...l.tirelires[0]!, id: 'tir-portee', name: 'Portée' });
+      s.upsert('tirelires', { ...l.tirelires[0]!, id: 'tir-798', name: 'Essai', placement: [{ accountId: 'acc-place', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-solde', amount: 1000 }], openingDate: '2026-01-01' });
+      s.upsert('operations', { id: 'op-798', accountId: 'acc-principal', date: '2026-09-02', amount: -5000, label: 'ESSAI', normalizedLabel: 'ESSAI', origin: 'imported', state: 'untreated' });
+      s.upsert('subOperations', { id: 'sub-798', operationId: 'op-798', share: { kind: 'variable' }, categoryId: 'cat-portee', tirelireId: 'tir-portee' });
+      s.upsert('subOperations', { id: 'sub-dessous', operationId: 'op-798', parentId: 'sub-798', share: { kind: 'variable' }, categoryId: 'cat-dessous' });
+      s.remove('categories', 'cat-dessous');
+      s.remove('tirelires', 'tir-portee');
+      for (const id of ['acc-place', 'acc-solde', 'acc-autre']) s.remove('accounts', id);
+    });
+
+  it('ventiler --parts garde la catégorie et la tirelire supprimées du niveau ouvert, et refuse les autres', async () => {
+    const { jouer } = await appel();
+    const ventiler = (p: object, ...niveau: string[]) => jouer('ventiler', '--date', DATE, '--operation', 'op-798', ...niveau, '--parts', JSON.stringify([{ kind: 'fixed', amount: -1000 }, { kind: 'variable', ...p }]));
+    const dessous = ['--niveau', 'sub-798'];
+    // La part gardée ne change pas : ce qui s'écrit est la part ajoutée. Sans son identifiant, elle se réécrit et se lit.
+    await propose(ventiler({ id: 'sub-798', categoryId: 'cat-portee', tirelireId: 'tir-portee' }), '-1000');
+    await propose(ventiler({ categoryId: 'cat-portee', tirelireId: 'tir-portee' }), 'cat-portee', 'tir-portee');
+    await propose(ventiler({ id: 'sub-dessous', categoryId: 'cat-dessous' }, ...dessous), '-1000');
+    await refuse(ventiler({ categoryId: 'cat-autre' }), '--parts', '« categoryId »', 'cat-autre');
+    await refuse(ventiler({ tirelireId: 'tir-autre' }), '--parts', '« tirelireId »', 'tir-autre');
+    await refuse(ventiler({ categoryId: 'Inconnue' }), '--parts', 'Inconnue');
+    // Ce que porte un autre niveau n'est pas porté par le niveau ouvert.
+    await refuse(ventiler({ categoryId: 'cat-dessous' }), '--parts', 'cat-dessous');
+    await refuse(ventiler({ categoryId: 'cat-portee' }, ...dessous), '--parts', 'cat-portee');
+  });
+
+  it('panneau-tirelire --placement garde le compte supprimé du placement, et refuse les autres', async () => {
+    const { jouer } = await appel();
+    const placement = (accountId: string) => jouer('panneau-tirelire', '--date', DATE, '--tirelire', 'tir-798', '--placement', JSON.stringify([{ accountId, kind: 'fixed', amount: 700 }, { accountId: 'acc-livret', kind: 'variable' }]));
+    await propose(placement('acc-place'), 'acc-place', '700');
+    for (const id of ['acc-solde', 'acc-autre', 'Inconnue']) await refuse(placement(id), '--placement', '« accountId »', id);
+  });
+
+  it('panneau-tirelire --solde-initial garde le compte supprimé du solde initial, et refuse les autres', async () => {
+    const { jouer } = await appel();
+    const solde = (accountId: string) => jouer('panneau-tirelire', '--date', DATE, '--tirelire', 'tir-798', '--solde-initial', JSON.stringify([{ accountId, amount: 2345 }]));
+    await propose(solde('acc-solde'), 'acc-solde', '2345');
+    for (const id of ['acc-place', 'acc-autre', 'Inconnue']) await refuse(solde(id), '--solde-initial', '« accountId »', id);
   });
 });
 
