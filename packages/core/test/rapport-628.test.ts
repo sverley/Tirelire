@@ -152,7 +152,13 @@ describe('[niveau 4] #628 · les blocs (points 7 à 11)', () => {
     const inconnu = budget();
     for (const a of inconnu.accounts) if (a.id === 'livret') delete a.openingBalance;
     expect(lire(inconnu).blocks.find((x) => x.block === 'oneOffTransfers')).toMatchObject({ missing: [{ reason: 'unknownBalance', accountId: 'livret' }] });
-    for (const t of bloc(r, 'oneOffTransfers').values.transfers) expect(t.amount).toBeGreaterThan(0);
+    const petit = foyer();
+    petit.settings = { ...petit.settings, transferThreshold: 10_000_000 };
+    const surveille = bloc(lire(petit), 'oneOffTransfers');
+    expect(surveille.values.transfers.map((t) => t.amount)).toEqual(bloc(r, 'oneOffTransfers').values.transfers.map((t) => t.amount));
+    expect(surveille.values.transfers.map((t) => t.status)).toContain('watch');
+    expect(surveille.actions).toBe(surveille.values.transfers.filter((t) => t.status === 'todo').length);
+    expect(surveille.actions).toBeLessThan(bloc(r, 'oneOffTransfers').actions);
   });
   it('les échéances : la prochaine date à partir de la date de lecture, par date (point 7)', () => {
     const b = bloc(r, 'upcomingDueDates');
@@ -163,6 +169,15 @@ describe('[niveau 4] #628 · les blocs (points 7 à 11)', () => {
       { id: 'jour', tirelireId: 'voyage', kind: 'dueDate', name: 'Le jour même', amount: 100, periodicity: { interval: 12, unit: 'month', anchorDate: JOUR }, priority: 1 },
     );
     expect(bloc(lire(m), 'upcomingDueDates').values.dueDates.map((d) => [d.needId, d.dueDate])).toEqual([['jour', JOUR], ['b-voiture', '2031-12-10']]);
+  });
+  it('une échéance révisée avant sa date : celle de la version qui suit, avec ce que retient celle en vigueur (point 7)', () => {
+    const m = foyer();
+    const avant = m.needs.find((n) => n.id === 'b-voiture')!;
+    m.needs.push({ ...avant, id: 'b-voiture-2', amount: 130000, activeFrom: '2031-07-01' });
+    avant.activeTo = '2031-06-30';
+    const [d, ...reste] = bloc(lire(m), 'upcomingDueDates').values.dueDates;
+    expect(reste).toEqual([]);
+    expect(d).toMatchObject({ needId: 'b-voiture-2', dueDate: '2031-12-10', amount: 130000, held: bloc(r, 'upcomingDueDates').values.dueDates[0]!.held });
   });
   it('moins de deux périodes complètes : la durée et les catégories ne concluent pas, et disent combien il y en a (point 8)', () => {
     const jeune = foyer();
@@ -242,7 +257,17 @@ describe('[niveau 4] #628 · les blocs (points 7 à 11)', () => {
     const seul = lire(m).blocks.find((x) => x.block === 'budgetComparison');
     expect(seul).toMatchObject({ status: 'inconclusive', missing: [{ tirelireId: 'courses', reason: 'noSpending' }] });
   });
-  it('à ajuster : une réserve en attente n’est pas un point à faire, une réponse donnée non plus (point 9)', () => {
+  it('à ajuster : une réserve en attente n’est pas un point à faire (point 9)', () => {
+    // Un revenu annuel attendu en août, dont la tirelire verse une part chaque période en attendant.
+    const m = budget();
+    m.tirelires.push({ id: 'prime', name: 'Prime', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2031-05-01' });
+    m.needs.push({ id: 'b-prime', tirelireId: 'prime', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2031-08-10' }, priority: 3 });
+    m.plannedFlows.push({ id: 'f-prime', name: 'Prime', kind: 'income', amount: 120000, accountId: 'acc-principal', periodicity: { interval: 12, unit: 'month', anchorDate: '2031-08-10' }, dateWindowDays: 5, action: { tirelireId: 'prime' } });
+    const b = bloc(lire(m, { tirelires: ['prime'] }), 'adjustments');
+    expect(b.values.awaitingReserves).toEqual([expect.objectContaining({ tirelireId: 'prime' })]);
+    expect(b.actions).toBe(b.values.dueDates.length + b.values.shortfalls.length + b.values.proposals.length + b.values.warnings.length);
+  });
+  it('à ajuster : une réponse donnée n’est plus un point à faire (point 9)', () => {
     const b = bloc(readReport(exampleLedger(), GENERAL, '2026-10-15'), 'adjustments');
     expect(b.values.dueDates.filter((d) => d.answer)).toHaveLength(1);
     expect(b.actions).toBe(b.values.dueDates.length - 1 + b.values.shortfalls.length + b.values.proposals.filter((p) => !('answer' in p) || !p.answer).length + b.values.warnings.length);
