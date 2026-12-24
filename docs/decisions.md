@@ -3008,7 +3008,9 @@ demandait ; elle ne peut rien écrire, ni rien faire partir ailleurs.
 **Ce qui part, et quand** (I7). Un échange porte la consigne de travail, l'aide, les messages de la
 conversation et ce que les commandes ont rendu pour y répondre : soldes, montants, noms des comptes,
 libellés d'opérations. Il part **en clair pour le service qui le reçoit**, à la différence du relais, et
-ce que ce service en garde ne dépend pas de Tirelire. Donc :
+ce que ce service en garde ne dépend pas de Tirelire. Le porteur l'accepte : l'utilisateur renseigne
+l'adresse et accepte après avertissement ; le fournisseur lit alors les données échangées et peut les
+garder (porteur, #613). Donc :
 
 - renseigner une adresse ne fait rien partir. L'application dit d'abord ce qui partira, vers quelle
   adresse, que ce service le lira en clair et peut le garder selon ses propres règles ; l'utilisateur
