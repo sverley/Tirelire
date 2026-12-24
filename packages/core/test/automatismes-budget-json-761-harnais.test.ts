@@ -275,6 +275,20 @@ describe('[niveau 2] #761 · 6, 7, 8 — les opérations', () => {
       else expect(o).toEqual(l.operations.find((x) => x.id === o.id));
     }
   });
+  it('[niveau 1] la même opération lue de deux sources (#577) se montre une fois, et seule la ligne montrée s’écrit', async () => {
+    const s = await depot();
+    const o2 = s.load().operations.find((o) => o.id === 'o2')!;
+    s.upsert('operations', { ...o2, id: 'o5', resumedOperationId: 'o2' });
+    s.upsert('subOperations', { id: 'p5', operationId: 'o5', share: PARTS[0]!, categoryId: 'c1' });
+    const l = s.load();
+    const b = brouillon(l, budget({ automations: [{ name: 'Sud', selection: { labelPattern: 'MARCHE SUD' }, action: { categoryId: 'c3' } }, ...seules(l)] }));
+    const { operations } = resumeDeLAssistant(l, b, JOUR);
+    expect(operations).toMatchObject([{ operationId: 'o5', before: { parts: [{ categoryId: 'c1' }] }, after: { state: 'reconciled', parts: [{ categoryId: 'c3' }] } }]);
+    const apres = valider(s, b);
+    expect(cat(apres, 'o5')).toEqual(['c3']);
+    expect(cat(apres, 'o2')).toEqual(['c1']);
+    expect(apres.operations).toEqual(l.operations);
+  });
   it('une règle retirée défait ce qu’elle avait posé ; ce qu’elle avait verrouillé reste', async () => {
     const s = await depot();
     const l = valider(s, brouillon(s.load(), budget({ automations: [] })));
