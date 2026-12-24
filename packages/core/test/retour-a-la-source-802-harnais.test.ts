@@ -196,6 +196,26 @@ describe('[niveau 2] #802 · points 1, 3 et 4 — la source au jour du geste, et
     calme(apres);
   });
 
+  // Déverrouillée, une saisie passe elle aussi par les automatismes : la règle l'a classée comme l'opération qui la rapproche.
+  it.each(['simple', 'qui corrige une occurrence'])('point 1 — la saisie rapprochée, %s, est déverrouillée et la règle la classait aussi : rien de la règle ne reste', (sorte) => {
+    const corrige = sorte !== 'simple';
+    const l = depart(
+      [ligne('x'), ligne('saisie', { origin: 'manual', state: 'reconciled', ...(corrige ? { plannedFlowId: 'flow-internet', plannedDate: JOUR } : {}) })],
+      [{ id: 's1', operationId: 'saisie', share: { kind: 'variable' }, categoryId: 'cat-abos' }],
+    );
+    const classee = avec(applyPatchToLedger(l, resumeEntry(l, 'x', 'saisie')), R);
+    expect([cats(classee, 'saisie'), cats(classee, 'x')]).toEqual([['cat-enfants'], ['cat-enfants']]);
+    const { apres, changes, ecriture } = retirer(classee);
+    const attendu = corrige ? ['cat-abos'] : [];
+    expect([cats(apres, 'saisie'), cats(apres, 'x')]).toEqual([attendu, attendu]);
+    expect(changes.map((c) => c.operationId).sort()).toEqual(['saisie', 'x']);
+    // Deux instances écrivent les mêmes parts, quel que soit l'ordre de leurs lignes (point 9).
+    const autre = retirer({ ...classee, operations: [...classee.operations].reverse() }).ecriture;
+    const ids = (e: typeof ecriture) => JSON.stringify([(e.subOperations ?? []).map((s) => s.id).sort(), [...(e.removedSubOperations ?? [])].sort()]);
+    expect(ids(autre)).toBe(ids(ecriture));
+    calme(apres);
+  });
+
   it('sans source ni virement : non traitée, sans ventilation', () => {
     const { apres } = retirer(avec(depart([ligne('x')]), R));
     expect([etat(apres, 'x'), cats(apres, 'x')]).toEqual(['untreated', []]);
