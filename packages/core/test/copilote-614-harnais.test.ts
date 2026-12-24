@@ -1,9 +1,11 @@
-/** Tests du codeur de #614, au cœur : le réglage du copilote, son accord, son envoi et son essai. */
+/**
+ * Harnais d'audit de #614, au cœur, hors registre : les adresses refusées, chaque résultat de l'essai, la clé
+ * masquée. Composé des tests du codeur ; ce qui garde I7 est dans `apps/web/test/copilote-614-harnais.test.ts`.
+ */
 import { describe, expect, it } from 'vitest';
 import {
-  acceptCopilot, copilotAccepted, copilotAddressProblem, copilotCalledAddress, copilotTrialText, copilotWarning, exampleLedger, ecrireLeProjet,
-  exportBundle, instanceApresRemplacement, instanceWithoutCopilot, LedgerStore, readCopilot, removeCopilot, saveCopilot, sendToCopilot, tryCopilot,
-  type CopilotSettings,
+  acceptCopilot, copilotAccepted, copilotAddressProblem, copilotCalledAddress, copilotTrialText, LedgerStore, readCopilot, saveCopilot, tryCopilot,
+  type CopilotSettings, type CopilotTrial,
 } from '../src/index.js';
 
 const CLE = 'cle-inventee/614+abc';
@@ -22,7 +24,7 @@ function service(repondre: () => Response | Promise<Response>) {
 const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status });
 const appel = (name: string) => json({ choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: '1', type: 'function', function: { name, arguments: '{}' } }] } }] });
 
-describe('[niveau 4] #614 · le réglage', () => {
+describe('[niveau 2] #614 · le réglage', () => {
   it('3. ce qui ne peut pas servir est refusé, avec sa raison ; blancs et « / » finaux se retirent', () => {
     for (const [a, dit] of [
       ['', 'manque'], ['service.exemple.fr/v1', 'https://'], ['ftp://service.exemple.fr', 'https://'], ['https:service.exemple.fr', 'https://'],
@@ -38,7 +40,7 @@ describe('[niveau 4] #614 · le réglage', () => {
     expect(copilotCalledAddress('https://SERVICE.exemple.fr:443')).toBe('https://service.exemple.fr/chat/completions');
   });
 
-  it('2, 4, 5. enregistrer, garder ou remplacer la clé, changer d’adresse', async () => {
+  it('2 à 5. enregistrer les trois champs, garder ou remplacer la clé', async () => {
     const store = await LedgerStore.create();
     expect(readCopilot(store)).toBeUndefined();
     expect(saveCopilot(store, { address: 'http://service.exemple.fr' })).toMatchObject({ ok: false, field: 'address' });
@@ -51,60 +53,13 @@ describe('[niveau 4] #614 · le réglage', () => {
     expect(saveCopilot(store, { address: `${ADRESSE}/chat/completions`, model: 'm2', key: '' })).toEqual({ ok: true, moved: false });
     expect(readCopilot(store)).toMatchObject({ model: 'm2', key: CLE });
     expect(copilotAccepted(readCopilot(store)!)).toBe(true);
-    expect(saveCopilot(store, { address: 'https://autre.exemple.fr/v1', model: 'm2', key: '' })).toEqual({ ok: true, moved: true });
-    expect(readCopilot(store)).toEqual({ address: 'https://autre.exemple.fr/v1', model: 'm2' });
-    removeCopilot(store);
-    expect(JSON.stringify(store.instanceState())).not.toContain('exemple.fr');
+    saveCopilot(store, { address: ADRESSE, key: 'cle-2' });
+    expect(readCopilot(store)).toMatchObject({ key: 'cle-2', accepted: `${ADRESSE}/chat/completions` });
     store.close();
-  });
-
-  it('12, 13. ni dans le fichier ni dans un paquet ; remplacer les données le garde, tout effacer le retire', async () => {
-    const store = await LedgerStore.create();
-    ecrireLeProjet(store, exampleLedger());
-    saveCopilot(store, { address: ADRESSE, key: CLE });
-    expect(Buffer.from(store.export()).includes(CLE)).toBe(false);
-    expect(JSON.stringify(exportBundle(store))).not.toMatch(/cle-inventee|service\.exemple/);
-    const etat = store.instanceState();
-    expect(JSON.stringify(instanceApresRemplacement(etat))).toContain(CLE);
-    expect(JSON.stringify(instanceWithoutCopilot(etat))).not.toMatch(/cle-inventee|service\.exemple/);
-    expect(instanceWithoutCopilot(etat).siteId).toBe(etat.siteId);
-    store.close();
-  });
-
-  it('6. l’avertissement : l’adresse entière, la clé s’il y en a une, le clair ; pour la machine même, rien ne sort', () => {
-    const dit = copilotWarning(regle({ key: CLE })).join('\n');
-    for (const x of [`${ADRESSE}/chat/completions`, 'soldes, montants, noms des comptes', 'libellés d’opérations', 'Votre clé part', 'en clair', 'peut le garder', 'aucune de vos données', 'une sauvegarde']) expect(dit).toContain(x);
-    expect(dit).not.toContain(CLE);
-    const ici = copilotWarning({ address: 'http://localhost:11434/v1' }).join('\n');
-    expect(ici).toContain('n’envoie rien hors de l’appareil');
-    expect(ici).not.toMatch(/en clair|Votre clé/);
   });
 });
 
-describe('[niveau 4] #614 · l’envoi et l’essai', () => {
-  it('7. sans accord pour l’adresse appelée, rien ne part', async () => {
-    const s = service(() => json({}));
-    for (const r of [{ address: ADRESSE }, regle({ address: 'https://autre.exemple.fr/v1' })]) {
-      await expect(sendToCopilot(r, {}, { fetch: s.fetch })).rejects.toThrow('accord');
-      await expect(tryCopilot(r, { fetch: s.fetch })).rejects.toThrow('accord');
-    }
-    expect(s.recus).toEqual([]);
-  });
-
-  it('8. une seule requête, à l’adresse appelée : la clé et le modèle s’il y en a, le même corps toujours', async () => {
-    const s = service(() => appel('essai_du_copilote'));
-    expect(await tryCopilot(regle({ key: CLE, model: 'm1' }), { fetch: s.fetch })).toEqual({ outcome: 'ready' });
-    expect(await tryCopilot(regle(), { fetch: s.fetch })).toEqual({ outcome: 'ready' });
-    expect(s.recus.map((r) => r.url)).toEqual([`${ADRESSE}/chat/completions`, `${ADRESSE}/chat/completions`]);
-    const [avec, sans] = s.recus.map((r) => ({ entetes: r.init.headers as Record<string, string>, corps: JSON.parse(r.init.body as string) as Record<string, unknown> }));
-    expect(avec!.entetes).toEqual({ 'content-type': 'application/json', authorization: `Bearer ${CLE}` });
-    expect(sans!.entetes).toEqual({ 'content-type': 'application/json' });
-    expect(avec!.corps['model']).toBe('m1');
-    expect(Object.keys(sans!.corps).sort()).toEqual(['messages', 'tools']);
-    expect({ ...sans!.corps, model: 'm1' }).toEqual(avec!.corps);
-    expect(s.recus[0]!.init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'manual' });
-  });
-
+describe('[niveau 2] #614 · l’envoi et l’essai', () => {
   it('10. chaque réponse a son résultat', async () => {
     const essai = (repondre: () => Response, plus: Partial<CopilotSettings> = {}) => tryCopilot(regle(plus), { fetch: service(repondre).fetch });
     expect(await essai(() => json({ choices: [{ message: { content: 'Bonjour' } }] }))).toEqual({ outcome: 'noCommands' });
@@ -124,10 +79,20 @@ describe('[niveau 4] #614 · l’envoi et l’essai', () => {
     expect(await tryCopilot(ici, { fetch: coupe, machineRefusee: async () => true })).toEqual({ outcome: 'permission' });
     expect(await tryCopilot(ici, { fetch: coupe, machineRefusee: async () => false })).toEqual({ outcome: 'unreadable' });
     expect(await tryCopilot(regle(), { fetch: coupe, machineRefusee: async () => true })).toEqual({ outcome: 'unreadable' });
-    expect(copilotTrialText({ outcome: 'unreadable' }).todo).toMatch(/pas de réseau.*service arrêté.*adresse fausse.*n’accepte pas/);
   });
 
-  it('4, 10. le message du service : la clé masquée sous ses formes, même au point de coupe, puis coupé', async () => {
+  it('10. chaque résultat dit ce qu’il y a à faire', () => {
+    const dit = (outcome: CopilotTrial['outcome'], status?: number) => Object.values(copilotTrialText({ outcome, ...(status ? { status } : {}) })).join(' ');
+    for (const [outcome, attendu] of [
+      ['ready', /est prêt/], ['noCommands', /ne sait pas se servir des commandes.*rien lire de vos comptes.*autre modèle/], ['keyRefused', /clé manque ou est refusée/],
+      ['notFound', /adresse ou le modèle n’existe pas/], ['redirected', /pas été suivie, et rien n’est parti ailleurs.*bonne adresse/],
+      ['otherLanguage', /ne parle pas le langage/], ['permission', /réglages du site/],
+    ] as const) expect(dit(outcome), outcome).toMatch(attendu);
+    expect(dit('refused', 429)).toMatch(/refuse \(code 429\)/);
+    expect(dit('unreadable')).toMatch(/pas de réseau.*service arrêté.*adresse fausse.*n’accepte pas/);
+  });
+
+  it('[niveau 0] 4, 10. le message du service : la clé masquée sous ses formes, même au point de coupe, puis coupé', async () => {
     const dit = async (texte: string) => (await tryCopilot(regle({ key: CLE }), { fetch: service(() => new Response(texte, { status: 400 })).fetch })).message!;
     expect(await dit(JSON.stringify({ error: { message: `clé ${CLE} et ${encodeURIComponent(CLE)}\u202e\n fin` } }))).toBe('clé ••• et ••• fin');
     expect(await dit(`{"cle": "${CLE.replaceAll('/', '\\/')}"`)).not.toContain('inventee');

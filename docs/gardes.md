@@ -283,7 +283,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -297,12 +297,20 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   qui part ensuite ne porte que `site`, `iv`, `blob`, `blob` ne se relisant pas comme du JSON en
   clair.
   Témoin rouge : « témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair »
-- **À bâtir** · avec un copilote renseigné (D103) : rien ne part avant l'acceptation, ni sans un geste
-  de l'utilisateur, et l'essai du réglage ne porte aucune donnée ; changer d'adresse redemande
-  l'acceptation, et retirer le copilote l'efface avec la clé ; ses échanges ne vont qu'à l'adresse
-  acceptée, sans le fichier, ni une sauvegarde, ni un paquet, ni les secrets du relais, ni ce qui décrit
-  l'instance ; une réponse affichée ne fait partir aucune requête ; la clé n'est ni dans le fichier, ni
-  dans une sauvegarde, ni dans un paquet (#614, #615, #616).
+- **Harnais** · `apps/web/test/copilote-614-harnais.test.ts` — le réglage du copilote (D103) : rien ne part
+  sans accord pour l'adresse appelée, ni sans geste, et l'accord se demande après l'avertissement ;
+  l'essai ne porte aucune donnée ; une nouvelle adresse redemande l'accord et n'a pas l'ancienne clé ; le
+  réglage n'est ni dans le fichier, ni dans un paquet, ni dans une invitation, et la clé ne se remontre
+  pas ; retirer le copilote, ou tout effacer, n'en laisse rien dans le navigateur (#614).
+  Témoin rouge : « témoin rouge · un essai qui part avant l’accord »
+- **Harnais** · `apps/web/test/navigateur/copilote-614-harnais.test.ts` — « [niveau 0] I7 · l’essai ne va qu’à l’adresse acceptée » :
+  dans le navigateur, une seule requête part, sans cookie ni donnée, et une redirection n'est pas suivie
+  (#614).
+  Témoin rouge : « témoin rouge · un essai qui suit une redirection »
+- **À bâtir** · parler au copilote (D103) : rien ne part sans un message de l'utilisateur ; ses échanges ne
+  vont qu'à l'adresse acceptée, sans le fichier, ni une sauvegarde, ni un paquet, ni les secrets du
+  relais, ni ce qui décrit l'instance, ni la clé dans ce qu'il lit ; une réponse affichée ne fait partir
+  aucune requête (#615, #616).
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -464,7 +472,7 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
 - **À bâtir** · la synchronisation hors du fichier par la ligne de commande, par le relais et en
   direct (#562, #564).
-- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #614).
+- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 
@@ -504,7 +512,7 @@ Chemins : `apps/web/src/**/*.svelte`, `apps/web/src/**/*.ts`
 
 ## C3 · Une application web se sert depuis une adresse sûre
 
-Chemins : `apps/web/src/lib/relay.ts`, `apps/web/vite.config.ts`, `apps/relay/**`, `apps/hebergement/**`, `.github/workflows/**`
+Chemins : `apps/web/src/lib/relay.ts`, `packages/core/src/copilote.ts`, `packages/core/src/adresse.ts`, `apps/web/vite.config.ts`, `apps/relay/**`, `apps/hebergement/**`, `.github/workflows/**`
 
 - **Harnais** · `apps/hebergement/verifier.sh`, `apps/hebergement/verifier.test.mjs` — après chaque
   dépôt — `main` à la racine de la recette, une version publiée en production (#233) —, le site en
@@ -523,6 +531,9 @@ Chemins : `apps/web/src/lib/relay.ts`, `apps/web/vite.config.ts`, `apps/relay/**
   reste déclaré sans rien protéger, et un workflow ajouté par une
   branche échappe à ce harnais, qui ne lit que ceux de `main` : risque accepté (#176).
   Témoin rouge : « témoin rouge · un aperçu qui dépose avec des identifiants que le code de la PR peut atteindre »
+- **Harnais** · `apps/web/test/copilote-614-harnais.test.ts` — « [niveau 1] C3 · #614 · l’adresse du copilote » :
+  une adresse de copilote en `http://` hors de la machine même est refusée, et rien ne s'enregistre (#614).
+  Témoin rouge : « témoin rouge · une adresse de copilote en http:// enregistrée »
 - **Vérification manuelle** · `VM-C3-https` — Si la PR touche l'application ou le relais : donner à
   l'application un relais en `http://` hors de `localhost`, constater qu'elle le refuse ou le signale,
   et que la PR ne fait rien charger en HTTP. Si elle ne touche que des tests, de l'outillage ou de la
