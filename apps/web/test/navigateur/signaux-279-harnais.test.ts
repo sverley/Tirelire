@@ -1,3 +1,5 @@
+// Harnais d'audit de #279, second fichier : la place et les seuils (points 2 et 3), dans le navigateur, hors
+// registre. Le premier est apps/web/test/signaux-279-harnais.test.ts.
 /**
  * #279, points 2 et 3 : la place des signaux et leurs seuils tactiles, à 375 et 320 px, sur les cinq à la
  * fois. La persistance est refusée par la page, la date de lecture est changée par l'en-tête ; l'appareil
@@ -107,7 +109,7 @@ describe.skipIf(!navigateur)('#279 — la place et les seuils des signaux', () =
   });
 
   for (const largeur of [375, 320]) {
-    it(`[niveau 4] points 2 et 3 : à ${largeur} px, les cinq signaux fermés puis ouverts`, async () => {
+    it(`[niveau 2] points 2 et 3 : à ${largeur} px, les cinq signaux fermés puis ouverts`, async () => {
       const page = await cinqSignaux(site, largeur, dossier);
       try {
         const fermes = await lire(page);
