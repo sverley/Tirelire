@@ -25,6 +25,7 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 | `relais.test.mjs` | vérifie le relais PHP avec le serveur intégré de PHP (sauté si `php` est absent) |
 | `deposer.sh` | dépôt du site par FTPS ou SFTP (`lftp`), utilisé par la CI et à la main |
 | `deposer.test.mjs` | vérifie le dépôt contre un vrai serveur FTP local (sauté si `lftp` ou `pyftpdlib` manquent) |
+| `ftp-d-essai.mjs` | le serveur FTP local de ces tests, sur un port libre |
 | `verifier.sh` | vérifie un site en ligne (accueil, relais, protections, commit servi) ; la CI de production publie son diagnostic |
 | `apercu.sh` | l'instance de recette : aperçu d'une PR, déposé dans `<dossier>/pr-<numéro>` et retiré à la fermeture ; à sa racine, la version de développement |
 | `case-apercu.sh` | la case de l'aperçu dans la description d'une PR : son état, et ce qu'elle dit du commit en ligne (#175) |
