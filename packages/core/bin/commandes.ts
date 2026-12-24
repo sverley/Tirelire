@@ -6707,6 +6707,15 @@ export const INTERNES: readonly Interne[] = [
     ],
   },
   {
+    raison: 'dette',
+    dit: 'renseigner, accepter, essayer et retirer le copilote (D103), que la ligne de commande ne fait pas encore (#790)',
+    fonctions: [
+      coeur.addressProblem, coeur.isThisMachine, coeur.copilotAddressProblem, coeur.copilotCalledAddress, coeur.copilotService,
+      coeur.readCopilot, coeur.saveCopilot, coeur.copilotAccepted, coeur.acceptCopilot, coeur.removeCopilot, coeur.instanceWithoutCopilot,
+      coeur.copilotWarning, coeur.sendToCopilot, coeur.tryCopilot, coeur.copilotTrialText,
+    ],
+  },
+  {
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
