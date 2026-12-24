@@ -60,6 +60,7 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'importBudget', nom: 'Importer un budget (JSON)', par: 'Configuration', point: 'Importer un budget (JSON)', marque: 'Importer un budget (JSON)', amorce: 'Importer ce texte' },
   { vue: 'sync', nom: 'Synchronisation', par: 'Configuration', point: 'Synchronisation', marque: 'Synchronisation', amorce: 'Inviter un autre appareil' },
   { vue: 'settings', nom: 'Réglages', par: 'Configuration', point: 'Réglages', marque: 'Réglages', amorce: 'Exporter le fichier SQLite' },
+  { vue: 'copilot', nom: 'Copilote', par: 'Configuration', point: 'Copilote', marque: 'Copilote', amorce: 'renseignez son adresse' },
 ];
 
 /** Ce qu'une visite relève, écran par écran. */
