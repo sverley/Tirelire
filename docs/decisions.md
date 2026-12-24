@@ -1810,6 +1810,23 @@ fichier sans l'état qu'elle en gardait ne redéduit plus de ses lignes ce qu'el
 instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
 l'autre.
 
+Amendé le 22 décembre 2026 (#568) : une ventilation — les parts d'un même niveau d'une opération (D27, D88) —
+se fusionne entière. Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente,
+c'est un conflit : les deux instances retiennent la même, la plus récente — celle dont la dernière
+écriture porte la plus grande horloge —, et la synchronisation qui le détecte montre chaque part de
+l'écartée qui n'est pas gardée telle quelle. Deux ventilations identiques n'en sont pas un ; deux
+niveaux différents d'une même opération se fusionnent chacun pour soi. Écartée : une règle qui ne
+garderait qu'une part variable en laissant les parts fixes des deux versions — elle mêlerait deux
+ventilations que personne n'a écrites, et ses parts fixes pourraient dépasser le montant (D27).
+La fusion entière dépend de deux règles, qui font exception au texte ci-dessus :
+
+- « chacun envoie les lignes plus récentes que ce que l'autre sait » : une ventilation dont une part
+  est nouvelle pour l'autre instance s'envoie avec toutes ses parts ;
+- « chaque ligne porte l'horloge de sa dernière écriture » : une part que la fusion retire parce que
+  la ventilation retenue ne la porte pas garde l'horloge qu'elle avait, et prend pour date de
+  suppression celle de la ventilation retenue, pour qu'une ventilation écartée ne paraisse pas plus
+  récente qu'elle n'est.
+
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
 recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount` et
 `suggested_category`, la catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
@@ -2683,8 +2700,9 @@ placement ; les deux premières gardent leur signe. Le refus tient tant que la p
 elle attend de nouveau une réponse :
 
 - quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres. Pour un
-  placement, ce que les dotations versées depuis le geste ajoutent à l'écart ne compte pas (hypothèse, en
-  attente de la réponse du porteur : #748, « Question ouverte ») ;
+  placement, ce que les dotations versées depuis le geste ajoutent à l'écart ne compte pas, une fois déduit ce
+  qui est sorti de la tirelire, depuis, sur le compte où elles arrivent (hypothèse, en attente de la réponse
+  du porteur : #748, « Question ouverte ») ;
 - quand elle change de sens : baisser au lieu de monter, un écart de placement entre d'autres comptes ou dans
   l'autre sens. La réponse ne désigne que la tirelire : l'écart refusé se relit au jour du geste, et changer
   le placement retire le refus. Limite entre deux instances : si l'une change le placement pendant que l'autre
@@ -2692,7 +2710,11 @@ elle attend de nouveau une réponse :
   proposition qui en naît se lit déjà refusée ; « Revenir sur le refus » la rouvre ;
 - quand, depuis le geste, le réel a cessé de contredire le budget, puis recommence : une période complète revenue
   dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé. Corriger à la main le
-  montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non ;
+  montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non. Limite : la
+  réponse ne garde pas l'échéance refusée. Si le refus est donné après une échéance qui n'est pas encore au
+  relevé, et le montant corrigé ensuite à la main, un nouvel écart sur cette échéance, ou sur la suivante si
+  celle-là n'est jamais payée, se lit déjà refusé ; la ligne reste visible, « Revenir sur le refus » la rouvre,
+  et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
 - pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
 
 **Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,

@@ -237,7 +237,7 @@ describe('[niveau 0] #378 · 8 — rien d’une application refusée n’est éc
     const r = importerBudgetJson(j, s.load());
     if (r.ok) appliquerBudget(s, r.application);
     expect(r.ok).toBe(false);
-    expect(s.export()).toEqual(avant);
+    expect(Buffer.from(s.export()).equals(avant)).toBe(true);
   });
 });
 
