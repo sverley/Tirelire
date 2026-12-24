@@ -88,8 +88,9 @@ Synchroniser, c'est lire tous les dépôts des autres depuis la dernière lectur
 - **Déposer ses changements** : un `lignes` ordinaire, au-delà de son dépôt ordinaire précédent, s'il a des
   lignes.
 - **Demander**, ensuite : en rejoignant le jeu, quand un paquet reste en attente, après une restauration
-  (« Ce qui reste à l'instance »), et quand le code qui lit le relais le demande (#673). L'instance ne dépose
-  pas d'autre demande tant qu'aucun dépôt d'une autre n'a suivi la précédente. Elle n'en a plus besoin dès
+  (« Ce qui reste à l'instance »), quand un dépôt illisible a été passé, et quand des dépôts ont été effacés
+  avant d'être lus (« Retrouver ce qui manque »). L'instance ne dépose
+  pas d'autre demande tant qu'aucun dépôt d'une autre n'a suivi la précédente et que le relais la garde. Elle n'en a plus besoin dès
   qu'un `lignes` dont la demande couvre `base` lui est parvenu : au relais, toujours ; en direct et par
   fichier, sauf si un paquet du relais est resté en attente. Ce besoin-là ne s'éteint alors que quand
   l'instance sait ce que disait le `knowledge` du paquet en attente : l'autre appareil peut ne pas l'avoir
@@ -102,8 +103,61 @@ Synchroniser, c'est lire tous les dépôts des autres depuis la dernière lectur
   des dépôts ordinaires. Interrompue, l'instance répond à la synchronisation suivante.
 
 Un dépôt perdu se découvre ainsi au dépôt suivant de la même instance, et se comble par le relais seul,
-même par une troisième instance si la première n'est jamais rouverte. Seul le dernier dépôt perdu, que rien
-ne suit, ne se voit pas encore (#673).
+même par une troisième instance si la première n'est jamais rouverte.
+
+### Le contrat du relais
+
+Le même sur le relais PHP et le relais Node (#673), vérifié par le même test. Le relais ne juge pas une
+enveloppe : il la rend telle quelle, champs inconnus compris ; un relais ancien porte ainsi une enveloppe future.
+
+- **Déposer** : `POST /r/<salon>` reçoit `{ site, envelope }`, un texte et un objet, et rend `201` et
+  `{ id, generation }`. Un autre champ s'ignore. Un corps d'une autre forme ou un nom de salon invalide (autre
+  chose que 8 à 64 lettres, chiffres, `-` et `_`) est refusé par `400` ; un corps de plus de 20 Mio, par `413`. Ce qui n'a pas pu
+  être rangé rend une erreur, jamais un `id`.
+- **Lire** : `GET /r/<salon>?site=&after=` rend `200` et `{ generation, oldest, latest, records }`. `records`
+  porte, par `id` croissant, les dépôts gardés, `{ id, envelope }`, au-delà de `after` et d'un autre `site` que
+  celui qui lit. `latest` est le dernier `id` donné, même effacé ; `oldest`, le plus ancien encore gardé, dépôts
+  de qui lit compris, absent quand rien ne l'est. Un salon où rien n'a été déposé rend `latest: 0` et
+  `records: []`, sans `generation` ni `oldest` ; le lire ne crée rien.
+- **Les `id`** d'un salon partent de 1, se suivent de 1 en 1 et ne resservent jamais, même après un
+  effacement ou un redémarrage.
+- **`generation`** est un texte tiré au sort au premier dépôt. Un salon vidé, ou dont le compteur est perdu,
+  en prend une autre à son dépôt suivant.
+- **L'effacement.** Le relais garde un dépôt **90 jours**, pour des appareils qui se synchronisent une ou deux
+  fois par mois. La durée est la même partout, sans réglage. Il efface du plus ancien au plus récent : ce qu'il garde se
+  suit sans trou. Le contenu quitte le disque à la requête suivante sur son salon, et, pour un salon que plus
+  personne n'ouvre, à une requête sur un autre, un jour au plus après l'expiration.
+- **`site`**, vu du relais, est un pseudonyme de l'instance, le même à chaque fois dans un salon et différent
+  dans un autre : 16 octets dérivés de la clé du jeu (« La clé »), de l'adresse du salon et de l'identité de
+  l'instance. Sans la clé, il ne dit rien d'elle.
+
+Une réponse qui ne tient pas ce contrat — un relais d'avant, une page web, une erreur — se dit, et rien n'est
+écrit ni déposé. Un champ inconnu s'y ignore.
+
+### Retrouver ce qui manque
+
+L'instance retient, par jeu et par salon — l'adresse du relais et le salon —, un **curseur**, le dernier `id`
+lu, la `generation`, le plus grand `id` qu'elle connaît, et ce qu'elle a déposé (`packages/core/src/salons.ts`).
+Lire un salon ne change rien de ce qu'elle retient d'un autre. Après une lecture, le curseur vaut `latest`, qui
+compte ses propres dépôts ; ceux qu'elle fait ensuite l'avancent tant qu'aucun autre ne s'y glisse.
+
+- **Un autre relais** est un salon neuf : elle y dépose tout son état. De retour au premier, elle reprend où
+  elle en était.
+- **Un salon vidé, ou remis à une copie plus ancienne** : la `generation` a changé, ou `latest` est au-dessous du
+  plus grand `id` connu. Elle relit depuis le début et redépose tout son état ; de même si elle le découvre à la
+  réponse d'un dépôt.
+- **Des dépôts effacés avant d'être lus** : `oldest` dépasse le curseur de plus de 1, ou rien n'est gardé et
+  `latest` dépasse le curseur. Elle dépose une `demande`. Une demande effacée sans réponse se dépose de nouveau.
+- **Un dépôt qui ne sera jamais lisible** — abîmé, d'une autre clé, d'un autre jeu, d'une version antérieure,
+  ou dont le fichier refuse une ligne — se passe : rien n'en est écrit, les suivants se lisent, le curseur
+  avance. L'écran dit combien ont été passés, une fois, et l'instance dépose une `demande` : ce qu'ils
+  portaient revient quand une instance qui l'a synchronise.
+- **Un dépôt trop récent** (son `min`, ou le `v` de son enveloppe, dépasse ce que l'application sait lire)
+  arrête la lecture juste avant lui : ce qui précède s'applique, ni lui ni la suite. L'écran demande de mettre à
+  jour cet appareil, qui dépose quand même ses changements.
+
+Un relais remis à une copie ancienne, puis rempli au-delà de ce que l'instance connaît avant qu'elle ne lise, ne se
+distingue pas.
 
 ### L'heure d'envoi
 
@@ -123,7 +177,7 @@ quand le jeu du fichier change. L'instance garde de même les empreintes (`kid`)
 ont été remplacées, et une ancienne clé, le temps de prévenir son salon. Perdue partout, une nouvelle invitation en tire une autre, que chaque appareil
 prend en rejoignant.
 
-Trois valeurs en dérivent par HKDF-SHA-256 (RFC 5869). La matière de départ est les 32 octets de la clé,
+Quatre valeurs en dérivent par HKDF-SHA-256 (RFC 5869). La matière de départ est les 32 octets de la clé,
 sans sel ; `info` est l'étiquette, en UTF-8 :
 
 | Valeur | Étiquette (`info`) | Longueur | Écriture |
@@ -131,6 +185,7 @@ sans sel ; `info` est l'étiquette, en UTF-8 :
 | Le salon du relais | `tirelire/salon/v1` | 32 octets | base64url, 43 caractères |
 | La clé de chiffrement (AES-256) | `tirelire/chiffrement/v1` | 32 octets | ne s'écrit nulle part |
 | L'empreinte de la clé, `kid` | `tirelire/empreinte/v1` | 16 octets | base64url, 22 caractères |
+| Le pseudonyme d'une instance dans un salon, `site` | `tirelire/pseudonyme/v1`, l'adresse du salon et l'identité de l'instance, séparés par un saut de ligne (U+000A) | 16 octets | base64url, 22 caractères |
 
 Partout ici, **base64url** est celui de la RFC 4648 (§ 5) : `A`–`Z`, `a`–`z`, `0`–`9`, `-` et `_`, sans
 `=` à la fin. Exemple, avec la clé inventée des octets `00` à `1f`,
@@ -164,7 +219,7 @@ Rejoindre n'envoie rien, et ne se fait que sur ce geste :
 - une instance qui tient un autre jeu refuse, et rien n'y change. L'ouvrir à côté : #299 ;
 - une instance qui sait que cette clé a été remplacée refuse de même : cette invitation ne mène plus à personne.
 
-Une clé différente nomme un autre salon : les deux curseurs du relais repartent de zéro, et l'instance y
+Une clé différente nomme un autre salon : ce que l'instance retient du relais repart de zéro, et elle y
 dépose tout son état, puis sa demande.
 
 ### Changer la clé
@@ -191,7 +246,7 @@ l'une depuis l'autre les remet ensemble.
 
 **Une demande sans réponse.** L'annonce peut être effacée du relais avant qu'une instance absente la lise. Quand
 la demande d'une instance reste sans réponse plus longtemps que la durée de garde du relais, 90 jours
-(`RELAY_RETENTION_DAYS`, #673), l'écran Synchronisation propose de demander une nouvelle invitation, jusqu'à la
+(`RELAY_RETENTION_DAYS`), l'écran Synchronisation propose de demander une nouvelle invitation, jusqu'à la
 première réponse ou à une nouvelle invitation. Si celle-ci porte la même clé, la demande se dépose de nouveau.
 
 ### L'enveloppe
@@ -209,8 +264,7 @@ Tout message direct, tout paquet par fichier et tout dépôt au relais voyage da
   (U+000A), sans rien à la fin : `tirelire-enveloppe\n1\n<kid>`.
 
 En direct, l'enveloppe est le message que porte le canal ; par fichier, elle est tout le contenu du
-fichier, en JSON. Le relais ne reçoit que `site`, `iv` et `blob` : qui le lit rebâtit `format`, `v` et
-`kid`, qu'il connaît, puisque le salon vient de la même clé (#673 y mettra l'enveloppe entière).
+fichier, en JSON ; au relais, elle est entière dans le dépôt.
 
 Ce qui ne s'ouvre pas se refuse avant toute écriture, en disant quoi faire : pas de clé ici (inviter, ou
 rejoindre avec une invitation) ; une autre clé (inviter l'un depuis l'autre) ; un paquet abîmé, dès
@@ -226,43 +280,28 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 - **Une instance ne prend l'identité d'un jeu que par une invitation**, et seulement si elle est vierge :
   rien n'y a jamais été écrit. Recevoir ne la change jamais.
 - **Un autre jeu est refusé** avant toute écriture, par les trois voies, même par une instance vierge :
-  rien ne change dans le fichier ni dans ce que l'instance sait des autres, et rien n'est déposé au
-  relais. Le message le dit, avec la façon de rejoindre l'autre jeu : sauvegarder, tout effacer, puis
+  rien ne change dans le fichier ni dans ce que l'instance sait des autres. Au relais, où il ne peut venir que
+  d'une erreur, c'est le dépôt seul qui se passe (« Retrouver ce qui manque »). Sinon, le message le dit, avec la façon de rejoindre l'autre jeu : sauvegarder, tout effacer, puis
   rejoindre avec une invitation. En direct, les deux appareils le disent.
 - **Quand l'identité du fichier change** — un jeu rejoint, une restauration d'un autre jeu, l'exemple,
   « Tout effacer » —, l'instance oublie ce qu'elle retenait de l'ancien : la clé, les instances
-  connues, l'adresse du relais et ses deux curseurs. Relié de nouveau, son premier dépôt porte alors toutes les lignes du nouveau jeu.
+  connues, l'adresse du relais et ce qu'elle en a lu. Relié de nouveau, son premier dépôt porte alors toutes les lignes du nouveau jeu.
 
 ## Le protocole visé
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
-inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), les deux messages (#741), puis le
-changement de clé (#742) sont en place ; reste ce qui suit (dette : le relais #673, la mise en relation #31, la
+inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), les deux messages (#741), le
+changement de clé (#742) et le contrat du relais (#673) sont en place ; reste ce qui suit (dette : la mise en relation #31, la
 tolérance entre versions #43, dans D100).
 
 ### L'invitation, la suite
 
 - **L'invitation porte aussi `offer`**, facultatif : l'offre du direct, pour relier en un scan (#31).
 
-### Le relais, la suite
+### La mise en relation en un scan (#31)
 
-- **Contrat du relais** : `POST /r/<salon>` reçoit `{ site, envelope }` et rend `{ id }` ; `GET
-  /r/<salon>?site=&after=` rend `{ generation, oldest, latest, records }`. `latest` est le dernier
-  `id` donné, même effacé ; `oldest`, le plus ancien encore gardé, absent d'un salon vide. Les `id` se suivent de 1 en 1 (#603) et ne
-  resservent jamais ; un salon qui perd son compteur change de
-  `generation`. Si elle change, ou si le curseur dépasse `latest`, l'instance relit depuis le début
-  et redépose son état. Des dépôts non lus ont été effacés quand `oldest` dépasse le curseur de plus
-  de 1, ou quand le salon est vide et `latest` au-delà du curseur : l'instance dépose alors une `demande`. `site`, vu du relais, est un pseudonyme propre au
-  salon. Le relais ne rend pas à une instance ses propres dépôts : après une lecture, le curseur vaut
-  `latest`, qui les compte.
-- **Les curseurs** se gardent par jeu et par salon (#601). Un dépôt qui ne sera jamais lisible
-  (corrompu, autre clé) se passe et se signale (#602). Devant un dépôt trop récent (`min` au-delà de
-  sa version), l'instance n'avance pas son curseur, demande la mise à jour, et continue de déposer.
-- **Mise en relation en un scan** (#31) : avec un relais, l'offre et la réponse du direct passent
-  par le salon, chiffrées. Sans relais, `offer` est dans l'invitation et la réponse revient par un
-  second scan ou un copier-coller.
-- **Durée de garde proposée** : 90 jours, puisque l'usage projeté est d'une ou deux synchronisations
-  par mois.
+Avec un relais, l'offre et la réponse du direct passent par le salon, chiffrées. Sans relais, `offer` est dans
+l'invitation et la réponse revient par un second scan ou un copier-coller.
 
 ## Conflits
 
@@ -325,7 +364,6 @@ n'y a pas de droits : toutes les instances d'un jeu sont égales.
 
 - Wi‑Fi Direct et Bluetooth restent hors de portée d'une PWA ; ils demanderaient un module natif Capacitor.
 - Le scan de QR code repose sur `BarcodeDetector` (Chrome Android) ; ailleurs, copier-coller.
-- Le relais garde les dépôts sans les purger.
 - Un conflit peut se montrer à tort dans un cas rare : une ligne modifiée avant une sauvegarde, jamais
   échangée, dont l'auteur précédent n'a plus aucune ligne dans le fichier restauré. Rien ne se perd.
 - L'historique des valeurs remplacées n'est pas gardé (D58).
