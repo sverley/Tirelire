@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// Harnais d'audit de #741, hors registre : l'écran et le client du relais (tests du codeur retenus). Au registre (I8),
+// niveaux 0 et 1 : `packages/core/test/demande-et-lignes-741-harnais.test.ts`.
 /** #741 : l'écran Synchronisation dit qu'une demande attend, par le vrai client du relais, sans navigateur (points 7, 8, 10 et 15). */
 import initSqlJs from 'sql.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +39,7 @@ async function synchroniser() {
   await rendu();
 }
 
-describe('[niveau 4] #741 · l’écran et le client du relais', () => {
+describe('[niveau 2] #741 · l’écran et le client du relais', () => {
   it('« Il manque des données » tant que la demande attend, sans erreur ; la réponse le retire ; le fichier réimporté le redit après sa synchronisation', async () => {
     relaisEnMemoire();
     await ouvrirLApplication();

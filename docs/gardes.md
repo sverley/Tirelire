@@ -285,7 +285,7 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -347,6 +347,18 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/c
   invitation convergent par chaque voie, et une clé différente fait repartir du nouveau salon (D16,
   D100, #740).
   Témoin rouge : « témoin rouge · une clé que toutes les instances ont, sans invitation »
+- **Harnais** · `packages/core/test/demande-et-lignes-741-harnais.test.ts` — un paquet qui suppose connu ce
+  que l'instance n'a pas ne s'écrit pas, et le trou d'un dépôt perdu se comble par le relais seul, par son
+  auteur ou par une troisième instance ; trois instances, dont des dépôts se perdent et qui demandent en
+  même temps, finissent dans le même état et ne déposent plus rien ; en direct, aucune n'annonce la
+  synchronisation avant que l'autre ait reçu ce qu'elle attendait (#741).
+  Témoin rouge : « témoin rouge · un paquet qui suppose connu ce qu’on n’a pas, et s’écrit quand même »
+- **Harnais** · `packages/core/test/demande-et-lignes-741-harnais.test.ts` — un fichier restauré, ou ouvert
+  ailleurs, donne une nouvelle instance : la ligne qui lui manquait finit par arriver, par le relais, en
+  direct ou par fichier ; restaurer puis écrire ne perd rien, ni chez elle ni chez les autres, et ne montre
+  aucun faux conflit ; un seul appareil perdu, sa sauvegarde ouverte sur un neuf, en relie un second (D58,
+  #741).
+  Témoin rouge : « témoin rouge · une sauvegarde restaurée sous l’identité d’avant »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
