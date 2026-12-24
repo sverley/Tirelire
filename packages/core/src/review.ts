@@ -6,7 +6,7 @@ import type { Cents, Tirelire, Id, ISODate, Ledger, Need, Operation } from './mo
 import type { PartScope } from './perimetre.js';
 import type { CountedLine } from './suboperations.js';
 import { alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
-import { tirelireBalance, indexLedger, needCruise, needSnapshots, type LedgerIndex } from './balances.js';
+import { tirelireBalance, indexLedger, needCruise, needSnapshots, type LedgerIndex, type TirelireEntry } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, diffDays } from './dates.js';
 
@@ -166,6 +166,15 @@ export function calibrate(perPeriod: Cents[]): Calibration | undefined {
 }
 
 /**
+ * Les dépenses hors ponctuelles que les moyennes et la règle de calibrage lisent, sur les périodes de rang
+ * `complete` : celles d'avant la première opération de la ligne n'y entrent pas.
+ */
+export function averagedSpending(periods: PeriodSpend[], complete: ReadonlySet<number>): Cents[] {
+  const first = periods.findIndex((p) => p.count > 0);
+  return first < 0 ? [] : periods.flatMap((p, i) => (i >= first && complete.has(i) ? [p.spent - p.oneOff] : []));
+}
+
+/**
  * Bilan par catégorie (et par tirelire budget) sur les périodes données.
  * Une opération compte dans la période de sa date. Les virements internes sont exclus.
  * Les moyennes et la cible suggérée ne lisent que des périodes terminées à `asOf` (la période
@@ -237,7 +246,7 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     // On ignore les périodes sans aucune opération en tête de série (avant le début de l'historique).
     const firstIdx = r.periods.findIndex((p) => p.count > 0);
     const series = firstIdx < 0 ? [] : regular.slice(firstIdx);
-    const averaged = firstIdx < 0 ? [] : regular.filter((_, i) => i >= firstIdx && complete.has(i));
+    const averaged = averagedSpending(r.periods, complete);
     r.avg3 = average(averaged.slice(-3));
     r.avg6 = average(averaged.slice(-6));
     r.avg12 = average(averaged.slice(-12));
@@ -398,6 +407,11 @@ export interface ProvisionReview {
   variance: Cents;
 }
 
+/** Ce qu'un prélèvement a débité sur une tirelire autour d'une échéance : ses écritures à quinze jours au plus de `due`. */
+export function provisionPayments(idx: LedgerIndex, alive: Map<Id, Operation>, tirelireId: Id, flowId: Id, due: ISODate): TirelireEntry[] {
+  return (idx.entriesByTirelire.get(tirelireId) ?? []).filter((x) => x.effect < 0 && realizedOccurrence(x.operation, alive)?.flowId === flowId && Math.abs(diffDays(x.date, due)) <= 15);
+}
+
 /**
  * Pour chaque besoin à échéance, les échéances passées : provisionné (part du besoin la veille) vs payé
  * (ce que le prélèvement du besoin a débité, comme `dueDateShortfalls` le lit ; sans prélèvement
@@ -419,11 +433,7 @@ export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): 
       const part = needSnapshots(e, actifs, tirelireBalance(e, idx, veille), budgetPeriodContaining(veille, idx.startDay), idx.startDay).find((x) => x.needId === n.id);
       const provisioned = part?.held ?? 0;
       const prelevement = dueDateFlowForNeed(n, ledger.plannedFlows, due);
-      const paid = prelevement
-        ? (idx.entriesByTirelire.get(e.id) ?? [])
-            .filter((x) => x.effect < 0 && realizedOccurrence(x.operation, vivantes)?.flowId === prelevement.id && Math.abs(diffDays(x.date, due)) <= 15)
-            .reduce((s, x) => s - x.effect, 0)
-        : 0;
+      const paid = prelevement ? provisionPayments(idx, vivantes, e.id, prelevement.id, due).reduce((s, x) => s - x.effect, 0) : 0;
       if (paid === 0 && due > asOf) continue;
       out.push({ needId: n.id, tirelireId: e.id, name: needName(n, e), dueDate: due, target, provisioned, paid, variance: prelevement ? paid - target : 0 });
     }

@@ -70,7 +70,7 @@ async function saisir(quoi: 'montant' | number, valeur: string): Promise<void> {
 }
 /** Les parts d'un ordre, en positif, comparables à ce que la carte montre. */
 const montants = (a: AllocationLine[] | undefined) => (a ?? []).map((l) => (l.share.kind === 'fixed' ? Math.abs(l.share.amount) : l.share));
-const sansNonAffecte = (l: Ligne[]) => l.filter((x) => !x.texte.startsWith('Non affecté'));
+const sansNonAffecte = (l: Ligne[]) => l.filter((x) => !x.texte.startsWith('Sans tirelire'));
 
 describe('#419 · #394 — l’écran Plan valide un ordre avec sa ventilation, sur l’exemple, sans navigateur', () => {
   it('[niveau 1] #394 points 5 et 8 (table #419, ventilation 1) — « Confirmer mon nouvel ordre » écrit l’ordre tel que la carte le montre, celui que le cœur propose ; relu après rechargement', async () => {
@@ -117,13 +117,13 @@ describe('#419 · #394 — l’écran Plan valide un ordre avec sa ventilation, 
     await saisir('montant', '300');
     const suivi = carte().panneau;
     expect(suivi.map((l) => l.texte), 'le panneau ne suit pas le montant').not.toEqual(propose);
-    expect(suivi.some((l) => l.texte.startsWith('Non affecté')), 'à 300 €, les parts proposées dépassent le montant').toBe(false);
+    expect(suivi.some((l) => l.texte.startsWith('Sans tirelire')), 'à 300 €, les parts proposées dépassent le montant').toBe(false);
     expect(suivi.reduce((s, l) => s + centimes(l.montant), 0)).toBe(30000);
     await saisir(0, '10');
     expect(await cliquerExactement('Refermer')).toBe(true);
     const touche = carte().panneau.map((l) => l.texte);
     await saisir('montant', '650');
-    expect(carte().panneau.slice(0, -1).map((l) => l.texte), 'le panneau suit encore le montant, une part touchée').toEqual(touche.filter((x) => !x.startsWith('Non affecté')));
+    expect(carte().panneau.slice(0, -1).map((l) => l.texte), 'le panneau suit encore le montant, une part touchée').toEqual(touche.filter((x) => !x.startsWith('Sans tirelire')));
     expect(await cliquerExactement('Annuler')).toBe(true);
     expect(ordresEnregistres(), 'le panneau annulé a écrit un ordre').toEqual([]);
   });

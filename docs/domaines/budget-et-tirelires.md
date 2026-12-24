@@ -39,8 +39,9 @@ possible, sans immobiliser plus que nécessaire hors de l'épargne (description,
 1. La dotation est déclarée : un besoin compte, chaque période, sa croisière, plus la part d'un
    lissage décidé ; un versement, sa part déclarée, quel que soit le solde de sa tirelire (D29, D48).
 2. Ce que le réel en dit — une provision qui a déjà sa cible, un objectif atteint, un déficit, une
-   réserve qui ne tiendra pas — se lit au suivi (domaine rapprochement et bilan) et devient une
-   proposition d'ajustement, au-delà du seuil de D96 : un écart qui gêne, ou qui dure. Une charge à
+   réserve qui ne tiendra pas, un besoin récurrent, une échéance payée ou un placement qu'il contredit
+   durablement — se lit au suivi (domaine rapprochement et bilan) et devient une proposition
+   d'ajustement, au-delà du seuil de D96 : un écart qui gêne, ou qui dure. Une charge à
    montant variable se déclare par son total de l'année et son rythme (glossaire, « Provision ») : la
    réserve de sa tirelire absorbe les factures fortes et faibles, et ne s'y lit jamais comme une avance
    à suspendre (D96, #624).
