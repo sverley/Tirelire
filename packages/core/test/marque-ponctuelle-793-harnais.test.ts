@@ -1,5 +1,6 @@
 /**
- * Tests du codeur pour #793 : la marque « dépense ponctuelle » part avec la règle. Relevés inventés (D84).
+ * Harnais d'audit de #793
+ * La marque « dépense ponctuelle » part avec la règle qui l'a posée. Relevés inventés (D84).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,6 +10,7 @@ import {
   exampleLedger,
   lastPeriods,
   previewAutomations,
+  undoOccurrence,
   reviewCategories,
   type Automation,
   type Id,
@@ -44,7 +46,7 @@ const cas: [string, Partial<Operation>][] = [
   ['virement interne apparié', { transferAccountId: 'acc-livret', transferOperationId: 'autre', state: 'reconciled' }],
 ];
 
-describe.each(cas)('[niveau 4] #793 · points 1, 2 et 5. opération %s', (_nom, plus) => {
+describe.each(cas)('[niveau 2] #793 · points 1, 2 et 5. opération %s', (_nom, plus) => {
   it.each<[string, Automation[]]>([
     ['retirée', []],
     ['sans la marque', [regle(undefined)]],
@@ -54,6 +56,9 @@ describe.each(cas)('[niveau 4] #793 · points 1, 2 et 5. opération %s', (_nom, 
     expect(marque(marquee, 'x')).toBe(true);
     const l = passer({ ...marquee, automations: apres });
     expect(marque(l, 'x')).toBe(false);
+    // Point 5 : l'état et la ventilation sont ceux d'un passage où aucune règle n'a jamais dit la marque.
+    const temoin = passer({ ...passer(depart([ligne('x', plus)], [regle(undefined)])), automations: apres.map((r) => ({ ...r, action: { categoryId: 'cat-enfants' } })) });
+    expect(reste(l, 'x')).toEqual(reste(temoin, 'x'));
     expect(applyAutomations(l).operations).toEqual([]);
   });
 
@@ -65,7 +70,7 @@ describe.each(cas)('[niveau 4] #793 · points 1, 2 et 5. opération %s', (_nom, 
   });
 });
 
-describe('[niveau 4] #793 · point 3. la marque d’une copie', () => {
+describe('[niveau 2] #793 · point 3. la marque d’une copie', () => {
   const copie = (oneOff: boolean, rules: Automation[]) => {
     const l = depart([ligne('un', { state: 'reconciled', ...(oneOff ? { oneOff: true } : {}) }), ligne('deux')], rules);
     return applyPatchToLedger(l, resumeCopy(l, lire(l, 'deux'), lire(l, 'un')));
@@ -86,13 +91,35 @@ describe('[niveau 4] #793 · point 3. la marque d’une copie', () => {
     expect(marque(marquee, 'deux')).toBe(true);
     expect(marque(passer(sansRegle(marquee)), 'deux')).toBe(false);
   });
+
+  it('copie marquée dont rien n’est pris : l’opération suit les règles', () => {
+    const l = depart([ligne('un', { oneOff: true }), ligne('deux')], []);
+    const rapprochee = applyPatchToLedger(l, resumeCopy(l, lire(l, 'deux'), lire(l, 'un')));
+    expect(marque(passer(rapprochee), 'deux')).toBe(false);
+  });
+
+  it('virement : le rapprochement d’une occurrence se défait, la marque de la copie reste', () => {
+    const virement = { transferAccountId: 'acc-livret', plannedFlowId: 'flow-internet', plannedDate: JOUR, state: 'reconciled' as const, oneOff: true };
+    const l = depart([ligne('un', virement), ligne('deux')], []);
+    const rapprochee = passer(applyPatchToLedger(l, resumeCopy(l, lire(l, 'deux'), lire(l, 'un'))));
+    const defait = applyPatchToLedger(rapprochee, undoOccurrence(rapprochee, 'deux'));
+    expect(marque(defait, 'deux')).toBe(true);
+    expect(applyAutomations(defait).operations).toEqual([]);
+  });
 });
 
-describe('[niveau 4] #793 · points 4, 6 et 7', () => {
-  it('verrouillée : rien ne change', () => {
-    const l = depart([ligne('x', { state: 'locked', oneOff: true })], []);
-    expect(applyAutomations(l).operations).toEqual([]);
+describe('[niveau 0] #793 · point 4. une opération verrouillée', () => {
+  it.each<[string, Automation[]]>([
+    ['règle retirée', []],
+    ['règle contraire', [regle(false)]],
+  ])('%s : rien ne change, marquée ou non', (_cas, rules) => {
+    const l = depart([ligne('x', { state: 'locked', oneOff: true }), ligne('y', { state: 'locked' })], rules);
+    const patch = applyAutomations(l);
+    expect([patch.operations, patch.subOperations, patch.removedSubOperations ?? []]).toEqual([[], [], []]);
   });
+});
+
+describe('[niveau 2] #793 · points 6 et 7', () => {
 
   it('l’aperçu dit la marque avant et après, seule à changer, et le passage l’écrit', () => {
     const marquee = passer(depart([ligne('x')], [regle(true)]));
@@ -100,7 +127,10 @@ describe('[niveau 4] #793 · points 4, 6 et 7', () => {
     const d = previewAutomations(l).find((x) => x.operation.id === 'x')!;
     expect([d.before.oneOff, d.after.oneOff, d.changed]).toEqual([true, false, true]);
     const avant = reste(l, 'x');
+    const annoncees = previewAutomations(l).filter((x) => x.changed).map((x) => x.operation.id);
+    expect(applyAutomations(l).operations.map((o) => o.id)).toEqual(annoncees);
     const apres = passer(l);
+    expect(applyAutomations(apres).operations).toEqual([]);
     expect(reste(apres, 'x')).toEqual(avant);
     expect(marque(apres, 'x')).toBe(false);
   });
