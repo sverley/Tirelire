@@ -15,16 +15,28 @@ Le fichier est un état (D58) : chaque ligne porte l'horloge logique de sa derni
 nomme l'instance qui l'a faite. Chaque instance sait, pour chaque autre, la plus grande horloge
 qu'elle en a vue.
 
-Symétrique, cinq messages, chacun portant le format et sa version : `hello` (identité et ce que
+L'horloge d'une ligne : 13 chiffres pour la milliseconde, 4 hexadécimaux pour le compteur, l'instance.
+Une écriture prend l'heure de l'appareil, ou, si l'horloge est déjà à cette heure ou au-delà, un cran de
+compteur de plus ; à `ffff`, l'horloge avance d'une milliseconde et le compteur repart de 0. Recevoir une
+horloge plus grande amène l'horloge à elle ; recevoir une ligne déjà connue n'avance rien (#604). Chaque
+écriture vient ainsi après tout ce que l'instance a écrit ou reçu, même quand l'heure d'un appareil est
+fausse.
+
+Symétrique, cinq messages, chacun portant le format, sa version, l'instance qui l'envoie et l'heure de son envoi (`sentAt`) : `hello` (identité et ce que
 l'instance sait), `request`, `changes` (les lignes plus récentes que ce que l'autre a annoncé, et ce
 que l'émetteur sait), `done`, puis `bye`. Une ligne s'écrit entière et la plus récente gagne,
-suppression logique comprise ; renvoyer une ligne déjà connue est sans effet. Ce qu'un appareil a
+suppression logique comprise ; renvoyer une ligne déjà connue est sans effet. Une ventilation dont
+une part est plus récente part avec toutes ses parts (voir « Conflits »). Ce qu'un appareil a
 reçu d'un troisième fait partie de son état et se propage avec lui.
 
 Les paquets par fichier et les dépôts au relais portent en plus ce qu'ils supposent connu du
 destinataire : celui-ci n'en apprend ce que savait l'émetteur que s'il le savait déjà compléter ;
 sinon il applique les lignes, et un autre échange comblera le reste. Le relais ne reçoit que
 `site`, `iv` et `blob` : le paquet est chiffré avant de partir.
+
+`sentAt` est l'heure de l'appareil émetteur, en ISO 8601 UTC à la milliseconde
+(`2027-03-01T08:00:00.000Z`). Elle est facultative : absente ou illisible, le message se reçoit de même,
+sans signal. Elle ne se garde pas.
 
 Un message ou un paquet d'un autre format arrête l'échange en le disant, avant toute écriture.
 
@@ -61,7 +73,9 @@ ligne, la plus récente gagne. Le jeu de données et la tolérance entre version
 Les transports sont le direct, le relais et le fichier ; les deux relais, Node et PHP, tiennent le même
 contrat et n'en font qu'un.
 
-Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, dataset, site, type }`.
+Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, dataset, site, type,
+sentAt? }`. `sentAt`, facultatif, est l'heure de l'envoi, comme dans le protocole d'aujourd'hui : elle
+sert le signal d'une heure très en avance (« Une heure très en avance »).
 
 - **`demande`** `{ knowledge }` : ce que je sais, envoyez-moi le reste. **`lignes`** `{ base,
   knowledge, rows }` : les lignes au-delà de `base`, et ce que l'émetteur sait.
@@ -99,8 +113,7 @@ Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, datase
 
 ### L'horloge
 
-Elle garde sa forme : 13 chiffres, 4 hexadécimaux, l'instance. À `ffff`, elle avance d'une
-milliseconde et le compteur repart de 0 ; recevoir une ligne déjà connue n'avance rien (#604).
+Elle garde sa forme et sa règle, celles de « Protocole ».
 
 ## Conflits
 
@@ -108,6 +121,30 @@ Une ligne modifiée des deux côtés sans que l'un ait vu la version de l'autre 
 retiennent la plus récente, et la synchronisation qui le détecte rend la ligne, la version retenue
 et l'écartée. L'application les montre (écran Synchronisation, bandeau ailleurs) le temps de la
 session ; le conflit n'est gardé nulle part (D58).
+
+Une ventilation — les parts d'un même niveau d'une opération — se fusionne entière (D58, #568).
+Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente, elle est un
+conflit : les deux instances retiennent la plus récente des deux, avec ses parts et aucune autre.
+L'utilisateur voit, parmi les lignes modifiées des deux côtés, chaque part de la ventilation écartée
+qui n'est pas gardée telle quelle : retirée, changée ou rétablie, avec la version retenue et
+l'écartée. Deux ventilations identiques ne sont pas un conflit, et deux niveaux différents d'une
+même opération se fusionnent chacun pour soi. Une instance d'une version antérieure fusionne encore
+les parts ligne par ligne : face à elle, les deux instances peuvent garder des ventilations
+différentes, jusqu'à ce que l'instance antérieure soit à jour et que cette ventilation soit écrite de
+nouveau.
+
+## Une heure très en avance
+
+Quand l'heure d'un appareil, au moment où il envoie, a **24 heures d'avance ou plus** sur celle de
+l'appareil qui reçoit, celui-ci le signale après l'échange, en direct, par le relais ou par fichier :
+quel appareil, son avance en jours entiers, et la demande de vérifier la date et l'heure des deux
+(écran Synchronisation, bandeau ailleurs). Seule compte l'heure d'envoi (`sentAt`), jamais l'horloge des
+lignes : un appareil à l'heure qui a reçu des lignes datées dans le futur n'est pas signalé, ni un
+appareil dont l'heure a été corrigée. L'échange aboutit, et rien n'est corrigé d'office (I10).
+
+Un appareil n'a qu'un signal, celui du dernier message reçu de lui ; « J'ai vu » le retire. Comme un
+conflit, il ne vit que la session et n'est gardé nulle part (D58). La ligne de commande le rend à la
+réception d'un paquet (#604).
 
 ## Ce qui reste à l'instance
 

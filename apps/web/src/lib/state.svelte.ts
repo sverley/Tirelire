@@ -21,6 +21,11 @@ import {
   smoothingAnswer,
   withdrawnAnswer,
   writeSmoothingAnswer,
+  acceptAdjustments,
+  answerAdjustment,
+  writeAdjustmentReply,
+  writeAdjustments,
+  type AdjustmentGesture,
   writeWithdrawnAnswer,
   todayISO,
   uuidv7,
@@ -28,6 +33,7 @@ import {
   type LedgerStore,
   type Patch,
   type Plan,
+  type ClockAhead,
   type Conflict,
   type Settings,
   type DerniereSauvegarde,
@@ -57,6 +63,7 @@ import {
 } from './brouillon';
 import { EnregistrementRefuse, EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, openStore, OuvertureRefusee, scellerLEtat, type OpenedStore } from './db';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
+import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
 import { saveFile } from './platform';
@@ -90,6 +97,8 @@ class AppState {
    * ne vit que le temps de la session.
    */
   conflicts = $state<Conflict[]>([]);
+  /** Les appareils dont l'heure était très en avance au dernier échange (#604) : comme les conflits, le temps de la session. */
+  clocksAhead = $state<ClockAhead[]>([]);
   /**
    * Ce que le navigateur a répondu à la demande de garder les données (C4). Refusée ou impossible,
    * l'accueil le signale et Réglages le redit ; accordée, le signal disparaît.
@@ -509,6 +518,16 @@ class AppState {
     this.conflicts = this.conflicts.filter((c) => c.id !== id);
   }
 
+  /** Un échange avec `site` vient d'aboutir : son heure se signale si elle est très en avance, et ne se signale plus sinon. */
+  noteClock(site: string, clockAhead: ClockAhead | undefined): void {
+    this.clocksAhead = signauxApres(this.clocksAhead, site, clockAhead);
+  }
+
+  /** L'utilisateur a vu le signal d'un appareil en avance. */
+  dismissClockAhead(site: string): void {
+    this.noteClock(site, undefined);
+  }
+
   upsert<K extends LedgerKey>(key: K, row: Ledger[K][number]): void {
     this.store.upsert(key, row);
     this.reload();
@@ -676,6 +695,35 @@ class AppState {
     const w = withdrawnAnswer(this.ledger, answerId);
     writeWithdrawnAnswer(this.store, w);
     this.reload();
+  }
+
+  /** Répond à une proposition d'ajustement par l'un des gestes qu'elle offre (#570) : ce qu'il en est dit, ou le message du refus. */
+  repondreProposition(key: string, gesture: AdjustmentGesture, target?: number): { message?: string; erreur?: string } {
+    return this.ajuster(() => {
+      const r = answerAdjustment(this.ledger, this.asOf, key, gesture, target);
+      writeAdjustmentReply(this.store, r);
+      return r.message;
+    });
+  }
+
+  /** Accepte ensemble les propositions cochées (#632), telles que la simulation les montre. */
+  accepterPropositions(keys: string[]): { message?: string; erreur?: string } {
+    return this.ajuster(() => {
+      const a = acceptAdjustments(this.ledger, this.asOf, keys);
+      writeAdjustments(this.store, a);
+      return a.message;
+    });
+  }
+
+  private ajuster(ecrire: () => string | undefined): { message?: string; erreur?: string } {
+    let message: string | undefined;
+    try {
+      message = ecrire();
+    } catch (err) {
+      return { erreur: err instanceof Error ? err.message : String(err) };
+    }
+    this.reload();
+    return message === undefined ? {} : { message };
   }
 
   /** Charge le jeu d'exemple de l'analyse (remplace les données courantes). */
