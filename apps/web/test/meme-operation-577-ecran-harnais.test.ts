@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * #577 à l'écran, sans navigateur : la case « même opération » de l'étape des doublons, les nombres, ce que
- * dit l'écran Opérations des deux côtés, et défaire. Relevés inventés (D84). Tests du codeur.
+ * Harnais d'audit de #577 à l'écran, sans navigateur : la case « même opération » de l'étape des doublons, les nombres, ce que
+ * dit l'écran Opérations des deux côtés, et défaire. Relevés inventés (D84). Tests du codeur, retenus.
  */
 import { describe, expect, it } from 'vitest';
 import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
@@ -11,7 +11,7 @@ const OFX = ['OFXHEADER:100', 'DATA:OFXSGML', 'VERSION:102', '', '<OFX>', '<BANK
   '</BANKTRANLIST>', '</STMTRS>', '</STMTTRNRS>', '</BANKMSGSRSV1>', '</OFX>'].join('\r\n');
 const main = () => t(document.querySelector('main'));
 
-describe('[niveau 4] #577 · l’écran Import et l’écran Opérations', () => {
+describe('[niveau 2] #577 · l’écran Import et l’écran Opérations', () => {
   it('la case, une seule à la fois ; les nombres ; les deux côtés se disent ; défaire', async () => {
     await ouvrirLApplication();
     expect(await cliquer('Charger l\'exemple')).toBe(true);

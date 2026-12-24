@@ -1,6 +1,6 @@
 /**
- * #577, point 9 — la ligne de commande dit et fait comme l'écran : la case « même opération », les nombres,
- * les mêmes lignes écrites. Relevés inventés (D84). Tests du codeur.
+ * Harnais d'audit de #577, point 9 : la ligne de commande dit et fait comme l'écran : la case « même opération », les nombres,
+ * les mêmes lignes écrites. Relevés inventés (D84). Tests du codeur, retenus.
  */
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -27,7 +27,7 @@ async function base(): Promise<Uint8Array> {
 }
 const lignes = (l: Ledger) => [l.operations, l.subOperations].map((x) => (alive(x as never[]) as Array<{ id: string }>).map((o) => JSON.stringify(o, Object.keys(o).sort())).sort());
 
-describe('[niveau 4] #577 · 9. par la ligne de commande', () => {
+describe('[niveau 1] #577 · 9. par la ligne de commande', () => {
   it('la proposition dit chaque ligne et sa case ; --doublons la change ; les lignes écrites sont celles de l’écran', async () => {
     const depart = await base();
     for (const demande of [undefined, { 2: false, 4: true }] as Array<Record<number, boolean> | undefined>) {

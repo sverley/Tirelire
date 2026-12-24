@@ -1,6 +1,11 @@
 /**
- * #577 — la même opération importée d'une autre source : ce que la ligne reconnaît, ce qu'elle prend de
- * l'opération déjà là, et ce que l'application lit ensuite. Relevés inventés (D84). Tests du codeur.
+ * Harnais d'audit de #577 (avec `meme-operation-577-cli-harnais.test.ts` et
+ * `apps/web/test/meme-operation-577-ecran-harnais.test.ts`), composé des tests du codeur et complété : la
+ * même opération importée d'une autre source. Relevés inventés (D84).
+ *
+ * Niveaux (D83) : 0, ce que l'utilisateur a décidé sur le mouvement n'est ni perdu ni réécrit, à l'import comme
+ * défait ; 1, le mouvement compte une fois (I2), deux instances convergent (I8) ; 2, ce qui se reconnaît, et
+ * ce que l'application lit et fait ensuite.
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
@@ -9,6 +14,7 @@ import {
   LedgerStore,
   accountBalance,
   addDays,
+  applyAutomations,
   alive,
   apercuImport,
   applyPatchToLedger,
@@ -42,6 +48,7 @@ import {
   readDetectedSeries,
   realizedOccurrence,
   relireReleve,
+  removeOperations,
   resetOperation,
   resumeEntry,
   resumeOccurrence,
@@ -208,7 +215,7 @@ function sansCopie(l: Ledger): Ledger {
   return { ...l, operations: l.operations.filter((o) => !par.has(o.id)).map((o) => seule.get(o.id) ?? o), subOperations: l.subOperations.filter((s) => !par.has(s.operationId)) };
 }
 
-describe('[niveau 4] #577 · 1. la date de comptabilisation', () => {
+describe('[niveau 2] #577 · 1. la date de comptabilisation', () => {
   it.each(['csv', 'ofx'] as const)('%s : gardée quand elle diffère, relue du fichier, hors de l’identité', async (format) => {
     const store = await exemple();
     await importer(store, format, [{ date: '2026-10-02', label: 'UN', montant: '-1.00', valeur: '2026-10-06' }, { date: '2026-10-02', label: 'DEUX', montant: '-2.00' }]);
@@ -220,7 +227,7 @@ describe('[niveau 4] #577 · 1. la date de comptabilisation', () => {
   });
 });
 
-describe('[niveau 4] #577 · 2 à 4. ce qui se reconnaît, et la case', () => {
+describe('[niveau 2] #577 · 2 à 4. ce qui se reconnaît, et la case', () => {
   const voir = async (la: L[], ligne: L[]) => {
     const store = await exemple();
     await importer(store, 'csv', la);
@@ -264,8 +271,8 @@ describe('[niveau 4] #577 · 2 à 4. ce qui se reconnaît, et la case', () => {
   });
 });
 
-describe('[niveau 4] #577 · 5. ce que fait le rapprochement', () => {
-  it.each(['csv', 'ofx'] as const)('%s : la ligne prend ventilation, état, virement apparié et ce que l’autre rapprochait', async (format) => {
+describe('[niveau 2] #577 · 5. ce que fait le rapprochement', () => {
+  it.each(['csv', 'ofx'] as const)('[niveau 0] %s : la ligne prend ventilation, état, virement apparié et ce que l’autre rapprochait', async (format) => {
     const store = await decor();
     const avant = store.load();
     const soldes = avant.accounts.map((a) => accountBalance(a, avant, JOUR));
@@ -346,6 +353,27 @@ describe('[niveau 4] #577 · 5. ce que fait le rapprochement', () => {
     expect(missingFlows(sans, '2026-09-28', JOUR).some((m) => m.flowId === 'flow-eau')).toBe(true);
   });
 
+  it('[niveau 0] a. un automatisme ne réécrit pas ce qui est verrouillé ; sinon, le classement pris reste tant qu’aucun ne reconnaît la ligne', async () => {
+    const store = await exemple();
+    const automatisme = (id: string, labelPattern: string, categoryId: string) => store.upsert('automations', { id, name: id, rank: `z${id}`, selection: { labelPattern }, action: { categoryId, state: 'reconcile' } } as never);
+    const categorie = (l: Ledger, label: string) => [op(l, label).state, ...parts(l, op(l, label).id).map((s) => s.categoryId)];
+    automatisme('un', 'Marche Exemple', 'cat-alim');
+    await importer(store, 'csv', [{ date: '2026-10-02', label: 'Marche Exemple', montant: '-20.00' }, A[0]!]);
+    store.upsert('operations', { ...op(store.load(), 'Epicerie Exemple'), state: 'locked' });
+    store.upsert('subOperations', { id: 'ep-1', operationId: op(store.load(), 'Epicerie Exemple').id, categoryId: 'cat-alim', share: { kind: 'variable' } as never });
+    expect(categorie(store.load(), 'Marche Exemple')).toEqual(['reconciled', 'cat-alim']);
+    // Borné à la date de la première source, il ne reconnaît plus la ligne.
+    const un = store.load().automations.find((a) => a.id === 'un')!;
+    store.upsert('automations', { ...un, selection: { ...un.selection, dateTo: '2026-10-02' } } as never);
+    expect((await importer(store, 'ofx', [{ date: '2026-10-03', label: 'CB MARCHE EXEMPLE', montant: '-20.00' }, B[0]!])).bilan.resumed).toBe(2);
+    ecrire(store, applyAutomations(store.load()));
+    expect(categorie(store.load(), 'CB MARCHE EXEMPLE')).toEqual(['reconciled', 'cat-alim']);
+    automatisme('deux', 'EXEMPLE', 'cat-sante');
+    ecrire(store, applyAutomations(store.load()));
+    expect(categorie(store.load(), 'CB MARCHE EXEMPLE')).toEqual(['reconciled', 'cat-sante']);
+    expect(categorie(store.load(), B[0]!.label)).toEqual(['locked', 'cat-alim']);
+  });
+
   it('d. rien à prendre : non traitée, sans ventilation, et la chaîne rejouée ne l’attache à aucun flux', async () => {
     const store = await exemple();
     await importer(store, 'csv', [A[4]!]);
@@ -357,8 +385,8 @@ describe('[niveau 4] #577 · 5. ce que fait le rapprochement', () => {
   });
 });
 
-describe('[niveau 4] #577 · 6 et 8. une troisième source, et défaire', () => {
-  it('la troisième rapproche celle qui compte ; le mouvement compte une fois', async () => {
+describe('[niveau 0] #577 · 6 et 8. une troisième source, et défaire', () => {
+  it('[niveau 1] la troisième rapproche celle qui compte ; le mouvement compte une fois', async () => {
     const store = await decor();
     await importer(store, 'ofx', B);
     const C = B.map((b) => ({ date: b.date, label: `${b.label} X`, montant: b.montant }));
@@ -401,6 +429,26 @@ describe('[niveau 4] #577 · 6 et 8. une troisième source, et défaire', () => 
     expect(solde(l)).toBe(solde(avant) - 5420 - 4500 - 3200 - 10000 - 310);
   });
 
+  it('les deux côtés d’un virement venus d’une autre source : défaits ou supprimés, dans un ordre ou l’autre, l’ancienne paire revient entière', async () => {
+    const store = await decor();
+    const avant = store.load();
+    await importer(store, 'ofx', B);
+    await importer(store, 'ofx', [{ date: '2026-10-08', label: 'VIR RECU DU PRINCIPAL', montant: '100.00' }], LIVRET);
+    const l = store.load();
+    const [d, c] = [op(l, B[3]!.label), op(l, 'VIR RECU DU PRINCIPAL')];
+    expect([d.transferOperationId, c.transferOperationId, c.resumedOperationId]).toEqual([c.id, d.id, op(l, 'Recu du principal').id]);
+    const supprimer = (x: Ledger, id: string): Ledger => {
+      const e = removeOperations(x, [id], true).ecriture!;
+      const y = applyPatchToLedger(x, e);
+      return { ...y, operations: y.operations.filter((o) => !e.removedOperations?.includes(o.id)) };
+    };
+    for (const geste of [(x: Ledger, id: string) => applyPatchToLedger(x, undoResumption(x, id)), supprimer])
+      for (const ordre of [[d.id, c.id], [c.id, d.id]]) {
+        const fin = ordre.reduce(geste, l);
+        for (const label of [A[3]!.label, 'Recu du principal']) expect(brut(op(fin, label)), label).toBe(brut(op(avant, label)));
+      }
+  });
+
   it('« Tout remettre à zéro » sur la ligne laisse l’opération déjà là intacte', async () => {
     const store = await decor();
     await importer(store, 'ofx', [B[0]!]);
@@ -408,10 +456,15 @@ describe('[niveau 4] #577 · 6 et 8. une troisième source, et défaire', () => 
     const e = resetOperation(l, op(l, B[0]!.label).id);
     expect(e).toBeDefined();
     expect(ventilation(l, op(l, A[0]!.label).id)).toHaveLength(3);
+    // Un virement remis à zéro rend son autre côté à l'opération déjà là.
+    await importer(store, 'ofx', [B[3]!]);
+    const v = store.load();
+    const fin = applyPatchToLedger(v, resetOperation(v, op(v, B[3]!.label).id));
+    expect([op(fin, 'Recu du principal').transferOperationId, op(fin, A[3]!.label).transferOperationId]).toEqual([op(v, A[3]!.label).id, op(v, 'Recu du principal').id]);
   });
 });
 
-describe('[niveau 4] #577 · 10. deux instances importent le même relevé', () => {
+describe('[niveau 1] #577 · 10. deux instances importent le même relevé', () => {
   it('mêmes lignes, aucun conflit, fichiers acceptés', async () => {
     const origine = await decor('un');
     const octets = origine.export();
@@ -425,7 +478,7 @@ describe('[niveau 4] #577 · 10. deux instances importent le même relevé', () 
   });
 });
 
-describe('[niveau 4] #577 · les candidates, par le cœur', () => {
+describe('[niveau 2] #577 · les candidates, par le cœur', () => {
   it('une opération déjà rapprochée n’est jamais candidate ; une ligne déjà connue reste ignorée', async () => {
     const store = await decor();
     await importer(store, 'ofx', B);
