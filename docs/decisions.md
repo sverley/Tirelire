@@ -3063,3 +3063,42 @@ solde comme de l'argent disponible.
 - **Des droits à l'intérieur d'un jeu** (lecture seule, administrateur) : contraires au modèle des
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
+
+### D101 · Un rapport suit un patron, qui est une donnée
+
+Un **rapport** est la lecture d'un projet à une date (#628), selon un **patron** : une liste ordonnée de
+**blocs** pris dans un catalogue, leurs options, et un **périmètre** facultatif. Ajouter, retirer ou déplacer
+un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
+
+- **Aucune valeur recalculée à côté.** Ce que le Plan ou le Bilan donne déjà vient de la fonction du cœur qui
+  le leur donne (D89, principe 13) ; l'évolution des tirelires et les versements réguliers, qu'ils ne donnent
+  pas, se calculent au cœur, pour le rapport. Un rapport ne se stocke pas, n'écrit rien, et mène aux gestes,
+  qui restent où ils sont (I10).
+- **Un bloc dit quelque chose, ou ne paraît pas.** Celui qui ne peut pas conclure le dit, avec ce qui lui
+  manque.
+- **Un patron livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
+  réemployé. Un bloc, une option ou un genre de périmètre que la version ne connaît pas se nomment et se
+  laissent de côté (C8).
+- **Général ou dédié.** L'application livre un patron général, qui se lit sans rien régler, et des patrons dédiés
+  à un usage — travaux, gestion immobilière, enfants —, qui ne se lisent qu'avec un périmètre (#734). Ce qui reste
+  à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le patron, pas selon une donnée du projet.
+  Un patron de l'utilisateur lié à un patron dédié demande un périmètre lui aussi ; un patron personnel, non :
+  sans périmètre, il lit tout le projet (#631).
+- **Ce qui complète un périmètre se propose d'après les liens que portent les données**, jamais d'après un nom
+  (#631).
+- **Le périmètre se lit par part** (D88). Il réunit des catégories avec leurs sous-catégories, des tirelires,
+  des comptes et des flux ; chaque part y compte une fois. Une même dépense peut figurer dans plusieurs
+  rapports : deux rapports ne s'additionnent pas.
+- **L'évolution d'une tirelire** dans un rapport vient des seuls virements réels, par leur ventilation (D21) ;
+  ce n'est pas un solde.
+- **Il se lit depuis le Bilan** (#629), en pleine page, et s'ouvre sur le dernier patron affiché sur
+  l'appareil, à défaut le patron général. Ce souvenir est un choix de l'instance, gardé hors du fichier : il ne
+  se synchronise pas et ne se sauvegarde pas.
+- **Les patrons de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un patron **lié**
+  garde le patron fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un patron
+  **personnel** garde tout, options par défaut comprises, et aucune mise à jour ne le change. Changer la
+  composition d'un patron lié le rend personnel. Ce qui est figé est la composition, pas le calcul d'un bloc.
+- **L'application peut donc changer un patron fourni** ; elle ne réemploie jamais l'identifiant d'un patron, d'un
+  bloc ou d'une option pour un autre sens. Une option ajoutée à un bloc a pour valeur par défaut ce que le bloc
+  faisait avant elle, sans quoi elle changerait les patrons personnels.
+- **Ce qu'un appareil ouvre d'office et ce qu'il a déjà montré** restent à l'instance (D58).

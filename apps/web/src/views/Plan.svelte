@@ -1,7 +1,8 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { ACCOUNT_KINDS, money, moneyClass, shortDate, STATUS_LABELS, NEED_KINDS_SHORT } from '../lib/format';
-  import { revealed } from '../lib/actions';
+  import { onMount } from 'svelte';
+  import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
   import VentilationOrdre from '../lib/VentilationOrdre.svelte';
   import PanneauVentilation from '../lib/PanneauVentilation.svelte';
@@ -27,6 +28,11 @@
    * date de lecture le fait sortir de la fenêtre affichée.
    */
   let choisie = $state<Period | undefined>(undefined);
+
+  /** La carte du compte qu'un geste du rapport a nommé, dans la période en cours (#629, point 7). */
+  const compteDemande = app.compteAuPlan;
+  app.compteAuPlan = undefined;
+  onMount(() => montrerLaCible('data-compte-plan', compteDemande));
   const periode = $derived(
     (choisie && periods.find((p) => p.key === choisie!.key)) ?? budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay),
   );
@@ -201,7 +207,7 @@
     <div class="empty">Aucun virement : toutes les tirelires sont sur le compte principal.</div>
   {/if}
   {#each cartes as t (t.accountId)}
-    <div class="card">
+    <div class="card" data-compte-plan={t.accountId} tabindex="-1">
       <div class="row">
         <div class="label">
           <strong>{t.accountName}</strong>

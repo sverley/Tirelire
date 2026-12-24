@@ -19,6 +19,7 @@ import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   ACTION,
+  BLOCS,
   GARDE,
   CLES_REGLAGES,
   COLONNES_IMPORT,
@@ -33,6 +34,7 @@ import {
   normalizeLabel,
   operationKey,
   PART,
+  PERIMETRE,
   PLACEMENT,
   parseCsv,
   parseRows,
@@ -300,6 +302,8 @@ const NOMMEES = new Map<string, Description>([
   ['garde', GARDE],
   ['colonnes', COLONNES_IMPORT],
   ['comptes', TABLE_COMPTES],
+  ['blocs', BLOCS],
+  ['périmètre', PERIMETRE],
 ]);
 const NOM_DE = new Map([...NOMMEES].map(([nom, d]) => [d, nom]));
 
