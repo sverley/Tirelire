@@ -117,7 +117,9 @@ L'utilisateur voit, parmi les lignes modifiées des deux côtés, chaque part de
 qui n'est pas gardée telle quelle : retirée, changée ou rétablie, avec la version retenue et
 l'écartée. Deux ventilations identiques ne sont pas un conflit, et deux niveaux différents d'une
 même opération se fusionnent chacun pour soi. Une instance d'une version antérieure fusionne encore
-les parts ligne par ligne.
+les parts ligne par ligne : face à elle, les deux instances peuvent garder des ventilations
+différentes, jusqu'à ce que l'instance antérieure soit à jour et que cette ventilation soit écrite de
+nouveau.
 
 ## Ce qui reste à l'instance
 

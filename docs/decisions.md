@@ -1794,6 +1794,14 @@ l'écartée qui n'est pas gardée telle quelle. Deux ventilations identiques n'e
 niveaux différents d'une même opération se fusionnent chacun pour soi. Écartée : une règle qui ne
 garderait qu'une part variable en laissant les parts fixes des deux versions — elle mêlerait deux
 ventilations que personne n'a écrites, et ses parts fixes pourraient dépasser le montant (D27).
+La fusion entière dépend de deux règles, qui font exception au texte ci-dessus :
+
+- « chacun envoie les lignes plus récentes que ce que l'autre sait » : une ventilation dont une part
+  est nouvelle pour l'autre instance s'envoie avec toutes ses parts ;
+- « chaque ligne porte l'horloge de sa dernière écriture » : une part que la fusion retire parce que
+  la ventilation retenue ne la porte pas garde l'horloge qu'elle avait, et prend pour date de
+  suppression celle de la ventilation retenue, pour qu'une ventilation écartée ne paraisse pas plus
+  récente qu'elle n'est.
 
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
 recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount` et
