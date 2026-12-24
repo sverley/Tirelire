@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * #802, point 6 · Le « × » d'un automatisme montre ce qu'il change avant d'écrire. Tests du codeur, sans navigateur ;
- * données inventées (D84).
+ * Harnais d'audit de #802, second fichier, point 6 : le « × » d'un automatisme montre ce qu'il change avant
+ * d'écrire. Sans navigateur ; données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import { alive, applyAutomations, applyPatchToLedger, exampleLedger, type Ledger, type Operation } from '@tirelire/core';
@@ -30,7 +30,7 @@ const panneau = () => document.querySelector<HTMLElement>('main .retrait');
 const bouton = (nom: string) => presser(tous<HTMLButtonElement>('button', panneau()!).find((b) => t(b) === nom)!);
 const contenu = () => JSON.stringify([projet().operations, projet().subOperations, projet().automations]);
 
-describe('[niveau 4] #802 · point 6 — l’écran Automatismes montre avant d’écrire', () => {
+describe('[niveau 1] #802 · point 6 — l’écran Automatismes montre avant d’écrire', () => {
   it('nomme l’automatisme, compte et montre chaque opération avant et après ; « Annuler » ne change rien, « Supprimer » écrit ce qui est montré', async () => {
     await ouvrir();
     const avant = contenu();
@@ -63,7 +63,7 @@ describe('[niveau 4] #802 · point 6 — l’écran Automatismes montre avant d�
     expect(l.operations.filter((o) => o.oneOff && ['flux', 'virement'].includes(o.id))).toEqual([]);
   });
 
-  it('aucune opération ne change : l’écran le dit, et demande quand même', async () => {
+  it('[niveau 3] aucune opération ne change : l’écran le dit, et demande quand même', async () => {
     await ouvrir();
     await croix('Sans effet');
     expect(t(panneau())).toContain('Aucune opération ne changera.');

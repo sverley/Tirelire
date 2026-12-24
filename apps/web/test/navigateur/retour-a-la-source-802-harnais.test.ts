@@ -1,6 +1,6 @@
 /**
- * #802, point 6 · La seule mise en page, à 375 px (C9, D54, D55) : l'aperçu du retrait d'un automatisme se lit sans
- * défiler en largeur, et ses boutons font 44 px. Test du codeur ; données inventées (D84).
+ * Harnais d'audit de #802, ligne « Navigateur : », point 6 : la seule mise en page, à 375 px (C9, D54, D55). L'aperçu
+ * du retrait d'un automatisme se lit sans défiler en largeur, et ses boutons font 44 px. Données inventées (D84).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -54,7 +54,7 @@ async function pageAvec(site: Site, l: Ledger): Promise<Page> {
   }
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #802 · l’aperçu du retrait d’un automatisme à 375 px', () => {
+describe.skipIf(!navigateur)('[niveau 1] #802 · l’aperçu du retrait d’un automatisme à 375 px', () => {
   let site: Site;
   let page: Page;
   beforeAll(async () => {
@@ -65,7 +65,7 @@ describe.skipIf(!navigateur)('[niveau 4] #802 · l’aperçu du retrait d’un a
     await site?.fermer();
   });
 
-  it('[niveau 4] C9, D54, D55 — l’aperçu d’un retrait : sans défilement en largeur, sans recouvrement, boutons de 44 px', async () => {
+  it('[niveau 1] C9, D54, D55 — l’aperçu d’un retrait : sans défilement en largeur, sans recouvrement, boutons de 44 px', async () => {
     page = await pageAvec(site, projet());
     await allerÀ(page, 'Opérations');
     expect(await cliquer(page, 'Automatismes')).toBe(true);

@@ -1,6 +1,7 @@
 /**
- * #802 · Retirer un automatisme rend l'opération à sa source : sa copie, le flux ou la saisie qu'elle rapproche, ou
- * rien. Tests du codeur ; chaque titre dit le point du « Fait quand ». Relevés inventés (D84).
+ * Harnais d'audit de #802 : retirer un automatisme rend l'opération à sa source — sa copie, le flux ou la saisie
+ * qu'elle rapproche, ou rien. Chaque titre dit le point du « Fait quand ». Relevés inventés (D84). L'écran est dans
+ * `apps/web/test/retour-a-la-source-802-ecran-harnais.test.ts`.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +27,7 @@ import {
   removeAutomation,
   resumeDeLAssistant,
   resumeEntry,
+  subOperationAmount,
   undoOccurrence,
   validerLeBrouillon,
   writeEcriture,
@@ -116,7 +118,7 @@ const sources: [string, () => Ledger][] = [
   ])],
 ];
 
-describe.each(sources)('[niveau 4] #802 · points 1, 2 et 5 — une opération qui %s', (_nom, construire) => {
+describe.each(sources)('[niveau 2] #802 · points 1, 2 et 5 — une opération qui %s', (_nom, construire) => {
   const origine = construire();
   const classee = avec(origine, R);
 
@@ -141,13 +143,17 @@ describe.each(sources)('[niveau 4] #802 · points 1, 2 et 5 — une opération q
     calme(fin);
   });
 
-  it('point 4 — verrouillée, rien ne change', () => {
+  it('[niveau 0] point 4 — verrouillée, rien ne change', () => {
     const v = { ...classee, operations: classee.operations.map((o) => (o.id === 'x' ? { ...o, state: 'locked' as const } : o)) };
     expect(retirer(v).changes).toEqual([]);
   });
 
-  it('point 9 — deux instances retirent la même règle, puis échangent : le même état, aucune part en double', async () => {
-    const s = await magasin(classee);
+  it('[niveau 1] point 9 — deux instances retirent la même règle, puis échangent : le même état, aucune part en double', async () => {
+    // La règle classe par le magasin : les parts qu'elle retire y restent, effacées, et la source les reprend.
+    const s = await magasin(origine);
+    s.upsert('automations', R);
+    writeEcriture(s, applyAutomations(s.load()));
+    expect(cats(s.load(), 'x')).toEqual(['cat-enfants']);
     const octets = s.export();
     const [a, b] = await Promise.all(['a', 'b'].map((siteId) => LedgerStore.create({ sqlJs: SQL, bytes: octets, instance: { siteId } })));
     for (const i of [a!, b!]) ecrire(i, 'r');
@@ -156,7 +162,12 @@ describe.each(sources)('[niveau 4] #802 · points 1, 2 et 5 — une opération q
     importBundle(a!, deB);
     importBundle(b!, deA);
     const trie = (l: Ledger) => parts(l, 'x').sort((p, q) => p.id.localeCompare(q.id));
-    expect(trie(a!.load())).toEqual(trie(b!.load()));
+    const [la, lb] = [a!.load(), b!.load()];
+    expect(trie(la)).toEqual(trie(lb));
+    expect(la.operations.find((o) => o.id === 'x')).toEqual(lb.operations.find((o) => o.id === 'x'));
+    expect([alive(la.automations), alive(lb.automations)].map((l) => l.some((r) => r.id === 'r'))).toEqual([false, false]);
+    const x = la.operations.find((o) => o.id === 'x')!;
+    expect(parts(la, 'x').filter((p) => !p.parentId).reduce((n, p) => n + subOperationAmount(x, la.subOperations, p.id)!, 0)).toBe(parts(la, 'x').length ? x.amount : 0);
     expect(ventilation(a!.load(), 'x')).toEqual(ventilation(origine, 'x'));
     calme(a!.load());
   });
@@ -175,7 +186,7 @@ function ecrire(s: LedgerStore, id: Id) {
 }
 const corrigeLeFlux = (l: Ledger, categoryId: Id): Ledger => ({ ...l, plannedFlows: l.plannedFlows.map((f) => (f.id === 'flow-internet' ? { ...f, action: { categoryId } } : f)) });
 
-describe('[niveau 4] #802 · points 1, 3 et 4 — la source au jour du geste, et rien d’autre', () => {
+describe('[niveau 2] #802 · points 1, 3 et 4 — la source au jour du geste, et rien d’autre', () => {
   it('le flux corrigé depuis donne sa ventilation corrigée ; supprimé, aucune, et l’opération reste classée', () => {
     const l = avec(rapproche(depart([ligne('x')])), R);
     expect(cats(retirer(corrigeLeFlux(l, 'cat-alim')).apres, 'x')).toEqual(['cat-alim']);
@@ -217,8 +228,8 @@ describe('[niveau 4] #802 · points 1, 3 et 4 — la source au jour du geste, et
   });
 });
 
-describe('[niveau 4] #802 · points 5, 7 et 8 — l’écriture, la commande, le budget JSON', () => {
-  it('point 5 — une écriture refusée n’écrit rien, ni la règle ni les opérations', async () => {
+describe('[niveau 2] #802 · points 5, 7 et 8 — l’écriture, la commande, le budget JSON', () => {
+  it('[niveau 0] point 5 — une écriture refusée n’écrit rien, ni la règle ni les opérations', async () => {
     const s = await magasin(avec(rapproche(depart([ligne('x')])), R));
     const avant = s.load();
     const r = removeAutomation(avant, 'r');
@@ -231,7 +242,7 @@ describe('[niveau 4] #802 · points 5, 7 et 8 — l’écriture, la commande, le
     expect(cats(s.load(), 'x')).toEqual(['cat-abos']);
   });
 
-  it('point 7 — la commande montre le même aperçu que le cœur donne à l’écran, n’écrit rien sans --valider, puis écrit les mêmes lignes', async () => {
+  it('[niveau 1] point 7 — la commande montre le même aperçu que le cœur donne à l’écran, n’écrit rien sans --valider, puis écrit les mêmes lignes', async () => {
     const s = await magasin(avec(rapproche(depart([ligne('x')])), R));
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-802-'));
     const chemin = join(dossier, 'budget.sqlite');
