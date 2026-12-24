@@ -9,6 +9,7 @@
  *   opération importée déjà reconnue comme virement avec ce compte — par le libellé d'un ordre, par un
  *   appariement ou par une désignation de l'utilisateur.
  */
+import { lectureUnie } from './copies.js';
 import type { Account, Id, Ledger, Operation, PlannedFlow } from './model.js';
 import { alive, isLocked } from './model.js';
 import { normalizeLabel } from './ids.js';
@@ -117,6 +118,7 @@ const cache = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFlow
  * être l'autre côté, aucun n'est retenu non plus : on ne sait pas laquelle compte déjà (point 3).
  */
 export function transferDoubts(ledger: Ledger): TransferDoubt[] {
+  ledger = lectureUnie(ledger);
   const vu = cache.get(ledger.operations);
   if (vu && vu.accounts === ledger.accounts && vu.flows === ledger.plannedFlows) return vu.doubts;
   const doubts = computeDoubts(ledger);
@@ -226,8 +228,9 @@ const lecture = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFl
  * opération déjà lue se rend telle quelle.
  */
 export function operationsAsRead(ledger: Ledger): Operation[] {
+  if (lus.has(ledger.operations)) return ledger.operations;
+  ledger = lectureUnie(ledger);
   const ops = ledger.operations;
-  if (lus.has(ops)) return ops;
   const vu = lecture.get(ops);
   if (vu && vu.accounts === ledger.accounts && vu.flows === ledger.plannedFlows) return vu.operations;
   const retenus = transferDoubts(ledger).filter((d) => d.retainedAccountId);
@@ -262,6 +265,7 @@ export function operationsAsRead(ledger: Ledger): Operation[] {
 
 /** Le grand livre tel que les calculs le lisent (`operationsAsRead`). */
 export function withRetainedTransfers(ledger: Ledger): Ledger {
+  if (!lus.has(ledger.operations)) ledger = lectureUnie(ledger);
   const operations = operationsAsRead(ledger);
   return operations === ledger.operations ? ledger : { ...ledger, operations };
 }

@@ -122,12 +122,22 @@ ligne, une opération que la date ou le numéro de carte écrits dans les libell
 identité, dans le relevé importé : un relevé n'écrit pas deux fois le même paiement. La clé, elle,
 ne change pas.
 
+Amendé le 24 décembre 2026 (#577) : ce que le détecteur reconnaît ne s'écarte plus. Il propose de
+rapprocher l'opération déjà là, venue d'une autre source, de la ligne qui lui ressemble (D88) ; les deux
+sont en base, chacune de sa clé, et le mouvement compte une fois ; sans ce rapprochement, la ligne
+s'importe à part. Les dates se comparent entre les plus proches de celles que chacune porte, opération
+et comptabilisation ; la date de comptabilisation n'entre pas dans la clé.
+
 Amendé le 22 décembre 2026 (#557) : une part qu'établit l'application à la place de l'utilisateur —
 la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme — a une
 identité calculée depuis l'opération qu'elle ventile et sa place dans la ventilation établie : deux
 instances qui établissent la même ventilation de la même opération écrivent les mêmes lignes, et
 convergent sans conflit (D58). Ce que l'utilisateur saisit ou décide lui-même — une ventilation à
 l'éditeur, une action groupée, un lissage accepté — garde l'UUID v7.
+
+Amendé le 24 décembre 2026 (#487) : la part que pose « Classer d'après le fichier » (D102) est de celles
+dont l'identité se calcule : l'application l'établit depuis le relevé, et deux instances qui classent
+d'après le même relevé écrivent les mêmes lignes.
 
 Ce que l'hypothèse de l'import propre cachait : les exports bancaires se chevauchent, les libellés
 changent d'un export à l'autre, certaines banques exportent les opérations en attente. Sans
@@ -313,6 +323,9 @@ distingue : chacun se propose, aucun ne pointe d'office, quelles que soient les 
 reconnu, et la règle qui précède ne change pas pour elles. Un candidat seul n'est pas une dispute. Un
 montant et une date seuls ne désignent pas une opération (#501) : une note sans libellé, qui ne dépasse pas
 0,8, ne désigne pas seule la bonne opération parmi d'autres. Le nombre de propositions n'est pas borné.
+
+Entre deux opérations importées, la règle d'attente est dans D88 (#578) : les deux comptent jusqu'à la réponse,
+comme le porteur l'a dit le 24 décembre 2026.
 
 En attendant la décision de l'utilisateur, les calculs retiennent, parmi les propositions qui ne sont pas
 d'office, au plus une opération par occurrence et au plus une occurrence par opération : de la mieux notée à
@@ -1829,13 +1842,14 @@ La fusion entière dépend de deux règles, qui font exception au texte ci-dessu
   récente qu'elle n'est.
 
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
-recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount` et
-`suggested_category`, la catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
+recalcule (D89). Importées : `account_id`, `date`, `posting_date`, la
+date de comptabilisation quand elle diffère de `date` (#577), `label`, `details`, `amount`,
+`suggested_category` et `suggested_subcategory`, la catégorie et la sous-catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
 d'une opération saisie à la main. `origin` dit comment la ligne est née ; il ne se lit pas dans la
 forme de l'identifiant, qui n'est qu'une identité (D09). Six colonnes établies sont gardées :
 `state`, que posent l'import, les automatismes ou l'utilisateur (D22) ; `planned_flow_id` et
 `planned_date`, l'opération prévue rapprochée, désignée par son flux et sa date, ou
-`resumed_operation_id`, la saisie rapprochée, que le rapprochement établit (D88) ;
+`resumed_operation_id`, la saisie, ou l'opération importée d'une autre source, rapprochée, que le rapprochement établit (D88) ;
 `transfer_account_id` et `transfer_operation_id`, que la reconnaissance des virements établit. Elles
 ne se recalculent pas à l'identique : le rapprochement et la reconnaissance des virements dépendent
 des flux et des opérations du jour où elles ont eu lieu, une proposition confirmée ou un
@@ -2100,6 +2114,40 @@ pas (D24). Le ranger parmi les sous-opérations ne tenait pas : une sous-opérat
 alors que le rapprochement fait compter une opération à la place d'une autre ; porté par
 l'opération, il n'est qu'un lien, et l'implémentation n'en est pas alourdie, ce que le porteur
 posait comme condition à ce modèle (30 septembre).
+
+Amendé le 24 décembre 2026 (#577) : l'opération bancaire rapproche aussi une opération bancaire déjà
+importée d'une autre source pour le même mouvement, quand l'utilisateur la désigne à l'import comme la
+même. Porteur, 25 septembre (#229) : « ok, 2 operations identiques importées par des fichiers différents
+qui les rendent distingables dans l'outil doivent rester 2 lignes dans la database et c'est leur
+rapprochement qui les rend "unique" dans les comptes. De la meme manière qu'un flux prévu "fusionne" avec
+une ligne de compte. » Outre sa ventilation, elle en prend l'état, ce qu'elle rapprochait et son
+appariement ; elle peut encore rapprocher une occurrence ou une saisie, qui se lit alors de proche en
+proche. Défait, chacune compte de nouveau, et l'opération qui était là retrouve son appariement.
+
+Amendé le 24 décembre 2026 (#578) : le même rapprochement se propose aussi quand la synchronisation réunit
+deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. L'application garde la
+réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import, en refusant la proposition ou en
+défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre instance, tant que l'utilisateur ne la
+retire pas. Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
+d'un même relevé sont deux opérations : l'import garde distinctes celles qui se proposeraient sinon.
+Porteur, 22 décembre (#578) : « Oui. Une information issue de l'utilisateur lève le doute ». C'est la
+troisième forme de **réponse** (glossaire), une ligne par paire, de même identité sur toutes les instances
+(D58). Deux instances qui acceptent la même paire dans des sens opposés font deux rapprochements croisés : ils se lisent comme un seul, le même partout, et se
+montrent à l'utilisateur, qui tranche.
+
+Porteur, 24 décembre 2026 (#578) : « Si un achat est identifiable comme étant en double de manière sûr, on ne
+le compte pas. S'il y a un doute, on le met dans une liste à faire valider et on compte chaque ligne [en]
+attendant ». Est sûr ce que l'identité établit (D09) : même compte, même date, même montant, même libellé et même
+rang ne font qu'une ligne. Le reste est un doute : tant que l'utilisateur n'a pas répondu, les deux lignes comptent. Aucun calcul ne lit une paire proposée ; seul un geste fait cesser de
+compter une ligne importée. Le porteur a dit, le 20 décembre (#539, D12) : « le doute sur un rapprochement ne
+doit être levé que par une action de l'utilisateur. En attendant un choix pour la levée de doute, le moteur
+garde l'opération la plus probable dans ses calculs ». Il parlait d'une opération et d'une occurrence prévue,
+où la mise de côté porte sur la prévision ; entre deux lignes importées, elle retirerait une opération réelle,
+et rien dans le fichier ne dit que la paire est sûre. Le prix : un mouvement vraiment importé deux fois compte
+deux fois jusqu'à la réponse. Les paires évidentes — la case serait cochée d'avance à l'import, aucun
+classement n'est à choisir, et aucune des deux n'en rapproche déjà une importée — s'acceptent d'un seul geste.
+Deux paires qui sont les deux côtés d'un même virement, quand accepter l'une réécrit une ligne de l'autre, ne s'y
+acceptent pas ensemble : le résultat dépendrait de l'ordre.
 
 **Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
 catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;
@@ -2902,6 +2950,10 @@ même catégorie les retient déjà toutes, ni quand la sélection retiendrait u
 une autre — l'occurrence d'un flux, une saisie — ou un virement interne : les automatismes écrivent
 par-dessus ce que le flux ou l'appariement a établi (D33), et le flux, qui classe déjà (D24), l'emporte.
 
+Amendé le 24 décembre 2026 (#577) : une opération qui n'en rapproche qu'une importée d'une autre source,
+elle-même sans flux ni saisie, fonde une proposition et n'en empêche aucune, comme si elle ne
+rapprochait rien ; l'opération rapprochée n'y paraît pas.
+
 **Ce qu'il fait.** Il classe sans verrouiller (D22, D23), dans la catégorie, et dans la tirelire quand
 toutes les opérations qui le fondent portent la même ; sinon, celle de la catégorie s'applique (D32).
 « Garder » l'enregistre tel quel, au dernier rang : les automatismes existants l'emportent sur lui.
@@ -3103,6 +3155,45 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
   bloc ou d'une option pour un autre sens. Une option ajoutée à un bloc a pour valeur par défaut ce que le bloc
   faisait avant elle, sans quoi elle changerait les patrons personnels.
 - **Ce qu'un appareil ouvre d'office et ce qu'il a déjà montré** restent à l'instance (D58).
+
+### D102 · Le fichier classe, sur demande
+
+Un relevé peut porter des catégories, et celui qu'on a classé ailleurs, des tirelires et des virements
+(#487). Le porteur, le 25 septembre 2026 : « Le fichier importé peut en effet porter des catégories et
+sous catégories. Mais ces données ne sont pas fiables (meme si elles peuvent aider). L'outil devra
+utiliser sa propre classification (catégorie multi niveau, tag, tirelires). Il faut donc prévoir que les
+catégories importées soient conservées mais pas comme catégorie validées. » La catégorie et la
+sous-catégorie de la source se gardent donc sur l'opération, à part l'une de l'autre, et ne classent que
+sur un geste : la case, pour tout un fichier, ou la proposition du panneau, une opération à la fois. Rien
+d'autre ne les lit comme un classement : ni l'import, ni la chaîne, ni l'ouverture du panneau, ni la
+synchronisation.
+
+**Les noms.** Seuls comptent ceux de la classification de l'application, vivants, comparés sans casse,
+accents ni blancs autour (D61). Entre catégories homonymes, celle de la nature de l'opération ; seule de
+son nom, elle vaut quelle que soit sa nature. Une même reconnaissance sert la case et la proposition. Un
+nom qu'aucun élément ne porte, ou que rien ne départage, est inconnu : il se liste ou reste affiché, et
+rien ne se crée.
+
+**La case « Classer d'après le fichier »** se coche à chaque import ; rien ne la mémorise.
+
+- *Après la chaîne, qui l'emporte.* Le classement se joue sur les seules opérations que l'import ajoute,
+  après l'appariement, la reconnaissance des virements, le rapprochement des flux et les automatismes
+  (D33). Une opération sans ventilation reçoit une ligne, en part variable, avec la catégorie et la
+  tirelire du fichier ; sans colonne de tirelire, celle que la catégorie propose (D32).
+- *Un désaccord se liste.* Quand le fichier dit autre chose que ce que la chaîne a posé, rien ne change,
+  et rien ne se tranche d'office (principe 4).
+- *Un geste verrouille* (D22). Sans verrou, la chaîne de l'import suivant rejouerait les automatismes et
+  retirerait la ventilation (D23).
+- *Les virements.* Un compte de contrepartie, nommé ou désigné par son numéro (D18), fait de l'opération
+  un virement interne vers lui ; vide, ou le compte de l'opération elle-même, il dit « pas de virement ».
+  Deux opérations de l'import que le fichier désigne l'une vers l'autre, de montants opposés à deux jours
+  près, s'apparient quand chacune est, pour l'autre, la plus proche en date et la seule à cette distance,
+  et se verrouillent. Sans paire, chacun des deux côtés
+  porterait la composante des deux comptes (D19), et leur non affecté serait faux (I2).
+
+**La proposition du panneau.** Une opération sans ventilation propose la catégorie de l'application que
+nomme la sous-catégorie de la source, sinon celle que nomme sa catégorie. L'accepter écrit aussitôt
+(D97) ce qu'écrirait le choix de cette catégorie dans la liste, et verrouille (D22).
 
 ### D103 · Le copilote : un LLM que l'utilisateur renseigne, qui lit le moteur et propose
 

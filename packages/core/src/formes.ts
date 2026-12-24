@@ -205,7 +205,7 @@ export const ACTION: Description = {
 export const COLONNES_IMPORT: Description = {
   genre: 'objet',
   champs: Object.fromEntries(
-    ['date', 'valueDate', 'label', 'fullLabel', 'amount', 'debit', 'credit', 'account', 'category', 'subCategory'].map((k) => [k, { desc: texte, ...(k === 'date' || k === 'label' ? { requis: true } : {}) }]),
+    ['date', 'valueDate', 'label', 'fullLabel', 'amount', 'debit', 'credit', 'account', 'category', 'subCategory', 'tirelire', 'transferAccount'].map((k) => [k, { desc: texte, ...(k === 'date' || k === 'label' ? { requis: true } : {}) }]),
   ),
 };
 

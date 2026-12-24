@@ -8,7 +8,7 @@
   lignes ne se gardent que dans ce composant, et ce qu'elles disent se lit sur le grand livre.
 -->
 <script lang="ts">
-  import { applyMatch, correctionRemovalIds, hidePlannedOperation, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoResumption, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
+  import { applyMatch, correctionRemovalIds, hidePlannedOperation, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoOccurrence, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, moneyClass, shortDate } from './format';
   import { revealed } from './actions';
@@ -92,7 +92,7 @@
 
   function revenir(m: MissingFlowAlert, { gesture, operation }: OccurrenceAnswer) {
     ordre = lignes.map((l) => l.cle);
-    if (gesture === 'resumed') app.applyPatch(undoResumption(app.ledger, operation.id));
+    if (gesture === 'resumed') app.applyPatch(undoOccurrence(app.ledger, operation.id));
     else if (!supprimerOperations(correctionRemovalIds(app.ledger, operation))) return;
     repondus = repondus.filter((x) => cleDe(x) !== cleDe(m));
   }

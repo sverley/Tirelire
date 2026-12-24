@@ -2,6 +2,7 @@
  * Bilan et calibrage : budget vs réel par période, moyennes glissantes,
  * suggestions de cibles, provisions provisionné vs payé.
  */
+import { lectureUnie } from './copies.js';
 import type { Cents, Tirelire, Id, ISODate, Ledger, Need, Operation } from './model.js';
 import type { PartScope } from './perimetre.js';
 import type { CountedLine } from './suboperations.js';
@@ -73,6 +74,7 @@ export function lastPeriods(ledger: Ledger, asOf: ISODate, n: number): Period[] 
 
 /** Date de la première opération connue, tous comptes confondus (undefined sans opération). */
 export function historyStart(ledger: Ledger): ISODate | undefined {
+  ledger = lectureUnie(ledger);
   let first: ISODate | undefined;
   for (const o of alive(ledger.operations)) if (first === undefined || o.date < first) first = o.date;
   return first;
