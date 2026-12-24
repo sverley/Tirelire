@@ -372,10 +372,10 @@ function writtenText(p: RealProposal, target?: Cents, cuts?: CushionCut[]): stri
     case 'flowAdjustment': {
       if (p.stopsOn) return `« ${p.flowName} » s’arrête le ${shortDate(p.stopsOn)}.`;
       const changes = [
-        p.proposedAmount === undefined ? '' : p.standingOrder ? `est enregistré à ${montant(p.proposedAmount)}` : `passe à ${montant(p.proposedAmount)}`,
-        p.proposedDate ? `arrive à sa nouvelle date, la première fois le ${shortDate(p.proposedDate)}` : '',
+        p.proposedAmount === undefined ? '' : p.standingOrder ? ` est enregistré à ${montant(p.proposedAmount)}` : ` passe à ${montant(p.proposedAmount)}`,
+        p.proposedDate ? ` arrive à sa nouvelle date, la première fois le ${shortDate(p.proposedDate)}` : '',
       ];
-      return `« ${p.flowName} » ${changes.filter(Boolean).join(' et ')}${p.standingOrder && !p.proposedDate ? '' : `${p.proposedDate ? ',' : ''} à partir du ${shortDate(p.from)}`}.`;
+      return `« ${p.flowName} »${changes.filter(Boolean).join(' et')}${p.standingOrder && !p.proposedDate ? '' : `${p.proposedDate ? ',' : ''} à partir du ${shortDate(p.from)}`}.`;
     }
   }
 }
