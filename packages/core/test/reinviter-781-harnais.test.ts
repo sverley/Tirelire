@@ -1,4 +1,6 @@
-// Test du codeur de #781, niveau 4 : la ligne de commande dit la même phrase que l'écran avant de prendre une autre clé (I12).
+// Harnais d'audit de #781, hors registre : la ligne de commande dit la même phrase que l'écran, dans les mêmes cas, avant
+// de prendre une autre clé (points 4 et 7 ; I12). L'écran : `apps/web/test/reinviter-781-ecran-harnais.test.ts`.
+/** Tests du codeur retenus, complétés. */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,8 +27,8 @@ async function jusquAuBout(fichier: string, invitation: string) {
   return [propose.text, (await rejoindre(fichier, invitation, propose.proposal)).text];
 }
 
-describe('[niveau 4] #781 · rejoindre par la ligne de commande', () => {
-  it('[niveau 4] la phrase se lit à la proposition et à la validation d’une autre clé, et là seulement', async () => {
+describe('[niveau 2] #781 · rejoindre par la ligne de commande', () => {
+  it('la phrase se lit à la proposition et à la validation d’une autre clé, et là seulement', async () => {
     const a = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'codeur-781' });
     a.upsert('categories', { id: 'un', name: 'Un', nature: 'expense' });
     const premiere = createInvitation(a);
@@ -37,10 +39,13 @@ describe('[niveau 4] #781 · rejoindre par la ligne de commande', () => {
     const seconde = createInvitation(a);
     expect(await jusquAuBout('b.sqlite', seconde)).toEqual([redit, redit]);
     expect((await rejoindre('b.sqlite', seconde)).text).not.toEqual(redit);
+    // Le fichier tient ce jeu sans en avoir la clé : rien à remplacer.
+    writeFileSync(join(dossier, 'c.sqlite'), a.export());
+    for (const text of await jusquAuBout('c.sqlite', seconde)) expect(text).not.toEqual(redit);
     a.close();
   });
 
-  it('[niveau 4] rien ne s’ajoute quand la clé qu’avait l’instance est sue remplacée', async () => {
+  it('rien ne s’ajoute quand la clé qu’avait l’instance est sue remplacée', async () => {
     const sqlJs = await initSqlJs();
     const a = await LedgerStore.create({ sqlJs, siteId: 'a' });
     const b = await LedgerStore.create({ sqlJs, siteId: 'b' });

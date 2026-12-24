@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-/**
- * Changer la clé, chacun de son côté : qui prend une autre clé dit qui réinviter (#781). L'application est B,
- * montée sans navigateur ; A et C sont des instances du cœur, au relais en mémoire. Données inventées (D84).
- */
+// Harnais d'audit de #781, hors registre : l'écran Synchronisation (points 1 à 6 et 8). L'application est B, montée sans
+// navigateur ; A, C et D sont des instances du cœur, au relais en mémoire. Données inventées (D84). La ligne de commande
+// (point 7) : `packages/core/test/reinviter-781-harnais.test.ts`.
+/** Tests du codeur retenus, complétés. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { changeDatasetKey, createInvitation, joinThroughRelay, KEY_REPLACED_NOTICE, KEY_REPLACEMENT_WARNING, readInvitation, setRelayAddress, type LedgerStore } from '@tirelire/core';
-import { app, attendre, ecran, ouvrirLApplication, rendu } from './ecran';
+import { changeDatasetKey, createInvitation, joinThroughRelay, KEY_REPLACED_NOTICE, KEY_REPLACEMENT_WARNING, pendingKeyNotices, readInvitation, relayRoom, setRelayAddress, type LedgerStore } from '@tirelire/core';
+import { app, attendre, ecran, ouvrirLApplication, rendu, rouvrirLApplication } from './ecran';
 import { categorie, deuxJeux, ouvrir, page, presser } from './jeuxDEssai';
-import { ecrire, lignes, neuf, RELAIS, relais, sync } from './salonDEssai';
+import { copie, deposes, ecrire, lignes, neuf, RELAIS, relais, sync } from './salonDEssai';
 
 beforeEach(async () => {
   localStorage.clear();
@@ -26,10 +26,11 @@ async function chacunLaSienne() {
   const a = await neuf('a');
   ecrire(a, 'chez-a');
   createInvitation(a);
-  const { setRelayAddress } = await import('@tirelire/core');
   setRelayAddress(a, RELAIS.url);
   await sync(a);
-  await recevoir(createInvitation(a), 'Rejoindre');
+  // La première fois, l'appareil n'avait pas de clé : rien à dire, ni avant ni après (point 4).
+  const avant = await recevoir(createInvitation(a), 'Rejoindre');
+  expect([avant.includes(KEY_REPLACEMENT_WARNING), dit()]).toEqual([false, false]);
   changeDatasetKey(a);
   await sync(a);
   return a;
@@ -46,7 +47,7 @@ async function recevoir(texte: string, bouton: string) {
 }
 const dit = () => page().includes(KEY_REPLACED_NOTICE);
 
-describe('[niveau 4] #781 · prendre une autre clé', () => {
+describe('[niveau 2] #781 · prendre une autre clé', () => {
   it.each(['Rejoindre', 'Rejoindre sans relais'])('1, 2, 4 · dit avant et après « %s », jusqu’à « J’ai vu »', async (bouton) => {
     const a = await chacunLaSienne();
     expect(dit()).toBe(false);
@@ -63,6 +64,26 @@ describe('[niveau 4] #781 · prendre une autre clé', () => {
     app.invitationRecue = '';
     await presser('J’ai vu');
     expect(dit()).toBe(false);
+    await ecran('Jeux de données');
+    await ecran('Synchronisation');
+    expect(dit()).toBe(false);
+  });
+
+  it('2 · fermer l’application retire le message', async () => {
+    const a = await chacunLaSienne();
+    await recevoir(createInvitation(a), 'Rejoindre sans relais');
+    expect(dit()).toBe(true);
+    await rouvrirLApplication();
+    await ecran('Synchronisation');
+    expect(dit()).toBe(false);
+  });
+
+  it('4 · un jeu tenu sans clé, qui en reçoit une : rien n’est ajouté', async () => {
+    categorie('foyer');
+    const d = await copie(app.store, 'd');
+    const avant = await recevoir(createInvitation(d), 'Rejoindre');
+    expect(app.aLaCle).toBe(true);
+    expect([avant.includes(KEY_REPLACEMENT_WARNING), dit()]).toEqual([false, false]);
   });
 
   it('2 · même si l’échange qui suit échoue', async () => {
@@ -114,7 +135,7 @@ describe('[niveau 4] #781 · prendre une autre clé', () => {
     expect(dit()).toBe(true);
   });
 
-  it('6, 8 · C, seule avec la clé de B, revient une fois réinvitée ; rien ne part dans le salon quitté', async () => {
+  it('8 · C, seule avec la clé de B, retrouve les autres une fois réinvitée depuis B', async () => {
     const a = await chacunLaSienne();
     // B change aussi la clé, et invite C avec la sienne.
     app.changerLaCle();
@@ -123,14 +144,14 @@ describe('[niveau 4] #781 · prendre une autre clé', () => {
     const c = await neuf('c');
     setRelayAddress(app.store, RELAIS.url);
     rejoint(c, app.inviter());
-    const salonDeB = [...relais.salons.keys()].length;
     ecrire(c, 'ecrit-seule');
-    // B rejoint A.
-    await recevoir(createInvitation(a), 'Rejoindre sans relais');
+    // B rejoint A : C reste seule.
+    const avant = await recevoir(createInvitation(a), 'Rejoindre');
+    expect(avant).toContain(KEY_REPLACEMENT_WARNING);
+    await attendre(dit, 'le message');
     await sync(c);
-    const deposes = relais.depots.length;
-    expect(salonDeB).toBeGreaterThan(0);
-    expect(relais.depots.length).toBe(deposes);
+    for (const s of [app.store, a]) await sync(s);
+    expect(lignes(a).some((l) => l.id === 'ecrit-seule')).toBe(false);
     // B réinvite C.
     setRelayAddress(app.store, RELAIS.url);
     rejoint(c, app.inviter());
@@ -138,5 +159,32 @@ describe('[niveau 4] #781 · prendre une autre clé', () => {
     expect(lignes(a).some((l) => l.id === 'ecrit-seule')).toBe(true);
     expect(lignes(c)).toEqual(lignes(a));
     expect(lignes(app.store)).toEqual(lignes(a));
+  });
+});
+
+// Niveau 1 : une annonce déposée en rejoignant fermerait un salon où d'autres se synchronisent encore (I8).
+describe('[niveau 1] #781 · rejoindre ne dit pas la clé quittée remplacée', () => {
+  it('6 · rien ne se dépose dans le salon quitté, et rien n’y reste à déposer', async () => {
+    const a = await chacunLaSienne();
+    const quitte = relayRoom(app.store);
+    const depots = deposes(quitte).length;
+    await recevoir(createInvitation(a), 'Rejoindre');
+    await attendre(() => page().includes('lignes reçues'), 'l’échange dans le nouveau salon');
+    await sync(app.store);
+    expect(pendingKeyNotices(app.store)).toEqual([]);
+    expect(deposes(quitte)).toHaveLength(depots);
+  });
+
+  it('6 · une annonce déjà à déposer, pour une clé changée ici, part comme avant', async () => {
+    const a = await chacunLaSienne();
+    const quitte = relayRoom(app.store);
+    app.changerLaCle(); // l'annonce n'est pas encore partie
+    const depots = deposes(quitte).length;
+    await recevoir(createInvitation(a), 'Rejoindre sans relais');
+    expect(pendingKeyNotices(app.store).map((n) => n.room.url.endsWith(quitte))).toEqual([true]);
+    setRelayAddress(app.store, RELAIS.url);
+    await sync(app.store);
+    expect(pendingKeyNotices(app.store)).toEqual([]);
+    expect(deposes(quitte)).toHaveLength(depots + 1);
   });
 });
