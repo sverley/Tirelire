@@ -19,6 +19,7 @@ import {
   smoothingAnswer,
   type Ledger,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const asOf = '2026-09-06';
@@ -49,7 +50,7 @@ function repondre(l: Ledger, w: ReturnType<typeof smoothingAnswer>): Ledger {
 }
 
 async function deposer(l: Ledger, siteId = 'A'): Promise<LedgerStore> {
-  const s = await LedgerStore.create({ sqlJs: SQL, siteId });
+  const s = await relie({ sqlJs: SQL, siteId });
   for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') s.setSetting(k as never, v as never);
   return s;
@@ -70,14 +71,14 @@ describe('[niveau 4] #184 · 1. le plan ne lisse plus rien d’office', () => {
 describe('[niveau 4] #184 · 2. une échéance en manque se signale, quelle que soit la façon dont elle est arrivée', () => {
   it('venue par la sauvegarde restaurée, l’échéance se signale de même', async () => {
     const s = await deposer(sansReponse());
-    const rouvert = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true });
+    const rouvert = await relie({ sqlJs: SQL, bytes: s.export(), verifier: true });
     expect(taxe(rouvert.load())!.amount).toBe(euros(100));
     expect(taxe(rouvert.load())!.proposal).toHaveLength(2);
   });
 
   it('venue par la synchronisation, l’échéance se signale de même', async () => {
     const a = await deposer(sansReponse(), 'A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     const [ta, tb] = memoryTransportPair();
     await Promise.all([runSync(a, ta), runSync(b, tb)]);
     expect(taxe(b.load())).toEqual(taxe(a.load()));
@@ -90,8 +91,8 @@ describe('[niveau 4] #184 · 5. la réponse survit au redémarrage, à la sauveg
   it('elle survit au redémarrage et à la sauvegarde restaurée', async () => {
     const l = repondre(sansReponse(), smoothingAnswer(sansReponse(), 'need-tf', '2026-10-15', proposition()));
     const s = await deposer(l);
-    const relu = await LedgerStore.create({ sqlJs: SQL, bytes: s.export() });
-    const restaure = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true });
+    const relu = await relie({ sqlJs: SQL, bytes: s.export() });
+    const restaure = await relie({ sqlJs: SQL, bytes: s.export(), verifier: true });
     for (const x of [relu, restaure]) {
       expect(taxe(x.load())!.answer?.kind).toBe('smoothing');
       expect(computePlan(x.load(), asOf).totals).toEqual(computePlan(l, asOf).totals);
@@ -102,7 +103,7 @@ describe('[niveau 4] #184 · 5. la réponse survit au redémarrage, à la sauveg
     const l = sansReponse();
     l.shortfallAnswers.push(refusalAnswer('need-tf', '2026-10-15'));
     const a = await deposer(l, 'A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     const [ta, tb] = memoryTransportPair();
     await Promise.all([runSync(a, ta), runSync(b, tb)]);
     expect(taxe(b.load())!.answer?.kind).toBe('refusal');

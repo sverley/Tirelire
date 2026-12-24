@@ -54,6 +54,7 @@ import {
   type Ledger,
   type SmoothingPart,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const asOf = '2026-09-06';
@@ -87,7 +88,7 @@ function repondre(l: Ledger, w: ReturnType<typeof smoothingAnswer>): Ledger {
 }
 
 async function deposer(l: Ledger, siteId = 'A'): Promise<LedgerStore> {
-  const s = await LedgerStore.create({ sqlJs: SQL, siteId });
+  const s = await relie({ sqlJs: SQL, siteId });
   for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') s.setSetting(k as never, v as never);
   return s;
@@ -363,7 +364,7 @@ describe('[niveau 2] #184 · 5. la réponse s’enregistre, une par échéance',
     for (const x of encore.patch.subOperations) store.upsert('subOperations', x);
     store.upsert('shortfallAnswers', encore.answer);
 
-    const rouvert = await LedgerStore.create({ sqlJs: SQL, bytes: store.export(), verifier: true });
+    const rouvert = await relie({ sqlJs: SQL, bytes: store.export(), verifier: true });
     const s = taxe(rouvert.load())!;
     expect(s.answer?.kind).toBe('smoothing');
     expect(s.amount).toBe(0);
@@ -374,7 +375,7 @@ describe('[niveau 2] #184 · 5. la réponse s’enregistre, une par échéance',
     const s = await deposer(exampleLedger());
     expect(() => s.upsert('shortfallAnswers', { id: 'autre', needId: 'need-tf', dueDate: '2026-10-15' })).toThrow();
     s.upsert('shortfallAnswers', { id: shortfallAnswerId('need-absent', '2026-10-15'), needId: 'need-absent', dueDate: '2026-10-15' });
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true })).rejects.toBeInstanceOf(FormatRefused);
+    await expect(relie({ sqlJs: SQL, bytes: s.export(), verifier: true })).rejects.toBeInstanceOf(FormatRefused);
   });
 });
 
@@ -386,9 +387,9 @@ describe('[niveau 0] #184 · 5. la réponse survit au redémarrage, à la sauveg
     ];
     for (const [nom, l, genre] of variantes) {
       const a = await deposer(l, 'A');
-      const relu = await LedgerStore.create({ sqlJs: SQL, bytes: a.export() });
-      const restaure = await LedgerStore.create({ sqlJs: SQL, bytes: a.export(), verifier: true });
-      const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+      const relu = await relie({ sqlJs: SQL, bytes: a.export() });
+      const restaure = await relie({ sqlJs: SQL, bytes: a.export(), verifier: true });
+      const b = await relie({ sqlJs: SQL, siteId: 'B' });
       const [ta, tb] = memoryTransportPair();
       await Promise.all([runSync(a, ta), runSync(b, tb)]);
       for (const s of [a, relu, restaure, b]) {
@@ -403,7 +404,7 @@ describe('[niveau 0] #184 · 5. la réponse survit au redémarrage, à la sauveg
 describe('[niveau 1] #184 · 5. deux instances qui répondent à la même échéance écrivent la même réponse (I8, D58)', () => {
   it('la plus récente reste, l’autre est un conflit, et aucun lissage ne compte deux fois', async () => {
     const a = await deposer(sansReponse(), 'A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     const [t1a, t1b] = memoryTransportPair();
     await Promise.all([runSync(a, t1a), runSync(b, t1b)]);
 
@@ -549,12 +550,12 @@ describe('[niveau 0] #184 · 7. l’éditeur de la ventilation garde et modifie 
 
 describe('[niveau 1] #184 · 7. le format change de version, et la version 4 est refusée en le disant (D30, C8)', () => {
   it('un fichier de la version 4 est refusé, sans rien ouvrir', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL });
+    const s = await relie({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
     db.run(`UPDATE meta SET value = '4' WHERE key = 'format_version'`);
     const ancien = db.export();
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: ancien })).rejects.toMatchObject({ reason: 'ancien' });
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: ancien })).rejects.toBeInstanceOf(FormatRefused);
+    await expect(relie({ sqlJs: SQL, bytes: ancien })).rejects.toMatchObject({ reason: 'ancien' });
+    await expect(relie({ sqlJs: SQL, bytes: ancien })).rejects.toBeInstanceOf(FormatRefused);
   });
 });
 

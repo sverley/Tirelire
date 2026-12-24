@@ -41,6 +41,7 @@ import {
   type Patch,
   type SubOperation,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const COMPTE = '0001234567';
@@ -65,7 +66,7 @@ function poser(store: LedgerStore, p: Patch | { operations: Operation[]; subOper
  * ventilée sur deux niveaux (point 1, b) ; l'automatisme de la librairie (point 1, c).
  */
 async function base({ automatisme = true } = {}): Promise<Uint8Array> {
-  const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
+  const s = await relie({ sqlJs: SQL, siteId: 'fabrique' });
   const ex = exampleLedger();
   for (const [k, v] of Object.entries(ex.settings)) s.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) s.upsert(key, row);
@@ -131,13 +132,13 @@ function soldes(l: Ledger): { tirelires: Record<string, number>; categories: Rec
 }
 
 async function verifie(s: LedgerStore): Promise<void> {
-  const v = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true });
+  const v = await relie({ sqlJs: SQL, bytes: s.export(), verifier: true });
   v.close();
 }
 
 async function deuxInstances(octets: Uint8Array) {
-  const a = await LedgerStore.create({ sqlJs: SQL, bytes: octets, siteId: 'appareil-a', verifier: true });
-  const b = await LedgerStore.create({ sqlJs: SQL, bytes: octets, siteId: 'appareil-b', verifier: true });
+  const a = await relie({ sqlJs: SQL, bytes: octets, siteId: 'appareil-a', verifier: true });
+  const b = await relie({ sqlJs: SQL, bytes: octets, siteId: 'appareil-b', verifier: true });
   return { a, b };
 }
 
@@ -206,7 +207,7 @@ describe('[niveau 0] #557 · 1. le même relevé, importé sur deux instances', 
 
 describe('[niveau 0] #557 · 2. un automatisme appliqué des deux côtés', () => {
   it('une opération sans part et l\'automatisme, reçus des deux côtés, appliqués sans se voir : les constats du point 1', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL, bytes: await base({ automatisme: false }), siteId: 'fabrique' });
+    const s = await relie({ sqlJs: SQL, bytes: await base({ automatisme: false }), siteId: 'fabrique' });
     s.upsert('operations', { id: 'op_librairie', accountId: 'acc-principal', origin: 'imported', date: '2026-11-15', label: 'CARTE LIBRAIRIE', normalizedLabel: 'LIBRAIRIE', amount: -2490, state: 'untreated' });
     s.upsert('automations', LIBRAIRIE);
     const { a, b } = await deuxInstances(s.export());
@@ -263,7 +264,7 @@ describe('[niveau 0] #557 · 4. une part retirée puis établie de nouveau', () 
 
 describe('[niveau 0] #557 · 9. une part nouvelle ne prend pas l\'identité d\'une part gardée', () => {
   it('part fixe retirée à l\'éditeur, opération déverrouillée, automatismes appliqués : deux parts distinctes, la gardée garde son identifiant, fichier accepté', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL, bytes: await base(), siteId: 'appareil-a' });
+    const s = await relie({ sqlJs: SQL, bytes: await base(), siteId: 'appareil-a' });
     s.upsert('operations', { id: 'op_x', accountId: 'acc-principal', origin: 'imported', date: '2026-11-15', label: 'CARTE LIBRAIRIE', normalizedLabel: 'LIBRAIRIE', amount: -2490, state: 'untreated' });
     poser(s, applyAutomations(s.load()));
     const vivantes = () => liveSubOperations(s.load().subOperations).filter((p) => p.operationId === 'op_x');

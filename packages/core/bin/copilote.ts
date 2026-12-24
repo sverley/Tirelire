@@ -109,6 +109,20 @@ function enTexte(a: unknown): string {
   return typeof a === 'string' ? a : (JSON.stringify(a) ?? '');
 }
 
+/** Ce qu'un refus recopie au plus d'un argument, et sa longueur entière. */
+const RECOPIE = 60;
+const REFUS = 1000;
+
+/**
+ * Un refus court (#615, point 5) : un argument long n'y est recopié que par son début, et un message encore long
+ * perd son milieu. Se fait ici, pour tous les messages de la table : la ligne de commande garde les siens.
+ */
+function refusCourt(message: string, args: readonly string[]): Refus {
+  let m = message;
+  for (const a of args.filter((x) => x.length > RECOPIE).sort((x, y) => y.length - x.length)) m = m.replaceAll(a, () => `${a.slice(0, RECOPIE)}…`);
+  return refus(m.length > REFUS ? `${m.slice(0, REFUS - 200)} […] ${m.slice(-190)}` : m);
+}
+
 /**
  * Joue une commande sur les données de la page. Une lecture rend ce que rend la ligne de commande ; une
  * commande qui écrit rend sa proposition, et les données de la page restent telles quelles. Tout refus se dit
@@ -119,18 +133,19 @@ export async function appeler(appel: Appel, donnees: () => Donnees | Promise<Don
   if ('ok' in c) return c;
   const args = appel.arguments ?? [];
   if (!Array.isArray(args)) return refus('Les arguments se donnent en une liste : chaque option, puis sa valeur.');
+  const textes = args.map(enTexte);
   let sortie = '';
   let erreur = '';
   let proposition: Proposition | undefined;
   try {
     const page = { ...(await donnees()), proposer: (marque: string, lignes: RowState[]) => void (proposition = new Proposition(marque, lignes)) };
-    const code = await c.lancer(args.map(enTexte), { cwd: '', sortie: (t) => void (sortie += t), erreur: (t) => void (erreur += `${t}\n`), page });
-    if (code !== 0) return refus(erreur.trim());
+    const code = await c.lancer(textes, { cwd: '', sortie: (t) => void (sortie += t), erreur: (t) => void (erreur += `${t}\n`), page });
+    if (code !== 0) return refusCourt(erreur.trim(), textes);
     return { ok: true, rendu: JSON.parse(sortie) as unknown, ...(proposition ? { proposition } : {}) };
   } catch (err) {
     const dit = refusDit(err);
-    if (dit) return refus(dit.message);
-    if (err instanceof RowRefused || err instanceof FormatRefused) return refus(err.message);
-    return refus(`La commande n’a pas abouti : ${err instanceof Error ? err.message : String(err)}`);
+    if (dit) return refusCourt(dit.message, textes);
+    if (err instanceof RowRefused || err instanceof FormatRefused) return refusCourt(err.message, textes);
+    return refusCourt(`La commande n’a pas abouti : ${err instanceof Error ? err.message : String(err)}`, textes);
   }
 }

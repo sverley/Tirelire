@@ -16,8 +16,12 @@ import {
   HLC,
   importBundle,
   LedgerStore,
+  makeBundleFile,
   memoryTransportPair,
+  openMessage,
+  receiveBundleFile,
   runSync,
+  sealMessage,
   type InstanceState,
   type Operation,
   type StateBundle,
@@ -25,6 +29,7 @@ import {
   type SyncMessage,
   type Transport,
 } from '../src/index.js';
+import { relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const T0 = Date.UTC(2026, 2, 1, 12);
@@ -37,7 +42,7 @@ const C = 'cccccccccccc';
 
 type Montre = { t: number };
 const ouvrir = (siteId: string, montre: Montre, plus: { bytes?: Uint8Array; instance?: InstanceState } = {}) =>
-  LedgerStore.create({ sqlJs: SQL, now: () => montre.t, ...(plus.bytes ? { bytes: plus.bytes, verifier: true } : {}), instance: plus.instance ?? { siteId } });
+  relie({ sqlJs: SQL, now: () => montre.t, ...(plus.bytes ? { bytes: plus.bytes, verifier: true } : {}), instance: plus.instance ?? { siteId } });
 const categorie = (s: LedgerStore, id: string, name = id) => s.upsert('categories', { id, name, nature: 'expense' });
 const lignes = (s: LedgerStore) => s.rowsNewerThan({}).sort((x, y) => (x.t + x.id < y.t + y.id ? -1 : 1));
 const envoyer = (de: LedgerStore, vers: LedgerStore, name?: string) => importBundle(vers, JSON.parse(JSON.stringify(exportBundle(de, undefined, name))) as StateBundle);
@@ -48,7 +53,7 @@ const presDeLaLimite = (s: LedgerStore, montre: Montre) => {
 };
 async function direct(a: LedgerStore, b: LedgerStore, transforme: (m: SyncMessage) => SyncMessage = (m) => m) {
   const [ta, tb] = memoryTransportPair();
-  const deA: Transport = { ...ta, send: (m) => ta.send(transforme(m)) };
+  const deA: Transport = { ...ta, send: async (e) => ta.send(await sealMessage(a, transforme((await openMessage(a, e)) as SyncMessage))) };
   const [ra, rb] = await Promise.all([runSync(a, deA, { name: 'Téléphone' }), runSync(b, tb, { name: 'Ordinateur' })]);
   return { ra, rb };
 }
@@ -276,19 +281,19 @@ describe('[niveau 1] #604 · l’appareil en avance', () => {
     const vrai = Date.now();
     const b = await ouvrir(B, { t: vrai });
     writeFileSync(join(dossier, 'budget.sqlite'), b.export());
+    await relierLeFichier(join(dossier, 'budget.sqlite'));
     const a = await ouvrir(A, { t: vrai + 3 * JOUR + JOUR / 2 });
-    writeFileSync(join(dossier, 'a.json'), JSON.stringify(exportBundle(a, undefined, 'Téléphone')));
+    writeFileSync(join(dossier, 'a.json'), (await makeBundleFile(a, undefined, 'Téléphone')).text);
     const args = ['recevoir-paquet', 'budget.sqlite', '--paquet', 'a.json'];
     const propose = await jouer(...args);
     expect(propose['clockAhead']).toEqual({ site: A, name: 'Téléphone', days: 3 });
     expect((await jouer(...args, '--valider', propose['proposal'] as string))['clockAhead']).toEqual(propose['clockAhead']);
-    writeFileSync(join(dossier, 'b.json'), JSON.stringify(exportBundle(b)));
+    writeFileSync(join(dossier, 'b.json'), (await makeBundleFile(b)).text);
     expect(await jouer('recevoir-paquet', 'budget.sqlite', '--paquet', 'b.json')).not.toHaveProperty('clockAhead');
 
     const fait = await jouer('faire-paquet', 'budget.sqlite');
-    const paquet = JSON.parse(readFileSync(fait['bundle'] as string, 'utf8')) as StateBundle;
     const enRetard = await ouvrir(C, { t: vrai - 2 * JOUR });
-    expect(importBundle(enRetard, paquet).clockAhead).toEqual({ site: paquet.site, days: 2 });
+    expect((await receiveBundleFile(enRetard, readFileSync(fait['bundle'] as string, 'utf8'))).clockAhead).toEqual({ site: fait['instance'], days: 2 });
   });
 });
 
