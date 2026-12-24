@@ -49,7 +49,7 @@ describe('[niveau 3] #474 · 6 — les mots du budget dans les messages du cœur
     const l = exampleLedger();
     l.settings.principalCushion = euros(700);
     expect(computePlan(l, LECTURE).warnings.find((w) => w.code === 'belowCushion')!.message).toBe('La marge est sous la marge minimum que vous avez fixée.');
-    const coupe = readAlerts(l, { today: LECTURE }, ['cushionCut'])[0]!;
+    const coupe = readAlerts(l, { today: LECTURE, count: 2 }, ['cushionCut'])[0]!;
     expect(coupe.message.replace(/\s/g, ' ')).toMatch(/est sous la marge minimum de 700,00 € : il manque /);
   });
 
