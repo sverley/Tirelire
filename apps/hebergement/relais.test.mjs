@@ -2,10 +2,11 @@
 // Sauté si `php` n'est pas installé, sauf si `TIRELIRE_STRICT` est posé, comme en CI : il échoue alors (#59).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { demarrerServeur } from '../../packages/gardes/serveur-d-essai.mjs';
 
 const phpPresent = spawnSync('php', ['-v'], { stdio: 'ignore' }).status === 0;
 
@@ -17,14 +18,15 @@ describe('[niveau 1] I8 · harnais du registre : le relais PHP ne rend à un app
     assert.ok(phpPresent, 'php absent, alors que TIRELIRE_STRICT le rend obligatoire');
     const dir = mkdtempSync(path.join(tmpdir(), 'relais-php-'));
     // Le serveur intégré de PHP joue le rôle d'Apache : relais.php lit le salon dans le chemin.
-    const child = spawn('php', ['-S', '127.0.0.1:18788', '-t', 'serveur', 'serveur/relais.php'], {
+    // Au port 0, il prend un port libre et le dit en démarrant.
+    const serveur = await demarrerServeur('php', ['-S', '127.0.0.1:0', '-t', 'serveur', 'serveur/relais.php'], {
       cwd: path.dirname(new URL(import.meta.url).pathname),
       env: { ...process.env, TIRELIRE_RELAIS_DONNEES: path.join(dir, 'donnees') },
-      stdio: 'ignore',
+      annonce: /Development Server \(http:\/\/127\.0\.0\.1:(\d+)\) started/,
     });
     try {
-      await new Promise((r) => setTimeout(r, 700));
-      const base = 'http://127.0.0.1:18788/r/salon-de-test-1234';
+      const racine = `http://127.0.0.1:${serveur.port}`;
+      const base = `${racine}/r/salon-de-test-1234`;
       const post = async (site) =>
         (await fetch(base, { method: 'POST', body: JSON.stringify({ site, upTo: 3, iv: 'aa', blob: 'bb' }) })).json();
       assert.equal((await post('A')).id, 1);
@@ -34,12 +36,12 @@ describe('[niveau 1] I8 · harnais du registre : le relais PHP ne rend à un app
       assert.equal(forA.records[0].blob, 'bb');
       const forB = await (await fetch(`${base}?site=B&after=1`)).json();
       assert.equal(forB.records.length, 0);
-      const bad = await fetch('http://127.0.0.1:18788/r/x');
+      const bad = await fetch(`${racine}/r/x`);
       assert.equal(bad.status, 400);
       const invalide = await fetch(base, { method: 'POST', body: '{"site":"A"}' });
       assert.equal(invalide.status, 400);
     } finally {
-      child.kill();
+      await serveur.arreter();
     }
   });
 });
