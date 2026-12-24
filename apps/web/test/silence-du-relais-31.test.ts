@@ -1,8 +1,6 @@
-// @vitest-environment jsdom
-/** Tests du codeur de #31, tour 2 : un relais qui se tait (points 4 et 8), et l'arrivée lue par une synchronisation (points 8 et 9). Données inventées (D84). */
+/** Tests du codeur de #31, tour 2 : ce que le client du relais fait d'un relais qui se tait. À l'écran : `relier-31-ecran-harnais.test.ts`. Données inventées (D84). */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInvitation, joinThroughRelay, readInvitation, relayRoom } from '@tirelire/core';
-import { app, attendre, ouvrirLApplication, rendu, saisir, t, tous } from './ecran';
 import { deposes, ecrire, lignes, neuf, relais, RELAIS } from './salonDEssai';
 import { delaiDuDepot, relaySync, SILENCE } from '../src/lib/relay';
 
@@ -19,7 +17,6 @@ const devant = (f: (init: RequestInit | undefined, suite: () => Promise<Response
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  Object.defineProperty(document, 'hidden', { configurable: true, value: false });
 });
 
 describe('[niveau 4] #31 · un relais qui se tait', () => {
@@ -103,99 +100,5 @@ describe('[niveau 4] #31 · un relais qui se tait', () => {
     expect(lignes(b)).toEqual(lignes(a));
     // Dix mégaoctets à 40 Ko par seconde tiennent dans la limite.
     expect(delaiDuDepot(10_000_000)).toBeGreaterThan(250_000);
-  });
-});
-
-const page = () => t(document.body);
-const bouton = (nom: string) => tous<HTMLButtonElement>('button').find((b) => t(b) === nom);
-const champ = (libelle: string) => tous<HTMLLabelElement>('label').find((l) => t(l).startsWith(libelle))?.querySelector<HTMLInputElement>('input, textarea');
-const montree = () => champ('Invitation (texte)')?.value;
-async function presser(nom: string) {
-  await attendre(() => !!bouton(nom) && !bouton(nom)!.disabled, `« ${nom} »`);
-  bouton(nom)!.click();
-  await rendu();
-}
-async function choisirLeRelais() {
-  await ouvrirLApplication();
-  app.upsert('categories', { id: 'ici', name: 'Courses d’ici', nature: 'expense' });
-  app.go('sync');
-  await rendu();
-  await presser('Inviter un autre appareil');
-  await presser('Utiliser une autre adresse');
-  await saisir(champ('Adresse du relais')!, RELAIS.url);
-  await presser('Utiliser ce relais');
-}
-const cacher = (hidden: boolean) => {
-  Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
-  document.dispatchEvent(new Event('visibilitychange'));
-};
-/** B rejoint par l'invitation affichée, avec une ligne à elle. */
-async function rejoint() {
-  const b = await neuf('b');
-  joinThroughRelay(b, readInvitation(montree()!) as Invitation);
-  ecrire(b, 'de-b');
-  await relaySync(b, RELAIS, 'Téléphone');
-  return b;
-}
-
-describe('[niveau 4] #31 · à l’écran', () => {
-  it('à l’invitation, un relais muet se dit, avec de quoi continuer ; pendant l’attente, la lecture suivante reprend', async () => {
-    devant(jamais);
-    await choisirLeRelais();
-    await vi.waitFor(() => expect(page()).toContain('n’a pas répondu à temps'), { timeout: SILENCE + 5_000 });
-    expect(['Réessayer', "Changer d'adresse", 'Continuer sans relais'].map((n) => !!bouton(n))).toEqual([true, true, true]);
-    expect([app.relais, montree()]).toEqual([undefined, undefined]);
-    relais.brancher();
-    await presser('Réessayer');
-    await attendre(() => page().includes("En attente de l'autre appareil"), 'l’attente');
-    await rejoint();
-    // La lecture suivante pend ; celle d'après voit B.
-    let pendues = 0;
-    devant((_, suite) => (pendues++ ? suite() : jamais()));
-    await vi.waitFor(() => expect(page()).toContain('Relié avec Téléphone'), { timeout: SILENCE + 12_000 });
-    expect(pendues).toBeGreaterThan(1);
-  }, 60_000);
-
-  it('B arrive pendant que la page est cachée : « Synchroniser maintenant » relie, et l’invitation se retire', async () => {
-    await choisirLeRelais();
-    await attendre(() => page().includes("En attente de l'autre appareil"), 'l’attente');
-    // Sans arrivée, une synchronisation ne relie personne.
-    cacher(true);
-    await attendre(() => !!bouton("Reprendre l'attente"), 'la reprise');
-    cacher(false);
-    await presser('Synchroniser maintenant');
-    await attendre(() => page().includes('0 paquets reçus'), 'l’échange');
-    expect([!!montree(), page().includes('Relié avec')]).toEqual([true, false]);
-    const b = await rejoint();
-    // Le dépôt échoue après la lecture : l'arrivée ne se perd pas.
-    relais.accepte = 0;
-    await presser('Synchroniser maintenant');
-    await attendre(() => page().includes('Relais : 500'), 'l’échec');
-    expect(!!montree()).toBe(true);
-    relais.accepte = Infinity;
-    await presser('Synchroniser maintenant');
-    await attendre(() => page().includes('Relié avec Téléphone 1 lignes reçues'), 'le lien');
-    expect([montree(), bouton("Reprendre l'attente")]).toEqual([undefined, undefined]);
-    await relaySync(b, RELAIS);
-    expect(lignes(b)).toEqual(lignes(app.store));
-  });
-
-  it('B arrive pendant la synchronisation de « Changer la clé » : A est relié, et n’attend plus', async () => {
-    await choisirLeRelais();
-    await attendre(() => !!montree(), 'l’invitation');
-    const ancienne = montree();
-    vi.stubGlobal('confirm', () => true);
-    let arrivee = false;
-    devant(async (init, suite) => {
-      if (!arrivee && init?.method !== 'POST' && montree() && montree() !== ancienne) {
-        arrivee = true;
-        await rejoint();
-      }
-      return suite();
-    });
-    await presser('Changer la clé');
-    await attendre(() => page().includes('Relié avec Téléphone'), 'le lien');
-    await attendre(() => !bouton('Changer la clé')!.disabled, 'la fin');
-    expect([arrivee, montree(), page().includes('En attente de')]).toEqual([true, undefined, false]);
   });
 });

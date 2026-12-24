@@ -8,10 +8,11 @@
  */
 import QRCode from 'qrcode';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAnswer, createInvitation, joinWithInvitation, memoryTransportPair, readAnswer, readInvitation, relayRoom, relayRoomAt, runSync, type LedgerStore, type Transport } from '@tirelire/core';
+import { createAnswer, createInvitation, joinThroughRelay, joinWithInvitation, memoryTransportPair, readAnswer, readInvitation, relayRoom, relayRoomAt, runSync, type LedgerStore, type Transport } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 import { deposes, ecrire, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
 import { CADENCE, LIMITE, relire } from '../src/lib/attente';
+import { relaySync, SILENCE } from '../src/lib/relay';
 
 let ici: Transport;
 let refuserLaConnexion: ((e: Error) => void) | undefined;
@@ -276,4 +277,113 @@ describe('[niveau 2] #31 · 10 à 12. sans relais', () => {
     await attendre(() => page().includes('Relié avec Fixe'), 'le lien');
     expect([lignes(app.store), relais.requetes]).toEqual([lignes(a), []]);
   });
+});
+
+const jamais = () => new Promise<Response>(() => undefined);
+/** Met `f` devant le relais en mémoire. */
+const devant = (f: (init: RequestInit | undefined, suite: () => Promise<Response>) => Promise<Response>) =>
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => f(init, () => relais.fetch(url, init)));
+const cacher = (hidden: boolean) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+/** B rejoint par l'invitation affichée, avec une ligne à elle. */
+async function rejoint() {
+  const b = await neuf('b');
+  joinThroughRelay(b, readInvitation(montree()!) as ReturnType<typeof readInvitation> & { relay: string });
+  ecrire(b, 'de-b');
+  await relaySync(b, RELAIS, 'Téléphone');
+  return b;
+}
+
+describe('[niveau 2] #31 · 4, 8 et 9. un relais muet, et l’arrivée lue hors de l’attente', () => {
+  it('à l’invitation, un relais muet se dit, avec de quoi continuer ; pendant l’attente, la lecture suivante reprend', async () => {
+    devant(jamais);
+    await ouvrir();
+    await inviterPar(RELAIS.url);
+    await vi.waitFor(() => expect(page()).toContain('n’a pas répondu à temps'), { timeout: SILENCE + 5_000 });
+    expect(['Réessayer', "Changer d'adresse", 'Continuer sans relais'].map((n) => !!bouton(n))).toEqual([true, true, true]);
+    expect([app.relais, montree()]).toEqual([undefined, undefined]);
+    relais.brancher();
+    await presser('Réessayer');
+    await attendre(() => page().includes("En attente de l'autre appareil"), 'l’attente');
+    await rejoint();
+    // La lecture suivante pend ; celle d'après voit B.
+    let pendues = 0;
+    devant((_, suite) => (pendues++ ? suite() : jamais()));
+    await vi.waitFor(() => expect(page()).toContain('Relié avec Téléphone'), { timeout: SILENCE + 12_000 });
+    expect(pendues).toBeGreaterThan(1);
+  }, 60_000);
+
+  it('B arrive pendant que la page est cachée : « Synchroniser maintenant » relie, et l’invitation se retire', async () => {
+    await ouvrir();
+    await inviterPar(RELAIS.url);
+    await attendre(() => page().includes("En attente de l'autre appareil"), 'l’attente');
+    // Sans arrivée, une synchronisation ne relie personne.
+    cacher(true);
+    await attendre(() => !!bouton("Reprendre l'attente"), 'la reprise');
+    cacher(false);
+    await presser('Synchroniser maintenant');
+    await attendre(() => page().includes('0 paquets reçus'), 'l’échange');
+    expect([!!montree(), page().includes('Relié avec')]).toEqual([true, false]);
+    const b = await rejoint();
+    // Le dépôt échoue après la lecture : l'arrivée ne se perd pas.
+    relais.accepte = 0;
+    await presser('Synchroniser maintenant');
+    await attendre(() => page().includes('Relais : 500'), 'l’échec');
+    expect(!!montree()).toBe(true);
+    relais.accepte = Infinity;
+    await presser('Synchroniser maintenant');
+    await attendre(() => page().includes('Relié avec Téléphone 1 lignes reçues'), 'le lien');
+    expect([montree(), bouton("Reprendre l'attente")]).toEqual([undefined, undefined]);
+    await relaySync(b, RELAIS);
+    expect(lignes(b)).toEqual(lignes(app.store));
+  });
+
+  it('B arrive pendant la synchronisation de « Changer la clé » : A est relié, et n’attend plus', async () => {
+    await ouvrir();
+    await inviterPar(RELAIS.url);
+    await attendre(() => !!montree(), 'l’invitation');
+    const ancienne = montree();
+    vi.stubGlobal('confirm', () => true);
+    let arrivee = false;
+    devant(async (init, suite) => {
+      if (!arrivee && init?.method !== 'POST' && montree() && montree() !== ancienne) {
+        arrivee = true;
+        await rejoint();
+      }
+      return suite();
+    });
+    await presser('Changer la clé');
+    await attendre(() => page().includes('Relié avec Téléphone'), 'le lien');
+    await attendre(() => !bouton('Changer la clé')!.disabled, 'la fin');
+    expect([arrivee, montree(), page().includes('En attente de')]).toEqual([true, undefined, false]);
+  });
+
+  it('l’attente reprise pendant la synchronisation qui relie s’arrête avec elle', async () => {
+    await ouvrir();
+    await inviterPar(RELAIS.url);
+    await attendre(() => page().includes("En attente de l'autre appareil"), 'l’attente');
+    cacher(true);
+    await attendre(() => !!bouton("Reprendre l'attente"), 'la reprise');
+    cacher(false);
+    await rejoint();
+    // La première lecture est celle de la synchronisation ; son dépôt traîne.
+    let deposer = () => {};
+    const retenu = new Promise<void>((r) => (deposer = r));
+    devant(async (init, suite) => {
+      if (init?.method === 'POST') await retenu;
+      return suite();
+    });
+    await presser('Synchroniser maintenant');
+    await new Promise((r) => setTimeout(r, 300));
+    await presser("Reprendre l'attente");
+    await new Promise((r) => setTimeout(r, 300));
+    deposer();
+    await attendre(() => page().includes('Relié avec Téléphone'), 'le lien');
+    await attendre(() => !!bouton('Synchroniser maintenant') && !bouton('Synchroniser maintenant')!.disabled, 'la fin de l’attente');
+    const calme = relais.requetes.length;
+    await new Promise((r) => setTimeout(r, 4_500));
+    expect(relais.requetes.length).toBe(calme);
+  }, 20_000);
 });
