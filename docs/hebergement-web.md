@@ -100,8 +100,8 @@ dans l'environnement :
 Laisser l'environnement `depot-ftp` en place : il ne gêne pas en privé, et reprend effet sur un dépôt
 public quand les secrets y sont et ne sont plus au niveau du dépôt, ce qui referme #155 ; il doit alors
 admettre, outre `main`, les tags `v*`, qui déposent la production. En privé, les
-minutes d'Actions (2 000 par mois) et le stockage des artefacts (500 Mo, rétention 30 jours sur `main`,
-7 jours pour les aperçus) sont comptés ; les dépasser arrête la CI jusqu'au mois suivant.
+minutes d'Actions (2 000 par mois) et le stockage des artefacts (500 Mo ; gardés un jour,
+les aperçus 7 jours) sont comptés ; les dépasser arrête la CI jusqu'au mois suivant.
 
 ### Les secrets
 
