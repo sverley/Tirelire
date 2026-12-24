@@ -234,7 +234,7 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
     expect(existsSync(join(RACINE, 'neuf-561.sqlite'))).toBe(false);
   });
 
-  it('l’instance garde identité, horloge et synchronisation, oublie la sauvegarde ; de même si le fichier a changé hors d’elle', async () => {
+  it('une nouvelle instance garde l’horloge et la synchronisation, oublie la sauvegarde (#741) ; de même si le fichier a changé hors d’elle', async () => {
     const { app, dossier } = await export_();
     writeFileSync(join(dossier, 'p.json'), (await makeBundleFile(app, undefined, 'Téléphone')).text);
     await relierLeFichier(join(dossier, 'budget.sqlite'));
@@ -248,21 +248,24 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
     const avant = instanceDe(dossier);
     jour('2026-11-01'); // l'horloge de la machine recule : la sienne, non
     await ecrire(['remplacer-donnees', 'budget.sqlite', '--par-rien'], dossier);
-    expect(await lecture(dossier)).toMatchObject({ lastBackup: 'jamais', lastSync: { date: '2026-11-10', means: 'paquet' }, instance: avant['siteId'], backupReminder: { remind: false } });
+    expect(await lecture(dossier)).toMatchObject({ lastBackup: 'jamais', lastSync: { date: '2026-11-10', means: 'paquet' }, instance: instanceDe(dossier)['siteId'], backupReminder: { remind: false } });
+    const vide = instanceDe(dossier)['siteId'];
+    expect(vide).not.toBe(avant['siteId']);
     expect(instanceDe(dossier)['knowledge']).toEqual({});
     const p = await ecrire(['regler', 'budget.sqlite', '--jour', '6'], dossier);
     expect(p['changes'][0].hlc > avant['lastHlc']).toBe(true);
     await jouer(['sauvegarder', 'budget.sqlite'], dossier);
     writeFileSync(join(dossier, 'budget.sqlite'), app.export());
-    expect(await lecture(dossier)).toMatchObject({ lastBackup: 'jamais', lastSync: { date: '2026-11-10', means: 'paquet' }, instance: avant['siteId'] });
-    // Sans instance, elle naît neuve ; un fichier disparu, elle reste.
+    // Rien n'est encore écrit : la nouvelle instance n'existe pas.
+    expect(await lecture(dossier)).toMatchObject({ lastBackup: 'jamais', lastSync: { date: '2026-11-10', means: 'paquet' }, instance: null });
+    // Un fichier disparu, ou sans instance : elle naît neuve.
     rmSync(join(dossier, 'budget.sqlite'));
     mkdirSync(join(dossier, 'd'));
-    expect((await ecrire(['remplacer-donnees', 'budget.sqlite', '--par-exemple'], dossier))['instance']).toBe(avant['siteId']);
-    expect((await ecrire(['remplacer-donnees', 'd/budget.sqlite', '--par-exemple'], dossier))['instance']).not.toBe(avant['siteId']);
+    for (const f of ['budget.sqlite', 'd/budget.sqlite']) expect([avant['siteId'], vide]).not.toContain((await ecrire(['remplacer-donnees', f, '--par-exemple'], dossier))['instance']);
+    expect(instanceDe(dossier)['lastHlc'] > avant['lastHlc']).toBe(true);
   });
 
-  it('la règle du cœur : les curseurs du relais et la sauvegarde oubliés, le reste gardé', async () => {
+  it('la règle du cœur : une nouvelle identité, les curseurs du relais et la sauvegarde oubliés, le reste gardé (#741)', async () => {
     const s = await relie({ sqlJs: SQL });
     s.setSetting('periodStartDay', 3);
     noterSauvegarde(s, { date: '2026-11-01', marque: 'm' });
@@ -271,11 +274,12 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
     s.setLocal('relay_pushed', 'x');
     const { siteId, lastHlc } = s.instanceState();
     const apres = await relie({ sqlJs: SQL, instance: instanceApresRemplacement(s.instanceState()) });
-    expect(apres.instanceState()).toMatchObject({ siteId, lastHlc, knowledge: {}, peers: {} });
+    expect(apres.instanceState()).toMatchObject({ lastHlc, knowledge: {}, peers: {} });
+    expect(apres.siteId).not.toBe(siteId);
     // Un autre jeu de données : ce qui en a été déposé au relais ne vaut plus rien (D100, #671).
     expect([lireSauvegarde(apres), lireSynchronisation(apres), apres.getLocal('relay_pulled_after'), apres.getLocal('relay_pushed')]).toEqual([undefined, { date: '2026-11-02', moyen: 'direct' }, undefined, undefined]);
     const restaure = await relie({ sqlJs: SQL, bytes: s.export(), verifier: true, instance: instanceApresRemplacement(s.instanceState()) });
-    expect([restaure.getLocal('relay_pulled_after'), restaure.getLocal('relay_pushed')]).toEqual([undefined, 'x']);
+    expect([restaure.getLocal('relay_pulled_after'), restaure.getLocal('relay_pushed'), lireSynchronisation(restaure)?.moyen]).toEqual([undefined, undefined, 'direct']);
   });
 });
 

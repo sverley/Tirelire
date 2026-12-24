@@ -169,7 +169,7 @@
     <button class="btn" onclick={loadExample}>Charger l'exemple</button>
     <button class="btn danger" onclick={erase}>Tout effacer</button>
   </div>
-  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. Le fichier exporté porte les données, pas l'appareil : ouvert ailleurs, il y devient une autre instance.</p>
+  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. Le fichier exporté porte les données, pas l'appareil : ouvert ailleurs, ou réimporté ici, il donne une nouvelle instance.</p>
 </div>
 
 <h2>Synchronisation entre appareils</h2>

@@ -16,6 +16,7 @@ import {
   noterSynchronisation,
   raisonDuRappel,
   hasDatasetKey,
+  awaitingRest,
   createInvitation,
   readInvitation,
   joinWithInvitation,
@@ -125,6 +126,8 @@ class AppState {
   synchronisation = $state<DerniereSynchronisation | undefined>(undefined);
   /** L'instance a-t-elle la clé de son jeu de données (#740) ? Sans elle, rien ne se synchronise. */
   aLaCle = $state(false);
+  /** L'instance a-t-elle demandé des données qui lui manquent, sans réponse encore (#741) ? L'écran Synchronisation le dit. */
+  donneesDemandees = $state(false);
   /**
    * L'invitation collée, scannée ou portée par l'adresse d'ouverture, dans l'écran Synchronisation (#740) :
    * elle attend « Rejoindre », et rien ne change avant. Elle n'est gardée nulle part.
@@ -535,6 +538,7 @@ class AppState {
     this.sauvegarde = lireSauvegarde(this.store);
     this.synchronisation = lireSynchronisation(this.store);
     this.aLaCle = hasDatasetKey(this.store);
+    this.donneesDemandees = awaitingRest(this.store);
   }
 
   /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. */

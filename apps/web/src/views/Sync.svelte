@@ -233,6 +233,9 @@
 
 <Conflits />
 <HorlogesEnAvance />
+{#if app.donneesDemandees}
+  <div class="card"><p class="small" style="margin:0" role="status">Il manque des données à cet appareil. Synchronisez un autre appareil, puis de nouveau celui-ci.</p></div>
+{/if}
 
 <h2>Cet appareil</h2>
 <div class="card">
