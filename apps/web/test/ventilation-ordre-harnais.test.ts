@@ -22,7 +22,7 @@ describe('[niveau 2] #394 · 1 — lire une ventilation', () => {
     ], noms);
     expect(l.lignes.map((x) => [x.nom, x.forme, x.montant])).toEqual([['Vacances', 'part fixe', 20000], ['Taxe · Loisirs', '10 %', 5000]]);
     expect(l.nonAffecte).toBe(25000);
-    expect(ligneNonAffecte(l.nonAffecte, 'Livret A')).toEqual({ libelle: 'Non affecté sur « Livret A »' });
+    expect(ligneNonAffecte(l.nonAffecte, 'Livret A')).toEqual({ libelle: 'Sans tirelire sur « Livret A »' });
   });
   it('la part variable prend le reste : rien de non affecté', () => {
     const l = lireVentilation(30000, [{ tirelireId: 't1', share: { kind: 'fixed', amount: 10000 } }, { tirelireId: 't2', share: { kind: 'variable' } }], noms);

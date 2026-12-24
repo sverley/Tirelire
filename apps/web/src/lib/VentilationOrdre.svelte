@@ -54,7 +54,7 @@
     {:else}
       {@const demande = !l.retiree && l.share.kind === 'fixed' && l.tirelireId ? ecarts.get(l.tirelireId) : undefined}
       {#snippet ligne()}
-        <div class="label">{l.nom || `Part ${i + 1} : à compléter`}<span class="sub">{l.forme}{#if l.retiree} · tirelire retirée : le budget ne lui demande plus rien{:else if demande !== undefined} · le budget demande {money(demande)} par mois{/if}</span></div>
+        <div class="label">{l.nom || `Part ${i + 1} : à compléter`}<span class="sub">{l.forme}{#if l.retiree} · tirelire retirée : le budget ne lui demande plus rien{:else if demande !== undefined} · le budget demande {money(demande)} par période{/if}</span></div>
         <div class="num {demande !== undefined || l.retiree ? 'neg' : ''}">{money(l.montant)}</div>
       {/snippet}
       {#if modifier}
@@ -68,7 +68,7 @@
   {/each}
   {#if direReste && charges && lecture.pourLesCharges > 0}
     <div class="row part pour-les-charges">
-      <div class="label">Pour les charges fixes payées de « {compte} »<span class="sub">sans part, non affecté : {chargesEnMots(charges)}</span></div>
+      <div class="label">Pour les charges fixes payées de « {compte} »<span class="sub">sans tirelire : {chargesEnMots(charges)}</span></div>
       <div class="num">{money(lecture.pourLesCharges)}</div>
     </div>
   {/if}
