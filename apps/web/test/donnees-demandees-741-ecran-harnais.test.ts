@@ -31,8 +31,8 @@ describe('[niveau 2] #741 · l’écran et le client du relais', () => {
     const relais = new RelaisEnMemoire().brancher();
     await ouvrirLApplication();
     relier(app.store);
-    app.reload();
     setRelayAddress(app.store, RELAIS.url);
+    app.reload();
     app.go('sync');
     await rendu();
     expect(page()).not.toContain(MANQUE);

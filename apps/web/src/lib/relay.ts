@@ -6,7 +6,7 @@
  * arrête l'échange avant que rien n'en soit écrit.
  */
 import {
-  keyId, needsNewInvitation, nextDeposit, noteDeposit, openDeposits, pendingKeyNotices, receiveDeposits, relayRoomAt, roomCursor, roomRestarted, sealMessage, setRelayAddress,
+  keyId, needsNewInvitation, nextDeposit, noteDeposit, openDeposits, pendingKeyNotices, receiveDeposits, relayAddressProblem, relayRoomAt, roomCursor, roomRestarted, sealMessage, setRelayAddress,
   type DepositsResult, type Envelope, type LedgerStore, type RelayRoom, type RoomReading,
 } from '@tirelire/core';
 
@@ -23,21 +23,67 @@ export interface RelayResult extends Omit<DepositsResult, 'bundles'> {
 
 const PAS_UN_RELAIS = 'Relais : cette adresse ne répond pas comme un relais Tirelire à jour. Vérifiez-la, ou mettez le relais à jour.';
 
-/** Une réponse JSON du relais ; un refus, une page web ou un silence se disent. `suite` : ce qui vaut alors. */
-async function demander(url: string, init: RequestInit, suite: string): Promise<Record<string, unknown>> {
-  let res: Response;
+/** Au-delà, un relais qui se tait n'est plus attendu, en millisecondes. */
+export const SILENCE = 10_000;
+/**
+ * Le temps laissé à un dépôt de `taille` octets, en millisecondes. Le navigateur ne dit pas où en est l'envoi :
+ * la limite croît avec lui, pour ne pas couper une connexion lente, à 4 Ko par seconde, qui avance.
+ */
+export const delaiDuDepot = (taille: number) => 30_000 + taille / 4;
+
+/** Le relais s'est tu trop longtemps. */
+class SansReponse extends Error {}
+
+/** La réponse à une requête et son texte. `delai` : le temps laissé au relais pour commencer à répondre. */
+async function appeler(url: string, init: RequestInit, delai: number): Promise<{ res: Response; texte: string }> {
+  const coupe = new AbortController();
+  const arreter = () => coupe.abort(init.signal!.reason);
+  let minuteur: ReturnType<typeof setTimeout> | undefined;
+  /** Attend `p`, `ms` au plus. */
+  const attendre = <T>(p: Promise<T>, ms: number): Promise<T> => {
+    clearTimeout(minuteur);
+    minuteur = setTimeout(() => coupe.abort(new SansReponse()), ms);
+    return Promise.race([p, coupure]);
+  };
+  const coupure = new Promise<never>((_, non) => coupe.signal.addEventListener('abort', () => non(coupe.signal.reason)));
+  coupure.catch(() => undefined);
+  init.signal?.addEventListener('abort', arreter);
+  if (init.signal?.aborted) arreter();
   try {
-    res = await fetch(url, init);
+    const res = await attendre(fetch(url, { ...init, signal: coupe.signal }), delai);
+    if (!res.ok || !res.body) return { res, texte: '' };
+    // Une longue réponse sur une connexion lente se lit jusqu'au bout : seul un silence l'arrête.
+    const lecteur = res.body.getReader();
+    const decodeur = new TextDecoder();
+    let texte = '';
+    for (;;) {
+      const { done, value } = await attendre(lecteur.read(), SILENCE);
+      if (done) return { res, texte: texte + decodeur.decode() };
+      texte += decodeur.decode(value, { stream: true });
+    }
+  } finally {
+    clearTimeout(minuteur);
+    init.signal?.removeEventListener('abort', arreter);
+  }
+}
+
+/** Une réponse JSON du relais ; un refus, une page web ou un silence se disent. `suite` : ce qui vaut alors. */
+async function demander(url: string, init: RequestInit, suite: string, delai = SILENCE): Promise<Record<string, unknown>> {
+  let res: Response;
+  let texte: string;
+  try {
+    ({ res, texte } = await appeler(url, init, delai));
   } catch (err) {
     if (init.signal?.aborted) throw err;
+    if (err instanceof SansReponse) throw new Error(`Le relais n’a pas répondu à temps : vérifiez son adresse et la connexion, ou réessayez plus tard. ${suite}`);
     throw new Error(`Relais injoignable : vérifiez son adresse et la connexion (${err instanceof Error ? err.message : String(err)}). ${suite}`);
   }
   if (!res.ok) throw new Error(`Relais : ${res.status}. Il n’a pas accepté la demande : vérifiez son adresse, ou réessayez plus tard. ${suite}`);
   let lu: unknown;
   try {
-    lu = await res.json();
-  } catch (err) {
-    if (init.signal?.aborted) throw err;
+    lu = JSON.parse(texte);
+  } catch {
+    // Une page web, par exemple : dit ci-dessous.
   }
   if (!lu || typeof lu !== 'object') throw new Error(`${PAS_UN_RELAIS} ${suite}`);
   return lu as Record<string, unknown>;
@@ -69,13 +115,11 @@ async function lire({ url, site }: RelayRoom, after: number, signal: AbortSignal
 /** Dépose une enveloppe ; rend le numéro et la génération qu'elle a reçus. */
 async function deposer({ url, site }: RelayRoom, envelope: Envelope, signal?: AbortSignal): Promise<{ id: number; generation: string }> {
   const suite = 'Ce qui restait à déposer partira à la prochaine synchronisation.';
-  const { id, generation } = await demander(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site, envelope }), signal: signal ?? null }, suite);
+  const body = JSON.stringify({ site, envelope });
+  const { id, generation } = await demander(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: signal ?? null }, suite, delaiDuDepot(body.length));
   if (!estUnNumero(id) || !estUneGeneration(generation)) throw new Error(`${PAS_UN_RELAIS} ${suite}`);
   return { id, generation };
 }
-
-/** Au-delà, un ancien relais qui ne répond pas ne retient plus la synchronisation, en millisecondes. */
-const ATTENTE_ANNONCE = 10_000;
 
 /**
  * Dit aux anciens salons que la clé a été remplacée, s'il en reste à prévenir (#742). Un relais qui ne répond
@@ -87,7 +131,7 @@ export async function announceKeyChange(store: LedgerStore, deviceName?: string,
     try {
       const enveloppe = await seal();
       arret?.throwIfAborted();
-      await deposer(room, enveloppe, AbortSignal.timeout(ATTENTE_ANNONCE));
+      await deposer(room, enveloppe, AbortSignal.timeout(SILENCE));
       arret?.throwIfAborted();
       accepted();
     } catch {
@@ -108,19 +152,22 @@ const TOURS = 3;
  *
  * Un salon vidé, ou remis à une copie plus ancienne, se relit depuis le début, et tout notre état s'y redépose, même s'il
  * change entre la lecture et le dépôt (#673). `recu` reçoit ce que chaque lecture a donné, avant tout dépôt :
- * c'est écrit, même si le dépôt échoue ensuite (I10).
+ * c'est écrit, même si le dépôt échoue ensuite (I10). `annoncer` : dire d'abord aux anciens salons que la clé a
+ * été remplacée ; faux quand on relit souvent, pour qu'un ancien relais muet ne retarde rien (#31).
  */
-export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void): Promise<RelayResult> {
+export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true): Promise<RelayResult> {
+  const refus = relayAddressProblem(cfg.url);
+  if (refus) throw new Error(refus);
   const salon = relayRoomAt(store, cfg.url);
   const kid = keyId(store);
-  await announceKeyChange(store, deviceName, arret);
+  if (annoncer) await announceKeyChange(store, deviceName, arret);
   /** Ce qui vient de ce salon, ou y part, ne vaut que pour sa clé : elle a pu changer pendant une attente. */
   const continuer = () => {
     arret?.throwIfAborted();
     if (keyId(store) !== kid) throw new Error('La clé a changé pendant l’échange : synchronisez de nouveau.');
   };
   continuer();
-  const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], keyReplaced: true, skipped: 0, tooRecent: false };
+  const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced: true, skipped: 0, tooRecent: false };
   if (needsNewInvitation(store)) return total;
 
   /** Lit le salon, et écrit ce qu'il apporte. */
@@ -137,6 +184,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     total.applied += r.applied;
     total.conflicts.push(...r.conflicts);
     total.heard.push(...r.heard);
+    total.asking.push(...r.asking);
     total.skipped += r.skipped;
     total.keyReplaced = r.keyReplaced;
     total.tooRecent = r.tooRecent;

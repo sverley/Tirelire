@@ -8,7 +8,7 @@
     { id: 'categories', label: 'Catégories', desc: 'Classement des dépenses et revenus' },
     { id: 'flows', label: 'Flux prévus', desc: 'Revenus, charges fixes, échéances' },
     { id: 'importBudget', label: 'Importer un budget (JSON)', desc: 'Un fichier ou un texte : il s’ouvre dans l’assistant, pour le valider' },
-    { id: 'sync', label: 'Synchronisation', desc: 'D’appareil à appareil, ou par un relais privé' },
+    { id: 'sync', label: 'Synchronisation', desc: 'Par un relais, ou en direct d’appareil à appareil' },
     { id: 'settings', label: 'Réglages', desc: 'Année budgétaire, marge minimum, sauvegarde' },
     { id: 'copilot', label: 'Copilote', desc: 'Avancé et facultatif : brancher un LLM que vous avez déjà' },
   ];

@@ -20,6 +20,11 @@ import {
   raisonDuRappel,
   hasDatasetKey,
   awaitingRest,
+  declineRelay,
+  joinThroughRelay,
+  joinWithoutRelay,
+  relayAddress,
+  relayDeclined,
   changeDatasetKey,
   createInvitation,
   needsNewInvitation,
@@ -141,6 +146,10 @@ class AppState {
   donneesDemandees = $state(false);
   /** Personne n'a répondu à cette demande depuis la durée de garde du relais (#742). */
   demandeSansReponse = $state(false);
+  /** L'adresse du relais choisi pour ce jeu, s'il en a un (#31). */
+  relais = $state<string | undefined>(undefined);
+  /** Ce jeu se relie sans relais ; ni l'un ni l'autre : rien n'est encore choisi (#31). */
+  sansRelais = $state(false);
   /** La clé que tient cet appareil a été remplacée : il lui faut une nouvelle invitation (#742). */
   cleRemplacee = $state(false);
   /**
@@ -566,19 +575,27 @@ class AppState {
     return this.ecrireMaintenant();
   }
 
-  /** Relit les dates que l'instance garde à côté du fichier. */
-  private lireDates(): void {
+  /** Relit ce que l'instance garde à côté du fichier. */
+  lireDates(): void {
     this.sauvegarde = lireSauvegarde(this.store);
     this.synchronisation = lireSynchronisation(this.store);
     this.aLaCle = hasDatasetKey(this.store);
     this.donneesDemandees = awaitingRest(this.store);
     this.demandeSansReponse = requestUnanswered(this.store);
     this.cleRemplacee = needsNewInvitation(this.store);
+    this.relais = relayAddress(this.store);
+    this.sansRelais = relayDeclined(this.store);
   }
 
-  /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. */
-  inviter(): string {
-    const texte = createInvitation(this.store, { name: nomDeLAppareil(), appAddress: adresseDeLApplication() });
+  /** Relier ce jeu sans relais, ou cesser de s'en servir (#31). */
+  refuserLeRelais(): void {
+    declineRelay(this.store);
+    this.lireDates();
+  }
+
+  /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. `offer` relie en direct (#31). */
+  inviter(offer?: string): string {
+    const texte = createInvitation(this.store, { name: nomDeLAppareil(), appAddress: adresseDeLApplication(), offer });
     this.lireDates();
     return texte;
   }
@@ -602,9 +619,15 @@ class AppState {
     return announceKeyChange(this.store, nomDeLAppareil(), this.arret);
   }
 
-  /** « Rejoindre » (#740) : prend la clé de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. */
-  rejoindre(): InvitationEffect {
-    const effet = joinWithInvitation(this.store, readInvitation(this.invitationRecue));
+  /**
+   * « Rejoindre » (#740) : prend la clé de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. Rien
+   * ne part d'ici. `relais` : celui par qui se synchroniser ensuite, celui de l'invitation si rien n'est dit ;
+   * faux, « Rejoindre sans relais » (#31).
+   */
+  rejoindre(relais?: string | false): InvitationEffect {
+    const invitation = readInvitation(this.invitationRecue);
+    const relay = relais === false ? undefined : (relais ?? invitation.relay);
+    const effet = relais === false ? joinWithoutRelay(this.store, invitation) : relay ? joinThroughRelay(this.store, { ...invitation, relay }) : joinWithInvitation(this.store, invitation);
     this.invitationRecue = '';
     this.reload();
     return effet;

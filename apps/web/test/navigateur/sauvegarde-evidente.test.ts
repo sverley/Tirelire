@@ -705,12 +705,33 @@ async function ouvrirLaSynchronisation(i: Instance): Promise<void> {
   await pause(200);
 }
 
-/** « Inviter un autre appareil » : l'instance a la clé de ses données, et rend l'invitation (#740). */
-async function inviter(i: Instance): Promise<string> {
+/** Attend un bouton par son texte, puis le clique. */
+async function cliquerQuandIlVient(i: Instance, texte: string): Promise<void> {
+  await i.page.waitForFunction((t: string) => [...document.querySelectorAll('button')].some((b) => b.textContent?.includes(t) && !b.disabled), { timeout: 15_000 }, texte);
+  expect(await cliquer(i.page, texte), `« ${texte} » introuvable`).toBe(true);
+}
+
+/**
+ * « Inviter un autre appareil », et la réponse à sa première question (#31) : par ce relais, où la page dépose
+ * alors tout son état, ou, sans adresse, sans relais. Rend l'invitation.
+ */
+async function inviter(i: Instance, relais?: string): Promise<string> {
   await ouvrirLaSynchronisation(i);
-  expect(await cliquer(i.page, 'Inviter un autre appareil'), '« Inviter un autre appareil » introuvable').toBe(true);
-  await pause(200);
-  const invitation = await i.page.evaluate(() => [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Invitation (texte)'))?.querySelector('textarea')?.value ?? '');
+  await cliquerQuandIlVient(i, 'Inviter un autre appareil');
+  if (relais === undefined) await cliquerQuandIlVient(i, 'Relier sans relais');
+  else {
+    await cliquerQuandIlVient(i, 'Utiliser une autre adresse');
+    await i.page.waitForSelector('input[placeholder="https://maison.exemple.fr/tirelire"]');
+    await i.page.evaluate((url: string) => {
+      const champ = document.querySelector<HTMLInputElement>('input[placeholder="https://maison.exemple.fr/tirelire"]')!;
+      champ.value = url;
+      champ.dispatchEvent(new Event('input', { bubbles: true }));
+    }, relais);
+    await cliquerQuandIlVient(i, 'Utiliser ce relais');
+  }
+  const lire = () => i.page.evaluate(() => [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Invitation (texte)'))?.querySelector('textarea')?.value ?? '');
+  await i.page.waitForFunction(() => [...document.querySelectorAll('label')].some((l) => l.textContent?.includes('Invitation (texte)')), { timeout: 20_000 });
+  const invitation = await lire();
   expect(invitation, "l'invitation ne s'affiche pas").not.toBe('');
   return invitation;
 }
@@ -729,24 +750,11 @@ async function rejoindre(i: Instance, invitation: string): Promise<void> {
   await pause(300);
 }
 
-/** Synchronise par l'écran Synchronisation, comme le harnais d'I7 : l'adresse, puis le bouton. */
+/** Synchronise par l'écran Synchronisation, au relais déjà choisi. */
 async function synchroniserParLeRelais(i: Instance): Promise<void> {
   await allerÀ(i.page, 'Plus');
   expect(await cliquer(i.page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
   await pause(200);
-  await i.page.evaluate(
-    (url: string) => {
-      const définir = (input: HTMLInputElement | undefined, v: string) => {
-        if (!input || input.value === v) return;
-        input.value = v;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      const entrées = [...document.querySelectorAll('input')] as HTMLInputElement[];
-      définir(entrées.find((e) => e.placeholder === 'https://maison.exemple.fr/tirelire'), url);
-    },
-    RELAIS.url,
-  );
-  await pause(150);
   expect(await cliquer(i.page, 'Synchroniser maintenant'), 'bouton « Synchroniser maintenant » introuvable').toBe(true);
   // Chiffrement, retrait, application, dépôt : le bouton revient quand l'échange est fini.
   await pause(300);
@@ -757,15 +765,10 @@ async function synchroniserParLeRelais(i: Instance): Promise<void> {
 }
 
 /** Un essai de liaison directe, par le code texte copié et collé (C2) : `null` s'il aboutit, sinon ce qui a manqué. */
-async function unEssaiDirect(a: Instance, b: Instance): Promise<string | null> {
-  for (const i of [a, b]) {
-    await allerÀ(i.page, 'Plus');
-    expect(await cliquer(i.page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
-    await pause(200);
-  }
+async function unEssaiDirect(a: Instance, b: Instance, premier: boolean): Promise<string | null> {
   const copier = async (i: Instance, quoi: string) => {
-    await i.page.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => x.textContent?.includes('Copier le code texte')), { timeout: 15_000 });
-    expect(await cliquer(i.page, 'Copier le code texte'), `${quoi} : « Copier le code texte » introuvable`).toBe(true);
+    await cliquerQuandIlVient(i, quoi);
+    await pause(100);
     return i.page.evaluate(() => (window as unknown as { __copie41?: string }).__copie41 ?? '');
   };
   const coller = (i: Instance, libellé: string, code: string) =>
@@ -780,19 +783,17 @@ async function unEssaiDirect(a: Instance, b: Instance): Promise<string | null> {
       libellé,
       code,
     );
-  expect(await cliquer(a.page, 'Proposer'), '« Proposer » introuvable').toBe(true);
-  const offre = await copier(a, 'offre');
-  expect(await cliquer(b.page, 'Répondre à un code'), '« Répondre à un code » introuvable').toBe(true);
-  expect(await coller(b, 'Code (texte)', offre), 'champ du code introuvable').toBe(true);
+  await ouvrirLaSynchronisation(a);
+  await cliquerQuandIlVient(a, 'Inviter un autre appareil');
+  if (premier) await cliquerQuandIlVient(a, 'Relier sans relais');
+  await rejoindre(b, await copier(a, "Copier l'invitation"));
+  const réponse = await copier(b, 'Copier la réponse');
+  expect(await coller(a, "Réponse de l'autre appareil", réponse), 'champ de la réponse introuvable').toBe(true);
   await pause(100);
-  expect(await cliquer(b.page, 'Répondre'), '« Répondre » introuvable').toBe(true);
-  const réponse = await copier(b, 'réponse');
-  expect(await coller(a, 'Réponse (code texte)', réponse), 'champ de la réponse introuvable').toBe(true);
-  await pause(100);
-  expect(await cliquer(a.page, 'Connecter'), '« Connecter » introuvable').toBe(true);
+  expect(await cliquer(a.page, 'Relier'), '« Relier » introuvable').toBe(true);
   for (const [i, nom] of [[a, 'A'], [b, 'B']] as const) {
     const abouti = await i.page
-      .waitForFunction(() => document.body.innerText.includes('Synchronisé avec'), { timeout: 30_000 })
+      .waitForFunction(() => document.body.innerText.includes('Relié avec'), { timeout: 30_000 })
       .then(() => true)
       .catch(() => false);
     if (!abouti) {
@@ -811,11 +812,11 @@ async function unEssaiDirect(a: Instance, b: Instance): Promise<string | null> {
  * et le test ne lit les dates qu'après l'essai qui a abouti.
  */
 async function synchroniserEnDirect(a: Instance, b: Instance): Promise<void> {
-  const premier = await unEssaiDirect(a, b);
+  const premier = await unEssaiDirect(a, b, true);
   if (premier === null) return;
   await rouvrir(a);
   await rouvrir(b);
-  const second = await unEssaiDirect(a, b);
+  const second = await unEssaiDirect(a, b, false);
   if (second !== null) throw new Error(`${premier} ; au second essai, ${second}`);
 }
 
@@ -924,8 +925,7 @@ describe('[niveau 1] C5 · #41 · 2. ce qui compte', () => {
       try {
         await brancher(a, r);
         await chargerLExemple(a);
-        await inviter(a);
-        await synchroniserParLeRelais(a);
+        await inviter(a, RELAIS.url);
         expect(r.mémoire.depots.length, "la page n'a rien déposé sur le relais").toBeGreaterThan(0);
         await rouvrir(a);
         const acceptée = await lireLaCarte(a);
@@ -974,7 +974,6 @@ describe('[niveau 1] C5 · #41 · 2. ce qui compte', () => {
       const b = await instance(site, J);
       try {
         await chargerLExemple(a);
-        await rejoindre(b, await inviter(a));
         await synchroniserEnDirect(a, b);
         await rouvrir(a);
         await rouvrir(b);
@@ -1008,8 +1007,7 @@ describe('[niveau 0] C5 · #41 · 3. le rappel', () => {
         await chargerLExemple(a);
         await rouvrir(a);
         const données = await lireLAccueil(a, 'exemple chargé, jamais sauvegardé', true);
-        await inviter(a);
-        await synchroniserParLeRelais(a);
+        await inviter(a, RELAIS.url);
         expect(r.mémoire.depots.length, "la page n'a rien déposé sur le relais").toBeGreaterThan(0);
         await rouvrir(a);
         const synchronisées = await lireLAccueil(a, 'synchronisé par le relais, jamais sauvegardé', true);
@@ -1176,14 +1174,14 @@ describe('[niveau 0] C5 · #41 · 6. des dates propres à l’instance', () => {
         await chargerLExemple(a);
         const s = await sauvegarderDepuisLaCarte(a, 'Réglages de A');
         expect(s.octets, `la carte « Données » n'enregistre plus le fichier (${s.essais.join(' ; ')})`).not.toBeNull();
-        const invitation = await inviter(a);
-        await synchroniserParLeRelais(a);
+        const invitation = await inviter(a, RELAIS.url);
         expect(r.mémoire.depots.length, "A n'a rien déposé sur le relais").toBeGreaterThan(0);
 
         b = await instance(site, '2026-09-23');
         await brancher(b, r);
         await rejoindre(b, invitation);
-        await synchroniserParLeRelais(b);
+        await b.page.waitForFunction(() => document.body.innerText.includes('Relié avec'), { timeout: 20_000 });
+        await pause(800);
         await rouvrir(b);
         const carteB = await lireLaCarte(b);
 

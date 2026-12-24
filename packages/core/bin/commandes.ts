@@ -4174,7 +4174,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'rejoindre',
     rend:
-      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu : les données viendront par un paquet — ; « text », la même chose en clair ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
+      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu : les données viendront par un paquet — ; « text », la même chose en clair ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier qui rejoint le jeu ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--invitation <chemin>', dit: 'le fichier qui porte l’invitation, hors du clone du dépôt ; jamais l’invitation elle-même' },
@@ -4198,7 +4198,7 @@ export const COMMANDES: readonly Commande[] = [
       const text = invitationEffectText(invitationEffect(store, invitation), invitation);
       const effect = joinWithInvitation(store, invitation);
       session.fichierInchange = effect === 'key' && !store.completion.horloges.length;
-      return { effect, text, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}) };
+      return { effect, text, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}), ...(invitation.relayRefused ? { relayRefused: invitation.relayRefused } : {}) };
     }),
   },
   {
@@ -6524,7 +6524,8 @@ export const INTERNES: readonly Interne[] = [
       coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.memoryTransportPair, coeur.relayRoom, coeur.keyId,
       coeur.lastDepositRead, coeur.openDeposits, coeur.receiveDeposits, coeur.nextDeposit, coeur.awaitingRest, coeur.requestRest,
       coeur.relayRoomAt, coeur.roomCursor, coeur.roomRestarted, coeur.noteDeposit, coeur.skippedDepositsText,
-      coeur.needsNewInvitation, coeur.requestUnanswered, coeur.pendingKeyNotices, coeur.isKeyReplacedMessage,
+      coeur.needsNewInvitation, coeur.requestUnanswered, coeur.relayAddressProblem, coeur.relayWarning, coeur.relayDeclined, coeur.declineRelay,
+      coeur.holdsInvitation, coeur.joinThroughRelay, coeur.joinWithoutRelay, coeur.createAnswer, coeur.readAnswer, coeur.pendingKeyNotices, coeur.isKeyReplacedMessage,
     ],
   },
   {

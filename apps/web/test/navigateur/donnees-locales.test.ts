@@ -15,11 +15,9 @@
  *    que `{ site, envelope }`, l'enveloppe `{ format, v, kid, iv, blob }` (aucun champ en clair de plus), et `blob` ne se relit pas comme
  *    du JSON en clair.
  *
- * Portée tranchée avec le porteur le 13 septembre 2026 : remplir l'adresse
- * puis cliquer sur « Synchroniser maintenant » vaut l'acceptation, avertissement compris (le
- * paragraphe permanent au-dessus du formulaire), sans exiger de geste de consentement distinct.
- * Le harnais vérifie donc seulement qu'aucune requête ne part avant ce clic explicite, pas
- * l'existence d'un accusé de réception séparé.
+ * Portée depuis #31 : le clic sur « Utiliser ce relais », à la première invitation, vaut l'acceptation,
+ * l'avertissement — l'adresse, la durée de garde, ce que le serveur voit et ne voit pas — à l'écran avant lui.
+ * Le harnais vérifie qu'il s'y lit, et qu'aucune requête ne part avant ce clic.
  *
  * Ce harnais répond à #72 en gardant I7, pas #72 lui-même : #72 est une méta-issue d'outillage
  * (« I7 et I11 n'ont aucun harnais »), sans comportement propre à vérifier. L'entrée du registre
@@ -78,8 +76,8 @@ interface RequêteRelais {
 }
 
 function vérifierRelaisChiffré(avantAccord: RequêteRelais[], aprèsAccord: RequêteRelais[]) {
-  expect(avantAccord, `une requête part avant l'accord explicite (remplissage + clic) : ${JSON.stringify(avantAccord)}`).toEqual([]);
-  expect(aprèsAccord.length, 'aucune requête n’est partie après le clic explicite sur « Synchroniser maintenant »').toBeGreaterThan(0);
+  expect(avantAccord, `une requête part avant l'accord explicite (« Utiliser ce relais ») : ${JSON.stringify(avantAccord)}`).toEqual([]);
+  expect(aprèsAccord.length, 'aucune requête n’est partie après le clic explicite sur « Utiliser ce relais »').toBeGreaterThan(0);
   expect(
     aprèsAccord.filter((r) => r.méthode === 'POST' && r.corps).length,
     `aucun dépôt (POST) n’est parti vers le relais : rien du paquet envoyé n’a pu être vérifié (${aprèsAccord.map((r) => r.méthode).join(', ')})`,
@@ -115,7 +113,7 @@ describe('[niveau 0] I7 · harnais du registre', () => {
 // Mesures dans le navigateur
 // ---------------------------------------------------------------------------
 
-/** Remplit l'adresse du relais — sans l'enregistrer. Le salon et la clé viennent de l'invitation (#740). */
+/** Remplit l'adresse du relais, dans la question que pose « Inviter un autre appareil » (#31). */
 async function remplirRelais(page: Page, url: string): Promise<void> {
   await page.evaluate((url: string) => {
     const champ = [...document.querySelectorAll('input')].find((i) => i.placeholder === 'https://maison.exemple.fr/tirelire');
@@ -202,13 +200,18 @@ describe('[niveau 0] I7 · harnais du registre', () => {
         });
       });
 
-      // Inviter tire la clé, sans laquelle rien ne part ; cela non plus ne fait rien sortir.
+      // Inviter demande d'abord par où relier : rien ne sort, et l'invitation ne se montre pas.
       expect(await cliquer(page, 'Inviter un autre appareil'), '« Inviter un autre appareil » introuvable').toBe(true);
+      await cliquer(page, 'Utiliser une autre adresse');
+      await pause(100);
       await remplirRelais(page, RELAIS);
       await pause(150);
+      const avant = await page.evaluate(() => (document.querySelector('main') as HTMLElement).innerText);
+      for (const dit of [`déposées, chiffrées, à l’adresse ${RELAIS}`, 'effacées après 90 jours', 'un numéro par appareil', 'Ce qu’il ne voit jamais']) expect(avant, `l’avertissement ne dit pas « ${dit} »`).toContain(dit);
+      expect(avant).not.toContain('Invitation (texte)');
 
       accordé = true;
-      await cliquer(page, 'Synchroniser maintenant');
+      expect(await cliquer(page, 'Utiliser ce relais'), '« Utiliser ce relais » introuvable').toBe(true);
       // Le dépôt suit le retrait et le chiffrement : l'attendre, sans s'y fier.
       for (let i = 0; i < 50 && !aprèsAccord.some((r) => r.méthode === 'POST'); i++) await pause(100);
       await pause(200);

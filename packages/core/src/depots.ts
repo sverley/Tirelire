@@ -12,6 +12,8 @@
  *   répond à sa demande l'éteint toujours : ce que plus personne n'a ne se redemande pas sans fin.
  * - Elle ne redemande pas tant qu'aucun dépôt d'une autre instance n'a suivi sa demande : personne n'a pu
  *   y répondre.
+ * - Qui rejoint le jeu par le relais dépose toujours une demande, une fois : c'est ce qui dit à l'autre qu'il
+ *   est là (#31). Si le salon lui a rendu tout ce qui y a été déposé, rien ne lui manque pour autant.
  * - Elle répond à la demande d'une autre par ce qui dépasse ce que celle-ci sait, même si ce n'est rien,
  *   sauf si un dépôt postérieur y répond déjà en entier.
  *
@@ -61,6 +63,8 @@ export interface DepositsResult {
   conflicts: Conflict[];
   /** Les instances dont un dépôt a été lu, dans l'ordre, chacune avec son heure si elle était très en avance. */
   heard: Array<{ site: string; clockAhead?: ClockAhead }>;
+  /** Les instances dont une demande a été lue, chacune avec son nom si on le sait : qui rejoint le jeu en dépose une (#31). */
+  asking: Array<{ site: string; name?: string }>;
   /** La clé de ce salon a été remplacée : rien n'y est plus à lire ni à déposer (#742). */
   keyReplaced: boolean;
   /** Combien de dépôts ont été passés : ils ne seront jamais lisibles (#673). */
@@ -164,7 +168,7 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     }
   }
   const bundles = read.flatMap(({ id, message }) => (message.type === 'lignes' ? [{ id, message }] : []));
-  const result: DepositsResult = { bundles: 0, applied: 0, conflicts: [], heard: [], keyReplaced, skipped: 0, tooRecent: tooRecent !== undefined };
+  const result: DepositsResult = { bundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced, skipped: 0, tooRecent: tooRecent !== undefined };
   return store.toutOuRien(() => {
     if (reading) enterRoom(store, reading.room);
     if (reading?.restart) forgetRoom(store);
@@ -196,7 +200,11 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     const known = store.getKnowledge();
     const understood = read.filter((d) => !skipped.has(d.id));
     for (const { message: m } of understood) {
-      if (m.type === 'demande') store.notePeer(m.site, m.knowledge, m.name);
+      if (m.type === 'demande') {
+        store.notePeer(m.site, m.knowledge, m.name);
+        const name = m.name || store.listPeers().find((p) => p.site === m.site)?.name;
+        result.asking.push({ site: m.site, ...(name ? { name } : {}) });
+      }
       result.heard.push({ site: m.site, ...clockOf(store, m) });
     }
     result.bundles = bundles.filter((d) => !skipped.has(d.id)).length;
@@ -209,6 +217,8 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     const followed = id !== undefined && [...read.map((d) => d.id), ...skipped].some((d) => d > id);
     // Ce qui a disparu sans être lu, ou ne se lit pas, pouvait porter n'importe quoi.
     if (erased > cursor || skipped.size) need.wanted = true;
+    // Qui arrive et a lu tout ce qui a jamais été déposé ici, dont un état entier, n'attend plus rien (#31).
+    else if (need.arrival && !erased && !waiting.length && tooRecent === undefined && bundles.some((d) => !Object.keys(d.message.base).length)) need.wanted = false;
     // Ce qui attend et porte du nouveau manque ; ce qui n'en porte pas n'est pas un manque.
     for (const { message: b } of waiting) if (!knowledgeCovers(known, b.knowledge)) need.missing = knowledgeUnion(need.missing ?? {}, b.knowledge);
     // Une demande effacée est à refaire. Le silence se compte toujours depuis la première, si elle attendait
@@ -259,9 +269,13 @@ export function nextDeposit(store: LedgerStore, name?: string): DepositToMake | 
     };
 
   const request = readRequest(store);
-  if (restNeeded(request) && request.id === undefined) {
+  if (request.arrival || (restNeeded(request) && request.id === undefined)) {
     const message = exportRequest(store, name);
-    return { message, accepted: (id) => writeRequest(store, { ...readRequest(store), id, knowledge: message.knowledge, at: request.at ?? store.now() }) };
+    const accepted = (id: number) => {
+      const { arrival: _arrivee, ...reste } = readRequest(store);
+      writeRequest(store, { ...reste, id, knowledge: message.knowledge, at: request.at ?? store.now() });
+    };
+    return { message, accepted };
   }
 
   const first = toAnswer[0];

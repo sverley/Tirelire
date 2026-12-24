@@ -291,12 +291,16 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   réseau.
   Témoin rouge : « témoin rouge · une requête réseau partie pendant un parcours sans synchronisation »
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « avec un relais renseigné, seuls des
-  paquets chiffrés partent, et seulement après le remplissage et le clic explicites » : remplir
-  l'adresse puis cliquer sur « Synchroniser maintenant » vaut l'acceptation,
-  avertissement compris (tranché avec le porteur) ; rien ne part avant, et ce
+  paquets chiffrés partent, et seulement après le remplissage et le clic explicites » : « Utiliser ce relais »,
+  à la première invitation, vaut l'acceptation, l'avertissement affiché avant lui — l'adresse, la durée de garde, ce que le
+  serveur voit et ne voit jamais — (#31) ; rien ne part avant, et ce
   qui part ensuite ne porte que `site`, un pseudonyme, et `envelope`, `{ format, v, kid, iv, blob }`, `blob` ne se
   relisant pas comme du JSON en clair (#673).
   Témoin rouge : « témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair »
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — sans navigateur : rien ne part, et l'invitation ne se montre pas, avant
+  le choix du relais ; rien ne part de l'appareil qui rejoint avant « Rejoindre », le même avertissement affiché, ni après
+  « Rejoindre sans relais » (#31).
+  Témoin rouge : « témoin rouge · une requête partie avant « Rejoindre » »
 - **Harnais** · `apps/web/test/copilote-614-harnais.test.ts` — le réglage du copilote (D103) : rien ne part
   sans accord pour l'adresse appelée, ni sans geste, et l'accord se demande après l'avertissement ;
   l'essai ne porte aucune donnée ; une nouvelle adresse redemande l'accord et n'a pas l'ancienne clé ; le
@@ -414,7 +418,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   ensemble, et l'avertissement sur le dépôt de données chiffrées paraît à la première mise en lien.
   Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la documentation : dire
   dans le compte rendu du codeur pourquoi ni l'application ni le relais ne sont atteints.
-- **À bâtir** · deux instances en direct et par relais, y compris entre deux personnes (#31).
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts`, `apps/web/test/navigateur/relier-en-direct-31-harnais.test.ts` — une
+  seule invitation relie deux instances, quels que soient leurs utilisateurs, et elles ont le même état : par le relais, d'un
+  clic, même si celle qui invite s'est fermée, et celle-ci voit l'autre arriver sans geste, même si elle n'a rien à envoyer ; en
+  direct, dans le navigateur, par deux textes, même quand la réponse tarde (#31).
+  Témoin rouge : « témoin rouge · une invitation montrée avant que les données soient au relais »
 - **Harnais** · `apps/web/test/compte-principal.test.ts` — le compte principal existe dans toute
   base, même vide, sous la même identité partout ; ce qui est renseigné l'emporte sur le défaut,
   quel que soit l'ordre de naissance des deux bases (#209).
@@ -577,7 +585,10 @@ Chemins : `apps/web/src/lib/relay.ts`, `packages/core/src/copilote.ts`, `package
   sur l'aperçu de la PR, constater que le dépôt a tourné avec les scripts de `main` et reste dans
   `<dossier>/pr-<numéro>` (#155) ; après la fusion, constater que `main` s'est déposé à la racine de
   la recette, vérifié en ligne, et que la production n'a pas été redéposée (#233).
-- **À bâtir** · le refus ou le signalement d'un relais en HTTP (besoin #67, harnais #38).
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — un relais en `http://` hors de `localhost`, `127.0.0.1` et `[::1]`
+  est refusé avant toute requête, en disant quoi corriger : saisi, déjà retenu, ou reçu dans une invitation, dont la clé se
+  prend quand même (#31, #67).
+  Témoin rouge : « témoin rouge · un relais en http:// pris tel quel »
 
 ## C4 · Les données d'un navigateur tiennent à son adresse, et peuvent s'effacer
 

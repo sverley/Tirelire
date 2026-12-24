@@ -1,14 +1,18 @@
 /**
  * L'invitation (D100, #740) : le texte qui fait rejoindre un jeu de données à un autre appareil,
- * `<adresse de l'application>#rejoindre=<base64url>`. Il code en JSON `{ v, dataset, name?, key, relay? }`.
+ * `<adresse de l'application>#rejoindre=<base64url>`. Il code en JSON `{ v, dataset, name?, key, relay?, offer? }`.
  * Qui l'a peut lire et modifier toutes les données du jeu. L'identité d'un jeu ne se prend que par elle.
+ *
+ * Elle relie les deux appareils (#31) : par le relais qu'elle nomme, ou en direct par `offer`, à laquelle qui
+ * rejoint rend une réponse (`createAnswer`). L'adresse d'un relais se juge ici (`relayAddressProblem`, C3).
  */
-import { datasetKey, fromBase64Url, isDatasetKey, isKeyReplaced, needsNewInvitation, newDatasetKey, toBase64Url } from './enveloppe.js';
+import { sha256 } from '@noble/hashes/sha2';
+import { datasetKey, fromBase64Url, isDatasetKey, isKeyReplaced, needsNewInvitation, newDatasetKey, openMessage, sealMessage, toBase64Url } from './enveloppe.js';
 import { estIdentiteDeJeu } from './ids.js';
-import { requestUnanswered } from './depots.js';
-import { CLE_DU_JEU, CLE_RELAIS_ADRESSE } from './sauvegarde.js';
+import { RELAY_RETENTION_DAYS, requestUnanswered } from './depots.js';
+import { CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_SANS_RELAIS } from './sauvegarde.js';
 import { FormatRefused, OtherDatasetRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
-import { renewRequest } from './sync.js';
+import { noteArrival, renewRequest } from './sync.js';
 
 /** Version de l'invitation. */
 const VERSION = 1;
@@ -25,22 +29,61 @@ export interface Invitation {
   key: string;
   /** L'adresse du relais dont le jeu se sert. */
   relay?: string;
+  /** L'invitation portait une adresse de relais qui ne peut pas servir : elle est écartée, et voici pourquoi. */
+  relayRefused?: string;
+  /** De quoi se connecter en direct à l'appareil qui invite, tant qu'il reste ouvert. */
+  offer?: string;
 }
 
 // ── L'adresse du relais ───────────────────────────────────────────────────────────────────────
 
-/** L'adresse du relais que l'utilisateur a enregistrée pour ce jeu, dont il s'est servi, ou que l'invitation portait. */
+/** Les seules machines qu'une page servie en HTTPS peut appeler en HTTP. */
+const ICI = ['localhost', '127.0.0.1', '[::1]'];
+
+/** Pourquoi cette adresse ne peut pas être celle d'un relais, et quoi corriger ; rien si elle le peut (C3, #67). */
+export function relayAddressProblem(address: string): string | undefined {
+  const url = URL.canParse(address.trim()) ? new URL(address.trim()) : undefined;
+  if (url?.protocol === 'https:' || (url?.protocol === 'http:' && ICI.includes(url.hostname))) return undefined;
+  return url?.protocol === 'http:'
+    ? 'Cette adresse commence par http:// : le navigateur bloquerait l’échange. Utilisez une adresse en https://.'
+    : 'Cette adresse n’est pas celle d’un site : elle commence par https://, comme https://maison.exemple.fr/tirelire.';
+}
+
+/** Ce qui se dit avant qu'un appareil dépose à cette adresse : ce qui y part, ce que le serveur voit, et ce qu'il ne voit jamais (principe 5.2, I7). */
+export function relayWarning(address: string): string[] {
+  return [
+    `Vos données seront déposées, chiffrées, ${address.trim() ? `à l’adresse ${address.trim()}` : 'à l’adresse du relais'}. Elles en sont effacées après ${RELAY_RETENTION_DAYS} jours.`,
+    'Ce que le serveur voit : un nom de salon tiré de la clé, un numéro par appareil, l’adresse internet des appareils, la date et la taille de chaque dépôt.',
+    'Ce qu’il ne voit jamais : vos données, le nom des appareils et la clé.',
+  ];
+}
+
+/** L'adresse du relais que l'utilisateur a choisi pour ce jeu, ou que portait l'invitation avec laquelle il a rejoint. */
 export function relayAddress(store: LedgerStore): string | undefined {
   return store.getLocal(CLE_RELAIS_ADRESSE);
 }
 
-/** Retient l'adresse du relais, à côté du fichier ; vide, l'instance n'en a plus. */
+/** Retient l'adresse du relais, à côté du fichier ; vide, l'instance n'en a plus, et rien n'est choisi. */
 export function setRelayAddress(store: LedgerStore, address: string): void {
   const a = address.trim() || undefined;
-  if (a !== relayAddress(store)) store.setLocal(CLE_RELAIS_ADRESSE, a);
+  store.toutOuRien(() => {
+    store.setLocal(CLE_RELAIS_ADRESSE, a);
+    store.setLocal(CLE_SANS_RELAIS, undefined);
+  });
 }
 
-const estUneAdresse = (v: string) => /^https?:$/.test(URL.canParse(v) ? new URL(v).protocol : '');
+/** L'utilisateur a-t-il choisi de relier ce jeu sans relais ? Ni ce choix ni une adresse : rien n'est encore choisi. */
+export function relayDeclined(store: LedgerStore): boolean {
+  return store.getLocal(CLE_SANS_RELAIS) !== undefined;
+}
+
+/** Relier ce jeu sans relais, ou cesser de s'en servir : l'instance oublie son adresse, et rien n'y part plus. */
+export function declineRelay(store: LedgerStore): void {
+  store.toutOuRien(() => {
+    setRelayAddress(store, '');
+    store.setLocal(CLE_SANS_RELAIS, 'oui');
+  });
+}
 
 // ── Inviter ───────────────────────────────────────────────────────────────────────────────────
 
@@ -48,17 +91,17 @@ const estUneAdresse = (v: string) => /^https?:$/.test(URL.canParse(v) ? new URL(
  * Le texte d'une invitation pour le jeu de l'instance. S'il n'a pas de clé, elle se tire au sort ici, et
  * nulle part ailleurs ; sinon l'invitation porte la même. `appAddress` : l'adresse de l'application ; sans
  * elle, le texte commence à « # ». Qui sait que sa clé a été remplacée n'invite plus avec elle : l'autre
- * appareil n'atteindrait plus personne (#742).
+ * appareil n'atteindrait plus personne (#742). `offer` relie en direct : l'invitation ne porte alors pas de relais.
  */
-export function createInvitation(store: LedgerStore, { name, appAddress = '' }: { name?: string | undefined; appAddress?: string } = {}): string {
+export function createInvitation(store: LedgerStore, { name, appAddress = '', offer }: { name?: string | undefined; appAddress?: string; offer?: string | undefined } = {}): string {
   if (needsNewInvitation(store)) throw new FormatRefused('cle-remplacee', REFUSAL_MESSAGES['cle-remplacee']);
   let key = datasetKey(store);
   if (!key) store.setLocal(CLE_DU_JEU, (key = newDatasetKey()));
   const adresse = relayAddress(store);
-  // Une adresse qui n'en est pas une ferait refuser toute l'invitation : elle ne part pas.
-  const relay = adresse && estUneAdresse(adresse) ? adresse : undefined;
+  // Une adresse qui ne peut pas servir ne part pas.
+  const relay = adresse && !offer && !relayAddressProblem(adresse) ? adresse : undefined;
   const nom = name?.trim();
-  const contenu = { v: VERSION, dataset: store.datasetId, ...(nom ? { name: nom } : {}), key, ...(relay ? { relay } : {}) };
+  const contenu = { v: VERSION, dataset: store.datasetId, ...(nom ? { name: nom } : {}), key, ...(relay ? { relay } : {}), ...(offer ? { offer } : {}) };
   return appAddress.replace(/#.*$/s, '') + INVITATION_HASH + toBase64Url(new TextEncoder().encode(JSON.stringify(contenu)));
 }
 
@@ -85,12 +128,19 @@ export function readInvitation(texte: string): Invitation {
     throw abimee;
   }
   if (!lu || typeof lu !== 'object') throw abimee;
-  const { v, dataset, name, key, relay } = lu as Record<string, unknown>;
+  const { v, dataset, name, key, relay, offer } = lu as Record<string, unknown>;
   if (typeof v === 'number' && v > VERSION)
     throw new FormatRefused('recent', 'Cette invitation vient d’une version plus récente de Tirelire : mettez à jour Tirelire sur cet appareil, puis rejoignez. Rien n’a changé sur cet appareil.');
   if (v !== VERSION || !estIdentiteDeJeu(dataset) || !isDatasetKey(key)) throw abimee;
-  if ((name !== undefined && typeof name !== 'string') || (relay !== undefined && !(typeof relay === 'string' && estUneAdresse(relay)))) throw abimee;
-  return { dataset, ...(name ? { name } : {}), key, ...(relay ? { relay } : {}) };
+  if (name !== undefined && typeof name !== 'string') throw abimee;
+  const relayRefused = relay === undefined ? undefined : relayAddressProblem(String(relay));
+  return {
+    dataset,
+    ...(name ? { name } : {}),
+    key,
+    ...(relayRefused ? { relayRefused } : typeof relay === 'string' ? { relay } : {}),
+    ...(offer && typeof offer === 'string' ? { offer } : {}),
+  };
 }
 
 /**
@@ -108,11 +158,25 @@ export function invitationEffect(store: LedgerStore, invitation: Invitation): In
   return store.isBlank() ? 'join' : 'refused';
 }
 
-/** Ce que rejoindre fera, dit avant le geste. */
-export function invitationEffectText(effect: InvitationEffect, invitation: Invitation): string {
+/** L'instance tient-elle déjà ce jeu, avec cette clé ? Rejoindre n'est alors qu'une synchronisation de plus. */
+export function holdsInvitation(store: LedgerStore, invitation: Invitation): boolean {
+  return invitation.dataset === store.datasetId && invitation.key === datasetKey(store);
+}
+
+/**
+ * Ce que rejoindre fera, dit avant le geste. `syncs` : l'instance se synchronise aussitôt, par le relais ou en
+ * direct (#31) ; sans lui, elle prend la clé et rien ne part. `held` : elle tient déjà ce jeu et cette clé.
+ */
+export function invitationEffectText(effect: InvitationEffect, invitation: Invitation, { syncs = false, held = false }: { syncs?: boolean; held?: boolean } = {}): string {
   if (effect === 'refused') return REFUSAL_MESSAGES['autre-jeu'];
   const de = invitation.name ? ` de « ${invitation.name} »` : '';
-  const relais = invitation.relay ? ` Il retiendra aussi l’adresse du relais : ${invitation.relay}.` : '';
+  if (syncs) {
+    if (held) return `Cet appareil tient déjà le jeu de données${de} : les deux appareils échangeront leurs changements. Vos données ne sont pas remplacées.`;
+    return effect === 'key'
+      ? `Cet appareil tient déjà le jeu de données${de} : il en prendra la clé, puis les deux appareils échangeront leurs changements. Vos données ne sont pas remplacées.`
+      : `Cet appareil n’a encore aucune donnée : il rejoindra le jeu de données${de}, puis en recevra les données.`;
+  }
+  const relais = invitation.relay ? ` Il retiendra aussi l’adresse du relais : ${invitation.relay}.` : invitation.relayRefused ? ` L’adresse du relais que porte l’invitation est écartée. ${invitation.relayRefused}` : '';
   return effect === 'key'
     ? `Cet appareil tient déjà le jeu de données${de} : il en prendra la clé, sans changer aucune de vos données.${relais} Rien ne sera envoyé.`
     : `Cet appareil n’a encore aucune donnée : il rejoindra le jeu de données${de}. Les données viendront à la première synchronisation.${relais} Rien ne sera envoyé.`;
@@ -132,4 +196,63 @@ export function joinWithInvitation(store: LedgerStore, invitation: Invitation): 
     if (invitation.relay) setRelayAddress(store, invitation.relay);
   });
   return effect;
+}
+
+/**
+ * Rejoint, puis se synchronisera par le relais que porte l'invitation : « Rejoindre », avertissement affiché
+ * (#31). Sa demande se déposera même s'il ne lui manque rien : c'est à elle que l'autre la verra arriver.
+ */
+export function joinThroughRelay(store: LedgerStore, invitation: Invitation & { relay: string }): InvitationEffect {
+  return store.toutOuRien(() => {
+    const effect = joinWithInvitation(store, invitation);
+    noteArrival(store);
+    return effect;
+  });
+}
+
+/** Rejoint sans le relais que porte l'invitation : l'instance ne le retient pas, et n'en a plus. */
+export function joinWithoutRelay(store: LedgerStore, { relay: _relais, ...invitation }: Invitation): InvitationEffect {
+  return store.toutOuRien(() => {
+    const effect = joinWithInvitation(store, invitation);
+    declineRelay(store);
+    return effect;
+  });
+}
+
+// ── La réponse, en direct (#31) ───────────────────────────────────────────────────────────────
+
+/** Ce qui précède le texte codé d'une réponse. */
+export const ANSWER_HASH = '#reponse=';
+
+/** L'empreinte d'une offre : les 16 premiers octets de son SHA-256. */
+const empreinteDe = (offer: string) => toBase64Url(sha256(new TextEncoder().encode(offer)).subarray(0, 16));
+
+/**
+ * Le texte de la réponse à une invitation qui porte `offer` : `#reponse=<base64url>`, qui code en JSON une
+ * enveloppe fermée avec la clé du jeu. Elle dit à quelle offre elle répond.
+ */
+export async function createAnswer(store: LedgerStore, offer: string, answer: string): Promise<string> {
+  const enveloppe = await sealMessage(store, { type: 'reponse', offer: empreinteDe(offer), answer });
+  return ANSWER_HASH + toBase64Url(new TextEncoder().encode(JSON.stringify(enveloppe)));
+}
+
+const REPONSE_ABIMEE = 'Cette réponse est incomplète ou abîmée : copiez-la de nouveau en entier, ou scannez-la de nouveau.';
+const AUTRE_INVITATION = 'Cette réponse a été faite pour une autre invitation. Sur l’autre appareil, ouvrez l’invitation affichée ici, puis rendez sa réponse.';
+
+/** De quoi se connecter à qui a répondu à cette offre. Refuse (`FormatRefused`) toute autre réponse, en le disant. */
+export async function readAnswer(store: LedgerStore, offer: string, texte: string): Promise<string> {
+  const t = texte.replace(/\s+/g, '');
+  const i = t.indexOf(ANSWER_HASH);
+  if (i < 0) throw new FormatRefused('etranger', 'Ce texte n’est pas la réponse de l’autre appareil. Collez en entier celle qu’il montre après « Rejoindre ».');
+  let lu: { type?: unknown; offer?: unknown; answer?: unknown } | null;
+  try {
+    lu = (await openMessage(store, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fromBase64Url(t.slice(i + ANSWER_HASH.length)))))) as typeof lu;
+  } catch (err) {
+    if (err instanceof FormatRefused && err.reason === 'autre-cle') throw new FormatRefused('autre-cle', AUTRE_INVITATION);
+    if (err instanceof FormatRefused && err.reason === 'recent') throw err;
+    throw new FormatRefused('abime', REPONSE_ABIMEE);
+  }
+  if (lu?.type !== 'reponse' || typeof lu.answer !== 'string') throw new FormatRefused('abime', REPONSE_ABIMEE);
+  if (lu.offer !== empreinteDe(offer)) throw new FormatRefused('etranger', AUTRE_INVITATION);
+  return lu.answer;
 }

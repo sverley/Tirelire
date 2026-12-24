@@ -87,6 +87,7 @@ describe('[niveau 2] #673 · l’écran Synchronisation', () => {
 
       if (moyen === 'en direct') importBundle(app.store, exportBundle(a, {}));
       else for (const s of [a, app.store, a, app.store]) await sync(s, DEUX);
+      setRelayAddress(app.store, UN); // l'écran synchronise le relais retenu (#31)
       app.reload();
       await rendu();
       expect(manque()).toEqual([false, false]);

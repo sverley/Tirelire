@@ -7,12 +7,14 @@ Serveur minuscule (Node ≥ 20, aucune dépendance) qui garde un temps des paque
 PORT=8787 TIRELIRE_RELAY_DATA=/var/lib/tirelire node server.mjs
 ```
 
-Dans l'application : Plus → Synchronisation : relier les appareils par une invitation, puis donner
-l'adresse du serveur. Le salon et la clé de chiffrement viennent de la clé que porte l'invitation : rien
-d'autre n'est à saisir, et la clé n'est jamais envoyée. Chaque appareil pousse ses changements et tire
-ceux des autres.
+Dans l'application, sur l'appareil qui a les données : Plus → Synchronisation → Inviter un autre appareil →
+Utiliser une autre adresse, et donner celle du serveur. L'invitation la porte ensuite : l'autre appareil la scanne ou
+la colle, puis choisit « Rejoindre », sans rien saisir. Le salon et la clé de chiffrement viennent de la clé que
+porte l'invitation, qui n'est jamais envoyée au serveur. Chaque appareil dépose ses changements et lit ceux des
+autres.
 
-Derrière un reverse proxy HTTPS de préférence (Caddy, nginx). Aucun compte : le salon,
+Il lui faut une adresse en HTTPS, par un reverse proxy (Caddy, nginx) : l'application refuse une adresse en
+`http://`, que le navigateur bloquerait, sauf sur la machine même (`localhost`, `127.0.0.1`, `[::1]`). Aucun compte : le salon,
 que personne ne devine, donne accès au dépôt ; la clé, que le serveur n'a pas, permet de le lire.
 
 Le contrat — `POST /r/<salon>` et `GET /r/<salon>?site=&after=` — est le même que celui du relais PHP
