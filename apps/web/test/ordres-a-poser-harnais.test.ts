@@ -121,7 +121,7 @@ describe('[niveau 1] #13 · 7 — ce qui se passera ensuite', () => {
   it('reconnaissance, parts, non affecté, évolution sans réécriture, sans supposer l’import ; vouvoyé', () => {
     expect(EXPLICATION_SUITE).toMatch(/libellé et son montant, dans la tolérance de l’ordre/);
     expect(EXPLICATION_SUITE).toMatch(/prend les parts de la ventilation de l’ordre/);
-    expect(EXPLICATION_SUITE).toMatch(/reste non affecté sur le compte qui reçoit le virement/);
+    expect(EXPLICATION_SUITE).toMatch(/reste sans tirelire sur le compte qui reçoit le virement/);
     expect(EXPLICATION_SUITE).toMatch(/quand modifier l’ordre chez votre banque/);
     expect(EXPLICATION_SUITE).toMatch(/ne réécrit jamais/);
     expect(EXPLICATION_SUITE).toMatch(/^Importer vos relevés n’est pas nécessaire/);

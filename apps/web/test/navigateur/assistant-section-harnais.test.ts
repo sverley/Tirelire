@@ -94,7 +94,7 @@ describe.skipIf(!navigateur)('[niveau 1] #363 · l’assistant ouvert sur la sec
     expect(premiere.active).toBe('Budgets');
     expect(premiere.h2).toBe('Sur quoi voulez-vous vous tenir à un montant ?');
     expect(premiere.noms.length, 'point 3 : l’étape Budgets n’est pas garnie sur un projet vierge').toBeGreaterThan(0);
-    expect(premiere.texte, 'point 2 : les totaux du budget, là où l’assistant complet les montre').toContain('Reste à vivre');
+    expect(premiere.texte, 'point 2 : les totaux du budget, là où l’assistant complet les montre').toContain('Marge');
     expect(premiere.deborde, 'point 9 : la barre d’étapes déborde à 375 px').toBe(false);
 
     await toucher(page, 'Suivant ›');

@@ -159,11 +159,11 @@ describe('[niveau 1] #477 · 3. l’ordre permanent demandé compte l’objectif
 });
 
 describe('[niveau 2] #477 · 4. le statut d’une ligne', () => {
-  it('« en avance » : une échéance ou un objectif dont la part retenue atteint la cible ; la ligne demande sa croisière', () => {
+  it('une échéance ou un objectif dont la part retenue atteint la cible garde le statut qu’elle aurait sans elle ; la ligne demande sa croisière (#474)', () => {
     const p = computePlan(avecSoldes({ 'env-auto': euros(600), 'env-precaution': euros(6000) }), SEPTEMBRE);
-    expect([line(p, 'need-auto').status, line(p, 'need-auto').requested]).toEqual(['ahead', euros(50)]);
-    expect([line(p, 'need-precaution').status, line(p, 'need-precaution').requested]).toEqual(['ahead', euros(300)]);
-    // Sous la cible, la même ligne est en croisière.
+    expect([line(p, 'need-auto').status, line(p, 'need-auto').requested]).toEqual(['ok', euros(50)]);
+    expect([line(p, 'need-precaution').status, line(p, 'need-precaution').requested]).toEqual(['ok', euros(300)]);
+    // Sous la cible, la même ligne a le même statut.
     const q = computePlan(exampleLedger(), SEPTEMBRE);
     expect(line(q, 'need-auto').status).toBe('ok');
     expect(line(q, 'need-precaution').status).toBe('ok');
@@ -178,7 +178,7 @@ describe('[niveau 2] #477 · 4. le statut d’une ligne', () => {
     expect(computePlan(exampleLedger(), '2027-01-10').lines.filter((l) => l.status === 'catchUp').map((l) => l.needId)).toEqual([]);
   });
 
-  it('« non financé » et « réduit » passent avant « en avance » et « rattrapage »', () => {
+  it('« non financé » et « réduit » passent avant « rattrapage », cible réunie ou non', () => {
     const l = avecSoldes({ 'env-auto': euros(600) });
     l.plannedFlows = l.plannedFlows.filter((f) => f.kind !== 'income');
     const p = computePlan(l, SEPTEMBRE);
