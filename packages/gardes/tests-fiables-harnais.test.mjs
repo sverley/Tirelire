@@ -1,6 +1,12 @@
 /**
- * Tests du codeur de #668 : les serveurs que lancent les tests des relais et de l'hébergement
- * (`serveur-d-essai.mjs`), et l'empreinte de l'interface sans navigateur, qui lit deux workflows.
+ * Harnais d'audit de #668 : des tests auxquels on peut se fier. Composé des tests du codeur, complétés.
+ *
+ * Points 1 à 4 du « Fait quand » : les serveurs que lancent les tests des relais et de l'hébergement
+ * (`serveur-d-essai.mjs`). Points 6 à 8 : l'empreinte de l'interface sans navigateur, qui lit deux
+ * workflows. Les points 5, 9 et 10 se vérifient par relecture.
+ *
+ * Niveau 2 (D83) : un test qui rougit à tort, ou une empreinte qui saute un test à refaire, rend faux
+ * le verdict de l'outillage, sans qu'aucun énoncé du registre tombe. Hors registre.
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -49,7 +55,7 @@ createServer((_, res) => setTimeout(() => res.end(${JSON.stringify(nom)}), ${len
 const pidDe = (nom) => Number(existsSync(join(dossier, `${nom}.pid`)) ? readFileSync(join(dossier, `${nom}.pid`), 'utf8') : 0);
 const ENV = { ...process.env, PORT: '0' };
 
-describe('[niveau 4] #668 · un serveur d’essai prend un port libre, s’attend, et ne survit pas à son test', () => {
+describe('[niveau 2] #668 · un serveur d’essai prend un port libre, s’attend, et ne survit pas à son test', () => {
   test('points 1 et 2 · deux serveurs lancés ensemble ont chacun leur port, et chacun répond de lui-même', async () => {
     const lances = await Promise.all(['un', 'deux'].map((n) => demarrerServeurNode(serveur(n), { env: ENV })));
     try {
@@ -101,7 +107,7 @@ describe('[niveau 4] #668 · un serveur d’essai prend un port libre, s’atten
   });
 });
 
-describe('[niveau 4] #668 · les tests des relais et de l’hébergement ne dépendent d’aucun port choisi d’avance', () => {
+describe('[niveau 2] #668 · les tests des relais et de l’hébergement ne dépendent d’aucun port choisi d’avance', () => {
   test('point 1 · deux lancements ensemble finissent verts, les anciens ports tous occupés', async () => {
     const occupants = await Promise.all(
       [18787, 18788, 18789, 2121, 2122, 2123].map(
@@ -127,10 +133,11 @@ describe('[niveau 4] #668 · les tests des relais et de l’hébergement ne dép
   });
 });
 
-describe('[niveau 4] #668 · l’interface sans navigateur lit les deux workflows dont un de ses tests tire le nom des builds', () => {
+describe('[niveau 2] #668 · l’interface sans navigateur lit les deux workflows dont un de ses tests tire le nom des builds', () => {
   const ECRAN = 'apps/web/test/version-affichee-ecran.test.ts';
   const LUS = ['.github/workflows/ci.yml', '.github/workflows/version-forcee.yml'];
-  const NON_LUS = ['.github/workflows/nuit.yml', '.github/pull_request_template.md', '.githooks/livraison.sh'];
+  // Tout le reste de ces deux dossiers, tel qu'il est suivi aujourd'hui (point 7).
+  const NON_LUS = spawnSync('git', ['ls-files', '.github', '.githooks'], { cwd: RACINE, encoding: 'utf8' }).stdout.split('\n').filter((f) => f && !LUS.includes(f));
   const arbre = (change) => [...LUS, ...NON_LUS, ECRAN, 'apps/web/src/App.svelte'].map((chemin) => ({ mode: '100644', objet: chemin === change ? 'changé' : 'base', chemin }));
   const changent = (chemin) => ENSEMBLES.map((e) => e.id).filter((id) => empreinteDe(id, arbre(chemin)) !== empreinteDe(id, arbre()));
 
@@ -139,6 +146,7 @@ describe('[niveau 4] #668 · l’interface sans navigateur lit les deux workflow
       assert.deepEqual(changent(f), ['garde', 'hebergement', 'interface'], f);
       assert.notDeepEqual(empreintesDesFichiers([ECRAN], arbre(f)), empreintesDesFichiers([ECRAN], arbre()), f);
     }
+    assert.ok(NON_LUS.length > 10, 'les autres fichiers de `.github/` et de `.githooks/` ne se listent pas');
     for (const f of NON_LUS) assert.deepEqual(changent(f), ['garde', 'hebergement'], f);
   });
 
