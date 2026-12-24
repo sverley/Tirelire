@@ -323,6 +323,12 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/c
   du cœur et sans part en double ; rien ne se réécrit après, et une part retirée puis établie de
   nouveau reprend son identité (#557).
   Témoin rouge : « témoin rouge · des parts établies sous un identifiant que chaque instance tire au hasard »
+- **Harnais** · `packages/core/test/fusion-ventilation-568-harnais.test.ts` — deux instances qui
+  écrivent sans se voir deux ventilations différentes du même niveau d'une opération convergent vers
+  la plus récente, acceptée par la vérification du cœur, et la synchronisation montre chaque part de
+  l'écartée qu'elle ne garde pas telle quelle ; trois instances de même ; deux niveaux différents se
+  fusionnent chacun pour soi, et une ventilation écrite tour à tour n'est pas un conflit (#568).
+  Témoin rouge : « témoin rouge · une ventilation fusionnée part par part »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
