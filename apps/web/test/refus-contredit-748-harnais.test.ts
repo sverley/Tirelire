@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** [niveau 4] #748 — au Bilan, une proposition que le réel contredit se refuse, et le refus se retire. Foyer inventé (D84). */
+/** Harnais d'audit de #748 — écrit par le codeur, relu par l'auditeur : au Bilan, une proposition que le réel contredit se refuse, et le refus se retire. Foyer inventé (D84). */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, type Ledger } from '@tirelire/core';
 import { JOUR, allerAuBilan, app, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
@@ -25,7 +25,7 @@ const boutons = () => tous<HTMLButtonElement>('button', gestes());
 const geste = (nom: string) => presser(boutons().find((b) => t(b) === nom)!);
 const nombre = () => Number(/\d+/.exec(t(tous('main [data-groupes] button')[1]))?.[0] ?? 0);
 
-describe('[niveau 4] #748 · point 1. les gestes à l’écran Bilan', () => {
+describe('[niveau 2] #748 · point 1. les gestes à l’écran Bilan', () => {
   it('Refuser, puis « Revenir sur le refus » et lui seul : plus de case, un point de moins, la ligne reste et le dit', async () => {
     await ouvrirLApplication();
     await app.replaceWith(foyer());

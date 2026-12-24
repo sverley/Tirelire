@@ -1,14 +1,17 @@
 /**
- * [niveau 4] #748 — refuser ce que le réel contredit durablement, et revenir sur ce refus (D96, D12, D58).
- * Tests du codeur ; le titre de chacun porte le point du « Fait quand » qu'il vérifie. Foyers inventés (D84).
+ * Harnais d'audit de #748 — refuser ce que le réel contredit durablement, et revenir sur ce refus (D96, D12, D58) : le cœur et la ligne de commande.
+ *
+ * Les cas du codeur, dont le titre porte le point du « Fait quand » qu'ils tranchent, complétés par l'auditeur.
+ * Niveaux (D83) : 1 pour ce qui tient un énoncé tel qu'il est écrit — I10 (refuser n'écrit que la réponse), I8 (deux instances
+ * écrivent la même ligne), I12 (la ligne de commande fait ce que fait l'écran) ; 2 pour les règles de D96. Foyers inventés (D84).
  */
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
-  LEDGER_KEYS, LedgerStore, acceptAdjustment, answerAdjustment, emptyLedger, euros, exportBundle, importBundle, proposalKey, readAdjustmentChoices, readAdoption, readBudgetComparison, lastPeriods,
+  LEDGER_KEYS, LedgerStore, acceptAdjustment, answerAdjustment, computePlan, emptyLedger, euros, exportBundle, importBundle, proposalKey, readAdjustmentChoices, readAdoption, readBudgetComparison, lastPeriods,
   readRealProposals, readToAdjust, writeAdjustmentReply, type AdjustmentAnswer, type Ledger, type Need, type Operation, type RealProposal, type Tirelire,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
@@ -89,7 +92,7 @@ const CAS: Array<[string, () => Ledger, number, string]> = [
   ['un placement', () => reserve(), 700, 'Corriger le placement'],
 ];
 
-describe('[niveau 4] #748 · points 1, 2, 5 et 6. les gestes', () => {
+describe('[niveau 2] #748 · points 1, 2, 5 et 6. les gestes', () => {
   it.each(CAS)('%s : refuser, puis revenir sur le refus et lui seul ; l’ampleur gardée ; le compte', (_, faire, ampleur, accepter) => {
     const l = faire();
     const compte = readToAdjust(l, JOUR).count;
@@ -124,7 +127,7 @@ describe('[niveau 4] #748 · points 1, 2, 5 et 6. les gestes', () => {
   });
 });
 
-describe('[niveau 4] #748 · point 4. refusée, elle l’est encore quand le réel continue, et ne pas savoir n’est pas cesser', () => {
+describe('[niveau 2] #748 · point 4. refusée, elle l’est encore quand le réel continue, et ne pas savoir n’est pas cesser', () => {
   const refusee = (l: Ledger, today: string) => expect(lire(l, today)?.answer?.response, today).toBe('refused');
   it('au milieu des deux périodes suivantes, le relevé sans opération au premier du mois', () => {
     const c = courses(400, 500), a = abonnement(130), r = reserve();
@@ -167,7 +170,7 @@ describe('[niveau 4] #748 · point 4. refusée, elle l’est encore quand le ré
   });
 });
 
-describe('[niveau 4] #748 · point 3. elle attend de nouveau une réponse', () => {
+describe('[niveau 2] #748 · point 3. elle attend de nouveau une réponse', () => {
   const attend = (l: Ledger, today: string) => {
     expect(lire(l, today), today).toBeDefined();
     expect(lire(l, today)!.answer, today).toBeUndefined();
@@ -207,8 +210,14 @@ describe('[niveau 4] #748 · point 3. elle attend de nouveau une réponse', () =
   it('échéance : un nouveau besoin n’a pas la réponse de l’ancien', () => {
     const l = abonnement(130);
     refuser(l);
+    const ancien = structuredClone(l.needs[0]!);
     l.needs[0]!.activeTo = '2026-07-31';
     expect(lire(l)).toBeUndefined();
+    l.needs.push({ ...ancien, id: 'n2', activeFrom: '2026-08-01' });
+    payer(l, '2026-08', 130);
+    releve(l, '2026-08-28');
+    expect(lire(l, '2026-08-28')!.subject).toEqual({ kind: 'dueDateAdjustment', needId: 'n2' });
+    attend(l, '2026-08-28');
   });
   it('placement : comblé par un virement, puis le même écart ; un virement partiel ne le comble pas', () => {
     for (const [montant, tient] of [[700, false], [100, true]] as const) {
@@ -242,7 +251,7 @@ describe('[niveau 4] #748 · point 3. elle attend de nouveau une réponse', () =
   });
 });
 
-describe('[niveau 4] #748 · points 1 et 7. le format, deux instances, la ligne de commande', () => {
+describe('[niveau 1] #748 · points 1 et 7. le format, deux instances, la ligne de commande', () => {
   it.each(CAS)('%s : écrite, relue, refusée sous un autre identifiant ; la même ligne sur deux instances', async (_, faire) => {
     const l = faire();
     const a = refuser(l);
@@ -255,20 +264,38 @@ describe('[niveau 4] #748 · points 1 et 7. le format, deux instances, la ligne 
     expect(autre.load().adjustmentAnswers).toEqual([a]);
   });
 
-  it('repondre-proposition refuse et revient ; a-ajuster les rend', async () => {
+  it.each(CAS)('9. %s : lire n’écrit rien ; refuser puis revenir n’écrivent que la réponse, au dépôt comme au plan (I10)', async (_, faire) => {
+    const s = await depot(faire());
+    const lignes = () => ({ ...s.load(), adjustmentAnswers: [] });
+    const [avant, plan] = [lignes(), computePlan(s.load(), JOUR, JOUR)];
+    const cle = proposalKey(lire(s.load())!.subject);
+    expect(lignes()).toEqual(avant);
+    for (const geste of ['refuse', 'withdraw'] as const) {
+      writeAdjustmentReply(s, answerAdjustment(s.load(), JOUR, cle, geste));
+      expect(lignes()).toEqual(avant);
+      expect(computePlan(s.load(), JOUR, JOUR)).toEqual(plan);
+      expect(s.load().adjustmentAnswers.filter((a) => !a.deletedAt)).toHaveLength(geste === 'refuse' ? 1 : 0);
+    }
+  });
+
+  it.each(CAS)('%s : repondre-proposition refuse et revient, comme le geste de l’écran ; a-ajuster les rend (I12)', async (_, faire) => {
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-748-'));
     const fichier = join(dossier, 'budget.sqlite');
-    writeFileSync(fichier, (await depot(reserve())).export());
+    writeFileSync(fichier, (await depot(faire())).export());
+    const attendue = refuser(faire());
+    const cle = attendue.id.replace('ajustement:', '');
     const lancer = async (...args: string[]) => {
       let sortie = '', erreur = '';
       expect(await executer(args, { cwd: dossier, sortie: (x) => (sortie += x), erreur: (x) => (erreur += x) }), erreur).toBe(0);
       return JSON.parse(sortie) as Record<string, any>;
     };
-    const proposition = async () => (await lancer('a-ajuster', fichier, '--date', JOUR)).proposals.find((p: { key: string }) => p.key === 'placementAdjustment:Vac');
+    const proposition = async () => (await lancer('a-ajuster', fichier, '--date', JOUR)).proposals.find((p: { key: string }) => p.key === cle);
     for (const [reponse, attendus] of [['refuser', ['withdraw']], ['revenir', ['accept', 'refuse']]] as const) {
-      const args = ['repondre-proposition', fichier, '--date', JOUR, '--proposition', 'placementAdjustment:Vac', '--reponse', reponse];
+      const args = ['repondre-proposition', fichier, '--date', JOUR, '--proposition', cle, '--reponse', reponse];
       const essai = await lancer(...args);
       await lancer(...args, '--valider', essai.proposal);
+      const ecrites = (await LedgerStore.create({ sqlJs: SQL, bytes: readFileSync(fichier) })).load().adjustmentAnswers;
+      expect(ecrites.filter((a) => !a.deletedAt)).toEqual(reponse === 'refuser' ? [attendue] : []);
       expect((await proposition()).options.map((o: { gesture: string }) => o.gesture)).toEqual(attendus);
     }
   });
