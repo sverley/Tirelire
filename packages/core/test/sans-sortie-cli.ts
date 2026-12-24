@@ -37,7 +37,7 @@ export const TEMOINS_ROUGES = TEMOINS.map((nom) => `${nom} : connexion hors de l
  * Lance le programme ; ce qu'il a rendu, une fois fini. `--liftoff-only` : le moteur n'optimise pas SQLite, que
  * le programme lit trop peu de temps pour en tirer profit ; rien d'autre ne le distingue de celui de l'utilisateur.
  */
-function programme(args: readonly string[], dossier: string, entree: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
+function programme(args: readonly string[], dossier: string, entree: Promise<string>): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const precharges = ['--import', new URL('../../gardes/sans-sortie.mjs', import.meta.url).href, '--import', new URL('./rejeu-sans-sortie.mjs', import.meta.url).href];
   return new Promise((fini, echec) => {
     const p = spawn(process.execPath, [...precharges, '--liftoff-only', '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...args], {
@@ -51,7 +51,7 @@ function programme(args: readonly string[], dossier: string, entree: string): Pr
     p.on('error', echec);
     p.on('close', (status) => fini({ status, stdout, stderr }));
     p.stdin.on('error', () => {});
-    p.stdin.end(entree);
+    entree.then((t) => p.stdin.end(t), (e: unknown) => (p.kill(), echec(e)));
   });
 }
 
@@ -63,8 +63,10 @@ function programme(args: readonly string[], dossier: string, entree: string): Pr
  * être `TEMOINS_ROUGES` ; et les étapes, le point d'entrée d'abord, sans les témoins. `status` : celui du
  * programme, que les témoins font rougir.
  */
-export async function lancerSansSortie(args: readonly string[], dossier: string, jobs: readonly Job[]): Promise<{ status: number | null; stderr: string; manques: string[]; temoins: string[]; etapes: Etape[] }> {
-  const r = await programme(args, dossier, JSON.stringify([...jobs, ...TEMOINS.map((nom) => ({ nom, args: [], cwd: dossier }))]));
+export async function lancerSansSortie(args: readonly string[], dossier: string, jobs: readonly Job[] | Promise<readonly Job[]>): Promise<{ status: number | null; stderr: string; manques: string[]; temoins: string[]; etapes: Etape[] }> {
+  // Les commandes à jouer peuvent se préparer pendant que le point d'entrée se charge et se joue.
+  const entree = Promise.resolve(jobs).then((js) => JSON.stringify([...js, ...TEMOINS.map((nom) => ({ nom, args: [], cwd: dossier }))]));
+  const r = await programme(args, dossier, entree);
   const [sortie, suite] = r.stdout.split(`${FIN_DU_POINT_D_ENTREE}\n`);
   const derniere = suite?.trim().split('\n').at(-1);
   if (!derniere?.startsWith('{')) throw new Error(`le rejeu n'a rien rendu (code ${r.status}) : ${r.stderr}`);

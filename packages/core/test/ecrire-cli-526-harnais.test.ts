@@ -372,13 +372,16 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     ];
     // Chaque autre commande de la table qui écrit, sur un export à elle, avec son essai (#527) ;
     // toutes dans un même programme (#727).
-    for (const c of COMMANDES.filter((c) => c.ecrit && c.nom !== 'appareil' && c.nom !== 'recevoir-paquet')) {
-      const cwd = mkdtempSync(join(tmpdir(), 'tirelire-526-'));
-      writeFileSync(join(cwd, 'budget.sqlite'), octets);
-      jobs.push({ nom: c.nom, args: ['budget.sqlite', ...(await c.ecrit!.essai(cwd))], cwd, valide: true });
-    }
+    const preparer = async () => {
+      for (const c of COMMANDES.filter((c) => c.ecrit && c.nom !== 'appareil' && c.nom !== 'recevoir-paquet')) {
+        const cwd = mkdtempSync(join(tmpdir(), 'tirelire-526-'));
+        writeFileSync(join(cwd, 'budget.sqlite'), octets);
+        jobs.push({ nom: c.nom, args: ['budget.sqlite', ...(await c.ecrit!.essai(cwd))], cwd, valide: true });
+      }
+      return jobs;
+    };
     // Comme l'utilisateur : le programme de la ligne de commande, chargement compris, propose ; puis chaque commande.
-    const rejeu = await lancerSansSortie(['appareil', 'budget.sqlite', '--nom', 'Session'], dossier, jobs);
+    const rejeu = await lancerSansSortie(['appareil', 'budget.sqlite', '--nom', 'Session'], dossier, preparer());
     expect(rejeu.manques, rejeu.stderr).toEqual([]);
     expect(typeof (JSON.parse(rejeu.etapes[0]!.sortie) as { proposal: string }).proposal).toBe('string');
     // Le point d'entrée, puis deux étapes par commande, sauf « faire-paquet », qui n'attend pas de validation.

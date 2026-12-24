@@ -68,7 +68,9 @@ async function rejouer() {
   // Celles que le point d'entrée a chargées : le même module.
   const { COMMANDES, executer } = await import('../bin/commandes.ts');
   const table = [...COMMANDES, ...TEMOINS];
-  for (const { nom, args, cwd, valide, vers } of JSON.parse(readFileSync(0, 'utf8'))) {
+  let entree = '';
+  for await (const t of process.stdin.setEncoding('utf8')) entree += t;
+  for (const { nom, args, cwd, valide, vers } of JSON.parse(entree)) {
     /** Joue une étape ; rend ce que la commande a rendu, ou `null` si elle a échoué. */
     const jouer = async (etape, a) => {
       let sortie = '';
