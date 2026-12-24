@@ -10,7 +10,8 @@
  * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), les reprises proposées
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
  * virements qui peuvent devenir un ordre (`transfersToOrder`), les propositions que le réel tire du
- * budget (`dateProposals`, `cushionProposal`, #478, D96), les réserves en attente (`readReserves`, #665) —, et ses
+ * budget (`dateProposals`, `cushionProposal`, #478, D96) et celles de ce qu'il contredit durablement — un
+ * besoin récurrent, une échéance payée, un placement (`contredits.ts`, #574) —, les réserves en attente (`readReserves`, #665) —, et ses
  * montants et ses dates sont ceux que ce calcul rend, portés à part du message : qui lit l'alerte n'a
  * rien à extraire du message ni à recalculer (point 3).
  *
@@ -39,7 +40,16 @@ import {
   type SeasonShortfall,
 } from './propositions.js';
 import { awaitingReserves, bilanPeriods, readReserves, type AwaitingReserve, type ReserveReading } from './reserves.js';
-import { adjustmentMagnitude, adjustmentReading, adjustmentState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState } from './ajustements.js';
+import { adjustmentMagnitude, adjustmentReading, adjustmentState, correctionState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState, type CorrectionState } from './ajustements.js';
+import {
+  dueDateAdjustments,
+  placementAdjustments,
+  recurringAdjustments,
+  type DueDateAdjustmentProposal,
+  type PlacementAdjustmentProposal,
+  type RecurringAdjustmentProposal,
+} from './contredits.js';
+import { placementText } from './balances.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
 const JOURS_AVANT_RETARD = 15;
@@ -206,6 +216,21 @@ export interface DeficitCatchUpAlert extends Said, DeficitProposal, AdjustmentSt
   code: 'deficitCatchUp';
 }
 
+/** Un besoin récurrent que les dépenses contredisent : porter la dotation de sa tirelire à ce qu'elles demandent, ou l'arrêter (#574, points 1 à 5, D96). */
+export interface RecurringAdjustmentAlert extends Said, RecurringAdjustmentProposal, CorrectionState {
+  code: 'recurringAdjustment';
+}
+
+/** Une échéance payée à un autre montant : le porter à ce qui a été payé (#574, points 6 à 8, D53, D96). */
+export interface DueDateAdjustmentAlert extends Said, DueDateAdjustmentProposal, CorrectionState {
+  code: 'dueDateAdjustment';
+}
+
+/** Un placement que l'argent ne suit pas : le corriger (#574, points 9 à 12, D20, D38, D96). */
+export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, CorrectionState {
+  code: 'placementAdjustment';
+}
+
 // ── Dans chaque période lue ──────────────────────────────────────────────────────────────────
 
 /** Un avertissement du plan d'une période lue : le message que le Plan en montre, et ce que porte son code. */
@@ -331,6 +356,9 @@ export type Alert =
   | GoalReachedAlert
   | PayoutAdjustmentAlert
   | DeficitCatchUpAlert
+  | RecurringAdjustmentAlert
+  | DueDateAdjustmentAlert
+  | PlacementAdjustmentAlert
   | PlanWarningAlert
   | ForecastShortfallAlert
   | CushionCutAlert
@@ -356,6 +384,9 @@ export const ALERT_CODES = [
   'goalReached',
   'payoutAdjustment',
   'deficitCatchUp',
+  'recurringAdjustment',
+  'dueDateAdjustment',
+  'placementAdjustment',
   ...PLAN_WARNING_CODES,
   'forecastShortfall',
   'cushionCut',
@@ -386,7 +417,7 @@ export function readPeriods(ledger: Ledger, reading: AlertReading): Period[] {
 
 /**
  * Les alertes du fichier pour cette lecture : à la date de lecture d'abord (points 5 à 10, puis les
- * propositions des points 3 à 6 de #478), puis celles de chaque période lue, dans l'ordre des
+ * propositions des points 3 à 6 de #478, puis celles de #574), puis celles de chaque période lue, dans l'ordre des
  * périodes (points 11 et 12, puis la proposition du point 7 de #478), puis celles de l'ensemble
  * de la lecture (point 13) ; dans un même genre, dans l'ordre où l'écran qui les montre les montre.
  * `only` restreint le calcul aux genres qu'on demande, dans le même ordre.
@@ -416,6 +447,9 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
     out.push(...awaitingReserveAlerts(ledger, reserves, today, periods).filter((a) => !parlent.has(a.tirelireId)));
   }
   out.push(...propositions.filter((a) => voulu(a.code)));
+  if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today));
+  if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today));
+  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today));
   if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
       const { plan, reading: lu } = readBudgetPeriod(ledger, p, today);
@@ -442,10 +476,13 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
 
 const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp'] as const;
 
+/** Un besoin, et sa tirelire quand elle ne porte pas le même nom. */
+const needAndTirelireText = (needName: string, tirelireName: string) => `« ${needName} »${needName !== tirelireName ? ` dans « ${tirelireName} »` : ''}`;
+
 /** Les propositions qui se lisent à la date de lecture (#478, points 3 à 6), une fois chacune, quelles que soient les périodes lues. */
 function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): Alert[] {
   const p = dateProposals(ledger, today);
-  const quoi = (needName: string, tirelireName: string) => `« ${needName} »${needName !== tirelireName ? ` dans « ${tirelireName} »` : ''}`;
+  const quoi = needAndTirelireText;
   const out: Alert[] = [];
   for (const x of p.provisionAtTarget)
     out.push({
@@ -498,6 +535,54 @@ function seasonMessage(x: PayoutAdjustmentProposal, s: SeasonShortfall): string 
   if (s.stopsOn)
     return `La saison de « ${s.flowName} », ${s.label}, n’a rien donné des ${formatCents(s.declared)} déclarés. Il vous est proposé d’arrêter ce revenu, et les ${formatCents(x.declaredPart)} par période qu’il verse au budget, le ${shortDate(s.stopsOn)}.`;
   return `La saison de « ${s.flowName} », ${s.label}, a donné ${formatCents(s.received)} sur les ${formatCents(s.declared)} déclarés : il a manqué ${formatCents(s.missing)}. Il vous est proposé de ramener son total de l’année de ${formatCents(s.annualTotal)} à ${formatCents(s.proposedAnnualTotal)}, soit de ${formatCents(x.declaredPart)} à ${formatCents(x.proposedPart)} par période à partir du ${shortDate(x.from)}.`;
+}
+
+// ── Ce que le réel contredit durablement (#574) ───────────────────────────────────────────────
+
+function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate): RecurringAdjustmentAlert[] {
+  return recurringAdjustments(ledger, today).map((x) => ({
+    code: 'recurringAdjustment',
+    ...x,
+    ...correctionState({ kind: 'recurringAdjustment', tirelireId: x.tirelireId }),
+    message:
+      (x.noOperation
+        ? `Rien n’a été dépensé sur « ${x.tirelireName} » pendant ses ${x.periods} dernières périodes complètes, ${formatCents(x.average)} en moyenne, pour ${formatCents(x.allotment)} dotés par période. `
+        : `Les dépenses de « ${x.tirelireName} » ${x.average > x.allotment ? 'dépassent' : 'restent sous'} sa dotation : ${formatCents(x.average)} par période en moyenne${x.average === 0 ? ', hors ponctuelles' : ''}, sur les ${x.periods} dernières périodes complètes, pour ${formatCents(x.allotment)} dotés. `) +
+      `Il vous est proposé ${x.proposedAllotment === 0 ? 'd’arrêter cette dotation, en la portant' : 'de porter cette dotation'} de ${formatCents(x.allotment)} à ${formatCents(x.proposedAllotment)} par période à partir du ${shortDate(x.from)}.` +
+      (x.periods < 6 ? ` ${x.periods} périodes, c’est peu pour conclure.` : ''),
+  }));
+}
+
+function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate): DueDateAdjustmentAlert[] {
+  const suite = (x: DueDateAdjustmentProposal): string => {
+    if (!x.nextDueDate) return 'Ce besoin finit avant sa prochaine échéance.';
+    if (x.shortfall === 0) return `Il ne manquera rien à la prochaine échéance, le ${shortDate(x.nextDueDate)}.`;
+    const [part] = x.smoothing ?? [];
+    const n = x.smoothing?.length ?? 0;
+    const lissage = part ? `, qu’un lissage de ${formatCents(part.amount)}${n > 1 ? ` par période, sur ${n} périodes,` : ' en une fois'} rattraperait` : '';
+    return `Il manquera alors ${formatCents(x.shortfall)} à la prochaine échéance, le ${shortDate(x.nextDueDate)}${lissage}.`;
+  };
+  return dueDateAdjustments(ledger, today).map((x) => ({
+    code: 'dueDateAdjustment',
+    ...x,
+    ...correctionState({ kind: 'dueDateAdjustment', needId: x.needId }),
+    message:
+      `L’échéance ${needAndTirelireText(x.needName, x.tirelireName)} du ${shortDate(x.dueDate)}, déclarée à ${formatCents(x.declaredAmount)}, a été payée ${formatCents(x.paidAmount)}. ` +
+      `Il vous est proposé de porter son montant à ${formatCents(x.paidAmount)} à partir du ${shortDate(x.from)} : sa dotation passerait de ${formatCents(x.cruise)} à ${formatCents(x.proposedCruise)} par période. ${suite(x)}`,
+  }));
+}
+
+function placementAdjustmentAlerts(ledger: Ledger, today: ISODate): PlacementAdjustmentAlert[] {
+  const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
+  const nom = (id: Id) => `« ${noms.get(id) ?? id} »`;
+  return placementAdjustments(ledger, today).map((x) => ({
+    code: 'placementAdjustment',
+    ...x,
+    ...correctionState({ kind: 'placementAdjustment', tirelireId: x.tirelireId }),
+    message:
+      `L’argent de « ${x.tirelireName} » n’est pas où son placement le veut : ${placementText(x.placement, nom)}. Il manque ${formatCents(x.amount)} sur ${nom(x.toAccountId)}, où aucun virement n’est arrivé pour elle depuis le ${shortDate(x.since)} au moins. ` +
+      `Il vous est proposé de corriger ce placement : ${placementText(x.proposedPlacement, nom)}. Faire le virement reste possible.`,
+  }));
 }
 
 /** Une proposition à laquelle une réponse vaut le dit à la fin de son message (#547, point 1). */
