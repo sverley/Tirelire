@@ -384,8 +384,8 @@ Amendé le 23 décembre 2026 (#667) : le protocole d'avant, sans utilisateur, es
 deux messages, dans une enveloppe chiffrée, les mêmes sur tous les transports
 (`docs/synchronisation.md`). Fait : les deux messages (#741) ; la clé aléatoire du jeu, l'invitation
 qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; plus de phrase ni de salon
-à saisir (#740). Reste (dette) : le contrat du relais (#673), la liaison en un scan
-(#31), le changement de clé (#742).
+à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742). Reste
+(dette) : le contrat du relais (#673), la liaison en un scan (#31).
 
 ### D18 · Numéro de compte mémorisé sur le compte, indépendant du profil d'import
 
@@ -1823,7 +1823,7 @@ d'autres il y a ; la commande `verifier-fichier` du cœur rend le même verdict 
 sur la machine, chaque problème nommé. Le format est documenté dans
 `docs/format-depot-sqlite.md` pour pouvoir être fabriqué depuis l'extérieur.
 
-Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #672, #43). Le fichier dit son
+Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #43). Le fichier dit son
 jeu de données (#671). À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
 d'une version plus récente que l'application peut lire : elle se garde, à part, et se retransmet ; c'est
 la seule place que le format fait à ce qu'une version ne comprend pas. Deux

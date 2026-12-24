@@ -35,7 +35,9 @@ import {
   keyId,
   ENVELOPE_FORMAT,
   ENVELOPE_VERSION,
+  changeDatasetKey,
   createInvitation,
+  KEY_CHANGE_WARNING,
   readInvitation,
   invitationEffect,
   invitationEffectText,
@@ -931,6 +933,10 @@ interface Session {
   absent: boolean;
   /** Le geste ne change que ce qui décrit l'instance : le fichier reste tel quel, octet pour octet. */
   fichierInchange?: boolean;
+  /** Le geste a tiré au sort une clé neuve (#742) : elle ne se compare pas d'un appel à l'autre. */
+  cleNeuve?: boolean;
+  /** Ce qui reste à faire une fois la proposition écrite, et seulement alors. */
+  ensuite?: () => Promise<void>;
 }
 
 /**
@@ -1155,7 +1161,7 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
       // L'identité du jeu, quand le geste la change pour une autre qu'il a lue ; tirée au sort, elle ne se compare pas.
       const jeu = session.store.datasetIdDrawn ? null : session.store.datasetId;
       // La clé du jeu et l'adresse du relais, quand le geste les change : par une empreinte, jamais rendues.
-      const cle = hasDatasetKey(session.store) ? keyId(session.store) : null;
+      const cle = session.cleNeuve ? 'neuve' : hasDatasetKey(session.store) ? keyId(session.store) : null;
       const relais = relayAddress(session.store) ?? null;
       const digest = empreinte(JSON.stringify({ demande, chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, jeu, cle, relais, changes }));
       const source = { file: lu.fichier };
@@ -1166,6 +1172,7 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
       if (fixe.digest !== digest)
         throw new Arret(1, 'La proposition ne correspond plus à ce qui s’écrirait : le fichier, ce qui décrit l’instance ou la demande ont changé depuis, ou elle est déjà écrite. Rien n’a été écrit ; faites une nouvelle proposition.');
       await (session.fichierInchange ? enregistrerInstance(session) : enregistrer(session));
+      await session.ensuite?.();
       io.sortie(JSON.stringify({ source, written: true, instance: session.store.siteId, changes, ...rendu }, null, 2));
       return 0;
     } finally {
@@ -1179,6 +1186,32 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
 function exigerLIdentite({ store }: Session, fichier: string, rien: string): void {
   if (!store.completion.identite) return;
   throw new Arret(1, `${fichier} ne porte pas l’identité de son jeu de données : chaque paquet en porterait une différente, chaque invitation aussi, et les appareils n’y verraient pas le même jeu. ${rien} Écrivez d’abord dans le fichier par une commande qui propose puis valide (« Écrit dans le fichier : oui » dans l’aide), ou ouvrez-le dans l’application et exportez-le : il reçoit son identité et la garde.`);
+}
+
+/** Où écrire une invitation : hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l'instance ; refuse (code 2) sinon. */
+async function cheminDeLInvitation(lu: Lu, io: Io, session: Session): Promise<string> {
+  const sortie = lu.options.get('--sortie');
+  const chemin = sortie !== undefined ? resolve(io.cwd, sortie) : `${session.chemin}.invitation.txt`;
+  await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : une invitation porte la clé des données, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+  await pasSurLeFichier(chemin, session.chemin, 'l’invitation');
+  return chemin;
+}
+
+/** L'adresse de l'application que porte une invitation (`--application`), si elle est donnée. */
+function adresseDeLApplication(lu: Lu): { appAddress?: string } {
+  const adresse = lu.options.get('--application');
+  if (adresse === undefined) return {};
+  if (!/^https?:$/.test(URL.canParse(adresse) ? new URL(adresse).protocol : '')) throw new MalAppelee('--application attend l’adresse de l’application, en https://.');
+  return { appAddress: adresse };
+}
+
+/** Donne une clé au jeu du fichier qui se trouve dans un dossier d'essai, comme `inviter`. */
+async function cleEssai(dossier: string): Promise<string[]> {
+  const fichier = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'))!;
+  const invitation = join(dossier, 'invitation-essai.txt');
+  await executer(['inviter', join(dossier, fichier), '--sortie', invitation], { cwd: dossier, sortie: () => undefined, erreur: () => undefined });
+  await rm(invitation);
+  return ['--sortie', invitation];
 }
 
 /** Écrit une invitation d'essai dans un dossier : une autre instance du fichier qui s'y trouve, qui en a la clé. */
@@ -4067,20 +4100,16 @@ export const COMMANDES: readonly Commande[] = [
     fait: [verifierFichier, LedgerStore, createInvitation, hasDatasetKey, relayAddress, deviceName],
     async lancer(args, io) {
       const lu = lireArguments(args, ['--application', '--sortie'], 'Donnez le chemin du fichier du jeu où inviter.');
-      const adresse = lu.options.get('--application');
-      if (adresse !== undefined && !/^https?:$/.test(URL.canParse(adresse) ? new URL(adresse).protocol : '')) throw new MalAppelee('--application attend l’adresse de l’application, en https://.');
+      const adresse = adresseDeLApplication(lu);
       const session = await ouvrirSession(lu.fichier!, io);
       const { store } = session;
       try {
         exigerLIdentite(session, lu.fichier!, 'Aucune invitation n’est faite.');
-        const sortie = lu.options.get('--sortie');
-        const chemin = sortie !== undefined ? resolve(io.cwd, sortie) : `${session.chemin}.invitation.txt`;
-        await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : une invitation porte la clé des données, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
-        await pasSurLeFichier(chemin, session.chemin, 'l’invitation');
+        const chemin = await cheminDeLInvitation(lu, io, session);
         const avait = hasDatasetKey(store);
         const nom = deviceName(store);
         const relay = relayAddress(store);
-        const texte = createInvitation(store, { name: nom, ...(adresse !== undefined ? { appAddress: adresse } : {}) });
+        const texte = createInvitation(store, { name: nom, ...adresse });
         try {
           // La clé d'abord : une invitation dont l'instance n'aurait pas gardé la clé n'ouvrirait rien.
           await enregistrerInstance(session);
@@ -4094,6 +4123,49 @@ export const COMMANDES: readonly Commande[] = [
         store.close();
       }
     },
+  },
+  {
+    nom: 'changer-cle',
+    rend:
+      'le geste « Changer la clé » de l’écran Synchronisation, pour exclure quelqu’un ou un appareil perdu : le jeu de données reçoit une clé neuve, tirée au sort ; ses données et son identité ne changent pas, et le fichier non plus. Écrite, la commande pose la nouvelle invitation dans un fichier, comme inviter ; proposée, elle n’en écrit pas. Ce fichier ne se montre ni ne se copie dans une conversation. « text » : ce que cela entraîne ; « notice », seulement si ce jeu a une adresse de relais : la ligne de commande ne passe pas par le relais, et les autres appareils ne l’apprendront pas d’eux-mêmes ; « invitation » : le chemin du fichier ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une. La clé ne paraît dans rien de ce que rend la commande.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier du jeu dont changer la clé ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--application <adresse>', dit: 'l’adresse de l’application, pour que l’invitation s’ouvre d’un clic ; sans elle, l’invitation commence à « # » et se colle' },
+      { forme: '--sortie <chemin>', dit: 'où écrire la nouvelle invitation, hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, <fichier.sqlite>.invitation.txt' },
+      VALIDER,
+    ],
+    sorties: {
+      ...SORTIES_ECRITURE,
+      1: `${SORTIES_ECRITURE[1]} ; ou le jeu n’a pas encore de clé, ou le fichier ne porte pas l’identité de son jeu`,
+      2: `${SORTIES_ECRITURE[2]} ; ou le chemin de l’invitation est dans le clone du dépôt, ou désigne le fichier ou ce qui décrit l’instance ; si l’invitation seule n’a pas pu s’écrire, le message dit que la clé est changée, et de relancer inviter`,
+    },
+    fait: [verifierFichier, LedgerStore, changeDatasetKey, createInvitation, relayAddress, deviceName],
+    ecrit: { essai: cleEssai },
+    lancer: ecriture(['--application', '--sortie'], async ({ store, lu, io, session }) => {
+      const adresse = adresseDeLApplication(lu);
+      exigerLIdentite(session, lu.fichier!, 'La clé n’est pas changée.');
+      const chemin = await cheminDeLInvitation(lu, io, session);
+      changeDatasetKey(store);
+      session.fichierInchange = true;
+      session.cleNeuve = true;
+      const nom = deviceName(store);
+      const relay = relayAddress(store);
+      const texte = createInvitation(store, { name: nom, ...adresse });
+      session.ensuite = async () => {
+        try {
+          await writeFile(chemin, `${texte}\n`, { mode: 0o600 });
+        } catch (err) {
+          throw new Arret(2, `La clé est changée, mais la nouvelle invitation ne s’est pas écrite dans ${chemin} : ${err instanceof Error ? err.message : String(err)}. Relancez la commande inviter avec un autre chemin.`);
+        }
+      };
+      return {
+        text: KEY_CHANGE_WARNING,
+        ...(relay ? { notice: 'La ligne de commande ne passe pas encore par le relais : les autres appareils n’apprendront pas d’eux-mêmes que la clé a changé. Réinvitez chacun de ceux que vous gardez.' } : {}),
+        invitation: chemin,
+        ...(nom ? { name: nom } : {}),
+        ...(relay ? { relay } : {}),
+      };
+    }),
   },
   {
     nom: 'rejoindre',
@@ -6446,6 +6518,7 @@ export const INTERNES: readonly Interne[] = [
     fonctions: [
       coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.memoryTransportPair, coeur.relayRoom, coeur.keyId,
       coeur.lastDepositRead, coeur.receiveDeposits, coeur.nextDeposit, coeur.awaitingRest, coeur.requestRest,
+      coeur.needsNewInvitation, coeur.requestUnanswered, coeur.pendingKeyNotices, coeur.isKeyReplacedMessage,
     ],
   },
   {

@@ -29,7 +29,7 @@ import { settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_DU_JEU, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, CLE_SALONS_A_PREVENIR, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import {
   createTableSQL,
   DATASET_ID_KEY,
@@ -94,7 +94,7 @@ export interface InstanceState {
   local?: Record<string, string>;
 }
 
-export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'abime' | 'incomplet';
+export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'cle-remplacee' | 'abime' | 'incomplet';
 
 /** Un fichier ou un paquet qui n'est pas au format de cette version : rien n'en a été écrit. */
 export class FormatRefused extends Error {
@@ -143,6 +143,7 @@ export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
     'Cet appareil n’a pas de clé pour ses données : sans elle, rien ne se synchronise. Invitez l’autre appareil depuis celui-ci, ou rejoignez l’autre avec son invitation (Synchronisation). Rien n’a été écrit ni envoyé.',
   'autre-cle':
     'Les deux appareils n’ont pas la même clé : ils ne tiennent pas le même jeu de données, ou l’un des deux a une ancienne clé. Invitez l’un depuis l’autre (Synchronisation, « Inviter un autre appareil »). Rien n’a été écrit.',
+  'cle-remplacee': 'La clé de ce jeu a été remplacée. Demandez une nouvelle invitation. Vos données sont toujours là.',
   abime: 'Ce paquet est abîmé : il n’est plus tel que l’autre appareil l’a fait. Faites-en un nouveau. Rien n’a été écrit.',
   incomplet:
     'Ce paquet ne porte pas tout ce qui manque à cet appareil : il suppose connues des données que celui-ci n’a pas. Rien n’a été écrit. Demandez à l’autre appareil un paquet de toutes les données (Réglages, « Exporter un paquet »).',
@@ -633,6 +634,8 @@ export class LedgerStore {
     this.oublierLeRelais();
     delete this.local[CLE_RELAIS_ADRESSE];
     delete this.local[CLE_DU_JEU];
+    delete this.local[CLE_CLES_REMPLACEES];
+    delete this.local[CLE_SALONS_A_PREVENIR];
   }
 
   /**

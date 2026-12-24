@@ -3,10 +3,12 @@
  * `<adresse de l'application>#rejoindre=<base64url>`. Il code en JSON `{ v, dataset, name?, key, relay? }`.
  * Qui l'a peut lire et modifier toutes les données du jeu. L'identité d'un jeu ne se prend que par elle.
  */
-import { fromBase64Url, isDatasetKey, newDatasetKey, datasetKey, toBase64Url } from './enveloppe.js';
+import { datasetKey, fromBase64Url, isDatasetKey, isKeyReplaced, needsNewInvitation, newDatasetKey, toBase64Url } from './enveloppe.js';
 import { estIdentiteDeJeu } from './ids.js';
+import { requestUnanswered } from './depots.js';
 import { CLE_DU_JEU, CLE_RELAIS_ADRESSE } from './sauvegarde.js';
 import { FormatRefused, OtherDatasetRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
+import { renewRequest } from './sync.js';
 
 /** Version de l'invitation. */
 const VERSION = 1;
@@ -45,9 +47,11 @@ const estUneAdresse = (v: string) => /^https?:$/.test(URL.canParse(v) ? new URL(
 /**
  * Le texte d'une invitation pour le jeu de l'instance. S'il n'a pas de clé, elle se tire au sort ici, et
  * nulle part ailleurs ; sinon l'invitation porte la même. `appAddress` : l'adresse de l'application ; sans
- * elle, le texte commence à « # ».
+ * elle, le texte commence à « # ». Qui sait que sa clé a été remplacée n'invite plus avec elle : l'autre
+ * appareil n'atteindrait plus personne (#742).
  */
 export function createInvitation(store: LedgerStore, { name, appAddress = '' }: { name?: string | undefined; appAddress?: string } = {}): string {
+  if (needsNewInvitation(store)) throw new FormatRefused('cle-remplacee', REFUSAL_MESSAGES['cle-remplacee']);
   let key = datasetKey(store);
   if (!key) store.setLocal(CLE_DU_JEU, (key = newDatasetKey()));
   const adresse = relayAddress(store);
@@ -61,6 +65,8 @@ export function createInvitation(store: LedgerStore, { name, appAddress = '' }: 
 // ── Rejoindre ─────────────────────────────────────────────────────────────────────────────────
 
 const ABIMEE = 'Cette invitation est incomplète ou abîmée : copiez-la de nouveau en entier, ou demandez-en une autre. Rien n’a changé sur cet appareil.';
+
+const CLE_PERIMEE = 'Cette invitation porte une clé qui a été remplacée depuis. Demandez une nouvelle invitation. Rien n’a changé sur cet appareil.';
 
 /**
  * Lit une invitation collée, avec ou sans l'adresse qui précède « # » ; les espaces et retours à la ligne
@@ -93,8 +99,12 @@ export function readInvitation(texte: string): Invitation {
  */
 export type InvitationEffect = 'key' | 'join' | 'refused';
 
+/** Refuse (`FormatRefused`) une invitation dont l'instance sait la clé remplacée (#742) : elle ne mène plus à personne. */
 export function invitationEffect(store: LedgerStore, invitation: Invitation): InvitationEffect {
-  if (invitation.dataset === store.datasetId) return 'key';
+  if (invitation.dataset === store.datasetId) {
+    if (isKeyReplaced(store, invitation.key)) throw new FormatRefused('cle-remplacee', CLE_PERIMEE);
+    return 'key';
+  }
   return store.isBlank() ? 'join' : 'refused';
 }
 
@@ -110,13 +120,15 @@ export function invitationEffectText(effect: InvitationEffect, invitation: Invit
 
 /**
  * Rejoint le jeu de l'invitation, d'un trait ou pas du tout ; refuse s'il en est un autre et que l'instance
- * n'est pas vierge. Une clé différente fait repartir de zéro ce que l'instance retient du relais.
+ * n'est pas vierge. Une clé différente fait repartir de zéro ce que l'instance retient du relais ; la même, elle,
+ * redépose une demande restée sans réponse au-delà de la durée de garde du relais (#742).
  */
 export function joinWithInvitation(store: LedgerStore, invitation: Invitation): InvitationEffect {
   const effect = invitationEffect(store, invitation);
   if (effect === 'refused') throw new OtherDatasetRefused();
   store.toutOuRien(() => {
     store.joinDataset(invitation.dataset, invitation.key);
+    if (requestUnanswered(store)) renewRequest(store);
     if (invitation.relay) setRelayAddress(store, invitation.relay);
   });
   return effect;

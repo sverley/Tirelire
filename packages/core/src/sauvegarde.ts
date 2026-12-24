@@ -117,6 +117,10 @@ export const DEMANDE_A_FAIRE = JSON.stringify({ wanted: true });
 export const CLE_RELAIS_ADRESSE = 'relay_address';
 /** Clé, dans l'état de l'instance, de la clé de chiffrement du jeu de données (D100, #740). */
 export const CLE_DU_JEU = 'dataset_key';
+/** Clé, dans l'état de l'instance, des empreintes des clés du jeu dont elle sait qu'elles ont été remplacées (#742). */
+export const CLE_CLES_REMPLACEES = 'replaced_keys';
+/** Clé, dans l'état de l'instance, des anciens salons à qui elle doit encore dire que la clé a été remplacée (#742). */
+export const CLE_SALONS_A_PREVENIR = 'rooms_to_notify';
 
 /** Par où la synchronisation s'est faite. */
 export type Moyen = 'direct' | 'relais' | 'paquet';

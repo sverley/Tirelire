@@ -381,6 +381,13 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   aucun faux conflit ; un seul appareil perdu, sa sauvegarde ouverte sur un neuf, en relie un second (D58,
   #741).
   Témoin rouge : « témoin rouge · une sauvegarde restaurée sous l’identité d’avant »
+- **Harnais** · `apps/web/test/changer-la-cle-742-harnais.test.ts` — après un changement de clé, une
+  instance absente applique ce qui précède l'annonce, rien de ce qui la suit, et apprend qu'il lui faut une
+  invitation ; réinvitée, elle retrouve tout, ce qu'elle n'avait pas envoyé compris, et deux changements à la
+  fois se remettent ensemble sans perte ; l'ancienne clé n'ouvre plus rien, et rien de ce qu'elle ferme ne
+  parvient ; l'annonce, qui ne porte rien de la nouvelle clé, part même après un relais muet et une fermeture
+  (D16, D100, #742).
+  Témoin rouge : « témoin rouge · une clé changée sans que l’ancien salon l’apprenne »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
