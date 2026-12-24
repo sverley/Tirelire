@@ -5,14 +5,14 @@
 <script lang="ts">
   import type { GoalAdvance } from '@tirelire/core';
   import { money } from '../format';
+  import BarreVersMontant from '../graphiques/BarreVersMontant.svelte';
   import type { PropsDuBloc } from './affichages';
 
-  let { bloc }: PropsDuBloc<'goalProgress'> = $props();
+  let { bloc }: { /** Le bloc du rapport, ou la même lecture au Bilan (#475, point 4). */ bloc: Pick<PropsDuBloc<'goalProgress'>['bloc'], 'values' | 'missing' | 'options'> } = $props();
   const objectifs = $derived(bloc.values.goals);
   const pourquoi = (id: string) => bloc.missing.filter((m) => m.needId === id).map((m) => m.message);
   /** Ce qui est dépensé compte dans le reste : l'option le dit, et la tirelire ne porte pas d'autre besoin. */
   const compte = (g: GoalAdvance) => bloc.options.countSpent === true && g.spent > 0 && !bloc.missing.some((m) => m.needId === g.needId && m.reason === 'sharedSpending');
-  const part = (montant: number, sur: number) => Math.min(100, (Math.max(0, montant) / sur) * 100);
 </script>
 
 {#each objectifs as g (g.needId)}
@@ -30,11 +30,8 @@
       </div>
       {#if g.target !== null}<div class="num">{money(g.target)}</div>{/if}
     </div>
-    {#if g.target !== null && g.target > 0}
-      <div class="piste" role="img" aria-label="{g.name} : {money(g.held)} retenus{compte(g) ? ` et ${money(g.spent)} dépensés` : ''} sur {money(g.target)}" data-graphique>
-        {#if g.held > 0}<div class="trace plein" style="width:{part(g.held, g.target)}%"></div>{/if}
-        {#if compte(g)}<div class="trace hachure" style="width:{Math.min(part(g.spent, g.target), 100 - part(g.held, g.target))}%"></div>{/if}
-      </div>
+    {#if g.target !== null}
+      <BarreVersMontant nom="{g.name} : {money(g.held)} retenus{compte(g) ? ` et ${money(g.spent)} dépensés` : ''} sur {money(g.target)}" montant={g.held} sur={g.target} depense={compte(g) ? g.spent : 0} />
     {/if}
   </div>
 {/each}
@@ -44,6 +41,4 @@
 <style>
   .objectif { padding-bottom: 10px; }
   .objectif .row { border-bottom: 0; padding-bottom: 2px; }
-  .piste { display: flex; gap: 2px; height: 12px; background: var(--surface-2); }
-  .piste .trace { height: 100%; min-width: 2px; }
 </style>

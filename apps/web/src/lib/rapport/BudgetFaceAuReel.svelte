@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { TirelireComparison } from '@tirelire/core';
   import { money } from '../format';
+  import BarreEtCible from '../graphiques/BarreEtCible.svelte';
   import type { PropsDuBloc } from './affichages';
 
   let { bloc, gestes }: PropsDuBloc<'budgetComparison'> = $props();
@@ -30,10 +31,7 @@
       <div class="num">{money(t.average)}</div>
     </div>
     {#if t.gap !== undefined}
-      <div class="piste" role="img" aria-label="{t.name} : {money(t.average)} dépensés en moyenne, pour une cible de {money(t.target)}" data-graphique>
-        {#if t.average > 0}<div class="trace plein" style="width:{(t.average / haut) * 100}%"></div>{/if}
-        {#if t.target >= 0}<div class="repere trait" style="left:{(t.target / haut) * 100}%"></div>{/if}
-      </div>
+      <BarreEtCible nom="{t.name} : {money(t.average)} dépensés en moyenne, pour une cible de {money(t.target)}" moyenne={t.average} cible={t.target} {haut} />
     {/if}
   </div>
 {/each}
@@ -43,7 +41,4 @@
 <style>
   .tirelire { padding-bottom: 10px; }
   .tirelire .row { border-bottom: 0; padding-bottom: 2px; }
-  .piste { position: relative; height: 20px; padding: 4px 0; margin-right: 3px; background: linear-gradient(var(--surface-2), var(--surface-2)) center / 100% 12px no-repeat; }
-  .piste .trace { height: 12px; min-width: 2px; }
-  .repere { position: absolute; top: 0; bottom: 0; width: 0; }
 </style>
