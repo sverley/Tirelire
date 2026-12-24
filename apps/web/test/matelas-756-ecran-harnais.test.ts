@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** #756, point 7 : les écrans d'aujourd'hui ouvrent un fichier qui porte un matelas, le nomment, et ne le perdent pas. Sans navigateur ; foyer inventé (D84). */
+/** Harnais d'audit de #756, composé des tests du codeur (niveau 1 pour le matelas qui ne se perd pas, I10 ; 2 pour la lecture). Point 7 : les écrans d'aujourd'hui ouvrent un fichier qui porte un matelas, le nomment, et ne le perdent pas. Sans navigateur ; foyer inventé (D84). */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { computePlan } from '@tirelire/core';
 import { allerA, allerAuBilan, app, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rouvrirAuxComptes, rouvrirLApplication, saisir, t, tous, validerTelQuel } from './ecran';
@@ -10,7 +10,7 @@ const carte = () => tous('.card.tirelire').find((c) => c.querySelector<HTMLInput
 const matelas = () => projet().needs.filter((n) => n.kind === 'buffer' && !n.deletedAt);
 const attache = () => projet().plannedFlows.find((f) => f.id === 'ass')!.bufferTirelireId;
 
-describe('[niveau 4] #756 · 7 — les écrans d’aujourd’hui et le matelas', () => {
+describe('[niveau 1] #756 · 7 — les écrans d’aujourd’hui et le matelas', () => {
   beforeAll(async () => {
     fixerLeJour('2026-04-10');
     await ouvrirLApplication();
@@ -24,7 +24,7 @@ describe('[niveau 4] #756 · 7 — les écrans d’aujourd’hui et le matelas',
     await rouvrirLApplication();
   });
 
-  it('chaque écran s’ouvre ; la carte et le Plan nomment la ligne « Matelas », et le Plan montre l’ordre du cœur', async () => {
+  it('[niveau 2] chaque écran s’ouvre ; la carte et le Plan nomment la ligne « Matelas », et le Plan montre l’ordre du cœur', async () => {
     for (const onglet of ['Opérations', 'Import', 'Bilan', 'Plan']) {
       await allerA(onglet);
       expect(t(document.querySelector('main')).length, onglet).toBeGreaterThan(20);

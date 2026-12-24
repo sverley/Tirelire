@@ -1,4 +1,9 @@
-/** #756, sur l'exemple chiffré de #633 : le matelas au cœur. Foyer inventé (D84), au centime. */
+/**
+ * Harnais d'audit de #756, composé des tests du codeur et complété : le matelas au cœur, sur l'exemple chiffré de #633, au centime. Le format et
+ * la ligne de commande : `matelas-756-formats-harnais.test.ts` ; l'écran : `apps/web/test/matelas-756-ecran-harnais.test.ts`. Foyer inventé (D84).
+ *
+ * Niveau 2 (D83) : des règles de décision — D98, D29, D06, D96.
+ */
 import { describe, expect, it } from 'vitest';
 import {
   acceptAdjustments, applyMatch, applyPatchToLedger, attachCharge, computePlan, correctPlannedOperation, dateProposals, emptyLedger, euros, indexLedger, needRoundingIn, newNeedPanel, readAlerts, readBuffers,
@@ -58,7 +63,7 @@ const ecrire = (l: Ledger, faire: (d: AdjustmentTarget) => void): Ledger => {
   return next as unknown as Ledger;
 };
 
-describe('[niveau 4] #633 · 1 — déclarer un matelas', () => {
+describe('[niveau 2] #633 · 1 — déclarer un matelas', () => {
   it('se déclare par son montant pour l’année ; un second en vigueur le même jour est refusé en le disant', () => {
     const ici = { ledger: foyer(), asOf: '2026-03-10' };
     const form = { ...newNeedPanel('2026-01-01'), kind: 'buffer' as const, amount: euros(180) };
@@ -75,7 +80,7 @@ describe('[niveau 4] #633 · 1 — déclarer un matelas', () => {
   });
 });
 
-describe('[niveau 4] #633 · 2 — le budget', () => {
+describe('[niveau 2] #633 · 2 — le budget', () => {
   it('compte 40 € de charge fixe, 120 € et 50 € d’échéances et 15 € de matelas sur sa ligne : marge de 2 775 €', () => {
     const plan = computePlan(foyer(), '2026-03-01');
     expect(plan.totals.fixedCharges).toBe(euros(40));
@@ -88,7 +93,7 @@ describe('[niveau 4] #633 · 2 — le budget', () => {
   });
 });
 
-describe('[niveau 4] #633 · 3 et #756 · 2, 3 — la charge fixe rattachée et son dépassement', () => {
+describe('[niveau 2] #633 · 3 et #756 · 2, 3 — la charge fixe rattachée et son dépassement', () => {
   it('46 € pour 40 prévus : 6 € à la tirelire, la catégorie du flux partout ; 38 € : rien', () => {
     expect(lignes(payer(foyer(), 'f-ass', '2026-03-08', 46), 'op-f-ass-2026-03-08')).toEqual([[-40, undefined, 'assur'], [-6, 'ch', 'assur']]);
     expect(lignes(payer(foyer(), 'f-ass', '2026-03-08', 38), 'op-f-ass-2026-03-08')).toEqual([[-38, undefined, 'assur']]);
@@ -140,7 +145,7 @@ describe('[niveau 4] #633 · 3 et #756 · 2, 3 — la charge fixe rattachée et 
   });
 });
 
-describe('[niveau 4] #633 · 4 et 8 — ce que le matelas retient', () => {
+describe('[niveau 2] #633 · 4 et 8 — ce que le matelas retient', () => {
   it('180 €, puis 110 € après l’électricité à 310 €, puis 119 € le 8 mars ; 76 € absorbés, les deux dépassements nommés', () => {
     expect(readBuffers(foyer(), '2026-02-04').buffers[0]!.held).toBe(euros(180));
     const l = deuxDepassements();
@@ -171,7 +176,7 @@ describe('[niveau 4] #633 · 4 et 8 — ce que le matelas retient', () => {
   });
 });
 
-describe('[niveau 4] #633 · 5 — le manque', () => {
+describe('[niveau 2] #633 · 5 — le manque', () => {
   it('après les deux dépassements, aucun manque, quelle que soit la date de lecture', () => {
     const l = deuxDepassements();
     for (const today of ['2026-03-08', '2026-04-02', '2026-06-15', '2026-08-15', '2026-10-01']) expect(manques(l, today), today).toEqual([]);
@@ -182,6 +187,9 @@ describe('[niveau 4] #633 · 5 — le manque', () => {
     l = { ...l, subOperations: l.subOperations.map((s) => (s.operationId === 'op-f-ass-2026-03-08' ? { ...s, share: { kind: 'fixed' as const, amount: euros(-40) } } : s)) };
     l.subOperations.push({ id: 'six', operationId: 'op-f-ass-2026-03-08', share: { kind: 'variable' }, tirelireId: 'ch', categoryId: 'assur' });
     expect(manques(l, '2026-08-15')).toEqual([['elec', '2026-10-05', 26]]);
+  });
+  it('sans matelas ni geste sur les 6 €, ils restent au compte : 20 € manquent (ajouté par l’auditeur)', () => {
+    expect(manques(payer(payer(foyer(150, true), 'f-elec', '2026-02-05', 310), 'f-ass', '2026-03-08', 46), '2026-08-15')).toEqual([['elec', '2026-10-05', 20]]);
   });
   it('électricité d’avril à 480 € : matelas vide, aucun manque ; à 560 € : 46 € manquent le 5 octobre', () => {
     const a480 = payer(deuxDepassements(), 'f-elec', '2026-04-05', 480);
@@ -194,9 +202,15 @@ describe('[niveau 4] #633 · 5 — le manque', () => {
     const l = foyer(330);
     for (const today of ['2026-02-10', '2026-05-10', '2026-08-15', '2026-10-10', '2027-02-10']) expect(dateProposals(l, today).provisionAtTarget, today).toEqual([]);
   });
+  it('un report qui libère laisse à la tirelire la cible de ses échéances et le plafond du matelas (ajouté par l’auditeur)', () => {
+    const l = foyer(2000);
+    l.tirelires[0]!.rollover = [{ mode: 'none' }];
+    const fevrier = tirelireTimeline(l.tirelires[0]!, indexLedger(l), '2026-02-01').find((s) => s.period.start === '2026-02-01')!;
+    expect(fevrier.balanceBefore).toBe(euros(240 + 600 + 180));
+  });
 });
 
-describe('[niveau 4] #633 · 6 et #756 · 6 — plein, puis entamé', () => {
+describe('[niveau 2] #633 · 6 et #756 · 6 — plein, puis entamé', () => {
   const lire = (l: Ledger, today: string) => readRealProposals(l, today, ['bufferFull', 'bufferSpent']);
   const sansDepassement = () => payer(foyer(330), 'f-elec', '2026-02-05', 240);
   const accepter = (l: Ledger, today: string) => {
@@ -208,6 +222,8 @@ describe('[niveau 4] #633 · 6 et #756 · 6 — plein, puis entamé', () => {
     const l = foyer(330);
     expect(lire(l, '2026-01-15')).toEqual([]);
     const [p] = lire(l, '2026-02-10');
+    // Aucune autre proposition ne lit l'argent du matelas (ajouté par l'auditeur).
+    expect(readRealProposals(l, '2026-02-10').map((x) => x.code)).toEqual(['bufferFull']);
     expect(p).toMatchObject({ code: 'bufferFull', from: '2026-03-01', cruise: euros(15), held: euros(180), target: euros(180) });
     expect(p!.options.map((o) => o.label)).toEqual(['Arrêter la part', 'Refuser']);
     const essai = simulateAdjustments(l, '2026-02-10', [proposalKey(p!.subject)]);
@@ -245,7 +261,7 @@ describe('[niveau 4] #633 · 6 et #756 · 6 — plein, puis entamé', () => {
   });
 });
 
-describe('[niveau 4] #756 · 4 — le reste d’arrondi', () => {
+describe('[niveau 2] #756 · 4 — le reste d’arrondi', () => {
   it('100,00 € par an : douze parts de 8,33 € et 0,04 € dans la période de l’occurrence, hors de l’ordre', () => {
     const l = foyer();
     const n = l.needs.find((x) => x.id === 'mat')!;
@@ -259,7 +275,7 @@ describe('[niveau 4] #756 · 4 — le reste d’arrondi', () => {
   });
 });
 
-describe('[niveau 4] #756 · 5 — quand l’argent manque', () => {
+describe('[niveau 2] #756 · 5 — quand l’argent manque', () => {
   /** Une marge de `marge` € sous un coussin nul, avec un objectif et un budget à côté. */
   const serre = (salaire: number) => {
     const l = foyer();

@@ -1,10 +1,15 @@
-/** #756, points 1, 2 et 8, et le point 10 de #633 : le matelas dans le fichier, la réception, le budget JSON et la ligne de commande. Foyer inventé (D84). */
+/**
+ * Harnais d'audit de #756, composé des tests du codeur et complété : les points 1 et 2, et le point 10 de #633 — le matelas dans le fichier, la
+ * réception, le budget JSON et la ligne de commande. Le calcul : `matelas-756-harnais.test.ts`. Foyer inventé (D84).
+ *
+ * Niveaux (D83) : 1 pour ce qui s'échange et s'ouvre (I8, C8) et la ligne de commande (I12) ; 2 pour les règles de D98.
+ */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
-import { FORMAT_VERSION, LedgerStore, TirelireSection, appliquerBudget, ecrireBudgetJson, exportBundle, importBundle, importerBudgetJson, lireBudgetJson, saveFlowPanel, flowPanelFields, type Need, type PlannedFlow, type TirelireTarget } from '../src/index.js';
+import { FORMAT_VERSION, LedgerStore, TirelireSection, appliquerBudget, ecrireBudgetJson, exportBundle, importBundle, importerBudgetJson, lireBudgetJson, readBuffers, saveFlowPanel, flowPanelFields, type Need, type PlannedFlow, type TirelireTarget } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 
 const SQL = await initSqlJs();
@@ -47,7 +52,7 @@ const FAUTES: Array<[string, Partial<Need>, string]> = [
   ['sur six mois', { periodicity: M(6, '2026-01-01') }, `periodicity = '${JSON.stringify(M(6, '2026-01-01'))}'`],
 ];
 
-describe('[niveau 4] #756 · 1 — le format', () => {
+describe('[niveau 1] #756 · 1 — le format', () => {
   it('un matelas, une charge rattachée et les deux réponses s’écrivent, se rouvrent et se reçoivent tels quels', async () => {
     const s = await depot();
     for (const kind of ['bufferFull', 'bufferSpent'] as const) s.upsert('adjustmentAnswers', { id: `ajustement:${kind}:mat`, kind, needId: 'mat', response: 'refused', magnitude: 1500, date: '2026-02-10' });
@@ -60,6 +65,17 @@ describe('[niveau 4] #756 · 1 — le format', () => {
     const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'b' });
     importBundle(b, exportBundle(s));
     verifier(b.load());
+  });
+  it('deux instances qui en créent un chacune gardent les deux, et le suivi ne compte pas deux fois le solde (ajouté par l’auditeur)', async () => {
+    const a = await depot();
+    a.upsert('needs', { ...MATELAS, amount: 60000 });
+    const b = await rouvrir(a.export());
+    b.upsert('needs', { ...MATELAS, id: 'mat-b', amount: 60000 });
+    importBundle(a, exportBundle(b));
+    const lu = readBuffers(a.load(), '2026-01-15');
+    expect(lu.buffers.map((x) => x.needId).sort()).toEqual(['mat', 'mat-b']);
+    // 300 € d'ouverture, 50 € pour l'eau et deux parts de 50 € ; l'eau devrait avoir 200 € en janvier.
+    expect(lu.held).toBe(25000);
   });
   it.each(FAUTES)('un matelas %s est refusé à l’écriture, à la réception, à l’ouverture et au budget JSON', async (_quoi, faute, sql) => {
     const s = await depot();
@@ -111,7 +127,7 @@ describe('[niveau 4] #756 · 1 — le format', () => {
   });
 });
 
-describe('[niveau 4] #756 · 2 — le rattachement suit le flux et la tirelire', () => {
+describe('[niveau 2] #756 · 2 — le rattachement suit le flux et la tirelire', () => {
   const section = (s: LedgerStore) => new TirelireSection({ get ledger() { return s.load(); }, upsert: (k: never, r: never) => s.upsert(k, r), remove: (k: never, id: string) => s.remove(k, id), newId: () => 'neuf', asOf: '2026-03-10', periodStart: () => '2026-03-01', mainAccountId: () => P } as unknown as TirelireTarget);
   it('supprimer la tirelire détache ses charges fixes', async () => {
     const s = await depot();
@@ -121,6 +137,11 @@ describe('[niveau 4] #756 · 2 — le rattachement suit le flux et la tirelire',
     const f = s.load().plannedFlows.find((x) => x.id === 'f-ass')!;
     expect(f.deletedAt).toBeUndefined();
     expect('bufferTirelireId' in f).toBe(false);
+  });
+  it('une nouvelle version du flux garde le rattachement (ajouté par l’auditeur)', async () => {
+    const p = await poste();
+    await p.ecrire('corriger-flux', '--date', '2026-03-10', '--flux', 'f-ass', '--montant', '4600', '--vaut', 'suivante');
+    expect((await p.etat()).plannedFlows.filter((f) => f.kind === 'fixedCharge').map((f) => [f.amount, f.activeFrom, f.bufferTirelireId])).toEqual(expect.arrayContaining([[-4000, undefined, 'ch'], [-4600, '2026-04-01', 'ch']]));
   });
   it('le panneau du flux garde le rattachement d’une charge fixe, et le retire à ce qui n’en est plus une', async () => {
     const l = (await depot()).load();
@@ -161,7 +182,7 @@ async function poste(sans = false) {
   return { lire, ecrire, refuse, etat };
 }
 
-describe('[niveau 4] #633 · 10 — la ligne de commande', () => {
+describe('[niveau 1] #633 · 10 — la ligne de commande', () => {
   it('déclare un matelas, refuse le second, rattache et détache une charge, et lit le suivi', async () => {
     const p = await poste(true);
     const date = ['--date', '2026-03-10'];
