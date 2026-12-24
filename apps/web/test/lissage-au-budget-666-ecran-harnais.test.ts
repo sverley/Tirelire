@@ -23,12 +23,12 @@ describe('[niveau 2] #666 · la ligne propre à la tirelire, à l’écran', () 
     await rendu();
     await allerA('Plan');
     const carte = () => tous('[data-periode]')[1]!;
-    expect(t(carte())).toContain('Demandé500,00 €');
+    expect(t(carte())).toContain('Dotations500,00 €');
     expect(t(carte())).toContain('« Voiture » n’est couverte qu’en partie par les revenus');
     const bouton = tous('button', carte()).find((b) => t(b) === 'Détail')!;
     bouton.click();
     await rendu();
-    expect(t(carte())).toContain('Voiture lissage décidé · demandé 500,00 € · couvert 400,00 €');
+    expect(t(carte())).toContain('Voiture lissage décidé · dotation 500,00 € · couvert 400,00 €');
     expect(t(carte())).not.toContain('besoin');
     const octobre = tous<HTMLButtonElement>('button').find((b) => /oct/i.test(t(b)));
     expect(octobre, tous('button').map(t).join(' | ')).toBeTruthy();
@@ -36,7 +36,7 @@ describe('[niveau 2] #666 · la ligne propre à la tirelire, à l’écran', () 
     await rendu();
     const ligne = tous('.row').find((r) => t(r).startsWith('Voiture réduit'))!;
     expect(t(ligne)).toContain('lissage décidé');
-    expect(t(ligne)).toContain('demandé 500,00 €');
-    expect(t(ligne)).not.toContain('croisière');
+    expect(t(ligne)).toContain('dotation 500,00 €');
+    expect(t(ligne)).not.toMatch(/croisière|demandé|par période/);
   });
 });

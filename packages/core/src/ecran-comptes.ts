@@ -64,7 +64,7 @@ export interface AccountEntry {
 
 /** Le refus d'un coussin négatif, ou rien : la même règle à Comptes et à Réglages (#561). */
 export function cushionRefusal(c: Cents): string {
-  return c < 0 ? 'Le coussin ne peut pas être négatif.' : '';
+  return c < 0 ? 'La marge minimum ne peut pas être négative.' : '';
 }
 
 export class AccountsSection {
