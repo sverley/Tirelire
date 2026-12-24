@@ -21,6 +21,7 @@ import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
   alive,
+  crossedResumptions,
   findCategoryByName,
   recognizedCategory,
   type AllocationLine,
@@ -361,8 +362,10 @@ export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
     return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
   }
   const rapproche = alive(ledger.operations).find((o) => o.id === operationId);
-  if (rapproche && copyOf(ledger, rapproche)) {
+  const croisee = crossedResumptions(ledger.operations).some((c) => c.ignoredId === operationId);
+  if (rapproche && (croisee || copyOf(ledger, rapproche))) {
     // Elle ne rapproche plus sa copie d'une autre source, qui retrouve son virement (#577), puis repart de zéro.
+    // Croisée et sans lecture de son rapprochement, elle se défait comme celle qui compte (#807).
     const p = { ...emptyEcriture(), ...undoResumption(ledger, operationId) };
     return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
   }
