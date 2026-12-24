@@ -5,11 +5,11 @@
  * L'application montée sans navigateur face à un service inventé, composé en partie des tests du codeur.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createInvitation, exportBundle, removeCopilot, saveCopilot, setDeviceName, setRelayAddress, type RowState } from '@tirelire/core';
+import { createInvitation, exportBundle, removeCopilot, saveCopilot, setDeviceName, setRelayAddress } from '@tirelire/core';
 import { datasetKey } from '../../../packages/core/src/enveloppe';
 import { allerA, app, attendre, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
 import { garde } from './copilote-614';
-import { ADRESSE, bouton, CLE, commande, converser, demander, dire, ecrire, type Envoi, envois, finie, ici, leServiceRepond, ouvrir, preparer, toucher } from './copilote-616';
+import { ADRESSE, bouton, CLE, commande, converser, demander, dire, ecrire, type Envoi, envois, finie, ici, leServiceRepond, lignes, ouvrir, preparer, type Rendue, toucher, verifierEcrit } from './copilote-616';
 
 const compte = (nom: string) => commande('ajouter-compte', '--nom', nom);
 const cartes = () => tous('[data-proposition]');
@@ -225,19 +225,6 @@ describe('[niveau 0] I7 · #616 · ce qui part au copilote', () => {
     verifierSansTrace('un échange avec l’autre service', String(envois.at(-1)!.init.body));
   });
 });
-
-/** Les lignes que le dépôt tient, sans leur horloge. */
-const lignes = () => new Map(app.store.rowsNewerThan({}).map((r) => [`${r.t}/${r.id}`, r.v]));
-type Rendue = { changes: Array<{ table: string; id: string; columns: Array<{ column: string; after: unknown }> }> };
-const sansNul = (v: RowState['v'] | undefined) => Object.fromEntries(Object.entries(v ?? {}).filter(([, x]) => x !== null).sort());
-
-/** Ce qui est écrit est l'état d'avant, avec chaque colonne proposée, et rien d'autre. */
-function verifierEcrit(avant: Map<string, RowState['v']>, apres: Map<string, RowState['v']>, { changes }: Rendue): void {
-  const attendues = new Map(avant);
-  for (const c of changes) attendues.set(`${c.table}/${c.id}`, { ...attendues.get(`${c.table}/${c.id}`), ...Object.fromEntries(c.columns.map((x) => [x.column, x.after])) } as RowState['v']);
-  expect([...apres.keys()].sort(), 'une ligne de plus ou de moins').toEqual([...attendues.keys()].sort());
-  for (const [k, v] of attendues) expect(sansNul(apres.get(k)), k).toEqual(sansNul(v));
-}
 
 describe('[niveau 0] I10 · #616 · seul le geste de valider écrit, et exactement ce qui est montré', () => {
   beforeEach(async () => {

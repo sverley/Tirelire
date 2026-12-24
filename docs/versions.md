@@ -109,9 +109,8 @@ de travail : une version prévue attend que les précédentes soient publiées (
 
 - **Usage** · U10 · Un LLM aide dans l'application.
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · le parcours U10 d'I3 est vert — son harnais reste à bâtir (dette d'I3 au registre) —,
-  et le porteur a fait la vérification manuelle d'U10 que ce harnais ajoute au registre, sur chacune
-  des deux cibles.
+- **Fin** · le parcours U10 d'I3 (`apps/web/test/parcours-u10-617-harnais.test.ts`) est vert, et le
+  porteur a fait `VM-I3-u10-copilote` sur chacune des deux cibles.
 - **Tag** · `v0.8`.
 
 ## v0.9 · Budget reconstruit

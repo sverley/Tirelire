@@ -143,7 +143,7 @@ mal choisir ses commandes : il se trompe alors en lisant ou en proposant, jamais
 
 **Fait.** Le réglage (#614), les commandes de sa portée (#615) et la conversation (#616), dont l'écran
 s'ouvre d'un bouton présent partout dès que le copilote est prêt ; ce qu'il lit et ce qu'il propose s'y
-montrent, et l'utilisateur y valide. Dû : le parcours d'U10 et son harnais (#617).
+montrent, et l'utilisateur y valide. Le parcours d'U10 a son harnais, au registre sous I3 (#617).
 
 **Cibles.** Les deux webapps actives.
 

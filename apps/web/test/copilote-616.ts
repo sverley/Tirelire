@@ -1,6 +1,6 @@
-/** Ce que partagent les fichiers du harnais de #616 : l'application sur l'exemple, un copilote prêt, et un service inventé qui répond ce qu'on lui dit. */
-import { vi } from 'vitest';
-import { acceptCopilot, saveCopilot } from '@tirelire/core';
+/** Ce que partagent les fichiers du harnais de #616, et le parcours d'U10 (#617) : l'application sur l'exemple, un copilote prêt, et un service inventé qui répond ce qu'on lui dit. */
+import { expect, vi } from 'vitest';
+import { acceptCopilot, type RowState, saveCopilot } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, rendu, t, tous } from './ecran';
 
 export const CLE = 'cle-inventee-616';
@@ -72,4 +72,17 @@ export async function toucher(texte: string): Promise<void> {
   if (!b) throw new Error(`pas de bouton « ${texte} » : ${ici().slice(-600)}`);
   b.click();
   await rendu();
+}
+
+/** Les lignes que le dépôt tient, sans leur horloge. */
+export const lignes = () => new Map(app.store.rowsNewerThan({}).map((r) => [`${r.t}/${r.id}`, r.v]));
+export type Rendue = { changes: Array<{ table: string; id: string; columns: Array<{ column: string; after: unknown }> }> };
+const sansNul = (v: RowState['v'] | undefined) => Object.fromEntries(Object.entries(v ?? {}).filter(([, x]) => x !== null).sort());
+
+/** Ce qui est écrit est l'état d'avant, avec chaque colonne proposée, et rien d'autre. */
+export function verifierEcrit(avant: Map<string, RowState['v']>, apres: Map<string, RowState['v']>, { changes }: Rendue): void {
+  const attendues = new Map(avant);
+  for (const c of changes) attendues.set(`${c.table}/${c.id}`, { ...attendues.get(`${c.table}/${c.id}`), ...Object.fromEntries(c.columns.map((x) => [x.column, x.after])) } as RowState['v']);
+  expect([...apres.keys()].sort(), 'une ligne de plus ou de moins').toEqual([...attendues.keys()].sort());
+  for (const [k, v] of attendues) expect(sansNul(apres.get(k)), k).toEqual(sansNul(v));
 }
