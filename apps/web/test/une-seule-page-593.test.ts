@@ -264,7 +264,7 @@ describe('[niveau 4] #593 · une synchronisation par le relais s’arrête quand
     vi.stubGlobal('fetch', async (_u: string, o?: RequestInit) => {
       methodes.push(o?.method ?? 'GET');
       arret.abort(); // la main se perd pendant l'échange
-      return new Response(JSON.stringify({ records: [] }));
+      return new Response(JSON.stringify({ latest: 0, records: [] }));
     });
     try {
       await expect(relaySync(a.store, { url: 'https://relais.invalid' }, undefined, arret.signal)).rejects.toMatchObject({ name: 'AbortError' });

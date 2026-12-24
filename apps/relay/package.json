@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Relais minimal pour synchroniser Tirelire entre appareils via un serveur privé. Ne voit que des paquets chiffrés.",
+  "description": "Relais minimal pour synchroniser Tirelire entre appareils. Ne voit que des paquets chiffrés.",
   "scripts": {
     "start": "node server.mjs",
     "test": "node ../../packages/gardes/lanceur.mjs node --import ../../packages/gardes/sans-sortie.mjs --test",

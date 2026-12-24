@@ -16,13 +16,14 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 
 | Fichier | Rôle |
 |---|---|
-| `serveur/relais.php` | le relais : `POST /r/<salon>` dépose un paquet, `GET /r/<salon>?site=&after=` rend ceux des autres appareils |
+| `serveur/relais.php` | le relais : `POST /r/<salon>` dépose une enveloppe, `GET /r/<salon>?site=&after=` rend celles des autres appareils ; son contrat est dans `docs/synchronisation.md` (« Le contrat du relais ») |
 | `serveur/.htaccess` | HTTPS forcé, réécriture `/r/<salon>` → `relais.php`, types MIME (`.wasm`, `.webmanifest`), cache, dossiers interdits |
 | `serveur/.ovhconfig` | PHP 8.3 sur conteneur `stable64` (à garder, ou à fusionner avec un `.ovhconfig` existant à la racine) |
-| `serveur/donnees/` | un fichier `<salon>.jsonl` par salon, jamais servi (`Require all denied`) |
+| `serveur/donnees/` | ce que garde le relais, jamais servi (`Require all denied`) : un fichier `<salon>.depots.jsonl` par salon, sa génération et son compteur en tête, et `relais.etat.jsonl`, la date du dernier passage d'effacement. Un `<salon>.jsonl` vient du relais d'avant ce contrat : il ne se lit plus et s'efface de même |
 | `serveur/relais.config.exemple.php` | pour déplacer `donnees` hors du dossier web (recommandé quand on a accès au dossier parent de `www`) |
 | `assembler.mjs` | construit la PWA avec le bon préfixe et produit `dist/` et `tirelire-hebergement.zip` |
 | `relais.test.mjs` | vérifie le relais PHP avec le serveur intégré de PHP (sauté si `php` est absent) |
+| `contrat-relais-673-harnais.test.mjs` | vérifie le contrat du relais, par le même test, sur le relais PHP et sur le relais Node |
 | `deposer.sh` | dépôt du site par FTPS ou SFTP (`lftp`), utilisé par la CI et à la main |
 | `deposer.test.mjs` | vérifie le dépôt contre un vrai serveur FTP local (sauté si `lftp` ou `pyftpdlib` manquent) |
 | `ftp-d-essai.mjs` | le serveur FTP local de ces tests, sur un port libre |
@@ -39,9 +40,10 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
    `.htaccess` et `.ovhconfig` sont cachés : vérifier qu'ils sont bien transférés.
 3. Activer le certificat SSL (Let's Encrypt, inclus chez OVHcloud) : la PWA et le service
    worker exigent HTTPS.
-4. Ouvrir l'adresse, puis « Plus → Synchronisation → Par un serveur privé » : l'adresse du
-   relais est proposée d'office (le site lui-même). « Inviter un autre appareil » relie les autres
-   appareils du foyer ; une fois l'adresse enregistrée, l'invitation la porte aussi.
+4. Ouvrir l'adresse, puis « Plus → Synchronisation → Inviter un autre appareil » : l'adresse du
+   relais est proposée d'office (le site lui-même), avec ce que le serveur verra et ne verra pas. « Utiliser ce
+   relais » y dépose les données chiffrées, puis montre l'invitation. Sur l'autre appareil, à la même personne ou à
+   une autre, la scanner ou la coller, puis « Rejoindre » : il n'y a rien d'autre à saisir.
 
 Le premier déploiement est le vrai test des règles `.htaccess` (réécriture et HTTPS) : elles
 sont écrites pour Apache 2.4 tel que configuré chez OVHcloud, mais n'ont été vérifiées ici
@@ -138,7 +140,7 @@ l'hébergement. Un transfert peut donc réussir sans que le site soit visible : 
 en deux passes : d'abord tout sauf `index.html`, `sw.js`, `registerSW.js` et
 `manifest.webmanifest`, puis ces fichiers d'entrée — ainsi personne ne charge une page qui
 pointerait vers des ressources pas encore montées. Sont **toujours** exclus, à l'envoi comme au
-nettoyage : `donnees/*.jsonl` (les paquets de synchronisation des appareils) et
+nettoyage : `donnees/*.jsonl` (tout ce que range le relais, compteurs et générations compris) et
 `relais.config.php` (la configuration locale du relais), plus ce que l'appelant désigne par
 `GARDER` : à la racine de la recette, les aperçus et le `robots.txt`.
 
@@ -269,13 +271,17 @@ variable en cause. Il ne dépose ni ne supprime rien ailleurs que dans `<dossier
 
 - Le salon et la clé de lecture viennent de la clé du jeu de données, tirée au sort et transmise par
   invitation : rien n'est à choisir. Le serveur voit le salon, dans l'adresse, mais jamais la clé, qui ne
-  s'en déduit pas ; il ne connaît que des blobs AES-GCM. Ne publier ni une invitation, ni l'adresse d'un
+  s'en déduit pas ; il ne connaît que des blobs AES-GCM, l'heure de leur dépôt, et, pour chaque appareil, un pseudonyme propre
+  au salon. Ne publier ni une invitation, ni l'adresse d'un
   salon.
-- Rien ne limite le nombre de salons ni la taille des fichiers : l'hébergement est privé, on
-  compte sur le fait que le salon reste secret ; les dépôts ne sont pas purgés (voir
-  `docs/synchronisation.md`).
+- Rien ne limite le nombre de salons ni la taille des fichiers : on
+  compte sur le fait que le salon reste secret.
+- Un dépôt est gardé 90 jours, puis effacé, à la requête suivante : rien à programmer ni à lancer. Il ne reste d'un
+  salon effacé que sa génération et son compteur.
 - Écriture sous verrou `flock` : deux appareils qui poussent en même temps n'obtiennent
-  jamais le même `id`.
+  jamais le même `id`. Un fichier réécrit prend la place de l'ancien d'un seul geste : un arrêt brutal ne
+  perd aucun dépôt accepté.
 - Les données de Tirelire ne sont **pas** sur le serveur : perdre l'hébergement ne perd rien,
-  sauf les paquets pas encore tirés par un autre appareil. La sauvegarde reste l'export de la
+  pas même les paquets pas encore tirés : à la synchronisation suivante, chaque appareil redépose
+  tout son état. La sauvegarde reste l'export de la
   base depuis l'application.

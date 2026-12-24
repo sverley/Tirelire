@@ -298,12 +298,16 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   réseau.
   Témoin rouge : « témoin rouge · une requête réseau partie pendant un parcours sans synchronisation »
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « avec un relais renseigné, seuls des
-  paquets chiffrés partent, et seulement après le remplissage et le clic explicites » : remplir
-  l'adresse puis cliquer sur « Synchroniser maintenant » vaut l'acceptation,
-  avertissement compris (tranché avec le porteur) ; rien ne part avant, et ce
-  qui part ensuite ne porte que `site`, `iv`, `blob`, `blob` ne se relisant pas comme du JSON en
-  clair.
+  paquets chiffrés partent, et seulement après le remplissage et le clic explicites » : « Utiliser ce relais »,
+  à la première invitation, vaut l'acceptation, l'avertissement affiché avant lui — l'adresse, la durée de garde, ce que le
+  serveur voit et ne voit jamais — (#31) ; rien ne part avant, et ce
+  qui part ensuite ne porte que `site`, un pseudonyme, et `envelope`, `{ format, v, kid, iv, blob }`, `blob` ne se
+  relisant pas comme du JSON en clair (#673).
   Témoin rouge : « témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair »
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — sans navigateur : rien ne part, et l'invitation ne se montre pas, avant
+  le choix du relais ; rien ne part de l'appareil qui rejoint avant « Rejoindre », le même avertissement affiché, ni après
+  « Rejoindre sans relais » (#31).
+  Témoin rouge : « témoin rouge · une requête partie avant « Rejoindre » »
 - **Harnais** · `apps/web/test/copilote-614-harnais.test.ts` — le réglage du copilote (D103) : rien ne part
   sans accord pour l'adresse appelée, ni sans geste, et l'accord se demande après l'avertissement ;
   l'essai ne porte aucune donnée ; une nouvelle adresse redemande l'accord et n'a pas l'ancienne clé ; le
@@ -321,7 +325,7 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -371,15 +375,15 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   signalé, lui seul (#604).
   Témoin rouge : « témoin rouge · un compteur d’horloge sans limite »
 - **Harnais** · `apps/web/test/jeu-de-donnees-671-harnais.test.ts` — par fichier, en direct et par le
-  relais, un paquet d'un autre jeu de données est refusé sans rien écrire, ni dans le fichier ni dans
-  ce que l'instance retient de ses échanges, et sans rien déposer au relais ; une instance vierge prend
+  relais, rien ne s'écrit d'un paquet d'un autre jeu de données, ni dans le fichier ni dans ce que
+  l'instance sait des autres : il est refusé, et au relais, c'est ce dépôt seul qui se passe, en le disant (#673) ; une instance vierge prend
   l'identité du jeu par une invitation (#740), en reçoit ensuite les lignes, puis les deux convergent
   (D100, #671).
   Témoin rouge : « témoin rouge · un paquet reçu sans regarder de quel jeu il vient »
 - **Harnais** · `apps/web/test/cle-invitation-enveloppe-740-harnais.test.ts` — en direct, par le relais
   et par fichier, ce qui voyage ne s'ouvre qu'avec la clé courante du jeu, et rien ne s'y relit ; sans
   clé, avec une autre, abîmé, en clair ou d'une version plus récente, tout est refusé en le disant, sans
-  rien écrire ni déposer ; recevoir ne prend jamais l'identité d'un jeu ; trois instances reliées par
+  rien en écrire — au relais, un dépôt abîmé ou d'une autre clé se passe, et ce qu'il portait revient (#673) ; recevoir ne prend jamais l'identité d'un jeu ; trois instances reliées par
   invitation convergent par chaque voie, et une clé différente fait repartir du nouveau salon (D16,
   D100, #740).
   Témoin rouge : « témoin rouge · une clé que toutes les instances ont, sans invitation »
@@ -403,13 +407,35 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   parvient ; l'annonce, qui ne porte rien de la nouvelle clé, part même après un relais muet et une fermeture
   (D16, D100, #742).
   Témoin rouge : « témoin rouge · une clé changée sans que l’ancien salon l’apprenne »
+- **Harnais** · `apps/hebergement/contrat-relais-673-harnais.test.mjs` — le même test sur le relais PHP et sur
+  le relais Node : un dépôt reçoit un numéro qui se suit et ne ressert jamais, même envoyé avec cinquante
+  autres, après un effacement, un redémarrage ou un arrêt brutal ; un salon vidé change de génération ;
+  l'enveloppe se rend telle quelle ; un dépôt de plus de 90 jours ne se rend plus et quitte le disque, dans un
+  salon abandonné aussi ; un refus ne change rien (#673, #603).
+  Témoin rouge : « témoin rouge · un relais qui oublie son compteur en effaçant »
+- **Harnais** · `apps/web/test/contrat-du-relais-673-harnais.test.ts` — sans autre geste que synchroniser, les
+  instances retrouvent ce qui leur manque : un autre relais, un relais vidé ou remis à une copie plus ancienne,
+  des dépôts effacés avant d'être lus, un dépôt illisible, passé en le disant ; un dépôt trop récent arrête la
+  lecture sans rien perdre ; le relais ne voit qu'un pseudonyme ; un serveur qui ne tient pas le contrat ne fait
+  rien écrire ni déposer (#673, #601, #602).
+  Témoin rouge : « témoin rouge · un salon vidé qui garde sa génération »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
   ensemble, et l'avertissement sur le dépôt de données chiffrées paraît à la première mise en lien.
   Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la documentation : dire
   dans le compte rendu du codeur pourquoi ni l'application ni le relais ne sont atteints.
-- **À bâtir** · deux instances en direct et par relais, y compris entre deux personnes (#31).
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts`, `apps/web/test/navigateur/relier-en-direct-31-harnais.test.ts` — une
+  seule invitation relie deux instances, quels que soient leurs utilisateurs, et elles ont le même état : par le relais, d'un
+  clic, même si celle qui invite s'est fermée, et celle-ci voit l'autre arriver sans geste, même si elle n'a rien à envoyer ; en
+  direct, dans le navigateur, par deux textes, même quand la réponse tarde (#31).
+  Témoin rouge : « témoin rouge · une invitation montrée avant que les données soient au relais »
+- **Harnais** · `apps/web/test/plusieurs-jeux-299-harnais.test.ts` — deux jeux de données tenus par le même
+  navigateur ne se mélangent par aucun geste : modifier, relier, synchroniser, changer la clé, sauvegarder,
+  restaurer, charger l'exemple, tout effacer ou retirer l'un laisse à l'autre le même fichier et le même état
+  gardé à côté ; une invitation pour un autre jeu l'ouvre à côté, ou lui donne la clé s'il est déjà tenu, sans
+  toucher à celui que l'on quitte, dont rien ne part (D88, D100, #299).
+  Témoin rouge : « témoin rouge · un autre jeu qui prend la place du premier »
 - **Harnais** · `apps/web/test/compte-principal.test.ts` — le compte principal existe dans toute
   base, même vide, sous la même identité partout ; ce qui est renseigné l'emporte sur le défaut,
   quel que soit l'ordre de naissance des deux bases (#209).
@@ -572,7 +598,10 @@ Chemins : `apps/web/src/lib/relay.ts`, `packages/core/src/copilote.ts`, `package
   sur l'aperçu de la PR, constater que le dépôt a tourné avec les scripts de `main` et reste dans
   `<dossier>/pr-<numéro>` (#155) ; après la fusion, constater que `main` s'est déposé à la racine de
   la recette, vérifié en ligne, et que la production n'a pas été redéposée (#233).
-- **À bâtir** · le refus ou le signalement d'un relais en HTTP (besoin #67, harnais #38).
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — un relais en `http://` hors de `localhost`, `127.0.0.1` et `[::1]`
+  est refusé avant toute requête, en disant quoi corriger : saisi, déjà retenu, ou reçu dans une invitation, dont la clé se
+  prend quand même (#31, #67).
+  Témoin rouge : « témoin rouge · un relais en http:// pris tel quel »
 
 ## C4 · Les données d'un navigateur tiennent à son adresse, et peuvent s'effacer
 
@@ -582,7 +611,7 @@ le dire — se garde dans le navigateur, sur le site construit, données de `mai
 adresse comprises ; la vérification manuelle garde ce que le harnais ne rejoue pas : les données
 d'une vraie version antérieure, retrouvées à la même adresse.
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
 
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
@@ -606,6 +635,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/li
   remplacement, ni d'une page qui a perdu la main ; ce qui ne peut pas être mis à l'abri à temps fait
   demander confirmation (#675).
   Témoin rouge : « témoin rouge · une saisie que rien ne met à l’abri quand la page se ferme »
+- **Harnais** · `apps/web/test/plusieurs-jeux-299-harnais.test.ts` — ce que le navigateur tenait avant de tenir
+  plusieurs jeux de données s'ouvre toujours, avec tout ce qui était gardé à côté, sous le verrou d'avant ; ce qui
+  est saisi s'enregistre avant de quitter un jeu, et une saisie mise à l'abri dans l'un survit à l'usage d'un
+  autre (#299).
+  Témoin rouge : « témoin rouge · un jeu dont l’usage efface ce qu’un autre avait mis à l’abri »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater

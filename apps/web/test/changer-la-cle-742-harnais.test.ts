@@ -8,7 +8,7 @@ import {
   receiveBundleFile, receiveDeposits, relayRoom, runSync, sealMessage,
 } from '@tirelire/core';
 import { announceKeyChange } from '../src/lib/relay';
-import { copie, deposes, ecrire, groupe, invite, lignes, neuf, relais, sync } from './salonDEssai';
+import { copie, deposer, deposes, ecrire, groupe, invite, lignes, neuf, relais, sync } from './salonDEssai';
 
 const REMPLACEE = 'La clé de ce jeu a été remplacée. Demandez une nouvelle invitation. Vos données sont toujours là.';
 
@@ -22,8 +22,9 @@ describe('[niveau 0] I8 · #742 · 1 et 2. changer la clé, et le dire à l’an
     expect([a.datasetId, keyId(a) === kid, relayRoom(a) === salon]).toEqual([jeu, false, false]);
     expect(await announceKeyChange(a, 'Téléphone')).toBe(true);
     expect(deposes(salon)).toHaveLength(avant + 1);
-    const { iv, blob } = deposes(salon).at(-1)!;
-    const message = (await openMessage(b, { format: 'tirelire-enveloppe', v: 1, kid, iv, blob })) as Record<string, unknown>;
+    const { envelope } = deposes(salon).at(-1)!;
+    expect(envelope['kid']).toBe(kid);
+    const message = (await openMessage(b, envelope)) as Record<string, unknown>;
     expect(Object.keys(message).sort()).toEqual(['dataset', 'format', 'min', 'name', 'sentAt', 'site', 'type', 'version']);
     const nouvelle = readInvitation(createInvitation(a)).key;
     for (const secret of [nouvelle, keyId(a), relayRoom(a)]) expect(JSON.stringify(message)).not.toContain(secret);
@@ -78,10 +79,10 @@ async function labsenteLApprend(muette = false) {
   if (muette) for (const annonce of pendingKeyNotices(a)) annonce.accepted();
   await announceKeyChange(a);
   ecrire(z, 'apres');
-  const { iv, blob } = await sealMessage(z, exportBundle(z));
-  deposes(salon).push({ id: deposes(salon).length + 1, site: 'z', iv, blob }, { id: deposes(salon).length + 2, site: 'z', iv: 'x', blob: 'x' });
+  deposer(salon, await sealMessage(z, exportBundle(z)));
+  deposer(salon, { iv: 'x', blob: 'x' });
   // Le cœur s'arrête de lui-même à l'annonce, quel que soit l'ordre où il reçoit les dépôts.
-  const annonce = await openMessage(c, { format: 'tirelire-enveloppe', v: 1, kid: keyId(c), ...deposes(salon).at(-3)! });
+  const annonce = await openMessage(c, deposes(salon).at(-3)!.envelope);
   const seule = await copie(c);
   expect(receiveDeposits(seule, [{ id: 102, message: exportBundle(z) }, { id: 101, message: annonce }])).toMatchObject({ bundles: 0, applied: 0, keyReplaced: true });
   const combien = deposes(salon).length;
@@ -141,9 +142,8 @@ describe('[niveau 0] I8 · #742 · 3 à 6. absente, réinvitée, exclue', () => 
     ecrire(z, 'de-z');
     await sync(z);
     expect(needsNewInvitation(z)).toBe(true);
-    for (const { iv, blob } of deposes(relayRoom(a))) await expect(openMessage(z, { format: 'tirelire-enveloppe', v: 1, kid: keyId(a), iv, blob })).rejects.toThrow(/pas la même clé/);
-    const { iv, blob } = await sealMessage(z, exportBundle(z));
-    deposes(ancien).push({ id: 99, site: 'z', iv, blob });
+    for (const { envelope } of deposes(relayRoom(a))) await expect(openMessage(z, envelope)).rejects.toThrow(/pas la même clé/);
+    deposer(ancien, await sealMessage(z, exportBundle(z)));
     for (const s of [a, b]) {
       await sync(s);
       expect(lignes(s).map((r) => r.id)).not.toContain('de-z');

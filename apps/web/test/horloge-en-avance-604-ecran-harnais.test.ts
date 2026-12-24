@@ -4,10 +4,11 @@
 /** Le signal d'un appareil dont l'heure est en avance, à l'écran et par le relais (points 4 à 6), sans navigateur. */
 import initSqlJs from 'sql.js';
 import { describe, expect, it, vi } from 'vitest';
-import { LedgerStore, makeBundleFile, memoryTransportPair, runSync, setRelayAddress, type Transport } from '@tirelire/core';
+import { createInvitation, LedgerStore, makeBundleFile, memoryTransportPair, runSync, setRelayAddress, type Transport } from '@tirelire/core';
 import { app, ouvrirLApplication, ouvrirLesSignaux, rendu, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
 import { relie, relier } from './jeuDEssai';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const JOUR = 86_400_000;
 /** L'horloge simulée avance un peu pendant l'import : une marge, pour rester au même nombre de jours. */
@@ -30,15 +31,7 @@ vi.doMock('../src/lib/webrtc', () => ({
   },
 }));
 const RELAIS = { url: 'https://relais.exemple.invalid' };
-/** Un relais en mémoire, à la place du réseau. */
-function relaisEnMemoire(): void {
-  const depots: Array<{ id: number; site: string }> = [];
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') return new Response(JSON.stringify({ id: depots.push({ ...JSON.parse(String(init.body)), id: depots.length + 1 }) }));
-    const q = new URL(url).searchParams;
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== q.get('site') && d.id > Number(q.get('after'))) }));
-  });
-}
+const relaisEnMemoire = () => void new RelaisEnMemoire().brancher();
 
 /** L'application entre dans le jeu d'essai, comme après « Rejoindre ». */
 function relierLApplication(): void {
@@ -121,22 +114,19 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
       await ouvrirLApplication();
       relierLApplication();
       setRelayAddress(app.store, RELAIS.url);
+      app.reload();
       app.go('sync');
       await rendu();
       const avance = { ms: 365 * JOUR + HEURE };
       const a = await autre(avance);
       const [ici, la] = memoryTransportPair();
       transportDIci = ici;
-      bouton('Répondre à un code')[0]!.click();
-      await rendu();
-      const code = [...document.querySelectorAll('textarea')].at(-1)!;
-      code.value = 'offre inventée';
-      code.dispatchEvent(new Event('input', { bubbles: true }));
+      app.invitationRecue = createInvitation(a, { offer: 'offre inventée' });
       await rendu();
       const pair = runSync(a, la, { name: 'Téléphone' });
-      bouton('Répondre')[0]!.click();
+      bouton('Accepter la synchronisation')[0]!.click();
       expect(await pair).not.toHaveProperty('clockAhead');
-      await vi.waitFor(() => expect(page()).toContain('Synchronisé avec Téléphone'));
+      await vi.waitFor(() => expect(page()).toContain('Relié avec Téléphone'));
       expect(page()).toContain(texte('Téléphone', '365 jours'));
 
       const parLeRelais = async (jours: number, reglage: number) => {

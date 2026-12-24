@@ -1,24 +1,45 @@
 <?php
 /**
- * Relais Tirelire pour hébergement mutualisé (PHP ≥ 8.1, aucune dépendance).
- * Même contrat que `apps/relay/server.mjs` :
- *   POST /r/<salon>                    { site, upTo, iv, blob }  → { id }
- *   GET  /r/<salon>?site=X&after=N     → { records: [{ id, site, upTo, iv, blob, at }] }
- * Le salon est un secret partagé ; le contenu est chiffré côté client (AES-GCM),
- * le serveur ne voit jamais ni la phrase ni les données.
+ * Relais Tirelire pour hébergement mutualisé (PHP ≥ 8.1, aucune dépendance) : garde un temps des
+ * enveloppes chiffrées, par « salon ». Le contrat, le même que celui d'`apps/relay/server.mjs`, est dans
+ * `docs/synchronisation.md` :
+ *   POST /r/<salon>                 { site, envelope }  → 201 { id, generation }
+ *   GET  /r/<salon>?site=X&after=N  → 200 { generation, oldest, latest, records: [{ id, envelope }] }
+ * Le salon est un secret partagé ; le contenu est chiffré côté client, et l'enveloppe se rend sans être lue.
  *
- * Stockage : un fichier `donnees/<salon>.jsonl` par salon, écrit sous verrou (flock).
- * Le dossier `donnees` est interdit à la lecture web par son `.htaccess`.
+ * Rangement, dans le dossier `donnees`, que son `.htaccess` interdit au web. Tout y finit par `.jsonl` :
+ * c'est ce que le dépôt du site laisse en place (D37).
+ *   <salon>.depots.jsonl  une ligne { generation, latest }, puis une ligne { id, at, site, envelope } par
+ *                         dépôt. Une ligne sans fin de ligne est un dépôt interrompu, qui n'a pas eu d'`id`.
+ *   <salon>.neuf.jsonl    le même, en cours de réécriture : il prend la place de l'autre d'un seul geste.
+ *   <salon>.jsonl         les dépôts du relais d'avant ce contrat : ils ne se rendent plus, ils s'effacent.
+ *   relais.etat.jsonl     { at } : le dernier passage sur tous les salons. Son verrou (flock) est celui de
+ *                         tout le dossier : une seule requête à la fois touche aux fichiers.
  */
 declare(strict_types=1);
 
+// Un avertissement de PHP dans la réponse la rendrait illisible.
+ini_set('display_errors', '0');
+
 const MAX_BODY = 20 * 1024 * 1024;
-const SALON = '/^[A-Za-z0-9_-]{8,64}$/';
+const SALON = '/^[A-Za-z0-9_-]{8,64}$/D';
+const JOUR = 24 * 60 * 60;
+/** La durée de garde d'un dépôt, en secondes : la même sur tous les relais, sans réglage (I8 ; `RELAY_RETENTION_DAYS`). */
+const GARDE = 90 * JOUR;
+const ENVELOPPE = ',"envelope":';
+const EN_JSON = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
 
 $config = is_file(__DIR__ . '/relais.config.php') ? (require __DIR__ . '/relais.config.php') : [];
 $dataDir = rtrim((string) (getenv('TIRELIRE_RELAIS_DONNEES') ?: ($config['donnees'] ?? (__DIR__ . '/donnees'))), '/');
 
-function repondre(int $status, array $body): never
+set_exception_handler(function (Throwable $e): void {
+    error_log((string) $e);
+    if (!headers_sent()) {
+        repondre(500, ['error' => 'le relais n’a pas pu répondre']);
+    }
+});
+
+function entetes(int $status): void
 {
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
@@ -26,15 +47,20 @@ function repondre(int $status, array $body): never
     header('Access-Control-Allow-Origin: *');
     header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
     header('Access-Control-Allow-Headers: content-type');
-    echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
+
+function repondre(int $status, array $body): never
+{
+    entetes($status);
+    echo json_encode($body, EN_JSON);
     exit;
 }
 
 /** Le salon vient de la réécriture Apache (`?salon=`) ou, sans réécriture, du chemin. */
 function salonDemande(): ?string
 {
-    if (isset($_GET['salon'])) {
-        return (string) $_GET['salon'];
+    if (is_string($_GET['salon'] ?? null)) {
+        return $_GET['salon'];
     }
     $path = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
     if (preg_match('#(?:^|/)r/([^/]+)/?$#', $path, $m)) {
@@ -43,19 +69,192 @@ function salonDemande(): ?string
     return null;
 }
 
-function lireSalon(string $file): array
+/** Un nom de fichier de rangement ; `$sorte` : `.depots`, `.neuf`, ou rien pour ceux d'avant ce contrat. */
+function fichier(string $salon, string $sorte = '.depots'): string
 {
-    if (!is_file($file)) {
-        return [];
+    return "{$GLOBALS['dataDir']}/$salon$sorte.jsonl";
+}
+
+/** Une écriture entière, ou une erreur. */
+function ecrire($h, string $texte): void
+{
+    if (fwrite($h, $texte) !== strlen($texte)) {
+        throw new RuntimeException('écriture incomplète');
     }
-    $records = [];
-    foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-        $r = json_decode($line, true);
-        if (is_array($r)) {
-            $records[] = $r;
+}
+
+function assurer($h): void
+{
+    if (!fflush($h) || !fsync($h)) {
+        throw new RuntimeException('écriture non assurée');
+    }
+}
+
+/**
+ * Remplace un fichier d'un seul geste : un arrêt brutal laisse l'ancien ou le nouveau, entiers. Le nouveau
+ * commence par `$tete`, puis reprend l'ancien (`$h`) de `$debut` à `$fin`.
+ */
+function remplacer(string $salon, string $sorte, string $tete, $h = null, int $debut = 0, int $fin = 0): void
+{
+    $neuf = fichier($salon, '.neuf');
+    $n = fopen($neuf, 'w');
+    if ($n === false) {
+        throw new RuntimeException('fichier impossible à créer');
+    }
+    ecrire($n, $tete);
+    if ($fin > $debut && stream_copy_to_stream($h, $n, $fin - $debut, $debut) !== $fin - $debut) {
+        throw new RuntimeException('copie incomplète');
+    }
+    assurer($n);
+    fclose($n);
+    if (!rename($neuf, fichier($salon, $sorte))) {
+        throw new RuntimeException('remplacement impossible');
+    }
+}
+
+function tete(string $generation, int $latest): string
+{
+    return json_encode(['generation' => $generation, 'latest' => $latest], EN_JSON) . "\n";
+}
+
+function expire(mixed $at): bool
+{
+    $t = is_string($at) ? strtotime($at) : false;
+    return $t === false || $t < time() - GARDE;
+}
+
+/**
+ * Le salon, ses dépôts expirés effacés ; rien si rien n'y a jamais été déposé, ou si son compteur est perdu.
+ * Une enveloppe reste sur le disque : seule sa place est retenue.
+ */
+function lireSalon(string $salon): ?array
+{
+    if (is_file(fichier($salon, '.neuf'))) {
+        unlink(fichier($salon, '.neuf'));
+    }
+    effacerDAvant($salon);
+    $h = is_file(fichier($salon)) ? fopen(fichier($salon), 'r') : false;
+    $t = $h ? json_decode((string) fgets($h), true) : null;
+    if (!is_string($t['generation'] ?? null) || !is_int($t['latest'] ?? null)) {
+        return null;
+    }
+    ['generation' => $generation, 'latest' => $latest] = $t;
+    $depots = [];
+    $fin = $apresLaTete = ftell($h);
+    // Du plus ancien au plus récent : ce qui reste se suit sans trou.
+    $garde = null;
+    while (($ligne = fgets($h)) !== false && str_ends_with($ligne, "\n")) {
+        $debut = $fin;
+        $fin = ftell($h);
+        $i = strpos($ligne, ENVELOPPE);
+        $d = $i === false ? null : json_decode(substr($ligne, 0, $i) . '}', true);
+        if (!is_int($d['id'] ?? null)) {
+            continue;
+        }
+        $latest = max($latest, $d['id']);
+        if ($garde === null && expire($d['at'] ?? null)) {
+            continue;
+        }
+        $garde ??= $debut;
+        $place = $i + strlen(ENVELOPPE);
+        $depots[] = ['id' => $d['id'], 'site' => $d['site'] ?? '', 'debut' => $debut + $place, 'taille' => strlen($ligne) - $place - 2];
+    }
+    if (($garde ?? $fin) > $apresLaTete) {
+        remplacer($salon, '.depots', tete($generation, $latest), $h, $garde ?? $fin, $fin);
+        fclose($h);
+        return lireSalon($salon);
+    }
+    return ['h' => $h, 'generation' => $generation, 'latest' => $latest, 'depots' => $depots, 'fin' => $fin];
+}
+
+/** Efface les dépôts expirés rangés par le relais d'avant ce contrat. */
+function effacerDAvant(string $salon): void
+{
+    $h = is_file(fichier($salon, '')) ? fopen(fichier($salon, ''), 'r') : false;
+    if (!$h) {
+        return;
+    }
+    $debut = 0;
+    while (($ligne = fgets($h)) !== false && expire(json_decode($ligne, true)['at'] ?? null)) {
+        $debut = ftell($h);
+    }
+    if ($ligne === false) {
+        unlink(fichier($salon, ''));
+    } elseif ($debut > 0) {
+        remplacer($salon, '', '', $h, $debut, fstat($h)['size']);
+    }
+    fclose($h);
+}
+
+/** Range un dépôt, et rend son numéro : il est sur le disque, ou rien n'a changé. */
+function deposer(string $salon, string $site, string $envelope): array
+{
+    $s = lireSalon($salon);
+    $generation = $s['generation'] ?? bin2hex(random_bytes(16));
+    $id = ($s['latest'] ?? 0) + 1;
+    $debut = substr(json_encode(['id' => $id, 'at' => gmdate('Y-m-d\TH:i:s\Z'), 'site' => $site], EN_JSON), 0, -1) . ENVELOPPE;
+    if ($s === null) {
+        remplacer($salon, '.depots', tete($generation, 0) . "$debut$envelope}\n");
+    } else {
+        $h = fopen(fichier($salon), 'r+');
+        if ($h === false || !ftruncate($h, $s['fin']) || fseek($h, $s['fin']) !== 0) {
+            throw new RuntimeException('salon impossible à écrire');
+        }
+        try {
+            ecrire($h, $debut);
+            ecrire($h, $envelope);
+            ecrire($h, "}\n");
+            assurer($h);
+        } catch (Throwable $e) {
+            ftruncate($h, $s['fin']);
+            throw $e;
+        }
+        fclose($h);
+    }
+    return ['id' => $id, 'generation' => $generation];
+}
+
+/** Une fois par jour, à une requête : ce qui a expiré quitte aussi les salons que plus personne n'ouvre. */
+function passerPartout($etat): void
+{
+    $at = json_decode((string) stream_get_contents($etat, null, 0), true)['at'] ?? null;
+    $depuis = is_string($at) ? time() - (int) strtotime($at) : JOUR;
+    if ($depuis >= 0 && $depuis < JOUR) {
+        return;
+    }
+    $salons = [];
+    foreach (scandir($GLOBALS['dataDir']) ?: [] as $f) {
+        if (preg_match('/^([A-Za-z0-9_-]{8,64})(?:\.depots|\.neuf)?\.jsonl$/D', $f, $m)) {
+            $salons["$m[1] "] = $m[1];
         }
     }
-    return $records;
+    foreach ($salons as $salon) {
+        try {
+            lireSalon($salon);
+        } catch (Throwable $e) {
+            error_log("$salon : $e");
+        }
+    }
+    ftruncate($etat, 0);
+    rewind($etat);
+    fwrite($etat, json_encode(['at' => gmdate('Y-m-d\TH:i:s\Z')]) . "\n");
+    fflush($etat);
+}
+
+/** Fait `$f` sous le verrou du dossier, après le passage du jour. */
+function seul(callable $f): mixed
+{
+    $etat = fopen("{$GLOBALS['dataDir']}/relais.etat.jsonl", 'c+');
+    if ($etat === false || !flock($etat, LOCK_EX)) {
+        throw new RuntimeException('verrou impossible');
+    }
+    try {
+        passerPartout($etat);
+        return $f();
+    } finally {
+        flock($etat, LOCK_UN);
+        fclose($etat);
+    }
 }
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -71,65 +270,56 @@ if (!preg_match(SALON, $salon)) {
     repondre(400, ['error' => 'salon invalide']);
 }
 
-if (!is_dir($dataDir) && !@mkdir($dataDir, 0750, true)) {
-    repondre(500, ['error' => 'dossier de données inaccessible']);
-}
-$htaccess = $dataDir . '/.htaccess';
-if (!is_file($htaccess)) {
-    @file_put_contents($htaccess, "Require all denied\n");
-}
-$file = "$dataDir/$salon.jsonl";
-
 if ($method === 'GET') {
-    $site = (string) ($_GET['site'] ?? '');
-    $after = (int) ($_GET['after'] ?? 0);
-    $records = array_values(array_filter(
-        lireSalon($file),
-        fn(array $r) => ($r['id'] ?? 0) > $after && ($r['site'] ?? '') !== $site,
-    ));
-    repondre(200, ['records' => $records]);
+    $site = is_string($_GET['site'] ?? null) ? $_GET['site'] : '';
+    $after = preg_match('/^\d+$/D', (string) ($_GET['after'] ?? '')) ? (int) $_GET['after'] : 0;
+    // Lire ne crée rien : sans aucun dépôt rangé, il n'y a ni verrou à prendre, ni salon à passer.
+    $s = is_dir($dataDir) && glob("$dataDir/*.jsonl") ? seul(fn() => lireSalon($salon)) : null;
+    if ($s === null) {
+        repondre(200, ['latest' => 0, 'records' => []]);
+    }
+    // Le verrou est rendu : le fichier ouvert reste celui qui a été lu, même si un autre prend sa place.
+    entetes(200);
+    $oldest = $s['depots'] ? ['oldest' => $s['depots'][0]['id']] : [];
+    echo substr(json_encode(['generation' => $s['generation'], ...$oldest, 'latest' => $s['latest']], EN_JSON), 0, -1), ',"records":[';
+    $virgule = '';
+    foreach ($s['depots'] as $d) {
+        if ($d['id'] > $after && $d['site'] !== $site) {
+            echo $virgule, '{"id":', $d['id'], ENVELOPPE;
+            echo stream_get_contents($s['h'], $d['taille'], $d['debut']);
+            echo '}';
+            $virgule = ',';
+        }
+    }
+    echo ']}';
+    exit;
 }
 
 if ($method === 'POST') {
-    $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
-    if ($length > MAX_BODY) {
+    if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > MAX_BODY) {
         repondre(413, ['error' => 'trop gros']);
     }
     $raw = file_get_contents('php://input', false, null, 0, MAX_BODY + 1);
     if ($raw === false || strlen($raw) > MAX_BODY) {
         repondre(413, ['error' => 'trop gros']);
     }
-    $body = json_decode($raw, true);
-    if (!is_array($body) || !is_string($body['site'] ?? null) || !is_string($body['blob'] ?? null) || !is_string($body['iv'] ?? null)) {
-        repondre(400, ['error' => 'paquet invalide']);
+    $body = json_decode($raw);
+    unset($raw);
+    $site = $body->site ?? null;
+    $envelope = $body->envelope ?? null;
+    if (!$body instanceof stdClass || !is_string($site) || !$envelope instanceof stdClass) {
+        repondre(400, ['error' => 'dépôt invalide']);
     }
+    unset($body);
+    $envelope = json_encode($envelope, EN_JSON);
 
-    $h = fopen($file, 'c+');
-    if ($h === false || !flock($h, LOCK_EX)) {
-        repondre(500, ['error' => 'verrou impossible']);
+    if (!is_dir($dataDir) && !@mkdir($dataDir, 0750, true) && !is_dir($dataDir)) {
+        repondre(500, ['error' => 'dossier de données inaccessible']);
     }
-    $id = 0;
-    while (($line = fgets($h)) !== false) {
-        $r = json_decode($line, true);
-        if (is_array($r) && ($r['id'] ?? 0) > $id) {
-            $id = (int) $r['id'];
-        }
+    if (!is_file("$dataDir/.htaccess")) {
+        @file_put_contents("$dataDir/.htaccess", "Require all denied\n");
     }
-    $id++;
-    $record = [
-        'id' => $id,
-        'site' => $body['site'],
-        'upTo' => (int) ($body['upTo'] ?? 0),
-        'iv' => $body['iv'],
-        'blob' => $body['blob'],
-        'at' => gmdate('c'),
-    ];
-    fseek($h, 0, SEEK_END);
-    fwrite($h, json_encode($record, JSON_UNESCAPED_SLASHES) . "\n");
-    fflush($h);
-    flock($h, LOCK_UN);
-    fclose($h);
-    repondre(201, ['id' => $id]);
+    repondre(201, seul(fn() => deposer($salon, $site, $envelope)));
 }
 
 repondre(405, ['error' => 'méthode']);

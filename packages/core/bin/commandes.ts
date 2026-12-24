@@ -57,6 +57,7 @@ import {
   TABLES,
   TEXTE_DU_RAPPEL,
   ecrireLeProjet,
+  fileEffect,
   instanceApresRemplacement,
   newSiteId,
   lireSauvegarde,
@@ -4174,13 +4175,13 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'rejoindre',
     rend:
-      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu : les données viendront par un paquet — ; « text », la même chose en clair ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
+      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu : les données viendront par un paquet — ; « text », la même chose en clair ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et hors du clone du dépôt, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
     arguments: [
-      { forme: '<fichier.sqlite>', dit: 'le fichier qui rejoint le jeu ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '<fichier.sqlite>', dit: 'le fichier qui rejoint le jeu, ou à créer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--invitation <chemin>', dit: 'le fichier qui porte l’invitation, hors du clone du dépôt ; jamais l’invitation elle-même' },
       VALIDER,
     ],
-    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou l’invitation est refusée, ou le fichier tient un autre jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou l’invitation est introuvable ou dans le clone du dépôt, et n’est pas lue` },
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou l’invitation est refusée, ou le fichier tient un autre jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou l’invitation est introuvable ou dans le clone du dépôt, et n’est pas lue ; ou le fichier à créer est dans le clone du dépôt, ou son dossier n’existe pas` },
     fait: [verifierFichier, LedgerStore, readInvitation, invitationEffect, invitationEffectText, joinWithInvitation, setRelayAddress],
     ecrit: { essai: async (dossier) => ['--invitation', await invitationEssai(dossier)] },
     lancer: ecriture(['--invitation'], async ({ store, lu, io, session }) => {
@@ -4195,10 +4196,19 @@ export const COMMANDES: readonly Commande[] = [
         throw new Arret(2, `Lecture impossible de ${p} : ${err instanceof Error ? err.message : String(err)}`);
       }
       const invitation = readInvitation(texte);
-      const text = invitationEffectText(invitationEffect(store, invitation), invitation);
+      const prevu = invitationEffect(store, invitation);
+      if (prevu === 'refused')
+        throw new Arret(1, `Cette invitation est pour un autre jeu de données que celui de ${lu.fichier} : deux jeux ne se mélangent pas. Rien n’a été écrit. Un fichier par jeu : donnez le fichier qui tient ce jeu ou, si vous n’en avez pas, un chemin où il n’y a pas encore de fichier ; la commande l’y crée.`);
+      const text = invitationEffectText(prevu, invitation);
       const effect = joinWithInvitation(store, invitation);
       session.fichierInchange = effect === 'key' && !store.completion.horloges.length;
-      return { effect, text, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}) };
+      return { effect, text, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}), ...(invitation.relayRefused ? { relayRefused: invitation.relayRefused } : {}) };
+    }, [], {
+      creer: true,
+      async avant(lu, io) {
+        const chemin = resolve(io.cwd, lu.fichier!);
+        if (!(await existe(chemin))) await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : aucun fichier de données ne s’y pose (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+      },
     }),
   },
   {
@@ -4402,7 +4412,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'remplacer-donnees',
     rend:
-      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier dont remplacer les données, ou à créer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--par-fichier <source.sqlite>', dit: 'par les données de ce fichier, qui ne change pas' },
@@ -4411,7 +4421,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est dans le clone du dépôt, ou son dossier n’existe pas` },
-    fait: [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, ecrireLeProjet, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
+    fait: [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
       ['--par-fichier'],
@@ -4435,6 +4445,7 @@ export const COMMANDES: readonly Commande[] = [
         return {
           replacedBy: source !== undefined ? { file: source } : exemple ? { example: true } : { empty: true },
           tables: [...Object.values(TABLES).map((t) => t.name), 'settings'].map((table) => ({ table, before: session.absent ? 0 : compte(store, table), after: compte(neuf, table) })),
+          dataset: fileEffect(store, neuf),
           currentData: { empty: !marque, backedUp: lireSauvegarde(store)?.marque === marque },
           ...(exemple ? { readingDate: JOUR_DE_L_EXEMPLE } : {}),
         };
@@ -6522,8 +6533,10 @@ export const INTERNES: readonly Interne[] = [
     dit: 'la synchronisation hors du fichier, par le relais et en direct, que la ligne de commande ne fait pas encore (#562, #564)',
     fonctions: [
       coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.memoryTransportPair, coeur.relayRoom, coeur.keyId,
-      coeur.lastDepositRead, coeur.receiveDeposits, coeur.nextDeposit, coeur.awaitingRest, coeur.requestRest,
-      coeur.needsNewInvitation, coeur.requestUnanswered, coeur.pendingKeyNotices, coeur.isKeyReplacedMessage,
+      coeur.lastDepositRead, coeur.openDeposits, coeur.receiveDeposits, coeur.nextDeposit, coeur.awaitingRest, coeur.requestRest,
+      coeur.relayRoomAt, coeur.roomCursor, coeur.roomRestarted, coeur.noteDeposit, coeur.skippedDepositsText,
+      coeur.needsNewInvitation, coeur.requestUnanswered, coeur.relayAddressProblem, coeur.relayWarning, coeur.relayDeclined, coeur.declineRelay,
+      coeur.holdsInvitation, coeur.joinThroughRelay, coeur.joinWithoutRelay, coeur.createAnswer, coeur.readAnswer, coeur.pendingKeyNotices, coeur.isKeyReplacedMessage,
     ],
   },
   {

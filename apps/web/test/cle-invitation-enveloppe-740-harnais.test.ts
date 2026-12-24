@@ -28,30 +28,12 @@ import {
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
 import { CLE, dansSonJeu, rejoint } from './jeuDEssai';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const SQL = await initSqlJs();
 const RELAIS = { url: 'https://relais.exemple.invalid/t/' };
-type Depot = { id: number; site: string; iv: string; blob: string };
-let salons: Map<string, Depot[]>;
-let demandes: Array<{ methode: string; url: URL; corps: Record<string, unknown> | undefined }>;
-
-/** Un relais en mémoire : un salon par adresse, et des dépôts dont il ne garde que ce que gardent les vrais. */
-beforeEach(() => {
-  salons = new Map();
-  demandes = [];
-  vi.stubGlobal('fetch', async (adresse: string, init?: RequestInit) => {
-    const url = new URL(adresse);
-    const corps = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
-    demandes.push({ methode: init?.method ?? 'GET', url, corps });
-    const depots = salons.get(url.pathname) ?? [];
-    salons.set(url.pathname, depots);
-    if (corps) {
-      const { site, iv, blob } = corps as unknown as Depot;
-      return new Response(JSON.stringify({ id: depots.push({ id: depots.length + 1, site, iv, blob }) }));
-    }
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== url.searchParams.get('site') && d.id > Number(url.searchParams.get('after'))) }));
-  });
-});
+let relais: RelaisEnMemoire;
+beforeEach(() => void (relais = new RelaisEnMemoire().brancher()));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -119,7 +101,7 @@ describe('[niveau 1] #740 · 6 et 11. les trois voies', () => {
     await relaySync(jumelle, RELAIS);
     invite(jumelle, a);
     const r = await relaySync(a, RELAIS);
-    expect([r.pulledBundles, r.pushed, salons.size]).toEqual([1, lignes(a).length, 2]);
+    expect([r.pulledBundles, r.pushed, relais.salons.size]).toEqual([1, lignes(a).length, 2]);
     expect(lignes(a)).toEqual(lignes(jumelle));
   });
 });
@@ -136,14 +118,15 @@ async function deuxCles(): Promise<void> {
 }
 
 describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit ni ne s’écrit', () => {
-  it('le relais ne reçoit que site, iv et blob, au salon dérivé de la clé ; ni la clé ni l’identité du jeu n’y paraissent', async () => {
+  it('le relais ne reçoit que site et l’enveloppe, au salon dérivé de la clé ; ni la clé ni l’identité du jeu n’y paraissent', async () => {
     const a = await neuf('a');
     ecrire(a, 'courses');
     const { key, dataset } = readInvitation(createInvitation(a));
     await relaySync(a, RELAIS, 'Téléphone');
-    expect(demandes.map((d) => [d.methode, d.url.pathname])).toEqual([['GET', `/t/r/${relayRoom(a)}`], ['POST', `/t/r/${relayRoom(a)}`]]);
-    expect(Object.keys(demandes[1]!.corps!).sort()).toEqual(['blob', 'iv', 'site']);
-    for (const mot of [key, dataset, 'Téléphone', 'courses']) expect(JSON.stringify(demandes)).not.toContain(mot);
+    expect(relais.requetes.map((d) => [d.methode, d.url.pathname])).toEqual([['GET', `/t/r/${relayRoom(a)}`], ['POST', `/t/r/${relayRoom(a)}`]]);
+    const { envelope, ...reste } = relais.requetes[1]!.corps!;
+    expect([Object.keys(reste), Object.keys(envelope as Envelope).sort()]).toEqual([['site'], ['blob', 'format', 'iv', 'kid', 'v']]);
+    for (const mot of [key, dataset, 'Téléphone', 'courses']) expect(JSON.stringify(relais.requetes)).not.toContain(mot);
     // L'adresse dont l'utilisateur s'est servi entre dans l'invitation suivante.
     expect(readInvitation(createInvitation(a)).relay).toBe(relayAddress(a));
   });
@@ -156,25 +139,33 @@ describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit
     const [x] = memoryTransportPair();
     for (const essai of [runSync(sans, { ...x, send: (m) => void partis.push(m) }), relaySync(sans, RELAIS), makeBundleFile(sans), receiveBundleFile(sans, paquet)])
       expect(await refus(essai)).toMatch(/pas de clé.*Invitez.*rejoignez/);
-    expect([partis, demandes, tout(sans)]).toEqual([[], [], avant]);
+    expect([partis, relais.requetes, tout(sans)]).toEqual([[], [], avant]);
   });
 
-  it('un dépôt abîmé, ou fait avec une autre clé, arrête l’échange sans rien écrire ni déposer', async () => {
-    const [a, b] = [await neuf('a'), await neuf('b')];
-    ecrire(a, 'courses');
-    invite(a, b);
-    await relaySync(a, RELAIS);
-    const depot = [...salons.values()][0]![0]!;
-    const bon = { ...depot };
-    const avant = tout(b);
-    for (const mauvais of [{ blob: bon.blob.slice(0, -2) + (bon.blob.endsWith('AA') ? 'BB' : 'AA') }, { iv: 'AAAAAAAAAAAAAAAA' }, { iv: btoa('ancien iv 12') , blob: btoa('chiffré avec la phrase d’avant'.normalize('NFD').replace(/[^\x00-\x7f]/g, '')) }]) {
-      Object.assign(depot, bon, mauvais);
-      await expect(relaySync(b, RELAIS)).rejects.toThrow(/abîmé/);
-      expect(tout(b)).toEqual(avant);
+  it('un dépôt abîmé, ou fait avec une autre clé, se passe en le disant : rien n’en est écrit, et ce qu’il portait revient (#673)', async () => {
+    const autreCle = await garni('c');
+    createInvitation(autreCle);
+    const abimer: Array<(bon: Envelope) => unknown> = [
+      (bon) => ({ ...bon, blob: bon.blob.slice(0, -2) + (bon.blob.endsWith('AA') ? 'BB' : 'AA') }),
+      (bon) => ({ ...bon, iv: 'AAAAAAAAAAAAAAAA' }),
+      () => ({ iv: btoa('ancien iv 12'), blob: btoa('chiffre avec la phrase') }),
+      () => sealMessage(autreCle, exportBundle(autreCle)),
+    ];
+    for (const abime of abimer) {
+      relais = new RelaisEnMemoire().brancher();
+      const [a, b] = [await neuf('a'), await neuf('b')];
+      ecrire(a, 'courses');
+      invite(a, b);
+      await relaySync(a, RELAIS);
+      const depot = relais.depots[0]!;
+      depot.envelope = (await abime(depot.envelope as unknown as Envelope)) as Record<string, unknown>;
+      const { octets, instance } = tout(b);
+      expect(await relaySync(b, RELAIS)).toMatchObject({ skipped: 1, pulledBundles: 0, applied: 0, conflicts: [], heard: [] });
+      expect([tout(b).octets, b.getKnowledge(), b.instanceState().lastHlc]).toEqual([octets, {}, instance.lastHlc]);
+      await relaySync(a, RELAIS);
+      expect(await relaySync(b, RELAIS)).toMatchObject({ skipped: 0, applied: 1 });
+      expect(lignes(b)).toEqual(lignes(a));
     }
-    expect(demandes.filter((d) => d.methode === 'POST')).toHaveLength(1);
-    Object.assign(depot, bon);
-    expect((await relaySync(b, RELAIS)).applied).toBe(1);
   });
 
   it('recevoir ne prend jamais l’identité d’un autre jeu, même vierge et avec la même clé', async () => {

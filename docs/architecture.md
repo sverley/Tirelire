@@ -209,7 +209,11 @@ nomme chacun : l'opération, le flux et l'occurrence qu'elle rapproche (`autoMat
 `LedgerStore` (sql.js) : le fichier est un état (D58). `upsert`, `remove` et `setSetting`
 réécrivent la ligne entière avec une nouvelle horloge ; `receive` fusionne des lignes venues d'une
 autre instance, la plus récente gagne, et rend l'écartée d'un conflit sans la garder. Ce qui décrit l'instance
-(`InstanceState`) n'est pas dans le fichier : `apps/web/src/lib/db.ts` le garde à côté. Un fichier ouvert
+(`InstanceState`) n'est pas dans le fichier : `apps/web/src/lib/db.ts` le garde à côté. Le navigateur tient plusieurs jeux de données
+(`apps/web/src/lib/jeux.ts`, #299) : dans une même base IndexedDB, chacun a son fichier, son instance, sa marque, ses
+abris (`abri.ts`) et le verrou d'une seule page (`uneSeulePage.ts`) ; le premier garde les noms d'avant #299. La liste
+des jeux, avec leurs noms, s'écrit dans la transaction qui en crée, en renomme ou en retire un. Le nom de l'appareil et
+l'installation sont communs à tous. Un fichier ouvert
 sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`).
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; sous l'enveloppe chiffrée

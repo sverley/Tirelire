@@ -29,7 +29,7 @@ import { settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, CLE_SALONS_A_PREVENIR, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import {
   createTableSQL,
   DATASET_ID_KEY,
@@ -138,7 +138,7 @@ export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   recent: 'Ce fichier vient d’une version plus récente de Tirelire, dont le format n’est pas encore lu ici : mettez l’application à jour.',
   invalide: 'Ce fichier Tirelire ne s’ouvre pas, il ne respecte pas le format.',
   'autre-jeu':
-    'Ce sont deux jeux de données différents, celui de cet appareil et celui de l’autre : ils ne se mélangent pas. Rien n’a été écrit. Pour rejoindre l’autre jeu, enregistrez une copie de vos données (Réglages, « Exporter le fichier SQLite »), effacez-les (« Tout effacer »), puis rejoignez-le avec une invitation (Synchronisation, « Rejoindre »).',
+    'Ce sont deux jeux de données différents, celui de cet appareil et celui de l’autre : ils ne se mélangent pas. Rien n’a été écrit. Pour rejoindre l’autre jeu, demandez une invitation à l’autre appareil (« Inviter un autre appareil »), puis rejoignez-le avec elle ici (Synchronisation, « Rejoindre ») : elle l’ouvre à côté, sans toucher à vos données.',
   'sans-cle':
     'Cet appareil n’a pas de clé pour ses données : sans elle, rien ne se synchronise. Invitez l’autre appareil depuis celui-ci, ou rejoignez l’autre avec son invitation (Synchronisation). Rien n’a été écrit ni envoyé.',
   'autre-cle':
@@ -544,7 +544,7 @@ export class LedgerStore {
     if (opts.base && !knowledgeCovers(this.knowledge, opts.base)) throw refused('incomplet');
     for (const row of rows) checkRow(row);
     const result: ReceiveResult = { applied: 0, ignored: 0, stale: 0, conflicts: [] };
-    const before = { knowledge: { ...this.knowledge }, lastHlc: this.lastHlc };
+    const before = { hlc: this.hlc.etat(), knowledge: { ...this.knowledge }, lastHlc: this.lastHlc };
     try {
       this.transaction(() => {
         // D'abord tout ce que l'horloge reçoit : ce que la fusion écrit elle-même vient après.
@@ -593,6 +593,7 @@ export class LedgerStore {
         this.lastHlc = this.hlc.etat();
       });
     } catch (err) {
+      this.hlc.restore(before.hlc);
       this.knowledge = before.knowledge;
       this.lastHlc = before.lastHlc;
       throw err;
@@ -623,16 +624,14 @@ export class LedgerStore {
   }
 
   private oublierLeRelais(): void {
-    delete this.local[CLE_RELAIS_RETIRE];
-    delete this.local[CLE_RELAIS_DEPOSE];
-    delete this.local[CLE_RELAIS_DEMANDE];
-    delete this.local[CLE_RELAIS_A_REPONDRE];
+    for (const cle of CLES_DU_RELAIS) delete this.local[cle];
   }
 
   /** Ce que l'instance ne retient que pour un jeu : sa clé, son relais et ce qu'elle en a lu et déposé. */
   private oublierLeJeu(): void {
     this.oublierLeRelais();
     delete this.local[CLE_RELAIS_ADRESSE];
+    delete this.local[CLE_SANS_RELAIS];
     delete this.local[CLE_DU_JEU];
     delete this.local[CLE_CLES_REMPLACEES];
     delete this.local[CLE_SALONS_A_PREVENIR];
@@ -771,7 +770,9 @@ export class LedgerStore {
     return this.local[key];
   }
 
+  /** Rien à enregistrer quand la valeur est déjà celle-là : relire le relais en attendant n'écrit rien (#31). */
   setLocal(key: string, value: string | undefined): void {
+    if (this.local[key] === value) return;
     if (value === undefined) delete this.local[key];
     else this.local[key] = value;
     this.notify();

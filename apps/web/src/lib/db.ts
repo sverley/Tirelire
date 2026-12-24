@@ -16,6 +16,9 @@
  * Le navigateur peut refuser d'écrire, faute de place par exemple : le dépôt le retient (`refuse`), le
  * dit (`surEnregistrement`) et réessaie de lui-même, à la modification suivante ou après `REESSAI` (#594).
  *
+ * Le navigateur tient plusieurs jeux de données (#299) : chacun a ses entrées (`Lieu`, `jeux.ts`), et rien de ce
+ * qui s'écrit pour l'un ne touche celles d'un autre. Un jeu retiré de la liste ne se récrit plus.
+ *
  * Une page qui disparaît n'attend pas la fin d'une écriture : ce qui n'est pas encore enregistré est mis à
  * l'abri d'un trait (`abri.ts`), et l'ouverture suivante le reprend par-dessus l'état auquel il s'applique (#675).
  */
@@ -23,12 +26,7 @@ import initSqlJs from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { FormatRefused, instanceApresRemplacement, LedgerStore, uuidv7, type InstanceState } from '@tirelire/core';
 import { abriter, quitterLAbri, reprendre as reprendreLAbri, viderLesAbris, type EtatComplet, type EtatEcrit } from './abri';
-
-const DB_NAME = 'tirelire';
-const STORE = 'files';
-const KEY = 'ledger.sqlite';
-const INSTANCE_KEY = 'instance.json';
-const MARQUE_KEY = 'marque';
+import { JEUX_KEY, lieuDe, lireLInstance, lireLeRegistre, openIdb, PREMIER, STORE, type Lieu } from './jeux';
 
 /** Ce qu'on laisse passer après une modification avant d'enregistrer, et ce qu'une suite de modifications ne repousse pas (#594). */
 const REPOS = 400;
@@ -36,15 +34,17 @@ const REPOS_AU_PLUS = 1000;
 /** Après un refus du navigateur, le délai avant de réessayer, page visible (#594). */
 export const REESSAI = 20_000;
 
-/** Ce qui désigne l'instance que ce navigateur tient : le nom sous lequel une seule page s'en sert (#593). */
-export const NOM_DE_L_INSTANCE = `${DB_NAME}/${KEY}`;
-
 /** Une autre page a enregistré depuis que celle-ci a lu les données : rien n'a été écrit. */
 export class EtatPlusRecent extends Error {
   constructor() {
     super('Tirelire a servi ailleurs dans ce navigateur : rien n’a été enregistré d’ici.');
     this.name = 'EtatPlusRecent';
   }
+}
+
+/** Ce jeu de données a été retiré de l'appareil depuis une autre page (#299) : rien ne s'y écrit plus. */
+export class JeuRetire extends EtatPlusRecent {
+  override message = 'Ce jeu de données a été retiré de cet appareil depuis une autre page.';
 }
 
 /** Le navigateur a refusé d'écrire ce qu'un geste demandait (#594) : rien n'a changé dans ce qu'il garde. */
@@ -67,17 +67,20 @@ export class OuvertureRefusee extends Error {
   }
 }
 
-function openIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+/** Ce que cette page sait d'un jeu. */
+interface Suivi {
+  /** La marque de l'état qu'elle a lu ou écrit en dernier ; absente de ce qu'une version d'avant #593 a enregistré. */
+  marque?: string | undefined;
+  derniereEcriture: Promise<unknown>;
+  /** Son nom, si la liste en portait un la dernière fois qu'elle a été lue. */
+  nom?: string;
 }
-
-/** La marque de l'état que cette page a lu ou écrit en dernier ; absente de ce qu'une version d'avant #593 a enregistré. */
-let marqueConnue: string | undefined;
+const suivis = new Map<string, Suivi>();
+function suiviDe({ id }: Lieu): Suivi {
+  let s = suivis.get(id);
+  if (!s) suivis.set(id, (s = { derniereEcriture: Promise.resolve() }));
+  return s;
+}
 
 interface Enregistre {
   bytes: Uint8Array | undefined;
@@ -85,23 +88,15 @@ interface Enregistre {
   marque: string | undefined;
 }
 
-function lireLInstance(json: unknown): InstanceState | undefined {
-  try {
-    return json ? (JSON.parse(json as string) as InstanceState) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Le fichier, l'instance et la marque, lus d'un même état. */
-async function lireLEtat(): Promise<Enregistre> {
+async function lireLEtat(lieu: Lieu): Promise<Enregistre> {
   const db = await openIdb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
     const magasin = tx.objectStore(STORE);
-    const bytes = magasin.get(KEY);
-    const instance = magasin.get(INSTANCE_KEY);
-    const marque = magasin.get(MARQUE_KEY);
+    const bytes = magasin.get(lieu.fichier);
+    const instance = magasin.get(lieu.instance);
+    const marque = magasin.get(lieu.marque);
     for (const r of [bytes, instance, marque]) r.onerror = () => reject(r.error);
     marque.onsuccess = () =>
       resolve({ bytes: bytes.result as Uint8Array | undefined, instance: lireLInstance(instance.result), marque: marque.result as string | undefined });
@@ -109,30 +104,36 @@ async function lireLEtat(): Promise<Enregistre> {
 }
 
 /** Un état enregistré par une autre page depuis que celle-ci a lu ? Des données que le navigateur a effacées n'en sont pas un. */
-const plusRecent = (enregistree: string | undefined) => enregistree !== undefined && enregistree !== marqueConnue;
-
-let derniereEcriture: Promise<unknown> = Promise.resolve();
+const plusRecent = (enregistree: string | undefined, suivi: Suivi) => enregistree !== undefined && enregistree !== suivi.marque;
 
 /**
  * Écrit dans une transaction qui vérifie d'abord la marque et pose la nouvelle : tout, ou rien. Les
- * écritures de la page se suivent, chacune sur la marque de la précédente.
+ * écritures de la page se suivent, chacune sur la marque de la précédente. Un jeu qu'une autre page a retiré ne
+ * s'écrit plus ; si le navigateur a tout effacé, la liste comprise, il s'y remet.
  */
-function ecrireLEtat(base: () => Promise<IDBDatabase>, ecrire: (magasin: IDBObjectStore) => void, { sansVerifier = false, marque = uuidv7() } = {}): Promise<void> {
-  const ecriture = derniereEcriture.then(async () => {
+function ecrireLEtat(lieu: Lieu, base: () => Promise<IDBDatabase>, ecrire: (magasin: IDBObjectStore) => void, { sansVerifier = false, marque = uuidv7() } = {}): Promise<void> {
+  const suivi = suiviDe(lieu);
+  const ecriture = suivi.derniereEcriture.then(async () => {
     const db = await base();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
       const magasin = tx.objectStore(STORE);
-      const lue = magasin.get(MARQUE_KEY);
+      const liste = magasin.get(JEUX_KEY);
+      const lue = magasin.get(lieu.marque);
       lue.onsuccess = () => {
-        if (!sansVerifier && plusRecent(lue.result as string | undefined)) {
-          reject(new EtatPlusRecent());
+        const jeux = lireLeRegistre(liste.result)?.jeux;
+        const ici = jeux?.find((j) => j.id === lieu.id);
+        if (ici) suivi.nom = ici.nom;
+        const disparu = !!jeux && !ici;
+        if (disparu || (!sansVerifier && plusRecent(lue.result as string | undefined, suivi))) {
+          reject(disparu ? new JeuRetire() : new EtatPlusRecent());
           tx.abort();
           return;
         }
         try {
           ecrire(magasin);
-          magasin.put(marque, MARQUE_KEY);
+          magasin.put(marque, lieu.marque);
+          if (!jeux && lieu.id !== PREMIER) magasin.put(JSON.stringify({ jeux: [{ id: lieu.id, nom: suivi.nom || 'Jeu 1' }] }), JEUX_KEY);
         } catch (err) {
           reject(err);
           tx.abort();
@@ -143,9 +144,9 @@ function ecrireLEtat(base: () => Promise<IDBDatabase>, ecrire: (magasin: IDBObje
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
-    if (!sansVerifier) marqueConnue = marque;
+    if (!sansVerifier) suivi.marque = marque;
   });
-  derniereEcriture = ecriture.catch(() => undefined);
+  suivi.derniereEcriture = ecriture.catch(() => undefined);
   return ecriture;
 }
 
@@ -154,8 +155,8 @@ function ecrireLEtat(base: () => Promise<IDBDatabase>, ecrire: (magasin: IDBObje
  * Ce que cette page a écrit avant se lira ; ce qu'elle tenterait d'écrire après, à son réveil, se refuse,
  * et ce qu'elle avait mis à l'abri sans l'enregistrer ne s'applique plus : elle dira que c'est perdu.
  */
-export async function scellerLEtat(): Promise<void> {
-  await ecrireLEtat(openIdb, () => undefined, { sansVerifier: true });
+export async function scellerLEtat(lieu: Lieu = lieuDe(PREMIER)): Promise<void> {
+  await ecrireLEtat(lieu, openIdb, () => undefined, { sansVerifier: true });
 }
 
 export interface OpenedStore {
@@ -196,24 +197,27 @@ export interface OpenedStore {
  *
  * `surEtatPlusRecent` est appelée quand l'enregistrement qui suit un changement se refuse (#593) ;
  * `surEnregistrement`, après chaque essai d'enregistrement : `refuse` dit alors où l'on en est (#594).
- * `instanceTenue` est l'état de l'instance que la page tient déjà, plus à jour que l'enregistré.
+ * `instanceTenue` est l'état de l'instance que la page tient déjà, plus à jour que l'enregistré. `lieu` : le jeu
+ * à ouvrir, le premier si rien n'est dit.
  */
 export async function openStore(
   contenu?: Uint8Array | ((store: LedgerStore) => void),
   surEtatPlusRecent: () => void = () => undefined,
   surEnregistrement: () => void = () => undefined,
   instanceTenue?: InstanceState,
+  lieu: Lieu = lieuDe(PREMIER),
 ): Promise<OpenedStore> {
+  const suivi = suiviDe(lieu);
   const bytes = typeof contenu === 'function' ? undefined : contenu;
   const sqlJs = await initSqlJs({ locateFile: () => wasmUrl });
-  const dernierEtat = await lireLEtat();
+  const dernierEtat = await lireLEtat(lieu);
   // Un nouveau contenu remplace l'état que cette page a lu, pas un autre.
-  if (!contenu) marqueConnue = dernierEtat.marque;
-  else if (plusRecent(dernierEtat.marque)) throw new EtatPlusRecent();
+  if (!contenu) suivi.marque = dernierEtat.marque;
+  else if (plusRecent(dernierEtat.marque, suivi)) throw new EtatPlusRecent();
   const vide = new Uint8Array();
   const lu: EtatEcrit = { marque: dernierEtat.marque, octets: dernierEtat.bytes ?? vide };
   // Ce que la page précédente avait mis à l'abri en se fermant ; il s'efface une fois enregistré (#675).
-  const repris = contenu ? undefined : reprendreLAbri(lu);
+  const repris = contenu ? undefined : reprendreLAbri(lieu.abri, lu);
   const saved = contenu ? undefined : (repris?.octets ?? dernierEtat.bytes);
   const known = instanceTenue ?? lireLInstance(repris?.instance) ?? dernierEtat.instance;
   const source = bytes ?? saved;
@@ -250,9 +254,10 @@ export async function openStore(
   let suspendu = false;
   /**
    * Compte les changements ; `enregistres` est le dernier que porte un enregistrement abouti. Un nouveau
-   * contenu est lui-même un changement, tant qu'il n'est pas enregistré ; ce qui revient de l'abri aussi.
+   * contenu est lui-même un changement, tant qu'il n'est pas enregistré ; ce qui revient de l'abri aussi, et
+   * l'identité que le fichier n'avait pas encore (D100).
    */
-  let changements = contenu || repris ? 1 : 0;
+  let changements = contenu || repris || (continuing && store.datasetIdDrawn) ? 1 : 0;
   let enregistres = 0;
   /** Le dernier changement mis à l'abri. */
   let abrites = 0;
@@ -278,10 +283,11 @@ export async function openStore(
       ecrits.push(ecrit);
       // Le fichier et l'instance, ensemble ou pas du tout : ce que l'instance sait suit son état.
       await ecrireLEtat(
+        lieu,
         base,
         (magasin) => {
-          magasin.put(etat.octets, KEY);
-          magasin.put(etat.instance, INSTANCE_KEY);
+          magasin.put(etat.octets, lieu.fichier);
+          magasin.put(etat.instance, lieu.instance);
         },
         { marque },
       );
@@ -302,7 +308,7 @@ export async function openStore(
     }
     enregistres = Math.max(enregistres, jusquA);
     if (ecrits.includes(ecrit)) ecrits = ecrits.slice(ecrits.indexOf(ecrit));
-    if (enregistres >= abrites) viderLesAbris();
+    if (enregistres >= abrites) viderLesAbris(lieu.abri);
     dernierEssaiRefuse = false;
     if (!ferme) surEnregistrement();
   };
@@ -325,7 +331,7 @@ export async function openStore(
     // Le navigateur refuse d'enregistrer : le message le dit déjà, et fermer demande confirmation (#594).
     if (refuse()) return true;
     if (abrites === changements) return true;
-    if (!abriter(sorti?.jusquA === changements ? sorti : sortir(), ecrits)) return false;
+    if (!abriter(lieu.abri, sorti?.jusquA === changements ? sorti : sortir(), ecrits)) return false;
     abrites = changements;
     return true;
   };
@@ -367,13 +373,13 @@ export async function openStore(
     changements++;
     if (!suspendu) enregistrerBientot();
   });
-  if (!continuing || !known || repris) {
+  if (!continuing || !known || changements) {
     try {
       await enregistrer();
     } catch (err) {
       store.close();
       // À l'ouverture, cette page n'a encore rien reçu : elle relit ce que l'autre vient d'écrire.
-      if (!contenu) return openStore(undefined, surEtatPlusRecent, surEnregistrement);
+      if (!contenu && !(err instanceof JeuRetire)) return openStore(undefined, surEtatPlusRecent, surEnregistrement, undefined, lieu);
       throw err;
     }
   }
@@ -390,8 +396,8 @@ export async function openStore(
     mettreALAbri,
     refuse,
     vider: async () => {
-      await derniereEcriture;
-      if (enregistres < changements) await save();
+      await suivi.derniereEcriture;
+      while (enregistres < changements) await save();
     },
     suspendre: async () => {
       suspendu = true;
@@ -399,7 +405,7 @@ export async function openStore(
     },
     reprendre: () => {
       suspendu = false;
-      if (!ecrits.length) ecrits = [{ marque: marqueConnue, octets: vide }];
+      if (!ecrits.length) ecrits = [{ marque: suivi.marque, octets: vide }];
       if (!ferme && enregistres < changements) enregistrerBientot();
     },
     oublierLEnregistre: () => {
@@ -413,7 +419,7 @@ export async function openStore(
       clearTimeout(reessai);
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', surVisibilite);
       for (const e of FERMETURE) window.removeEventListener(e, mettreALAbri);
-      quitterLAbri();
+      quitterLAbri(lieu.abri);
       store.close();
     },
   };
@@ -423,10 +429,37 @@ export async function openStore(
  * Efface les données, et garde l'état de l'instance, celui que la page tient (`instanceTenue`) si elle en
  * tient un : la nouvelle, à l'ouverture suivante, en prend l'horloge et le nom. Rejette si le navigateur le refuse : rien n'est alors effacé.
  */
-export async function eraseStore(instanceTenue?: InstanceState): Promise<void> {
-  await ecrireLEtat(openIdb, (magasin) => {
-    magasin.delete(KEY);
-    if (instanceTenue) magasin.put(JSON.stringify(instanceTenue), INSTANCE_KEY);
+export async function eraseStore(instanceTenue?: InstanceState, lieu: Lieu = lieuDe(PREMIER)): Promise<void> {
+  await ecrireLEtat(lieu, openIdb, (magasin) => {
+    magasin.delete(lieu.fichier);
+    if (instanceTenue) magasin.put(JSON.stringify(instanceTenue), lieu.instance);
   });
-  viderLesAbris();
+  viderLesAbris(lieu.abri);
 }
+
+/** Ce qu'un jeu neuf garde d'entrée : son fichier et son instance, toute neuve elle aussi. */
+export interface Contenu {
+  octets: Uint8Array;
+  instance: InstanceState;
+}
+
+async function enMemoire<T>(octets: Uint8Array | undefined, lire: (store: LedgerStore) => T): Promise<T> {
+  const sqlJs = await initSqlJs({ locateFile: () => wasmUrl });
+  const store = await LedgerStore.create({ sqlJs, ...(octets ? { bytes: octets, verifier: true } : {}) });
+  try {
+    return lire(store);
+  } finally {
+    store.close();
+  }
+}
+
+/** Prépare un jeu neuf en mémoire, vide ou d'un fichier vérifié en entier : rien ne s'enregistre ici (#299). `remplir` : ce qui s'y écrit d'abord. */
+export function preparerUnJeu(octets?: Uint8Array, remplir?: (store: LedgerStore) => void): Promise<Contenu> {
+  return enMemoire(octets, (store) => {
+    remplir?.(store);
+    return { octets: store.export(), instance: store.instanceState() };
+  });
+}
+
+/** Ouvre un fichier en mémoire, vérifié en entier, le temps de le lire ; lève s'il est refusé. */
+export const lireUnFichier = <T>(octets: Uint8Array, lire: (store: LedgerStore) => T): Promise<T> => enMemoire(octets, lire);
