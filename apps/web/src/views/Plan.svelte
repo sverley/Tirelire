@@ -12,7 +12,9 @@
   import MotifReconnu from '../lib/MotifReconnu.svelte';
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
   import BudgetParPeriode from '../lib/BudgetParPeriode.svelte';
-  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, unknownBalanceProposals, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, BALANCE_WARNING_CODES, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
+  import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
+  import { gesteDuPlan } from '../lib/avertissements';
+  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -26,7 +28,9 @@
    * aux autres écrans qu'on lit à une autre date. Le curseur se remet en place tout seul quand la
    * date de lecture le fait sortir de la fenêtre affichée.
    */
-  let choisie = $state<Period | undefined>(undefined);
+  // Au retour d'un écran qu'un avertissement a ouvert, la période qui était regardée (#548, point 4).
+  let choisie = $state<Period | undefined>(app.periodeAuPlan);
+  app.periodeAuPlan = undefined;
 
   /** La carte du compte qu'un geste du rapport a nommé, dans la période en cours (#629, point 7). */
   const compteDemande = app.compteAuPlan;
@@ -45,13 +49,14 @@
 
   /*
    * Les alertes de la période regardée, lues au cœur (#463) : la date de lecture, et la période
-   * regardée pour seule période lue. Ses avertissements, dans l'ordre du plan, sauf les trois qui se
-   * lisent sur un solde et que le Bilan montre (#473, point 6) ; les virements qui peuvent devenir un
-   * ordre. Les échéances en manque, les soldes prévus et les attendus non reçus sont au Bilan (#473).
+   * regardée pour seule période lue. Ses avertissements, sauf les trois qui se lisent sur un solde et
+   * que le Bilan montre (#473, point 6), chacun avec le geste qui mène à ce qui le corrige (#548) ; les
+   * virements qui peuvent devenir un ordre. Les échéances en manque, les soldes prévus et les attendus
+   * non reçus sont au Bilan (#473).
    */
-  const auPlan = PLAN_WARNING_CODES.filter((c) => !(BALANCE_WARNING_CODES as readonly string[]).includes(c));
-  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf, from: periode.start }, [...auPlan, 'transferToOrder']));
-  const avertissements = $derived(alertes.filter((a) => (auPlan as readonly string[]).includes(a.code)));
+  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf, from: periode.start }, ['transferToOrder']));
+  const avertissements = $derived(readPlanScreenWarnings(app.ledger, app.asOf, periode.start));
+  const geste = (a: PlanWarningAlert) => gesteDuPlan(a, plan, periode);
 
   const virtualLines = $derived(plan.lines.filter((l) => l.virtual));
   const transferLines = $derived(plan.lines.filter((l) => !l.virtual));
@@ -181,13 +186,7 @@
     </div>
   </div>
 
-  {#if avertissements.length}
-    <div class="warnings">
-      {#each avertissements as w}
-        <div>{w.message}</div>
-      {/each}
-    </div>
-  {/if}
+  <AvertissementsDuBudget {avertissements} {geste} />
 
   {#if aSaisir.length}
     <!-- Les comptes au solde inconnu (#535, point 3) : une proposition par compte, qui ne bloque rien. -->
@@ -386,5 +385,5 @@
     <div class="row total"><div class="label">Total</div><div class="num">{money(-plan.totals.fixedCharges)}</div></div>
   </div>
 
-  <BudgetParPeriode />
+  <BudgetParPeriode {geste} />
 {/if}

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
-  import { revealed } from '../lib/actions';
+  import RetourConfiguration from '../lib/RetourConfiguration.svelte';
+  import { onMount } from 'svelte';
+  import { montrerLaCible, revealed } from '../lib/actions';
   import FiltreEtat from '../lib/FiltreEtat.svelte';
   import Manque from '../lib/Manque.svelte';
   import PrecisionTotalAnnee from '../lib/PrecisionTotalAnnee.svelte';
@@ -45,6 +47,7 @@
     tirelireNeeds,
     tirelirePanelFields,
     tirelireShelves,
+    validityState,
     DEFAULT_PRIORITY,
     DEFAULT_VISIBILITY,
     MAIN_ACCOUNT_ID,
@@ -331,9 +334,24 @@
   function positionOf(e: Tirelire): Array<{ accountId: string; amount: number }> {
     return tirelireRealPosition(e, idx, app.asOf);
   }
+
+  /*
+   * Le besoin qu'un avertissement du Plan nomme (#548, point 3) : son panneau s'ouvre, l'état qui le masquerait
+   * s'allume (D56). Supprimé entre-temps, il n'ouvre rien.
+   */
+  const demande = app.aCorriger;
+  app.aCorriger = undefined;
+  function ouvrirLeBesoin(id: string) {
+    const n = needs.find((x) => x.id === id && tirelires.some((t) => t.id === x.tirelireId));
+    if (!n) return;
+    etatsVisibles[validityState(n, app.asOf)] = true;
+    startEditNeed(n);
+  }
+  if (demande?.quoi === 'besoin') ouvrirLeBesoin(demande.id);
+  onMount(() => montrerLaCible('data-panneau-besoin', demande?.quoi === 'besoin' ? demande.id : undefined, 'select, input'));
 </script>
 
-<p class="small"><a href="#top" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('more'); }}>‹ Configuration</a></p>
+<RetourConfiguration />
 <h1>Tirelires</h1>
 <!-- L'assistant, ouvert sur la seule section de cet écran (D94, #363) : toujours offert, base vide comprise. -->
 <p class="actions"><a class="btn" href="#top" onclick={(e) => { e.preventDefault(); app.demanderAssistant('tirelires'); }}>Compléter avec l’assistant</a></p>
@@ -438,7 +456,7 @@
 {/snippet}
 
 {#snippet editeurBesoin()}
-  <form class="edit attached" use:revealed onsubmit={saveNeed} oninput={() => (needQuestion = undefined)} onchange={() => (needQuestion = undefined)}>
+  <form class="edit attached" data-panneau-besoin={editingNeed?.need.id} use:revealed onsubmit={saveNeed} oninput={() => (needQuestion = undefined)} onchange={() => (needQuestion = undefined)}>
     <p class="titre-panneau">{needTitre}</p>
     <div class="grid">
       <label class="f">Type

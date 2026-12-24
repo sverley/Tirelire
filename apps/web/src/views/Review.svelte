@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { app } from '../lib/state.svelte';
+  import { montrerLaCible } from '../lib/actions';
+  import RetourConfiguration from '../lib/RetourConfiguration.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
   import BilanSituation from '../lib/BilanSituation.svelte';
   import BilanAjuster from '../lib/BilanAjuster.svelte';
@@ -21,6 +24,8 @@
   // Ou ouvert par un geste du rapport, sur le groupe et la durée qu'il nomme (#629, point 7).
   const duRapport = auRetour ? undefined : app.groupeDuBilan;
   app.groupeDuBilan = undefined;
+  // Ouvert par un avertissement du Plan (#548) : le focus est sur le groupe qu'il nomme.
+  onMount(() => montrerLaCible('data-groupe', app.ouvertDuPlan ? 'ajuster' : undefined));
   let groupe = $state<Groupe>(auRetour ? 'depense' : (duRapport?.groupe ?? 'situation'));
 
   /*
@@ -152,6 +157,7 @@
   </div>
 {/snippet}
 
+{#if app.ouvertDuPlan}<RetourConfiguration />{/if}
 <h1 style="margin-bottom:10px">Bilan</h1>
 
 {#if !ouverture.showsGroups}
@@ -166,7 +172,7 @@
   {@render entreeDuRapport()}
   <div class="actions groupes" style="margin-top:0" data-groupes>
     <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => (groupe = 'situation')}>Où j’en suis</button>
-    <button class="btn" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => (groupe = 'ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
+    <button class="btn" data-groupe="ajuster" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => (groupe = 'ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
     <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => (groupe = 'depense')}>Ce qui a été dépensé</button>
   </div>
 

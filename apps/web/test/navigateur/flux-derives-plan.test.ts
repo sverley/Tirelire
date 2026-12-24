@@ -67,7 +67,7 @@ async function carte(page: Page): Promise<Carte> {
 
 const ligne = (c: Carte, début: string) => c.lignes.find((l) => l.libellé.startsWith(début));
 const alertesÀlÉcran = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll('.warnings > div')].map((d) => d.textContent?.trim() ?? '').filter((t) => t.includes('ordre permanent')));
+  page.evaluate(() => [...document.querySelectorAll('.warnings .texte')].map((d) => d.textContent?.trim() ?? '').filter((t) => t.includes('ordre permanent')));
 
 async function cliquerDansCarte(page: Page, texte: string): Promise<boolean> {
   const ok = await page.evaluate(
