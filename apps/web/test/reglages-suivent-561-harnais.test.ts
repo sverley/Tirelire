@@ -8,7 +8,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { makeBundleFile, LedgerStore, marqueDesDonnees, noterSauvegarde, type Settings } from '@tirelire/core';
 import initSqlJs from 'sql.js';
-import { app, attendre, ecran, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { app, attendre, ecran, ouvrirLApplication, ouvrirLesSignaux, presser, rendu, t, tous } from './ecran';
 import { relie, relier } from './jeuDEssai';
 
 const champ = (label: string) => tous<HTMLLabelElement>('label.f').find((l) => t(l).startsWith(label))!.querySelector('input')!;
@@ -95,6 +95,7 @@ describe('[niveau 2] #561 · Réglages', () => {
     await app.loadExample();
     app.go('plan');
     await rendu();
+    await ouvrirLesSignaux();
     expect(t(document.querySelector('main'))).toContain('Vous n’en avez encore enregistré aucune copie. Elles ne vivent que sur vos appareils');
   });
 });

@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, BALANCE_WARNING_CODES, euros, exampleLedger, formatCents, normalizeLabel, readAlerts, shortDate, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, allerAuBilan, app, attendre, cliquerExactement, ecran, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, cliquerExactement, ecran, fixerLeJour, ouvrirLApplication, ouvrirLesSignaux, presser, projet, rendu, saisir, t, tous } from './ecran';
 
 const LECTURE = '2026-09-25';
 fixerLeJour(LECTURE);
@@ -70,8 +70,9 @@ describe('#463 · 15. ce que les écrans montrent, pris de la fonction', () => {
     await ouvrirLeFichier();
     const [a] = readAlerts(projet(), { today: app.asOf }, ['staleHistory']);
     expect(a, 'le fichier ne porte pas l’alerte : ce test ne vérifie rien').toBeTruthy();
-    const carte = tous('.card.warn').find((c) => t(c).startsWith('Dernière opération connue'));
-    expect(t(carte)).toContain(`Dernière opération connue le ${shortDate(a!.lastOperationDate)}`);
+    await ouvrirLesSignaux();
+    const carte = tous('.card.warn').find((c) => t(c).includes('Dernière opération le'));
+    expect(t(carte)).toContain(`Dernière opération le ${shortDate(a!.lastOperationDate)}`);
     expect(t(carte)).toContain(`Il y a ${a!.days} jours.`);
     expect(tous<HTMLButtonElement>('button', carte).map(t)).toContain(`Lire au ${shortDate(a!.lastOperationDate)}`);
   });
