@@ -27,6 +27,7 @@ import {
   nouveauBrouillon,
   planDuResume,
   preparerValidation,
+  previewAutomations,
   resumeDeLAssistant,
   retirerDuBrouillon,
   validerLeBrouillon,
@@ -335,6 +336,31 @@ describe('[niveau 2] #761 · 6, 7, 8 — les opérations', () => {
     retirerDuBrouillon(b, l, 'categories', 'c1');
     expect(dite(l, b).parties[0]!.encoreDesignees).toMatchObject([{ id: 'c1', automatismes: 1, lignes: [] }]);
   });
+});
+
+it('[niveau 1] #761 · 6, 7, #793 — une règle retirée ou changée par le budget JSON emporte sa marque « dépense ponctuelle », et l’aperçu le dit', async () => {
+  const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
+  s.upsert('categories', { id: 'c', name: 'Repas', nature: 'expense' } as never);
+  for (const [id, label, state] of [['o', 'GARAGE FICTIF', 'untreated'], ['v', 'GARAGE FICTIF', 'locked']] as const)
+    s.upsert('operations', { id, accountId: MAIN_ACCOUNT_ID, date: '2026-10-05', label, normalizedLabel: label, amount: -5000, state, origin: 'imported', ...(state === 'locked' ? { oneOff: true } : {}) } as never);
+  const regle = (action: object) => ({ id: 'r', name: 'Garage', selection: { labelPattern: 'GARAGE' }, action });
+  /** L'aperçu des marques, vérifié contre ce que la validation écrit ; un second passage ne dit plus rien. */
+  const valider = async (automations: object[]) => {
+    const l = s.load();
+    const b = brouillon(l, budget({ automations }));
+    const { operations } = resumeDeLAssistant(l, b, JOUR);
+    validerLeBrouillon(s, l, b);
+    const apres = s.load();
+    for (const o of operations) expect(!!apres.operations.find((x) => x.id === o.operationId)!.oneOff).toBe(o.after.oneOff);
+    expect(apres.operations.find((x) => x.id === 'v')!.oneOff).toBe(true);
+    expect(previewAutomations(apres).filter((d) => d.changed)).toEqual([]);
+    return operations.map((o) => [o.operationId, o.before.oneOff, o.after.oneOff, o.after.parts.length]);
+  };
+  expect(await valider([regle({ categoryId: 'c', oneOff: true })])).toEqual([['o', false, true, 1]]);
+  // La marque est seule à changer.
+  expect(await valider([regle({ categoryId: 'c' })])).toEqual([['o', true, false, 1]]);
+  expect(await valider([regle({ categoryId: 'c', oneOff: true })])).toEqual([['o', false, true, 1]]);
+  expect(await valider([])).toEqual([['o', true, false, 0]]);
 });
 
 it('[niveau 1] #761 · 9 — budget rend les règles ; appliquer-budget rend la différence, les conflits et l’aperçu de l’assistant, puis écrit la même chose', async () => {
