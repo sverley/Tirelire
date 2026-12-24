@@ -519,7 +519,7 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
     const sujet = { kind: 'deficitCatchUp', tirelireId: x.tirelireId } as const;
     const etat = adjustmentState(r, sujet, adjustmentMagnitude.deficitCatchUp(x), x.date);
     // Sur une remise à zéro, seul un rattrapage accepté qui vaut encore se montre (#666, point 8).
-    if (!etat.answer && deficitWiped(ledger, sujet)) continue;
+    if (!etat.answer && deficitWiped(ledger, today, sujet)) continue;
     out.push({
       code: 'deficitCatchUp',
       ...x,

@@ -29,6 +29,9 @@
     type TirelireQuestion,
     needQuestionText,
     tirelireQuestionText,
+    longDate,
+    rolloversOf,
+    rolloverText,
     addedNeedStart,
     addedNeedReachesPast,
     ADDED_NEED_PAST_NOTICE,
@@ -423,9 +426,18 @@
       {#if form.rollover === 'capped'}
         <label class="f">Plafond (périodes de dotation) <input type="number" min="1" bind:value={form.rolloverMonths} /></label>
       {/if}
+      {#if editing && rolloversOf(editing).length > 1}
+        <!-- Plusieurs reports : chacun depuis sa date (#680, point 9) ; le menu porte le dernier. -->
+        <div class="f" style="grid-column:1/-1">
+          <span class="sub">Ce qui n’a pas été dépensé, selon la date</span>
+          <ul class="small">
+            {#each rolloversOf(editing) as r (r.from ?? '')}<li>{r.from ? `À partir du ${longDate(r.from)}` : 'Depuis l’ouverture'} : {rolloverText(r)}</li>{/each}
+          </ul>
+        </div>
+      {/if}
     </div>
     {#if error}<div class="err">{error}</div>{/if}
-    {#if reportQuestion}<QuestionPasse texte={tirelireQuestionText(reportQuestion)} reponses={reponsesDeReport((r) => save(undefined, r))} annuler={() => (reportQuestion = undefined)} />{/if}
+    {#if reportQuestion}<QuestionPasse texte={tirelireQuestionText(reportQuestion)} reponses={reponsesDeReport(reportQuestion, (r) => save(undefined, r))} annuler={() => (reportQuestion = undefined)} />{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>
       <button class="btn" type="button" onclick={() => (editing = undefined)}>Annuler</button>

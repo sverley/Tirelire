@@ -14,7 +14,9 @@
 import {
   NEED_KIND_OF_GENRE,
   TirelireSection,
+  keepsRest,
   needWithChange,
+  pendingRolloverText,
   tirelireGenreOf,
   type Added,
   type AmountBy,
@@ -236,10 +238,12 @@ export class SectionTirelires {
 
   /* Le report qui refait un solde passé attend sa réponse (#677) : la case montre ce qu'on a demandé. */
   report = $state<Record<string, boolean>>({});
-  gardeAffichee = (t: Tirelire): boolean => this.report[t.id] ?? t.rollover?.mode !== 'none';
+  gardeAffichee = (t: Tirelire): boolean => this.report[t.id] ?? keepsRest(t);
+  /** Ce que la carte dit d'un report qui n'a pas commencé (#680, point 9), ou rien. */
+  reportAVenir = (t: Tirelire): string => pendingRolloverText(t, this.asOf, this.#d.ledger.settings.periodStartDay);
   questionDuReport = (t: Tirelire): TirelireQuestion | undefined => {
     const garde = this.report[t.id];
-    return garde === undefined ? undefined : this.#c.rowQuestionFor(t, { ...t, rollover: { mode: garde ? 'unlimited' : 'none' } });
+    return garde === undefined ? undefined : this.#c.rolloverQuestionFor(t, garde);
   };
   repondreAuReport(t: Tirelire, r: PastAnswer) {
     const garde = this.report[t.id];

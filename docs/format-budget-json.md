@@ -20,7 +20,7 @@ Un objet JSON, encodé en UTF-8 :
 | Clé | Obligatoire | Forme |
 | --- | --- | --- |
 | `format` | oui | `"tirelire-budget"` |
-| `version` | oui | `8`, la seule version lue aujourd'hui ; les versions 1 à 7 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513) |
+| `version` | oui | `9`, la seule version lue aujourd'hui ; les versions 1 à 8 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513 ; la version 9 porte les reports d'une tirelire en liste, #680) |
 | `accounts`, `tirelires`, `needs`, `categories`, `planned_flows` | non | une liste de lignes : présente, la table entière ; absente, la table n'est pas définie |
 | `settings` | non | un objet, une clé par réglage : présente, le réglage est défini ; absente, il ne l'est pas |
 
@@ -131,7 +131,7 @@ qui en résulte ne porte ni vivante ni supprimée refuse le tout. Une seule faut
 ligne, la colonne — et dit combien d'autres il y a. Rien n'est écrit. Une ligne qui entre retirée est
 présente dans le projet qui en résulte : une ligne qui la désigne n'y fait pas faute.
 
-**Écrire un état.** Le cœur écrit en version 8 les parties choisies d'un projet, toutes par défaut :
+**Écrire un état.** Le cœur écrit en version 9 les parties choisies d'un projet, toutes par défaut :
 ses lignes vivantes et les lignes retirées qu'elles désignent (« Les lignes retirées »), sans les
 colonnes vides, et ses réglages. Relire ce qu'il a écrit redonne les mêmes lignes, colonne pour
 colonne, retirées comprises.
@@ -167,7 +167,7 @@ Les comptes bancaires du foyer.
 | `placement` | oui | liste de `{ "accountId": <compte>, "share": <part> }` : où l'argent est placé (D38) ; une part est `{ "kind": "fixed", "amount": <montant> }`, `{ "kind": "percent", "pct": <nombre> }` ou `{ "kind": "variable" }`, une seule variable |
 | `opening_balances` | oui | liste de `{ "accountId": <compte>, "amount": <montant> }`, comme le placement : le solde initial de la tirelire, au début de son jour d'ouverture (glossaire, « Solde initial »), par compte (D19) ; chaque montant, non nul, est une composante sur son compte, au plus un par compte ; la liste vide est un solde initial nul. Un compte inconnu, ou nommé deux fois, refuse la ligne, comme un placement mal formé |
 | `opening_date` | oui | date : le jour d'ouverture, celui de ce solde ; une écriture de ce jour-là compte dans le solde |
-| `rollover` | non | objet : le report d'une période à l'autre, `{ "mode": "none" }`, `{ "mode": "unlimited" }` ou `{ "mode": "capped", "months": <entier> }` ; absent, illimité |
+| `rollover` | non | liste, jamais vide : les reports d'une période à l'autre, chacun `{ "mode": "none" }`, `{ "mode": "unlimited" }` ou `{ "mode": "capped", "months": <entier> }` ; le premier, sans date, vaut depuis l'ouverture ; chacun des suivants porte `"from"`, le jour d'où il vaut, `AAAA-MM-JJ`, en ordre strictement croissant ; absent, illimité |
 | `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
 
 ### `needs`
@@ -242,7 +242,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
 ```json
 {
   "format": "tirelire-budget",
-  "version": 8,
+  "version": 9,
   "accounts": [
     {
       "id": "acc-principal",
@@ -377,9 +377,11 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
       ],
       "opening_balances": [],
       "opening_date": "2026-08-28",
-      "rollover": {
-        "mode": "none"
-      }
+      "rollover": [
+        {
+          "mode": "none"
+        }
+      ]
     },
     {
       "id": "env-essence",
@@ -394,9 +396,11 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
       ],
       "opening_balances": [],
       "opening_date": "2026-08-28",
-      "rollover": {
-        "mode": "none"
-      }
+      "rollover": [
+        {
+          "mode": "none"
+        }
+      ]
     },
     {
       "id": "env-divers",
@@ -411,9 +415,11 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
       ],
       "opening_balances": [],
       "opening_date": "2026-08-28",
-      "rollover": {
-        "mode": "none"
-      }
+      "rollover": [
+        {
+          "mode": "none"
+        }
+      ]
     },
     {
       "id": "env-enfants",
@@ -428,9 +434,11 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
       ],
       "opening_balances": [],
       "opening_date": "2026-08-28",
-      "rollover": {
-        "mode": "unlimited"
-      }
+      "rollover": [
+        {
+          "mode": "unlimited"
+        }
+      ]
     },
     {
       "id": "env-sante",
@@ -445,9 +453,11 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
       ],
       "opening_balances": [],
       "opening_date": "2026-08-28",
-      "rollover": {
-        "mode": "none"
-      }
+      "rollover": [
+        {
+          "mode": "none"
+        }
+      ]
     }
   ],
   "needs": [

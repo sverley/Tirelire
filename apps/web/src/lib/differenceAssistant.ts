@@ -7,7 +7,7 @@
  * qui en distingue les deux versions — vient du cœur (`differenceDeLAssistant`, #546) ; seules les
  * phrases sont ici. Sans Svelte ni navigateur : le résumé de l'assistant l'affiche.
  */
-import { TABLES, differenceDeLAssistant, ordresTouches, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
+import { TABLES, differenceDeLAssistant, longDate, rolloverText, rolloversOf, ordresTouches, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type DatedRollover, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
 import { money } from './format';
 import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 
@@ -67,6 +67,8 @@ const MONTANTS = new Set(['amount', 'openingBalance', 'monthlyAmount', 'settleme
 function valeurLisible(prop: string, v: unknown, nommer: (prop: string, id: string) => string | undefined): string {
   // Le solde initial d'un compte peut ne pas être saisi (#535) : il se dit tel.
   if ((v === undefined || v === null) && (prop === 'openingBalance' || prop === 'openingDate')) return 'non saisi';
+  // Le report, chacun avec sa date (#680, point 10) ; non déclaré, il est illimité.
+  if (prop === 'rollover') return rolloversOf(v ? { rollover: v as DatedRollover[] } : {}).map((r) => `${rolloverText(r)}${r.from ? ` à partir du ${longDate(r.from)}` : ''}`).join(', puis ');
   if (v === undefined || v === null || v === '') return 'vide';
   if (MONTANTS.has(prop) && typeof v === 'number') return money(v);
   // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant avec le nom de son compte.

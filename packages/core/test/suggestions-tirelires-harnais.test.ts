@@ -130,7 +130,7 @@ describe('[niveau 2] #336 · 2 — chaque besoin arrive avec ce que l’exemple 
 
 describe('[niveau 2] #336 · 3 — reliquat et déjà mis de côté', () => {
   it('le reliquat gardé ou non, et ce qui y est déjà mis de côté', () => {
-    const lu = Object.fromEntries(s.tirelires.map((t) => [t.name, [t.rollover?.mode ?? 'unlimited', t.openingBalance]]));
+    const lu = Object.fromEntries(s.tirelires.map((t) => [t.name, [t.rollover?.[0]?.mode ?? 'unlimited', t.openingBalance]]));
     expect(lu).toEqual({
       'Taxe foncière': ['unlimited', euros(900)],
       'Assurance auto': ['unlimited', euros(300)],

@@ -54,7 +54,7 @@ function cas({ principal = 600, livret = 1100, sur = 'livret', payeur = CC, sans
     { id: 'livret', name: 'Livret', kind: 'epargne', openingBalance: euros(livret), openingDate: PREMIER },
   );
   if (payeur === 'joint' || joint) l.accounts.push({ id: 'joint', name: 'Joint', kind: 'courant', openingBalance: 0, openingDate: PREMIER, ...joint });
-  l.tirelires.push({ id: 'taxe', name: 'Taxe', placement: [{ accountId: 'livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: sur, amount: euros(sur === CC ? 1100 : livret) }], openingDate: PREMIER, rollover: { mode: 'unlimited' } });
+  l.tirelires.push({ id: 'taxe', name: 'Taxe', placement: [{ accountId: 'livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: sur, amount: euros(sur === CC ? 1100 : livret) }], openingDate: PREMIER, rollover: [{ mode: 'unlimited' }] });
   l.needs.push({ id: 'n', tirelireId: 'taxe', kind: 'dueDate', amount: euros(1200), periodicity: AN, priority: 10 } as Ledger['needs'][number]);
   l.plannedFlows.push(flux('impot', 'dueDate', -1200, payeur, AN));
   if (ordre) l.plannedFlows.push({ ...flux('ordre', 'transfer', -100, CC, MOIS(ordre)), counterpartAccountId: 'livret' });

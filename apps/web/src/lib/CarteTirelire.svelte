@@ -128,11 +128,12 @@
     {/if}
     <button class="btn small danger" title="Retirer cette tirelire" onclick={retirerTirelire}>×</button>
   </div>
+  {#if s.reportAVenir(t)}<p class="muted small">{s.reportAVenir(t)}</p>{/if}
   {#if s.questionDeSuppression(t)}
     <QuestionPasse texte={tirelireRemovalQuestionText(s.questionDeSuppression(t)!)} reponses={reponsesDeRetrait({}, (r) => s.removeTirelire(t, r))} annuler={() => s.abandonnerReport(t.id)} />
   {/if}
   {#if s.questionDuReport(t)}
-    <QuestionPasse texte={tirelireQuestionText(s.questionDuReport(t)!)} reponses={reponsesDeReport((r) => s.repondreAuReport(t, r))} annuler={() => s.abandonnerReport(t.id)} />
+    <QuestionPasse texte={tirelireQuestionText(s.questionDuReport(t)!)} reponses={reponsesDeReport(s.questionDuReport(t)!, (r) => s.repondreAuReport(t, r))} annuler={() => s.abandonnerReport(t.id)} />
   {/if}
   {#if s.soldeSurPlusieursComptes(t)}
     <p class="muted small" id={`plusieurs-${t.id}`}>Déjà de côté sur plusieurs comptes : il se modifie par le formulaire de la tirelire, dans l’écran Tirelires (« Modifier »).</p>

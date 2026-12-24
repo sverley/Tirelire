@@ -29,7 +29,7 @@ import { messageDeRefus, verifierLiens, type LigneLue, type Probleme } from './v
 /** Le nom du format, que porte la clé `format` du JSON. */
 export const BUDGET_JSON_FORMAT = 'tirelire-budget';
 /** La version du format que cette application lit et écrit, que porte la clé `version` (D30). */
-export const BUDGET_JSON_VERSION = 8;
+export const BUDGET_JSON_VERSION = 9;
 
 /** Les tables du budget, dans l'ordre où elles se lisent, par clé de `Ledger`. */
 export const CLES_TABLES_BUDGET = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows'] as const;

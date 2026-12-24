@@ -56,6 +56,12 @@ périodicité, arrondi au centime, ou, pour un objectif, sa mensualité déclar�
 **reste d'arrondi** — le montant moins autant de croisières — est porté par la dotation de la période
 de chaque occurrence, hors de l'ordre permanent (D29, #496).
 
+## Report
+
+Ce que devient, en fin de période, ce qu'une tirelire n'a pas dépensé : gardé, libéré vers le non
+affecté, ou gardé jusqu'à un plafond (D05, D29). Il vaut depuis l'ouverture de la tirelire, ou à
+partir d'une date.
+
 ## Non affecté
 
 Ce qui reste d'un compte réel une fois retirées les composantes qu'il héberge. Calculé, jamais saisi :

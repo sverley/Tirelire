@@ -19,6 +19,7 @@
  */
 import type { Cents, Id, ISODate, Ledger, Need, Tirelire } from './model.js';
 import { alive, monthsOf, needName } from './model.js';
+import { rolloverOn } from './report.js';
 import { indexLedger, tirelireTimeline, type LedgerIndex, type PeriodSnapshot } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, periodsUntil, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths } from './dates.js';
@@ -111,9 +112,9 @@ export interface SeasonShortfall extends SeasonRef {
   stopsOn?: ISODate;
 }
 
-/** Une tirelire « remise à zéro » (D05) : la fin de la période efface son déficit, qui ne se rattrape pas (D96, #666). */
-export function wipesDeficit(e: Tirelire): boolean {
-  return e.rollover?.mode === 'none';
+/** Une tirelire « remise à zéro » dans la période qui commence ce jour-là (D05, #680) : la fin de la période efface son déficit, qui ne se rattrape pas (D96, #666). */
+export function wipesDeficit(e: Tirelire, periodStart: ISODate): boolean {
+  return rolloverOn(e, periodStart).mode === 'none';
 }
 
 /** Le déficit d'une tirelire, qui gêne ou qui dure : le rattraper, comme une part de lissage (point 6, D53, D88). */
@@ -235,7 +236,7 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
     // Point 6 : le déficit, au début de la période lue, qui gêne ou qui dure.
     // La remise à zéro l'efface à la fin de la période (D05, D29) : rien à rattraper. Un rattrapage
     // déjà accepté se lit encore, pour pouvoir être retiré (#666, point 8).
-    if (!reserve?.awaiting && !saisons.has(e.id) && cur.balanceBefore < 0 && (!wipesDeficit(e) || rattrapagesAcceptes.has(e.id))) {
+    if (!reserve?.awaiting && !saisons.has(e.id) && cur.balanceBefore < 0 && (!wipesDeficit(e, lue.start) || rattrapagesAcceptes.has(e.id))) {
       const dotations = cur.needs.reduce((t, x) => t + x.requested, cur.ownSmoothing);
       const reason: DeficitProposal['reason'] | undefined = cur.balanceBefore + dotations < 0 ? 'hinders' : prev && prev.balanceBefore < 0 ? 'lasts' : undefined;
       if (reason) {

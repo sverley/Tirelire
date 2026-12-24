@@ -40,7 +40,7 @@ import {
   type PeriodUnit,
   type PlannedFlow,
   type PlannedFlowKind,
-  type Rollover,
+  type DatedRollover,
   type SettlementDirection,
   type Share,
   type Tirelire,
@@ -105,7 +105,7 @@ export interface NeedSuggestion {
 export interface TirelireSuggestion {
   name: string;
   /** Le sort du reliquat en fin de période, tel que l'exemple le dit (D05) ; absent, il est gardé. */
-  rollover?: Rollover;
+  rollover?: DatedRollover[];
   /**
    * Ce qui y est déjà mis de côté : le solde initial de la tirelire de l'exemple, sa somme. La
    * tirelire créée le porte sur le compte par défaut de son placement (#483, point 5).
@@ -244,7 +244,7 @@ function tirelireSuggestions(l: Ledger): TirelireSuggestion[] {
   };
   return alive(l.tirelires).map((t) => ({
     name: t.name,
-    ...(t.rollover ? { rollover: { ...t.rollover } } : {}),
+    ...(t.rollover ? { rollover: t.rollover.map((r) => ({ ...r })) } : {}),
     openingBalance: openingTotal(t),
     placement: t.placement.map((p) => ({ ...nomDuCompte(p.accountId), share: { ...p.share } })),
     needs: alive(l.needs).filter((n) => n.tirelireId === t.id).map(needSuggestion),
@@ -360,7 +360,7 @@ export function suggestedTirelire(
       placement,
       openingBalances: p.openingBalance === 0 ? [] : [{ accountId: defaultOpeningAccount(placement, ids.principalId), amount: p.openingBalance }],
       openingDate: ids.openingDate,
-      ...(p.rollover ? { rollover: { ...p.rollover } } : {}),
+      ...(p.rollover ? { rollover: p.rollover.map((r) => ({ ...r })) } : {}),
     },
     needs: p.needs.map((n) => suggestedNeed(n, { id: ids.newId(), tirelireId: ids.id })),
     flows: p.payments.map((f) =>

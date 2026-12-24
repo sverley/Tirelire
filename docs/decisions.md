@@ -57,7 +57,9 @@ est arrivé ni que l'échéance a été payée depuis le bon compte.
 
 ### D05 · Report des budgets au cas par cas
 
-`tirelire.rollover` : `none` (remise à zéro), `unlimited`, `capped { months }`. Défaut proposé
+`tirelire.rollover` : une liste de reports, chacun `none` (remise à zéro), `unlimited` ou
+`capped { months }` ; le premier vaut depuis l'ouverture de la tirelire, chacun des suivants à partir
+de sa date, `from` (D29 ; amendé le 24 décembre 2026, #680). Défaut proposé
 dans l'interface : remise à zéro sur le compte principal, report ailleurs (l'argent y est physiquement).
 Un budget hébergé sur le compte principal est « financé virtuellement » (réservation, pas de virement).
 
@@ -604,11 +606,14 @@ dans l'ordre des priorités, les échéances jusqu'à leur cible. Le plafond du 
 réserve qu'un report `none` ou `capped` ne libère pas. Une tirelire sans matelas s'attribue comme
 avant. L'application ne connaît pas encore le matelas (dette : #633).
 
-Amendé le 23 décembre 2026 (#677) : le report n'a pas de date, il vaut pour toutes les périodes depuis
-l'ouverture de la tirelire, et la libération, calculée, se refait. Quand un changement de report change le solde
-à la fin d'une période close ou à la date de lecture, l'application le dit, avec le solde avant et après, et
-n'écrit qu'après une réponse. Changer le report à partir d'une date demanderait un report daté, donc un autre
-format (#680).
+Amendé le 24 décembre 2026 (#680), à la place de l'amendement de #677, qui disait que le report n'a pas de
+date : le report se date. Celui d'une période est le dernier dont la date est au plus tard son premier jour,
+comme un besoin (D50) ; le premier vaut depuis l'ouverture de la tirelire. Il décide de la libération de cette
+période, et de tout ce qui s'y lit du report. Un report nouveau vaut à partir de la période suivante, ou aussi
+pour le passé ; l'application le demande quand, valant depuis l'ouverture, il changerait le solde à la fin
+d'une période close ou à la date de lecture, dit ce solde avant et après, et n'écrit qu'après une réponse. Ce
+qui s'était accumulé sous l'ancien report se libère selon le nouveau, à la fin de la première période où
+celui-ci vaut.
 
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
@@ -1361,6 +1366,10 @@ attendre le prélèvement d'une échéance ; changer la date du solde initial d'
 (#677) ; supprimer une tirelire. Pour les deux derniers, la question nomme les flux, avec le nombre de leurs occurrences
 touchées et leur montant prévu ; retirer le dernier besoin d'une tirelire, qui l'emporte, les nomme aussi, et pose la
 question de #677 pour eux même si ce besoin n'a pas de passé.
+
+Amendé le 24 décembre 2026 (#680) : la question d'un changement de report offre, comme celle d'un besoin, « à partir
+de la période suivante » (D29). Quand le même enregistrement change aussi le passé de flux par la date du solde
+initial, elle ne l'offre pas, et dit que le report peut se dater en l'enregistrant seul.
 
 ### D52 · Une période à venir se lit en solde prévu
 

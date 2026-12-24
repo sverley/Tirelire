@@ -111,11 +111,26 @@ export const SOLDE_INITIAL: Description = {
   de: { genre: 'objet', champs: { accountId: requis(ident('accounts')), amount: requis(valeur((x) => estEntier(x) && x !== 0, 'un montant entier non nul en centimes')) } },
 };
 
-/** Le report d'une tirelire. */
+const DEPUIS: Record<string, Champ> = { from: facultatif(date) };
+
+/** Les reports d'une tirelire (D05, D29, #680) : le premier depuis l'ouverture, sans date ; les suivants datés, en ordre croissant. */
 export const REPORT: Description = {
-  genre: 'choix',
-  cle: 'mode',
-  cas: { none: {}, unlimited: {}, capped: { months: requis(valeur((x) => estEntier(x) && (x as number) >= 0, 'un nombre entier de mois')) } },
+  genre: 'liste',
+  de: {
+    genre: 'choix',
+    cle: 'mode',
+    cas: { none: DEPUIS, unlimited: DEPUIS, capped: { months: requis(valeur((x) => estEntier(x) && (x as number) >= 0, 'un nombre entier de mois')), ...DEPUIS } },
+  },
+  regle: (nom, v) => {
+    const dates = (v as Array<{ from?: string }>).map((r) => r.from);
+    if (dates.length === 0) return `${nom} est vide : une tirelire qui déclare un report en porte au moins un.`;
+    if (dates[0] !== undefined) return `${nom}[0].from vaut ${vu(dates[0])} : le premier report vaut depuis l’ouverture, sans date.`;
+    for (let i = 1; i < dates.length; i++) {
+      if (dates[i] === undefined) return `${nom}[${i}].from est absent : chaque report après le premier porte sa date.`;
+      if (i > 1 && dates[i]! <= dates[i - 1]!) return `${nom}[${i}].from vaut ${vu(dates[i])} : les dates des reports sont en ordre strictement croissant.`;
+    }
+    return undefined;
+  },
 };
 
 const CHAMPS_RYTHME: Record<string, Champ> = {

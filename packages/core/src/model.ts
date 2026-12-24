@@ -144,6 +144,9 @@ export function defaultMainAccount(): Account {
 
 export type Rollover = { mode: 'none' } | { mode: 'unlimited' } | { mode: 'capped'; months: number };
 
+/** Un report de la liste d'une tirelire (#680) : le premier vaut depuis l'ouverture, sans date ; chacun des suivants à partir de `from`. */
+export type DatedRollover = Rollover & { from?: ISODate };
+
 /**
  * Une tirelire est un pot à solde unique (D28), réparti sur plusieurs comptes (D19) : sa
  * position réelle est un vecteur « compte → composante », reconstruit et jamais stocké
@@ -223,8 +226,8 @@ export interface Tirelire {
    */
   openingBalances: OpeningPart[];
   openingDate: ISODate;
-  /** Sort de l'excédent en fin de période ; `unlimited` par défaut. */
-  rollover?: Rollover;
+  /** Sort de l'excédent en fin de période, par dates croissantes, jamais vide ; absent, `unlimited`. Se lit par `report.ts`. */
+  rollover?: DatedRollover[];
   deletedAt?: string;
 }
 

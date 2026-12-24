@@ -270,9 +270,10 @@ type Found =
 
 const absente = () => new EditError('Cette proposition ne se lit pas à cette date : rien n’a été écrit.');
 
-/** Le déficit d'une tirelire « remise à zéro », que la fin de la période efface : aucun geste ne le rattrape (D96, #666). */
-export function deficitWiped(ledger: Ledger, s: AdjustmentSubject): boolean {
-  return s.kind === 'deficitCatchUp' && alive(ledger.tirelires).some((t) => t.id === s.tirelireId && wipesDeficit(t));
+/** Le déficit d'une tirelire « remise à zéro » dans la période de la date de lecture, que la fin de la période efface : aucun geste ne le rattrape (D96, #666). */
+export function deficitWiped(ledger: Ledger, today: ISODate, s: AdjustmentSubject): boolean {
+  const { start } = budgetPeriodContaining(today, ledger.settings.periodStartDay);
+  return s.kind === 'deficitCatchUp' && alive(ledger.tirelires).some((t) => t.id === s.tirelireId && wipesDeficit(t, start));
 }
 
 /** La proposition telle qu'elle se lit à la date de lecture ; refusé si elle ne naît pas. */
@@ -336,7 +337,7 @@ function prepare(ledger: Ledger, today: ISODate, s: AdjustmentSubject, response:
   const r = adjustmentReading(ledger, today);
   if (validAnswer(r, s, magnitude, found.from)) throw new EditError('Cette proposition a déjà une réponse : rien n’a été écrit.');
   // Le rattrapage d'une remise à zéro ne se lit plus que pour être retiré (#666, point 8).
-  if (deficitWiped(ledger, s)) throw absente();
+  if (deficitWiped(ledger, today, s)) throw absente();
   const id = adjustmentSubjectAnswerId(s);
   const ancienne = r.answers.get(id);
   const retired =

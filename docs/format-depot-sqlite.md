@@ -33,13 +33,14 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **11** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `11`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **12** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `12`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 11, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 12, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
-porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; un fichier de la version 10 est
+porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte les
+reports d'une tirelire en liste, datés après le premier (#680) ; un fichier de la version 11 est
 refusé comme toute autre version.
 
 ## Les conventions
@@ -369,7 +370,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `11` | La version du format que ce document décrit, écrite comme le texte `11`. |
+| `format_version` | `12` | La version du format que ce document décrit, écrite comme le texte `12`. |
 
 ## Les formes JSON
 
@@ -447,19 +448,25 @@ montant non nul. Colonne : `tirelires.opening_balances`.
 
 ### Forme « report »
 
-Ce que devient l'excédent d'une tirelire en fin de période. Colonne : `tirelires.rollover`.
+Ce que devient l'excédent d'une tirelire en fin de période (D29). Une liste, jamais vide, d'éléments.
+Le premier vaut depuis l'ouverture de la tirelire, et ne porte pas de date ; chacun des suivants porte
+la sienne, `from`, en ordre strictement croissant. Le report d'une période est le dernier dont la date
+est au plus tard son premier jour. Colonne : `tirelires.rollover`.
 
 | Champ | Obligatoire | Forme | Désigne | Seulement si |
 | --- | --- | --- | --- | --- |
-| `mode` | oui | `none`, `unlimited` ou `capped` | — | — |
-| `months` | oui | nombre entier de mois, au moins 0 | — | `mode = capped` |
+| `[].mode` | oui | `none`, `unlimited` ou `capped` | — | — |
+| `[].months` | oui | nombre entier de mois, au moins 0 | — | `mode = capped` |
+| `[].from` | non | date `AAAA-MM-JJ`, le jour d'où ce report vaut ; absente du premier élément, présente dans chacun des suivants | — | `mode = none` |
+| `[].from` | non | date `AAAA-MM-JJ`, le jour d'où ce report vaut ; absente du premier élément, présente dans chacun des suivants | — | `mode = unlimited` |
+| `[].from` | non | date `AAAA-MM-JJ`, le jour d'où ce report vaut ; absente du premier élément, présente dans chacun des suivants | — | `mode = capped` |
 
 ```json
-{ "mode": "none" }
+[{ "mode": "none" }]
 ```
 
 ```json
-{ "mode": "capped", "months": 3 }
+[{ "mode": "unlimited" }, { "from": "2026-07-01", "mode": "capped", "months": 3 }]
 ```
 
 ### Forme « rythme »
@@ -725,7 +732,7 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '11');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '12');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

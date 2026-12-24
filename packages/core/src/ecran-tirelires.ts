@@ -13,6 +13,7 @@ import { addDays, longDate, maxDate, minDate } from './dates.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { indexLedger, tirelireBalance, tirelireValidityState } from './balances.js';
 import { formatCents } from './money.js';
+import { askedRollover, declaredRollover, rolloversWith, sameRollover, sameRollovers } from './report.js';
 import { touchedPast, touchedPastText, type TouchedFlow } from './passe-flux.js';
 import { flowRemovalQuestionText, type FlowRemovalQuestion, type FlowRemovalWrite } from './ecran-flux.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
@@ -46,6 +47,7 @@ import {
   type OpeningPart,
   type PlacementPart,
   type PlannedFlow,
+  type Rollover,
   type StateVisibility,
   type Tirelire,
   type ValidityState,
@@ -104,7 +106,7 @@ export interface SavingsEntry {
 
 /** La tirelire que le formulaire d'ajout crée : ouverte à cette date, sans solde initial (D19, #483) ni placement (D38), gardant ou non ce qui n'est pas dépensé. */
 export function newTirelire(id: Id, name: string, openingDate: ISODate, keep: boolean): Tirelire {
-  return { id, name, placement: [], openingBalances: [], openingDate, rollover: { mode: keep ? 'unlimited' : 'none' } };
+  return { id, name, placement: [], openingBalances: [], openingDate, rollover: [{ mode: keep ? 'unlimited' : 'none' }] };
 }
 
 /**
@@ -248,11 +250,17 @@ export interface RemovalQuestion {
 }
 /** Ce que rend un retrait : `cut`, les revenus que l'arrêt d'une réserve a coupés (#682). */
 export type RemovalWrite = { ok: true; cut?: CutIncome[] } | { ok: false; message: string; question?: RemovalQuestion };
-/** La question d'un changement de report qui refait un solde passé (#677) : le solde à la date de lecture, avant et après. */
+/**
+ * La question d'un changement de report qui refait un solde passé (#677) : le solde à la date de lecture, avant et
+ * après « Changer aussi le passé ». `from`, le premier jour d'où « à partir de » vaudrait (#680), absent quand la
+ * date du solde initial change aussi le passé d'un flux ; `releases`, le report demandé libère ou plafonne.
+ */
 export interface RolloverQuestion {
   asOf: ISODate;
   before: Cents;
   after: Cents;
+  from?: ISODate;
+  releases: boolean;
 }
 /**
  * La question que pose l'écriture d'une tirelire (#677, #721) : le solde que refait son report, et `flows`, les flux dont
@@ -306,15 +314,19 @@ export function removalQuestionText(q: RemovalQuestion): string {
     .join(' ');
 }
 
-/** La tirelire garde-t-elle ce qui n'est pas dépensé, plafonné ou non ? */
-const keepsRest = (t: Tirelire): boolean => t.rollover?.mode !== 'none';
-
 /** Ce que dit l'écriture d'une tirelire qui changerait le passé : son report, la date de son solde initial, ou les deux. */
 export function tirelireQuestionText(q: TirelireQuestion): string {
-  const { asOf, before, after, flows } = q;
+  const { asOf, before, after, from, releases, flows } = q;
   return [
     asOf !== undefined && before !== undefined && after !== undefined
-      ? `Le report vaut pour toutes les périodes depuis l’ouverture de la tirelire : le changer refait son passé. Son solde au ${longDate(asOf)} passerait de ${formatCents(before)} à ${formatCents(after)}.`
+      ? [
+          'Changer le report depuis l’ouverture de la tirelire refait des soldes passés.',
+          from ? `À partir du ${longDate(from)}, il les garde${releases ? ', et ce qui est déjà de côté au-delà de ce que le nouveau report garde sera libéré à la fin de la période qui commence ce jour-là' : ''}.` : '',
+          `Changer aussi le passé ferait passer son solde au ${longDate(asOf)} de ${formatCents(before)} à ${formatCents(after)}.`,
+          flows ? 'Le report peut se dater en l’enregistrant seul, sans la date du solde initial.' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
       : '',
     flows ? `Changer la date du solde initial change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(flows)}.` : '',
   ]
@@ -327,13 +339,12 @@ export const tirelireRemovalQuestionText = ({ flows }: TirelireRemovalQuestion):
   `Supprimer cette tirelire emporte ses besoins et ses prélèvements attendus, et change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(flows)}.`;
 
 /**
- * La question que pose l'écriture de `row` sur la tirelire `current`, ou rien (#677) : son report change le
- * solde à la fin d'au moins une période close ou à la date de lecture. Sans période close depuis son
+ * La question que pose l'écriture de `row` sur la tirelire `current`, ou rien (#677) : son report, tel que la ligne
+ * le dit, sans date et donc depuis l'ouverture, change le solde à la fin d'au moins une période close ou à la date de lecture. Sans période close depuis son
  * ouverture, rien.
  */
 export function rolloverQuestion(ledger: Ledger, asOf: ISODate, current: Tirelire, row: Tirelire): RolloverQuestion | undefined {
-  const mode = (t: Tirelire) => (t.rollover?.mode === 'capped' ? `capped ${t.rollover.months}` : (t.rollover?.mode ?? 'unlimited'));
-  if (mode(current) === mode(row)) return undefined;
+  if (sameRollovers(current, row)) return undefined;
   const { periodStartDay } = ledger.settings;
   const enCours = currentPeriodStart(ledger, asOf);
   let p = budgetPeriodContaining(row.openingDate, periodStartDay);
@@ -350,7 +361,13 @@ export function rolloverQuestion(ledger: Ledger, asOf: ISODate, current: Tirelir
   const avant = lire(ancienne);
   const apres = lire(row);
   if ([...fins, asOf].every((d) => avant(d) === apres(d))) return undefined;
-  return { asOf, before: tirelireBalance(current, indexLedger(ledger), asOf), after: apres(asOf) };
+  return {
+    asOf,
+    before: tirelireBalance(current, indexLedger(ledger), asOf),
+    after: apres(asOf),
+    from: nextPeriodStart(ledger, asOf),
+    releases: declaredRollover(row).mode !== 'unlimited',
+  };
 }
 
 export class TirelireSection {
@@ -698,16 +715,28 @@ export class TirelireSection {
   }
   /**
    * Garder ou non ce qui n'est pas dépensé ; la question d'abord quand un solde passé en change (#677). Redemander
-   * ce qui est enregistré n'écrit rien : un report plafonné garde son plafond.
+   * le dernier report déclaré n'écrit rien : un report plafonné garde son plafond.
    */
   editRollover(t: Tirelire, keep: boolean, answer?: PastAnswer): TirelireWrite {
-    return this.saveTirelireRow(t, keep === keepsRest(t) ? t : { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } }, answer);
+    return this.saveTirelireRow(t, this.#gardant(t, keep), answer);
+  }
+  /** Ce que demande la case « garder » avant sa réponse, ou rien. */
+  rolloverQuestionFor(t: Tirelire, keep: boolean): TirelireQuestion | undefined {
+    return this.rowQuestionFor(t, this.#gardant(t, keep));
+  }
+  /** La tirelire avec le report que demande la case, sans date ; la même si elle le déclare déjà. */
+  #gardant(t: Tirelire, keep: boolean): Tirelire {
+    const demande = askedRollover(t, keep, currentPeriodStart(this.#d.ledger, this.#d.asOf));
+    return demande ? { ...t, rollover: [demande] } : t;
   }
   /** Ce que demande l'écriture de cette ligne de tirelire avant sa réponse ; rien si elle s'écrit sans question : son report (#677), et la date de son solde initial (#721). */
   rowQuestionFor(current: Tirelire, row: Tirelire): TirelireQuestion | undefined {
     const report = rolloverQuestion(this.#d.ledger, this.#d.asOf, current, row);
     const flows = row.openingDate === current.openingDate ? [] : this.#passeTouche(this.#essai((d) => d.upsert('tirelires', row)));
-    return report || flows.length ? { ...report, ...(flows.length ? { flows } : {}) } : undefined;
+    if (!flows.length) return report;
+    // Avec la date du solde initial, « à partir de » ne s'offre pas (#680, point 8).
+    const { from: _from, ...sansDate } = report ?? {};
+    return { ...sansDate, flows };
   }
   /** Le grand livre que laisserait un geste, sans rien écrire dans le vrai. */
   #essai(geste: (d: TirelireTarget) => void): Ledger {
@@ -726,12 +755,16 @@ export class TirelireSection {
   #passeTouche(apres: Ledger): TouchedFlow[] {
     return touchedPast(this.#d.ledger, apres, this.#d.asOf, (id) => this.#d.fluxEnregistre?.(id) !== false);
   }
-  /** Écrit la ligne d'une tirelire, avec la réponse quand la question se pose (#677, #721). */
+  /**
+   * Écrit la ligne d'une tirelire, avec la réponse quand la question se pose (#677, #721). « Suivante » date le report
+   * demandé, à la suite de ceux d'avant ; sinon la ligne s'écrit telle quelle, son report valant aussi pour le passé (#680).
+   */
   saveTirelireRow(current: Tirelire, row: Tirelire, answer?: PastAnswer): TirelireWrite {
     const question = this.rowQuestionFor(current, row);
-    if (question && answer !== 'aussi-le-passe') return { ok: false, message: tirelireQuestionText(question), question };
+    if (question && (!answer || (answer === 'suivante' && !question.from))) return { ok: false, message: tirelireQuestionText(question), question };
     if (answer && !question) return { ok: false, message: SANS_QUESTION };
-    if (row !== current) this.#d.upsert('tirelires', row);
+    if (answer === 'suivante') this.#d.upsert('tirelires', { ...row, rollover: rolloversWith(current, declaredRollover(row), question!.from!) });
+    else if (row !== current) this.#d.upsert('tirelires', row);
     return { ok: true };
   }
   /** La question que pose ne plus attendre le prélèvement de cette échéance : les occurrences closes qu'il emporterait, sans pouvoir l'arrêter (#721) ; ou rien. */
@@ -974,12 +1007,13 @@ export interface TirelirePanel {
 
 /** Le panneau tel qu'il s'ouvre : sans solde initial, une ligne à 0 sur le compte par défaut (`defaultOpeningAccount`) du compte principal `principalId`. */
 export function tirelirePanelFields(e: Tirelire, principalId: Id = MAIN_ACCOUNT_ID): TirelirePanel {
+  const report = declaredRollover(e);
   return {
     placement: e.placement.map((p) => ({ accountId: p.accountId, share: { ...p.share } })),
     openingBalances: e.openingBalances.length ? e.openingBalances.map((p) => ({ accountId: p.accountId, amount: p.amount })) : [{ accountId: defaultOpeningAccount(e.placement, principalId), amount: 0 }],
     openingDate: e.openingDate,
-    rollover: e.rollover?.mode ?? 'unlimited',
-    rolloverMonths: e.rollover?.mode === 'capped' ? e.rollover.months : 3,
+    rollover: report.mode,
+    rolloverMonths: report.mode === 'capped' ? report.months : 3,
   };
 }
 
@@ -1000,6 +1034,7 @@ export function saveTirelirePanel(ledger: Ledger, asOf: ISODate, current: Tireli
     const clos = closedAccountRefusal(ledger, asOf, p.accountId, ...dejaSolde);
     if (clos) return non(clos);
   }
+  const report: Rollover = form.rollover === 'capped' ? { mode: 'capped', months: Math.max(1, form.rolloverMonths || 1) } : { mode: form.rollover };
   return {
     ok: true,
     row: {
@@ -1007,7 +1042,8 @@ export function saveTirelirePanel(ledger: Ledger, asOf: ISODate, current: Tireli
       placement: form.placement.map((p) => ({ accountId: p.accountId as Id, share: p.share })),
       openingBalances: solde.parts,
       openingDate: form.openingDate,
-      rollover: form.rollover === 'capped' ? { mode: 'capped', months: Math.max(1, form.rolloverMonths || 1) } : { mode: form.rollover },
+      // Le dernier report déclaré, redemandé, laisse la liste telle qu'elle est (#680, point 9).
+      ...(sameRollover(report, declaredRollover(current)) ? {} : { rollover: [report] }),
     },
   };
 }

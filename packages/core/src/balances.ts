@@ -23,6 +23,7 @@ import {
 import { nextOccurrence, occurrencesBetween, budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { divideCents, formatCents } from './money.js';
 import { addDays } from './dates.js';
+import { rolloverOn } from './report.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
 import { operationsAsRead } from './retours-virement.js';
 import { tracksOperations, unknownBalanceAccounts } from './matching.js';
@@ -417,7 +418,7 @@ export function needSnapshots(
     }
   }
   if (remaining < 0 && out.length > 0) {
-    const rollover = e.rollover ?? { mode: 'unlimited' };
+    const rollover = rolloverOn(e, p.start);
     const bearer =
       (rollover.mode !== 'none' ? out.find((s) => needs.find((n) => n.id === s.needId)?.kind === 'recurring') : undefined) ?? out[0]!;
     bearer.held += remaining;
@@ -425,9 +426,9 @@ export function needSnapshots(
   return out;
 }
 
-/** Libération en fin de période (D29) : excédent au-delà de la réserve (et du plafond), ou remise à zéro d'un déficit. */
-function releaseOf(e: Tirelire, needs: Need[], balanceEnd: Cents): Cents {
-  const rollover = e.rollover ?? { mode: 'unlimited' };
+/** Libération en fin de la période qui commence à `start`, selon le report de cette période (D29, #680) : excédent au-delà de la réserve (et du plafond), ou remise à zéro d'un déficit. */
+function releaseOf(e: Tirelire, needs: Need[], balanceEnd: Cents, start: ISODate): Cents {
+  const rollover = rolloverOn(e, start);
   if (rollover.mode === 'unlimited') return 0;
   const reserve = reserveOf(needs);
   if (rollover.mode === 'none') {
@@ -480,7 +481,7 @@ export function tirelireTimeline(e: Tirelire, idx: LedgerIndex, until: ISODate):
     const snap: PeriodSnapshot = { period: p, balanceBefore, needs: snaps, dotation, smoothing: portees + own, ownSmoothing: own, release: 0, releaseParts: new Map() };
     tl.push(snap);
     // La libération se prend sur les composantes du dernier jour de la période (D29, #482).
-    snap.release = releaseOf(e, actifs, balanceEnd);
+    snap.release = releaseOf(e, actifs, balanceEnd, p.start);
     snap.releaseParts = releaseParts(composeComponents(e, idx, tl, p.end), snap.release);
     p = nextPeriod(p, idx.startDay);
   }

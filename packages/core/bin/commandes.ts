@@ -288,6 +288,7 @@ import {
   MAIN_ACCOUNT_ID,
   openingTotal,
   singleOpening,
+  declaredRollover,
   defaultOpeningAccount,
   readOpeningLines,
   openingFollowingPlacement,
@@ -363,13 +364,18 @@ import {
   addedNeedReachesPast,
   ADDED_NEED_PAST_NOTICE,
   removalQuestionText,
+  rolloverOn,
   rolloverQuestion,
+  rolloversOf,
+  rolloverText,
   nextOccurrence,
   exceptMonths,
   ALL_MONTHS,
   monthlyRhythm,
   checkedMonths,
+  keepsRest,
   openAccounts,
+  pendingRolloverText,
   parNom,
   parseCents,
   parseDate,
@@ -1938,15 +1944,17 @@ function siRetrait<T extends RemovalWrite | FlowRemovalWrite | TirelireRemovalWr
   );
 }
 /** La réponse au changement de report qui refait un solde passé (#677). */
-const ARG_REPORT: Argument = { forme: '--vaut aussi-le-passe', dit: 'quand le changement de report refait un solde passé : changer aussi le passé' };
+const ARG_REPORT: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'quand le changement de report refait un solde passé : à partir de la période suivante, le passé restant tel qu’il est (#680), ou changer aussi le passé' };
 /** La même réponse au panneau d'une tirelire, pour son report ou la date de son solde initial (#721). */
-const ARG_PANNEAU_TIRELIRE: Argument = { forme: '--vaut aussi-le-passe', dit: 'quand le changement de report refait un solde passé, ou que la date du solde initial change ce que des flux prévus comptent dans des périodes passées : changer aussi le passé' };
+const ARG_PANNEAU_TIRELIRE: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'quand le changement de report refait un solde passé : à partir de la période suivante, le passé restant tel qu’il est (#680), ou changer aussi le passé ; quand la date du solde initial change ce que des flux prévus comptent dans des périodes passées : aussi-le-passe seulement' };
 /** La réponse au prélèvement qu'on n'attend plus (#721). */
 const ARG_RETRAIT_PRELEVEMENT: Argument = { forme: '--retrait supprimer', dit: 'avec --prelevement non, pour un prélèvement qui compte déjà dans des périodes passées : le supprimer, passé compris' };
 /** Refuse l'écriture d'une tirelire sans sa réponse, ou avec une réponse que l'écran n'offre pas. */
 function siReport(r: TirelireWrite): void {
   if (r.ok) return;
-  refuser(r.question ? `${r.message} Seule réponse : --vaut aussi-le-passe (changer aussi le passé).` : r.message);
+  if (!r.question) refuser(r.message);
+  const passe = '--vaut aussi-le-passe (changer aussi le passé)';
+  refuser(`${r.message} ${r.question.from ? `Répondez par --vaut suivante (à partir du ${longDate(r.question.from)}) ou ${passe}` : `Seule réponse : ${passe}`}.`);
 }
 const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--total-annee', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
 const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
@@ -2107,7 +2115,7 @@ const aideDeCategorie: CategoryHelpPicker = (restantes, toutes, nature) => aideC
 
 /** Ce qu'un raccourci de l'exemple créerait : une tirelire, avec ses besoins et le flux de son échéance. */
 function tirelireProposee(p: TirelireSuggestion, today: ISODate) {
-  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, ...(p.rollover ? { rollover: p.rollover } : {}), needs: p.needs, payments: p.payments };
+  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, ...(p.rollover ? { rollover: declaredRollover(p) } : {}), needs: p.needs, payments: p.payments };
 }
 
 /** Pour le test de la table (#526) : une tirelire, un besoin d'échéance, son flux et une catégorie dans le fichier du dossier. */
@@ -4013,10 +4021,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires',
     rend:
-      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année, et, pour une dépense qui n’arrive qu’une fois (#592), « once » : ce qu’elle demande par période, et sur combien de périodes. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », le report de la période lue, « rollovers », la liste de ses reports quand il y en a plusieurs, chacun après le premier avec « from », le jour d’où il vaut, « rolloverNotice », ce que la carte dit d’un report qui n’a pas commencé (#680), et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année, et, pour une dépense qui n’arrive qu’une fois (#592), « once » : ce qu’elle demande par période, et sur combien de périodes. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, placementText, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, variableChargeTotal, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf, onceReadingOf, onceLabel],
+    fait: [...OUVERTURE, placementText, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, rolloverOn, rolloversOf, rolloverText, pendingRolloverText, openingTotal, dueDatePaidBy, variableChargeTotal, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf, onceReadingOf, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { tirelires } = sectionsLues(ledger, today);
@@ -4032,7 +4040,9 @@ export const COMMANDES: readonly Commande[] = [
         openingBalances: t.openingBalances,
         openingTotal: openingTotal(t),
         openingDate: t.openingDate,
-        rollover: t.rollover ?? { mode: 'unlimited' },
+        rollover: rolloverOn(t, budgetPeriodContaining(today, ledger.settings.periodStartDay).start),
+        ...(rolloversOf(t).length > 1 ? { rollovers: rolloversOf(t) } : {}),
+        rolloverNotice: pendingRolloverText(t, today, ledger.settings.periodStartDay) || undefined,
         needs: filtre.needsShown(t).map((n) => besoinRendu(ledger, n, today)),
         // Les comptes qu'offre le menu de son placement : les ouverts, plus ceux qu'il désigne déjà (D56).
         menus: {
@@ -4456,10 +4466,10 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'corriger-tirelire',
-    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé). Un changement de report qui refait un solde passé demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit (#677).',
+    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé). Un changement de report qui refait un solde passé demande sa réponse (--vaut) : « suivante » date le report au premier jour de la période suivante et laisse le passé, « aussi-le-passe » le change depuis l’ouverture ; sans elle, rien ne s’écrit (#677, #680). Redemander le dernier report déclaré n’écrit rien.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, ARG_REPORT, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, rolloverQuestion, tirelireQuestionText, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, keepsRest, rolloverQuestion, tirelireQuestionText, writeEcriture],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--solde-initial', '2000'] },
     lancer: configuration(['--tirelire', '--nom', '--solde-initial', '--garder', '--vaut'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
@@ -4610,7 +4620,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-tirelire',
     rend:
-      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56). Un changement de report qui refait un solde passé (#677), ou une date du solde initial qui change ce que des flux prévus comptent dans des périodes passées (#721), demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit, et le refus nomme ces flux.',
+      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56). Un changement de report qui refait un solde passé (#677), ou une date du solde initial qui change ce que des flux prévus comptent dans des périodes passées (#721), demande sa réponse (--vaut) ; sans elle, rien ne s’écrit, et le refus nomme ces flux et les réponses offertes. Le report seul se date au premier jour de la période suivante (« suivante », #680) ; avec la date du solde initial, « aussi-le-passe » est la seule réponse.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -5120,7 +5130,7 @@ export const COMMANDES: readonly Commande[] = [
       essai: async (dossier) => {
         const e = await exempleEssai(dossier, (store) => {
           // Une réserve ouverte vide, que rien n'alimente : sa part ne tiendra pas.
-          store.upsert('tirelires', { id: 'env-essai-reserve', name: 'Réserve d’essai', openingBalances: [], openingDate: '2026-08-28', placement: [], rollover: { mode: 'unlimited' }, rank: 99 } as never);
+          store.upsert('tirelires', { id: 'env-essai-reserve', name: 'Réserve d’essai', openingBalances: [], openingDate: '2026-08-28', placement: [], rollover: [{ mode: 'unlimited' }], rank: 99 } as never);
           store.upsert('needs', { id: 'need-essai-reserve', tirelireId: 'env-essai-reserve', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 3 } as never);
         });
         return ['--date', e.date, '--besoin', 'need-essai-reserve', '--reponse', 'refuser'];
@@ -5735,7 +5745,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
       coeur.lineEffects, coeur.needCruise, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire,
-      coeur.smoothingPartsIn, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
+      coeur.smoothingPartsIn, coeur.rolloversWith, coeur.sameRollover, coeur.sameRollovers, coeur.askedRollover, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
       coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
