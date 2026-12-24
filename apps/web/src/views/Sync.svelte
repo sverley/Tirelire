@@ -126,6 +126,8 @@
     if (!vu.arrive) return false;
     lien = { nom: nomDe(vu.arrive.name), recues: vu.recues };
     attenteArretee = undefined;
+    // Une attente reprise pendant cet échange n'a plus rien à attendre.
+    enAttente?.arret.abort();
     cacherLInvitation();
     return true;
   }
