@@ -1,5 +1,5 @@
 /**
- * Test du codeur de #548, dans le navigateur — point 9 : sur un téléphone, à 320 et 375 px, le Plan et le résumé de
+ * Harnais d'audit de #548 (2/2), dans le navigateur — point 9 : sur un téléphone, à 320 et 375 px, le Plan et le résumé de
  * l'assistant d'un budget qui ne tient pas (besoins non couverts, marge négative, écart d'ordre), aux noms longs : pas de
  * défilement en largeur, rien ne se recouvre, 44 px et 12 px ; à 375 px, les gestes amènent leur cible à l'écran, sous
  * l'en-tête et au-dessus de la barre du bas.
@@ -35,7 +35,7 @@ function auxNomsLongs(): Ledger {
 }
 
 async function ouvrir(site: Site, largeur: number, l: Ledger): Promise<Page> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-548' });
+  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'harnais-548' });
   for (const cle of LEDGER_KEYS) for (const r of l[cle]) store.upsert(cle, r as never);
   const octets = store.export();
   store.close();
@@ -84,7 +84,7 @@ const cibleVisible = (selecteur: string) => {
 const presserDans = (page: Page, ligne: string, rang = 0) =>
   page.evaluate((s: string, i: number) => [...document.querySelectorAll<HTMLButtonElement>(`main ${s} button`)].at(i)!.click(), ligne, rang);
 
-describe.skipIf(!navigateur)('[niveau 4] #548 · 9 — les avertissements sur un téléphone', () => {
+describe.skipIf(!navigateur)('[niveau 1] #548 · 9 — les avertissements sur un téléphone', () => {
   let site: Site;
   beforeAll(async () => {
     site = await ouvrirLeSite();
@@ -93,7 +93,7 @@ describe.skipIf(!navigateur)('[niveau 4] #548 · 9 — les avertissements sur un
     await site?.fermer();
   });
 
-  it.each([320, 375])('[niveau 4] à %i px, le Plan puis le résumé de l’assistant tiennent sur l’écran', async (largeur) => {
+  it.each([320, 375])('[niveau 1] à %i px, le Plan puis le résumé de l’assistant tiennent sur l’écran', async (largeur) => {
     const page = await ouvrir(site, largeur, auxNomsLongs());
     for (const ou of ['plan', 'résumé']) {
       if (ou === 'résumé') {
@@ -116,7 +116,7 @@ describe.skipIf(!navigateur)('[niveau 4] #548 · 9 — les avertissements sur un
     await page.close();
   });
 
-  it('[niveau 4] à 375 px, « Modifier ce besoin » et « Voir cet ordre » amènent leur cible à l’écran, au Plan et dans l’assistant', async () => {
+  it('[niveau 1] à 375 px, « Modifier ce besoin » et « Voir cet ordre » amènent leur cible à l’écran, au Plan et dans l’assistant', async () => {
     const page = await ouvrir(site, 375, auxNomsLongs());
     await presserDans(page, '[data-avertissement="bankOrderDrift"]');
     await arret(page);
