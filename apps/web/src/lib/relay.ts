@@ -4,7 +4,7 @@
  * (PBKDF2) de la phrase du foyer ; le relais ne voit jamais la phrase ni le contenu. Les curseurs
  * sont propres à l'instance : ils ne sont pas dans le fichier.
  */
-import { checkBundle, exportBundle, importBundle, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
+import { checkBundle, exportBundle, importBundle, type ClockAhead, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
 
 export interface RelayConfig {
   url: string;
@@ -62,6 +62,8 @@ export interface RelayResult {
   applied: number;
   /** Lignes modifiées des deux côtés : la version retenue et l'écartée. */
   conflicts: Conflict[];
+  /** Les instances dont un paquet a été reçu, dans l'ordre, chacune avec son heure si elle était très en avance. */
+  heard: Array<{ site: string; clockAhead?: ClockAhead }>;
 }
 
 /**
@@ -100,10 +102,12 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   arret?.throwIfAborted();
   let applied = 0;
   const conflicts: Conflict[] = [];
+  const heard: RelayResult['heard'] = [];
   for (const b of bundles) {
     const r = importBundle(store, b);
     applied += r.applied;
     conflicts.push(...r.conflicts);
+    heard.push({ site: b.site, ...(r.clockAhead ? { clockAhead: r.clockAhead } : {}) });
   }
   store.setLocal(PULL_KEY, String(last));
 
@@ -117,7 +121,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     if (!res2.ok) throw new Error(`Relais : ${res2.status}`);
     store.setLocal(PUSH_KEY, JSON.stringify(bundle.knowledge));
   }
-  return { pushed: bundle.rows.length, pulledBundles: records.length, applied, conflicts };
+  return { pushed: bundle.rows.length, pulledBundles: records.length, applied, conflicts, heard };
 }
 
 function readKnowledge(json: string | undefined): Knowledge {

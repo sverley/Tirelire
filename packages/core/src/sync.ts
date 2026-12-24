@@ -20,11 +20,25 @@ import { FormatRefused, knowledgeCovers, type Conflict, type Knowledge, type Led
 /** Marqueur des messages et des paquets de synchronisation. */
 export const SYNC_FORMAT = 'tirelire-etat';
 
-/** En-tête de chaque message et de chaque paquet : son format, sa version, son émetteur. */
+/** En-tête de chaque message et de chaque paquet : son format, sa version, son émetteur, l'heure de son envoi. */
 interface Header {
   format: typeof SYNC_FORMAT;
   version: number;
   site: string;
+  /**
+   * L'heure de l'appareil émetteur à l'envoi, en ISO 8601 UTC telle que l'écrit `toISOString`.
+   * Facultative : absente ou illisible, elle ne fait rien refuser ni signaler (#604).
+   */
+  sentAt?: string;
+}
+
+/** L'autre appareil, quand son heure à l'envoi avait 24 heures d'avance ou plus sur celle d'ici (#604). */
+export interface ClockAhead {
+  site: string;
+  /** Son nom, s'il est connu : celui que porte le message, sinon celui de l'appareil enregistré, sinon le dernier entendu. */
+  name?: string;
+  /** Son avance en jours entiers, arrondie au jour inférieur. */
+  days: number;
 }
 
 export type SyncMessage =
@@ -49,6 +63,8 @@ export interface SyncResult {
   applied: number;
   /** Lignes modifiées des deux côtés : la version retenue et l'écartée. */
   conflicts: Conflict[];
+  /** L'heure du pair, si elle est très en avance au dernier message reçu de lui. */
+  clockAhead?: ClockAhead;
 }
 
 const ANCIEN_FORMAT = 'Le paquet vient d’une version antérieure de Tirelire, qui ne parle plus le même format : mettez à jour Tirelire sur cet appareil-là. Rien n’a été écrit.';
@@ -76,7 +92,26 @@ export function checkSyncFormat(msg: unknown): void {
 }
 
 function header(store: LedgerStore): Header {
-  return { format: SYNC_FORMAT, version: FORMAT_VERSION, site: store.siteId };
+  return { format: SYNC_FORMAT, version: FORMAT_VERSION, site: store.siteId, sentAt: new Date(store.now()).toISOString() };
+}
+
+const JOUR_MS = 24 * 60 * 60 * 1000;
+
+/** L'avance, en jours entiers, de l'heure d'envoi d'un message sur l'heure d'ici : 0 sans heure lisible, ou venu d'ici. */
+function daysAhead(store: LedgerStore, msg: Header): number {
+  const sentAt: unknown = msg.sentAt;
+  if (typeof sentAt !== 'string' || msg.site === store.siteId) return 0;
+  const at = new Date(sentAt);
+  if (Number.isNaN(at.getTime()) || at.toISOString() !== sentAt) return 0;
+  return Math.max(0, Math.floor((at.getTime() - store.now()) / JOUR_MS));
+}
+
+/** Le signal d'un appareil en avance, nommé d'après ce que l'instance sait une fois le message reçu. */
+function clockSignal(store: LedgerStore, site: string, days: number, sentName: string | undefined): { clockAhead?: ClockAhead } {
+  if (days < 1) return {};
+  const device = store.query('SELECT name FROM devices WHERE id = ? AND deleted_at IS NULL', [site])[0]?.['name'] as string | undefined;
+  const name = sentName || device || store.listPeers().find((p) => p.site === site)?.name;
+  return { clockAhead: { site, ...(name ? { name } : {}), days } };
 }
 
 /** Pairs rencontrés (direct, relais ou fichier), avec la date du dernier échange. */
@@ -97,6 +132,7 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
     let received = 0;
     let applied = 0;
     const conflicts: Conflict[] = [];
+    let ahead = 0;
     let weAreDone = false;
     let theyAreDone = false;
     let byeSent = false;
@@ -128,6 +164,7 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
         return fail(err);
       }
       try {
+        ahead = daysAhead(store, msg);
         if (msg.type === 'hello') {
           peer = msg.site;
           peerName = msg.name;
@@ -155,7 +192,8 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
           if (msg.refused) return fail(new FormatRefused('etranger', `L’autre appareil a arrêté la synchronisation : ${msg.refused}`));
           settled = true;
           clearTimeout(timer);
-          resolve({ peer: peer ?? msg.site, ...(peerName ? { peerName } : {}), sent, received, applied, conflicts });
+          const site = peer ?? msg.site;
+          resolve({ peer: site, ...(peerName ? { peerName } : {}), sent, received, applied, conflicts, ...clockSignal(store, site, ahead, peerName) });
         }
       } catch (err) {
         fail(err);
@@ -196,6 +234,8 @@ export interface BundleResult {
   ignored: number;
   stale: number;
   conflicts: Conflict[];
+  /** L'heure de l'émetteur, si elle était très en avance quand il a fait le paquet. */
+  clockAhead?: ClockAhead;
 }
 
 /** Vérifie un paquet reçu (format, forme) sans rien écrire. */
@@ -213,7 +253,7 @@ export function importBundle(store: LedgerStore, bundle: StateBundle): BundleRes
   const complete = knowledgeCovers(store.getKnowledge(), bundle.base);
   const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, ...(complete ? { learn: bundle.knowledge } : {}) });
   store.notePeer(bundle.site, bundle.knowledge, bundle.name);
-  return res;
+  return { ...res, ...clockSignal(store, bundle.site, daysAhead(store, bundle), bundle.name) };
 }
 
 /** Transport en mémoire reliant deux pairs (tests, et même appareil). */

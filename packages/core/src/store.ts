@@ -76,7 +76,7 @@ export interface PeerInfo {
  */
 export interface InstanceState {
   siteId: string;
-  /** Dernière horloge émise ou reçue : garde l'horloge croissante, même après une restauration. */
+  /** Plus grande horloge émise ou reçue : garde l'horloge croissante, même après une restauration. */
   lastHlc?: string;
   knowledge?: Knowledge;
   /** Ce que l'instance sait des autres, par identifiant. */
@@ -205,7 +205,8 @@ export class LedgerStore {
   private constructor(
     private readonly db: Database,
     instance: InstanceState,
-    private readonly now: () => number,
+    /** L'heure de l'appareil, en millisecondes. */
+    readonly now: () => number,
   ) {
     this.siteId = instance.siteId;
     this.hlc = new HLC(this.siteId, now);
@@ -478,8 +479,10 @@ export class LedgerStore {
     const before = { knowledge: { ...this.knowledge }, lastHlc: this.lastHlc };
     try {
       this.transaction(() => {
+        // D'abord tout ce que l'horloge reçoit : ce que la fusion écrit elle-même vient après.
+        for (const h of Object.values(opts.learn ?? {})) this.hlc.receive(h);
+        for (const row of rows) this.hlc.receive(row.hlc);
         for (const row of rows) {
-          this.hlc.receive(row.hlc);
           if (row.t === PARTS_TABLE) continue;
           const local = this.readRowState(row.t, row.id);
           if (local && local.hlc === row.hlc) {
@@ -514,11 +517,10 @@ export class LedgerStore {
         this.retireDiscardedSmoothings(result.conflicts);
         result.conflicts = this.partConflictsAsKept(result.conflicts, opts.senderKnowledge);
         if (opts.learn) {
-          for (const h of Object.values(opts.learn)) this.hlc.receive(h);
           for (const row of rows) this.learnOne(row.hlc);
           for (const h of Object.values(opts.learn)) this.learnOne(h);
         }
-        this.lastHlc = this.hlc.tick();
+        this.lastHlc = this.hlc.etat();
       });
     } catch (err) {
       this.knowledge = before.knowledge;
@@ -644,8 +646,11 @@ export class LedgerStore {
     }
   }
 
-  /** Mémorise ce qu'un pair sait, pour ne lui envoyer ensuite que ce qui lui manque. */
-  notePeer(site: string, knowledge: Knowledge, name?: string): void {
+  /**
+   * Mémorise ce qu'un pair sait, pour ne lui envoyer ensuite que ce qui lui manque. Un pair qui ne dit
+   * pas son nom garde celui qu'on lui connaît.
+   */
+  notePeer(site: string, knowledge: Knowledge, name: string | undefined = this.peers[site]?.name): void {
     this.peers[site] = { knowledge: { ...knowledge }, ...(name ? { name } : {}), at: new Date().toISOString() };
     this.notify();
   }

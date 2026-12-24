@@ -40,6 +40,7 @@
       app.reload();
       app.noteSynchronisation('paquet');
       app.showConflicts(r.conflicts);
+      app.noteClock(bundle.site, r.clockAhead);
       msg = `Paquet de ${bundle.name ?? bundle.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
     } catch (err) {
       msg = `Import impossible : ${err instanceof Error ? err.message : String(err)}`;

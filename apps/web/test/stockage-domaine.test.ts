@@ -288,7 +288,9 @@ async function direct(a: LedgerStore, b: LedgerStore): Promise<void> {
 async function lecture(bytes: Uint8Array): Promise<string> {
   try {
     const s = await instance(bytes, 'sonde197');
-    const lu = JSON.stringify({ etat: etat(s), paquet: exportBundle(s) });
+    // L'heure d'envoi (#604) est celle du moment, pas du fichier : elle différerait d'une lecture à l'autre.
+    const { sentAt: _heure, ...paquet } = exportBundle(s);
+    const lu = JSON.stringify({ etat: etat(s), paquet });
     s.close();
     return lu;
   } catch (e) {
