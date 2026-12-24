@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ouverture as patronDOuverture } from '../lib/rapport/patrons.svelte';
   import { app } from '../lib/state.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
   import BilanSituation from '../lib/BilanSituation.svelte';
@@ -6,7 +7,7 @@
   import RelierCategories from '../lib/RelierCategories.svelte';
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
-  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, readBilanOpening, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
+  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, proposalKey, readAdoption, readBilanOpening, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
   import BilanSynthese from '../lib/BilanSynthese.svelte';
 
   /*
@@ -18,14 +19,17 @@
   // Sauf au retour de la liste qu'une ligne « non classé » a ouverte (#563, point 9) : la même durée, au même groupe.
   const auRetour = app.bilanAuRetour;
   app.bilanAuRetour = undefined;
-  let groupe = $state<Groupe>(auRetour ? 'depense' : 'situation');
+  // Ou ouvert par un geste du rapport, sur le groupe et la durée qu'il nomme (#629, point 7).
+  const duRapport = auRetour ? undefined : app.groupeDuBilan;
+  app.groupeDuBilan = undefined;
+  let groupe = $state<Groupe>(auRetour ? 'depense' : (duRapport?.groupe ?? 'situation'));
 
   /*
    * La durée lue par « Ce qui a été dépensé » (#563) : ses périodes sont celles du cœur (#560). Une durée
    * que le cœur ne lit pas ne remplace jamais la précédente ; si la date de lecture change et la rend
    * illisible, les 6 périodes par défaut sont lues.
    */
-  let duree = $state.raw<Duration>(auRetour?.duree ?? { periods: DEFAULT_REVIEW_HORIZON });
+  let duree = $state.raw<Duration>(auRetour?.duree ?? duRapport?.duree ?? { periods: DEFAULT_REVIEW_HORIZON });
   let showIncome = $state(auRetour?.showIncome ?? false);
   let openKey = $state<string | undefined>(undefined);
 
@@ -69,6 +73,12 @@
     app.nonClassees = { sign, periods };
     app.bilanAuRetour = { duree, showIncome };
     app.go('operations');
+  }
+  /** L'entrée du rapport (#629, point 1) : il s'ouvre en haut. */
+  function ouvrirLeRapport() {
+    app.rapport = app.rapport.patron && !patronDOuverture.id ? { patron: app.rapport.patron } : {};
+    app.go('report');
+    window.scrollTo(0, 0);
   }
   /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
   const comparaison = $derived(readBudgetComparison(app.ledger, periods, periods.length, app.asOf));
@@ -119,6 +129,13 @@
    * « Adopter » une cible suggérée (D50, D51) : le cœur choisit le besoin récurrent à réviser, son
    * montant et la coupure, la même que « Réviser » de l'écran Tirelires (`adoptSuggestion`).
    */
+  /** La proposition que « À ajuster » montre d'abord, quand une ligne y mène (#570, point 12). */
+  let propositionOuverte = $state<string | undefined>(undefined);
+  function choisirGroupe(g: Groupe, proposition?: string) {
+    propositionOuverte = proposition;
+    groupe = g;
+  }
+
   function adopt(r: CategoryReview) {
     const a = adoptSuggestion(app.ledger, r, app.asOf, app.newId());
     if (!a.ok) return;
@@ -134,7 +151,16 @@
   <button class="btn small" type="button" aria-expanded={relier?.tirelireId === id && !relier.rattacher} onclick={() => ouvrirRelier(id, false)}>Relier une catégorie</button>
 {/snippet}
 
-<h1>Bilan</h1>
+{#snippet entreeDuRapport()}
+  <div data-entree-rapport>
+    <button class="card entree-rapport" type="button" onclick={ouvrirLeRapport}>
+      <span><strong>Rapport</strong><span class="sub small muted">Ce qu’il faut mettre en place à la banque, ce que disent les comptes et ce qu’il y aurait à ajuster, sur une page.</span></span>
+      <span class="muted" aria-hidden="true">›</span>
+    </button>
+  </div>
+{/snippet}
+
+<h1 style="margin-bottom:10px">Bilan</h1>
 
 {#if !ouverture.showsGroups}
   <div class="card accent">
@@ -143,17 +169,19 @@
       <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
     </div>
   </div>
+  {@render entreeDuRapport()}
 {:else}
+  {@render entreeDuRapport()}
   <div class="actions groupes" style="margin-top:0" data-groupes>
-    <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => (groupe = 'situation')}>Où j’en suis</button>
-    <button class="btn" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => (groupe = 'ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
-    <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => (groupe = 'depense')}>Ce qui a été dépensé</button>
+    <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => choisirGroupe('situation')}>Où j’en suis</button>
+    <button class="btn" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => choisirGroupe('ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
+    <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => choisirGroupe('depense')}>Ce qui a été dépensé</button>
   </div>
 
   {#if groupe === 'situation'}
     <BilanSituation />
   {:else if groupe === 'ajuster'}
-    <BilanAjuster {aAjuster} nbPoints={nbAAjuster} {hasImported} />
+    <BilanAjuster {aAjuster} nbPoints={nbAAjuster} {hasImported} ouvrir={propositionOuverte} />
   {:else if hasOps}
     <div class="actions" style="margin-top:0">
       {#each REVIEW_HORIZONS as n}
@@ -222,10 +250,16 @@
             </table>
           </div>
           {#if l.suggestion !== undefined && r.tirelireId}
+            {@const offre = readAdoption(app.ledger, l, aAjuster.proposals, app.asOf)}
             <div class="actions" style="margin:8px 0 0">
               <span class="small">Cible suggérée (moyenne + 5 %, arrondie) : <strong class="num">{money(l.suggestion)}</strong></span>
-              {#if l.suggestion !== r.target}<button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>{/if}
+              {#if offre?.kind === 'adopt'}
+                <button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>
+              {:else if offre?.kind === 'proposal'}
+                <button class="btn small primary" onclick={() => choisirGroupe('ajuster', proposalKey(offre.proposal.subject))}>Voir la proposition</button>
+              {/if}
             </div>
+            {#if offre?.kind === 'refused'}<p class="small muted" style="margin:4px 0 0">{offre.message}</p>{/if}
           {/if}
           {#if isTirelireLine(r) && l.attachment?.reason !== 'no-category'}
             <div class="actions" style="margin:8px 0 0">{@render boutonRelier(r.tirelireId!)}</div>
@@ -300,3 +334,7 @@
   {/if}
 {/if}
 
+<style>
+  .entree-rapport { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; text-align: left; cursor: pointer; }
+  .entree-rapport .sub { display: block; }
+</style>

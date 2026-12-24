@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { LEDGER_KEYS, LedgerStore, REPORT_BLOCKS, REPORT_PATTERNS, exampleLedger, type Ledger } from '../src/index.js';
+import { LEDGER_KEYS, LedgerStore, REPORT_BLOCKS, REPORT_PATTERNS, SCOPED_REPORT_PATTERNS, exampleLedger, type Ledger } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 import { JOUR, foyer, operation } from './rapport-628-foyer.js';
 
@@ -47,8 +47,8 @@ beforeAll(async () => {
 });
 
 describe.each([
-  { nom: 'l’exemple', source: ['--exemple'], jour: '2026-10-15', blocs: 8 },
-  { nom: 'un fichier inventé, budget et relevés', source: ['foyer.sqlite'], jour: JOUR, blocs: 12 },
+  { nom: 'l’exemple', source: ['--exemple'], jour: '2026-10-15', blocs: 9 },
+  { nom: 'un fichier inventé, budget et relevés', source: ['foyer.sqlite'], jour: JOUR, blocs: 13 },
 ])('[niveau 2] #628 · $nom : chaque bloc a les valeurs des lectures', ({ source, jour, blocs }) => {
   const lectures: Record<string, Doc> = {};
   const bloc = (id: string) => (lectures['rapport']!['blocks'] as Doc[]).find((b) => b['block'] === id)!;
@@ -62,7 +62,7 @@ describe.each([
   });
   it('« À la banque » : la lecture plan, et les virements d’a-ajuster', () => {
     const { plan, cards, enterBalance } = lectures['plan']!;
-    expect(bloc('incomeSplit').values).toEqual({ period: plan.period, ...champs(plan.totals, 'incomes', 'fixedCharges', 'requested', 'funded', 'margin', 'cushion') });
+    expect(bloc('incomeSplit').values).toEqual({ period: plan.period, ...champs(plan.totals, 'incomes', 'fixedCharges', 'requested', 'funded', 'margin', 'cushion'), underCushion: plan.totals.margin < plan.totals.cushion });
     const montrees = cards.filter((c: Doc) => c.requested > 0 || c.bankOrder);
     expect(bloc('standingTransfers').values.accounts.length).toBeGreaterThan(0);
     expect(bloc('standingTransfers').values.accounts.map((a: Doc) => [a.accountId, a.requested, a.breakdown.map((b: Doc) => [b.tirelireId, b.cruise]), a.order.recorded.map((o: Doc) => o.flowId), a.order.recordedAmount])).toEqual(
@@ -136,7 +136,7 @@ describe('[niveau 2] #628 · le patron et le catalogue par la ligne de commande 
   it('le catalogue des blocs et la liste des patrons livrés, avec leur phrase', async () => {
     const c = (await jouer('catalogue-rapport')).json();
     expect(c['blocks']).toEqual(JSON.parse(JSON.stringify(REPORT_BLOCKS)));
-    expect(c['patterns']).toEqual(REPORT_PATTERNS);
+    expect(c['patterns']).toEqual(REPORT_PATTERNS.map((p) => ({ ...p, requiresScope: SCOPED_REPORT_PATTERNS.has(p.id) })));
     expect(c['patterns'][0].description).toBe(REPORT_PATTERNS[0]!.description);
     for (const b of c['blocks']) expect(c['parts']).toHaveProperty(b.part);
     expect((await jouer('catalogue-rapport', '--exemple')).code).toBe(2);

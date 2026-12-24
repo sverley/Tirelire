@@ -47,7 +47,7 @@ import { relaySync } from '../src/lib/relay';
 
 const SQL = await initSqlJs();
 const AUJOURD_HUI = '2026-09-06';
-const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'automations', 'importProfiles', 'devices'] as const;
+const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'automations', 'importProfiles', 'devices', 'reportTemplates'] as const;
 type Cle = (typeof CLES)[number];
 type Ligne = Record<string, unknown> & { id: string };
 
@@ -75,6 +75,7 @@ function semer(store: LedgerStore): void {
   ecrire(store, 'automations', { id: 'auto-courses', name: 'Courses', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: l.categories[1]!.id }, rank: rankBetween(undefined, undefined) });
   ecrire(store, 'importProfiles', bankMultiAccountProfile('profil-banque') as unknown as Ligne);
   ecrire(store, 'devices', { id: 'appareil-salon', name: 'Tablette du salon' });
+  ecrire(store, 'reportTemplates', { id: 'patron-630', name: 'Patron', blocks: [{ block: 'durationTotals', options: { periods: 6 } }], scope: { accounts: [l.accounts[0]!.id] } });
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') store.setSetting(k as never, v as never);
   // Une ligne de plus par table, que rien ne référence : partagée par la première synchronisation,
   // puis supprimée d'un seul côté (`horsLigne`).

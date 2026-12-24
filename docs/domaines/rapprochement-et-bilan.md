@@ -30,12 +30,15 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
    exceptionnel, à rapatrier, écarts entre comptes, règlements. Ses propositions d'ajustement suivent
    le seuil de D96 : un écart qui gêne, ou qui dure ; une variation faible et sans impact gênant n'en
-   produit pas. Une **réserve en attente** (glossaire, D96) n'en produit pas non plus : le suivi dit une
-   fois ce qu'elle avance, ce qu'elle attend et quand (#665).
+   produit pas. Un flux gardé dont la dernière occurrence sort de sa tolérance ou de sa fenêtre, ou n'est pas
+   reçue, se propose à corriger ou à arrêter dès la première fois (D96, #575). Une **réserve en attente** (glossaire, D96) n'en produit pas non plus : le suivi dit une
+   fois ce qu'elle avance, ce qu'elle attend et quand (#665). « À ajuster » porte les gestes de chaque proposition, sur place ;
+   plusieurs s'y cochent, se simulent et s'acceptent ensemble, et cocher n'écrit rien (D96, #570).
 3. Le suivi dit d'un matelas ce qu'il retient, son plafond et ce que les dépassements lui ont pris, et
    propose d'arrêter sa part quand il est plein, de la reprendre quand il a été entamé (D96, D98). Il
    le lit à part du coussin, de la marge et de l'épargne (D98). Il
    n'est pas encore dans l'application (dette : #633).
 4. Le **rapport** (glossaire, D101) reprend ce que le Plan, le suivi et le Bilan lisent déjà, dans l'ordre et sur
    le périmètre d'un patron. Il ne calcule rien d'eux une seconde fois et n'écrit rien (#628). La ligne de
-   commande le rend ; aucun écran ne le montre encore (dette : #629).
+   commande le rend ; il se lit depuis le Bilan, sur le dernier patron affiché sur l'appareil, un choix de
+   l'instance gardé hors du fichier (#629).
