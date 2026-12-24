@@ -2578,7 +2578,30 @@ refus se retire (« Revenir sur le refus ») ; une acceptation écrite comme un 
 saisie (« Retirer le lissage ») ; une acceptation écrite comme une nouvelle version se révise comme
 toute version (D51). Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
 refuse, la réponse qui vaut et s'il est possible de la retirer — sont rendues par le cœur, de sorte
-que toute interface les montre de même.
+que toute interface les montre de même. Précisé le 24 décembre 2026 (#570) : une acceptation écrite comme une
+nouvelle version remplace elle-même le besoin concerné ; sa réponse vaut jusqu'à la fin de la période du geste.
+
+**Essayer plusieurs propositions, puis les accepter ensemble** — ajouté le 24 décembre 2026 (#570, #632). Au
+Bilan, dans « À ajuster », l'utilisateur coche les propositions qu'il envisage et lit ce qu'elles donnent
+ensemble, avant et après, sur la période en cours et les trois suivantes : la marge, l'ordre permanent que le
+budget demande, ce qui gênerait. Cocher n'écrit rien et ne se garde pas ; seul un geste écrit (I10).
+
+- **Un seul calcul** : les choix s'appliquent à une copie du budget, chacun par son propre geste, et le Plan de
+  cette copie est ce qui se montre ; l'acceptation d'ensemble enregistre exactement cela, en une fois, avec une
+  réponse par proposition. Si l'une est refusée, rien n'est écrit.
+- **L'ordre** est celui de l'écran, chaque choix étant relu sur le budget que les précédents ont changé ; un choix
+  qu'ils ont réglé n'écrit rien, et le dit.
+- **La marge sous le coussin vient en dernier**, de la première période à la dernière : ses baisses se relisent sur
+  ce que les autres choix laissent. Pour la période commencée, qui ne change plus (D50), elles comptent ce que les
+  autres choix rendent à la marge de la période suivante, où elles commencent.
+- **Deux propositions qui portent sur le même besoin se contredisent** : l'écran n'en laisse cocher qu'une, et le
+  cœur refuse l'ensemble. Une correction de flux porte aussi sur le besoin qu'elle change (D53). La marge sous le
+  coussin n'est pas concernée.
+- La case d'un objectif atteint vaut « Arrêter la dotation » : relever la cible demande un montant, et ne change ni
+  la marge ni les ordres.
+
+« Adopter », dans « Ce qui a été dépensé », laisse place à la proposition de recalibrage quand il s'en lit une pour
+la même tirelire : elle écrit la même dotation, et il n'y a qu'un geste (principe 13).
 
 L'hypothèse écartée, une dotation qui suit le solde, ne tenait pas : un besoin à échéance ne
 demandait plus rien quand sa tirelire retenait sa cible, un objectif demandait au plus ce qui lui
@@ -2634,7 +2657,7 @@ En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne s
   reste proposé.
 
 L'accepter n'enregistre pas de réponse : le budget dit alors ce que le réel dit, et la proposition cesse de
-naître. La refuser ne s'offre pas encore (dette : #570) ; une opération marquée ponctuelle fait taire les deux
+naître. La refuser ne s'offre pas encore (dette : #748) ; une opération marquée ponctuelle fait taire les deux
 premières.
 
 **Un flux gardé que sa dernière occurrence contredit** — ajouté le 24 décembre 2026 (#575 ; porteur, 20 décembre

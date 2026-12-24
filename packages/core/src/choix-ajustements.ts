@@ -302,7 +302,7 @@ export function simulateAdjustments(ledger: Ledger, today: ISODate, keys: readon
         period,
         amount: apres,
         ...(already ? { already: avant } : {}),
-        message: `La marge de ${period.label} serait de ${formatCents(apres)}, sous le coussin de ${formatCents(out.cushion)}.${dejaVrai(already, avant, apres)}`,
+        message: `En ${period.label}, la marge serait de ${formatCents(apres)}, sous le coussin de ${formatCents(out.cushion)}.${dejaVrai(already, avant, apres)}`,
       });
     }
     for (const n of after.reading.uncovered) {
@@ -316,7 +316,7 @@ export function simulateAdjustments(ledger: Ledger, today: ISODate, keys: readon
         tirelireName: n.tirelireName,
         amount: n.uncovered,
         ...(was ? { already: was.uncovered } : {}),
-        message: `Les revenus de ${period.label} ne couvriraient ${n.funded > 0 ? 'qu’en partie' : 'pas'} « ${n.name} » : il manquerait ${formatCents(n.uncovered)}.${dejaVrai(!!was, was?.uncovered ?? 0, n.uncovered)}`,
+        message: `En ${period.label}, les revenus ne couvriraient ${n.funded > 0 ? 'qu’en partie' : 'pas'} « ${n.name} » : il manquerait ${formatCents(n.uncovered)}.${dejaVrai(!!was, was?.uncovered ?? 0, n.uncovered)}`,
       });
     }
   }

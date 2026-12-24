@@ -5191,7 +5191,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'accepter-propositions',
-    rend: 'le geste « Accepter les choix cochés » de « À ajuster » (#632) : ces propositions acceptées ensemble, en une fois, telles que simuler-propositions les montre ; chaque acceptation, et sa réponse, comme repondre-proposition les écrirait. « outcomes » : ce que devient chaque choix ; « message » : ce qui a été écrit et où le revoir ; « written » : par acceptation, « answerId », « needs », « flows », « tirelires », « operations ». Un choix refusé, et rien n’est écrit.',
+    rend: 'le geste « Accepter les choix cochés » de « À ajuster » (#632) : ces propositions acceptées ensemble, en une fois, telles que simuler-propositions les montre ; chaque acceptation, et sa réponse, comme repondre-proposition les écrirait. « outcomes » : ce que devient chaque choix ; « message » : ce qui a été écrit et où le revoir ; « acceptances » : pour chacune qui écrit, « answerId », « needs », « flows », « tirelires », « operations ». Un choix refusé, et rien n’est écrit.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, ARG_CHOIX, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, acceptAdjustments, writeAdjustments],
@@ -5199,7 +5199,7 @@ export const COMMANDES: readonly Commande[] = [
     lancer: geste(['--propositions'], ({ store, ledger, lu, today }) => {
       const a = parLeCoeur(() => acceptAdjustments(ledger, today, choixLus(lu)));
       writeAdjustments(store, a);
-      return { outcomes: a.outcomes, message: a.message, written: a.writes.map(acceptationRendue) };
+      return { outcomes: a.outcomes, message: a.message, acceptances: a.writes.map(acceptationRendue) };
     }),
   },
   // ── L'assistant (#546) ──

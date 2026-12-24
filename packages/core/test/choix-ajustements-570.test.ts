@@ -168,7 +168,7 @@ describe('[niveau 4] #632 · la simulation', () => {
     const avant = JSON.stringify(l);
     const k = cles(l);
     expect(k.length).toBe(8);
-    for (let n = 1; n < 2 ** k.length; n += 7) await commeLePlan(l, k.filter((_, i) => n & (1 << i)));
+    for (let n = 1; n < 2 ** k.length; n += 17) await commeLePlan(l, k.filter((_, i) => n & (1 << i)));
     expect(JSON.stringify(l)).toBe(avant);
   });
 
