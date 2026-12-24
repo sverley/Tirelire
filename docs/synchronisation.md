@@ -222,7 +222,10 @@ direct ; « Rejoindre sans relais », ou la commande `rejoindre`, prend la clé 
 - l'instance qui tient déjà ce jeu en prend la clé, et l'adresse du relais si l'invitation en porte une ; ses
   données ne sont pas remplacées ;
 - une instance vierge prend aussi l'identité du jeu, et reçoit les données par cette synchronisation ;
-- une instance qui tient un autre jeu refuse, et rien n'y change. L'ouvrir à côté : #299 ;
+- pour un autre jeu que celui qui est ouvert, l'application l'ouvre à côté (D100, #299) : celui qu'elle tient
+  déjà prend la clé, et l'adresse du relais si l'invitation en porte une ; celui qu'elle ne tient pas se crée
+  vierge et rejoint. Le jeu que l'on quitte ne change pas. La ligne de commande refuse sur le fichier d'un autre
+  jeu, et rejoint sur un chemin où il n'y a pas encore de fichier ;
 - une instance qui sait que cette clé a été remplacée refuse de même : cette invitation ne mène plus à personne.
 
 Une clé différente nomme un autre salon : ce que l'instance retient du relais repart de zéro, et elle y
@@ -342,8 +345,8 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
   rien n'y a jamais été écrit. Recevoir ne la change jamais.
 - **Un autre jeu est refusé** avant toute écriture, par les trois voies, même par une instance vierge :
   rien ne change dans le fichier ni dans ce que l'instance sait des autres. Au relais, où il ne peut venir que
-  d'une erreur, c'est le dépôt seul qui se passe (« Retrouver ce qui manque »). Sinon, le message le dit, avec la façon de rejoindre l'autre jeu : sauvegarder, tout effacer, puis
-  rejoindre avec une invitation. En direct, les deux appareils le disent.
+  d'une erreur, c'est le dépôt seul qui se passe (« Retrouver ce qui manque »). Sinon, le message le dit, avec la façon de rejoindre l'autre jeu : par une
+  invitation, qui l'ouvre à côté. En direct, les deux appareils le disent.
 - **Quand l'identité du fichier change** — un jeu rejoint, une restauration d'un autre jeu, l'exemple,
   « Tout effacer » —, l'instance oublie ce qu'elle retenait de l'ancien : la clé, les instances
   connues, l'adresse du relais et ce qu'elle en a lu. Relié de nouveau, son premier dépôt porte alors toutes les lignes du nouveau jeu.
@@ -392,6 +395,11 @@ Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, la
 de sa dernière sauvegarde et de sa dernière synchronisation ne sont pas dans le fichier :
 l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. Ce qu'il lui reste à demander et à
 répondre s'y garde aussi. Rouvrir l'application n'y change rien.
+
+**Un navigateur tient plusieurs jeux de données** (#299), et garde tout cela pour chacun : son instance, sa clé,
+son relais, ses curseurs, ses dates. Deux jeux n'ont ni la même identité d'instance, ni le même salon ; seul le
+jeu ouvert se synchronise (C6). Sont communs à l'appareil : son nom, l'installation, et la garde des données par le
+navigateur. Le nom d'un jeu reste à l'appareil et ne voyage pas.
 
 **Un fichier ouvert sans l'état que l'on gardait de lui donne une nouvelle instance** : ouvert sur un autre
 appareil, restauré, ou remplacé à côté de la ligne de commande. Elle sait ce que disent les lignes du

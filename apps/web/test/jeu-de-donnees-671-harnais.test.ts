@@ -24,7 +24,7 @@ import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const SQL = await initSqlJs();
 const RELAIS = { url: 'https://relais.exemple.invalid' };
-const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*enregistrez une copie.*Tout effacer.*rejoignez-le avec une invitation/;
+const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*demandez une invitation.*rejoignez-le avec elle.*l’ouvre à côté/;
 
 let relais: RelaisEnMemoire;
 beforeEach(() => void (relais = new RelaisEnMemoire().brancher()));

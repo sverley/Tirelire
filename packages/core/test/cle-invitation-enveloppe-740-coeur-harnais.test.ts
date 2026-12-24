@@ -173,7 +173,7 @@ describe('[niveau 2] #740 · 5 et 6. rejoindre', () => {
   it('un autre jeu : refus, et rien ne change', async () => {
     const [a, b] = [await garni('a'), dansSonJeu(await garni('b'))];
     const avant = tout(b);
-    expect(() => joinWithInvitation(b, readInvitation(createInvitation(a)))).toThrow(/deux jeux de données différents.*copie.*Tout effacer.*rejoignez/);
+    expect(() => joinWithInvitation(b, readInvitation(createInvitation(a)))).toThrow(/deux jeux de données différents.*invitation.*l’ouvre à côté/);
     expect(tout(b)).toEqual(avant);
   });
 

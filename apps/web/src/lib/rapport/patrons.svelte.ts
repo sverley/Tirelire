@@ -3,11 +3,12 @@
  * alphabétique, puis ceux que l'application fournit, le général d'abord.
  *
  * Le dernier patron affiché est un choix de l'instance (#629, point 11) : il reste sur l'appareil, à côté du fichier,
- * et ne va ni dans le fichier, ni dans ce qui se synchronise ou se sauvegarde.
+ * et ne va ni dans le fichier, ni dans ce qui se synchronise ou se sauvegarde. Chaque jeu a le sien (#299).
  */
 import { REPORT_PATTERNS, reportPatterns, type ReportPattern } from '@tirelire/core';
 import { app } from '../state.svelte';
 import type { BlocsDePatron } from './brouillonDePatron';
+import { cleDuRepere, DERNIER, OUVERTURE, VUS } from './reperes';
 
 /** La liste se lit du projet ; un test peut en donner une autre. */
 class Patrons {
@@ -30,27 +31,8 @@ class Patrons {
 
 export const patrons = new Patrons();
 
-const CLE = 'tirelire.dernierPatron';
-
-/** Le dernier patron affiché, si l'appareil l'a gardé. */
-export function dernierPatron(): string | undefined {
-  try {
-    return localStorage.getItem(CLE) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function noterLePatron(id: string): void {
-  try {
-    localStorage.setItem(CLE, id);
-  } catch {
-    // L'appareil ne garde rien : le rapport s'ouvrira sur le patron général.
-  }
-}
-
-const OUVERTURE = 'tirelire.patronDOuverture';
-const VUS = 'tirelire.blocsVus.';
+/** Où se garde un repère du jeu ouvert. */
+const cle = (repere: string) => cleDuRepere(app.jeu, repere);
 
 function lire(cle: string): string | undefined {
   try {
@@ -68,22 +50,27 @@ function ecrire(cle: string, valeur: string | undefined): void {
   }
 }
 
+/** Le dernier patron affiché, si l'appareil l'a gardé. Sinon, le rapport s'ouvre sur le patron général. */
+export const dernierPatron = (): string | undefined => lire(cle(DERNIER));
+export const noterLePatron = (id: string): void => ecrire(cle(DERNIER), id);
+
 /** Le patron sur lequel le rapport s'ouvre (#733, point 11) : un choix de l'appareil, à côté du fichier. */
 class Ouverture {
   #id = $state<string | undefined>(undefined);
-  #lu = false;
+  /** Le repère que `#id` dit : un autre jeu ouvert, il ne vaut plus. */
+  #lu = $state<string | undefined>(undefined);
   get id(): string | undefined {
-    return this.#lu ? this.#id : lire(OUVERTURE);
+    return this.#lu === cle(OUVERTURE) ? this.#id : lire(cle(OUVERTURE));
   }
   set id(id: string | undefined) {
-    ecrire(OUVERTURE, id);
-    this.#lu = true;
+    ecrire(cle(OUVERTURE), id);
+    this.#lu = cle(OUVERTURE);
     this.#id = id;
   }
   /** Relit ce que l'appareil garde : au montage du rapport. */
   relire(): void {
-    this.#id = lire(OUVERTURE);
-    this.#lu = true;
+    this.#id = lire(cle(OUVERTURE));
+    this.#lu = cle(OUVERTURE);
   }
 }
 export const ouverture = new Ouverture();
@@ -91,10 +78,10 @@ export const ouverture = new Ouverture();
 /** Les blocs qu'un patron lié montrait la dernière fois sur cet appareil (#733, point 12). */
 export function blocsVus(id: string): BlocsDePatron | undefined {
   try {
-    const v: unknown = JSON.parse(lire(VUS + id) ?? 'null');
+    const v: unknown = JSON.parse(lire(cle(VUS + id)) ?? 'null');
     return Array.isArray(v) ? (v as BlocsDePatron) : undefined;
   } catch {
     return undefined;
   }
 }
-export const noterLesBlocs = (id: string, blocs: BlocsDePatron): void => ecrire(VUS + id, JSON.stringify(blocs));
+export const noterLesBlocs = (id: string, blocs: BlocsDePatron): void => ecrire(cle(VUS + id), JSON.stringify(blocs));

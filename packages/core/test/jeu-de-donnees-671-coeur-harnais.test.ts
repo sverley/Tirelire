@@ -63,7 +63,7 @@ const direct = async (a: LedgerStore, b: LedgerStore) => {
 };
 /** Tout ce qu'un refus laisse tel quel. */
 const tout = (s: LedgerStore) => ({ octets: Buffer.from(s.export()).toString('base64'), instance: s.instanceState() });
-const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*enregistrez une copie.*Tout effacer.*rejoignez-le avec une invitation/;
+const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*demandez une invitation.*rejoignez-le avec elle.*l’ouvre à côté/;
 
 describe('[niveau 2] #671 · 1 à 3. l’identité du jeu dans le fichier', () => {
   it('naît avec la base, différente d’une base à l’autre, et se garde : modification, réouverture, autre appareil', async () => {

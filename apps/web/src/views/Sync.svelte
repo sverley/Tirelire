@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_RETENTION_DAYS, relayAddressProblem, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult } from '@tirelire/core';
   import { relire } from '../lib/attente';
@@ -8,6 +8,8 @@
   import { relaySync } from '../lib/relay';
   import { relaisPropose } from '../lib/invitation';
   import QRCode from 'qrcode';
+  import NomsDesJeux from '../lib/NomsDesJeux.svelte';
+  import { nomsProposes } from '../lib/jeux';
   import Conflits from '../lib/Conflits.svelte';
   import HorlogesEnAvance from '../lib/HorlogesEnAvance.svelte';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
@@ -48,6 +50,7 @@
   }
   /** Un aller-retour par le relais. `enAttendant` : l'une des lectures répétées de l'attente (#31). */
   async function echanger(url: string, arret: AbortSignal = app.arret, enAttendant = false): Promise<Echange> {
+    const { store } = app;
     /** Ce que chaque lecture a donné : c'est écrit, et se montre même si le dépôt échoue ensuite (I10). */
     const lectures: DepositsResult[] = [];
     const somme = (f: (l: DepositsResult) => number) => lectures.reduce((n, l) => n + f(l), 0);
@@ -64,12 +67,14 @@
     try {
       const lue = (l: DepositsResult) => {
         lectures.push(l);
+        if (!app.tient(store)) return;
         if (l.applied || !enAttendant) app.reload();
         app.showConflicts(l.conflicts);
         for (const h of l.heard) app.noteClock(h.site, h.clockAhead);
       };
-      const r = await relaySync(app.store, { url: url.trim() }, deviceName.trim() || undefined, arret, lue, !enAttendant);
+      const r = await relaySync(store, { url: url.trim() }, deviceName.trim() || undefined, arret, lue, !enAttendant);
       const { lignes, conflits, aSavoir, bilan } = recu();
+      if (!app.tient(store)) return { ...bilan, issue: 'echec', dit: '' };
       if (r.keyReplaced) {
         app.reload();
         cacherLInvitation();
@@ -80,7 +85,7 @@
       return { ...bilan, issue: 'fait', dit: `Relais : ${r.pushed} lignes déposées, ${lignes}${conflits}.${aSavoir}` };
     } catch (err) {
       const { lignes, conflits, aSavoir, bilan } = recu();
-      if (!lectures.length || app.arret.aborted) return { ...bilan, issue: 'echec', dit: texteDe(err) };
+      if (!lectures.length || !app.tient(store)) return { ...bilan, issue: 'echec', dit: texteDe(err) };
       app.reload();
       return { ...bilan, issue: 'echec', dit: `Relais : ${lignes}${conflits}.${aSavoir} ${texteDe(err)}` };
     }
@@ -169,16 +174,19 @@
     await fin;
   }
 
-  // La main perdue (#593) : ce qui s'échange s'arrête, la caméra aussi. L'écran quitté, de même.
+  // La main perdue (#593), ou un autre jeu qui s'ouvre (#299) : ce qui s'échange s'arrête, la caméra aussi. L'écran quitté, de même.
   const toutArreter = () => {
     enAttente?.arret.abort();
     peer?.close(true);
     stopScan();
   };
-  app.arret.addEventListener('abort', toutArreter);
+  $effect(() => {
+    const { arret } = app;
+    arret.addEventListener('abort', toutArreter);
+    return () => arret.removeEventListener('abort', toutArreter);
+  });
   onDestroy(() => {
     quitte = true;
-    app.arret.removeEventListener('abort', toutArreter);
     toutArreter();
   });
 
@@ -305,12 +313,13 @@
     if (!app.invitationRecue.trim()) return undefined;
     try {
       const i = readInvitation(app.invitationRecue);
-      const effet = invitationEffect(app.store, i);
+      const effet = invitationEffect(app.store, i, app.autresIdentites);
       const { relayRefused, ...reste } = i;
       const syncs = !!(i.relay ?? i.offer) || (!!relayRefused && donnerUnRelais);
       const held = holdsInvitation(app.store, i);
+      const tenu = effet === 'other' ? app.jeuTenu(i.dataset) : undefined;
       const possible = effet !== 'refused';
-      return { possible, dit: invitationEffectText(effet, reste, { syncs, held }), i, enDirect: possible && !i.relay && !!i.offer, held, relais: possible ? i.relay : undefined, ecarte: possible ? relayRefused : undefined };
+      return { possible, dit: invitationEffectText(effet, reste, { syncs, held, ...(tenu?.nom ? { heldName: tenu.nom } : {}) }), i, effet, enDirect: possible && !i.relay && !!i.offer, held, relais: possible ? i.relay : undefined, ecarte: possible ? relayRefused : undefined };
     } catch (err) {
       return { possible: false, dit: texteDe(err) };
     }
@@ -319,10 +328,20 @@
   let arrivee = $state<{ nom: string; relais: string; echec: string } | undefined>(undefined);
   /** `relais` : celui à prendre à la place de celui de l'invitation ; faux, aucun. */
   async function rejoindre(relais?: string | false) {
-    const i = lue?.i;
+    const { i, effet: prevu } = lue ?? {};
     if (!i) return;
     try {
       await repartir();
+      if (prevu === 'other' || prevu === 'beside') {
+        // Un autre jeu s'ouvre à côté (#299) : la suite se fait dans son écran, monté neuf.
+        relayBusy = true;
+        try {
+          await app.rejoindreACote(relais, noms);
+        } finally {
+          relayBusy = false;
+        }
+        return;
+      }
       arrivee = undefined;
       const effet = app.rejoindre(relais);
       donnerUnRelais = false;
@@ -334,6 +353,18 @@
       msg = texteDe(err);
     }
   }
+  /** Les noms des jeux, quand l'invitation en ajoute un (#299). */
+  let noms = $state(nomsProposes(app.jeux));
+  let nomsRefuses = $state(false);
+  const besoinDeNoms = $derived(lue?.effet === 'beside' && nomsRefuses);
+  onMount(() => {
+    const suite = app.suiteDeRejoindre;
+    app.suiteDeRejoindre = undefined;
+    if (suite?.relais) void arriver(nomDe(suite.nom), suite.relais);
+    else if (suite?.offre) void repondre(suite.offre);
+    else if (suite) msg = 'Jeu de données rejoint. Rien n’a été envoyé.';
+    void app.relireLesJeux().then(() => (noms = nomsProposes(app.jeux)));
+  });
   /** Reçoit ce que l'autre a déposé, et lui dit que cet appareil est là. */
   async function arriver(nom: string, relais: string) {
     const e = await echangerSeul(relais);
@@ -377,6 +408,7 @@
       offre = code;
       await montrer(app.inviter(code));
     } catch {
+      if (quitte) return;
       // Ce navigateur ne sait pas se connecter en direct : l'invitation donne quand même la clé (C2).
       fermerLeDirect();
       offre = '';
@@ -434,7 +466,9 @@
     await p.connected;
     if (peer !== p) return;
     direct = 'echange';
-    const r = await runSync(app.store, p.transport(), { ...(deviceName.trim() ? { name: deviceName.trim() } : {}), timeoutMs: 60_000, signal: app.arret });
+    const { store } = app;
+    const r = await runSync(store, p.transport(), { ...(deviceName.trim() ? { name: deviceName.trim() } : {}), timeoutMs: 60_000, signal: app.arret });
+    if (!app.tient(store)) return;
     app.reload();
     app.noteSynchronisation('direct');
     app.showConflicts(r.conflicts);
@@ -676,6 +710,7 @@
     {@render scanner('invitation', "Scanner l'invitation")}
     <label class="f">Invitation reçue <textarea bind:value={app.invitationRecue} rows="3" style="width:100%" placeholder="Collez ici l'invitation de l'autre appareil"></textarea></label>
     {#if lue}<p class="small" aria-live="polite">{lue.dit}</p>{/if}
+    {#if lue?.effet === 'beside'}<NomsDesJeux bind:noms bind:refuses={nomsRefuses} />{/if}
     {#if lue?.enDirect}
       <p class="small">Vous montrerez ensuite une réponse à l'appareil qui invite : gardez les deux ouverts.</p>
       {@render serveurPublic()}
@@ -691,11 +726,11 @@
     {/if}
     <div class="actions" style="margin-bottom:0">
       {#if lue?.ecarte}
-        {#if donnerUnRelais}<button class="btn primary" onclick={() => rejoindre(autreRelais.trim())} disabled={relayBusy || !autreRelais.trim() || !!relayAddressProblem(autreRelais)}>Rejoindre</button>{/if}
+        {#if donnerUnRelais}<button class="btn primary" onclick={() => rejoindre(autreRelais.trim())} disabled={relayBusy || !autreRelais.trim() || !!relayAddressProblem(autreRelais) || besoinDeNoms}>Rejoindre</button>{/if}
       {:else}
-        <button class="btn" class:primary={lue?.possible} onclick={() => rejoindre()} disabled={relayBusy || !lue?.possible}>{relayBusy ? 'Échange…' : lue?.enDirect && lue.held ? 'Accepter la synchronisation' : 'Rejoindre'}</button>
+        <button class="btn" class:primary={lue?.possible} onclick={() => rejoindre()} disabled={relayBusy || !lue?.possible || besoinDeNoms}>{relayBusy ? 'Échange…' : lue?.enDirect && lue.held ? 'Accepter la synchronisation' : 'Rejoindre'}</button>
       {/if}
-      {#if lue?.relais || lue?.ecarte}<button class="btn" onclick={() => rejoindre(false)} disabled={relayBusy}>Rejoindre sans relais</button>{/if}
+      {#if lue?.relais || lue?.ecarte}<button class="btn" onclick={() => rejoindre(false)} disabled={relayBusy || besoinDeNoms}>Rejoindre sans relais</button>{/if}
     </div>
   {/if}
   {#if app.aLaCle && etape !== 'choix'}

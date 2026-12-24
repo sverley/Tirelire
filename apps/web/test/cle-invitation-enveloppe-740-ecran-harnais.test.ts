@@ -72,13 +72,17 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
     expect(appels).not.toHaveBeenCalled();
   });
 
-  it('4 et 5 · un autre jeu ou un texte abîmé : le refus se lit, et « Rejoindre » ne se presse pas', async () => {
+  it('4 et 5 · un autre jeu s’annonce à côté ; un texte abîmé : le refus se lit, et « Rejoindre » ne se presse pas', async () => {
     await ouvrirLApplication();
     app.setSetting('periodStartDay', 5);
     await ecran('Synchronisation');
     const avant = etat();
     const texte = createInvitation(await autre());
-    for (const [collee, dit] of [[texte, /deux jeux de données différents.*Tout effacer.*rejoignez-le/], [texte.slice(0, -4), /incomplète ou abîmée/], ['bonjour', /pas une invitation de Tirelire/]] as const) {
+    // Un autre jeu ne se refuse plus : il s'ouvrira à côté, et rien ne change avant le geste (#299, point 16).
+    await coller(texte);
+    expect(page()).toMatch(/un autre jeu de données.*s’ouvrira à côté de celui-ci, qui ne change pas/);
+    expect(etat()).toEqual(avant);
+    for (const [collee, dit] of [[texte.slice(0, -4), /incomplète ou abîmée/], ['bonjour', /pas une invitation de Tirelire/]] as const) {
       await coller(collee);
       expect(page()).toMatch(dit);
       expect(bouton('Rejoindre')!.disabled).toBe(true);

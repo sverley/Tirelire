@@ -10,11 +10,11 @@
  * en train d'écrire, puisqu'elle ne saura pas s'ils ont abouti. Sur tout autre état — une autre page a
  * enregistré ou retiré la main, les données ont été effacées ou remplacées —, il ne vaut plus rien, et s'efface.
  *
- * Chaque page a le sien : celui d'une page qui a perdu la main n'en remplace aucun autre.
+ * Chaque page a le sien : celui d'une page qui a perdu la main n'en remplace aucun autre. Chaque jeu de données
+ * aussi (#299) : son `prefixe` (`jeux.ts`) ouvre leurs noms, et rien d'un jeu ne reprend ni n'efface l'abri d'un autre.
  */
 import { uuidv7 } from '@tirelire/core';
 
-const PREFIXE = 'tirelire/abri/';
 const BLOC = 4096;
 const FORME = 1;
 
@@ -43,7 +43,7 @@ interface Abri {
   instance: string;
 }
 
-const maCle = PREFIXE + uuidv7();
+const maPage = uuidv7();
 
 const nom = (marque: string | undefined) => marque ?? null;
 
@@ -56,8 +56,8 @@ function stockage(): Storage | undefined {
   }
 }
 
-function cles(s: Storage): string[] {
-  return Array.from({ length: s.length }, (_, i) => s.key(i)).filter((c): c is string => !!c?.startsWith(PREFIXE));
+function cles(s: Storage, prefixe: string): string[] {
+  return Array.from({ length: s.length }, (_, i) => s.key(i)).filter((c): c is string => !!c?.startsWith(prefixe));
 }
 
 /** Une somme de contrôle (FNV-1a) : un fichier recomposé qui n'est pas celui qu'on a mis à l'abri ne s'ouvre pas. */
@@ -83,7 +83,7 @@ function versBase64(octets: Uint8Array): string {
 const depuisBase64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 /** Met cet état à l'abri, en ce qui le sépare de `ecrits`. Faux si le navigateur ne le peut pas, faute de place par exemple. */
-export function abriter(etat: EtatComplet, ecrits: EtatEcrit[]): boolean {
+export function abriter(prefixe: string, etat: EtatComplet, ecrits: EtatEcrit[]): boolean {
   const s = stockage();
   if (!s) return false;
   const { octets, instance } = etat;
@@ -103,7 +103,7 @@ export function abriter(etat: EtatComplet, ecrits: EtatEcrit[]): boolean {
     instance,
   };
   try {
-    s.setItem(maCle, JSON.stringify(abri));
+    s.setItem(prefixe + maPage, JSON.stringify(abri));
     return true;
   } catch {
     return false;
@@ -132,11 +132,11 @@ function recomposer(a: Abri, enregistre: Uint8Array): EtatComplet | undefined {
 }
 
 /** L'état mis à l'abri par-dessus celui qui est enregistré, s'il y en a un. Ce qui ne s'y applique pas s'efface. */
-export function reprendre(enregistre: EtatEcrit): EtatComplet | undefined {
+export function reprendre(prefixe: string, enregistre: EtatEcrit): EtatComplet | undefined {
   const s = stockage();
   if (!s) return undefined;
   let dernier: { le: number; etat: EtatComplet } | undefined;
-  for (const cle of cles(s)) {
+  for (const cle of cles(s, prefixe)) {
     const a = lire(s, cle);
     const etat = a?.marques.includes(nom(enregistre.marque)) ? recomposer(a, enregistre.octets) : undefined;
     if (!etat) s.removeItem(cle);
@@ -145,13 +145,13 @@ export function reprendre(enregistre: EtatEcrit): EtatComplet | undefined {
   return dernier?.etat;
 }
 
-/** Efface ce que cette page a mis à l'abri. */
-export function quitterLAbri(): void {
-  stockage()?.removeItem(maCle);
+/** Efface ce que cette page a mis à l'abri pour ce jeu. */
+export function quitterLAbri(prefixe: string): void {
+  stockage()?.removeItem(prefixe + maPage);
 }
 
-/** Efface tout ce qui a été mis à l'abri : l'état enregistré le contient, ou l'a remplacé. */
-export function viderLesAbris(): void {
+/** Efface tout ce qui a été mis à l'abri pour ce jeu : l'état enregistré le contient, ou l'a remplacé. */
+export function viderLesAbris(prefixe: string): void {
   const s = stockage();
-  if (s) for (const cle of cles(s)) s.removeItem(cle);
+  if (s) for (const cle of cles(s, prefixe)) s.removeItem(cle);
 }
