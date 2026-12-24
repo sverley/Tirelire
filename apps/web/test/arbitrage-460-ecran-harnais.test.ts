@@ -50,7 +50,7 @@ const NE_TIENT_PAS = /ne tiennent pas dans vos revenus déclarés dans (\d) pér
 const verdict = () => t(partie()!.querySelector('.verdict'));
 
 describe('#460 · « Ce que vos revenus permettent »', () => {
-  it('[niveau 1] 1, 2, 4, 5 · en tête de la liste ouverte ; les quatre périodes et leurs rubriques, comme le cœur les lit ; le verdict, seul dit quand le bloc est fermé ; lire n’écrit rien', async () => {
+  it('[niveau 1] 1, 2, 4, 5, 13 · en tête de la liste ouverte ; les quatre périodes et leurs rubriques, comme le cœur les lit ; le verdict, seul dit quand le bloc est fermé ; lire n’écrit rien', async () => {
     await bilanSur(historique(450));
     const avant = JSON.stringify(projet());
     expect(partie()).toBeNull();
@@ -64,12 +64,12 @@ describe('#460 · « Ce que vos revenus permettent »', () => {
     const periodes = tous<HTMLElement>('[data-periode-arbitrage]', partie()!);
     expect(periodes.map((p) => p.dataset.periodeArbitrage)).toEqual(a.periods.map((p) => p.period.key));
     expect(periodes).toHaveLength(4);
-    // « Demandé » jusqu'au tour 2 : la partie doit prendre les mots de « Le budget, période par période » (#474), « Dotations ».
-    const [p, b] = [t(periodes[0]!).replace(/\s/g, '').replace('Demandé', 'Dotations'), a.periods[0]!.totals];
-    expect(p).toMatch(/marge/i);
+    // Point 13 : les mots de « Le budget, période par période » (#474).
+    const [p, b] = [t(periodes[0]!).replace(/\s/g, ''), a.periods[0]!.totals];
+    expect(p).toContain(`${money(b.margin)}Marge`.replace(/\s/g, ''));
     for (const [libelle, montant] of [['Revenus prévus', b.incomes], ['Charges fixes', b.fixedCharges], ['Dotations', b.requested], ['Couvert par les revenus', b.funded]] as const) expect(p).toContain(`${libelle}${money(montant)}`.replace(/\s/g, ''));
     // 450 € : la taxe (100) puis Courses (320), et 30 € des 110 € de Sorties.
-    expect(tous('.non-couvert', periodes[0]!).map((x) => t(x))).toEqual([expect.stringMatching(/Sorties.*proposé.*(?:demandé|dotation) 110,00.*couvert 30,00.*80,00.*non couverts/)]);
+    expect(tous('.non-couvert', periodes[0]!).map((x) => t(x))).toEqual([expect.stringMatching(/Sorties.*proposé.*dotation 110,00.*couvert 30,00.*80,00.*non couverts/)]);
     expect(t(ligne('budget:categorie:Sorties'))).toMatch(/Non couverte par vos revenus dans 4 périodes sur 4 : jusqu’à 80,00/);
     expect(ligne('budget:categorie:Courses').querySelector('[data-non-couverte]')).toBeNull();
     expect(t(bloc())).not.toMatch(/enveloppe/i);
@@ -105,8 +105,8 @@ describe('#460 · « Ce que vos revenus permettent »', () => {
     await bilanSur(l);
     await ouvrir();
     const nonCouverts = () => tous('.non-couvert', partie()!.querySelector('[data-periode-arbitrage]')!).map((x) => t(x)).join(' ');
-    expect(nonCouverts()).toMatch(/Loisirs.*(?:demandé|dotation) 50,00.*couvert 0,00/);
-    expect(nonCouverts()).not.toMatch(/proposé · (?:demandé|dotation) 50,00/);
+    expect(nonCouverts()).toMatch(/Loisirs.*dotation 50,00.*couvert 0,00/);
+    expect(nonCouverts()).not.toMatch(/proposé · dotation 50,00/);
     await presser(bouton(partie()!, 'Ouvrir l’écran Tirelires'));
     expect(app.view).toBe('tirelires');
     app.upsert('needs', { ...projet().needs[0]!, priority: 5 });
