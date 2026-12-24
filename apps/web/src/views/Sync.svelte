@@ -139,7 +139,7 @@
     const arret = new AbortController();
     const fin = relire(async (signal) => {
       const e = await echanger(app.relais!, signal, true);
-      const relie = cote === 'inviter' && relierSiArrive(e);
+      const lie = cote === 'inviter' && relierSiArrive(e);
       if (cote === 'rejoindre' && lien) lien = { ...lien, recues: lien.recues + e.recues };
       if (signal.aborted && e.issue !== 'fait') return false;
       attenteMuette = e.issue === 'echec' ? e.dit : '';
@@ -149,7 +149,7 @@
         return false;
       }
       if (e.issue === 'echec') return false;
-      return cote === 'rejoindre' ? !app.donneesDemandees : relie;
+      return cote === 'rejoindre' ? !app.donneesDemandees : lie;
     }, arret.signal);
     const moi = (enAttente = { arret, fin });
     const abouti = await fin;
