@@ -19,7 +19,7 @@ import { alive, needActive, needName, realizedOccurrence, standingOrderTarget, t
 import { flowPartsReader, scopeOf, SCOPE_KINDS, type FlowPart, type Scope, type ScopeElements, type ScopeKind } from './perimetre.js';
 import { budgetPeriodContaining, nextOccurrence, type Period } from './periods.js';
 import { computePlan, monthlyEquivalent, surplusReading, unknownBalanceProposals, type AccountCharges, type Plan, type PlanTransfer, type SurplusReading } from './plan.js';
-import { completePeriods, historyStart, isTirelireLine, MIN_CALIBRATION_PERIODS, readBudgetComparison, reviewAverage, reviewCategories, reviewedLines, type AttachmentGap, type BudgetVerdict, type PeriodSpend, type ToClassify } from './review.js';
+import { completePeriods, dropLoneOwnRows, historyStart, isTirelireLine, MIN_CALIBRATION_PERIODS, readBudgetComparison, reviewAverage, reviewCategories, reviewedLines, type AttachmentGap, type BudgetVerdict, type PeriodSpend, type ToClassify } from './review.js';
 import { accountTransfers, savingReader, type AccountTransfer, type TransferPart } from './virements-comptes.js';
 
 // ── Le patron ─────────────────────────────────────────────────────────────────────────────────
@@ -526,8 +526,10 @@ export interface CategorySpending extends ReadSpan {
 
 function categorySpending(c: Context, periods: Period[]): Reading<CategorySpending> | undefined {
   const { ledger, today, scope } = c;
-  const categories = reviewCategories(ledger, periods, today, scope).flatMap((r) =>
-    r.categoryId && r.nature === 'expense' && r.periods.some((p) => p.count > 0)
+  // Une ligne sans opération n'a rien à dire ici ; la retirer peut laisser seule une ligne « sans sous-catégorie ».
+  const spent = reviewCategories(ledger, periods, today, scope).filter((r) => r.nature === 'expense' && r.periods.some((p) => p.count > 0));
+  const categories = dropLoneOwnRows(spent).flatMap((r) =>
+    r.categoryId
       ? [{ categoryId: r.categoryId, name: r.name, level: r.level, ...(r.parentId ? { parentId: r.parentId } : {}), ...(r.withoutSubcategory ? { withoutSubcategory: r.withoutSubcategory } : {}), periods: r.periods, total: r.totalSpent, average: reviewAverage(r, periods.length) }]
       : [],
   );

@@ -303,15 +303,17 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
       if (!siblings.includes(parente)) shown.set(parente.parentId, [...siblings, parente]);
     }
   }
-  const inOrder = (parentId: Id | undefined): CategoryReview[] => {
-    const under = shown.get(parentId) ?? [];
-    // Seule, la part classée sur la catégorie elle-même répéterait sa ligne.
-    if (under.every((r) => r.withoutSubcategory)) return [];
-    return under
+  const inOrder = (parentId: Id | undefined): CategoryReview[] =>
+    (shown.get(parentId) ?? [])
       .sort((a, b) => Number(!!b.withoutSubcategory) - Number(!!a.withoutSubcategory) || b.totalSpent - a.totalSpent)
       .flatMap((r) => (r.categoryId && !r.withoutSubcategory ? [r, ...inOrder(r.categoryId)] : [r]));
-  };
-  return inOrder(undefined);
+  return dropLoneOwnRows(inOrder(undefined));
+}
+
+/** Sans autre ligne sous sa catégorie, la ligne « sans sous-catégorie » la répéterait : elle tombe (#566). */
+export function dropLoneOwnRows<T extends { parentId?: Id; withoutSubcategory?: true }>(rows: T[]): T[] {
+  const withSubcategory = new Set(rows.filter((r) => !r.withoutSubcategory).map((r) => r.parentId));
+  return rows.filter((r) => !r.withoutSubcategory || withSubcategory.has(r.parentId));
 }
 
 /** Ce qui reste à classer sur les périodes lues : le nombre d'opérations et la somme de leurs parts. */
