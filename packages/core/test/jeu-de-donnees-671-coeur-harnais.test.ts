@@ -1,7 +1,7 @@
-/**
- * L'identité du jeu de données et la fin de la table des appareils (#671, #484, D100, D58) : au cœur et par
- * la ligne de commande. Le relais et les écrans sont dans `apps/web/test/jeu-de-donnees-671-ecran.test.ts`.
- */
+// Harnais d'audit de #671, au cœur et par la ligne de commande : niveau 2, hors registre. Les trois voies,
+// aux niveaux 0 et 1, sont dans apps/web/test/jeu-de-donnees-671-harnais.test.ts (I8), et les écrans dans
+// apps/web/test/jeu-de-donnees-671-ecran-harnais.test.ts.
+/** L'identité du jeu de données et la fin de la table des appareils (#671, #484, D100, D58) : tests du codeur retenus, complétés. */
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,7 +60,7 @@ const direct = async (a: LedgerStore, b: LedgerStore) => {
 const tout = (s: LedgerStore) => ({ octets: Buffer.from(s.export()).toString('base64'), instance: s.instanceState() });
 const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*enregistrez une copie.*Tout effacer.*recommencez/;
 
-describe('[niveau 4] #671 · 1 à 3. l’identité du jeu dans le fichier', () => {
+describe('[niveau 2] #671 · 1 à 3. l’identité du jeu dans le fichier', () => {
   it('naît avec la base, différente d’une base à l’autre, et se garde : modification, réouverture, autre appareil', async () => {
     const [a, b] = [await neuf(), await neuf()];
     expect(estIdentiteDeJeu(a.datasetId) && estIdentiteDeJeu(b.datasetId)).toBe(true);
@@ -95,7 +95,7 @@ describe('[niveau 4] #671 · 1 à 3. l’identité du jeu dans le fichier', () =
   });
 });
 
-describe('[niveau 4] #671 · 5 à 9. ce qui voyage', () => {
+describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
   it('chaque paquet et chaque message porte l’identité ; sans identité lisible, il est refusé comme illisible', async () => {
     const [a, b] = [await garni('a'), await neuf('b')];
     const paquet = voyage(exportBundle(a));
@@ -110,43 +110,7 @@ describe('[niveau 4] #671 · 5 à 9. ce qui voyage', () => {
     expect(new Set(vus)).toEqual(new Set([a.datasetId]));
   });
 
-  it('un autre jeu est refusé par fichier et en direct, des deux côtés, sans rien changer', async () => {
-    const [a, b] = [await garni('a'), await garni('b')];
-    b.setLocal('relay_pushed', '{"b":"x"}');
-    const [ta, tb] = [tout(a), tout(b)];
-    expect(() => importBundle(b, voyage(exportBundle(a, undefined, 'A')))).toThrow(DEUX_JEUX);
-    for (const r of await direct(a, b)) {
-      expect(r.status).toBe('rejected');
-      expect(String((r as PromiseRejectedResult).reason.message)).toMatch(DEUX_JEUX);
-    }
-    expect([tout(a), tout(b)]).toEqual([ta, tb]);
-  });
-
-  it('une instance vierge prend l’identité avec les lignes, par fichier et en direct, qu’elle propose ou réponde ; puis les deux échangent', async () => {
-    for (const voie of ['fichier', 'propose', 'répond']) {
-      const [a, v] = [await garni('a'), await neuf('v')];
-      const jeu = a.datasetId;
-      if (voie === 'fichier') importBundle(v, voyage(exportBundle(a)));
-      else expect((await (voie === 'propose' ? direct(v, a) : direct(a, v))).map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
-      expect([a.datasetId, v.datasetId], voie).toEqual([jeu, jeu]);
-      expect(lignes(v)).toEqual(lignes(a));
-      if (voie !== 'fichier') expect([a.listPeers()[0]?.name !== undefined, v.listPeers().map((p) => p.site)]).toEqual([true, ['a']]);
-      categorie(v, 'de-v');
-      categorie(a, 'de-a');
-      expect((await direct(a, v)).map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
-      expect(lignes(v)).toEqual(lignes(a));
-      importBundle(a, voyage(exportBundleFor(v, 'a')));
-      expect(lignes(a).filter((r) => r.t === 'categories')).toHaveLength(3);
-    }
-  });
-
-  it('deux instances vierges en direct gardent la plus petite des deux identités ; par fichier, une instance garnie refuse la vierge', async () => {
-    for (let i = 0; i < 6; i++) {
-      const [a, b] = [await neuf('a'), await neuf('b')];
-      const min = [a.datasetId, b.datasetId].sort()[0];
-      expect((await direct(a, b)).map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
-      expect([a.datasetId, b.datasetId, a.isBlank(), b.isBlank()]).toEqual([min, min, true, true]);
-    }
+  it('une instance garnie refuse par fichier le paquet d’une instance vierge d’un autre jeu', async () => {
     const [g, vierge] = [await garni('g'), await neuf()];
     const avant = tout(g);
     expect(() => importBundle(g, voyage(exportBundle(vierge)))).toThrow(DEUX_JEUX);
@@ -198,7 +162,7 @@ describe('[niveau 4] #671 · 5 à 9. ce qui voyage', () => {
   });
 });
 
-describe('[niveau 4] #671 · 10. un jeu remplacé ne laisse rien de l’ancien dans les échanges', () => {
+describe('[niveau 2] #671 · 10. un jeu remplacé ne laisse rien de l’ancien dans les échanges', () => {
   it('un autre jeu oublie pairs, curseurs et dépôts ; le même jeu, restauré, garde ce qu’il a déposé', async () => {
     const [a, b] = [await garni('a'), await neuf('b')];
     await direct(a, b);
@@ -223,7 +187,7 @@ describe('[niveau 4] #671 · 10. un jeu remplacé ne laisse rien de l’ancien d
   });
 });
 
-describe('[niveau 4] #671 · 11 et 15. la table des appareils et la version 11', () => {
+describe('[niveau 2] #671 · 11 et 15. la table des appareils et la version 11', () => {
   it('aucune table devices dans un fichier neuf ; un fichier qui la porte est refusé en la nommant', async () => {
     const s = await neuf();
     expect(s.query(`SELECT name FROM sqlite_master WHERE name = 'devices'`)).toEqual([]);
@@ -260,7 +224,7 @@ const dossier = () => mkdtempSync(join(tmpdir(), 'tirelire-671-'));
 const contenu = (d: string) => Object.fromEntries(readdirSync(d).sort().map((f) => [f, readFileSync(join(d, f)).toString('base64')]));
 const lire = (chemin: string) => ouvrir(new Uint8Array(readFileSync(chemin)));
 
-describe('[niveau 4] #671 · la ligne de commande', () => {
+describe('[niveau 2] #671 · la ligne de commande', () => {
   it('3 et 4. un fichier sans identité : annoncée, donnée par la première écriture validée ; faire-paquet le refuse', async () => {
     const d = dossier();
     const f = join(d, 'budget.sqlite');
@@ -336,6 +300,9 @@ describe('[niveau 4] #671 · la ligne de commande', () => {
     writeFileSync(join(d, 'a.sqlite'), a.export());
     await valider(['remplacer-donnees', f, '--par-fichier', 'a.sqlite'], d);
     await valider(['regler', f, '--jour', '9'], d);
+    expect((await lire(f)).datasetId).toBe(a.datasetId);
+    const budget = COMMANDES.find((c) => c.nom === 'appliquer-budget')!;
+    await valider(['appliquer-budget', f, ...(await budget.ecrit!.essai(d))], d);
     expect((await lire(f)).datasetId).toBe(a.datasetId);
   });
 });

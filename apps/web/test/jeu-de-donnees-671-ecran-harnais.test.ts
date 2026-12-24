@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-/**
- * L'identité du jeu de données à l'écran et par le relais (#671), sans navigateur : le reste est au cœur
- * (`packages/core/test/jeu-de-donnees-671.test.ts`).
- */
+// Harnais d'audit de #671, à l'écran et par le relais : niveau 2, hors registre, sans navigateur. Les niveaux 0
+// et 1 sont dans jeu-de-donnees-671-harnais.test.ts, le cœur dans packages/core/test/jeu-de-donnees-671-coeur-harnais.test.ts.
+/** L'identité du jeu de données à l'écran et par le relais (#671) : tests du codeur retenus. */
 import initSqlJs from 'sql.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exportBundle, LedgerStore, type StateBundle } from '@tirelire/core';
@@ -10,7 +9,6 @@ import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran'
 import { relaySync } from '../src/lib/relay';
 
 const RELAIS = { url: 'https://relais.exemple.invalid', room: 'salon', passphrase: 'phrase inventée' };
-const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*Tout effacer.*recommencez.*un autre salon/;
 let depots: Array<{ id: number; site: string; iv: string; blob: string }> = [];
 /** Un relais en mémoire, à la place du réseau. */
 function relaisEnMemoire(): void {
@@ -35,28 +33,11 @@ const page = () => t(document.body);
 const bouton = (libelle: string) => [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === libelle);
 const champDuNom = () => document.querySelector<HTMLInputElement>('input[placeholder="Téléphone"]')!;
 
-describe('[niveau 4] #671 · 5 à 10. par le relais', () => {
-  it('une instance vierge rejoint le jeu du salon, converge, puis échange ; l’identité ne paraît pas en clair', async () => {
-    relaisEnMemoire();
-    const [a, v] = [await garni('a'), await neuf('v')];
-    await relaySync(a, RELAIS, 'A');
-    expect(JSON.stringify(depots)).not.toContain(a.datasetId);
-    expect(depots.map((d) => Object.keys(d).sort())).toEqual([['blob', 'id', 'iv', 'site']]);
-    await relaySync(v, RELAIS);
-    expect([v.datasetId, lignes(v)]).toEqual([a.datasetId, lignes(a)]);
-    v.upsert('categories', { id: 'de-v', name: 'V', nature: 'expense' });
-    await relaySync(v, RELAIS);
-    await relaySync(a, RELAIS);
-    expect(lignes(a)).toEqual(lignes(v));
-  });
-
-  it('un autre jeu est refusé sans rien écrire ni déposer ; un salon à deux jeux, une instance vierge le refuse en entier', async () => {
+describe('[niveau 2] #671 · 5 à 10. par le relais', () => {
+  it('devant un salon à deux jeux, une instance vierge refuse tout et le dit', async () => {
     relaisEnMemoire();
     const [a, b, v] = [await garni('a'), await garni('b'), await neuf('v')];
     await relaySync(a, RELAIS);
-    const avant = tout(b);
-    await expect(relaySync(b, RELAIS)).rejects.toThrow(DEUX_JEUX);
-    expect([tout(b), depots.length]).toEqual([avant, 1]);
     // Un second jeu déposé dans le même salon par une instance qui ne le lit pas.
     const autreSalon = depots;
     relaisEnMemoire();
@@ -113,7 +94,7 @@ describe('[niveau 4] #671 · 5 à 10. par le relais', () => {
   });
 });
 
-describe('[niveau 4] #671 · 6, 7, 12 et 13. à l’écran', () => {
+describe('[niveau 2] #671 · 6, 7, 12 et 13. à l’écran', () => {
   async function importer(b: StateBundle): Promise<void> {
     app.go('settings');
     await rendu();
