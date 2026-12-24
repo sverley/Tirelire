@@ -71,7 +71,7 @@
   {#if app.page === 'active' && app.history.length > 0}
     <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
   {/if}
-  <div class="brand"><img src="/icon.svg" alt="" /> Tirelire</div>
+  <div class="brand"><img src="{import.meta.env.BASE_URL}icon.svg" alt="" /> Tirelire</div>
   <div class="spacer"></div>
   {#if app.page === 'active'}
     <label class="small muted">
