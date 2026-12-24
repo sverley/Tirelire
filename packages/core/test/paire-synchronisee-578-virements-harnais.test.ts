@@ -106,7 +106,7 @@ describe('[niveau 0] #578 · 4 et 5. une paire de chaque côté d’un virement 
   });
 });
 
-describe('#578 · 4 et 5. une des quatre opérations s’en va après un accord ou deux', () => {
+describe('[niveau 2] #578 · 4 et 5. une des quatre opérations s’en va après un accord ou deux', () => {
   const ecrire = (l: Ledger, e: ReturnType<typeof resetOperation>): Ledger => {
     const p = applyPatchToLedger(l, e);
     const [ops, parts] = [new Set(e.removedOperations ?? []), new Set(e.removedSubOperations ?? [])];

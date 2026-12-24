@@ -1672,10 +1672,10 @@ export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
 /**
  * La date jusqu'à laquelle un compte suivi est connu, lue à `asOf` (#600) : celle de sa dernière
  * opération importée vivante, ou `asOf` si elle est antérieure ; rien pour un compte sans opération
- * importée. Une saisie, ou une opération d'un autre compte, n'y change rien.
+ * importée. Une saisie, ou une opération d'un autre compte, n'y change rien. Une opération qu'une autre
+ * source rapproche y compte : son relevé va jusqu'à elle, et reconnaître un doublon ne l'efface pas (#578).
  */
 export function knownUntil(ledger: Ledger, accountId: Id, asOf: ISODate): ISODate | undefined {
-  ledger = lectureUnie(lectureDesCalculs(ledger));
   let last: ISODate | undefined;
   for (const o of alive(ledger.operations)) if (o.accountId === accountId && o.origin === 'imported' && (last === undefined || o.date > last)) last = o.date;
   return last === undefined || last < asOf ? last : asOf;
@@ -1706,16 +1706,16 @@ export function unknownBalanceAccounts(ledger: Ledger): Account[] {
  * (`seasonForecast`, #626) : jamais « attendu, non reçu ».
  */
 export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate, to: ISODate, asOf: ISODate, proposals: Map<string, OccurrenceProposal[]> = occurrenceProposals(ledger)): FlowOccurrence[] {
-  ledger = lectureUnie(lectureDesCalculs(ledger));
+  // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
+  const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const saisonnier = seasonalIncome(ledger, flow);
   if (saisonnier) return seasonForecast(ledger, saisonnier, from, to, asOf, proposals).map((p) => ({ date: p.date, windowEnd: p.season.windowEnd, status: 'attendue', amount: p.amount }));
+  ledger = lectureUnie(lectureDesCalculs(ledger));
   const takers = new Map<ISODate, Operation>();
   // Deux opérations qui reprennent la même occurrence (un double rapprochement, #481) : la plus petite par son identifiant, quel que soit l'ordre des lignes.
   const reprises = reprisesDuFlux(ledger, flow.id);
   const dates = occurrenceDates(ledger, flow, reprises);
   for (const o of reprises.sort(parId).reverse()) takers.set(dates.get(o.plannedDate!)!, o);
-  // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
-  const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const out: FlowOccurrence[] = [];
   for (const d of validOccurrences(flow, from, to)) {
     const windowEnd = addDays(d, flow.dateWindowDays);
