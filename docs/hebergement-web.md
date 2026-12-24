@@ -40,8 +40,8 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 3. Activer le certificat SSL (Let's Encrypt, inclus chez OVHcloud) : la PWA et le service
    worker exigent HTTPS.
 4. Ouvrir l'adresse, puis « Plus → Synchronisation → Par un serveur privé » : l'adresse du
-   relais est proposée d'office (le site lui-même) ; générer un salon, choisir une phrase de
-   chiffrement, et reporter les deux sur les autres appareils du foyer.
+   relais est proposée d'office (le site lui-même). « Inviter un autre appareil » relie les autres
+   appareils du foyer ; une fois l'adresse enregistrée, l'invitation la porte aussi.
 
 Le premier déploiement est le vrai test des règles `.htaccess` (réécriture et HTTPS) : elles
 sont écrites pour Apache 2.4 tel que configuré chez OVHcloud, mais n'ont été vérifiées ici
@@ -267,9 +267,10 @@ variable en cause. Il ne dépose ni ne supprime rien ailleurs que dans `<dossier
 
 ## Sécurité et limites
 
-- Le salon est la clé d'accès (identifiant aléatoire de 24 caractères), la phrase de
-  chiffrement la clé de lecture ; le serveur ne connaît que des blobs AES-GCM. Ne pas
-  publier l'adresse du site avec le salon.
+- Le salon et la clé de lecture viennent de la clé du jeu de données, tirée au sort et transmise par
+  invitation : rien n'est à choisir. Le serveur voit le salon, dans l'adresse, mais jamais la clé, qui ne
+  s'en déduit pas ; il ne connaît que des blobs AES-GCM. Ne publier ni une invitation, ni l'adresse d'un
+  salon.
 - Rien ne limite le nombre de salons ni la taille des fichiers : l'hébergement est privé, on
   compte sur le fait que le salon reste secret ; les dépôts ne sont pas purgés (voir
   `docs/synchronisation.md`).

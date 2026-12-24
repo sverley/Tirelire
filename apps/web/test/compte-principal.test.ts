@@ -60,6 +60,7 @@ import {
   type Plan,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { relie } from './jeuDEssai';
 
 const SQL = await initSqlJs();
 const AUJOURD_HUI = '2026-09-06';
@@ -80,7 +81,7 @@ const UNE_MINUTE = 60_000;
  * plus grand écrit des lignes plus récentes. Jamais d'identité imposée : c'est au dépôt.
  */
 function naissance(decalage = 0, bytes?: Uint8Array): Promise<LedgerStore> {
-  return LedgerStore.create({ sqlJs: SQL, now: () => Date.now() + decalage, ...(bytes ? { bytes } : {}) });
+  return relie({ sqlJs: SQL, now: () => Date.now() + decalage, ...(bytes ? { bytes } : {}) });
 }
 
 function lignes(store: LedgerStore, cle: Cle): Ligne[] {
@@ -172,7 +173,7 @@ async function parFichier(a: LedgerStore, b: LedgerStore): Promise<[unknown, unk
   return [ra, rb];
 }
 
-const RELAIS = { url: 'https://relais.exemple.invalid/tirelire', room: 'salon-209', passphrase: 'phrase du foyer 209' };
+const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
 /** Un relais en mémoire, au contrat de `apps/hebergement/serveur/relais.php` : rien ne sort de la machine. */
 function relaisFactice(): void {
@@ -287,7 +288,7 @@ describe('[niveau 1] #209 · 1. toute base a son compte principal', () => {
     const avant = await naissance();
     renseigner(avant);
     const { siteId, lastHlc } = avant.instanceState();
-    const s = await LedgerStore.create({ sqlJs: SQL, instance: { siteId, ...(lastHlc ? { lastHlc } : {}) } });
+    const s = await relie({ sqlJs: SQL, instance: { siteId, ...(lastHlc ? { lastHlc } : {}) } });
     verifierSansGeste(s, principaux(s), 'base après « Repartir »');
     verifierPlanSansAbsence(plan(s), 'base après « Repartir »');
   });

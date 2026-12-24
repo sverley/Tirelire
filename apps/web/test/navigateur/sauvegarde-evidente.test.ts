@@ -91,7 +91,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { HTTPRequest, Page } from 'puppeteer-core';
-import { LEDGER_KEYS, LedgerStore, exampleLedger, exportBundle } from '@tirelire/core';
+import { createInvitation, LEDGER_KEYS, LedgerStore, exampleLedger, makeBundleFile } from '@tirelire/core';
 import { shortDate } from '../../src/lib/format';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
 
@@ -295,7 +295,7 @@ function vérifierRienNeSort(où: string, origine: string, requêtes: Requête[]
 // Le relais en mémoire, commun à Node et aux pages
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const RELAIS = { url: 'https://relais.exemple.invalid/tirelire', room: 'salon-sauvegarde-41', passphrase: 'phrase du foyer, sauvegarde 41' };
+const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
 type Dépôt = Record<string, unknown> & { id: number };
 
@@ -703,13 +703,43 @@ async function brancher(i: Instance, r: ReturnType<typeof relais>): Promise<void
   i.page.on('request', r.pourLaPage);
 }
 
-/** Synchronise par l'écran Synchronisation, comme le harnais d'I7 : adresse, salon, phrase, puis le bouton. */
+async function ouvrirLaSynchronisation(i: Instance): Promise<void> {
+  await allerÀ(i.page, 'Plus');
+  expect(await cliquer(i.page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
+  await pause(200);
+}
+
+/** « Inviter un autre appareil » : l'instance a la clé de ses données, et rend l'invitation (#740). */
+async function inviter(i: Instance): Promise<string> {
+  await ouvrirLaSynchronisation(i);
+  expect(await cliquer(i.page, 'Inviter un autre appareil'), '« Inviter un autre appareil » introuvable').toBe(true);
+  await pause(200);
+  const invitation = await i.page.evaluate(() => [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Invitation (texte)'))?.querySelector('textarea')?.value ?? '');
+  expect(invitation, "l'invitation ne s'affiche pas").not.toBe('');
+  return invitation;
+}
+
+/** Colle une invitation et rejoint. */
+async function rejoindre(i: Instance, invitation: string): Promise<void> {
+  await ouvrirLaSynchronisation(i);
+  await i.page.evaluate((texte: string) => {
+    const champ = [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Invitation reçue'))?.querySelector('textarea');
+    if (!champ) return;
+    champ.value = texte;
+    champ.dispatchEvent(new Event('input', { bubbles: true }));
+  }, invitation);
+  await pause(150);
+  expect(await cliquer(i.page, 'Rejoindre'), '« Rejoindre » introuvable').toBe(true);
+  await pause(300);
+}
+
+/** Synchronise par l'écran Synchronisation, comme le harnais d'I7 : l'adresse, puis le bouton. */
 async function synchroniserParLeRelais(i: Instance): Promise<void> {
   await allerÀ(i.page, 'Plus');
   expect(await cliquer(i.page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
   await pause(200);
   await i.page.evaluate(
-    (url: string, salon: string, phrase: string) => {
+    (url: string) => {
       const définir = (input: HTMLInputElement | undefined, v: string) => {
         if (!input || input.value === v) return;
         input.value = v;
@@ -717,12 +747,8 @@ async function synchroniserParLeRelais(i: Instance): Promise<void> {
       };
       const entrées = [...document.querySelectorAll('input')] as HTMLInputElement[];
       définir(entrées.find((e) => e.placeholder === 'https://maison.exemple.fr/tirelire'), url);
-      définir(entrées.find((e) => e.placeholder === 'identifiant secret'), salon);
-      définir(entrées.find((e) => e.type === 'password'), phrase);
     },
     RELAIS.url,
-    RELAIS.room,
-    RELAIS.passphrase,
   );
   await pause(150);
   expect(await cliquer(i.page, 'Synchroniser maintenant'), 'bouton « Synchroniser maintenant » introuvable').toBe(true);
@@ -760,7 +786,7 @@ async function unEssaiDirect(a: Instance, b: Instance): Promise<string | null> {
     );
   expect(await cliquer(a.page, 'Proposer'), '« Proposer » introuvable').toBe(true);
   const offre = await copier(a, 'offre');
-  expect(await cliquer(b.page, 'Rejoindre'), '« Rejoindre » introuvable').toBe(true);
+  expect(await cliquer(b.page, 'Répondre à un code'), '« Répondre à un code » introuvable').toBe(true);
   expect(await coller(b, 'Code (texte)', offre), 'champ du code introuvable').toBe(true);
   await pause(100);
   expect(await cliquer(b.page, 'Répondre'), '« Répondre » introuvable').toBe(true);
@@ -830,14 +856,15 @@ function fichierTemporaire(nom: string, octets: Uint8Array | string): { chemin: 
   return { chemin, effacer: () => rmSync(dossier, { recursive: true, force: true }) };
 }
 
-/** Un paquet de l'exemple, tel qu'une autre instance l'exporte. */
-async function paquetDeLExemple(): Promise<string> {
+/** Un paquet de l'exemple, tel qu'une autre instance l'exporte, et l'invitation à rejoindre ses données. */
+async function paquetDeLExemple(): Promise<{ paquet: string; invitation: string }> {
   const store = await LedgerStore.create({ sqlJs: SQL });
   const l = exampleLedger();
   for (const clé of LEDGER_KEYS) for (const r of l[clé]) store.upsert(clé, r as never);
-  const paquet = JSON.stringify(exportBundle(store, {}, 'Autre appareil'));
+  const invitation = createInvitation(store);
+  const paquet = (await makeBundleFile(store, undefined, 'Autre appareil')).text;
   store.close();
-  return paquet;
+  return { paquet, invitation };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -901,6 +928,7 @@ describe('[niveau 1] C5 · #41 · 2. ce qui compte', () => {
       try {
         await brancher(a, r);
         await chargerLExemple(a);
+        await inviter(a);
         await synchroniserParLeRelais(a);
         expect(r.dépôts.length, "la page n'a rien déposé sur le relais").toBeGreaterThan(0);
         await rouvrir(a);
@@ -922,10 +950,12 @@ describe('[niveau 1] C5 · #41 · 2. ce qui compte', () => {
     }, 180_000);
 
     it('paquet : un paquet importé date la synchronisation et dit « paquet » ; un paquet illisible ne change rien', async () => {
-      const bon = fichierTemporaire('tirelire-paquet.json', await paquetDeLExemple());
+      const { paquet, invitation } = await paquetDeLExemple();
+      const bon = fichierTemporaire('tirelire-paquet.json', paquet);
       const mauvais = fichierTemporaire('tirelire-paquet-illisible.json', '{ ceci n’est pas un paquet');
       const a = await instance(site, J);
       try {
+        await rejoindre(a, invitation);
         await importer(a, bon.chemin, 'paquet');
         await rouvrir(a);
         const importé = await lireLaCarte(a);
@@ -948,6 +978,7 @@ describe('[niveau 1] C5 · #41 · 2. ce qui compte', () => {
       const b = await instance(site, J);
       try {
         await chargerLExemple(a);
+        await rejoindre(b, await inviter(a));
         await synchroniserEnDirect(a, b);
         await rouvrir(a);
         await rouvrir(b);
@@ -981,6 +1012,7 @@ describe('[niveau 0] C5 · #41 · 3. le rappel', () => {
         await chargerLExemple(a);
         await rouvrir(a);
         const données = await lireLAccueil(a, 'exemple chargé, jamais sauvegardé', true);
+        await inviter(a);
         await synchroniserParLeRelais(a);
         expect(r.dépôts.length, "la page n'a rien déposé sur le relais").toBeGreaterThan(0);
         await rouvrir(a);
@@ -1148,11 +1180,13 @@ describe('[niveau 0] C5 · #41 · 6. des dates propres à l’instance', () => {
         await chargerLExemple(a);
         const s = await sauvegarderDepuisLaCarte(a, 'Réglages de A');
         expect(s.octets, `la carte « Données » n'enregistre plus le fichier (${s.essais.join(' ; ')})`).not.toBeNull();
+        const invitation = await inviter(a);
         await synchroniserParLeRelais(a);
         expect(r.dépôts.length, "A n'a rien déposé sur le relais").toBeGreaterThan(0);
 
         b = await instance(site, '2026-09-23');
         await brancher(b, r);
+        await rejoindre(b, invitation);
         await synchroniserParLeRelais(b);
         await rouvrir(b);
         const carteB = await lireLaCarte(b);

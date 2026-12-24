@@ -4,7 +4,7 @@
  * Sur le même réseau local, les candidats « host » suffisent ; un STUN public
  * est ajouté pour tenter la traversée d'Internet.
  */
-import type { SyncMessage, Transport } from '@tirelire/core';
+import type { Envelope, Transport } from '@tirelire/core';
 
 const CHUNK = 12_000; // caractères par message DataChannel (16 Ko max en pratique)
 
@@ -62,7 +62,7 @@ function waitIceComplete(pc: RTCPeerConnection, ms = 2500): Promise<void> {
 export class WebRtcPeer {
   private pc: RTCPeerConnection;
   private channel: RTCDataChannel | undefined;
-  private onMsg: ((m: SyncMessage) => void) | undefined;
+  private onMsg: ((recu: unknown) => void) | undefined;
   private parts = new Map<string, Array<string | undefined>>();
   readonly connected: Promise<void>;
   private resolveConnected!: () => void;
@@ -125,7 +125,7 @@ export class WebRtcPeer {
     };
   }
 
-  private send(m: SyncMessage): void {
+  private send(m: Envelope): void {
     if (!this.channel || this.channel.readyState !== 'open') throw new Error('Canal non ouvert');
     const text = JSON.stringify(m);
     const id = Math.random().toString(36).slice(2, 10);
@@ -145,14 +145,19 @@ export class WebRtcPeer {
     parts[i] = part;
     if (parts.every((p) => p !== undefined)) {
       this.parts.delete(id);
-      this.onMsg?.(JSON.parse(parts.join('')) as SyncMessage);
+      this.onMsg?.(JSON.parse(parts.join('')));
     }
   }
 
-  close(): void {
+  /** Ferme la connexion ; `aussitot`, sans laisser partir ce qui reste à envoyer. */
+  close(aussitot = false): void {
     // Ce qui arriverait encore ne se reçoit plus.
     this.onMsg = undefined;
-    this.channel?.close();
-    this.pc.close();
+    // Le canal finit d'envoyer ce qu'il a reçu à envoyer — la fin de l'échange, un refus à dire à l'autre — avant de se fermer.
+    const { channel, pc } = this;
+    if (aussitot || channel?.readyState !== 'open') return pc.close();
+    channel.addEventListener('close', () => pc.close());
+    setTimeout(() => pc.close(), 2000);
+    channel.close();
   }
 }

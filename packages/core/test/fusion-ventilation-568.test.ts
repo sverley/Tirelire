@@ -22,6 +22,7 @@ import {
   type SubOperation,
   type SubOperationDraft,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const OP = 'op_0000000000000568';
@@ -35,7 +36,7 @@ let temps = Date.UTC(2026, 11, 1);
 const now = () => (temps += 1000);
 
 async function instances(n: number, preparer: (s: LedgerStore) => void = () => undefined): Promise<LedgerStore[]> {
-  const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique', now });
+  const s = await relie({ sqlJs: SQL, siteId: 'fabrique', now });
   const ex = exampleLedger();
   for (const [k, v] of Object.entries(ex.settings)) s.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) s.upsert(key, row);
@@ -43,7 +44,7 @@ async function instances(n: number, preparer: (s: LedgerStore) => void = () => u
   preparer(s);
   const bytes = s.export();
   s.close();
-  return Promise.all(Array.from({ length: n }, (_, i) => LedgerStore.create({ sqlJs: SQL, bytes, siteId: `appareil-${'abc'[i]}`, verifier: true, now })));
+  return Promise.all(Array.from({ length: n }, (_, i) => relie({ sqlJs: SQL, bytes, siteId: `appareil-${'abc'[i]}`, verifier: true, now })));
 }
 
 function poser(s: LedgerStore, p: Patch): void {
@@ -78,7 +79,7 @@ const ECHANGES = [
 ] as const;
 
 async function accepte(s: LedgerStore): Promise<void> {
-  (await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true })).close();
+  (await relie({ sqlJs: SQL, bytes: s.export(), verifier: true })).close();
 }
 
 describe('[niveau 4] #568 · 7 et 8. trois instances', () => {

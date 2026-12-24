@@ -4,9 +4,10 @@
 /** Le signal d'un appareil dont l'heure est en avance, à l'écran et par le relais (points 4 à 6), sans navigateur. */
 import initSqlJs from 'sql.js';
 import { describe, expect, it, vi } from 'vitest';
-import { exportBundle, LedgerStore, memoryTransportPair, runSync, type Transport } from '@tirelire/core';
+import { LedgerStore, makeBundleFile, memoryTransportPair, runSync, setRelayAddress, type Transport } from '@tirelire/core';
 import { app, ouvrirLApplication, ouvrirLesSignaux, rendu, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
+import { relie, relier } from './jeuDEssai';
 
 const JOUR = 86_400_000;
 /** L'horloge simulée avance un peu pendant l'import : une marge, pour rester au même nombre de jours. */
@@ -15,7 +16,7 @@ const A = 'aaaaaaaaaaaa';
 const texte = (nom: string, jours: string) =>
   `L'heure de « ${nom} » a ${jours} d'avance sur celle de cet appareil. Vérifiez la date et l'heure des deux appareils : une heure fausse peut faire retenir la mauvaise version d'une ligne modifiée des deux côtés.`;
 const page = () => t(document.body);
-const autre = async (avance: { ms: number }, siteId = A) => LedgerStore.create({ sqlJs: await initSqlJs(), siteId, now: () => Date.now() + avance.ms });
+const autre = async (avance: { ms: number }, siteId = A) => relie({ sqlJs: await initSqlJs(), siteId, now: () => Date.now() + avance.ms });
 const bouton = (libelle: string) => [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === libelle);
 
 /** Le direct sans navigateur : la connexion est faite, le transport est en mémoire ; l'écran et l'échange sont les vrais. */
@@ -28,7 +29,7 @@ vi.doMock('../src/lib/webrtc', () => ({
     close() {}
   },
 }));
-const RELAIS = { url: 'https://relais.exemple.invalid', room: 'salon', passphrase: 'phrase inventée' };
+const RELAIS = { url: 'https://relais.exemple.invalid' };
 /** Un relais en mémoire, à la place du réseau. */
 function relaisEnMemoire(): void {
   const depots: Array<{ id: number; site: string }> = [];
@@ -39,12 +40,20 @@ function relaisEnMemoire(): void {
   });
 }
 
+/** L'application entre dans le jeu d'essai, comme après « Rejoindre ». */
+function relierLApplication(): void {
+  relier(app.store);
+  app.reload();
+}
+
 /** « Importer un paquet… », dans Réglages. */
 async function importer(store: LedgerStore, nom?: string) {
+  app.switchTab('plan'); // quitter Réglages efface ce que dit l'import d'avant
+  await rendu();
   app.go('settings');
   await rendu();
   const champ = document.querySelector<HTMLInputElement>('input[type=file][accept^=".json"]')!;
-  const contenu = JSON.stringify(exportBundle(store, undefined, nom));
+  const contenu = (await makeBundleFile(store, undefined, nom)).text;
   Object.defineProperty(champ, 'files', { configurable: true, value: [{ text: async () => contenu }] });
   champ.dispatchEvent(new Event('change', { bubbles: true }));
   await vi.waitFor(() => expect(page()).toContain('lignes mises à jour'));
@@ -54,6 +63,7 @@ async function importer(store: LedgerStore, nom?: string) {
 describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
   it('un paquet importé dans Réglages le montre au bandeau, qui mène à Synchronisation ; « J’ai vu » le retire, un échange suivant le remontre, l’heure corrigée le retire', async () => {
     await ouvrirLApplication();
+    relierLApplication();
     const avance = { ms: 365 * JOUR + HEURE };
     const a = await autre(avance);
     await importer(a, 'Téléphone');
@@ -91,7 +101,9 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
       const b = await autre({ ms: 0 }, 'bbbbbbbbbbbb');
       a.setSetting('periodStartDay', 5);
       await relaySync(a, RELAIS, 'Téléphone');
-      expect((await relaySync(b, RELAIS)).heard).toEqual([{ site: A, clockAhead: { site: A, name: 'Téléphone', days: 10 } }]);
+      // Ses lignes, puis la demande qu'elle dépose en rejoignant le jeu (#741).
+      const entendue = { site: A, clockAhead: { site: A, name: 'Téléphone', days: 10 } };
+      expect((await relaySync(b, RELAIS)).heard).toEqual([entendue, entendue]);
       a.setSetting('periodStartDay', 6);
       await relaySync(a, RELAIS, 'Téléphone');
       avance.ms = 0;
@@ -105,18 +117,19 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
 
   it('à l’écran Synchronisation : l’échange en direct signale l’appareil en avance, le relais aussi, et l’heure corrigée ne se signale plus', async () => {
     relaisEnMemoire();
-    localStorage.setItem('tirelire.relay', JSON.stringify(RELAIS));
     try {
       await ouvrirLApplication();
+      relierLApplication();
+      setRelayAddress(app.store, RELAIS.url);
       app.go('sync');
       await rendu();
       const avance = { ms: 365 * JOUR + HEURE };
       const a = await autre(avance);
       const [ici, la] = memoryTransportPair();
       transportDIci = ici;
-      bouton('Rejoindre')[0]!.click();
+      bouton('Répondre à un code')[0]!.click();
       await rendu();
-      const code = document.querySelector('textarea')!;
+      const code = [...document.querySelectorAll('textarea')].at(-1)!;
       code.value = 'offre inventée';
       code.dispatchEvent(new Event('input', { bubbles: true }));
       await rendu();
@@ -142,7 +155,6 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
       expect(page()).not.toContain("d'avance");
     } finally {
       vi.unstubAllGlobals();
-      localStorage.removeItem('tirelire.relay');
     }
   });
 });

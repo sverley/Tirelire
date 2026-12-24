@@ -44,6 +44,7 @@ import {
   runSync,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { relie } from './jeuDEssai';
 
 const SQL = await initSqlJs();
 const AUJOURD_HUI = '2026-09-06';
@@ -57,7 +58,7 @@ type Ligne = Record<string, unknown> & { id: string };
 
 /** Une instance neuve, ou ouverte depuis un fichier. Jamais d'identité imposée : c'est au dépôt. */
 function instance(bytes?: Uint8Array): Promise<LedgerStore> {
-  return LedgerStore.create({ sqlJs: SQL, ...(bytes ? { bytes } : {}) });
+  return relie({ sqlJs: SQL, ...(bytes ? { bytes } : {}) });
 }
 
 function lignes(store: LedgerStore, cle: Cle): Ligne[] {
@@ -149,7 +150,7 @@ async function parFichier(a: LedgerStore, b: LedgerStore): Promise<[unknown, unk
   return [ra, rb];
 }
 
-const RELAIS = { url: 'https://relais.exemple.invalid/tirelire', room: 'salon-196', passphrase: 'phrase du foyer 196' };
+const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
 /** Un relais en mémoire, au contrat de `apps/hebergement/serveur/relais.php`. */
 function relaisFactice() {
@@ -611,9 +612,9 @@ describe('[niveau 0] I8, C8 · harnais du registre : le fichier est un état, sy
   /** Le chiffrement du relais tel que main le fait avant #196. */
   async function depotAncien(texte: string): Promise<{ iv: string; blob: string }> {
     const enc = new TextEncoder();
-    const base = await webcrypto.subtle.importKey('raw', enc.encode(RELAIS.passphrase), 'PBKDF2', false, ['deriveKey']);
+    const base = await webcrypto.subtle.importKey('raw', enc.encode('phrase du foyer 196'), 'PBKDF2', false, ['deriveKey']);
     const cle = await webcrypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt: enc.encode('tirelire:' + RELAIS.room), iterations: 200_000, hash: 'SHA-256' },
+      { name: 'PBKDF2', salt: enc.encode('tirelire:salon-196'), iterations: 200_000, hash: 'SHA-256' },
       base,
       { name: 'AES-GCM', length: 256 },
       false,
