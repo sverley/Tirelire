@@ -1,4 +1,5 @@
-// Le contrat du relais (#673, points 1 à 7), le même test sur le relais PHP et sur le relais Node. Il est ici
+// Harnais d'audit de #673 : niveau 1, cité en entier par le registre (I8, docs/gardes.md). Tests du codeur retenus.
+// Le contrat du relais (points 1 à 7), le même test sur le relais PHP et sur le relais Node. Il est ici
 // parce que cet ensemble de tests lit les deux. PHP absent : sauté, sauf si `TIRELIRE_STRICT` est posé (#59).
 // Données inventées (D84).
 import { describe, test } from 'node:test';
@@ -71,8 +72,25 @@ async function avecRelais(lancer, f) {
 const ids = (lu) => lu.records.map((d) => d.id);
 const suite = (de, a) => Array.from({ length: a - de + 1 }, (_, i) => de + i);
 
+/** Points 4, 5 et 7a : un effacement, même complet, et un redémarrage ne font resservir aucun numéro. */
+async function effacementSansReprise(r) {
+  const { generation } = await r.deposer('a', { n: 'vieux-1' });
+  await r.deposer('a', { n: 'vieux-2' });
+  await r.deposer('a', { n: 'recent-3' });
+  r.vieillir(90 * JOUR + 60_000, 'vieux');
+  r.vieillir(90 * JOUR - 60_000, 'recent');
+  assert.deepEqual(await r.lire(), { generation, oldest: 3, latest: 3, records: [{ id: 3, envelope: { n: 'recent-3' } }] });
+  assert.ok(!r.disque().includes('vieux-') && r.disque().includes('recent-3'));
+  r.vieillir(120_000);
+  assert.deepEqual(await r.lire(), { generation, latest: 3, records: [] });
+  assert.ok(!r.disque().includes('recent-3'));
+  await r.redemarrer();
+  assert.deepEqual(await r.deposer('a'), { id: 4, generation });
+  assert.deepEqual(await r.lire(), { generation, oldest: 4, latest: 4, records: [{ id: 4, envelope: { n: 'a' } }] });
+}
+
 for (const [nom, lancer] of Object.entries(RELAIS))
-  describe(`[niveau 4] I8 · #673 · le contrat du relais ${nom}`, { skip: nom === 'PHP' && !phpPresent && !strict && 'php absent' }, () => {
+  describe(`[niveau 1] I8 · #673 · le contrat du relais ${nom}`, { skip: nom === 'PHP' && !phpPresent && !strict && 'php absent' }, () => {
     const cas = (titre, f) => test(titre, () => avecRelais(lancer, f));
 
     cas('1. déposer : 201, id et génération ; tout refus laisse le salon tel quel', async (r) => {
@@ -147,21 +165,7 @@ for (const [nom, lancer] of Object.entries(RELAIS))
       assert.deepEqual(recus, suite(1, 50));
     });
 
-    cas('4, 5 et 7a. après un effacement, même complet, et un redémarrage, les numéros et la génération continuent', async (r) => {
-      const { generation } = await r.deposer('a', { n: 'vieux-1' });
-      await r.deposer('a', { n: 'vieux-2' });
-      await r.deposer('a', { n: 'recent-3' });
-      r.vieillir(90 * JOUR + 60_000, 'vieux');
-      r.vieillir(90 * JOUR - 60_000, 'recent');
-      assert.deepEqual(await r.lire(), { generation, oldest: 3, latest: 3, records: [{ id: 3, envelope: { n: 'recent-3' } }] });
-      assert.ok(!r.disque().includes('vieux-') && r.disque().includes('recent-3'));
-      r.vieillir(120_000);
-      assert.deepEqual(await r.lire(), { generation, latest: 3, records: [] });
-      assert.ok(!r.disque().includes('recent-3'));
-      await r.redemarrer();
-      assert.deepEqual(await r.deposer('a'), { id: 4, generation });
-      assert.deepEqual(await r.lire(), { generation, oldest: 4, latest: 4, records: [{ id: 4, envelope: { n: 'a' } }] });
-    });
+    cas('4, 5 et 7a. après un effacement, même complet, et un redémarrage, les numéros et la génération continuent', effacementSansReprise);
 
     cas('5. un salon vidé prend une autre génération', async (r) => {
       const { generation } = await r.deposer('a');
@@ -173,11 +177,12 @@ for (const [nom, lancer] of Object.entries(RELAIS))
     });
 
     cas('6. un arrêt brutal pendant un dépôt ou un effacement ne perd ni ne répète rien', async (r) => {
+      const coupe = (id) => appendFileSync(path.join(r.donnees, `${SALON}.depots.jsonl`), `{"id":${id},"at":"2027-01-01T00:00:00Z","site":"a","envelope":{"n":"cou`);
       const { generation } = await r.deposer('a', { n: 'vieux' });
       await r.deposer('a', { n: 'deux' });
       await r.redemarrer(() => {
         // Un dépôt et une réécriture coupés en route.
-        appendFileSync(path.join(r.donnees, `${SALON}.depots.jsonl`), '{"id":3,"at":"2027-01-01T00:00:00Z","site":"a","envelope":{"n":"cou');
+        coupe(3);
         writeFileSync(path.join(r.donnees, `${SALON}.neuf.jsonl`), '{"generation":"autre","latest":1}\n{"id":1');
         r.vieillir(91 * JOUR, 'vieux');
       });
@@ -185,6 +190,11 @@ for (const [nom, lancer] of Object.entries(RELAIS))
       assert.deepEqual(await r.deposer('a', { n: 'trois' }), { id: 3, generation });
       assert.deepEqual(ids(await r.lire()), [2, 3]);
       assert.ok(!r.disque().includes('vieux') && !r.disque().includes('cou'));
+      // Sans rien à effacer, le dépôt suivant prend la place du dépôt coupé.
+      await r.redemarrer(() => coupe(4));
+      assert.deepEqual(ids(await r.lire()), [2, 3]);
+      assert.deepEqual(await r.deposer('a', { n: 'quatre' }), { id: 4, generation });
+      assert.deepEqual((await r.lire(3)).records, [{ id: 4, envelope: { n: 'quatre' } }]);
     });
 
     cas('6. tué pendant cinquante dépôts : tout numéro rendu se relit, et le suivant n’a jamais servi', async (r) => {
@@ -223,3 +233,21 @@ for (const [nom, lancer] of Object.entries(RELAIS))
       for (const f of r.fichiers()) assert.match(f, /^[^.].*\.jsonl$/);
     });
   });
+
+describe('[niveau 1] I8 · #673 · témoin rouge du contrat', () => {
+  // Faute de `test.fails` dans `node:test`, l'échec attendu tient dans `assert.rejects` (docs/gardes.md, #66).
+  test('témoin rouge · un relais qui oublie son compteur en effaçant', async () => {
+    const dossier = mkdtempSync(path.join(tmpdir(), 'relais-673-temoin-'));
+    try {
+      const vrai = readFileSync(path.join(ici, '../relay/server.mjs'), 'utf8');
+      const casse = vrai.replace('enSalon(tete.generation, latest,', 'enSalon(tete.generation, 0,');
+      assert.notEqual(casse, vrai);
+      const script = path.join(dossier, 'server.mjs');
+      writeFileSync(script, casse);
+      const lancer = (donnees) => demarrerServeurNode(script, { cwd: ici, env: { ...process.env, PORT: '0', TIRELIRE_RELAY_DATA: donnees } });
+      await assert.rejects(() => avecRelais(lancer, effacementSansReprise), (e) => e.code === 'ERR_ASSERTION' && e.actual?.id === 1 && e.expected?.id === 4);
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  });
+});

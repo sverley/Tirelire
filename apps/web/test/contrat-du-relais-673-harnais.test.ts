@@ -1,12 +1,13 @@
-// @vitest-environment jsdom
-/** #673 : l'instance retrouve ce qui lui manque (points 8 à 15), par le vrai client du relais et l'écran Synchronisation, sans navigateur. Données inventées (D84). */
+// Harnais d'audit de #673 : niveaux 0 et 1, cité en entier par le registre (I8, docs/gardes.md). Tests du codeur retenus et complétés.
+// Il est ici, et non au cœur, parce que le client du relais y est. L'autre moitié du registre, le contrat des deux relais :
+// `apps/hebergement/contrat-relais-673-harnais.test.mjs`. Hors registre : `contrat-du-relais-673-ecran-harnais.test.ts`.
+/** L'instance retrouve ce qui lui manque (#673, points 8 à 15), par le vrai client du relais, contre un relais en mémoire au même contrat. Données inventées (D84). */
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   awaitingRest, changeDatasetKey, createInvitation, exportBundle, instanceApresRemplacement, joinWithInvitation, LedgerStore, openMessage, readInvitation, relayRoomAt, requestUnanswered, roomCursor,
   sealMessage, setRelayAddress, type InstanceState, type RowState,
 } from '@tirelire/core';
-import { app, ouvrirLApplication, rendu, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
@@ -57,7 +58,7 @@ async function paire(): Promise<[LedgerStore, LedgerStore]> {
 }
 const memes = (...s: LedgerStore[]) => s.slice(1).forEach((x) => expect(lignes(x)).toEqual(lignes(s[0]!)));
 
-describe('[niveau 4] I8 · #673 · 8 et 11. changer de relais', () => {
+describe('[niveau 0] I8 · #673 · 8 et 11. changer de relais', () => {
   it('8. B reçoit, C obtient tout l’état ; revenir au premier ne perd rien', async () => {
     const [a, b] = await paire();
     const curseur = roomCursor(a, relayRoomAt(a, UN).url);
@@ -75,7 +76,7 @@ describe('[niveau 4] I8 · #673 · 8 et 11. changer de relais', () => {
     for (let n = 1; n <= salon(a).latest - avant; n++) expect((await message(a, n)).rows?.map((r) => r.id)).not.toContain('commune');
   });
 
-  it('11. les curseurs restent hors du fichier et survivent à la fermeture ; un fichier sans son état relit tout', async () => {
+  it('[niveau 1] 11. les curseurs restent hors du fichier et survivent à la fermeture ; un fichier sans son état relit tout', async () => {
     const [a, b] = await paire();
     await sync(DEUX, b);
     const [un, deux] = [relayRoomAt(a, UN).url, relayRoomAt(a, DEUX).url];
@@ -89,7 +90,26 @@ describe('[niveau 4] I8 · #673 · 8 et 11. changer de relais', () => {
   });
 });
 
-describe('[niveau 4] I8 · #673 · 9. un relais vidé, à la même adresse', () => {
+/** Point 9 : le salon vidé, que d'autres dépôts ont porté au-delà du curseur de B. `memeGeneration` : le relais n'en dit rien. */
+async function videPuisRempli(memeGeneration = false) {
+  const [a, b] = await paire();
+  ecrire(b, 'de-b');
+  const { generation } = salon(a);
+  vider(a);
+  for (let i = 0; i < 9; i++) {
+    ecrire(a, `a-${i}`);
+    await sync(UN, a);
+  }
+  if (memeGeneration) salon(a).generation = generation;
+  expect(salon(a).latest).toBeGreaterThan(roomCursor(b, relayRoomAt(b, UN).url));
+  await sync(UN, b, a);
+  memes(a, b);
+  const c = await invite(a, 'cccccccccccc');
+  await sync(UN, c);
+  memes(a, c);
+}
+
+describe('[niveau 0] I8 · #673 · 9. un relais vidé, à la même adresse', () => {
   it('A et B modifient avant et après : elles convergent, C obtient tout, le relais est de nouveau rempli', async () => {
     const [a, b] = await paire();
     ecrire(a, 'avant-a');
@@ -121,7 +141,7 @@ describe('[niveau 4] I8 · #673 · 9. un relais vidé, à la même adresse', () 
     memes(a, b, c);
   });
 
-  it('un salon qui se vide à chaque dépôt s’arrête en le disant', async () => {
+  it('[niveau 1] un salon qui se vide à chaque dépôt s’arrête en le disant', async () => {
     const [a] = await paire();
     ecrire(a, 'delta');
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -133,21 +153,7 @@ describe('[niveau 4] I8 · #673 · 9. un relais vidé, à la même adresse', () 
     await expect(sync(UN, a)).rejects.toThrow('Le relais ne garde pas ce qu’il reçoit');
   });
 
-  it('d’autres dépôts ont porté le salon vidé au-delà du curseur de B', async () => {
-    const [a, b] = await paire();
-    ecrire(b, 'de-b');
-    vider(a);
-    for (let i = 0; i < 9; i++) {
-      ecrire(a, `a-${i}`);
-      await sync(UN, a);
-    }
-    expect(salon(a).latest).toBeGreaterThan(roomCursor(b, relayRoomAt(b, UN).url));
-    await sync(UN, b, a);
-    memes(a, b);
-    const c = await invite(a, 'cccccccccccc');
-    await sync(UN, c);
-    memes(a, c);
-  });
+  it('d’autres dépôts ont porté le salon vidé au-delà du curseur de B', () => videPuisRempli());
 
   it('remis à une copie plus ancienne', async () => {
     const [a, b] = await paire();
@@ -166,7 +172,7 @@ describe('[niveau 4] I8 · #673 · 9. un relais vidé, à la même adresse', () 
   });
 });
 
-describe('[niveau 4] I8 · #673 · 10. des dépôts effacés avant d’être lus', () => {
+describe('[niveau 0] I8 · #673 · 10. des dépôts effacés avant d’être lus', () => {
   for (const [quoi, garde] of [['tous', 0], ['les premiers', 1]] as const)
     it(`${quoi} : B le demande par un dépôt, et reçoit tout après une synchronisation d’A puis une des siennes`, async () => {
       const [a, b] = await paire();
@@ -212,7 +218,7 @@ describe('[niveau 4] I8 · #673 · 10. des dépôts effacés avant d’être lus
   });
 });
 
-describe('[niveau 4] I8 · #673 · 12. un dépôt qui ne sera jamais lisible', () => {
+describe('[niveau 0] I8 · #673 · 12. un dépôt qui ne sera jamais lisible', () => {
   it('abîmé, d’une autre clé, d’un autre jeu, d’avant, ou aux lignes refusées : passé, compté une fois, demandé, sans perte', async () => {
     const [a, b] = await paire();
     const autreCle = await rouverte(a);
@@ -228,7 +234,7 @@ describe('[niveau 4] I8 · #673 · 12. un dépôt qui ne sera jamais lisible', (
     const p = exportBundle(a);
     for (const m of [
       await sealMessage(autreCle, p), await sealMessage(autreJeu, exportBundle(autreJeu)), await sealMessage(a, { ...p, version: 3, min: 3 }), { n: 1 },
-      await sealMessage(a, { ...p, site: 'x', rows: [{ ...p.rows[0]!, id: 'refusee', v: { inconnue: 1 } }], knowledge: { x: '9999999999999-0000-x' } }),
+      await sealMessage(a, { ...p, site: 'x', rows: [{ ...p.rows[0]!, id: 'refusee', v: { inconnue: 1 } }], knowledge: { x: '9999999999999:0001:x' } }),
     ])
       relais.ranger(url, 'x', m);
     ecrire(a, 'suivante');
@@ -245,6 +251,18 @@ describe('[niveau 4] I8 · #673 · 12. un dépôt qui ne sera jamais lisible', (
     expect(noms(b)).toEqual(['commune', 'de-b', 'perdue', 'suivante']);
   });
 
+  it('le dernier dépôt d’A, abîmé, et rien après lui : B demande ce qu’il portait', async () => {
+    const [a, b] = await paire();
+    ecrire(a, 'perdue');
+    await sync(UN, a);
+    salon(a).depots.at(-1)!.envelope['blob'] = 'AAAA';
+    expect(await sync(UN, b)).toMatchObject({ skipped: 1 });
+    expect([noms(b), awaitingRest(b), (await message(b)).type]).toEqual([['commune'], true, 'demande']);
+    await sync(UN, a, b);
+    memes(a, b);
+    expect([noms(b), awaitingRest(b)]).toEqual([['commune', 'perdue'], false]);
+  });
+
   it('la réponse à la demande de B, abîmée : B redemande', async () => {
     const a = await neuf('aaaaaaaaaaaa');
     const b = await invite(a, 'bbbbbbbbbbbb');
@@ -256,7 +274,7 @@ describe('[niveau 4] I8 · #673 · 12. un dépôt qui ne sera jamais lisible', (
   });
 });
 
-describe('[niveau 4] I8 · #673 · 13. un dépôt trop récent', () => {
+describe('[niveau 0] I8 · #673 · 13. un dépôt trop récent', () => {
   it('arrête la lecture juste avant lui ; B dépose quand même ; mise à jour, elle lit la suite, même expirée', async () => {
     for (const expire of [false, true]) {
       relais = new RelaisEnMemoire().brancher();
@@ -294,7 +312,7 @@ describe('[niveau 4] I8 · #673 · 13. un dépôt trop récent', () => {
   });
 });
 
-it('[niveau 4] I7 · #673 · 14. le relais ne voit qu’un pseudonyme', async () => {
+it('[niveau 0] I7 · #673 · 14. le relais ne voit qu’un pseudonyme', async () => {
   const [a, b] = await paire();
   await relaySync(a, { url: UN }, 'Téléphone');
   await relaySync(a, { url: DEUX }, 'Téléphone');
@@ -317,7 +335,7 @@ it('[niveau 4] I7 · #673 · 14. le relais ne voit qu’un pseudonyme', async ()
   expect(relais.salon(ancien.url)!.depots.at(-1)!.site).toBe(ancien.site);
 });
 
-describe('[niveau 4] I8 · #673 · 15. un serveur qui ne tient pas ce contrat', () => {
+describe('[niveau 0] I8 · #673 · 15. un serveur qui ne tient pas ce contrat', () => {
   const bon = { generation: 'g', oldest: 1, latest: 2, records: [{ id: 1, envelope: {} }] };
   const mauvais: Array<[string, () => Response]> = [
     ['le relais d’avant', () => Response.json({ records: [] })],
@@ -343,7 +361,7 @@ describe('[niveau 4] I8 · #673 · 15. un serveur qui ne tient pas ce contrat', 
       }
   });
 
-  it('un champ inconnu s’ignore', async () => {
+  it('[niveau 1] un champ inconnu s’ignore', async () => {
     const [a, b] = await paire();
     ecrire(a, 'neuve');
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -375,55 +393,6 @@ describe('[niveau 4] I8 · #673 · 15. un serveur qui ne tient pas ce contrat', 
   });
 });
 
-const page = () => t(document.body);
-async function synchroniser() {
-  [...document.querySelectorAll('button')].find((x) => x.textContent?.trim() === 'Synchroniser maintenant')!.click();
-  await rendu();
-  await vi.waitFor(() => expect(page()).not.toContain('Échange…'));
-  await rendu();
-}
-
-describe('[niveau 4] #673 · l’écran Synchronisation', () => {
-  it('dit les dépôts passés, la mise à jour à faire, le mauvais serveur ; et ce que la lecture a rendu, même si le dépôt échoue', async () => {
-    await ouvrirLApplication();
-    const a = await neuf('aaaaaaaaaaaa');
-    ecrire(a, 'un');
-    setRelayAddress(a, UN);
-    app.invitationRecue = createInvitation(a);
-    app.rejoindre();
-    app.go('sync');
-    await rendu();
-    await sync(UN, a);
-    await synchroniser();
-    await sync(UN, a);
-    await synchroniser();
-    const url = relayRoomAt(a, UN).url;
-    expect(page()).not.toContain('Il manque des données');
-
-    relais.ranger(url, 'x', { n: 1 });
-    await synchroniser();
-    expect(page()).toContain('Un dépôt du relais est illisible et a été passé : rien n’en a été écrit.');
-    expect(page()).toContain('Il manque des données à cet appareil. Synchronisez un autre appareil, puis de nouveau celui-ci.');
-    await sync(UN, a);
-    await synchroniser();
-    expect(page()).not.toMatch(/illisible|Il manque des données/);
-
-    // Modifiée des deux côtés, et le dépôt échoue : le conflit et le nombre se montrent.
-    a.upsert('categories', { id: 'un', name: 'vu par A', nature: 'expense' });
-    await sync(UN, a);
-    app.upsert('categories', { id: 'un', name: 'vu ici', nature: 'expense' });
-    relais.accepte = 0;
-    await synchroniser();
-    expect(page()).toMatch(/Relais : 1 paquets reçus, 0 lignes mises à jour, 1 modifiées des deux côtés \(ci-dessus\)\. Relais : 500\./);
-    expect(app.conflicts).toHaveLength(1);
-    relais.accepte = Infinity;
-
-    relais.ranger(url, 'futur', await sealMessage(a, { ...exportBundle(a), version: 99, min: 99 }));
-    await synchroniser();
-    expect(page()).toContain('mettez à jour Tirelire sur cet appareil');
-
-    vi.stubGlobal('fetch', async () => new Response('<!doctype html>'));
-    await synchroniser();
-    expect(page()).toContain('ne répond pas comme un relais Tirelire à jour');
-  });
+describe('[niveau 0] I8 · #673 · témoin rouge', () => {
+  it.fails('témoin rouge · un salon vidé qui garde sa génération', () => videPuisRempli(true));
 });

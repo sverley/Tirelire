@@ -279,13 +279,13 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   paquets chiffrés partent, et seulement après le remplissage et le clic explicites » : remplir
   l'adresse puis cliquer sur « Synchroniser maintenant » vaut l'acceptation,
   avertissement compris (tranché avec le porteur) ; rien ne part avant, et ce
-  qui part ensuite ne porte que `site`, `iv`, `blob`, `blob` ne se relisant pas comme du JSON en
-  clair.
+  qui part ensuite ne porte que `site`, un pseudonyme, et `envelope`, `{ format, v, kid, iv, blob }`, `blob` ne se
+  relisant pas comme du JSON en clair (#673).
   Témoin rouge : « témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -335,15 +335,15 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   signalé, lui seul (#604).
   Témoin rouge : « témoin rouge · un compteur d’horloge sans limite »
 - **Harnais** · `apps/web/test/jeu-de-donnees-671-harnais.test.ts` — par fichier, en direct et par le
-  relais, un paquet d'un autre jeu de données est refusé sans rien écrire, ni dans le fichier ni dans
-  ce que l'instance retient de ses échanges, et sans rien déposer au relais ; une instance vierge prend
+  relais, rien ne s'écrit d'un paquet d'un autre jeu de données, ni dans le fichier ni dans ce que
+  l'instance sait des autres : il est refusé, et au relais, c'est ce dépôt seul qui se passe, en le disant (#673) ; une instance vierge prend
   l'identité du jeu par une invitation (#740), en reçoit ensuite les lignes, puis les deux convergent
   (D100, #671).
   Témoin rouge : « témoin rouge · un paquet reçu sans regarder de quel jeu il vient »
 - **Harnais** · `apps/web/test/cle-invitation-enveloppe-740-harnais.test.ts` — en direct, par le relais
   et par fichier, ce qui voyage ne s'ouvre qu'avec la clé courante du jeu, et rien ne s'y relit ; sans
   clé, avec une autre, abîmé, en clair ou d'une version plus récente, tout est refusé en le disant, sans
-  rien écrire ni déposer ; recevoir ne prend jamais l'identité d'un jeu ; trois instances reliées par
+  rien en écrire — au relais, un dépôt abîmé ou d'une autre clé se passe, et ce qu'il portait revient (#673) ; recevoir ne prend jamais l'identité d'un jeu ; trois instances reliées par
   invitation convergent par chaque voie, et une clé différente fait repartir du nouveau salon (D16,
   D100, #740).
   Témoin rouge : « témoin rouge · une clé que toutes les instances ont, sans invitation »
@@ -367,6 +367,18 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   parvient ; l'annonce, qui ne porte rien de la nouvelle clé, part même après un relais muet et une fermeture
   (D16, D100, #742).
   Témoin rouge : « témoin rouge · une clé changée sans que l’ancien salon l’apprenne »
+- **Harnais** · `apps/hebergement/contrat-relais-673-harnais.test.mjs` — le même test sur le relais PHP et sur
+  le relais Node : un dépôt reçoit un numéro qui se suit et ne ressert jamais, même envoyé avec cinquante
+  autres, après un effacement, un redémarrage ou un arrêt brutal ; un salon vidé change de génération ;
+  l'enveloppe se rend telle quelle ; un dépôt de plus de 90 jours ne se rend plus et quitte le disque, dans un
+  salon abandonné aussi ; un refus ne change rien (#673, #603).
+  Témoin rouge : « témoin rouge · un relais qui oublie son compteur en effaçant »
+- **Harnais** · `apps/web/test/contrat-du-relais-673-harnais.test.ts` — sans autre geste que synchroniser, les
+  instances retrouvent ce qui leur manque : un autre relais, un relais vidé ou remis à une copie plus ancienne,
+  des dépôts effacés avant d'être lus, un dépôt illisible, passé en le disant ; un dépôt trop récent arrête la
+  lecture sans rien perdre ; le relais ne voit qu'un pseudonyme ; un serveur qui ne tient pas le contrat ne fait
+  rien écrire ni déposer (#673, #601, #602).
+  Témoin rouge : « témoin rouge · un salon vidé qui garde sa génération »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes

@@ -1,6 +1,6 @@
 /**
  * Un relais en mémoire, au contrat de `docs/synchronisation.md` (#673), le même que tiennent les deux vrais
- * (`apps/hebergement/contrat-relais-673.test.mjs`) : rien ne sort de la machine. `brancher` le met à la place du
+ * (`apps/hebergement/contrat-relais-673-harnais.test.mjs`) : rien ne sort de la machine. `brancher` le met à la place du
  * réseau ; un test navigateur lui passe les requêtes de la page par `traiter`.
  */
 import { randomUUID } from 'node:crypto';
