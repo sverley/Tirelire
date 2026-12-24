@@ -365,6 +365,9 @@ export function writeAdjustment(store: LedgerStore, w: AdjustmentWrite | Correct
     for (const f of w.flows) store.upsert('plannedFlows', f);
     for (const o of w.operations) store.upsert('operations', o);
     for (const t of w.tirelires) store.upsert('tirelires', t);
+    for (const s of w.subOperations ?? []) store.upsert('subOperations', s);
+    for (const c of w.categories ?? []) store.upsert('categories', c);
+    for (const { key, id } of w.removed ?? []) store.remove(key, id);
     return;
   }
   if (w.retired) {

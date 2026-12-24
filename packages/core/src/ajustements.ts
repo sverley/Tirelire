@@ -13,8 +13,8 @@
  * proposition et par ce qu'elle concerne, d'identifiant tiré de là (D58), avec l'ampleur de la
  * proposition au geste (comme l'ordre gardé tel quel, D60).
  *
- * Les trois propositions de ce que le réel contredit (`contredits.ts`, #574) — un besoin récurrent, une
- * échéance payée à un autre montant, un placement — n'ont pas de réponse : l'accepter la fait cesser de
+ * Les propositions de ce que le réel contredit (`contredits.ts`, #574) — un besoin récurrent, une
+ * échéance payée à un autre montant, un placement, un flux (#575) — n'ont pas de réponse : l'accepter la fait cesser de
  * naître. Leur seule option est le geste qui les accepte.
  *
  * Calculer les propositions, leurs options et leurs réponses n'écrit rien (I10) : seuls les gestes
@@ -104,6 +104,7 @@ const LIBELLES_CORRIGER: Record<CorrectionSubject['kind'], string> = {
   recurringAdjustment: 'Adopter ce montant',
   dueDateAdjustment: 'Adopter le montant payé',
   placementAdjustment: 'Corriger le placement',
+  flowAdjustment: 'Corriger le flux',
 };
 
 /** Ce que `readAlerts` rend avec une proposition sans réponse (#574) : ce qu'elle concerne, et le geste qui l'accepte, lui seul. */
@@ -115,7 +116,7 @@ export interface CorrectionState {
 }
 
 /** Le sujet et l'option d'une proposition sans réponse. */
-export const correctionState = (subject: CorrectionSubject): CorrectionState => ({ subject, options: [{ gesture: 'accept', label: LIBELLES_CORRIGER[subject.kind] }] });
+export const correctionState = (subject: CorrectionSubject, label = LIBELLES_CORRIGER[subject.kind]): CorrectionState => ({ subject, options: [{ gesture: 'accept', label }] });
 
 // Les noms des gestes de la réponse au manque d'une échéance (principe 13, `Manque.svelte`).
 const REFUSER: AdjustmentOption = { gesture: 'refuse', label: 'Refuser' };

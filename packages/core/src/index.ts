@@ -38,6 +38,7 @@ export * from './lecture-budget.js';
 export * from './propositions.js';
 export * from './ajustements.js';
 export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, PlacementAdjustmentProposal, RecurringAdjustmentProposal } from './contredits.js';
+export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
 export * from './sync.js';
 export * from './echange.js';

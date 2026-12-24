@@ -352,7 +352,10 @@ describe('[niveau 2] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison'
     for (const [geste, reste] of [[refuseAdjustment, 9600], [acceptAdjustment, 7200]] as const) {
       const b = recus(declare(), 3, '2026-09-20');
       expect(attente(b, '2026-09-20')).toEqual([]);
-      expect(readToAdjust(b.l, '2026-09-20').count).toBe(1);
+      // Le relevé ne porte ni le salaire ni le loyer : chacun se propose à arrêter (#575).
+      const autres = readToAdjust(b.l, '2026-09-20').proposals.flatMap((x) => (x.code === 'flowAdjustment' ? [x.stopsOn] : []));
+      expect(autres).toEqual(['2026-09-30', '2026-09-30']);
+      expect(readToAdjust(b.l, '2026-09-20').count - autres.length).toBe(1);
       b.ecrire(geste(b.l, '2026-09-20', propositions(b, '2026-09-20')[0]!.subject));
       expect(attente(b, '2026-09-20')).toMatchObject([{ remaining: euros(reste), months: 'de mai à août', label: 'mai à août 2027' }]);
     }
