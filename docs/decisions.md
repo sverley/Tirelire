@@ -399,6 +399,8 @@ voulue est un écart de soldes : il se lit au suivi, qui en produit des proposit
 arrive, on provisionnera plus tard — donc le suivi doit pouvoir présenter un écart comme « à
 surveiller » plutôt que « à faire ». Le compte principal est un lieu
 de stockage comme un autre, à durée de séjour courte : aucune règle particulière ne lui est attachée.
+Un écart qui dure peut aussi venir d'un placement faux : le corriger se propose alors, à côté du
+virement (D96, #574).
 
 Amendé le 23 décembre 2026 (#701) : avec un compte tiers, l'écart d'une tirelire ne se propose que si son
 placement comprend ce compte (D04).
@@ -729,6 +731,7 @@ Les mêmes règles qu'avant s'appliquent ensuite : l'écart entre position réel
 nourrit le suivi, « à faire » au-dessus du seuil, « à surveiller » en dessous, jamais corrigé
 d'office (D20, D96). Dans le budget, le placement dit seulement où dort la dotation, et donc l'ordre
 qu'elle demande (D52, D60). Une tirelire sans placement déclaré ne produit aucun écart : elle est bien là où elle est.
+Un placement que l'argent ne suit pas depuis deux périodes se propose à la correction (D96, #574).
 
 Amendé le 23 décembre 2026 (#586) : la position voulue se tire de la position réelle, compte par compte, et
 sa somme est toujours le solde de la tirelire.
@@ -2464,7 +2467,8 @@ même quels que soient les besoins de la tirelire, et un revenu mis en réserve 
 **Le réel propose.** Ce que le réel dit du budget — une provision qui a déjà sa cible, un objectif
 atteint, un déficit, une réserve qui ne tiendra pas, une marge sous le coussin, un manque — devient
 une proposition d'ajustement, le plus tôt possible, que l'utilisateur valide ou refuse ; rien ne
-change sans validation (principe 4, I10).
+change sans validation (principe 4, I10). De même ce que le réel contredit durablement : un besoin
+récurrent, une échéance payée à un autre montant, un placement (#574, ci-dessous).
 
 **Le seuil d'une proposition.** Une variation faible et sans impact gênant — un salaire qui varie
 d'une centaine d'euros, une facture d'électricité réelle — ne produit pas de proposition. Une
@@ -2549,7 +2553,7 @@ le matelas plein, ce qui manque au plafond pour le matelas entamé. La réponse 
 de valoir, comme pour la provision, quand la proposition a cessé de naître. L'application ne connaît pas
 encore le matelas (dette : #633).
 
-Chaque geste qui accepte ou refuse enregistre une **réponse** (glossaire), acceptée ou refusée, une
+Chaque geste qui accepte ou refuse l'une d'elles enregistre une **réponse** (glossaire), acceptée ou refusée, une
 par proposition et par ce qu'elle concerne — le besoin pour la provision, l'objectif et le versement,
 la tirelire pour le déficit, la période lue pour la marge sous le coussin —, avec l'**ampleur** de la
 proposition au geste : `E` pour la provision, la croisière pour l'objectif, la part déclarée moins la
@@ -2584,6 +2588,44 @@ cesse au premier jour de la saison suivante. L'accepter change le total du reven
 nouvelle version à la période suivante (D50) ; elle ne renaît pas pour cette saison. Rien de reçu du tout,
 l'accepter arrête le revenu et son versement à la fin de la période en cours. En attendant, une réserve en attente
 d'une saison la nomme par ce qui en reste à recevoir et ses mois, jamais par une date de versement.
+
+**Ce que le réel contredit durablement** — ajouté le 24 décembre 2026 (#574). Trois propositions de plus,
+à partir de `from`, le premier jour de la période suivante. Aucune ne naît sans budget, ni sans opération.
+En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne se propose pas à corriger.
+
+- Le **besoin récurrent que les dépenses contredisent**, une proposition par tirelire qui n'a que des besoins
+  récurrents. La règle de calibrage du Bilan (#459), lue sur ses six dernières périodes complètes au plus
+  (D25), hors ponctuelles (D22), donne le montant proposé. Il se propose quand ce montant, la moyenne et
+  chacune des deux dernières périodes sont du même côté de la dotation, et que l'écart dépasse le pas
+  d'arrondi et 5 % de la dotation. Une période que l'import ne couvre pas ne se lit pas : elle finit au plus tard
+  le jour jusqu'auquel les comptes qui paient les dépenses de la tirelire sont connus (D12). Ce sont ceux qui en
+  ont payé pendant les six dernières périodes terminées, à défaut celui de la dernière dépense, à défaut le compte
+  principal ; le moins à jour compte. Un compte suivi (D88) est connu jusqu'à sa dernière opération importée, un
+  autre jusqu'à sa dernière saisie. Au-delà d'une période de retard, rien ne se propose avant le prochain
+  import. Rien ne se propose tant qu'une dépense de ces périodes reste à classer, ou
+  à rattacher à la tirelire (D32). Arrêter la dotation demande six périodes,
+  sans dépense ou dont la règle de calibrage donne 0.
+  L'accepter écrit une nouvelle version du besoin récurrent le plus lourd, au montant qui porte la dotation de
+  la tirelire au montant proposé ; s'il n'y suffit pas, le suivant baisse à son tour ; un arrêt les met tous à
+  zéro (D50). « Adopter », au Bilan, écrit le même montant quand il suggère la même dotation, mais ne change que
+  le besoin le plus lourd.
+- L'**échéance payée à un autre montant**, une proposition par besoin qui se répète, sur sa dernière échéance
+  payée depuis vingt-quatre mois, dès le premier paiement différent : le prochain manquera d'autant. L'écart
+  dépasse la tolérance du flux qui la paie (D12) et le pas d'arrondi ; un montant inférieur attend que la
+  fenêtre soit close. Une opération ponctuelle, une dépense unique (D50) et une charge à montant variable
+  n'en font pas naître. L'accepter écrit une nouvelle version du besoin au montant payé, et de son prélèvement
+  s'il portait le montant déclaré (D51, D53) ; le lissage, s'il en faut un, se propose à part (D88).
+- Le **placement que l'argent ne suit pas**, une proposition par tirelire : un écart « à faire » (D20), sans
+  date limite, qui se lisait déjà, d'au moins le seuil des virements, au début de la période lue et de la
+  précédente, avant leur dotation ; sans aucun virement qui ait apporté de son argent au compte où il manque
+  depuis le début de la précédente ; l'un des deux comptes étant connu jusqu'à la période lue (D12, D88). Le
+  placement proposé est la position réelle : « le reste » sur le compte où elle a le plus, une part fixe sur
+  chacun des autres. L'accepter n'écrit que le placement (D38), sans date : aucun solde ne change. Le virement
+  reste proposé.
+
+L'accepter n'enregistre pas de réponse : le budget dit alors ce que le réel dit, et la proposition cesse de
+naître. La refuser ne s'offre pas encore (dette : #570) ; une opération marquée ponctuelle fait taire les deux
+premières.
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.

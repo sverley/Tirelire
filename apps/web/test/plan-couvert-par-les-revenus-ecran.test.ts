@@ -70,7 +70,7 @@ describe('#419 · #323 — le Plan sans opération, sans navigateur', () => {
     expect(funded).toBeGreaterThan(0);
     expect(tuile!.v).toBe(fmt(funded));
     for (const x of [...e.tuiles.map((y) => y.k), e.total!.k]) expect(x).not.toMatch(/viré/i);
-    expect(e.titres, `titres : ${e.titres.join(' | ')}`).toContain('Virements à faire depuis le compte principal');
+    expect(e.titres, `titres : ${e.titres.join(' | ')}`).toContain('Virements permanents depuis le compte principal');
   });
 
   it('[niveau 3] #323 point 2 (table #419, couvert 2) — la période sans besoin le dit sous « Tirelires », sans carte ; la suivante garde sa carte', async () => {

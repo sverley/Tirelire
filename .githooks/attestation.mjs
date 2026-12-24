@@ -124,31 +124,34 @@ function verdictDans(journaux, nom, sorte, seuil) {
 
 /**
  * Les comptes que le lanceur donne, ensemble par ensemble, en une ligne (« X joué(s), Y sauté(s)
- * (…) », #352) : additionnés sur les lancements d'un même ensemble ; les autres lignes restent.
- * La ligne « sauté, seuil … — chaque fichier est vert », que le bilan dit déjà, ne se redit pas.
+ * (…), Z non lancé(s) sans test au seuil », #352, #267) : additionnés sur les lancements d'un même ensemble ; les autres lignes restent.
+ * Les lignes « sauté, seuil … — chaque fichier est vert » et « aucun fichier lancé, seuil … », que le bilan
+ * dit déjà, ne se redisent pas.
  */
 function comptesDesDits(dits) {
   let joues = 0;
   let sautes = 0;
+  let sansTest = 0;
   let vus = false;
   const parSorte = new Map();
   const autres = [];
   for (const l of dits) {
-    const m = l.match(/^attestation : .+?, seuil \d+ : [^—]+ — (\d+) joué\(s\), (\d+) sauté\(s\)(?: \((.*)\))?\.$/);
+    const m = l.match(/^attestation : .+?, seuil \d+ : [^—]+ — (\d+) joué\(s\), (\d+) sauté\(s\)(?: \((.*)\))?(?:, (\d+) non lancé\(s\) sans test au seuil)?\.$/);
     if (!m) {
-      if (!/^attestation : sauté, seuil /.test(l)) autres.push(l);
+      if (!/^attestation : (?:sauté|aucun fichier lancé), seuil /.test(l)) autres.push(l);
       continue;
     }
     vus = true;
     joues += Number(m[1]);
     sautes += Number(m[2]);
+    sansTest += Number(m[4] ?? 0);
     for (const x of (m[3] ?? '').split(', ').filter(Boolean)) {
       const n = x.match(/^(\d+) (.*)$/);
       if (n) parSorte.set(n[2], (parSorte.get(n[2]) ?? 0) + Number(n[1]));
     }
   }
-  const comptes = vus ? `${joues} joué(s), ${sautes} sauté(s)${parSorte.size ? ` (${[...parSorte].map(([r, n]) => `${n} ${r}`).join(', ')})` : ''}` : '';
-  return { comptes, autres };
+  const comptes = vus ? `${joues} joué(s), ${sautes} sauté(s)${parSorte.size ? ` (${[...parSorte].map(([r, n]) => `${n} ${r}`).join(', ')})` : ''}${sansTest ? `, ${sansTest} non lancé(s) sans test au seuil` : ''}` : '';
+  return { comptes, autres, rienLance: vus && !joues && sansTest > 0 };
 }
 
 const [commande, ...args] = process.argv.slice(2);
@@ -221,6 +224,7 @@ if (commande === 'verts') {
     // Ce que le lanceur a dit de ses fichiers : joués, sautés, et pourquoi (#302, point 4).
     const dits = siens.flatMap(([, nom]) => lire(join(journaux, `${nom}.log`)).split('\n').filter((l) => l.startsWith('attestation : ')));
     const toutSaute = siens.length > 0 && siens.every(([, nom]) => /^attestation : sauté, seuil/m.test(lire(join(journaux, `${nom}.log`))));
+    const { comptes, autres, rienLance } = comptesDesDits(dits);
     let texte;
     // Le verdict court, quand les comptes du lanceur suivent (#352, point 1) : ils disent le reste.
     let court = null;
@@ -238,12 +242,11 @@ if (commande === 'verts') {
       court = `joué au seuil ${p.seuil} : rapport illisible, pas compté vert`;
     } else {
       texte = toutSaute ? `non rejoué au seuil ${p.seuil} — chaque fichier est vert sur son empreinte : vert` : `joué au seuil ${p.seuil} : vert`;
-      court = toutSaute ? `non rejoué au seuil ${p.seuil} : vert` : texte;
+      court = toutSaute ? `non rejoué au seuil ${p.seuil} : vert` : rienLance ? `rien à jouer au seuil ${p.seuil} : vert` : texte;
       vert = true;
     }
     // Le lanceur dit chaque ensemble en une ligne, avec ses comptes (#352, point 1) : ils rejoignent
     // celle du bilan, et le détail, fichier par fichier, est au détail du crochet.
-    const { comptes, autres } = comptesDesDits(dits);
     console.log(ligneDEnsemble(moment, nomDe(p.id), comptes ? (court ?? texte) : texte, comptes));
     for (const l of autres) console.log(`${moment} : ${l.slice('attestation : '.length)}`);
     const sauf = joueSans(p.id, siens);
