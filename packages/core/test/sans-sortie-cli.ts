@@ -33,11 +33,14 @@ const TEMOINS = ['temoin-echec', 'temoin-avale', 'temoin-differe'];
 /** Ce que chaque témoin fait dire au rejeu : la connexion tentée, à son compte. */
 export const TEMOINS_ROUGES = TEMOINS.map((nom) => `${nom} : connexion hors de la machine tentée vers temoin.invalid:443`);
 
-/** Lance le programme ; ce qu'il a rendu, une fois fini. */
+/**
+ * Lance le programme ; ce qu'il a rendu, une fois fini. `--liftoff-only` : le moteur n'optimise pas SQLite, que
+ * le programme lit trop peu de temps pour en tirer profit ; rien d'autre ne le distingue de celui de l'utilisateur.
+ */
 function programme(args: readonly string[], dossier: string, entree: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const precharges = ['--import', new URL('../../gardes/sans-sortie.mjs', import.meta.url).href, '--import', new URL('./rejeu-sans-sortie.mjs', import.meta.url).href];
   return new Promise((fini, echec) => {
-    const p = spawn(process.execPath, [...precharges, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...args], {
+    const p = spawn(process.execPath, [...precharges, '--liftoff-only', '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...args], {
       cwd: resolve(import.meta.dirname, '..'),
       env: { ...process.env, INIT_CWD: dossier },
     });
