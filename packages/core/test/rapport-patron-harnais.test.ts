@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   REPORT_BLOCKS,
   REPORT_PATTERNS,
+  SCOPED_REPORT_PATTERNS,
   durationPeriods,
   emptyLedger,
   exampleLedger,
@@ -22,8 +23,8 @@ import {
 import { JOUR, LOYER_REVISE, budget, comptes, foyer, operation, part } from './rapport-628-foyer.js';
 
 const GENERAL = REPORT_PATTERNS[0]!;
-const TABLEAU = ['incomeSplit', 'standingTransfers', 'oneOffTransfers', 'upcomingDueDates', 'durationTotals', 'tirelireTransfers', 'regularTransfers', 'categorySpending', 'budgetComparison', 'transfersToConfirm', 'missingFlows', 'adjustments'];
-const A_LA_BANQUE = TABLEAU.slice(0, 4);
+const TABLEAU = ['incomeSplit', 'standingTransfers', 'oneOffTransfers', 'upcomingDueDates', 'goalProgress', 'durationTotals', 'tirelireTransfers', 'regularTransfers', 'categorySpending', 'budgetComparison', 'transfersToConfirm', 'missingFlows', 'adjustments'];
+const A_LA_BANQUE = TABLEAU.slice(0, 5);
 const OPERATIONS = ['durationTotals', 'tirelireTransfers', 'regularTransfers', 'categorySpending'] as const;
 
 const patron = (blocks: ReportPattern['blocks'], scope?: ReportPattern['scope']): ReportPattern => ({ id: 'essai', name: 'Essai', description: 'Un patron inventé.', blocks, ...(scope ? { scope } : {}) });
@@ -67,6 +68,7 @@ describe('[niveau 2] #628 · le patron et le catalogue (points 1 à 6)', () => {
     expect(REPORT_BLOCKS.filter((b) => !b.acceptsScope).map((b) => b.id)).toEqual(['incomeSplit']);
     for (const b of REPORT_BLOCKS) expect([b.name, b.reads, b.shownWhen].every((x) => x.length > 0), b.id).toBe(true);
     expect(Object.fromEntries(REPORT_BLOCKS.filter((b) => 'periods' in b.options).map((b) => [b.id, b.options]))).toEqual({
+      missingFlows: { periods: null },
       durationTotals: { periods: 6 },
       tirelireTransfers: { periods: 'all' },
       regularTransfers: { periods: 'all' },
@@ -89,7 +91,7 @@ describe('[niveau 2] #628 · le patron et le catalogue (points 1 à 6)', () => {
     for (const p of REPORT_PATTERNS) {
       expect(Object.keys(p).sort(), p.id).toEqual(['blocks', 'description', 'id', 'name']);
       for (const b of p.blocks) expect(Object.keys(b).filter((k) => k !== 'block' && k !== 'options'), p.id).toEqual([]);
-      expect(readReport(emptyLedger(), p, JOUR).leftAside, p.id).toEqual([]);
+      expect(readReport(emptyLedger(), SCOPED_REPORT_PATTERNS.has(p.id) ? { ...p, scope: { categories: ['x'] } } : p, JOUR).leftAside.filter((x) => x.kind !== 'scopeElement'), p.id).toEqual([]);
     }
   });
   it('un bloc, une option, un genre de périmètre inconnus : nommés, laissés de côté, et le reste se lit (point 5)', () => {

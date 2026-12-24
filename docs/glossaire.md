@@ -304,7 +304,8 @@ qui a été laissé de côté. Il ne se stocke pas et n'écrit rien.
 
 Ce qui compose un **rapport** (D101) : un nom, une phrase, une liste ordonnée de **blocs** avec leurs options,
 et, s'il en a un, un **périmètre**. C'est une donnée : le modifier ne demande pas de code. Un patron livré avec
-l'application ne porte rien d'un projet.
+l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler, ou **dédié** à un usage, et
+se lit avec un périmètre.
 
 ## Bloc
 

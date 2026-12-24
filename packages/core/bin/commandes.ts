@@ -1059,6 +1059,18 @@ function lecture(options: readonly string[], lire: (source: Source, lu: Lu, toda
   };
 }
 
+/** Les options qui donnent un périmètre sans écrire un patron entier (#734), et le genre que chacune porte. */
+const OPTIONS_PERIMETRE = [['--categories', 'categories'], ['--tirelires', 'tirelires'], ['--comptes', 'accounts'], ['--flux', 'flows']] as const;
+
+/** Le patron, avec le périmètre que la commande donne à la place du sien, s'il en donne un. */
+function avecPerimetre(patron: ReportPattern, lu: Lu): ReportPattern {
+  const scope = Object.fromEntries(OPTIONS_PERIMETRE.flatMap(([option, genre]) => {
+    const ids = listeIds(lu, option);
+    return ids ? [[genre, ids]] : [];
+  }));
+  return Object.keys(scope).length ? { ...patron, scope } : patron;
+}
+
 /** Le patron que la commande désigne : un patron livré, le général par défaut, ou celui d'un fichier JSON, que `readReport` vérifie (#628). */
 async function patronLu(lu: Lu, io: Io): Promise<ReportPattern> {
   const chemin = lu.options.get('--patron-fichier');
@@ -5288,13 +5300,19 @@ export const COMMANDES: readonly Commande[] = [
       ...SOURCE,
       DATE,
       { forme: '--patron <id>', dit: 'un patron livré, par son identifiant (catalogue-rapport les donne) ; sans lui, le patron général' },
-      { forme: '--patron-fichier <patron.json>', dit: 'à la place, un patron écrit dans un fichier JSON : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all"> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »' },
+      { forme: '--patron-fichier <patron.json>', dit: 'à la place, un patron écrit dans un fichier JSON : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all">, "countSpent": <true ou false> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »' },
+      { forme: '--categories <id,id>', dit: 'le périmètre, sans écrire un patron : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, il remplace celui du patron. Les patrons dédiés (« requiresScope » dans catalogue-rapport) en demandent un' },
+      { forme: '--tirelires <id,id>', dit: 'les tirelires du périmètre' },
+      { forme: '--comptes <id,id>', dit: 'les comptes du périmètre' },
+      { forme: '--flux <id,id>', dit: 'les flux du périmètre, avec les versions qui leur succèdent' },
     ],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readReport],
     lancer: async (args, io) => {
-      const patron = await patronLu(lireArguments(args, ['--date', '--patron', '--patron-fichier']), io);
-      return lecture(['--patron', '--patron-fichier'], ({ ledger }, _lu, today) => {
+      const perimetre = OPTIONS_PERIMETRE.map(([option]) => option);
+      const donne = lireArguments(args, ['--date', '--patron', '--patron-fichier', ...perimetre]);
+      const patron = avecPerimetre(await patronLu(donne, io), donne);
+      return lecture(['--patron', '--patron-fichier', ...perimetre], ({ ledger }, _lu, today) => {
         try {
           return { ...readReport(ledger, patron, today) };
         } catch (err) {
@@ -5307,7 +5325,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'catalogue-rapport',
     rend:
-      'ce dont un patron de rapport se compose (#628, D101), sans lire de fichier. « blocks » : les blocs du catalogue, chacun avec « id », « name », « part », la partie où il se range (« parts » les nomme), « reads », ce qu’il lit, « shownWhen », la condition où il se montre, « inconclusiveWhen », quand il ne peut pas conclure et ce qu’il en dit, « options », ses options avec leur valeur par défaut, et « acceptsScope », si un périmètre s’y applique ; « patterns » : les patrons livrés, chacun avec sa phrase (« description ») et ses blocs.',
+      'ce dont un patron de rapport se compose (#628, D101), sans lire de fichier. « blocks » : les blocs du catalogue, chacun avec « id », « name », « part », la partie où il se range (« parts » les nomme), « reads », ce qu’il lit, « shownWhen », la condition où il se montre, « inconclusiveWhen », quand il ne peut pas conclure et ce qu’il en dit, « options », ses options avec leur valeur par défaut, et « acceptsScope », si un périmètre s’y applique ; « patterns » : les patrons livrés, chacun avec sa phrase (« description »), ses blocs, et « requiresScope », s’il demande un périmètre.',
     arguments: [],
     sorties: { 0: 'le catalogue est rendu', 2: 'la commande est mal appelée' },
     fait: [reportCatalogue],

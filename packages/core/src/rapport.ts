@@ -8,16 +8,17 @@
  * les virements réels et leurs parts (D21), sans aucun montant du budget. Rien ne s'écrit (I10).
  */
 import { readAlerts, type AwaitingReserveAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
-import { indexLedger, type LedgerIndex } from './balances.js';
+import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
 import { bankOrderStatus, orderInstruction, proposalShown, proposedOrder, recordedOrders, signaledPartRequests, type OrderInstruction } from './ecran-plan.js';
 import { detectSeries } from './flux-depuis-operations.js';
-import { maxDate } from './dates.js';
+import { maxDate, shortDate } from './dates.js';
+import { isOnce } from './depense-unique.js';
 import { formatCents } from './money.js';
-import { alive, needActive, needName, realizedOccurrence, standingOrderTarget, type Cents, type Id, type ISODate, type Ledger } from './model.js';
+import { alive, needActive, needName, realizedOccurrence, standingOrderTarget, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import { flowPartsReader, scopeOf, SCOPE_KINDS, type FlowPart, type Scope, type ScopeElements, type ScopeKind } from './perimetre.js';
-import { budgetPeriodContaining, nextOccurrence, type Period } from './periods.js';
+import { budgetPeriodContaining, nextOccurrence, nextPeriod, type Period } from './periods.js';
 import { computePlan, monthlyEquivalent, surplusReading, unknownBalanceProposals, type AccountCharges, type Plan, type PlanTransfer, type SurplusReading } from './plan.js';
 import { completePeriods, historyStart, isTirelireLine, MIN_CALIBRATION_PERIODS, readBudgetComparison, reviewAverage, reviewCategories, reviewedLines, type AttachmentGap, type BudgetVerdict, type PeriodSpend, type ToClassify } from './review.js';
 import { accountTransfers, savingReader, type AccountTransfer, type TransferPart } from './virements-comptes.js';
@@ -50,6 +51,13 @@ export type LeftAside =
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Ce qu'une option vaut : « periods », une durée ; « countSpent », oui ou non. */
+function optionRefusal(option: string, value: unknown): string | undefined {
+  if (option === 'countSpent') return typeof value === 'boolean' ? undefined : `est true ou false : ${JSON.stringify(value)} n’en est pas un.`;
+  if (value === 'all' || (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_PERIODS)) return undefined;
+  return `est un nombre entier de périodes, d’au moins 1 (et d’au plus ${MAX_PERIODS}), ou "all" : ${JSON.stringify(value)} n’en est pas un.`;
+}
+
 /** Refuse un patron mal formé ou une valeur d'option impossible (`RangeError`), en disant laquelle ; rend ce que cette version n'en connaît pas. */
 function checkPattern(pattern: unknown): { pattern: ReportPattern; leftAside: LeftAside[] } {
   const refuse = (why: string): never => {
@@ -74,8 +82,10 @@ function checkPattern(pattern: unknown): { pattern: ReportPattern; leftAside: Le
     }
     for (const [option, value] of Object.entries((b['options'] as Record<string, unknown> | undefined) ?? {})) {
       if (!(option in known.options)) leftAside.push({ kind: 'option', block: known.id, option, message: `L’option « ${option} » du bloc « ${known.name} » est inconnue de cette version : elle est laissée de côté.` });
-      else if (value !== 'all' && !(Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_PERIODS))
-        refuse(`l’option « periods » du bloc « ${known.name} » est un nombre entier de périodes, d’au moins 1 (et d’au plus ${MAX_PERIODS}), ou "all" : ${JSON.stringify(value)} n’en est pas un.`);
+      else {
+        const why = optionRefusal(option, value);
+        if (why) refuse(`l’option « ${option} » du bloc « ${known.name} » ${why}`);
+      }
     }
   }
   const scope = pattern['scope'];
@@ -131,11 +141,17 @@ export interface ReportMissing {
     | 'noCategory'
     | 'noSpending'
     | 'noneClassified'
-    | 'wholeBudget';
+    | 'wholeBudget'
+    | 'noTarget'
+    | 'noCruise'
+    | 'endsBeforeReached'
+    | 'tooFar'
+    | 'sharedSpending';
   /** La phrase qui le dit, en français, au vouvoiement (D85). */
   message: string;
   accountId?: Id;
   tirelireId?: Id;
+  needId?: Id;
   count?: number;
   total?: Cents;
 }
@@ -422,6 +438,104 @@ function upcomingDueDates(c: Context): Reading<{ dueDates: UpcomingDueDate[] }> 
   return dueDates.length ? read({ dueDates: dueDates.sort((a, b) => byDate(a.dueDate, b.dueDate) || a.name.localeCompare(b.name, 'fr')) }) : undefined;
 }
 
+/** L'avancement d'un besoin objectif ou d'une dépense unique (D50), à la date de lecture. */
+export interface GoalAdvance {
+  needId: Id;
+  name: string;
+  tirelireId: Id;
+  tirelireName: string;
+  /** Le montant de l'objectif ou de la dépense ; nul s'il n'en a pas. */
+  target: Cents | null;
+  /** Ce que la tirelire retient pour lui ce jour-là : son solde réel, partagé entre ses besoins en vigueur (D29). */
+  held: Cents;
+  /** Ce qu'elle a dépensé depuis son ouverture, remboursements déduits, hors virement interne et lissage. */
+  spent: Cents;
+  /** `target` moins `held`, et moins `spent` avec `countSpent`, jamais moins de zéro ; nul sans montant. */
+  remaining: Cents | null;
+  /** Sa croisière. */
+  perPeriod: Cents;
+  /** Plus rien ne reste à réunir : ni période ni nombre de périodes. */
+  reached: boolean;
+  /** La première période au début de laquelle ses dotations déclarées auront comblé `remaining`, et leur nombre. */
+  reachedOn: Period | null;
+  periodsLeft: number | null;
+  /** Le jour où il s'arrête, s'il finit avant d'être réuni. */
+  endsOn: ISODate | null;
+}
+
+export interface GoalProgress {
+  goals: GoalAdvance[];
+  /** La phrase qui dit ce que la date suppose. */
+  note: string;
+}
+
+/** Au-delà, cent ans de dotations : la date ne se dit pas. */
+const MAX_GOAL_PERIODS = 1200;
+
+/** Les parts de dépense qu'une tirelire porte jusqu'à la date de lecture, remboursements déduits. Un revenu ventilé sur elle n'en est pas. */
+function spentBy(c: Context, tirelireId: Id, openingDate: ISODate): Cents {
+  const idx = c.idx();
+  const expenses = new Set(c.ledger.categories.filter((x) => x.nature === 'expense').map((x) => x.id));
+  let spent = 0;
+  for (const { operation: op, line, date } of idx.entriesByTirelire.get(tirelireId) ?? []) {
+    if (date < openingDate || date > c.today || op.date > c.today || op.transferAccountId || idx.smoothingOperations.has(op.id) || line.replenishment) continue;
+    if (line.amount < 0 || (line.categoryId && expenses.has(line.categoryId))) spent -= line.amount;
+  }
+  return spent;
+}
+
+function goalProgress(c: Context, _periods: Period[], options: ReportBlockOptions): Reading<GoalProgress> | undefined {
+  const { ledger, today, scope } = c;
+  const idx = c.idx();
+  const { tireliresById, startDay } = idx;
+  const concerned = alive(ledger.needs).filter((n) => (n.kind === 'goal' || (n.kind === 'dueDate' && isOnce(n))) && needActive(n, today) && tireliresById.has(n.tirelireId) && (!scope || scope.tirelire(n.tirelireId)));
+  if (!concerned.length) return undefined;
+  const missing: ReportMissing[] = [];
+  const goals = concerned.map((n): GoalAdvance => {
+    const tirelire = tireliresById.get(n.tirelireId)!;
+    const name = needName(n, tirelire);
+    const actifs = (idx.needsByTirelire.get(tirelire.id) ?? []).filter((x) => needActive(x, today));
+    const held = needSnapshots(tirelire, actifs, tirelireBalance(tirelire, idx, today), c.period, startDay).find((x) => x.needId === n.id)?.held ?? 0;
+    const spent = spentBy(c, tirelire.id, tirelire.openingDate);
+    const counted = options.countSpent === true && actifs.length === 1 ? spent : 0;
+    const target = n.amount ?? null;
+    const remaining = target === null ? null : Math.max(0, target - held - counted);
+    const perPeriod = needCruise(n);
+    const say = (reason: ReportMissing['reason'], message: string) => missing.push({ reason, message, needId: n.id, tirelireId: tirelire.id });
+    const of = `« ${name} »${name !== tirelire.name ? ` dans « ${tirelire.name} »` : ''}`;
+    if (options.countSpent === true && actifs.length > 1 && spent !== 0)
+      say('sharedSpending', `${of} : la tirelire porte un autre besoin, rien ne dit auquel va ce qu’elle a dépensé (${formatCents(spent)}) ; ce qui reste à réunir ne le compte pas.`);
+    const out: GoalAdvance = { needId: n.id, name, tirelireId: tirelire.id, tirelireName: tirelire.name, target, held, spent, remaining, perPeriod, reached: remaining === 0, reachedOn: null, periodsLeft: null, endsOn: null };
+    if (remaining === null) say('noTarget', `${of} n’a pas de montant : ni reste à réunir ni date.`);
+    else if (remaining === 0) return out;
+    else if (perPeriod <= 0) say('noCruise', `${of} ne reçoit rien par période : pas de date.`);
+    else Object.assign(out, dateReached(c, n, remaining, say, of));
+    return out;
+  });
+  if (goals.every((g) => g.target === null)) return inconclusive(missing);
+  goals.sort((a, b) => a.name.localeCompare(b.name, 'fr') || a.tirelireName.localeCompare(b.tirelireName, 'fr'));
+  return read({ goals, note: 'La date suit les dotations que le budget déclare et ne suppose aucune dépense à venir.' }, { missing });
+}
+
+/** La première période suivante au début de laquelle les dotations déclarées du besoin auront comblé `remaining` (D29, D96). */
+function dateReached(c: Context, n: Need, remaining: Cents, say: (reason: ReportMissing['reason'], message: string) => void, of: string): Partial<GoalAdvance> {
+  const idx = c.idx();
+  const tirelire = idx.tireliresById.get(n.tirelireId)!;
+  let sum = 0;
+  let p = c.period;
+  for (let k = 1; k <= MAX_GOAL_PERIODS; k++) {
+    p = nextPeriod(p, idx.startDay);
+    if (!needActive(n, p.start) && p.start >= (n.activeFrom ?? p.start)) {
+      say('endsBeforeReached', `${of} s’arrête le ${shortDate(n.activeTo!)}, avant d’être réuni : pas de date.`);
+      return { endsOn: n.activeTo! };
+    }
+    sum += periodSnapshot(tirelire, idx, p.start)?.needs.find((x) => x.needId === n.id)?.requested ?? 0;
+    if (sum >= remaining) return { reachedOn: p, periodsLeft: k };
+  }
+  say('tooFar', `${of} ne serait pas réuni avant cent ans : pas de date.`);
+  return {};
+}
+
 // ── Ce que disent les comptes ─────────────────────────────────────────────────────────────────
 
 function durationTotals(c: Context, periods: Period[]): Reading<ReadSpan & DurationTotals> | undefined {
@@ -621,11 +735,25 @@ function transfersToConfirm(c: Context): Reading<TransfersToConfirm> | undefined
 /** Un attendu non reçu ; `flowAmount`, le montant de l'occurrence entière quand le périmètre n'en retient qu'une part. */
 export type ReportMissingFlow = MissingFlowAlert & { flowAmount?: Cents };
 
-function missingFlows(c: Context): Reading<{ flows: ReportMissingFlow[] }> | undefined {
+/** La date de la première opération importée de chaque compte : avant elle, aucun relevé ne prouve une absence. */
+function statementStarts(ledger: Ledger): Map<Id, ISODate> {
+  const out = new Map<Id, ISODate>();
+  for (const o of alive(ledger.operations)) if (o.origin === 'imported' && o.date < (out.get(o.accountId) ?? '9999-12-31')) out.set(o.accountId, o.date);
+  return out;
+}
+
+function missingFlows(c: Context, periods: Period[]): Reading<{ flows: ReportMissingFlow[] }> | undefined {
   const { ledger, scope } = c;
   const partsOf = flowPartsReader(ledger);
-  // Ce que « Où j'en suis » montre pour la période en cours (`readSituation`).
-  const flows = readAlerts(ledger, { today: c.today, from: c.period.start }, ['missingFlow']).flatMap((m): ReportMissingFlow[] => {
+  // Sans « periods », ce que « Où j’en suis » montre pour la période en cours (`readSituation`) ; avec, les
+  // occurrences datées depuis le premier jour de la première de ces périodes, qu'un relevé couvre.
+  const from = periods[0]?.start;
+  const starts = from ? statementStarts(ledger) : undefined;
+  const flowsById = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
+  const alerts = readAlerts(ledger, { today: c.today, from: from ?? c.period.start }, ['missingFlow']).filter(
+    (m) => !from || (m.expectedDate >= from && m.expectedDate >= (starts!.get(flowsById.get(m.flowId)!.accountId) ?? '9999-12-31')),
+  );
+  const flows = alerts.flatMap((m): ReportMissingFlow[] => {
     if (!scope) return [m];
     const f = ledger.plannedFlows.find((x) => x.id === m.flowId)!;
     const parts: FlowPart[] = partsOf(f, m.expectedDate);
@@ -668,6 +796,12 @@ function adjustments(c: Context): Reading<Adjustments> | undefined {
 /** Les parties du rapport, dans l'ordre. */
 export const REPORT_PARTS = { bank: 'À la banque', accounts: 'Ce que disent les comptes', toAdjust: 'À ajuster' } as const;
 
+/** Les options d'un bloc, telles qu'il les lit : défauts compris. */
+export interface ReportBlockOptions {
+  periods?: ReportPeriods;
+  countSpent?: boolean;
+}
+
 /** Un bloc du catalogue. Son identifiant ne change pas, et n'est jamais réemployé. */
 export interface ReportBlockDefinition<I extends string = string, V = unknown> {
   id: I;
@@ -679,12 +813,12 @@ export interface ReportBlockDefinition<I extends string = string, V = unknown> {
   shownWhen: string;
   /** Ce qu'il dit quand il ne peut pas conclure ; absent, il conclut toujours. */
   inconclusiveWhen?: string;
-  /** Ses options, avec leur valeur par défaut. */
-  options: { periods?: ReportPeriods };
+  /** Ses options, avec leur valeur par défaut ; `periods` nul : sans elle, la période en cours. */
+  options: { periods?: ReportPeriods | null; countSpent?: boolean };
   /** Faux : ses valeurs sont celles du budget entier, et un périmètre ne s'y applique pas. */
   acceptsScope: boolean;
   /** Sa lecture ; `undefined` quand il n'a rien à dire. `periods` : les périodes de sa durée, s'il en lit une. */
-  read(c: Context, periods: Period[]): Reading<V> | undefined;
+  read(c: Context, periods: Period[], options: ReportBlockOptions): Reading<V> | undefined;
 }
 
 const define = <const I extends string, V>(d: ReportBlockDefinition<I, V>): ReportBlockDefinition<I, V> => d;
@@ -733,6 +867,17 @@ export const REPORT_BLOCKS = [
     options: {},
     acceptsScope: true,
     read: upcomingDueDates,
+  }),
+  define({
+    id: 'goalProgress',
+    part: 'bank',
+    name: 'Avancement des objectifs',
+    reads: 'Chaque besoin objectif et chaque dépense unique à venir : le montant, ce que sa tirelire retient à la date de lecture et ce qu’elle a dépensé, ce qui reste à réunir et la période où ce sera réuni par ses dotations déclarées. « countSpent » : ce qui est déjà dépensé compte dans ce qui reste.',
+    shownWhen: 'Une tirelire porte un besoin objectif, ou une dépense unique dont la date n’est pas passée, en vigueur à la date de lecture.',
+    inconclusiveWhen: 'Aucun objectif n’a de montant.',
+    options: { countSpent: false },
+    acceptsScope: true,
+    read: goalProgress,
   }),
   define({
     id: 'durationTotals',
@@ -801,9 +946,9 @@ export const REPORT_BLOCKS = [
     id: 'missingFlows',
     part: 'accounts',
     name: 'Attendu, pas reconnu',
-    reads: 'Les attendus non reçus de « Où j’en suis », pour la période en cours.',
+    reads: 'Les attendus non reçus de « Où j’en suis », pour la période en cours ; avec « periods », ceux datés depuis le début de ces périodes qu’un relevé couvre.',
     shownWhen: 'Un flux prévu n’a pas son opération.',
-    options: {},
+    options: { periods: null },
     acceptsScope: true,
     read: missingFlows,
   }),
@@ -824,7 +969,7 @@ export type ReportBlockId = Definition['id'];
 
 /** Un bloc du rapport : ce qu'il est, ses options lues, défauts compris, et ce qu'il dit. */
 export type ReportBlock = {
-  [D in Definition as D['id']]: { block: D['id']; name: string; part: Definition['part']; options: { periods?: ReportPeriods } } & (D extends ReportBlockDefinition<string, infer V> ? Reading<V> : never);
+  [D in Definition as D['id']]: { block: D['id']; name: string; part: Definition['part']; options: ReportBlockOptions } & (D extends ReportBlockDefinition<string, infer V> ? Reading<V> : never);
 }[ReportBlockId];
 
 // ── Les patrons livrés ────────────────────────────────────────────────────────────────────────
@@ -837,10 +982,63 @@ export const REPORT_PATTERNS: readonly ReportPattern[] = [
     description: 'Ce qu’il faut mettre en place à la banque pour suivre le plan, ce que les comptes disent de l’usage de l’argent, et ce qu’il y aurait à ajuster.',
     blocks: REPORT_BLOCKS.map((d) => ({ block: d.id })),
   },
+  {
+    id: 'works',
+    name: 'Travaux',
+    description: 'Combien est mis de côté, combien est dépensé, ce qui reste à réunir, et quand ce sera réuni au rythme du budget.',
+    blocks: [
+      { block: 'goalProgress', options: { countSpent: true } },
+      { block: 'durationTotals', options: { periods: 'all' } },
+      { block: 'categorySpending', options: { periods: 'all' } },
+      { block: 'tirelireTransfers', options: { periods: 'all' } },
+      { block: 'upcomingDueDates' },
+      { block: 'standingTransfers' },
+      { block: 'oneOffTransfers' },
+      { block: 'adjustments' },
+    ],
+  },
+  {
+    id: 'rental',
+    name: 'Gestion immobilière',
+    description: 'Ce que le bien rapporte et coûte, crédit compris (l’argent entré moins l’argent sorti, pas un résultat fiscal), par période et sur l’année ; les loyers attendus et non reçus ; les échéances à venir.',
+    blocks: [
+      { block: 'durationTotals', options: { periods: 12 } },
+      { block: 'missingFlows', options: { periods: 12 } },
+      { block: 'categorySpending', options: { periods: 12 } },
+      { block: 'budgetComparison', options: { periods: 12 } },
+      { block: 'upcomingDueDates' },
+      { block: 'standingTransfers' },
+      { block: 'oneOffTransfers' },
+      { block: 'adjustments' },
+    ],
+  },
+  {
+    id: 'children',
+    name: 'Enfants',
+    description: 'Ce que coûtent les activités, la scolarité et l’épargne, par période et sur l’année ; les échéances à venir.',
+    blocks: [
+      { block: 'durationTotals', options: { periods: 12 } },
+      { block: 'categorySpending', options: { periods: 12 } },
+      { block: 'budgetComparison', options: { periods: 12 } },
+      { block: 'upcomingDueDates' },
+      { block: 'goalProgress' },
+      { block: 'regularTransfers', options: { periods: 12 } },
+      { block: 'tirelireTransfers', options: { periods: 'all' } },
+      { block: 'standingTransfers' },
+      { block: 'adjustments' },
+    ],
+  },
 ];
 
+/** Les patrons livrés qui ne se lisent qu'avec un périmètre. L'identifiant d'un patron livré n'étant réemployé pour aucun autre, il suffit à le dire. */
+export const SCOPED_REPORT_PATTERNS: ReadonlySet<string> = new Set(['works', 'rental', 'children']);
+
 /** Ce dont un patron se compose, en données : les parties, les blocs du catalogue sans leur lecture, et les patrons livrés. */
-export const reportCatalogue = () => ({ parts: REPORT_PARTS, blocks: REPORT_BLOCKS.map(({ read: _read, ...b }) => b), patterns: REPORT_PATTERNS });
+export const reportCatalogue = () => ({
+  parts: REPORT_PARTS,
+  blocks: REPORT_BLOCKS.map(({ read: _read, ...b }) => b),
+  patterns: REPORT_PATTERNS.map((p) => ({ ...p, requiresScope: SCOPED_REPORT_PATTERNS.has(p.id) })),
+});
 
 // ── Le rapport ────────────────────────────────────────────────────────────────────────────────
 
@@ -886,15 +1084,21 @@ export interface Report {
 export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODate): Report {
   const checked = checkPattern(pattern);
   const { scope, leftAside } = readScope(ledger, checked.pattern.scope);
+  if (!scope && SCOPED_REPORT_PATTERNS.has(checked.pattern.id))
+    throw new RangeError(`Le patron « ${checked.pattern.name} » demande un périmètre : au moins une catégorie, une tirelire, un compte ou un flux (« categories », « tirelires », « accounts », « flows »).`);
   const c = contextOf(ledger, today, scope);
   const blocks = checked.pattern.blocks.flatMap(({ block, options: given }): ReportBlock[] => {
     const d = REPORT_BLOCKS.find((x) => x.id === block) as ReportBlockDefinition | undefined;
     if (!d) return [];
-    const periods = d.options.periods && ((given?.['periods'] as ReportPeriods | undefined) ?? d.options.periods);
-    let reading = d.read(c, periods ? durationPeriods(ledger, today, periods === 'all' ? { all: true } : { periods }) : []);
+    const options = Object.fromEntries(Object.entries(d.options).flatMap(([k, byDefault]) => {
+      const value = given?.[k] ?? byDefault;
+      return value === null ? [] : [[k, value]];
+    })) as ReportBlockOptions;
+    const { periods } = options;
+    let reading = d.read(c, periods ? durationPeriods(ledger, today, periods === 'all' ? { all: true } : { periods }) : [], options);
     if (!reading) return [];
     if (scope && !d.acceptsScope) reading = { status: 'notApplicable', missing: [{ reason: 'wholeBudget', message: `« ${d.name} » vaut pour le budget entier : le périmètre ne s’y applique pas.` }], actions: 0 };
-    return [{ block: d.id, name: d.name, part: d.part, options: periods ? { periods } : {}, ...reading } as ReportBlock];
+    return [{ block: d.id, name: d.name, part: d.part, options, ...reading } as ReportBlock];
   });
   const headline = headlineOf(c, blocks);
   return {

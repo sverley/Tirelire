@@ -11,6 +11,7 @@ import BudgetFaceAuReel from './BudgetFaceAuReel.svelte';
 import Depenses from './Depenses.svelte';
 import Echeances from './Echeances.svelte';
 import EvolutionTirelires from './EvolutionTirelires.svelte';
+import Objectifs from './Objectifs.svelte';
 import Repartition from './Repartition.svelte';
 import SyntheseDuree from './SyntheseDuree.svelte';
 import VersementsReguliers from './VersementsReguliers.svelte';
@@ -32,6 +33,7 @@ export const AFFICHAGES: { readonly [I in ReportBlockId]: Component<PropsDuBloc<
   standingTransfers: VirementsPermanents,
   oneOffTransfers: VirementsUneFois,
   upcomingDueDates: Echeances,
+  goalProgress: Objectifs,
   durationTotals: SyntheseDuree,
   tirelireTransfers: EvolutionTirelires,
   regularTransfers: VersementsReguliers,

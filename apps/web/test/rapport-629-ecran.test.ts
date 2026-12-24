@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Le rapport à l'écran (#629), l'application montée sans navigateur, sur l'exemple et sur des données inventées. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { REPORT_BLOCKS, REPORT_PATTERNS, exampleLedger, formatCents, readReport, type Ledger, type ReportPattern } from '@tirelire/core';
+import { REPORT_BLOCKS, REPORT_PATTERNS, SCOPED_REPORT_PATTERNS, exampleLedger, formatCents, readReport, type Ledger, type ReportPattern } from '@tirelire/core';
 import { allerA, app, attendre, ouvrirLApplication, presser, rendu, rouvrirLApplication, t, tous } from './ecran';
 import { JOUR, patron, tousLesBlocs } from './rapport-629-donnees';
 
@@ -27,7 +27,7 @@ async function ouvrir() {
   await allerA('Bilan');
   await presser(tous('main [data-entree-rapport] button')[0]!);
 }
-async function offrir(miens: ReportPattern[], livres: readonly ReportPattern[] = REPORT_PATTERNS) {
+async function offrir(miens: ReportPattern[], livres: readonly ReportPattern[] = REPORT_PATTERNS.filter((p) => !SCOPED_REPORT_PATTERNS.has(p.id))) {
   const { patrons } = await import('../src/lib/rapport/patrons.svelte');
   patrons.miens = miens;
   patrons.livres = livres;
@@ -82,7 +82,7 @@ describe('[niveau 4] #629 · lire (points 3 à 6, 15)', () => {
     for (const d of REPORT_BLOCKS) expect(AFFICHAGES[d.id], `${d.id} n’a pas d’affichage`).toBeTypeOf('function');
     expect(Object.keys(AFFICHAGES)).toEqual(REPORT_BLOCKS.map((d) => d.id));
   });
-  it('les douze blocs, dans l’ordre reçu, sous le nom du catalogue et le titre de leur partie ; les niveaux de titre se suivent', async () => {
+  it('les treize blocs, dans l’ordre reçu, sous le nom du catalogue et le titre de leur partie ; les niveaux de titre se suivent', async () => {
     await poser(tousLesBlocs());
     await ouvrir();
     expect(blocs()).toEqual(REPORT_BLOCKS.map((d) => d.id));
@@ -124,6 +124,9 @@ describe('[niveau 4] #629 · lire (points 3 à 6, 15)', () => {
           break;
         case 'oneOffTransfers':
           lit(...b.values.transfers.map((x) => x.amount));
+          break;
+        case 'goalProgress':
+          lit(...b.values.goals.flatMap((x) => [x.target, x.held, x.spent, x.remaining, x.reachedOn ? x.perPeriod : null]));
           break;
         case 'upcomingDueDates':
           lit(...b.values.dueDates.flatMap((x) => [x.amount, x.held]));
@@ -183,6 +186,21 @@ describe('[niveau 4] #629 · lire (points 3 à 6, 15)', () => {
     expect(bloc('incomeSplit').dataset['statut']).toBe('notApplicable');
     expect(t(bloc('incomeSplit'))).toContain('le périmètre ne s’y applique pas');
     expect(t(tous('[data-laisse-de-cote]')[0])).toContain('« disparu »');
+  });
+});
+
+describe('[niveau 4] #734 · le raccord (point 12)', () => {
+  it('l’avancement d’un objectif : retenu, dépensé, reste, période, barre ; aucun geste ; la liste sans patron dédié', async () => {
+    await poser(tousLesBlocs());
+    await ouvrir();
+    const b = readReport(app.ledger, GENERAL, JOUR).blocks.find((x) => x.block === 'goalProgress')!;
+    if (b.status !== 'read') throw new Error(b.status);
+    const texte = t(bloc('goalProgress'));
+    for (const g of b.values.goals) for (const x of [g.name, g.tirelireName, `retenu : ${euros(g.held)}`, `déjà dépensé : ${euros(g.spent)}`, `reste à réunir : ${euros(g.remaining!)}`, g.reachedOn!.label, euros(g.perPeriod)]) expect(texte).toContain(x);
+    expect(tous('[data-graphique]', bloc('goalProgress'))).toHaveLength(b.values.goals.length);
+    expect(tous('button, a', bloc('goalProgress'))).toEqual([]);
+    const { patrons } = await import('../src/lib/rapport/patrons.svelte');
+    expect(patrons.livres.map((p) => p.id)).toEqual(['general']);
   });
 });
 

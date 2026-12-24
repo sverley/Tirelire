@@ -2865,6 +2865,9 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
 - **Un patron livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
   réemployé. Un bloc, une option ou un genre de périmètre que la version ne connaît pas se nomment et se
   laissent de côté (C8).
+- **Général ou dédié.** L'application livre un patron général, qui se lit sans rien régler, et des patrons dédiés
+  à un usage — travaux, gestion immobilière, enfants —, qui ne se lisent qu'avec un périmètre (#734). Ce qui reste
+  à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le patron, pas selon une donnée du projet.
 - **Le périmètre se lit par part** (D88). Il réunit des catégories avec leurs sous-catégories, des tirelires,
   des comptes et des flux ; chaque part y compte une fois. Une même dépense peut figurer dans plusieurs
   rapports : deux rapports ne s'additionnent pas.
