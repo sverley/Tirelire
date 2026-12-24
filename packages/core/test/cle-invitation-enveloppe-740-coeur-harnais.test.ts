@@ -1,3 +1,6 @@
+// Harnais d'audit de #740, hors registre : le cœur et la ligne de commande (tests du codeur retenus, et complétés).
+// Au registre (I8), niveaux 0 et 1 : `apps/web/test/cle-invitation-enveloppe-740-harnais.test.ts` ; l'écran, à côté,
+// dans `-ecran-harnais.test.ts`.
 /** La clé d'un jeu, l'invitation et l'enveloppe, au cœur et par la ligne de commande (#740). Données et clés inventées (D84). */
 import { createDecipheriv, hkdfSync } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -14,25 +17,20 @@ import {
   exampleLedger,
   exportBundle,
   hasDatasetKey,
-  importBundle,
   instanceApresRemplacement,
   invitationEffect,
   joinWithInvitation,
   keyId,
   LedgerStore,
   makeBundleFile,
-  memoryTransportPair,
-  openMessage,
   readInvitation,
   receiveBundleFile,
   relayRoom,
-  runSync,
-  sealMessage,
   setRelayAddress,
   type Envelope,
   type InstanceState,
 } from '../src/index.js';
-import { dansSonJeu, rejoint } from './jeu-d-essai.js';
+import { dansSonJeu } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const neuf = (siteId?: string, instance?: InstanceState) => LedgerStore.create({ sqlJs: SQL, ...(siteId ? { siteId } : {}), ...(instance ? { instance } : {}) });
@@ -48,9 +46,8 @@ const tout = (s: LedgerStore) => ({ octets: Buffer.from(s.export()).toString('ba
 const contenu = (invitation: string) => JSON.parse(Buffer.from(invitation.split('#rejoindre=')[1]!, 'base64url').toString('utf8')) as Record<string, any>;
 const invitationDe = (o: unknown) => '#rejoindre=' + Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
 const cleDe = (s: LedgerStore) => contenu(createInvitation(s))['key'] as string;
-const refus = (p: Promise<unknown>) => p.then(() => 'accepté', (e: Error) => e.message);
 
-describe('[niveau 4] #740 · 1 à 3. la clé', () => {
+describe('[niveau 2] #740 · 1 à 3. la clé', () => {
   it('« Inviter » tire 32 octets, une fois pour toutes ; deux jeux n’ont pas la même', async () => {
     const [a, b] = [await garni('a'), await garni('b')];
     expect(hasDatasetKey(a)).toBe(false);
@@ -60,19 +57,7 @@ describe('[niveau 4] #740 · 1 à 3. la clé', () => {
     expect(cleDe(b)).not.toBe(cle);
   });
 
-  it('sans clé, le direct et le fichier refusent, n’en créent pas, n’envoient et n’écrivent rien', async () => {
-    const [a, sans] = [dansSonJeu(await garni('a')), await garni('s')];
-    const avant = tout(sans);
-    const [x] = memoryTransportPair();
-    let partis = 0;
-    const paquet = (await makeBundleFile(a)).text;
-    for (const essai of [runSync(sans, { ...x, send: () => void partis++ }), makeBundleFile(sans), receiveBundleFile(sans, paquet), sealMessage(sans, {})])
-      expect(await refus(essai)).toMatch(/pas de clé.*Invitez.*rejoignez/);
-    expect(() => relayRoom(sans)).toThrow(/pas de clé/);
-    expect([partis, tout(sans)]).toEqual([0, avant]);
-  });
-
-  it('le salon, le kid et une enveloppe se retrouvent d’après docs/synchronisation.md seul, sans le code du cœur', async () => {
+  it('[niveau 1] le salon, le kid et une enveloppe se retrouvent d’après docs/synchronisation.md seul, sans le code du cœur', async () => {
     const a = dansSonJeu(await garni('a'));
     const cle = Buffer.from(cleDe(a), 'base64url');
     const derive = (etiquette: string, n: number) => Buffer.from(hkdfSync('sha256', cle, Buffer.alloc(0), Buffer.from(etiquette, 'utf8'), n));
@@ -111,7 +96,7 @@ describe('[niveau 4] #740 · 1 à 3. la clé', () => {
     }
   });
 
-  it('ni la clé, ni le salon, ni l’invitation ne sont dans le fichier, le paquet ou le budget JSON, sous aucune écriture', async () => {
+  it('[niveau 0] ni la clé, ni le salon, ni l’invitation ne sont dans le fichier, le paquet ou le budget JSON, sous aucune écriture', async () => {
     const a = await garni('a');
     const invitation = createInvitation(a, { name: 'Téléphone' });
     const octets = Buffer.from(cleDe(a), 'base64url');
@@ -122,7 +107,7 @@ describe('[niveau 4] #740 · 1 à 3. la clé', () => {
   });
 });
 
-describe('[niveau 4] #740 · 4. le texte de l’invitation', () => {
+describe('[niveau 2] #740 · 4. le texte de l’invitation', () => {
   it('dit le jeu, le nom s’il y en a un, la clé, et le relais seulement s’il est enregistré', async () => {
     const a = await garni('a');
     expect(createInvitation(a)).toMatch(/^#rejoindre=[A-Za-z0-9_-]+$/);
@@ -167,7 +152,7 @@ describe('[niveau 4] #740 · 4. le texte de l’invitation', () => {
   });
 });
 
-describe('[niveau 4] #740 · 5 à 7. rejoindre', () => {
+describe('[niveau 2] #740 · 5 et 6. rejoindre', () => {
   it('le même jeu : la clé et le relais seulement ; une instance vierge : l’identité aussi, et une autre invitation la remplace', async () => {
     const a = await garni('a');
     setRelayAddress(a, 'https://relais.exemple.invalid');
@@ -199,106 +184,6 @@ describe('[niveau 4] #740 · 5 à 7. rejoindre', () => {
     joinWithInvitation(a, readInvitation(createInvitation(ailleurs)));
     expect([a.getLocal('relay_pushed'), a.getLocal('relay_pulled_after')]).toEqual([undefined, undefined]);
   });
-
-  it('recevoir ne prend jamais l’identité d’un autre jeu, même vierge et avec la même clé', async () => {
-    const a = dansSonJeu(await garni('a'));
-    for (const v of [dansSonJeu(await neuf('v')), dansSonJeu(await garni('w'))]) {
-      const avant = tout(v);
-      expect(() => importBundle(v, exportBundle(a))).toThrow(/deux jeux/);
-      expect(await refus(receiveBundleFile(v, (await makeBundleFile(a)).text))).toMatch(/deux jeux/);
-      const [x, y] = memoryTransportPair();
-      for (const r of await Promise.all([refus(runSync(a, x)), refus(runSync(v, y))])) expect(r).toMatch(/deux jeux/);
-      expect(tout(v)).toEqual(avant);
-    }
-  });
-});
-
-describe('[niveau 4] #740 · 8 à 10. l’enveloppe', () => {
-  it('le même message, deux fois sous enveloppe, donne deux iv et deux blob ; rien ne s’y relit', async () => {
-    const a = dansSonJeu(await garni('a'));
-    const [p, q] = [JSON.parse((await makeBundleFile(a, undefined, 'Téléphone')).text), JSON.parse((await makeBundleFile(a, undefined, 'Téléphone')).text)] as [Envelope, Envelope];
-    expect(Object.keys(p)).toEqual(['format', 'v', 'kid', 'iv', 'blob']);
-    expect([p.format, p.v, p.kid === q.kid, p.iv === q.iv, p.blob === q.blob]).toEqual(['tirelire-enveloppe', 1, true, false, false]);
-    const lisible = JSON.stringify(p) + Buffer.from(p.blob, 'base64url').toString('latin1');
-    for (const mot of ['Courses', 'Téléphone', a.datasetId, 'cat-a']) expect(lisible).not.toContain(mot);
-  });
-
-  it('en direct, tout message passe sous enveloppe', async () => {
-    const a = dansSonJeu(await garni('a'));
-    const b = rejoint(a, await neuf('b'));
-    const [x, y] = memoryTransportPair();
-    const vus: Envelope[] = [];
-    const espion = (t: typeof x) => ({ ...t, send: (e: Envelope) => (vus.push(e), t.send(e)) });
-    await Promise.all([runSync(a, espion(x), { name: 'A' }), runSync(b, espion(y), { name: 'B' })]);
-    expect(vus.length).toBe(10);
-    for (const e of vus) expect(Object.keys(e)).toEqual(['format', 'v', 'kid', 'iv', 'blob']);
-    expect(lignes(b)).toEqual(lignes(a));
-  });
-
-  it('chaque refus dit son cas et quoi faire, et rien ne change', async () => {
-    const a = dansSonJeu(await garni('a'));
-    const b = rejoint(a, await neuf('b'));
-    await receiveBundleFile(b, (await makeBundleFile(a, undefined, 'A')).text);
-    b.setLocal('relay_pulled_after', '3');
-    a.upsert('categories', { id: 'plus', name: 'Plus', nature: 'expense' });
-    const autreCle = await ouvrir(a.export());
-    createInvitation(autreCle);
-    const bon = JSON.parse((await makeBundleFile(a)).text) as Envelope;
-    const ABIME = /abîmé/;
-    const cas: Array<[string, unknown, RegExp]> = [
-      ['autre clé', JSON.parse((await makeBundleFile(autreCle)).text), /pas la même clé.*Invitez l’un depuis l’autre/],
-      ['format', { ...bon, format: 'tirelire-enveloppf' }, ABIME],
-      ['v', { ...bon, v: 0 }, ABIME],
-      ['v plus grand, contenu d’ici', { ...bon, v: 2 }, ABIME],
-      ['v absent', { ...bon, v: undefined }, ABIME],
-      ['kid', { ...bon, kid: keyId(autreCle) }, ABIME],
-      ['iv', { ...bon, iv: 'AAAAAAAAAAAAAAAA' }, ABIME],
-      ['iv et blob échangés', { ...bon, iv: bon.blob, blob: bon.iv }, ABIME],
-      ['blob tronqué', { ...bon, blob: bon.blob.slice(0, -4) }, ABIME],
-      ['v plus grand', { ...bon, v: 2, blob: 'AAAA' }, /version plus récente.*mettez à jour Tirelire sur cet appareil/],
-      ['en clair', exportBundle(a), /version antérieure.*mettez à jour/],
-      ['en clair, d’avant D58', { format: 'tirelire-changes', entries: [] }, /version antérieure/],
-      ['message direct en clair', { type: 'hello', site: 'x' }, /version antérieure/],
-      ['étranger', { nom: 'x' }, /pas un paquet/],
-      ['étranger', [1], /pas un paquet/],
-    ];
-    const avant = tout(b);
-    for (const [nom, e, dit] of cas) {
-      expect(await refus(receiveBundleFile(b, JSON.stringify(e))), nom).toMatch(dit);
-      // En direct, le même refus, dit aussi à l'autre.
-      const [x, y] = memoryTransportPair();
-      const envoyes: Envelope[] = [];
-      const fin = refus(runSync(b, { ...x, send: (m) => void envoyes.push(m) }));
-      await y.send(e as Envelope);
-      expect(await fin, nom).toMatch(dit);
-      expect(await openMessage(a, envoyes.at(-1)), nom).toMatchObject({ type: 'bye', refused: expect.stringMatching(dit) });
-      expect(tout(b), nom).toEqual(avant);
-    }
-    expect(await refus(receiveBundleFile(b, 'pas du JSON'))).toMatch(/illisible/);
-    expect(tout(b)).toEqual(avant);
-    expect((await receiveBundleFile(b, JSON.stringify(bon))).applied).toBe(1);
-  });
-
-  it('un caractère changé n’importe où dans l’iv, le blob ou le kid se refuse', async () => {
-    const a = dansSonJeu(await garni('a'));
-    const bon = await sealMessage(a, { type: 'x' });
-    for (const champ of ['kid', 'iv', 'blob'] as const)
-      for (let i = 0; i < bon[champ].length; i++) {
-        const c = bon[champ];
-        const e = { ...bon, [champ]: c.slice(0, i) + (c[i] === 'A' ? 'B' : 'A') + c.slice(i + 1) };
-        expect(await refus(openMessage(a, e)), `${champ} ${i}`).toMatch(/abîmé/);
-      }
-  });
-
-  it('en direct, deux clés différentes : les deux appareils le disent', async () => {
-    const a = dansSonJeu(await garni('a'));
-    const b = await ouvrir(a.export());
-    createInvitation(b);
-    const avant = [tout(a), tout(b)];
-    const [x, y] = memoryTransportPair();
-    for (const r of await Promise.all([refus(runSync(a, x)), refus(runSync(b, y))])) expect(r).toMatch(/pas la même clé/);
-    expect([tout(a), tout(b)]).toEqual(avant);
-  });
 });
 
 async function jouer(args: string[], cwd: string) {
@@ -317,8 +202,8 @@ async function dossier() {
   return { d, f };
 }
 
-describe('[niveau 4] #740 · 16 et 17. la ligne de commande', () => {
-  it('inviter, rejoindre, puis un paquet dans chaque sens avec l’application ; aucune sortie ne dit la clé', async () => {
+describe('[niveau 2] #740 · 16 et 17. la ligne de commande', () => {
+  it('[niveau 0] inviter, rejoindre, puis un paquet dans chaque sens avec l’application ; aucune sortie ne dit la clé', async () => {
     const [{ d, f }, { d: d2, f: f2 }] = [await dossier(), await dossier()];
     const app = await neuf('app');
     ecrireLeProjet(app, exampleLedger());
@@ -358,10 +243,10 @@ describe('[niveau 4] #740 · 16 et 17. la ligne de commande', () => {
     const lu = await ouvrir(new Uint8Array(readFileSync(f2)));
     expect([lu.datasetId, lignes(lu)]).toEqual([app.datasetId, lignes(app)]);
 
-    for (const secret of [readInvitation(texte).key, relayRoom(app), texte.split('=')[1]!, createInvitation(app, { name: 'Téléphone' }).split('=')[1]!]) expect(sorties).not.toContain(secret);
+    for (const secret of [readInvitation(texte).key, relayRoom(app), '#rejoindre=', texte.trim().split('=')[1]!, createInvitation(app, { name: 'Téléphone' }).split('=')[1]!]) expect(sorties).not.toContain(secret);
   });
 
-  it('rejoindre refuse un autre jeu et une invitation abîmée, code 1 ; une invitation en argument, code 2 sans la redire', async () => {
+  it('[niveau 0] rejoindre refuse un autre jeu et une invitation abîmée, code 1 ; une invitation en argument, code 2 sans la redire', async () => {
     const { d, f } = await dossier();
     writeFileSync(f, (await garni('a')).export());
     const autre = createInvitation(await garni('b'));
@@ -378,16 +263,35 @@ describe('[niveau 4] #740 · 16 et 17. la ligne de commande', () => {
     expect(COMMANDES.map((c) => c.nom)).toEqual(expect.arrayContaining(['inviter', 'rejoindre']));
   });
 
-  it('un paquet fermé avec une autre clé, ou en clair : recevoir-paquet refuse, code 1', async () => {
+  it('rejoindre le jeu que le fichier tient déjà : la clé seulement, et le fichier reste le même octet pour octet', async () => {
+    const { d, f } = await dossier();
+    const a = await garni('a');
+    writeFileSync(f, a.export());
+    writeFileSync(join(d, 'i.txt'), createInvitation(a));
+    const octets = readFileSync(f);
+    const p = await jouer(['rejoindre', f, '--invitation', 'i.txt'], d);
+    expect([p.code, p.json()['effect'], p.json()['written']]).toEqual([0, 'key', false]);
+    expect((await jouer(['faire-paquet', f], d)).code).toBe(1);
+    expect((await jouer(['rejoindre', f, '--invitation', 'i.txt', '--valider', p.json()['proposal']], d)).code).toBe(0);
+    expect(readFileSync(f).equals(octets)).toBe(true);
+    await receiveBundleFile(a, readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8'));
+  });
+
+  it('un paquet fermé avec une autre clé, abîmé ou en clair : recevoir-paquet refuse, code 1, sans rien écrire', async () => {
     const { d, f } = await dossier();
     const a = await garni('a');
     writeFileSync(f, a.export());
     await jouer(['inviter', f], d);
     writeFileSync(join(d, 'autre.json'), (await makeBundleFile(dansSonJeu(await ouvrir(a.export())))).text);
     writeFileSync(join(d, 'clair.json'), JSON.stringify(exportBundle(a)));
-    for (const [n, dit] of [['autre.json', /pas la même clé/], ['clair.json', /version antérieure/]] as const) {
+    const bon = JSON.parse(readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8')) as { iv: string };
+    writeFileSync(join(d, 'abime.json'), JSON.stringify({ ...bon, iv: 'AAAAAAAAAAAAAAAA' }));
+    const contenuDuDossier = () => Object.fromEntries(readdirSync(d).map((n) => [n, readFileSync(join(d, n), 'latin1')]));
+    const avant = contenuDuDossier();
+    for (const [n, dit] of [['autre.json', /pas la même clé/], ['clair.json', /version antérieure/], ['abime.json', /abîmé/]] as const) {
       const r = await jouer(['recevoir-paquet', f, '--paquet', n], d);
       expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(dit)]);
     }
+    expect(contenuDuDossier()).toEqual(avant);
   });
 });

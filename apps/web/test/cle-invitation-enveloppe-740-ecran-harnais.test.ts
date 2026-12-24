@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-/** Relier un appareil à l'écran (#740, points 3 et 10 à 15), sans navigateur. Données inventées (D84). */
+// Harnais d'audit de #740, hors registre : relier un appareil à l'écran (points 3, 5 et 10 à 15), sans navigateur.
+// Tests du codeur retenus. Au registre : `cle-invitation-enveloppe-740-harnais.test.ts`. Données inventées (D84).
 import initSqlJs from 'sql.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInvitation, exportBundle, joinWithInvitation, LedgerStore, makeBundleFile, readInvitation, setRelayAddress } from '@tirelire/core';
@@ -18,9 +19,12 @@ async function coller(invitation: string): Promise<void> {
   await saisir(champ('Invitation reçue')! as unknown as HTMLInputElement, invitation);
   await rendu();
 }
-afterEach(() => void vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
-describe('[niveau 4] #740 · l’écran Synchronisation', () => {
+describe('[niveau 2] #740 · l’écran Synchronisation', () => {
   it('12, 14 et 15 · sans clé, ni direct ni relais ; « Inviter » montre le texte, l’avertissement, et ouvre les deux', async () => {
     await ouvrirLApplication();
     app.setSetting('periodStartDay', 5);
@@ -46,7 +50,7 @@ describe('[niveau 4] #740 · l’écran Synchronisation', () => {
     expect(champ('Invitation (texte)')!.value).toBe(texte);
   });
 
-  it('5 et 14 · rejoindre : l’écran dit ce qui se passera, rien ne change avant le geste, et rien n’est envoyé', async () => {
+  it('[niveau 1] 5 et 14 · rejoindre : l’écran dit ce qui se passera, rien ne change avant le geste, et rien n’est envoyé', async () => {
     const appels = vi.fn();
     vi.stubGlobal('fetch', appels);
     await ouvrirLApplication();
@@ -76,22 +80,27 @@ describe('[niveau 4] #740 · l’écran Synchronisation', () => {
     expect(etat()).toEqual(avant);
   });
 
-  it('13 · l’adresse d’une invitation mène à l’écran, rempli ; elle quitte l’adresse, et rien ne change avant « Rejoindre »', async () => {
+  it('[niveau 0] 13 · l’adresse d’une invitation mène à l’écran, rempli ; elle quitte l’adresse, et rien ne change avant « Rejoindre »', async () => {
     const a = await autre();
     const invitation = createInvitation(a);
-    const entrees = window.history.length;
     await ouvrirLApplication('/' + invitation);
     await attendre(() => app.view === 'sync', 'l’écran Synchronisation');
     expect([window.location.href.includes('rejoindre'), JSON.stringify(window.history.state ?? null).includes('rejoindre')]).toEqual([false, false]);
-    expect(window.history.length).toBeGreaterThanOrEqual(entrees);
     expect([champ('Invitation reçue')!.value, app.store.isBlank(), app.aLaCle, app.store.datasetId === a.datasetId]).toEqual([invitation, true, false, false]);
     await cliquerExactement('Rejoindre');
     expect(app.store.datasetId).toBe(a.datasetId);
     // Dans l'application déjà ouverte, de même.
     window.location.hash = invitation;
+    const historique: string[] = [];
+    for (const geste of ['pushState', 'replaceState'] as const) {
+      const vrai = window.history[geste].bind(window.history);
+      vi.spyOn(window.history, geste).mockImplementation((...a: Parameters<History['pushState']>) => (historique.push(`${geste} ${String(a[2] ?? '')}`), vrai(...a)));
+    }
     window.dispatchEvent(new Event('hashchange'));
     await attendre(() => !!champ('Invitation reçue')?.value, 'l’invitation');
     expect([window.location.hash, page().includes('tient déjà le jeu de données')]).toEqual(['', true]);
+    // L'entrée de l'historique qui portait l'invitation est remplacée avant toute autre.
+    expect(historique[0]).toMatch(/^replaceState \/[^#]*$/);
   });
 
   it('3 · la clé reste après réouverture et restauration du même jeu ; l’exemple et « Tout effacer » l’oublient', async () => {
@@ -110,7 +119,7 @@ describe('[niveau 4] #740 · l’écran Synchronisation', () => {
   });
 });
 
-describe('[niveau 4] #740 · 9 et 10. le paquet, dans Réglages', () => {
+describe('[niveau 2] #740 · 9 et 10. le paquet, dans Réglages', () => {
   async function importer(texte: string): Promise<void> {
     app.switchTab('plan');
     await rendu();

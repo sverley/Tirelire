@@ -277,7 +277,7 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   Témoin rouge : « témoin rouge · une requête réseau partie pendant un parcours sans synchronisation »
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « avec un relais renseigné, seuls des
   paquets chiffrés partent, et seulement après le remplissage et le clic explicites » : remplir
-  l'adresse, le salon et la phrase puis cliquer sur « Synchroniser maintenant » vaut l'acceptation,
+  l'adresse puis cliquer sur « Synchroniser maintenant » vaut l'acceptation,
   avertissement compris (tranché avec le porteur) ; rien ne part avant, et ce
   qui part ensuite ne porte que `site`, `iv`, `blob`, `blob` ne se relisant pas comme du JSON en
   clair.
@@ -337,8 +337,16 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/c
 - **Harnais** · `apps/web/test/jeu-de-donnees-671-harnais.test.ts` — par fichier, en direct et par le
   relais, un paquet d'un autre jeu de données est refusé sans rien écrire, ni dans le fichier ni dans
   ce que l'instance retient de ses échanges, et sans rien déposer au relais ; une instance vierge prend
-  l'identité du jeu qu'elle rejoint, avec ses lignes, puis les deux convergent (D100, #671).
+  l'identité du jeu par une invitation (#740), en reçoit ensuite les lignes, puis les deux convergent
+  (D100, #671).
   Témoin rouge : « témoin rouge · un paquet reçu sans regarder de quel jeu il vient »
+- **Harnais** · `apps/web/test/cle-invitation-enveloppe-740-harnais.test.ts` — en direct, par le relais
+  et par fichier, ce qui voyage ne s'ouvre qu'avec la clé courante du jeu, et rien ne s'y relit ; sans
+  clé, avec une autre, abîmé, en clair ou d'une version plus récente, tout est refusé en le disant, sans
+  rien écrire ni déposer ; recevoir ne prend jamais l'identité d'un jeu ; trois instances reliées par
+  invitation convergent par chaque voie, et une clé différente fait repartir du nouveau salon (D16,
+  D100, #740).
+  Témoin rouge : « témoin rouge · une clé que toutes les instances ont, sans invitation »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
