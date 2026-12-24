@@ -3,7 +3,7 @@
  * rattache, et le refus d'un second matelas dans la même tirelire. Rien ne s'en stocke que le besoin et le
  * rattachement : tout le reste se calcule (D89).
  */
-import { alive, activeAt, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, type Cents, type Id, type ISODate, type Ledger, type Need, type Periodicity, type PlannedFlow, type Tirelire } from './model.js';
+import { alive, activeAt, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, validityState, type Cents, type Id, type ISODate, type Ledger, type Need, type Periodicity, type PlannedFlow, type Tirelire } from './model.js';
 import { flowAllocation } from './automations.js';
 import { attribution, indexLedger, needCruise, tirelireBalance, type LedgerIndex, type TirelireEntry } from './balances.js';
 import { divideCents } from './money.js';
@@ -173,6 +173,17 @@ export function coveredCharges(ledger: Ledger, e: Tirelire, date: ISODate): Cove
     ...dueDateCharges(alive(ledger.needs).filter((n) => n.tirelireId === e.id && needActive(n, date)), e),
     ...alive(ledger.plannedFlows).filter((f) => f.bufferTirelireId === e.id && isAttached(ledger, f) && activeAt(f, date) && !isOnce(f)).map(fixedCharge),
   ];
+}
+
+/**
+ * Ce que couvre cette version d'un matelas, lue à cette date (D98) : à venir, ce qu'elle couvrira à son
+ * début ; close, ce qu'elle couvrait à sa fin. Vide pour un autre besoin.
+ */
+export function bufferCharges(ledger: Ledger, n: Need, asOf: ISODate): CoveredCharge[] {
+  const e = ledger.tirelires.find((t) => t.id === n.tirelireId);
+  if (n.kind !== 'buffer' || !e) return [];
+  const etat = validityState(n, asOf);
+  return coveredCharges(ledger, e, etat === 'upcoming' ? n.activeFrom! : etat === 'closed' ? n.activeTo! : asOf);
 }
 
 /**

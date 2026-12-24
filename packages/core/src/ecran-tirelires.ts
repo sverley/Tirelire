@@ -52,7 +52,7 @@ import {
   type Tirelire,
   type ValidityState,
 } from './model.js';
-import { attachCharge, coveredCharges, readBufferProposal, secondBufferRefusal, withoutBuffer, type BufferProposal, type CoveredCharge } from './matelas.js';
+import { attachCharge, bufferCharges, readBufferProposal, secondBufferRefusal, withoutBuffer, type BufferProposal, type CoveredCharge } from './matelas.js';
 import { added, closedAccountRefusal, refused, type Added, type SectionTarget } from './ecran-configuration.js';
 
 /** Où la section Tirelires lit et écrit. */
@@ -620,11 +620,8 @@ export class TirelireSection {
   // --- Le matelas (D98, #757) ---
   /** Les charges qu'aucun matelas ne couvre, et celui qui se propose ; rien quand toutes en ont un. */
   matelasAPrevoir = (): BufferProposal | undefined => readBufferProposal(this.#d.ledger, this.#d.asOf);
-  /** Ce que couvre un matelas : les échéances de sa tirelire et les charges fixes rattachées. */
-  chargesCouvertes = (n: Need): CoveredCharge[] => {
-    const t = this.tirelires.find((e) => e.id === n.tirelireId);
-    return t && n.kind === 'buffer' && activeAt(n, this.#d.asOf) ? coveredCharges(this.#d.ledger, t, this.#d.asOf) : [];
-  };
+  /** Ce que couvre un matelas : les échéances de sa tirelire et les charges fixes rattachées ; à venir, ce qu'il couvrira, clos, ce qu'il couvrait. */
+  chargesCouvertes = (n: Need): CoveredCharge[] => bufferCharges(this.#d.ledger, n, this.#d.asOf);
   /**
    * « Prévoir un matelas » : le crée dans la tirelire choisie, ou dans une nouvelle, et lui rattache les
    * charges fixes retenues. Un refus n'écrit rien. Sur une tirelire qui a un passé, il compte à partir de
