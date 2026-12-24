@@ -9,6 +9,7 @@ import initSqlJs from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { appeler as appelerLaCommande, type Appel, type Proposition, type Reponse } from '@tirelire/core/copilote';
 import consigneCommune from '../../../../packages/core/consigne-llm.txt?raw';
+import consigneDuCopilote from './consigne-copilote.txt?raw';
 import { app } from './state.svelte';
 
 export { aideDeLaCommande, listeDesCommandes, type Appel, type CommandeOfferte, type Proposition, type Reponse } from '@tirelire/core/copilote';
@@ -16,16 +17,8 @@ export { aideDeLaCommande, listeDesCommandes, type Appel, type CommandeOfferte, 
 /** Ce qui vaut pour tout LLM, tel que le dépôt le porte : une seule source (D78, D103). */
 export const CONSIGNE_COMMUNE: string = consigneCommune;
 
-/** Ce qui ne vaut que pour le copilote, à la suite de la consigne commune. */
-export const CONSIGNE_DU_COPILOTE = `## Dans l'application
-
-- Réponds en français, et vouvoie l'utilisateur (D85).
-- Lis d'abord la liste des commandes, puis l'aide de celle dont tu as besoin, avant de l'appeler.
-- Une commande lit les données que l'utilisateur a à l'écran, à la date de lecture de l'écran.
-- Tu proposes ; l'utilisateur valide ou refuse chaque proposition dans l'application. Tu ne peux pas valider.
-- Importer un relevé, sauvegarder, remplacer les données et synchroniser se font aux écrans de
-  l'application : dis à l'utilisateur où, si l'un de ces gestes est utile.
-`;
+/** Ce qui ne vaut que pour le copilote, à la suite de la consigne commune : écrit pour le LLM, jamais montré à l'utilisateur. */
+export const CONSIGNE_DU_COPILOTE: string = consigneDuCopilote;
 
 /** La consigne de travail entière du copilote. */
 export const CONSIGNE = `${CONSIGNE_COMMUNE}\n${CONSIGNE_DU_COPILOTE}`;
