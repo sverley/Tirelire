@@ -264,7 +264,9 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   l'ensemble écarte (`ENSEMBLES`, `packages/gardes/attestation.mjs`), chacun avec sa raison :
   l'ensemble ne le lit pas, ou ce qu'il en lit est vérifié par ce qui se joue quand il change. Un
   chemin oublié de la liste fait jouer plus, jamais moins : tout fichier qu'elle n'écarte pas change
-  l'empreinte. La garde et l'hébergement lisent tout le dépôt. Une PR qui ne change que
+  l'empreinte. La garde et l'hébergement lisent tout le dépôt. L'interface sans navigateur lit, de
+  `.github/`, `ci.yml` et `version-forcee.yml`, et eux seuls : un de ses tests en tire le nom que
+  chaque sorte de build donne à la version, et les changer peut donc le faire rougir (#429, #668). Une PR qui ne change que
   des fichiers de `docs/` ne rejoue donc que la garde et l'hébergement, à tout lancement à
   la main, sur la branche comme sur une tête détachée, et au Ready, `docs/decisions.md`
   compris : ce qui confronte une décision au code se joue dans l'ensemble de la garde, qui lit tout le dépôt ; le lancement dit, pour chaque autre ensemble, qu'il le saute et pourquoi (#314). Pour les tests navigateur, la liste
