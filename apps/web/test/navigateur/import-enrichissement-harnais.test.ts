@@ -67,25 +67,38 @@ const lireLÉcran = (page: Page) =>
   });
 
 /** Le bandeau des opérations anciennes : son texte, ses boutons (texte et classe), le débordement. */
-const lireLeBandeau = (page: Page) =>
-  page.evaluate(() => {
+const lireLeBandeau = async (page: Page) => {
+  await ouvrirLeBandeau(page);
+  return page.evaluate(() => {
     const t = (e?: Element | null) => (e?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const carte = [...document.querySelectorAll('main .card.warn')].find((c) => t(c).includes('Dernière opération connue'));
+    const carte = [...document.querySelectorAll('main .card.warn')].find((c) => t(c).includes('Dernière opération le'));
     return carte
       ? {
           texte: t(carte),
-          boutons: [...carte.querySelectorAll('button')].map((b) => ({ texte: t(b), classe: b.className })),
+          // Le titre, qui ouvre le signal (#279), n'est pas un moyen ; chaque bouton porte son nom accessible.
+          boutons: [...carte.querySelectorAll('button:not([aria-expanded])')].map((b) => ({ texte: b.getAttribute('aria-label') ?? t(b), classe: b.className })),
           deborde: document.documentElement.scrollWidth > window.innerWidth,
         }
       : null;
   });
+};
+
+/** Ouvre le signal des opérations anciennes, s'il paraît fermé. */
+const ouvrirLeBandeau = async (page: Page) => {
+  await page.evaluate(() => {
+    const carte = [...document.querySelectorAll('main .card.warn')].find((c) => c.textContent?.includes('Dernière opération le'));
+    carte?.querySelector<HTMLElement>('[aria-expanded="false"]')?.click();
+  });
+  await pause(150);
+};
 
 /** Clique, dans le bandeau des opérations anciennes, le bouton qui porte exactement ce texte. */
 const cliquerDansLeBandeau = async (page: Page, texte: string) => {
+  await ouvrirLeBandeau(page);
   const ok = await page.evaluate((libellé: string) => {
     const t = (e?: Element | null) => (e?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const carte = [...document.querySelectorAll('main .card.warn')].find((c) => t(c).includes('Dernière opération connue'));
-    const b = [...(carte?.querySelectorAll('button') ?? [])].find((x) => t(x) === libellé) as HTMLButtonElement | undefined;
+    const carte = [...document.querySelectorAll('main .card.warn')].find((c) => t(c).includes('Dernière opération le'));
+    const b = [...(carte?.querySelectorAll('button') ?? [])].find((x) => (x.getAttribute('aria-label') ?? t(x)) === libellé) as HTMLButtonElement | undefined;
     b?.click();
     return !!b;
   }, texte);

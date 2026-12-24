@@ -21,7 +21,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive } from '@tirelire/core';
-import { app, attendre, cliquer, ecran, ouvrirLApplication, rouvrirLApplication, tous } from './ecran';
+import { app, attendre, cliquer, ecran, ouvrirLApplication, ouvrirLesSignaux, rouvrirLApplication, tous } from './ecran';
 
 interface Texte {
   ou: string;
@@ -70,6 +70,7 @@ describe('#421 · #41 — les textes de la sauvegarde vouvoient (D85), sans navi
     await attendre(() => alive(app.ledger.accounts).some((a) => a.name === 'Livret A'), 'l’exemple');
     await rouvrirLApplication();
     await attendre(() => app.persistance === 'accordee', 'la persistance accordée');
+    await ouvrirLesSignaux();
     const rappel = lireLeRappel();
     // L'absence du rappel relève du harnais du registre (`navigateur/sauvegarde-evidente.test.ts`, point 3) ; ici,
     // seuls ses mots comptent.

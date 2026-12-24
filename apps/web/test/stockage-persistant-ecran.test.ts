@@ -23,7 +23,7 @@
  * Niveau (D83) : celui du test retiré, que la table de #421 recopie : 2 (D85, une décision).
  */
 import { describe, expect, it } from 'vitest';
-import { app, attendre, ecran, ouvrirLApplication, tous } from './ecran';
+import { app, attendre, ecran, ouvrirLApplication, tous, ouvrirLesSignaux } from './ecran';
 
 type Reponse = 'accordée' | 'refusée' | 'impossible';
 
@@ -100,6 +100,7 @@ describe('#421 · #42 — les textes de la persistance vouvoient (D85), sans nav
       await ouvrirLApplication();
       await attendre(() => app.persistance === ETAT[reponse], `la persistance ${reponse}`);
       if (reponse !== 'accordée') {
+        await ouvrirLesSignaux();
         const signal = lireLeSignal();
         // L'absence du signal relève du harnais du registre (`navigateur/stockage-persistant.test.ts`, point 3) ; ici,
         // seuls ses mots comptent.
