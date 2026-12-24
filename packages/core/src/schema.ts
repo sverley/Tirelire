@@ -27,11 +27,13 @@ import {
 import { IMPORT_DATE_FORMATS, IMPORT_DELIMITERS, IMPORT_ENCODINGS, IMPORT_SOURCES } from './importer.js';
 import {
   ACTION,
+  BLOCS,
   GARDE,
   COLONNES_IMPORT,
   estDate,
   estHorodatage,
   PART,
+  PERIMETRE,
   PLACEMENT,
   problemeDeForme,
   SOLDE_INITIAL,
@@ -359,10 +361,33 @@ export const TABLES: Record<string, TableDef> = {
       DELETED_AT,
     ],
   },
+  /**
+   * Les patrons de rapport de l'utilisateur (#630, D101) : lié, une ligne garde le patron de
+   * l'application qu'elle suit ; personnel, sa phrase et ses blocs. `follows` ne désigne pas une ligne
+   * du fichier : il ne se vérifie pas, et le rapport dit quand cette version ne fournit pas ce patron.
+   */
+  reportTemplates: {
+    name: 'report_templates',
+    columns: [ID, req('name'), c('follows'), c('description'), json('blocks', BLOCS), json('scope', PERIMETRE), DELETED_AT],
+    constraints: [
+      {
+        name: 'report_templates.sorte',
+        sql: '(follows IS NULL) <> (blocks IS NULL) AND (description IS NULL OR blocks IS NOT NULL)',
+        problem: (id, v) => {
+          const lie = v['follows'] != null;
+          const personnel = v['blocks'] != null;
+          if (lie && personnel) return `report_templates.follows et report_templates.blocks sont donnés ensemble pour « ${id} » : un patron suit celui de l’application, ou porte ses blocs.`;
+          if (!lie && !personnel) return `report_templates.blocks manque pour « ${id} », qui ne suit aucun patron : un patron suit celui de l’application (follows), ou porte ses blocs.`;
+          if (lie && v['description'] != null) return `report_templates.description est donnée pour « ${id} », qui suit un patron de l’application : sa phrase est celle de ce patron.`;
+          return undefined;
+        },
+      },
+    ],
+  },
 };
 
 /** Clé de `Ledger` correspondant à chaque table. */
-export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles'] as const;
+export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles', 'reportTemplates'] as const;
 export type LedgerKey = (typeof LEDGER_KEYS)[number];
 
 /** Colonne de chaque table, réglages compris : l'horloge logique de la dernière écriture (D58). */
@@ -451,10 +476,11 @@ export const FILE_FORMAT = 'tirelire';
  * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la
  * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513) ; la
  * version 12 porte l'identité du jeu de données, `dataset_id` dans `meta`, et ne tient plus de liste
- * d'appareils (#671, #484).
+ * d'appareils (#671, #484) ; la version 13 porte les patrons de rapport de l'utilisateur,
+ * `report_templates` (#630).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 12;
+export const FORMAT_VERSION = 13;
 
 /** Clé, dans `meta`, de l'identité du jeu de données (D100). */
 export const DATASET_ID_KEY = 'dataset_id';

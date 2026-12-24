@@ -64,3 +64,7 @@ export * from './assistant-brouillon.js';
 export * from './assistant-resume.js';
 export * from './tirelires-proposees.js';
 export * from './relier-categories.js';
+export * from './rapport.js';
+export * from './patrons-rapport.js';
+export * from './panneau-perimetre.js';
+export * from './composition-patron.js';
