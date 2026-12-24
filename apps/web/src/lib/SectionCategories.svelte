@@ -11,7 +11,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { categoryLinkQuestionText, type Category, type CategoryNature } from '@tirelire/core';
+  import { categoryLinkQuestionText, type Category, type CategoryNature, type CategoryRow } from '@tirelire/core';
   import FormulaireCategorie from './FormulaireCategorie.svelte';
   import QuestionPasse from './QuestionPasse.svelte';
   import { reponsesDeLien } from './reponsesPasse';
@@ -36,8 +36,8 @@
     formulaire?: boolean;
     /** La catégorie dont l'endroit ouvre un panneau sous sa ligne. */
     enEdition?: string | undefined;
-    /** Les lignes d'une nature, dans l'ordre où l'endroit les range, et celles qui vont en retrait. À défaut, l'ordre de la destination. */
-    ranger?: (nature: CategoryNature) => Array<{ c: Category; retrait?: boolean }>;
+    /** Les lignes d'une nature, dans l'ordre où l'endroit les range, et le niveau de chacune, qui fait son retrait. À défaut, l'ordre de la destination, sans retrait. */
+    ranger?: (nature: CategoryNature) => CategoryRow[];
     avantNature?: Snippet<[CategoryNature]>;
     /** Les gestes de la ligne, à la place du « × » de la section. */
     actions?: Snippet<[Category]>;
@@ -46,7 +46,7 @@
     apresRetrait?: (c: Category) => void;
   } = $props();
 
-  const lignes = (nature: CategoryNature) => ranger?.(nature) ?? s.deNature(nature).map((c) => ({ c, retrait: false }));
+  const lignes = (nature: CategoryNature) => ranger?.(nature) ?? s.deNature(nature).map((c) => ({ c, level: 1 }));
 </script>
 
 {#snippet texte()}
@@ -67,10 +67,10 @@
 {#each NATURES_DE_CATEGORIE as g (g.nature)}
   <svelte:element this={titreNature}>{g.titre}</svelte:element>
   {@render avantNature?.(g.nature)}
-  {#each lignes(g.nature) as { c, retrait } (c.id)}
+  {#each lignes(g.nature) as { c, level } (c.id)}
     {@const detail = s.detail(c)}
     {@const enPasse = s.questionDeRetrait(c)}
-    <div class="card ligne ligne-categorie" class:avec-actions={!!actions} class:sous={retrait} class:editing={enEdition === c.id}>
+    <div class="card ligne ligne-categorie" class:avec-actions={!!actions} class:sous={level > 1} class:editing={enEdition === c.id} style:--crans={level - 1}>
       <input
         class="nom"
         value={c.name}

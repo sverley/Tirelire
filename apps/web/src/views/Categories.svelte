@@ -5,6 +5,7 @@
   import { aideCategorieDeNature } from '../lib/aides';
   import SectionCategories from '../lib/SectionCategories.svelte';
   import FormulaireCategorie from '../lib/FormulaireCategorie.svelte';
+  import OptionsCategories from '../lib/OptionsCategories.svelte';
   import QuestionPasse from '../lib/QuestionPasse.svelte';
   import { reponsesDeLien } from '../lib/reponsesPasse';
   import { NATURES_DE_CATEGORIE, SectionCategories as SectionDesCategories } from '../lib/sectionCategories.svelte';
@@ -55,8 +56,8 @@
   /** Les parentes possibles : de même nature, ni elle-même ni l'une de ses descendantes (le cœur les lit, #544). */
   const parentsPossibles = (nature: CategoryNature, sauf?: string) => possibleParents(app.ledger, nature, sauf);
 
-  /** Le rangement de l'écran : par ordre alphabétique, chaque sous-catégorie en retrait sous sa parente. */
-  const ranger = (nature: CategoryNature): Array<{ c: Category; retrait: boolean }> => categoryRows(app.ledger, nature);
+  /** Le rangement de l'écran : par ordre alphabétique, chaque sous-catégorie sous sa parente, un cran plus à droite (le cœur le calcule, #565). */
+  const ranger = (nature: CategoryNature) => categoryRows(app.ledger, nature);
 
   function ouvrirAjout(nature: CategoryNature) {
     editing = undefined;
@@ -66,7 +67,7 @@
   }
   /** Le parent et la tirelire par défaut dépendent de la nature : ils se vident si le choix ne tient plus. */
   function natureAjout(nature: CategoryNature) {
-    if (!parentsPossibles(nature).some((c) => c.id === avances.parentId)) avances.parentId = '';
+    if (!parentsPossibles(nature).some(({ c }) => c.id === avances.parentId)) avances.parentId = '';
     if (nature !== 'expense') avances.tirelireId = '';
   }
 
@@ -80,7 +81,7 @@
     section.retrait = undefined;
   }
   function onNatureChange() {
-    if (!parentsPossibles(form.nature, editing?.id).some((c) => c.id === form.parentId)) form.parentId = '';
+    if (!parentsPossibles(form.nature, editing?.id).some(({ c }) => c.id === form.parentId)) form.parentId = '';
     if (form.nature !== 'expense') form.tirelireId = '';
   }
   function save(e?: Event, reponse?: PastAnswer) {
@@ -137,7 +138,7 @@
   <label class="f">Catégorie parente (facultatif)
     <select bind:value={v.parentId}>
       <option value="">— (catégorie principale)</option>
-      {#each parentsPossibles(nature, sauf) as c}<option value={c.id}>{c.name}</option>{/each}
+      <OptionsCategories lignes={parentsPossibles(nature, sauf)} />
     </select>
   </label>
   {#if nature === 'expense'}
@@ -176,7 +177,7 @@
 {/snippet}
 
 {#snippet actions(c: Category)}
-  <div class="actions" style="margin:0">
+  <div class="actions" style="margin:0 0 0 auto">
     <button class="btn small" onclick={() => startEdit(c)}>Modifier</button>
     <button class="btn small danger" onclick={() => remove(c)}>Supprimer</button>
   </div>
