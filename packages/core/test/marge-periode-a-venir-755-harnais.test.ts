@@ -17,6 +17,8 @@ import {
   computePlan,
   emptyLedger,
   euros,
+  needCruise,
+  amountForCruise,
   proposalKey,
   readAdjustmentChoices,
   readAlerts,
@@ -28,6 +30,7 @@ import {
   type Alert,
   type Ledger,
   type Need,
+  type Periodicity,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 
@@ -217,5 +220,118 @@ describe('#755 · 7. ce qui ne change pas [niveau 2]', () => {
   it('la marge sous le coussin de la période en cours se dit toujours parmi ce qui gênerait', () => {
     const { obstacles } = simulateAdjustments(foyer(), LE, ['goalReached:n-prec']);
     expect(obstacles.filter((o) => o.kind === 'belowCushion').map((o) => [o.period.start, o.already])).toEqual([['2026-03-01', euros(50)]]);
+  });
+});
+
+// --- Point 9 : les baisses comptent le reste d'arrondi (D29) ---
+
+const MOIS = ['2026-04-01', '2026-05-01', '2026-06-01'];
+function foyerRythme(montant: number, periodicity: Periodicity, coussin = 100, kind: 'recurring' | 'buffer' = 'recurring'): Ledger {
+  const l = emptyLedger({ principalCushion: euros(coussin), periodStartDay: 1, orderRounding: 0 });
+  l.accounts.push({ id: 'acc', name: 'Compte courant', kind: 'principal', openingBalance: euros(20000), openingDate: '2025-12-31' });
+  l.plannedFlows.push({ id: 'sal', name: 'Salaire', kind: 'income', amount: euros(1000), accountId: 'acc', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-02' }, dateWindowDays: 3 });
+  for (const id of ['prec', 'courses']) l.tirelires.push({ id, name: id, placement: [{ accountId: 'acc', share: { kind: 'variable' } }], openingBalances: id === 'prec' ? [{ accountId: 'acc', amount: euros(600) }] : [], openingDate: '2026-01-01' });
+  l.needs.push({ id: 'n-prec', tirelireId: 'prec', priority: 10, kind: 'goal', amount: euros(500), monthlyAmount: euros(60) });
+  l.needs.push({ id: 'n-courses', tirelireId: 'courses', priority: 20, kind, amount: euros(montant), periodicity });
+  return l;
+}
+const margeLe = (l: Ledger, d: string) => computePlan(l, d, LE).totals.margin;
+const budgetDe = (l: Ledger) => l.needs.map((n) => [n.tirelireId, n.amount, n.monthlyAmount, n.activeFrom, n.activeTo].join(' ')).sort();
+
+const rythmes: Array<[string, number, Omit<Periodicity, 'anchorDate'>]> = [
+  ['trimestriel', 3, { interval: 3, unit: 'month' }],
+  ['semestriel', 6, { interval: 6, unit: 'month' }],
+  ['annuel', 12, { interval: 1, unit: 'year' }],
+  ['biennal', 24, { interval: 2, unit: 'year' }],
+];
+
+describe('#755 · 9. les baisses comptent le reste d’arrondi [niveau 2]', () => {
+  it('une acceptation suffit : la marge revient au coussin, ou il manque exactement ce qui était dit', () => {
+    for (const [nom, n, per] of rythmes) {
+      for (const ecart of [-4, -1, 0, 5, 1]) {
+        for (const mois of ['03', '04', '05']) {
+          for (const coussin of [100, 200, 2000]) {
+            const cas = `${nom} ${ecart} c, échéance ${mois}, coussin ${coussin}`;
+            const l = foyerRythme(890 * n + ecart / 100, { ...per, anchorDate: `2026-${mois}-01` }, coussin);
+            const proposee = lues(l).find((a) => a.period.start === '2026-04-01')!;
+            const apres = ecrire(l, acceptAdjustment(l, LE, avril));
+            const nouvelle = apres.needs.find((x) => x.tirelireId === 'courses' && x.activeFrom === '2026-04-01')!;
+            expect(nouvelle.amount! - n * needCruise(nouvelle), cas).toBe(0);
+            for (const d of MOIS) {
+              const manque = euros(coussin) - margeLe(apres, d);
+              if (proposee.remaining > 0) expect(margeLe(apres, '2026-04-01'), cas).toBe(euros(coussin) - proposee.remaining);
+              else {
+                expect(manque, cas).toBeLessThanOrEqual(0);
+                expect(manque, cas).toBeGreaterThan(-n);
+              }
+            }
+            const restantes = lues(apres);
+            if (proposee.remaining === 0) expect(restantes, cas).toEqual([]);
+            else {
+              const avrilLu = restantes.filter((a) => a.period.start === '2026-04-01');
+              expect(avrilLu.map((a) => [a.options, a.answer?.response]), cas).toEqual([[[], 'accepted']]);
+            }
+            expect(budgetDe(acceptAdjustments(l, LE, ['cushionCut:2026-04-01']).ledger), cas).toEqual(budgetDe(apres));
+          }
+        }
+      }
+    }
+  });
+
+  it('les exemples : annuel 10 680 € et trimestriel 2 670 €, échéance en avril', () => {
+    for (const [montant, per] of [[10680, { interval: 1, unit: 'year' }], [2670, { interval: 3, unit: 'month' }]] as const) {
+      const l = foyerRythme(montant, { ...per, anchorDate: '2026-04-01' });
+      const apres = ecrire(l, acceptAdjustment(l, LE, avril));
+      expect(computePlan(apres, '2026-04-01', LE).lines.find((x) => x.tirelireName === 'courses')!.requested).toBe(euros(840));
+      expect(MOIS.map((d) => margeLe(apres, d))).toEqual([euros(100), euros(100), euros(100)]);
+      expect(lues(apres)).toEqual([]);
+    }
+  });
+
+  it('avec un autre choix coché, le même budget qu’un geste après l’autre', () => {
+    const l = foyerRythme(10680.05, { interval: 1, unit: 'year', anchorDate: '2026-04-01' });
+    const arrete = ecrire(l, acceptAdjustment(l, LE, { kind: 'goalReached', needId: 'n-prec' }, { gesture: 'stop' }));
+    // L'arrêt suffit ici à avril : la proposition cochée avec lui n'écrit rien de plus.
+    const coussin = foyerRythme(10680.05, { interval: 1, unit: 'year', anchorDate: '2026-04-01' }, 200);
+    const sansPrec = ecrire(coussin, acceptAdjustment(coussin, LE, { kind: 'goalReached', needId: 'n-prec' }, { gesture: 'stop' }));
+    const puis = ecrire(sansPrec, acceptAdjustment(sansPrec, LE, avril));
+    const ensemble = acceptAdjustments(coussin, LE, ['goalReached:n-prec', 'cushionCut:2026-04-01']).ledger;
+    expect(budgetDe(ensemble)).toEqual(budgetDe(puis));
+    expect(margeLe(puis, '2026-04-01')).toBe(euros(200));
+    expect(lues(puis)).toEqual([]);
+    expect(lues(arrete)).toEqual([]);
+  });
+
+  it('quand le seul écart est le reste d’arrondi, la croisière ne change pas et le reste disparaît', () => {
+    const l = foyerRythme(10680.05, { interval: 1, unit: 'year', anchorDate: '2026-04-01' }, 50);
+    const [a] = lues(l);
+    expect(a).toMatchObject({ period: { start: '2026-04-01' }, gap: 5, remaining: 0 });
+    expect(a!.cuts.map((c) => [c.needId, c.cruise, c.proposedCruise])).toEqual([['n-courses', euros(890), euros(890)]]);
+    const apres = ecrire(l, acceptAdjustment(l, LE, avril));
+    expect(MOIS.map((d) => margeLe(apres, d))).toEqual([euros(50), euros(50), euros(50)]);
+    expect(lues(apres)).toEqual([]);
+  });
+
+  it('un matelas aussi : la marge revient au coussin et rien ne renaît', () => {
+    for (const montant of [10680.05, 10679.96]) {
+      const l = foyerRythme(montant, { interval: 12, unit: 'month', anchorDate: '2026-04-01' }, 100, 'buffer');
+      const apres = ecrire(l, acceptAdjustment(l, LE, avril));
+      const nouveau = apres.needs.find((x) => x.tirelireId === 'courses' && x.activeFrom === '2026-04-01')!;
+      expect(nouveau.amount).toBe(12 * needCruise(nouveau));
+      expect(MOIS.map((d) => margeLe(apres, d))).toEqual([euros(100), euros(100), euros(100)]);
+      expect(lues(apres)).toEqual([]);
+    }
+  });
+
+  it('en semaines, rien ne change : le plus grand montant entier qui tient la croisière proposée', () => {
+    const l = foyerRythme(205, { interval: 1, unit: 'week', anchorDate: '2026-01-02' });
+    const [a] = lues(l);
+    const [coupe] = a!.cuts;
+    expect(coupe!.proposedCruise).toBe(coupe!.cruise - a!.gap);
+    const apres = ecrire(l, acceptAdjustment(l, LE, avril));
+    const nouveau = apres.needs.find((x) => x.tirelireId === 'courses' && x.activeFrom === '2026-04-01')!;
+    expect(Number.isInteger(nouveau.amount)).toBe(true);
+    expect(nouveau.amount).toBe(amountForCruise(nouveau, coupe!.proposedCruise));
+    expect(lues(apres)).toEqual([]);
   });
 });
