@@ -35,7 +35,7 @@ import { isOnce } from './depense-unique.js';
 import { occurrenceProposals } from './matching.js';
 import { linkFrom, touchedFlowsText, type TouchedFlows } from './lien-categorie.js';
 import { occurrenceEffectReader } from './passe-flux.js';
-import { carriedOperations, closeFlow, newFlowVersionId, validOccurrences, withCarriedInto } from './version-flux.js';
+import { closeFlow, newFlowVersionId, validOccurrences, withCarriedInto } from './version-flux.js';
 import { calibrate, completePeriods, historyStart, lastPeriods, reviewedLines, unclassifiedOperations, type ToClassify } from './review.js';
 import { flowMatchers, readDetectedSeries, recognizedByFlow, seriesKey, type SeriesReading } from './series-reperees.js';
 import { dueDateProvision } from './ecran-flux.js';
@@ -483,6 +483,14 @@ export function keepTirelireProposal(ledger: Ledger, today: ISODate, key: string
   const non = (message: string) => ({ ok: false as const, message });
   const p = lire(ledger, today).proposals.find((x) => x.key === key);
   if (!p) return non('Cette proposition n’existe pas, ou ne se propose plus à cette date.');
+  const r = writeProposal(ledger, today, p, choice, newId);
+  // Ce qu'une opération a déjà repris de la période en cours le reste sous la nouvelle version du flux (D24, #676).
+  return r.ok && (r.proposal.kind === 'recurring' || r.dueDateFlow?.closedId) ? { ...r, ecriture: withCarriedInto(ledger, r.ecriture) } : r;
+}
+
+/** Ce que garder cette proposition, lue dans ce grand livre à `today`, écrit, hors les opérations qui passent à la nouvelle version d'un flux. */
+function writeProposal(ledger: Ledger, today: ISODate, p: TirelireProposal, choice: ProposalChoice, newId: () => Id): KeptProposal | { ok: false; message: string } {
+  const non = (message: string) => ({ ok: false as const, message });
   const amount = choice.amount ?? p.amount;
   if (!Number.isSafeInteger(amount) || amount <= 0) return non('Indiquez un montant plus grand que zéro.');
   const voulue = choice.tirelire ?? (p.tirelire.existingId ? { existingId: p.tirelire.existingId } : { name: p.tirelire.name });
@@ -508,7 +516,7 @@ export function keepTirelireProposal(ledger: Ledger, today: ISODate, key: string
     ecriture.categories = reliees(ledger, p, tirelire.id);
     const { start, plannedFlows } = lienDuBudget(ledger, today, ecriture.categories, nouvelle ? tirelire : undefined);
     if (plannedFlows.length) ecriture.plannedFlows = plannedFlows;
-    return { ok: true, proposal: p, tirelire, need, newTirelire: nouvelle, newNeed: true, ...(start ? { budgetStart: start } : {}), ecriture: withCarriedInto(ledger, ecriture) };
+    return { ok: true, proposal: p, tirelire, need, newTirelire: nouvelle, newNeed: true, ...(start ? { budgetStart: start } : {}), ecriture };
   }
 
   const flux = alive(ledger.plannedFlows).find((f) => f.id === p.flowId)!;
@@ -516,18 +524,57 @@ export function keepTirelireProposal(ledger: Ledger, today: ISODate, key: string
   if (porte && amount !== p.amount) return non(`La tirelire « ${tirelire.name} » porte déjà le besoin de ce flux, « ${needName(porte, tirelire)} » : aucun besoin ne s’ajoute, et son montant se modifie sur l’écran Tirelires.`);
   const need = porte ?? besoinDuFlux(flux, newId(), tirelire.id, amount, debut);
   if (!porte) ecriture.needs = [need];
-  const start = dueDateStart(ledger, today, p, nouvelle ? { name: tirelire.name } : { existingId: tirelire.id });
+  const start = dueDateStart(ledger, today, p, choice.tirelire);
   const echeance = devenuEcheance(flux, tirelire.id);
   if (start.pastKept) {
     const suite: PlannedFlow = { ...echeance, id: newFlowVersionId(ledger, flux.id, debut), activeFrom: debut };
     ecriture.plannedFlows = [closeFlow(flux, addDays(debut, -1)), suite];
-    const ecrites = new Map(ecriture.plannedFlows.map((f) => [f.id, f]));
-    // Ce qu'une opération a déjà repris de la période en cours le reste sous la nouvelle version (D24, #676).
-    ecriture.operations = carriedOperations({ ...ledger, plannedFlows: [...ledger.plannedFlows.filter((f) => !ecrites.has(f.id)), ...ecrites.values()] });
     return { ok: true, proposal: p, tirelire, need, newTirelire: nouvelle, newNeed: !porte, dueDateFlow: { ...start, flowId: suite.id, closedId: flux.id }, ecriture };
   }
   ecriture.plannedFlows = [echeance];
   return { ok: true, proposal: p, tirelire, need, newTirelire: nouvelle, newNeed: !porte, dueDateFlow: { ...start, flowId: flux.id }, ecriture };
+}
+
+/** Un grand livre où des propositions sont gardées telles qu'elles se lisent, sans rien enregistrer (#460). */
+export interface ProposalsKept {
+  ledger: Ledger;
+  /** Le besoin de chaque proposition, par sa clé ; `added` : elle l'ajoute, au lieu qu'une tirelire le porte déjà. */
+  needs: Map<string, { needId: Id; added: boolean }>;
+}
+
+/**
+ * Le grand livre tel qu'il serait, ces propositions gardées : chacune écrit ce que « Garder » écrirait depuis
+ * `ledger`, où elles ont été lues à `today`, sans que l'une change ce que l'autre écrit (#460). Rien n'est
+ * enregistré (I10), et `ledger` ne change pas : les lignes nouvelles portent un identifiant qui ne vaut qu'ici.
+ */
+export function withProposalsKept(ledger: Ledger, today: ISODate, proposals: readonly TirelireProposal[]): ProposalsKept {
+  const needs: ProposalsKept['needs'] = new Map();
+  const tables = { tirelires: [] as Tirelire[], needs: [] as Need[], categories: [] as Category[], plannedFlows: [] as PlannedFlow[] };
+  let n = 0;
+  // Les échéances en dernier : la tirelire que nomme l'action d'un flux l'emporte sur celle de sa catégorie (D32).
+  for (const p of [...proposals].sort((a, b) => Number(a.kind === 'dueDate') - Number(b.kind === 'dueDate'))) {
+    const r = writeProposal(ledger, today, p, {}, () => `proposee:${++n}`);
+    if (!r.ok) continue;
+    needs.set(p.key, { needId: r.need.id, added: r.newNeed });
+    tables.tirelires.push(...(r.ecriture.tirelires ?? []));
+    tables.needs.push(...(r.ecriture.needs ?? []));
+    tables.categories.push(...(r.ecriture.categories ?? []));
+    tables.plannedFlows.push(...(r.ecriture.plannedFlows ?? []));
+  }
+  const { operations } = withCarriedInto(ledger, { ...emptyEcriture(), ...tables });
+  const poser = <T extends { id: Id }>(lignes: T[], ecrites: T[]): T[] => (ecrites.length ? [...new Map([...lignes, ...ecrites].map((x) => [x.id, x])).values()] : lignes);
+  return {
+    ledger: {
+      ...ledger,
+      tirelires: poser(ledger.tirelires, tables.tirelires),
+      needs: poser(ledger.needs, tables.needs),
+      categories: poser(ledger.categories, tables.categories),
+      plannedFlows: poser(ledger.plannedFlows, tables.plannedFlows),
+      // Une liste à elle : ce que le cœur retient de sa lecture des opérations d'un grand livre reste celle du vrai.
+      operations: [...poser(ledger.operations, operations)],
+    },
+    needs,
+  };
 }
 
 /** Le report que le formulaire d'ajout donne par défaut à un budget courant (`TirelireSection`), jamais son raccourci. */

@@ -606,6 +606,10 @@ import {
   keepAutomationProposal,
   readTirelireProposals,
   keepTirelireProposal,
+  readArbitration,
+  withProposalsKept,
+  readPeriodBudget,
+  budgetLineReading,
   type TirelireProposal,
   type CategoryReview,
   type Automation,
@@ -6139,6 +6143,23 @@ export const COMMANDES: readonly Commande[] = [
       // Le début rendu est celui de la tirelire choisie (« dueDateFrom »), et non celui de la proposition telle quelle.
       const { operations: _operations, start: _start, ...kept } = propositionRendue(r.proposal) as ReturnType<typeof propositionRendue> & { start?: unknown };
       return { kept, tirelireId: r.tirelire.id, tirelireName: r.tirelire.name, needId: r.need.id, newTirelire: r.newTirelire, newNeed: r.newNeed, amount: r.need.amount, ...(r.dueDateFlow ? { flowId: r.dueDateFlow.flowId, dueDateFrom: r.dueDateFlow.from, ...(r.dueDateFlow.closedId ? { closedFlowId: r.dueDateFlow.closedId } : {}) } : {}), ...(r.budgetStart ? { touched: { ...r.budgetStart, text: budgetStartText(r.budgetStart) } } : {}) };
+    }),
+  },
+  {
+    nom: 'arbitrage',
+    rend:
+      'ce que le Bilan montre dans « Ce que vos revenus permettent », en tête des tirelires proposées (#460) : le budget enregistré, plus chaque proposition gardée telle qu’elle se lit, face aux revenus déclarés, sur la période en cours et les trois suivantes, chacune comme le Plan la lirait. « arbitration » : null sans proposition comptée — aucune, toutes laissées de côté, ou aucune opération importée —, comme à l’écran ; sinon, « verdict » — « kind » : noIncome, aucun revenu prévu dans aucune période lue ; holds, chaque période tient, aucun besoin n’y étant réduit ni non couvert ; short, non —, « shortPeriods », le nombre de périodes qui ne tiennent pas, et « worst », le plus grand total non couvert sur une période ; « periods », chaque période avec ses totaux (« incomes », les revenus prévus, « fixedCharges », les charges fixes, « requested », le demandé, « funded », le couvert par les revenus, « margin », la marge), « uncovered », ses lignes que les revenus ne couvrent pas entièrement, avec ce qui n’en est pas couvert (« uncovered ») et, pour un besoin qu’une proposition ajoute, la clé de celle-ci (« proposalKey », à la place de « needId »), et « totalUncovered », leur somme ; « proposals », les propositions dont le besoin n’est pas entièrement couvert, chacune par sa clé (tirelires-proposees, « key »), avec le nombre de périodes où il ne l’est pas (« periods ») et le plus grand montant non couvert sur l’une d’elles (« worst ») ; « creditSeries », le nombre de séries de crédit à garder d’abord (series-reperees) pour qu’elles comptent dans les revenus. « setAside » : les propositions laissées de côté. Garder toutes les propositions comptées donne au Plan ces mêmes montants, sauf quand en garder une en change ou en retire une autre. Rien ne se réduit ni ne s’écarte de soi-même : baisser un montant, laisser une proposition de côté, changer une priorité ou garder l’écart, c’est à l’utilisateur de le décider. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, { forme: '--sans <clé,clé>', dit: 'les propositions à laisser de côté, par leurs clés séparées par des virgules, comme si l’écran les avait écartées ; sans elle, toutes comptent' }],
+    sorties: { ...SORTIES_LECTURE, 1: `${SORTIES_LECTURE[1]} ; ou une proposition à laisser de côté est inconnue` },
+    fait: [...OUVERTURE, hasImportedOperations, readDetectedSeries, readTirelireProposals, withProposalsKept, readPeriodBudget, budgetLineReading, readArbitration],
+    lancer: lecture(['--sans'], ({ ledger }, lu, today) => {
+      const series = readDetectedSeries(ledger, today);
+      const proposals = hasImportedOperations(ledger) ? readTirelireProposals(ledger, today, series).proposals : [];
+      const setAside = lu.options.has('--sans') ? [...new Set(lu.options.get('--sans')!.split(',').map((c) => c.trim()))] : [];
+      const inconnue = setAside.find((cle) => !proposals.some((p) => p.key === cle));
+      if (inconnue !== undefined) throw new Arret(1, `Aucune tirelire proposée n’a la clé « ${inconnue} » à cette date.`);
+      const a = readArbitration(ledger, today, proposals.filter((p) => !setAside.includes(p.key)), undefined, series);
+      return { setAside, arbitration: a ? { ...a, creditSeries: a.creditSeries.length } : null };
     }),
   },
   {
