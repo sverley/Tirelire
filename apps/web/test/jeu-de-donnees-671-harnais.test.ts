@@ -90,10 +90,11 @@ describe('[niveau 0] #671 · 6. un autre jeu est refusé sans rien écrire', () 
     await relaySync(a, RELAIS);
     b.upsert('categories', { id: 'a-deposer', name: 'À déposer', nature: 'expense' });
     const avant = tout(b);
+    const deja = depots.length;
     const erreur = await relaySync(b, RELAIS).then(() => '', (e: Error) => e.message);
     expect(erreur).toMatch(DEUX_JEUX);
     expect(tout(b)).toEqual(avant);
-    expect(depots).toHaveLength(1);
+    expect(depots).toHaveLength(deja);
   });
 
   it('une instance qui n’a écrit qu’un réglage, ou dont tout a été supprimé ligne par ligne, n’est pas vierge : elle refuse', async () => {

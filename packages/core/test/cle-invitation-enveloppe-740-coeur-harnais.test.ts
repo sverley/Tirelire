@@ -79,7 +79,7 @@ describe('[niveau 2] #740 · 1 à 3. la clé', () => {
     d.setAAD(Buffer.from(`${e.format}\n${e.v}\n${e.kid}`, 'utf8'));
     d.setAuthTag(blob.subarray(-16));
     const clair = JSON.parse(inflateRawSync(Buffer.concat([d.update(blob.subarray(0, -16)), d.final()])).toString('utf8'));
-    expect(clair).toMatchObject({ format: 'tirelire-etat', type: 'paquet', dataset: a.datasetId, name: 'Téléphone', rows: a.rowsNewerThan({}) });
+    expect(clair).toMatchObject({ format: 'tirelire-etat', type: 'lignes', dataset: a.datasetId, name: 'Téléphone', rows: a.rowsNewerThan({}) });
   });
 
   it('la clé et le relais survivent à la réouverture et à la restauration du même jeu, et s’oublient avec un autre', async () => {

@@ -205,7 +205,7 @@ describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit
     const vus: Envelope[] = [];
     const espion = (t: typeof x) => ({ ...t, send: (e: Envelope) => (vus.push(e), t.send(e)) });
     await Promise.all([runSync(a, espion(x), { name: 'A' }), runSync(b, espion(y), { name: 'B' })]);
-    expect(vus.length).toBe(10);
+    expect(vus.length).toBe(6); // de chaque côté, la demande, les lignes, la fin
     for (const e of vus) expect(Object.keys(e)).toEqual(['format', 'v', 'kid', 'iv', 'blob']);
     expect(lignes(b)).toEqual(lignes(a));
   });

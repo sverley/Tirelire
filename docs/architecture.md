@@ -28,9 +28,11 @@ Tirelire/
 │   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format et d'un autre jeu de données (D100)
 │   ├── src/adresse.ts      l'adresse d'un service que l'application appelle : HTTPS, ou la machine même (C3)
 │   ├── src/copilote.ts     le copilote (D103) : son réglage et son accord, gardés avec l'état de l'instance ; `sendToCopilot`, la seule fonction qui parle au service, à la seule adresse acceptée ; l'essai et ses textes
-│   ├── src/sync.ts         synchronisation par delta d'état, paquets par fichier et par relais
+│   ├── src/sync.ts         synchronisation par delta d'état : les messages, le direct, les paquets par fichier
+│   ├── src/depots.ts       les règles des dépôts au relais : lire, déposer, demander, répondre
 │   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
 │   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
+│   ├── src/changer-cle.ts  changer la clé du jeu, et l'annoncer à l'ancien salon
 │   └── src/example.ts      jeu de données de l'analyse
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
@@ -207,8 +209,10 @@ nomme chacun : l'opération, le flux et l'occurrence qu'elle rapproche (`autoMat
 `LedgerStore` (sql.js) : le fichier est un état (D58). `upsert`, `remove` et `setSetting`
 réécrivent la ligne entière avec une nouvelle horloge ; `receive` fusionne des lignes venues d'une
 autre instance, la plus récente gagne, et rend l'écartée d'un conflit sans la garder. Ce qui décrit l'instance
-(`InstanceState`) n'est pas dans le fichier : `apps/web/src/lib/db.ts` le garde à côté.
-`sync.ts` : protocole symétrique par delta d'état, transport abstrait, sous l'enveloppe chiffrée
+(`InstanceState`) n'est pas dans le fichier : `apps/web/src/lib/db.ts` le garde à côté. Un fichier ouvert
+sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`).
+`sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
+un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; sous l'enveloppe chiffrée
 d'`enveloppe.ts`, avec la clé que transmet une invitation ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.

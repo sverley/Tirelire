@@ -98,7 +98,9 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
       const b = await autre({ ms: 0 }, 'bbbbbbbbbbbb');
       a.setSetting('periodStartDay', 5);
       await relaySync(a, RELAIS, 'Téléphone');
-      expect((await relaySync(b, RELAIS)).heard).toEqual([{ site: A, clockAhead: { site: A, name: 'Téléphone', days: 10 } }]);
+      // Ses lignes, puis la demande qu'elle dépose en rejoignant le jeu (#741).
+      const entendue = { site: A, clockAhead: { site: A, name: 'Téléphone', days: 10 } };
+      expect((await relaySync(b, RELAIS)).heard).toEqual([entendue, entendue]);
       a.setSetting('periodStartDay', 6);
       await relaySync(a, RELAIS, 'Téléphone');
       avance.ms = 0;

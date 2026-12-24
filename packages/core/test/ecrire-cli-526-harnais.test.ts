@@ -199,15 +199,16 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     s.close();
   });
 
-  it('absente, une instance neuve ; le fichier remplacé, elle garde son identité et son horloge ; illisible, code 2 ; d’un autre format, code 1', async () => {
+  it('absente, une instance neuve ; le fichier remplacé, une instance neuve qui en garde l’horloge (#741) ; illisible, code 2 ; d’un autre format, code 1', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const { proposition } = await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     const site = proposition['instance'];
     const gardee = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
-    // Un autre export posé à sa place : même identité, ce qu'elle sait redéduit des lignes.
+    // Un autre export posé à sa place : une nouvelle identité, qui n'est celle d'aucune instance d'avant.
     writeFileSync(fichier, app.export());
     const p = (await jouer(['regler', fichier, '--coussin', '777'], dossier)).json();
-    expect(p['instance']).toBe(site);
+    expect([site, app.siteId]).not.toContain(p['instance']);
+    expect(p['changes'][0].hlc.endsWith(p['instance'])).toBe(true);
     expect(p['changes'][0].change).toBe('created');
     expect(p['changes'][0].hlc > gardee.instance.lastHlc).toBe(true);
     // Illisible.
@@ -241,9 +242,10 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     const { e: e2 } = await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     expect(e2.code, e2.erreur).toBe(0);
     const apres = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
-    expect(apres.instance.siteId).toBe(gardee.instance.siteId);
+    expect([gardee.instance.siteId, app.siteId, tiers.siteId]).not.toContain(apres.instance.siteId);
+    expect(apres.instance.lastHlc > gardee.instance.lastHlc).toBe(true);
     expect(Object.keys(apres.instance.knowledge)).not.toContain(tiers.siteId);
-    expect(Object.keys(apres.instance.knowledge).sort()).toEqual([app.siteId, gardee.instance.siteId].sort());
+    expect(Object.keys(apres.instance.knowledge).sort()).toEqual([app.siteId, apres.instance.siteId].sort());
     tiers.close();
   });
 

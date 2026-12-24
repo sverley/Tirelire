@@ -2,17 +2,20 @@
  * Synchronisation entre instances par delta d'état (D16, D58), indépendante du transport (direct,
  * relais, fichier).
  *
- * Chaque instance sait, pour chaque autre, la plus grande horloge qu'elle en a vue (`Knowledge`).
- * Un échange, symétrique :
- *   A → B : hello { ce que A sait }                  (et B → A de même)
- *   A → B : request                                  (« envoie-moi ce qui me manque »)
- *   B → A : changes { les lignes plus récentes que ce que A sait, ce que B sait }, puis done
- *   A ↔ B : bye une fois tout reçu
- * L'état d'une instance contient ce qu'elle a reçu des autres : ce qu'un appareil tient d'un
- * troisième se propage avec lui, sans rien de plus.
+ * Chaque instance sait, pour chaque autre, la plus grande horloge jusqu'à laquelle elle en a tout reçu
+ * (`Knowledge`). Deux messages de données, les mêmes par les trois voies (#741) :
+ *   demande { knowledge }              « voici ce que je sais, envoyez-moi le reste »
+ *   lignes { base, knowledge, rows }   « voici ce qui dépasse `base`, et ce que je sais »
+ * Un `lignes` ne s'applique que si l'on sait déjà tout `base`, et apprend alors `knowledge` : un fichier n'a
+ * jamais de trou, et ce qu'une instance déduit de ses lignes est juste. L'état d'une instance contient ce
+ * qu'elle a reçu des autres : ce qu'un appareil tient d'un troisième se propage avec lui, sans rien de plus.
  *
- * Chaque message et chaque paquet porte son format et sa version : un autre format arrête
- * l'échange en le disant, avant que rien ne soit écrit (C8).
+ * En direct, chacun demande et l'autre répond ; `bye`, sans donnée, dit que tout est reçu, ou pourquoi
+ * l'échange s'arrête. Par fichier, le paquet est un `lignes`. Par des dépôts que chacun lit à son heure,
+ * les règles sont dans `depots.ts`.
+ *
+ * Chaque message porte son format, sa version et la plus ancienne qui sait le lire (`min`) : un message
+ * qu'on ne sait pas lire arrête l'échange en le disant, avant que rien ne soit écrit (C8).
  *
  * Il porte aussi l'identité du jeu de données de son émetteur (D100). Deux jeux ne se mélangent pas :
  * l'échange s'arrête de même. L'identité d'un jeu ne se prend que par une invitation (`invitation.ts`).
@@ -21,17 +24,21 @@
  * n'a pas sa clé n'envoie rien et ne lit rien (#740).
  */
 import { hasDatasetKey, noKey, openMessage, sealMessage, type Envelope } from './enveloppe.js';
+import { parseTimestamp } from './hlc.js';
 import { estIdentiteDeJeu } from './ids.js';
+import { CLE_RELAIS_DEMANDE } from './sauvegarde.js';
 import { FORMAT_VERSION } from './schema.js';
-import { FormatRefused, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type RowState } from './store.js';
+import { FormatRefused, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult, type RowState } from './store.js';
 
 /** Marqueur des messages et des paquets de synchronisation. */
 export const SYNC_FORMAT = 'tirelire-etat';
 
-/** En-tête de chaque message et de chaque paquet : son format, sa version, le jeu de données et l'instance de son émetteur, l'heure de son envoi. */
+/** En-tête de tout message : son format, sa version, la plus ancienne qui sait le lire, le jeu de données et l'instance de son émetteur, l'heure de son envoi. */
 interface Header {
   format: typeof SYNC_FORMAT;
   version: number;
+  /** La plus ancienne version qui peut lire ce message ; celle qui l'écrit, jusqu'à #43. */
+  min: number;
   /** L'identité du jeu de données de l'émetteur (D100). */
   dataset: string;
   site: string;
@@ -40,6 +47,8 @@ interface Header {
    * Facultative : absente ou illisible, elle ne fait rien refuser ni signaler (#604).
    */
   sentAt?: string;
+  /** Le nom de l'appareil émetteur, s'il en a un. */
+  name?: string;
 }
 
 /** L'autre appareil, quand son heure à l'envoi avait 24 heures d'avance ou plus sur celle d'ici (#604). */
@@ -51,12 +60,36 @@ export interface ClockAhead {
   days: number;
 }
 
+/** « Voici ce que je sais, envoyez-moi le reste. » */
+export interface RequestMessage extends Header {
+  type: 'demande';
+  knowledge: Knowledge;
+}
+
+/** « Voici ce qui dépasse `base`, et ce que je sais. » */
+export interface StateBundle extends Header {
+  type: 'lignes';
+  /** Ce que l'émetteur suppose déjà connu du destinataire : les lignes vont au-delà. */
+  base: Knowledge;
+  /** Ce que l'émetteur savait en faisant le message. */
+  knowledge: Knowledge;
+  rows: RowState[];
+}
+
+/** Un message de données. */
+export type DataMessage = RequestMessage | StateBundle;
+
+/**
+ * « La clé de ce jeu a été remplacée » (#742), sous l'ancienne clé : le dernier message que lit son salon. Il ne
+ * porte ni la nouvelle clé ni rien qui y mène.
+ */
+export interface KeyReplacedMessage extends Header {
+  type: 'cle_remplacee';
+}
+
 export type SyncMessage =
-  | (Header & { type: 'hello'; name?: string; knowledge: Knowledge })
-  | (Header & { type: 'request' })
-  | (Header & { type: 'changes'; rows: RowState[]; knowledge: Knowledge })
-  | (Header & { type: 'done' })
-  /** Fin de l'échange ; `refused` dit pourquoi l'autre l'arrête. */
+  | DataMessage
+  /** En direct seulement, sans donnée : tout est reçu ; ou, avec `refused`, pourquoi l'échange s'arrête. */
   | (Header & { type: 'bye'; refused?: string });
 
 /** Ce qui porte les enveloppes d'un échange direct ; il n'en lit rien. */
@@ -78,38 +111,76 @@ export interface SyncResult {
   clockAhead?: ClockAhead;
 }
 
-const ANCIEN_FORMAT = 'Le paquet vient d’une version antérieure de Tirelire, qui ne parle plus le même format : mettez à jour Tirelire sur cet appareil-là. Rien n’a été écrit.';
+const ANCIEN_FORMAT = 'Le paquet vient d’une version antérieure de Tirelire, qui ne parle plus le même format : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.';
 
 /**
  * Vérifie le format d'un message ou d'un paquet reçu ; lève `FormatRefused` sinon, avant toute
  * écriture.
  */
 export function checkSyncFormat(msg: unknown): void {
-  const m = msg as Partial<Header> & { format?: unknown; version?: unknown } | null;
+  const m = msg as (Partial<Record<keyof Header, unknown>>) | null;
   if (!m || typeof m !== 'object') throw new FormatRefused('etranger', 'Paquet illisible : ce n’est pas un paquet de synchronisation Tirelire. Rien n’a été écrit.');
   if (m.format === SYNC_FORMAT) {
-    if (m.version === FORMAT_VERSION) {
-      if (estIdentiteDeJeu(m.dataset)) return;
-      throw new FormatRefused('illisible', 'Paquet illisible : il ne dit pas de quel jeu de données il vient. Rien n’a été écrit.');
-    }
-    const plusRecent = typeof m.version === 'number' && m.version > FORMAT_VERSION;
-    throw new FormatRefused(
-      plusRecent ? 'recent' : 'ancien',
-      plusRecent
-        ? `Le paquet vient d’une version plus récente de Tirelire (format ${String(m.version)}, ici ${FORMAT_VERSION}) : mettez à jour Tirelire sur cet appareil. Rien n’a été écrit.`
-        : `Le paquet vient d’une version antérieure de Tirelire (format ${String(m.version)}, ici ${FORMAT_VERSION}) : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.`,
-    );
+    const { version, min } = m;
+    // Seul `min` fait demander la mise à jour d'ici ; sans lui, c'est la version qui l'a écrit qui compte.
+    const exige = typeof min === 'number' ? min : version;
+    if (typeof exige === 'number' && exige > FORMAT_VERSION)
+      throw new FormatRefused('recent', `Le paquet vient d’une version plus récente de Tirelire (format ${String(version)}, ici ${FORMAT_VERSION}) : mettez à jour Tirelire sur cet appareil. Rien n’a été écrit.`);
+    if (typeof version !== 'number' || version < FORMAT_VERSION)
+      throw new FormatRefused('ancien', `Le paquet vient d’une version antérieure de Tirelire (format ${String(version)}, ici ${FORMAT_VERSION}) : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.`);
+    // Les messages d'avant #741 ont le même numéro de format, et pas de `min`.
+    if (typeof min !== 'number') throw new FormatRefused('ancien', ANCIEN_FORMAT);
+    if (!estIdentiteDeJeu(m.dataset)) throw new FormatRefused('illisible', 'Paquet illisible : il ne dit pas de quel jeu de données il vient. Rien n’a été écrit.');
+    if (typeof m.site !== 'string' || !m.site) throw new FormatRefused('illisible', 'Paquet illisible : il ne dit pas de quel appareil il vient. Rien n’a été écrit.');
+    return;
   }
   // Le format d'avant D58 : un journal de changements (`tirelire-changes`, ou des messages sans format).
   if (m.format === 'tirelire-changes' || m.format === undefined) throw new FormatRefused('ancien', ANCIEN_FORMAT);
   throw new FormatRefused('etranger', 'Ce paquet n’est pas au format de synchronisation de Tirelire. Rien n’a été écrit.');
 }
 
-function header(store: LedgerStore): Header {
-  return { format: SYNC_FORMAT, version: FORMAT_VERSION, dataset: store.datasetId, site: store.siteId, sentAt: new Date(store.now()).toISOString() };
+const INCOMPLET = 'Ce paquet n’est pas un paquet de synchronisation Tirelire complet. Rien n’a été écrit.';
+
+/** Un savoir : pour chaque instance, une horloge d'elle. */
+function estUnSavoir(v: unknown): v is Knowledge {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  return Object.entries(v).every(([site, h]) => {
+    try {
+      return typeof h === 'string' && parseTimestamp(h).site === site;
+    } catch {
+      return false;
+    }
+  });
 }
 
-const JOUR_MS = 24 * 60 * 60 * 1000;
+/** Vérifie un message de données reçu — en-tête, forme — sans rien écrire. */
+export function checkDataMessage(msg: unknown): asserts msg is DataMessage {
+  checkSyncFormat(msg);
+  const { type, knowledge, base, rows } = msg as Record<string, unknown>;
+  const complet = estUnSavoir(knowledge) && (type === 'demande' || (type === 'lignes' && estUnSavoir(base) && Array.isArray(rows)));
+  if (!complet) throw new FormatRefused('etranger', INCOMPLET);
+}
+
+function header(store: LedgerStore, name?: string): Header {
+  return { format: SYNC_FORMAT, version: FORMAT_VERSION, min: FORMAT_VERSION, dataset: store.datasetId, site: store.siteId, sentAt: new Date(store.now()).toISOString(), ...(name ? { name } : {}) };
+}
+
+/** Ce que l'instance sait, avec la demande du reste. */
+export function exportRequest(store: LedgerStore, name?: string): RequestMessage {
+  return { ...header(store, name), type: 'demande', knowledge: store.getKnowledge() };
+}
+
+/** L'annonce, à l'ancien salon, que la clé a été remplacée. */
+export function keyReplacedMessage(store: LedgerStore, name?: string): KeyReplacedMessage {
+  return { ...header(store, name), type: 'cle_remplacee' };
+}
+
+/** Le message dit-il que la clé a été remplacée ? Rien de ce qui le suit dans son salon ne se lit. */
+export function isKeyReplacedMessage(msg: unknown): msg is KeyReplacedMessage {
+  return (msg as { type?: unknown } | null)?.type === 'cle_remplacee';
+}
+
+export const JOUR_MS = 24 * 60 * 60 * 1000;
 
 /** L'avance, en jours entiers, de l'heure d'envoi d'un message sur l'heure d'ici : 0 sans heure lisible, ou venu d'ici. */
 function daysAhead(store: LedgerStore, msg: Header): number {
@@ -118,6 +189,11 @@ function daysAhead(store: LedgerStore, msg: Header): number {
   const at = new Date(sentAt);
   if (Number.isNaN(at.getTime()) || at.toISOString() !== sentAt) return 0;
   return Math.max(0, Math.floor((at.getTime() - store.now()) / JOUR_MS));
+}
+
+/** Le signal de l'heure d'un message reçu, si elle était très en avance. */
+export function clockOf(store: LedgerStore, msg: DataMessage | KeyReplacedMessage): { clockAhead?: ClockAhead } {
+  return clockSignal(store, msg.site, daysAhead(store, msg), msg.name);
 }
 
 /** Le signal d'un appareil en avance, nommé d'après ce que l'instance sait une fois le message reçu. */
@@ -134,7 +210,9 @@ export function knownPeers(store: LedgerStore): Array<{ site: string; name?: str
 
 /**
  * Déroule un échange complet avec un pair sur un transport déjà connecté.
- * Les deux côtés appellent `runSync` ; le protocole est symétrique. Sans la clé du jeu, rien ne part.
+ * Les deux côtés appellent `runSync` ; le protocole est symétrique : chacun envoie sa `demande`, répond à
+ * celle de l'autre par `lignes`, et dit `bye` quand il a reçu ce qu'il attendait. L'échange n'aboutit
+ * qu'une fois les deux servis. Sans la clé du jeu, rien ne part.
  * `signal` l'interrompt : plus rien ne se reçoit ni ne s'écrit.
  */
 export function runSync(store: LedgerStore, transport: Transport, opts: { name?: string; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<SyncResult> {
@@ -142,14 +220,15 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
   return new Promise((resolve, reject) => {
     let peer: string | undefined;
     let peerName: string | undefined;
-    let peerKnowledge: Knowledge | undefined;
     let sent = 0;
     let received = 0;
     let applied = 0;
     const conflicts: Conflict[] = [];
     let ahead = 0;
-    let weAreDone = false;
-    let theyAreDone = false;
+    /** Ce que l'autre attendait est parti ; ce que nous attendions est écrit ; l'autre dit avoir tout reçu. */
+    let answered = false;
+    let served = false;
+    let peerServed = false;
     let byeSent = false;
     /** Plus rien ne se reçoit : l'échange est fini, refusé ou interrompu. */
     let stopped = false;
@@ -176,10 +255,16 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
       outgoing.catch(fail);
     };
     const finish = () => {
-      if (weAreDone && theyAreDone && !byeSent) {
+      if (!answered || !served) return;
+      if (!byeSent) {
         byeSent = true;
         send({ ...header(store), type: 'bye' });
       }
+      if (!peerServed) return;
+      end();
+      const site = peer!;
+      // Notre propre « bye » part avant que l'appelant ne ferme le transport.
+      outgoing.then(() => resolve({ peer: site, ...(peerName ? { peerName } : {}), sent, received, applied, conflicts, ...clockSignal(store, site, ahead, peerName) }), reject);
     };
     /** Dire à l'autre pourquoi l'échange s'arrête, s'il sait le lire ; ne rien écrire ici. */
     const refuse = (err: FormatRefused) => {
@@ -191,37 +276,28 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
     const receive = (msg: SyncMessage) => {
       checkSyncFormat(msg);
       ahead = daysAhead(store, msg);
-      if (msg.type === 'hello') {
-        peer = msg.site;
-        peerName = msg.name;
-        peerKnowledge = msg.knowledge ?? {};
-        if (msg.dataset !== store.datasetId) throw new OtherDatasetRefused();
-        send({ ...header(store), type: 'request' });
-      } else if (msg.type === 'request') {
-        const rows = store.rowsNewerThan(peerKnowledge ?? {});
-        sent = rows.length;
-        send({ ...header(store), type: 'changes', rows, knowledge: store.getKnowledge() });
-        send({ ...header(store), type: 'done' });
-        weAreDone = true;
-        finish();
-      } else if (msg.type === 'changes') {
+      if (msg.type === 'bye') {
+        if (msg.refused) return fail(new FormatRefused('etranger', `L’autre appareil a arrêté la synchronisation : ${msg.refused}`));
+        peerServed = true;
+        return finish();
+      }
+      checkDataMessage(msg);
+      checkSameDataset(store, msg);
+      peer = msg.site;
+      peerName = msg.name ?? peerName;
+      if (msg.type === 'demande') {
+        const reponse = exportBundle(store, msg.knowledge, opts.name);
+        sent += reponse.rows.length;
+        send(reponse);
+        answered = true;
+      } else {
+        const res = applyBundle(store, msg, asked);
         received += msg.rows.length;
-        // Les lignes ont été choisies d'après ce que nous avions annoncé : les recevoir toutes
-        // nous apprend tout ce que le pair savait.
-        const res = store.receive(msg.rows, { senderKnowledge: msg.knowledge, learn: msg.knowledge, dataset: msg.dataset });
         applied += res.applied;
         conflicts.push(...res.conflicts);
-        store.notePeer(msg.site, msg.knowledge, peerName);
-      } else if (msg.type === 'done') {
-        theyAreDone = true;
-        finish();
-      } else if (msg.type === 'bye') {
-        if (msg.refused) return fail(new FormatRefused('etranger', `L’autre appareil a arrêté la synchronisation : ${msg.refused}`));
-        const site = peer ?? msg.site;
-        end();
-        // Notre propre « bye » part avant que l'appelant ne ferme le transport.
-        outgoing.then(() => resolve({ peer: site, ...(peerName ? { peerName } : {}), sent, received, applied, conflicts, ...clockSignal(store, site, ahead, peerName) }), reject);
+        served = true;
       }
+      finish();
     };
     if (opts.signal?.aborted) return interrupted();
     opts.signal?.addEventListener('abort', interrupted);
@@ -238,7 +314,9 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
         }
       });
     });
-    send({ ...header(store), type: 'hello', ...(opts.name ? { name: opts.name } : {}), knowledge: store.getKnowledge() });
+    const demande = exportRequest(store, opts.name);
+    const asked = demande.knowledge;
+    send(demande);
   });
 }
 
@@ -246,20 +324,10 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
 // Paquets : échange par fichier, dépôts sur le relais
 // ---------------------------------------------------------------------------
 
-export interface StateBundle extends Header {
-  type: 'paquet';
-  name?: string;
-  /** Ce que l'émetteur supposait déjà connu du destinataire : les lignes vont au-delà. */
-  base: Knowledge;
-  /** Ce que l'émetteur savait en faisant le paquet. */
-  knowledge: Knowledge;
-  rows: RowState[];
-}
-
 /** Paquet des lignes qu'ignore une instance qui sait `since` (rien : tout l'état). */
 export function exportBundle(store: LedgerStore, since?: Knowledge, name?: string): StateBundle {
   const base = since ? { ...since } : {};
-  return { ...header(store), type: 'paquet', ...(name ? { name } : {}), base, knowledge: store.getKnowledge(), rows: store.rowsNewerThan(base) };
+  return { ...header(store, name), type: 'lignes', base, knowledge: store.getKnowledge(), rows: store.rowsNewerThan(base) };
 }
 
 /** Paquet pour un pair déjà rencontré : seulement ce qu'il n'avait pas au dernier échange. */
@@ -279,20 +347,84 @@ export interface BundleResult {
 
 /** Vérifie un paquet reçu (format, forme) sans rien écrire. */
 export function checkBundle(bundle: unknown): asserts bundle is StateBundle {
-  checkSyncFormat(bundle);
-  const b = bundle as Partial<StateBundle>;
-  if (b.type !== 'paquet' || !Array.isArray(b.rows) || !b.knowledge || typeof b.knowledge !== 'object' || !b.base || typeof b.base !== 'object')
-    throw new FormatRefused('etranger', 'Ce paquet n’est pas un paquet de synchronisation Tirelire complet. Rien n’a été écrit.');
+  checkDataMessage(bundle);
+  if (bundle.type !== 'lignes') throw new FormatRefused('etranger', INCOMPLET);
 }
 
+/** Refuse, sans rien écrire, un message d'un autre jeu de données (D100). */
+export function checkSameDataset(store: LedgerStore, msg: DataMessage | KeyReplacedMessage): void {
+  if (msg.dataset !== store.datasetId) throw new OtherDatasetRefused();
+}
+
+/** L'instance sait-elle tout ce que ce `lignes` suppose connu ? Sinon il ne s'applique pas (#741). */
+export function bundleCovered(store: LedgerStore, bundle: StateBundle): boolean {
+  return knowledgeCovers(store.getKnowledge(), bundle.base);
+}
+
+/**
+ * Écrit les lignes d'un paquet et apprend ce que son émetteur savait, d'un trait ou pas du tout. Refuse, sans
+ * rien écrire, un paquet qui suppose connu ce que l'instance n'a pas : ce qu'il apprendrait serait faux.
+ * `asked` : ce que l'instance disait savoir en demandant le reste. Le paquet y répond si elle le couvre ;
+ * ce qui attendait au relais, lui, manque tant que l'instance ne le sait pas.
+ */
+export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Knowledge): ReceiveResult {
+  return store.toutOuRien(() => {
+    const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, learn: bundle.knowledge, dataset: bundle.dataset, base: bundle.base });
+    store.notePeer(bundle.site, bundle.knowledge, bundle.name);
+    const { missing, ...request } = readRequest(store);
+    const still = missing && !knowledgeCovers(store.getKnowledge(), missing);
+    const answered = asked !== undefined && knowledgeCovers(asked, bundle.base);
+    // Un autre appareil a répondu, même sans tout apporter : le silence se compte de là (#742).
+    writeRequest(store, { ...request, wanted: request.wanted && !answered, ...(still ? { missing } : {}), ...(answered && request.id !== undefined ? { at: store.now() } : {}) });
+    return res;
+  });
+}
+
+// ── La demande que l'instance a à faire, ou dont elle attend la réponse (#741) ────────────────
+
+/** Gardée à côté du fichier : elle survit à la fermeture de l'application. */
+export interface PendingRequest {
+  /** Le reste est à demander, sans qu'on sache lequel : le jeu rejoint, un fichier restauré, des dépôts disparus. */
+  wanted: boolean;
+  /** Ce que savaient les émetteurs des paquets restés en attente au relais : cela manque jusqu'à ce que l'instance le sache, ou qu'un dépôt réponde à sa demande. */
+  missing?: Knowledge;
+  /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit. */
+  id?: number;
+  knowledge?: Knowledge;
+  /** Depuis quand personne n'y a répondu, en millisecondes : son dépôt, ou la dernière réponse incomplète. */
+  at?: number;
+}
+
+export function readRequest(store: LedgerStore): PendingRequest {
+  try {
+    const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
+    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge, ...(typeof d.at === 'number' ? { at: d.at } : {}) } : {}) };
+  } catch {
+    return { wanted: false };
+  }
+}
+
+/** La même demande, à déposer de nouveau. */
+export function renewRequest(store: LedgerStore): void {
+  const { wanted, missing } = readRequest(store);
+  writeRequest(store, { wanted, ...(missing ? { missing } : {}) });
+}
+
+/** Manque-t-il encore quelque chose ? */
+export function restNeeded(d: PendingRequest): boolean {
+  return d.wanted || d.missing !== undefined;
+}
+
+export function writeRequest(store: LedgerStore, d: PendingRequest): void {
+  const json = restNeeded(d) || d.id !== undefined ? JSON.stringify(d) : undefined;
+  if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
+}
+
+/** Reçoit un paquet par fichier ; celui qui suppose connu ce que l'instance n'a pas se refuse (#741). */
 export function importBundle(store: LedgerStore, bundle: StateBundle): BundleResult {
   checkBundle(bundle);
-  // Ce que le paquet apprend ne vaut que si l'on savait déjà ce qu'il supposait connu : sinon il
-  // peut manquer des lignes entre les deux, qu'un autre échange apportera.
-  const complete = knowledgeCovers(store.getKnowledge(), bundle.base);
-  const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, dataset: bundle.dataset, ...(complete ? { learn: bundle.knowledge } : {}) });
-  store.notePeer(bundle.site, bundle.knowledge, bundle.name);
-  return { ...res, ...clockSignal(store, bundle.site, daysAhead(store, bundle), bundle.name) };
+  const res = applyBundle(store, bundle, readRequest(store).knowledge ?? store.getKnowledge());
+  return { ...res, ...clockOf(store, bundle) };
 }
 
 // ── Le paquet par fichier : une enveloppe ─────────────────────────────────────────────────────
