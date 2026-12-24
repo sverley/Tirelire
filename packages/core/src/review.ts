@@ -2,13 +2,14 @@
  * Bilan et calibrage : budget vs réel par période, moyennes glissantes,
  * suggestions de cibles, provisions provisionné vs payé.
  */
-import type { Cents, Tirelire, Id, ISODate, Ledger, Need, Operation } from './model.js';
+import type { Category, Cents, Tirelire, Id, ISODate, Ledger, Need, Operation } from './model.js';
 import type { PartScope } from './perimetre.js';
 import type { CountedLine } from './suboperations.js';
 import { alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
 import { tirelireBalance, indexLedger, needCruise, needSnapshots, type LedgerIndex, type TirelireEntry } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, diffDays } from './dates.js';
+import { categoryRows } from './rangement-categories.js';
 
 export interface PeriodSpend {
   key: string;
@@ -17,6 +18,7 @@ export interface PeriodSpend {
   spent: Cents;
   /** Dont ponctuel (exclu des moyennes). */
   oneOff: Cents;
+  /** Nombre d'opérations, chacune une fois, même ventilée en plusieurs parts de la ligne (#566). */
   count: number;
   /**
    * Historique incomplet : la période commence avant la première opération connue (D25).
@@ -30,6 +32,12 @@ export interface CategoryReview {
   tirelireId?: Id;
   name: string;
   nature: 'expense' | 'income';
+  /** Son niveau dans le rangement des catégories (`categoryRows`) ; 1 pour la ligne « Budget » d'une tirelire (#566). */
+  level: number;
+  /** La catégorie sous laquelle la ligne se lit ; absente au premier niveau. */
+  parentId?: Id;
+  /** La ligne « … sans sous-catégorie » : ce qui est classé sur la catégorie `categoryId` elle-même, qui a des sous-catégories. */
+  withoutSubcategory?: true;
   /** Cible par période (budget lié), s'il y en a une. */
   target?: Cents;
   periods: PeriodSpend[];
@@ -175,7 +183,10 @@ export function averagedSpending(periods: PeriodSpend[], complete: ReadonlySet<n
 }
 
 /**
- * Bilan par catégorie (et par tirelire budget) sur les périodes données.
+ * Bilan par catégorie (et par tirelire budget) sur les périodes données. La ligne d'une catégorie compte ce
+ * qui est classé sur elle et sur chacune de ses descendantes, à tout niveau, au rangement de `categoryRows`
+ * (#566) ; ses sous-catégories la suivent, après la part classée sur elle-même, quand il y en a une.
+ * Additionner des lignes, c'est donc n'en prendre que d'un même niveau, sous une même parente (D88).
  * Une opération compte dans la période de sa date. Les virements internes sont exclus.
  * Les moyennes et la cible suggérée ne lisent que des périodes terminées à `asOf` (la période
  * en cours n'y entre pas) et complètes (la période partielle, D25, n'y entre pas) ; sans `asOf`,
@@ -203,44 +214,69 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     const t = recurringPerPeriod(ledger, e, periods[periods.length - 1]!.start);
     if (t !== undefined) budgetOf.set(e.id, t);
   }
-  // Une catégorie partage sa tirelire quand une autre catégorie vivante y est liée : elle n'est alors
-  // ni comparée au budget entier, ni proposée pour le réviser ; seule la ligne Budget le fait.
-  const sharing = new Set<Id>();
+  const rows = new Map(categoryRows(ledger).map((x) => [x.c.id, x]));
+  /** Une catégorie et ses parentes, de la plus proche à celle du premier niveau. */
+  const chain = (id: Id): Category[] => {
+    const out: Category[] = [];
+    for (let c = rows.get(id)?.c; c; c = rows.get(c.id)?.parent) out.push(c);
+    return out;
+  };
+  // Une ligne se compare au budget de la tirelire par défaut de sa catégorie quand elle couvre toutes les
+  // catégories vivantes qui y sont liées, et aucune qui soit liée à une autre tirelire (D32) ; ailleurs, seule
+  // la ligne Budget le fait.
+  const linked = new Map<Id, number>();
+  const linkedUnder = new Map<Id, Map<Id, number>>();
+  const known = new Set(tirelires.map((t) => t.id));
   for (const c of categories) {
-    if (c.tirelireId && categories.some((x) => x.id !== c.id && x.tirelireId === c.tirelireId)) sharing.add(c.id);
+    if (!c.tirelireId || !known.has(c.tirelireId)) continue;
+    linked.set(c.tirelireId, (linked.get(c.tirelireId) ?? 0) + 1);
+    for (const x of chain(c.id)) {
+      const under = linkedUnder.get(x.id) ?? new Map<Id, number>();
+      linkedUnder.set(x.id, under.set(c.tirelireId, (under.get(c.tirelireId) ?? 0) + 1));
+    }
   }
+  const compared = (c: Category): boolean => {
+    const under = linkedUnder.get(c.id);
+    return !!c.tirelireId && under?.size === 1 && under.get(c.tirelireId) === linked.get(c.tirelireId);
+  };
   for (const c of categories) {
-    const target = c.tirelireId && !sharing.has(c.id) ? budgetOf.get(c.tirelireId) : undefined;
+    const { level, parent } = rows.get(c.id)!;
+    const target = c.tirelireId && compared(c) ? budgetOf.get(c.tirelireId) : undefined;
     ensure(`cat:${c.id}`, () => ({
       categoryId: c.id,
       name: c.name,
       nature: c.nature,
+      level,
+      ...(parent ? { parentId: parent.id } : {}),
       ...(target !== undefined && c.tirelireId ? { tirelireId: c.tirelireId, target } : {}),
     }));
   }
   for (const [tirelireId, target] of budgetOf) {
     const e = tirelires.find((x) => x.id === tirelireId)!;
-    ensure(`env:${e.id}`, () => ({ tirelireId: e.id, name: `Budget « ${e.name} »`, nature: 'expense', target }));
+    ensure(`env:${e.id}`, () => ({ tirelireId: e.id, name: `Budget « ${e.name} »`, nature: 'expense', level: 1, target }));
   }
+  // Les parts d'une opération se suivent : retenir la dernière opération comptée suffit pour ne la compter qu'une fois.
+  const lastCounted = new Map<PeriodSpend, Id>();
   for (const { op, line, period } of reviewedLines(idx, periods, asOf, scope)) {
     const targets: CategoryReview[] = [];
-    if (line.categoryId) {
-      const c = categories.find((x) => x.id === line.categoryId);
-      if (c) targets.push(ensure(`cat:${c.id}`, () => ({ categoryId: c.id, name: c.name, nature: c.nature })));
+    const lineage = line.categoryId ? chain(line.categoryId) : [];
+    if (lineage.length) {
+      const c = lineage[0]!;
+      targets.push(...lineage.map((x) => byKey.get(`cat:${x.id}`)!));
+      targets.push(ensure(`own:${c.id}`, () => ({ categoryId: c.id, name: `${c.name} sans sous-catégorie`, nature: c.nature, level: rows.get(c.id)!.level + 1, parentId: c.id, withoutSubcategory: true })));
     }
-    if (line.tirelireId && budgetOf.has(line.tirelireId)) {
-      const e = tirelires.find((x) => x.id === line.tirelireId)!;
-      targets.push(ensure(`env:${e.id}`, () => ({ tirelireId: e.id, name: `Budget « ${e.name} »`, nature: 'expense', target: budgetOf.get(e.id)! })));
-    }
+    if (line.tirelireId && budgetOf.has(line.tirelireId)) targets.push(byKey.get(`env:${line.tirelireId}`)!);
     for (const t of targets) {
       const ps = t.periods[period]!;
       const spent = t.nature === 'income' ? line.amount : -line.amount;
       ps.spent += spent;
-      ps.count++;
+      if (lastCounted.get(ps) !== op.id) ps.count++;
+      lastCounted.set(ps, op.id);
       if (op.oneOff) ps.oneOff += spent;
     }
   }
-  const out: CategoryReview[] = [];
+  /** Les lignes à montrer, par la catégorie sous laquelle elles se lisent (undefined : le premier niveau). */
+  const shown = new Map<Id | undefined, CategoryReview[]>();
   for (const r of byKey.values()) {
     const regular = r.periods.map((p) => p.spent - p.oneOff);
     // On ignore les périodes sans aucune opération en tête de série (avant le début de l'historique).
@@ -257,9 +293,25 @@ export function reviewCategories(ledger: Ledger, periods: Period[], asOf?: ISODa
     r.totalSpent = r.periods.reduce((s, p) => s + p.spent, 0);
     const suggested = r.tirelireId && r.nature === 'expense' ? calibrate(averaged) : undefined;
     if (suggested) r.suggestion = suggested.amount;
-    if (series.length > 0 || r.target !== undefined) out.push(r);
+    if (series.length > 0 || r.target !== undefined) shown.set(r.parentId, [...(shown.get(r.parentId) ?? []), r]);
   }
-  return out.sort((a, b) => b.totalSpent - a.totalSpent);
+  // Une sous-catégorie comparée au budget se montre sans dépense : ses parentes se montrent alors aussi, pour qu'elle se lise sous elles.
+  for (const r of [...shown.values()].flat()) {
+    for (const x of r.parentId ? chain(r.parentId) : []) {
+      const parente = byKey.get(`cat:${x.id}`)!;
+      const siblings = shown.get(parente.parentId) ?? [];
+      if (!siblings.includes(parente)) shown.set(parente.parentId, [...siblings, parente]);
+    }
+  }
+  const inOrder = (parentId: Id | undefined): CategoryReview[] => {
+    const under = shown.get(parentId) ?? [];
+    // Seule, la part classée sur la catégorie elle-même répéterait sa ligne.
+    if (under.every((r) => r.withoutSubcategory)) return [];
+    return under
+      .sort((a, b) => Number(!!b.withoutSubcategory) - Number(!!a.withoutSubcategory) || b.totalSpent - a.totalSpent)
+      .flatMap((r) => (r.categoryId && !r.withoutSubcategory ? [r, ...inOrder(r.categoryId)] : [r]));
+  };
+  return inOrder(undefined);
 }
 
 /** Ce qui reste à classer sur les périodes lues : le nombre d'opérations et la somme de leurs parts. */
@@ -330,7 +382,7 @@ export interface BudgetLine {
   average: Cents;
   /** Écart de la moyenne à la cible (positif : au-dessus), pour une ligne qui a une cible et des dépenses classées. */
   gap?: Cents;
-  /** « over » : au moins 10 € au-dessus ; « under » : au moins 10 € dessous, et rien à classer ni à rattacher ; « none-classified » : cible sans aucune dépense classée. */
+  /** « over » : au moins 10 € au-dessus ; « under » : au moins 10 € dessous, et rien à classer ni à rattacher ; « none-classified » : aucune dépense classée, sur une ligne qui a une cible ou dont une sous-catégorie en a une. */
   verdict: BudgetVerdict;
   /** Cible suggérée, seulement quand rien ne reste à classer ni à rattacher. */
   suggestion?: Cents;
@@ -382,8 +434,8 @@ export function readBudgetComparison(ledger: Ledger, periods: Period[], horizon:
     const attachment = pourquoi(r);
     const complet = classer.count === 0 && attachment?.reason !== 'unattached';
     const suite = { ...(complet && r.suggestion !== undefined ? { suggestion: r.suggestion } : {}), ...(attachment ? { attachment } : {}) };
-    if (r.target === undefined) return { review: r, average, verdict: undefined, ...suite };
     if (r.periods.every((p) => p.count === 0)) return { review: r, average, verdict: 'none-classified', ...(attachment ? { attachment } : {}) };
+    if (r.target === undefined) return { review: r, average, verdict: undefined, ...suite };
     const gap = reviewGap(r, horizon)!;
     const verdict: BudgetVerdict = gap >= 1000 ? 'over' : gap <= -1000 && complet ? 'under' : undefined;
     return { review: r, average, gap, verdict, ...suite };

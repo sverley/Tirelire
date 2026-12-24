@@ -312,7 +312,8 @@ describe('[niveau 2] #628 · le périmètre (points 12 à 14)', () => {
     expect(bloc(r, 'regularTransfers').values.destinations.map((d) => d.total)).toEqual([68000]);
     expect(ids(r)).not.toContain('categorySpending');
     const c = bloc(lire(l, { categories: ['maison'] }), 'categorySpending').values;
-    expect(c.categories.map((x) => x.categoryId).sort()).toEqual(['loyer', 'maison']);
+    // « Maison » compte son loyer, et sa propre part se lit à part, sous elle (#566).
+    expect(c.categories.map((x) => [x.categoryId, x.level, x.withoutSubcategory ?? false])).toEqual([['maison', 1, false], ['maison', 2, true], ['loyer', 2, false]]);
     expect(c.unclassified.count).toBe(0);
   });
   it('le budget entier : les revenus ne s’y lisent pas, la marge sous le coussin non plus (point 13)', () => {

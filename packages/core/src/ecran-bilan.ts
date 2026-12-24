@@ -328,7 +328,7 @@ export interface Adoption {
  * suggestion, dont la suggestion est la cible, ou sans besoin récurrent en vigueur.
  */
 export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate, id: Id): Adoption | { ok: false; message: string } {
-  if (!r.tirelireId) return { ok: false, message: `« ${r.name} » n’est rattachée à aucune tirelire, ou la partage avec une autre catégorie : le Bilan n’y propose pas de cible.` };
+  if (!r.tirelireId) return { ok: false, message: `« ${r.name} » n’est rattachée à aucune tirelire, ou la partage avec une autre catégorie, ou a une sous-catégorie rattachée à une autre tirelire : le Bilan n’y propose pas de cible.` };
   const tirelire = alive(ledger.tirelires).find((t) => t.id === r.tirelireId);
   if (!tirelire) return { ok: false, message: `La tirelire de « ${r.name} » n’existe plus.` };
   if (r.suggestion === undefined) return { ok: false, message: `« ${r.name} » n’a pas de cible suggérée : il faut au moins deux périodes de dépenses terminées, sans historique partiel.` };

@@ -218,6 +218,8 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 .ligne.ligne-categorie.sous { margin-left: calc(min(var(--crans, 1), 3) * 24px); }
 .ligne.ligne-categorie.avec-actions > .nom { flex: 1 1 180px; width: auto; min-height: 44px; }
 .ligne.ligne-categorie.avec-actions > .suite { flex-basis: 100%; }
+/* Au Bilan, une sous-catégorie se lit sous sa parente, un cran de plus à chaque niveau, jusqu'au quatrième (#566). */
+.ligne-bilan { padding: 10px 16px 10px calc(16px + min(var(--crans, 0), 3) * 20px); border-bottom: 1px solid var(--line); }
 /* Dans l'écran Flux prévus, la ligne d'un revenu ou d'une charge fixe porte « Modifier » et « Supprimer » sous ses champs (#364). */
 .tete-flux.avec-actions, .ligne-flux.avec-actions { grid-template-columns: minmax(0, 1fr) 96px 52px 52px 84px var(--col-compte, 0px); }
 .ligne-flux.avec-actions > .actions { grid-column: 1 / -1; justify-content: flex-end; }
