@@ -37,7 +37,7 @@ export function gesteDuPlan(a: PlanWarningAlert, plan: Plan, periode: Period): G
         'Voir dans « À ajuster »',
         () => {
           app.groupeDuBilan = { groupe: 'ajuster' };
-          app.corriger('review', periode);
+          app.corriger('review', periode, { quoi: 'ajuster' });
         },
         nomDuBesoin(a),
       );

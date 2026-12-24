@@ -4,7 +4,7 @@
  * données inventées (D84) : points 1 à 12, et 15 pour l'évolution. Points 13 et 14 : `navigateur/rapport-629-harnais.test.ts`.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { REPORT_BLOCKS, REPORT_PATTERNS, exampleLedger, formatCents, readReport, type Ledger, type ReportPattern } from '@tirelire/core';
+import { REPORT_BLOCKS, REPORT_PATTERNS, SCOPED_REPORT_PATTERNS, exampleLedger, formatCents, readReport, type Ledger, type ReportPattern } from '@tirelire/core';
 import { allerA, app, attendre, ouvrirLApplication, presser, rendu, rouvrirLApplication, t, tous } from './ecran';
 import { JOUR, enPlace, patron, tousLesBlocs } from './rapport-629-donnees';
 
@@ -30,7 +30,7 @@ async function ouvrir() {
   await allerA('Bilan');
   await presser(tous('main [data-entree-rapport] button')[0]!);
 }
-async function offrir(miens: ReportPattern[], livres: readonly ReportPattern[] = REPORT_PATTERNS) {
+async function offrir(miens: ReportPattern[], livres: readonly ReportPattern[] = REPORT_PATTERNS.filter((p) => !SCOPED_REPORT_PATTERNS.has(p.id))) {
   const { patrons } = await import('../src/lib/rapport/patrons.svelte');
   patrons.miens = miens;
   patrons.livres = livres;
@@ -103,7 +103,7 @@ describe('[niveau 2] #629 · lire (points 3 à 6, 15)', () => {
     for (const d of REPORT_BLOCKS) expect(AFFICHAGES[d.id], `${d.id} n’a pas d’affichage`).toBeTypeOf('function');
     expect(Object.keys(AFFICHAGES)).toEqual(REPORT_BLOCKS.map((d) => d.id));
   });
-  it('les douze blocs, dans l’ordre reçu, sous le nom du catalogue et le titre de leur partie ; les niveaux de titre se suivent', async () => {
+  it('les treize blocs, dans l’ordre reçu, sous le nom du catalogue et le titre de leur partie ; les niveaux de titre se suivent', async () => {
     await poser(tousLesBlocs());
     await ouvrir();
     expect(blocs()).toEqual(REPORT_BLOCKS.map((d) => d.id));
@@ -145,6 +145,9 @@ describe('[niveau 2] #629 · lire (points 3 à 6, 15)', () => {
           break;
         case 'oneOffTransfers':
           lit(...b.values.transfers.map((x) => x.amount));
+          break;
+        case 'goalProgress':
+          lit(...b.values.goals.flatMap((x) => [x.target, x.held, x.spent, x.remaining, x.reachedOn ? x.perPeriod : null]));
           break;
         case 'upcomingDueDates':
           lit(...b.values.dueDates.flatMap((x) => [x.amount, x.held]));
@@ -310,6 +313,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
   };
   it('un seul patron : son nom, sans rien à ouvrir', async () => {
     await poser(tousLesBlocs());
+    await offrir([]);
     await ouvrir();
     expect(nom().tagName).toBe('P');
     expect(t(nom())).toBe(GENERAL.name);
@@ -361,6 +365,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
 
     await rouvrirLApplication();
     app.asOf = JOUR;
+    await offrir([]);
     await ouvrir();
     expect(t(nom())).toBe(GENERAL.name);
 

@@ -1,4 +1,4 @@
-/** Des données inventées (D84) qui font paraître les douze blocs du rapport (#629), pour ses tests d'écran et de navigateur. */
+/** Des données inventées (D84) qui font paraître les treize blocs du rapport (#629), pour ses tests d'écran et de navigateur. */
 import type { Ledger, ReportPattern } from '@tirelire/core';
 import { JOUR, enPlace, foyer, operation, part } from '../../../packages/core/test/rapport-628-foyer.js';
 

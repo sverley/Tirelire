@@ -24,7 +24,7 @@
     <div class="label">
       {#if barre}<span class="trace repere-legende {p.motif}" aria-hidden="true"></span>{/if}{p.nom}
       {#if p.cle === 'dotations'}<span class="sub">demandées : {money(v.requested)}</span>{/if}
-      {#if p.cle === 'marge' && v.cushion}<span class="sub" class:neg={v.underCushion}>{v.underCushion ? 'sous le' : ''} coussin de {money(v.cushion)}</span>{/if}
+      {#if p.cle === 'marge' && v.cushion}<span class="sub" class:neg={v.underCushion}>{v.underCushion ? 'sous la ' : ''}marge minimum de {money(v.cushion)}</span>{/if}
     </div>
     <div class={p.cle === 'marge' ? moneyClass(p.montant) : 'num'}>{money(p.montant)}</div>
   </div>

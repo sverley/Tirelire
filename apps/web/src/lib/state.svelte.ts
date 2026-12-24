@@ -21,6 +21,11 @@ import {
   smoothingAnswer,
   withdrawnAnswer,
   writeSmoothingAnswer,
+  acceptAdjustments,
+  answerAdjustment,
+  writeAdjustmentReply,
+  writeAdjustments,
+  type AdjustmentGesture,
   writeWithdrawnAnswer,
   todayISO,
   uuidv7,
@@ -60,13 +65,14 @@ import { EnregistrementRefuse, EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, op
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
+import type { BrouillonDePatron } from './rapport/brouillonDePatron';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 
 export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
 
-/** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre. */
-export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'besoin' | 'ordre'; id: string };
+/** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le groupe « À ajuster » du Bilan. */
+export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre'; id: string };
 
 class AppState {
   /**
@@ -126,7 +132,7 @@ class AppState {
    * Le rapport (#629) : le patron affiché, pour qu'un retour le retrouve même si l'appareil ne garde rien, et le
    * bloc que l'utilisateur a quitté par un geste, où l'écran revient (point 7).
    */
-  rapport = $state.raw<{ patron?: string; bloc?: string }>({});
+  rapport = $state.raw<{ patron?: string; bloc?: string; brouillon?: BrouillonDePatron }>({});
   /** Ce qu'un geste du rapport demande à l'écran qu'il ouvre de montrer : l'écran le prend, puis l'oublie (#629, point 7). */
   compteAuPlan = $state.raw<string | undefined>(undefined);
   operationAMontrer = $state.raw<string | undefined>(undefined);
@@ -713,6 +719,35 @@ class AppState {
     const w = withdrawnAnswer(this.ledger, answerId);
     writeWithdrawnAnswer(this.store, w);
     this.reload();
+  }
+
+  /** Répond à une proposition d'ajustement par l'un des gestes qu'elle offre (#570) : ce qu'il en est dit, ou le message du refus. */
+  repondreProposition(key: string, gesture: AdjustmentGesture, target?: number): { message?: string; erreur?: string } {
+    return this.ajuster(() => {
+      const r = answerAdjustment(this.ledger, this.asOf, key, gesture, target);
+      writeAdjustmentReply(this.store, r);
+      return r.message;
+    });
+  }
+
+  /** Accepte ensemble les propositions cochées (#632), telles que la simulation les montre. */
+  accepterPropositions(keys: string[]): { message?: string; erreur?: string } {
+    return this.ajuster(() => {
+      const a = acceptAdjustments(this.ledger, this.asOf, keys);
+      writeAdjustments(this.store, a);
+      return a.message;
+    });
+  }
+
+  private ajuster(ecrire: () => string | undefined): { message?: string; erreur?: string } {
+    let message: string | undefined;
+    try {
+      message = ecrire();
+    } catch (err) {
+      return { erreur: err instanceof Error ? err.message : String(err) };
+    }
+    this.reload();
+    return message === undefined ? {} : { message };
   }
 
   /** Charge le jeu d'exemple de l'analyse (remplace les données courantes). */

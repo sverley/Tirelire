@@ -11,7 +11,7 @@
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
  * virements qui peuvent devenir un ordre (`transfersToOrder`), les propositions que le réel tire du
  * budget (`dateProposals`, `cushionProposal`, #478, D96) et celles de ce qu'il contredit durablement — un
- * besoin récurrent, une échéance payée, un placement (`contredits.ts`, #574) —, les réserves en attente (`readReserves`, #665) —, et ses
+ * besoin récurrent, une échéance payée, un placement (`contredits.ts`, #574), un flux (`flux-contredits.ts`, #575) —, les réserves en attente (`readReserves`, #665) —, et ses
  * montants et ses dates sont ceux que ce calcul rend, portés à part du message : qui lit l'alerte n'a
  * rien à extraire du message ni à recalculer (point 3).
  *
@@ -49,6 +49,7 @@ import {
   type PlacementAdjustmentProposal,
   type RecurringAdjustmentProposal,
 } from './contredits.js';
+import { ATTENDUS_AVANT, flowAdjustments, type FlowAdjustmentProposal } from './flux-contredits.js';
 import { placementText } from './balances.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
@@ -56,9 +57,6 @@ const JOURS_AVANT_RETARD = 15;
 /** La fenêtre des reprises proposées, autour de la période qui contient la date de lecture (D12). */
 const REPRISES_AVANT = 400;
 const REPRISES_APRES = 40;
-/** Les attendus non reçus se cherchent depuis ce nombre de jours avant la première période lue (D12). */
-const ATTENDUS_AVANT = 60;
-
 /** La lecture : la date de lecture, et les périodes lues. */
 export interface AlertReading {
   /** La date de lecture (D52), celle que tous les écrans suivent (« Lecture au … »). */
@@ -231,6 +229,11 @@ export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentPropo
   code: 'placementAdjustment';
 }
 
+/** Un flux que sa dernière occurrence contredit : corriger son montant, sa date, ou l'arrêter (#575, D12, D51, D60, D96). */
+export interface FlowAdjustmentAlert extends Said, FlowAdjustmentProposal, CorrectionState {
+  code: 'flowAdjustment';
+}
+
 // ── Dans chaque période lue ──────────────────────────────────────────────────────────────────
 
 /** Un avertissement du plan d'une période lue : le message que le Plan en montre, et ce que porte son code. */
@@ -359,6 +362,7 @@ export type Alert =
   | RecurringAdjustmentAlert
   | DueDateAdjustmentAlert
   | PlacementAdjustmentAlert
+  | FlowAdjustmentAlert
   | PlanWarningAlert
   | ForecastShortfallAlert
   | CushionCutAlert
@@ -387,6 +391,7 @@ export const ALERT_CODES = [
   'recurringAdjustment',
   'dueDateAdjustment',
   'placementAdjustment',
+  'flowAdjustment',
   ...PLAN_WARNING_CODES,
   'forecastShortfall',
   'cushionCut',
@@ -417,7 +422,7 @@ export function readPeriods(ledger: Ledger, reading: AlertReading): Period[] {
 
 /**
  * Les alertes du fichier pour cette lecture : à la date de lecture d'abord (points 5 à 10, puis les
- * propositions des points 3 à 6 de #478, puis celles de #574), puis celles de chaque période lue, dans l'ordre des
+ * propositions des points 3 à 6 de #478, puis celles de #574 et de #575), puis celles de chaque période lue, dans l'ordre des
  * périodes (points 11 et 12, puis la proposition du point 7 de #478), puis celles de l'ensemble
  * de la lecture (point 13) ; dans un même genre, dans l'ordre où l'écran qui les montre les montre.
  * `only` restreint le calcul aux genres qu'on demande, dans le même ordre.
@@ -450,6 +455,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today));
   if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today));
   if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today));
+  if (voulu('flowAdjustment')) out.push(...flowAdjustmentAlerts(ledger, today));
   if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
       const { plan, reading: lu } = readBudgetPeriod(ledger, p, today);
@@ -582,6 +588,35 @@ function placementAdjustmentAlerts(ledger: Ledger, today: ISODate): PlacementAdj
     message:
       `L’argent de « ${x.tirelireName} » n’est pas où son placement le veut : ${placementText(x.placement, nom)}. Il manque ${formatCents(x.amount)} sur ${nom(x.toAccountId)}, où aucun virement n’est arrivé pour elle depuis le ${shortDate(x.since)} au moins. ` +
       `Il vous est proposé de corriger ce placement : ${placementText(x.proposedPlacement, nom)}. Faire le virement reste possible.`,
+  }));
+}
+
+function flowAdjustmentAlerts(ledger: Ledger, today: ISODate): FlowAdjustmentAlert[] {
+  const montant = (c: Cents) => formatCents(Math.abs(c));
+  const message = (x: FlowAdjustmentProposal): string => {
+    const declare = `« ${x.flowName} », déclaré à ${montant(x.declaredAmount)} pour le ${shortDate(x.occurrenceDate)}`;
+    const besoin = x.needId ? ', avec l’échéance que provisionne sa tirelire' : '';
+    if (x.stopsOn)
+      return `${declare}, n’est pas arrivé. Il vous est proposé de l’arrêter le ${shortDate(x.stopsOn)}${besoin}, et de dire que cette occurrence n’aura pas lieu. Si ce n’est que cette fois, dites seulement « N’aura pas lieu ».`;
+    const constate = `${declare}, a été constaté à ${montant(x.observedAmount!)} le ${shortDate(x.observedDate!)} (« ${x.operationLabel} »).`;
+    const ordre = x.standingOrder && x.proposedAmount !== undefined;
+    const date = x.proposedDate ? `changer sa date, la première fois le ${shortDate(x.proposedDate)}${besoin}, à partir du ${shortDate(x.from)}` : '';
+    const change = ordre
+      ? `d’enregistrer cet ordre à ${montant(x.proposedAmount!)} dès maintenant${date ? `, et de ${date}` : ''}`
+      : x.proposedAmount === undefined
+        ? `de ${date}`
+        : `de porter son montant à ${montant(x.proposedAmount)}${date ? ` et de ${date}` : ` à partir du ${shortDate(x.from)}`}`;
+    return (
+      `${constate} Il vous est proposé ${change}${x.matchesOperation ? ' ; cette opération sera rapprochée de cette occurrence' : ''}.` +
+      (x.standingOrder ? ` Votre banque l’exécute ${ordre ? 'à ce montant' : 'à cette date'} : le changer à la banque reste possible.` : '') +
+      ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».'
+    );
+  };
+  return flowAdjustments(ledger, today).map((x) => ({
+    code: 'flowAdjustment',
+    ...x,
+    ...correctionState({ kind: 'flowAdjustment', flowId: x.flowId }, x.stopsOn ? 'Arrêter le flux' : x.standingOrder && x.proposedAmount !== undefined ? 'Enregistrer l’ordre' : undefined),
+    message: message(x),
   }));
 }
 

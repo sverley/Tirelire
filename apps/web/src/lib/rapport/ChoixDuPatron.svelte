@@ -4,16 +4,20 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { ReportPattern } from '@tirelire/core';
+  import { patternSummary, type PatternSummary, type ReportPattern } from '@tirelire/core';
+  import { app } from '../state.svelte';
   import { patrons } from './patrons.svelte';
 
-  let { lu, onchoisir }: { lu: ReportPattern; onchoisir: (id: string) => void } = $props();
+  let { lu, onchoisir, onvide }: { lu: ReportPattern; onchoisir: (id: string) => void; onvide: () => void } = $props();
 
   let ouverte = $state(false);
   let nom = $state<HTMLButtonElement>();
   let liste = $state<HTMLElement>();
   const groupes = $derived([{ cle: 'miens', titre: 'Vos patrons', liste: patrons.miens }, { cle: 'livres', titre: 'Patrons de l’application', liste: patrons.livres }].filter((g) => g.liste.length));
   const plusieurs = $derived(patrons.miens.length + patrons.livres.length > 1);
+
+  /** Ce qu'un patron suit, le début de son périmètre, ou ce qu'il demandera (#631, point 1). */
+  const precisions = (s: PatternSummary) => [s.followsName && `Suit « ${s.followsName} »`, s.scopeStart, s.asksScope && 'Demande ce qu’il doit lire'].filter(Boolean).join(' · ');
 
   async function basculer() {
     ouverte = !ouverte;
@@ -29,6 +33,9 @@
     fermer();
     onchoisir(id);
   }
+  /** Fourni ou personnel ; un patron lié se dit par celui qu'il suit (#733, point 9). */
+  const SORTES = { provided: 'Fourni', personal: 'Personnel', linked: '' };
+
   function auClavier(e: KeyboardEvent) {
     if (!ouverte) return;
     if (e.key === 'Escape') {
@@ -57,12 +64,15 @@
               <li>
                 <button type="button" aria-current={p.id === lu.id ? 'true' : undefined} data-patron={p.id} onclick={() => choisir(p.id)}>
                   <span class="nom">{p.name}{#if p.id === lu.id}<span class="pill ok">✓ affiché</span>{/if}</span>
+                  {#if SORTES[p.origin?.kind ?? 'provided']}<span class="small muted sorte" data-sorte>{SORTES[p.origin?.kind ?? 'provided']}</span>{/if}
                   {#if p.description?.trim()}<span class="small muted phrase">{p.description}</span>{/if}
+                  {#if precisions(patternSummary(app.ledger, p))}<span class="small muted phrase" data-precisions>{precisions(patternSummary(app.ledger, p))}</span>{/if}
                 </button>
               </li>
             {/each}
           </ul>
         {/each}
+        <button class="btn" type="button" data-patron-vide onclick={() => { fermer(); onvide(); }}>Nouveau patron vide</button>
       </div>
     {/if}
   </div>
@@ -81,6 +91,7 @@
   li button[aria-current] .phrase { color: var(--ink-2); }
   .nom { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 600; }
   .nom .pill { font-weight: 400; }
-  .phrase { display: block; }
+  .phrase, .sorte { display: block; }
+  li button[aria-current] .sorte { color: var(--ink-2); }
   .seul { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 </style>
