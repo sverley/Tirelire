@@ -256,13 +256,12 @@ function written(ledger: Ledger, w: CorrectionWrite): Ledger {
  * Ce que dit le paiement d'une échéance : au montant déclaré, ou à un autre. Rien quand il ne prouve ni l'un ni l'autre :
  * montant variable, prélèvement d'une autre échéance, opération ponctuelle, deux paiements, ou fenêtre encore ouverte.
  */
-function readPayment(ledger: Ledger, idx: LedgerIndex, byId: Map<Id, Operation>, need: Need, r: ProvisionReview, today: ISODate): { declared: boolean; paidOn: ISODate } | undefined {
+function readPayment(ledger: Ledger, idx: LedgerIndex, byId: Map<Id, Operation>, need: Need, r: ProvisionReview, today: ISODate): { declared: boolean } | undefined {
   if (r.paid === 0 || isVariableCharge(ledger, need, r.dueDate)) return undefined;
   const flow = dueDateFlowForNeed(need, ledger.plannedFlows, r.dueDate)!;
   // Deux échéances d'une tirelire à des dates voisines : ce prélèvement est peut-être celui de l'autre (D28).
   if (flow.variable || payingFlow(ledger, need, r.dueDate)?.id !== flow.id) return undefined;
-  const entries = provisionPayments(idx, byId, r.tirelireId, flow.id, r.dueDate);
-  const payments = entries.map((x) => x.operation);
+  const payments = provisionPayments(idx, byId, r.tirelireId, flow.id, r.dueDate).map((x) => x.operation);
   if (payments.some((o) => o.oneOff)) return undefined;
   // Un rythme court met deux échéances dans la même fenêtre : leur somme n'est le montant d'aucune.
   const occurrences = [...new Set(payments.map((o) => realizedOccurrence(o, byId)!.date))];
@@ -270,7 +269,7 @@ function readPayment(ledger: Ledger, idx: LedgerIndex, byId: Map<Id, Operation>,
   const declared = Math.abs(r.variance) <= ledger.settings.orderRounding || amountWithinTolerance({ ...flow, amount: -r.target }, -r.paid).ok;
   // Un premier acompte n'est pas une baisse : la fenêtre doit être close.
   if (!declared && r.paid < r.target && today <= addDays(maxDate(r.dueDate, occurrences[0]!), flow.dateWindowDays)) return undefined;
-  return { declared, paidOn: entries.map((x) => x.date).sort()[0]! };
+  return { declared };
 }
 
 export function dueDateAdjustments(ledger: Ledger, today: ISODate): DueDateAdjustmentProposal[] {
@@ -450,18 +449,27 @@ function backInAllotment(ledger: Ledger, today: ISODate, x: RecurringAdjustmentP
   });
 }
 
-/** Une échéance payée depuis celle du geste l'a été au montant déclaré, ou l'écart y était dans l'autre sens. */
+/**
+ * L'échéance refusée, ou une échéance payée après elle, se lit au montant déclaré, ou l'écart y est dans l'autre sens.
+ * L'échéance refusée elle-même s'y lit quand le montant déclaré a été corrigé à la main : le réel ne le contredit plus.
+ */
 function paidAsDeclared(ledger: Ledger, today: ISODate, x: DueDateAdjustmentProposal, a: AdjustmentAnswer): boolean {
   const idx = indexLedger(ledger);
   const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const need = alive(ledger.needs).find((n) => n.id === x.needId)!;
-  const read = reviewProvisions(ledger, addMonths(a.date < today ? a.date : today, -PROVISION_MONTHS), today).flatMap((r) => {
-    const payment = r.needId === need.id ? readPayment(ledger, idx, byId, need, r, today) : undefined;
-    return payment ? [{ dueDate: r.dueDate, paidOn: payment.paidOn, refused: !payment.declared && Math.sign(r.variance) === Math.sign(a.magnitude) }] : [];
-  });
-  // L'échéance refusée : la dernière payée ainsi au jour du geste. Un paiement importé après, même daté d'avant, se lit donc.
-  const refused = read.find((r) => r.refused && r.paidOn <= a.date);
-  return read.some((r) => !r.refused && (refused ? r.dueDate > refused.dueDate : r.paidOn > a.date));
+  // De la plus récente à la plus ancienne. Sans `ceased`, l'échéance ne prouve rien : impayée, ponctuelle, fenêtre ouverte.
+  const read = reviewProvisions(ledger, addMonths(a.date < today ? a.date : today, -PROVISION_MONTHS), today)
+    .filter((r) => r.needId === need.id)
+    .map((r) => {
+      const payment = readPayment(ledger, idx, byId, need, r, today);
+      const flow = dueDateFlowForNeed(need, ledger.plannedFlows, r.dueDate);
+      const paidOn = flow && provisionPayments(idx, byId, r.tirelireId, flow.id, r.dueDate).map((e) => e.date).sort()[0];
+      return { dueDate: r.dueDate, on: paidOn ?? r.dueDate, ceased: payment && (payment.declared || Math.sign(r.variance) !== Math.sign(a.magnitude)) };
+    });
+  // La dernière au jour du geste, payée ou non : un paiement importé après, même daté d'avant, se lit donc. Quand elle ne prouve
+  // rien, une plus ancienne n’est pas prise pour elle : elle a pu être payée au montant déclaré dès avant le refus.
+  const last = read.find((r) => r.on <= a.date);
+  return read.some((r) => r.ceased === true && (!last || r.dueDate >= last.dueDate));
 }
 
 /**

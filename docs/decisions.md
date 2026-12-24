@@ -2669,9 +2669,12 @@ elle attend de nouveau une réponse :
 - quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres ;
 - quand elle change de sens : baisser au lieu de monter, un écart de placement entre d'autres comptes ou dans
   l'autre sens. La réponse ne désigne que la tirelire : l'écart refusé se relit au jour du geste, et changer
-  le placement retire le refus ;
+  le placement retire le refus. Limite entre deux instances : si l'une change le placement pendant que l'autre
+  refuse, sans s'être encore synchronisées, elles gardent toutes deux le nouveau placement et le refus, et la
+  proposition qui en naît se lit déjà refusée ; « Revenir sur le refus » la rouvre ;
 - quand, depuis le geste, le réel a cessé de contredire le budget, puis recommence : une période complète revenue
-  dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé ;
+  dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé. Corriger à la main le
+  montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non ;
 - pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
 
 **Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
