@@ -87,10 +87,12 @@ export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
 function suite(a: Ecriture, b: Ecriture): Ecriture {
   const par = <T extends { id: Id }>(x: T[] = [], y: T[] = []) => [...new Map([...x, ...y].map((r) => [r.id, r])).values()];
   const retireesB = new Set(b.removedSubOperations ?? []);
+  // Une part retirée puis posée de nouveau reste : `writeEcriture` retire après avoir posé.
+  const poseesB = new Set(b.subOperations.map((s) => s.id));
   return {
     operations: par(a.operations, b.operations),
     subOperations: par(a.subOperations, b.subOperations).filter((s) => !retireesB.has(s.id)),
-    removedSubOperations: [...new Set([...(a.removedSubOperations ?? []), ...(b.removedSubOperations ?? [])])],
+    removedSubOperations: [...new Set([...(a.removedSubOperations ?? []).filter((id) => !poseesB.has(id)), ...(b.removedSubOperations ?? [])])],
     ...(a.tirelires || b.tirelires ? { tirelires: par(a.tirelires, b.tirelires) } : {}),
     ...(a.needs || b.needs ? { needs: par(a.needs, b.needs) } : {}),
     ...(a.categories || b.categories ? { categories: par(a.categories, b.categories) } : {}),
@@ -368,11 +370,62 @@ export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
  * ces reprises se défont d'abord. Une copie d'une autre source, entre deux qui restent, se supprime sans rien
  * défaire : celle qui la rapprochait rapproche la suivante, et compte seule (#577, point 6). L'autre côté d'un
  * virement ne se libère que si rien ne le porte plus : une autre source peut l'avoir encore (#578).
+ * Plusieurs opérations supprimées d'un geste le sont comme l'une après l'autre, dans une seule écriture.
  */
 export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
   const ids = removalScope(ledger, operationIds);
   const blockers = removalBlockers(ledger, ids);
   if (blockers.length && !undoResumptions) return { blockers };
+  let e = emptyEcriture();
+  let l = ledger;
+  for (const tour of removalRounds(ledger, ids)) {
+    const p = removeRound(l, tour);
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+    const retirees = new Set(p.removedOperations);
+    l = { ...l, operations: l.operations.filter((o) => !retirees.has(o.id)) };
+  }
+  return { blockers, ecriture: e };
+}
+
+/**
+ * Les opérations à supprimer, en tours successifs : deux d'entre elles que relient des copies d'autres sources —
+ * les lignes d'un même mouvement, ou les deux côtés de son virement (#578) — ne sont jamais du même tour. Les
+ * supprimer d'un geste rend ainsi ce que rend leur suppression l'une après l'autre. Sans copie, un seul tour.
+ */
+function removalRounds(ledger: Ledger, ids: Id[]): Id[][] {
+  const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const liees = new Map<Id, Id[]>();
+  const relier = (a: Id, b: Id) => void (liees.get(a)?.push(b) ?? liees.set(a, [b]));
+  const avecCopie = new Set<Id>();
+  for (const o of ops.values()) {
+    for (const autre of [o.resumedOperationId, o.transferOperationId]) {
+      if (!autre || !ops.has(autre)) continue;
+      relier(o.id, autre);
+      relier(autre, o.id);
+    }
+    if (o.origin === 'imported' && o.resumedOperationId && ops.get(o.resumedOperationId)?.origin === 'imported') avecCopie.add(o.id);
+  }
+  const tours: Id[][] = [];
+  const rang = new Map(ids.map((id, i) => [id, i]));
+  const vues = new Set<Id>();
+  for (const id of ids) {
+    if (vues.has(id)) continue;
+    const groupe = new Set([id]);
+    for (const x of groupe) for (const y of liees.get(x) ?? []) groupe.add(y);
+    const siennes = [...groupe].filter((x) => rang.has(x)).sort((a, b) => rang.get(a)! - rang.get(b)!);
+    const uneParUne = [...groupe].some((x) => avecCopie.has(x));
+    for (const [i, x] of siennes.entries()) {
+      vues.add(x);
+      (tours[uneParUne ? i : 0] ??= []).push(x);
+    }
+  }
+  return tours;
+}
+
+/** Supprimer des opérations dont deux que relient des copies ne sont pas ensemble (`removalRounds`). */
+function removeRound(ledger: Ledger, ids: Id[]): Ecriture {
+  const blockers = removalBlockers(ledger, ids);
   let e = emptyEcriture();
   let l = ledger;
   const cibles = new Set(ids);
@@ -382,6 +435,7 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
     e = { ...emptyEcriture(), operations: gardes };
     l = applyPatchToLedger(l, e);
   }
+  const appariees = l;
   // La chaîne se referme ensuite : les copies supprimées en sortent, sans rien rendre ni prendre à celles qui restent.
   for (const [id, copie] of chainClosures(ledger, cibles)) {
     const lire = (x: Id) => l.operations.find((o) => o.id === x)!;
@@ -420,9 +474,21 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
     e = suite(e, p);
     l = applyPatchToLedger(l, p);
   }
+  if (gardes.length) {
+    // Le virement tient : défaire un rapprochement n'a pas retiré son autre côté à une ligne qui reste et qui l'avait.
+    const [avant, apres] = [appariees, l].map((x) => new Map(alive(x.operations).map((o) => [o.id, o])));
+    const rendues = [...apres!.values()].flatMap((o) => {
+      if (cibles.has(o.id) || !o.transferAccountId || o.transferOperationId) return [];
+      const cote = apres!.get(avant!.get(o.id)?.transferOperationId ?? '');
+      return cote && !cibles.has(cote.id) && cote.accountId === o.transferAccountId && cote.transferAccountId === o.accountId ? [{ ...o, transferOperationId: cote.id }] : [];
+    });
+    const p = { ...emptyEcriture(), operations: rendues };
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
   const subs = liveSubOperations(l.subOperations).filter((s) => cibles.has(s.operationId)).map((s) => s.id);
   e = suite(e, { ...emptyEcriture(), removedSubOperations: subs, removedOperations: ids.filter((id) => l.operations.some((o) => o.id === id && !o.deletedAt)) });
-  return { blockers, ecriture: e };
+  return e;
 }
 
 // ── L'action groupée et l'automatisme ─────────────────────────────────────────────────────────
