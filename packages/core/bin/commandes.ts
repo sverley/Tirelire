@@ -117,7 +117,17 @@ import {
   isSeasonal,
   seasonMonthsLabel,
   reviewSeasons,
-  type PayoutAdjustmentAlert,
+  type AdjustmentWrite,
+  type CorrectionWrite,
+  answerAdjustment,
+  writeAdjustmentReply,
+  readRealProposals,
+  proposalKey,
+  readAdjustmentChoices,
+  acceptAdjustments,
+  writeAdjustments,
+  simulateAdjustments,
+  readAdoption,
   writeWithdrawnAnswer,
   type Alert,
   type AnswerWrite,
@@ -2286,6 +2296,40 @@ function echeanceDe(ledger: Ledger, lu: Lu, today: ISODate): DueDateShortfallAle
   if (!a) refuser(`L’échéance du ${dueDate} de « ${nomDuBesoin(ledger)(besoin)} » n’est ni en manque ni répondue.`);
   return a;
 }
+
+// ── Les propositions du réel (#570) ───────────────────────────────────────────────────────────
+
+/** Les réponses à une proposition, et le geste du cœur que chacune est. */
+const REPONSES_PROPOSITION = { accepter: 'accept', arreter: 'stop', relever: 'raiseTarget', refuser: 'refuse', revenir: 'withdraw', retirer: 'withdraw' } as const;
+const ARG_CHOIX: Argument = { forme: '--propositions <key,key>', dit: 'les propositions choisies, par la « key » que rend a-ajuster, séparées par des virgules' };
+const choixLus = (lu: Lu): string[] => requis(lu, '--propositions', 'les propositions choisies').split(',').map((x) => x.trim()).filter(Boolean);
+
+/** Un refus du cœur : son message, code 1, rien d'écrit. */
+function parLeCoeur<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (err) {
+    if (err instanceof EditError) throw new Arret(1, err.message);
+    throw err;
+  }
+}
+
+/** Ce qu'une acceptation ou un refus écrit. */
+const acceptationRendue = (w: AdjustmentWrite | CorrectionWrite) => ({
+  ...('answer' in w ? { answerId: w.answer.id } : { tirelires: w.tirelires }),
+  needs: w.needs,
+  flows: w.flows ?? [],
+  operations: 'answer' in w ? w.patch.operations : w.operations,
+});
+
+/** Pour le test de la table (#526) : une réserve ouverte vide, que rien n'alimente ; sa part ne tiendra pas. */
+function reserveEssai(store: LedgerStore): void {
+  store.upsert('tirelires', { id: 'env-essai-reserve', name: 'Réserve d’essai', openingBalances: [], openingDate: '2026-08-28', placement: [], rollover: { mode: 'unlimited' }, rank: 99 } as never);
+  store.upsert('needs', { id: 'need-essai-reserve', tirelireId: 'env-essai-reserve', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 3 } as never);
+}
+
+/** Ce qu'une ligne du Bilan offre pour sa cible suggérée : « Adopter », la proposition qui l'écrit, ou pourquoi rien. */
+const adoptionRendue = (o: ReturnType<typeof readAdoption>) => (o ? { adoption: o.kind === 'proposal' ? { kind: o.kind, proposition: proposalKey(o.proposal.subject) } : o } : {});
 
 /** Refuse une réponse que l'échéance n'offre pas, en disant pourquoi (#545, point 12). */
 function reponseOfferte(a: DueDateShortfallAlert, voulus: readonly ShortfallGesture[]): ShortfallGesture {
@@ -5119,37 +5163,51 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
-    nom: 'repondre-part-reserve',
-    rend: 'la réponse à la proposition de « À ajuster » sur la part qu’une réserve verse au budget (D48, D96) : l’accepter — une nouvelle version du versement à la période suivante (D50) ; après une saison où il a manqué de l’argent, le total de l’année du revenu saisonnier change avec lui, ou, si rien n’a été reçu, le revenu et son versement s’arrêtent à la fin de la période en cours (#626) —, la refuser, ou revenir sur ce refus. La proposition et ses gestes se lisent par a-ajuster. « answerId » : la réponse ; « needs », « flows » : ce que l’accepter a écrit. Une proposition qui ne naît pas à cette date, ou qui n’offre pas ce geste : la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--besoin <id|nom>', dit: 'le versement de la réserve (« needId » de la proposition)' }, { forme: '--reponse accepter|refuser|revenir', dit: 'le geste ; revenir : sur un refus' }, VALIDER],
+    nom: 'repondre-proposition',
+    rend: 'la réponse à une proposition de « À ajuster » (D96), par l’un des gestes qu’elle offre (« options » dans a-ajuster) : l’accepter, arrêter la dotation d’un objectif atteint ou en relever la cible, la refuser, revenir sur ce refus, ou retirer le lissage qu’elle a écrit. « gesture » : le geste ; « message » : après une acceptation, ce qui a été écrit et où le revoir, la phrase de l’écran ; « answerId » : la réponse, absente pour ce que le réel contredit (#574, #575) ; « needs », « flows », « tirelires », « operations » : ce que l’accepter a écrit ; « operationId », « subOperationIds » : le lissage retiré. Une proposition qui ne naît pas à cette date, ou qui n’offre pas ce geste : la commande refuse.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--proposition <key>', dit: 'la proposition, par la « key » que rend a-ajuster' },
+      { forme: `--reponse ${Object.keys(REPONSES_PROPOSITION).join('|')}`, dit: 'le geste ; arreter, relever : pour un objectif atteint ; revenir : sur un refus ; retirer : le lissage' },
+      { forme: '--cible <centimes>', dit: 'avec relever : la nouvelle cible' },
+      VALIDER,
+    ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, readAlerts, acceptAdjustment, refuseAdjustment, withdrawnAdjustmentAnswer, writeAdjustment, writeWithdrawnAdjustment],
-    ecrit: {
-      essai: async (dossier) => {
-        const e = await exempleEssai(dossier, (store) => {
-          // Une réserve ouverte vide, que rien n'alimente : sa part ne tiendra pas.
-          store.upsert('tirelires', { id: 'env-essai-reserve', name: 'Réserve d’essai', openingBalances: [], openingDate: '2026-08-28', placement: [], rollover: { mode: 'unlimited' }, rank: 99 } as never);
-          store.upsert('needs', { id: 'need-essai-reserve', tirelireId: 'env-essai-reserve', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 3 } as never);
-        });
-        return ['--date', e.date, '--besoin', 'need-essai-reserve', '--reponse', 'refuser'];
-      },
-    },
-    lancer: geste(['--besoin', '--reponse'], ({ store, ledger, lu, today }) => {
-      const { id: needId } = unBesoin(ledger, lu);
-      const geste = parmi(lu, '--reponse', ['accepter', 'refuser', 'revenir'] as const);
-      if (!geste) throw new MalAppelee('Donnez la réponse : --reponse accepter, refuser ou revenir.');
-      const a = readAlerts(ledger, { today }, ['payoutAdjustment']).find((x: PayoutAdjustmentAlert) => x.needId === needId);
-      if (!a) refuser('Aucune proposition ne porte sur ce versement à cette date de lecture. Rien n’a été écrit.');
-      const voulu = ({ accepter: 'accept', refuser: 'refuse', revenir: 'withdraw' } as const)[geste];
-      if (!a.options.some((o) => o.gesture === voulu)) refuser(a.answer ? 'Cette proposition a déjà une réponse. Rien n’a été écrit.' : 'Cette proposition n’a pas de réponse à retirer. Rien n’a été écrit.');
-      if (voulu === 'withdraw') {
-        const w = withdrawnAdjustmentAnswer(ledger, a.answer!.answerId);
-        writeWithdrawnAdjustment(store, w);
-        return { gesture: voulu, answerId: w.answerId };
-      }
-      const w = voulu === 'accept' ? acceptAdjustment(ledger, today, a.subject) : refuseAdjustment(ledger, today, a.subject);
-      writeAdjustment(store, w);
-      return { gesture: voulu, answerId: w.answer.id, needs: w.needs, flows: w.flows ?? [] };
+    fait: [verifierFichier, LedgerStore, answerAdjustment, acceptAdjustment, refuseAdjustment, withdrawnAdjustmentAnswer, writeAdjustmentReply, writeAdjustment, writeWithdrawnAdjustment],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier, reserveEssai)).date, '--proposition', 'payoutAdjustment:need-essai-reserve', '--reponse', 'refuser'] },
+    lancer: geste(['--proposition', '--reponse', '--cible'], ({ store, ledger, lu, today }) => {
+      const key = requis(lu, '--proposition', 'la proposition');
+      const reponse = parmi(lu, '--reponse', Object.keys(REPONSES_PROPOSITION) as Array<keyof typeof REPONSES_PROPOSITION>);
+      if (!reponse) throw new MalAppelee(`Donnez la réponse : --reponse ${Object.keys(REPONSES_PROPOSITION).join(', ')}.`);
+      const cible = montantLu(lu, '--cible');
+      if ((reponse === 'relever') !== (cible !== undefined)) throw new MalAppelee('--cible se donne avec --reponse relever, et seulement avec elle.');
+      const answer = readRealProposals(ledger, today).find((p) => proposalKey(p.subject) === key)?.answer;
+      if (answer && (reponse === 'retirer' ? answer.response === 'refused' : reponse === 'revenir' && answer.response === 'accepted')) refuser(`La réponse à cette proposition est ${answer.response === 'refused' ? 'un refus : --reponse revenir' : 'une acceptation : --reponse retirer'}.`);
+      const r = parLeCoeur(() => answerAdjustment(ledger, today, key, REPONSES_PROPOSITION[reponse], cible));
+      writeAdjustmentReply(store, r);
+      return { proposition: key, gesture: r.gesture, ...(r.message ? { message: r.message } : {}), ...(r.withdrawn ?? {}), ...(r.write ? acceptationRendue(r.write) : {}) };
+    }),
+  },
+  {
+    nom: 'simuler-propositions',
+    rend: 'ce que des propositions de « À ajuster » donneraient ensemble, sans rien écrire (#632) : la simulation que l’écran montre dès qu’une case est cochée, sur la période en cours et les trois suivantes. Les choix s’appliquent dans l’ordre de l’écran, la marge sous le coussin en dernier, chacun sur ce que les précédents ont changé ; un objectif atteint vaut « Arrêter la dotation ». « outcomes » : ce que devient chaque choix — written, il s’écrirait ; settled, les autres choix le règlent, il n’écrirait rien ; nothingLeft, plus aucune dotation ne peut être baissée —, et, pour la marge sous le coussin, les baisses qu’elle ferait alors (« cuts », « from », « remaining ») ; « cushion » : le coussin ; « margins » : la marge avant et après, à chaque période où elle change ; « orders » : par compte, l’ordre permanent que le budget demande, avant et après, et l’ordre enregistré (« recordedBefore », « recordedAfter »), à chaque période où l’un des deux change ; « obstacles » : ce qui gênerait après les choix — une marge sous le coussin (belowCushion), un besoin que les revenus ne couvrent pas, ou en partie (uncovered) —, avec « already », le montant sans les choix, quand c’était déjà vrai. Un choix inconnu, sans geste d’acceptation, déjà répondu, ou deux choix qui portent sur le même besoin : refusé en le disant, code 1.',
+    arguments: [...SOURCE, DATE, ARG_CHOIX],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, simulateAdjustments, readAdjustmentChoices],
+    lancer: lecture(['--propositions'], ({ ledger }, lu, today) => ({ ...parLeCoeur(() => simulateAdjustments(ledger, today, choixLus(lu))) })),
+  },
+  {
+    nom: 'accepter-propositions',
+    rend: 'le geste « Accepter les choix cochés » de « À ajuster » (#632) : ces propositions acceptées ensemble, en une fois, telles que simuler-propositions les montre ; chaque acceptation, et sa réponse, comme repondre-proposition les écrirait. « outcomes » : ce que devient chaque choix ; « message » : ce qui a été écrit et où le revoir ; « acceptances » : pour chacune qui écrit, « answerId », « needs », « flows », « tirelires », « operations ». Un choix refusé, et rien n’est écrit.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, ARG_CHOIX, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, acceptAdjustments, writeAdjustments],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier, reserveEssai)).date, '--propositions', 'payoutAdjustment:need-essai-reserve'] },
+    lancer: geste(['--propositions'], ({ store, ledger, lu, today }) => {
+      const a = parLeCoeur(() => acceptAdjustments(ledger, today, choixLus(lu)));
+      writeAdjustments(store, a);
+      return { outcomes: a.outcomes, message: a.message, acceptances: a.writes.map(acceptationRendue) };
     }),
   },
   // ── L'assistant (#546) ──
@@ -5414,12 +5472,13 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'a-ajuster',
     rend:
-      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec son message, ce qui la concerne (« subject »), sa réponse s’il y en a une et les gestes offerts (« options ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), une marge sous le coussin (cushionCut), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), ces trois-là sans réponse à enregistrer ni refus ; celle de la part d’une réserve se répond par repondre-part-reserve ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), une marge sous le coussin (cushionCut), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer ni refus ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, transfersBack, gapsBetweenOtherAccounts, remainingToTransfer, surplusReading, smoothingTotal, shortfallGestures, hasImportedOperations, readDetectedSeries, seriesKey, readTirelireProposals],
+    fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAdjustmentChoices, proposalKey, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, transfersBack, gapsBetweenOtherAccounts, remainingToTransfer, surplusReading, smoothingTotal, shortfallGestures, hasImportedOperations, readDetectedSeries, seriesKey, readTirelireProposals],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const a = readToAdjust(ledger, today);
+      const choix = readAdjustmentChoices(ledger, today, a.proposals);
       const nomDuCompte = (id: Id) => ledger.accounts.find((x) => x.id === id)?.name ?? id;
       const lues = readDetectedSeries(ledger, today);
       const { series } = lues;
@@ -5431,7 +5490,7 @@ export const COMMANDES: readonly Commande[] = [
         dueDates: a.dueDates.map(manqueLu),
         shortfalls: a.shortfalls.map(({ id, name, ...s }) => ({ ...s, ...(s.kind === 'account' ? { accountId: id, accountName: name } : { tirelireId: id, tirelireName: name }) })),
         awaitingReserves: a.awaitingReserves,
-        proposals: a.proposals,
+        proposals: a.proposals.map((p, i) => ({ key: proposalKey(p.subject), ...p, notWith: choix[i]!.conflicts.map((c) => c.key) })),
         transfers: {
           accounts: a.transfers.accounts.map((t) => ({
             accountId: t.accountId,
@@ -5461,10 +5520,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'bilan',
     rend:
-      'ce que l’écran Bilan montre dans « Ce qui a été dépensé », pour un nombre de périodes qu’il offre, avec ou sans les revenus ; et, pour le même nombre de périodes, le budget période par période, que l’écran Plan montre en bas (#473), et les automatismes, que l’onglet Opérations montre (#472). Les deux autres groupes du Bilan se lisent par situation (« Où j’en suis ») et a-ajuster (« À ajuster »). « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget) — dans « needs », une ligne sans « needId » est un lissage décidé qu’aucun besoin ne porte (« smoothing »), au nom de sa tirelire —, « uncovered », les lignes que les revenus ne couvrent pas ou qu’en partie, chacune dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon, qu’aucun écran ne montre sur cet horizon (« À ajuster » les montre sur ses quatre périodes) ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534), ou à rattacher à la tirelire de la ligne (#623) —, et, pour la ligne « Budget » d’une tirelire seulement, « attachment », pourquoi elle ne se compare pas (#623), null si rien n’est à en dire : « reason » unattached, des dépenses de ces périodes, sans tirelire, sont dans une catégorie qui lui est reliée, avec leur nombre (« count »), leur somme (« total ») et leurs catégories (« categories »), et « toAttach », les mêmes catégories comptées à toute date, celles que « Les rattacher » offre ; no-category, aucune catégorie ne lui est reliée et aucune dépense ne lui est rattachée, à aucune date (rien n’est à faire si elle sert à épargner ou à alimenter un virement) ; no-spending, rien n’a été dépensé sur ces périodes ; « categoriesToLink » : les catégories de dépense qui ne sont reliées à aucune tirelire, celles que « Relier une catégorie » offre, chacune avec le nombre et la somme de ses dépenses sans tirelire, à toute date (relier-categories fait le geste) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « variableCharges » : chaque charge à montant variable (#624), une fois, sur les douze mois qui finissent à la date de lecture, quelle que soit la durée lue (« from », « to ») : « bills », le nombre de ses factures payées, « paid », leur somme, « planned », ce qui était prévu pour elles, « variance », l’écart, et « annualTotal », le total déclaré pour l’année (null si la charge n’est plus en vigueur) ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Avec une durée donnée (--periodes, --tout, ou --du et --au), tout cela se lit sur ses périodes, et « summary » dit sa synthèse (#560) : pour chaque période (« periods » : « key », « label », « partial », « current ») et sur la durée (« total », avec « partialPeriods » et « currentLast »), « income », « expense » et « balance », les entrées, les sorties et leur solde, virements internes exclus, « setAside » et « takenBack », ce qui est mis de côté sur les comptes d’accueil et ce qui en est repris, « unclassifiedIncome » et « unclassifiedExpense », le nombre d’opérations et la somme de ce qui n’est pas classé ; « average » est alors la moyenne de la durée. Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « Ce qui a été dépensé », pour un nombre de périodes qu’il offre, avec ou sans les revenus ; et, pour le même nombre de périodes, le budget période par période, que l’écran Plan montre en bas (#473), et les automatismes, que l’onglet Opérations montre (#472). Les deux autres groupes du Bilan se lisent par situation (« Où j’en suis ») et a-ajuster (« À ajuster »). « horizon », « withIncome » : ce qui est lu ; « budget » : le budget période par période, depuis la période en cours, avec ses totaux (null sans budget) — dans « needs », une ligne sans « needId » est un lissage décidé qu’aucun besoin ne porte (« smoothing »), au nom de sa tirelire —, « uncovered », les lignes que les revenus ne couvrent pas ou qu’en partie, chacune dans sa période, et « dueDateShortfalls », les échéances en manque de l’horizon, qu’aucun écran ne montre sur cet horizon (« À ajuster » les montre sur ses quatre périodes) ; « periods » : les périodes de ce qui a été dépensé, jusqu’à celle en cours ; « rows » : ce qui a été dépensé, par catégorie et par tirelire, chaque période, « average », la moyenne que l’écran retient pour ce nombre de périodes, « target », la cible, « gap », l’écart de la moyenne à la cible (null sans cible, ou sans dépense classée), « verdict », ce que l’écran en conclut (over : au-dessus du budget ; under : sous le budget ; none-classified : aucune dépense classée ; null : rien), « suggestion », la cible suggérée que l’écran montre — absente tant que des dépenses restent à classer sur ces périodes (#534), ou à rattacher à la tirelire de la ligne (#623) —, et, pour la ligne « Budget » d’une tirelire seulement, « adoption », avec une suggestion qui n’est pas déjà la cible, ce que la ligne offre — adopt, le geste d’adopter-suggestion ; proposal, la proposition de recalibrage qui écrit la même chose (« proposition », à répondre par repondre-proposition) ; refused, et pourquoi (« message ») (#570) — ; « attachment », pourquoi elle ne se compare pas (#623), null si rien n’est à en dire : « reason » unattached, des dépenses de ces périodes, sans tirelire, sont dans une catégorie qui lui est reliée, avec leur nombre (« count »), leur somme (« total ») et leurs catégories (« categories »), et « toAttach », les mêmes catégories comptées à toute date, celles que « Les rattacher » offre ; no-category, aucune catégorie ne lui est reliée et aucune dépense ne lui est rattachée, à aucune date (rien n’est à faire si elle sert à épargner ou à alimenter un virement) ; no-spending, rien n’a été dépensé sur ces périodes ; « categoriesToLink » : les catégories de dépense qui ne sont reliées à aucune tirelire, celles que « Relier une catégorie » offre, chacune avec le nombre et la somme de ses dépenses sans tirelire, à toute date (relier-categories fait le geste) ; « toClassify » : ce qui reste à classer sur ces périodes, son nombre (« count ») et son total, quand une ligne a une cible (null sinon) ; « replenishments » : les renflouements ; « provisions » : les provisions, prévu face à payé ; « variableCharges » : chaque charge à montant variable (#624), une fois, sur les douze mois qui finissent à la date de lecture, quelle que soit la durée lue (« from », « to ») : « bills », le nombre de ses factures payées, « paid », leur somme, « planned », ce qui était prévu pour elles, « variance », l’écart, et « annualTotal », le total déclaré pour l’année (null si la charge n’est plus en vigueur) ; « automations » : les automatismes, dans leur rang, chacun avec son nom (« label ») et ce qu’il pose (« action »). Avec une durée donnée (--periodes, --tout, ou --du et --au), tout cela se lit sur ses périodes, et « summary » dit sa synthèse (#560) : pour chaque période (« periods » : « key », « label », « partial », « current ») et sur la durée (« total », avec « partialPeriods » et « currentLast »), « income », « expense » et « balance », les entrées, les sorties et leur solde, virements internes exclus, « setAside » et « takenBack », ce qui est mis de côté sur les comptes d’accueil et ce qui en est repris, « unclassifiedIncome » et « unclassifiedExpense », le nombre d’opérations et la somme de ce qui n’est pas classé ; « average » est alors la moyenne de la durée. Les moyennes, les suggestions et les séries repérées sont des propositions de l’application : cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, ...DUREE_BILAN, { forme: '--revenus', dit: 'avec les revenus, comme la case « revenus » de l’écran ; sans elle, les dépenses seules' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, lastPeriods, durationPeriods, readDurationTotals, readBudgetComparison, reviewCategories, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, reviewVariableCharges, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel, isTirelireLine, categoriesToLink, categoriesToAttach],
+    fait: [...OUVERTURE, lastPeriods, durationPeriods, readDurationTotals, readBudgetComparison, reviewCategories, readAdoption, readRealProposals, unclassifiedSpending, reviewRowShown, reviewAverage, reviewGap, reviewReplenishments, reviewProvisionsAt, reviewVariableCharges, readBudgetAhead, readReviewAlerts, automationsByRank, automationLabel, isTirelireLine, categoriesToLink, categoriesToAttach],
     lancer: lecture(
       ['--periodes', '--du', '--au'],
       ({ ledger }, lu, today) => {
@@ -5475,6 +5534,7 @@ export const COMMANDES: readonly Commande[] = [
         const budget = readBudgetAhead(ledger, today, horizon);
         const alertes = readReviewAlerts(ledger, today, horizon, !!budget);
         const comparaison = readBudgetComparison(ledger, periods, horizon, today);
+        const recalibrages = readRealProposals(ledger, today, ['recurringAdjustment']);
         return {
           horizon,
           withIncome,
@@ -5483,12 +5543,14 @@ export const COMMANDES: readonly Commande[] = [
           ...(duree ? { summary: readDurationTotals(ledger, periods, today) } : {}),
           rows: comparaison.lines
             .filter((l) => reviewRowShown(l.review, withIncome))
-            .map(({ review: { suggestion: _calculee, ...r }, average, gap, verdict, suggestion, attachment }) => ({
+            .map((l) => ({ l, ...l }))
+            .map(({ l, review: { suggestion: _calculee, ...r }, average, gap, verdict, suggestion, attachment }) => ({
               ...r,
               average,
               gap: gap ?? null,
               verdict: verdict ?? null,
               ...(suggestion !== undefined ? { suggestion } : {}),
+              ...adoptionRendue(readAdoption(ledger, l, recalibrages, today)),
               ...(isTirelireLine(r) ? { attachment: attachment?.reason === 'unattached' ? { ...attachment, toAttach: categoriesToAttach(ledger, r.tirelireId!) } : attachment ?? null } : {}),
             })),
           categoriesToLink: categoriesToLink(ledger),
@@ -5609,7 +5671,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'adopter-suggestion',
     rend:
-      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion — dont celle que l’écran tait tant que des dépenses restent à classer sur ces périodes, avec leur nombre et leur somme —, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant.',
+      'le geste « Adopter » d’une cible suggérée du Bilan (D50, D51) : le besoin récurrent en vigueur à la date de lecture qui pèse le plus, dans la tirelire de la ligne, se clôt à la fin de la période courante, et un besoin pareil s’ouvre au début de la suivante, au montant qui porte la dotation à la suggestion ; les périodes passées restent telles qu’elles étaient. « needId » : le besoin révisé ; « openedNeedId » : le besoin ouvert ; « amount », « interval » (en mois) et « effectiveFrom » : son montant nouveau, son rythme et la date où il prend effet, comme la question de l’écran ; « suggestion », « target » : la cible suggérée et celle du budget. Une ligne sans suggestion — dont celle que l’écran tait tant que des dépenses restent à classer sur ces périodes, avec leur nombre et leur somme —, sans tirelire, dont la suggestion est la cible, ou sans besoin récurrent en vigueur : refusée en le disant. Quand une proposition de recalibrage se lit pour la même tirelire, elle écrit la même dotation, et l’écran n’offre qu’elle (« adoption » dans bilan) : répondez-y par repondre-proposition.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -5805,8 +5867,8 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'autre',
-    dit: 'l’état d’une proposition d’ajustement, sa réponse et ses gestes (#547), que readAlerts lit et rend avec elle ; seule la proposition sur la part d’une réserve a déjà sa commande, repondre-part-reserve : la tâche qui mettra les autres à l’écran les fera aussi par une commande (I12)',
-    fonctions: [coeur.adjustmentReading, coeur.adjustmentState, coeur.correctionState],
+    dit: 'l’état d’une proposition d’ajustement, sa réponse et ses gestes (#547), que readAlerts lit et rend avec elle, et les étapes de son acceptation, que repondre-proposition et accepter-propositions font (#570)',
+    fonctions: [coeur.adjustmentReading, coeur.adjustmentState, coeur.correctionState, coeur.prepareAdjustment, coeur.cutNeeds, coeur.cutsFor],
   },
 ];
 
