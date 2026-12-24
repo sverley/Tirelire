@@ -11,7 +11,7 @@
  * chaque champ renseigné écrasant ce qu'une règle moins prioritaire avait posé, les champs vides
  * laissant en place. Il n'y a pas de détection de conflit ; le rang tranche.
  */
-import { lectureUnie, surLectureUnie } from './copies.js';
+import { copiesByOperation, lectureUnie, surLectureUnie } from './copies.js';
 import { liveSubOperations } from './suboperations.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
 import { signedAllocation } from './ventilation-ordre.js';
@@ -191,13 +191,16 @@ export function flowAllocation(f: Pick<PlannedFlow, 'kind' | 'amount' | 'action'
  * une autre (D88) ou appariée en virement interne garde cet acquis, les autres partent vierges. Sans
  * cela, le moteur effacerait le travail que le pipeline vient de faire. Celle qui rapproche sa copie d'une
  * autre source garde de même ce qu'elle en a pris (`takenOver`, #577) ; sans rien à prendre, elle part vierge.
+ *
+ * La marque « dépense ponctuelle » n'est jamais établie par l'import (#793) : elle vient d'une règle, ou,
+ * si aucune ne se prononce et que l'opération garde le classement de sa copie, de celle-ci (`copyOneOff`).
  */
-export function outcomeFor(op: Operation, automations: Automation[], categories: Map<Id, Category>, base: SubOperation[] = []): Outcome {
+export function outcomeFor(op: Operation, automations: Automation[], categories: Map<Id, Category>, base: SubOperation[] = [], copyOneOff = false): Outcome {
   const fromImport = !!op.plannedFlowId || !!op.resumedOperationId || !!op.transferAccountId || !!op.takenOver;
   const out: Outcome = {
     operationId: op.id,
     state: fromImport ? 'reconciled' : 'untreated',
-    oneOff: !!op.oneOff,
+    oneOff: !!op.takenOver && copyOneOff,
     allocation: fromImport
       ? base.map((a) => ({ ...(a.categoryId ? { categoryId: a.categoryId } : {}), ...(a.tirelireId ? { tirelireId: a.tirelireId } : {}), share: a.share }))
       : [],
@@ -298,7 +301,11 @@ function replaceVentilation(patch: Patch, operationId: Id, existing: SubOperatio
  * avant validation — l'aperçu est obligatoire (D23), donc il doit être calculable sans écrire.
  */
 export function previewAutomations(ledger: Ledger, extra?: Automation): AutomationDiff[] {
-  ledger = lectureUnie(ledger);
+  return preview(lectureUnie(ledger), copiesByOperation(ledger), extra);
+}
+
+/** L'aperçu, sur le grand livre uni ; les copies, qui n'y sont pas, donnent leur marque. */
+function preview(ledger: Ledger, copies: Map<Id, Operation[]>, extra?: Automation): AutomationDiff[] {
   const rules = extra ? [...automationsByRank(ledger), extra].sort((a, b) => (a.rank < b.rank ? 1 : a.rank > b.rank ? -1 : b.id.localeCompare(a.id))) : automationsByRank(ledger);
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const subsByOp = subOperationsByOperation(ledger);
@@ -307,7 +314,7 @@ export function previewAutomations(ledger: Ledger, extra?: Automation): Automati
     if (isLocked(op)) continue;
     const subs = subsByOp.get(op.id) ?? [];
     const before = { state: op.state, oneOff: !!op.oneOff, allocation: subs.filter((s) => !s.parentId), subOperations: subs };
-    const after = outcomeFor(op, rules, categories, before.allocation);
+    const after = outcomeFor(op, rules, categories, before.allocation, !!copies.get(op.id)?.[0]?.oneOff);
     const ventilationChanged = !after.keepsVentilation && (subs.length !== before.allocation.length || !sameAllocation(before.allocation, after.allocation));
     const changed = before.state !== after.state || before.oneOff !== after.oneOff || ventilationChanged;
     out.push({ operation: op, before, after, changed });
@@ -321,12 +328,12 @@ export function previewAutomations(ledger: Ledger, extra?: Automation): Automati
  * catégorie bouge.
  */
 export function applyAutomations(ledger: Ledger): Patch {
-  return surLectureUnie(ledger, automatiser);
+  return surLectureUnie(ledger, (uni) => automatiser(uni, copiesByOperation(ledger)));
 }
 
-function automatiser(ledger: Ledger): Patch {
+function automatiser(ledger: Ledger, copies: Map<Id, Operation[]>): Patch {
   const patch = emptyPatch();
-  for (const d of previewAutomations(ledger)) {
+  for (const d of preview(ledger, copies)) {
     if (!d.changed) continue;
     const next: Operation = { ...d.operation, state: d.after.state };
     if (d.after.oneOff) next.oneOff = true;
