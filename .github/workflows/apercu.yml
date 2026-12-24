@@ -2,9 +2,10 @@ name: Aperçu
 
 # Attente du vert de toute la CI au Ready, et retrait de l'aperçu d'une PR (#141, #155). Sur
 # `pull_request_target`, GitHub lit ce workflow sur `main`, jamais dans la PR : une PR ne peut ni le
-# réécrire, ni changer les scripts de dépôt qu'il lance. Les identifiants FTP (`OVH_FTP_*`) : dépôt
-# public, dans l'environnement `depot-ftp`, qui n'admet que `main` (#155) ; dépôt privé sur l'offre
-# gratuite, au niveau du dépôt, lisibles par un workflow qu'une branche ajoute (#176, risque accepté).
+# réécrire, ni changer les scripts de dépôt qu'il lance. Les identifiants FTP (`OVH_FTP_*`) : au
+# niveau du dépôt, qu'il soit public ou privé, lisibles par un workflow qu'une branche ajoute, risque
+# accepté ; l'environnement `depot-ftp`, déclaré ici, ne les protège pas (#176,
+# `docs/hebergement-web.md`).
 #
 # Rien de la PR ne s'exécute ici ; ne viennent de `main` que `apercu.sh`, donc le bornage à
 # `<dossier>/pr-<numéro>`, et `ready-rouge.mjs`, qui dit pourquoi un Ready est rouge.
