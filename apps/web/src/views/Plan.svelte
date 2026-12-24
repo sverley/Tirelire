@@ -1,7 +1,8 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { ACCOUNT_KINDS, money, moneyClass, shortDate, STATUS_LABELS, NEED_KINDS_SHORT } from '../lib/format';
-  import { revealed } from '../lib/actions';
+  import { onMount } from 'svelte';
+  import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
   import VentilationOrdre from '../lib/VentilationOrdre.svelte';
   import PanneauVentilation from '../lib/PanneauVentilation.svelte';
@@ -10,6 +11,7 @@
   import LibelleACopier from '../lib/LibelleACopier.svelte';
   import MotifReconnu from '../lib/MotifReconnu.svelte';
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
+  import AnneeDesMatelas from '../lib/AnneeDesMatelas.svelte';
   import BudgetParPeriode from '../lib/BudgetParPeriode.svelte';
   import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, unknownBalanceProposals, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, BALANCE_WARNING_CODES, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
 
@@ -26,6 +28,11 @@
    * date de lecture le fait sortir de la fenêtre affichée.
    */
   let choisie = $state<Period | undefined>(undefined);
+
+  /** La carte du compte qu'un geste du rapport a nommé, dans la période en cours (#629, point 7). */
+  const compteDemande = app.compteAuPlan;
+  app.compteAuPlan = undefined;
+  onMount(() => montrerLaCible('data-compte-plan', compteDemande));
   const periode = $derived(
     (choisie && periods.find((p) => p.key === choisie!.key)) ?? budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay),
   );
@@ -200,7 +207,7 @@
     <div class="empty">Aucun virement : toutes les tirelires sont sur le compte principal.</div>
   {/if}
   {#each cartes as t (t.accountId)}
-    <div class="card">
+    <div class="card" data-compte-plan={t.accountId} tabindex="-1">
       <div class="row">
         <div class="label">
           <strong>{t.accountName}</strong>
@@ -379,6 +386,8 @@
     {/each}
     <div class="row total"><div class="label">Total</div><div class="num">{money(-plan.totals.fixedCharges)}</div></div>
   </div>
+
+  <AnneeDesMatelas date={periodeAsOf} />
 
   <BudgetParPeriode />
 {/if}

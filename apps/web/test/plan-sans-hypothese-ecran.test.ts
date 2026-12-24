@@ -122,7 +122,8 @@ function tirelires(): { lignes: Array<{ nom: string; compte: string; demande: nu
   const c = h?.nextElementSibling;
   if (!c) return { lignes: [], texte: '' };
   const lignes = tous(':scope > .row:not(.total)', c).map((r) => {
-    const subs = tous('.sub', r).map(t);
+    // Un besoin nommé autrement que sa tirelire dit d'abord « dans … » : ce n'est ni son compte ni son montant.
+    const subs = tous('.sub', r).map(t).filter((s) => !/^dans /.test(s));
     const compte = (subs[0] ?? '').split(' · ')[1]?.replace(/\s*\(réservé sur place\)$/, '').trim() ?? '';
     const demande = subs.map((s) => s.match(/^(.*€) par période/)?.[1]).find((x) => x) ?? '';
     return { nom: t(r.querySelector('.label strong')), compte, demande: centimes(demande) };

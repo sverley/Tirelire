@@ -13,6 +13,7 @@
   import { revealed } from './actions';
   import { centsToInput, inputToCents } from './format';
   import AttendusNonRecus from './AttendusNonRecus.svelte';
+  import BilanMatelas from './BilanMatelas.svelte';
   import RemedeManque from './RemedeManque.svelte';
   import { supprimerOperations } from './suppression';
   import { applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
@@ -224,6 +225,8 @@
 {:else}
   <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
 {/if}
+
+<BilanMatelas />
 
 {#if saisons.length}
   <h2>Revenus saisonniers</h2>

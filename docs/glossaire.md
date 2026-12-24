@@ -45,7 +45,7 @@ Ce à quoi sert une tirelire : elle en porte un ou plusieurs, sur un solde uniqu
 genres : **récurrent**, tant par période (un **budget**) ; **à échéance**, un montant pour une date
 (une **provision**) ; **objectif**, un montant sans date ; **versement**, une part que la tirelire
 verse au budget au lieu de le consommer (D48) ; **matelas**, de quoi absorber les aléas des charges de
-la tirelire (D98), que l'application ne connaît pas encore (dette : #633). Chaque besoin a sa **croisière** et sa priorité (D06,
+la tirelire (D98). Chaque besoin a sa **croisière** et sa priorité (D06,
 D28). À ne pas confondre avec le besoin au sens du travail (partie « Le travail »).
 
 ## Croisière
@@ -55,6 +55,12 @@ périodicité, arrondi au centime, ou, pour un objectif, sa mensualité déclar�
 **dotation** (D29). Quand le montant ne se divise pas par le nombre de mois de sa périodicité, le
 **reste d'arrondi** — le montant moins autant de croisières — est porté par la dotation de la période
 de chaque occurrence, hors de l'ordre permanent (D29, #496).
+
+## Report
+
+Ce que devient, en fin de période, ce qu'une tirelire n'a pas dépensé : gardé, libéré vers le non
+affecté, ou gardé jusqu'à un plafond (D05, D29). Il vaut depuis l'ouverture de la tirelire, ou à
+partir d'une date.
 
 ## Non affecté
 
@@ -121,8 +127,7 @@ budget**, la partie de l'application qui déclare les montants de chaque périod
 
 Prélèvement ou virement régulier de montant connu — loyer, crédit, abonnements. Ce n'est pas une
 tirelire : c'est un flux prévu, directement sur un compte. Rattachée à une tirelire, elle le reste :
-seul ce qui dépasse son montant prévu se prend sur le **matelas** de cette tirelire (D98), que l'application ne connaît
-pas encore (dette : #633). La part que son action ventile sur une tirelire est payée par cette
+seul ce qui dépasse son montant prévu se prend sur le **matelas** de cette tirelire (D98). La part que son action ventile sur une tirelire est payée par cette
 tirelire, et ne compte pas en charge fixe (D96) : ventiler n'est pas rattacher.
 
 ## Matelas
@@ -133,7 +138,7 @@ Seul pour une charge ou commun à plusieurs, selon ce que porte la tirelire. Son
 **plafond** : ce qui n'a pas servi reste, et ne s'ajoute pas l'année suivante. À ne pas confondre avec
 le **coussin** du compte principal, un seuil sous la marge du budget, qui ne met rien de côté, ni avec
 la **marge** du budget, ce que les revenus laissent après les charges fixes et les dotations, ni avec
-un **objectif**, qui est de l'épargne. L'application ne le connaît pas encore (dette : #633).
+un **objectif**, qui est de l'épargne.
 
 ## Automatisme
 
@@ -238,6 +243,8 @@ permanent gardé tel quel, avec ce que le budget en demandait au geste (D60). La
 les propositions d'ajustement (D96) : acceptée ou refusée, désignée par ce qu'elle concerne — le
 besoin, la tirelire en déficit, ou la période lue pour la marge sous le coussin —, avec l'ampleur de
 la proposition au geste, au-delà de laquelle, d'un pas d'arrondi des ordres, la proposition revient.
+Pour ce que le réel contredit durablement — la dotation ou le placement d'une tirelire, le montant d'une
+échéance —, seul le refus s'enregistre : l'accepter corrige le budget (#748).
 
 ## Solde initial
 
@@ -307,6 +314,36 @@ Un compte saisi à la main, sans banque derrière : le pot commun, ou ce qu'une 
 
 L'intervalle sur lequel se lit un budget : de date de paie à date de paie, ou le mois calendaire
 (D02).
+
+## Rapport
+
+La lecture d'un projet à une date, selon un **patron** (D101) : des **blocs**, dans l'ordre du patron, et ce
+qui a été laissé de côté. Il ne se stocke pas et n'écrit rien.
+
+## Patron
+
+Ce qui compose un **rapport** (D101) : un nom, une phrase, une liste ordonnée de **blocs** avec leurs options,
+et, s'il en a un, un **périmètre**. C'est une donnée : le modifier ne demande pas de code. Un patron livré avec
+l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler, ou **dédié** à un usage, et
+se lit avec un périmètre.
+
+Selon d'où il vient, un patron est :
+
+- **fourni** : un patron de l'application ; il n'est pas dans le fichier et ne se modifie pas ;
+- **lié** : un patron de l'utilisateur qui suit un patron fourni ; le fichier garde le lien, le nom et le
+  périmètre, et le reste suit les mises à jour de l'application ;
+- **personnel** : un patron de l'utilisateur, gardé en entier ; une mise à jour n'y change rien.
+
+## Bloc
+
+Une partie d'un **rapport**, prise dans un catalogue (D101) : ce qu'elle lit, la condition où elle se montre, ses
+options et leurs valeurs par défaut. À ne pas confondre avec le bloc fonctionnel qui définit un **domaine**.
+
+## Périmètre
+
+Ce qu'un **rapport** retient d'un projet (D101) : des catégories avec leurs sous-catégories, des tirelires, des
+comptes et des flux. Il se lit par part (D88), et chaque part y compte une fois. Sans périmètre, un rapport lit
+le projet entier.
 
 # Le travail
 

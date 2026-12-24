@@ -17,6 +17,18 @@ export function revealed(node: HTMLElement) {
 }
 
 /**
+ * Amène à l'écran l'élément dont `attribut` vaut `valeur`, et y met le focus : la carte ou la ligne qu'un geste
+ * du rapport a nommée (#629, point 7). Sans valeur, ou si l'élément n'est pas à l'écran, rien ne bouge.
+ */
+export function montrerLaCible(attribut: string, valeur: string | undefined): void {
+  if (valeur === undefined) return;
+  const cible = [...document.querySelectorAll<HTMLElement>(`[${attribut}]`)].find((e) => e.getAttribute(attribut) === valeur);
+  if (!cible) return;
+  cible.focus({ preventScroll: true });
+  revealedEntier(cible);
+}
+
+/**
  * Amène un panneau entier dans la zone visible : sous l'en-tête collant, au-dessus de la barre d'onglets
  * fixe du bas (D59) et le message qui la surmonte quand l'enregistrement est refusé (#594). Un panneau plus grand que la zone a son haut sous l'en-tête. Ne bouge rien s'il y
  * est déjà. Attend deux rendus, pour passer après l'amenée du titre que fait `revealed` dans le panneau.
