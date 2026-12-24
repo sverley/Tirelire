@@ -1,5 +1,5 @@
 /**
- * Tests du codeur de #475 dans le navigateur : les graphiques du Plan et du Bilan sur un téléphone (point 13) et le
+ * Harnais d'audit de #475 (3/3), dans le navigateur (C9) : les graphiques du Plan et du Bilan sur un téléphone (point 13) et le
  * contraste de leurs tracés (point 12), à 320 et 375 px, en clair et en sombre, détails ouverts, sur l'exemple et sur des
  * données inventées (D84) à noms longs et à 84 périodes. Le site se construit ici à part, avec une seule différence :
  * l'état de l'application s'y atteint depuis la page, comme pour le rapport (#629).
@@ -61,7 +61,7 @@ const ATTEINDRE: Plugin = {
   transform: (code, id) => (id.endsWith('/lib/state.svelte.ts') ? `${code}\n(globalThis as any).__app = app;` : undefined),
 };
 
-describe.skipIf(!navigateur)('[niveau 4] #475 · les graphiques sur un téléphone (points 12 et 13)', () => {
+describe.skipIf(!navigateur)('[niveau 1] #475 · les graphiques sur un téléphone (points 12 et 13)', () => {
   let serveur: PreviewServer;
   const sortie = mkdtempSync(join(tmpdir(), 'tirelire-475-'));
   let chrome: Browser;
@@ -102,7 +102,6 @@ describe.skipIf(!navigateur)('[niveau 4] #475 · les graphiques sur un télépho
     const page = await ouvrir(l, theme, faire(), jour);
     const mesures = async (ecran: string, auMoins: number) => {
       await deplier(page);
-      //CAPTURE
       const m = await page.evaluate(mesurer);
       expect(m.scrollWidth, `${ecran} défile en largeur`).toBeLessThanOrEqual(l);
       expect(m.chevauchements, ecran).toEqual([]);

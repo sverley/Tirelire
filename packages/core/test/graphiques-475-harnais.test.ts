@@ -1,5 +1,5 @@
 /**
- * Tests du codeur de #475, côté cœur et ligne de commande : le solde prévu jour par jour d'un compte et son point le
+ * Harnais d'audit de #475 (1/3) — au cœur et à la ligne de commande : le solde prévu jour par jour d'un compte et son point le
  * plus bas (points 3 et 14), l'avancement des objectifs au Bilan (points 4, 5 et 15), les mêmes valeurs par la commande
  * `situation` (point 10). L'exemple et des données inventées (D84).
  */
@@ -23,7 +23,7 @@ function compte(...saisies: Array<[date: string, montant: number]>): Ledger {
 }
 const chemin = (l: Ledger, i = 0, jour = JOUR) => readSituation(l, bilanPeriods(l, jour)[i]!, jour).paths.find((p) => p.accountId === 'acc-principal');
 
-describe('[niveau 4] #475 · point 3 — le solde prévu d’un compte, jour par jour', () => {
+describe('[niveau 2] #475 · point 3 — le solde prévu d’un compte, jour par jour', () => {
   it.each([['l’exemple', exampleLedger, LECTURE], ['un foyer inventé', foyer, JOUR]] as const)('%s, aux quatre périodes : il finit au solde prévu, et son point le plus bas, négatif, est le manque', (_, faire, jour) => {
     const l = faire();
     let lus = 0;
@@ -68,7 +68,7 @@ describe('[niveau 4] #475 · point 3 — le solde prévu d’un compte, jour par
   });
 });
 
-describe('[niveau 4] #475 · points 4, 5 et 15 — les objectifs', () => {
+describe('[niveau 2] #475 · points 4, 5 et 15 — les objectifs', () => {
   const duRapport = (l: Ledger, jour: string) => readReport(l, { ...REPORT_PATTERNS[0]!, blocks: [{ block: 'goalProgress' }] }, jour).blocks[0];
   it('les valeurs du rapport, au centime ; sur l’exemple, « Épargne de précaution » retient 3 500 €, et 3 200 € au début de la période', () => {
     for (const [l, jour] of [[exampleLedger(), LECTURE], [foyer(), JOUR]] as const) {
@@ -96,7 +96,7 @@ describe('[niveau 4] #475 · points 4, 5 et 15 — les objectifs', () => {
   });
 });
 
-describe('[niveau 4] #475 · point 10 — la commande situation rend les mêmes valeurs', () => {
+describe('[niveau 2] #475 · point 10 — la commande situation rend les mêmes valeurs', () => {
   it('le solde prévu jour par jour, et les objectifs, à chaque période', async () => {
     const l = exampleLedger();
     const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });

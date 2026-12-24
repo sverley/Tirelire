@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #475, à l'écran, sans navigateur : les graphiques du Plan et du Bilan montrent les valeurs du cœur
+ * Harnais d'audit de #475 (2/3) — l'application montée sans navigateur : les graphiques du Plan et du Bilan montrent les valeurs du cœur
  * (points 1 à 9), dans les cas limites (point 14), sans budget (point 15), sans rien écrire (point 16). Données inventées (D84).
  */
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -28,7 +28,7 @@ beforeEach(async () => {
   await ouvrirLApplication();
 });
 
-describe('[niveau 4] #475 · le Plan', () => {
+describe('[niveau 2] #475 · le Plan', () => {
   it('point 1 : les parts sont les montants affichés, avec leur légende, et suivent la période', async () => {
     await poser(exampleLedger(), LECTURE);
     const voir = (jour: string) => {
@@ -73,7 +73,7 @@ describe('[niveau 4] #475 · le Plan', () => {
   });
 });
 
-describe('[niveau 4] #475 · le Bilan, « Où j’en suis »', () => {
+describe('[niveau 2] #475 · le Bilan, « Où j’en suis »', () => {
   const deplier = async () => {
     for (const b of tous<HTMLButtonElement>('main button[aria-expanded="false"]').filter((x) => t(x).startsWith('Détail'))) await presser(b);
   };
@@ -109,6 +109,14 @@ describe('[niveau 4] #475 · le Bilan, « Où j’en suis »', () => {
     const lu = readGoalProgress(app.ledger, LECTURE as never)!;
     if (lu.status !== 'read') throw new Error(lu.status);
     for (const g of lu.values.goals) for (const x of [g.name, `retenu : ${euros(g.held)}`, `déjà dépensé : ${euros(g.spent)}`]) expect(section()).toContain(x);
+    for (const g of lu.values.goals) {
+      const e = t(document.querySelector(`[data-objectif="${g.needId}"]`));
+      expect(e).toContain(`reste à réunir : ${euros(g.remaining!)}`);
+      const pourquoi = lu.missing.filter((m) => m.needId === g.needId).map((m) => net(m.message));
+      expect(g.reached || !!g.reachedOn || pourquoi.length > 0, g.name).toBe(true);
+      for (const x of g.reached ? ['atteint'] : g.reachedOn ? [`réuni au début de ${g.reachedOn.label}`] : pourquoi) expect(e).toContain(x);
+    }
+    expect(t(document.querySelector('main'))).toContain(`Au ${net(shortDate(LECTURE as never))}, quelle que soit la période choisie.`);
     expect(section()).toContain(`retenu : ${euros(350000)}`);
     expect(tous('[data-objectifs] [data-graphique]')).toHaveLength(lu.values.goals.filter((g) => g.target).length);
     await deplier();
@@ -151,10 +159,21 @@ describe('[niveau 4] #475 · le Bilan, « Où j’en suis »', () => {
     const plein = parNom('Matelas')[0]!;
     expect(readBuffers(app.ledger, JOUR as never).buffers[0]!.held).toBeGreaterThanOrEqual(1);
     expect(tous('.trace', plein)[0]!.style.width).toBe('100%');
+    expect(t(document.querySelector('[data-matelas-de="voiture"]'))).toContain(`${euros(readBuffers(app.ledger, JOUR as never).buffers[0]!.held)}sur ${euros(1)}`);
+  });
+  it('point 6 : une saison en partie reçue remplit sa part de la barre', async () => {
+    const l = complet();
+    const flux = reviewSeasons(l, JOUR as never)[0]!.flowId;
+    l.operations.push({ ...l.operations.find((o) => o.id === 'divers-1')!, id: 'saison', date: '2031-05-05', amount: 150000, plannedFlowId: flux, plannedDate: '2031-05-01' } as never);
+    await poser(l, JOUR);
+    await allerAuBilan('Où j’en suis');
+    const s = reviewSeasons(app.ledger, JOUR as never)[0]!;
+    expect([s.received, s.declared]).toEqual([150000, 600000]);
+    expect(tous('.trace', parNom('Location')[0]!).map((e) => e.style.width)).toEqual(['25%']);
   });
 });
 
-describe('[niveau 4] #475 · le Bilan, « Ce qui a été dépensé »', () => {
+describe('[niveau 2] #475 · le Bilan, « Ce qui a été dépensé »', () => {
   const lignes = () => tous('main .ligne-bilan');
   it('point 7 : entrées, sorties et mis de côté par période ; la durée choisie ; une fois au rapport', async () => {
     await poser(complet(), JOUR);
@@ -203,7 +222,7 @@ describe('[niveau 4] #475 · le Bilan, « Ce qui a été dépensé »', () => {
   });
 });
 
-describe('[niveau 4] #475 · partout', () => {
+describe('[niveau 2] #475 · partout', () => {
   it('point 14 : une seule période, des zéros partout, un seul mouvement, une seule catégorie', async () => {
     const l = complet();
     l.operations = l.operations.filter((o) => o.id === 'divers-1').map((o) => ({ ...o, date: '2031-05-03' }));
@@ -219,7 +238,7 @@ describe('[niveau 4] #475 · partout', () => {
       expect(document.querySelector('main')!.innerHTML).not.toMatch(/NaN|Infinity/);
     }
   });
-  it('point 15 : sans budget, ni graphique ni phrase qui parle de budget, de cible ou de tirelire', async () => {
+  it('[niveau 1] U5 · point 15 : sans budget, ni graphique ni phrase qui parle de budget, de cible ou de tirelire', async () => {
     const l = complet();
     for (const k of ['tirelires', 'needs', 'plannedFlows'] as const) l[k] = [];
     l.subOperations.forEach((s) => delete s.tirelireId);
@@ -235,7 +254,7 @@ describe('[niveau 4] #475 · partout', () => {
     expect(t(document.querySelector('[data-legende-barres]'))).toBe('La barre est la moyenne dépensée par période. Toutes les lignes ont la même échelle.');
     expect(tous('.repere')).toEqual([]);
   });
-  it('point 15 : sans opération, le partage, la marge, le solde prévu, les objectifs et le matelas se lisent', async () => {
+  it('[niveau 1] U1 · point 15 : sans opération, le partage, la marge, le solde prévu, les objectifs et le matelas se lisent', async () => {
     const l = complet();
     l.operations = [];
     l.subOperations = [];
@@ -246,7 +265,7 @@ describe('[niveau 4] #475 · partout', () => {
     await presser(tous<HTMLButtonElement>('main button[aria-expanded="false"]').find((b) => t(b).startsWith('Détail'))!);
     for (const debut of ['Solde prévu', 'Voyage', 'Matelas']) expect(parNom(debut).length, debut).toBeGreaterThan(0);
   });
-  it('point 16 : tout ouvrir n’écrit rien ; et le pire cas se rend', async () => {
+  it('[niveau 1] I10 · point 16 : tout ouvrir n’écrit rien ; et le pire cas se rend', async () => {
     await poser(completEtLong(), JOUR);
     const avant = JSON.stringify(projet());
     await allerAuBilan('Où j’en suis');
