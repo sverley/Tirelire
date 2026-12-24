@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { bundleFileName, exportBundleFor, importBundle, knownPeers, type StateBundle } from '@tirelire/core';
+  import { bundleFileName, exportBundleFor, importBundle, knownPeers, regler, type DemandeDeReglages, type StateBundle } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { installation } from '../lib/installation.svelte';
@@ -48,39 +48,35 @@
     input.value = '';
   }
 
-  let startDay = $state(String(app.ledger.settings.periodStartDay));
-  function saveStartDay() {
-    const d = Math.min(31, Math.max(1, Number(startDay) || 1));
-    startDay = String(d);
-    if (app.ledger.settings.periodStartDay !== d) app.setSetting('periodStartDay', d);
-  }
-
-  let cushion = $state(centsToInput(app.ledger.settings.principalCushion));
   let msg = $state('');
 
-  $effect(() => {
-    cushion = centsToInput(app.ledger.settings.principalCushion);
-  });
+  // Chaque champ suit son réglage, et lui seul : une saisie pas encore enregistrée reste tant que ce
+  // réglage-là ne change pas dans le projet (#643). Le projet se relit en entier à chaque écriture ;
+  // `$derived` ne prévient que d'une valeur nouvelle.
+  const jourDuProjet = $derived(app.ledger.settings.periodStartDay);
+  const coussinDuProjet = $derived(app.ledger.settings.principalCushion);
+  const arrondiDuProjet = $derived(app.ledger.settings.orderRounding);
+  let startDay = $state('');
+  let cushion = $state('');
+  let arrondi = $state('');
+  const montrerLeJour = () => (startDay = String(jourDuProjet));
+  const montrerLeCoussin = () => (cushion = centsToInput(coussinDuProjet));
+  const montrerLArrondi = () => (arrondi = centsToInput(arrondiDuProjet));
+  $effect.pre(() => void montrerLeJour());
+  $effect.pre(() => void montrerLeCoussin());
+  $effect.pre(() => void montrerLArrondi());
 
-  let arrondi = $state(centsToInput(app.ledger.settings.orderRounding));
-
-  $effect(() => {
-    arrondi = centsToInput(app.ledger.settings.orderRounding);
-  });
-
-  function saveArrondi() {
-    const c = inputToCents(arrondi);
-    if (c === undefined || c < 0) return void (msg = 'Montant invalide.');
-    app.setSetting('orderRounding', c);
-    msg = 'Pas d’arrondi enregistré.';
+  /** Règle par le cœur, puis montre la valeur retenue ; refusée, son message, et la saisie reste. */
+  function enregistrer(demande: DemandeDeReglages, montrer: () => void, fait = '') {
+    const r = regler({ settings: app.ledger.settings, setSetting: (k, v) => app.setSetting(k, v) }, demande);
+    if (!r.ok) return void (msg = r.message);
+    montrer();
+    msg = fait;
   }
-
-  function saveCushion() {
-    const c = inputToCents(cushion);
-    if (c === undefined) return void (msg = 'Montant invalide.');
-    app.setSetting('principalCushion', c);
-    msg = 'Coussin enregistré.';
-  }
+  // Un jour laissé vide se lit 1.
+  const saveStartDay = () => enregistrer({ periodStartDay: Number(startDay) || 1 }, montrerLeJour);
+  const saveCushion = () => enregistrer({ principalCushion: inputToCents(cushion) }, montrerLeCoussin, 'Coussin enregistré.');
+  const saveArrondi = () => enregistrer({ orderRounding: inputToCents(arrondi) }, montrerLArrondi, 'Pas d’arrondi enregistré.');
 
   async function exportFile() {
     await app.saveBackup();

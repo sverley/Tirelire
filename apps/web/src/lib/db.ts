@@ -21,10 +21,8 @@
  */
 import initSqlJs from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
-import { FormatRefused, LedgerStore, uuidv7, type InstanceState } from '@tirelire/core';
+import { FormatRefused, instanceApresRemplacement, LedgerStore, uuidv7, type InstanceState } from '@tirelire/core';
 import { abriter, quitterLAbri, reprendre as reprendreLAbri, viderLesAbris, type EtatComplet, type EtatEcrit } from './abri';
-import { PULL_KEY } from './relay';
-import { CLE_SAUVEGARDE } from './sauvegarde';
 
 const DB_NAME = 'tirelire';
 const STORE = 'files';
@@ -219,17 +217,10 @@ export async function openStore(
   const saved = contenu ? undefined : (repris?.octets ?? dernierEtat.bytes);
   const known = instanceTenue ?? lireLInstance(repris?.instance) ?? dernierEtat.instance;
   const source = bytes ?? saved;
-  // L'instance garde son identité et son horloge. Ce qu'elle sait ne vaut que pour l'état qu'elle
-  // a enregistré : un autre état (fichier importé, départ à neuf) le redéduit de ses lignes, et le
-  // relais se retire depuis le début. La dernière sauvegarde ne vaut, elle aussi, que pour l'état
-  // qu'elle a copié : les données remplacées, elle redevient « jamais » (C5, #41).
+  // Ce que l'instance sait ne vaut que pour l'état qu'elle a enregistré : un autre état (fichier
+  // importé, départ à neuf) suit la règle du cœur (D58, #561).
   const continuing = !contenu && saved !== undefined;
-  let instance: InstanceState | undefined;
-  if (known && continuing) instance = known;
-  else if (known) {
-    const { [PULL_KEY]: _oublie, [CLE_SAUVEGARDE]: _copiePerimee, ...local } = known.local ?? {};
-    instance = { siteId: known.siteId, ...(known.lastHlc ? { lastHlc: known.lastHlc } : {}), local };
-  }
+  const instance = known && !continuing ? instanceApresRemplacement(known) : known;
   let store: LedgerStore;
   try {
     // Un fichier que l'utilisateur ouvre — restauration, fichier fabriqué — se vérifie en entier ;

@@ -4,7 +4,7 @@
  * (PBKDF2) de la phrase du foyer ; le relais ne voit jamais la phrase ni le contenu. Les curseurs
  * sont propres à l'instance : ils ne sont pas dans le fichier.
  */
-import { checkBundle, exportBundle, importBundle, type ClockAhead, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
+import { checkBundle, CLE_RELAIS_RETIRE, exportBundle, importBundle, type ClockAhead, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
 
 export interface RelayConfig {
   url: string;
@@ -48,8 +48,6 @@ async function decrypt(key: CryptoKey, iv: string, blob: string): Promise<string
 
 /** Ce que nos dépôts ont déjà porté au relais (ce que nous savions au dernier dépôt). */
 const PUSH_KEY = 'relay_pushed';
-/** Dernier dépôt des autres déjà tiré. */
-export const PULL_KEY = 'relay_pulled_after';
 
 export function newRoomId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(18));
@@ -76,7 +74,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
 
   // Tirer d'abord, tout vérifier avant de rien appliquer : un dépôt d'un autre format arrête
   // l'échange, et rien n'est reçu ni déposé.
-  const after = Number(store.getLocal(PULL_KEY) ?? 0);
+  const after = Number(store.getLocal(CLE_RELAIS_RETIRE) ?? 0);
   const res = await fetch(`${base}?site=${encodeURIComponent(store.siteId)}&after=${after}`, { signal: arret ?? null });
   if (!res.ok) throw new Error(`Relais : ${res.status}`);
   const { records } = (await res.json()) as { records: Array<{ id: number; site: string; iv: string; blob: string }> };
@@ -109,7 +107,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     conflicts.push(...r.conflicts);
     heard.push({ site: b.site, ...(r.clockAhead ? { clockAhead: r.clockAhead } : {}) });
   }
-  store.setLocal(PULL_KEY, String(last));
+  store.setLocal(CLE_RELAIS_RETIRE, String(last));
 
   // Déposer ce que le relais n'a pas encore reçu de nous.
   const pushed = readKnowledge(store.getLocal(PUSH_KEY));
