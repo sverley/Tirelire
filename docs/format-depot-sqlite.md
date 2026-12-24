@@ -33,16 +33,17 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **12** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `12`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **13** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `13`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 12, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 13, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte les
 reports d'une tirelire en liste, datés après le premier (#680), et admet dans `adjustment_answers` le
-refus de trois propositions de plus (#748) ; un fichier de la version 11 est refusé comme toute autre
-version.
+refus de trois propositions de plus (#748) ; la version 13 porte le matelas, le genre de besoin `buffer`,
+la charge fixe qui s'y rattache, `buffer_tirelire_id`, et ses deux propositions, `bufferFull` et
+`bufferSpent` (#756) ; un fichier de la version 12 est refusé comme toute autre version.
 
 ## Les conventions
 
@@ -136,17 +137,19 @@ un ou plusieurs comptes réels (glossaire). Les besoins qui la font vivre sont d
 ### Table `needs`
 
 Les besoins qu'une tirelire porte (D28) : ce qu'elle doit financer, et à quel rythme. Une tirelire
-en porte plusieurs.
+en porte plusieurs, et un seul matelas en vigueur à la fois (D98). Une contrainte de la table,
+`needs.buffer` : un matelas a un `amount` positif, une `periodicity` de douze mois (`interval` 12,
+`unit` `month`), et un `monthly_amount` vide ou nul.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | TEXT | oui | non | établie | texte | — | Identifiant du besoin. |
 | `tirelire_id` | TEXT | oui | non | saisie | texte | `tirelires` | La tirelire qui porte le besoin. |
-| `kind` | TEXT | oui | non | saisie | `recurring`, `dueDate`, `goal`, `payout` | — | `recurring` : un montant par période ; `dueDate` : un montant pour chaque échéance du rythme ; `goal` : une mensualité jusqu'à une cible facultative ; `payout` : une tirelire à l'envers, qui verse une dotation au budget (D48). |
-| `name` | TEXT | non | oui | saisie | texte | — | Libellé du besoin (« Taxe foncière ») ; sans lui, le nom de la tirelire. |
-| `amount` | INTEGER | non | oui | saisie | entier | — | En centimes. `recurring` : le montant par période ; `dueDate` : le montant de l'échéance ; `goal` : la cible, facultative ; `payout` : le montant versé pour la périodicité. |
-| `periodicity` | TEXT | non | oui | saisie | JSON, forme « rythme » | — | `recurring` : 1 (mensuel) ou 12 (annuel) avec ancrage ; `dueDate` : l'échéance (intervalle et ancrage) (D47). |
-| `monthly_amount` | INTEGER | non | oui | saisie | entier | — | `goal` : la mensualité, en centimes. |
+| `kind` | TEXT | oui | non | saisie | `recurring`, `dueDate`, `goal`, `payout`, `buffer` | — | `recurring` : un montant par période ; `dueDate` : un montant pour chaque échéance du rythme ; `goal` : une mensualité jusqu'à une cible facultative ; `payout` : une tirelire à l'envers, qui verse une dotation au budget (D48) ; `buffer` : un matelas, de quoi absorber les aléas des charges de la tirelire (D98). |
+| `name` | TEXT | non | oui | saisie | texte | — | Libellé du besoin (« Taxe foncière ») ; sans lui, le nom de la tirelire, ou « Matelas » pour un matelas. |
+| `amount` | INTEGER | non | oui | saisie | entier | — | En centimes. `recurring` : le montant par période ; `dueDate` : le montant de l'échéance ; `goal` : la cible, facultative ; `payout` : le montant versé pour la périodicité ; `buffer` : le montant pour l'année, positif, qui est aussi le plafond. |
+| `periodicity` | TEXT | non | oui | saisie | JSON, forme « rythme » | — | `recurring` : 1 (mensuel) ou 12 (annuel) avec ancrage ; `dueDate` : l'échéance (intervalle et ancrage) (D47) ; `buffer` : douze mois. |
+| `monthly_amount` | INTEGER | non | oui | saisie | entier | — | `goal` : la mensualité, en centimes ; `buffer` : vide, la part est le douzième du montant ; `0`, la part est arrêtée. |
 | `priority` | INTEGER | oui | non | saisie | entier | — | Ordre de financement : le plus petit est servi en premier. |
 | `active_from` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Premier jour de validité du besoin (D50), bornes incluses. |
 | `active_to` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Dernier jour de validité du besoin (D50). |
@@ -174,7 +177,8 @@ virement interne —, décrites par un montant, un rythme et une sélection qui 
 bancaire qui réalise chaque occurrence (D12, D24), et une action, celle d'un automatisme, qui la
 classe (D24). Un flux de virement du compte principal vers un compte d'accueil est un ordre
 permanent (D57, D60). Une contrainte de la table, `planned_flows.action` : l'état de l'action vaut
-`reconcile` ou `lock`, jamais `none` ni `unlock`, et l'action ne porte pas `oneOff` (D22, D23).
+`reconcile` ou `lock`, jamais `none` ni `unlock`, et l'action ne porte pas `oneOff` (D22, D23). Une autre,
+`planned_flows.buffer` : `buffer_tirelire_id` n'est posé que sur un flux de genre `fixedCharge` (D98).
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -193,6 +197,7 @@ permanent (D57, D60). Une contrainte de la table, `planned_flows.action` : l'ét
 | `active_to` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Dernier jour de validité du flux. |
 | `action` | TEXT | non | oui | saisie | JSON, forme « action » | — | Ce que le flux fait de l'opération qui rapproche une occurrence (D24) : sa catégorie, sa tirelire — celle qu'une échéance vide —, sa ventilation, son état. |
 | `kept` | TEXT | non | oui | saisie | JSON, forme « garde » | — | Sur un ordre permanent gardé tel quel (#205, D20) : ce que le budget demandait au geste. Absent : l'écart de l'ordre est à faire. |
+| `buffer_tirelire_id` | TEXT | non | oui | saisie | texte | `tirelires` | La tirelire dont le matelas couvre cette charge fixe (D98) : son montant prévu reste payé par le budget, et ce qui le dépasse se prend sur la tirelire quand une opération rapproche l'occurrence. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
@@ -270,8 +275,9 @@ de l'échéance, si bien que deux instances qui répondent à la même échéanc
 
 Les réponses de l'utilisateur aux propositions d'ajustement que le réel tire du budget (glossaire,
 D96) : une par proposition et par ce qu'elle concerne — le besoin pour la provision à sa cible
-(`provisionAtTarget`), l'objectif atteint (`goalReached`), le versement (`payoutAdjustment`) et l'échéance
-payée à un autre montant (`dueDateAdjustment`) ; la tirelire pour le déficit (`deficitCatchUp`), le besoin
+(`provisionAtTarget`), l'objectif atteint (`goalReached`), le versement (`payoutAdjustment`), l'échéance
+payée à un autre montant (`dueDateAdjustment`), le matelas plein (`bufferFull`) et le matelas entamé
+(`bufferSpent`) ; la tirelire pour le déficit (`deficitCatchUp`), le besoin
 récurrent que les dépenses contredisent (`recurringAdjustment`) et le placement que l'argent ne suit pas
 (`placementAdjustment`) ; la période lue pour la marge sous le coussin (`cushionCut`). Pour
 `recurringAdjustment`, `dueDateAdjustment` et `placementAdjustment`, seul un refus s'enregistre : les accepter
@@ -285,7 +291,7 @@ proposition d'ajustement.
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | TEXT | oui | non | établie | `ajustement:<proposition>:<sujet>` | — | Identifiant de la réponse. |
-| `kind` | TEXT | oui | non | établie | `provisionAtTarget`, `goalReached`, `payoutAdjustment`, `deficitCatchUp`, `cushionCut`, `recurringAdjustment`, `dueDateAdjustment`, `placementAdjustment` | — | La proposition à laquelle elle répond. |
+| `kind` | TEXT | oui | non | établie | `provisionAtTarget`, `goalReached`, `payoutAdjustment`, `deficitCatchUp`, `cushionCut`, `recurringAdjustment`, `dueDateAdjustment`, `placementAdjustment`, `bufferFull`, `bufferSpent` | — | La proposition à laquelle elle répond. |
 | `need_id` | TEXT | non | oui | établie | texte | `needs` | Le besoin concerné ; pour un déficit, le besoin qui le porte, s'il y en a un. |
 | `tirelire_id` | TEXT | non | oui | établie | texte | `tirelires` | La tirelire en déficit, ou celle dont le réel contredit la dotation ou le placement. |
 | `period_start` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | Le premier jour de la période lue, pour la marge sous le coussin. |
@@ -375,7 +381,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `12` | La version du format que ce document décrit, écrite comme le texte `12`. |
+| `format_version` | `13` | La version du format que ce document décrit, écrite comme le texte `13`. |
 
 ## Les formes JSON
 
@@ -737,7 +743,7 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '12');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '13');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

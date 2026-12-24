@@ -303,6 +303,9 @@ import {
   readOpeningLines,
   openingFollowingPlacement,
   NEED_KINDS,
+  attachCharge,
+  needName,
+  readBuffers,
   OTHER_ACCOUNT_KINDS,
   PLANNED_FLOW_KINDS,
   TirelireSection,
@@ -736,7 +739,7 @@ function nommer(valeur: unknown, ledger: Ledger): unknown {
   const tables: Array<{ motif: RegExp; noms: Map<string, string>; nom: string }> = [
     { motif: /^(.*)(accountId|AccountId)$/, noms: noms(ledger.accounts), nom: 'Name' },
     { motif: /^(.*)(tirelireId|TirelireId)$/, noms: noms(ledger.tirelires), nom: 'Name' },
-    { motif: /^(.*)(needId|NeedId)$/, noms: new Map(ledger.needs.map((n) => [n.id, n.name ?? ledger.tirelires.find((t) => t.id === n.tirelireId)?.name ?? ''])), nom: 'Name' },
+    { motif: /^(.*)(needId|NeedId)$/, noms: new Map(ledger.needs.map((n) => [n.id, nomDuBesoin(ledger)(n)])), nom: 'Name' },
     { motif: /^(.*)(categoryId|CategoryId)$/, noms: noms(ledger.categories), nom: 'Name' },
     { motif: /^(.*)(flowId|FlowId)$/, noms: noms(ledger.plannedFlows), nom: 'Name' },
     { motif: /^(.*)(operationId|OperationId|debitId|creditId)$/, noms: new Map(ledger.operations.map((o) => [o.id, o.label])), nom: 'Label' },
@@ -1668,7 +1671,7 @@ function designer<T extends { id: Id; deletedAt?: string }>(rows: T[], valeur: s
   throw new Arret(1, `Aucun(e) ${quoi} vivant(e) n’a l’identifiant ou le nom « ${valeur} » (${option}). Rien n’a été écrit.`);
 }
 
-const nomDuBesoin = (ledger: Ledger) => (n: Need) => n.name ?? ledger.tirelires.find((t) => t.id === n.tirelireId)?.name ?? '';
+const nomDuBesoin = (ledger: Ledger) => (n: Need) => needName(n, ledger.tirelires.find((t) => t.id === n.tirelireId));
 const unCompte = (ledger: Ledger, lu: Lu, option = '--compte') => designer(ledger.accounts, requis(lu, option, 'le compte'), (a) => a.name, 'compte', option);
 const unFlux = (ledger: Ledger, lu: Lu) => designer(ledger.plannedFlows, requis(lu, '--flux', 'le flux'), (f) => f.name, 'flux', '--flux');
 const uneTirelire = (ledger: Ledger, lu: Lu) => designer(ledger.tirelires, requis(lu, '--tirelire', 'la tirelire'), (t) => t.name, 'tirelire', '--tirelire');
@@ -1902,7 +1905,7 @@ function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
     Object.assign(v, total);
   }
   if (lu.options.has('--montant')) v.amount = lu.options.get('--montant') === 'aucun' ? undefined : montantLu(lu, '--montant');
-  if (lu.options.has('--mensualite')) v.monthlyAmount = montantLu(lu, '--mensualite');
+  if (lu.options.has('--mensualite')) v.monthlyAmount = lu.options.get('--mensualite') === 'aucune' ? undefined : montantLu(lu, '--mensualite');
   const tous = entierLu(lu, '--tous-les');
   if (tous !== undefined) v.interval = tous;
   const ancrage = dateLue(lu, '--ancrage');
@@ -1968,11 +1971,11 @@ function siReport(r: TirelireWrite): void {
 }
 const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--total-annee', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
 const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
-  { forme: '--genre recurring|dueDate|goal|payout', dit: 'le genre du besoin ; le changer pose la priorité et le rythme de ce genre' },
-  { forme: '--nom <nom>|aucun', dit: 'le nom propre du besoin ; sans, celui de sa tirelire' },
-  { forme: '--montant <centimes>|aucun', dit: 'le montant par période, de l’échéance, à reverser, ou la cible d’un objectif' },
+  { forme: '--genre recurring|dueDate|goal|payout|buffer', dit: 'le genre du besoin — buffer : un matelas (D98), de quoi absorber les aléas des charges de la tirelire, un seul à la fois — ; le changer pose la priorité et le rythme de ce genre' },
+  { forme: '--nom <nom>|aucun', dit: 'le nom propre du besoin ; sans, celui de sa tirelire, ou « Matelas » pour un matelas' },
+  { forme: '--montant <centimes>|aucun', dit: 'le montant par période, de l’échéance, à reverser, la cible d’un objectif, ou, pour un matelas, le montant de l’année, qui est aussi son plafond' },
   TOTAL_ANNEE,
-  { forme: '--mensualite <centimes>', dit: 'la mensualité d’un objectif' },
+  { forme: '--mensualite <centimes>|aucune', dit: 'la mensualité d’un objectif ; pour un matelas, 0 arrête sa part, aucune la reprend au douzième de son montant' },
   { forme: '--tous-les <mois>', dit: 'le rythme, en mois' },
   { forme: '--ancrage AAAA-MM-JJ', dit: 'l’échéance, ou le début du rythme' },
   { forme: '--priorite <n>', dit: 'la priorité (plus petite : servie d’abord)' },
@@ -2129,7 +2132,7 @@ function tirelireProposee(p: TirelireSuggestion, today: ISODate) {
 }
 
 /** Pour le test de la table (#526) : une tirelire, un besoin d'échéance, son flux et une catégorie dans le fichier du dossier. */
-async function configurationEssai(dossier: string): Promise<{ date: ISODate; compte: Id; flux: Id; tirelire: Id; besoin: Id; categorie: Id }> {
+async function configurationEssai(dossier: string): Promise<{ date: ISODate; compte: Id; flux: Id; chargeFixe: Id; tirelire: Id; besoin: Id; categorie: Id }> {
   const e = await fichierEssai(dossier);
   const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(e.fichier)) });
   try {
@@ -2140,8 +2143,10 @@ async function configurationEssai(dossier: string): Promise<{ date: ISODate; com
     store.upsert('needs', { id: besoin, tirelireId: tirelire, kind: 'recurring', amount: 5000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     store.upsert('needs', { id: uuidv7(), tirelireId: tirelire, kind: 'recurring', name: 'Autre besoin d’essai', amount: 1000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     store.upsert('categories', { id: categorie, name: 'Catégorie d’essai', nature: 'expense' });
+    const chargeFixe = uuidv7();
+    store.upsert('plannedFlows', { id: chargeFixe, name: 'Charge fixe d’essai', kind: 'fixedCharge', amount: -1000, accountId: MAIN_ACCOUNT_ID, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-15' }, dateWindowDays: 3 });
     await writeFile(e.fichier, store.export());
-    return { date: e.date, compte: e.autreCompte, flux: e.flux, tirelire, besoin, categorie };
+    return { date: e.date, compte: e.autreCompte, flux: e.flux, chargeFixe, tirelire, besoin, categorie };
   } finally {
     store.close();
   }
@@ -4723,6 +4728,24 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'rattacher-charge',
+    rend:
+      'le rattachement d’une charge fixe à la tirelire dont le matelas la couvre (D98), ou son détachement : la charge reste comptée au budget pour son montant prévu, et seul ce qui le dépasse se prend sur la tirelire, quand une opération rapproche l’occurrence. Une charge fixe déjà payée par une tirelire, par son action ou par sa catégorie, et tout autre flux : refusés en le disant. Les opérations déjà rapprochées ne changent pas. « bufferTirelireId » : la tirelire, null quand la charge est détachée.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'la charge fixe' }, { forme: '--tirelire <id|nom>', dit: 'la tirelire du matelas' }, { forme: '--detacher', dit: 'détacher la charge, à la place de --tirelire' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, attachCharge, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await configurationEssai(dossier); return ['--flux', e.chargeFixe, '--tirelire', e.tirelire]; } },
+    lancer: configuration(['--flux', '--tirelire'], ({ cible, lu }) => {
+      const f = unFlux(cible.ledger, lu);
+      const detacher = lu.options.has('--detacher');
+      if (detacher === lu.options.has('--tirelire')) throw new MalAppelee('Donnez la tirelire (--tirelire) ou --detacher, l’un des deux.');
+      const r = attachCharge(cible.ledger, f.id, detacher ? undefined : uneTirelire(cible.ledger, lu).id);
+      if (!r.ok) refuser(r.message);
+      cible.upsert('plannedFlows', r.row);
+      return { flowId: f.id, bufferTirelireId: r.row.bufferTirelireId ?? null };
+    }, ['--detacher']),
+  },
+  {
     nom: 'reviser-besoin',
     rend:
       'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui finit avant la période suivante, déjà révisé par exemple, ne se révise pas : la correction va à la version qui suit (#591) ; la nouvelle version garde la fin de validité du besoin. Un besoin qui n’est pas en vigueur ne se révise pas, ni une dépense qui n’arrive qu’une fois, qui se corrige sur place (#592). « openedNeedId » : le besoin ouvert. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
@@ -4737,9 +4760,9 @@ export const COMMANDES: readonly Commande[] = [
       if (!revisable(n, today, cible.ledger)) refuser(`Ce besoin s’arrête le ${longDate(n.activeTo!)}, avant la période suivante : corrigez la version qui suit.`);
       const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
       const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today));
-      const r = saveNeedPanel(opened, panneau);
-      if (!r.ok) refuser(r.message);
       cible.upsert('needs', closed);
+      const r = saveNeedPanel(opened, panneau, panneau.kind === 'buffer' ? { ledger: cible.ledger, asOf: today } : undefined);
+      if (!r.ok) refuser(r.message);
       cible.upsert('needs', r.row);
       return { needId: n.id, openedNeedId: r.row.id, ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
     }),
@@ -5474,7 +5497,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'a-ajuster',
     rend:
-      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), une marge sous le coussin (cushionCut), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer quand on les accepte ; les trois premières se refusent, tant que l’écart ne change pas de fond (#748), pas le flux ; « magnitude » : l’ampleur de la proposition, absente pour le flux, négative pour une dotation ou une échéance à baisser ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), un matelas plein, dont la part s’arrêterait (bufferFull), un matelas entamé dont la part est arrêtée et reprendrait (bufferSpent, D98), une marge sous le coussin (cushionCut), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer quand on les accepte ; les trois premières se refusent, tant que l’écart ne change pas de fond (#748), pas le flux ; « magnitude » : l’ampleur de la proposition, absente pour le flux, négative pour une dotation ou une échéance à baisser ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAdjustmentChoices, proposalKey, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, transfersBack, gapsBetweenOtherAccounts, remainingToTransfer, surplusReading, smoothingTotal, shortfallGestures, hasImportedOperations, readDetectedSeries, seriesKey, readTirelireProposals],
@@ -5518,6 +5541,15 @@ export const COMMANDES: readonly Commande[] = [
         tirelires: proposals.map(propositionRendue).map(({ key, kind, tirelire, amount }) => ({ key, kind, tirelire, amount })),
       };
     }),
+  },
+  {
+    nom: 'matelas',
+    rend:
+      'le suivi des matelas en vigueur à la date de lecture (D98). « buffers », un par matelas : son besoin, sa tirelire, « cap », son plafond, le montant pour l’année, « part », ce qu’il met de côté par période (0 quand « stopped » est vrai, sa part arrêtée), « held », ce qu’il retient à cette date, « charges », ce qu’il couvre — les échéances de sa tirelire (dueDate) et les charges fixes rattachées (fixedCharge) —, chacune avec son total de l’année, « annualTotal », « year », les totaux de l’année : les charges, le matelas et les deux, et « absorbed », ce qu’il a absorbé sur les douze dernières périodes : le total, et chaque dépassement, sa charge, sa date et son montant. « held » : ce que retiennent tous les matelas ensemble, à part des objectifs ; « year » : les totaux de l’année de tous.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readBuffers],
+    lancer: lecture([], ({ ledger }, _lu, today) => ({ ...readBuffers(ledger, today) })),
   },
   {
     nom: 'bilan',
@@ -5805,7 +5837,7 @@ export const INTERNES: readonly Interne[] = [
     fonctions: [
       coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
-      coeur.lineEffects, coeur.needCruise, coeur.needRoundingIn, coeur.needSnapshots,
+      coeur.lineEffects, coeur.needCruise, coeur.attribution, coeur.secondBufferRefusal, coeur.withoutBuffer, coeur.isAttached, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire,
       coeur.smoothingPartsIn, coeur.rolloversWith, coeur.sameRollover, coeur.sameRollovers, coeur.askedRollover, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
@@ -5828,7 +5860,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.refusDeRapprochement, coeur.refusPatch, coeur.resumerOf, coeur.resumersOf,
       coeur.resumesSomething, coeur.runPipeline, coeur.tracksOperations, coeur.countedOperations,
       coeur.defaultMainAccount, coeur.dueDateFlowForNeed, coeur.fixedShare, coeur.flowTirelire,
-      coeur.flowTirelireIds, coeur.isLocked, coeur.needActive, coeur.needForDueDateFlow, coeur.needName,
+      coeur.flowTirelireIds, coeur.isLocked, coeur.needActive, coeur.needForDueDateFlow,
       coeur.realizedOccurrence, coeur.resumedOperationIds, coeur.shortfallAnswerId, coeur.dateOfx,
       coeur.decoderEntites, coeur.estOfx, coeur.lireOctetsOfx, coeur.lireOfx, coeur.montantOfx,
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,

@@ -20,7 +20,7 @@ Un objet JSON, encodé en UTF-8 :
 | Clé | Obligatoire | Forme |
 | --- | --- | --- |
 | `format` | oui | `"tirelire-budget"` |
-| `version` | oui | `9`, la seule version lue aujourd'hui ; les versions 1 à 8 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513 ; la version 9 porte les reports d'une tirelire en liste, #680) |
+| `version` | oui | `10`, la seule version lue aujourd'hui ; les versions 1 à 9 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513 ; la version 9 porte les reports d'une tirelire en liste, #680 ; la version 10 porte le matelas, #756) |
 | `accounts`, `tirelires`, `needs`, `categories`, `planned_flows` | non | une liste de lignes : présente, la table entière ; absente, la table n'est pas définie |
 | `settings` | non | un objet, une clé par réglage : présente, le réglage est défini ; absente, il ne l'est pas |
 
@@ -131,7 +131,7 @@ qui en résulte ne porte ni vivante ni supprimée refuse le tout. Une seule faut
 ligne, la colonne — et dit combien d'autres il y a. Rien n'est écrit. Une ligne qui entre retirée est
 présente dans le projet qui en résulte : une ligne qui la désigne n'y fait pas faute.
 
-**Écrire un état.** Le cœur écrit en version 9 les parties choisies d'un projet, toutes par défaut :
+**Écrire un état.** Le cœur écrit en version 10 les parties choisies d'un projet, toutes par défaut :
 ses lignes vivantes et les lignes retirées qu'elles désignent (« Les lignes retirées »), sans les
 colonnes vides, et ses réglages. Relire ce qu'il a écrit redonne les mêmes lignes, colonne pour
 colonne, retirées comprises.
@@ -178,11 +178,11 @@ Les besoins d'une tirelire.
 | --- | --- | --- |
 | `id` | non | identifiant de la ligne ; absent, déduit du nom |
 | `tirelire_id` | oui | la tirelire qui porte le besoin |
-| `kind` | oui | `recurring` (un montant par rythme), `dueDate` (une échéance à provisionner), `goal` (un objectif, une mensualité) ou `payout` (une tirelire qui verse au budget, D48) |
+| `kind` | oui | `recurring` (un montant par rythme), `dueDate` (une échéance à provisionner), `goal` (un objectif, une mensualité), `payout` (une tirelire qui verse au budget, D48) ou `buffer` (un matelas, D98 : un seul en vigueur à la fois par tirelire) |
 | `name` | non | texte : le nom du besoin |
-| `amount` | non | montant : celui du besoin, ou la cible d'un objectif |
-| `periodicity` | non | rythme `{ "interval": <entier ≥ 1>, "unit": "day" \| "week" \| "month" \| "year", "anchorDate": <date> }` (D47) |
-| `monthly_amount` | non | montant : la mensualité d'un objectif |
+| `amount` | non | montant : celui du besoin, ou la cible d'un objectif ; obligatoire et positif pour un matelas, le montant pour l'année, qui est aussi son plafond |
+| `periodicity` | non | rythme `{ "interval": <entier ≥ 1>, "unit": "day" \| "week" \| "month" \| "year", "anchorDate": <date> }` (D47) ; obligatoire pour un matelas, `"interval": 12` et `"unit": "month"` |
+| `monthly_amount` | non | montant : la mensualité d'un objectif ; pour un matelas, absent, sa part est le douzième du montant, ou `0`, sa part est arrêtée |
 | `priority` | oui | entier : l'ordre de financement, le plus petit servi en premier (D06) |
 | `active_from` | non | date : début de validité (D50) |
 | `active_to` | non | date : fin de validité (D50) |
@@ -221,6 +221,7 @@ enregistrés.
 | `active_to` | non | date : fin de validité |
 | `action` | non | objet : ce que le flux fait de l'opération qui rapproche une occurrence (D24), la forme « action » des automatismes du fichier SQLite (`docs/format-depot-sqlite.md`) — `categoryId`, `tirelireId` (celle qu'une échéance vide), `allocation` (une liste de parts, une seule variable, D27) et `state`, `reconcile` (le défaut) ou `lock` (D22, D23), chacun facultatif. Une part fixe d'`allocation` s'écrit dans le sens d'`amount`, négative pour un flux qui débite ; pour un ordre permanent (`transfer`), l'autre signe se lit de même (D60) |
 | `kept` | non | objet `{ "amount": <montant>, "parts": [{ "tirelireId": <tirelire>, "amount": <montant> }] }`, `parts` facultatif : l'ordre permanent gardé tel quel, et ce que le budget demandait alors (#205) |
+| `buffer_tirelire_id` | non | la tirelire dont le matelas couvre cette charge fixe (D98) ; seulement pour un `fixedCharge` |
 | `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
 
 ### `settings`
@@ -242,7 +243,7 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
 ```json
 {
   "format": "tirelire-budget",
-  "version": 9,
+  "version": 10,
   "accounts": [
     {
       "id": "acc-principal",

@@ -36,6 +36,8 @@ import {
   cushionProposal,
   dateProposals,
   wipesDeficit,
+  type BufferFullProposal,
+  type BufferSpentProposal,
   type CushionCut,
   type CushionProposal,
   type DateProposals,
@@ -47,7 +49,7 @@ import {
 
 /** Ce que concerne une proposition d'ajustement dont l'acceptation s'enregistre : le besoin, la tirelire, ou la période lue (point 7). */
 export type AdjustmentSubject =
-  | { kind: 'provisionAtTarget' | 'goalReached' | 'payoutAdjustment'; needId: Id }
+  | { kind: 'provisionAtTarget' | 'goalReached' | 'payoutAdjustment' | 'bufferFull' | 'bufferSpent'; needId: Id }
   | { kind: 'deficitCatchUp'; tirelireId: Id }
   | { kind: 'cushionCut'; periodStart: ISODate };
 
@@ -104,6 +106,8 @@ const LIBELLES_ACCEPTER: Record<AdjustmentSubject['kind'], AdjustmentOption[]> =
   payoutAdjustment: [{ gesture: 'accept', label: 'Ajuster la part' }],
   deficitCatchUp: [{ gesture: 'accept', label: 'Rattraper le déficit' }],
   cushionCut: [{ gesture: 'accept', label: 'Baisser les dotations' }],
+  bufferFull: [{ gesture: 'accept', label: 'Arrêter la part' }],
+  bufferSpent: [{ gesture: 'accept', label: 'Reprendre la part' }],
 };
 const LIBELLES_CORRIGER: Record<CorrectionSubject['kind'], string> = {
   recurringAdjustment: 'Adopter ce montant',
@@ -144,6 +148,8 @@ export const adjustmentMagnitude = {
   payoutAdjustment: (x: PayoutAdjustmentProposal): Cents => x.declaredPart - x.proposedPart,
   deficitCatchUp: (x: DeficitProposal): Cents => x.deficit,
   cushionCut: (x: CushionProposal): Cents => x.gap,
+  bufferFull: (x: BufferFullProposal): Cents => x.cruise,
+  bufferSpent: (x: BufferSpentProposal): Cents => x.missing,
 };
 
 /**
@@ -189,6 +195,9 @@ function bornIn(d: DateProposals, s: AdjustmentSubject): boolean {
       return d.deficitCatchUp.some((x) => x.tirelireId === s.tirelireId);
     case 'cushionCut':
       return true;
+    case 'bufferFull':
+    case 'bufferSpent':
+      return d[s.kind].some((x) => x.needId === s.needId);
   }
 }
 
@@ -290,7 +299,9 @@ type Found =
   | { kind: 'goalReached'; x: GoalReachedProposal; from: ISODate }
   | { kind: 'payoutAdjustment'; x: PayoutAdjustmentProposal; from: ISODate }
   | { kind: 'deficitCatchUp'; x: DeficitProposal; from: ISODate }
-  | { kind: 'cushionCut'; x: CushionProposal; from: ISODate };
+  | { kind: 'cushionCut'; x: CushionProposal; from: ISODate }
+  | { kind: 'bufferFull'; x: BufferFullProposal; from: ISODate }
+  | { kind: 'bufferSpent'; x: BufferSpentProposal; from: ISODate };
 
 const absente = () => new EditError('Cette proposition ne se lit pas à cette date : rien n’a été écrit.');
 
@@ -332,6 +343,16 @@ function proposalNow(ledger: Ledger, today: ISODate, s: AdjustmentSubject): Foun
       if (!x) throw absente();
       return { kind: s.kind, x, from: x.date };
     }
+    case 'bufferFull': {
+      const x = d.bufferFull.find((y) => y.needId === s.needId);
+      if (!x) throw absente();
+      return { kind: s.kind, x, from: x.from };
+    }
+    case 'bufferSpent': {
+      const x = d.bufferSpent.find((y) => y.needId === s.needId);
+      if (!x) throw absente();
+      return { kind: s.kind, x, from: x.from };
+    }
   }
 }
 
@@ -347,6 +368,10 @@ function magnitudeOf(f: Found): Cents {
       return adjustmentMagnitude.deficitCatchUp(f.x);
     case 'cushionCut':
       return adjustmentMagnitude.cushionCut(f.x);
+    case 'bufferFull':
+      return adjustmentMagnitude.bufferFull(f.x);
+    case 'bufferSpent':
+      return adjustmentMagnitude.bufferSpent(f.x);
   }
 }
 
@@ -457,8 +482,23 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
       if (out.needs.length === 0) throw new EditError('Aucune dotation ne peut être baissée : rien n’a été écrit.');
       break;
     }
+    case 'bufferFull':
+    case 'bufferSpent': {
+      // D98 : la part s'arrête ou reprend, le montant pour l'année reste le même.
+      const { need } = needAndTirelire(ledger, found.x.needId);
+      out.needs = newVersion(ledger, need, found.from, { monthlyAmount: 0 });
+      if (found.kind === 'bufferSpent') delete out.needs.at(-1)!.monthlyAmount;
+      break;
+    }
   }
   return out;
+}
+
+/** Ce qui ramène un besoin à cette croisière. Un matelas (D06, D98) : son montant pour l'année, donc son plafond, baisse ; à zéro, sa part s'arrête et son montant reste. */
+function lowered(need: Need, cruise: Cents): Partial<Need> {
+  if (need.kind === 'goal') return { monthlyAmount: cruise };
+  if (need.kind === 'buffer') return cruise === 0 ? { monthlyAmount: 0 } : { amount: cruise * 12 };
+  return { amount: amountForCruise(need, cruise) };
 }
 
 /** Les nouvelles versions des besoins qu'une marge sous le coussin baisse à partir de `from` ; un besoin qui n'y est plus en vigueur n'en a pas. */
@@ -466,7 +506,7 @@ export function cutNeeds(ledger: Ledger, cuts: readonly CushionCut[], from: ISOD
   return cuts.flatMap((cut) => {
     const need = alive(ledger.needs).find((n) => n.id === cut.needId);
     if (!need || !needActive(need, from)) return [];
-    return newVersion(ledger, need, from, need.kind === 'goal' ? { monthlyAmount: cut.proposedCruise } : { amount: amountForCruise(need, cut.proposedCruise) });
+    return newVersion(ledger, need, from, lowered(need, cut.proposedCruise));
   });
 }
 

@@ -17,7 +17,7 @@ import { budgetPeriodContaining, monthCarried, nextPeriod, occurrencesBetween, p
  * périodes, et un cycle avant sa date tombe avant son début.
  */
 export function isOnce(x: { kind?: string; tirelireId?: Id; periodicity?: Periodicity; activeFrom?: ISODate; activeTo?: ISODate }): boolean {
-  if (x.kind === 'recurring' || x.kind === 'goal' || x.kind === 'payout') return false;
+  if (x.kind === 'recurring' || x.kind === 'goal' || x.kind === 'payout' || x.kind === 'buffer') return false;
   if (!x.periodicity || x.activeTo !== x.periodicity.anchorDate || !monthCarried(x.periodicity, x.activeTo)) return false;
   // `tirelireId` : un besoin ; un flux porte sa tirelire dans son action.
   return !(x.tirelireId && x.activeFrom && cycleSince(x.periodicity, x.activeFrom));

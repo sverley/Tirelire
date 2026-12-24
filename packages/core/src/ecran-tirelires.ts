@@ -52,6 +52,7 @@ import {
   type Tirelire,
   type ValidityState,
 } from './model.js';
+import { secondBufferRefusal, withoutBuffer } from './matelas.js';
 import { added, closedAccountRefusal, refused, type Added, type SectionTarget } from './ecran-configuration.js';
 
 /** Où la section Tirelires lit et écrit. */
@@ -645,6 +646,7 @@ export class TirelireSection {
    */
   correctNeed(n: Need, change: NeedChange, answer?: PastAnswer): NeedWrite {
     if (change.amount !== undefined && change.amount < 0) return nonEcrit('Le montant d’un besoin ne peut pas être négatif.');
+    if (n.kind === 'buffer' && change.amount === 0) return nonEcrit('Le montant d’un matelas pour l’année est positif ; pour ne plus rien y mettre, arrêtez sa part.');
     if (change.target !== undefined && change.target < 0) return nonEcrit('La cible d’un objectif ne peut pas être négative.');
     if (isOnce(n)) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
@@ -681,6 +683,8 @@ export class TirelireSection {
     return r.ok ? r.row : n;
   }
   #ecrire(n: Need, proposed: Need, base: Need, answer: PastAnswer | undefined): NeedWrite {
+    const second = secondBufferRefusal(this.#d.ledger, proposed);
+    if (second) return nonEcrit(second);
     const question = needQuestion(this.#d.ledger, this.#d.asOf, n, proposed, base);
     if (!question) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
@@ -813,7 +817,7 @@ export class TirelireSection {
     this.#retirerTirelire(t);
     return { ok: true };
   }
-  /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3), et un revenu réparti qu'elle recevait ne la désigne plus (#587), ni un flux qui l'a gardée d'avant un changement de sa catégorie (#684). */
+  /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3), et un revenu réparti qu'elle recevait ne la désigne plus (#587), ni un flux qui l'a gardée d'avant un changement de sa catégorie (#684) ; les charges fixes que couvrait son matelas s'en détachent (D98). */
   #retirerTirelire(t: Tirelire): void {
     const d = this.#d;
     this.#neRepartitPlus([...incomesOfReserve(d.ledger, t), ...keptInTirelire(d.ledger, t.id)], t.id);
@@ -823,6 +827,7 @@ export class TirelireSection {
       const { tirelireId: _retiree, ...sans } = c;
       d.upsert('categories', sans);
     }
+    for (const f of alive(d.ledger.plannedFlows).filter((f) => f.bufferTirelireId === t.id)) d.upsert('plannedFlows', withoutBuffer(f));
     d.remove('tirelires', t.id);
   }
   /** Ces flux n'envoient plus rien à cette tirelire : ils comptent de nouveau dans leur période. */
@@ -1069,7 +1074,7 @@ export interface NeedPanel {
 
 /** Ce que le panneau pose quand le genre change : la priorité par défaut, et le rythme du genre. */
 export function needKindDefaults(kind: NeedKind): { priority: number; interval: number } {
-  return { priority: DEFAULT_PRIORITY[kind], interval: kind === 'dueDate' || kind === 'payout' ? 12 : 1 };
+  return { priority: DEFAULT_PRIORITY[kind], interval: kind === 'dueDate' || kind === 'payout' || kind === 'buffer' ? 12 : 1 };
 }
 
 /** Le panneau d'ajout d'un besoin sur une tirelire : un besoin par période, à la priorité de son genre, ancré à la date de lecture, à partir de `activeFrom` (`addedNeedStart`, #677). */
@@ -1118,6 +1123,16 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel,
     row.monthlyAmount = form.monthlyAmount;
     if (form.amount !== undefined) row.amount = form.amount;
     return { ok: true, row };
+  }
+  if (form.kind === 'buffer') {
+    // D98 : le montant pour l'année est aussi le plafond ; la part en est le douzième, ou 0, arrêtée.
+    if (form.amount === undefined || form.amount <= 0) return non('Indiquez le montant du matelas pour l’année, en positif.');
+    if (form.monthlyAmount) return non('La part d’un matelas est le douzième de son montant, ou 0 pour l’arrêter : elle ne se choisit pas.');
+    row.amount = form.amount;
+    row.periodicity = { interval: 12, unit: 'month', anchorDate: form.anchorDate };
+    if (form.monthlyAmount === 0) row.monthlyAmount = 0;
+    const second = ici && secondBufferRefusal(ici.ledger, row);
+    return second ? non(second) : { ok: true, row };
   }
   const parAn = form.kind === 'dueDate' && form.amountBy === 'year';
   const amount = parAn ? readAnnualTotal(form.annualTotal, interval)?.amount : form.amount;

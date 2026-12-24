@@ -310,9 +310,9 @@ describe('[niveau 1] #409 · 6 — après la validation', () => {
 });
 
 describe('[niveau 2] #409 · 7 et 8 — rien d’autre ne change ; la version 5, devenue 6 (#483), puis 7 (#535), puis 8 (#513)', () => {
-  it('un projet sans ligne retirée désignée s’écrit sans deleted_at, en version 9', () => {
+  it('un projet sans ligne retirée désignée s’écrit sans deleted_at, en version 10', () => {
     const j = ecrireBudgetJson(exemple({ categories: ['cat-transfert'] }));
-    expect(j['version']).toBe(9);
+    expect(j['version']).toBe(10);
     for (const t of ['accounts', 'tirelires', 'needs', 'categories', 'planned_flows']) expect(retirees(j, t)).toEqual([]);
   });
 
@@ -321,7 +321,7 @@ describe('[niveau 2] #409 · 7 et 8 — rien d’autre ne change ; la version 5,
       const j = { ...ecrireBudgetJson(exemple()), version };
       const lu = lireBudgetJson(j);
       expect(lu.ok).toBe(false);
-      if (!lu.ok) expect(lu.message).toMatch(new RegExp(`version vaut ${version}.*version 9`));
+      if (!lu.ok) expect(lu.message).toMatch(new RegExp(`version vaut ${version}.*version 10`));
     }
   });
 });

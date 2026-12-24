@@ -1,0 +1,215 @@
+/**
+ * Le matelas (D98, #756) : ce qu'il couvre, ce qu'il retient et ce qu'il a absorbé, la charge fixe qui s'y
+ * rattache, et le refus d'un second matelas dans la même tirelire. Rien ne s'en stocke que le besoin et le
+ * rattachement : tout le reste se calcule (D89).
+ */
+import { alive, activeAt, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, type Cents, type Id, type ISODate, type Ledger, type Need, type Periodicity, type PlannedFlow, type Tirelire } from './model.js';
+import { flowAllocation } from './automations.js';
+import { attribution, indexLedger, needCruise, tirelireBalance, type LedgerIndex, type TirelireEntry } from './balances.js';
+import { occurrenceDatesById } from './correspondance.js';
+import { addDays } from './dates.js';
+import { isOnce } from './depense-unique.js';
+import { withPlannedOperations } from './forecast.js';
+import { budgetPeriodContaining, previousPeriod } from './periods.js';
+import { expectedReserves } from './reserve-attendue.js';
+
+// ── Ce qui se déclare ─────────────────────────────────────────────────────────────────────────
+
+/** Le refus d'un second matelas en vigueur le même jour dans la même tirelire (D98) ; vide si rien ne l'empêche. `row` remplace la ligne de même identifiant. */
+export function secondBufferRefusal(ledger: Pick<Ledger, 'needs' | 'tirelires'>, row: Need): string {
+  if (row.kind !== 'buffer' || row.deletedAt) return '';
+  const autre = alive(ledger.needs).find(
+    (n) => n.kind === 'buffer' && n.id !== row.id && n.tirelireId === row.tirelireId && !(n.activeTo && row.activeFrom && n.activeTo < row.activeFrom) && !(row.activeTo && n.activeFrom && row.activeTo < n.activeFrom),
+  );
+  if (!autre) return '';
+  const e = ledger.tirelires.find((t) => t.id === row.tirelireId);
+  return `La tirelire${e ? ` « ${e.name} »` : ''} porte déjà un matelas à cette date : une tirelire n’en porte qu’un à la fois.`;
+}
+
+/** Le flux sans rattachement : le même s'il n'en a pas. */
+export function withoutBuffer(f: PlannedFlow): PlannedFlow {
+  if (!f.bufferTirelireId) return f;
+  const { bufferTirelireId: _detachee, ...sans } = f;
+  return sans;
+}
+
+/** Une charge fixe passe-t-elle par une tirelire, par son action ou par sa catégorie (D32, D96) ? */
+const paidFromTirelire = (ledger: Ledger, f: PlannedFlow): boolean =>
+  flowTirelireIds(f).length > 0 || (flowAllocation(f, new Map(alive(ledger.categories).map((c) => [c.id, c]))) ?? []).some((l) => !!l.tirelireId);
+
+/** La charge fixe est-elle couverte par le matelas de sa tirelire : rattachée, et payée directement par le budget ? */
+export const isAttached = (ledger: Ledger, f: PlannedFlow): boolean => f.kind === 'fixedCharge' && !!f.bufferTirelireId && !paidFromTirelire(ledger, f);
+
+/**
+ * Rattache une charge fixe à la tirelire dont le matelas la couvre, ou la détache (`undefined`) : la ligne
+ * à écrire, ou le refus (D98). Seule une charge fixe qui compte directement au budget se rattache. Les
+ * opérations déjà rapprochées restent telles quelles.
+ */
+export function attachCharge(ledger: Ledger, flowId: Id, tirelireId: Id | undefined): { ok: true; row: PlannedFlow } | { ok: false; message: string } {
+  const non = (message: string) => ({ ok: false as const, message });
+  const f = alive(ledger.plannedFlows).find((x) => x.id === flowId);
+  if (!f) return non('Flux introuvable.');
+  if (tirelireId === undefined) return f.bufferTirelireId ? { ok: true, row: withoutBuffer(f) } : non(`« ${f.name} » n’est rattachée à aucune tirelire.`);
+  if (!alive(ledger.tirelires).some((t) => t.id === tirelireId)) return non('Tirelire introuvable.');
+  if (f.kind !== 'fixedCharge') return non(`« ${f.name} » n’est pas une charge fixe : seule une charge fixe se rattache à un matelas.`);
+  if (paidFromTirelire(ledger, f)) return non(`« ${f.name} » est déjà payée par une tirelire, par son action ou par sa catégorie : seule une charge qui compte directement au budget se rattache à un matelas.`);
+  return { ok: true, row: { ...f, bufferTirelireId: tirelireId } };
+}
+
+// ── Ce qui se lit ─────────────────────────────────────────────────────────────────────────────
+
+/** Une charge que couvre un matelas : une échéance de sa tirelire, ou une charge fixe rattachée. */
+export interface CoveredCharge {
+  kind: 'dueDate' | 'fixedCharge';
+  /** Le besoin d'une échéance, le flux d'une charge fixe. */
+  id: Id;
+  name: string;
+  /** Son total de l'année. */
+  annualTotal: Cents;
+}
+
+/** Un dépassement que le matelas a absorbé, en tout ou en partie. */
+export interface AbsorbedOverrun {
+  operationId: Id;
+  /** La charge : le nom de son flux, à défaut le libellé de l'opération. */
+  name: string;
+  date: ISODate;
+  /** Ce que le matelas en a pris. */
+  amount: Cents;
+}
+
+/** Un total de l'année : les charges couvertes, la part que le budget met au matelas, et les deux. */
+export interface YearTotals {
+  charges: Cents;
+  buffer: Cents;
+  total: Cents;
+}
+
+/** Le suivi d'un matelas à une date (D98). */
+export interface BufferReading {
+  needId: Id;
+  needName: string;
+  tirelireId: Id;
+  tirelireName: string;
+  /** Son plafond : le montant pour l'année. */
+  cap: Cents;
+  /** Sa part par période ; 0 quand elle est arrêtée. */
+  part: Cents;
+  stopped: boolean;
+  /** Ce qu'il retient à la date de lecture. */
+  held: Cents;
+  charges: CoveredCharge[];
+  /** Le total de l'année de ce qu'il couvre ; une part arrêtée n'y met rien. */
+  year: YearTotals;
+  /** Ce qu'il a absorbé sur les douze dernières périodes, celle de la date de lecture comprise. */
+  absorbed: { from: ISODate; to: ISODate; total: Cents; overruns: AbsorbedOverrun[] };
+}
+
+export interface BuffersReading {
+  buffers: BufferReading[];
+  /** Ce que retiennent tous les matelas ensemble, à part des objectifs. */
+  held: Cents;
+  year: YearTotals;
+}
+
+/** Le total de l'année d'un montant à ce rythme (D47). */
+const annual = (amount: Cents, p: Periodicity | undefined): Cents => Math.round((Math.abs(amount) * 12) / (p ? monthsOf(p) : 12));
+
+const somme = (xs: readonly YearTotals[]): YearTotals => {
+  const charges = xs.reduce((s, x) => s + x.charges, 0);
+  const buffer = xs.reduce((s, x) => s + x.buffer, 0);
+  return { charges, buffer, total: charges + buffer };
+};
+
+/** Ce que retiennent les matelas d'une tirelire au jour `date`, pour ce solde, les paiements comptant jusqu'au soir de `lu`. */
+function heldByBuffer(e: Tirelire, idx: LedgerIndex, date: ISODate, balance: Cents, lu: ISODate): Cents {
+  const needs = (idx.needsByTirelire.get(e.id) ?? []).filter((n) => needActive(n, date));
+  const held = attribution(e, needs, balance, budgetPeriodContaining(date, idx.startDay).start, expectedReserves(e, needs, idx, date, true, lu));
+  return needs.reduce((s, n) => (n.kind === 'buffer' ? s + held.get(n.id)! : s), 0);
+}
+
+/**
+ * Les matelas en vigueur à la date de lecture : ce que chacun couvre, retient et a absorbé (D98, points 4
+ * et 8 de #633). Les soldes sont ceux du solde prévu à cette date, comme les propositions les lisent.
+ */
+export function readBuffers(ledger: Ledger, today: ISODate): BuffersReading {
+  const prevu = withPlannedOperations(ledger, today, today).ledger;
+  const idx = indexLedger(prevu);
+  const startDay = ledger.settings.periodStartDay;
+  const courante = budgetPeriodContaining(today, startDay);
+  let debut = courante;
+  for (let i = 0; i < 11; i++) debut = previousPeriod(debut, startDay);
+  const buffers: BufferReading[] = [];
+  for (const e of idx.tireliresById.values()) {
+    const needs = (idx.needsByTirelire.get(e.id) ?? []).filter((n) => needActive(n, today));
+    const matelas = needs.filter((n) => n.kind === 'buffer');
+    if (matelas.length === 0 || e.openingDate > today) continue;
+    const parts = attribution(e, needs, tirelireBalance(e, idx, today), courante.start, expectedReserves(e, needs, idx, today, true));
+    const charges: CoveredCharge[] = [
+      ...needs.filter((n) => n.kind === 'dueDate' && !isOnce(n)).map((n) => ({ kind: 'dueDate' as const, id: n.id, name: needName(n, e), annualTotal: annual(n.amount ?? 0, n.periodicity) })),
+      ...alive(ledger.plannedFlows)
+        .filter((f) => f.bufferTirelireId === e.id && isAttached(ledger, f) && activeAt(f, today) && !isOnce(f))
+        .map((f) => ({ kind: 'fixedCharge' as const, id: f.id, name: f.name, annualTotal: annual(f.amount, f.periodicity) })),
+    ];
+    const overruns = absorbedOverruns(e, idx, debut.start, today);
+    for (const [i, n] of matelas.entries()) {
+      const stopped = n.monthlyAmount === 0;
+      buffers.push({
+        needId: n.id,
+        needName: needName(n, e),
+        tirelireId: e.id,
+        tirelireName: e.name,
+        cap: n.amount ?? 0,
+        part: needCruise(n),
+        stopped,
+        held: parts.get(n.id)!,
+        // Deux matelas dans la même tirelire ne naissent que d'une synchronisation : le premier porte les charges et l'absorbé.
+        charges: i === 0 ? charges : [],
+        year: somme([{ charges: i === 0 ? charges.reduce((s, c) => s + c.annualTotal, 0) : 0, buffer: stopped ? 0 : (n.amount ?? 0), total: 0 }]),
+        absorbed: { from: debut.start, to: today, total: i === 0 ? overruns.reduce((s, x) => s + x.amount, 0) : 0, overruns: i === 0 ? overruns : [] },
+      });
+    }
+  }
+  return { buffers, held: buffers.reduce((s, b) => s + b.held, 0), year: somme(buffers.map((b) => b.year)) };
+}
+
+/**
+ * Ce que le matelas d'une tirelire a absorbé entre deux dates : chaque jour de dépense, ce qu'il retenait
+ * avant elle moins ce qu'il retient après, attribué aux dépenses qui dépassent ce qui était prévu.
+ */
+function absorbedOverruns(e: Tirelire, idx: LedgerIndex, from: ISODate, to: ISODate): AbsorbedOverrun[] {
+  const { ledger } = idx;
+  const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const dates = occurrenceDatesById(ledger);
+  const flows = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
+  const parJour = new Map<ISODate, TirelireEntry[]>();
+  for (const x of idx.entriesByTirelire.get(e.id) ?? [])
+    if (x.date >= from && x.date <= to && x.date >= e.openingDate) parJour.set(x.date, [...(parJour.get(x.date) ?? []), x]);
+  const out: AbsorbedOverrun[] = [];
+  for (const [jour, entrees] of parJour) {
+    const depenses = entrees.filter((x) => x.effect < 0);
+    if (depenses.length === 0) continue;
+    const apres = tirelireBalance(e, idx, jour);
+    const avant = apres - entrees.reduce((s, x) => s + x.effect, 0);
+    let pris = heldByBuffer(e, idx, jour, avant, addDays(jour, -1)) - heldByBuffer(e, idx, jour, apres, jour);
+    const lues = depenses.map((x) => {
+      const flow = flows.get(realizedOccurrence(x.operation, byId, dates)?.flowId ?? '');
+      // Une charge fixe rattachée n'y prend que son dépassement ; le prélèvement d'une échéance, ce qui passe son montant.
+      return { x, flow, depasse: flow?.kind === 'dueDate' ? Math.max(0, -x.effect - Math.abs(flow.amount)) : -x.effect };
+    });
+    for (const { x, flow, depasse } of lues) {
+      const amount = Math.min(pris, depasse);
+      if (amount <= 0) continue;
+      pris -= amount;
+      out.push({ operationId: x.operation.id, name: flow?.name ?? x.operation.label, date: jour, amount });
+    }
+    // Ce qui reste sans dépassement en face — une échéance payée avant d'être réunie — va à la plus forte dépense.
+    const [forte] = lues.sort((a, b) => a.x.effect - b.x.effect);
+    if (pris > 0 && forte) {
+      const deja = out.find((o) => o.operationId === forte.x.operation.id && o.date === jour);
+      if (deja) deja.amount += pris;
+      else out.push({ operationId: forte.x.operation.id, name: forte.flow?.name ?? forte.x.operation.label, date: jour, amount: pris });
+    }
+  }
+  return out;
+}

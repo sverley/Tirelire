@@ -34,6 +34,8 @@ import {
   dateProposals,
   type CushionProposal,
   type DeficitProposal,
+  type BufferFullProposal,
+  type BufferSpentProposal,
   type GoalReachedProposal,
   type PayoutAdjustmentProposal,
   type ProvisionAtTargetProposal,
@@ -215,6 +217,16 @@ export interface DeficitCatchUpAlert extends Said, DeficitProposal, AdjustmentSt
   code: 'deficitCatchUp';
 }
 
+/** Un matelas plein deux périodes de suite : arrêter sa part (#756, D98). */
+export interface BufferFullAlert extends Said, BufferFullProposal, AdjustmentState {
+  code: 'bufferFull';
+}
+
+/** Un matelas entamé deux périodes de suite, sa part arrêtée : la reprendre (#756, D98). */
+export interface BufferSpentAlert extends Said, BufferSpentProposal, AdjustmentState {
+  code: 'bufferSpent';
+}
+
 /** Un besoin récurrent que les dépenses contredisent : porter la dotation de sa tirelire à ce qu'elles demandent, ou l'arrêter (#574, points 1 à 5, D96). */
 export interface RecurringAdjustmentAlert extends Said, RecurringAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'recurringAdjustment' }>> {
   code: 'recurringAdjustment';
@@ -360,6 +372,8 @@ export type Alert =
   | GoalReachedAlert
   | PayoutAdjustmentAlert
   | DeficitCatchUpAlert
+  | BufferFullAlert
+  | BufferSpentAlert
   | RecurringAdjustmentAlert
   | DueDateAdjustmentAlert
   | PlacementAdjustmentAlert
@@ -389,6 +403,8 @@ export const ALERT_CODES = [
   'goalReached',
   'payoutAdjustment',
   'deficitCatchUp',
+  'bufferFull',
+  'bufferSpent',
   'recurringAdjustment',
   'dueDateAdjustment',
   'placementAdjustment',
@@ -481,7 +497,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   return out as Array<Extract<Alert, { code: C }>>;
 }
 
-const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp'] as const;
+const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent'] as const;
 
 /** Un besoin, et sa tirelire quand elle ne porte pas le même nom. */
 const needAndTirelireText = (needName: string, tirelireName: string) => `« ${needName} »${needName !== tirelireName ? ` dans « ${tirelireName} »` : ''}`;
@@ -534,6 +550,20 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
       message: `La tirelire « ${x.tirelireName} » est en déficit de ${formatCents(x.deficit)}${x.reason === 'lasts' ? ' depuis deux périodes' : ', que ses dotations de la période ne comblent pas'}. Il vous est proposé de le rattraper par une part de lissage de ${formatCents(x.deficit)} le ${shortDate(x.date)}${x.needName ? `, sur « ${x.needName} »` : ''}.`,
     });
   }
+  for (const x of p.bufferFull)
+    out.push({
+      code: 'bufferFull',
+      ...x,
+      ...adjustmentState(r, { kind: 'bufferFull', needId: x.needId }, adjustmentMagnitude.bufferFull(x), x.from),
+      message: `Le matelas ${quoi(x.needName, x.tirelireName)} est plein : il retient ${formatCents(x.held)} pour un montant de l’année de ${formatCents(x.target)}. Il vous est proposé d’arrêter sa part de ${formatCents(x.cruise)} à partir du ${shortDate(x.from)} ; son montant reste le même.`,
+    });
+  for (const x of p.bufferSpent)
+    out.push({
+      code: 'bufferSpent',
+      ...x,
+      ...adjustmentState(r, { kind: 'bufferSpent', needId: x.needId }, adjustmentMagnitude.bufferSpent(x), x.from),
+      message: `Le matelas ${quoi(x.needName, x.tirelireName)} est entamé : il retient ${formatCents(x.held)} sur ${formatCents(x.target)}, et sa part est arrêtée. Il vous est proposé de la reprendre, ${formatCents(x.part)} par période, à partir du ${shortDate(x.from)}.`,
+    });
   return out.map(markAnswer);
 }
 

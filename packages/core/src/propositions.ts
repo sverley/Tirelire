@@ -18,7 +18,7 @@
  * (#547).
  */
 import type { Cents, Id, ISODate, Ledger, Need, Tirelire } from './model.js';
-import { alive, monthsOf, needName } from './model.js';
+import { alive, monthsOf, needActive, needName } from './model.js';
 import { rolloverOn } from './report.js';
 import { indexLedger, tirelireTimeline, type LedgerIndex, type PeriodSnapshot } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, periodsUntil, previousPeriod, type Period } from './periods.js';
@@ -152,11 +152,37 @@ export interface CushionProposal {
   remaining: Cents;
 }
 
+/** Un matelas plein deux périodes de suite : arrêter sa part, son montant inchangé (D98, #756). */
+export interface BufferFullProposal extends ProposalNeed {
+  /** Sa part, par période. */
+  cruise: Cents;
+  /** Ce qu'il retient au début de la période lue, sur le solde prévu. */
+  held: Cents;
+  /** Son plafond : le montant pour l'année. */
+  target: Cents;
+  /** Le premier jour de la période suivante, d'où l'arrêt vaudrait. */
+  from: ISODate;
+}
+
+/** Un matelas entamé deux périodes de suite, dont la part est arrêtée : la reprendre (D98, #756). */
+export interface BufferSpentProposal extends ProposalNeed {
+  /** La part à reprendre, par période : le douzième du montant. */
+  part: Cents;
+  held: Cents;
+  target: Cents;
+  /** Ce qui lui manque pour être plein, au début de la période lue. */
+  missing: Cents;
+  /** Le premier jour de la période suivante, d'où la part reprendrait. */
+  from: ISODate;
+}
+
 export interface DateProposals {
   provisionAtTarget: ProvisionAtTargetProposal[];
   goalReached: GoalReachedProposal[];
   payoutAdjustment: PayoutAdjustmentProposal[];
   deficitCatchUp: DeficitProposal[];
+  bufferFull: BufferFullProposal[];
+  bufferSpent: BufferSpentProposal[];
 }
 
 /**
@@ -164,7 +190,7 @@ export interface DateProposals {
  * prévu au début de la période qui la contient et de la précédente.
  */
 export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
-  const out: DateProposals = { provisionAtTarget: [], goalReached: [], payoutAdjustment: [], deficitCatchUp: [] };
+  const out: DateProposals = { provisionAtTarget: [], goalReached: [], payoutAdjustment: [], deficitCatchUp: [], bufferFull: [], bufferSpent: [] };
   const tirelires = alive(ledger.tirelires);
   if (tirelires.length === 0) return out;
   const startDay = ledger.settings.periodStartDay;
@@ -222,6 +248,21 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
         // Une croisière nulle — sa dotation arrêtée — ne fait rien naître (#547, point 3).
         if (s.cruise <= 0 || s.target === undefined || !atteint(cur, n.id) || !atteint(prev, n.id)) continue;
         out.goalReached.push({ ...quoi(n), cruise: s.cruise, held: s.held, target: s.target, from: suivante.start });
+      } else if (n.kind === 'buffer') {
+        const plafond = s.target!;
+        if (s.cruise > 0) {
+          if (atteint(cur, n.id) && atteint(prev, n.id) && partAChanger(ledger, n, suivante.start, 'bufferFull'))
+            out.bufferFull.push({ ...quoi(n), cruise: s.cruise, held: s.held, target: plafond, from: suivante.start });
+          continue;
+        }
+        // Un manque plus petit que le pas d'arrondi des ordres ne fait rien naître (D98).
+        const manque = (snap: PeriodSnapshot | undefined) => {
+          const x = snap?.needs.find((y) => y.needId === n.id);
+          return x ? plafond - x.held : 0;
+        };
+        const seuil = Math.max(1, ledger.settings.orderRounding);
+        if (manque(cur) >= seuil && manque(prev) >= seuil && partAChanger(ledger, n, suivante.start, 'bufferSpent'))
+          out.bufferSpent.push({ ...quoi(n), part: divideCents(plafond, 12), held: s.held, target: plafond, missing: manque(cur), from: suivante.start });
       } else if (n.kind === 'payout') {
         const saison = saisons.get(e.id);
         if (saison) {
@@ -254,6 +295,19 @@ export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
     }
   }
   return out;
+}
+
+/**
+ * La part d'un matelas a-t-elle encore à changer le jour `from` ? Non s'il n'y vaut plus et que rien ne le
+ * suit, ou si une version que l'utilisateur a écrite lui-même l'a déjà arrêtée ou reprise. Celle que
+ * l'acceptation a écrite laisse la proposition se lire, avec sa réponse, jusqu'à la fin de la période (#570).
+ */
+function partAChanger(ledger: Ledger, n: Need, from: ISODate, kind: 'bufferFull' | 'bufferSpent'): boolean {
+  if (needActive(n, from)) return true;
+  const suite = alive(ledger.needs).find((x) => x.kind === 'buffer' && x.tirelireId === n.tirelireId && needActive(x, from));
+  if (!suite) return false;
+  const arretee = suite.monthlyAmount === 0;
+  return arretee !== (kind === 'bufferFull') || alive(ledger.adjustmentAnswers ?? []).some((a) => a.kind === kind && a.needId === n.id && a.response === 'accepted');
 }
 
 /**

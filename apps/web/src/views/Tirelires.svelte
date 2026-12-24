@@ -455,7 +455,8 @@
     <div class="grid">
       <label class="f">Type
         <select bind:value={needForm.kind} onchange={onNeedKindChange}>
-          {#each Object.entries(NEED_KINDS) as [k, label]}<option value={k}>{label}</option>{/each}
+          <!-- Un matelas se déclare par la ligne de commande, en attendant son écran (#757) ; celui du fichier se corrige ici. -->
+          {#each Object.entries(NEED_KINDS).filter(([k]) => k !== 'buffer' || editingNeed?.need.kind === 'buffer') as [k, label]}<option value={k}>{label}</option>{/each}
         </select>
       </label>
       <label class="f">Nom (facultatif) <input bind:value={needForm.name} placeholder={aidesBesoin.name} /></label>
@@ -491,6 +492,9 @@
         </p>
         <label class="f">Montant à reverser <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
         <label class="f">Réparti sur (mois) <input type="number" min="1" bind:value={needForm.interval} /></label>
+        <label class="f">Depuis le <input type="date" bind:value={needForm.anchorDate} /></label>
+      {:else if needForm.kind === 'buffer'}
+        <label class="f">Montant pour l'année <input bind:value={needForm.amount} inputmode="decimal" /></label>
         <label class="f">Depuis le <input type="date" bind:value={needForm.anchorDate} /></label>
       {:else}
         <label class="f">Mensualité <input bind:value={needForm.monthlyAmount} inputmode="decimal" placeholder={aidesBesoin.monthlyAmount} /></label>

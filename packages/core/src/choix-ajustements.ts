@@ -7,7 +7,7 @@
  * `simulateAdjustments` lit le Plan de cette copie, et l'écriture enregistre les mêmes gestes. Rien ne s'écrit
  * avant (I10), et aucun calcul du plan n'est refait ici : chaque valeur vient de `readBudgetPeriod`.
  */
-import type { Cents, Id, ISODate, Ledger } from './model.js';
+import { needName, type Cents, type Id, type ISODate, type Ledger } from './model.js';
 import { shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { nextPeriod, type Period } from './periods.js';
@@ -93,7 +93,7 @@ const choiceOption = (p: RealProposal): AdjustmentOption | undefined => (p.answe
 /** Les propositions qui se cochent, et celles qui se contredisent : deux qui portent sur le même besoin. La marge sous le coussin n'en est pas : elle se lit après les autres. */
 export function readAdjustmentChoices(ledger: Ledger, today: ISODate, proposals: readonly RealProposal[] = readRealProposals(ledger, today)): AdjustmentChoice[] {
   const known = new Map(ledger.needs.map((n) => [n.id, n]));
-  const names = new Map(ledger.tirelires.map((t) => [t.id, t.name]));
+  const tirelires = new Map(ledger.tirelires.map((t) => [t.id, t]));
   const read = proposals.map((p) => ({ key: proposalKey(p.subject), option: choiceOption(p), needs: new Set<Id>() }));
   proposals.forEach((p, i) => {
     if (!read[i]!.option || p.code === 'cushionCut') return;
@@ -108,7 +108,7 @@ export function readAdjustmentChoices(ledger: Ledger, today: ISODate, proposals:
       const id = other.key === key ? undefined : [...needs].find((n) => other.needs.has(n));
       if (!id) return [];
       const n = known.get(id)!;
-      return [{ key: other.key, reason: `Ne se coche pas avec l’autre proposition cochée : les deux portent sur le même besoin, « ${n.name ?? names.get(n.tirelireId) ?? n.id} ».` }];
+      return [{ key: other.key, reason: `Ne se coche pas avec l’autre proposition cochée : les deux portent sur le même besoin, « ${needName(n, tirelires.get(n.tirelireId)) || n.id} ».` }];
     }),
   }));
 }
@@ -362,6 +362,10 @@ function writtenText(p: RealProposal, target?: Cents, cuts?: CushionCut[]): stri
       return `La part de « ${p.needName} » passe de ${formatCents(p.declaredPart)} à ${formatCents(p.proposedPart)} par période à partir du ${shortDate(p.from)}${p.season ? `, et le total de l’année de « ${p.season.flowName} » à ${formatCents(p.season.proposedAnnualTotal)}` : ''}.`;
     case 'deficitCatchUp':
       return `Un lissage de ${formatCents(p.deficit)} rattrape le déficit de « ${p.tirelireName} » le ${shortDate(p.date)}.`;
+    case 'bufferFull':
+      return `La part de « ${p.needName} » s’arrête à partir du ${shortDate(p.from)}.`;
+    case 'bufferSpent':
+      return `La part de « ${p.needName} », ${formatCents(p.part)}, reprend à partir du ${shortDate(p.from)}.`;
     case 'cushionCut':
       return `Des dotations baissent à partir du ${shortDate(p.from)} : ${cutsText(cuts ?? p.cuts)}.`;
     case 'recurringAdjustment':

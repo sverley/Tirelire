@@ -36,6 +36,7 @@ export { isSeasonal, reviewSeasons, seasonMonthsLabel, type SeasonRef, type Seas
 export type { ReturnedIncomes, SpreadReading, SpreadStep } from './revenu-reparti.js';
 export * from './bilan-duree.js';
 export * from './lecture-budget.js';
+export * from './matelas.js';
 export * from './propositions.js';
 export * from './ajustements.js';
 export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, PlacementAdjustmentProposal, RecurringAdjustmentProposal, RefusableCorrection, RefusableProposal } from './contredits.js';

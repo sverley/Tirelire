@@ -1070,8 +1070,8 @@ Puis, le même jour :
 > Ce principe vaut globalement. Il met en évidence la différence entre une provision et de l'épargne. La notion d'enveloppe n'existe pas, c'est le concept des tirelires, sauf si tu identifies un besoin ou un concept séparé
 
 Ce qui en est tiré : D98, le matelas ; D28, D29 et D96 amendées ; le glossaire (besoin, charge fixe,
-matelas) ; les domaines budget et tirelires, rapprochement et bilan. L'application ne connaît pas encore
-le matelas (dette : #633).
+matelas) ; les domaines budget et tirelires, rapprochement et bilan. Le cœur et la ligne de commande
+font le matelas (#756) ; ses écrans restent à faire (dette : #757).
 
 ## 22 décembre 2026 · des versions tirées par l'usage
 

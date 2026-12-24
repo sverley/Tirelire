@@ -183,6 +183,26 @@ export const TABLES: Record<string, TableDef> = {
       date('activeTo'),
       DELETED_AT,
     ],
+    constraints: [
+      {
+        // Le matelas (D98, #756) : un montant pour l'année, positif, qui est aussi son plafond, sur
+        // douze mois ; sa part, le douzième du montant, est en cours, ou arrêtée par 0.
+        name: 'needs.buffer',
+        sql: "CASE WHEN kind <> 'buffer' THEN 1 WHEN periodicity IS NULL OR NOT json_valid(periodicity) THEN 0 ELSE coalesce(amount > 0, 0) AND coalesce(monthly_amount, 0) = 0 AND coalesce(json_extract(periodicity, '$.interval') = 12 AND json_extract(periodicity, '$.unit') = 'month', 0) END",
+        problem: (id, v) => {
+          if (v['kind'] !== 'buffer') return undefined;
+          if (!(Number(v['amount'] ?? 0) > 0)) return `needs.amount ${v['amount'] == null ? 'manque' : `vaut ${String(v['amount'])}`} pour « ${id} » : le montant d’un matelas pour l’année est positif.`;
+          if (Number(v['monthly_amount'] ?? 0) !== 0) return `needs.monthly_amount vaut ${String(v['monthly_amount'])} pour « ${id} » : la part d’un matelas est vide, le douzième de son montant, ou 0, arrêtée.`;
+          let p: { interval?: unknown; unit?: unknown } | null = null;
+          try {
+            p = typeof v['periodicity'] === 'string' ? JSON.parse(v['periodicity']) : null;
+          } catch {
+            // Un JSON illisible est dit par la forme de la colonne.
+          }
+          return p?.interval === 12 && p.unit === 'month' ? undefined : `needs.periodicity ne dit pas douze mois pour « ${id} » : un matelas se compte sur l’année.`;
+        },
+      },
+    ],
   },
   categories: {
     name: 'categories',
@@ -206,9 +226,18 @@ export const TABLES: Record<string, TableDef> = {
       date('activeTo'),
       json('action', ACTION), // D24 : l'action du flux, de la forme de celle d'un automatisme
       json('kept', GARDE), // #205 : l'ordre gardé tel quel, et ce que le budget demandait alors
+      ref('bufferTirelireId', 'tirelires'), // D98 : la tirelire dont le matelas couvre cette charge fixe
       DELETED_AT,
     ],
     constraints: [
+      {
+        name: 'planned_flows.buffer',
+        sql: "buffer_tirelire_id IS NULL OR kind = 'fixedCharge'",
+        problem: (id, v) =>
+          v['buffer_tirelire_id'] == null || v['kind'] === 'fixedCharge'
+            ? undefined
+            : `planned_flows.buffer_tirelire_id est posé pour « ${id} », qui n’est pas une charge fixe : un matelas ne couvre qu’une charge fixe.`,
+      },
       {
         // L'action d'un flux est celle d'un automatisme, restreinte (D22, D23, D24) : son état est
         // *Rapprocher* ou *Verrouiller*, jamais *Ne rien faire* ni *Déverrouiller* ; elle ne porte
@@ -456,10 +485,12 @@ export const FILE_FORMAT = 'tirelire';
  * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la
  * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513) ;
  * la version 12 porte les reports d'une tirelire en liste, datés après le premier (#680), et admet trois
- * propositions de plus dans les réponses d'`adjustment_answers` (#748).
+ * propositions de plus dans les réponses d'`adjustment_answers` (#748) ; la version 13 porte le matelas :
+ * le genre de besoin `buffer`, la charge fixe rattachée, `buffer_tirelire_id`, et ses deux propositions,
+ * `bufferFull` et `bufferSpent` (#756).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 12;
+export const FORMAT_VERSION = 13;
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.

@@ -54,7 +54,7 @@
   } = $props();
 
   const perPeriod = (amount: Cents, months: number) => divideCents(amount, Math.max(1, months));
-  const ORDRE: NeedKind[] = ['recurring', 'dueDate', 'goal', 'payout'];
+  const ORDRE: NeedKind[] = ['recurring', 'dueDate', 'buffer', 'goal', 'payout'];
   const groupes = $derived(ORDRE.map((kind) => ({ kind, lignes: besoins.filter((n) => n.kind === kind) })).filter((g) => g.lignes.length > 0));
   /** Les échéances dont la carte règle le prélèvement : la première de celles qui se répètent, pour la tirelire, et chaque dépense unique, pour elle-même (#592). */
   const aPrelever = $derived([...besoins.filter((n) => n.kind === 'dueDate' && !isOnce(n)).slice(0, 1), ...besoins.filter(isOnce)]);
@@ -172,6 +172,14 @@
           <input class="mt" value={centsToInput(s.vu(n).monthlyAmount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <input class="mt" value={s.vu(n).amount ? centsToInput(s.vu(n).amount) : ''} inputmode="decimal" placeholder="cible" aria-label="Cible" onchange={(e) => s.editNeedTarget(n, e.currentTarget.value)} />
           {@render suiteBesoin(n)}
+        </div>
+      {:else if kind === 'buffer'}
+        <div class="ligne ligne-courant">
+          {@render quoi(n, 'Matelas')}
+          <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Pour l’année" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
+          <span class="vide"></span>
+          {@render suiteBesoin(n)}
+          {#if s.refusDuBesoin[n.id]}<div class="err suite" role="alert">{s.refusDuBesoin[n.id]}</div>{/if}
         </div>
       {:else}
         <div class="ligne ligne-echeance">

@@ -27,6 +27,8 @@ import { rolloverOn } from './report.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
 import { operationsAsRead } from './retours-virement.js';
 import { tracksOperations, unknownBalanceAccounts } from './matching.js';
+// En dernier : il lit, à son chargement, des modules que `matching.js` doit avoir chargés avant lui.
+import { expectedReserves } from './reserve-attendue.js';
 
 /** Position d'une tirelire : compte → composante (centimes signés). */
 export type Components = Map<Id, Cents>;
@@ -139,6 +141,8 @@ export interface LedgerIndex {
   smoothingByTirelire: Map<Id, DecidedSmoothingPart[]>;
   /** Les saisies de lissage que désigne une réponse vivante. */
   smoothingOperations: Set<Id>;
+  /** Le grand livre indexé : les flux et les reprises qui disent quelle échéance est payée (`expectedReserves`). */
+  ledger: Ledger;
 }
 
 export function indexLedger(ledger: Ledger): LedgerIndex {
@@ -178,6 +182,7 @@ export function indexLedger(ledger: Ledger): LedgerIndex {
     timelines: new Map(),
     smoothingByTirelire: new Map(),
     smoothingOperations: new Set(),
+    ledger,
   };
   // Le besoin que désigne la réponse de chaque lissage décidé, retiré ou non : la réponse au manque
   // d'une échéance (#184), ou une proposition d'ajustement acceptée comme un lissage (#547).
@@ -302,6 +307,9 @@ export function needCruise(n: Need): Cents {
     case 'payout':
       // Montant déclaré pour la périodicité (l'année, en général), réparti sur les périodes.
       return divideCents(n.amount ?? 0, n.periodicity ? monthsOf(n.periodicity) : 12);
+    case 'buffer':
+      // La part du matelas (D98) : le douzième de son montant pour l'année, ou 0 quand elle est arrêtée.
+      return n.monthlyAmount === 0 ? 0 : divideCents(n.amount ?? 0, 12);
   }
 }
 
@@ -310,10 +318,11 @@ export function needCruise(n: Need): Cents {
  * croisière, quand `p` contient une occurrence de sa périodicité de `N` mois (mois, années), 0
  * sinon. Porté par la dotation de cette période, il fait les dotations d'un cycle exactement égales
  * au montant ; l'ordre permanent, somme des croisières, ne le compte pas (D60). Un besoin sans
- * périodicité, un objectif, et une périodicité en jours ou en semaines n'en ont pas.
+ * périodicité, un objectif, un matelas à la part arrêtée (D98) et une périodicité en jours ou en
+ * semaines n'en ont pas.
  */
 export function needRoundingIn(n: Need, p: Period): Cents {
-  if (n.kind === 'goal' || !n.periodicity) return 0;
+  if (n.kind === 'goal' || !n.periodicity || (n.kind === 'buffer' && n.monthlyAmount === 0)) return 0;
   const { unit } = n.periodicity;
   if (unit !== 'month' && unit !== 'year') return 0;
   const mois = monthsOf(n.periodicity);
@@ -367,6 +376,11 @@ function reserveOf(needs: Need[]): Cents {
  * échéance retient jusqu'à sa cible, un objectif jusqu'à la sienne, le reste va aux suivants ; un
  * déficit se lit sur le premier besoin récurrent si la tirelire reporte, sinon sur le premier
  * besoin, dont la part retenue est négative de son montant.
+ *
+ * Avec un matelas (D98), chaque échéance ne retient d'abord que ce qu'elle devrait avoir à la date lue
+ * (`expected`) : au-delà, c'est l'argent du matelas, jusqu'à son plafond ; le reste va aux autres, à
+ * commencer par les échéances, jusqu'à leur cible. Un déficit ne se lit sur le matelas que s'il est
+ * seul (`attribution`).
  */
 export function needSnapshots(
   e: Tirelire,
@@ -375,7 +389,9 @@ export function needSnapshots(
   p: Period,
   startDay: number,
   smoothingOf: (needId: Id) => Cents = () => 0,
+  expected?: ReadonlyMap<Id, Cents>,
 ): NeedSnapshot[] {
+  if (needs.some((n) => n.kind === 'buffer')) return snapshotsWithBuffer(e, needs, balance, p, startDay, smoothingOf, expected);
   let remaining = balance;
   const out: NeedSnapshot[] = [];
   for (const n of needs) {
@@ -415,6 +431,9 @@ export function needSnapshots(
         out.push({ needId: n.id, held, cruise, catchUp: requested, requested, floor: 0, smoothing, target: n.amount ?? 0 });
         break;
       }
+      case 'buffer':
+        // Un matelas se lit par `snapshotsWithBuffer`, ci-dessus.
+        break;
     }
   }
   if (remaining < 0 && out.length > 0) {
@@ -424,6 +443,56 @@ export function needSnapshots(
     bearer.held += remaining;
   }
   return out;
+}
+
+/** Les instantanés d'une tirelire qui porte un matelas (D98) : ce que chaque besoin demande ne change pas ; ce qu'il retient se lit par `attribution`. */
+function snapshotsWithBuffer(
+  e: Tirelire,
+  needs: Need[],
+  balance: Cents,
+  p: Period,
+  startDay: number,
+  smoothingOf: (needId: Id) => Cents,
+  expected: ReadonlyMap<Id, Cents> | undefined,
+): NeedSnapshot[] {
+  const held = attribution(e, needs, balance, p.start, expected);
+  return needs.map((n) => {
+    if (n.kind !== 'buffer') return { ...needSnapshots(e, [n], 0, p, startDay, smoothingOf)[0]!, held: held.get(n.id)! };
+    const cruise = needCruise(n);
+    const smoothing = smoothingOf(n.id);
+    const requested = cruise + needRoundingIn(n, p) + smoothing;
+    return { needId: n.id, held: held.get(n.id)!, cruise, catchUp: requested, requested, floor: 0, smoothing, target: n.amount ?? 0 };
+  });
+}
+
+/**
+ * À qui est l'argent d'une tirelire qui porte un matelas (D98) : à ses échéances d'abord, dans l'ordre
+ * des priorités, chacune jusqu'à ce qu'elle devrait avoir à cette date (`expectedReserves`) ; au
+ * matelas ensuite, jusqu'à son plafond ; puis à tous, dans l'ordre des priorités, comme sans matelas.
+ * Un déficit se lit comme sans matelas (D29), et jamais sur le matelas s'il n'est pas seul. Ce que les
+ * besoins retiennent ne dépasse pas ce solde : la somme lui est égale, sauf un excédent qu'aucun ne garde.
+ */
+export function attribution(e: Tirelire, needs: readonly Need[], balance: Cents, date: ISODate, expected?: ReadonlyMap<Id, Cents>): Map<Id, Cents> {
+  const held = new Map<Id, Cents>(needs.map((n) => [n.id, 0]));
+  let remaining = balance;
+  const prendre = (n: Need, jusqua: number): void => {
+    const part = Math.min(Math.max(remaining, 0), Math.max(0, jusqua - held.get(n.id)!));
+    held.set(n.id, held.get(n.id)! + part);
+    remaining -= part;
+  };
+  for (const n of needs) if (n.kind === 'dueDate') prendre(n, expected?.get(n.id) ?? n.amount ?? 0);
+  for (const n of needs) if (n.kind === 'buffer') prendre(n, n.amount ?? 0);
+  for (const n of needs) {
+    if (n.kind === 'dueDate') prendre(n, n.amount ?? 0);
+    else if (n.kind === 'goal') prendre(n, n.amount ?? Infinity);
+    else if (n.kind !== 'buffer') prendre(n, Infinity);
+  }
+  if (remaining < 0) {
+    const autres = needs.filter((n) => n.kind !== 'buffer');
+    const bearer = (rolloverOn(e, date).mode !== 'none' ? autres.find((n) => n.kind === 'recurring') : undefined) ?? autres[0] ?? needs[0];
+    if (bearer) held.set(bearer.id, held.get(bearer.id)! + remaining);
+  }
+  return held;
 }
 
 /** Libération en fin de la période qui commence à `start`, selon le report de cette période (D29, #680) : excédent au-delà de la réserve (et du plafond), ou remise à zéro d'un déficit. */
@@ -467,7 +536,8 @@ export function tirelireTimeline(e: Tirelire, idx: LedgerIndex, until: ISODate):
     const actifs = needs.filter((n) => needActive(n, p.start));
     const presents = needsWithin(needs, p.start, p);
     const { byNeed, own } = shareSmoothing(smoothingPartsIn(idx, e.id, p), presents);
-    const snaps = needSnapshots(e, actifs, balanceBefore, p, idx.startDay, (needId) => byNeed.get(needId) ?? 0);
+    const attendu = expectedReserves(e, actifs, idx, p.start, false);
+    const snaps = needSnapshots(e, actifs, balanceBefore, p, idx.startDay, (needId) => byNeed.get(needId) ?? 0, attendu);
     // Un besoin qui commence dans la période n'y est pas doté (D50) : il n'y porte que sa part, s'il en a une.
     for (const n of presents.slice(actifs.length)) {
       const part = byNeed.get(n.id);
