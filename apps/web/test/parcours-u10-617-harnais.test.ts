@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Le parcours d'U10 (#617, I3) : d'une base vide, un copilote renseigné dans l'application aide à examiner ses
+ * Harnais d'audit de #617, cité en entier par le registre sous I3 (U10) ; écrit par le codeur, retenu par l'auditeur.
+ * Le parcours d'U10 : d'une base vide, un copilote renseigné dans l'application aide à examiner ses
  * comptes, à classer, à tirer un flux d'opérations semblables, à faire un budget et à le changer. L'application est
  * montée entière, sans navigateur ; chaque geste de l'utilisateur passe par l'écran. Les étapes sont celles du
  * « Fait quand ».
@@ -367,7 +368,7 @@ async function retirer(): Promise<void> {
   await allerAChaqueOnglet();
 }
 
-describe('[niveau 4] #617', () => {
+describe('[niveau 0] harnais du registre · I3 (U10) · #617', () => {
   afterEach(() => {
     vi.doUnmock('../src/lib/copilote');
     fixerLeJour(JOUR);

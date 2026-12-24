@@ -230,9 +230,15 @@ de son test.
 - **À bâtir** · (U9) le parcours complet par la seule ligne de commande, sans écran : d'une base vide
   au budget et au plan, puis un relevé importé, classé et rapproché, chaque geste qui écrit proposé
   puis validé, ce que le moteur rend cité sans rien recalculer (#609).
-- **À bâtir** · (U10) le parcours complet dans l'application, un LLM renseigné : il lit ce que le
-  moteur calcule, propose de classer des opérations ou de créer un flux, et rien ne s'écrit sans la
-  validation de l'utilisateur ; sans LLM renseigné, rien ne part (#609).
+- **Harnais** · `apps/web/test/parcours-u10-617-harnais.test.ts` — « parcours U10 · dans l’application, d’une base vide : le copilote lit et propose, l’utilisateur valide » :
+  (U10) par les écrans, sans navigateur, un LLM simulé qui ne connaît que ce que les échanges lui ont
+  porté : sans copilote, rien ne part ; renseigné, accepté et essayé, il aide à renseigner le compte
+  principal, à examiner les comptes d'un relevé que l'utilisateur importe, à classer des dépenses
+  semblables, à en tirer un flux, refusé puis validé, à faire un budget et à le changer ; à chaque
+  proposition, rien ne s'écrit avant le geste, et « Valider » écrit ce qu'elle montre et rien d'autre ;
+  ce qui est validé se relit dans les écrans, après un rechargement, se corrige sans le copilote et
+  reste quand il est retiré ; seuls l'essai et les messages envoyés font partir une requête (#617).
+  Témoin rouge : « témoin rouge · une application où une proposition s’écrit dès que le copilote la fait »
 - **Vérification manuelle** · `VM-I3-u10-copilote` — Si la PR touche ce que le copilote lit, propose
   ou montre, ou à la fin de `v0.8` et de chaque version qui la suit (`docs/versions.md`) : (U10)
   avec un vrai LLM et des données inventées seulement, sur une base vide, constater qu'aucun bouton
