@@ -1,6 +1,6 @@
 ---
 name: lire-ecrire-fichier
-description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir, construire et corriger le budget (comptes, revenus et charges fixes, tirelires et besoins, catégories), le construire ou le reprendre d'ensemble, comme l'assistant, par le budget JSON, répondre à ce que le plan propose (ordres permanents, opérations prévues, manque d'une échéance) —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
+description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir, construire et corriger le budget (comptes, revenus et charges fixes, tirelires et besoins, catégories), le construire ou le reprendre d'ensemble, comme l'assistant, par le budget JSON, répondre à ce que le plan propose (ordres permanents, opérations prévues, manque d'une échéance), régler la période, le coussin et l'arrondi, sauvegarder le fichier, en remplacer les données —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
 ---
 
 # Lire et écrire un fichier de Tirelire
@@ -290,10 +290,56 @@ les additionner.
   fin de la période en cours, un besoin pareil s'ouvre au début de la suivante, et les périodes
   passées ne changent pas (D50). Dis-le avant qu'il décide.
 
+## Les réglages
+
+Le jour de début de la période budgétaire, le coussin du compte principal et le pas d'arrondi des
+ordres permanents se règlent comme à l'écran Réglages.
+
+- Ne change un réglage que sur la décision de l'utilisateur, après lui avoir montré la proposition.
+- Dis-lui qu'un jour hors de 1 à 31 se ramène à la borne, et montre le jour que la proposition rend.
+
+## Sauvegarder
+
+### Le rappel
+
+- Au début du travail sur un fichier, et après chaque écriture validée, lis le rappel de sauvegarde.
+- Quand il dit de sauvegarder, dis-le à l'utilisateur avec la raison telle que la lecture la rend, et
+  propose-lui une copie. Ne la fais que s'il l'accepte (C5, principe 4).
+
+### La copie
+
+- C'est le fichier SQLite en clair, qui porte les données : elle se pose hors du clone du dépôt.
+- Une session cloud ne la garde que le temps de la session : remets-la à l'utilisateur avant de finir,
+  comme le paquet.
+- Elle garde le fichier de la machine, pas les données de l'application, qui se sauvegardent dans
+  l'application. Les dates de sauvegarde et de synchronisation que rend la ligne de commande sont les
+  siennes, pas celles de l'application : dis-le quand tu les cites.
+
+## Remplacer les données
+
+C'est remplacer toutes les lignes du fichier de la machine — par celles d'un autre fichier, par
+l'exemple ou par rien —, jamais celles de l'application, qu'aucun paquet n'efface. Un fichier vide ou
+l'exemple se créent ainsi sur la machine, hors du clone du dépôt, pour construire un budget ou essayer.
+
+Avant de valider, dis à l'utilisateur :
+
+- que toutes les données du fichier de la machine sont remplacées, et pas celles de l'application ;
+- que la dernière sauvegarde sera oubliée ;
+- que ce que la session a écrit sans l'avoir rapporté par un paquet sera perdu ;
+- si les données d'aujourd'hui n'ont pas de copie, telle que la proposition le rend, propose-lui d'en
+  faire une d'abord.
+
+## Hors du fichier
+
+Sur la machine, le fichier est un fichier du disque, qu'aucun navigateur n'efface. Demander au
+navigateur de garder les données, installer l'application et la mettre à jour sont des gestes de
+l'application pour son navigateur, sans équivalent ici. La ligne de commande s'installe et se met à
+jour avec le clone du dépôt.
+
 ## Ce qui se fait dans l'application
 
-La synchronisation hors du fichier, la sauvegarde et les réglages ne se font pas encore par la ligne
-de commande : ils se font dans l'application. Dis-le à l'utilisateur s'il les demande.
+La synchronisation par le relais et en direct ne se fait pas encore par la ligne de commande : elle se
+fait dans l'application. Dis-le à l'utilisateur s'il la demande.
 
 ## Ce qui sort, avant le premier paquet
 
