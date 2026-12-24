@@ -372,7 +372,7 @@ export interface Plan {
   forecast?: Forecast;
 }
 
-const KIND_ORDER: Record<NeedKind, number> = { payout: -1, dueDate: 0, recurring: 1, goal: 2 };
+const KIND_ORDER: Record<NeedKind, number> = { payout: -1, dueDate: 0, buffer: 1, recurring: 2, goal: 3 };
 
 /**
  * Calcule le plan de la période contenant `asOf`, avec les positions à `asOf`.

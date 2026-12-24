@@ -9,7 +9,7 @@ const rythme = (interval: number, unit: Periodicity['unit'], anchorDate: string)
 function banc(besoin: Partial<Need>, openingDate = '2026-01-01', autres: Need[] = []) {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: 'c', name: 'Compte courant', kind: 'principal', openingBalance: 0, openingDate });
-  l.tirelires.push({ id: 't', name: 'Assurances', placement: [], openingBalances: [], openingDate, rollover: { mode: 'unlimited' } });
+  l.tirelires.push({ id: 't', name: 'Assurances', placement: [], openingBalances: [], openingDate, rollover: [{ mode: 'unlimited' }] });
   const n: Need = { id: 'n', tirelireId: 't', kind: 'dueDate', amount: 10001, priority: 10, ...besoin };
   l.needs.push(n, ...autres);
   return { l, n };

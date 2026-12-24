@@ -16,7 +16,7 @@ import { brouillonIntact, ecrire, montrer, nouveauBrouillon, projetEstVierge, re
 
 const SQL = await initSqlJs();
 const source = (chemin: string) => readFileSync(resolve(process.cwd(), 'src', chemin), 'utf8');
-const CLES: LedgerKey[] = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles', 'devices'];
+const CLES: LedgerKey[] = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles'];
 type Ligne = Record<string, unknown> & { id: string; deletedAt?: string };
 
 const ECHEANCE = { interval: 1, unit: 'month', anchorDate: '2026-09-05' } as const;

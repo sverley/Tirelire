@@ -100,7 +100,7 @@ describe('#460 · « Ce que vos revenus permettent »', () => {
 
   it('[niveau 2] 6, 7 · la priorité d’un besoin enregistré, changée sur l’écran Tirelires, se relit au retour', async () => {
     const l = historique(450);
-    l.tirelires.push({ id: 'Loisirs', name: 'Loisirs', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: { mode: 'unlimited' } });
+    l.tirelires.push({ id: 'Loisirs', name: 'Loisirs', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: [{ mode: 'unlimited' }] });
     l.needs.push({ id: 'b', tirelireId: 'Loisirs', kind: 'recurring', amount: euros(50), periodicity: { interval: 1, unit: 'month', anchorDate: '2025-01-01' }, priority: 25 });
     await bilanSur(l);
     await ouvrir();

@@ -57,7 +57,9 @@ est arrivé ni que l'échéance a été payée depuis le bon compte.
 
 ### D05 · Report des budgets au cas par cas
 
-`tirelire.rollover` : `none` (remise à zéro), `unlimited`, `capped { months }`. Défaut proposé
+`tirelire.rollover` : une liste de reports, chacun `none` (remise à zéro), `unlimited` ou
+`capped { months }` ; le premier vaut depuis l'ouverture de la tirelire, chacun des suivants à partir
+de sa date, `from` (D29 ; amendé le 24 décembre 2026, #680). Défaut proposé
 dans l'interface : remise à zéro sur le compte principal, report ailleurs (l'argent y est physiquement).
 Un budget hébergé sur le compte principal est « financé virtuellement » (réservation, pas de virement).
 
@@ -68,12 +70,17 @@ physiquement là.
 
 ### D06 · Ordre de financement quand la marge est négative
 
-Chaque tirelire a une `priority` (petit = financé d'abord ; défauts : provision 10, budget 20,
-objectif 30). Les planchers (ce qu'une échéance demande, lissage décidé compris, D88) sont servis
+Chaque tirelire a une `priority` (petit = financé d'abord ; défauts : provision 10, matelas 15 (D98),
+budget 20, objectif 30). Les planchers (ce qu'une échéance demande, lissage décidé compris, D88) sont servis
 avant tout le reste, puis le demandé dans l'ordre des priorités. Le plan dit quelles lignes sont
 réduites ou non financées. Ajouté le 22 décembre 2026 (#666) : la part d'un lissage décidé suit la ligne
 qui la porte (D96) — la priorité du besoin, et le plancher pour une échéance seulement ; la ligne propre
 à une tirelire, qui n'a pas de priorité, se sert en dernier, après tous les besoins.
+
+Ajouté le 24 décembre 2026 (#756) : le matelas (D98) est servi après les échéances et avant les budgets
+et les objectifs — il protège des charges, mais rien n'est dû. Il n'a pas de plancher. La marge sous le
+coussin (D96) peut donc le baisser, après eux : baisser un matelas, c'est baisser son montant pour
+l'année, donc son plafond ; le baisser à zéro, c'est arrêter sa part, sans changer son montant.
 
 Ce que l'hypothèse « il y a toujours assez » cachait : le mois où les revenus ne couvrent pas les
 charges, les provisions, l'épargne et les budgets, quelqu'un doit céder. L'épargne se décale ; une
@@ -115,12 +122,22 @@ ligne, une opération que la date ou le numéro de carte écrits dans les libell
 identité, dans le relevé importé : un relevé n'écrit pas deux fois le même paiement. La clé, elle,
 ne change pas.
 
+Amendé le 24 décembre 2026 (#577) : ce que le détecteur reconnaît ne s'écarte plus. Il propose de
+rapprocher l'opération déjà là, venue d'une autre source, de la ligne qui lui ressemble (D88) ; les deux
+sont en base, chacune de sa clé, et le mouvement compte une fois ; sans ce rapprochement, la ligne
+s'importe à part. Les dates se comparent entre les plus proches de celles que chacune porte, opération
+et comptabilisation ; la date de comptabilisation n'entre pas dans la clé.
+
 Amendé le 22 décembre 2026 (#557) : une part qu'établit l'application à la place de l'utilisateur —
 la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme — a une
 identité calculée depuis l'opération qu'elle ventile et sa place dans la ventilation établie : deux
 instances qui établissent la même ventilation de la même opération écrivent les mêmes lignes, et
 convergent sans conflit (D58). Ce que l'utilisateur saisit ou décide lui-même — une ventilation à
 l'éditeur, une action groupée, un lissage accepté — garde l'UUID v7.
+
+Amendé le 24 décembre 2026 (#487) : la part que pose « Classer d'après le fichier » (D102) est de celles
+dont l'identité se calcule : l'application l'établit depuis le relevé, et deux instances qui classent
+d'après le même relevé écrivent les mêmes lignes.
 
 Ce que l'hypothèse de l'import propre cachait : les exports bancaires se chevauchent, les libellés
 changent d'un export à l'autre, certaines banques exportent les opérations en attente. Sans
@@ -307,6 +324,9 @@ reconnu, et la règle qui précède ne change pas pour elles. Un candidat seul n
 montant et une date seuls ne désignent pas une opération (#501) : une note sans libellé, qui ne dépasse pas
 0,8, ne désigne pas seule la bonne opération parmi d'autres. Le nombre de propositions n'est pas borné.
 
+Entre deux opérations importées, la règle d'attente est dans D88 (#578) : les deux comptent jusqu'à la réponse,
+comme le porteur l'a dit le 24 décembre 2026.
+
 En attendant la décision de l'utilisateur, les calculs retiennent, parmi les propositions qui ne sont pas
 d'office, au plus une opération par occurrence et au plus une occurrence par opération : de la mieux notée à
 la moins bien notée, une proposition est retenue si ni son opération ni son occurrence ne le sont déjà ; à
@@ -344,6 +364,9 @@ un loyer du 30 prélevé le 2, à celle qui s'est arrêtée la veille du 1er.
 
 Amendé le 23 décembre 2026 (#681) : quand le rythme d'un flux change, un rapprochement établi suit son occurrence par la
 correspondance de D88, et ne se refait pas.
+
+Amendé le 24 décembre 2026 (#575) : quand la dernière occurrence d'un flux arrive hors de sa tolérance ou de sa fenêtre,
+ou n'est pas reçue, la correction du flux se propose aussi (D96).
 
 ### D13 · Nom de code « Tirelire »
 
@@ -545,7 +568,7 @@ passent par l'arbre des catégories, et le seul apport propre d'un groupe — ar
 entre ses membres — s'obtient en fusionnant les tirelires plutôt qu'en les coiffant.
 
 Amendé le 22 décembre 2026 (#633) : un genre de plus, le matelas, qui couvre les charges de sa
-tirelire (D98). L'application ne le connaît pas encore (dette : #633).
+tirelire (D98). Le cœur, la ligne de commande et les écrans le font (#756, #757).
 
 ### D29 · Dotation calculée, virements neutres, report par libération
 
@@ -602,13 +625,16 @@ s'attribue d'abord aux échéances, chacune jusqu'à sa réserve attendue (D98) 
 entière, dans l'ordre des priorités ; puis au matelas, jusqu'à son plafond ; puis aux autres besoins
 dans l'ordre des priorités, les échéances jusqu'à leur cible. Le plafond du matelas compte dans la
 réserve qu'un report `none` ou `capped` ne libère pas. Une tirelire sans matelas s'attribue comme
-avant. L'application ne connaît pas encore le matelas (dette : #633).
+avant. Le cœur, la ligne de commande et les écrans font le matelas (#756, #757).
 
-Amendé le 23 décembre 2026 (#677) : le report n'a pas de date, il vaut pour toutes les périodes depuis
-l'ouverture de la tirelire, et la libération, calculée, se refait. Quand un changement de report change le solde
-à la fin d'une période close ou à la date de lecture, l'application le dit, avec le solde avant et après, et
-n'écrit qu'après une réponse. Changer le report à partir d'une date demanderait un report daté, donc un autre
-format (#680).
+Amendé le 24 décembre 2026 (#680), à la place de l'amendement de #677, qui disait que le report n'a pas de
+date : le report se date. Celui d'une période est le dernier dont la date est au plus tard son premier jour,
+comme un besoin (D50) ; le premier vaut depuis l'ouverture de la tirelire. Il décide de la libération de cette
+période, et de tout ce qui s'y lit du report. Un report nouveau vaut à partir de la période suivante, ou aussi
+pour le passé ; l'application le demande quand, valant depuis l'ouverture, il changerait le solde à la fin
+d'une période close ou à la date de lecture, dit ce solde avant et après, et n'écrit qu'après une réponse. Ce
+qui s'était accumulé sous l'ancien report se libère selon le nouveau, à la fin de la première période où
+celui-ci vaut.
 
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
@@ -1362,6 +1388,13 @@ attendre le prélèvement d'une échéance ; changer la date du solde initial d'
 touchées et leur montant prévu ; retirer le dernier besoin d'une tirelire, qui l'emporte, les nomme aussi, et pose la
 question de #677 pour eux même si ce besoin n'a pas de passé.
 
+Amendé le 24 décembre 2026 (#680) : la question d'un changement de report offre, comme celle d'un besoin, « à partir
+de la période suivante » (D29). Quand le même enregistrement change aussi le passé de flux par la date du solde
+initial, elle ne l'offre pas, et dit que le report peut se dater en l'enregistrant seul.
+
+Amendé le 24 décembre 2026 (#575) : la correction d'un flux, ou son arrêt, se propose aussi d'elle-même, d'après sa
+dernière occurrence, à partir de la période suivante (D96).
+
 ### D52 · Une période à venir se lit en solde prévu
 
 Précise D20 et D29 ; son calcul est celui de D88. Le plan a deux dates : `asOf`, la période qu'on
@@ -1767,7 +1800,8 @@ l'application tient déjà, rouvert au démarrage, ne passe que par le contrôle
 écriture l'ayant vérifié ligne par ligne. S'y complète ce que l'application pose d'elle-même pour
 ses propres lignes : une table absente vaut une table vide, une colonne facultative absente vaut
 vide, un réglage absent prend sa valeur par défaut, le compte principal absent naît (D40), une ligne
-sans horloge reçoit une horloge de l'instance qui ouvre. Tout le reste le fait refuser, sans rien
+sans horloge reçoit une horloge de l'instance qui ouvre, un fichier sans identité de jeu de données en
+reçoit une, que ce fichier garde (D100, #671). Tout le reste le fait refuser, sans rien
 ouvrir, écrire ni effacer (D30) : une table ou une colonne hors du format ; une valeur qui ne tient
 pas dans sa colonne — obligatoire, énumération, booléen, entier, date, horodatage, JSON et sa forme,
 dont une seule part variable par ventilation et par placement (D27, D38) ; un identifiant répété ;
@@ -1781,22 +1815,40 @@ d'autres il y a ; la commande `verifier-fichier` du cœur rend le même verdict 
 sur la machine, chaque problème nommé. Le format est documenté dans
 `docs/format-depot-sqlite.md` pour pouvoir être fabriqué depuis l'extérieur.
 
-Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #671, #672, #43). Le fichier dit son
-jeu de données. À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
+Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #672, #43). Le fichier dit son
+jeu de données (#671). À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
 d'une version plus récente que l'application peut lire : elle se garde, à part, et se retransmet ; c'est
 la seule place que le format fait à ce qu'une version ne comprend pas. Une instance qui ouvre un
 fichier sans l'état qu'elle en gardait ne redéduit plus de ses lignes ce qu'elle sait des autres. Deux
 instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
 l'autre.
 
+Amendé le 22 décembre 2026 (#568) : une ventilation — les parts d'un même niveau d'une opération (D27, D88) —
+se fusionne entière. Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente,
+c'est un conflit : les deux instances retiennent la même, la plus récente — celle dont la dernière
+écriture porte la plus grande horloge —, et la synchronisation qui le détecte montre chaque part de
+l'écartée qui n'est pas gardée telle quelle. Deux ventilations identiques n'en sont pas un ; deux
+niveaux différents d'une même opération se fusionnent chacun pour soi. Écartée : une règle qui ne
+garderait qu'une part variable en laissant les parts fixes des deux versions — elle mêlerait deux
+ventilations que personne n'a écrites, et ses parts fixes pourraient dépasser le montant (D27).
+La fusion entière dépend de deux règles, qui font exception au texte ci-dessus :
+
+- « chacun envoie les lignes plus récentes que ce que l'autre sait » : une ventilation dont une part
+  est nouvelle pour l'autre instance s'envoie avec toutes ses parts ;
+- « chaque ligne porte l'horloge de sa dernière écriture » : une part que la fusion retire parce que
+  la ventilation retenue ne la porte pas garde l'horloge qu'elle avait, et prend pour date de
+  suppression celle de la ventilation retenue, pour qu'une ventilation écartée ne paraisse pas plus
+  récente qu'elle n'est.
+
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
-recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount` et
-`suggested_category`, la catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
+recalcule (D89). Importées : `account_id`, `date`, `posting_date`, la
+date de comptabilisation quand elle diffère de `date` (#577), `label`, `details`, `amount`,
+`suggested_category` et `suggested_subcategory`, la catégorie et la sous-catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
 d'une opération saisie à la main. `origin` dit comment la ligne est née ; il ne se lit pas dans la
 forme de l'identifiant, qui n'est qu'une identité (D09). Six colonnes établies sont gardées :
 `state`, que posent l'import, les automatismes ou l'utilisateur (D22) ; `planned_flow_id` et
 `planned_date`, l'opération prévue rapprochée, désignée par son flux et sa date, ou
-`resumed_operation_id`, la saisie rapprochée, que le rapprochement établit (D88) ;
+`resumed_operation_id`, la saisie, ou l'opération importée d'une autre source, rapprochée, que le rapprochement établit (D88) ;
 `transfer_account_id` et `transfer_operation_id`, que la reconnaissance des virements établit. Elles
 ne se recalculent pas à l'identique : le rapprochement et la reconnaissance des virements dépendent
 des flux et des opérations du jour où elles ont eu lieu, une proposition confirmée ou un
@@ -1981,6 +2033,9 @@ virer.
 Amendé le 23 décembre 2026 (#724) : une part fixe d'un ordre permanent vaut son montant dans le sens de l'ordre,
 quel que soit le signe écrit, partout où l'application lit les parts d'un ordre.
 
+Amendé le 24 décembre 2026 (#575) : quand la banque exécute l'ordre à un autre montant que celui enregistré, l'enregistrer
+à ce montant se propose (D96).
+
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
 Parmi les catégories vivantes d'une même nature, deux ne portent pas le même nom. Les noms se
@@ -2058,6 +2113,40 @@ pas (D24). Le ranger parmi les sous-opérations ne tenait pas : une sous-opérat
 alors que le rapprochement fait compter une opération à la place d'une autre ; porté par
 l'opération, il n'est qu'un lien, et l'implémentation n'en est pas alourdie, ce que le porteur
 posait comme condition à ce modèle (30 septembre).
+
+Amendé le 24 décembre 2026 (#577) : l'opération bancaire rapproche aussi une opération bancaire déjà
+importée d'une autre source pour le même mouvement, quand l'utilisateur la désigne à l'import comme la
+même. Porteur, 25 septembre (#229) : « ok, 2 operations identiques importées par des fichiers différents
+qui les rendent distingables dans l'outil doivent rester 2 lignes dans la database et c'est leur
+rapprochement qui les rend "unique" dans les comptes. De la meme manière qu'un flux prévu "fusionne" avec
+une ligne de compte. » Outre sa ventilation, elle en prend l'état, ce qu'elle rapprochait et son
+appariement ; elle peut encore rapprocher une occurrence ou une saisie, qui se lit alors de proche en
+proche. Défait, chacune compte de nouveau, et l'opération qui était là retrouve son appariement.
+
+Amendé le 24 décembre 2026 (#578) : le même rapprochement se propose aussi quand la synchronisation réunit
+deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. L'application garde la
+réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import, en refusant la proposition ou en
+défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre instance, tant que l'utilisateur ne la
+retire pas. Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
+d'un même relevé sont deux opérations : l'import garde distinctes celles qui se proposeraient sinon.
+Porteur, 22 décembre (#578) : « Oui. Une information issue de l'utilisateur lève le doute ». C'est la
+troisième forme de **réponse** (glossaire), une ligne par paire, de même identité sur toutes les instances
+(D58). Deux instances qui acceptent la même paire dans des sens opposés font deux rapprochements croisés : ils se lisent comme un seul, le même partout, et se
+montrent à l'utilisateur, qui tranche.
+
+Porteur, 24 décembre 2026 (#578) : « Si un achat est identifiable comme étant en double de manière sûr, on ne
+le compte pas. S'il y a un doute, on le met dans une liste à faire valider et on compte chaque ligne [en]
+attendant ». Est sûr ce que l'identité établit (D09) : même compte, même date, même montant, même libellé et même
+rang ne font qu'une ligne. Le reste est un doute : tant que l'utilisateur n'a pas répondu, les deux lignes comptent. Aucun calcul ne lit une paire proposée ; seul un geste fait cesser de
+compter une ligne importée. Le porteur a dit, le 20 décembre (#539, D12) : « le doute sur un rapprochement ne
+doit être levé que par une action de l'utilisateur. En attendant un choix pour la levée de doute, le moteur
+garde l'opération la plus probable dans ses calculs ». Il parlait d'une opération et d'une occurrence prévue,
+où la mise de côté porte sur la prévision ; entre deux lignes importées, elle retirerait une opération réelle,
+et rien dans le fichier ne dit que la paire est sûre. Le prix : un mouvement vraiment importé deux fois compte
+deux fois jusqu'à la réponse. Les paires évidentes — la case serait cochée d'avance à l'import, aucun
+classement n'est à choisir, et aucune des deux n'en rapproche déjà une importée — s'acceptent d'un seul geste.
+Deux paires qui sont les deux côtés d'un même virement, quand accepter l'une réécrit une ligne de l'autre, ne s'y
+acceptent pas ensemble : le résultat dépendrait de l'ordre.
 
 **Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
 catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;
@@ -2468,7 +2557,8 @@ même quels que soient les besoins de la tirelire, et un revenu mis en réserve 
 atteint, un déficit, une réserve qui ne tiendra pas, une marge sous le coussin, un manque — devient
 une proposition d'ajustement, le plus tôt possible, que l'utilisateur valide ou refuse ; rien ne
 change sans validation (principe 4, I10). De même ce que le réel contredit durablement : un besoin
-récurrent, une échéance payée à un autre montant, un placement (#574, ci-dessous).
+récurrent, une échéance payée à un autre montant, un placement (#574, ci-dessous) ; et, dès la première
+fois, un flux gardé que sa dernière occurrence contredit (#575, ci-dessous).
 
 **Le seuil d'une proposition.** Une variation faible et sans impact gênant — un salaire qui varie
 d'une centaine d'euros, une facture d'électricité réelle — ne produit pas de proposition. Une
@@ -2542,7 +2632,8 @@ lecture :
   pas naître cette proposition, car la fin de la période efface son déficit (D29) ; une réponse déjà
   acceptée sur une telle tirelire reste comptée, et se retire ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
-  croisière proposée ; qui veut couper autrement révise ses besoins (D51) ;
+  croisière proposée ; qui veut couper autrement révise ses besoins (D51) ; ce que devient la baisse d'un
+  matelas est dit par D06 ;
 - le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
   version de part nulle et de même montant ;
 - le **matelas entamé** dont la part est arrêtée (D98 ; même date) : la reprendre — une nouvelle
@@ -2550,8 +2641,8 @@ lecture :
 
 Pour ces deux dernières, la réponse concerne le besoin, et l'ampleur gardée au geste est la part pour
 le matelas plein, ce qui manque au plafond pour le matelas entamé. La réponse à l'une ou à l'autre cesse
-de valoir, comme pour la provision, quand la proposition a cessé de naître. L'application ne connaît pas
-encore le matelas (dette : #633).
+de valoir, comme pour la provision, quand la proposition a cessé de naître. Le cœur, la
+ligne de commande et les écrans font le matelas (#756, #757).
 
 Chaque geste qui accepte ou refuse l'une d'elles enregistre une **réponse** (glossaire), acceptée ou refusée, une
 par proposition et par ce qu'elle concerne — le besoin pour la provision, l'objectif et le versement,
@@ -2568,7 +2659,30 @@ refus se retire (« Revenir sur le refus ») ; une acceptation écrite comme un 
 saisie (« Retirer le lissage ») ; une acceptation écrite comme une nouvelle version se révise comme
 toute version (D51). Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
 refuse, la réponse qui vaut et s'il est possible de la retirer — sont rendues par le cœur, de sorte
-que toute interface les montre de même.
+que toute interface les montre de même. Précisé le 24 décembre 2026 (#570) : une acceptation écrite comme une
+nouvelle version remplace elle-même le besoin concerné ; sa réponse vaut jusqu'à la fin de la période du geste.
+
+**Essayer plusieurs propositions, puis les accepter ensemble** — ajouté le 24 décembre 2026 (#570, #632). Au
+Bilan, dans « À ajuster », l'utilisateur coche les propositions qu'il envisage et lit ce qu'elles donnent
+ensemble, avant et après, sur la période en cours et les trois suivantes : la marge, l'ordre permanent que le
+budget demande, ce qui gênerait. Cocher n'écrit rien et ne se garde pas ; seul un geste écrit (I10).
+
+- **Un seul calcul** : les choix s'appliquent à une copie du budget, chacun par son propre geste, et le Plan de
+  cette copie est ce qui se montre ; l'acceptation d'ensemble enregistre exactement cela, en une fois, avec une
+  réponse par proposition. Si l'une est refusée, rien n'est écrit.
+- **L'ordre** est celui de l'écran, chaque choix étant relu sur le budget que les précédents ont changé ; un choix
+  qu'ils ont réglé n'écrit rien, et le dit.
+- **La marge sous le coussin vient en dernier**, de la première période à la dernière : ses baisses se relisent sur
+  ce que les autres choix laissent. Pour la période commencée, qui ne change plus (D50), elles comptent ce que les
+  autres choix rendent à la marge de la période suivante, où elles commencent.
+- **Deux propositions qui portent sur le même besoin se contredisent** : l'écran n'en laisse cocher qu'une, et le
+  cœur refuse l'ensemble. Une correction de flux porte aussi sur le besoin qu'elle change (D53). La marge sous le
+  coussin n'est pas concernée.
+- La case d'un objectif atteint vaut « Arrêter la dotation » : relever la cible demande un montant, et ne change ni
+  la marge ni les ordres.
+
+« Adopter », dans « Ce qui a été dépensé », laisse place à la proposition de recalibrage quand il s'en lit une pour
+la même tirelire : elle écrit la même dotation, et il n'y a qu'un geste (principe 13).
 
 L'hypothèse écartée, une dotation qui suit le solde, ne tenait pas : un besoin à échéance ne
 demandait plus rien quand sa tirelire retenait sa cible, un objectif demandait au plus ce qui lui
@@ -2624,8 +2738,61 @@ En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne s
   reste proposé.
 
 L'accepter n'enregistre pas de réponse : le budget dit alors ce que le réel dit, et la proposition cesse de
-naître. La refuser ne s'offre pas encore (dette : #570) ; une opération marquée ponctuelle fait taire les deux
-premières.
+naître. Une opération marquée ponctuelle fait taire les deux premières.
+
+**Refuser ce que le réel contredit** — ajouté le 24 décembre 2026 (#748). Les trois se refusent, et le refus se
+retire (« Revenir sur le refus »), comme les autres propositions ; l'accepter demande d'abord de revenir sur le
+refus. La réponse concerne la tirelire pour le besoin récurrent et le placement, le besoin pour l'échéance.
+L'ampleur gardée est le montant proposé moins la dotation, le montant payé moins le montant déclaré, ou l'écart de
+placement ; les deux premières gardent leur signe. Le refus tient tant que la proposition ne change pas de fond ;
+elle attend de nouveau une réponse :
+
+- quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres. Pour un
+  placement, ce que les dotations versées depuis le geste ajoutent à l'écart ne compte pas, une fois déduit ce
+  qui est sorti de la tirelire, depuis, sur le compte où elles arrivent (hypothèse, en attente de la réponse
+  du porteur : #748, « Question ouverte ») ;
+- quand elle change de sens : baisser au lieu de monter, un écart de placement entre d'autres comptes ou dans
+  l'autre sens. La réponse ne désigne que la tirelire : l'écart refusé se relit au jour du geste, et changer
+  le placement retire le refus. Limite entre deux instances : si l'une change le placement pendant que l'autre
+  refuse, sans s'être encore synchronisées, elles gardent toutes deux le nouveau placement et le refus, et la
+  proposition qui en naît se lit déjà refusée ; « Revenir sur le refus » la rouvre ;
+- quand, depuis le geste, le réel a cessé de contredire le budget, puis recommence : une période complète revenue
+  dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé. Corriger à la main le
+  montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non. Limite : la
+  réponse ne garde pas l'échéance refusée. Si le refus est donné après une échéance qui n'est pas encore au
+  relevé, et le montant corrigé ensuite à la main, un nouvel écart sur cette échéance, ou sur la suivante si
+  celle-là n'est jamais payée, se lit déjà refusé ; la ligne reste visible, « Revenir sur le refus » la rouvre,
+  et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
+- pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
+
+**Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
+aucune opération ce jour-là, opération à classer, fenêtre de l'échéance encore ouverte — ne fait pas tomber le
+refus ; seul un constat le fait. Accepter une proposition dont le refus ne tient plus le retire.
+
+**Un flux gardé que sa dernière occurrence contredit** — ajouté le 24 décembre 2026 (#575 ; porteur, 20 décembre
+2026 : « l'absence ou l'évolution de montant ou date doit être relevée dès la première occurrence manquante ou
+différente (apres le délai possible de retard d'opération). Cette modification doit être approuvée »). Une proposition
+au plus par flux d'un compte suivi, sur sa dernière occurrence constatée — rapprochée, à confirmer, ou attendue, non
+reçue (D12) — depuis vingt-quatre mois : corriger son montant, sa date, les deux, ou l'arrêter. Un revenu saisonnier
+et un flux « une seule fois » n'en font pas naître.
+
+- **Le seuil est la tolérance du flux, et elle seule**, dès la première occurrence : ni le pas d'arrondi, ni la durée.
+  Une date se corrige hors de la fenêtre du flux. Un flux à montant variable ne corrige jamais son montant ; ni un flux
+  dont les trois dernières occurrences arrivent hors tolérance à trois montants différents, dont aucun n'est plus vrai
+  qu'un autre ; ni le prélèvement d'une échéance provisionnée, dont le montant est traité plus haut.
+- **Dans le doute, rien** (D12) : deux opérations pour l'occurrence, une opération qui se propose ailleurs, un double
+  rapprochement, une saisie qui corrige ou masque. Une occurrence attendue, non reçue, prend la date de la seule
+  opération que le motif du flux reconnaît, au montant déclaré ; le flux se propose à arrêter quand aucune opération
+  offerte n'a ni son libellé ni son montant.
+- **L'accepter écrit** ce qu'écrivent les gestes qui existent, à partir du premier jour de la période suivante : la
+  correction d'un revenu ou d'une charge fixe (D51) ; l'arrêt, à la fin de la période en cours, l'occurrence étant dite
+  « N'aura pas lieu » (D88) ; pour une échéance provisionnée, le besoin et son prélèvement ensemble (D53). Le montant
+  d'un ordre permanent, lui, s'enregistre aussitôt (D60). Le geste dit aussi que l'opération nommée est celle du flux :
+  elle est rapprochée. Un changement de date qui passe de l'autre côté de la coupure laisse le cycle à cheval à l'ancien
+  flux, qui se clôt alors ce jour-là, et le nouveau s'ouvre le lendemain ; une échéance provisionnée, qui ne se coupe
+  qu'au premier jour d'une période (D50), n'a alors pas de proposition.
+- **Aucune réponse ne s'enregistre**, et aucun refus ne s'offre : une exception la fait taire, l'opération marquée
+  « ponctuelle » (D22) ou l'occurrence dite « N'aura pas lieu » ; une prime se tait à la paie suivante.
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
@@ -2685,7 +2852,7 @@ ensemble.
 tirelire doit déjà en avoir pour que les dotations à venir la complètent à temps : son montant moins
 sa croisière pour chaque période qui reste à doter jusqu'à sa date, jamais moins de zéro. Le matelas
 retient ce que la tirelire contient au-delà des réserves attendues de ses échéances, entre zéro et son
-plafond. Ce qu'un dépassement lui a pris est la baisse de ce qu'il retient à la date de l'opération.
+plafond ; un déficit se lit sur le solde de la tirelire, jamais sur le matelas. Ce qu'un dépassement lui a pris est la baisse de ce qu'il retient à la date de l'opération.
 
 **Plein, il cesse de demander, sur proposition.** Sa part est déclarée et ne suit pas le solde
 (D96). Quand le matelas est à son plafond, le suivi propose d'arrêter sa part ; quand il a été entamé
@@ -2701,6 +2868,51 @@ ne doit pas descendre : il ne met rien de côté et ne couvre aucune charge. La 
 ce que les revenus laissent après les charges fixes et les dotations, part du matelas comprise. Un
 **objectif** est de l'épargne : le matelas s'en distingue partout où l'un et l'autre se totalisent.
 
+**Rattacher une charge fixe, et ce que prend un dépassement** (ajouté le 24 décembre 2026, #756). Seule une
+charge fixe qui compte directement au budget se rattache : celle qui passe déjà par une tirelire, par son
+action ou par sa catégorie (D32, D96), est refusée en le disant ; si elle y passe plus tard, son
+rattachement reste sans effet. Une nouvelle version du flux garde le rattachement (D50, D51) ; supprimer
+la tirelire détache ses charges fixes. Le dépassement se prend au moment où une opération rapproche
+l'occurrence, ou où une saisie la corrige (D88), par la ventilation de l'opération (D24, D27) : le montant
+prévu reste sans tirelire, le reste va à la tirelire, et les deux gardent la catégorie du flux. Il ne se
+prend que si un matelas, part arrêtée ou non, est en vigueur dans la tirelire à la date de l'occurrence ;
+sinon l'opération compte entière sur le compte. Une opération verrouillée ne se reventile pas (D22), et une
+opération déjà ventilée garde ce qui a été décidé sur elle (D24). Rattacher ou détacher laisse les
+opérations déjà rapprochées telles quelles.
+
+**Quand une échéance est payée** (ajouté le 24 décembre 2026, #756). La réserve attendue est celle de la
+première échéance non payée ; une échéance passée que rien n'a payée est due entière. La paie la dépense
+de la tirelire qui rapproche l'occurrence de son prélèvement, à quinze jours au plus de sa date ; à
+défaut, une dépense que rien ne rapproche, à quinze jours au plus aussi, et qui vaut au moins la moitié du
+montant prévu : sans elle, une facture payée resterait réservée. Le seuil de la moitié est une hypothèse,
+en attente de la réponse du porteur (#756) ; il ne change que ce que les besoins retiennent et ce que le
+suivi en propose, aucun solde ni aucune dotation. Une dépense ne paie qu'une échéance, celle dont elle est
+la plus proche, et une échéance n'est payée que par une dépense : les couples se forment du plus proche au
+plus éloigné, celles qui rapprochent une occurrence d'abord. Une échéance sans prélèvement est réputée
+payée à sa date. Limite : la date décide, pas le montant ; entre deux échéances voisines, une dépense que
+rien ne rapproche peut donc payer l'autre, et la rapprocher le corrige.
+
+**Limite entre deux instances** (même date). Un second matelas est refusé par l'application, la ligne de
+commande et le budget JSON, pas par le fichier : deux instances qui en déclarent un chacune avant de se
+synchroniser les gardent tous les deux, car en refuser un à la réception le perdrait (I8). Leurs parts
+comptent toutes les deux au budget, sur deux lignes, et l'argent de la tirelire ne se compte qu'une fois
+dans ce qu'ils retiennent. On en clôt un ; l'autre se corrige ensuite à partir de la période suivante, seule la
+version qui s'ouvre étant alors comparée. Pour le passé aussi, la correction reste refusée tant que les
+deux s'y chevauchent.
+
+**Le matelas proposé** (ajouté le 24 décembre 2026, #757). Il porte sur toutes les charges en vigueur qu'aucun
+matelas ne couvre, échéances et charges fixes ; une dépense qui n'arrive qu'une fois n'en est pas, ni une charge
+fixe déjà payée par une tirelire. Son montant est 5 % du total de l'année des seules charges qu'il couvrira — les
+échéances de sa tirelire et les charges fixes retenues —, arrondi à la dizaine d'euros la plus proche, et jamais
+moins de 10 €. Ce qu'il compte est tranché par le porteur le 24 décembre 2026 : à « Proposer un
+matelas de 5 % : sur quelles charges le calculer ? », il a choisi « Celles que ce matelas couvrira ». L'autre
+lecture comptait toutes les charges sans matelas, et une échéance d'une autre tirelire y pesait deux fois, ici et
+dans le matelas de sa propre tirelire. Le taux reste une **hypothèse**, écrite à un seul endroit du code. Il est commun par défaut, dans la tirelire où il couvre le plus
+d'échéances sur l'année ; on choisit une autre tirelire, ou une nouvelle. L'accepter crée le matelas et rattache
+les charges fixes retenues. L'échéance d'une autre tirelire reste dans la liste et dans le total affiché, sans pouvoir
+être retenue ni compter dans le montant proposé : seule la tirelire qui la porte peut la couvrir, et l'écran le dit. Il se lit à l'écran Tirelires
+et à l'étape des échéances de l'assistant, jamais parmi les points « À ajuster ».
+
 Les hypothèses écartées :
 
 - **Une marge portée par chaque charge**, en plus de son montant : rien ne se mettrait en commun, et la
@@ -2713,7 +2925,7 @@ Les hypothèses écartées :
   (glossaire) : ce serait virer chaque mois un montant connu pour couvrir son seul écart.
 - **Une part qui s'arrête d'elle-même quand le matelas est plein** : le budget suivrait le réel (D96).
 
-L'application ne connaît pas encore le matelas (dette : #633).
+Le cœur, la ligne de commande et les écrans font le matelas (#756, #757).
 
 ### D99 · Un automatisme proposé se constate sur ce qui est classé à la main
 
@@ -2737,6 +2949,10 @@ même catégorie les retient déjà toutes, ni quand la sélection retiendrait u
 une autre — l'occurrence d'un flux, une saisie — ou un virement interne : les automatismes écrivent
 par-dessus ce que le flux ou l'appariement a établi (D33), et le flux, qui classe déjà (D24), l'emporte.
 
+Amendé le 24 décembre 2026 (#577) : une opération qui n'en rapproche qu'une importée d'une autre source,
+elle-même sans flux ni saisie, fonde une proposition et n'en empêche aucune, comme si elle ne
+rapprochait rien ; l'opération rapprochée n'y paraît pas.
+
 **Ce qu'il fait.** Il classe sans verrouiller (D22, D23), dans la catégorie, et dans la tirelire quand
 toutes les opérations qui le fondent portent la même ; sinon, celle de la catégorie s'applique (D32).
 « Garder » l'enregistre tel quel, au dernier rang : les automatismes existants l'emportent sur lui.
@@ -2747,9 +2963,9 @@ tout automatisme (D36, D39), ou s'écarte.
 
 Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
 entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
-ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application n'en
-tient encore rien (dette : #671, #43 et #299 avant `v1` ; #298 et les versions d'U6 à U8, #300,
-ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
+ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application en
+tient l'identité du jeu (#671), et rien encore du reste (dette : #43 et #299 avant `v1` ; #298 et les
+versions d'U6 à U8, #300, ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
 
 **Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
 tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
@@ -2798,7 +3014,13 @@ par un compte lié, et personne d'autre ne le voit.
   l'omettre ; l'ouverture le complète. Un tel fichier s'ouvre sur un seul appareil, qui invite les
   autres.
 - Chaque paquet le porte. Un paquet d'un autre jeu est refusé avant toute écriture, en le disant.
-- Une instance vierge qui rejoint un jeu en prend l'identité. Une invitation pour un jeu que
+- Une instance est **vierge** quand aucune ligne ni aucun réglage n'y a jamais été écrit : elle ne porte
+  que le compte principal né à son défaut, sans horloge (D40). Elle ne sait rien, et l'autre la
+  reconnaît à ce qu'elle annonce. Une instance dont tout a été supprimé ligne par ligne n'est pas
+  vierge ; une instance qui repart de « Tout effacer » l'est.
+- Une instance vierge qui rejoint un jeu en prend l'identité, avec ses lignes. Deux instances vierges qui
+  échangent en direct gardent toutes deux la plus petite des deux identités, dans l'ordre du texte : aucun
+  message de plus. Une invitation pour un jeu que
   l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
   l'ouvre **à côté** : deux jeux ne se fusionnent pas. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.
@@ -2893,3 +3115,81 @@ solde comme de l'argent disponible.
 - **Des droits à l'intérieur d'un jeu** (lecture seule, administrateur) : contraires au modèle des
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
+
+### D101 · Un rapport suit un patron, qui est une donnée
+
+Un **rapport** est la lecture d'un projet à une date (#628), selon un **patron** : une liste ordonnée de
+**blocs** pris dans un catalogue, leurs options, et un **périmètre** facultatif. Ajouter, retirer ou déplacer
+un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
+
+- **Aucune valeur recalculée à côté.** Ce que le Plan ou le Bilan donne déjà vient de la fonction du cœur qui
+  le leur donne (D89, principe 13) ; l'évolution des tirelires et les versements réguliers, qu'ils ne donnent
+  pas, se calculent au cœur, pour le rapport. Un rapport ne se stocke pas, n'écrit rien, et mène aux gestes,
+  qui restent où ils sont (I10).
+- **Un bloc dit quelque chose, ou ne paraît pas.** Celui qui ne peut pas conclure le dit, avec ce qui lui
+  manque.
+- **Un patron livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
+  réemployé. Un bloc, une option ou un genre de périmètre que la version ne connaît pas se nomment et se
+  laissent de côté (C8).
+- **Général ou dédié.** L'application livre un patron général, qui se lit sans rien régler, et des patrons dédiés
+  à un usage — travaux, gestion immobilière, enfants —, qui ne se lisent qu'avec un périmètre (#734). Ce qui reste
+  à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le patron, pas selon une donnée du projet.
+  Un patron de l'utilisateur lié à un patron dédié demande un périmètre lui aussi ; un patron personnel, non :
+  sans périmètre, il lit tout le projet (#631).
+- **Ce qui complète un périmètre se propose d'après les liens que portent les données**, jamais d'après un nom
+  (#631).
+- **Le périmètre se lit par part** (D88). Il réunit des catégories avec leurs sous-catégories, des tirelires,
+  des comptes et des flux ; chaque part y compte une fois. Une même dépense peut figurer dans plusieurs
+  rapports : deux rapports ne s'additionnent pas.
+- **L'évolution d'une tirelire** dans un rapport vient des seuls virements réels, par leur ventilation (D21) ;
+  ce n'est pas un solde.
+- **Il se lit depuis le Bilan** (#629), en pleine page, et s'ouvre sur le dernier patron affiché sur
+  l'appareil, à défaut le patron général. Ce souvenir est un choix de l'instance, gardé hors du fichier : il ne
+  se synchronise pas et ne se sauvegarde pas.
+- **Les patrons de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un patron **lié**
+  garde le patron fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un patron
+  **personnel** garde tout, options par défaut comprises, et aucune mise à jour ne le change. Changer la
+  composition d'un patron lié le rend personnel. Ce qui est figé est la composition, pas le calcul d'un bloc.
+- **L'application peut donc changer un patron fourni** ; elle ne réemploie jamais l'identifiant d'un patron, d'un
+  bloc ou d'une option pour un autre sens. Une option ajoutée à un bloc a pour valeur par défaut ce que le bloc
+  faisait avant elle, sans quoi elle changerait les patrons personnels.
+- **Ce qu'un appareil ouvre d'office et ce qu'il a déjà montré** restent à l'instance (D58).
+
+### D102 · Le fichier classe, sur demande
+
+Un relevé peut porter des catégories, et celui qu'on a classé ailleurs, des tirelires et des virements
+(#487). Le porteur, le 25 septembre 2026 : « Le fichier importé peut en effet porter des catégories et
+sous catégories. Mais ces données ne sont pas fiables (meme si elles peuvent aider). L'outil devra
+utiliser sa propre classification (catégorie multi niveau, tag, tirelires). Il faut donc prévoir que les
+catégories importées soient conservées mais pas comme catégorie validées. » La catégorie et la
+sous-catégorie de la source se gardent donc sur l'opération, à part l'une de l'autre, et ne classent que
+sur un geste : la case, pour tout un fichier, ou la proposition du panneau, une opération à la fois. Rien
+d'autre ne les lit comme un classement : ni l'import, ni la chaîne, ni l'ouverture du panneau, ni la
+synchronisation.
+
+**Les noms.** Seuls comptent ceux de la classification de l'application, vivants, comparés sans casse,
+accents ni blancs autour (D61). Entre catégories homonymes, celle de la nature de l'opération ; seule de
+son nom, elle vaut quelle que soit sa nature. Une même reconnaissance sert la case et la proposition. Un
+nom qu'aucun élément ne porte, ou que rien ne départage, est inconnu : il se liste ou reste affiché, et
+rien ne se crée.
+
+**La case « Classer d'après le fichier »** se coche à chaque import ; rien ne la mémorise.
+
+- *Après la chaîne, qui l'emporte.* Le classement se joue sur les seules opérations que l'import ajoute,
+  après l'appariement, la reconnaissance des virements, le rapprochement des flux et les automatismes
+  (D33). Une opération sans ventilation reçoit une ligne, en part variable, avec la catégorie et la
+  tirelire du fichier ; sans colonne de tirelire, celle que la catégorie propose (D32).
+- *Un désaccord se liste.* Quand le fichier dit autre chose que ce que la chaîne a posé, rien ne change,
+  et rien ne se tranche d'office (principe 4).
+- *Un geste verrouille* (D22). Sans verrou, la chaîne de l'import suivant rejouerait les automatismes et
+  retirerait la ventilation (D23).
+- *Les virements.* Un compte de contrepartie, nommé ou désigné par son numéro (D18), fait de l'opération
+  un virement interne vers lui ; vide, ou le compte de l'opération elle-même, il dit « pas de virement ».
+  Deux opérations de l'import que le fichier désigne l'une vers l'autre, de montants opposés à deux jours
+  près, s'apparient quand chacune est, pour l'autre, la plus proche en date et la seule à cette distance,
+  et se verrouillent. Sans paire, chacun des deux côtés
+  porterait la composante des deux comptes (D19), et leur non affecté serait faux (I2).
+
+**La proposition du panneau.** Une opération sans ventilation propose la catégorie de l'application que
+nomme la sous-catégorie de la source, sinon celle que nomme sa catégorie. L'accepter écrit aussitôt
+(D97) ce qu'écrirait le choix de cette catégorie dans la liste, et verrouille (D22).

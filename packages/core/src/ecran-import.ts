@@ -5,6 +5,7 @@
  * importés d'office, puis l'enchaînement de l'import et sa période (D12, D33). L'écran n'en garde que
  * ce qui est afficher ou saisir.
  */
+import { classerDapresFichier, fichierClasse, type BilanClassement, type LigneClassante } from './classement-fichier.js';
 import { decodeBytes, lireCsv, type LignesLues } from './csv.js';
 import { addDays, formatDate, todayISO } from './dates.js';
 import { lignesDePage } from './page-html.js';
@@ -20,9 +21,12 @@ import {
   type ParseResult,
   type ValeursClasseur,
 } from './importer.js';
-import { runPipeline, type Patch, type PipelineReport } from './matching.js';
-import { alive, type Account, type ISODate, type Id, type Ledger, type Operation } from './model.js';
+import { resumeCopy } from './copies.js';
+import { applyPatchToLedger, emptyPatch, proposeInternalTransfers, runPipeline, type Patch, type PipelineReport } from './matching.js';
+import { alive, distinctPair, isLocked, type Account, type DistinctPair, type ISODate, type Id, type Ledger, type Operation } from './model.js';
+import { pairsAnsweredByImport } from './paires.js';
 import { lireOctetsOfx, prepareOfxImport, type OfxLecture } from './ofx.js';
+import { transferDoubts } from './retours-virement.js';
 import type { LedgerStore } from './store.js';
 
 // ── La lecture ────────────────────────────────────────────────────────────────────────────────
@@ -305,9 +309,9 @@ export function correspondanceRetenue(comptes: Record<string, string>): Record<s
 export type ReleveLu = { ofx: OfxLecture; comptes: Record<string, string> } | { parsed: ParseResult; profile: ImportProfile };
 
 /**
- * « Vérifier les doublons » : les opérations préparées (D09), et, pour chaque doublon probable, s'il
- * s'importe d'office — quand la ressemblance des libellés est sous 50 %. Sans compte cible ni colonne
- * compte : le refus de l'écran.
+ * « Vérifier les doublons » : les opérations préparées (D09), et, pour chaque doublon probable, si sa case
+ * « même opération » est cochée d'avance (#577, point 4 a) : quand elle ne reconnaît qu'une opération déjà
+ * là, que rien d'autre ne reconnaît dans le relevé. Sans compte cible ni colonne compte : le refus de l'écran.
  */
 export function preparerReleve(ledger: Ledger, lu: ReleveLu): { ok: true; prep: ImportPreparation; decisions: Record<number, boolean> } | { ok: false; message: string } {
   let prep: ImportPreparation;
@@ -318,35 +322,58 @@ export function preparerReleve(ledger: Ledger, lu: ReleveLu): { ok: true; prep: 
     prep = prepareImport(ledger, lu.parsed.rows, p);
   }
   const decisions: Record<number, boolean> = {};
-  for (const c of prep.candidates) if (c.probable) decisions[c.row.line] = (c.similarity ?? 0) < 0.5;
+  for (const c of prep.candidates) if (c.probable) decisions[c.row.line] = !!c.recognized;
   return { ok: true, prep, decisions };
 }
 
-/** Une opération déjà connue ne s'importe jamais ; un doublon probable, selon sa case. */
-export function aImporter(c: ImportCandidate, decisions: Record<number, boolean>): boolean {
-  if (c.exact) return false;
-  if (c.probable) return decisions[c.row.line] === true;
-  return true;
+/**
+ * Cocher ou décocher « même opération » sur la ligne `line` : deux lignes ne rapprochent jamais la même
+ * opération, cocher l'une décoche celle qui montre la même (#577, point 4 b). Rend les cases d'après.
+ */
+export function choisirMemeOperation(prep: ImportPreparation, decisions: Record<number, boolean>, line: number, same: boolean): Record<number, boolean> {
+  const next = { ...decisions, [line]: same };
+  const montree = prep.candidates.find((c) => c.row.line === line)?.probable;
+  if (same && montree) for (const c of prep.candidates) if (c.row.line !== line && c.probable?.id === montree.id) next[c.row.line] = false;
+  return next;
+}
+
+/** Une opération déjà connue ne s'importe pas ; toute autre s'importe, doublon probable compris (#577). */
+export function aImporter(c: ImportCandidate): boolean {
+  return !c.exact;
+}
+
+/** Pour chaque ligne cochée, l'opération déjà là qu'elle rapproche : une opération ne l'est que par une ligne, la première. */
+function rapprochements(prep: ImportPreparation, decisions: Record<number, boolean>): Map<ImportCandidate, Operation> {
+  const out = new Map<ImportCandidate, Operation>();
+  const prises = new Set<Id>();
+  for (const c of prep.candidates) {
+    if (c.exact || !c.probable || decisions[c.row.line] !== true || prises.has(c.probable.id)) continue;
+    prises.add(c.probable.id);
+    out.set(c, c.probable);
+  }
+  return out;
 }
 
 /** Un doublon probable, tel que l'écran le montre. */
 export interface DoublonProbable {
   candidate: ImportCandidate;
-  /** L'opération connue à laquelle il ressemble. */
+  /** L'opération déjà là à laquelle il ressemble. */
   resembles: Operation;
   /** La ressemblance des libellés, en pour cent entiers. */
   similarityPct: number;
-  /** Il s'importera. */
-  import: boolean;
+  /** « Même opération » : il s'importera et la rapprochera ; sinon, il s'importera à part. */
+  same: boolean;
 }
 
-/** L'aperçu avant « Importer n opérations » : les opérations qui s'importeront, et chaque doublon probable. */
-export function apercuImport(prep: ImportPreparation, decisions: Record<number, boolean>): { operations: Operation[]; probables: DoublonProbable[] } {
+/** L'aperçu avant « Importer n opérations » : les opérations qui s'importeront, chaque doublon probable, et le nombre de lignes qui rapprochent une opération déjà là. */
+export function apercuImport(prep: ImportPreparation, decisions: Record<number, boolean>): { operations: Operation[]; probables: DoublonProbable[]; resumed: number } {
+  const memes = rapprochements(prep, decisions);
   return {
-    operations: prep.candidates.filter((c) => aImporter(c, decisions)).map((c) => c.operation),
+    operations: prep.candidates.filter(aImporter).map((c) => c.operation),
     probables: prep.candidates
-      .filter((c) => c.probable)
-      .map((c) => ({ candidate: c, resembles: c.probable!, similarityPct: Math.round((c.similarity ?? 0) * 100), import: decisions[c.row.line] === true })),
+      .filter((c) => !c.exact && c.probable)
+      .map((c) => ({ candidate: c, resembles: c.probable!, similarityPct: Math.round((c.similarity ?? 0) * 100), same: memes.has(c) })),
+    resumed: memes.size,
   };
 }
 
@@ -359,21 +386,35 @@ export interface EcritureImport {
   /** Les comptes dont le numéro se mémorise (D18). */
   accounts: Account[];
   operations: Operation[];
+  /** Les lignes « même opération » : chaque opération importée, et l'opération déjà là qu'elle rapproche (#577). */
+  resumptions: Array<{ operationId: Id; resumedOperationId: Id }>;
+  /** Les lignes décochées : chacune et l'opération déjà là qu'elle montrait sont dites distinctes (#578). */
+  distinctPairs?: DistinctPair[];
+  /** Les opérations de toutes les lignes du relevé, déjà connues comprises : deux d'entre elles sont deux opérations différentes (#578). */
+  statementIds?: Id[];
   /** La période de l'enchaînement : du jour de la première opération importée au lendemain de la dernière. */
   from: ISODate;
   to: ISODate;
+  /** « Classer d'après le fichier » (#487) : ce que le relevé dit de chaque opération importée ; absent, la case est décochée. */
+  classement?: LigneClassante[];
 }
 
 /**
  * Compose ce qu'écrit « Importer n opérations » : le profil d'un texte délimité ou d'un Excel avec sa
  * correspondance, aucun pour un OFX ; les numéros mémorisés sur leurs comptes, là où la case est
  * cochée et le compte n'a pas exactement ce numéro ; les opérations ; la période de l'enchaînement.
+ * `classer` : la case « Classer d'après le fichier », sans effet quand le profil ne désigne aucune
+ * colonne de classement (`fichierClasse`), ni pour un OFX.
  */
 export function ecritureImport(
   ledger: Ledger,
-  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean> },
+  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean>; classer?: boolean },
 ): EcritureImport {
   const operations = apercuImport(d.prep, d.decisions).operations;
+  const memes = rapprochements(d.prep, d.decisions);
+  const resumptions = [...memes].map(([c, o]) => ({ operationId: c.operation.id, resumedOperationId: o.id }));
+  const distinctPairs = d.prep.candidates.flatMap((c) => (!c.exact && c.probable && !memes.has(c) ? [distinctPair(c.operation.id, c.probable.id)] : []));
+  const statementIds = [...new Set(d.prep.candidates.map((c) => c.operation.id))];
   const cleaned = correspondanceRetenue(d.comptes);
   const accounts: Account[] = [];
   const vivants = alive(ledger.accounts);
@@ -389,16 +430,25 @@ export function ecritureImport(
   const dates = operations.map((o) => o.date).sort();
   const from = dates[0] ?? todayISO();
   const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
-  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, from, to };
+  const classement = d.classer && fichierClasse(d.profile) ? d.prep.candidates.filter(aImporter).map((c) => ({ operationId: c.operation.id, row: c.row })) : undefined;
+  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, resumptions, distinctPairs, statementIds, from, to, ...(classement ? { classement } : {}) };
 }
 
 /** Le bilan de « Import terminé ». */
-export type BilanImport = PipelineReport & { inserted: number };
+export type BilanImport = PipelineReport & {
+  inserted: number;
+  /** Celles qui rapprochent une opération déjà là, venue d'une autre source (#577). */
+  resumed: number;
+  /** Ce que le relevé a classé, et ce qu'il n'a pas classé ; absent quand la case est décochée (#487). */
+  classement?: BilanClassement;
+};
 
 /**
  * Écrit l'import sur le magasin — le profil, les numéros mémorisés, les opérations —, puis l'enchaînement
- * automatique sur sa période (D12, D33) : virements internes appariés, virements vers des tirelires
- * reconnus, flux prévus rapprochés d'office, automatismes. Rend le bilan de « Import terminé ».
+ * automatique sur sa période (D12, D33), qui ne rapproche d'office d'aucun flux une opération qui rapproche
+ * déjà une opération là d'une autre source (#577) : virements internes appariés, virements vers des tirelires
+ * reconnus, flux prévus rapprochés d'office, automatismes. Case cochée, le relevé classe ensuite les
+ * opérations importées (`classerDapresFichier`, #487). Rend le bilan de « Import terminé ».
  * `relire` rend le grand livre après l'écriture des opérations, `appliquer` pose chaque patch de
  * l'enchaînement et rend le grand livre relu ; sans eux, le magasin.
  *
@@ -423,9 +473,43 @@ export function ecrireImport(
   return store.toutOuRien(() => {
     if (e.importProfile) store.upsert('importProfiles', e.importProfile);
     for (const a of e.accounts) store.upsert('accounts', a);
-    for (const o of e.operations) store.upsert('operations', o);
-    const r = runPipeline(relire(), e.from, e.to, appliquer);
-    return { ...r, inserted: e.operations.length };
+    const importees = new Map(e.operations.map((o) => [o.id, o]));
+    const rapprochent = new Set(e.resumptions.map((r) => r.operationId));
+    for (const o of e.operations) if (!rapprochent.has(o.id)) store.upsert('operations', o);
+    if (e.resumptions.length) {
+      // Une ligne après l'autre : les deux côtés d'un virement peuvent se rapprocher du même import.
+      let lu = store.load();
+      let pris: Patch = emptyPatch();
+      for (const r of e.resumptions) {
+        const there = alive(lu.operations).find((o) => o.id === r.resumedOperationId);
+        const p = there ? resumeCopy(lu, importees.get(r.operationId)!, there) : { ...emptyPatch(), operations: [importees.get(r.operationId)!] };
+        const operations = new Map([...pris.operations, ...p.operations].map((o) => [o.id, o]));
+        pris = { operations: [...operations.values()], subOperations: [...pris.subOperations, ...p.subOperations] };
+        lu = applyPatchToLedger(lu, p);
+      }
+      for (const o of pris.operations) store.upsert('operations', o);
+      for (const s of pris.subOperations) store.upsert('subOperations', s);
+    }
+    // Ce que l'étape des doublons a répondu, et ce que le relevé dit de ses propres lignes, ne se demande plus (#578, point 3).
+    for (const p of e.distinctPairs ?? []) store.upsert('distinctPairs', p);
+    if (e.statementIds) for (const p of pairsAnsweredByImport(store.load(), new Set(e.statementIds), new Set(e.operations.map((o) => o.id)))) store.upsert('distinctPairs', p);
+    let l = relire();
+    const suivre = (p: Patch) => (l = appliquer(p));
+    const r = runPipeline(l, e.from, e.to, suivre, rapprochent);
+    const nombres = { inserted: e.operations.length, resumed: rapprochent.size };
+    if (!e.classement) return { ...r, ...nombres };
+    const c = classerDapresFichier(l, e.classement);
+    suivre(c.patch);
+    // Ce qui reste à confirmer après l'import : le relevé vient de lever une part des doutes.
+    const verrouillees = new Set(l.operations.filter(isLocked).map((o) => o.id));
+    return {
+      ...r,
+      transferProposals: proposeInternalTransfers(l).length,
+      transferAccountProposals: transferDoubts(l).length,
+      proposals: r.proposals.filter((p) => !verrouillees.has(p.operationId)),
+      ...nombres,
+      classement: c.bilan,
+    };
   });
 }
 

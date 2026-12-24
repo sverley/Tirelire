@@ -8,6 +8,7 @@
  * et du jour où elle s'ouvre (`flowVersionKey`). L'assistant, dont le brouillon ne porte aucune opération, le relit
  * ainsi à sa validation, budget JSON enregistré puis repris compris. Interne au cœur.
  */
+import { surLectureUnie } from './copies.js';
 import type { Ecriture } from './ecran-operations.js';
 import { rhythmDates } from './correspondance.js';
 import { addUnits, maxDate } from './dates.js';
@@ -43,13 +44,27 @@ export function newFlowVersionId(ledger: Ledger, flowId: Id, from: ISODate): Id 
 }
 
 /** Les versions vivantes qui suivent ce flux clos. */
-function versionsAfter(ledger: Ledger, f: PlannedFlow): PlannedFlow[] {
+export function versionsAfter(ledger: Ledger, f: PlannedFlow): PlannedFlow[] {
   const lignes = new Map(ledger.plannedFlows.map((x) => [x.id, x]));
   const dates = new Set(alive(ledger.plannedFlows).flatMap((x) => (x.activeFrom && x.activeFrom > f.activeTo! ? [x.activeFrom] : [])));
   const out: PlannedFlow[] = [];
   for (const d of dates)
     for (let rang = 0, x: PlannedFlow | undefined; (x = lignes.get(flowVersionKey(f.id, d, rang))); rang++) if (!x.deletedAt) out.push(x);
   return out;
+}
+
+/** Ce flux et toutes les versions vivantes qui lui succèdent, de proche en proche (D51, #628). */
+export function withLaterVersions(ledger: Ledger, f: PlannedFlow): PlannedFlow[] {
+  const out = [f];
+  for (const x of out) if (x.activeTo) out.push(...versionsAfter(ledger, x).filter((y) => !out.includes(y)));
+  return out;
+}
+
+/** Les flux vivants, chacun avec ses versions, la première d'abord (D51). */
+export function versionsOfFlows(ledger: Ledger): PlannedFlow[][] {
+  const flows = alive(ledger.plannedFlows);
+  const followers = new Set(flows.flatMap((f) => (f.activeTo ? versionsAfter(ledger, f).map((x) => x.id) : [])));
+  return flows.filter((f) => !followers.has(f.id)).map((f) => withLaterVersions(ledger, f));
 }
 
 /** La version vivante à laquelle ce flux succède, close avant qu'il s'ouvre ; rien s'il n'en suit aucune. */
@@ -62,6 +77,10 @@ export const versionBefore = (ledger: Ledger, f: PlannedFlow): PlannedFlow | und
  * leur catégorie et leur état restent ; seul le flux qu'elles désignent change.
  */
 export function carriedOperations(ledger: Ledger): Operation[] {
+  return surLectureUnie(ledger, (l) => ({ operations: portees(l), subOperations: [] })).operations;
+}
+
+function portees(ledger: Ledger): Operation[] {
   const suites = new Map<Id, PlannedFlow[]>();
   const vers = new Map<Id, PlannedFlow>();
   const voisines = new Map<Id, ISODate[]>();
@@ -111,8 +130,8 @@ export function carriedOperations(ledger: Ledger): Operation[] {
 
 /** Le grand livre avec ces occurrences passées à leur version suivante ; le même, s'il n'y en a pas. */
 export function withCarriedOperations(ledger: Ledger): Ledger {
-  const portees = new Map(carriedOperations(ledger).map((o) => [o.id, o]));
-  return portees.size ? { ...ledger, operations: ledger.operations.map((o) => portees.get(o.id) ?? o) } : ledger;
+  const passees = new Map(carriedOperations(ledger).map((o) => [o.id, o]));
+  return passees.size ? { ...ledger, operations: ledger.operations.map((o) => passees.get(o.id) ?? o) } : ledger;
 }
 
 /** L'écriture qui coupe des flux, avec les opérations dont l'occurrence passe à leur version suivante (D24) ; la même, si elle n'en coupe aucun. */
@@ -121,7 +140,7 @@ export function withCarriedInto(ledger: Ledger, ecriture: Ecriture): Ecriture {
   const flux = new Map(ecriture.plannedFlows.map((f) => [f.id, f]));
   const operations = new Map(ledger.operations.map((o) => [o.id, o]));
   for (const o of ecriture.operations) operations.set(o.id, o);
-  const portees = carriedOperations({ ...ledger, operations: [...operations.values()], plannedFlows: [...ledger.plannedFlows.filter((f) => !flux.has(f.id)), ...flux.values()] });
-  const ids = new Set(portees.map((o) => o.id));
-  return { ...ecriture, operations: [...ecriture.operations.filter((o) => !ids.has(o.id)), ...portees] };
+  const passees = carriedOperations({ ...ledger, operations: [...operations.values()], plannedFlows: [...ledger.plannedFlows.filter((f) => !flux.has(f.id)), ...flux.values()] });
+  const ids = new Set(passees.map((o) => o.id));
+  return { ...ecriture, operations: [...ecriture.operations.filter((o) => !ids.has(o.id)), ...passees] };
 }

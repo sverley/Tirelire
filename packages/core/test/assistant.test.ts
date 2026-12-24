@@ -50,7 +50,7 @@ function budgetDeLAssistant(): Ledger {
     dateWindowDays: 5,
   });
   // Budget courant : tirelire ouverte au début de la période en cours.
-  l.tirelires.push({ id: 'courses', name: 'Courses', placement: [], openingBalances: [], openingDate: periodStart, rollover: { mode: 'none' } });
+  l.tirelires.push({ id: 'courses', name: 'Courses', placement: [], openingBalances: [], openingDate: periodStart, rollover: [{ mode: 'none' }] });
   l.needs.push({
     id: 'n-courses',
     tirelireId: 'courses',
@@ -60,7 +60,7 @@ function budgetDeLAssistant(): Ledger {
     priority: DEFAULT_PRIORITY.recurring,
   });
   // Dépense annuelle : réserve lissée sur les périodes qui restent avant l'échéance.
-  l.tirelires.push({ id: 'assurance', name: 'Assurance auto', placement: [], openingBalances: [], openingDate: periodStart, rollover: { mode: 'unlimited' } });
+  l.tirelires.push({ id: 'assurance', name: 'Assurance auto', placement: [], openingBalances: [], openingDate: periodStart, rollover: [{ mode: 'unlimited' }] });
   l.needs.push({
     id: 'n-assurance',
     tirelireId: 'assurance',
@@ -125,7 +125,7 @@ describe('[niveau 2] tirelire de saison (D48)', () => {
     const l = emptyLedger();
     l.settings.periodStartDay = 1;
     l.accounts.push({ id: 'principal', name: 'Compte principal', kind: 'principal', openingBalance: euros(500), openingDate: '2026-01-01' });
-    l.tirelires.push({ id: 'saison', name: 'Location saisonnière', placement: [], openingBalances: [{ accountId: 'acc-principal', amount: euros(soldeSaison) }], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+    l.tirelires.push({ id: 'saison', name: 'Location saisonnière', placement: [], openingBalances: [{ accountId: 'acc-principal', amount: euros(soldeSaison) }], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] });
     l.needs.push({
       id: 'n-saison',
       tirelireId: 'saison',

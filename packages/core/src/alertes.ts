@@ -11,13 +11,14 @@
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
  * virements qui peuvent devenir un ordre (`transfersToOrder`), les propositions que le réel tire du
  * budget (`dateProposals`, `cushionProposal`, #478, D96) et celles de ce qu'il contredit durablement — un
- * besoin récurrent, une échéance payée, un placement (`contredits.ts`, #574) —, les réserves en attente (`readReserves`, #665) —, et ses
+ * besoin récurrent, une échéance payée, un placement (`contredits.ts`, #574), un flux (`flux-contredits.ts`, #575) —, les réserves en attente (`readReserves`, #665) —, et ses
  * montants et ses dates sont ceux que ce calcul rend, portés à part du message : qui lit l'alerte n'a
  * rien à extraire du message ni à recalculer (point 3).
  *
  * Rien ne s'écrit (I10, D89 : « jamais stocker ce qui se recalcule ») : la fonction ne fait que lire,
  * et aucune proposition qu'elle rend ne s'applique, pas même une reprise que D12 dit automatique.
  */
+import { lectureUnie } from './copies.js';
 import type { Cents, Id, ISODate, Ledger, Operation, Tirelire } from './model.js';
 import { alive } from './model.js';
 import { addDays, diffDays, shortDate } from './dates.js';
@@ -27,6 +28,8 @@ import { PLAN_WARNING_CODES, type Plan, type PlanWarning } from './plan.js';
 import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './lecture-budget.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
 import { missingFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal } from './matching.js';
+import { sameOperationPairs, type SamePair } from './paires.js';
+import { countedLines, liveSubOperations } from './suboperations.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
 import { transferDoubts } from './retours-virement.js';
 import {
@@ -34,13 +37,15 @@ import {
   dateProposals,
   type CushionProposal,
   type DeficitProposal,
+  type BufferFullProposal,
+  type BufferSpentProposal,
   type GoalReachedProposal,
   type PayoutAdjustmentProposal,
   type ProvisionAtTargetProposal,
   type SeasonShortfall,
 } from './propositions.js';
 import { awaitingReserves, bilanPeriods, readReserves, type AwaitingReserve, type ReserveReading } from './reserves.js';
-import { adjustmentMagnitude, adjustmentReading, adjustmentState, correctionState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState, type CorrectionState } from './ajustements.js';
+import { adjustmentMagnitude, adjustmentReading, adjustmentState, correctionState, refusableState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState, type CorrectionState } from './ajustements.js';
 import {
   dueDateAdjustments,
   placementAdjustments,
@@ -48,7 +53,9 @@ import {
   type DueDateAdjustmentProposal,
   type PlacementAdjustmentProposal,
   type RecurringAdjustmentProposal,
+  type RefusableCorrection,
 } from './contredits.js';
+import { ATTENDUS_AVANT, flowAdjustments, type FlowAdjustmentProposal } from './flux-contredits.js';
 import { placementText } from './balances.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
@@ -56,9 +63,6 @@ const JOURS_AVANT_RETARD = 15;
 /** La fenêtre des reprises proposées, autour de la période qui contient la date de lecture (D12). */
 const REPRISES_AVANT = 400;
 const REPRISES_APRES = 40;
-/** Les attendus non reçus se cherchent depuis ce nombre de jours avant la première période lue (D12). */
-const ATTENDUS_AVANT = 60;
-
 /** La lecture : la date de lecture, et les périodes lues. */
 export interface AlertReading {
   /** La date de lecture (D52), celle que tous les écrans suivent (« Lecture au … »). */
@@ -142,6 +146,32 @@ export interface TransferPairProposalAlert extends Said {
   credit: AlertOperation;
 }
 
+/** Une part d'une ventilation, telle qu'une proposition la montre. */
+export interface AlertPart {
+  categoryId?: Id;
+  tirelireId?: Id;
+  amount: Cents;
+}
+
+/** Une opération d'une paire, avec ce qui la classe. */
+export interface SamePairOperation extends AlertOperation {
+  /** Le compte de l'autre côté de son virement interne. */
+  transferAccountId?: Id;
+  /** Sa ventilation, telle qu'elle compte (`countedLines`). */
+  parts: AlertPart[];
+}
+
+/**
+ * La même opération, peut-être, importée de deux sources sur deux instances (#578 ; `sameOperationPairs`) :
+ * à rapprocher ou à dire distinctes. `choice` : les deux sont verrouillées et classées autrement, et
+ * accepter demande laquelle garde son classement ; `obvious` : elle s'accepte avec les autres évidentes, d'un geste.
+ */
+export interface SamePairProposalAlert extends Said, SamePair {
+  code: 'samePairProposal';
+  /** Les deux, dans l'ordre de `firstId` et `secondId`. */
+  operations: [SamePairOperation, SamePairOperation];
+}
+
 /** Un compte du foyer proposé pour une opération (#533, point 9) : son identifiant, son nom, ce qui le désigne. */
 export interface TransferAccountOption {
   accountId: Id;
@@ -216,19 +246,34 @@ export interface DeficitCatchUpAlert extends Said, DeficitProposal, AdjustmentSt
   code: 'deficitCatchUp';
 }
 
+/** Un matelas plein deux périodes de suite : arrêter sa part (#756, D98). */
+export interface BufferFullAlert extends Said, BufferFullProposal, AdjustmentState {
+  code: 'bufferFull';
+}
+
+/** Un matelas entamé deux périodes de suite, sa part arrêtée : la reprendre (#756, D98). */
+export interface BufferSpentAlert extends Said, BufferSpentProposal, AdjustmentState {
+  code: 'bufferSpent';
+}
+
 /** Un besoin récurrent que les dépenses contredisent : porter la dotation de sa tirelire à ce qu'elles demandent, ou l'arrêter (#574, points 1 à 5, D96). */
-export interface RecurringAdjustmentAlert extends Said, RecurringAdjustmentProposal, CorrectionState {
+export interface RecurringAdjustmentAlert extends Said, RecurringAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'recurringAdjustment' }>> {
   code: 'recurringAdjustment';
 }
 
 /** Une échéance payée à un autre montant : le porter à ce qui a été payé (#574, points 6 à 8, D53, D96). */
-export interface DueDateAdjustmentAlert extends Said, DueDateAdjustmentProposal, CorrectionState {
+export interface DueDateAdjustmentAlert extends Said, DueDateAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'dueDateAdjustment' }>> {
   code: 'dueDateAdjustment';
 }
 
 /** Un placement que l'argent ne suit pas : le corriger (#574, points 9 à 12, D20, D38, D96). */
-export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, CorrectionState {
+export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'placementAdjustment' }>> {
   code: 'placementAdjustment';
+}
+
+/** Un flux que sa dernière occurrence contredit : corriger son montant, sa date, ou l'arrêter (#575, D12, D51, D60, D96). */
+export interface FlowAdjustmentAlert extends Said, FlowAdjustmentProposal, CorrectionState {
+  code: 'flowAdjustment';
 }
 
 // ── Dans chaque période lue ──────────────────────────────────────────────────────────────────
@@ -348,6 +393,7 @@ export type Alert =
   | UntreatedOperationsAlert
   | MatchProposalAlert
   | TransferPairProposalAlert
+  | SamePairProposalAlert
   | TransferAccountProposalAlert
   | TransferToOrderAlert
   | DueDateShortfallAlert
@@ -356,9 +402,12 @@ export type Alert =
   | GoalReachedAlert
   | PayoutAdjustmentAlert
   | DeficitCatchUpAlert
+  | BufferFullAlert
+  | BufferSpentAlert
   | RecurringAdjustmentAlert
   | DueDateAdjustmentAlert
   | PlacementAdjustmentAlert
+  | FlowAdjustmentAlert
   | PlanWarningAlert
   | ForecastShortfallAlert
   | CushionCutAlert
@@ -376,6 +425,7 @@ export const ALERT_CODES = [
   'untreatedOperations',
   'matchProposal',
   'transferPairProposal',
+  'samePairProposal',
   'transferAccountProposal',
   'transferToOrder',
   'dueDateShortfall',
@@ -384,9 +434,12 @@ export const ALERT_CODES = [
   'goalReached',
   'payoutAdjustment',
   'deficitCatchUp',
+  'bufferFull',
+  'bufferSpent',
   'recurringAdjustment',
   'dueDateAdjustment',
   'placementAdjustment',
+  'flowAdjustment',
   ...PLAN_WARNING_CODES,
   'forecastShortfall',
   'cushionCut',
@@ -417,7 +470,7 @@ export function readPeriods(ledger: Ledger, reading: AlertReading): Period[] {
 
 /**
  * Les alertes du fichier pour cette lecture : à la date de lecture d'abord (points 5 à 10, puis les
- * propositions des points 3 à 6 de #478, puis celles de #574), puis celles de chaque période lue, dans l'ordre des
+ * propositions des points 3 à 6 de #478, puis celles de #574 et de #575), puis celles de chaque période lue, dans l'ordre des
  * périodes (points 11 et 12, puis la proposition du point 7 de #478), puis celles de l'ensemble
  * de la lecture (point 13) ; dans un même genre, dans l'ordre où l'écran qui les montre les montre.
  * `only` restreint le calcul aux genres qu'on demande, dans le même ordre.
@@ -432,6 +485,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('untreatedOperations')) out.push(...untreatedOperations(ledger));
   if (voulu('matchProposal')) out.push(...matchProposals(ledger, today));
   if (voulu('transferPairProposal')) out.push(...transferPairProposals(ledger));
+  if (voulu('samePairProposal')) out.push(...samePairProposals(ledger));
   if (voulu('transferAccountProposal')) out.push(...transferAccountProposals(ledger));
   if (voulu('transferToOrder')) out.push(...transfersToOrderAlerts(ledger, today));
   if (voulu('dueDateShortfall')) out.push(...dueDateShortfallAlerts(ledger, today, periods));
@@ -447,9 +501,10 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
     out.push(...awaitingReserveAlerts(ledger, reserves, today, periods).filter((a) => !parlent.has(a.tirelireId)));
   }
   out.push(...propositions.filter((a) => voulu(a.code)));
-  if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today));
-  if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today));
-  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today));
+  if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
+  if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
+  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
+  if (voulu('flowAdjustment')) out.push(...flowAdjustmentAlerts(ledger, today));
   if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
       const { plan, reading: lu } = readBudgetPeriod(ledger, p, today);
@@ -474,7 +529,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   return out as Array<Extract<Alert, { code: C }>>;
 }
 
-const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp'] as const;
+const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent'] as const;
 
 /** Un besoin, et sa tirelire quand elle ne porte pas le même nom. */
 const needAndTirelireText = (needName: string, tirelireName: string) => `« ${needName} »${needName !== tirelireName ? ` dans « ${tirelireName} »` : ''}`;
@@ -519,7 +574,7 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
     const sujet = { kind: 'deficitCatchUp', tirelireId: x.tirelireId } as const;
     const etat = adjustmentState(r, sujet, adjustmentMagnitude.deficitCatchUp(x), x.date);
     // Sur une remise à zéro, seul un rattrapage accepté qui vaut encore se montre (#666, point 8).
-    if (!etat.answer && deficitWiped(ledger, sujet)) continue;
+    if (!etat.answer && deficitWiped(ledger, today, sujet)) continue;
     out.push({
       code: 'deficitCatchUp',
       ...x,
@@ -527,6 +582,20 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
       message: `La tirelire « ${x.tirelireName} » est en déficit de ${formatCents(x.deficit)}${x.reason === 'lasts' ? ' depuis deux périodes' : ', que ses dotations de la période ne comblent pas'}. Il vous est proposé de le rattraper par une part de lissage de ${formatCents(x.deficit)} le ${shortDate(x.date)}${x.needName ? `, sur « ${x.needName} »` : ''}.`,
     });
   }
+  for (const x of p.bufferFull)
+    out.push({
+      code: 'bufferFull',
+      ...x,
+      ...adjustmentState(r, { kind: 'bufferFull', needId: x.needId }, adjustmentMagnitude.bufferFull(x), x.from),
+      message: `Le matelas ${quoi(x.needName, x.tirelireName)} est plein : il retient ${formatCents(x.held)} pour un montant de l’année de ${formatCents(x.target)}. Il vous est proposé d’arrêter sa part de ${formatCents(x.cruise)} à partir du ${shortDate(x.from)} ; son montant reste le même.`,
+    });
+  for (const x of p.bufferSpent)
+    out.push({
+      code: 'bufferSpent',
+      ...x,
+      ...adjustmentState(r, { kind: 'bufferSpent', needId: x.needId }, adjustmentMagnitude.bufferSpent(x), x.from),
+      message: `Le matelas ${quoi(x.needName, x.tirelireName)} est entamé : il retient ${formatCents(x.held)} sur ${formatCents(x.target)}, et sa part est arrêtée. Il vous est proposé de la reprendre, ${formatCents(x.part)} par période, à partir du ${shortDate(x.from)}.`,
+    });
   return out.map(markAnswer);
 }
 
@@ -539,11 +608,11 @@ function seasonMessage(x: PayoutAdjustmentProposal, s: SeasonShortfall): string 
 
 // ── Ce que le réel contredit durablement (#574) ───────────────────────────────────────────────
 
-function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate): RecurringAdjustmentAlert[] {
+function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): RecurringAdjustmentAlert[] {
   return recurringAdjustments(ledger, today).map((x) => ({
     code: 'recurringAdjustment',
     ...x,
-    ...correctionState({ kind: 'recurringAdjustment', tirelireId: x.tirelireId }),
+    ...refusableState(r, { kind: 'recurringAdjustment', tirelireId: x.tirelireId }, { kind: 'recurringAdjustment', x }),
     message:
       (x.noOperation
         ? `Rien n’a été dépensé sur « ${x.tirelireName} » pendant ses ${x.periods} dernières périodes complètes, ${formatCents(x.average)} en moyenne, pour ${formatCents(x.allotment)} dotés par période. `
@@ -553,7 +622,7 @@ function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate): RecurringAdj
   }));
 }
 
-function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate): DueDateAdjustmentAlert[] {
+function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): DueDateAdjustmentAlert[] {
   const suite = (x: DueDateAdjustmentProposal): string => {
     if (!x.nextDueDate) return 'Ce besoin finit avant sa prochaine échéance.';
     if (x.shortfall === 0) return `Il ne manquera rien à la prochaine échéance, le ${shortDate(x.nextDueDate)}.`;
@@ -565,30 +634,59 @@ function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate): DueDateAdjustm
   return dueDateAdjustments(ledger, today).map((x) => ({
     code: 'dueDateAdjustment',
     ...x,
-    ...correctionState({ kind: 'dueDateAdjustment', needId: x.needId }),
+    ...refusableState(r, { kind: 'dueDateAdjustment', needId: x.needId }, { kind: 'dueDateAdjustment', x }),
     message:
       `L’échéance ${needAndTirelireText(x.needName, x.tirelireName)} du ${shortDate(x.dueDate)}, déclarée à ${formatCents(x.declaredAmount)}, a été payée ${formatCents(x.paidAmount)}. ` +
       `Il vous est proposé de porter son montant à ${formatCents(x.paidAmount)} à partir du ${shortDate(x.from)} : sa dotation passerait de ${formatCents(x.cruise)} à ${formatCents(x.proposedCruise)} par période. ${suite(x)}`,
   }));
 }
 
-function placementAdjustmentAlerts(ledger: Ledger, today: ISODate): PlacementAdjustmentAlert[] {
+function placementAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): PlacementAdjustmentAlert[] {
   const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
   const nom = (id: Id) => `« ${noms.get(id) ?? id} »`;
   return placementAdjustments(ledger, today).map((x) => ({
     code: 'placementAdjustment',
     ...x,
-    ...correctionState({ kind: 'placementAdjustment', tirelireId: x.tirelireId }),
+    ...refusableState(r, { kind: 'placementAdjustment', tirelireId: x.tirelireId }, { kind: 'placementAdjustment', x }),
     message:
       `L’argent de « ${x.tirelireName} » n’est pas où son placement le veut : ${placementText(x.placement, nom)}. Il manque ${formatCents(x.amount)} sur ${nom(x.toAccountId)}, où aucun virement n’est arrivé pour elle depuis le ${shortDate(x.since)} au moins. ` +
       `Il vous est proposé de corriger ce placement : ${placementText(x.proposedPlacement, nom)}. Faire le virement reste possible.`,
   }));
 }
 
+function flowAdjustmentAlerts(ledger: Ledger, today: ISODate): FlowAdjustmentAlert[] {
+  const montant = (c: Cents) => formatCents(Math.abs(c));
+  const message = (x: FlowAdjustmentProposal): string => {
+    const declare = `« ${x.flowName} », déclaré à ${montant(x.declaredAmount)} pour le ${shortDate(x.occurrenceDate)}`;
+    const besoin = x.needId ? ', avec l’échéance que provisionne sa tirelire' : '';
+    if (x.stopsOn)
+      return `${declare}, n’est pas arrivé. Il vous est proposé de l’arrêter le ${shortDate(x.stopsOn)}${besoin}, et de dire que cette occurrence n’aura pas lieu. Si ce n’est que cette fois, dites seulement « N’aura pas lieu ».`;
+    const constate = `${declare}, a été constaté à ${montant(x.observedAmount!)} le ${shortDate(x.observedDate!)} (« ${x.operationLabel} »).`;
+    const ordre = x.standingOrder && x.proposedAmount !== undefined;
+    const date = x.proposedDate ? `changer sa date, la première fois le ${shortDate(x.proposedDate)}${besoin}, à partir du ${shortDate(x.from)}` : '';
+    const change = ordre
+      ? `d’enregistrer cet ordre à ${montant(x.proposedAmount!)} dès maintenant${date ? `, et de ${date}` : ''}`
+      : x.proposedAmount === undefined
+        ? `de ${date}`
+        : `de porter son montant à ${montant(x.proposedAmount)}${date ? ` et de ${date}` : ` à partir du ${shortDate(x.from)}`}`;
+    return (
+      `${constate} Il vous est proposé ${change}${x.matchesOperation ? ' ; cette opération sera rapprochée de cette occurrence' : ''}.` +
+      (x.standingOrder ? ` Votre banque l’exécute ${ordre ? 'à ce montant' : 'à cette date'} : le changer à la banque reste possible.` : '') +
+      ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».'
+    );
+  };
+  return flowAdjustments(ledger, today).map((x) => ({
+    code: 'flowAdjustment',
+    ...x,
+    ...correctionState({ kind: 'flowAdjustment', flowId: x.flowId }, x.stopsOn ? 'Arrêter le flux' : x.standingOrder && x.proposedAmount !== undefined ? 'Enregistrer l’ordre' : undefined),
+    message: message(x),
+  }));
+}
+
 /** Une proposition à laquelle une réponse vaut le dit à la fin de son message (#547, point 1). */
 function markAnswer<A extends Alert>(a: A): A {
   if (!('subject' in a) || !a.answer) return a;
-  const rep = (a as AdjustmentState).answer!;
+  const rep = a.answer;
   return { ...a, message: `${a.message} Vous avez ${rep.response === 'accepted' ? 'accepté' : 'refusé'} cette proposition le ${shortDate(rep.date)}.` };
 }
 
@@ -613,6 +711,7 @@ function cushionCutAlerts(plan: Plan, r: AdjustmentReading): Alert[] {
 }
 
 function staleHistory(ledger: Ledger, today: ISODate): StaleHistoryAlert[] {
+  ledger = lectureUnie(ledger);
   let last: ISODate | undefined;
   for (const o of alive(ledger.operations)) if (last === undefined || o.date > last) last = o.date;
   if (last === undefined) return [];
@@ -648,6 +747,7 @@ function orphanTirelires(ledger: Ledger): OrphanTirelireAlert[] {
 }
 
 function untreatedOperations(ledger: Ledger): UntreatedOperationsAlert[] {
+  ledger = lectureUnie(ledger);
   const ops = alive(ledger.operations).filter((o) => o.state === 'untreated');
   if (ops.length === 0) return [];
   const n = ops.length;
@@ -672,7 +772,7 @@ export function operationListOrder(a: Pick<Operation, 'date' | 'amount'>, b: Pic
 }
 
 /** Les genres d'alerte qui font la liste « Non traitées » d'Opérations (#435, point 2 ; #488, point 3 ; #464). */
-export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'transferAccountProposal', 'transferToOrder'] as const;
+export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'samePairProposal', 'transferAccountProposal', 'transferToOrder'] as const;
 
 /** Une opération de la liste « Non traitées », avec ce qui l'y met (#464, point 14). */
 export interface OperationToProcess {
@@ -683,6 +783,8 @@ export interface OperationToProcess {
   matchProposals: MatchProposalAlert[];
   /** Les paires de virement interne dont elle est un côté. */
   transferPairs: TransferPairProposalAlert[];
+  /** L'opération qui est peut-être la même, importée d'une autre source (#578). */
+  samePair?: SamePairProposalAlert;
   /** Les comptes du foyer que son libellé désigne, proposés comme l'autre côté de son virement (#533, point 9). */
   transferAccounts?: TransferAccountProposalAlert;
   /** Le virement qu'elle peut devenir en ordre permanent, avec son compte d'accueil. */
@@ -692,8 +794,8 @@ export interface OperationToProcess {
 /**
  * La liste qu'Opérations montre sous son filtre par défaut, « Non traitées », sans recherche ni
  * période, dans son ordre (`operationListOrder`) : les opérations vivantes non traitées, plus celles
- * qui se proposent comme ordre permanent ou comme côté d'une paire de virement interne, quel que soit
- * leur état (#435, point 2 ; #488, point 3). `alerts` : celles que `readAlerts` rend à la date de
+ * qui se proposent comme ordre permanent, comme côté d'une paire de virement interne ou comme la même
+ * opération qu'une autre, quel que soit leur état (#435, point 2 ; #488, point 3 ; #578, point 1). `alerts` : celles que `readAlerts` rend à la date de
  * lecture pour `PROCESS_ALERT_CODES` (ou plus) ; les reprises proposées n'ajoutent rien à la liste,
  * elles disent seulement ce que l'on propose sur une opération qui y est.
  */
@@ -701,21 +803,26 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
   const reprises = new Map<Id, MatchProposalAlert[]>();
   const paires = new Map<Id, TransferPairProposalAlert[]>();
   const ordres = new Map<Id, TransferToOrderAlert>();
+  const memes = new Map<Id, SamePairProposalAlert>();
   const comptes = new Map<Id, TransferAccountProposalAlert>();
   for (const a of alerts) {
     if (a.code === 'transferAccountProposal') comptes.set(a.operationId, a);
     if (a.code === 'matchProposal') reprises.set(a.operationId, [...(reprises.get(a.operationId) ?? []), a]);
     else if (a.code === 'transferPairProposal') for (const id of [a.debitId, a.creditId]) paires.set(id, [...(paires.get(id) ?? []), a]);
+    else if (a.code === 'samePairProposal') for (const id of [a.firstId, a.secondId]) memes.set(id, a);
     else if (a.code === 'transferToOrder') ordres.set(a.operationId, a);
   }
+  // Telles que le fichier les porte, sans la copie d'une autre source, qui ne compte plus (#577).
+  const comptent = new Set(lectureUnie(ledger).operations.map((o) => o.id));
   return alive(ledger.operations)
-    .filter((o) => o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id))
+    .filter((o) => comptent.has(o.id) && (o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id) || memes.has(o.id)))
     .sort(operationListOrder)
     .map((o) => ({
       operation: o,
       untreated: o.state === 'untreated',
       matchProposals: reprises.get(o.id) ?? [],
       transferPairs: paires.get(o.id) ?? [],
+      ...(memes.has(o.id) ? { samePair: memes.get(o.id)! } : {}),
       ...(comptes.has(o.id) ? { transferAccounts: comptes.get(o.id)! } : {}),
       ...(ordres.has(o.id) ? { transferToOrder: ordres.get(o.id)! } : {}),
     }));
@@ -754,6 +861,42 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
         (m.auto ? ' : elle s’appliquerait sans confirmation.' : ' : à confirmer.'),
     };
   });
+}
+
+/** Les opérations importées de deux sources qui se proposent au rapprochement (#578), dans l'ordre de la liste d'Opérations. */
+function samePairProposals(ledger: Ledger): SamePairProposalAlert[] {
+  const paires = sameOperationPairs(ledger);
+  if (!paires.length) return [];
+  const ops = new Map(ledger.operations.map((o) => [o.id, o]));
+  const comptes = new Map(ledger.accounts.map((a) => [a.id, a.name]));
+  const subs = liveSubOperations(ledger.subOperations);
+  const lue = (id: Id): SamePairOperation => {
+    const o = ops.get(id)!;
+    const lignes = countedLines(o, subs.filter((s) => s.operationId === id)).filter((l) => l.categoryId || l.tirelireId);
+    return {
+      id,
+      label: o.label,
+      accountId: o.accountId,
+      date: o.date,
+      amount: o.amount,
+      ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}),
+      parts: lignes.map((l) => ({ ...(l.categoryId ? { categoryId: l.categoryId } : {}), ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}), amount: l.amount })),
+    };
+  };
+  return paires
+    .map((p): SamePairProposalAlert => {
+      const [a, b] = [lue(p.firstId), lue(p.secondId)];
+      return {
+        code: 'samePairProposal',
+        ...p,
+        operations: [a, b],
+        message:
+          `« ${a.label} » du ${shortDate(a.date)} et « ${b.label} » du ${shortDate(b.date)}, ${formatCents(a.amount)} sur « ${comptes.get(a.accountId) ?? a.accountId} », viennent de deux relevés et sont peut-être la même opération : ` +
+          'en attendant votre réponse, les deux comptent.' +
+          (p.choice ? ' Elles sont classées autrement : gardez l’un des deux classements.' : ''),
+      };
+    })
+    .sort((x, y) => operationListOrder(x.operations[0], y.operations[0]) || (x.firstId < y.firstId ? -1 : 1));
 }
 
 /** Les paires de virement interne à confirmer, quelles que soient leurs dates, comme les opérations non traitées (#488, point 3). */

@@ -104,6 +104,8 @@ const CLE_SAUVEGARDE = 'derniere_sauvegarde';
 const CLE_SYNCHRONISATION = 'derniere_synchronisation';
 /** Clé, dans l'état de l'instance, du dernier dépôt retiré du relais. */
 export const CLE_RELAIS_RETIRE = 'relay_pulled_after';
+/** Clé, dans l'état de l'instance, de ce que ses dépôts ont déjà porté au relais. */
+export const CLE_RELAIS_DEPOSE = 'relay_pushed';
 
 /** Par où la synchronisation s'est faite. */
 export type Moyen = 'direct' | 'relais' | 'paquet';
@@ -154,11 +156,12 @@ export function noterSynchronisation(store: LedgerStore, s: DerniereSynchronisat
  * Ce que devient l'instance quand ses données sont remplacées : elle garde son identité, son horloge et sa
  * dernière synchronisation. Ce qu'elle savait ne valait que pour l'état remplacé : absent d'ici, il se
  * redéduit des lignes à l'ouverture, et le relais se retire depuis le début. La dernière sauvegarde ne
- * valait, elle aussi, que pour l'état qu'elle a copié : elle redevient « jamais ».
+ * valait, elle aussi, que pour l'état qu'elle a copié : elle redevient « jamais ». L'état nomme encore
+ * son jeu de données : ouvert sur un autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
 export function instanceApresRemplacement(instance: InstanceState): InstanceState {
   const { [CLE_RELAIS_RETIRE]: _relais, [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
-  return { siteId: instance.siteId, ...(instance.lastHlc ? { lastHlc: instance.lastHlc } : {}), local };
+  return { siteId: instance.siteId, ...(instance.dataset ? { dataset: instance.dataset } : {}), ...(instance.lastHlc ? { lastHlc: instance.lastHlc } : {}), local };
 }
 
 /**

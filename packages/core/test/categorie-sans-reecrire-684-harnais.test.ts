@@ -55,7 +55,7 @@ function banc(flux: PlannedFlow[] = [LOYER], tirelireId?: string, fluxEnregistre
   let l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: P, name: 'Compte courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2026-01-01' });
   l.plannedFlows.push({ id: 'salaire', name: 'Salaire', kind: 'income', amount: euros(3000), accountId: P, periodicity: mensuel('2026-01-02'), dateWindowDays: 5 }, ...structuredClone(flux));
-  const vide = { placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' as const } };
+  const vide = { placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' as const }] };
   l.tirelires.push({ id: 'maison', name: 'Maison', ...vide }, { id: 'autre', name: 'Autre', ...vide });
   l.needs.push({ id: 'b', tirelireId: 'maison', kind: 'recurring', amount: euros(100), periodicity: mensuel('2026-01-01'), priority: 20 });
   l.categories.push({ id: 'logement', name: 'Logement', nature: 'expense', ...(tirelireId ? { tirelireId } : {}) });

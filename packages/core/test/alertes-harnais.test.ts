@@ -213,7 +213,7 @@ describe('#463 · 3. ce que porte une alerte', () => {
 
   it('chaque genre est porté par un des fichiers [niveau 4]', () => {
     expect(new Set(lues.map((x) => x.a.code))).toEqual(
-      new Set(['staleHistory', 'orphanTirelire', 'untreatedOperations', 'matchProposal', 'transferToOrder', 'dueDateShortfall', 'payoutAdjustment', 'placementAdjustment', 'noIncome', 'negativeMargin', 'belowCushion', 'unfunded', 'reduced', 'payoutShort', 'principalOverdrawn', 'settlementBlocked', 'bankOrderDrift', 'bankOrderPartDrift', 'forecastShortfall', 'cushionCut', 'missingFlow']),
+      new Set(['staleHistory', 'orphanTirelire', 'untreatedOperations', 'matchProposal', 'transferToOrder', 'dueDateShortfall', 'payoutAdjustment', 'placementAdjustment', 'flowAdjustment', 'noIncome', 'negativeMargin', 'belowCushion', 'unfunded', 'reduced', 'payoutShort', 'principalOverdrawn', 'settlementBlocked', 'bankOrderDrift', 'bankOrderPartDrift', 'forecastShortfall', 'cushionCut', 'missingFlow', 'bufferFull']),
     );
   });
 
@@ -542,7 +542,7 @@ describe('#463 · 11. avertissements du plan, selon leur code', () => {
 
   it('bankOrderDrift : le compte d’accueil, l’ordre enregistré, ce que le budget demande (zéro quand il ne demande plus rien), et si le compte est retiré [niveau 2]', () => {
     const [a] = readAlerts(exampleLedger(), septembre, ['bankOrderDrift']);
-    expect(a && [a.accountId, a.accountName, a.recorded, a.requested, a.accountRetired]).toEqual(['acc-livret', 'Livret A', euros(600), euros(650), false]);
+    expect(a && [a.accountId, a.accountName, a.recorded, a.requested, a.accountRetired]).toEqual(['acc-livret', 'Livret A', euros(600), euros(655), false]);
     const retire = exampleLedger();
     retire.accounts.find((x) => x.id === 'acc-livret')!.deletedAt = '2026-09-01T00:00:00.000Z';
     const [b] = readAlerts(retire, septembre, ['bankOrderDrift']);
