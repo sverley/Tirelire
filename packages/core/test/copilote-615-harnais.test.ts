@@ -32,8 +32,10 @@ describe('[niveau 2] #615 · la portée, la liste, l’aide et les refus', () =>
     for (const c of PORTEE) {
       const a = aideDeLaCommande(c.nom);
       if (!a.ok) throw new Error(a.message);
-      expect(a.aide).toContain(c.rend);
-      const args = a.aide.slice(a.aide.indexOf('Rend ') + c.rend.length);
+      // Là où l'aide commune renvoie à un document ou au clone, la table dit autrement au copilote ce que la commande rend (#616).
+      const rend = (c.portee && 'dit' in c.portee && c.portee.rend) || c.rend;
+      expect(a.aide).toContain(rend);
+      const args = a.aide.slice(a.aide.indexOf('Rend ') + rend.length);
       expect(args, c.nom).not.toMatch(/--valider|--exemple|--date |\.sqlite|\.json>|pnpm|clone/);
       for (const x of c.arguments) if (/\.json>/.test(x.forme)) expect(x.copilote?.dit, `${c.nom} ${x.forme}`).toMatch(/contenu/);
     }

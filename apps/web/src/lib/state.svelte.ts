@@ -9,6 +9,7 @@ import {
   emptyLedger,
   exampleLedger,
   instanceWithoutCopilot,
+  copilotAccepted,
   readCopilot,
   type CopilotSettings,
   JOUR_DE_L_EXEMPLE,
@@ -85,8 +86,9 @@ import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
 import { nomDeLAppareil } from './nomDeLAppareil';
+import { Conversation } from './conversation.svelte';
 
-export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget' | 'copilot';
+export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget' | 'copilot' | 'conversation';
 
 /** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le groupe « À ajuster » du Bilan. */
 export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre'; id: string };
@@ -171,6 +173,8 @@ class AppState {
   groupeDuBilan = $state.raw<{ groupe: 'situation' | 'ajuster' | 'depense'; duree?: Duration } | undefined>(undefined);
   /** Le copilote renseigné sur cette instance (D103) ; aucun tant que l'utilisateur n'en renseigne pas. */
   copilote = $state.raw<CopilotSettings | undefined>(undefined);
+  /** Le copilote est-il prêt (#616) : renseigné, et son adresse acceptée ? Sinon, rien ne mène à la conversation. */
+  copilotePret: boolean = $derived(!!this.copilote && copilotAccepted(this.copilote));
   /** Ce qu'un avertissement du Plan demande à l'écran qu'il ouvre de montrer : l'écran le prend, puis l'oublie (#548). */
   aCorriger = $state.raw<ACorriger | undefined>(undefined);
   /** La période du Plan qu'un geste d'avertissement a quittée, au rang de `history` où le Plan attend (#548, point 4). */
@@ -208,6 +212,9 @@ class AppState {
   get arret(): AbortSignal {
     return this.finDeMain.signal;
   }
+
+  /** La conversation avec le copilote (D103, #616) : elle dure le temps de la page, d'un écran à l'autre, et n'est gardée nulle part. */
+  readonly conversation = new Conversation(this);
 
   /** Un remplacement à la fois : le suivant attend que le précédent ait installé son dépôt, ou renoncé. */
   private enBloc<T>(faire: () => Promise<T>): Promise<T> {
@@ -247,6 +254,7 @@ class AppState {
    */
   private async remplacerLeDepot(ouvrir: () => Promise<OpenedStore>): Promise<OpenedStore> {
     const ancien = this.opened;
+    this.conversation.interrompre();
     try {
       await ancien?.suspendre();
       const suivant = await ouvrir();
@@ -263,6 +271,7 @@ class AppState {
     this.opened?.fermer();
     this.opened = suivant;
     this.assistant = undefined;
+    this.conversation.effacer(); // elle ne parlait que des données remplacées
     this.suivreLEnregistrement();
     this.reload();
   }
@@ -553,8 +562,20 @@ class AppState {
       for (const f of cesses) this.store.upsert('plannedFlows', f);
       this.ledger = this.store.load();
     }
-    this.copilote = readCopilot(this.store);
+    this.lireLeCopilote();
     this.lireDates();
+  }
+
+  /** Relit le copilote renseigné. Retiré, ou à une autre adresse, la conversation s'efface ; pas prêt, rien n'y ramène. */
+  private lireLeCopilote(): void {
+    this.copilote = readCopilot(this.store);
+    this.conversation.suivreLeReglage();
+    if (this.copilotePret) return;
+    const gardees = this.history.map((v, i) => ({ v, p: this.periodesQuittees[i] })).filter((x) => x.v !== 'conversation');
+    while (gardees.at(-1)?.v === this.view) gardees.pop();
+    this.history = gardees.map((x) => x.v);
+    this.periodesQuittees = gardees.map((x) => x.p);
+    if (this.view === 'conversation' && !this.back()) this.view = 'plan';
   }
 
   /**
@@ -562,7 +583,7 @@ class AppState {
    * Faux si le navigateur le refuse (#594) : il ne vaut que pour cette page, jusqu'à ce qu'un enregistrement aboutisse.
    */
   async garderLeCopilote(): Promise<boolean> {
-    this.copilote = readCopilot(this.store);
+    this.lireLeCopilote();
     return this.ecrireMaintenant();
   }
 
@@ -604,7 +625,9 @@ class AppState {
 
   /** « Rejoindre » (#740) : prend la clé de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. */
   rejoindre(): InvitationEffect {
+    const jeu = this.store.datasetId;
     const effet = joinWithInvitation(this.store, readInvitation(this.invitationRecue));
+    if (this.store.datasetId !== jeu) this.conversation.effacer();
     this.invitationRecue = '';
     this.reload();
     return effet;
@@ -740,6 +763,12 @@ class AppState {
     this.periodesQuittees = quittees;
     this.history = [...this.history, this.view];
     this.view = view;
+  }
+
+  /** Passe d'un écran à l'autre des deux qui se rejoignent (#616) : y revient si l'on en vient, sinon l'ouvre. */
+  rejoindreEcran(view: View): void {
+    if (this.history.at(-1) === view) this.back();
+    else this.go(view);
   }
 
   /**

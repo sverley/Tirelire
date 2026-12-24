@@ -27,7 +27,7 @@ Tirelire/
 │   ├── src/schema.ts       définition des tables aux noms du domaine, colonnes obligatoires et énumérées (une source pour SQL, lecture, écriture, échange), format du fichier, décrit pour qui le fabrique dans `docs/format-depot-sqlite.md`
 │   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format et d'un autre jeu de données (D100)
 │   ├── src/adresse.ts      l'adresse d'un service que l'application appelle : HTTPS, ou la machine même (C3)
-│   ├── src/copilote.ts     le copilote (D103) : son réglage et son accord, gardés avec l'état de l'instance ; `sendToCopilot`, la seule fonction qui parle au service, à la seule adresse acceptée ; l'essai et ses textes
+│   ├── src/copilote.ts     le copilote (D103) : son réglage et son accord, gardés avec l'état de l'instance ; `sendToCopilot`, la seule fonction qui parle au service, à la seule adresse acceptée ; l'essai, un échange de la conversation, et leurs textes
 │   ├── src/sync.ts         synchronisation par delta d'état : les messages, le direct, les paquets par fichier
 │   ├── src/depots.ts       les règles des dépôts au relais : lire, déposer, demander, répondre
 │   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
@@ -37,10 +37,13 @@ Tirelire/
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
 │   ├── src/lib/state.svelte.ts  état réactif (ledger, asOf, plan dérivé, vue)
-│   ├── src/lib/accesMachine.ts  la permission du navigateur d'accéder à la machine même (essai du copilote)
+│   ├── src/lib/accesMachine.ts  la permission du navigateur d'accéder à la machine même (copilote)
+│   ├── src/lib/copilote.ts  ce que l'application offre au copilote : la consigne, la liste, l'aide, les commandes et la validation ; se charge à son premier message
+│   ├── src/lib/conversation.svelte.ts  la conversation avec le copilote (D103) : ses messages, ses lectures et ses propositions, en mémoire le temps de la page
+│   ├── src/lib/enMots.ts  une ligne du fichier dite dans les mots de l'application : conflits de synchronisation, propositions du copilote
 │   ├── src/lib/platform.ts     navigateur vs Android (enregistrer / partager un fichier)
 │   ├── src/lib/FiltreEtat.svelte  interrupteurs de visibilité par état des écrans de cartes (D56)
-│   ├── src/views/*.svelte  Plan, Operations, Import, Review, More, Accounts, Tirelires, Flows, Entries, Settings, Copilote (le réglage du copilote)
+│   ├── src/views/*.svelte  Plan, Operations, Import, Review, More, Accounts, Tirelires, Flows, Entries, Settings, Copilote (le réglage du copilote), Conversation (lui parler)
 │   └── android/            projet Capacitor (icônes, signature, versions par variables d'environnement)
 ├── apps/relay/             relais HTTP minimal (Node), paquets chiffrés
 ├── apps/hebergement/       site pour hébergement mutualisé : PWA + relais PHP, .htaccess, .ovhconfig, assembleur, dépôt FTP
