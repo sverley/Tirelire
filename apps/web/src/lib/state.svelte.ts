@@ -662,7 +662,9 @@ class AppState {
     for (const o of patch.operations) this.store.upsert('operations', o);
     for (const a of patch.subOperations) this.store.upsert('subOperations', a);
     for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
-    if (patch.operations.length || patch.subOperations.length || patch.removedSubOperations?.length) this.reload();
+    for (const p of patch.distinctPairs ?? []) this.store.upsert('distinctPairs', p);
+    for (const id of patch.removedDistinctPairs ?? []) this.store.remove('distinctPairs', id);
+    if (patch.operations.length || patch.subOperations.length || patch.removedSubOperations?.length || patch.distinctPairs?.length || patch.removedDistinctPairs?.length) this.reload();
   }
 
   /** Écrit ce qu'un geste du cœur compose (`Ecriture`, #527), puis relit. */
@@ -675,6 +677,8 @@ class AppState {
     for (const o of patch.operations) this.store.upsert('operations', o);
     for (const a of patch.subOperations) this.store.upsert('subOperations', a);
     for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
+    for (const p of patch.distinctPairs ?? []) this.store.upsert('distinctPairs', p);
+    for (const id of patch.removedDistinctPairs ?? []) this.store.remove('distinctPairs', id);
     this.ledger = this.store.load();
     return this.ledger;
   }

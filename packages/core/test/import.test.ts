@@ -92,7 +92,7 @@ describe('[niveau 1] harnais du registre · I3 (U3, U5)', () => {
       const res = parseRows(rows, bankMultiAccountProfile('p'));
       expect(res.errors).toEqual([]);
       expect(res.rows.length).toBe(9);
-      expect(res.rows[0]).toMatchObject({ date: '2026-08-28', amount: euros(3400), accountKey: '00011111111', suggestedCategory: 'Revenus du travail / Salaires' });
+      expect(res.rows[0]).toMatchObject({ date: '2026-08-28', amount: euros(3400), accountKey: '00011111111', suggestedCategory: 'Revenus du travail', suggestedSubcategory: 'Salaires' });
       expect(res.rows[6]!.amount).toBe(euros(-85.4));
     });
   });
