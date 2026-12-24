@@ -1789,6 +1789,23 @@ fichier sans l'état qu'elle en gardait ne redéduit plus de ses lignes ce qu'el
 instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
 l'autre.
 
+Amendé le 22 décembre 2026 (#568) : une ventilation — les parts d'un même niveau d'une opération (D27, D88) —
+se fusionne entière. Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente,
+c'est un conflit : les deux instances retiennent la même, la plus récente — celle dont la dernière
+écriture porte la plus grande horloge —, et la synchronisation qui le détecte montre chaque part de
+l'écartée qui n'est pas gardée telle quelle. Deux ventilations identiques n'en sont pas un ; deux
+niveaux différents d'une même opération se fusionnent chacun pour soi. Écartée : une règle qui ne
+garderait qu'une part variable en laissant les parts fixes des deux versions — elle mêlerait deux
+ventilations que personne n'a écrites, et ses parts fixes pourraient dépasser le montant (D27).
+La fusion entière dépend de deux règles, qui font exception au texte ci-dessus :
+
+- « chacun envoie les lignes plus récentes que ce que l'autre sait » : une ventilation dont une part
+  est nouvelle pour l'autre instance s'envoie avec toutes ses parts ;
+- « chaque ligne porte l'horloge de sa dernière écriture » : une part que la fusion retire parce que
+  la ventilation retenue ne la porte pas garde l'horloge qu'elle avait, et prend pour date de
+  suppression celle de la ventilation retenue, pour qu'une ventilation écartée ne paraisse pas plus
+  récente qu'elle n'est.
+
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
 recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount` et
 `suggested_category`, la catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
