@@ -1,4 +1,15 @@
-/** Tests du codeur de #574 : ce que le réel contredit durablement se propose à corriger. */
+/**
+ * Harnais d'audit de #574 — ce que le réel contredit durablement se propose à corriger (D96, D20, D38, D50, D51, D53).
+ *
+ * Composé après le codage (auditeur.md, étape 2) : les cas du codeur, chacun tranchant une phrase du « Fait quand », dont
+ * le titre porte le numéro ; ajoutés par l'auditeur, les cas qui le disent.
+ *
+ * Niveaux (D83) : 1 pour ce qui tient un énoncé tel qu'il est écrit — I2 (un placement accepté ne change aucun solde),
+ * I10 (rien ne s'écrit sans le geste), U1 et U5 (sans opération ou sans budget, rien) ; 2 pour les règles de D96.
+ */
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
@@ -6,6 +17,7 @@ import {
   placementGaps, readAlerts, readToAdjust, recurringPerPeriod, reviewCategories, tirelireBalance, writeAdjustment,
   type CorrectionWrite, type Ledger, type Need, type Operation, type PlannedFlow, type Tirelire,
 } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
 
 const SQL = await initSqlJs();
 const JOUR = '2026-07-10';
@@ -35,9 +47,14 @@ const lire = (l: Ledger, today = JOUR) => readAlerts(l, { today }, NOUVELLES);
 const recurrents = (l: Ledger, today = JOUR) => readAlerts(l, { today }, ['recurringAdjustment']);
 const echeances = (l: Ledger, today = JOUR) => readAlerts(l, { today }, ['dueDateAdjustment']);
 const placements = (l: Ledger, today = JOUR) => readAlerts(l, { today }, ['placementAdjustment']);
-async function ecrire(l: Ledger, w: CorrectionWrite): Promise<Ledger> {
+async function depot(l: Ledger): Promise<LedgerStore> {
   const s = await LedgerStore.create({ sqlJs: SQL });
+  for (const [k, v] of Object.entries(l.settings)) s.setSetting(k as never, v as never);
   for (const k of LEDGER_KEYS) for (const row of l[k] as Array<{ id: string }>) s.upsert(k, row as never);
+  return s;
+}
+async function ecrire(l: Ledger, w: CorrectionWrite): Promise<Ledger> {
+  const s = await depot(l);
   writeAdjustment(s, w);
   return { ...s.load(), settings: l.settings };
 }
@@ -57,7 +74,7 @@ function courses(d: number, depenses: number[], extra: Partial<Need> = {}): Ledg
   return l;
 }
 
-describe('[niveau 4] #574 · un besoin récurrent que les dépenses contredisent', () => {
+describe('[niveau 2] #574 · un besoin récurrent que les dépenses contredisent', () => {
   it.each([
     [[500, 500, 500, 500, 500, 500], 530],
     [[250, 250, 250, 250, 250, 250], 260],
@@ -171,7 +188,7 @@ function couverture(depense: number, derniere: string, f: (l: Ledger) => void = 
   return l;
 }
 
-describe('[niveau 4] #574 · une période que l’import ne couvre pas ne se lit pas', () => {
+describe('[niveau 2] #574 · une période que l’import ne couvre pas ne se lit pas', () => {
   const sept = '2026-09-05';
 
   it('2. import au 5 septembre : août est la dernière période lue le 29 octobre ; le 10 novembre, rien, ni baisse ni arrêt', () => {
@@ -243,7 +260,7 @@ function taxe(paiements: Array<[string, number, Partial<Operation>?]>, need: Par
   return l;
 }
 
-describe('[niveau 4] #574 · une échéance payée à un autre montant', () => {
+describe('[niveau 2] #574 · une échéance payée à un autre montant', () => {
   it('6. 1 250 € payés : proposé dès le paiement ; 1 208 € : rien ; la tolérance du flux absorbe', () => {
     expect(echeances(taxe([['2026-06-15', 1250]]), '2026-06-15')).toHaveLength(1);
     expect(echeances(taxe([['2026-06-15', 1208]]))).toEqual([]);
@@ -326,7 +343,7 @@ function reserve(t: Partial<Tirelire> = {}, avecBesoin = true): Ledger {
   return l;
 }
 
-describe('[niveau 4] #574 · un placement que l’argent ne suit pas', () => {
+describe('[niveau 2] #574 · un placement que l’argent ne suit pas', () => {
   it('9, 10. rien viré depuis deux périodes : le reste où il y a le plus, une part fixe ailleurs', () => {
     const [a] = placements(reserve());
     expect(a).toMatchObject({ fromAccountId: 'acc-principal', toAccountId: 'l', amount: euros(700), since: '2026-06-01' });
@@ -352,6 +369,9 @@ describe('[niveau 4] #574 · un placement que l’argent ne suit pas', () => {
     negatif.accounts.push({ id: 'c', name: 'Joint', kind: 'courant', openingBalance: euros(100), openingDate: '2025-01-01' });
     op(negatif, '2026-03-05', -30, { accountId: 'c' }, { tirelireId: 'Vacances' });
     expect(placements(negatif)).toEqual([]);
+    const sansPrincipal = reserve();
+    sansPrincipal.accounts[0]!.kind = 'courant';
+    expect(placements(sansPrincipal)).toEqual([]); // ajouté par l’auditeur : le corriger déplacerait les dotations (I2)
     expect(placements(reserve({ openingBalances: [{ accountId: 'acc-principal', amount: euros(15) }, { accountId: 'l', amount: euros(500) }] }))).toEqual([]);
   });
 
@@ -372,7 +392,7 @@ describe('[niveau 4] #574 · un placement que l’argent ne suit pas', () => {
     expect(placements(l)).toEqual([]);
   });
 
-  it('11, 12. le virement reste proposé ; l’accepter n’écrit que le placement, aucun solde ne change, plus d’écart', async () => {
+  it('[niveau 1] 11, 12. le virement reste proposé ; l’accepter n’écrit que le placement, aucun solde ne change, plus d’écart', async () => {
     const l = reserve();
     const { proposals, transfers, count } = readToAdjust(l, JOUR);
     expect(proposals.map((p) => p.code)).toEqual(['placementAdjustment']);
@@ -390,7 +410,7 @@ describe('[niveau 4] #574 · un placement que l’argent ne suit pas', () => {
   });
 });
 
-describe('[niveau 4] #574 · pour les trois', () => {
+describe('[niveau 1] #574 · pour les trois', () => {
   it('14, 15. lire n’écrit rien ; une proposition qui ne se lit pas se refuse ; aucun autre geste', () => {
     for (const l of [courses(400, [500, 500]), taxe([['2026-06-15', 1250]]), reserve()]) {
       const avant = structuredClone(l);
@@ -405,5 +425,47 @@ describe('[niveau 4] #574 · pour les trois', () => {
   it('16. sans opération (U1) ou sans budget (U5), rien', () => {
     for (const l of [courses(400, [500, 500]), taxe([['2026-06-15', 1250]]), reserve()]) expect(lire({ ...l, operations: [], subOperations: [] })).toEqual([]);
     expect(lire(reserve({}, false))).toEqual([]);
+  });
+
+  it('12, 14. ajouté par l’auditeur : l’ordre enregistré ne change pas, et son écart avec ce que le budget demande se propose (I10)', async () => {
+    const l = reserve();
+    l.needs[0]!.monthlyAmount = euros(100);
+    l.plannedFlows.push({ id: 'ordre', name: 'Vers le livret', kind: 'transfer', amount: euros(-100), accountId: 'acc-principal', counterpartAccountId: 'l', periodicity: mensuel('2025-01-02'), dateWindowDays: 5 });
+    const ordres = (x: Ledger) => readAlerts(x, { today: JOUR }, ['bankOrderDrift']);
+    expect(ordres(l)).toEqual([]);
+    const apres = await ecrire(l, acceptAdjustment(l, JOUR, { kind: 'placementAdjustment', tirelireId: 'Vacances' }));
+    expect(apres.plannedFlows).toMatchObject([{ id: 'ordre', amount: euros(-100) }]);
+    expect(ordres(apres)).toHaveLength(1);
+  });
+});
+
+describe('[niveau 2] #574 · 13. ajouté par l’auditeur : « À ajuster », au cœur et par la ligne de commande', () => {
+  it('les trois ensemble se montrent, se comptent, et `a-ajuster` les rend sous leur code avec leur message', async () => {
+    const l = courses(400, [500, 500, 500, 500, 500, 500]);
+    const t = taxe([['2026-06-15', 1250]]);
+    const r = reserve();
+    l.tirelires.push(...t.tirelires, ...r.tirelires);
+    l.needs.push({ ...t.needs[0]!, id: 'n-taxe' }, { ...r.needs[0]!, id: 'n-vacances' });
+    l.plannedFlows.push(...t.plannedFlows);
+    l.operations.push(...t.operations);
+    l.subOperations.push(...t.subOperations);
+    const lu = readToAdjust(l, JOUR);
+    const nouvelles = lu.proposals.filter((p) => (NOUVELLES as readonly string[]).includes(p.code));
+    expect(nouvelles.map((p) => p.code)).toEqual([...NOUVELLES]);
+    const compte = (depense: number) => readToAdjust(courses(400, Array(6).fill(depense)), JOUR).count;
+    expect(compte(300)).toBe(compte(390) + 1);
+
+    const cwd = mkdtempSync(join(tmpdir(), 'tirelire-574-'));
+    writeFileSync(join(cwd, 'budget.sqlite'), (await depot(l)).export());
+    let sortie = '';
+    let erreur = '';
+    const jouer = (args: string[]) => executer(args, { cwd, sortie: (x) => (sortie += x + '\n'), erreur: (x) => (erreur += x + '\n') });
+    expect(await jouer(['a-ajuster', 'budget.sqlite', '--date', JOUR]), erreur).toBe(0);
+    const rendu = JSON.parse(sortie) as { count: number; series: unknown[]; tirelires: unknown[]; proposals: Array<{ code: string; message: string }> };
+    expect(rendu.count).toBe(lu.count + rendu.series.length + rendu.tirelires.length);
+    expect(rendu.proposals.map((p) => [p.code, p.message])).toEqual(lu.proposals.map((p) => [p.code, p.message]));
+    sortie = '';
+    await jouer(['aide']);
+    for (const code of NOUVELLES) expect(sortie).toContain(code);
   });
 });
