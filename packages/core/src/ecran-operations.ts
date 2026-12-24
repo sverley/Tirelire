@@ -16,7 +16,7 @@ import { occurrenceDateOf } from './correspondance.js';
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
-import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, resumersOf, resumesSomething, undoOccurrence, undoResumption, unpairTransfer, type Patch } from './matching.js';
 import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
@@ -335,7 +335,12 @@ export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
     const p = { ...emptyEcriture(), ...undoResumption(ledger, operationId) };
     return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
   }
-  const op = alive(ledger.operations).find((o) => o.id === operationId);
+  if (rapproche && resumesSomething(rapproche) && resumersOf(ledger, operationId).some((o) => copyOf(ledger, o))) {
+    // Une copie rend ce qu'elle réalise : la ligne qui compte le rend avec elle (#577), puis la copie repart de zéro.
+    const p = { ...emptyEcriture(), ...undoOccurrence(ledger, operationId) };
+    return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
+  }
+  const op = rapproche;
   if (!op) return emptyEcriture();
   const autres = unpairTransfer(ledger, op.id).operations.filter((o) => o.id !== op.id);
   const next: Operation = { ...op, state: 'untreated' };

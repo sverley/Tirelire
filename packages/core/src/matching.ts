@@ -13,7 +13,7 @@ import { validOccurrences } from './version-flux.js';
 import { occurrenceDateOf, occurrenceDates, occurrenceDatesById, reprisesDuFlux } from './correspondance.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
-import { copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, surLectureUnie, withoutLinks } from './copies.js';
+import { copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, resumeCopy, surLectureUnie, withoutLinks } from './copies.js';
 import { applyAutomations, flowAllocation } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
 import { lectureDesCalculs } from './paires.js';
@@ -1239,7 +1239,7 @@ export function undoResumption(ledger: Ledger, operationId: Id): Patch {
   const op = alive(lu.operations).find((o) => o.id === operationId);
   const there = op && copyOf(lu, op);
   if (op && there) {
-    const p = defaireCopie(lu, op, there);
+    const p = defaireDansLaChaine(lu, op, there);
     const operations = [...new Map([...sens.operations, ...p.operations].map((o) => [o.id, o])).values()];
     // L'utilisateur dit que ce n'est pas la même opération : la paire ne se propose plus (#578, point 7).
     return { ...p, operations, distinctPairs: [distinctPair(op.id, there.id)] };
@@ -1247,15 +1247,68 @@ export function undoResumption(ledger: Ledger, operationId: Id): Patch {
   return undoOccurrence(ledger, operationId);
 }
 
+/** Les opérations importées qui rapprochent celle-ci, de proche en proche, de la plus proche à celle qui compte (#577). */
+function chaineAuDessus(ledger: Ledger, operationId: Id): Operation[] {
+  const out: Operation[] = [];
+  const vues = new Set([operationId]);
+  for (const id of vues)
+    for (const o of resumersOf(ledger, id)) {
+      if (o.origin !== 'imported' || vues.has(o.id)) continue;
+      vues.add(o.id);
+      out.push(o);
+    }
+  return out;
+}
+
+/**
+ * `op` ne rapproche plus `there`. Copie elle-même (trois sources), elle reste rapprochée par celles qui la
+ * suivent : non verrouillées, elles rendent ce qu'elles tenaient de `there` à travers elle, et prennent ce
+ * que `op` est devenue, comme à l'import (`resumeCopy`).
+ */
+function defaireDansLaChaine(ledger: Ledger, op: Operation, there: Operation): Patch {
+  const dessus = chaineAuDessus(ledger, op.id);
+  if (!dessus.length) return defaireCopie(ledger, op, there);
+  let l = ledger;
+  const lire = (id: Id) => alive(l.operations).find((o) => o.id === id)!;
+  for (const id of [...dessus.map((o) => o.id).reverse(), op.id]) l = applyPatchToLedger(l, defaireCopie(l, lire(id), copyOf(l, lire(id))!));
+  for (const { id, resumedOperationId } of dessus) {
+    const elle = lire(id);
+    const copie = lire(resumedOperationId!);
+    if (isLocked(elle) || copie.state === 'untreated') {
+      l = applyPatchToLedger(l, { ...emptyPatch(), operations: [{ ...elle, resumedOperationId: copie.id }] });
+      continue;
+    }
+    l = { ...l, subOperations: l.subOperations.filter((s) => s.operationId !== id) };
+    l = applyPatchToLedger(l, resumeCopy(l, elle, copie));
+  }
+  const avant = new Set<unknown>([...ledger.operations, ...ledger.subOperations]);
+  const restent = new Set(l.subOperations.map((s) => s.id));
+  return {
+    operations: l.operations.filter((o) => !avant.has(o)),
+    subOperations: l.subOperations.filter((s) => !avant.has(s)),
+    removedSubOperations: liveSubOperations(ledger.subOperations).flatMap((s) => (restent.has(s.id) ? [] : [s.id])),
+  };
+}
+
 /**
  * Défaire ce qu'une opération réalise — l'occurrence d'un flux, une saisie —, et cela seul : quand elle
  * rapproche aussi sa copie d'une autre source (#577), la copie reste rapprochée. L'opération et ses copies
  * repartent chacune de ce que l'import établit (D33) ; verrouillée, chacune garde son classement (D22).
+ * Demandé sur une copie, le geste est celui de la ligne qui compte et la rapproche.
  */
 export function undoOccurrence(ledger: Ledger, operationId: Id): Patch {
-  const lu = lectureUnie(ledger);
-  // Une copie, qui ne compte plus, se défait telle que le fichier la porte.
-  if (!lu.operations.some((o) => o.id === operationId)) return defaire(ledger, operationId);
+  const lignes = [...copiesByOperation(ledger)].flatMap(([id, copies]) => (copies.some((c) => c.id === operationId) ? [id] : []));
+  if (!lignes.length) return defaireOccurrence(ledger, operationId);
+  // Une seule ligne, hors d'un double rapprochement de la copie (#481) : chacune repart alors.
+  const patches = lignes.map((id) => defaireOccurrence(ledger, id));
+  return {
+    operations: [...new Map(patches.flatMap((p) => p.operations).map((o) => [o.id, o])).values()],
+    subOperations: patches.flatMap((p) => p.subOperations),
+    removedSubOperations: [...new Set(patches.flatMap((p) => p.removedSubOperations ?? []))],
+  };
+}
+
+function defaireOccurrence(ledger: Ledger, operationId: Id): Patch {
   const patch = surLectureUnie(ledger, (l) => defaire(l, operationId));
   const copies = copiesByOperation(ledger).get(operationId);
   if (!copies || !patch.operations.length) return patch;

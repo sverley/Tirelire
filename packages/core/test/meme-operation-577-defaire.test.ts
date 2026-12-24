@@ -1,6 +1,7 @@
 /**
  * Tests du codeur pour #577, point 5 e : défaire l'occurrence ou la saisie d'une ligne qui a une copie d'une
- * autre source rend son classement comme sans copie (D33). Relevés inventés (D84).
+ * autre source rend son classement comme sans copie (D33),
+ * que le geste parte de la ligne ou de sa copie. Relevés inventés (D84).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -8,9 +9,12 @@ import {
   applyAutomations,
   applyMatch,
   applyPatchToLedger,
+  countedOperations,
   exampleLedger,
   resumeEntry,
   proposeMatches,
+  removeOperations,
+  resetOperation,
   undoOccurrence,
   undoResumption,
   type Id,
@@ -95,5 +99,78 @@ describe.each([
     // La copie défaite ensuite, les deux comptent, et l'automatisme classe aussi celle d'origine.
     const deux = automatiser(applyPatchToLedger(l, undoResumption(l, 'deux')));
     for (const id of ['un', 'deux']) expect(classement(deux, id), id).toEqual(['reconciled', 'cat-sante']);
+  });
+
+  const chaine = () => copier(copier(origine(), 'deux', 'un'), 'trois', 'deux');
+  const comptent = (l: Ledger) => countedOperations(l.operations).filter((o) => ['un', 'deux', 'trois'].includes(o.id)).map((o) => o.id);
+
+  it.each([
+    ['undoOccurrence', undoOccurrence],
+    ['undoResumption', undoResumption],
+  ] as const)('%s demandé sur la copie : comme sur la ligne qui compte', (_g, geste) => {
+    const base = copier(origine(), 'deux', 'un');
+    for (const b of [base, etat(base, 'un', 'locked'), etat(base, 'deux', 'locked')]) {
+      expect(applyPatchToLedger(b, geste(b, 'un'))).toEqual(defaire(b, 'deux'));
+    }
+    const l = automatiser(applyPatchToLedger(base, geste(base, 'un')));
+    for (const id of ['un', 'deux']) expect(classement(l, id), id).toEqual(['untreated']);
+  });
+
+  it('undoOccurrence sur la copie du milieu : la chaîne tient, le mouvement compte une fois', () => {
+    const l = defaire(chaine(), 'deux');
+    expect(l).toEqual(defaire(chaine(), 'trois'));
+    expect(comptent(l)).toEqual(['trois']);
+  });
+
+  it('undoResumption sur la copie du milieu : la première garde ce qu’elle avait, les deux autres repartent ensemble', () => {
+    const base = chaine();
+    const l = applyPatchToLedger(base, undoResumption(base, 'deux'));
+    for (const x of [l, automatiser(l)]) {
+      expect(classement(x, 'un')).toEqual(classement(base, 'un'));
+      for (const id of ['deux', 'trois']) expect(classement(x, id), id).toEqual(['untreated']);
+      expect(comptent(x)).toEqual(['un', 'trois']);
+    }
+    const v = etat(base, 'trois', 'locked');
+    const verrou = applyPatchToLedger(v, undoResumption(v, 'deux'));
+    expect(classement(verrou, 'trois')).toEqual(classement(v, 'trois'));
+    expect([lire(verrou, 'trois').resumedOperationId, lire(verrou, 'deux').resumedOperationId]).toEqual(['deux', undefined]);
+    // La copie du milieu, verrouillée, garde son classement ; celle qui la rapproche le prend, comme à l'import.
+    const m = etat(base, 'deux', 'locked');
+    const milieu = applyPatchToLedger(m, undoResumption(m, 'deux'));
+    for (const id of ['deux', 'trois']) expect(classement(milieu, id), id).toEqual(classement(m, 'deux'));
+  });
+
+  it('« Tout remettre à zéro » sur la copie : la ligne qui compte ne garde pas le classement de ce qui est défait', () => {
+    const base = copier(origine(), 'deux', 'un');
+    const l = applyPatchToLedger(base, resetOperation(base, 'un'));
+    for (const id of ['un', 'deux']) expect(classement(l, id), id).toEqual(['untreated']);
+    expect(comptent(l)).toEqual(['deux']);
+  });
+});
+
+describe('[niveau 4] #577 · 5 c. supprimer la saisie que la copie rapproche', () => {
+  it.each([1, 2])('la ligne qui compte repart comme sans copie (copies : %i)', (n) => {
+    const seul = ajouter(depart(), 'un');
+    let l = applyPatchToLedger(seul, resumeEntry(seul, 'un', 'saisie'));
+    l = copier(l, 'deux', 'un');
+    if (n === 2) l = copier(l, 'trois', 'deux');
+    const ids = ['un', 'deux', 'trois'].slice(0, n + 1);
+    const { ecriture } = removeOperations(l, ['saisie'], true);
+    expect(ecriture!.removedOperations).toEqual(['saisie']);
+    const apres = applyPatchToLedger(l, ecriture!);
+    for (const id of ids) expect(classement(automatiser(apres), id), id).toEqual(['untreated']);
+    expect(countedOperations(apres.operations).filter((o) => ids.includes(o.id)).map((o) => o.id)).toEqual([ids[n]]);
+  });
+});
+
+describe('[niveau 4] #577 · 5 b, 8. défaire la copie du milieu d’un virement apparié', () => {
+  it('la première retrouve l’autre côté, qui la désigne ; les autres n’en désignent plus', () => {
+    const d = ajouter(depart(), 'un');
+    const autre: Operation = { ...ligne('autre'), accountId: 'acc-autre', amount: 4500, state: 'locked', transferAccountId: P, transferOperationId: 'un' };
+    const paire: Ledger = { ...d, operations: [...d.operations.map((o) => (o.id === 'un' ? { ...o, state: 'locked' as const, transferAccountId: 'acc-autre', transferOperationId: 'autre' } : o)), autre] };
+    const base = copier(copier(paire, 'deux', 'un'), 'trois', 'deux');
+    expect(lire(base, 'autre').transferOperationId).toBe('trois');
+    const l = applyPatchToLedger(base, undoResumption(base, 'deux'));
+    expect(['un', 'deux', 'trois', 'autre'].map((id) => lire(l, id).transferOperationId)).toEqual(['autre', undefined, undefined, 'un']);
   });
 });
