@@ -274,15 +274,17 @@ export const TABLES: Record<string, TableDef> = {
       ref('accountId', 'accounts', true),
       oneOf('origin', OPERATION_ORIGINS, true),
       date('date', true),
+      date('postingDate'), // #577 : la date de comptabilisation, quand elle diffère
       req('label'),
       c('details'),
       req('amount', 'integer'),
       oneOf('state', OPERATION_STATES, true),
       c('oneOff', 'boolean'),
       c('suggestedCategory'),
+      c('suggestedSubcategory'),
       ref('plannedFlowId', 'planned_flows'), // D88 : l'opération prévue reprise, désignée par son flux…
       date('plannedDate'), // … et sa date
-      ref('resumedOperationId', 'operations'), // D88 : la saisie reprise
+      ref('resumedOperationId', 'operations'), // D88 : la saisie reprise, ou l'opération importée d'une autre source
       ref('transferAccountId', 'accounts'),
       ref('transferOperationId', 'operations'),
       DELETED_AT,
@@ -370,6 +372,30 @@ export const TABLES: Record<string, TableDef> = {
       },
     ],
   },
+  /** Deux opérations importées dites distinctes (D88, #578) : une ligne par paire, d'identifiant tiré des deux. */
+  distinctPairs: {
+    name: 'distinct_pairs',
+    columns: [ID, ref('firstOperationId', 'operations', true), ref('secondOperationId', 'operations', true), DELETED_AT],
+    constraints: [
+      {
+        name: 'distinct_pairs.ordre',
+        sql: 'first_operation_id < second_operation_id',
+        problem: (id, v) => {
+          const [a, b] = [String(v['first_operation_id']), String(v['second_operation_id'])];
+          if (a === b) return `distinct_pairs.second_operation_id désigne la même opération que first_operation_id pour « ${id} » : une paire est faite de deux opérations.`;
+          return a < b ? undefined : `distinct_pairs.first_operation_id vient après second_operation_id pour « ${id} » : la plus petite des deux, dans l'ordre du texte, vient d'abord.`;
+        },
+      },
+      {
+        name: 'distinct_pairs.id',
+        sql: "id = 'distinctes:' || first_operation_id || ':' || second_operation_id",
+        problem: (id, v) =>
+          id === `distinctes:${String(v['first_operation_id'])}:${String(v['second_operation_id'])}`
+            ? undefined
+            : `distinct_pairs.id vaut « ${id} » : une paire se désigne par ses deux opérations, « distinctes:<première>:<seconde> ».`,
+      },
+    ],
+  },
   automations: {
     name: 'automations',
     columns: [ID, c('name'), json('selection', SELECTION, true), json('action', ACTION, true), req('rank'), date('validFrom'), date('validTo'), DELETED_AT],
@@ -417,7 +443,7 @@ export const TABLES: Record<string, TableDef> = {
 };
 
 /** Clé de `Ledger` correspondant à chaque table. */
-export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles', 'reportTemplates'] as const;
+export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'distinctPairs', 'automations', 'importProfiles', 'reportTemplates'] as const;
 export type LedgerKey = (typeof LEDGER_KEYS)[number];
 
 /** Colonne de chaque table, réglages compris : l'horloge logique de la dernière écriture (D58). */
@@ -510,10 +536,14 @@ export const FILE_FORMAT = 'tirelire';
  * `report_templates` (#630) ; la version 14 porte les reports d'une tirelire en liste, datés après le
  * premier (#680), et admet trois propositions de plus dans les réponses d'`adjustment_answers` (#748) ;
  * la version 15 porte le matelas : le genre de besoin `buffer`, la charge fixe rattachée,
- * `buffer_tirelire_id`, et ses deux propositions, `bufferFull` et `bufferSpent` (#756).
+ * `buffer_tirelire_id`, et ses deux propositions, `bufferFull` et `bufferSpent` (#756) ;
+ * la version 16 garde à part la catégorie et la sous-catégorie que propose la source, `suggested_category`
+ * et `suggested_subcategory`, donne au profil d'import les colonnes de tirelire et de compte de
+ * contrepartie (#487), garde la date de comptabilisation d'une opération importée, `posting_date`, qui
+ * peut en reprendre une autre (#577), et les paires dites distinctes, `distinct_pairs` (#578).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 15;
+export const FORMAT_VERSION = 16;
 
 /** Clé, dans `meta`, de l'identité du jeu de données (D100). */
 export const DATASET_ID_KEY = 'dataset_id';

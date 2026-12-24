@@ -126,7 +126,7 @@
 
 <p class="small"><a href="#top" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('operations'); }}>‹ Opérations</a></p>
 <h1>Saisie</h1>
-<p class="muted small">Dépenses et revenus non importables (comptes tiers, espèces), et virements internes faits depuis le compte principal. Une catégorie et une tirelire par opération ; pour la diviser en plusieurs parts, à tout niveau, ouvrez-la dans l'écran Opérations.</p>
+<p class="muted small">Dépenses et revenus non importables (comptes tiers, espèces), et virements internes faits depuis le compte principal. {tirelires.length ? 'Une catégorie et une tirelire par opération' : 'Une catégorie par opération'} ; pour la diviser en plusieurs parts, à tout niveau, ouvrez-la dans l'écran Opérations.</p>
 
 <div class="actions">
   <button class="btn primary" onclick={startNew} disabled={accounts.length === 0}>Saisir une opération</button>
@@ -169,12 +169,14 @@
         </select>
       </label>
       <label class="f">ou nouvelle catégorie <input bind:value={form.newCategory} placeholder={aides.newCategory} /></label>
+      {#if tirelires.length}
       <label class="f">Tirelire
         <select bind:value={form.tirelireId}>
           <option value="">— (sans tirelire)</option>
           {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
         </select>
       </label>
+      {/if}
       {/if}
     </div>
     {#if error}<div class="err">{error}</div>{/if}

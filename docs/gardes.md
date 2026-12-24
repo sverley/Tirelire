@@ -177,12 +177,27 @@ de son test.
   tirés des opérations ; une proposition d'ajustement ne s'applique jamais seule.
   Témoin rouge : « témoin rouge · un bilan qui compte les dépenses ponctuelles dans la moyenne »
 - **Vérification manuelle** · `VM-I3-u4-reconstruction` — Si la PR touche l'application, ou à la fin
-  d'une version (`docs/versions.md`) : (U4) Sans budget, importer un historique inventé et
-  reconstruire un budget depuis les opérations : chaque lien entre une opération et un flux se
-  valide, rien ne s'applique sans accord, et la ventilation est demandée, jamais supposée. Sinon, et
-  notamment si elle ne touche que des tests, de l'outillage ou de la documentation : dire dans le
-  compte rendu du codeur pourquoi l'application n'est pas atteinte.
-- **À bâtir** · (U4) le parcours complet, des opérations importées au budget reconstruit (#16).
+  d'une version (`docs/versions.md`) : (U4) Sans budget, importer un historique inventé de plusieurs
+  mois et reconstruire un budget depuis les opérations, dans les écrans Bilan et Opérations :
+  « Séries repérées » propose les séries qui courent encore et range à part celles qui se sont
+  arrêtées ; garder une série en fait un flux prévu qui ne reprend que les occurrences passées
+  cochées, et dont la ventilation est celle que portent les opérations ou celle que l'on choisit,
+  jamais supposée ; une fois des dépenses classées dans l'écran Opérations, « Tirelires proposées »
+  propose un budget par catégorie et une échéance pour une charge trimestrielle ou annuelle gardée,
+  chacune avec les opérations qui la fondent, et « Ce que vos revenus permettent » dit si elles
+  tiennent dans les revenus gardés ; rien ne s'enregistre avant « Garder », et l'écran Plan montre
+  ensuite les tirelires gardées, leurs besoins et les flux gardés, l'échéance hors des charges
+  fixes. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
+  documentation : dire dans le compte rendu du codeur pourquoi l'application n'est pas atteinte.
+- **Harnais** · `packages/core/test/parcours-u4.test.ts` — « parcours U4 · des opérations importées au budget reconstruit » :
+  (U4) d'une base vide, un historique du compte principal importé sans budget ; les séries repérées,
+  celle qui s'est arrêtée à part ; trois séries gardées en flux, qui ne reprennent que les
+  occurrences cochées et sans ventilation supposée ; des dépenses classées, puis un budget et une
+  échéance proposés, qui ne tiennent pas dans le revenu gardé ; le budget baissé et gardé, puis
+  l'échéance ; le Plan dit au centime ce que l'arbitrage annonçait, et l'import suivant reprend
+  l'échéance et la ventile sur sa tirelire sans proposition — rien ne s'écrit à la lecture, relu
+  après chaque redémarrage (#461).
+  Témoin rouge : « témoin rouge · un flux gardé qui reprend aussi l’occurrence passée que l’utilisateur n’a pas cochée »
 - **Harnais** · `packages/core/test/import.test.ts` — (U5) lecture des relevés, doublons exacts et
   probables.
   Témoin rouge : « témoin rouge · un import qui ne cherche les doublons que dans le fichier »
@@ -193,6 +208,13 @@ de son test.
   appliqué et relu après redémarrage ; le bilan par catégorie se lit et le plan ne réclame rien,
   sans qu'aucune tirelire, aucun besoin ni aucun budget n'existe jamais.
   Témoin rouge : « témoin rouge · un bilan qui ne compte que les opérations rattachées à une tirelire »
+- **Harnais** · `apps/web/test/parcours-u5-39-harnais.test.ts` — « #39 [niveau 1] parcours U5 · par les écrans, de la base vide au bilan par catégorie, sans tirelire ni budget » :
+  (U5) le même usage par les écrans, sans navigateur : depuis l'accueil d'une base vide, un relevé
+  inventé importé ; un salaire et un achat classés dans des catégories créées sur place, avec un
+  automatisme qui classe les achats semblables à l'import suivant ; depuis le Plan sans budget, le
+  Bilan par catégorie se lit au centime, relu après un redémarrage, sans qu'aucune tirelire, aucun
+  besoin ni aucun flux prévu n'existe jamais (#39).
+  Témoin rouge : « [niveau 1] témoin rouge · un classement qui n’est retenu que s’il désigne une tirelire »
 - **Vérification manuelle** · `VM-I3-u5-sans-tirelire` — Si la PR touche l'application, ou à la fin
   d'une version (`docs/versions.md`) : (U5) Sur une base vide, importer un relevé inventé, classer
   ses opérations et lire l'analyse par catégorie sans jamais créer de tirelire ni de budget : aucun
@@ -208,9 +230,27 @@ de son test.
 - **À bâtir** · (U9) le parcours complet par la seule ligne de commande, sans écran : d'une base vide
   au budget et au plan, puis un relevé importé, classé et rapproché, chaque geste qui écrit proposé
   puis validé, ce que le moteur rend cité sans rien recalculer (#609).
-- **À bâtir** · (U10) le parcours complet dans l'application, un LLM renseigné : il lit ce que le
-  moteur calcule, propose de classer des opérations ou de créer un flux, et rien ne s'écrit sans la
-  validation de l'utilisateur ; sans LLM renseigné, rien ne part (#609).
+- **Harnais** · `apps/web/test/parcours-u10-617-harnais.test.ts` — « parcours U10 · dans l’application, d’une base vide : le copilote lit et propose, l’utilisateur valide » :
+  (U10) par les écrans, sans navigateur, un LLM simulé qui ne connaît que ce que les échanges lui ont
+  porté : sans copilote, rien ne part ; renseigné, accepté et essayé, il aide à renseigner le compte
+  principal, à examiner les comptes d'un relevé que l'utilisateur importe, à classer des dépenses
+  semblables, à en tirer un flux, refusé puis validé, à faire un budget et à le changer ; à chaque
+  proposition, rien ne s'écrit avant le geste, et « Valider » écrit ce qu'elle montre et rien d'autre ;
+  ce qui est validé se relit dans les écrans, après un rechargement, se corrige sans le copilote et
+  reste quand il est retiré ; seuls l'essai et les messages envoyés font partir une requête (#617).
+  Témoin rouge : « témoin rouge · une application où une proposition s’écrit dès que le copilote la fait »
+- **Vérification manuelle** · `VM-I3-u10-copilote` — Si la PR touche ce que le copilote lit, propose
+  ou montre, ou à la fin de `v0.8` et de chaque version qui la suit (`docs/versions.md`) : (U10)
+  avec un vrai LLM et des données inventées seulement, sur une base vide, constater qu'aucun bouton
+  « Copilote » ne paraît ; importer un relevé inventé de plusieurs mois, renseigner le copilote,
+  lire l'avertissement, l'accepter et l'essayer ; lui demander tour à tour d'examiner ses comptes,
+  de classer des dépenses semblables, de faire un flux prévu d'une dépense qui revient chaque mois,
+  de créer un budget puis d'en changer le montant : les montants de ses réponses sont ceux de ses
+  lectures et des écrans, chaque proposition se comprend sans aide, rien ne change dans les écrans
+  avant « Valider », une proposition refusée ne laisse rien, et ce qui est validé se retrouve et se
+  modifie dans les écrans Opérations, Flux prévus et Tirelires. Dire quel LLM a servi, et ce qu'il a
+  mal fait. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
+  documentation : dire dans le compte rendu du codeur pourquoi le copilote n'est pas atteint.
 
 ## I4 · Simple par défaut, souple sur demande
 
@@ -268,7 +308,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -276,16 +316,43 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   réseau.
   Témoin rouge : « témoin rouge · une requête réseau partie pendant un parcours sans synchronisation »
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « avec un relais renseigné, seuls des
-  paquets chiffrés partent, et seulement après le remplissage et le clic explicites » : remplir
-  l'adresse, le salon et la phrase puis cliquer sur « Synchroniser maintenant » vaut l'acceptation,
-  avertissement compris (tranché avec le porteur) ; rien ne part avant, et ce
-  qui part ensuite ne porte que `site`, `iv`, `blob`, `blob` ne se relisant pas comme du JSON en
-  clair.
+  paquets chiffrés partent, et seulement après le remplissage et le clic explicites » : « Utiliser ce relais »,
+  à la première invitation, vaut l'acceptation, l'avertissement affiché avant lui — l'adresse, la durée de garde, ce que le
+  serveur voit et ne voit jamais — (#31) ; rien ne part avant, et ce
+  qui part ensuite ne porte que `site`, un pseudonyme, et `envelope`, `{ format, v, kid, iv, blob }`, `blob` ne se
+  relisant pas comme du JSON en clair (#673).
   Témoin rouge : « témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair »
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — sans navigateur : rien ne part, et l'invitation ne se montre pas, avant
+  le choix du relais ; rien ne part de l'appareil qui rejoint avant « Rejoindre », le même avertissement affiché, ni après
+  « Rejoindre sans relais » (#31).
+  Témoin rouge : « témoin rouge · une requête partie avant « Rejoindre » »
+- **Harnais** · `apps/web/test/copilote-614-harnais.test.ts` — le réglage du copilote (D103) : rien ne part
+  sans accord pour l'adresse appelée, ni sans geste, et l'accord se demande après l'avertissement ;
+  l'essai ne porte aucune donnée ; une nouvelle adresse redemande l'accord et n'a pas l'ancienne clé ; le
+  réglage n'est ni dans le fichier, ni dans un paquet, ni dans une invitation, et la clé ne se remontre
+  pas ; retirer le copilote, ou tout effacer, n'en laisse rien dans le navigateur (#614).
+  Témoin rouge : « témoin rouge · un essai qui part avant l’accord »
+- **Harnais** · `apps/web/test/navigateur/copilote-614-harnais.test.ts` — « [niveau 0] I7 · l’essai ne va qu’à l’adresse acceptée » :
+  dans le navigateur, une seule requête part, sans cookie ni donnée, et une redirection n'est pas suivie
+  (#614).
+  Témoin rouge : « témoin rouge · un essai qui suit une redirection »
+- **Harnais** · `packages/core/test/copilote-propose-615-harnais.test.ts` — rien de ce qui décrit
+  l'instance n'est rendu au copilote : aucune lecture, aucune proposition ni aucun refus d'une commande de
+  sa portée ne porte l'identité ou le nom d'une instance, une horloge, la proposition à redonner, une date de
+  sauvegarde ou de synchronisation, la clé du jeu de données, son empreinte, son salon, l'adresse du
+  relais, ni l'adresse, le modèle ou la clé du copilote renseigné (D103, #615).
+  Témoin rouge : « témoin rouge · une lecture qui rend au copilote l’identité de l’instance »
+- **Harnais** · `apps/web/test/copilote-616-harnais.test.ts` — « [niveau 0] I7 · #616 · ce qui part au copilote » :
+  aucun échange sans message envoyé, ni sans accord ; un échange ne porte que la consigne et la liste, les
+  messages, leurs notes et ce que les commandes ont rendu, sans rien de ce qui décrit l'instance ; interrompu,
+  plus rien ne part, et ce qui a été dit ne part ni à un autre service, ni d'un autre jeu de données ; une
+  réponse s'affiche comme du texte et ne charge rien ; rien de la conversation n'est gardé, ni dans le
+  navigateur, ni dans le fichier, ni dans un paquet (D103, #616).
+  Témoin rouge : « témoin rouge · un échange parti sans message »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -335,17 +402,67 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/c
   signalé, lui seul (#604).
   Témoin rouge : « témoin rouge · un compteur d’horloge sans limite »
 - **Harnais** · `apps/web/test/jeu-de-donnees-671-harnais.test.ts` — par fichier, en direct et par le
-  relais, un paquet d'un autre jeu de données est refusé sans rien écrire, ni dans le fichier ni dans
-  ce que l'instance retient de ses échanges, et sans rien déposer au relais ; une instance vierge prend
-  l'identité du jeu qu'elle rejoint, avec ses lignes, puis les deux convergent (D100, #671).
+  relais, rien ne s'écrit d'un paquet d'un autre jeu de données, ni dans le fichier ni dans ce que
+  l'instance sait des autres : il est refusé, et au relais, c'est ce dépôt seul qui se passe, en le disant (#673) ; une instance vierge prend
+  l'identité du jeu par une invitation (#740), en reçoit ensuite les lignes, puis les deux convergent
+  (D100, #671).
   Témoin rouge : « témoin rouge · un paquet reçu sans regarder de quel jeu il vient »
+- **Harnais** · `apps/web/test/cle-invitation-enveloppe-740-harnais.test.ts` — en direct, par le relais
+  et par fichier, ce qui voyage ne s'ouvre qu'avec la clé courante du jeu, et rien ne s'y relit ; sans
+  clé, avec une autre, abîmé, en clair ou d'une version plus récente, tout est refusé en le disant, sans
+  rien en écrire — au relais, un dépôt abîmé ou d'une autre clé se passe, et ce qu'il portait revient (#673) ; recevoir ne prend jamais l'identité d'un jeu ; trois instances reliées par
+  invitation convergent par chaque voie, et une clé différente fait repartir du nouveau salon (D16,
+  D100, #740).
+  Témoin rouge : « témoin rouge · une clé que toutes les instances ont, sans invitation »
+- **Harnais** · `packages/core/test/demande-et-lignes-741-harnais.test.ts` — un paquet qui suppose connu ce
+  que l'instance n'a pas ne s'écrit pas, et le trou d'un dépôt perdu se comble par le relais seul, par son
+  auteur ou par une troisième instance ; ce qui attend ne s'oublie pas après un échange avec une instance qui
+  ne l'a pas non plus ; trois instances, dont des dépôts se perdent et qui demandent en
+  même temps, finissent dans le même état et ne déposent plus rien ; en direct, aucune n'annonce la
+  synchronisation avant que l'autre ait reçu ce qu'elle attendait (#741).
+  Témoin rouge : « témoin rouge · un paquet qui suppose connu ce qu’on n’a pas, et s’écrit quand même »
+- **Harnais** · `packages/core/test/demande-et-lignes-741-harnais.test.ts` — un fichier restauré, ou ouvert
+  ailleurs, donne une nouvelle instance : la ligne qui lui manquait finit par arriver, par le relais, en
+  direct ou par fichier ; restaurer puis écrire ne perd rien, ni chez elle ni chez les autres, et ne montre
+  aucun faux conflit ; un seul appareil perdu, sa sauvegarde ouverte sur un neuf, en relie un second (D58,
+  #741).
+  Témoin rouge : « témoin rouge · une sauvegarde restaurée sous l’identité d’avant »
+- **Harnais** · `apps/web/test/changer-la-cle-742-harnais.test.ts` — après un changement de clé, une
+  instance absente applique ce qui précède l'annonce, rien de ce qui la suit, et apprend qu'il lui faut une
+  invitation ; réinvitée, elle retrouve tout, ce qu'elle n'avait pas envoyé compris, et deux changements à la
+  fois se remettent ensemble sans perte ; l'ancienne clé n'ouvre plus rien, et rien de ce qu'elle ferme ne
+  parvient ; l'annonce, qui ne porte rien de la nouvelle clé, part même après un relais muet et une fermeture
+  (D16, D100, #742).
+  Témoin rouge : « témoin rouge · une clé changée sans que l’ancien salon l’apprenne »
+- **Harnais** · `apps/hebergement/contrat-relais-673-harnais.test.mjs` — le même test sur le relais PHP et sur
+  le relais Node : un dépôt reçoit un numéro qui se suit et ne ressert jamais, même envoyé avec cinquante
+  autres, après un effacement, un redémarrage ou un arrêt brutal ; un salon vidé change de génération ;
+  l'enveloppe se rend telle quelle ; un dépôt de plus de 90 jours ne se rend plus et quitte le disque, dans un
+  salon abandonné aussi ; un refus ne change rien (#673, #603).
+  Témoin rouge : « témoin rouge · un relais qui oublie son compteur en effaçant »
+- **Harnais** · `apps/web/test/contrat-du-relais-673-harnais.test.ts` — sans autre geste que synchroniser, les
+  instances retrouvent ce qui leur manque : un autre relais, un relais vidé ou remis à une copie plus ancienne,
+  des dépôts effacés avant d'être lus, un dépôt illisible, passé en le disant ; un dépôt trop récent arrête la
+  lecture sans rien perdre ; le relais ne voit qu'un pseudonyme ; un serveur qui ne tient pas le contrat ne fait
+  rien écrire ni déposer (#673, #601, #602).
+  Témoin rouge : « témoin rouge · un salon vidé qui garde sa génération »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
   ensemble, et l'avertissement sur le dépôt de données chiffrées paraît à la première mise en lien.
   Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la documentation : dire
   dans le compte rendu du codeur pourquoi ni l'application ni le relais ne sont atteints.
-- **À bâtir** · deux instances en direct et par relais, y compris entre deux personnes (#31).
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts`, `apps/web/test/navigateur/relier-en-direct-31-harnais.test.ts` — une
+  seule invitation relie deux instances, quels que soient leurs utilisateurs, et elles ont le même état : par le relais, d'un
+  clic, même si celle qui invite s'est fermée, et celle-ci voit l'autre arriver sans geste, même si elle n'a rien à envoyer ; en
+  direct, dans le navigateur, par deux textes, même quand la réponse tarde (#31).
+  Témoin rouge : « témoin rouge · une invitation montrée avant que les données soient au relais »
+- **Harnais** · `apps/web/test/plusieurs-jeux-299-harnais.test.ts` — deux jeux de données tenus par le même
+  navigateur ne se mélangent par aucun geste : modifier, relier, synchroniser, changer la clé, sauvegarder,
+  restaurer, charger l'exemple, tout effacer ou retirer l'un laisse à l'autre le même fichier et le même état
+  gardé à côté ; une invitation pour un autre jeu l'ouvre à côté, ou lui donne la clé s'il est déjà tenu, sans
+  toucher à celui que l'on quitte, dont rien ne part (D88, D100, #299).
+  Témoin rouge : « témoin rouge · un autre jeu qui prend la place du premier »
 - **Harnais** · `apps/web/test/compte-principal.test.ts` — le compte principal existe dans toute
   base, même vide, sous la même identité partout ; ce qui est renseigné l'emporte sur le défaut,
   quel que soit l'ordre de naissance des deux bases (#209).
@@ -376,7 +493,7 @@ Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/we
 
 ## I10 · Proposer, et ne jamais faire de manière cachée
 
-Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`
+Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/web/src/lib/conversation.svelte.ts`
 
 - **Harnais** · `packages/core/test/flux-derives-besoin.test.ts` — « I10 · calculer le plan ne modifie ni le budget, ni les flux, ni la base » :
   le plan de trois périodes calculé sur le budget de l'assistant, le registre lu et la base
@@ -391,6 +508,17 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
 - **À bâtir** · les évolutions d'ordre proposées, acceptées ou non (#203 à #206).
+- **Harnais** · `packages/core/test/copilote-propose-615-harnais.test.ts` — aucun appel du copilote
+  n'écrit, et valider écrit la proposition montrée, ou rien : chaque commande de sa portée qui écrit rend la
+  proposition de la ligne de commande et laisse les données de la page telles quelles, `--valider` est refusé
+  sous toute forme, et valider écrit chaque valeur proposée et rien d'autre, ou rien si les données ont changé
+  depuis (D103, #615).
+  Témoin rouge : « témoin rouge · une commande appelée par le copilote qui écrit dans les données de la page »
+- **Harnais** · `apps/web/test/copilote-616-harnais.test.ts` — « [niveau 0] I10 · #616 · seul le geste de valider écrit, et exactement ce qui est montré » :
+  chaque ligne et chaque colonne que la proposition montre s'écrit, et rien d'autre ; ni « Refuser », ni un appel,
+  ni un texte du copilote n'écrit ; refusée, remplacée, pendant une réponse ou sur des données changées depuis,
+  elle ne s'écrit pas (D103, #616).
+  Témoin rouge : « témoin rouge · une écriture que la proposition ne montrait pas »
 
 ## I11 · Les assistants font partie de la vie de l'application
 
@@ -433,6 +561,7 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
 - **À bâtir** · la synchronisation hors du fichier par la ligne de commande, par le relais et en
   direct (#562, #564).
+- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 
@@ -472,7 +601,7 @@ Chemins : `apps/web/src/**/*.svelte`, `apps/web/src/**/*.ts`
 
 ## C3 · Une application web se sert depuis une adresse sûre
 
-Chemins : `apps/web/src/lib/relay.ts`, `apps/web/vite.config.ts`, `apps/relay/**`, `apps/hebergement/**`, `.github/workflows/**`
+Chemins : `apps/web/src/lib/relay.ts`, `packages/core/src/copilote.ts`, `packages/core/src/adresse.ts`, `apps/web/vite.config.ts`, `apps/relay/**`, `apps/hebergement/**`, `.github/workflows/**`
 
 - **Harnais** · `apps/hebergement/verifier.sh`, `apps/hebergement/verifier.test.mjs` — après chaque
   dépôt — `main` à la racine de la recette, une version publiée en production (#233) —, le site en
@@ -491,6 +620,9 @@ Chemins : `apps/web/src/lib/relay.ts`, `apps/web/vite.config.ts`, `apps/relay/**
   reste déclaré sans rien protéger, et un workflow ajouté par une
   branche échappe à ce harnais, qui ne lit que ceux de `main` : risque accepté (#176).
   Témoin rouge : « témoin rouge · un aperçu qui dépose avec des identifiants que le code de la PR peut atteindre »
+- **Harnais** · `apps/web/test/copilote-614-harnais.test.ts` — « [niveau 1] C3 · #614 · l’adresse du copilote » :
+  une adresse de copilote en `http://` hors de la machine même est refusée, et rien ne s'enregistre (#614).
+  Témoin rouge : « témoin rouge · une adresse de copilote en http:// enregistrée »
 - **Vérification manuelle** · `VM-C3-https` — Si la PR touche l'application ou le relais : donner à
   l'application un relais en `http://` hors de `localhost`, constater qu'elle le refuse ou le signale,
   et que la PR ne fait rien charger en HTTP. Si elle ne touche que des tests, de l'outillage ou de la
@@ -502,7 +634,10 @@ Chemins : `apps/web/src/lib/relay.ts`, `apps/web/vite.config.ts`, `apps/relay/**
   sur l'aperçu de la PR, constater que le dépôt a tourné avec les scripts de `main` et reste dans
   `<dossier>/pr-<numéro>` (#155) ; après la fusion, constater que `main` s'est déposé à la racine de
   la recette, vérifié en ligne, et que la production n'a pas été redéposée (#233).
-- **À bâtir** · le refus ou le signalement d'un relais en HTTP (besoin #67, harnais #38).
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — un relais en `http://` hors de `localhost`, `127.0.0.1` et `[::1]`
+  est refusé avant toute requête, en disant quoi corriger : saisi, déjà retenu, ou reçu dans une invitation, dont la clé se
+  prend quand même (#31, #67).
+  Témoin rouge : « témoin rouge · un relais en http:// pris tel quel »
 
 ## C4 · Les données d'un navigateur tiennent à son adresse, et peuvent s'effacer
 
@@ -512,7 +647,7 @@ le dire — se garde dans le navigateur, sur le site construit, données de `mai
 adresse comprises ; la vérification manuelle garde ce que le harnais ne rejoue pas : les données
 d'une vraie version antérieure, retrouvées à la même adresse.
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
 
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
@@ -536,6 +671,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/li
   remplacement, ni d'une page qui a perdu la main ; ce qui ne peut pas être mis à l'abri à temps fait
   demander confirmation (#675).
   Témoin rouge : « témoin rouge · une saisie que rien ne met à l’abri quand la page se ferme »
+- **Harnais** · `apps/web/test/plusieurs-jeux-299-harnais.test.ts` — ce que le navigateur tenait avant de tenir
+  plusieurs jeux de données s'ouvre toujours, avec tout ce qui était gardé à côté, sous le verrou d'avant ; ce qui
+  est saisi s'enregistre avant de quitter un jeu, et une saisie mise à l'abri dans l'un survit à l'usage d'un
+  autre (#299).
+  Témoin rouge : « témoin rouge · un jeu dont l’usage efface ce qu’un autre avait mis à l’abri »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater

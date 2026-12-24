@@ -12,14 +12,23 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 - Montant signé à virgule décimale (`-76,00`).
 - Deux libellés : court (`CARTE X1234 02/09 SUPERMARCHE …`, `VIR PERM …`, `PRELEVEMENT EUROPEEN DE: …`) et complet (avec références, mandats, motifs).
   Le libellé court sert à la clé et au rapprochement de flux ; le complet est conservé pour l'affichage.
-- `Catégorie` / `Sous-Catégorie` : catégorisation de la banque, à importer comme **catégorie suggérée** (pas toujours juste).
+- `Catégorie` / `Sous-Catégorie` : catégorisation de la banque, à importer comme **catégorie suggérée** (pas toujours juste) ; voir « Classer d'après le fichier ».
   Les libellés « Mouvements internes débiteurs / créditeurs » signalent des virements internes.
 - `Pointée` : `Oui` / `Non` (pointage côté banque, sans rapport avec notre rapprochement).
 - Préfixes de libellé utiles pour les règles : `VIR PERM` (virements permanents), `PRELEVEMENT EUROPEEN`, `ECHEANCE PRET`, `VIR RECU`, `VIR INST`, `CARTE …`.
 
+## Classer d'après le fichier (relevé lu par un profil)
+
+- **La catégorie et la sous-catégorie** se gardent à part sur l'opération, chacune telle que lue. Elles restent une suggestion : elles ne classent rien d'elles-mêmes, et se proposent dans le panneau d'une opération sans ventilation (D102).
+- **Deux colonnes facultatives** du profil : la **tirelire**, par son nom, et le **compte de contrepartie** d'un virement interne, par son nom ou son numéro (D18). Un en-tête `Tirelire` et un en-tête qui contient « contrepartie » se proposent. Ces cellules ne se gardent pas sur l'opération.
+- **La case « Classer d'après le fichier »** se montre avant « Importer » quand le profil désigne une colonne de catégorie, de tirelire ou de compte de contrepartie, jamais pour un OFX. Elle est décochée à chaque fichier. Cochée, les catégories, tirelires et virements du fichier classent les opérations que les flux et les automatismes n'ont pas classées, et les verrouillent ; « Import terminé » liste les noms inconnus et les désaccords. La règle est dans D102.
+- **Une cellule à plusieurs catégories** est un nom inconnu : la répartition se fait à la main.
+
 ## Ce qui ne se lit pas (texte délimité ou Excel)
 
 Une opération dont la date n'existe pas au calendrier (`31/02/2026`, `2026-13-45`) ou dont le montant est illisible est une ligne illisible : elle est comptée et listée avec son numéro et la raison, et ne s'importe pas ; les autres s'importent. Une date de valeur qui n'existe pas n'écarte pas sa ligne : elle ne s'enregistre pas.
+
+La date de la colonne « Date de valeur » du profil — « Date comptabilisation » pour l'export de la banque — se garde sur l'opération comme date de comptabilisation quand elle diffère de sa date (#577). Elle n'entre pas dans son identité (D09) ; elle sert à reconnaître la même opération venue d'une autre source.
 
 ## Débit et crédit en colonnes séparées (texte délimité ou Excel)
 
@@ -68,13 +77,13 @@ Lu pour ce qu'il contient, quelle que soit l'extension : l'utilisateur ne décri
 - **Forme.** Version 1 : un en-tête `OFXHEADER:100` suivi de balises dont la valeur n'est pas fermée (`<TRNAMT>-76.00`). Version 2 : du XML, toutes les balises fermées. Les deux se lisent de la même façon, balise fermée ou non. Encodage UTF-8 ou Windows-1252 / ISO-8859-1, reconnu seul ; les entités `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` (casse indifférente) et les entités numériques (`&#233;`, `&#xE9;`) se décodent, toute autre reste écrite telle quelle, et les blancs autour d'une valeur se retirent.
 - **Un ou plusieurs relevés.** Un fichier porte un relevé de compte bancaire (`STMTRS`) ou de carte (`CCSTMTRS`), ou plusieurs. Chaque compte du fichier est reconnu par son numéro (`ACCTID`) et se rattache à un compte de l'application comme celui d'un CSV multi-comptes (D18) : prérempli quand un compte porte ce numéro mémorisé, ignoré sinon, jusqu'au choix de l'utilisateur, avec la case qui propose de mémoriser le numéro.
 - **Ce qui se lit d'une opération (`STMTTRN`).**
-  - la date : `DTUSER`, la date de l'opération, quand elle est présente (comme la « Date transaction » du CSV de la banque), sinon `DTPOSTED` ; le jour écrit dans le fichier, ses huit premiers chiffres, sans décalage d'heure ni de fuseau ;
+  - la date : `DTUSER`, la date de l'opération, quand elle est présente (comme la « Date transaction » du CSV de la banque), sinon `DTPOSTED` ; le jour écrit dans le fichier, ses huit premiers chiffres, sans décalage d'heure ni de fuseau. Quand `DTUSER` donne la date et que `DTPOSTED` en diffère, `DTPOSTED` se garde comme date de comptabilisation (#577) ; illisible, elle ne se garde pas ;
   - le montant : `TRNAMT`, signé, au centime exact, la virgule décimale valant le point ;
   - le libellé : `NAME`, à défaut le `NAME` de `PAYEE`, à défaut `MEMO` ; le libellé complet : `MEMO`, quand il est présent et diffère du libellé.
 - **Une autre devise.** Un relevé dont la devise déclarée (`CURDEF`) n'est pas l'euro ne s'importe pas : son compte se montre avec sa devise et ne se rattache à aucun compte. Sans devise déclarée, le relevé vaut en euros.
 - **Ce qui ne se lit pas.** Une opération dont la date ou le montant est illisible est comptée et listée avec la raison, comme une ligne illisible d'un CSV ; les autres s'importent. Un fichier reconnu comme OFX sans aucun relevé de compte ou de carte lisible (tronqué, réponse d'erreur de la banque, relevé de titres seul) est refusé par un message.
 - **Ce qui s'ignore.** L'identifiant de transaction de la banque (`FITID`), le type (`TRNTYPE`), les numéros de chèque et de référence, la date de disponibilité, les soldes du relevé et toute catégorie : l'OFX n'en suggère aucune.
-- **Identité.** Comme celle d'un CSV : la clé de D09, calculée de la même façon quelle que soit la source. L'identifiant de transaction ne sert pas ; à contenu égal, un OFX et un CSV donnent les mêmes opérations. Une même opération venue de deux sources différentes relève du rapprochement des sources, pas de la clé.
+- **Identité.** Comme celle d'un CSV : la clé de D09, calculée de la même façon quelle que soit la source. L'identifiant de transaction ne sert pas ; à contenu égal, un OFX et un CSV donnent les mêmes opérations. Une même opération venue de deux sources différentes relève du rapprochement (D88, #577), pas de la clé.
 - **Aucun profil.** L'import d'un OFX n'enregistre aucun profil d'import.
 
 ## Linxo (historique)
@@ -86,5 +95,5 @@ Forme de l'export, sans aucune donnée réelle (D84) :
 - **Notes** porte le libellé entier de la banque (références, motifs) : elle se propose en libellé complet ; la clé de l'opération reste calculée sur le libellé court (D09).
 - Dates `JJ/MM/AAAA` et montant signé à virgule décimale : forme **à vérifier au prochain fichier**.
 - Compte par ligne : quand l'export en porte un, la colonne compte se ventile comme pour la banque (D18) ; **à vérifier au prochain fichier**.
-- Catégorie : importée comme **catégorie suggérée** (#230, #487), pas toujours juste.
+- Catégorie : importée comme **catégorie suggérée** (#230), pas toujours juste ; pour classer d'après elle, voir « Classer d'après le fichier ».
 - Un fichier dont l'encodage n'est pas reconnu (octets nuls restants : PDF, image, UTF-32) est refusé avec : « Ce fichier ne se lit pas comme un texte : son encodage n’est pas reconnu. »

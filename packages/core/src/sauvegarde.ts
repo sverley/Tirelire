@@ -6,6 +6,7 @@
  * Une synchronisation n'en dispense pas : elle se date à part, et n'entre pas ici.
  */
 import { addDays, diffDays, minDate } from './dates.js';
+import { uuidv7 } from './ids.js';
 import type { ISODate, Ledger, Settings } from './model.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { HLC_COLUMN, LEDGER_KEYS, TABLES } from './schema.js';
@@ -82,9 +83,15 @@ export function raisonDuRappel(o: Parameters<typeof sauvegardeARappeler>[0]): Ra
   return o.derniere ? 'changees' : 'jamais';
 }
 
-/** Le nom du fichier d'une copie, à la date de lecture de qui la fait : `tirelire-<AAAA-MM-JJ>.sqlite`. */
-export function nomDeLaCopie(asOf: ISODate): string {
-  return `tirelire-${asOf}.sqlite`;
+/**
+ * Le nom du fichier d'une copie, à la date de lecture de qui la fait : `tirelire-<AAAA-MM-JJ>.sqlite`. Quand
+ * l'application tient plusieurs jeux de données, celui du jeu (`jeu`) s'y ajoute, sans ce qu'un nom de fichier
+ * n'admet pas (#299) : `tirelire-<jeu>-<AAAA-MM-JJ>.sqlite`.
+ */
+export function nomDeLaCopie(asOf: ISODate, jeu = ''): string {
+  // Ce que Windows, macOS, Linux ou Android refuse, et ce qui ne se voit pas.
+  const net = [...jeu.replace(/[<>:"/\\|?*\p{C}]+/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, 50).join('').replace(/^[. ]+|[. ]+$/g, '');
+  return `tirelire-${net ? `${net}-` : ''}${asOf}.sqlite`;
 }
 
 // ---------------------------------------------------------------------------
@@ -106,6 +113,34 @@ const CLE_SYNCHRONISATION = 'derniere_synchronisation';
 export const CLE_RELAIS_RETIRE = 'relay_pulled_after';
 /** Clé, dans l'état de l'instance, de ce que ses dépôts ont déjà porté au relais. */
 export const CLE_RELAIS_DEPOSE = 'relay_pushed';
+/** Clé, dans l'état de l'instance, de la demande qu'elle a à déposer ou dont elle attend la réponse (#741, `depots.ts`). */
+export const CLE_RELAIS_DEMANDE = 'relay_request';
+/** Clé, dans l'état de l'instance, des demandes lues des autres et auxquelles elle doit répondre (#741). */
+export const CLE_RELAIS_A_REPONDRE = 'relay_to_answer';
+/** Clé, dans l'état de l'instance, du salon où valent les quatre clés ci-dessus et les deux qui suivent : son adresse (#673, `salons.ts`). */
+export const CLE_RELAIS_SALON = 'relay_room';
+/** Clé, dans l'état de l'instance, de la génération de ce salon (#673). */
+export const CLE_RELAIS_GENERATION = 'relay_generation';
+/** Clé, dans l'état de l'instance, du plus grand numéro qu'elle connaît de ce salon, ses dépôts compris (#673). */
+export const CLE_RELAIS_DERNIER = 'relay_latest';
+/** Clé, dans l'état de l'instance, de ce qu'elle retient des autres salons où elle est allée (#673). */
+export const CLE_RELAIS_AUTRES = 'relay_other_rooms';
+/** Tout ce que l'instance retient de ses échanges par le relais. */
+export const CLES_DU_RELAIS: readonly string[] = [
+  CLE_RELAIS_RETIRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_SALON, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_AUTRES,
+];
+/** La valeur de `CLE_RELAIS_DEMANDE` d'une instance qui doit demander et ne l'a pas encore fait. */
+export const DEMANDE_A_FAIRE = JSON.stringify({ wanted: true });
+/** Clé, dans l'état de l'instance, de l'adresse du relais dont le jeu se sert (#740). */
+export const CLE_RELAIS_ADRESSE = 'relay_address';
+/** Clé, dans l'état de l'instance, du choix de relier ce jeu sans relais (#31). */
+export const CLE_SANS_RELAIS = 'relay_declined';
+/** Clé, dans l'état de l'instance, de la clé de chiffrement du jeu de données (D100, #740). */
+export const CLE_DU_JEU = 'dataset_key';
+/** Clé, dans l'état de l'instance, des empreintes des clés du jeu dont elle sait qu'elles ont été remplacées (#742). */
+export const CLE_CLES_REMPLACEES = 'replaced_keys';
+/** Clé, dans l'état de l'instance, des anciens salons à qui elle doit encore dire que la clé a été remplacée (#742). */
+export const CLE_SALONS_A_PREVENIR = 'rooms_to_notify';
 
 /** Par où la synchronisation s'est faite. */
 export type Moyen = 'direct' | 'relais' | 'paquet';
@@ -117,7 +152,10 @@ export interface DerniereSynchronisation {
 
 const MOYENS: Moyen[] = ['direct', 'relais', 'paquet'];
 
-function lireLocal(store: LedgerStore, cle: string): Record<string, unknown> | undefined {
+/** Ce qui rend ce qu'une instance garde à côté du fichier : son dépôt ouvert, ou l'état gardé d'un jeu fermé (#299). */
+export type EtatLocal = Pick<LedgerStore, 'getLocal'>;
+
+function lireLocal(store: EtatLocal, cle: string): Record<string, unknown> | undefined {
   try {
     const v = JSON.parse(store.getLocal(cle) ?? '') as unknown;
     return v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined;
@@ -129,13 +167,13 @@ function lireLocal(store: LedgerStore, cle: string): Record<string, unknown> | u
 const estJour = (v: unknown): v is ISODate => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /** La dernière sauvegarde de cette instance ; rien : jamais. */
-export function lireSauvegarde(store: LedgerStore): DerniereSauvegarde | undefined {
+export function lireSauvegarde(store: EtatLocal): DerniereSauvegarde | undefined {
   const v = lireLocal(store, CLE_SAUVEGARDE);
   return v && estJour(v['date']) && typeof v['marque'] === 'string' ? { date: v['date'], marque: v['marque'] } : undefined;
 }
 
 /** La dernière synchronisation de cette instance ; rien : jamais. */
-export function lireSynchronisation(store: LedgerStore): DerniereSynchronisation | undefined {
+export function lireSynchronisation(store: EtatLocal): DerniereSynchronisation | undefined {
   const v = lireLocal(store, CLE_SYNCHRONISATION);
   return v && estJour(v['date']) && MOYENS.includes(v['moyen'] as Moyen) ? { date: v['date'], moyen: v['moyen'] as Moyen } : undefined;
 }
@@ -152,16 +190,34 @@ export function noterSynchronisation(store: LedgerStore, s: DerniereSynchronisat
 // Remplacer les données (D58, #561)
 // ---------------------------------------------------------------------------
 
+/** L'identité d'une instance neuve : 12 hexadécimaux tirés au sort. */
+export function newSiteId(): string {
+  return uuidv7().slice(-12);
+}
+
 /**
- * Ce que devient l'instance quand ses données sont remplacées : elle garde son identité, son horloge et sa
- * dernière synchronisation. Ce qu'elle savait ne valait que pour l'état remplacé : absent d'ici, il se
- * redéduit des lignes à l'ouverture, et le relais se retire depuis le début. La dernière sauvegarde ne
- * valait, elle aussi, que pour l'état qu'elle a copié : elle redevient « jamais ». L'état nomme encore
- * son jeu de données : ouvert sur un autre, le dépôt en oublie le reste des échanges (D100, #671).
+ * L'instance qui prend la suite quand les données sont remplacées, une restauration comprise (D58, #741) :
+ * une nouvelle, d'identité `siteId`. Sous l'ancienne, elle passerait, dès sa première écriture, pour avoir
+ * tout ce que l'ancienne a écrit, même ce que le fichier restauré n'a pas. Ce qu'elle sait se déduit
+ * des lignes à l'ouverture ; ses écritures suivent toutes celles que cet appareil a faites (`lastHlc`).
+ *
+ * De l'ancienne, elle garde ce qui vaut encore : le nom de l'appareil, sa dernière synchronisation, la clé
+ * du jeu (#740), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
+ * le début, et ce que le fichier restauré n'a pas s'y demande. La dernière sauvegarde ne valait que pour
+ * l'état qu'elle a copié : elle redevient « jamais ». L'état nomme encore son jeu de données : ouvert sur un
+ * autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
-export function instanceApresRemplacement(instance: InstanceState): InstanceState {
-  const { [CLE_RELAIS_RETIRE]: _relais, [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
-  return { siteId: instance.siteId, ...(instance.dataset ? { dataset: instance.dataset } : {}), ...(instance.lastHlc ? { lastHlc: instance.lastHlc } : {}), local };
+export function instanceApresRemplacement(instance: InstanceState, siteId: string = newSiteId()): InstanceState {
+  const { [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
+  for (const cle of CLES_DU_RELAIS) delete local[cle];
+  if (local[CLE_DU_JEU]) local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
+  return {
+    siteId,
+    ...(instance.dataset ? { dataset: instance.dataset } : {}),
+    ...(instance.lastHlc ? { lastHlc: instance.lastHlc } : {}),
+    ...(instance.peers ? { peers: instance.peers } : {}),
+    local,
+  };
 }
 
 /**

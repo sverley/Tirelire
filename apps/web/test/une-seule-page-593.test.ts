@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAIN_ACCOUNT_ID } from '@tirelire/core';
 import { UneSeulePage, type Canal, type Navigateur, type Verrous } from '../src/lib/uneSeulePage';
 import { relaySync } from '../src/lib/relay';
+import { relier } from './jeuDEssai';
 
 vi.mock('sql.js/dist/sql-wasm.wasm?url', async () => {
   const { createRequire } = await import('node:module');
@@ -256,16 +257,17 @@ describe('[niveau 4] #593 · une synchronisation par le relais s’arrête quand
 
   it('rien ne se reçoit ni ne se dépose après l’arrêt', async () => {
     const a = await (await page()).openStore();
+    relier(a.store);
     a.store.upsert('operations', op('x'));
     const arret = new AbortController();
     const methodes: string[] = [];
     vi.stubGlobal('fetch', async (_u: string, o?: RequestInit) => {
       methodes.push(o?.method ?? 'GET');
       arret.abort(); // la main se perd pendant l'échange
-      return new Response(JSON.stringify({ records: [] }));
+      return new Response(JSON.stringify({ latest: 0, records: [] }));
     });
     try {
-      await expect(relaySync(a.store, { url: 'https://relais.invalid', room: 'r', passphrase: 'p' }, undefined, arret.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      await expect(relaySync(a.store, { url: 'https://relais.invalid' }, undefined, arret.signal)).rejects.toMatchObject({ name: 'AbortError' });
     } finally {
       vi.unstubAllGlobals();
     }

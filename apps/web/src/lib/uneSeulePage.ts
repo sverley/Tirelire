@@ -14,7 +14,8 @@
  * Le verrou manque dans un navigateur qui ne l'offre pas, ou hors d'une adresse sûre : la page s'ouvre
  * alors sans lui, et `db.ts` refuse seul d'écraser un état plus récent (C2).
  *
- * Le nom désigne l'instance, pas le navigateur : deux instances auront deux noms (D88, #299).
+ * Le nom désigne l'instance, pas le navigateur : deux jeux de données ont deux noms, et deux pages s'en servent
+ * en même temps (D88, #299 ; `jeux.ts`).
  */
 
 /** Ce que l'application emploie de `navigator.locks`. */
@@ -26,6 +27,7 @@ export interface Verrous {
 export interface Canal {
   postMessage(message: unknown): void;
   onmessage: ((e: MessageEvent) => void) | null;
+  close?(): void;
 }
 
 /** `ouverture` : une page s'ouvre et cherche la page active. `active` : la page active répond. `cession` : une page demande la main. */
@@ -112,6 +114,13 @@ export class UneSeulePage {
   lacher(): void {
     this.rendre?.();
     this.rendre = undefined;
+  }
+
+  /** Rend la main et n'écoute plus : la page se sert d'un autre jeu. */
+  quitter(): void {
+    this.lacher();
+    this.canal?.close?.();
+    this.canal = undefined;
   }
 
   /** Demande le verrou, et le tient jusqu'à `lacher`. `undefined` : le navigateur n'en offre pas. */

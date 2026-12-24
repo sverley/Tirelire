@@ -6,9 +6,10 @@
  * registre.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { exportBundleFor, LedgerStore, marqueDesDonnees, noterSauvegarde, type Settings } from '@tirelire/core';
+import { makeBundleFile, LedgerStore, marqueDesDonnees, noterSauvegarde, type Settings } from '@tirelire/core';
 import initSqlJs from 'sql.js';
-import { app, attendre, ecran, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { app, attendre, ecran, ouvrirLApplication, ouvrirLesSignaux, presser, rendu, t, tous } from './ecran';
+import { relie, relier } from './jeuDEssai';
 
 const champ = (label: string) => tous<HTMLLabelElement>('label.f').find((l) => t(l).startsWith(label))!.querySelector('input')!;
 const valeurs = () => ['Jour', 'Marge minimum', 'Pas d’arrondi'].map((l) => champ(l).value);
@@ -22,10 +23,11 @@ const lignes = () => JSON.stringify(app.store.rowsNewerThan({}));
 
 /** Importe par « Importer un paquet… » un paquet d'une autre instance, qui a changé ces réglages. */
 async function importerUnPaquet(reglages: Partial<Settings>) {
-  const autre = await LedgerStore.create({ sqlJs: await initSqlJs() });
+  relier(app.store);
+  const autre = await relie({ sqlJs: await initSqlJs() });
   for (const [k, v] of Object.entries(reglages)) autre.setSetting(k as keyof Settings, v as never);
   const input = tous<HTMLInputElement>('input[type=file]').find((i) => i.accept.includes('json'))!;
-  const texte = JSON.stringify(exportBundleFor(autre, undefined, 'Autre'));
+  const texte = (await makeBundleFile(autre, undefined, 'Autre')).text;
   Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => texte }] });
   input.dispatchEvent(new Event('change', { bubbles: true }));
   await attendre(() => t(document.querySelector('main')).includes('Paquet de Autre'), 'l’import du paquet');
@@ -76,8 +78,8 @@ describe('[niveau 2] #561 · Réglages', () => {
     expect([champ('Jour').value, app.ledger.settings.periodStartDay]).toEqual(['1', 1]);
   });
 
-  it('[niveau 0] 3 et 11. les données remplacées : identité, horloge et synchronisation gardées, sauvegarde et curseur du relais oubliés ; l’accueil le rappelle', async () => {
-    for (const remplacer of [() => app.loadExample(), () => app.eraseAll(), async () => void (await app.importFile((await LedgerStore.create({ sqlJs: await initSqlJs() })).export()))]) {
+  it('[niveau 0] 3 et 11. les données remplacées : une nouvelle identité (#741), horloge et synchronisation gardées, sauvegarde et curseur du relais oubliés ; l’accueil le rappelle', async () => {
+    for (const remplacer of [() => app.loadExample(), () => app.eraseAll(), async () => void (await app.importFile((await relie({ sqlJs: await initSqlJs() })).export()))]) {
       app.setSetting('periodStartDay', 5);
       noterSauvegarde(app.store, { date: '2026-01-02', marque: marqueDesDonnees(app.store) });
       app.noteSynchronisation('relais');
@@ -86,12 +88,14 @@ describe('[niveau 2] #561 · Réglages', () => {
       const synchronisation = app.synchronisation;
       expect([app.sauvegarde?.date, synchronisation?.moyen]).toEqual(['2026-01-02', 'relais']);
       await remplacer();
-      expect([app.store.siteId, app.sauvegarde, app.synchronisation, app.store.getLocal('relay_pulled_after')]).toEqual([siteId, undefined, synchronisation, undefined]);
+      expect(app.store.siteId).not.toBe(siteId);
+      expect([app.sauvegarde, app.synchronisation, app.store.getLocal('relay_pulled_after')]).toEqual([undefined, synchronisation, undefined]);
       expect(app.store.instanceState().lastHlc! >= lastHlc!).toBe(true);
     }
     await app.loadExample();
     app.go('plan');
     await rendu();
+    await ouvrirLesSignaux();
     expect(t(document.querySelector('main'))).toContain('Vous n’en avez encore enregistré aucune copie. Elles ne vivent que sur vos appareils');
   });
 });

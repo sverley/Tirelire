@@ -3,7 +3,7 @@
 // hors registre : `jeu-de-donnees-671-ecran-harnais.test.ts`, et `-coeur-harnais.test.ts` dans packages/core/test.
 /**
  * Deux jeux de données ne se mélangent par aucune des trois voies — fichier, direct, relais —, et une
- * instance vierge prend l'identité du jeu qu'elle rejoint (D100, points 5 à 10). Données inventées (D84).
+ * instance reliée par une invitation (#740) échange ensuite par les trois. Données inventées (D84).
  */
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,21 +19,15 @@ import {
   type StateBundle,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { dansSonJeu, rejoint } from './jeuDEssai';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const SQL = await initSqlJs();
-const RELAIS = { url: 'https://relais.exemple.invalid', room: 'salon', passphrase: 'phrase inventée' };
-const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*enregistrez une copie.*Tout effacer.*recommencez/;
+const RELAIS = { url: 'https://relais.exemple.invalid' };
+const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*demandez une invitation.*rejoignez-le avec elle.*l’ouvre à côté/;
 
-let depots: Array<{ id: number; site: string; iv: string; blob: string }> = [];
-/** Un relais en mémoire, à la place du réseau. */
-beforeEach(() => {
-  depots = [];
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') return new Response(JSON.stringify({ id: depots.push({ ...JSON.parse(String(init.body)), id: depots.length + 1 }) }));
-    const q = new URL(url).searchParams;
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== q.get('site') && d.id > Number(q.get('after'))) }));
-  });
-});
+let relais: RelaisEnMemoire;
+beforeEach(() => void (relais = new RelaisEnMemoire().brancher()));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -53,10 +47,10 @@ function enDirect(a: LedgerStore, b: LedgerStore) {
   const [x, y] = memoryTransportPair();
   return Promise.allSettled([runSync(a, x), runSync(b, y)]);
 }
-/** Une instance qui a déjà échangé dans son jeu : elle a des pairs, des curseurs, une date. */
+/** Une instance qui a déjà échangé dans son jeu : elle a des pairs, des curseurs, une date. Tous les jeux ont ici la même clé : seule l'identité les distingue. */
 async function dejaReliee(siteId: string): Promise<LedgerStore> {
-  const s = await garni(siteId);
-  await enDirect(s, await neuf(`${siteId}-pair`));
+  const s = dansSonJeu(await garni(siteId));
+  await enDirect(s, rejoint(s, await neuf(`${siteId}-pair`)));
   s.setLocal('relay_pulled_after', '0');
   s.setLocal('relay_pushed', JSON.stringify(s.getKnowledge()));
   noterSynchronisation(s, { date: '2026-11-02', moyen: 'direct' });
@@ -84,16 +78,14 @@ describe('[niveau 0] #671 · 6. un autre jeu est refusé sans rien écrire', () 
     expect([tout(a), tout(b)]).toEqual(avant);
   });
 
-  it('par le relais : rien n’est écrit, rien n’est déposé, et le message propose aussi un autre salon', async () => {
-    const [a, b] = [await garni('a'), await dejaReliee('b')];
+  it('par le relais : le dépôt se passe et se dit, rien n’en est écrit (#673)', async () => {
+    const [a, b] = [dansSonJeu(await garni('a')), await dejaReliee('b')];
     await relaySync(a, RELAIS);
     b.upsert('categories', { id: 'a-deposer', name: 'À déposer', nature: 'expense' });
     const avant = tout(b);
-    const erreur = await relaySync(b, RELAIS).then(() => '', (e: Error) => e.message);
-    expect(erreur).toMatch(DEUX_JEUX);
-    expect(erreur).toContain('un autre salon');
-    expect(tout(b)).toEqual(avant);
-    expect(depots).toHaveLength(1);
+    expect(await relaySync(b, RELAIS)).toMatchObject({ skipped: 2, pulledBundles: 0, applied: 0, conflicts: [], heard: [] });
+    const { octets, instance } = tout(b);
+    expect([octets, instance.dataset, instance.lastHlc, instance.knowledge, instance.peers]).toEqual([avant.octets, avant.instance.dataset, avant.instance.lastHlc, avant.instance.knowledge, avant.instance.peers]);
   });
 
   it('une instance qui n’a écrit qu’un réglage, ou dont tout a été supprimé ligne par ligne, n’est pas vierge : elle refuse', async () => {
@@ -118,8 +110,9 @@ describe('[niveau 0] #671 · 6. un autre jeu est refusé sans rien écrire', () 
 
 describe('[niveau 1] #671 · 5, 7, 8 et 10. rejoindre un jeu, et continuer d’échanger', () => {
   for (const voie of ['fichier', 'direct, elle propose', 'direct, elle répond', 'relais'] as const)
-    it(`une instance vierge prend l’identité du jeu avec ses lignes, puis les deux échangent dans les deux sens : ${voie}`, async () => {
-      const [a, v] = [await garni('a'), await neuf('v')];
+    it(`une instance reliée prend les lignes du jeu, puis les deux échangent dans les deux sens : ${voie}`, async () => {
+      const a = dansSonJeu(await garni('a'));
+      const v = rejoint(a, await neuf('v'));
       const jeu = a.datasetId;
       const echanger = async (premier: boolean) => {
         if (voie === 'fichier') {
@@ -137,23 +130,10 @@ describe('[niveau 1] #671 · 5, 7, 8 et 10. rejoindre un jeu, et continuer d’�
       expect(lignes(v)).toEqual(lignes(a));
       expect(lignes(a).filter((r) => r.t === 'categories')).toHaveLength(3);
       // L'identité ne paraît jamais en clair au relais (I7).
-      for (const d of depots) expect(Object.keys(d).sort()).toEqual(['blob', 'id', 'iv', 'site']);
-      expect(JSON.stringify(depots)).not.toContain(jeu);
+      for (const { corps } of relais.requetes) if (corps) expect(Object.keys(corps).sort()).toEqual(['envelope', 'site']);
+      for (const d of relais.depots) expect(Object.keys(d.envelope).sort()).toEqual(['blob', 'format', 'iv', 'kid', 'v']);
+      expect(JSON.stringify(relais.requetes)).not.toContain(jeu);
     });
-
-  it('deux instances vierges en direct gardent toutes deux la plus petite identité, puis échangent', async () => {
-    for (let i = 0; i < 6; i++) {
-      const [a, b] = [await neuf('a'), await neuf('b')];
-      const min = [a.datasetId, b.datasetId].sort()[0];
-      await enDirect(a, b);
-      expect([a.datasetId, b.datasetId, a.isBlank(), b.isBlank()]).toEqual([min, min, true, true]);
-      a.upsert('categories', { id: 'de-a', name: 'A', nature: 'expense' });
-      b.upsert('categories', { id: 'de-b', name: 'B', nature: 'expense' });
-      await enDirect(a, b);
-      expect(lignes(a)).toEqual(lignes(b));
-      expect(lignes(a).filter((r) => r.t === 'categories')).toHaveLength(2);
-    }
-  });
 
   it('un jeu remplacé ou rejoint : le premier dépôt dans un salon neuf porte toutes ses lignes', async () => {
     const ancienne = await dejaReliee('a');
@@ -166,11 +146,12 @@ describe('[niveau 1] #671 · 5, 7, 8 et 10. rejoindre un jeu, et continuer d’�
     const rejointe = await neuf('n');
     rejointe.setLocal('relay_pushed', JSON.stringify(autre.getKnowledge()));
     rejointe.setLocal('relay_pulled_after', '7');
-    parFichier(autre, rejointe);
     for (const s of [await ouvert(etat), await ouvert(instanceApresRemplacement(etat)), rejointe]) {
-      depots = [];
+      relais = new RelaisEnMemoire().brancher();
+      rejoint(autre, s);
+      if (s === rejointe) parFichier(autre, rejointe);
       await relaySync(s, RELAIS);
-      const v = await neuf('v');
+      const v = rejoint(autre, await neuf('v'));
       await relaySync(v, RELAIS);
       expect([v.datasetId, lignes(v)]).toEqual([autre.datasetId, lignes(autre)]);
     }

@@ -106,6 +106,34 @@ describe('[niveau 1] C9 · harnais du registre : cibles, texte et contraste mesu
           await cliquer(page, 'Tirelires');
         },
       },
+      {
+        nom: 'Copilote',
+        onglet: 'Plus',
+        // Renseigné, puis accepté : l'écran montre alors tous ses gestes (#614).
+        suite: async (page) => {
+          await cliquer(page, 'Copilote');
+          await page.type('main input', 'https://service.exemple.fr/v1');
+          await cliquer(page, 'Enregistrer');
+          await page.waitForFunction(() => document.body.textContent!.includes('Avant de l’utiliser') || document.body.textContent!.includes("Avant de l'utiliser"));
+          await cliquer(page, 'Accepter d');
+          await page.waitForFunction(() => document.body.textContent!.includes('Essayer le copilote'));
+        },
+      },
+      {
+        nom: 'Conversation',
+        onglet: 'Plus',
+        // Vide, avec un copilote prêt (#616) : le champ, les exemples, et ce qui rejoint le réglage.
+        suite: async (page) => {
+          await cliquer(page, 'Copilote');
+          await page.type('main input', 'https://service.exemple.fr/v1');
+          await cliquer(page, 'Enregistrer');
+          await page.waitForFunction(() => document.body.textContent!.includes('Accepter d'));
+          await cliquer(page, 'Accepter d');
+          await page.waitForSelector('.ouvrir-copilote');
+          await page.click('.ouvrir-copilote');
+          await page.waitForSelector('main textarea');
+        },
+      },
     ];
 
     for (const écran of ÉCRANS) {

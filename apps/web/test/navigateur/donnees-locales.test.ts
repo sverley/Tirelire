@@ -12,14 +12,12 @@
  * 1. Un parcours complet sans toucher à la synchronisation (exemple, Opérations, Bilan, import
  *    d'un relevé inventé, export) : le journal réseau du navigateur doit rester vide.
  * 2. Le relais activé : seules des requêtes vers l'adresse renseignée partent, leur corps ne porte
- *    que `{ site, iv, blob }` (aucun champ en clair de plus), et `blob` ne se relit pas comme
+ *    que `{ site, envelope }`, l'enveloppe `{ format, v, kid, iv, blob }` (aucun champ en clair de plus), et `blob` ne se relit pas comme
  *    du JSON en clair.
  *
- * Portée tranchée avec le porteur le 13 septembre 2026 : remplir l'adresse, le salon et la phrase
- * puis cliquer sur « Synchroniser maintenant » vaut l'acceptation, avertissement compris (le
- * paragraphe permanent au-dessus du formulaire), sans exiger de geste de consentement distinct.
- * Le harnais vérifie donc seulement qu'aucune requête ne part avant ce clic explicite, pas
- * l'existence d'un accusé de réception séparé.
+ * Portée depuis #31 : le clic sur « Utiliser ce relais », à la première invitation, vaut l'acceptation,
+ * l'avertissement — l'adresse, la durée de garde, ce que le serveur voit et ne voit pas — à l'écran avant lui.
+ * Le harnais vérifie qu'il s'y lit, et qu'aucune requête ne part avant ce clic.
  *
  * Ce harnais répond à #72 en gardant I7, pas #72 lui-même : #72 est une méta-issue d'outillage
  * (« I7 et I11 n'ont aucun harnais »), sans comportement propre à vérifier. L'entrée du registre
@@ -78,8 +76,8 @@ interface RequêteRelais {
 }
 
 function vérifierRelaisChiffré(avantAccord: RequêteRelais[], aprèsAccord: RequêteRelais[]) {
-  expect(avantAccord, `une requête part avant l'accord explicite (remplissage + clic) : ${JSON.stringify(avantAccord)}`).toEqual([]);
-  expect(aprèsAccord.length, 'aucune requête n’est partie après le clic explicite sur « Synchroniser maintenant »').toBeGreaterThan(0);
+  expect(avantAccord, `une requête part avant l'accord explicite (« Utiliser ce relais ») : ${JSON.stringify(avantAccord)}`).toEqual([]);
+  expect(aprèsAccord.length, 'aucune requête n’est partie après le clic explicite sur « Utiliser ce relais »').toBeGreaterThan(0);
   expect(
     aprèsAccord.filter((r) => r.méthode === 'POST' && r.corps).length,
     `aucun dépôt (POST) n’est parti vers le relais : rien du paquet envoyé n’a pu être vérifié (${aprèsAccord.map((r) => r.méthode).join(', ')})`,
@@ -88,12 +86,14 @@ function vérifierRelaisChiffré(avantAccord: RequêteRelais[], aprèsAccord: Re
     expect(r.url.startsWith(RELAIS), `requête vers une adresse imprévue : ${r.url}`).toBe(true);
     if (r.méthode !== 'POST' || !r.corps) continue;
     const corps = JSON.parse(r.corps) as Record<string, unknown>;
-    expect(Object.keys(corps).sort(), `le paquet envoyé ne porte pas exactement site/iv/blob : ${Object.keys(corps).join(', ')}`).toEqual(['blob', 'iv', 'site']);
+    expect(Object.keys(corps).sort(), `le dépôt envoyé ne porte pas exactement site/envelope : ${Object.keys(corps).join(', ')}`).toEqual(['envelope', 'site']);
+    const enveloppe = corps['envelope'] as Record<string, unknown>;
+    expect(Object.keys(enveloppe).sort(), `l’enveloppe ne porte pas exactement format/v/kid/iv/blob : ${Object.keys(enveloppe).join(', ')}`).toEqual(['blob', 'format', 'iv', 'kid', 'v']);
     const enClair = JSON.stringify(corps);
     for (const motPossible of ['Alimentation', 'Compte principal', 'Assurance', 'TIRELIRE']) {
       expect(enClair.includes(motPossible), `le paquet envoyé contient « ${motPossible} » en clair`).toBe(false);
     }
-    expect(() => JSON.parse(atob(corps['blob'] as string)), 'le contenu du paquet se relit comme du JSON en clair : il n’est pas chiffré').toThrow();
+    expect(() => JSON.parse(atob((enveloppe['blob'] as string).replace(/-/g, '+').replace(/_/g, '/'))), 'le contenu du paquet se relit comme du JSON en clair : il n’est pas chiffré').toThrow();
   }
 }
 
@@ -104,7 +104,7 @@ function vérifierRelaisChiffré(avantAccord: RequêteRelais[], aprèsAccord: Re
 describe('[niveau 0] I7 · harnais du registre', () => {
   it.fails('témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair', () => {
     const enClair = JSON.stringify({ tirelire: 'Alimentation', montant: -1234 });
-    const corps = JSON.stringify({ site: 's1', iv: 'abc', blob: btoa(enClair) });
+    const corps = JSON.stringify({ site: 's1', envelope: { format: 'tirelire-enveloppe', v: 1, kid: 'k', iv: 'abc', blob: btoa(enClair) } });
     vérifierRelaisChiffré([], [{ méthode: 'POST', url: `${RELAIS}/r/salon`, corps }]);
   });
 });
@@ -113,24 +113,14 @@ describe('[niveau 0] I7 · harnais du registre', () => {
 // Mesures dans le navigateur
 // ---------------------------------------------------------------------------
 
-/** Remplit les trois champs du relais par leur `placeholder` ou leur type — sans les enregistrer. */
-async function remplirRelais(page: Page, url: string, salon: string, phrase: string): Promise<void> {
-  await page.evaluate(
-    (url: string, salon: string, phrase: string) => {
-      const définir = (input: HTMLInputElement | undefined, v: string) => {
-        if (!input) return;
-        input.value = v;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      const entrées = [...document.querySelectorAll('input')] as HTMLInputElement[];
-      définir(entrées.find((i) => i.placeholder === 'https://maison.exemple.fr/tirelire'), url);
-      définir(entrées.find((i) => i.placeholder === 'identifiant secret'), salon);
-      définir(entrées.find((i) => i.type === 'password'), phrase);
-    },
-    url,
-    salon,
-    phrase,
-  );
+/** Remplit l'adresse du relais, dans la question que pose « Inviter un autre appareil » (#31). */
+async function remplirRelais(page: Page, url: string): Promise<void> {
+  await page.evaluate((url: string) => {
+    const champ = [...document.querySelectorAll('input')].find((i) => i.placeholder === 'https://maison.exemple.fr/tirelire');
+    if (!champ) return;
+    champ.value = url;
+    champ.dispatchEvent(new Event('input', { bubbles: true }));
+  }, url);
 }
 
 describe('[niveau 0] I7 · harnais du registre', () => {
@@ -206,16 +196,23 @@ describe('[niveau 0] I7 · harnais du registre', () => {
           status: 200,
           headers: cors,
           contentType: 'application/json',
-          body: req.method() === 'GET' ? JSON.stringify({ records: [] }) : JSON.stringify({ id: 1 }),
+          body: req.method() === 'GET' ? JSON.stringify({ latest: 0, records: [] }) : JSON.stringify({ id: aprèsAccord.filter((r) => r.méthode === 'POST').length, generation: 'inventée' }),
         });
       });
 
-      await remplirRelais(page, RELAIS, 'salon-invente-harnais-i7', 'phrase de test suffisamment longue et inventée');
+      // Inviter demande d'abord par où relier : rien ne sort, et l'invitation ne se montre pas.
+      expect(await cliquer(page, 'Inviter un autre appareil'), '« Inviter un autre appareil » introuvable').toBe(true);
+      await cliquer(page, 'Utiliser une autre adresse');
+      await pause(100);
+      await remplirRelais(page, RELAIS);
       await pause(150);
+      const avant = await page.evaluate(() => (document.querySelector('main') as HTMLElement).innerText);
+      for (const dit of [`déposées, chiffrées, à l’adresse ${RELAIS}`, 'effacées après 90 jours', 'un numéro par appareil', 'Ce qu’il ne voit jamais']) expect(avant, `l’avertissement ne dit pas « ${dit} »`).toContain(dit);
+      expect(avant).not.toContain('Invitation (texte)');
 
       accordé = true;
-      await cliquer(page, 'Synchroniser maintenant');
-      // Le dépôt suit le retrait et le chiffrement (dérivation de clé) : l'attendre, sans s'y fier.
+      expect(await cliquer(page, 'Utiliser ce relais'), '« Utiliser ce relais » introuvable').toBe(true);
+      // Le dépôt suit le retrait et le chiffrement : l'attendre, sans s'y fier.
       for (let i = 0; i < 50 && !aprèsAccord.some((r) => r.méthode === 'POST'); i++) await pause(100);
       await pause(200);
 

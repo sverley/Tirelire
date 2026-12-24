@@ -4,6 +4,7 @@
  * se retrouve ici, à chaque lecture. Rien ne s'enregistre et aucune opération n'est réécrite (D24, D89) : le rythme
  * d'avant remis, chacune retrouve la sienne. Interne au cœur.
  */
+import { copiesByOperation, lectureUnie } from './copies.js';
 import { addDays, addMonths, addUnits, diffDays, parseDate, toDayNumber } from './dates.js';
 import { isOnce } from './depense-unique.js';
 import { alive, type Id, type ISODate, type Ledger, type Operation, type Periodicity, type PlannedFlow } from './model.js';
@@ -61,6 +62,7 @@ function ajouter<T>(m: Map<string, T[]>, cle: string, x: T): void {
 
 /** Les opérations vivantes qui désignent une occurrence de ce flux. */
 export function reprisesDuFlux(ledger: Ledger, flowId: Id): Operation[] {
+  ledger = lectureUnie(ledger);
   return ledger.operations.filter((o) => !o.deletedAt && o.plannedFlowId === flowId && !!o.plannedDate);
 }
 
@@ -74,6 +76,7 @@ export function reprisesDuFlux(ledger: Ledger, flowId: Id): Operation[] {
  * si une reprise est seule.
  */
 export function rhythmDates(ledger: Ledger, f: PlannedFlow, reprises: Operation[], voisines: ISODate[] = []): Map<ISODate, ISODate> {
+  ledger = lectureUnie(ledger);
   const p = f.periodicity;
   const anciennes = [...new Set(reprises.map((o) => o.plannedDate!))].sort();
   const out = new Map<ISODate, ISODate>();
@@ -141,7 +144,7 @@ export function occurrenceDateOf(ledger: Ledger, op: Operation): ISODate | undef
 /** Ces dates, pour toutes les opérations vivantes qui en désignent une, par leur identifiant : une seule lecture du grand livre. */
 export function occurrenceDatesById(ledger: Ledger): Map<Id, ISODate> {
   const parFlux = new Map<Id, Operation[]>();
-  for (const o of alive(ledger.operations)) if (o.plannedFlowId && o.plannedDate) ajouter(parFlux, o.plannedFlowId, o);
+  for (const o of alive(lectureUnie(ledger).operations)) if (o.plannedFlowId && o.plannedDate) ajouter(parFlux, o.plannedFlowId, o);
   const flux = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
   const out = new Map<Id, ISODate>();
   for (const [id, reprises] of parFlux) {
@@ -149,5 +152,7 @@ export function occurrenceDatesById(ledger: Ledger): Map<Id, ISODate> {
     const dates = f && occurrenceDates(ledger, f, reprises);
     for (const o of reprises) out.set(o.id, dates?.get(o.plannedDate!) ?? o.plannedDate!);
   }
+  // La copie d'une autre source qui porte l'occurrence se lit comme l'opération qui la rapproche (#577).
+  for (const [id, copies] of copiesByOperation(ledger)) if (out.has(id)) for (const c of copies) out.set(c.id, out.get(id)!);
   return out;
 }

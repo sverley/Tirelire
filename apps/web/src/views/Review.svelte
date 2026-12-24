@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { ouverture as patronDOuverture } from '../lib/rapport/patrons.svelte';
   import { app } from '../lib/state.svelte';
+  import { montrerLaCible } from '../lib/actions';
+  import RetourConfiguration from '../lib/RetourConfiguration.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
   import BilanSituation from '../lib/BilanSituation.svelte';
   import BilanAjuster from '../lib/BilanAjuster.svelte';
@@ -22,6 +25,11 @@
   // Ou ouvert par un geste du rapport, sur le groupe et la durée qu'il nomme (#629, point 7).
   const duRapport = auRetour ? undefined : app.groupeDuBilan;
   app.groupeDuBilan = undefined;
+  // Ouvert par un avertissement du Plan (#548) : le focus est sur le groupe qu'il nomme, à cette ouverture-là
+  // seulement, pas quand on revient au Bilan d'un autre écran.
+  const demande = app.aCorriger;
+  app.aCorriger = undefined;
+  onMount(() => montrerLaCible('data-groupe', demande?.quoi === 'ajuster' ? 'ajuster' : undefined));
   let groupe = $state<Groupe>(auRetour ? 'depense' : (duRapport?.groupe ?? 'situation'));
 
   /*
@@ -101,7 +109,7 @@
   const nbTirelires = $derived(seriesLues ? propositionsProposees(readTirelireProposals(app.ledger, app.asOf, seriesLues).proposals).length : 0);
   const nbAAjuster = $derived(aAjuster.count + nbSeries + nbTirelires);
 
-  const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`; };
+  const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}|${r.withoutSubcategory ?? ''}`; };
   const tirelireName = (id: string | undefined) => tirelires.find((e) => e.id === id)?.name;
 
   /**
@@ -160,6 +168,7 @@
   </div>
 {/snippet}
 
+{#if app.ouvertDuPlan}<RetourConfiguration />{/if}
 <h1 style="margin-bottom:10px">Bilan</h1>
 
 {#if !ouverture.showsGroups}
@@ -167,6 +176,7 @@
     <p style="margin-top:0">Le Bilan lira votre budget, période par période, dès qu’il y en aura un ; et ce que vous avez dépensé dès qu’il y aura des opérations, importées ou saisies.</p>
     <div class="actions" style="margin-bottom:0">
       <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
+      <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
     </div>
   </div>
   {@render entreeDuRapport()}
@@ -174,7 +184,7 @@
   {@render entreeDuRapport()}
   <div class="actions groupes" style="margin-top:0" data-groupes>
     <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => choisirGroupe('situation')}>Où j’en suis</button>
-    <button class="btn" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => choisirGroupe('ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
+    <button class="btn" data-groupe="ajuster" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => choisirGroupe('ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
     <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => choisirGroupe('depense')}>Ce qui a été dépensé</button>
   </div>
 
@@ -208,7 +218,7 @@
     {#each rows as l (keyOf(l))}
       {@const r = l.review}
       {@const g = l.gap}
-      <div style="padding:10px 16px;border-bottom:1px solid var(--line)">
+      <div class="ligne-bilan" style:--crans={r.level - 1} data-niveau={r.level}>
         <button class="row" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(l) ? undefined : keyOf(l))}>
           <div class="label">
             <strong>{r.name}</strong>

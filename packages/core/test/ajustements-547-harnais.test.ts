@@ -37,9 +37,12 @@ import {
   type Need,
   type Tirelire,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const LECTURE = '2026-03-10';
+/** Une date de la période qui suit la lecture : la marge sous le coussin ne se lit que d'une période qui n'a pas commencé (#755). */
+const SUIVANTE = '2026-04-01';
 const PROPOSITIONS = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut'] as const;
 const mensuel = (anchorDate: string) => ({ interval: 1, unit: 'month' as const, anchorDate });
 const deGenre = <C extends Alert['code']>(alertes: Alert[], code: C) => alertes.filter((a): a is Extract<Alert, { code: C }> => a.code === code);
@@ -103,7 +106,7 @@ const requested = (l: Ledger, asOf: string, needId: string) => computePlan(l, as
 
 describe('[niveau 2] #547 · 1. les options de chaque proposition', () => {
   it('sans réponse : chaque geste qui l’accepte, deux pour l’objectif atteint, puis « Refuser »', () => {
-    const alertes = readAlerts(tout(), { today: LECTURE }, PROPOSITIONS);
+    const alertes = readAlerts(tout(), { today: LECTURE, from: SUIVANTE }, PROPOSITIONS);
     const gestes = Object.fromEntries(alertes.map((a) => [a.code, 'options' in a ? a.options.map((o) => o.gesture) : []]));
     expect(gestes).toEqual({
       provisionAtTarget: ['accept', 'refuse'],
@@ -116,7 +119,7 @@ describe('[niveau 2] #547 · 1. les options de chaque proposition', () => {
   });
 
   it('l’ampleur de chacune (point 7)', () => {
-    const alertes = readAlerts(tout(), { today: LECTURE }, PROPOSITIONS);
+    const alertes = readAlerts(tout(), { today: LECTURE, from: SUIVANTE }, PROPOSITIONS);
     const m = Object.fromEntries(alertes.map((a) => [a.code, 'magnitude' in a ? a.magnitude : undefined]));
     expect(m['provisionAtTarget']).toBe(euros(800));
     expect(m['goalReached']).toBe(euros(50));
@@ -215,10 +218,10 @@ describe('[niveau 2] #547 · 6 et 8. la marge sous le coussin, sur l’exemple a
     l.settings.principalCushion = coussin;
     return l;
   };
-  const coussin = (l: Ledger, today = '2026-10-20', from?: string) => deGenre(readAlerts(l, { today, ...(from ? { from } : {}) }, ['cushionCut']), 'cushionCut');
+  const coussin = (l: Ledger, today = '2026-10-20', from = '2026-10-28') => deGenre(readAlerts(l, { today, from }, ['cushionCut']), 'cushionCut');
 
-  it('accepter : Divers et sorties à 250 € close le 27 octobre, à 175 € à partir du 28 ; la proposition reste, acceptée ; le plan suivant compte 175 €', () => {
-    const l = exemple(euros(700));
+  it('accepter : Divers et sorties à 250 € close le 27 octobre, à 175 € à partir du 28 ; la proposition ne se lit plus ; le plan suivant compte 175 €', () => {
+    const l = exemple(euros(805));
     const [a] = coussin(l);
     expect(a!.from).toBe('2026-10-28');
     const w = acceptAdjustment(l, '2026-10-20', a!.subject);
@@ -227,15 +230,13 @@ describe('[niveau 2] #547 · 6 et 8. la marge sous le coussin, sur l’exemple a
     expect(close).toMatchObject({ activeTo: '2026-10-27' });
     expect(ouverte).toMatchObject({ activeFrom: '2026-10-28' });
     const apres = ecrire(l, w);
-    const [b] = coussin(apres);
-    expect(b!.answer).toMatchObject({ response: 'accepted', withdrawable: false });
-    expect(b!.options).toEqual([]);
+    expect(coussin(apres)).toEqual([]);
     const ligne = computePlan(apres, '2026-11-10', '2026-10-20').lines.find((x) => x.tirelireName === 'Divers et sorties');
     expect(ligne!.cruise).toBe(euros(175));
   });
 
-  it('refusée avec G = 75 € : 705 € ne la fait pas revenir, 790 € la fait revenir', () => {
-    const l = exemple(euros(700));
+  it('refusée avec G = 75 € : 810 € ne la fait pas revenir, 895 € la fait revenir', () => {
+    const l = exemple(euros(805));
     const [a] = coussin(l);
     expect(a!.magnitude).toBe(euros(75));
     const apres = ecrire(l, refuseAdjustment(l, '2026-10-20', a!.subject));
@@ -244,12 +245,12 @@ describe('[niveau 2] #547 · 6 et 8. la marge sous le coussin, sur l’exemple a
     expect(r!.options).toEqual([{ gesture: 'withdraw', label: 'Revenir sur le refus' }]);
     expect(r!.message).toContain('Vous avez refusé cette proposition');
     expect(() => acceptAdjustment(apres, '2026-10-20', a!.subject)).toThrow(/déjà une réponse/);
-    apres.settings.principalCushion = euros(705);
+    apres.settings.principalCushion = euros(810);
     expect(coussin(apres)[0]!.answer?.response).toBe('refused');
-    apres.settings.principalCushion = euros(790);
+    apres.settings.principalCushion = euros(895);
     expect(coussin(apres)[0]).not.toHaveProperty('answer');
     apres.settings.orderRounding = 0;
-    apres.settings.principalCushion = euros(705);
+    apres.settings.principalCushion = euros(810);
     expect(coussin(apres)[0]).not.toHaveProperty('answer');
   });
 
@@ -257,7 +258,7 @@ describe('[niveau 2] #547 · 6 et 8. la marge sous le coussin, sur l’exemple a
     const l = exemple(euros(1000));
     const [a] = coussin(l);
     const apres = ecrire(l, refuseAdjustment(l, '2026-10-20', a!.subject));
-    const deux = deGenre(readAlerts(apres, { today: '2026-10-20', count: 2 }, ['cushionCut']), 'cushionCut');
+    const deux = deGenre(readAlerts(apres, { today: '2026-10-20', from: '2026-10-28', count: 2 }, ['cushionCut']), 'cushionCut');
     expect(deux.map((x) => x.answer?.response)).toEqual(['refused', undefined]);
   });
 });
@@ -335,7 +336,7 @@ describe('[niveau 1] #547 · 10 et 13. rien sans le geste ; sans tirelire, rien'
 
 describe('[niveau 1] #547 · 11. le fichier et deux instances', () => {
   async function deposer(l: Ledger, siteId = 'A'): Promise<LedgerStore> {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId });
+    const s = await relie({ sqlJs: SQL, siteId });
     for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
     for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') s.setSetting(k as never, v as never);
     return s;
@@ -358,14 +359,14 @@ describe('[niveau 1] #547 · 11. le fichier et deux instances', () => {
     const v = await verifierFichier(octets, { sqlJs: SQL });
     expect(v.ouvre).toBe(true);
     for (const verifier of [true, false]) {
-      const t = await LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier });
+      const t = await relie({ sqlJs: SQL, bytes: octets, verifier });
       expect(t.load().adjustmentAnswers).toEqual([]);
     }
   });
 
   it('deux instances qui acceptent le même déficit : une réponse, un conflit, un seul lissage', async () => {
     const a = await deposer(enfants(), 'A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     const [t1a, t1b] = memoryTransportPair();
     await Promise.all([runSync(a, t1a), runSync(b, t1b)]);
     const repondre = (s: LedgerStore) => {
@@ -391,10 +392,10 @@ describe('[niveau 1] #547 · 11. le fichier et deux instances', () => {
 });
 
 describe('[niveau 2] #547 · 14 et 15. la marge sous le coussin : le message dit `from`, le montant écrit reste entier', () => {
-  it('14. sur l’exemple lu au 20 octobre 2026, coussin de 700 € : « à partir du 28 oct. 2026 », la date d’où le geste écrit', () => {
+  it('14. sur l’exemple lu au 20 octobre 2026, coussin de 805 € : « à partir du 28 oct. 2026 », la date d’où le geste écrit', () => {
     const l = exampleLedger();
-    l.settings.principalCushion = euros(700);
-    const [a] = deGenre(readAlerts(l, { today: '2026-10-20' }, ['cushionCut']), 'cushionCut');
+    l.settings.principalCushion = euros(805);
+    const [a] = deGenre(readAlerts(l, { today: '2026-10-20', from: '2026-10-28' }, ['cushionCut']), 'cushionCut');
     expect(a!.from).toBe('2026-10-28');
     expect(a!.message).toContain('à partir du 28 oct. 2026');
     expect(acceptAdjustment(l, '2026-10-20', { kind: 'cushionCut', periodStart: a!.period.start }).needs.some((n) => n.activeFrom === a!.from)).toBe(true);
@@ -425,7 +426,7 @@ describe('[niveau 2] #547 · 14 et 15. la marge sous le coussin : le message dit
     l.plannedFlows.push({ id: 'sal', name: 'Salaire', kind: 'income', amount: euros(1000), accountId: 'acc', periodicity: mensuel('2026-01-02'), dateWindowDays: 3 });
     l.tirelires.push({ id: 't', name: 'Courses', placement: [{ accountId: 'acc', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' });
     l.needs.push({ id: 'n', tirelireId: 't', kind: 'recurring', priority: 40, amount: euros(50), periodicity: { interval: 1, unit: 'week', anchorDate: '2026-01-05' }, activeFrom: '2026-01-01' } as Need);
-    const [a] = deGenre(readAlerts(l, { today: LECTURE }, ['cushionCut']), 'cushionCut');
+    const [a] = deGenre(readAlerts(l, { today: LECTURE, from: SUIVANTE }, ['cushionCut']), 'cushionCut');
     expect(a!.cuts).toHaveLength(1);
     const nouvelle = acceptAdjustment(l, LECTURE, { kind: 'cushionCut', periodStart: a!.period.start }).needs.find((n) => n.activeFrom === a!.from)!;
     expect(Number.isInteger(nouvelle.amount)).toBe(true);

@@ -325,6 +325,7 @@ export function lireOfx(texte: string): OfxLecture {
         errors.push({ line: rang, message: dateBrute === undefined ? 'Date absente.' : `Date illisible : « ${dateBrute} »` });
         continue;
       }
+      const comptabilisee = dateOfx(valeurDe(op, 'DTPOSTED') ?? '');
       const montantBrut = valeurDe(op, 'TRNAMT');
       const amount = montantBrut === undefined ? undefined : montantOfx(montantBrut);
       if (amount === undefined) {
@@ -337,6 +338,7 @@ export function lireOfx(texte: string): OfxLecture {
       rows.push({
         line: rang,
         date,
+        ...(comptabilisee && comptabilisee !== date ? { valueDate: comptabilisee } : {}),
         label,
         ...(memo && memo !== label ? { fullLabel: memo } : {}),
         amount,

@@ -184,15 +184,19 @@ tirelires, catégories ou personnes, ou la divisent dans le temps (**lissage**) 
 Le lien entre deux opérations qui désignent le même mouvement. L'opération bancaire rapproche
 l'opération prévue qu'elle réalise, désignée par son flux et sa date, ou une saisie : celle qui
 annonçait le même mouvement, ou celle qui corrige ou masque cette opération prévue ; une saisie
-rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. Une opération en rapproche
-au plus une autre, et n'est rapprochée qu'une fois — sauf la saison d'un **revenu saisonnier**, que
-rapprochent autant d'opérations qu'il en vient (D12, D88). L'opération rapprochée ne compte plus : celle qui
-la rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible
-(D12, D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
+rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. L'opération bancaire
+rapproche aussi une opération bancaire déjà importée d'une autre source pour le même mouvement,
+quand l'utilisateur la désigne à l'import comme la même : elle en prend la ventilation, l'état, ce
+qu'elle rapprochait et son **appariement** (D09, D88, #577). Une opération en rapproche au plus une
+autre, et n'est rapprochée qu'une fois — sauf la saison d'un **revenu saisonnier**, que rapprochent
+autant d'opérations qu'il en vient (D12, D88). L'opération rapprochée ne compte plus : celle qui la
+rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible (D12,
+D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
 automatique quand la sélection d'un flux le permet — le motif du flux reconnaît le libellé, exactement ou souplement — et que le candidat se distingue — entre les flux qui
 retiennent l'opération, comme entre les opérations qui se disputent une occurrence, le mieux noté a un
 libellé reconnu, et aucun autre n'a une note élevée et proche de la sienne, ni la même (D12) —, validé par
-l'utilisateur sinon (principe 4.4) ; en attendant, les calculs retiennent l'option la plus probable (D12).
+l'utilisateur sinon (principe 4.4) ; en attendant, les calculs retiennent l'option la plus probable (D12), sauf entre
+deux opérations importées, qui comptent toutes les deux (D88, #578).
 À ne pas confondre avec l'état *classée* d'une opération (D22).
 
 ## Appariement
@@ -237,9 +241,12 @@ chaque période suspendue est nulle, sans que la cible change (D88, D96).
 
 La réponse de l'utilisateur à une proposition de l'application, enregistrée avec ce à quoi elle
 répond, pour que la proposition ne revienne pas tant que cela ne change pas de fond (principe 1.2).
-Elle a deux formes, et une troisième ne s'invente pas (principe 13) : la réponse au manque d'une
+Elle a trois formes, et une quatrième ne s'invente pas (principe 13) : la réponse au manque d'une
 échéance, lissage retenu ou refus, désignée par le besoin et la date de l'échéance (D88) ; l'ordre
-permanent gardé tel quel, avec ce que le budget en demandait au geste (D60). La première couvre aussi
+permanent gardé tel quel, avec ce que le budget en demandait au geste (D60) ;
+la paire de deux opérations importées dites distinctes, désignée par les deux, que l'utilisateur dit à
+l'import, en refusant le **rapprochement** proposé ou en le défaisant, et qu'il peut retirer (D88, #578 ;
+porteur, 22 décembre 2026 : « Oui. Une information issue de l'utilisateur lève le doute »). La première couvre aussi
 les propositions d'ajustement (D96) : acceptée ou refusée, désignée par ce qu'elle concerne — le
 besoin, la tirelire en déficit, ou la période lue pour la marge sous le coussin —, avec l'ampleur de
 la proposition au geste, au-delà de laquelle, d'un pas d'arrondi des ordres, la proposition revient.
@@ -277,16 +284,39 @@ exceptionnel, à rapatrier, écarts entre comptes, dont le retour avant une éch
 et les propositions d'ajustement qu'il en tire. Il vit dans le Bilan (D96). À ne pas confondre avec un compte **suivi**, qui porte des
 opérations importées (D88).
 
+## Copilote
+
+Le LLM que l'utilisateur renseigne dans l'application pour l'aider à gérer ses comptes (U10, D103) : il
+lit ce que le moteur calcule, l'explique et propose ; l'utilisateur valide. À ne pas confondre avec
+l'**assistant**, qui guide pas à pas la construction du budget, sans LLM (D40), ni avec un LLM extérieur,
+qui se sert du moteur par la ligne de commande (U9). L'application sait le renseigner, l'essayer, le
+retirer (#614) et lui parler (#615, #616). Ses mots : une **lecture**, une commande qu'il appelle et
+qui n'écrit pas ; une **proposition**, ce que rend une commande qui écrit, que l'utilisateur valide ou
+refuse ; un **échange**, une requête à son service et la réponse.
+
 ## Instance
 
 La copie d'un jeu de données sur un appareil ; les instances qui partagent les mêmes clés se
-synchronisent (I8). Un navigateur doit pouvoir en tenir plusieurs, de jeux différents (D88).
+synchronisent (I8). Un navigateur en tient plusieurs, de jeux différents, et une seule de chaque jeu (D88,
+D100).
 
 ## Jeu de données
 
 Ce qu'un groupe de personnes tient ensemble — un foyer, une colocation, des amis en vacances —, sous une
 seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux jeux ne se mélangent pas
 (D100).
+
+## Clé
+
+Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a lit et modifie tout le jeu ; qui ne l'a
+pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, et se transmet par une
+invitation (D100, `docs/synchronisation.md`).
+
+## Invitation
+
+Le texte, montré aussi en QR code, qui fait rejoindre un jeu de données à un autre appareil : l'identité
+du jeu, sa clé et, si on s'en sert, l'adresse du relais (D100). Elle vaut la clé : elle ne se donne qu'à
+qui l'on veut montrer les données.
 
 ## Compte lié
 

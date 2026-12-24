@@ -33,8 +33,8 @@ interface Fonction {
   /** L'écran du shell, tel que le type `View` le nomme. */
   vue: string;
   nom: string;
-  /** Par où on l'atteint : un onglet de la barre du bas, ou une entrée de Configuration, de l'écran Opérations (#472) ou du Bilan (#629). */
-  par: 'onglet' | 'Configuration' | 'Opérations' | 'Bilan';
+  /** Par où on l'atteint : un onglet de la barre du bas, ou une entrée de Configuration, de l'écran Opérations (#472) ou du Bilan (#629) ; ou, avec un copilote prêt, le bouton de tous les écrans (#616). */
+  par: 'onglet' | 'Configuration' | 'Opérations' | 'Bilan' | 'copilote prêt';
   /** Le libellé du point d'entrée, tel qu'on le lit à l'écran. */
   point: string;
   /** Ce que l'écran atteint doit dire de lui-même. */
@@ -58,8 +58,12 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'entries', nom: 'Saisie manuelle', par: 'Opérations', point: 'Saisie manuelle', marque: 'Saisie', amorce: 'Saisir une opération' },
   { vue: 'automations', nom: 'Automatismes', par: 'Opérations', point: 'Automatismes', marque: 'Automatismes', amorce: 'On les crée depuis l\'écran Opérations' },
   { vue: 'importBudget', nom: 'Importer un budget (JSON)', par: 'Configuration', point: 'Importer un budget (JSON)', marque: 'Importer un budget (JSON)', amorce: 'Importer ce texte' },
-  { vue: 'sync', nom: 'Synchronisation', par: 'Configuration', point: 'Synchronisation', marque: 'Synchronisation', amorce: 'Proposer' },
+  { vue: 'sync', nom: 'Synchronisation', par: 'Configuration', point: 'Synchronisation', marque: 'Synchronisation', amorce: 'Inviter un autre appareil' },
+  { vue: 'jeux', nom: 'Jeux de données', par: 'Configuration', point: 'Jeux de données', marque: 'Jeux de données', amorce: 'Créer un jeu de données' },
   { vue: 'settings', nom: 'Réglages', par: 'Configuration', point: 'Réglages', marque: 'Réglages', amorce: 'Exporter le fichier SQLite' },
+  { vue: 'copilot', nom: 'Copilote', par: 'Configuration', point: 'Copilote', marque: 'Copilote', amorce: 'renseignez son adresse' },
+  // En dernier : il faut un copilote prêt, et les autres écrans se visitent sans lui (#616).
+  { vue: 'conversation', nom: 'Copilote', par: 'copilote prêt', point: 'Copilote', marque: 'Demandez-lui, par exemple', amorce: 'Examinez mes comptes' },
 ];
 
 /** Ce qu'une visite relève, écran par écran. */
@@ -184,7 +188,19 @@ async function suivre(page: Page, libellé: string) {
   return fait;
 }
 
+/** Renseigne et accepte un copilote inventé, par son écran : rien ne part (#614). */
+async function préparerLeCopilote(page: Page): Promise<void> {
+  await allerÀ(page, 'Plus');
+  await suivre(page, 'Copilote');
+  await page.type('main input', 'https://service.exemple.fr/v1');
+  await suivre(page, 'Enregistrer');
+  await page.waitForFunction(() => !![...document.querySelectorAll('main button')].find((b) => b.textContent!.includes('Accepter d')));
+  await suivre(page, 'Accepter d');
+  await page.waitForSelector('.ouvrir-copilote');
+}
+
 async function visiter(page: Page, f: Fonction): Promise<Visite> {
+  if (f.par === 'copilote prêt') await préparerLeCopilote(page);
   await allerÀ(page, 'Plan'); // retour à l'accueil : remise en place, jamais comptée
   let gestes = 0;
   let point = f.point;
@@ -193,6 +209,12 @@ async function visiter(page: Page, f: Fonction): Promise<Visite> {
 
   if (f.par === 'onglet') {
     await allerÀ(page, f.point);
+    gestes = 1;
+  } else if (f.par === 'copilote prêt') {
+    const lu = await page.$eval('.ouvrir-copilote', (b) => ({ annonce: b.textContent!.trim(), description: b.getAttribute('title') ?? '' }));
+    annonce = lu.annonce;
+    description = lu.description;
+    await page.click('.ouvrir-copilote');
     gestes = 1;
   } else {
     await allerÀ(page, f.par === 'Configuration' ? 'Plus' : f.par);

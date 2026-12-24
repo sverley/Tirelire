@@ -26,14 +26,24 @@ Tirelire/
 │   ├── src/hlc.ts          horloge logique hybride
 │   ├── src/schema.ts       définition des tables aux noms du domaine, colonnes obligatoires et énumérées (une source pour SQL, lecture, écriture, échange), format du fichier, décrit pour qui le fabrique dans `docs/format-depot-sqlite.md`
 │   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format et d'un autre jeu de données (D100)
-│   ├── src/sync.ts         synchronisation par delta d'état, paquets par fichier et par relais
+│   ├── src/adresse.ts      l'adresse d'un service que l'application appelle : HTTPS, ou la machine même (C3)
+│   ├── src/copilote.ts     le copilote (D103) : son réglage et son accord, gardés avec l'état de l'instance ; `sendToCopilot`, la seule fonction qui parle au service, à la seule adresse acceptée ; l'essai, un échange de la conversation, et leurs textes
+│   ├── src/sync.ts         synchronisation par delta d'état : les messages, le direct, les paquets par fichier
+│   ├── src/depots.ts       les règles des dépôts au relais : lire, déposer, demander, répondre
+│   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
+│   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
+│   ├── src/changer-cle.ts  changer la clé du jeu, et l'annoncer à l'ancien salon
 │   └── src/example.ts      jeu de données de l'analyse
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
 │   ├── src/lib/state.svelte.ts  état réactif (ledger, asOf, plan dérivé, vue)
+│   ├── src/lib/accesMachine.ts  la permission du navigateur d'accéder à la machine même (copilote)
+│   ├── src/lib/copilote.ts  ce que l'application offre au copilote : la consigne, la liste, l'aide, les commandes et la validation ; se charge à son premier message
+│   ├── src/lib/conversation.svelte.ts  la conversation avec le copilote (D103) : ses messages, ses lectures et ses propositions, en mémoire le temps de la page
+│   ├── src/lib/enMots.ts  une ligne du fichier dite dans les mots de l'application : conflits de synchronisation, propositions du copilote
 │   ├── src/lib/platform.ts     navigateur vs Android (enregistrer / partager un fichier)
 │   ├── src/lib/FiltreEtat.svelte  interrupteurs de visibilité par état des écrans de cartes (D56)
-│   ├── src/views/*.svelte  Plan, Operations, Import, Review, More, Accounts, Tirelires, Flows, Entries, Settings
+│   ├── src/views/*.svelte  Plan, Operations, Import, Review, More, Accounts, Tirelires, Flows, Entries, Settings, Copilote (le réglage du copilote), Conversation (lui parler)
 │   └── android/            projet Capacitor (icônes, signature, versions par variables d'environnement)
 ├── apps/relay/             relais HTTP minimal (Node), paquets chiffrés
 ├── apps/hebergement/       site pour hébergement mutualisé : PWA + relais PHP, .htaccess, .ovhconfig, assembleur, dépôt FTP
@@ -202,8 +212,15 @@ nomme chacun : l'opération, le flux et l'occurrence qu'elle rapproche (`autoMat
 `LedgerStore` (sql.js) : le fichier est un état (D58). `upsert`, `remove` et `setSetting`
 réécrivent la ligne entière avec une nouvelle horloge ; `receive` fusionne des lignes venues d'une
 autre instance, la plus récente gagne, et rend l'écartée d'un conflit sans la garder. Ce qui décrit l'instance
-(`InstanceState`) n'est pas dans le fichier : `apps/web/src/lib/db.ts` le garde à côté.
-`sync.ts` : protocole symétrique par delta d'état, transport abstrait ; fichier JSON, WebRTC,
+(`InstanceState`) n'est pas dans le fichier : `apps/web/src/lib/db.ts` le garde à côté. Le navigateur tient plusieurs jeux de données
+(`apps/web/src/lib/jeux.ts`, #299) : dans une même base IndexedDB, chacun a son fichier, son instance, sa marque, ses
+abris (`abri.ts`) et le verrou d'une seule page (`uneSeulePage.ts`) ; le premier garde les noms d'avant #299. La liste
+des jeux, avec leurs noms, s'écrit dans la transaction qui en crée, en renomme ou en retire un. Le nom de l'appareil et
+l'installation sont communs à tous. Un fichier ouvert
+sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`).
+`sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
+un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; sous l'enveloppe chiffrée
+d'`enveloppe.ts`, avec la clé que transmet une invitation ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.
 

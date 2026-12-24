@@ -1,6 +1,8 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
-  import { revealed } from '../lib/actions';
+  import RetourConfiguration from '../lib/RetourConfiguration.svelte';
+  import { onMount } from 'svelte';
+  import { montrerLaCible, revealed } from '../lib/actions';
   import FiltreEtat from '../lib/FiltreEtat.svelte';
   import SectionRevenusCharges from '../lib/SectionRevenusCharges.svelte';
   import FormulaireFlux from '../lib/FormulaireFlux.svelte';
@@ -295,9 +297,23 @@
   const saisonAvance = $derived(!!ligneAvance && !!section.saison(ligneAvance));
 
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? '?';
+
+  /* Ce qu'un avertissement du Plan demande (#548) : le formulaire d'ajout d'un revenu, ou la ligne d'un ordre, son état allumé (D56). */
+  const demande = app.aCorriger;
+  app.aCorriger = undefined;
+  function montrerLEtat(id: string) {
+    const f = flows.find((x) => x.id === id);
+    if (f) etatsVisibles[validityState(f, app.asOf)] = true;
+  }
+  if (demande?.quoi === 'ordre') montrerLEtat(demande.id);
+  if (demande?.quoi === 'revenu') ouvrirAjout('income');
+  onMount(() => {
+    if (demande?.quoi === 'revenu') montrerLaCible('data-ajout', 'income', 'input');
+    if (demande?.quoi === 'ordre') montrerLaCible('data-flux', demande.id);
+  });
 </script>
 
-<p class="small"><a href="#top" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('more'); }}>‹ Configuration</a></p>
+<RetourConfiguration />
 <h1>Flux prévus</h1>
 <!-- L'assistant, ouvert sur la seule section de cet écran (D94, #363, #364) : toujours offert, base vide comprise. -->
 <p class="actions"><a class="btn" href="#top" onclick={(e) => { e.preventDefault(); app.demanderAssistant('revenus'); }}>Compléter avec l’assistant</a></p>
@@ -472,7 +488,7 @@
         {@const badge = validityBadge(f, app.asOf)}
         {@const validite = validityLabel(f)}
         {@const provision = provisionText(f)}
-        <div class="row {badge ? 'dormant' : ''}" class:editing={editing?.id === f.id}>
+        <div class="row {badge ? 'dormant' : ''}" class:editing={editing?.id === f.id} data-flux={f.id} tabindex="-1">
           <div class="label">
             <strong>{f.name}</strong>{f.variable ? ' (variable)' : ''}{f.action?.state === 'lock' ? ' · verrouille' : ''}
             {#if badge}<span class="pill dim">{badge}</span>{/if}
