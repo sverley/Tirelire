@@ -850,7 +850,7 @@ export const REPORT_BLOCKS = [
     id: 'incomeSplit',
     part: 'bank',
     name: 'Répartition des revenus prévus',
-    reads: 'Les totaux du Plan de la période en cours : revenus, charges fixes, dotations demandées et couvertes, marge, coussin.',
+    reads: 'Les totaux du Plan de la période en cours : revenus, charges fixes, dotations demandées et couvertes, marge, marge minimum.',
     shownWhen: 'Le plan de la période en cours a un revenu, une charge fixe ou une dotation.',
     options: {},
     acceptsScope: false,

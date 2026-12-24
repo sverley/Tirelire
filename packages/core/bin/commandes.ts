@@ -163,6 +163,7 @@ import {
   type ISODate,
   type Ledger,
   type ReportPattern,
+  type ReportComposition,
   type ReportTemplateWrite,
   FLOW_PREVIEW_ID,
   OPERATION_FILTERS,
@@ -517,6 +518,7 @@ import {
   durationPeriods,
   readDurationTotals,
   readReport,
+  createFromProvided,
   createReportTemplate,
   duplicateReportTemplate,
   editReportTemplate,
@@ -529,6 +531,7 @@ import {
   removeReportTemplate,
   reportComposition,
   reportPatterns,
+  silentBlocks,
   reportCatalogue,
   REPORT_PATTERNS,
   type Duration,
@@ -5629,7 +5632,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'rapport',
     rend:
-      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois. Les montants sont en centimes. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
+      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du patron qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
     arguments: [
       ...SOURCE,
       DATE,
@@ -5641,14 +5644,17 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--flux <id,id>', dit: 'les flux du périmètre, avec les versions qui leur succèdent' },
     ],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readReport, findReportPattern],
+    fait: [...OUVERTURE, readReport, findReportPattern, silentBlocks],
     lancer: async (args, io) => {
       const perimetre = OPTIONS_PERIMETRE.map(([option]) => option);
       const donne = lireArguments(args, ['--date', '--patron', '--patron-fichier', ...perimetre]);
       const deFichier = await patronDeFichier(donne, io);
       return lecture(['--patron', '--patron-fichier', ...perimetre], ({ ledger }, _lu, today) => {
         try {
-          return { ...readReport(ledger, avecPerimetre(deFichier ?? patronDuProjet(ledger, donne), donne), today) };
+          const patron = avecPerimetre(deFichier ?? patronDuProjet(ledger, donne), donne);
+          const rapport = readReport(ledger, patron, today);
+          const muets = silentBlocks(ledger, patron, today);
+          return { ...rapport, silent: rapport.pattern.blocks.filter((_, i) => muets[i]).map(({ block }) => ({ block })) };
         } catch (err) {
           if (err instanceof RangeError) throw new MalAppelee(err.message);
           throw err;
@@ -5699,19 +5705,22 @@ export const COMMANDES: readonly Commande[] = [
       FICHIER_ECRIT,
       { forme: '--suit <id>', dit: 'un patron lié à ce patron livré' },
       { forme: '--depuis <id>', dit: 'ou un patron personnel, qui part de ce patron livré' },
-      COMPOSITION,
+      { ...COMPOSITION, dit: `${COMPOSITION.dit} ; seule, un patron personnel ; avec --depuis, le patron part du patron livré avec cette composition : lié si c’est la sienne, personnel sinon` },
       { forme: '--nom <nom>', dit: 'son nom ; sans lui, celui du patron livré' },
       ...PERIMETRE_ECRIT,
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, createReportTemplate],
+    fait: [verifierFichier, LedgerStore, createReportTemplate, createFromProvided],
     ecrit: { essai: async () => ['--suit', 'general', '--nom', 'Essai'] },
     lancer: gestePatron(['--suit', '--depuis', '--composition', '--nom', ...GENRES_PERIMETRE], async ({ store, lu, io, nouvelId }) => {
       const [suit, depuis, chemin] = ['--suit', '--depuis', '--composition'].map((o) => lu.options.get(o));
-      if ([suit, depuis, chemin].filter((x) => x !== undefined).length !== 1) throw new MalAppelee('Donnez ce dont naît le patron : --suit, --depuis ou --composition, un seul des trois.');
+      const donnes = { name: lu.options.get('--nom'), scope: perimetreDonne(lu) };
+      if (depuis !== undefined && chemin !== undefined && suit === undefined)
+        return createFromProvided(store.load(), depuis, { ...donnes, composition: (await jsonLu(chemin, io)) as ReportComposition }, nouvelId);
+      if ([suit, depuis, chemin].filter((x) => x !== undefined).length !== 1) throw new MalAppelee('Donnez ce dont naît le patron : --suit, --depuis ou --composition, un seul des trois, ou --depuis avec --composition.');
       const source = suit !== undefined ? { follows: suit } : depuis !== undefined ? { from: depuis } : { composition: await jsonLu(chemin!, io) };
-      return createReportTemplate(store.load(), source, { name: lu.options.get('--nom'), scope: perimetreDonne(lu) }, nouvelId);
+      return createReportTemplate(store.load(), source, donnes, nouvelId);
     }),
   },
   {
@@ -5967,6 +5976,21 @@ export interface Interne {
  * (`fait`) ou déclarée ici, jamais les deux ; un test le tranche.
  */
 export const INTERNES: readonly Interne[] = [
+  {
+    raison: 'afficher',
+    dit: 'un patron de rapport dit à l’écran (#733) : les blocs que le panneau propose, un bloc et ses options en mots, ce qui sera enregistré lié ou personnel, et ce qu’une mise à jour a changé depuis ce que cet appareil a montré',
+    fonctions: [
+      coeur.composableBlocks, coeur.blockName, coeur.periodsInWords, coeur.optionsInWords, coeur.blockInWords,
+      coeur.changesComposition, coeur.compositionDifferences,
+    ],
+  },
+  {
+    raison: 'saisir',
+    dit: 'un bloc ajouté au brouillon d’un patron, ses options par défaut : la composition que creer-patron-rapport et modifier-patron-rapport lisent',
+    fonctions: [
+      coeur.newBlock,
+    ],
+  },
   {
     raison: 'afficher',
     dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend)',
