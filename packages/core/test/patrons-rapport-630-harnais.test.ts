@@ -1,6 +1,10 @@
 /**
- * #630 — les patrons de rapport de l'utilisateur, au cœur : le rapport d'un patron lié ou personnel, une mise à
- * jour de l'application, les gestes, le fichier et la synchronisation. Données inventées (D84).
+ * Harnais d'audit de #630 (1/2) — les patrons de rapport de l'utilisateur, au cœur : points 1 à 13, sur des données
+ * inventées (D84). Les points 14 à 16 : `patrons-rapport-630-commande-harnais.test.ts` ; le point 17 :
+ * `format-depot-sqlite-harnais.test.ts` ; la convergence par les trois voies (point 13) : `apps/web/test/fichier-etat.test.ts`.
+ *
+ * Niveaux (D83) : 2, les règles de D101 et du format, comme `fichier-fabrique-harnais.test.ts` ; 0, la convergence
+ * et le conflit, comme ceux de `fichier-etat.test.ts` (I8).
  */
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
@@ -45,7 +49,7 @@ const MISE_A_JOUR: ReportOffer = {
 };
 const LIE: ReportTemplate = { id: 'mien', name: 'Le mien', follows: 'general', scope: { tirelires: ['courses'] } };
 
-describe('[niveau 4] #630 · le rapport d’un patron de l’utilisateur (points 1 à 5)', () => {
+describe('[niveau 2] #630 · le rapport d’un patron de l’utilisateur (points 1 à 5)', () => {
   it('un patron lié rend le patron fourni avec le périmètre et le nom de l’utilisateur, et dit ce qu’il suit', () => {
     const l = avec(LIE);
     const r = lire(l, 'mien');
@@ -63,6 +67,9 @@ describe('[niveau 4] #630 · le rapport d’un patron de l’utilisateur (points
     expect(lire(l, 'mien', MISE_A_JOUR).pattern).toMatchObject({ name: 'Le mien', description: 'Une autre phrase.', scope: LIE.scope });
     expect(lire(l, 'perso', MISE_A_JOUR).blocks).toEqual(lire(l, 'perso').blocks);
     expect(JSON.stringify(l.reportTemplates)).toBe(avant);
+  });
+  it('toute option du catalogue sans valeur par défaut est déclarée telle : sans quoi un patron personnel prendrait celle qu’une mise à jour lui donnerait', () => {
+    for (const d of REPORT_OFFER.blocks) for (const [k, v] of Object.entries(d.options)) if (v === null) expect(d.mayStayUnset, `${d.id}.${k}`).toContain(k);
   });
   it('une option qui n’a pas de valeur au moment où il s’enregistre n’en prend pas une du nouveau catalogue', () => {
     const l = avec();
@@ -101,7 +108,7 @@ describe('[niveau 4] #630 · le rapport d’un patron de l’utilisateur (points
   });
 });
 
-describe('[niveau 4] #630 · les gestes (points 6 à 11)', () => {
+describe('[niveau 2] #630 · les gestes (points 6 à 11)', () => {
   it('créer : lié, personnel d’un patron fourni ou d’une composition ; le nom et le périmètre', () => {
     const l = avec();
     expect(ecrit(createReportTemplate(l, { follows: 'general' }, { scope: { tirelires: [], accounts: [] } }, n))).toEqual({ id: 'neuf', name: 'Rapport général', follows: 'general' });
@@ -139,6 +146,8 @@ describe('[niveau 4] #630 · les gestes (points 6 à 11)', () => {
     expect(refus(makeReportTemplatePersonal(apres, 'mien'))).toContain('déjà personnel');
   });
   it('dupliquer : même sorte, même contenu, un autre identifiant', () => {
+    const perso: ReportTemplate = { id: 'mien', name: 'Le mien', description: 'Ma phrase.', blocks: [{ block: 'demain' }], scope: LIE.scope! };
+    expect(ecrit(duplicateReportTemplate(avec(perso), 'mien', n))).toEqual({ ...perso, id: 'neuf', name: 'Le mien (copie)' });
     expect(ecrit(duplicateReportTemplate(avec(LIE), 'mien', n))).toEqual({ ...LIE, id: 'neuf', name: 'Le mien (copie)' });
   });
   it('un patron fourni ne se modifie ni ne se supprime, même si une ligne d’un fichier fabriqué porte son identifiant', () => {
@@ -164,7 +173,7 @@ async function depot(siteId: string, l?: Ledger): Promise<LedgerStore> {
   return s;
 }
 
-describe('[niveau 4] #630 · le fichier et la synchronisation (points 12 et 13)', () => {
+describe('[niveau 2] #630 · le fichier et la synchronisation (points 12 et 13)', () => {
   const BLOCS = [{ block: 'demain' }, { block: 'durationTotals', options: { periods: 'all', couleur: 'bleu' } }];
   it('la contrainte et les formes se vérifient à l’écriture, et à la réception', async () => {
     const s = await depot('a', foyer());
@@ -184,11 +193,27 @@ describe('[niveau 4] #630 · le fichier et la synchronisation (points 12 et 13)'
     s.remove('tirelires', 'courses');
     expect(await verifierFichier(s.export(), { sqlJs: SQL })).toMatchObject({ ouvre: true });
     const rouvert = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true });
+    // La ligne du patron lié, et rien du patron fourni qu'il suit.
     expect(rouvert.load().reportTemplates).toEqual([LIE]);
     s.upsert('reportTemplates', { ...LIE, scope: { flows: ['absent'] } });
     expect(await verifierFichier(s.export(), { sqlJs: SQL })).toMatchObject({ ouvre: false, problemes: [{ table: 'report_templates', id: 'mien', colonne: 'scope' }] });
   });
-  it('deux instances convergent ; le même patron modifié et supprimé est un conflit rendu', async () => {
+  it('un fichier sans la table s’ouvre sans patron ; un fichier de la version précédente est refusé en le disant', async () => {
+    const modifie = async (sql: string) => {
+      const db = new SQL.Database((await depot('a', avec(LIE))).export());
+      db.run(sql);
+      return LedgerStore.create({ sqlJs: SQL, bytes: db.export(), verifier: true });
+    };
+    expect((await modifie('DROP TABLE report_templates')).load().reportTemplates).toEqual([]);
+    await expect(modifie(`UPDATE meta SET value = '11' WHERE key = 'format_version'`)).rejects.toThrow(/version antérieure/);
+  });
+  it('supprimer un patron en garde la ligne, datée', async () => {
+    const s = await depot('a', avec(LIE));
+    s.remove('reportTemplates', ecrit(removeReportTemplate(s.load(), 'mien')).id);
+    expect(reportPatterns(s.load()).map((p) => p.id)).not.toContain('mien');
+    expect(s.query('SELECT id FROM report_templates WHERE deleted_at IS NOT NULL')).toHaveLength(1);
+  });
+  it('[niveau 0] deux instances convergent ; le même patron modifié et supprimé est un conflit rendu', async () => {
     const [a, b] = [await depot('a', foyer()), await depot('b')];
     const echanger = (de: LedgerStore, vers: LedgerStore) => importBundle(vers, exportBundle(de));
     echanger(a, b);
@@ -202,6 +227,8 @@ describe('[niveau 4] #630 · le fichier et la synchronisation (points 12 et 13)'
     const { conflicts } = echanger(a, b);
     expect(conflicts).toMatchObject([{ table: 'report_templates', rowId: 'mien' }]);
     echanger(b, a);
+    // La suppression, plus récente, l'emporte partout ; l'autre patron reste.
+    expect(reportPatterns(a.load()).filter((p) => p.origin!.kind !== 'provided').map((p) => p.id)).toEqual(['autre']);
     const tries = (s: LedgerStore) => [...s.load().reportTemplates].sort((x, y) => (x.id < y.id ? -1 : 1));
     expect(tries(a)).toEqual(tries(b));
   });
