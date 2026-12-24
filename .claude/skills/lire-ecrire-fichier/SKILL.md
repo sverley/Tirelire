@@ -380,12 +380,16 @@ Dis-le à l'utilisateur avant de faire le premier paquet :
 - Ne fais jamais revenir le fichier par « Importer un fichier… » : il remplace toutes les données, et
   perdrait ce que l'application a fait depuis l'export.
 - Les lignes modifiées des deux côtés, l'application les montre à l'import, écran Synchronisation.
+- Un paquet fait avec `--pour` suppose connu ce que l'autre avait au dernier échange. Si l'application le
+  refuse parce qu'il lui manque des données, fais-en un de toutes les données, sans `--pour`.
 
 ## L'aller : ce que l'application a fait depuis l'export
 
 Ce que l'utilisateur a fait dans l'application depuis l'export arrive par un paquet : il l'exporte,
 Réglages, « Exporter un paquet », et le pose à côté du fichier. Le recevoir est une écriture : il se
-propose, avec ce qui s'appliquerait et les lignes modifiées des deux côtés, avant de s'appliquer.
+propose, avec ce qui s'appliquerait et les lignes modifiées des deux côtés, avant de s'appliquer. S'il est
+refusé parce qu'il suppose connues des données que le fichier n'a pas, demande à l'utilisateur un paquet
+de toutes les données.
 
 ## Les versions
 

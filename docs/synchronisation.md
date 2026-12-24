@@ -13,8 +13,8 @@ partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du je
 ## Protocole
 
 Le fichier est un état (D58) : chaque ligne porte l'horloge logique de sa dernière écriture, qui
-nomme l'instance qui l'a faite. Chaque instance sait, pour chaque autre, la plus grande horloge
-qu'elle en a vue.
+nomme l'instance qui l'a faite. Ce qu'une instance **sait** (`knowledge`) est, pour chaque instance, la plus
+grande horloge jusqu'à laquelle elle a tout reçu d'elle.
 
 L'horloge d'une ligne : 13 chiffres pour la milliseconde, 4 hexadécimaux pour le compteur, l'instance.
 Une écriture prend l'heure de l'appareil, ou, si l'horloge est déjà à cette heure ou au-delà, un cran de
@@ -23,23 +23,88 @@ horloge plus grande amène l'horloge à elle ; recevoir une ligne déjà connue 
 écriture vient ainsi après tout ce que l'instance a écrit ou reçu, même quand l'heure d'un appareil est
 fausse.
 
-Symétrique, cinq messages, chacun portant le format, sa version, l'identité du jeu de données de
-l'émetteur (`dataset`), l'instance qui l'envoie et l'heure de son envoi (`sentAt`) : `hello` (identité et ce que
-l'instance sait), `request`, `changes` (les lignes plus récentes que ce que l'autre a annoncé, et ce
-que l'émetteur sait), `done`, puis `bye`. Une ligne s'écrit entière et la plus récente gagne,
-suppression logique comprise ; renvoyer une ligne déjà connue est sans effet. Une ventilation dont
-une part est plus récente part avec toutes ses parts (voir « Conflits »). Ce qu'un appareil a
-reçu d'un troisième fait partie de son état et se propage avec lui.
+### Deux messages de données, trois transports
 
-Les paquets par fichier et les dépôts au relais portent en plus ce qu'ils supposent connu du
-destinataire : celui-ci n'en apprend ce que savait l'émetteur que s'il le savait déjà compléter ;
-sinon il applique les lignes, et un autre échange comblera le reste.
+Les transports sont le direct, le relais et le fichier ; les deux relais, Node et PHP, tiennent le même
+contrat et n'en font qu'un. Chaque message porte l'en-tête :
+
+| Champ | Sens |
+|---|---|
+| `format` | `tirelire-etat` |
+| `version` | la version du format de l'application qui l'écrit |
+| `min` | la plus ancienne version qui sait le lire ; celle qui l'écrit, jusqu'à #43 |
+| `dataset` | l'identité du jeu de données de l'émetteur |
+| `site` | l'instance qui l'envoie |
+| `type` | `demande`, `lignes` ou `bye` |
+| `sentAt` | facultatif : l'heure de l'envoi |
+| `name` | facultatif : le nom de l'appareil |
+
+- **`demande`** `{ knowledge }` : voici ce que je sais, envoyez-moi le reste.
+- **`lignes`** `{ base, knowledge, rows }` : voici les lignes au-delà de `base`, et ce que je sais.
+- **`bye`**, en direct seulement et sans donnée : j'ai reçu ce que j'attendais ; ou, avec `refused`,
+  pourquoi j'arrête l'échange.
+
+Un champ inconnu s'ignore. Un `min` au-delà de la version de l'application demande la mise à jour de cet
+appareil ; une version plus ancienne, ou un message sans `min`, d'avant ces messages, celle de l'autre.
+Rien n'est alors écrit.
+
+Une ligne s'écrit entière et la plus récente gagne, suppression logique comprise ; renvoyer une ligne déjà
+connue est sans effet. Une ventilation dont une part est plus récente part avec toutes ses parts (voir
+« Conflits »). Ce qu'un appareil a reçu d'un troisième fait partie de son état et se propage avec lui.
+
+### Recevoir
+
+`base` est **couvert** quand l'instance sait au moins autant, pour chaque instance qu'il nomme.
+
+- Couvert, un `lignes` s'applique en entier, et l'instance apprend son `knowledge`.
+- Sinon, il manque des lignes entre ce que l'instance a et ce qu'il porte : rien ne s'en écrit et rien ne
+  s'en apprend, l'horloge comprise. Un fichier n'a donc jamais de trou, et ce qu'une instance déduit de ses
+  lignes est juste.
+
+### En direct
+
+Chacun envoie sa `demande` ; l'autre répond par un `lignes` dont `base` est ce que la demande sait. Chacun
+dit `bye` quand il a répondu et qu'il a écrit la réponse à sa demande. L'échange aboutit quand on a dit et
+reçu `bye` : ni l'un ni l'autre n'annonce « Synchronisé » avant que l'autre ait ce qu'il attendait. Une
+coupure n'écrit jamais une partie d'un message ; l'échange suivant reprend.
+
+### Par fichier
+
+Le paquet est un `lignes` : toutes les données (`base` vide), ou ce qu'une instance choisie ne savait pas au
+dernier échange. Un fichier peut n'être jamais remis : on ne suppose connu que ce que l'autre a dit savoir.
+Si `base` n'est pas couvert, il se refuse en demandant un paquet de toutes les données.
+
+### Par le relais
+
+Synchroniser, c'est lire tous les dépôts des autres depuis la dernière lecture, puis déposer
+(`packages/core/src/depots.ts`).
+
+- **Lire.** Tous les dépôts lus ensemble comptent : un paquet que les autres rendent applicable s'applique.
+  Un paquet reste **en attente** si son `base` n'est toujours pas couvert et que son `knowledge` dépasse ce
+  que l'instance sait. Elle ne garde pas ses lignes, et avance sa lecture : la réponse à sa demande
+  apportera le tout.
+- **Déposer ses changements** : un `lignes` ordinaire, au-delà de son dépôt ordinaire précédent, s'il a des
+  lignes.
+- **Demander**, ensuite : en rejoignant le jeu, quand un paquet reste en attente, après une restauration
+  (« Ce qui reste à l'instance »), et quand le code qui lit le relais le demande (#673). L'instance ne dépose
+  pas d'autre demande tant qu'aucun dépôt d'une autre n'a suivi la précédente. Elle n'en a plus besoin dès
+  qu'un `lignes` dont la demande couvre `base` lui est parvenu, par quelque voie que ce soit. Ce besoin
+  survit à la fermeture de l'application ; l'écran Synchronisation le dit tant que la demande attend.
+- **Répondre**, enfin, aux demandes des autres : un `lignes` dont `base` est le `knowledge` de la demande, même
+  sans aucune ligne, pour que celle qui demande sache qu'on l'a lue. L'instance ne répond pas si un dépôt
+  postérieur, d'une autre instance que celle qui demande, y répond déjà : son `base` est couvert par la
+  demande, et son `knowledge` couvre ce que l'instance sait. Une réponse ne déplace pas le point de départ
+  des dépôts ordinaires. Interrompue, l'instance répond à la synchronisation suivante.
+
+Un dépôt perdu se découvre ainsi au dépôt suivant de la même instance, et se comble par le relais seul,
+même par une troisième instance si la première n'est jamais rouverte. Seul le dernier dépôt perdu, que rien
+ne suit, ne se voit pas encore (#673).
+
+### L'heure d'envoi
 
 `sentAt` est l'heure de l'appareil émetteur, en ISO 8601 UTC à la milliseconde
 (`2027-03-01T08:00:00.000Z`). Elle est facultative : absente ou illisible, le message se reçoit de même,
 sans signal. Elle ne se garde pas.
-
-Un message ou un paquet d'un autre format arrête l'échange en le disant, avant toute écriture.
 
 ### La clé
 
@@ -93,7 +158,7 @@ Rejoindre n'envoie rien, et ne se fait que sur ce geste :
 - une instance qui tient un autre jeu refuse, et rien n'y change. L'ouvrir à côté : #299.
 
 Une clé différente nomme un autre salon : les deux curseurs du relais repartent de zéro, et l'instance y
-dépose tout son état.
+dépose tout son état, puis sa demande.
 
 ### L'enveloppe
 
@@ -137,10 +202,9 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 ## Le protocole visé
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
-inutilisé pour le moment ». Celui-ci le remplace avant `v1`, sans compatibilité avec lui. La clé,
-l'invitation et l'enveloppe sont en place (#740) ; reste ce qui suit (dette : les messages #741, le
-relais #673, la mise en relation #31, l'exclusion #742). Le principe de D58 reste : un état, une horloge par
-ligne, la plus récente gagne. Le jeu de données et la tolérance entre versions sont dans D100.
+inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), puis les deux messages (#741),
+sont en place ; reste ce qui suit (dette : le relais #673, la mise en relation #31, l'exclusion #742, la
+tolérance entre versions #43, dans D100).
 
 ### L'invitation et la clé, la suite
 
@@ -153,38 +217,15 @@ ligne, la plus récente gagne. Le jeu de données et la tolérance entre version
   déjà reçu, elle le garde ; et tant qu'une instance n'est pas réinvitée, elle lit encore l'ancien
   salon, et ce que la personne exclue y écrit peut revenir dans le jeu avec elle.
 
-### Deux messages de données, trois transports
+### Le relais, la suite
 
-Les transports sont le direct, le relais et le fichier ; les deux relais, Node et PHP, tiennent le même
-contrat et n'en font qu'un.
-
-Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, dataset, site, type,
-sentAt? }`. `sentAt`, facultatif, est l'heure de l'envoi, comme dans le protocole d'aujourd'hui : elle
-sert le signal d'une heure très en avance (« Une heure très en avance »).
-
-- **`demande`** `{ knowledge }` : ce que je sais, envoyez-moi le reste. **`lignes`** `{ base,
-  knowledge, rows }` : les lignes au-delà de `base`, et ce que l'émetteur sait.
-- **En direct** : chacun envoie sa `demande`, l'autre répond par `lignes`. **Par relais ou par
-  fichier** : chacun dépose ses `lignes`, au-delà de son dépôt ordinaire précédent.
-- **Apprendre.** Qui reçoit `lignes` applique toujours les lignes. Il n'apprend `knowledge` que s'il
-  savait déjà tout `base`, et n'apprend jamais rien de l'horloge des lignes elles-mêmes.
-- **Une `demande` se dépose** quand on rejoint le jeu, quand un paquet suppose connu ce qu'on n'a
-  pas, ou quand le relais a effacé des dépôts non lus. L'instance lit d'abord le salon jusqu'à
-  `latest`, dépose ses `lignes`, puis sa demande ; elle n'en dépose pas d'autre tant qu'aucun dépôt
-  d'une autre instance n'a suivi la précédente.
-- **Répondre à une `demande`**, après avoir lu tous les dépôts : `base` est le `knowledge` de la
-  demande, et la réponse porte toutes les lignes au-delà. Une instance ne répond pas si un dépôt
-  postérieur y répond déjà en entier : son `base` est couvert par la demande, et son `knowledge`
-  couvre le sien. Une réponse ne déplace pas le point de départ des dépôts ordinaires.
-- **Savoir sans se tromper.** Une instance qui ouvre un fichier sans l'état qu'elle en gardait
-  (ouvert ailleurs, restauré) ne sait rien des autres et redemande tout.
 - **Contrat du relais** : `POST /r/<salon>` reçoit `{ site, envelope }` et rend `{ id }` ; `GET
   /r/<salon>?site=&after=` rend `{ generation, oldest, latest, records }`. `latest` est le dernier
   `id` donné, même effacé ; `oldest`, le plus ancien encore gardé, absent d'un salon vide. Les `id` se suivent de 1 en 1 (#603) et ne
   resservent jamais ; un salon qui perd son compteur change de
   `generation`. Si elle change, ou si le curseur dépasse `latest`, l'instance relit depuis le début
   et redépose son état. Des dépôts non lus ont été effacés quand `oldest` dépasse le curseur de plus
-  de 1, ou quand le salon est vide et `latest` au-delà du curseur. `site`, vu du relais, est un pseudonyme propre au
+  de 1, ou quand le salon est vide et `latest` au-delà du curseur : l'instance dépose alors une `demande`. `site`, vu du relais, est un pseudonyme propre au
   salon. Le relais ne rend pas à une instance ses propres dépôts : après une lecture, le curseur vaut
   `latest`, qui les compte.
 - **Les curseurs** se gardent par jeu et par salon (#601). Un dépôt qui ne sera jamais lisible
@@ -195,10 +236,6 @@ sert le signal d'une heure très en avance (« Une heure très en avance »).
   second scan ou un copier-coller.
 - **Durée de garde proposée** : 90 jours, puisque l'usage projeté est d'une ou deux synchronisations
   par mois.
-
-### L'horloge
-
-Elle garde sa forme et sa règle, celles de « Protocole ».
 
 ## Conflits
 
@@ -235,8 +272,19 @@ réception d'un paquet (#604).
 
 Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, la clé du jeu, l'adresse et les curseurs du relais, les dates
 de sa dernière sauvegarde et de sa dernière synchronisation ne sont pas dans le fichier :
-l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. Un fichier exporté puis ouvert ailleurs y devient une autre instance ; restauré sur la même, il en garde
-l'identité et redéduit de ses lignes ce qu'il sait, ce qui ne perd rien de ce que les autres ont reçu.
+l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. Ce qu'il lui reste à demander et à
+répondre s'y garde aussi. Rouvrir l'application n'y change rien.
+
+**Un fichier ouvert sans l'état que l'on gardait de lui donne une nouvelle instance** : ouvert sur un autre
+appareil, restauré, ou remplacé à côté de la ligne de commande. Elle sait ce que disent les lignes du
+fichier, et ses écritures suivent toutes celles du fichier et toutes celles que cet appareil a déjà faites.
+Sous l'ancienne identité, sa première écriture ferait croire, à elle et aux autres, qu'elle a encore tout ce
+qu'elle avait écrit après la sauvegarde.
+
+Restaurée pour le même jeu, elle garde le nom de l'appareil, la clé, l'adresse du relais et les instances
+rencontrées. Les curseurs du relais repartent de zéro : elle relit le salon, y dépose son état et, si elle a
+la clé, demande le reste. Elle retrouve ainsi ce que les autres ont, et ce qu'elle avait elle-même écrit
+après la sauvegarde.
 
 ## Multi-utilisateur
 
@@ -250,6 +298,7 @@ n'y a pas de droits : toutes les instances d'un jeu sont égales.
 
 - Wi‑Fi Direct et Bluetooth restent hors de portée d'une PWA ; ils demanderaient un module natif Capacitor.
 - Le scan de QR code repose sur `BarcodeDetector` (Chrome Android) ; ailleurs, copier-coller.
-- Le relais garde les dépôts sans les purger ; un appareil qui les manquerait les retrouve par un
-  échange direct ou par fichier.
+- Le relais garde les dépôts sans les purger.
+- Un conflit peut se montrer à tort dans un cas rare : une ligne modifiée avant une sauvegarde, jamais
+  échangée, dont l'auteur précédent n'a plus aucune ligne dans le fichier restauré. Rien ne se perd.
 - L'historique des valeurs remplacées n'est pas gardé (D58).
