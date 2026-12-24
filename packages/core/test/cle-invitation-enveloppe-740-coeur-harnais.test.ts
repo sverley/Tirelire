@@ -137,7 +137,7 @@ describe('[niveau 2] #740 · 4. le texte de l’invitation', () => {
     const abimees = [
       ...Array.from({ length: codes.length }, (_, n) => '#rejoindre=' + codes.slice(0, n)),
       '#rejoindre=é', invitationDe('null'), invitationDe('[]'), invitationDe({ ...c, v: 0 }), invitationDe({ ...c, v: '1' }), invitationDe({ ...c, dataset: 'x' }), invitationDe({ ...c, key: c['key'].slice(1) }),
-      invitationDe({ ...c, name: 3 }), invitationDe({ ...c, relay: 'javascript:alert(1)' }),
+      invitationDe({ ...c, name: 3 }),
     ];
     for (const t of abimees) {
       let dit = '';
@@ -149,6 +149,9 @@ describe('[niveau 2] #740 · 4. le texte de l’invitation', () => {
       expect(dit, t).toMatch(/incomplète ou abîmée.*Rien n’a changé/);
       expect(dit).not.toContain(c['key']);
     }
+    // Une adresse de relais qui n'en est pas une s'écarte, et la clé se prend (#31, point 14).
+    const { relay, relayRefused, key } = readInvitation(invitationDe({ ...c, relay: 'javascript:alert(1)' }));
+    expect([relay, !!relayRefused, key]).toEqual([undefined, true, c['key']]);
   });
 });
 
@@ -170,7 +173,7 @@ describe('[niveau 2] #740 · 5 et 6. rejoindre', () => {
   it('un autre jeu : refus, et rien ne change', async () => {
     const [a, b] = [await garni('a'), dansSonJeu(await garni('b'))];
     const avant = tout(b);
-    expect(() => joinWithInvitation(b, readInvitation(createInvitation(a)))).toThrow(/deux jeux de données différents.*copie.*Tout effacer.*rejoignez/);
+    expect(() => joinWithInvitation(b, readInvitation(createInvitation(a)))).toThrow(/deux jeux de données différents.*invitation.*l’ouvre à côté/);
     expect(tout(b)).toEqual(avant);
   });
 

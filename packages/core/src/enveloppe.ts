@@ -31,7 +31,7 @@ export interface Envelope {
 }
 
 const TAILLE_CLE = 32;
-const ETIQUETTES = { salon: 'tirelire/salon/v1', chiffrement: 'tirelire/chiffrement/v1', empreinte: 'tirelire/empreinte/v1' } as const;
+const ETIQUETTES = { salon: 'tirelire/salon/v1', chiffrement: 'tirelire/chiffrement/v1', empreinte: 'tirelire/empreinte/v1', pseudonyme: 'tirelire/pseudonyme/v1' } as const;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8', { fatal: true });
@@ -108,6 +108,26 @@ export function roomOfKey(cle: string): string {
 /** Le salon du relais du jeu ; refuse sans clé. */
 export function relayRoom(store: LedgerStore): string {
   return roomOfKey(requireKey(store));
+}
+
+/** Où est un salon, et sous quel nom une instance y dépose (#673). */
+export interface RelayRoom {
+  /** L'adresse du salon : celle du relais, puis `/r/` et le salon. */
+  url: string;
+  /** Le `site` que voit le relais : un pseudonyme, le même à chaque fois dans ce salon, et qui ne dit rien de l'instance à qui n'a pas la clé. */
+  site: string;
+}
+
+/** Le salon de cette clé au relais dont voici l'adresse, pour cette instance. */
+export function roomAt(address: string, cle: string, siteId: string): RelayRoom {
+  const relais = (URL.canParse(address) ? new URL(address).href : address).replace(/\/+$/, '');
+  const url = `${relais}/r/${roomOfKey(cle)}`;
+  return { url, site: toBase64Url(deriver(cle, `${ETIQUETTES.pseudonyme}\n${url}\n${siteId}`, 16)) };
+}
+
+/** Le salon du jeu de l'instance au relais dont voici l'adresse ; refuse sans clé. */
+export function relayRoomAt(store: LedgerStore, address: string): RelayRoom {
+  return roomAt(address, requireKey(store), store.siteId);
 }
 
 /** Le `kid` des enveloppes que ferme et ouvre l'instance ; refuse sans clé. */

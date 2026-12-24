@@ -25,8 +25,6 @@ export interface Page {
   readonly ledger: Ledger;
   /** Change dès que les données changent. */
   readonly marqueDonnees: string;
-  /** S'arrête quand la page perd la main (#593). */
-  readonly arret: AbortSignal;
 }
 
 /** Une commande que le copilote a appelée : ce qu'elle fait, ce qu'il lui a donné, et ce qu'elle a rendu, tel quel. */
@@ -140,7 +138,6 @@ export class Conversation {
 
   constructor(page: Page) {
     this.#page = page;
-    page.arret.addEventListener('abort', () => this.interrompre());
   }
 
   /** La proposition qui attend une réponse : une seule à la fois. */

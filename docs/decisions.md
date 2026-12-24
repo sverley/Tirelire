@@ -377,15 +377,20 @@ Une tirelire par objectif, chacune avec son solde. Le nom public se décidera pl
 `sync.ts` : deux messages de données, les mêmes partout. `demande` dit ce qu'une instance sait, et demande
 le reste ; `lignes` porte les lignes au-delà de ce qu'il suppose connu (`base`), et ce que son émetteur sait
 (D58). Les règles sont dans `docs/synchronisation.md` (#741). Transports : fichier, direct
-WebRTC à signalisation manuelle, relais privé (Node, ou PHP servi avec le site). Wi‑Fi
+WebRTC à signalisation manuelle, relais (Node, ou PHP servi avec le site). Wi‑Fi
 Direct et Bluetooth demanderaient un module natif Capacitor.
 
 Amendé le 23 décembre 2026 (#667) : le protocole d'avant, sans utilisateur, est remplacé avant `v1` par ces
 deux messages, dans une enveloppe chiffrée, les mêmes sur tous les transports
 (`docs/synchronisation.md`). Fait : les deux messages (#741) ; la clé aléatoire du jeu, l'invitation
 qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; plus de phrase ni de salon
-à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742). Reste
-(dette) : le contrat du relais (#673), la liaison en un scan (#31).
+à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742) ; le contrat du
+relais, le même sur les deux, qui efface ce qu'il garde et ne perd rien (#673) ; la mise en relation (#31).
+
+Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
+passe par lui, et non par un direct mis en relation par le salon : qui rejoint a tout, même si l'autre s'est fermé.
+Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en
+`http://` hors de la machine est refusé, puisqu'un navigateur ne l'appellerait pas (C3, #67).
 
 ### D18 · Numéro de compte mémorisé sur le compte, indépendant du profil d'import
 
@@ -2223,8 +2228,8 @@ les mêmes gestes (#547).
 
 **Plusieurs instances.** Des groupes différents — un couple, une colocation, des amis en vacances
 (U6 à U8) — partagent chacun leurs données par leurs clés. Un même navigateur doit pouvoir tenir
-plusieurs instances, chacune avec ses clés ; l'application n'en tient qu'une aujourd'hui (`DB_NAME`,
-`apps/web/src/lib/db.ts`). Le partage de certaines opérations seulement, pour une gestion
+plusieurs instances, chacune avec ses clés : l'application en tient une par jeu de données, une seule
+ouverte à la fois par page (#299, `apps/web/src/lib/jeux.ts`). Le partage de certaines opérations seulement, pour une gestion
 individuelle, passe par un compte lié (D100).
 
 **Ce qui ne change pas.** Ce qui se fige (D57) ; l'ordre permanent, somme des croisières, et ce qui se
@@ -2980,14 +2985,17 @@ tout automatisme (D36, D39), ou s'écarte.
 Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
 entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
 ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application en
-tient l'identité du jeu (#671), sa clé et son invitation (#740), et rien encore du reste (dette : #43 et #299 avant `v1` ; #298 et les
+tient l'identité du jeu (#671), sa clé et son invitation (#740), et plusieurs jeux dans un même navigateur (#299), et rien encore du reste (dette : #43 avant `v1` ; #298 et les
 versions d'U6 à U8, #300, ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
 
 **Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
 tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
 par la séparation des jeux, jamais par des lignes cachées dans un jeu : la synchronisation résume ce
 qu'une instance sait par une horloge par instance (D58), et retenir une ligne ferait croire à
-l'autre qu'il l'a reçue. Une application tient plusieurs jeux (#299).
+l'autre qu'il l'a reçue. Une application tient plusieurs jeux (#299), et de chacun une seule instance : un
+fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Tant que `datasetName`
+n'existe pas, le nom donné à un jeu reste à l'appareil : ni dans le fichier, ni dans un échange, ni dans
+une invitation.
 
 | Cas | Jeux de données | Ce qui le porte |
 |---|---|---|
@@ -3037,8 +3045,8 @@ par un compte lié, et personne d'autre ne le voit.
   en prend l'identité et la clé, et ses lignes viennent à la première synchronisation. Recevoir ne la
   change jamais. Une invitation pour un jeu que
   l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
-  l'ouvrira **à côté** (#299) : deux jeux ne se fusionnent pas. D'ici là, elle est refusée, en disant de
-  sauvegarder, de tout effacer, puis de rejoindre. Reprendre des données de l'un dans l'autre
+  l'ouvre **à côté** (#299), sans toucher à celui qui était ouvert : deux jeux ne se fusionnent pas. Par la
+  ligne de commande, un jeu est un fichier : rejoindre à côté, c'est donner un nouveau chemin. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.
 - Exporté puis ouvert ailleurs, un fichier garde l'identité du jeu ; l'instance, elle, est nouvelle
   (D58).
