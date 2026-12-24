@@ -1,6 +1,6 @@
 /**
- * #733, point 15 — composer un patron sur un téléphone (C9), ce qui ne se mesure que dans un navigateur : à 320 et
- * 375 px, noms longs et vingt blocs, données inventées (D84).
+ * Harnais d'audit de #733 (2/2) — composer un patron sur un téléphone (point 15, C9), ce qui ne se mesure que dans
+ * un navigateur : à 320 et 375 px, noms longs et vingt blocs, données inventées (D84).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -32,7 +32,7 @@ const ATTEINDRE: Plugin = {
   },
 };
 
-describe.skipIf(!navigateur)('[niveau 4] #733 · composer sur un téléphone (point 15)', () => {
+describe.skipIf(!navigateur)('[niveau 1] C9 · #733 · composer sur un téléphone (point 15)', () => {
   let serveur: PreviewServer;
   let chrome: Browser;
   const sortie = mkdtempSync(join(tmpdir(), 'tirelire-733-'));
