@@ -6,6 +6,7 @@
   import { isNative } from '../lib/platform';
   import QRCode from 'qrcode';
   import Conflits from '../lib/Conflits.svelte';
+  import HorlogesEnAvance from '../lib/HorlogesEnAvance.svelte';
   import { shortDate } from '../lib/format';
 
   // --- Appareil et utilisateur ---------------------------------------------
@@ -104,6 +105,7 @@
     app.reload();
     app.noteSynchronisation('direct');
     app.showConflicts(result.conflicts);
+    app.noteClock(result.peer, result.clockAhead);
     peer.close();
     peer = undefined;
     phase = 'done';
@@ -207,6 +209,7 @@
       // L'aller-retour a abouti : le relais a accepté notre dépôt, ou avait déjà tout ce que nous avons.
       app.noteSynchronisation('relais');
       app.showConflicts(r.conflicts);
+      for (const h of r.heard) app.noteClock(h.site, h.clockAhead);
       msg = `Relais : ${r.pushed} lignes déposées, ${r.pulledBundles} paquets reçus, ${r.applied} lignes mises à jour${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (ci-dessus)` : ''}.`;
     } catch (err) {
       msg = err instanceof Error ? err.message : String(err);
@@ -220,6 +223,7 @@
 <h1>Synchronisation</h1>
 
 <Conflits />
+<HorlogesEnAvance />
 
 <h2>Cet appareil</h2>
 <div class="card">
