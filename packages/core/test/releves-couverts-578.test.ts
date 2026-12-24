@@ -10,7 +10,7 @@ function foyer(verrou?: 'tot' | 'tard'): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: 'p', name: 'Courant', kind: 'principal', openingBalance: 0, openingDate: '2026-01-01' });
   l.plannedFlows.push({ id: 'f', name: 'Crédit', kind: 'fixedCharge', amount: euros(-400), accountId: 'p', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-12-05' }, dateWindowDays: 3, labelPattern: 'CREDIT' });
-  const op = (id: string, date: string): Operation => ({ id, accountId: 'p', origin: 'imported', date, label: 'CARTE LIBRAIRIE', normalizedLabel: 'LIBRAIRIE', amount: euros(-12), state: id === verrou ? 'locked' : 'untreated' });
+  const op = (id: string, date: string): Operation => ({ id, accountId: 'p', origin: 'imported', date, label: id === 'tot' ? 'CARTE LIBRAIRIE' : 'Carte Librairie', normalizedLabel: 'LIBRAIRIE', amount: euros(-12), state: id === verrou ? 'locked' : 'untreated' });
   l.operations.push(op('tot', '2026-12-08'), op('tard', '2026-12-09'));
   return l;
 }

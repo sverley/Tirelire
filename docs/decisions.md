@@ -2117,6 +2117,12 @@ paire, de même identité sur toutes les instances (D58). Deux instances qui acc
 des sens opposés font deux rapprochements croisés : ils se lisent comme un seul, le même partout, et se
 montrent à l'utilisateur, qui tranche.
 
+Hypothèse, sans réponse du porteur à ce jour (#578, question du 24 décembre 2026) : deux lignes au libellé
+écrit exactement pareil, à deux dates différentes, viennent sans doute de la même source, et sont deux
+opérations. La paire se propose toujours, mais compte pour deux en attendant la réponse. La case
+« même opération » de l'import ne change pas : un paiement en attente y revient au même libellé, à sa date
+comptabilisée (#622).
+
 **Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
 catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;
 en porter plusieurs, c'est diviser le montant, et une somme par valeur ne compte jamais deux fois le

@@ -120,10 +120,17 @@ function reciproques(g: Graphe): Array<[Id, Id]> {
   return out.sort((x, y) => (x[0] < y[0] ? -1 : 1));
 }
 
-/** Une case cochée d'avance (#577, point 4 a) : chacune ne reconnaît que l'autre. */
+/**
+ * Hypothèse (#578, question au porteur sans réponse) : un libellé écrit exactement pareil à deux dates est le signe
+ * d'une même source, donc de deux opérations. La paire se propose, mais les calculs en comptent deux.
+ * L'étape des doublons ne la lit pas : un paiement en attente y revient, au même libellé, à sa date comptabilisée (#622).
+ */
+const probablySameSource = (as: Operation[], bs: Operation[]): boolean => as.some((a) => bs.some((b) => a.label === b.label && a.date !== b.date));
+
+/** Une case cochée d'avance (#577, point 4 a) : chacune ne reconnaît que l'autre ; et rien ne dit une même source. */
 function retenue(g: Graphe, a: Id, b: Id): boolean {
   const [ra, rb] = [reconnues(g.voisines.get(a)), reconnues(g.voisines.get(b))];
-  return ra.length === 1 && rb.length === 1 && ra[0] === b && rb[0] === a;
+  return ra.length === 1 && rb.length === 1 && ra[0] === b && rb[0] === a && !probablySameSource(g.chaine(a), g.chaine(b));
 }
 
 interface Lue {
