@@ -4,11 +4,12 @@ Aucune donnée réelle ici : seulement la forme du fichier, et l'exemple invent�
 
 Le budget JSON est un fichier qui **définit** les parties du budget qu'il contient, sans les
 opérations : comptes, tirelires et leurs besoins, flux prévus — ordres permanents enregistrés
-compris —, catégories et réglages du budget (D93, #378). Ce n'est pas un second stockage : le
+compris —, catégories et réglages du budget (D93, #378) ; et les automatismes, qui classent les
+opérations (D23, D39, #761). Ce n'est pas un second stockage : le
 fichier SQLite reste la vérité (D08, D58). Il est aussi le **brouillon de l'assistant** : la
 validation n'applique au projet que la différence entre le fichier et l'état que l'assistant a lu
 (voir « La différence et son application »). Il ne porte ni opération, ni sous-opération, ni
-réponse à un manque, ni automatisme, ni profil d'import, ni ce qui décrit une instance (`siteId`,
+réponse à un manque, ni profil d'import, ni ce qui décrit une instance (`siteId`,
 les appareils), ni ce qui décrit une session de l'assistant (l'étape en cours, les étapes garnies).
 Le format est libre de changer jusqu'à `v1`, comme celui du fichier (D30, D91) : une version que
 l'application ne lit pas est refusée en le disant.
@@ -20,8 +21,8 @@ Un objet JSON, encodé en UTF-8 :
 | Clé | Obligatoire | Forme |
 | --- | --- | --- |
 | `format` | oui | `"tirelire-budget"` |
-| `version` | oui | `8`, la seule version lue aujourd'hui ; les versions 1 à 7 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513) |
-| `accounts`, `tirelires`, `needs`, `categories`, `planned_flows` | non | une liste de lignes : présente, la table entière ; absente, la table n'est pas définie |
+| `version` | oui | `9`, la seule version lue aujourd'hui ; les versions 1 à 8 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513 ; la version 9 porte les automatismes, #761) |
+| `accounts`, `tirelires`, `needs`, `categories`, `planned_flows`, `automations` | non | une liste de lignes : présente, la table entière ; absente, la table n'est pas définie |
 | `settings` | non | un objet, une clé par réglage : présente, le réglage est défini ; absente, il ne l'est pas |
 
 Aucune autre clé n'est acceptée. Les noms de tables et de colonnes sont ceux du fichier SQLite
@@ -32,15 +33,17 @@ Aucune autre clé n'est acceptée. Les noms de tables et de colonnes sont ceux d
 - **booléen** : `true` ou `false` ;
 - **horodatage** : un texte `AAAA-MM-JJTHH:MM:SS.mmmZ`, en UTC, la forme du fichier SQLite
   (`docs/format-depot-sqlite.md`, « Horodatages ») ;
-- **objet JSON** (placement, solde initial d'une tirelire, report, rythme, tolérance, action) : un objet ou une liste, pas un texte ;
+- **objet JSON** (placement, solde initial d'une tirelire, report, rythme, tolérance, sélection, action) : un objet ou une liste, pas un texte ;
 - une colonne facultative absente ou `null` prend sa valeur par défaut : vide, sauf ce que dit sa
   ligne dans les tables ci-dessous (un report absent vaut illimité).
 
 ## Les parties, chacune définie entièrement
 
-Les **parties** sont les cinq tables et chaque clé de `settings`. Une partie présente **se définit
+Les **parties** sont les six tables et chaque clé de `settings`. Une partie présente **se définit
 entièrement** : une table présente dit toutes les lignes de cette table, et une ligne qu'elle ne
-nomme pas n'existe pas dans l'état qu'elle définit — une liste vide définit une table vide. Une
+nomme pas n'existe pas dans l'état qu'elle définit — une liste vide définit une table vide. Sans la clé
+`automations`, les automatismes du projet ne changent pas et aucune opération ne se reclasse ; une liste
+vide les retire tous. Une
 table ou une clé de réglage absente **n'est pas définie** et ne change pas. Le fichier peut donc être
 simple — une seule table, quelques colonnes — ou complet — toutes les tables, toutes les colonnes.
 
@@ -53,7 +56,7 @@ ne définit pas se vérifie à l'application, contre le projet.
 Chaque ligne a un identifiant (`id`), unique dans sa table, qui se garde tel quel dans le projet.
 **Absent, il se déduit du nom** (`name`) et de la table : le début de la table — `acc-` pour
 `accounts`, `env-` pour `tirelires`, `need-` pour `needs`, `cat-` pour `categories`, `flow-` pour
-`planned_flows` —, puis le nom sans accent, en minuscules, chaque suite d'autres caractères devenue
+`planned_flows`, `auto-` pour `automations` —, puis le nom sans accent, en minuscules, chaque suite d'autres caractères devenue
 un tiret (« Taxe foncière » donne `flow-taxe-fonciere` dans `planned_flows`). Le même nom donne
 toujours le même identifiant ; deux lignes de même nom sans identifiant dans une même table sont
 refusées. Une ligne sans identifiant ni nom est refusée.
@@ -61,7 +64,8 @@ refusées. Une ligne sans identifiant ni nom est refusée.
 Les lignes se désignent par ces identifiants : le besoin sa tirelire (`tirelire_id`), le flux son
 compte (`account_id`), son compte de contrepartie, et, dans son action, ses catégories
 (`categoryId`) et ses tirelires (`tirelireId`), le placement et le solde initial d'une tirelire leurs comptes (`accountId`), la catégorie
-sa parente et sa tirelire par défaut. Une référence vers une
+sa parente et sa tirelire par défaut, l'automatisme le compte de sa sélection (`accountId`), et les
+catégories et les tirelires de son action. Une référence vers une
 table que le fichier définit désigne une de ses lignes ; vers une table qu'il ne définit pas, une
 ligne du projet.
 
@@ -82,7 +86,7 @@ colonne `deleted_at`, l'horodatage de sa suppression. Une ligne sans `deleted_at
 - **Ce que le fichier écrit porte.** Dans chaque table qu'il définit, ses lignes vivantes et, de proche
   en proche, chaque ligne retirée de cette table qu'une ligne qu'il porte désigne ; aucune autre ligne
   retirée. Une table qu'il ne définit pas n'y gagne aucune ligne.
-- **Ce que la lecture accepte et refuse.** `deleted_at` s'accepte sur une ligne de chacune des cinq
+- **Ce que la lecture accepte et refuse.** `deleted_at` s'accepte sur une ligne de chacune des six
   tables. Une ligne retirée se vérifie comme une ligne vivante : colonnes, valeurs, identifiant, et ses
   références, qui désignent une ligne du fichier, vivante ou retirée, dans une table qu'il définit. Une
   ligne vivante peut désigner une ligne retirée du fichier. Sont refusés, en nommant la ligne et la
@@ -107,11 +111,24 @@ lignes que le projet a retirées. Une ligne retirée du fichier :
 
 Une ligne vivante du fichier se diffère comme une ligne que l'état lu ne porte pas vivante.
 
+**L'ordre des automatismes** (#761) est celui de leur liste, le premier au rang 1. Un automatisme que le
+fichier met à une autre place, parmi ceux que l'état lu porte aussi, est modifié : la différence dit sa
+place avant et après, jamais sa clé. En ajouter ou en retirer un n'en dit pas un autre modifié. Un
+automatisme que le projet a déplacé aussi depuis l'état lu est un conflit.
+
 **L'application**, au projet du moment : les ajouts et les modifications s'écrivent, ligne entière ;
 un retrait est la suppression logique de la ligne (D58) ; une ligne qui entre retirée s'écrit entière,
-avec sa date de suppression, sauf si le projet du moment la porte déjà retirée. Ce que le projet a
+avec sa date de suppression, sauf si le projet du moment la porte déjà retirée. Un automatisme ajouté ou
+déplacé prend une clé de rang (D31) entre celles de ses voisins, juste après celui qui le précède dans le
+fichier ; les autres gardent la leur, sauf quand deux automatismes du projet partageaient la même. Ce que le projet a
 changé depuis l'état lu, et que la différence ne touche pas, reste tel quel. Ainsi, pour un import,
 appliquer donne au projet, pour chaque partie définie, exactement les lignes du fichier.
+
+**Les opérations.** Quand la différence ajoute, modifie, déplace ou retire un automatisme, la validation
+les rejoue tous sur les opérations, dans la même suite d'écritures : une opération verrouillée ne change
+jamais (D22), les autres repartent de ce que l'import a établi (D33), et un automatisme retiré défait ce
+qu'il avait posé. Avant la validation, chaque opération qui changera se lit avec son classement avant et
+après, sur le projet tel que la validation le laissera (D23, I10).
 
 **Les conflits.** Une ligne que la différence touche et que le projet a changée depuis l'état lu —
 modifiée, ajoutée ou retirée de part et d'autre — est un conflit. La règle est celle de la
@@ -131,9 +148,9 @@ qui en résulte ne porte ni vivante ni supprimée refuse le tout. Une seule faut
 ligne, la colonne — et dit combien d'autres il y a. Rien n'est écrit. Une ligne qui entre retirée est
 présente dans le projet qui en résulte : une ligne qui la désigne n'y fait pas faute.
 
-**Écrire un état.** Le cœur écrit en version 8 les parties choisies d'un projet, toutes par défaut :
+**Écrire un état.** Le cœur écrit en version 9 les parties choisies d'un projet, toutes par défaut :
 ses lignes vivantes et les lignes retirées qu'elles désignent (« Les lignes retirées »), sans les
-colonnes vides, et ses réglages. Relire ce qu'il a écrit redonne les mêmes lignes, colonne pour
+colonnes vides, et ses réglages ; les automatismes, dans leur ordre, sans leur clé de rang. Relire ce qu'il a écrit redonne les mêmes lignes, colonne pour
 colonne, retirées comprises.
 
 ## Les tables
@@ -223,6 +240,34 @@ enregistrés.
 | `kept` | non | objet `{ "amount": <montant>, "parts": [{ "tirelireId": <tirelire>, "amount": <montant> }] }`, `parts` facultatif : l'ordre permanent gardé tel quel, et ce que le budget demandait alors (#205) |
 | `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
 
+### `automations`
+
+Les automatismes de classement (glossaire, D23) : une sélection et une action, appliquées sans geste aux
+opérations que la sélection retient. **L'ordre de la liste est leur rang** (D23, D31) : le premier est au
+rang 1, et l'emporte, champ par champ, quand plusieurs retiennent la même opération. La clé `rank` du
+fichier SQLite ne s'écrit pas ici, et y est refusée comme une colonne inconnue. Un motif de libellé peut
+dire où l'on achète : le fichier le porte en clair.
+
+| Colonne | Obligatoire | Forme et sens |
+| --- | --- | --- |
+| `id` | non | identifiant de la ligne ; absent, déduit du nom |
+| `name` | non | texte : le nom de l'automatisme ; sans `id` ni `name`, la ligne est refusée |
+| `selection` | oui | objet : les opérations retenues, la forme « sélection » du fichier SQLite (`docs/format-depot-sqlite.md`) — `labelPattern`, `accountId`, `amountMin`, `amountMax`, `dateFrom`, `dateTo`, chacun facultatif ; tous les critères renseignés doivent être remplis |
+| `action` | oui | objet : ce qu'il fait de ces opérations, la forme « action » du fichier SQLite — `categoryId`, `tirelireId`, `allocation` (une liste de parts, une seule variable, D27), `oneOff` (dépense exceptionnelle) et `state`, chacun facultatif. Sans `state`, il ne change pas l'état de l'opération, qui reste non traitée si rien d'autre ne la classe ; `reconcile` la dit classée, `lock` la verrouille (D22) |
+| `valid_from` | non | date : le premier jour des opérations qu'il peut retenir |
+| `valid_to` | non | date : le dernier jour des opérations qu'il peut retenir |
+| `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
+
+```json
+"automations": [
+  {
+    "name": "Courses",
+    "selection": { "labelPattern": "SUPERMARCHE INVENTE", "amountMax": -1 },
+    "action": { "categoryId": "cat-alim", "state": "reconcile" }
+  }
+]
+```
+
 ### `settings`
 
 Les réglages du budget, un objet. `siteId` décrit une instance et est refusé (D58).
@@ -236,13 +281,13 @@ Les réglages du budget, un objet. `siteId` décrit une instance et est refusé 
 
 ## Exemple complet
 
-Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge, il donne au 6 septembre
+Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu sur un projet vierge, il donne au 6 septembre
 2026 le plan de l'exemple privé de ses opérations.
 
 ```json
 {
   "format": "tirelire-budget",
-  "version": 8,
+  "version": 9,
   "accounts": [
     {
       "id": "acc-principal",

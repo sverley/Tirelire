@@ -88,8 +88,8 @@ describe('[niveau 4] #535 · points 2, 8 et 9. le solde initial non saisi, dans 
     expect(hasOpeningBalance(defaultMainAccount())).toBe(false);
   });
 
-  it('[niveau 4] le budget JSON est passé à la version 7, puis 8 (#513), le fichier à la version 10, puis 11 (#513)', () => {
-    expect(BUDGET_JSON_VERSION).toBe(8);
+  it('[niveau 4] le budget JSON est passé à la version 7, puis 8 (#513), puis 9 (#761), le fichier à la version 10, puis 11 (#513)', () => {
+    expect(BUDGET_JSON_VERSION).toBe(9);
     expect(FORMAT_VERSION).toBe(11);
   });
 

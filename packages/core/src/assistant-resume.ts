@@ -12,6 +12,7 @@ import {
   carteDeLOrdre,
   ecrireDansLeBrouillon,
   montrerLeBrouillon,
+  operationsReclassees,
   ordreEnregistre,
   tirelireEnregistree,
   partsDeLOrdre,
@@ -22,7 +23,8 @@ import {
   type CarteDOrdre,
   type SectionAssistant,
 } from './assistant-brouillon.js';
-import { CLES_TABLES_BUDGET, designationsDesRetraits, ligneBudgetDuModele, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele } from './budget-json.js';
+import { CLES_TABLES_BUDGET, COLONNE_PLACE, designationsDesRetraits, ligneBudgetDuModele, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele } from './budget-json.js';
+import type { AutomationDiff } from './automations.js';
 import { conflictDifferences, type ConflictDifferences } from './echange.js';
 import { AccountsSection, type AccountsTarget } from './ecran-comptes.js';
 import { IncomeChargesSection, type FlowsTarget, type IncomeChargeKind } from './ecran-flux.js';
@@ -33,7 +35,7 @@ import { BALANCE_WARNING_CODES } from './ecran-bilan.js';
 import { orderToPlace } from './ecran-plan.js';
 import { aideCategorie, type FluxPropose } from './aides.js';
 import { addDays, parseDate } from './dates.js';
-import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
+import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type OperationState, type PlannedFlow, type Share, type SubOperation, type Tirelire } from './model.js';
 import { budgetPeriodContaining, type Period } from './periods.js';
 import { computePlan, type Plan, type PlanTransfer, type PlanWarning } from './plan.js';
 import { realignReserve } from './revenu-reparti.js';
@@ -534,6 +536,8 @@ function differencesDuConflit(c: ConflitBudget): ConflictDifferences {
   });
   const ordre = TABLES[cle]!.columns.map((x) => x.col);
   d.columns.sort((a, b) => ordre.indexOf(a.column) - ordre.indexOf(b.column));
+  // Un automatisme déplacé des deux côtés (#761) : sa place, jamais sa clé.
+  if (c.place) d.columns.push({ column: COLONNE_PLACE, kept: (c.retenue?.[COLONNE_PLACE] as number) ?? null, discarded: (c.ecartee?.[COLONNE_PLACE] as number) ?? null });
   return d;
 }
 
@@ -592,6 +596,65 @@ export function differenceDeLAssistant(
     conflits: dits,
     vide: !parties.length && !difference.reglages.length,
   };
+}
+
+// ── Les opérations que les automatismes reclassent (#761) ─────────────────────────────────────
+
+/** Une part du classement d'une opération : sa catégorie, sa tirelire, ce qu'elle prend, et ce qui la divise encore. */
+export interface PartDeClassement {
+  categoryId?: Id;
+  tirelireId?: Id;
+  share: Share;
+  parts?: PartDeClassement[];
+}
+
+/** Le classement d'une opération : son état, ses parts, et si c'est une dépense exceptionnelle. */
+export interface ClassementDOperation {
+  state: OperationState;
+  oneOff: boolean;
+  parts: PartDeClassement[];
+}
+
+/** Une opération que la validation reclassera, avant et après. */
+export interface OperationReclassee {
+  operationId: Id;
+  date: ISODate;
+  label: string;
+  amount: number;
+  accountId: Id;
+  before: ClassementDOperation;
+  after: ClassementDOperation;
+}
+
+const partDeClassement = (p: { categoryId?: Id; tirelireId?: Id; share: Share }): PartDeClassement => ({
+  ...(p.categoryId ? { categoryId: p.categoryId } : {}),
+  ...(p.tirelireId ? { tirelireId: p.tirelireId } : {}),
+  share: p.share,
+});
+
+/** Les opérations que la validation reclassera, de la plus récente à la plus ancienne, en valeurs (`operationsReclassees`). */
+export function apercuDesOperations(difference: DifferenceBudget, montre: Ledger): OperationReclassee[] {
+  const niveaux = (subs: SubOperation[], parent?: Id): PartDeClassement[] =>
+    subs
+      .filter((s) => s.parentId === parent)
+      .map((s) => {
+        const parts = niveaux(subs, s.id);
+        return { ...partDeClassement(s), ...(parts.length ? { parts } : {}) };
+      });
+  return operationsReclassees(difference, montre)
+    .map(({ operation: o, before, after }: AutomationDiff): OperationReclassee => {
+      const avant = niveaux(before.subOperations);
+      return {
+        operationId: o.id,
+        date: o.date,
+        label: o.label,
+        amount: o.amount,
+        accountId: o.accountId,
+        before: { state: before.state, oneOff: before.oneOff, parts: avant },
+        after: { state: after.state, oneOff: after.oneOff, parts: after.keepsVentilation ? avant : after.allocation.map(partDeClassement) },
+      };
+    })
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 }
 
 // ── Le résumé ─────────────────────────────────────────────────────────────────────────────────
@@ -657,6 +720,8 @@ export function planDuResume(montre: Ledger, asOf: ISODate, plan: Plan = compute
 export interface ResumeDeLAssistant {
   montre: Ledger;
   difference: DifferenceDeLAssistant;
+  /** Les opérations que la validation reclassera, avant et après (#761) ; vide si les automatismes ne changent pas. */
+  operations: OperationReclassee[];
   plan: PlanDuResume;
   /** Les tirelires dont le résumé demande où elles dorment, avec leur placement voulu (D38). */
   placements: Tirelire[];
@@ -688,6 +753,7 @@ export function resumeDeLAssistant(projet: Ledger, b: Brouillon, asOf: ISODate):
       ordresEnregistresLaisses(projet, montre, principal),
       preparation.ok ? designationsDesRetraits(difference, projet, preparation) : [],
     ),
+    operations: preparation.ok ? apercuDesOperations(difference, montre) : [],
     plan,
     placements: placementsDemandes(montre, asOf, b.section),
     ordres: ordres.map((f) => ({

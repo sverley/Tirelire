@@ -7,8 +7,26 @@
  * qui en distingue les deux versions — vient du cœur (`differenceDeLAssistant`, #546) ; seules les
  * phrases sont ici. Sans Svelte ni navigateur : le résumé de l'assistant l'affiche.
  */
-import { TABLES, differenceDeLAssistant, ordresTouches, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
-import { money } from './format';
+import {
+  TABLES,
+  automationLabel,
+  differenceDeLAssistant,
+  ordresTouches,
+  type Automation,
+  type AutomationAction,
+  type AutomationSelection,
+  type ClassementDOperation,
+  type CleTableBudget,
+  type ConflitBudget,
+  type Designation,
+  type DifferenceBudget,
+  type LigneModele,
+  type OperationReclassee,
+  type OrdreTouche,
+  type PartDeClassement,
+  type PlannedFlow,
+} from '@tirelire/core';
+import { money, shortDate } from './format';
 import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 
 /** Le nom de chaque partie, tel que l'assistant l'emploie. */
@@ -18,6 +36,7 @@ export const NOMS_DES_PARTIES: Record<CleTableBudget, string> = {
   needs: 'Besoins',
   categories: 'Catégories',
   plannedFlows: 'Flux prévus',
+  automations: 'Automatismes',
 };
 
 /** Ce que dit chaque colonne, par propriété du modèle. */
@@ -51,6 +70,10 @@ const CHAMPS: Record<string, string> = {
   labelPattern: 'libellé reconnu',
   variable: 'montant variable',
   action: 'action',
+  place: 'place',
+  selection: 'opérations retenues',
+  validFrom: 'début',
+  validTo: 'fin',
 };
 
 /** Les réglages, par clé. */
@@ -75,6 +98,61 @@ function valeurLisible(prop: string, v: unknown, nommer: (prop: string, id: stri
   if (typeof v === 'string' && prop.endsWith('Id')) return nommer(prop, v) ?? v;
   if (typeof v === 'object') return 'réglé';
   return String(v);
+}
+
+type Nommer = (prop: string, id: string) => string | undefined;
+
+/** Ce qu'un automatisme retient, en clair (#761). */
+function selectionLisible(s: AutomationSelection, nommer: Nommer): string {
+  const bornes = (min: string | undefined, max: string | undefined, de: string, a: string): string[] => (min || max ? [[min ? `${de} ${min}` : '', max ? `${a} ${max}` : ''].filter(Boolean).join(' ')] : []);
+  const montant = (c: number | undefined) => (c === undefined ? undefined : money(c));
+  const date = (d: string | undefined) => (d ? shortDate(d) : undefined);
+  const parts = [
+    ...(s.labelPattern ? [`libellé « ${s.labelPattern} »`] : []),
+    ...(s.accountId ? [`compte « ${nommer('accountId', s.accountId) ?? s.accountId} »`] : []),
+    ...bornes(montant(s.amountMin), montant(s.amountMax), 'montant à partir de', s.amountMin === undefined ? 'montant jusqu’à' : 'jusqu’à'),
+    ...bornes(date(s.dateFrom), date(s.dateTo), 'à partir du', 'jusqu’au'),
+  ];
+  return parts.join(', ') || 'toutes';
+}
+
+/** Les parts d'un classement, en clair : seule, une part ne dit pas ce qu'elle prend. */
+function partsLisibles(parts: PartDeClassement[], nommer: Nommer): string {
+  const dire = (p: PartDeClassement): string => {
+    const quoi = [
+      ...(p.categoryId ? [nommer('categoryId', p.categoryId) ?? p.categoryId] : []),
+      ...(p.tirelireId ? [`tirelire ${nommer('tirelireId', p.tirelireId) ?? p.tirelireId}`] : []),
+    ].join(' · ');
+    const prise = p.share.kind === 'fixed' ? money(p.share.amount) : p.share.kind === 'percent' ? `${String(p.share.pct).replace('.', ',')} %` : parts.length > 1 ? 'le reste' : '';
+    const dedans = p.parts?.length ? ` (${partsLisibles(p.parts, nommer)})` : '';
+    return `${quoi || 'sans catégorie ni tirelire'}${prise ? ` : ${prise}` : ''}${dedans}`;
+  };
+  return parts.map(dire).join(' ; ');
+}
+
+/** Ce que pose un automatisme, en clair (#761). */
+function actionLisible(a: AutomationAction, nommer: Nommer): string {
+  const parts = a.allocation ?? (a.categoryId || a.tirelireId ? [{ ...(a.categoryId ? { categoryId: a.categoryId } : {}), ...(a.tirelireId ? { tirelireId: a.tirelireId } : {}), share: { kind: 'variable' as const } }] : []);
+  const etat = { lock: 'verrouille', reconcile: 'classe', none: 'ne change pas l’état', unlock: 'déverrouille' }[a.state ?? 'none'];
+  return [parts.length ? partsLisibles(parts, nommer) : undefined, a.oneOff === undefined ? undefined : a.oneOff ? 'dépense exceptionnelle' : 'dépense ordinaire', etat].filter(Boolean).join(', ');
+}
+
+/** Une opération que la validation reclassera (#761), à afficher : son classement avant et après, en clair. */
+export interface OperationDite {
+  id: string;
+  date: string;
+  libelle: string;
+  montant: number;
+  avant: string;
+  apres: string;
+}
+
+const ETATS: Record<ClassementDOperation['state'], string> = { untreated: 'non traitée', reconciled: 'classée', locked: 'verrouillée' };
+
+/** Les opérations que la validation reclassera (`apercuDesOperations`), dites. */
+export function direReclassees(operations: OperationReclassee[], nommer: Nommer): OperationDite[] {
+  const dire = (c: ClassementDOperation) => [c.parts.length ? partsLisibles(c.parts, nommer) : 'sans catégorie ni tirelire', ...(c.oneOff ? ['dépense exceptionnelle'] : []), ETATS[c.state]].join(', ');
+  return operations.map((o) => ({ id: o.operationId, date: o.date, libelle: o.label, montant: o.amount, avant: dire(o.before), apres: dire(o.after) }));
 }
 
 /** Une ligne de la différence, à afficher. */
@@ -143,7 +221,15 @@ export function direDifference(
   designations: Designation[] = [],
 ): DifferenceDite {
   const v = differenceDeLAssistant(difference, conflits, ordres, designations);
+  /** Une valeur d'une ligne ; celles d'un automatisme se disent en clair (#761). */
+  const valeur = (cle: CleTableBudget, prop: string, x: unknown): string =>
+    cle === 'automations' && prop === 'selection' && x
+      ? selectionLisible(x as AutomationSelection, nommer)
+      : cle === 'automations' && prop === 'action' && x
+        ? actionLisible(x as AutomationAction, nommer)
+        : valeurLisible(prop, x, nommer);
   const nomDe = (cle: CleTableBudget, l: LigneModele): string => {
+    if (cle === 'automations') return `« ${automationLabel(l as unknown as Automation)} »`;
     const nom = typeof l['name'] === 'string' && l['name'] ? (l['name'] as string) : undefined;
     if (nom) return `« ${nom} »`;
     if (cle === 'needs' && typeof l['tirelireId'] === 'string') {
@@ -168,7 +254,7 @@ export function direDifference(
     ajouts: ajouts.map((l) => ({ texte: nomDe(cle, l) })),
     modifications: modifications.map((m) => ({
       texte: nomDe(cle, m.avant['name'] !== m.apres['name'] ? m.apres : m.avant),
-      detail: m.colonnes.map((c) => `${CHAMPS[c.prop] ?? c.prop} : ${valeurLisible(c.prop, c.avant, nommer)} → ${valeurLisible(c.prop, c.apres, nommer)}`).join(' ; '),
+      detail: m.colonnes.map((c) => `${CHAMPS[c.prop] ?? c.prop} : ${valeur(cle, c.prop, c.avant)} → ${valeur(cle, c.prop, c.apres)}`).join(' ; '),
     })),
     retraits: retraits.map((l) => ({ texte: nomDe(cle, l), ...direDesignation(encoreDesignees.find((d) => d.id === l.id)) })),
     entreesRetirees: entreesRetirees.map((l) => ({
@@ -196,7 +282,7 @@ export function direDifference(
     const decrire = (l: LigneModele | null, cote: 'kept' | 'discarded'): string => {
       if (!l) return 'retirée';
       const props = c.differences.columns.filter((x) => x[cote] !== null).map((x) => prop(x.column));
-      return props.map((p) => `${CHAMPS[p] ?? p} ${valeurLisible(p, l[p], nommer)}`).join(', ') || 'identique';
+      return props.map((p) => `${CHAMPS[p] ?? p} ${valeur(cle, p, l[p])}`).join(', ') || 'identique';
     };
     return {
       texte: `${NOMS_DES_PARTIES[cle]} : ${nomDe(cle, ligne)}`,
