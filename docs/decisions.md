@@ -345,6 +345,9 @@ un loyer du 30 prélevé le 2, à celle qui s'est arrêtée la veille du 1er.
 Amendé le 23 décembre 2026 (#681) : quand le rythme d'un flux change, un rapprochement établi suit son occurrence par la
 correspondance de D88, et ne se refait pas.
 
+Amendé le 24 décembre 2026 (#575) : quand la dernière occurrence d'un flux arrive hors de sa tolérance ou de sa fenêtre,
+ou n'est pas reçue, la correction du flux se propose aussi (D96).
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -1362,6 +1365,9 @@ attendre le prélèvement d'une échéance ; changer la date du solde initial d'
 touchées et leur montant prévu ; retirer le dernier besoin d'une tirelire, qui l'emporte, les nomme aussi, et pose la
 question de #677 pour eux même si ce besoin n'a pas de passé.
 
+Amendé le 24 décembre 2026 (#575) : la correction d'un flux, ou son arrêt, se propose aussi d'elle-même, d'après sa
+dernière occurrence, à partir de la période suivante (D96).
+
 ### D52 · Une période à venir se lit en solde prévu
 
 Précise D20 et D29 ; son calcul est celui de D88. Le plan a deux dates : `asOf`, la période qu'on
@@ -1998,6 +2004,9 @@ virer.
 Amendé le 23 décembre 2026 (#724) : une part fixe d'un ordre permanent vaut son montant dans le sens de l'ordre,
 quel que soit le signe écrit, partout où l'application lit les parts d'un ordre.
 
+Amendé le 24 décembre 2026 (#575) : quand la banque exécute l'ordre à un autre montant que celui enregistré, l'enregistrer
+à ce montant se propose (D96).
+
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
 Parmi les catégories vivantes d'une même nature, deux ne portent pas le même nom. Les noms se
@@ -2485,7 +2494,8 @@ même quels que soient les besoins de la tirelire, et un revenu mis en réserve 
 atteint, un déficit, une réserve qui ne tiendra pas, une marge sous le coussin, un manque — devient
 une proposition d'ajustement, le plus tôt possible, que l'utilisateur valide ou refuse ; rien ne
 change sans validation (principe 4, I10). De même ce que le réel contredit durablement : un besoin
-récurrent, une échéance payée à un autre montant, un placement (#574, ci-dessous).
+récurrent, une échéance payée à un autre montant, un placement (#574, ci-dessous) ; et, dès la première
+fois, un flux gardé que sa dernière occurrence contredit (#575, ci-dessous).
 
 **Le seuil d'une proposition.** Une variation faible et sans impact gênant — un salaire qui varie
 d'une centaine d'euros, une facture d'électricité réelle — ne produit pas de proposition. Une
@@ -2585,7 +2595,30 @@ refus se retire (« Revenir sur le refus ») ; une acceptation écrite comme un 
 saisie (« Retirer le lissage ») ; une acceptation écrite comme une nouvelle version se révise comme
 toute version (D51). Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
 refuse, la réponse qui vaut et s'il est possible de la retirer — sont rendues par le cœur, de sorte
-que toute interface les montre de même.
+que toute interface les montre de même. Précisé le 24 décembre 2026 (#570) : une acceptation écrite comme une
+nouvelle version remplace elle-même le besoin concerné ; sa réponse vaut jusqu'à la fin de la période du geste.
+
+**Essayer plusieurs propositions, puis les accepter ensemble** — ajouté le 24 décembre 2026 (#570, #632). Au
+Bilan, dans « À ajuster », l'utilisateur coche les propositions qu'il envisage et lit ce qu'elles donnent
+ensemble, avant et après, sur la période en cours et les trois suivantes : la marge, l'ordre permanent que le
+budget demande, ce qui gênerait. Cocher n'écrit rien et ne se garde pas ; seul un geste écrit (I10).
+
+- **Un seul calcul** : les choix s'appliquent à une copie du budget, chacun par son propre geste, et le Plan de
+  cette copie est ce qui se montre ; l'acceptation d'ensemble enregistre exactement cela, en une fois, avec une
+  réponse par proposition. Si l'une est refusée, rien n'est écrit.
+- **L'ordre** est celui de l'écran, chaque choix étant relu sur le budget que les précédents ont changé ; un choix
+  qu'ils ont réglé n'écrit rien, et le dit.
+- **La marge sous le coussin vient en dernier**, de la première période à la dernière : ses baisses se relisent sur
+  ce que les autres choix laissent. Pour la période commencée, qui ne change plus (D50), elles comptent ce que les
+  autres choix rendent à la marge de la période suivante, où elles commencent.
+- **Deux propositions qui portent sur le même besoin se contredisent** : l'écran n'en laisse cocher qu'une, et le
+  cœur refuse l'ensemble. Une correction de flux porte aussi sur le besoin qu'elle change (D53). La marge sous le
+  coussin n'est pas concernée.
+- La case d'un objectif atteint vaut « Arrêter la dotation » : relever la cible demande un montant, et ne change ni
+  la marge ni les ordres.
+
+« Adopter », dans « Ce qui a été dépensé », laisse place à la proposition de recalibrage quand il s'en lit une pour
+la même tirelire : elle écrit la même dotation, et il n'y a qu'un geste (principe 13).
 
 L'hypothèse écartée, une dotation qui suit le solde, ne tenait pas : un besoin à échéance ne
 demandait plus rien quand sa tirelire retenait sa cible, un objectif demandait au plus ce qui lui
@@ -2641,8 +2674,33 @@ En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne s
   reste proposé.
 
 L'accepter n'enregistre pas de réponse : le budget dit alors ce que le réel dit, et la proposition cesse de
-naître. La refuser ne s'offre pas encore (dette : #570) ; une opération marquée ponctuelle fait taire les deux
+naître. La refuser ne s'offre pas encore (dette : #748) ; une opération marquée ponctuelle fait taire les deux
 premières.
+
+**Un flux gardé que sa dernière occurrence contredit** — ajouté le 24 décembre 2026 (#575 ; porteur, 20 décembre
+2026 : « l'absence ou l'évolution de montant ou date doit être relevée dès la première occurrence manquante ou
+différente (apres le délai possible de retard d'opération). Cette modification doit être approuvée »). Une proposition
+au plus par flux d'un compte suivi, sur sa dernière occurrence constatée — rapprochée, à confirmer, ou attendue, non
+reçue (D12) — depuis vingt-quatre mois : corriger son montant, sa date, les deux, ou l'arrêter. Un revenu saisonnier
+et un flux « une seule fois » n'en font pas naître.
+
+- **Le seuil est la tolérance du flux, et elle seule**, dès la première occurrence : ni le pas d'arrondi, ni la durée.
+  Une date se corrige hors de la fenêtre du flux. Un flux à montant variable ne corrige jamais son montant ; ni un flux
+  dont les trois dernières occurrences arrivent hors tolérance à trois montants différents, dont aucun n'est plus vrai
+  qu'un autre ; ni le prélèvement d'une échéance provisionnée, dont le montant est traité plus haut.
+- **Dans le doute, rien** (D12) : deux opérations pour l'occurrence, une opération qui se propose ailleurs, un double
+  rapprochement, une saisie qui corrige ou masque. Une occurrence attendue, non reçue, prend la date de la seule
+  opération que le motif du flux reconnaît, au montant déclaré ; le flux se propose à arrêter quand aucune opération
+  offerte n'a ni son libellé ni son montant.
+- **L'accepter écrit** ce qu'écrivent les gestes qui existent, à partir du premier jour de la période suivante : la
+  correction d'un revenu ou d'une charge fixe (D51) ; l'arrêt, à la fin de la période en cours, l'occurrence étant dite
+  « N'aura pas lieu » (D88) ; pour une échéance provisionnée, le besoin et son prélèvement ensemble (D53). Le montant
+  d'un ordre permanent, lui, s'enregistre aussitôt (D60). Le geste dit aussi que l'opération nommée est celle du flux :
+  elle est rapprochée. Un changement de date qui passe de l'autre côté de la coupure laisse le cycle à cheval à l'ancien
+  flux, qui se clôt alors ce jour-là, et le nouveau s'ouvre le lendemain ; une échéance provisionnée, qui ne se coupe
+  qu'au premier jour d'une période (D50), n'a alors pas de proposition.
+- **Aucune réponse ne s'enregistre**, et aucun refus ne s'offre : une exception la fait taire, l'opération marquée
+  « ponctuelle » (D22) ou l'occurrence dite « N'aura pas lieu » ; une prime se tait à la paie suivante.
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
