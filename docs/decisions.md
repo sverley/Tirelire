@@ -3200,7 +3200,8 @@ nomme la sous-catégorie de la source, sinon celle que nomme sa catégorie. L'ac
 L'usage U10 met un LLM dans l'application. Il s'appelle le **copilote** : « assistant » désigne déjà ce
 qui guide la construction du budget (D40, I11). C'est « un réglage avancé. Mais pas un usage
 nécessaire » (porteur, #453) : aucun écran n'en dépend, et sans copilote renseigné seul son réglage le
-nomme (C1, I3). L'application ne le connaît pas encore (dette : #614 à #617).
+nomme (C1, I3). L'application sait le renseigner, l'essayer et le retirer (#614) ; lui faire lire les
+comptes, lui parler et lui faire proposer reste à faire (dette : #615 à #617).
 
 **Le moteur calcule, le copilote cite.** Il ne lit et ne fait rien que par les commandes de la table de
 la ligne de commande, la seule liste (I12, principe 13), sur les données que la page tient, à la date de
@@ -3254,7 +3255,10 @@ garder (porteur, #613). Donc :
 **Le réglage et la clé** : l'adresse, le modèle, la clé et l'accord décrivent l'instance (D58). Ils se
 gardent sur l'appareil, à côté du fichier, comme les secrets du relais ; ils ne sont ni dans le fichier,
 ni dans une sauvegarde, ni dans un paquet, et se renseignent sur chaque appareil. La clé ne part qu'à
-l'adresse acceptée, et n'entre pas dans ce que le copilote lit. Renseigner, essayer et retirer le
+l'adresse acceptée, et n'entre pas dans ce que le copilote lit. Changer d'adresse oublie la clé avec
+l'accord : la clé d'un service ne part jamais chez un autre. Remplacer les données — importer un fichier,
+charger l'exemple — garde le copilote, qui décrit l'instance ; « Tout effacer » le retire, car un secret
+ne survit pas à un effacement de l'appareil. Renseigner, essayer et retirer le
 copilote par la ligne de commande est une dette d'I12, au registre ; la clé n'y passe ni par un argument
 ni par une sortie. **La conversation** n'entre ni dans le fichier ni dans un paquet : elle dure le temps
 de la page. Le format ne change pas.

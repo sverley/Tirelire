@@ -8,6 +8,9 @@ import {
   ecrireLeProjet,
   emptyLedger,
   exampleLedger,
+  instanceWithoutCopilot,
+  readCopilot,
+  type CopilotSettings,
   JOUR_DE_L_EXEMPLE,
   lireSauvegarde,
   lireSynchronisation,
@@ -70,7 +73,7 @@ import type { BrouillonDePatron } from './rapport/brouillonDePatron';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 
-export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
+export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget' | 'copilot';
 
 class AppState {
   /**
@@ -137,6 +140,8 @@ class AppState {
   compteAuPlan = $state.raw<string | undefined>(undefined);
   operationAMontrer = $state.raw<string | undefined>(undefined);
   groupeDuBilan = $state.raw<{ groupe: 'situation' | 'ajuster' | 'depense'; duree?: Duration } | undefined>(undefined);
+  /** Le copilote renseigné sur cette instance (D103) ; aucun tant que l'utilisateur n'en renseigne pas. */
+  copilote = $state.raw<CopilotSettings | undefined>(undefined);
   private opened: OpenedStore | undefined;
 
   /**
@@ -503,7 +508,17 @@ class AppState {
       for (const f of cesses) this.store.upsert('plannedFlows', f);
       this.ledger = this.store.load();
     }
+    this.copilote = readCopilot(this.store);
     this.lireDates();
+  }
+
+  /**
+   * Le réglage du copilote vient de changer dans l'état de l'instance (D103) : le relit, et l'enregistre aussitôt.
+   * Faux si le navigateur le refuse (#594) : il ne vaut que pour cette page, jusqu'à ce qu'un enregistrement aboutisse.
+   */
+  async garderLeCopilote(): Promise<boolean> {
+    this.copilote = readCopilot(this.store);
+    return this.ecrireMaintenant();
   }
 
   /** Relit les dates que l'instance garde à côté du fichier. */
@@ -758,7 +773,7 @@ class AppState {
     await this.remplacerLeDepot(() => this.ouvrirLeDepot((store) => ecrireLeProjet(store, l)));
   }
 
-  /** Efface tout et repart d'un dépôt vide. Le navigateur le refuse : rien n'est effacé, et l'erreur `EnregistrementRefuse` le dit. */
+  /** Efface tout, copilote compris (D103), et repart d'un dépôt vide. Le navigateur le refuse : rien n'est effacé, et l'erreur `EnregistrementRefuse` le dit. */
   eraseAll(): Promise<void> {
     return this.enBloc(() => this.toutEffacer());
   }
@@ -766,7 +781,8 @@ class AppState {
   private async toutEffacer(): Promise<void> {
     await this.remplacerLeDepot(async () => {
       try {
-        await eraseStore(this.opened?.store.instanceState());
+        const instance = this.opened?.store.instanceState();
+        await eraseStore(instance && instanceWithoutCopilot(instance));
       } catch (err) {
         if (err instanceof EtatPlusRecent) throw err;
         throw new EnregistrementRefuse('rien n’a été effacé', err);
