@@ -7,7 +7,7 @@
  */
 import { partKey } from './ids.js';
 import type { Patch } from './matching.js';
-import { alive, crossedResumptions, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
+import { alive, crossedResumptions, withCountedOtherSides, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
 import { liveSubOperations } from './suboperations.js';
 
 interface Union {
@@ -16,6 +16,8 @@ interface Union {
   copies: Map<Id, Operation[]>;
   /** Ces opérations, telles que le grand livre uni les porte. */
   unies: Map<Id, Operation>;
+  /** Les opérations dont l'autre côté du virement se lit ailleurs que sur la ligne désignée : ce qui se lit, ce qui est écrit. */
+  autresCotes: Map<Id, { lu: Id; ecrit: Id }>;
 }
 
 const cache = new WeakMap<Operation[], { operations: Operation[]; subOperations: SubOperation[]; empreinte: string; union: Union }>();
@@ -65,12 +67,16 @@ function union(ledger: Ledger): Union | undefined {
     copies.set(id, chaine);
     unies.set(id, unie);
   }
+  const restent = ledger.operations.flatMap((o) => (copiees.has(o.id) ? [] : [unies.get(o.id) ?? o]));
+  const operations = withCountedOtherSides(ledger.operations, restent);
+  const autresCotes = new Map<Id, { lu: Id; ecrit: Id }>();
+  for (const [i, o] of operations.entries()) if (o !== restent[i]) autresCotes.set(o.id, { lu: o.transferOperationId!, ecrit: restent[i]!.transferOperationId! });
   const lu: Ledger = {
     ...ledger,
-    operations: ledger.operations.flatMap((o) => (copiees.has(o.id) ? [] : [unies.get(o.id) ?? o])),
+    operations,
     subOperations: ledger.subOperations.filter((s) => !copiees.has(s.operationId)),
   };
-  const faite: Union = { ledger: lu, copies, unies };
+  const faite: Union = { ledger: lu, copies, unies, autresCotes };
   cache.set(ledger.operations, { operations: [...ledger.operations], subOperations: [...ledger.subOperations], empreinte, union: faite });
   return faite;
 }
@@ -121,7 +127,10 @@ export function surLectureUnie<P extends Patch>(ledger: Ledger, geste: (uni: Led
   const patch = geste(u.ledger);
   const operations = new Map<Id, Operation>();
   const subOperations = [...patch.subOperations];
-  for (const o of patch.operations) {
+  for (const ecrite of patch.operations) {
+    // L'autre côté du virement, que le geste n'a pas changé, reste écrit comme il l'était (#578).
+    const cote = u.autresCotes.get(ecrite.id);
+    const o = cote && ecrite.transferOperationId === cote.lu ? { ...ecrite, transferOperationId: cote.ecrit } : ecrite;
     const copies = u.copies.get(o.id);
     if (!copies) {
       operations.set(o.id, o);
@@ -180,7 +189,8 @@ export function resumeCopy(ledger: Ledger, operation: Operation, there: Operatio
 
 /**
  * `op` ne rapproche plus sa copie `there` : la copie retrouve l'autre côté de son virement, si `op` le
- * tenait d'elle ; s'il a changé de côté depuis, elle n'en désigne plus. Ce que `op` devient d'autre est au
+ * tenait d'elle ; s'il a changé de côté depuis, elle n'en désigne plus ; si l'autre côté la désigne toujours,
+ * rien ne change. Ce que `op` devient d'autre est au
  * geste (`undoResumption`).
  */
 export function releaseCopy(ledger: Ledger, op: Operation, there: Operation): Operation[] {
@@ -189,6 +199,8 @@ export function releaseCopy(ledger: Ledger, op: Operation, there: Operation): Op
   if (!there.transferOperationId) return [next];
   // L'autre côté, ou celui qui l'a rapproché depuis.
   const vivantes = alive(ledger.operations);
+  // Chacune avait son autre côté, et l'a gardé (#578) : la copie n'a rien à retrouver.
+  if (vivantes.find((o) => o.id === there.transferOperationId)?.transferOperationId === there.id) return [next];
   const tete = (id: Id | undefined): Operation | undefined => {
     let o = vivantes.find((x) => x.id === id);
     const vues = new Set<Id>();

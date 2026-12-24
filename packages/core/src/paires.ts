@@ -6,7 +6,8 @@
  */
 import { applyAutomations } from './automations.js';
 import { copiedVentilation, copiesByOperation, withoutLinks } from './copies.js';
-import { bestCandidate, resemblanceOf, type Resemblance } from './importer.js';
+import { ECART_MEME_OPERATION, bestCandidate, datesDe, resemblanceOf, type Resemblance } from './importer.js';
+import { toDayNumber } from './dates.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { alive, distinctPair, isLocked, type DistinctPair, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
 import { liveSubOperations } from './suboperations.js';
@@ -38,6 +39,21 @@ interface Graphe {
 /** Deux opérations que seul leur rang distingue (D09) : deux paiements d'une même source. */
 const jumelles = (a: Operation, b: Operation) => a.date === b.date && a.normalizedLabel === b.normalizedLabel && a.amount === b.amount && a.accountId === b.accountId;
 
+/**
+ * Les couples d'un groupe assez proches en date pour être la même opération, chacun une fois, dans l'ordre du
+ * groupe. Une opération se range à chacune de ses deux dates : le groupe se parcourt sans tout comparer.
+ */
+function* couplesProches(groupe: Operation[]): Generator<[Operation, Operation]> {
+  const jours = groupe.flatMap((o, i) => datesDe(o).map((d) => ({ jour: toDayNumber(d), i }))).sort((x, y) => x.jour - y.jour);
+  const proches = groupe.map(() => new Set<number>());
+  for (const [k, { jour, i }] of jours.entries())
+    for (let n = k + 1; n < jours.length && jours[n]!.jour - jour <= ECART_MEME_OPERATION; n++) {
+      const j = jours[n]!.i;
+      if (i !== j) proches[Math.min(i, j)]!.add(Math.max(i, j));
+    }
+  for (const [i, autres] of proches.entries()) for (const j of [...autres].sort((x, y) => x - y)) yield [groupe[i]!, groupe[j]!];
+}
+
 /** Les opérations importées qui comptent, et, pour chacune, celles qui peuvent être la même. */
 function graphe(ledger: Ledger): Graphe {
   const copies = copiesByOperation(ledger);
@@ -62,16 +78,13 @@ function graphe(ledger: Ledger): Graphe {
   };
   for (const g of groupes.values()) {
     if (g.length < 2) continue;
-    for (const [i, a] of g.entries()) {
-      const as = chaine(a.id);
-      for (const b of g.slice(i + 1)) {
-        const bs = chaine(b.id);
-        if (as.some((x) => bs.some((y) => jumelles(x, y) || (distinctes.size > 0 && distinctes.has(distinctPair(x.id, y.id).id))))) continue;
-        const r = resemblanceOf(as, bs);
-        if (!r) continue;
-        relier(a.id, b.id, r);
-        relier(b.id, a.id, r);
-      }
+    for (const [a, b] of couplesProches(g)) {
+      const [as, bs] = [chaine(a.id), chaine(b.id)];
+      if (as.some((x) => bs.some((y) => jumelles(x, y) || (distinctes.size > 0 && distinctes.has(distinctPair(x.id, y.id).id))))) continue;
+      const r = resemblanceOf(as, bs);
+      if (!r) continue;
+      relier(a.id, b.id, r);
+      relier(b.id, a.id, r);
     }
   }
   return { ops, chaine, voisines };
@@ -231,7 +244,9 @@ class Livre {
   /**
    * L'opération `headId` rapproche `thereId` (#577, point 5 ; D88) : verrouillée, elle garde ce qui a été
    * décidé sur elle ; sinon elle prend de l'autre la ventilation, l'état, la marque exceptionnelle, le
-   * virement et son appariement, comme à l'import. Une opération n'en rapproche qu'une : ce que `headId`
+   * virement et son appariement, comme à l'import. Quand les deux sont des virements vers le même compte, chacun
+   * avec son autre côté — quatre lignes pour un virement —, les liens restent : l'autre côté se lit à travers
+   * les copies (`withCountedOtherSides`). Une opération n'en rapproche qu'une : ce que `headId`
    * rapprochait déjà passe au bout de la chaîne.
    */
   rapprocher(headId: Id, thereId: Id): void {
@@ -253,12 +268,16 @@ class Livre {
       this.ventiler(headId, copiedVentilation(partsThere, thereId, headId));
     }
     // Le virement : celui de l'autre, avec son autre côté, sauf ce que l'opération verrouillée a décidé.
-    const prend = garde ? !!next.transferAccountId && next.transferAccountId === there.transferAccountId && !next.transferOperationId : isLocked(there) || !!there.transferAccountId;
+    const memeCompte = !!next.transferAccountId && next.transferAccountId === there.transferAccountId;
+    const sonCote = !!next.transferOperationId && this.ops.has(next.transferOperationId);
+    const prend = memeCompte ? !sonCote : !garde && (isLocked(there) || !!there.transferAccountId);
     if (prend) {
       for (const id of [...(this.designent.get(headId) ?? [])]) {
         if (id === there.transferOperationId) continue;
-        const { transferAccountId: _compte, transferOperationId: _autre, ...libre } = this.ops.get(id)!;
-        this.ecrire(libre);
+        const { transferOperationId: _autre, ...seule } = this.ops.get(id)!;
+        // Verrouillé, l'autre côté reste le virement que l'utilisateur en a fait (D22).
+        if (!isLocked(seule)) delete seule.transferAccountId;
+        this.ecrire(seule);
       }
       delete next.transferAccountId;
       delete next.transferOperationId;

@@ -1344,6 +1344,8 @@ function defaireCopie(ledger: Ledger, op: Operation, there: Operation): Patch {
   const seule: Operation = { ...next!, state: 'untreated' };
   if (there.oneOff) delete seule.oneOff;
   if (!seule.transferOperationId) delete seule.transferAccountId;
+  // Son propre virement, apparié, est établi par l'import : elle ne le tenait pas de la copie (#578).
+  else seule.state = 'reconciled';
   const vers = recognizedDestinations(applyPatchToLedger(ledger, { ...emptyPatch(), operations: [seule, ...autres] })).get(op.id);
   if (vers) Object.assign(seule, { state: 'reconciled', transferAccountId: vers });
   // Ce qu'elle tenait de la copie s'en va, puis les automatismes la classent.

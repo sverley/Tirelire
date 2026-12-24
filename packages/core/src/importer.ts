@@ -509,9 +509,14 @@ function seDistinguent(a: Marques, b: Marques): boolean {
 export type ImportAccountTarget = Pick<ImportProfile, 'accountMap' | 'accountId'> & { columns: Pick<ImportColumns, 'account'> };
 
 /** L'écart en jours entre les plus proches des dates connues de deux opérations : celle de l'opération, et sa comptabilisation (#577). */
+/** L'écart en jours, entre leurs dates les plus proches, au-delà duquel deux opérations ne sont pas la même (#577). */
+export const ECART_MEME_OPERATION = 3;
+
+/** Les dates où une opération se cherche : la sienne, et celle de sa comptabilisation (#577). */
+export const datesDe = (o: Operation): ISODate[] => [o.date, ...(o.postingDate ? [o.postingDate] : [])];
+
 function ecartDeDates(a: Operation, b: Operation): number {
-  const dates = (o: Operation) => [o.date, ...(o.postingDate ? [o.postingDate] : [])];
-  return Math.min(...dates(a).flatMap((x) => dates(b).map((y) => Math.abs(diffDays(x, y)))));
+  return Math.min(...datesDe(a).flatMap((x) => datesDe(b).map((y) => Math.abs(diffDays(x, y)))));
 }
 
 const marquesLues = new WeakMap<Operation, Marques>();
@@ -543,7 +548,7 @@ export function resemblanceOf(as: Operation[], bs: Operation[]): Resemblance | u
   const [a, b] = [as[0]!, bs[0]!];
   if (a.accountId !== b.accountId || a.amount !== b.amount) return undefined;
   const gap = ecartDeDates(a, b);
-  if (gap > 3) return undefined;
+  if (gap > ECART_MEME_OPERATION) return undefined;
   if (as.some((x) => bs.some((y) => seDistinguent(marquesDe(x), marquesDe(y))))) return undefined;
   const recognized = labelsRecognized(a, b);
   const similarity = labelSimilarity(a.normalizedLabel, b.normalizedLabel);

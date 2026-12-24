@@ -690,7 +690,30 @@ export function resumedOperationIds(operations: Operation[]): Set<Id> {
  */
 export function countedOperations(operations: Operation[]): Operation[] {
   const resumed = resumedOperationIds(operations);
-  return operations.filter((o) => !o.deletedAt && !resumed.has(o.id));
+  return withCountedOtherSides(operations, operations.filter((o) => !o.deletedAt && !resumed.has(o.id)));
+}
+
+/**
+ * `lues`, des opérations de `operations`, où l'autre côté d'un virement interne se lit à travers les copies
+ * d'autres sources (#578) : quand l'opération désignée est rapprochée par une opération importée, l'autre côté
+ * est celle qui compte à sa place. Le lien écrit, lui, ne change pas : défaire le rapprochement le retrouve.
+ */
+export function withCountedOtherSides(operations: Operation[], lues: Operation[]): Operation[] {
+  const importees = new Set<Id>();
+  for (const o of operations) if (!o.deletedAt && o.origin === 'imported') importees.add(o.id);
+  const ignorees = new Set(crossedResumptions(operations).map((c) => c.ignoredId));
+  const par = new Map<Id, Id>();
+  for (const o of operations) {
+    const copie = importees.has(o.id) && !ignorees.has(o.id) ? o.resumedOperationId : undefined;
+    if (copie && importees.has(copie) && !par.has(copie)) par.set(copie, o.id);
+  }
+  if (!par.size) return lues;
+  return lues.map((o) => {
+    if (!o.transferOperationId || !par.has(o.transferOperationId)) return o;
+    let id = o.transferOperationId;
+    for (const vues = new Set<Id>(); par.has(id) && !vues.has(id); id = par.get(id)!) vues.add(id);
+    return { ...o, transferOperationId: id };
+  });
 }
 
 /**
