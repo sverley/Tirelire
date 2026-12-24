@@ -55,6 +55,12 @@ export const STATUT_DU_READY = 'Toute la CI sur ce commit';
 
 const DOCUMENTATION = { motifs: ['docs/', '*.md', '.gitignore'], raison: 'la documentation : ses tests ne la lisent pas' };
 const OUTILLAGE_CI = { motifs: ['.github/', '.githooks/'], raison: 'les workflows et les crochets lancent ses tests, qui ne les lisent pas' };
+/** Un test de l'interface sans navigateur lit deux workflows (`version-affichee-ecran.test.ts`) : ils restent lus (#429, #668). */
+const OUTILLAGE_CI_SAUF_LE_NOM_DES_BUILDS = {
+  motifs: [...OUTILLAGE_CI.motifs, '!.github/workflows/ci.yml', '!.github/workflows/version-forcee.yml'],
+  raison:
+    "les crochets et les autres workflows : ses tests ne les lisent pas ; `ci.yml` et `version-forcee.yml`, dont un test tire le nom de chaque sorte de build, restent lus",
+};
 /**
  * De la garde, un ensemble d'un autre paquet ne lit que son lanceur et ce que celui-ci charge
  * (`lanceur.mjs`, `niveaux*.mjs`, `sans-sortie*.mjs`, `gardes.mjs`…) : ces modules restent lus, et un
@@ -114,7 +120,7 @@ export const ENSEMBLES = Object.freeze([
     navigateur: false,
     ecartes: [
       DOCUMENTATION,
-      OUTILLAGE_CI,
+      OUTILLAGE_CI_SAUF_LE_NOM_DES_BUILDS,
       { motifs: ['apps/relay/', 'apps/hebergement/'], raison: "l'interface ne les importe pas ; ses tests tiennent le relais en mémoire" },
       { motifs: ['apps/web/test/navigateur/'], raison: 'les tests navigateur : sans navigateur, le lanceur les écarte' },
       TESTS_DE_LA_GARDE,
@@ -128,7 +134,11 @@ export const ENSEMBLES = Object.freeze([
     navigateur: true,
     ecartes: [
       { motifs: ['docs/', '*.md', '.gitignore'], raison: 'la documentation : les tests navigateur ne la lisent pas' },
-      OUTILLAGE_CI,
+      {
+        motifs: OUTILLAGE_CI.motifs,
+        raison:
+          "les workflows et les crochets : des workflows, les tests navigateur ne lisent que `ci.yml` (`version-affichee.test.ts`), et l'interface sans navigateur, la garde et l'hébergement, qui le lisent, se rejouent quand il change (D83)",
+      },
       { motifs: ['apps/hebergement/', 'apps/relay/'], raison: "les tests navigateur ne lisent ni l'hébergement ni le relais" },
       {
         motifs: ['packages/gardes/'],
