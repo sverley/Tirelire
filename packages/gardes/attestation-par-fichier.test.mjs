@@ -262,12 +262,14 @@ describe('[niveau 4] #302 · le lanceur atteste ce qu’il joue vert, et saute c
     f.écrire('packages/core/lib.mjs', 'export const un = 4;\n');
     f.écrire('packages/core/r.test.mjs', "import { test } from 'node:test';\ntest('r [niveau 1]', () => { throw new Error('rouge'); });\n");
     f.écrire('packages/core/s.test.mjs', "import { test } from 'node:test';\ntest('s [niveau 1]', { skip: 'faute d’outil' }, () => {});\n");
+    // p, écarté en partie ; b, de niveau 2 seulement, ne se lance pas au seuil 1, et n'est donc pas attesté (#267).
+    f.écrire('packages/core/p.test.mjs', "import { test } from 'node:test';\ntest('p1 [niveau 1]', () => {});\ntest('p2 [niveau 2]', () => {});\n");
     const r = await f.tester('packages/core', '1');
     assert.notEqual(r.code, 0, r.sortie);
     assert.match(r.sortie, /attestation : r\.test\.mjs : non attesté — rouge\./, r.sortie);
     assert.match(r.sortie, /attestation : s\.test\.mjs : non attesté — test\(s\) sauté\(s\) : faute d’outil\./, r.sortie);
     const a = f.attestation('codage/996-rouge');
-    assert.deepEqual(a.verts.map((v) => `${v.fichier}:${v.seuil}`).sort(), ['packages/core/a.test.mjs:4', 'packages/core/b.test.mjs:1'], `b, de niveau 2, écarté au seuil 1 : attesté au seuil 1\n${r.sortie}`);
+    assert.deepEqual(a.verts.map((v) => `${v.fichier}:${v.seuil}`).sort(), ['packages/core/a.test.mjs:4', 'packages/core/p.test.mjs:1'], `p, dont un test de niveau 2 est écarté au seuil 1 : attesté au seuil 1\n${r.sortie}`);
     // Sous vitest (ajouté par l'auditeur) : un fichier dont un test est écarté par le seuil n'est attesté qu'à ce seuil.
     f.écrire('apps/web/test/x.test.mjs', "import { test } from 'vitest';\ntest('x1 [niveau 1]', () => {});\ntest('x3 [niveau 3]', () => {});\n");
     const v = await f.tester('apps/web', '2');

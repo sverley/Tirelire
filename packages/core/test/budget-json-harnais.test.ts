@@ -177,7 +177,7 @@ describe('[niveau 0] #366 · 4 — rien d’un budget refusé n’est retenu', (
     (j['categories'] as Array<Record<string, unknown>>).find((c) => c['id'] === 'cat-alim')!['name'] = 'Courses';
     (j['planned_flows'] as Array<Record<string, unknown>>)[0]!['amount'] = 10.5;
     await expect(importer(j, s)).rejects.toThrow(/planned_flows/);
-    expect(s.export()).toEqual(avant);
+    expect(Buffer.from(s.export()).equals(avant)).toBe(true);
   });
 });
 
@@ -196,7 +196,7 @@ describe('[niveau 2] #366 · 4 — la lecture, tout ou rien', () => {
     expect(lu.problemes[0]).toMatchObject({ table: 'accounts', id: 'acc-livret', colonne: 'opening_balance' });
     expect(lu.message).toMatch(/table accounts, ligne « acc-livret », colonne opening_balance/);
     expect(lu.message).toMatch(/Il y a 2 autres problèmes/);
-    expect(s.export()).toEqual(avant);
+    expect(Buffer.from(s.export()).equals(avant)).toBe(true);
   });
   it('deux parts variables dans un placement sont refusées', () => {
     const j = copie();
