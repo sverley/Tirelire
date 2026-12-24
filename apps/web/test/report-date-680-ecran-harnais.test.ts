@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #680 à l'écran, sans navigateur : la question du report offre « à partir de », la carte dit ce
+ * Harnais d'audit de #680 à l'écran, sans navigateur, composé des tests du codeur : la question du report offre « à partir de », la carte dit ce
  * qui vaut d'ici là, le panneau liste les reports, l'assistant fait de même et sa différence dit la date. Le cœur et la
- * ligne de commande : `packages/core/test/report-date-680.test.ts`. Données inventées (D84).
+ * ligne de commande : `packages/core/test/report-date-680-harnais.test.ts`. Données inventées (D84).
+ *
+ * Niveaux (D83) : 1 pour le passé gardé par la réponse (principe 4) et l'assistant (I11) ; 2 pour ce qui se lit au point 9 et la différence.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirAuxComptes, t, tous, validerTelQuel } from './ecran';
@@ -15,7 +17,7 @@ const reports = (id: string) => projet().tirelires.find((x) => x.id === id)!.rol
 const LISTE = [{ mode: 'unlimited' }, { from: '2026-07-01', mode: 'none' }];
 const ANNONCE = 'Jusqu’au 30 juin 2026, ce qui n’a pas été dépensé est gardé ; à partir du 1er juillet 2026, libéré en fin de période.';
 
-describe('[niveau 4] #680 — le report daté à l’écran', () => {
+describe('[niveau 1] #680 — le report daté à l’écran', () => {
   beforeAll(async () => {
     fixerLeJour('2026-06-10');
     await ouvrirLApplication();
@@ -43,7 +45,7 @@ describe('[niveau 4] #680 — le report daté à l’écran', () => {
     expect(t(carte('Sorties'))).not.toContain('Jusqu’au 30 juin 2026');
   });
 
-  it('point 9 : le panneau écrit le report daté, puis liste les reports', async () => {
+  it('[niveau 2] point 9 : le panneau écrit le report daté, puis liste les reports', async () => {
     const ouvrir = () => presser(bouton('Modifier', carte('Sorties').querySelector<HTMLElement>(':scope > .actions')!)!);
     await ouvrir();
     const report = () => tous<HTMLSelectElement>('form.edit select').find((s) => [...s.options].some((o) => o.value === 'capped'))!;
@@ -72,7 +74,7 @@ describe('[niveau 4] #680 — le report daté à l’écran', () => {
     expect(reports('v')).toEqual(LISTE);
   });
 
-  it('point 10 : la différence dit le report avec sa date', () => {
+  it('[niveau 2] point 10 : la différence dit le report avec sa date', () => {
     const avant = { id: 't', name: 'Sorties', rollover: [{ mode: 'unlimited' }] };
     const apres = { ...avant, rollover: LISTE };
     const dite = direDifference({ tables: { tirelires: { ajouts: [], modifications: [{ avant, apres, colonnes: ['rollover'] }], retraits: [] } }, reglages: [] } as never, [], () => undefined);
