@@ -1,54 +1,13 @@
 /**
- * Client du relais : dépose chiffré ce que le relais n'a pas encore reçu de nous, tire et applique
- * ce que les autres y ont déposé (delta d'état, D58). Chiffrement AES-GCM avec une clé dérivée
- * (PBKDF2) de la phrase du foyer ; le relais ne voit jamais la phrase ni le contenu. Les curseurs
- * sont propres à l'instance : ils ne sont pas dans le fichier.
+ * Client du relais : dépose sous enveloppe ce que le relais n'a pas encore reçu de nous, tire et applique
+ * ce que les autres y ont déposé (delta d'état, D58). Le salon vient de la clé du jeu (#740) : l'utilisateur
+ * ne donne que l'adresse, et le relais ne voit ni la clé ni le contenu. Les curseurs sont propres à
+ * l'instance : ils ne sont pas dans le fichier.
  */
-import { checkBundle, checkSameDataset, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, exportBundle, importBundle, type ClockAhead, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
+import { checkBundle, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, ENVELOPE_FORMAT, ENVELOPE_VERSION, exportBundle, importBundle, keyId, openMessage, relayRoom, sealMessage, setRelayAddress, type ClockAhead, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
 
 export interface RelayConfig {
   url: string;
-  room: string;
-  passphrase: string;
-}
-
-const enc = new TextEncoder();
-const dec = new TextDecoder();
-
-async function deriveKey(passphrase: string, room: string): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: enc.encode('tirelire:' + room), iterations: 200_000, hash: 'SHA-256' },
-    base,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
-}
-
-function b64(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-function unb64(s: string): Uint8Array {
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-}
-
-async function encrypt(key: CryptoKey, text: string): Promise<{ iv: string; blob: string }> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(text));
-  return { iv: b64(iv), blob: b64(new Uint8Array(ct)) };
-}
-
-async function decrypt(key: CryptoKey, iv: string, blob: string): Promise<string> {
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) as BufferSource }, key, unb64(blob) as BufferSource);
-  return dec.decode(pt);
-}
-
-export function newRoomId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(18));
-  return b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export interface RelayResult {
@@ -63,11 +22,11 @@ export interface RelayResult {
 
 /**
  * Un aller-retour complet : déposer nos nouveautés, tirer et appliquer celles des autres. `arret`
- * l'interrompt : plus rien ne se reçoit ni ne se dépose, et un prochain échange le reprend.
+ * l'interrompt : plus rien ne se reçoit ni ne se dépose, et un prochain échange le reprend. Sans la clé du
+ * jeu, rien ne part.
  */
 export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<RelayResult> {
-  const base = cfg.url.replace(/\/+$/, '') + '/r/' + encodeURIComponent(cfg.room);
-  const key = await deriveKey(cfg.passphrase, cfg.room);
+  const base = cfg.url.replace(/\/+$/, '') + '/r/' + relayRoom(store);
 
   // Tirer d'abord, tout vérifier avant de rien appliquer : un dépôt d'un autre format arrête
   // l'échange, et rien n'est reçu ni déposé ; un dépôt d'un autre jeu de données aussi (D100).
@@ -78,24 +37,13 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   const bundles: StateBundle[] = [];
   let last = after;
   for (const r of records) {
-    let text: string;
-    try {
-      text = await decrypt(key, r.iv, r.blob);
-    } catch {
-      throw new Error('Phrase de chiffrement incorrecte (ou paquet corrompu).');
-    }
-    let b: unknown;
-    try {
-      b = JSON.parse(text);
-    } catch {
-      throw new Error('Paquet du relais illisible. Rien n’a été reçu.');
-    }
+    // Le relais ne garde que l'`iv` et le `blob` (#673) : le reste se sait, puisque le salon vient de la même clé.
+    const b = await openMessage(store, { format: ENVELOPE_FORMAT, v: ENVELOPE_VERSION, kid: keyId(store), iv: r.iv, blob: r.blob });
     checkBundle(b);
     bundles.push(b);
     last = Math.max(last, r.id);
   }
   arret?.throwIfAborted();
-  checkSameDataset(store, bundles);
   let applied = 0;
   const conflicts: Conflict[] = [];
   const heard: RelayResult['heard'] = [];
@@ -114,12 +62,13 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   const pushed = readKnowledge(store.getLocal(CLE_RELAIS_DEPOSE));
   const bundle = exportBundle(store, pushed, deviceName);
   if (bundle.rows.length) {
-    const { iv, blob } = await encrypt(key, JSON.stringify(bundle));
+    const { iv, blob } = await sealMessage(store, bundle);
     arret?.throwIfAborted();
     const res2 = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site: store.siteId, iv, blob }), signal: arret ?? null });
     if (!res2.ok) throw new Error(`Relais : ${res2.status}`);
     store.setLocal(CLE_RELAIS_DEPOSE, JSON.stringify(bundle.knowledge));
   }
+  setRelayAddress(store, cfg.url);
   return { pushed: bundle.rows.length, pulledBundles: records.length, applied, conflicts, heard };
 }
 

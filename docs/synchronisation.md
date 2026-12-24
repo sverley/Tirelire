@@ -1,12 +1,13 @@
 # Synchronisation entre appareils
 
-Quatre transports, un seul protocole (`packages/core/src/sync.ts`) :
+Quatre transports, un seul protocole (`packages/core/src/sync.ts`), et la même enveloppe chiffrée
+partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du jeu de données :
 
 | Transport | Où | Serveur | État |
 |---|---|---|---|
-| Paquet (fichier JSON) | Réglages | aucun | sur `main` |
-| Direct WebRTC, signalisation par QR code ou copier-coller | Plus → Synchronisation | aucun (un STUN public pour sortir du réseau local) | sur `main`, testé entre deux navigateurs |
-| Relais privé (`apps/relay`), paquets chiffrés AES-GCM côté client | Plus → Synchronisation | le tien, Node sans dépendance | sur `main`, testé de bout en bout |
+| Paquet (fichier JSON, chiffré) | Réglages, et la ligne de commande | aucun | sur `main` |
+| Direct WebRTC, messages chiffrés, signalisation par QR code ou copier-coller | Plus → Synchronisation | aucun (un STUN public pour sortir du réseau local) | sur `main`, testé entre deux navigateurs |
+| Relais privé (`apps/relay`), paquets chiffrés côté client | Plus → Synchronisation | le tien, Node sans dépendance | sur `main`, testé de bout en bout |
 | Même relais en PHP (`apps/hebergement`), servi avec la PWA par un hébergement mutualisé | Plus → Synchronisation (adresse proposée d'office) | hébergement web Apache + PHP, sans VPS | sur `main`, testé avec le serveur intégré de PHP (voir `docs/hebergement-web.md`) |
 
 ## Protocole
@@ -32,8 +33,7 @@ reçu d'un troisième fait partie de son état et se propage avec lui.
 
 Les paquets par fichier et les dépôts au relais portent en plus ce qu'ils supposent connu du
 destinataire : celui-ci n'en apprend ce que savait l'émetteur que s'il le savait déjà compléter ;
-sinon il applique les lignes, et un autre échange comblera le reste. Le relais ne reçoit que
-`site`, `iv` et `blob` : le paquet est chiffré avant de partir.
+sinon il applique les lignes, et un autre échange comblera le reste.
 
 `sentAt` est l'heure de l'appareil émetteur, en ISO 8601 UTC à la milliseconde
 (`2027-03-01T08:00:00.000Z`). Elle est facultative : absente ou illisible, le message se reçoit de même,
@@ -41,46 +41,110 @@ sans signal. Elle ne se garde pas.
 
 Un message ou un paquet d'un autre format arrête l'échange en le disant, avant toute écriture.
 
+### La clé
+
+Un jeu de données a une clé : 32 octets aléatoires, que tire « Inviter un autre appareil »
+(Synchronisation) ou la commande `inviter`, quand le jeu n'en a pas. Rien d'autre n'en crée une, et
+inviter de nouveau garde la même. Sans elle, aucun des transports ne synchronise : rien ne part, rien ne
+s'écrit, et l'application dit d'inviter ou de rejoindre.
+
+Elle reste à côté du fichier, jamais dedans (D58), et ne vaut que pour son jeu : l'instance l'oublie
+quand le jeu du fichier change. Perdue partout, une nouvelle invitation en tire une autre, que chaque appareil
+prend en rejoignant.
+
+Trois valeurs en dérivent par HKDF-SHA-256 (RFC 5869). La matière de départ est les 32 octets de la clé,
+sans sel ; `info` est l'étiquette, en UTF-8 :
+
+| Valeur | Étiquette (`info`) | Longueur | Écriture |
+|---|---|---|---|
+| Le salon du relais | `tirelire/salon/v1` | 32 octets | base64url, 43 caractères |
+| La clé de chiffrement (AES-256) | `tirelire/chiffrement/v1` | 32 octets | ne s'écrit nulle part |
+| L'empreinte de la clé, `kid` | `tirelire/empreinte/v1` | 16 octets | base64url, 22 caractères |
+
+Partout ici, **base64url** est celui de la RFC 4648 (§ 5) : `A`–`Z`, `a`–`z`, `0`–`9`, `-` et `_`, sans
+`=` à la fin. Exemple, avec la clé inventée des octets `00` à `1f`,
+`AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8` : le salon est
+`AbfoNeId2tTm1pqy0aAXj5LZ4UXSSqsTOQDg0ln49yA`, et le `kid`, `yXg5hrdg2NB4lGBIC9Yq6w`.
+
+### L'invitation
+
+Un texte, montré en QR code ou copié : `<adresse de l'application>#rejoindre=<base64url>`, qui code en
+JSON (UTF-8) :
+
+| Champ | Sens |
+|---|---|
+| `v` | `1`. Un `v` plus grand demande la mise à jour de l'appareil qui rejoint. |
+| `dataset` | l'identité du jeu de données |
+| `name` | facultatif : le nom de l'appareil qui invite |
+| `key` | la clé : 32 octets en base64url, 43 caractères |
+| `relay` | facultatif : l'adresse du relais, si l'utilisateur l'a enregistrée ou s'en est servi |
+
+Un champ inconnu s'ignore. Collée, l'invitation se lit sans l'adresse qui précède `#`, et les espaces et
+les retours à la ligne n'y comptent pas. Tronquée, abîmée ou étrangère, elle se refuse, sans rien changer.
+
+Ce qui suit `#` n'est pas envoyé au serveur ; ouverte comme adresse, l'invitation remplit l'écran
+Synchronisation, quitte l'adresse et l'historique de la page, et attend « Rejoindre ». **Qui a
+l'invitation lit et modifie toutes les données du jeu** : l'écran le dit.
+
+Rejoindre n'envoie rien, et ne se fait que sur ce geste :
+
+- l'instance qui tient déjà ce jeu en prend la clé, et l'adresse du relais si l'invitation en porte une ;
+- une instance vierge prend aussi l'identité du jeu : les données viendront à la première synchronisation ;
+- une instance qui tient un autre jeu refuse, et rien n'y change. L'ouvrir à côté : #299.
+
+Une clé différente nomme un autre salon : les deux curseurs du relais repartent de zéro, et l'instance y
+dépose tout son état.
+
+### L'enveloppe
+
+Tout message direct, tout paquet par fichier et tout dépôt au relais voyage dans une enveloppe :
+
+`{ "format": "tirelire-enveloppe", "v": 1, "kid": …, "iv": …, "blob": … }`
+
+- `kid` : l'empreinte de la clé qui l'a fermée.
+- `iv` : 12 octets, tirés au sort pour chaque enveloppe, en base64url (16 caractères).
+- `blob`, en base64url : le message en JSON (UTF-8), compressé en deflate-raw (RFC 1951, sans en-tête),
+  puis chiffré en AES-256-GCM avec la clé de chiffrement et l'`iv` ; l'étiquette de 16 octets est à la
+  fin.
+- Les données authentifiées (AAD) sont, en UTF-8, `format`, `v` et `kid` séparés par un saut de ligne
+  (U+000A), sans rien à la fin : `tirelire-enveloppe\n1\n<kid>`.
+
+En direct, l'enveloppe est le message que porte le canal ; par fichier, elle est tout le contenu du
+fichier, en JSON. Le relais ne reçoit que `site`, `iv` et `blob` : qui le lit rebâtit `format`, `v` et
+`kid`, qu'il connaît, puisque le salon vient de la même clé (#673 y mettra l'enveloppe entière).
+
+Ce qui ne s'ouvre pas se refuse avant toute écriture, en disant quoi faire : pas de clé ici (inviter, ou
+rejoindre avec une invitation) ; une autre clé (inviter l'un depuis l'autre) ; un paquet abîmé, dès
+qu'un de ses champs ou de ses octets a changé ; une enveloppe d'un `v` plus grand (mettre à jour cet
+appareil) ; un paquet ou un message en clair, d'avant l'enveloppe (mettre à jour l'autre). En direct,
+l'instance qui refuse le dit à l'autre.
+
 ### L'identité du jeu de données
 
-Chaque message et chaque paquet porte `dataset`, l'identité du jeu de son émetteur (D100) ; sans elle,
-il est refusé comme illisible. Au relais, elle est dans le paquet chiffré, jamais en clair.
+Chaque message et chaque paquet porte `dataset`, l'identité du jeu de son émetteur (D100), sous
+l'enveloppe ; sans elle, il est refusé comme illisible.
 
-- **Un autre jeu est refusé** avant toute écriture, par les trois voies, quand l'instance qui reçoit
-  n'est pas vierge : rien ne change dans le fichier ni dans ce que l'instance sait des autres, et rien
-  n'est déposé au relais. Le message le dit, avec la façon de rejoindre l'autre jeu : sauvegarder, tout
-  effacer, recommencer ; ou, au relais, choisir un autre salon. En direct, les deux appareils le disent.
-- **Une instance vierge** — rien n'y a jamais été écrit — ne sait rien : le `knowledge` qu'elle annonce
-  est vide, et l'autre la reconnaît à cela. Elle prend l'identité du jeu avec ses lignes, ou rien si le
-  paquet est refusé. Devant un salon qui porte des dépôts de deux jeux, elle refuse tout.
-- **Deux instances vierges** en direct gardent la plus petite de leurs deux identités, dans l'ordre du
-  texte : chacune fait ce choix seule.
-- **Une instance qui a reçu des lignes sans rien en apprendre** — un paquet qui suppose connu ce qu'elle
-  n'a pas — n'est plus vierge : elle annonce alors, pour elle-même, l'horloge la plus petite.
+- **Une instance ne prend l'identité d'un jeu que par une invitation**, et seulement si elle est vierge :
+  rien n'y a jamais été écrit. Recevoir ne la change jamais.
+- **Un autre jeu est refusé** avant toute écriture, par les trois voies, même par une instance vierge :
+  rien ne change dans le fichier ni dans ce que l'instance sait des autres, et rien n'est déposé au
+  relais. Le message le dit, avec la façon de rejoindre l'autre jeu : sauvegarder, tout effacer, puis
+  rejoindre avec une invitation. En direct, les deux appareils le disent.
 - **Quand l'identité du fichier change** — un jeu rejoint, une restauration d'un autre jeu, l'exemple,
-  « Tout effacer » —, l'instance oublie ce qu'elle retenait des échanges de l'ancien : les instances
-  connues, ses deux curseurs du relais. Son premier dépôt porte alors toutes les lignes du nouveau jeu.
+  « Tout effacer » —, l'instance oublie ce qu'elle retenait de l'ancien : la clé, les instances
+  connues, l'adresse du relais et ses deux curseurs. Relié de nouveau, son premier dépôt porte alors toutes les lignes du nouveau jeu.
 
 ## Le protocole visé
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
-inutilisé pour le moment ». Celui-ci le remplace avant `v1`, sans compatibilité avec lui (dette :
-#672, le relais #673, la mise en relation #31). Le principe de D58 reste : un état, une horloge par
+inutilisé pour le moment ». Celui-ci le remplace avant `v1`, sans compatibilité avec lui. La clé,
+l'invitation et l'enveloppe sont en place (#740) ; reste ce qui suit (dette : les messages #741, le
+relais #673, la mise en relation #31, l'exclusion #742). Le principe de D58 reste : un état, une horloge par
 ligne, la plus récente gagne. Le jeu de données et la tolérance entre versions sont dans D100.
 
-### La clé, l'invitation, l'enveloppe
+### L'invitation et la clé, la suite
 
-- **La clé du jeu** : 32 octets aléatoires. Le salon du relais, la clé de chiffrement et l'empreinte
-  de la clé, `kid`, s'en dérivent par HKDF-SHA-256, chacun avec son étiquette. Plus de phrase ni de
-  salon à saisir. Elle reste à côté du fichier, jamais dedans.
-- **L'invitation** : un texte, montré en QR code ou copié, `<adresse de
-  l'application>#rejoindre=<base64url>`, qui code `{ v, dataset, name, key, relay?, offer? }`. Ce
-  qui suit `#` n'est pas envoyé au serveur, et l'application le retire de l'adresse après lecture.
-  Qui a l'invitation a accès au jeu : l'écran le dit.
-- **L'enveloppe**, la même en direct, par relais et par fichier (#377) : `{ format:
-  "tirelire-enveloppe", v: 1, kid, iv, blob }`. `blob` est le message compressé (deflate-raw) puis
-  chiffré en AES-256-GCM ; `format`, `v` et `kid` sont authentifiés avec lui. Qui n'a pas la clé
-  courante ne peut donc pas synchroniser, même en direct.
+- **L'invitation porte aussi `offer`**, facultatif : l'offre du direct, pour relier en un scan (#31).
 - **Exclure quelqu'un**, c'est tirer une nouvelle clé et réinviter les autres. Un message
   `cle_remplacee`, sans la nouvelle clé, se dépose dans l'ancien salon : qui le lit demande une
   nouvelle invitation. Il s'efface comme les autres ; une instance dont la demande reste sans
@@ -169,7 +233,7 @@ réception d'un paquet (#604).
 
 ## Ce qui reste à l'instance
 
-Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, les curseurs et secrets du relais, les dates
+Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, la clé du jeu, l'adresse et les curseurs du relais, les dates
 de sa dernière sauvegarde et de sa dernière synchronisation ne sont pas dans le fichier :
 l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. Un fichier exporté puis ouvert ailleurs y devient une autre instance ; restauré sur la même, il en garde
 l'identité et redéduit de ses lignes ce qu'il sait, ce qui ne perd rien de ce que les autres ont reçu.

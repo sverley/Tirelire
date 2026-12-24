@@ -82,6 +82,7 @@ import {
   type Plan,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { relie } from './jeuDEssai';
 
 const SQL = await initSqlJs();
 const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles'] as const;
@@ -93,7 +94,7 @@ type Ligne = Record<string, unknown> & { id: string };
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 function instance(bytes?: Uint8Array, siteId?: string): Promise<LedgerStore> {
-  return LedgerStore.create({ sqlJs: SQL, ...(bytes ? { bytes } : {}), ...(siteId ? { siteId } : {}) });
+  return relie({ sqlJs: SQL, ...(bytes ? { bytes } : {}), ...(siteId ? { siteId } : {}) });
 }
 
 function lignes(store: LedgerStore, cle: Cle): Ligne[] {
@@ -677,7 +678,7 @@ describe('#197 · 4. le fichier refuse l’incohérent', () => {
 // 6. Le format précédent est refusé comme #196 le prévoit
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const RELAIS = { url: 'https://relais.exemple.invalid/tirelire', room: 'salon-197', passphrase: 'phrase du foyer 197' };
+const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
 /** Un relais en mémoire, au contrat de `apps/hebergement/serveur/relais.php`. */
 function relaisFactice() {
@@ -704,8 +705,8 @@ afterEach(() => {
 /** Le chiffrement du relais de `main` avant #197. */
 async function depotAvant(texte: string): Promise<{ iv: string; blob: string }> {
   const enc = new TextEncoder();
-  const base = await webcrypto.subtle.importKey('raw', enc.encode(RELAIS.passphrase), 'PBKDF2', false, ['deriveKey']);
-  const cle = await webcrypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('tirelire:' + RELAIS.room), iterations: 200_000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const base = await webcrypto.subtle.importKey('raw', enc.encode('phrase du foyer 197'), 'PBKDF2', false, ['deriveKey']);
+  const cle = await webcrypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('tirelire:salon-197'), iterations: 200_000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
   const iv = webcrypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, cle, enc.encode(texte)));
   return { iv: Buffer.from(iv).toString('base64'), blob: Buffer.from(ct).toString('base64') };

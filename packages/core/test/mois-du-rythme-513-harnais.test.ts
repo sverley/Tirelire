@@ -56,6 +56,7 @@ import {
   type Periodicity,
   type PlannedFlow,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const CC = 'acc-principal';
@@ -127,7 +128,7 @@ describe('[niveau 2] #513 · 2 et 5. une seule forme, vérifiée, écrite et rel
     planned_flows: [{ id: SCOLARITE.id, name: 'Scolarité', kind: 'fixedCharge', amount: -44000, account_id: CC, periodicity, date_window_days: 5 }],
   });
   async function octets(periodicity: unknown, table: 'planned_flows' | 'needs' = 'planned_flows'): Promise<Uint8Array> {
-    const s = await LedgerStore.create({ sqlJs: SQL });
+    const s = await relie({ sqlJs: SQL });
     s.upsert('plannedFlows', { ...SCOLARITE, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-10-05' } });
     s.upsert('tirelires', { id: 't', name: 'Vacances', placement: [], openingBalances: [], openingDate: '2026-01-01' });
     s.upsert('needs', { id: 'n', tirelireId: 't', kind: 'recurring', amount: 100, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 1 });
@@ -151,10 +152,10 @@ describe('[niveau 2] #513 · 2 et 5. une seule forme, vérifiée, écrite et rel
     expect((await verifierFichier(await octets(RYTHME), { sqlJs: SQL })).ouvre).toBe(true);
   });
   it('[niveau 0] un flux écrit puis relu garde sa liste, par le fichier et par le budget JSON ; sans liste, aucune clé', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL });
+    const s = await relie({ sqlJs: SQL });
     s.upsert('plannedFlows', SCOLARITE);
     s.upsert('plannedFlows', { ...SCOLARITE, id: 'loyer', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-10-05' } });
-    const relu = (await LedgerStore.create({ sqlJs: SQL, bytes: s.export() })).load();
+    const relu = (await relie({ sqlJs: SQL, bytes: s.export() })).load();
     expect(relu.plannedFlows.find((f) => f.id === SCOLARITE.id)!.periodicity).toEqual(RYTHME);
     expect('months' in relu.plannedFlows.find((f) => f.id === 'loyer')!.periodicity).toBe(false);
     const json = ecrireBudgetJson(relu) as { planned_flows: Array<{ id: string; periodicity: unknown }> };
@@ -163,8 +164,8 @@ describe('[niveau 2] #513 · 2 et 5. une seule forme, vérifiée, écrite et rel
     expect(lireBudgetJson(json).ok).toBe(true);
   });
   it('[niveau 0] un paquet reçu garde la liste ; la retirer se synchronise aussi (ajouté par l’auditeur)', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL });
-    const b = await LedgerStore.create({ sqlJs: SQL });
+    const a = await relie({ sqlJs: SQL });
+    const b = await relie({ sqlJs: SQL });
     a.upsert('plannedFlows', SCOLARITE);
     importBundle(b, exportBundle(a));
     expect(b.load().plannedFlows[0]!.periodicity).toEqual(RYTHME);
@@ -174,8 +175,8 @@ describe('[niveau 2] #513 · 2 et 5. une seule forme, vérifiée, écrite et rel
   });
   it('un paquet reçu qui porte une liste fautive est refusé en entier, sans rien écrire, en nommant la table et la colonne (D58 ; ajouté par l’auditeur)', async () => {
     for (const [cas, p] of mauvais) {
-      const a = await LedgerStore.create({ sqlJs: SQL });
-      const b = await LedgerStore.create({ sqlJs: SQL });
+      const a = await relie({ sqlJs: SQL });
+      const b = await relie({ sqlJs: SQL });
       a.upsert('tirelires', { id: 't', name: 'Vacances', placement: [], openingBalances: [], openingDate: '2026-01-01' });
       a.upsert('plannedFlows', SCOLARITE);
       const paquet = exportBundle(a);
@@ -197,10 +198,10 @@ describe('[niveau 2] #513 · 2 et 5. une seule forme, vérifiée, écrite et rel
     if (!lu.ok) expect(lu.message).toMatch(/besoin-1[\s\S]*months/);
   });
   it('[niveau 1] un fichier de la version précédente, 10, et un budget JSON de la version précédente, 7, sont refusés', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL });
+    const s = await relie({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
     db.run(`UPDATE meta SET value = ? WHERE key = 'format_version'`, ['10']);
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: db.export() })).rejects.toMatchObject({ reason: 'ancien' });
+    await expect(relie({ sqlJs: SQL, bytes: db.export() })).rejects.toMatchObject({ reason: 'ancien' });
     const lu = lireBudgetJson(budget(RYTHME, 7));
     expect(lu.ok).toBe(false);
     if (!lu.ok) expect(lu.message).toMatch(/version/);
@@ -334,7 +335,7 @@ describe('[niveau 0] #513 · 7. modifier un flux garde la liste, changer son ryt
 
 describe('[niveau 1] #513 · 11. la ligne de commande dit et garde la liste', () => {
   async function dossierDe(l: Ledger): Promise<string> {
-    const s = await LedgerStore.create({ sqlJs: SQL });
+    const s = await relie({ sqlJs: SQL });
     for (const o of l.operations) s.upsert('operations', o);
     for (const f of l.plannedFlows) s.upsert('plannedFlows', f);
     const d = mkdtempSync(join(tmpdir(), 'tirelire-513-'));

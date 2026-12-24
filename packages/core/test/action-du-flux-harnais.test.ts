@@ -61,6 +61,7 @@ import {
   type Tirelire,
   type PlannedFlow,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const CC = 'acc-principal';
@@ -372,7 +373,7 @@ describe('[niveau 0] #393 · 10. enregistrer l’ordre', () => {
 
 describe('[niveau 2] #393 · 12. le dépôt SQLite au format 7', () => {
   async function fichier(action: unknown, version = String(FORMAT_VERSION)): Promise<Uint8Array> {
-    const s = await LedgerStore.create({ sqlJs: SQL });
+    const s = await relie({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
     db.run(`UPDATE meta SET value = ? WHERE key = 'format_version'`, [version]);
     // Un fichier fabriqué dehors : la table sans les CHECK que l'application écrit, ses colonnes facultatives absentes.
@@ -390,7 +391,7 @@ describe('[niveau 2] #393 · 12. le dépôt SQLite au format 7', () => {
   it('une action juste s’ouvre et se relit à un seul endroit', async () => {
     const action = { categoryId: 'c', allocation: [{ tirelireId: 't', share: { kind: 'fixed', amount: -50 } }, { share: { kind: 'variable' } }], state: 'lock' };
     expect((await verifierFichier(await fichier(action), { sqlJs: SQL })).ouvre).toBe(true);
-    const s = await LedgerStore.create({ sqlJs: SQL, bytes: await fichier(action) });
+    const s = await relie({ sqlJs: SQL, bytes: await fichier(action) });
     expect(s.load().plannedFlows[0]!.action).toEqual(action);
     expect(Object.keys(s.load().plannedFlows[0]!)).not.toContain('origin');
   });
@@ -408,7 +409,7 @@ describe('[niveau 2] #393 · 12. le dépôt SQLite au format 7', () => {
   });
 
   it('[niveau 1] un fichier au format 6 est refusé en le disant', async () => {
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: await fichier({}, '6') })).rejects.toMatchObject({ reason: 'ancien' });
+    await expect(relie({ sqlJs: SQL, bytes: await fichier({}, '6') })).rejects.toMatchObject({ reason: 'ancien' });
   });
 });
 
@@ -426,8 +427,8 @@ describe('[niveau 2] #393 · 13. le budget JSON en version 3', () => {
 
 describe('[niveau 0] #393 · 14. deux instances de formats différents (C8)', () => {
   it('un paquet d’une instance au format 6 est refusé par une instance au format 7, et inversement, sans rien écrire', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'b' });
+    const a = await relie({ sqlJs: SQL, siteId: 'a' });
+    const b = await relie({ sqlJs: SQL, siteId: 'b' });
     for (const f of exampleLedger().plannedFlows) a.upsert('plannedFlows', f);
     const paquet = exportBundle(a);
     const avant = b.export();

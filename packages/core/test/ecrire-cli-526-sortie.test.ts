@@ -10,6 +10,7 @@ import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { LedgerStore, exampleLedger } from '../src/index.js';
 import { cheminInstance, executer } from '../bin/commandes.js';
+import { relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 
@@ -21,12 +22,13 @@ async function jouer(args: string[], cwd: string) {
 }
 
 async function dossierAvecExport() {
-  const app = await LedgerStore.create({ sqlJs: SQL });
+  const app = await relie({ sqlJs: SQL });
   for (const a of exampleLedger().accounts) app.upsert('accounts', a);
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-526-sortie-'));
   const fichier = join(dossier, 'budget.sqlite');
   writeFileSync(fichier, app.export());
   app.close();
+  await relierLeFichier(fichier);
   return { dossier, fichier };
 }
 

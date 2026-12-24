@@ -15,6 +15,11 @@ import {
   noterSauvegarde,
   noterSynchronisation,
   raisonDuRappel,
+  hasDatasetKey,
+  createInvitation,
+  readInvitation,
+  joinWithInvitation,
+  type InvitationEffect,
   brouillonDUnBudget,
   marqueDesDonnees,
   refusalAnswer,
@@ -69,6 +74,8 @@ import { demanderPersistance, type EtatPersistance } from './persistance';
 import type { BrouillonDePatron } from './rapport/brouillonDePatron';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
+import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
+import { nomDeLAppareil } from './nomDeLAppareil';
 
 export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
 
@@ -116,6 +123,13 @@ class AppState {
   sauvegarde = $state<DerniereSauvegarde | undefined>(undefined);
   /** La dernière synchronisation de cette instance, et par où (C5). */
   synchronisation = $state<DerniereSynchronisation | undefined>(undefined);
+  /** L'instance a-t-elle la clé de son jeu de données (#740) ? Sans elle, rien ne se synchronise. */
+  aLaCle = $state(false);
+  /**
+   * L'invitation collée, scannée ou portée par l'adresse d'ouverture, dans l'écran Synchronisation (#740) :
+   * elle attend « Rejoindre », et rien ne change avant. Elle n'est gardée nulle part.
+   */
+  invitationRecue = $state('');
   /**
    * Un automatisme proposé que l'utilisateur modifie (#537, point 8) : l'écran Opérations s'ouvre avec sa
    * sélection dans la recherche et son action dans le bloc d'actions, puis l'oublie. Rien ne s'enregistre.
@@ -371,11 +385,21 @@ class AppState {
    * L'adresse porte un budget (`#budget=` et le JSON encodé pour une adresse) : elle est lue, retirée
    * de l'adresse sans recharger la page — recharger ou revenir en arrière ne refait pas l'import —, et
    * le budget entre par l'assistant comme depuis Configuration. Rien n'est envoyé nulle part (I7).
+   * Une invitation (`#rejoindre=`) se retire de même, et attend « Rejoindre » dans Synchronisation (#740).
    */
   ouvrirParAdresse(): void {
-    if (typeof window === 'undefined' || !adressePorteUnBudget(window.location.hash)) return;
-    const lue = budgetDeLAdresse(window.location.hash);
+    if (typeof window === 'undefined') return;
+    const hash = window.location.hash;
+    const invitation = adressePorteUneInvitation(hash);
+    if (!invitation && !adressePorteUnBudget(hash)) return;
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    if (invitation) {
+      this.invitationRecue = hash;
+      this.switchTab('more');
+      this.go('sync');
+      return;
+    }
+    const lue = budgetDeLAdresse(hash);
     if ('texte' in lue && this.assistantPrepare) {
       // Un brouillon non vide : l'import le remplace, il ne se fait qu'avec l'accord de l'utilisateur.
       this.importEnAttente = lue.texte;
@@ -510,6 +534,22 @@ class AppState {
   private lireDates(): void {
     this.sauvegarde = lireSauvegarde(this.store);
     this.synchronisation = lireSynchronisation(this.store);
+    this.aLaCle = hasDatasetKey(this.store);
+  }
+
+  /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. */
+  inviter(): string {
+    const texte = createInvitation(this.store, { name: nomDeLAppareil(), appAddress: adresseDeLApplication() });
+    this.lireDates();
+    return texte;
+  }
+
+  /** « Rejoindre » (#740) : prend la clé de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. */
+  rejoindre(): InvitationEffect {
+    const effet = joinWithInvitation(this.store, readInvitation(this.invitationRecue));
+    this.invitationRecue = '';
+    this.reload();
+    return effet;
   }
 
   /** Une synchronisation vient d'aboutir : elle se date, avec son moyen. Un essai qui échoue n'appelle pas ceci. */

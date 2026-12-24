@@ -20,15 +20,15 @@
  * première écriture locale lui donne une horloge, et elle voyage alors comme toute autre ligne.
  *
  * Le fichier porte l'identité de son jeu de données (D100), tirée à sa création ou, pour un fichier
- * fabriqué qui l'omet, à son ouverture. Les lignes d'un autre jeu se refusent avant toute écriture, sauf
- * à une instance vierge, qui en prend l'identité avec elles.
+ * fabriqué qui l'omet, à son ouverture. Les lignes d'un autre jeu se refusent toujours, avant toute
+ * écriture : seule une instance vierge prend l'identité d'un autre jeu, par une invitation (#740).
  */
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE } from './sauvegarde.js';
+import { CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE } from './sauvegarde.js';
 import {
   createTableSQL,
   DATASET_ID_KEY,
@@ -93,7 +93,7 @@ export interface InstanceState {
   local?: Record<string, string>;
 }
 
-export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'recent' | 'invalide' | 'autre-jeu';
+export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'abime';
 
 /** Un fichier ou un paquet qui n'est pas au format de cette version : rien n'en a été écrit. */
 export class FormatRefused extends Error {
@@ -137,14 +137,18 @@ export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   recent: 'Ce fichier vient d’une version plus récente de Tirelire, dont le format n’est pas encore lu ici : mettez l’application à jour.',
   invalide: 'Ce fichier Tirelire ne s’ouvre pas, il ne respecte pas le format.',
   'autre-jeu':
-    'Ce sont deux jeux de données différents, celui de cet appareil et celui de l’autre : ils ne se mélangent pas. Rien n’a été écrit. Pour rejoindre l’autre jeu, enregistrez une copie de vos données (Réglages, « Exporter le fichier SQLite »), effacez-les (« Tout effacer »), puis recommencez.',
+    'Ce sont deux jeux de données différents, celui de cet appareil et celui de l’autre : ils ne se mélangent pas. Rien n’a été écrit. Pour rejoindre l’autre jeu, enregistrez une copie de vos données (Réglages, « Exporter le fichier SQLite »), effacez-les (« Tout effacer »), puis rejoignez-le avec une invitation (Synchronisation, « Rejoindre »).',
+  'sans-cle':
+    'Cet appareil n’a pas de clé pour ses données : sans elle, rien ne se synchronise. Invitez l’autre appareil depuis celui-ci, ou rejoignez l’autre avec son invitation (Synchronisation). Rien n’a été écrit ni envoyé.',
+  'autre-cle':
+    'Les deux appareils n’ont pas la même clé : ils ne tiennent pas le même jeu de données, ou l’un des deux a une ancienne clé. Invitez l’un depuis l’autre (Synchronisation, « Inviter un autre appareil »). Rien n’a été écrit.',
+  abime: 'Ce paquet est abîmé : il n’est plus tel que l’autre appareil l’a fait. Faites-en un nouveau. Rien n’a été écrit.',
 };
 
-/** Des lignes d'un autre jeu de données, pour une instance qui n'est pas vierge (D100) : rien n'a été écrit. */
+/** Des lignes ou une invitation d'un autre jeu de données (D100) : rien n'a été écrit. */
 export class OtherDatasetRefused extends FormatRefused {
-  /** `aussi` : ce que l'on peut faire de plus, selon le transport. */
-  constructor(aussi = '') {
-    super('autre-jeu', REFUSAL_MESSAGES['autre-jeu'] + aussi);
+  constructor() {
+    super('autre-jeu', REFUSAL_MESSAGES['autre-jeu']);
     this.name = 'OtherDatasetRefused';
   }
 }
@@ -178,8 +182,8 @@ export interface ReceiveOptions {
    */
   learn?: Knowledge;
   /**
-   * Le jeu de données d'où viennent les lignes (D100). Un autre que celui du fichier se refuse, sauf si
-   * l'instance est vierge : elle en prend l'identité, avec les lignes ou pas du tout.
+   * Le jeu de données d'où viennent les lignes (D100). Un autre que celui du fichier se refuse : son
+   * identité ne se prend que par une invitation (#740).
    */
   dataset?: string;
 }
@@ -243,7 +247,7 @@ export class LedgerStore {
     this.ownAtOpen = found[this.siteId] ?? '';
     this.peers = memeJeu ? { ...(instance.peers ?? {}) } : {};
     this.local = { ...(instance.local ?? {}) };
-    if (!memeJeu) this.oublierLeRelais();
+    if (!memeJeu) this.oublierLeJeu();
     const highest = [instance.lastHlc, ...Object.values(found), ...Object.values(instance.knowledge ?? {})].filter((h): h is string => !!h);
     for (const h of highest) this.hlc.receive(h);
     // Sans horloge gardée par l'instance (fichier ouvert tel quel, sauvegarde restaurée), ses
@@ -320,12 +324,9 @@ export class LedgerStore {
     return this.datasetId === this.identiteTiree;
   }
 
-  /**
-   * L'instance est-elle vierge (D100) : aucune ligne ni aucun réglage n'y a jamais été écrit ? Elle ne sait
-   * alors rien, et ce qu'elle annonce le dit à l'autre.
-   */
+  /** L'instance est-elle vierge (D100) : aucune ligne ni aucun réglage n'y a jamais été écrit ? */
   isBlank(): boolean {
-    return isBlankKnowledge(this.knowledge);
+    return Object.keys(this.scanKnowledge()).length === 0;
   }
 
   /** Ce que cette instance sait des autres et d'elle-même : la plus grande horloge vue de chacune. */
@@ -538,14 +539,12 @@ export class LedgerStore {
    * et des lignes d'un autre jeu aussi (`ReceiveOptions.dataset`).
    */
   receive(rows: RowState[], opts: ReceiveOptions): ReceiveResult {
-    const rejoint = opts.dataset !== undefined && opts.dataset !== this.datasetId ? opts.dataset : undefined;
-    if (rejoint && !this.isBlank()) throw new OtherDatasetRefused();
+    if (opts.dataset !== undefined && opts.dataset !== this.datasetId) throw new OtherDatasetRefused();
     for (const row of rows) checkRow(row);
     const result: ReceiveResult = { applied: 0, ignored: 0, stale: 0, conflicts: [] };
-    const before = { knowledge: { ...this.knowledge }, lastHlc: this.lastHlc, peers: this.peers, local: { ...this.local } };
+    const before = { knowledge: { ...this.knowledge }, lastHlc: this.lastHlc };
     try {
       this.transaction(() => {
-        if (rejoint) this.rejoindre(rejoint);
         // D'abord tout ce que l'horloge reçoit : ce que la fusion écrit elle-même vient après.
         for (const h of Object.values(opts.learn ?? {})) this.hlc.receive(h);
         for (const row of rows) this.hlc.receive(row.hlc);
@@ -589,32 +588,46 @@ export class LedgerStore {
           for (const row of rows) this.learnOne(row.hlc);
           for (const h of Object.values(opts.learn)) this.learnOne(h);
         }
-        // Des lignes reçues sans rien en apprendre : l'instance n'est plus vierge, et ce qu'elle annonce
-        // le dit, sans prétendre rien savoir — la plus petite horloge, la sienne.
-        if (rows.length && this.isBlank()) this.learnOne(formatTimestamp({ wall: 0, counter: 0, site: this.siteId }));
         this.lastHlc = this.hlc.etat();
       });
     } catch (err) {
       this.knowledge = before.knowledge;
       this.lastHlc = before.lastHlc;
-      this.peers = before.peers;
-      this.local = before.local;
       throw err;
     }
     this.notify();
     return result;
   }
 
-  /** Prend l'identité d'un autre jeu (D100) : ce qui était retenu des échanges de l'ancien s'oublie. */
-  private rejoindre(dataset: string): void {
-    this.db.run(`UPDATE meta SET value = ? WHERE key = ?`, [dataset, DATASET_ID_KEY]);
-    this.peers = {};
-    this.oublierLeRelais();
+  /**
+   * Prend la clé du jeu `dataset` ; vierge, l'instance en prend aussi l'identité (D100, #740), et oublie ce
+   * qu'elle retenait du sien. Une clé différente nomme un autre salon : ce qui est retenu du relais repart de zéro.
+   */
+  joinDataset(dataset: string, key: string): void {
+    const autre = dataset !== this.datasetId;
+    if (autre && !this.isBlank()) throw new OtherDatasetRefused();
+    if (autre) {
+      this.db.run(`UPDATE meta SET value = ? WHERE key = ?`, [dataset, DATASET_ID_KEY]);
+      this.peers = {};
+      this.oublierLeJeu();
+    }
+    if (this.local[CLE_DU_JEU] !== key) {
+      this.oublierLeRelais();
+      this.local[CLE_DU_JEU] = key;
+    }
+    this.notify();
   }
 
   private oublierLeRelais(): void {
     delete this.local[CLE_RELAIS_RETIRE];
     delete this.local[CLE_RELAIS_DEPOSE];
+  }
+
+  /** Ce que l'instance ne retient que pour un jeu : sa clé, son relais et ce qu'elle en a lu et déposé. */
+  private oublierLeJeu(): void {
+    this.oublierLeRelais();
+    delete this.local[CLE_RELAIS_ADRESSE];
+    delete this.local[CLE_DU_JEU];
   }
 
   /**
@@ -871,11 +884,6 @@ export class LedgerStore {
 
 function newSiteId(): string {
   return uuidv7().slice(-12);
-}
-
-/** L'instance qui annonce ne rien savoir est vierge (D100). */
-export function isBlankKnowledge(k: Knowledge): boolean {
-  return Object.keys(k).length === 0;
 }
 
 function readDatasetId(db: Database): string | undefined {
