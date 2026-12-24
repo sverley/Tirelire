@@ -26,6 +26,7 @@
   import Import from './views/Import.svelte';
   import More from './views/More.svelte';
   import Review from './views/Review.svelte';
+  import Rapport from './views/Rapport.svelte';
   import Automations from './views/Automations.svelte';
   import Wizard from './views/Wizard.svelte';
   import ChoixAssistant from './views/ChoixAssistant.svelte';
@@ -38,7 +39,7 @@
     { id: 'plan', label: 'Plan', ico: '▤', group: ['plan'] },
     { id: 'operations', label: 'Opérations', ico: '☰', group: ['operations', 'entries', 'automations'] },
     { id: 'import', label: 'Import', ico: '⇩', group: ['import'] },
-    { id: 'review', label: 'Bilan', ico: '◔', group: ['review'] },
+    { id: 'review', label: 'Bilan', ico: '◔', group: ['review', 'report'] },
     { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'wizard', 'importBudget'] },
   ];
 
@@ -258,6 +259,8 @@
       <Import />
     {:else if app.view === 'review'}
       <Review />
+    {:else if app.view === 'report'}
+      <Rapport />
     {:else if app.view === 'more'}
       <More />
     {:else if app.view === 'wizard'}

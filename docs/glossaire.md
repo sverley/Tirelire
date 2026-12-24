@@ -308,6 +308,36 @@ Un compte saisi à la main, sans banque derrière : le pot commun, ou ce qu'une 
 L'intervalle sur lequel se lit un budget : de date de paie à date de paie, ou le mois calendaire
 (D02).
 
+## Rapport
+
+La lecture d'un projet à une date, selon un **patron** (D101) : des **blocs**, dans l'ordre du patron, et ce
+qui a été laissé de côté. Il ne se stocke pas et n'écrit rien.
+
+## Patron
+
+Ce qui compose un **rapport** (D101) : un nom, une phrase, une liste ordonnée de **blocs** avec leurs options,
+et, s'il en a un, un **périmètre**. C'est une donnée : le modifier ne demande pas de code. Un patron livré avec
+l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler, ou **dédié** à un usage, et
+se lit avec un périmètre.
+
+Selon d'où il vient, un patron est :
+
+- **fourni** : un patron de l'application ; il n'est pas dans le fichier et ne se modifie pas ;
+- **lié** : un patron de l'utilisateur qui suit un patron fourni ; le fichier garde le lien, le nom et le
+  périmètre, et le reste suit les mises à jour de l'application ;
+- **personnel** : un patron de l'utilisateur, gardé en entier ; une mise à jour n'y change rien.
+
+## Bloc
+
+Une partie d'un **rapport**, prise dans un catalogue (D101) : ce qu'elle lit, la condition où elle se montre, ses
+options et leurs valeurs par défaut. À ne pas confondre avec le bloc fonctionnel qui définit un **domaine**.
+
+## Périmètre
+
+Ce qu'un **rapport** retient d'un projet (D101) : des catégories avec leurs sous-catégories, des tirelires, des
+comptes et des flux. Il se lit par part (D88), et chaque part y compte une fois. Sans périmètre, un rapport lit
+le projet entier.
+
 # Le travail
 
 ## Besoin

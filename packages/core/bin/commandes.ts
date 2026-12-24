@@ -187,6 +187,9 @@ import {
   type AlertCode,
   type ISODate,
   type Ledger,
+  type ReportPattern,
+  type ReportComposition,
+  type ReportTemplateWrite,
   FLOW_PREVIEW_ID,
   OPERATION_FILTERS,
   acceptInternalTransfer,
@@ -539,6 +542,23 @@ import {
   readBudgetComparison,
   durationPeriods,
   readDurationTotals,
+  readReport,
+  createFromProvided,
+  createReportTemplate,
+  duplicateReportTemplate,
+  editReportTemplate,
+  findReportPattern,
+  nameMatches,
+  patternSummary,
+  readScopePanel,
+  makeReportTemplatePersonal,
+  patternRequiresScope,
+  removeReportTemplate,
+  reportComposition,
+  reportPatterns,
+  silentBlocks,
+  reportCatalogue,
+  REPORT_PATTERNS,
   type Duration,
   type UnclassifiedRestriction,
   unclassifiedSpending,
@@ -1180,6 +1200,116 @@ function lecture(options: readonly string[], lire: (source: Source, lu: Lu, toda
     io.sortie(JSON.stringify(nommer(document, source.ledger), null, 2));
     return 0;
   };
+}
+
+/** Les options qui donnent un périmètre sans écrire un patron entier (#734), et le genre que chacune porte. */
+const OPTIONS_PERIMETRE = [['--categories', 'categories'], ['--tirelires', 'tirelires'], ['--comptes', 'accounts'], ['--flux', 'flows']] as const;
+
+/** Le patron, avec le périmètre que la commande donne à la place du sien, s'il en donne un. */
+function avecPerimetre(patron: ReportPattern, lu: Lu): ReportPattern {
+  const scope = perimetreDonne(lu);
+  return scope ? { ...patron, scope } : patron;
+}
+
+/** Le périmètre que donnent les options, s'il y en a une ; `--sans-perimetre` : aucun élément. */
+function perimetreDonne(lu: Lu): Record<string, string[]> | undefined {
+  const scope = Object.fromEntries(OPTIONS_PERIMETRE.flatMap(([option, genre]) => {
+    const ids = listeIds(lu, option);
+    return ids ? [[genre, ids]] : [];
+  }));
+  const donne = Object.keys(scope).length > 0;
+  if (lu.options.has('--sans-perimetre') && donne) throw new MalAppelee('Donnez un périmètre ou --sans-perimetre, pas les deux.');
+  return donne || lu.options.has('--sans-perimetre') ? scope : undefined;
+}
+
+/** Le patron que la commande désigne par --patron : de l'utilisateur ou livré, le général par défaut (#628, #630). */
+function patronDuProjet(ledger: Ledger, lu: Lu): ReportPattern {
+  const id = lu.options.get('--patron') ?? REPORT_PATTERNS[0]!.id;
+  const patron = findReportPattern(ledger, id);
+  if (!patron) throw new MalAppelee(`Aucun patron n’a l’identifiant « ${id} » : ${reportPatterns(ledger).map((p) => p.id).join(', ')}.`);
+  return patron;
+}
+
+/** Le patron d'un fichier JSON, que `readReport` vérifie (#628), s'il en est donné un. */
+async function patronDeFichier(lu: Lu, io: Io): Promise<ReportPattern | undefined> {
+  const chemin = lu.options.get('--patron-fichier');
+  if (chemin === undefined) return undefined;
+  if (lu.options.has('--patron')) throw new MalAppelee('Donnez un patron du projet (--patron) ou celui d’un fichier (--patron-fichier), pas les deux.');
+  const patron = (await jsonLu(chemin, io)) as ReportPattern;
+  if (typeof patron === 'object' && patron && 'origin' in patron) throw new MalAppelee('Un patron écrit dans un fichier ne porte pas « origin », qui dit la sorte d’un patron du projet.');
+  return patron;
+}
+
+/** Ce que porte un fichier JSON. */
+async function jsonLu(chemin: string, io: Io): Promise<unknown> {
+  let texte: string;
+  try {
+    texte = await readFile(resolve(io.cwd, chemin), 'utf8');
+  } catch (err) {
+    throw new MalAppelee(`Lecture impossible de ${chemin} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    return JSON.parse(texte) as unknown;
+  } catch {
+    throw new MalAppelee(`${chemin} n’est pas un fichier JSON.`);
+  }
+}
+
+/** Un patron du projet, tel que les commandes le rendent (#630). */
+function patronRendu(ledger: Ledger, p: ReportPattern): Record<string, unknown> {
+  const lignes = { categories: ledger.categories, tirelires: ledger.tirelires, accounts: ledger.accounts, flows: ledger.plannedFlows } as Record<string, Array<{ id: string; name: string }>>;
+  const composition = reportComposition(p);
+  return {
+    id: p.id,
+    name: p.name,
+    ...p.origin,
+    ...(p.description ? { description: p.description } : {}),
+    ...patternSummary(ledger, p),
+    ...(p.scope ? { scope: p.scope, scopeNames: Object.fromEntries(Object.entries(p.scope).map(([k, ids]) => [k, (ids as string[]).map((id) => lignes[k]?.find((x) => x.id === id)?.name ?? null)])) } : {}),
+    requiresScope: patternRequiresScope(p),
+    ...(composition ? { composition } : {}),
+  };
+}
+
+/** Une commande qui écrit un patron de l'utilisateur (#630) : elle fait le geste du cœur, l'écrit, et rend le patron. */
+function gestePatron(options: readonly string[], faire: (g: Geste) => ReportTemplateWrite | Promise<ReportTemplateWrite>, drapeaux: readonly string[] = []) {
+  return ecriture(
+    options,
+    async (g) => {
+      const r = await faire(g);
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      g.store.upsert('reportTemplates', r.template);
+      const ledger = g.store.load();
+      return { pattern: patronRendu(ledger, findReportPattern(ledger, r.template.id)!), ...(r.unlinked ? { unlinked: r.unlinked } : {}) };
+    },
+    drapeaux,
+  );
+}
+
+const GENRES_PERIMETRE = OPTIONS_PERIMETRE.map(([option]) => option);
+const PERIMETRE_ECRIT: readonly Argument[] = [
+  { forme: '--categories <id,id>', dit: 'le périmètre : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, c’est le périmètre entier du patron' },
+  { forme: '--tirelires <id,id>', dit: 'les tirelires du périmètre' },
+  { forme: '--comptes <id,id>', dit: 'les comptes du périmètre' },
+  { forme: '--flux <id,id>', dit: 'les flux du périmètre' },
+];
+const PATRON_ECRIT: Argument = { forme: '--patron <id>', dit: 'un de vos patrons, par son identifiant (patrons-rapport les donne)' };
+const COMPOSITION: Argument = { forme: '--composition <composition.json>', dit: 'une composition, dans un fichier JSON : « blocks », une liste de { "block": <id>, "options": { … } }, et « description », sa phrase ; patrons-rapport rend celle de chaque patron, catalogue-rapport les blocs et leurs options' };
+
+/** Pour le test de la table (#526) : un patron lié enregistré dans le fichier du dossier, que la commande désigne. */
+async function patronEssai(dossier: string): Promise<string[]> {
+  const nom = (await (await import('node:fs/promises')).readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
+  const fichier = join(dossier, nom);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(fichier)) });
+  try {
+    const id = uuidv7();
+    store.upsert('reportTemplates', { id, name: 'Patron d’essai', follows: 'general' });
+    await writeFile(fichier, store.export());
+    return ['--patron', id];
+  } finally {
+    store.close();
+  }
 }
 
 // ── Les opérations (#527) ─────────────────────────────────────────────────────────────────────
@@ -5689,6 +5819,160 @@ export const COMMANDES: readonly Commande[] = [
       ['--revenus', '--tout'],
     ),
   },
+  // ── Le rapport (#628) ──────────────────────────────────────────────────────────────────────
+  {
+    nom: 'rapport',
+    rend:
+      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du patron qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
+    arguments: [
+      ...SOURCE,
+      DATE,
+      { forme: '--patron <id>', dit: 'un patron du projet, le vôtre ou livré, par son identifiant (patrons-rapport les donne) ; sans lui, le patron général' },
+      { forme: '--patron-fichier <patron.json>', dit: 'à la place, un patron écrit dans un fichier JSON : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all">, "countSpent": <true ou false> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »' },
+      { forme: '--categories <id,id>', dit: 'le périmètre, sans écrire un patron : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, il remplace celui du patron. Les patrons dédiés (« requiresScope » dans catalogue-rapport) en demandent un' },
+      { forme: '--tirelires <id,id>', dit: 'les tirelires du périmètre' },
+      { forme: '--comptes <id,id>', dit: 'les comptes du périmètre' },
+      { forme: '--flux <id,id>', dit: 'les flux du périmètre, avec les versions qui leur succèdent' },
+    ],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readReport, findReportPattern, silentBlocks],
+    lancer: async (args, io) => {
+      const perimetre = OPTIONS_PERIMETRE.map(([option]) => option);
+      const donne = lireArguments(args, ['--date', '--patron', '--patron-fichier', ...perimetre]);
+      const deFichier = await patronDeFichier(donne, io);
+      return lecture(['--patron', '--patron-fichier', ...perimetre], ({ ledger }, _lu, today) => {
+        try {
+          const patron = avecPerimetre(deFichier ?? patronDuProjet(ledger, donne), donne);
+          const rapport = readReport(ledger, patron, today);
+          const muets = silentBlocks(ledger, patron, today);
+          return { ...rapport, silent: rapport.pattern.blocks.filter((_, i) => muets[i]).map(({ block }) => ({ block })) };
+        } catch (err) {
+          if (err instanceof RangeError) throw new MalAppelee(err.message);
+          throw err;
+        }
+      })(args, io);
+    },
+  },
+  {
+    nom: 'catalogue-rapport',
+    rend:
+      'ce dont un patron de rapport se compose (#628, D101), sans lire de fichier. « blocks » : les blocs du catalogue, chacun avec « id », « name », « part », la partie où il se range (« parts » les nomme), « reads », ce qu’il lit, « shownWhen », la condition où il se montre, « inconclusiveWhen », quand il ne peut pas conclure et ce qu’il en dit, « options », ses options avec leur valeur par défaut, « mayStayUnset », celles qui peuvent rester sans valeur, et « acceptsScope », si un périmètre s’y applique ; « patterns » : les patrons livrés, chacun avec sa phrase (« description »), ses blocs, et « requiresScope », s’il demande un périmètre.',
+    arguments: [],
+    sorties: { 0: 'le catalogue est rendu', 2: 'la commande est mal appelée' },
+    fait: [reportCatalogue],
+    lancer: async (args, io) => {
+      if (args.length) throw new MalAppelee(`Cette commande ne prend pas d’argument : ${args[0]} est de trop.`);
+      io.sortie(JSON.stringify(reportCatalogue(), null, 2));
+      return 0;
+    },
+  },
+  // ── Les patrons de l'utilisateur (#630) ────────────────────────────────────────────────────
+  {
+    nom: 'patrons-rapport',
+    rend:
+      'les patrons de rapport du projet (#630, D101), dans « patterns » : les vôtres, par ordre alphabétique, puis ceux que l’application livre. Chacun avec « id », « name », sa sorte (« kind ») — linked : lié, il suit un patron livré et ses mises à jour ; personal : personnel, aucune mise à jour ne le change ; provided : livré avec l’application, il ne se modifie pas —, « follows », le patron livré que suit un patron lié, et « missing », vrai si cette version ne le fournit pas, « description », sa phrase, « scope », son périmètre, des listes d’identifiants, et « scopeNames », les noms de ces éléments, dans le même ordre, « requiresScope », s’il demande un périmètre, « followsName », le nom du patron livré qu’il suit, « scopeStart », le début de son périmètre par nom, « asksScope », s’il est livré et demandera ce qu’il doit lire, et « composition », sa phrase et ses blocs, options par défaut comprises, à la forme que creer-patron-rapport et modifier-patron-rapport lisent. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, reportPatterns, reportComposition, patternRequiresScope, patternSummary],
+    lancer: lecture([], ({ ledger }) => ({ patterns: reportPatterns(ledger).map((p) => patronRendu(ledger, p)) })),
+  },
+  {
+    nom: 'perimetre-rapport',
+    rend:
+      'ce que montre le panneau où l’on choisit le périmètre d’un patron (#631), pour le périmètre donné : « empty », vrai s’il n’y a rien à retenir : ni catégorie, ni tirelire, ni flux, ni opération, et pas d’autre compte que le principal né avec la base ; « choices », ce qu’un périmètre peut porter — « kind », le genre (categories, tirelires, accounts, flows), « id », « name », « level » pour une catégorie, « closed », « retained », et « coveredBy », la catégorie retenue qui l’emporte ; un flux et ses versions (D51) n’y font qu’une ligne, sous le nom de la version en vigueur, avec toutes leurs identifiants dans « ids » — ; « retained », ce qui est retenu, « removed » pour ce qui n’est plus dans le projet et « subcategories », le nombre qu’une catégorie emporte ; « proposals », ce que les données relient au périmètre et qu’il ne couvre pas, avec « why » et « brings », ce qu’il ferait entrer d’autre. Rien n’y est ajouté de lui-même, et cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, ...PERIMETRE_ECRIT, { forme: '--recherche <texte>', dit: 'ne rend, dans « choices », que ce dont le nom contient ce texte, sans tenir compte de la casse ni des accents' }],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readScopePanel, nameMatches],
+    lancer: lecture([...GENRES_PERIMETRE, '--recherche'], ({ ledger }, lu, today) => {
+      const panel = readScopePanel(ledger, perimetreDonne(lu) ?? {}, today);
+      const texte = lu.options.get('--recherche');
+      return { ...panel, choices: texte === undefined ? panel.choices : panel.choices.filter((c) => nameMatches(c.name, texte)) };
+    }),
+  },
+  {
+    nom: 'creer-patron-rapport',
+    rend: 'la création d’un patron de rapport à vous (#630) : lié à un patron livré, dont il suivra les mises à jour, ou personnel, à partir d’un patron livré ou d’une composition. « pattern » : le patron, comme patrons-rapport le rend.',
+    arguments: [
+      FICHIER_ECRIT,
+      { forme: '--suit <id>', dit: 'un patron lié à ce patron livré' },
+      { forme: '--depuis <id>', dit: 'ou un patron personnel, qui part de ce patron livré' },
+      { ...COMPOSITION, dit: `${COMPOSITION.dit} ; seule, un patron personnel ; avec --depuis, le patron part du patron livré avec cette composition : lié si c’est la sienne, personnel sinon` },
+      { forme: '--nom <nom>', dit: 'son nom ; sans lui, celui du patron livré' },
+      ...PERIMETRE_ECRIT,
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, createReportTemplate, createFromProvided],
+    ecrit: { essai: async () => ['--suit', 'general', '--nom', 'Essai'] },
+    lancer: gestePatron(['--suit', '--depuis', '--composition', '--nom', ...GENRES_PERIMETRE], async ({ store, lu, io, nouvelId }) => {
+      const [suit, depuis, chemin] = ['--suit', '--depuis', '--composition'].map((o) => lu.options.get(o));
+      const donnes = { name: lu.options.get('--nom'), scope: perimetreDonne(lu) };
+      if (depuis !== undefined && chemin !== undefined && suit === undefined)
+        return createFromProvided(store.load(), depuis, { ...donnes, composition: (await jsonLu(chemin, io)) as ReportComposition }, nouvelId);
+      if ([suit, depuis, chemin].filter((x) => x !== undefined).length !== 1) throw new MalAppelee('Donnez ce dont naît le patron : --suit, --depuis ou --composition, un seul des trois, ou --depuis avec --composition.');
+      const source = suit !== undefined ? { follows: suit } : depuis !== undefined ? { from: depuis } : { composition: await jsonLu(chemin!, io) };
+      return createReportTemplate(store.load(), source, donnes, nouvelId);
+    }),
+  },
+  {
+    nom: 'modifier-patron-rapport',
+    rend: 'la modification d’un de vos patrons de rapport (#630) : ce qui n’est pas donné reste. Le nom et le périmètre d’un patron lié le laissent lié ; une autre composition le rend personnel, et la même ne change rien. « pattern » : le patron, comme patrons-rapport le rend ; « unlinked » : le patron livré qu’il ne suivra plus (« follows »), et la phrase qui le dit (« message »).',
+    arguments: [
+      FICHIER_ECRIT,
+      PATRON_ECRIT,
+      { forme: '--nom <nom>', dit: 'son nouveau nom' },
+      COMPOSITION,
+      ...PERIMETRE_ECRIT,
+      { forme: '--sans-perimetre', dit: 'il lira tout le projet' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, editReportTemplate],
+    ecrit: { essai: async (dossier) => [...(await patronEssai(dossier)), '--nom', 'Renommé'] },
+    lancer: gestePatron(
+      ['--patron', '--composition', '--nom', ...GENRES_PERIMETRE],
+      async ({ store, lu, io }) => {
+        const id = requis(lu, '--patron', 'le patron à modifier');
+        const chemin = lu.options.get('--composition');
+        const donne = { name: lu.options.get('--nom'), scope: perimetreDonne(lu), composition: chemin === undefined ? undefined : await jsonLu(chemin, io) };
+        if (Object.values(donne).every((v) => v === undefined)) throw new MalAppelee('Donnez ce qui change : --nom, --composition, un périmètre ou --sans-perimetre.');
+        return editReportTemplate(store.load(), id, donne);
+      },
+      ['--sans-perimetre'],
+    ),
+  },
+  {
+    nom: 'personnaliser-patron-rapport',
+    rend: 'un patron lié rendu personnel, sans autre changement (#630) : les mêmes blocs, les mêmes options, le même identifiant ; aucune mise à jour ne le changera plus, et il n’y a pas de geste inverse. « pattern » : le patron ; « unlinked » : le patron livré qu’il ne suivra plus (« follows »), et la phrase qui le dit (« message »).',
+    arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, makeReportTemplatePersonal],
+    ecrit: { essai: patronEssai },
+    lancer: gestePatron(['--patron'], ({ store, lu }) => makeReportTemplatePersonal(store.load(), requis(lu, '--patron', 'le patron à rendre personnel'))),
+  },
+  {
+    nom: 'dupliquer-patron-rapport',
+    rend: 'un second patron, de même sorte et de même contenu qu’un des vôtres, sous un autre identifiant et le nom « … (copie) » (#630). « pattern » : le nouveau patron.',
+    arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, duplicateReportTemplate],
+    ecrit: { essai: patronEssai },
+    lancer: gestePatron(['--patron'], ({ store, lu, nouvelId }) => duplicateReportTemplate(store.load(), requis(lu, '--patron', 'le patron à dupliquer'), nouvelId)),
+  },
+  {
+    nom: 'supprimer-patron-rapport',
+    rend: 'la suppression d’un de vos patrons de rapport (#630). « deleted » : son identifiant et son nom.',
+    arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, removeReportTemplate],
+    ecrit: { essai: patronEssai },
+    lancer: ecriture(['--patron'], ({ store, lu }) => {
+      const r = removeReportTemplate(store.load(), requis(lu, '--patron', 'le patron à supprimer'));
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      store.remove('reportTemplates', r.template.id);
+      return { deleted: { id: r.template.id, name: r.template.name } };
+    }),
+  },
   {
     nom: 'series-reperees',
     rend:
@@ -5885,6 +6169,21 @@ export interface Interne {
 export const INTERNES: readonly Interne[] = [
   {
     raison: 'afficher',
+    dit: 'un patron de rapport dit à l’écran (#733) : les blocs que le panneau propose, un bloc et ses options en mots, ce qui sera enregistré lié ou personnel, et ce qu’une mise à jour a changé depuis ce que cet appareil a montré',
+    fonctions: [
+      coeur.composableBlocks, coeur.blockName, coeur.periodsInWords, coeur.optionsInWords, coeur.blockInWords,
+      coeur.changesComposition, coeur.compositionDifferences,
+    ],
+  },
+  {
+    raison: 'saisir',
+    dit: 'un bloc ajouté au brouillon d’un patron, ses options par défaut : la composition que creer-patron-rapport et modifier-patron-rapport lisent',
+    fonctions: [
+      coeur.newBlock,
+    ],
+  },
+  {
+    raison: 'afficher',
     dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend)',
     fonctions: [
       coeur.emptyLedger, coeur.FormatRefused,
@@ -5970,7 +6269,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate, coeur.averagedSpending, coeur.provisionPayments, coeur.payingFlow,
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
       coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
-      coeur.unePeriodeApres, coeur.cushionRefusal,
+      coeur.unePeriodeApres, coeur.cushionRefusal, coeur.checkPattern, coeur.optionsRead,
     ],
   },
   {
