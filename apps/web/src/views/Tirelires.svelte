@@ -455,7 +455,7 @@
     <div class="grid">
       <label class="f">Type
         <select bind:value={needForm.kind} onchange={onNeedKindChange}>
-          <!-- Un matelas se déclare par la ligne de commande, en attendant son écran (#757) ; celui du fichier se corrige ici. -->
+          <!-- L'écran ne propose pas encore d'ajouter un matelas (#757) ; celui du fichier se corrige ici. -->
           {#each Object.entries(NEED_KINDS).filter(([k]) => k !== 'buffer' || editingNeed?.need.kind === 'buffer') as [k, label]}<option value={k}>{label}</option>{/each}
         </select>
       </label>
