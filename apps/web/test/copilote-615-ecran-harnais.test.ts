@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * #615 : dans l'application montée, le copilote lit et propose sur les données de la page, et le geste de
- * l'utilisateur écrit ce qui a été proposé, ou rien.
+ * Harnais d'audit de #615, points 8, 10 et 12 : dans l'application montée, le copilote lit et propose
+ * sur les données de la page, et le geste de l'utilisateur écrit ce qui a été proposé, ou rien.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -10,8 +10,8 @@ import { ouvrirLApplication, rouvrirLApplication } from './ecran';
 
 const texte = (chemin: string) => readFileSync(resolve(process.cwd(), '../..', chemin), 'utf8');
 
-describe('[niveau 4] #615 · le copilote sur les données de la page', () => {
-  it('8, 10 · proposer ne change rien à l’écran ; valider écrit, se voit, s’enregistre ; une seconde fois, rien', async () => {
+describe('[niveau 2] #615 · le copilote sur les données de la page', () => {
+  it('[niveau 0] 8, 10 · proposer ne change rien à l’écran ; valider écrit, se voit, s’enregistre ; une seconde fois, rien', async () => {
     await ouvrirLApplication();
     const { app } = await import('../src/lib/state.svelte');
     const copilote = await import('../src/lib/copilote');

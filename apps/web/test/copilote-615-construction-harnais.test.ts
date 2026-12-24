@@ -1,6 +1,6 @@
 /**
- * #615, points 10 et 12 : ce que l'application offre au copilote se construit pour la page sans module de Node,
- * et la consigne qu'elle embarque est celle du dépôt.
+ * Harnais d'audit de #615, points 10 et 12, dans ce paquet parce que l'application s'y construit : ce qu'elle
+ * offre au copilote se construit pour la page sans module de Node, et la consigne qu'elle embarque est celle du dépôt.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 const WEB = resolve(import.meta.dirname, '..');
 const CONSIGNE = resolve(WEB, '../../packages/core/consigne-llm.txt');
 
-describe('[niveau 4] #615 · le copilote dans la construction de l’application', () => {
+describe('[niveau 2] #615 · le copilote dans la construction de l’application', () => {
   it('10 · tout se construit pour la page sans module de Node, hors ce que sql.js et xlsx écartent eux-mêmes', async () => {
     const importeurs: string[] = [];
     const sortie = (await build({
