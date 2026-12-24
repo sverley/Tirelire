@@ -5,7 +5,6 @@
  */
 import { alive, type Account, type Cents, type Id, type ISODate, type Ledger, type Operation } from './model.js';
 import { indexLedger } from './balances.js';
-import { lectureDesCalculs } from './paires.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { historyStart, lastPeriods, unclassifiedOperations, type ToClassify } from './review.js';
 
@@ -104,7 +103,6 @@ function* transfers(ledger: Ledger, operations: Map<Id, Operation>): Generator<{
  * lisent par part, à sa date, hors virement interne, lissage décidé (D88) et renflouement interne (D49).
  */
 export function readDurationTotals(ledger: Ledger, periods: Period[], asOf: ISODate): DurationTotals {
-  ledger = lectureDesCalculs(ledger);
   const idx = indexLedger(ledger);
   const start = historyStart(ledger);
   const out: PeriodTotals[] = periods.map((p) => ({ key: p.key, label: p.label, partial: start === undefined || p.start < start, current: asOf >= p.start && asOf <= p.end, ...emptyTotals() }));

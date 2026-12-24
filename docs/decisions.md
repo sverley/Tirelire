@@ -317,6 +317,9 @@ reconnu, et la règle qui précède ne change pas pour elles. Un candidat seul n
 montant et une date seuls ne désignent pas une opération (#501) : une note sans libellé, qui ne dépasse pas
 0,8, ne désigne pas seule la bonne opération parmi d'autres. Le nombre de propositions n'est pas borné.
 
+Entre deux opérations importées, la règle d'attente est dans D88 (#578) : les deux comptent jusqu'à la réponse ;
+c'est une hypothèse, que le porteur n'a pas encore confirmée.
+
 En attendant la décision de l'utilisateur, les calculs retiennent, parmi les propositions qui ne sont pas
 d'office, au plus une opération par occurrence et au plus une occurrence par opération : de la mieux notée à
 la moins bien notée, une proposition est retenue si ni son opération ni son occurrence ne le sont déjà ; à
@@ -2106,26 +2109,27 @@ appariement ; elle peut encore rapprocher une occurrence ou une saisie, qui se l
 proche. Défait, chacune compte de nouveau, et l'opération qui était là retrouve son appariement.
 
 Amendé le 24 décembre 2026 (#578) : le même rapprochement se propose aussi quand la synchronisation réunit
-deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. En attendant, les
-calculs retiennent le plus probable, sans rien écrire (D12) : une paire que rien ne dispute compte une
-fois. L'application garde la réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import,
-en refusant la proposition ou en défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre
-instance, tant que l'utilisateur ne la retire pas. Elle se garde de ligne à ligne, copies comprises : supprimer
-une copie, ou défaire un rapprochement, ne la perd pas. Deux lignes d'un même relevé sont deux opérations :
-l'import garde distinctes celles qui se ressemblent, à six jours au plus, car la ligne d'une autre source peut
-être à trois jours de chacune. Limite : au-delà de six jours, elles peuvent encore se proposer et compter pour
-une, quand des lignes de plusieurs autres sources vont de l'une à l'autre de proche en proche, ou qu'une seule
-porte deux dates, celle de l'opération et celle de sa comptabilisation, proches chacune de l'une d'elles.
-Porteur, 22 décembre (#578) : « Oui. Une information issue de l'utilisateur lève le doute ». C'est la troisième forme de **réponse** (glossaire), une ligne par
-paire, de même identité sur toutes les instances (D58). Deux instances qui acceptent la même paire dans
-des sens opposés font deux rapprochements croisés : ils se lisent comme un seul, le même partout, et se
+deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. L'application garde la
+réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import, en refusant la proposition ou en
+défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre instance, tant que l'utilisateur ne la
+retire pas. Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
+d'un même relevé sont deux opérations : l'import garde distinctes celles qui se proposeraient sinon.
+Porteur, 22 décembre (#578) : « Oui. Une information issue de l'utilisateur lève le doute ». C'est la
+troisième forme de **réponse** (glossaire), une ligne par paire, de même identité sur toutes les instances
+(D58). Deux instances qui acceptent la même paire dans des sens opposés font deux rapprochements croisés : ils se lisent comme un seul, le même partout, et se
 montrent à l'utilisateur, qui tranche.
 
-Hypothèse, sans réponse du porteur à ce jour (#578, question du 24 décembre 2026) : deux lignes au libellé
-écrit exactement pareil, à deux dates différentes, viennent sans doute de la même source, et sont deux
-opérations. La paire se propose toujours, mais compte pour deux en attendant la réponse. La case
-« même opération » de l'import ne change pas : un paiement en attente y revient au même libellé, à sa date
-comptabilisée (#622).
+Hypothèse, sans réponse du porteur à ce jour (#578, question du 24 décembre 2026) : tant que l'utilisateur n'a
+pas répondu, les deux lignes comptent. Aucun calcul ne lit une paire proposée ; seul un geste fait cesser de
+compter une ligne importée. Le porteur a dit, le 20 décembre (#539, D12) : « le doute sur un rapprochement ne
+doit être levé que par une action de l'utilisateur. En attendant un choix pour la levée de doute, le moteur
+garde l'opération la plus probable dans ses calculs ». Il parlait d'une opération et d'une occurrence prévue,
+où la mise de côté porte sur la prévision ; entre deux lignes importées, elle retirerait une opération réelle,
+et rien dans le fichier ne dit que la paire est sûre. Le prix : un mouvement vraiment importé deux fois compte
+deux fois jusqu'à la réponse. Les paires évidentes — la case serait cochée d'avance à l'import, aucun
+classement n'est à choisir, et aucune des deux n'en rapproche déjà une importée — s'acceptent d'un seul geste.
+Deux paires qui sont les deux côtés d'un même virement, quand accepter l'une réécrit une ligne de l'autre, ne s'y
+acceptent pas ensemble : le résultat dépendrait de l'ordre.
 
 **Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
 catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;

@@ -176,6 +176,7 @@ import {
   OPERATION_FILTERS,
   acceptInternalTransfer,
   acceptSamePair,
+  acceptSamePairs,
   distinctOperationsOf,
   refuseSamePair,
   withdrawDistinctPair,
@@ -2953,7 +2954,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'operation',
     rend:
-      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), si les calculs les comptent une fois en attendant (« retained »), et s’il faut choisir le classement gardé (« choice »), null si aucune ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
+      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
     arguments: [...SOURCE, DATE, OPERATION],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier est refusé (le verdict de verifier-fichier), ou l’opération est inconnue : le dit, sur la sortie d’erreur' },
     fait: [
@@ -3237,12 +3238,22 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'accepter-paire',
-    rend: 'le geste « Même opération » d’une paire proposée (#578) : l’une rapproche l’autre et compte à sa place, comme la case cochée à l’import (« headOperationId »). Verrouillées et classées autrement, la demande dit laquelle garde son classement (--garder) : rien ne se choisit d’office. Les paires proposées se lisent par la commande operation.',
-    arguments: [FICHIER_ECRIT, OPERATION, AUTRE, { forme: '--garder <id>', dit: 'l’opération qui garde son classement, quand « choice » le demande' }, VALIDER],
+    rend: 'le geste « Même opération » d’une paire proposée (#578) : l’une rapproche l’autre et compte à sa place, comme la case cochée à l’import (« headOperationId »). Verrouillées et classées autrement, la demande dit laquelle garde son classement (--garder) : rien ne se choisit d’office. Plusieurs paires s’acceptent d’un geste, comme la liste « Peut-être les mêmes opérations » de l’écran, quand chacune est évidente (« obvious ») : --operation et --autre portent alors chacun autant d’identifiants, dans le même ordre, séparés par des virgules, et « pairs » rend les rapprochements. Les paires proposées se lisent par les commandes operation et alertes.',
+    arguments: [FICHIER_ECRIT, { forme: '--operation <id,id>', dit: 'l’opération, ou la première de chaque paire' }, { forme: '--autre <id,id>', dit: 'l’autre opération, ou l’autre de chaque paire, dans le même ordre' }, { forme: '--garder <id>', dit: 'l’opération qui garde son classement, quand « choice » le demande' }, VALIDER],
     sorties: { ...SORTIES_ECRITURE, 2: 'la commande est mal appelée, ou il faut dire quel classement garder' },
-    fait: [verifierFichier, LedgerStore, acceptSamePair, writeEcriture],
+    fait: [verifierFichier, LedgerStore, acceptSamePair, acceptSamePairs, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssaiPaire(dossier); return ['--operation', e.premiere, '--autre', e.seconde]; } },
     lancer: geste(['--operation', '--autre', '--garder'], ({ store, ledger, lu }) => {
+      const [premieres, secondes] = [listeIds(lu, '--operation') ?? [], listeIds(lu, '--autre') ?? []];
+      if (premieres.length > 1 || secondes.length > 1) {
+        if (premieres.length !== secondes.length) throw new MalAppelee('--operation et --autre portent autant d’identifiants l’un que l’autre.');
+        if (lu.options.has('--garder')) throw new MalAppelee('--garder ne vaut que pour une seule paire.');
+        const paires = premieres.map((x, i): [Id, Id] => [operationVivante(ledger, x).id, operationVivante(ledger, secondes[i]!).id]);
+        const r = acceptSamePairs(ledger, paires);
+        if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+        ecrire(store, r.patch, PAIRE_NON_PROPOSEE);
+        return { pairs: paires.map(([x, y]) => (r.headIds.includes(x) ? { headOperationId: x, resumedOperationId: y } : { headOperationId: y, resumedOperationId: x })) };
+      }
       const [a, b] = paireNommee(ledger, lu);
       const r = acceptSamePair(ledger, a, b, lu.options.has('--garder') ? operationVivante(ledger, requis(lu, '--garder', 'l’opération qui garde son classement')).id : undefined);
       if (!r.ok) {
@@ -5949,7 +5960,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
       coeur.unePeriodeApres, coeur.cushionRefusal,
       coeur.crossedResumptions, coeur.distinctPair, coeur.resemblanceOf, coeur.bestCandidate, coeur.sameOperationPairs, coeur.datesDe, coeur.withCountedOtherSides,
-      coeur.lectureDesCalculs, coeur.markCounted, coeur.sansPairesRetenues, coeur.pairsAnsweredByImport, coeur.pairsKeptByRemoval, coeur.distinctPairsBetween, coeur.marksOpposed,
+      coeur.pairsAnsweredByImport, coeur.distinctPairsBetween,
     ],
   },
   {

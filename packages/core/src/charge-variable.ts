@@ -13,7 +13,6 @@ import { addDays, addMonths, diffDays } from './dates.js';
 import { nextOccurrence, occurrencesBetween } from './periods.js';
 import { divideCents } from './money.js';
 import { indexLedger } from './balances.js';
-import { lectureDesCalculs } from './paires.js';
 import { isOnce } from './depense-unique.js';
 import { occurrenceDatesById } from './correspondance.js';
 
@@ -131,7 +130,6 @@ export interface VariableChargeReview {
  * échéance sans facture n'entre ni dans le payé ni dans le prévu ; sans facture payée, pas de ligne.
  */
 export function reviewVariableCharges(ledger: Ledger, asOf: ISODate): VariableChargeReview[] {
-  ledger = lectureDesCalculs(ledger);
   const idx = indexLedger(ledger);
   const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const dates = occurrenceDatesById(ledger);

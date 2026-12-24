@@ -508,13 +508,13 @@ function seDistinguent(a: Marques, b: Marques): boolean {
 /** Ce que la préparation lit d'un profil : où se trouve le compte de chaque ligne, et à quel compte il correspond. */
 export type ImportAccountTarget = Pick<ImportProfile, 'accountMap' | 'accountId'> & { columns: Pick<ImportColumns, 'account'> };
 
-/** L'écart en jours entre les plus proches des dates connues de deux opérations : celle de l'opération, et sa comptabilisation (#577). */
 /** L'écart en jours, entre leurs dates les plus proches, au-delà duquel deux opérations ne sont pas la même (#577). */
 export const ECART_MEME_OPERATION = 3;
 
 /** Les dates où une opération se cherche : la sienne, et celle de sa comptabilisation (#577). */
 export const datesDe = (o: Operation): ISODate[] => [o.date, ...(o.postingDate ? [o.postingDate] : [])];
 
+/** L'écart en jours entre les plus proches des dates connues de deux opérations : celle de l'opération, et sa comptabilisation (#577). */
 function ecartDeDates(a: Operation, b: Operation): number {
   return Math.min(...datesDe(a).flatMap((x) => datesDe(b).map((y) => Math.abs(diffDays(x, y)))));
 }
@@ -527,7 +527,7 @@ function marquesDe(o: Operation): Marques {
 }
 
 /** Leurs libellés portent deux dates, ou deux cartes, différentes : ce sont deux opérations (#622). */
-export const marksOpposed = (a: Operation, b: Operation): boolean => seDistinguent(marquesDe(a), marquesDe(b));
+const marksOpposed = (a: Operation, b: Operation): boolean => seDistinguent(marquesDe(a), marquesDe(b));
 
 /** À quel point deux opérations importées se ressemblent, quand elles peuvent être le même mouvement. */
 export interface Resemblance {
@@ -546,13 +546,12 @@ export interface Resemblance {
  * après une synchronisation (#578) : même compte, même montant, dates à trois jours au plus, rien dans les
  * libellés qui les distingue, et une ressemblance qui se montre. Chacune se donne avec les copies qu'elle
  * rapproche, elle d'abord : une copie dit du mouvement ce que l'opération qui la rapproche n'en dit plus.
- * `ecart` : l'écart de dates admis, en jours, plus grand seulement entre deux lignes d'un même relevé (#578).
  */
-export function resemblanceOf(as: Operation[], bs: Operation[], ecart: number = ECART_MEME_OPERATION): Resemblance | undefined {
+export function resemblanceOf(as: Operation[], bs: Operation[]): Resemblance | undefined {
   const [a, b] = [as[0]!, bs[0]!];
   if (a.accountId !== b.accountId || a.amount !== b.amount) return undefined;
   const gap = ecartDeDates(a, b);
-  if (gap > ecart) return undefined;
+  if (gap > ECART_MEME_OPERATION) return undefined;
   if (as.some((x) => bs.some((y) => marksOpposed(x, y)))) return undefined;
   const recognized = labelsRecognized(a, b);
   const similarity = labelSimilarity(a.normalizedLabel, b.normalizedLabel);

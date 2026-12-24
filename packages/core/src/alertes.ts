@@ -161,7 +161,7 @@ export interface SamePairOperation extends AlertOperation {
 /**
  * La même opération, peut-être, importée de deux sources sur deux instances (#578 ; `sameOperationPairs`) :
  * à rapprocher ou à dire distinctes. `choice` : les deux sont verrouillées et classées autrement, et
- * accepter demande laquelle garde son classement ; `retained` : les calculs la comptent une fois en attendant.
+ * accepter demande laquelle garde son classement ; `obvious` : elle s'accepte avec les autres évidentes, d'un geste.
  */
 export interface SamePairProposalAlert extends Said, SamePair {
   code: 'samePairProposal';
@@ -861,7 +861,7 @@ function samePairProposals(ledger: Ledger): SamePairProposalAlert[] {
         operations: [a, b],
         message:
           `« ${a.label} » du ${shortDate(a.date)} et « ${b.label} » du ${shortDate(b.date)}, ${formatCents(a.amount)} sur « ${comptes.get(a.accountId) ?? a.accountId} », viennent de deux relevés et sont peut-être la même opération : ` +
-          (p.retained ? 'en attendant votre réponse, elles comptent une fois.' : 'en attendant votre réponse, elles comptent pour deux.') +
+          'en attendant votre réponse, les deux comptent.' +
           (p.choice ? ' Elles sont classées autrement : gardez l’un des deux classements.' : ''),
       };
     })

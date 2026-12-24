@@ -55,6 +55,7 @@
     confirmTransferAccount,
     type TransferPairProposalAlert,
     acceptSamePair,
+    acceptSamePairs,
     refuseSamePair,
     distinctOperationsOf,
     withdrawDistinctPair,
@@ -201,6 +202,16 @@
     }
     return m;
   });
+  /** Les paires évidentes, à accepter d'un geste dès qu'il y en a deux (#578, point 12), et celles que l'utilisateur a décochées. */
+  const evidentes = $derived(alertes.filter((a): a is SamePairProposalAlert => a.code === 'samePairProposal' && a.obvious));
+  const clePaire = (p: SamePairProposalAlert) => `${p.firstId}|${p.secondId}`;
+  let pairesDecochees = $state(new Set<string>());
+  function basculerPaire(cle: string) {
+    const s = new Set(pairesDecochees);
+    if (!s.delete(cle)) s.add(cle);
+    pairesDecochees = s;
+  }
+  const evidentesCochees = $derived(evidentes.filter((p) => !pairesDecochees.has(clePaire(p))));
   // Une opération peut avoir plusieurs reprises proposées : dans le doute, chacun des flux (#488, point 8).
   const proposals = $derived(
     alertes.reduce((m, a) => (a.code === 'matchProposal' ? m.set(a.operationId, [...(m.get(a.operationId) ?? []), a]) : m), new Map<string, MatchProposal[]>()),
@@ -717,6 +728,15 @@
     else refus = [r.message];
   }
 
+  /** Les paires évidentes cochées, d'un seul geste (#578, point 12) ; une paire décochée reste proposée. */
+  function accepterEvidentes() {
+    const paires = evidentesCochees.map((p): [string, string] => [p.firstId, p.secondId]);
+    for (const id of paires.flat()) garderALEcran(id);
+    const r = acceptSamePairs(app.ledger, paires);
+    if (r.ok) appliquer(r.patch);
+    else refus = [r.message];
+  }
+
   /** « Deux opérations différentes » : la paire ne se propose plus, ni ici ni sur une autre instance (#578, point 7). */
   function operationsDifferentes(p: SamePairProposalAlert) {
     app.applyPatch(refuseSamePair(app.ledger, p.firstId, p.secondId));
@@ -954,6 +974,25 @@
   </div>
 {/if}
 
+{#if evidentes.length > 1}
+  <!-- Les paires évidentes (#578, point 12) : cochées d'avance, comme à l'étape des doublons de l'import, et acceptées d'un geste. -->
+  <div class="card" data-paires-evidentes>
+    <h3 style="margin-top:0">Peut-être les mêmes opérations</h3>
+    <p class="sub" style="margin-top:0">Chaque ligne réunit deux opérations venues de deux relevés. En attendant votre réponse, les deux comptent. Cochées, elles deviennent une seule opération ; décochées, elles restent proposées.</p>
+    {#each evidentes as p (clePaire(p))}
+      {@const [a, b] = p.operations}
+      <div class="row">
+        <label class="label" style="display:flex;gap:8px;align-items:flex-start">
+          <input type="checkbox" checked={!pairesDecochees.has(clePaire(p))} onchange={() => basculerPaire(clePaire(p))} />
+          <span>« {a.label} » du {shortDate(a.date)}<span class="sub">et « {b.label} » du {shortDate(b.date)} · {accountName(a.accountId)}</span></span>
+        </label>
+        <div class="num">{money(a.amount)}</div>
+      </div>
+    {/each}
+    <div class="actions" style="margin:0"><button class="btn small accepter-evidentes" type="button" disabled={!evidentesCochees.length} onclick={accepterEvidentes}>Mêmes opérations ({evidentesCochees.length})</button></div>
+  </div>
+{/if}
+
 {#if bulkOpen}
   <form class="edit" onsubmit={(e) => { e.preventDefault(); applyBulk(); }}>
     <h3 style="margin-top:0">Actions à appliquer</h3>
@@ -1123,9 +1162,9 @@
           <span class="sub proposition-virement" style="color:var(--accent)">Virement avec {accountName(autre.accountId)} du {shortDate(autre.date)} ?</span>
         {/each}
         {#if memesProposees.has(op.id)}
-          <!-- La même opération, peut-être, venue d'un autre relevé (#578, point 1) : la ligne dit aussi ce que les calculs retiennent en attendant. -->
-          {@const { p, autre } = memesProposees.get(op.id)!}
-          <span class="sub proposition-meme" style="color:var(--accent)">Même opération que « {autre.label} » du {shortDate(autre.date)} · {accountName(autre.accountId)} · {money(autre.amount)} ? En attendant votre réponse, {p.retained ? 'elles comptent une fois' : 'elles comptent pour deux'}.</span>
+          <!-- La même opération, peut-être, venue d'un autre relevé (#578, point 1) : en attendant la réponse, les deux comptent, et la ligne le dit. -->
+          {@const { autre } = memesProposees.get(op.id)!}
+          <span class="sub proposition-meme" style="color:var(--accent)">Même opération que « {autre.label} » du {shortDate(autre.date)} · {accountName(autre.accountId)} · {money(autre.amount)} ? En attendant votre réponse, les deux comptent.</span>
         {/if}
         {#if op.state !== 'locked'}
           {#each props as prop (prop.flowId)}

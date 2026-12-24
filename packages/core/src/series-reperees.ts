@@ -4,7 +4,6 @@
  * l'historique importé (D25). Le cœur calcule, l'écran affiche (D89) ; rien ne s'écrit ici (I10).
  */
 import { lectureUnie } from './copies.js';
-import { lectureDesCalculs } from './paires.js';
 import type { ISODate, Ledger, Operation, PlannedFlow } from './model.js';
 import { alive } from './model.js';
 import { monthlyEquivalent } from './plan.js';
@@ -121,7 +120,7 @@ export function hasImportedOperations(ledger: Ledger): boolean {
  * s'écrit (I10).
  */
 export function readDetectedSeries(ledger: Ledger, today: ISODate): SeriesReading {
-  ledger = lectureUnie(lectureDesCalculs(ledger));
+  ledger = lectureUnie(ledger);
   const importees = alive(ledger.operations).filter((o) => o.origin === 'imported');
   if (!importees.length) return { series: [], stopped: [], tooShortFor: [] };
   let first = importees[0]!.date;

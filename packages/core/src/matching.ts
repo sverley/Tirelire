@@ -17,7 +17,6 @@ import { chainClosures, copiedVentilation, copiesByOperation, copyOf, lectureUni
 import { applyAutomations, flowAllocation } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
 import { distinctPairsBetween } from './importer.js';
-import { lectureDesCalculs } from './paires.js';
 import { transferDoubts } from './retours-virement.js';
 import { isSeasonal, nearestShare, seasonForecast, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
 
@@ -1613,7 +1612,6 @@ function empreinteDesPropositions(ledger: Ledger): string {
  * livre.
  */
 export function occurrenceProposals(ledger: Ledger): Map<string, OccurrenceProposal[]> {
-  ledger = lectureDesCalculs(ledger);
   ledger = lectureUnie(ledger);
   const empreinte = empreinteDesPropositions(ledger);
   const c = proposalsCache.get(ledger.operations);
@@ -1713,7 +1711,7 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
   const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const saisonnier = seasonalIncome(ledger, flow);
   if (saisonnier) return seasonForecast(ledger, saisonnier, from, to, asOf, proposals).map((p) => ({ date: p.date, windowEnd: p.season.windowEnd, status: 'attendue', amount: p.amount }));
-  ledger = lectureUnie(lectureDesCalculs(ledger));
+  ledger = lectureUnie(ledger);
   const takers = new Map<ISODate, Operation>();
   // Deux opérations qui reprennent la même occurrence (un double rapprochement, #481) : la plus petite par son identifiant, quel que soit l'ordre des lignes.
   const reprises = reprisesDuFlux(ledger, flow.id);

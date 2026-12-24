@@ -61,7 +61,7 @@ function lanceur(depart: Uint8Array) {
 describe('[niveau 1] #578 · 9. par la ligne de commande', () => {
   it('les lectures rendent la paire, avec les deux classements, et les paires dites distinctes', async () => {
     const { jouer } = lanceur(await base('choix'));
-    const paire = { firstId: 'op-a', secondId: 'op-b', choice: true, retained: true };
+    const paire = { firstId: 'op-a', secondId: 'op-b', choice: true, obvious: false };
     const operation = await jouer('operation', '--operation', 'op-a', '--date', '2026-10-20');
     expect(operation.json.samePair).toMatchObject({ ...paire, operations: [{ id: 'op-a', parts: [{ categoryId: 'cat-alim', amount: -5420 }] }, { id: 'op-b', parts: [{ categoryId: 'cat-sante', amount: -5420 }] }] });
     expect(operation.json.distinctPairs).toEqual([]);

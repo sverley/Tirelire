@@ -10,7 +10,6 @@
 import type { Account, AllocationLine, Cents, Id, ISODate, Ledger, NeedKind, PlannedFlow, Tirelire } from './model.js';
 import { activeAt, alive, monthsOf, needActive, needName, realizedOccurrence, standingOrderTarget } from './model.js';
 import { formatCents } from './money.js';
-import { lectureDesCalculs } from './paires.js';
 import {
   homeAccount,
   placementGaps,
@@ -385,7 +384,6 @@ const KIND_ORDER: Record<NeedKind, number> = { payout: -1, dueDate: 0, recurring
  * le solde prévu des comptes et des tirelires s'y ajoute (`forecast`, D52, D88).
  */
 export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf): Plan {
-  ledger = lectureDesCalculs(ledger);
   const startDay = ledger.settings.periodStartDay;
   const period = budgetPeriodContaining(asOf, startDay);
   const upcoming = period.start > today;

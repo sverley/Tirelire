@@ -17,7 +17,6 @@ import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
 import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, resumersOf, resumesSomething, undoOccurrence, undoResumption, unpairTransfer, type Patch } from './matching.js';
-import { pairsKeptByRemoval } from './paires.js';
 import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
@@ -380,17 +379,13 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
   let e = emptyEcriture();
   let l = ledger;
   for (const tour of removalRounds(ledger, ids)) {
-    // Ce qu'une ligne supprimée séparait de son mouvement en reste séparé (#578).
-    const paires = pairsKeptByRemoval(l, tour);
-    const p = { ...removeRound(l, tour), ...(paires.length ? { distinctPairs: paires } : {}) };
+    const p = removeRound(l, tour);
     e = suite(e, p);
     l = applyPatchToLedger(l, p);
     const retirees = new Set(p.removedOperations);
     l = { ...l, operations: l.operations.filter((o) => !retirees.has(o.id)) };
   }
-  const retirees = new Set(e.removedOperations);
-  const distinctPairs = e.distinctPairs?.filter((p) => !retirees.has(p.firstOperationId) && !retirees.has(p.secondOperationId));
-  return { blockers, ecriture: { ...e, ...(distinctPairs ? { distinctPairs } : {}) } };
+  return { blockers, ecriture: e };
 }
 
 /**

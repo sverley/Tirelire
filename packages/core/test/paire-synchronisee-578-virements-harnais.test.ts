@@ -26,6 +26,7 @@ import {
   tirelireBalance,
   undoResumption,
   unpairTransfer,
+  distinctPair,
   type Id,
   type Ledger,
   type Operation,
@@ -50,7 +51,7 @@ function quatre(verrous: number, o: { parts?: boolean; yAvant?: boolean } = {}):
   m('y-c', V, y, 'VIR DEPUIS COMPTE EXEMPLE SEPA', 7700, P, 'y-d');
   return l;
 }
-/** Une seule source : ce que les calculs doivent lire. */
+/** Une seule source : ce que les calculs lisent, les deux paires acceptées. */
 const deux = (o: { parts?: boolean; yAvant?: boolean }): Ledger => {
   const l = quatre(0, o);
   return { ...l, operations: l.operations.filter((x) => !x.id.startsWith('y-')), subOperations: l.subOperations.filter((s) => !s.operationId.startsWith('y-')) };
@@ -66,6 +67,8 @@ const accepter = (l: Ledger, [a, b]: [Id, Id]): Ledger => {
   if (!r.ok) throw new Error(r.message);
   return applyPatchToLedger(l, r.patch);
 };
+/** Le même fichier, chaque paire proposée dite distincte : ce que les calculs lisent en attendant la réponse. */
+const distinctes = (l: Ledger): Ledger => ({ ...l, distinctPairs: [...l.distinctPairs, ...sameOperationPairs(l).map((p) => distinctPair(p.firstId, p.secondId))] });
 const op = (l: Ledger, id: Id) => alive(l.operations).find((o) => o.id === id)!;
 
 describe('[niveau 0] #578 · 4 et 5. une paire de chaque côté d’un virement interne', () => {
@@ -78,11 +81,11 @@ describe('[niveau 0] #578 · 4 et 5. une paire de chaque côté d’un virement 
             const cas = `verrous ${v}, ${ordre[0] === D ? 'débit' : 'crédit'} d’abord`;
             let l = quatre(v, { parts, yAvant });
             const depart = l;
-            expect(sameOperationPairs(l).map((p) => [p.choice, p.retained]), cas).toEqual([[false, true], [false, true]]);
-            expect(calculs(l), `${cas}, en attendant`).toBe(attendu);
+            expect(sameOperationPairs(l).map((p) => [p.choice, p.obvious]), cas).toEqual([[false, true], [false, true]]);
+            expect(calculs(l), `${cas}, en attendant`).toBe(calculs(distinctes(l)));
             for (const [i, paire] of ordre.entries()) {
               l = accepter(l, paire!);
-              expect(calculs(l), `${cas}, accord ${i + 1}`).toBe(attendu);
+              expect(calculs(l), `${cas}, accord ${i + 1}`).toBe(i ? attendu : calculs(distinctes(l)));
               for (const id of IDS) expect(op(l, id).transferAccountId, `${cas}, ${id}`).toBe(op(depart, id).transferAccountId);
             }
             expect(sameOperationPairs(l), cas).toEqual([]);
@@ -114,7 +117,7 @@ describe('[niveau 2] #578 · 4 et 5. une des quatre opérations s’en va après
   };
   const supprimer = (l: Ledger, ids: Id[]) => ecrire(l, removeOperations(l, ids, true).ecriture!);
   /** Les 16 verrous, les deux ordres, un ou deux accords. */
-  const chaque = (nom: string, vu: (l: Ledger, cas: string) => void) => {
+  const chaque = (nom: string, vu: (l: Ledger, cas: string, accords: number) => void) => {
     for (const parts of [false, true])
       for (const yAvant of [false, true])
         it(`${nom}${parts ? ' — ventilées' : ''}${yAvant ? ' — la seconde source datée avant' : ''}`, { timeout: 30_000 }, () => {
@@ -122,7 +125,7 @@ describe('[niveau 2] #578 · 4 et 5. une des quatre opérations s’en va après
             for (const ordre of [[D, C], [C, D]])
               for (const accords of [1, 2]) {
                 const l = ordre.slice(0, accords).reduce(accepter, quatre(v, { parts, yAvant }));
-                vu(l, `verrous ${v}, ${ordre[0] === D ? 'débit' : 'crédit'} d’abord, ${accords} accord(s)`);
+                vu(l, `verrous ${v}, ${ordre[0] === D ? 'débit' : 'crédit'} d’abord, ${accords} accord(s)`, accords);
               }
         });
   };
@@ -139,25 +142,26 @@ describe('[niveau 2] #578 · 4 et 5. une des quatre opérations s’en va après
     return JSON.stringify([soldes, bilan, durees, ...(avecPlan ? [plan] : [])]);
   };
 
-  chaque('[niveau 0] supprimer une seule : le Bilan, le plan et les soldes de compte ne bougent pas, aucune ne perd son virement', (l, cas) => {
+  chaque('[niveau 0] supprimer une seule : les deux paires acceptées, le Bilan, le plan et les soldes de compte ne bougent pas ; aucune ne perd son virement', (l, cas, accords) => {
     const avant = lus(l);
     for (const id of IDS) {
       const apres = supprimer(l, [id]);
       const la = `${cas}, sans ${id}`;
-      expect(lus(apres), la).toBe(avant);
+      // Après un seul accord, l'autre côté compte encore deux fois : en supprimer une ligne en retire une.
+      if (accords === 2) expect(lus(apres), la).toBe(avant);
       for (const x of IDS) if (x !== id) expect(op(apres, x).transferAccountId, `${la}, ${x}`).toBe(op(l, x).transferAccountId);
       liensTenus(apres, la);
     }
   });
 
   // Les deux ventilations rendues, le plan ne retient plus leur tirelire : seuls les soldes de compte et le Bilan se comparent.
-  chaque('[niveau 0] supprimer une ligne de chaque côté, ensemble ou l’une après l’autre : le virement tient', (l, cas) => {
+  chaque('[niveau 0] supprimer une ligne de chaque côté, ensemble ou l’une après l’autre : le virement tient', (l, cas, accords) => {
     const avant = lus(l, false);
     for (const d of D)
       for (const c of C)
         for (const [quoi, apres] of [['ensemble', supprimer(l, [d, c])], ['à la suite', supprimer(supprimer(l, [d]), [c])], ['à rebours', supprimer(supprimer(l, [c]), [d])]] as const) {
           const la = `${cas}, sans ${d} ni ${c}, ${quoi}`;
-          expect(lus(apres, false), la).toBe(avant);
+          if (accords === 2) expect(lus(apres, false), la).toBe(avant);
           liensTenus(apres, la);
         }
   });

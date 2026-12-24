@@ -131,7 +131,7 @@ const accepter = (s: LedgerStore, garde?: string) => {
 };
 
 describe('[niveau 1] #578 · 1. en attendant la réponse', () => {
-  it('les deux lignes restent, sans rapprochement écrit ; la paire se propose sur chaque instance, compte une fois, et le dit', async () => {
+  it('les deux lignes restent, sans rapprochement écrit ; la paire se propose sur chaque instance, les deux comptent, et elle le dit', async () => {
     const [a, b] = await reunies((x) => verrouiller(x, ACHAT.label, 'cat-alim', 'env-alim'));
     for (const s of [a, b]) {
       const l = s.load();
@@ -140,26 +140,28 @@ describe('[niveau 1] #578 · 1. en attendant la réponse', () => {
       expect(reste).toEqual([]);
       expect(p!.operations.map((o) => o.label).sort()).toEqual([MEME.label, ACHAT.label].sort());
       expect(p!.operations.find((o) => o.label === ACHAT.label)).toMatchObject({ date: ACHAT.date, accountId: P, amount: -5420, parts: [{ categoryId: 'cat-alim', tirelireId: 'env-alim', amount: -5420 }] });
-      expect(p).toMatchObject({ retained: true, choice: false, headId: op(l, MEME.label).id });
-      expect(p!.message).toContain('comptent une fois');
+      expect(p).toMatchObject({ obvious: true, choice: false, headId: op(l, MEME.label).id });
+      expect(p!.message).toContain('les deux comptent');
       expect(aTraiter(l)).toEqual(expect.arrayContaining([ACHAT.label, MEME.label]));
     }
     expect(calculs(a.load())).toBe(calculs(b.load()));
-    // En attendant, les calculs sont ceux de la paire acceptée.
-    const avant = calculs(a.load());
+    // En attendant, les calculs sont ceux de la paire dite distincte ; acceptée, l'opération compte une fois.
+    const attente = a.load();
+    const p = sameOperationPairs(attente)[0]!;
+    expect(calculs({ ...attente, distinctPairs: [distinctPair(p.firstId, p.secondId)] })).toBe(calculs(attente));
     accepter(a);
-    expect(calculs(a.load())).toBe(avant);
+    expect(solde(a.load())).toBe(solde(attente) + 5420);
     expect(alertesPaires(a.load())).toEqual([]);
   });
 
-  it('réalisée des deux côtés, la même occurrence d’un flux compte une fois, avant comme après l’accord, qui lève le double', async () => {
+  it('réalisée des deux côtés, la même occurrence d’un flux compte deux fois en attendant, une fois après l’accord, qui lève le double', async () => {
     const [a, b] = await deuxInstances();
     const avant = solde(a.load());
     const f = a.load().plannedFlows.find((x) => x.id === 'flow-credit')!;
     for (const [s, id, label] of [[a, 'op-x', 'Echeance pret exemple'], [b, 'op-y', 'PRLV ECHEANCE PRET EXEMPLE']] as const)
       s.upsert('operations', { id, accountId: P, origin: 'imported', date: '2026-10-05', label, normalizedLabel: normalizeLabel(label), amount: f.amount, state: 'locked', plannedFlowId: f.id, plannedDate: '2026-10-05' });
     synchroniser(a, b);
-    for (const s of [a, b]) expect(solde(s.load())).toBe(avant + f.amount);
+    for (const s of [a, b]) expect(solde(s.load())).toBe(avant + 2 * f.amount);
     accepter(a);
     synchroniser(a, b);
     for (const s of [a, b]) {
@@ -171,7 +173,7 @@ describe('[niveau 1] #578 · 1. en attendant la réponse', () => {
 });
 
 describe('[niveau 2] #578 · 1 et 2. ce qui se propose', () => {
-  it('une paire que d’autres disputent compte pour deux opérations, et le dit', async () => {
+  it('une paire que d’autres disputent n’est pas évidente ; toutes comptent, et elle le dit', async () => {
     const [a, b] = await deuxInstances();
     const avant = solde(a.load());
     await importer(a, [ACHAT, { ...ACHAT, date: '2026-10-07' }]);
@@ -180,8 +182,8 @@ describe('[niveau 2] #578 · 1 et 2. ce qui se propose', () => {
     for (const s of [a, b]) {
       const [p, ...reste] = alertesPaires(s.load());
       expect(reste).toEqual([]);
-      expect(p).toMatchObject({ retained: false });
-      expect(p!.message).toContain('comptent pour deux');
+      expect(p).toMatchObject({ obvious: false });
+      expect(p!.message).toContain('les deux comptent');
       expect(solde(s.load())).toBe(avant - 3 * 5420);
     }
     expect(calculs(a.load())).toBe(calculs(b.load()));
@@ -234,9 +236,8 @@ describe('[niveau 2] #578 · 3. une instance seule ne se propose rien à elle-m�
       expect(sameOperationPairs(s.load())).toEqual([]);
       expect(solde(s.load())).toBe(avant - 7 * 310);
     }
-    // Seules se gardent les paires qui se proposeraient sinon, ou qu'une ligne d'une autre source entre les deux
-    // ferait se proposer : à six jours au plus, jamais toutes (21).
-    expect(alive(a.load().distinctPairs).length).toBeLessThanOrEqual(15);
+    // Seules se gardent les paires qui se proposeraient sinon : à trois jours au plus, jamais toutes (21).
+    expect(alive(a.load().distinctPairs).length).toBeLessThanOrEqual(6);
   });
   it('une ligne décochée est dite distincte de celle qu’elle montrait ; cochée, elle la rapproche ; aucune ne se propose', async () => {
     for (const coche of [true, false]) {
@@ -324,7 +325,7 @@ describe('[niveau 1] #578 · 6. acceptée sur deux instances', () => {
       synchroniser(a, b);
       expect(calculs(a.load())).toBe(calculs(b.load()));
       for (const s of [a, b]) {
-        expect(solde(s.load())).toBe(enAttendant);
+        expect(solde(s.load())).toBe(enAttendant + 5420);
         const [d, ...reste] = doublesRapprochements(s.load());
         expect(reste).toEqual([]);
         expect(d).toMatchObject({ crossed: { countedId: op(s.load(), ACHAT.label).id } });
@@ -336,7 +337,7 @@ describe('[niveau 1] #578 · 6. acceptée sur deux instances', () => {
         const l = s.load();
         expect(doublesRapprochements(l)).toEqual([]);
         expect([ACHAT.label, MEME.label].filter((x) => op(l, x).resumedOperationId)).toEqual(garde ? [garde] : []);
-        expect(solde(l)).toBe(garde ? enAttendant : enAttendant - 5420);
+        expect(solde(l)).toBe(garde ? enAttendant + 5420 : enAttendant);
         expect(sameOperationPairs(l)).toEqual([]);
       }
     }
@@ -356,7 +357,7 @@ describe('[niveau 1] #578 · 7 et 8. refuser, et revenir', () => {
     for (const s of [a, b, c]) {
       const l = s.load();
       expect(sameOperationPairs(l)).toEqual([]);
-      expect(solde(l)).toBe(avant - 5420);
+      expect(solde(l)).toBe(avant);
       expect(aTraiter(l)).not.toContain(ACHAT.label);
       expect(distinctOperationsOf(l, op(l, ACHAT.label).id).map((d) => d.operation)).toEqual([op(l, MEME.label)]);
     }
@@ -379,7 +380,7 @@ describe('[niveau 1] #578 · 3. deux achats que l’import a dits distincts le r
     ['une ligne décochée et une opération déjà là', async (s) => (await importer(s, pain(ICI, 8)), await importer(s, pain(LA, 8), true), await importer(s, pain(LA, 9), false)), [LA, 8]],
   ];
   for (const [cas, preparer, supprimee] of CAS)
-    it(`${cas} : supprimer une copie ou défaire le rapprochement ne les confond pas, ici ni après une synchronisation`, async () => {
+    it(`${cas} : supprimer une copie ou défaire le rapprochement les laisse compter tous les deux, ici comme après une synchronisation`, async () => {
       for (const geste of ['supprimer', 'défaire']) {
         const [a, b] = await deuxInstances();
         const avant = solde(a.load());
@@ -391,7 +392,8 @@ describe('[niveau 1] #578 · 3. deux achats que l’import a dits distincts le r
         writeEcriture(b, geste === 'supprimer' ? removeOperations(l, [du(l, ...supprimee)], true).ecriture! : undoResumption(l, du(l, LA, 8)));
         expect(synchroniser(a, b)).toEqual([]);
         for (const s of [a, b]) {
-          expect(sameOperationPairs(s.load()), geste).toEqual([]);
+          // Après une suppression, la question peut se poser de nouveau : elle ne change aucun calcul.
+          if (geste === 'défaire') expect(sameOperationPairs(s.load()), geste).toEqual([]);
           expect(solde(s.load()), geste).toBe(avant - (geste === 'supprimer' ? 2 : 3) * 1200);
         }
       }

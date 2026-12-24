@@ -190,7 +190,8 @@ D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opéra
 automatique quand la sélection d'un flux le permet — le motif du flux reconnaît le libellé, exactement ou souplement — et que le candidat se distingue — entre les flux qui
 retiennent l'opération, comme entre les opérations qui se disputent une occurrence, le mieux noté a un
 libellé reconnu, et aucun autre n'a une note élevée et proche de la sienne, ni la même (D12) —, validé par
-l'utilisateur sinon (principe 4.4) ; en attendant, les calculs retiennent l'option la plus probable (D12).
+l'utilisateur sinon (principe 4.4) ; en attendant, les calculs retiennent l'option la plus probable (D12), sauf entre
+deux opérations importées, qui comptent toutes les deux (D88, #578).
 À ne pas confondre avec l'état *classée* d'une opération (D22).
 
 ## Appariement

@@ -16,7 +16,6 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
-  distinctPair,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -242,7 +241,6 @@ describe('[niveau 2] #626 · 5. les versements', () => {
   it('en masse, chaque cible rejoint la saison (ajouté par l’auditeur)', () => {
     const b = declare();
     const ids = (['2026-06-12', '2026-07-12', '2026-07-13'] as ISODate[]).map((d) => importer(b, d, 1500, 'CHEQUE'));
-    b.l.distinctPairs.push(distinctPair(ids[1]!, ids[2]!)); // deux chèques d'un même relevé : l'import les dit distincts (#578)
     const plan = bulkOccurrencePlan(b.l, ids, b.ete().id);
     expect(plan.map((x) => x.occurrence?.season?.label)).toEqual(Array(3).fill('mai à août 2026'));
     b.appliquer(applyBulkOccurrence(b.l, ids, b.ete().id, plan));

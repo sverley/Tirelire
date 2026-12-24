@@ -1,12 +1,12 @@
 /**
  * La même opération importée de deux sources par deux instances, réunie par la synchronisation (#578 ; D88) :
  * la paire se propose au rapprochement, reconnue comme à l'import (`resemblanceOf`, #577) ; l'utilisateur
- * l'accepte ou la dit distincte. En attendant, les calculs retiennent le plus probable (D12, #539) : une paire
- * que rien d'autre ne dispute compte une fois (`lectureDesCalculs`). Rien ne s'écrit sans un geste (I10).
+ * l'accepte ou la dit distincte. En attendant, les deux lignes comptent : aucun calcul ne lit ces paires, et rien
+ * ne s'écrit sans un geste (I10).
  */
 import { applyAutomations } from './automations.js';
 import { copiedVentilation, copiesByOperation, withoutLinks } from './copies.js';
-import { ECART_MEME_OPERATION, bestCandidate, datesDe, distinctPairsBetween, marksOpposed, resemblanceOf, type Resemblance } from './importer.js';
+import { ECART_MEME_OPERATION, bestCandidate, datesDe, distinctPairsBetween, resemblanceOf, type Resemblance } from './importer.js';
 import { toDayNumber } from './dates.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { alive, distinctPair, isLocked, type DistinctPair, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
@@ -21,8 +21,8 @@ export interface SamePair {
   headId: Id;
   /** Les deux sont verrouillées et classées autrement : l'utilisateur garde l'un des deux classements. */
   choice: boolean;
-  /** Les calculs la comptent une fois en attendant la réponse ; sinon, ils comptent deux opérations. */
-  retained: boolean;
+  /** Elle s'accepte avec les autres paires évidentes, d'un seul geste (#578, point 12 ; `acceptSamePairs`). */
+  obvious: boolean;
 }
 
 // ── Reconnaître ───────────────────────────────────────────────────────────────────────────────
@@ -35,12 +35,6 @@ interface Graphe {
   chaine: (id: Id) => Operation[];
   voisines: Map<Id, Voisines>;
 }
-
-/**
- * L'écart, en jours, jusqu'où l'import garde distinctes deux lignes d'un même relevé (#578, point 3) : la ligne
- * d'une autre source peut ressembler aux deux, trois jours après l'une et trois jours avant l'autre.
- */
-const ECART_MEME_RELEVE = 2 * ECART_MEME_OPERATION;
 
 /** Deux opérations que seul leur rang distingue (D09) : deux paiements d'une même source. */
 const jumelles = (a: Operation, b: Operation) => a.date === b.date && a.normalizedLabel === b.normalizedLabel && a.amount === b.amount && a.accountId === b.accountId;
@@ -56,11 +50,11 @@ const separes = (as: Operation[], bs: Operation[], distinctes: ReadonlySet<Id>) 
  * Les couples d'un groupe assez proches en date pour être la même opération, chacun une fois, dans l'ordre du
  * groupe. Une opération se range à chacune de ses deux dates : le groupe se parcourt sans tout comparer.
  */
-function* couplesProches(groupe: Operation[], ecart: number = ECART_MEME_OPERATION): Generator<[Operation, Operation]> {
+function* couplesProches(groupe: Operation[]): Generator<[Operation, Operation]> {
   const jours = groupe.flatMap((o, i) => datesDe(o).map((d) => ({ jour: toDayNumber(d), i }))).sort((x, y) => x.jour - y.jour);
   const proches = groupe.map(() => new Set<number>());
   for (const [k, { jour, i }] of jours.entries())
-    for (let n = k + 1; n < jours.length && jours[n]!.jour - jour <= ecart; n++) {
+    for (let n = k + 1; n < jours.length && jours[n]!.jour - jour <= ECART_MEME_OPERATION; n++) {
       const j = jours[n]!.i;
       if (i !== j) proches[Math.min(i, j)]!.add(Math.max(i, j));
     }
@@ -126,39 +120,10 @@ function reciproques(g: Graphe): Array<[Id, Id]> {
   return out.sort((x, y) => (x[0] < y[0] ? -1 : 1));
 }
 
-/**
- * Hypothèse (#578, question au porteur sans réponse) : un libellé écrit exactement pareil à deux dates est le signe
- * d'une même source, donc de deux opérations. La paire se propose, mais les calculs en comptent deux.
- * L'étape des doublons ne la lit pas : un paiement en attente y revient, au même libellé, à sa date comptabilisée (#622).
- */
-const probablySameSource = (as: Operation[], bs: Operation[]): boolean => as.some((a) => bs.some((b) => a.label === b.label && a.date !== b.date));
-
-/** Une case cochée d'avance (#577, point 4 a) : chacune ne reconnaît que l'autre ; et rien ne dit une même source. */
-function retenue(g: Graphe, a: Id, b: Id): boolean {
+/** Une case cochée d'avance (#577, point 4 a) : chacune ne reconnaît que l'autre. */
+function caseCochee(g: Graphe, a: Id, b: Id): boolean {
   const [ra, rb] = [reconnues(g.voisines.get(a)), reconnues(g.voisines.get(b))];
-  return ra.length === 1 && rb.length === 1 && ra[0] === b && rb[0] === a && !probablySameSource(g.chaine(a), g.chaine(b));
-}
-
-interface Lue {
-  operations: Operation[];
-  paires: DistinctPair[];
-  resultat: Paires;
-}
-interface Paires {
-  g: Graphe;
-  toutes: Array<{ a: Id; b: Id; retained: boolean }>;
-}
-const cache = new WeakMap<Operation[], Lue>();
-const memes = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-function lirePaires(ledger: Ledger): Paires {
-  const paires = ledger.distinctPairs ?? [];
-  const vu = cache.get(ledger.operations);
-  if (vu && memes(vu.operations, ledger.operations) && memes(vu.paires, paires)) return vu.resultat;
-  const g = graphe(ledger);
-  const resultat = { g, toutes: reciproques(g).map(([a, b]) => ({ a, b, retained: retenue(g, a, b) })) };
-  cache.set(ledger.operations, { operations: [...ledger.operations], paires: [...paires], resultat });
-  return resultat;
+  return ra.length === 1 && rb.length === 1 && ra[0] === b && rb[0] === a;
 }
 
 /**
@@ -167,10 +132,19 @@ function lirePaires(ledger: Ledger): Paires {
  * opération se propose au plus avec une autre. Recalculées à chaque lecture, elles ne se gardent pas (D89).
  */
 export function sameOperationPairs(ledger: Ledger): SamePair[] {
-  const { toutes } = lirePaires(ledger);
-  if (!toutes.length) return [];
-  const livre = new Livre(ledger);
-  return toutes.map(({ a, b, retained }) => ({ firstId: a, secondId: b, ...livre.sens(a, b), retained }));
+  return proposees(ledger, new Livre(ledger));
+}
+
+function proposees(ledger: Ledger, livre: Livre): SamePair[] {
+  const g = graphe(ledger);
+  const seule = (id: Id) => g.chaine(id).length === 1;
+  const paires = reciproques(g).map(([a, b]): SamePair => {
+    const { headId, choice } = livre.sens(a, b);
+    return { firstId: a, secondId: b, headId, choice, obvious: !choice && caseCochee(g, a, b) && seule(a) && seule(b) };
+  });
+  // Les deux côtés d'un virement que leurs sources décrivent autrement : l'ordre des accords compterait. L'une s'accepte seule.
+  const evidentes = new Set(paires.flatMap((p) => (p.obvious ? [p.firstId, p.secondId] : [])));
+  return paires.map((p) => (p.obvious && livre.touchees(p.headId, p.headId === p.firstId ? p.secondId : p.firstId).some((id) => evidentes.has(id)) ? { ...p, obvious: false } : p));
 }
 
 // ── Rapprocher ────────────────────────────────────────────────────────────────────────────────
@@ -261,6 +235,18 @@ class Livre {
     return { headId: a < b ? a : b, choice };
   }
 
+  /** Celle qui rapproche prend de l'autre son virement, avec son autre côté. */
+  private prendLeVirement(head: Operation, there: Operation): boolean {
+    if (head.transferAccountId && head.transferAccountId === there.transferAccountId) return !(head.transferOperationId && this.ops.has(head.transferOperationId));
+    return !isLocked(head) && (isLocked(there) || !!there.transferAccountId);
+  }
+
+  /** Les lignes d'autres opérations que cet accord réécrirait : l'autre côté de leurs virements. */
+  touchees(headId: Id, thereId: Id): Id[] {
+    if (!this.prendLeVirement(this.ops.get(headId)!, this.ops.get(thereId)!)) return [];
+    return [headId, thereId].flatMap((id) => [...(this.designent.get(id) ?? [])]).filter((id) => id !== headId && id !== thereId);
+  }
+
   /**
    * L'opération `headId` rapproche `thereId` (#577, point 5 ; D88) : verrouillée, elle garde ce qui a été
    * décidé sur elle ; sinon elle prend de l'autre la ventilation, l'état, la marque exceptionnelle, le
@@ -288,9 +274,7 @@ class Livre {
       this.ventiler(headId, copiedVentilation(partsThere, thereId, headId));
     }
     // Le virement : celui de l'autre, avec son autre côté, sauf ce que l'opération verrouillée a décidé.
-    const memeCompte = !!next.transferAccountId && next.transferAccountId === there.transferAccountId;
-    const sonCote = !!next.transferOperationId && this.ops.has(next.transferOperationId);
-    const prend = memeCompte ? !sonCote : !garde && (isLocked(there) || !!there.transferAccountId);
+    const prend = this.prendLeVirement(head, there);
     if (prend) {
       for (const id of [...(this.designent.get(headId) ?? [])]) {
         if (id === there.transferOperationId) continue;
@@ -348,70 +332,14 @@ class Livre {
   patch(): Patch {
     return { operations: [...this.ecrites].map((id) => this.ops.get(id)!), subOperations: [...this.posees.values()], removedSubOperations: [...this.retirees] };
   }
-
-  /** Le grand livre avec ce qui a changé, dans l'ordre de ses lignes. */
-  lu(): Ledger {
-    const { ledger } = this;
-    return {
-      ...ledger,
-      operations: ledger.operations.map((o) => (this.ecrites.has(o.id) ? this.ops.get(o.id)! : o)),
-      subOperations: [...ledger.subOperations.filter((s) => !this.retirees.has(s.id) && !this.posees.has(s.id)), ...this.posees.values()],
-    };
-  }
-}
-
-// ── Les calculs, en attendant la réponse ──────────────────────────────────────────────────────
-
-const lues = new WeakSet<Operation[]>();
-const lectures = new WeakMap<Operation[], { de: unknown[][]; empreinte: string; operations: Operation[]; subOperations: SubOperation[] }>();
-
-/** Marque des opérations comme déjà lues par les calculs : les paires retenues n'y comptent plus qu'une fois. */
-export function markCounted(operations: Operation[]): void {
-  lues.add(operations);
-}
-
-/**
- * Le grand livre tel que les calculs le lisent (#578, point 1) : une paire retenue y compte une fois, comme
- * acceptée dans le sens de `sens` ; toute autre compte pour deux opérations. Rien ne s'écrit : le grand livre
- * reçu n'est pas modifié. Ce qui écrit, et ce qui montre les opérations une à une, lit le grand livre reçu.
- */
-export function lectureDesCalculs(ledger: Ledger): Ledger {
-  if (lues.has(ledger.operations)) return ledger;
-  const { g, toutes } = lirePaires(ledger);
-  const retenues = toutes.filter((p) => p.retained);
-  if (!retenues.length) return ledger;
-  const de = [ledger.operations, ledger.subOperations, ledger.automations, ledger.categories];
-  const empreinte = JSON.stringify(retenues.map(({ a, b }) => [g.ops.get(a), g.ops.get(b)]));
-  let vu = lectures.get(ledger.operations);
-  if (!vu || vu.empreinte !== empreinte || !vu.de.every((x, i) => memes(x, de[i]!))) {
-    const livre = new Livre(ledger);
-    const tetes: Id[] = [];
-    for (const { a, b } of retenues) {
-      const { headId } = livre.sens(a, b);
-      livre.rapprocher(headId, headId === a ? b : a);
-      tetes.push(headId);
-    }
-    livre.automatiser(tetes);
-    const lu = livre.lu();
-    vu = { de: de.map((x) => [...x]), empreinte, operations: lu.operations, subOperations: lu.subOperations };
-    lectures.set(ledger.operations, vu);
-    lues.add(vu.operations);
-  }
-  return { ...ledger, operations: vu.operations, subOperations: vu.subOperations };
-}
-
-/** Le même grand livre, que les calculs lisent tel qu'il est écrit : pour un geste qui réécrit ce qu'il y lit. */
-export function sansPairesRetenues(ledger: Ledger): Ledger {
-  const operations = [...ledger.operations];
-  lues.add(operations);
-  return { ...ledger, operations };
 }
 
 // ── Les gestes ────────────────────────────────────────────────────────────────────────────────
 
 const PLUS_PROPOSEE = 'Cette paire d’opérations n’est pas proposée.';
 
-const proposee = (ledger: Ledger, a: Id, b: Id) => sameOperationPairs(ledger).find((p) => (p.firstId === a && p.secondId === b) || (p.firstId === b && p.secondId === a));
+const trouver = (paires: SamePair[], a: Id, b: Id) => paires.find((p) => (p.firstId === a && p.secondId === b) || (p.firstId === b && p.secondId === a));
+const proposee = (ledger: Ledger, a: Id, b: Id) => trouver(sameOperationPairs(ledger), a, b);
 
 /**
  * L'utilisateur accepte la paire (#578, points 4 et 5) : l'une rapproche l'autre, et compte à sa place.
@@ -428,6 +356,29 @@ export function acceptSamePair(ledger: Ledger, a: Id, b: Id, keptId?: Id): { ok:
   livre.rapprocher(headId, headId === a ? b : a);
   livre.automatiser([headId]);
   return { ok: true, headId, patch: livre.patch() };
+}
+
+/**
+ * L'utilisateur accepte plusieurs paires évidentes d'un geste (#578, point 12) : les lignes écrites sont celles des
+ * mêmes accords, un par un (`acceptSamePair`), dans n'importe quel ordre. Une paire qui n'est pas évidente
+ * s'accepte seule : rien ne s'écrit alors, et le message le dit.
+ */
+export function acceptSamePairs(ledger: Ledger, pairs: ReadonlyArray<readonly [Id, Id]>): { ok: true; headIds: Id[]; patch: Patch } | { ok: false; message: string } {
+  const livre = new Livre(ledger);
+  const toutes = proposees(ledger, livre);
+  const choisies = new Set<SamePair>();
+  for (const [a, b] of pairs) {
+    const p = trouver(toutes, a, b);
+    if (!p) return { ok: false, message: PLUS_PROPOSEE };
+    if (!p.obvious) return { ok: false, message: 'Cette paire d’opérations n’est pas évidente : elle s’accepte seule.' };
+    choisies.add(p);
+  }
+  const retenues = toutes.filter((p) => choisies.has(p));
+  for (const { firstId, secondId, headId } of retenues) {
+    livre.rapprocher(headId, headId === firstId ? secondId : firstId);
+    livre.automatiser([headId]);
+  }
+  return { ok: true, headIds: retenues.map((p) => p.headId), patch: livre.patch() };
 }
 
 /** Les lignes du mouvement d'une opération : elle, celles qui la rapprochent et leurs copies d'autres sources. */
@@ -478,50 +429,6 @@ export function withdrawDistinctPair(ledger: Ledger, a: Id, b: Id): Patch {
   return { ...emptyPatch(), removedDistinctPairs: [...ids].filter((id) => dites.has(id)) };
 }
 
-/**
- * Supprimer une ligne ne rend pas la même une opération que sa réponse, son rang ou son libellé disait différente
- * de son mouvement (#578) : les lignes du mouvement qui restent en sont dites distinctes à leur tour. Rien quand
- * la ligne n'a pas de copie. Les opérations se suppriment dans l'ordre donné.
- */
-export function pairsKeptByRemoval(ledger: Ledger, operationIds: Id[]): DistinctPair[] {
-  const copies = copiesByOperation(ledger);
-  const avecCopie = new Set([...copies].flatMap(([tete, cs]) => [tete, ...cs.map((c) => c.id)]));
-  if (!operationIds.some((id) => avecCopie.has(id))) return [];
-  const { ops, chaine } = lirePaires(ledger).g;
-  const distinctes = ditesDistinctes(ledger);
-  const parties = new Set<Id>();
-  const out = new Map<Id, DistinctPair>();
-  const restantes = (tete: Id) => chaine(tete).filter((o) => !parties.has(o.id));
-  for (const id of operationIds) {
-    if (!avecCopie.has(id)) {
-      parties.add(id);
-      continue;
-    }
-    for (const tete of ops.keys()) {
-      const avant = restantes(tete);
-      const partie = avant.find((o) => o.id === id);
-      const restent = avant.filter((o) => o.id !== id);
-      if (!partie || !restent.length) continue;
-      for (const autre of ops.keys()) {
-        const { accountId, amount } = ops.get(autre)!;
-        if (autre === tete || accountId !== partie.accountId || amount !== partie.amount) continue;
-        const siennes = restantes(autre);
-        if (siennes.some((o) => avant.includes(o))) continue;
-        if (!separes([partie], siennes, distinctes) && !siennes.some((o) => marksOpposed(partie, o))) continue;
-        for (const x of restent)
-          for (const y of siennes) {
-            if (estDistincte(distinctes, x.id, y.id) || jumelles(x, y) || (!estDistincte(distinctes, id, y.id) && !resemblanceOf([x], [y]))) continue;
-            const p = distinctPair(x.id, y.id);
-            out.set(p.id, p);
-          }
-      }
-    }
-    for (const p of out.keys()) distinctes.add(p);
-    parties.add(id);
-  }
-  return [...out.values()].filter((p) => !parties.has(p.firstOperationId) && !parties.has(p.secondOperationId));
-}
-
 // ── L'import ──────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -529,13 +436,13 @@ export function pairsKeptByRemoval(ledger: Ledger, operationIds: Id[]): Distinct
  * d'écrire : deux lignes du relevé, qui sont deux opérations, et une nouvelle ligne et chacune des opérations déjà
  * là que l'étape des doublons n'a pas dite la même, copies comprises. Elles se gardent de ligne à ligne, sans
  * s'arrêter à celles qu'une copie ou une autre réponse sépare déjà : un geste peut la leur retirer. Seules se
- * gardent celles qui se ressemblent, à trois jours au plus, et à six entre deux lignes du relevé. `statement` :
+ * gardent celles qui se ressemblent, à trois jours au plus. `statement` :
  * les opérations de toutes les lignes du relevé, déjà connues comprises ; `imported` : les nouvelles. Une paire
  * que la synchronisation proposait déjà, sans réponse, se propose encore quand une ligne en rapproche un côté.
  */
 export function pairsAnsweredByImport(ledger: Ledger, statement: ReadonlySet<Id>, imported: ReadonlySet<Id>): DistinctPair[] {
   const distinctes = ditesDistinctes(ledger);
-  const { ops, chaine } = lirePaires(ledger).g;
+  const { ops, chaine } = graphe(ledger);
   // Chaque ligne, et les mouvements dont elle est : un seul, hors d'un double rapprochement (#481).
   const tetes = new Map<Id, Id[]>();
   const groupes = new Map<string, Operation[]>();
@@ -565,10 +472,10 @@ export function pairsAnsweredByImport(ledger: Ledger, statement: ReadonlySet<Id>
   };
   for (const g of groupes.values()) {
     if (g.length < 2) continue;
-    for (const [a, b] of couplesProches(g, ECART_MEME_RELEVE)) {
+    for (const [a, b] of couplesProches(g)) {
       const duReleve = statement.has(a.id) && statement.has(b.id);
       if (!duReleve && !imported.has(a.id) && !imported.has(b.id)) continue;
-      if (tetes.get(a.id)!.some((t) => tetes.get(b.id)!.includes(t)) || jumelles(a, b) || !resemblanceOf([a], [b], duReleve ? ECART_MEME_RELEVE : ECART_MEME_OPERATION)) continue;
+      if (tetes.get(a.id)!.some((t) => tetes.get(b.id)!.includes(t)) || jumelles(a, b) || !resemblanceOf([a], [b])) continue;
       if (duReleve || !(imported.has(a.id) ? enAttente(a, b) : enAttente(b, a))) garder(a.id, b.id);
     }
   }

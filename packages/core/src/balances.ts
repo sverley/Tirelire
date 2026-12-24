@@ -25,7 +25,6 @@ import { divideCents, formatCents } from './money.js';
 import { addDays } from './dates.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
 import { operationsAsRead } from './retours-virement.js';
-import { lectureDesCalculs } from './paires.js';
 import { tracksOperations, unknownBalanceAccounts } from './matching.js';
 
 /** Position d'une tirelire : compte → composante (centimes signés). */
@@ -142,7 +141,6 @@ export interface LedgerIndex {
 }
 
 export function indexLedger(ledger: Ledger): LedgerIndex {
-  ledger = lectureDesCalculs(ledger);
   const accountsById = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
   const tireliresById = new Map(alive(ledger.tirelires).map((e) => [e.id, e]));
   const needsByTirelire = new Map<Id, Need[]>();

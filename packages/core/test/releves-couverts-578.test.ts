@@ -1,7 +1,7 @@
 /**
  * #578 · points 1 et 5 · reconnaître la même opération venue de deux sources n'efface pas ce que leurs relevés
  * couvrent (D12, #600). Le compte reste connu jusqu'à la dernière ligne importée, que la paire soit
- * retenue par les calculs, acceptée, ou acceptée d'un côté verrouillé. Données inventées (D84).
+ * proposée, acceptée, ou acceptée d'un côté verrouillé. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import { acceptSamePair, applyPatchToLedger, emptyLedger, euros, knownUntil, missingFlows, sameOperationPairs, type Ledger, type Operation } from '../src/index.js';
@@ -17,9 +17,9 @@ function foyer(verrou?: 'tot' | 'tard'): Ledger {
 
 describe('[niveau 4] #578 · ce que les relevés couvrent', () => {
   for (const verrou of [undefined, 'tot', 'tard'] as const)
-    it(`une paire retenue, puis acceptée, garde la dernière date${verrou ? ` — « ${verrou} » verrouillée` : ''}`, () => {
+    it(`une paire proposée, puis acceptée, garde la dernière date${verrou ? ` — « ${verrou} » verrouillée` : ''}`, () => {
       const l = foyer(verrou);
-      expect(sameOperationPairs(l)).toMatchObject([{ retained: true }]);
+      expect(sameOperationPairs(l)).toMatchObject([{ firstId: 'tard', secondId: 'tot' }]);
       const r = acceptSamePair(l, 'tot', 'tard');
       if (!r.ok) throw new Error(r.message);
       for (const x of [l, applyPatchToLedger(l, r.patch)]) {

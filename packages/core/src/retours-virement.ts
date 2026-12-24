@@ -10,7 +10,6 @@
  *   appariement ou par une désignation de l'utilisateur.
  */
 import { lectureUnie } from './copies.js';
-import { lectureDesCalculs, markCounted } from './paires.js';
 import type { Account, Id, Ledger, Operation, PlannedFlow } from './model.js';
 import { alive, isLocked } from './model.js';
 import { normalizeLabel } from './ids.js';
@@ -230,7 +229,7 @@ const lecture = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFl
  */
 export function operationsAsRead(ledger: Ledger): Operation[] {
   if (lus.has(ledger.operations)) return ledger.operations;
-  ledger = lectureUnie(lectureDesCalculs(ledger));
+  ledger = lectureUnie(ledger);
   const ops = ledger.operations;
   const vu = lecture.get(ops);
   if (vu && vu.accounts === ledger.accounts && vu.flows === ledger.plannedFlows) return vu.operations;
@@ -266,7 +265,7 @@ export function operationsAsRead(ledger: Ledger): Operation[] {
 
 /** Le grand livre tel que les calculs le lisent (`operationsAsRead`). */
 export function withRetainedTransfers(ledger: Ledger): Ledger {
-  if (!lus.has(ledger.operations)) ledger = lectureUnie(lectureDesCalculs(ledger));
+  if (!lus.has(ledger.operations)) ledger = lectureUnie(ledger);
   const operations = operationsAsRead(ledger);
   return operations === ledger.operations ? ledger : { ...ledger, operations };
 }
@@ -274,7 +273,6 @@ export function withRetainedTransfers(ledger: Ledger): Ledger {
 /** Marque des opérations comme déjà lues : un grand livre dérivé d'une lecture, qui n'ajoute aucune opération importée. */
 export function markAsRead(operations: Operation[]): Operation[] {
   lus.add(operations);
-  markCounted(operations);
   return operations;
 }
 

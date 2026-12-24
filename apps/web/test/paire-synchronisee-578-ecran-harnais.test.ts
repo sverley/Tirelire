@@ -23,7 +23,7 @@ describe('[niveau 2] #578 · l’écran Opérations', () => {
     await allerA('Opérations');
     await rendu();
     expect(propositions()).toHaveLength(2);
-    expect(propositions().some((x) => x.includes('« Epicerie Exemple »') && x.includes('comptent une fois'))).toBe(true);
+    expect(propositions().some((x) => x.includes('« Epicerie Exemple »') && x.includes('les deux comptent'))).toBe(true);
     expect(propositions().some((x) => x.includes('« CB EPICERIE EXEMPLE »') && /54,20/.test(x))).toBe(true);
     expect(op('op-a').resumedOperationId).toBeUndefined();
 

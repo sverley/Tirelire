@@ -1,23 +1,24 @@
 /**
- * #578 · points 3 et 7 · ce que l'import ou l'utilisateur a dit distinct ne se propose plus, quels que soient les
- * gestes ensuite (retour 5 de l'audit). Toutes les suites de trois gestes au plus — supprimer, défaire, repartir de
- * zéro, accepter, refuser, trancher — sur des bases fabriquées par l'import. Données inventées (D84).
+ * #578 · points 1, 3 et 7 · tous les achats comptent jusqu'à un geste, et ce que l'import ou l'utilisateur a dit distinct ne
+ * se propose plus. Toutes les suites de trois gestes au plus — supprimer, défaire, repartir de zéro, accepter, refuser,
+ * trancher, puis importer et synchroniser — sur des bases fabriquées par l'import. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
   LedgerStore,
   acceptSamePair,
+  accountBalance,
   alive,
   applyPatchToLedger,
   countedOperations,
   distinctOperationsOf,
+  distinctPair,
   doublesRapprochements,
   ecrireImport,
   ecritureImport,
   exportBundleFor,
   importBundle,
-  lectureDesCalculs,
   lireReleve,
   preparerReleve,
   profilDuReleve,
@@ -29,6 +30,8 @@ import {
   trancherDoubleRapprochement,
   undoResumption,
   withdrawDistinctPair,
+  writeEcriture,
+  type Account,
   type Ledger,
   type Operation,
 } from '../src/index.js';
@@ -36,7 +39,7 @@ import { copiesByOperation } from '../src/copies.js';
 
 const SQL = await initSqlJs();
 const P = 'acc-principal';
-const LIBELLES: Record<string, string> = { A: 'Boulangerie Exemple', B: 'CB BOULANGERIE EXEMPLE', C: 'BOULANGERIE EXEMPLE PARIS' };
+const LIBELLES: Record<string, string> = { A: 'Boulangerie Exemple', B: 'CB BOULANGERIE EXEMPLE', C: 'BOULANGERIE EXEMPLE PARIS', D: 'DUPONT GARAGE', M: 'MARTIN LYON', G: 'DUPONT GARAGE MARTIN LYON' };
 const nom = (o: Operation) => `${Object.keys(LIBELLES).find((k) => LIBELLES[k] === o.label)}${Number(o.date.slice(8))}`;
 
 /** Les couples de lignes dits distincts, par leurs identifiants. */
@@ -88,6 +91,7 @@ const BASES: Array<[string, Array<[string, string?]>, Array<[string, string?]>?]
   ['deux instances', [['A8'], ['B7 B8', 'B8']], [['C8 C9']]],
   ['deux lignes d’un relevé à quatre jours, une entre elles', [['A5 A9']], [['C8']]],
   ['deux lignes d’un relevé à quatre jours, de l’autre instance', [['A9']], [['B7 C11']]],
+  ['deux libellés sans rapport, un troisième qui les réunit', [['D5 M9']], [['G8']]],
   ['deux instances, chacune sa copie', [['A8'], ['B8', 'B8']], [['A8'], ['C8 C9', 'C8']]],
 ];
 
@@ -100,10 +104,14 @@ async function preparer(ici: Array<[string, string?]>, la: Array<[string, string
   return [a.load(), faits];
 }
 
-const jumelles = (l: Ledger, id: string) => {
-  const o = l.operations.find((x) => x.id === id)!;
-  return alive(l.operations).filter((x) => x.id !== id && x.label === o.label && x.date === o.date).map((x) => x.id);
+/** Point 1 : les lignes vivantes, moins celles qu'un rapprochement écrit fait rapprocher. */
+const attendues = (l: Ledger) => {
+  const vivantes = alive(l.operations);
+  const rapprochees = new Set(vivantes.map((o) => o.resumedOperationId));
+  return vivantes.filter((o) => !rapprochees.has(o.id)).length;
 };
+const compte = { id: P, name: 'Courant', kind: 'principal', openingBalance: 0, openingDate: '2026-01-01' } as Account;
+const comptent = (l: Ledger) => accountBalance(compte, { ...l, accounts: [compte] }, '2026-10-31') / -1200;
 
 /** Un geste : le grand livre et les faits d'après. */
 interface Geste {
@@ -118,10 +126,7 @@ function gestes(l: Ledger, faits: Faits): Geste[] {
       const e = removeOperations(l, [o.id], true).ecriture!;
       const lu = applyPatchToLedger(l, e);
       return { ...lu, operations: lu.operations.filter((x) => !e.removedOperations!.includes(x.id)) };
-    }, (f) => {
-      const restent = duMouvement(l, o.id).filter((x) => x !== o.id);
-      for (const autre of alive(l.operations).map((x) => x.id)) if (!restent.includes(autre) && (jumelles(l, o.id).includes(autre) || f.has(autre < o.id ? `${autre} ${o.id}` : `${o.id} ${autre}`))) croiser(f, restent, [autre]);
-    });
+    }, () => {});
     if (!o.resumedOperationId) continue;
     // Ce que l'opération rapproche, et ce qui la rapproche, sont deux mouvements.
     const separer = (f: Faits) => {
@@ -145,7 +150,7 @@ function gestes(l: Ledger, faits: Faits): Geste[] {
   return out;
 }
 
-describe('[niveau 4] #578 · retour 5 : ce qui est dit distinct le reste', () => {
+describe('[niveau 4] #578 · 1, 3 et 7. les suites de gestes', () => {
   for (const [cas, ici, la] of BASES)
     it(cas, async () => {
       const [depart, faits] = await preparer(ici, la);
@@ -153,8 +158,16 @@ describe('[niveau 4] #578 · retour 5 : ce qui est dit distinct le reste', () =>
       let n = 0;
       const lire = (l: Ledger, f: Faits, suite: string[]) => {
         n++;
-        for (const p of sameOperationPairs(l))
-          if (duMouvement(l, p.firstId).some((x) => duMouvement(l, p.secondId).some((y) => f.has(x < y ? `${x} ${y}` : `${y} ${x}`)))) fautes.push(`${suite.join(', ')} → ${[p.firstId, p.secondId].map((id) => nom(l.operations.find((o) => o.id === id)!)).join(' ')}`);
+        const dit = suite.join(', ');
+        if (comptent(l) !== attendues(l) || countedOperations(l.operations).length !== attendues(l)) fautes.push(`${dit} : ${comptent(l)} comptent, ${attendues(l)} attendues`);
+        const dites = new Set(alive(l.distinctPairs).map((p) => p.id));
+        for (const p of sameOperationPairs(l)) {
+          const [as, bs] = [duMouvement(l, p.firstId), duMouvement(l, p.secondId)];
+          const separees = as.some((x) => bs.some((y) => dites.has(distinctPair(x, y).id)));
+          // Une instance seule, sans suppression : rien de ce que l'import ou un geste a dit distinct ne revient.
+          const revient = !la && !dit.includes('supprimer') && as.some((x) => bs.some((y) => f.has(x < y ? `${x} ${y}` : `${y} ${x}`)));
+          if (separees || revient) fautes.push(`${dit} → ${[p.firstId, p.secondId].map((id) => nom(l.operations.find((o) => o.id === id)!)).join(' ')}`);
+        }
         if (suite.length < 3) for (const g of gestes(l, f)) lire(...g.faire(), [...suite, g.dit]);
       };
       lire(depart, faits, []);
@@ -162,29 +175,77 @@ describe('[niveau 4] #578 · retour 5 : ce qui est dit distinct le reste', () =>
       expect(fautes).toEqual([]);
     });
 
-  const comptent = (l: Ledger) => countedOperations(lectureDesCalculs(l).operations).length;
-  it('les quatre cas de l’audit : tous les achats comptent', async () => {
-    const id = (l: Ledger, x: string) => l.operations.find((o) => nom(o) === x)!.id;
-    for (const [releves, supprimee] of [[[['A8'], ['B6 B8', 'B8']], 'A8'], [[['A8'], ['B8', 'B8'], ['B9']], 'B8']] as Array<[Array<[string, string?]>, string]>) {
-      const [l] = await preparer(releves);
-      expect(comptent(l)).toBe(2);
-      const e = removeOperations(l, [id(l, supprimee)], true).ecriture!;
-      const lu = applyPatchToLedger(l, e);
-      expect(comptent({ ...lu, operations: lu.operations.filter((o) => !e.removedOperations!.includes(o.id)) })).toBe(2);
-      expect(comptent(applyPatchToLedger(l, undoResumption(l, id(l, 'B8'))))).toBe(3);
+  it('importer, synchroniser, accepter, défaire et supprimer, sur deux instances', { timeout: 60_000 }, async () => {
+    const fautes: string[] = [];
+    const ouvrir = (bytes: Uint8Array, siteId: string) => LedgerStore.create({ sqlJs: SQL, bytes, instance: { siteId } });
+    const vers = (de: LedgerStore, a: LedgerStore) => void importBundle(a, JSON.parse(JSON.stringify(exportBundleFor(de, undefined, 'X'))));
+    const GESTES: Array<[string, (a: LedgerStore, b: LedgerStore) => unknown]> = [
+      ['importer ici', (a) => importer(a, new Set(), 'A8 A12')],
+      ['importer là', (_a, b) => importer(b, new Set(), 'C10')],
+      ['synchroniser', (a, b) => (vers(a, b), vers(b, a), vers(a, b))],
+      ...(['ici', 'là'] as const).flatMap((ou, i): Array<[string, (a: LedgerStore, b: LedgerStore) => unknown]> => [
+        [`accepter ${ou}`, (...s) => {
+          const l = s[i]!.load();
+          const p = sameOperationPairs(l)[0];
+          const r = p && acceptSamePair(l, p.firstId, p.secondId);
+          if (r?.ok) writeEcriture(s[i]!, r.patch);
+        }],
+        [`défaire ${ou}`, (...s) => {
+          const l = s[i]!.load();
+          const o = alive(l.operations).find((x) => x.resumedOperationId);
+          if (o) writeEcriture(s[i]!, undoResumption(l, o.id));
+        }],
+      ]),
+      ['supprimer ici', (a) => {
+        const l = a.load();
+        const o = alive(l.operations).sort((x, y) => (x.id < y.id ? -1 : 1))[0];
+        if (o) writeEcriture(a, removeOperations(l, [o.id], true).ecriture!);
+      }],
+    ];
+    const [a0, b0] = [await base('aaaa'), await base('bbbb')];
+    await importer(a0, new Set(), 'A5 A9');
+    await importer(b0, new Set(), 'B7 B11');
+    GESTES[2]![1](a0, b0);
+    const lire = async (octets: [Uint8Array, Uint8Array], suite: string[]) => {
+      if (suite.length === 3) return;
+      for (const [dit, faire] of GESTES) {
+        const [a, b] = [await ouvrir(octets[0], 'aaaa'), await ouvrir(octets[1], 'bbbb')];
+        await faire(a, b);
+        const ici = [...suite, dit];
+        for (const s of [a, b]) if (comptent(s.load()) !== attendues(s.load())) fautes.push(`${ici.join(', ')} : ${comptent(s.load())} comptent, ${attendues(s.load())} attendues`);
+        await lire([a.export(), b.export()], ici);
+        a.close();
+        b.close();
+      }
+    };
+    await lire([a0.export(), b0.export()], []);
+    expect(fautes).toEqual([]);
+  });
+
+  it('un accord laisse compter chaque autre achat : retours 5 et 6, libellés réunis par un troisième', async () => {
+    for (const [ici, la, x, y] of [['A5 A9', 'C8', 'A9', 'C8'], ['A9', 'B7 C11', 'A9', 'C11'], ['D5 M9', 'G8', 'M9', 'G8'], ['D10 M9', 'G8', 'M9', 'G8']] as const) {
+      const [l] = await preparer([[ici]], [[la]]);
+      expect(comptent(l)).toBe(3);
+      const id = (n: string) => l.operations.find((o) => nom(o) === n)!.id;
+      const p = sameOperationPairs({ ...l, operations: l.operations.filter((o) => [x, y].includes(nom(o) as never)) })[0]!;
+      expect([p.firstId, p.secondId].sort()).toEqual([id(x), id(y)].sort());
+      // L'accord, que la paire soit celle qui se propose d'abord ou non.
+      const r = acceptSamePair({ ...l, operations: l.operations.filter((o) => [x, y].includes(nom(o) as never)) }, id(x), id(y));
+      if (!r.ok) throw new Error(r.message);
+      expect(comptent(applyPatchToLedger(l, r.patch)), `${ici} / ${la}`).toBe(2);
     }
   });
 
-  it('deux lignes d’un relevé à quatre jours : accepter l’une avec la ligne d’une autre source laisse deux achats', async () => {
-    for (const [ici, la, x, y] of [['A5 A9', 'C8', 'A9', 'C8'], ['A9', 'B7 C11', 'A9', 'C11']] as const) {
-      const [l] = await preparer([[ici]], [[la]]);
-      const id = (n: string) => l.operations.find((o) => nom(o) === n)!.id;
-      const r = acceptSamePair(l, id(x), id(y));
-      if (!r.ok) throw new Error(r.message);
-      const apres = applyPatchToLedger(l, r.patch);
-      expect(sameOperationPairs(apres)).toEqual([]);
-      expect(comptent(apres)).toBe(2);
-    }
+  it('une ligne à deux dates : deux achats comptent après l’accord', async () => {
+    const [lu] = await preparer([['A8']], [['B5 A12']]);
+    const id = (l: Ledger, n: string) => l.operations.find((o) => nom(o) === n)!.id;
+    const l: Ledger = { ...lu, operations: lu.operations.map((o) => (nom(o) === 'A8' ? { ...o, postingDate: '2026-10-11' } : o)) };
+    expect(comptent(l)).toBe(3);
+    const p = sameOperationPairs(l)[0]!;
+    expect([p.firstId, p.secondId]).toContain(id(l, 'A8'));
+    const r = acceptSamePair(l, p.firstId, p.secondId);
+    if (!r.ok) throw new Error(r.message);
+    expect(comptent(applyPatchToLedger(l, r.patch))).toBe(2);
   });
 
   it('dite différente d’un mouvement à deux lignes, elle se lit une fois et se retire d’un geste', async () => {
@@ -200,7 +261,7 @@ describe('[niveau 4] #578 · retour 5 : ce qui est dit distinct le reste', () =>
     const jours = Array.from({ length: 20 }, (_, i) => i + 1);
     const [l] = await preparer([[jours.map((j) => `A${j}`).join(' ')], [jours.map((j) => `B${j}`).join(' '), jours.map((j) => `B${j}`).join(' ')]]);
     expect(sameOperationPairs(l)).toEqual([]);
-    // Au plus six jours après dans chaque relevé, et trois de l'un à l'autre.
-    expect(alive(l.distinctPairs).length).toBeLessThanOrEqual((2 * 6 + 2 * 3) * 20);
+    // Au plus trois jours après dans chaque relevé, et trois de l'un à l'autre.
+    expect(alive(l.distinctPairs).length).toBeLessThanOrEqual((2 * 3 + 2 * 3) * 20);
   });
 });
