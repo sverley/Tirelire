@@ -47,4 +47,5 @@ possible, sans immobiliser plus que nécessaire hors de l'épargne (description,
    à suspendre (D96, #624).
 3. Le matelas est un besoin de la tirelire qui porte les charges ; mettre en commun, c'est réunir les
    charges dans une même tirelire (D28, D98). Ce n'est ni le coussin du compte principal, ni la marge du
-   budget, ni de l'épargne (D98). Ses écrans restent à faire (dette : #757).
+   budget, ni de l'épargne (D98). L'application en propose un pour les charges qui n'en ont pas, sans en
+   faire un avertissement (D98, #757).

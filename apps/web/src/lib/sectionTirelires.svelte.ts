@@ -19,6 +19,8 @@ import {
   pendingRolloverText,
   tirelireGenreOf,
   type Added,
+  type BufferEntry,
+  type BufferWrite,
   type AmountBy,
   type FlowRemovalQuestion,
   type Id,
@@ -175,6 +177,16 @@ export class SectionTirelires {
     const s = this.saisieDuBesoin(t);
     const r = this.#c.addNeedTo(t, { name: s.name, amount: inputToCents(s.amount) });
     this.ajoutBesoin[t.id] = r.ok ? { name: '', amount: '', error: '' } : { ...s, error: r.message };
+  }
+
+  // --- Le matelas (D98, #757) ---
+  /** Les charges sans matelas, et celui qui se propose ; rien quand toutes en ont un. */
+  get matelasAPrevoir() {
+    return this.#c.matelasAPrevoir();
+  }
+  chargesCouvertes = (n: Need) => this.#c.chargesCouvertes(n);
+  prevoirMatelas(s: BufferEntry): BufferWrite {
+    return this.#c.prevoirMatelas(s);
   }
 
   // --- Correction sur place ---

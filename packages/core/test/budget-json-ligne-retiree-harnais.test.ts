@@ -225,7 +225,7 @@ describe('[niveau 2] #409 · 4 — la différence et l’application', () => {
     if (!r.ok) throw new Error(r.message);
     expect(r.difference.tables.tirelires!.retraits.map((t) => t.id)).toEqual(['env-auto']);
     expect(r.difference.tables.tirelires!.entreesRetirees).toBeUndefined();
-    expect(r.application.retraits).toEqual([{ cle: 'tirelires', id: 'env-auto' }, { cle: 'needs', id: 'need-auto' }]);
+    expect(r.application.retraits).toEqual([{ cle: 'tirelires', id: 'env-auto' }, { cle: 'needs', id: 'need-auto' }, { cle: 'needs', id: 'need-matelas' }]);
     expect(r.application.ecritures).toEqual([]);
     appliquerBudget(s, r.application);
     expect(s.load().tirelires.find((t) => t.id === 'env-auto')!.deletedAt).toBeTruthy();
@@ -249,10 +249,12 @@ describe('[niveau 2] #409 · 4 — la différence et l’application', () => {
     const s = await depot(exemple());
     const l = exemple({ tirelires: ['env-auto'] });
     l.tirelires = l.tirelires.map((t) => (t.id === 'env-auto' ? { ...t, id: 'env-auto-ancienne' } : t));
-    l.needs = l.needs.map((n) => (n.tirelireId === 'env-auto' ? { ...n, id: 'need-auto-ancien', tirelireId: 'env-auto-ancienne' } : n));
+    l.needs = l.needs.map((n) => (n.tirelireId === 'env-auto' ? { ...n, id: `${n.id}-ancien`, tirelireId: 'env-auto-ancienne' } : n));
     l.plannedFlows = l.plannedFlows.map((f) =>
       f.id === ORDRE ? { ...f, action: { allocation: f.action!.allocation!.map((p) => (p.tirelireId === 'env-auto' ? { ...p, tirelireId: 'env-auto-ancienne' } : p)) } } : f,
     );
+    // La charge que couvre le matelas de cette tirelire la suit (D98).
+    l.plannedFlows = l.plannedFlows.map((f) => (f.bufferTirelireId === 'env-auto' ? { ...f, bufferTirelireId: 'env-auto-ancienne' } : f));
     const r = importerBudgetJson(ecrireBudgetJson(l), s.load());
     if (!r.ok) throw new Error(r.message);
     const d = r.difference.tables.tirelires!;

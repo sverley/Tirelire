@@ -36,5 +36,5 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    plusieurs s'y cochent, se simulent et s'acceptent ensemble, et cocher n'écrit rien (D96, #570).
 3. Le suivi dit d'un matelas ce qu'il retient, son plafond et ce que les dépassements lui ont pris, et
    propose d'arrêter sa part quand il est plein, de la reprendre quand il a été entamé (D96, D98). Il
-   le lit à part du coussin, de la marge et de l'épargne (D98). La
-   ligne de commande le lit (#756) ; l'écran reste à faire (dette : #757).
+   le lit à part du coussin, de la marge et de l'épargne (D98,
+   #756, #757).

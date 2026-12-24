@@ -555,8 +555,7 @@ passent par l'arbre des catégories, et le seul apport propre d'un groupe — ar
 entre ses membres — s'obtient en fusionnant les tirelires plutôt qu'en les coiffant.
 
 Amendé le 22 décembre 2026 (#633) : un genre de plus, le matelas, qui couvre les charges de sa
-tirelire (D98). Le cœur et la ligne de commande le font (#756) ; ses écrans restent à faire
-(dette : #757).
+tirelire (D98). Le cœur, la ligne de commande et les écrans le font (#756, #757).
 
 ### D29 · Dotation calculée, virements neutres, report par libération
 
@@ -613,7 +612,7 @@ s'attribue d'abord aux échéances, chacune jusqu'à sa réserve attendue (D98) 
 entière, dans l'ordre des priorités ; puis au matelas, jusqu'à son plafond ; puis aux autres besoins
 dans l'ordre des priorités, les échéances jusqu'à leur cible. Le plafond du matelas compte dans la
 réserve qu'un report `none` ou `capped` ne libère pas. Une tirelire sans matelas s'attribue comme
-avant. Le cœur et la ligne de commande font le matelas (#756) ; ses écrans restent à faire (dette : #757).
+avant. Le cœur, la ligne de commande et les écrans font le matelas (#756, #757).
 
 Amendé le 24 décembre 2026 (#680), à la place de l'amendement de #677, qui disait que le report n'a pas de
 date : le report se date. Celui d'une période est le dernier dont la date est au plus tard son premier jour,
@@ -2593,8 +2592,8 @@ lecture :
 
 Pour ces deux dernières, la réponse concerne le besoin, et l'ampleur gardée au geste est la part pour
 le matelas plein, ce qui manque au plafond pour le matelas entamé. La réponse à l'une ou à l'autre cesse
-de valoir, comme pour la provision, quand la proposition a cessé de naître. Le cœur et la ligne de
-commande font le matelas (#756) ; ses écrans restent à faire (dette : #757).
+de valoir, comme pour la provision, quand la proposition a cessé de naître. Le cœur, la
+ligne de commande et les écrans font le matelas (#756, #757).
 
 Chaque geste qui accepte ou refuse l'une d'elles enregistre une **réponse** (glossaire), acceptée ou refusée, une
 par proposition et par ce qu'elle concerne — le besoin pour la provision, l'objectif et le versement,
@@ -2852,6 +2851,16 @@ dans ce qu'ils retiennent. On en clôt un ; l'autre se corrige ensuite à partir
 version qui s'ouvre étant alors comparée. Pour le passé aussi, la correction reste refusée tant que les
 deux s'y chevauchent.
 
+**Le matelas proposé** (ajouté le 24 décembre 2026, #757). Il porte sur toutes les charges en vigueur qu'aucun
+matelas ne couvre, échéances et charges fixes ; une dépense qui n'arrive qu'une fois n'en est pas, ni une charge
+fixe déjà payée par une tirelire. Son montant est 5 % de leur total de l'année, arrondi à la dizaine d'euros la
+plus proche, et jamais moins de 10 € : une **hypothèse, sans réponse du porteur**, écrite à un seul endroit du
+code, à changer si sa réponse diffère. Il est commun par défaut, dans la tirelire où il couvre le plus
+d'échéances sur l'année ; on choisit une autre tirelire, ou une nouvelle. L'accepter crée le matelas et rattache
+les charges fixes retenues. L'échéance d'une autre tirelire reste dans la liste et dans le total, sans pouvoir
+être retenue : seule la tirelire qui la porte peut la couvrir, et l'écran le dit. Il se lit à l'écran Tirelires
+et à l'étape des échéances de l'assistant, jamais parmi les points « À ajuster ».
+
 Les hypothèses écartées :
 
 - **Une marge portée par chaque charge**, en plus de son montant : rien ne se mettrait en commun, et la
@@ -2864,8 +2873,7 @@ Les hypothèses écartées :
   (glossaire) : ce serait virer chaque mois un montant connu pour couvrir son seul écart.
 - **Une part qui s'arrête d'elle-même quand le matelas est plein** : le budget suivrait le réel (D96).
 
-Le cœur et la ligne de commande font le matelas (#756) ; ses écrans, et la proposition d'en prévoir un,
-restent à faire (dette : #757).
+Le cœur, la ligne de commande et les écrans font le matelas (#756, #757).
 
 ### D99 · Un automatisme proposé se constate sur ce qui est classé à la main
 

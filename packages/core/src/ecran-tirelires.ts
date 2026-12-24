@@ -52,7 +52,7 @@ import {
   type Tirelire,
   type ValidityState,
 } from './model.js';
-import { secondBufferRefusal, withoutBuffer } from './matelas.js';
+import { attachCharge, coveredCharges, readBufferProposal, secondBufferRefusal, withoutBuffer, type BufferProposal, type CoveredCharge } from './matelas.js';
 import { added, closedAccountRefusal, refused, type Added, type SectionTarget } from './ecran-configuration.js';
 
 /** Où la section Tirelires lit et écrit. */
@@ -70,9 +70,9 @@ export interface TirelireTarget extends SectionTarget {
 export type TirelireGenre = 'everyday' | 'periodic' | 'savings';
 export const NEED_KIND_OF_GENRE: Record<TirelireGenre, NeedKind> = { everyday: 'recurring', periodic: 'dueDate', savings: 'goal' };
 
-/** Le genre d'une tirelire proposée : une échéance d'abord, puis un objectif, sinon un budget. */
+/** Le genre d'une tirelire proposée : une échéance ou un matelas d'abord, puis un objectif, sinon un budget. */
 export const tirelireGenreOf = (p: TirelireSuggestion): TirelireGenre =>
-  p.needs.some((n) => n.kind === 'dueDate') ? 'periodic' : p.needs.some((n) => n.kind === 'goal') ? 'savings' : 'everyday';
+  p.needs.some((n) => n.kind === 'dueDate' || n.kind === 'buffer') ? 'periodic' : p.needs.some((n) => n.kind === 'goal') ? 'savings' : 'everyday';
 
 /** Ce que saisit l'ajout d'un budget par période ; le report, tant qu'on n'y a pas touché, est celui de la ligne d'aide. */
 export interface EverydayEntry {
@@ -104,6 +104,15 @@ export interface SavingsEntry {
   monthly: Cents | undefined;
   target?: Cents | undefined;
 }
+
+/** Ce que saisit « Prévoir un matelas » (D98, #757) : son montant pour l'année, la tirelire qui le porte ou le nom de celle qu'il crée, et les charges fixes à lui rattacher. */
+export interface BufferEntry {
+  amount: Cents | undefined;
+  tirelireId?: Id | undefined;
+  name?: string | undefined;
+  flowIds: readonly Id[];
+}
+export type BufferWrite = { ok: true; needId: Id; tirelireId: Id } | { ok: false; message: string };
 
 /** La tirelire que le formulaire d'ajout crée : ouverte à cette date, sans solde initial (D19, #483) ni placement (D38), gardant ou non ce qui n'est pas dépensé. */
 export function newTirelire(id: Id, name: string, openingDate: ISODate, keep: boolean): Tirelire {
@@ -402,8 +411,9 @@ export class TirelireSection {
   /** Les tirelires d'un genre : celles qui en ont un besoin, chacune avec ses besoins de ce genre, dans l'ordre où ils sont venus. */
   parTirelire(genre: TirelireGenre): Array<{ t: Tirelire; besoins: Need[] }> {
     const kind = NEED_KIND_OF_GENRE[genre];
-    const needs = this.needs;
-    return this.tirelires.map((t) => ({ t, besoins: needs.filter((n) => n.tirelireId === t.id && n.kind === kind) })).filter((x) => x.besoins.length > 0);
+    // Un matelas couvre des charges : il se montre avec les échéances (D98, #757).
+    const needs = this.needs.filter((n) => n.kind === kind || (kind === 'dueDate' && n.kind === 'buffer'));
+    return this.tirelires.map((t) => ({ t, besoins: needs.filter((n) => n.tirelireId === t.id) })).filter((x) => x.besoins.length > 0);
   }
   /** Le total de l'année d'une charge à montant variable (#624) ; rien pour un autre besoin. */
   annualTotalOf = (n: Need) => variableChargeTotal(this.#d.ledger, n, this.#d.asOf);
@@ -430,6 +440,11 @@ export class TirelireSection {
     for (const n of cree.needs) d.upsert('needs', n);
     this.#echeance(cree.needs.filter((n) => n.kind === 'dueDate').at(-1)?.id);
     for (const f of cree.flows) d.upsert('plannedFlows', f);
+    // Les charges fixes de l'exemple que son matelas couvre s'y rattachent, si elles sont ici et ne dépendent d'aucun autre (#757).
+    for (const f of this.flows.filter((f) => p.bufferCharges?.includes(f.name) && !f.bufferTirelireId)) {
+      const r = attachCharge(d.ledger, f.id, cree.tirelire.id);
+      if (r.ok) d.upsert('plannedFlows', r.row);
+    }
   };
   garnir(genre: TirelireGenre) {
     this.restantes(genre).forEach(this.appliquer);
@@ -600,6 +615,45 @@ export class TirelireSection {
         ...(debut ? { activeFrom: debut } : {}),
       } satisfies Need);
     return added(false);
+  }
+
+  // --- Le matelas (D98, #757) ---
+  /** Les charges qu'aucun matelas ne couvre, et celui qui se propose ; rien quand toutes en ont un. */
+  matelasAPrevoir = (): BufferProposal | undefined => readBufferProposal(this.#d.ledger, this.#d.asOf);
+  /** Ce que couvre un matelas : les échéances de sa tirelire et les charges fixes rattachées. */
+  chargesCouvertes = (n: Need): CoveredCharge[] => {
+    const t = this.tirelires.find((e) => e.id === n.tirelireId);
+    return t && n.kind === 'buffer' && activeAt(n, this.#d.asOf) ? coveredCharges(this.#d.ledger, t, this.#d.asOf) : [];
+  };
+  /**
+   * « Prévoir un matelas » : le crée dans la tirelire choisie, ou dans une nouvelle, et lui rattache les
+   * charges fixes retenues. Un refus n'écrit rien. Sur une tirelire qui a un passé, il compte à partir de
+   * la période en cours (#677).
+   */
+  prevoirMatelas(s: BufferEntry): BufferWrite {
+    const non = (message: string): BufferWrite => ({ ok: false, message });
+    const d = this.#d;
+    const ici = s.tirelireId === undefined ? undefined : this.tirelires.find((t) => t.id === s.tirelireId);
+    if (s.tirelireId !== undefined && !ici) return non('Tirelire introuvable.');
+    const nom = (s.name ?? '').trim();
+    if (!ici && !nom) return non('Donnez un nom à la tirelire qui portera le matelas.');
+    if (!ici && !s.flowIds.length) return non('Retenez au moins une charge fixe : une nouvelle tirelire n’a pas d’échéance à couvrir.');
+    const tirelire = ici ?? newTirelire(d.newId(), nom, d.periodStart(), true);
+    const debut = ici ? addedNeedStart(d.ledger, ici.id, d.asOf) : '';
+    const panneau: NeedPanel = { ...newNeedPanel(d.periodStart(), debut), ...needKindDefaults('buffer'), kind: 'buffer', amount: s.amount };
+    const r = saveNeedPanel({ id: d.newId(), tirelireId: tirelire.id }, panneau, { ledger: d.ledger, asOf: d.asOf });
+    if (!r.ok) return non(r.message);
+    const avec = ici ? d.ledger : { ...d.ledger, tirelires: [...d.ledger.tirelires, tirelire] };
+    const flux: PlannedFlow[] = [];
+    for (const id of new Set(s.flowIds)) {
+      const f = attachCharge(avec, id, tirelire.id);
+      if (!f.ok) return non(f.message);
+      flux.push(f.row);
+    }
+    if (!ici) d.upsert('tirelires', tirelire);
+    d.upsert('needs', r.row);
+    for (const f of flux) d.upsert('plannedFlows', f);
+    return { ok: true, needId: r.row.id, tirelireId: tirelire.id };
   }
 
   // --- Correction sur place ---

@@ -294,7 +294,15 @@ export class IncomeChargesSection {
   readonly compteDuFlux = (p: FlowSuggestion) => this.compteNommeOuPrincipal(p.accountName);
   /** Ce que fait un raccourci : le flux, avec toutes ses versions, chacune avec tout ce que l'exemple en dit. */
   readonly appliquer = (g: FluxPropose, genre: IncomeChargeKind) =>
-    g.versions.forEach((p) => this.#d.upsert('plannedFlows', suggestedFlow(p, genre, { id: this.#d.newId(), accountId: this.compteDuFlux(p) })));
+    g.versions.forEach((p) => {
+      const matelas = this.#porteUnMatelas(p.bufferTirelireName);
+      this.#d.upsert('plannedFlows', suggestedFlow(p, genre, { id: this.#d.newId(), accountId: this.compteDuFlux(p), ...(matelas ? { bufferTirelireId: matelas.id } : {}) }));
+    });
+  /** La tirelire de ce nom, si elle porte un matelas : la charge de l'exemple s'y rattache (#757) ; créée après la charge, c'est elle qui la rattache. */
+  #porteUnMatelas(nom: string | undefined): Tirelire | undefined {
+    const t = nom === undefined ? undefined : this.tirelires.find((x) => x.name === nom);
+    return t && alive(this.#d.ledger.needs).some((n) => n.kind === 'buffer' && n.tirelireId === t.id) ? t : undefined;
+  }
   garnir(genre: IncomeChargeKind) {
     this.restants(genre).forEach((g) => this.appliquer(g, genre));
   }

@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+/** Tests du codeur pour #757 [niveau 4] : le matelas aux écrans Tirelires, Flux prévus, Plan, Bilan, et dans l'assistant. Sans navigateur ; foyer inventé (D84). */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { readAlerts } from '@tirelire/core';
+import { allerA, allerAuBilan, app, arriverAuxComptes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, validerTelQuel } from './ecran';
+
+const M = (interval: number, anchorDate: string) => ({ interval, unit: 'month' as const, anchorDate });
+const bouton = (texte: string, dans: ParentNode = document) => tous<HTMLButtonElement>('button', dans).find((b) => t(b) === texte)!;
+const carte = (nom: string) => tous('.card.tirelire').find((c) => c.querySelector<HTMLInputElement>('input.nom')!.value === nom)!;
+const champ = <E extends HTMLElement = HTMLInputElement>(libelle: string, dans: ParentNode): E => tous('label', dans).find((l) => t(l).startsWith(libelle))!.querySelector<E>('input, select')!;
+const formulaire = () => document.querySelector<HTMLFormElement>('main form.edit')!;
+async function envoyer(f = formulaire()) {
+  f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await rendu();
+}
+const matelas = () => projet().needs.filter((n) => n.kind === 'buffer' && !n.deletedAt);
+const attache = (id: string) => projet().plannedFlows.find((f) => f.id === id)!.bufferTirelireId;
+const bloc = () => document.querySelector<HTMLElement>('[data-charges-sans-matelas]');
+const ligneFlux = (id: string) => document.querySelector<HTMLElement>(`[data-matelas-charge="${id}"]`);
+
+async function foyer() {
+  fixerLeJour('2026-04-10');
+  await ouvrirLApplication();
+  const P = app.store.load().accounts.find((a) => a.kind === 'principal')!.id;
+  for (const [id, name, need] of [['ch', 'Charges', 'Eau'], ['im', 'Impôt', 'Taxe']] as const) {
+    app.upsert('tirelires', { id, name, placement: [], openingBalances: [{ accountId: P, amount: 22000 }], openingDate: '2026-01-01' });
+    app.upsert('needs', { id: `n-${id}`, tirelireId: id, kind: 'dueDate', name: need, amount: id === 'ch' ? 60000 : 30000, periodicity: M(12, '2026-09-10'), priority: 10 });
+  }
+  app.upsert('plannedFlows', { id: 'rev', name: 'Salaire', kind: 'income', amount: 300000, accountId: P, periodicity: M(1, '2026-01-01'), dateWindowDays: 5 });
+  app.upsert('plannedFlows', { id: 'ass', name: 'Assurance', kind: 'fixedCharge', amount: -4000, accountId: P, periodicity: M(1, '2026-01-08'), dateWindowDays: 5 });
+  app.upsert('plannedFlows', { id: 'ene', name: 'Énergie', kind: 'fixedCharge', amount: -12000, accountId: P, periodicity: M(1, '2026-01-08'), dateWindowDays: 5 });
+  await rouvrirLApplication();
+}
+
+describe('[niveau 4] #757 — prévoir, rattacher et lire un matelas', () => {
+  beforeAll(foyer);
+
+  it('points 5 et 6 : sans matelas, l’écran Flux prévus n’offre rien ; l’écran Tirelires liste les charges et propose, sans compter dans « À ajuster »', async () => {
+    await ecran('Flux prévus');
+    expect(tous('[data-matelas-charge]')).toHaveLength(0);
+    expect(readAlerts(projet(), { today: '2026-04-10' }).some((a) => /matelas/i.test(a.message))).toBe(false);
+    await ecran('Tirelires');
+    expect(bloc()!.hasAttribute('open')).toBe(false);
+    expect(t(bloc())).toContain('Charges sans matelas : 2 820,00 € par an');
+    await presser(bouton('Prévoir un matelas', bloc()!));
+    expect(champ('Montant pour l', bloc()!).value).toBe('140,00');
+    const taxe = bloc()!.querySelector<HTMLElement>('[data-charge="n-im"]')!;
+    expect(taxe.querySelector('input')!.disabled).toBe(true);
+    expect(t(taxe)).toMatch(/réuni/);
+  });
+
+  it('accepter crée le matelas dans la tirelire choisie et rattache les charges gardées ; la tirelire liste ce qu’il couvre, avec sa part', async () => {
+    const energie = bloc()!.querySelector<HTMLInputElement>('[data-charge="ene"] input')!;
+    energie.click();
+    await rendu();
+    await envoyer(bloc()!.querySelector('form')!);
+    expect(matelas()).toMatchObject([{ tirelireId: 'ch', amount: 14000 }]);
+    expect([attache('ass'), attache('ene')]).toEqual(['ch', undefined]);
+    const c = t(carte('Charges'));
+    expect(c).toContain('11,67 € à mettre de côté par période');
+    expect(c).toMatch(/Couvre : .*Eau.*Assurance/);
+    expect(t(bloc())).not.toContain('Eau');
+  });
+
+  it('point 1 : un second matelas est refusé avec le message du cœur, la saisie reste', async () => {
+    await presser(bouton("Ajouter un besoin d'un autre type", carte('Charges')));
+    await saisir(champ<HTMLSelectElement>('Type', formulaire()), 'buffer');
+    expect(t(formulaire())).toContain('absorbe les aléas des charges');
+    await saisir(champ('Montant pour l', formulaire()), '50');
+    expect(t(formulaire())).toContain('soit 4,17 € à mettre de côté par période');
+    await envoyer();
+    expect(t(formulaire().querySelector('.err'))).toMatch(/matelas/);
+    expect(champ('Montant pour l', formulaire()).value).toBe('50');
+    expect(matelas()).toHaveLength(1);
+    await presser(bouton('Annuler', formulaire()));
+  });
+
+  it('point 2 : une charge se détache et se rattache sur place', async () => {
+    await ecran('Flux prévus');
+    expect(t(ligneFlux('ass'))).toContain('se prend sur le matelas de « Charges »');
+    await saisir(ligneFlux('ass')!.querySelector('select')!, '');
+    expect(attache('ass')).toBeUndefined();
+    await saisir(ligneFlux('ass')!.querySelector('select')!, 'ch');
+    expect(attache('ass')).toBe('ch');
+    expect(ligneFlux('rev')).toBeNull();
+  });
+
+  it('point 3 : le Plan met la part sur sa ligne, et donne l’année en charges, matelas et ensemble', async () => {
+    await allerA('Plan');
+    const an = document.querySelector('[data-annee-matelas]');
+    expect(t(an)).toMatch(/Charges ?1 080,00 €.*Matelas ?140,00 €.*Ensemble ?1 220,00 €/);
+    const ligne = tous('main .row').find((r) => t(r.querySelector('strong')) === 'Matelas')!;
+    expect(t(ligne)).toContain('11,67 € par période');
+  });
+
+  it('point 4 : un dépassement se lit au Bilan, avec ce que le matelas retient sur son plafond et le total', async () => {
+    const P = projet().accounts.find((a) => a.kind === 'principal')!.id;
+    app.applyPatch({ operations: [{ id: 'o', accountId: P, origin: 'imported', date: '2026-04-08', label: 'ASSUR', normalizedLabel: 'ASSUR', amount: -4500, state: 'locked', plannedFlowId: 'ass', plannedDate: '2026-04-08' }], subOperations: [{ id: 's1', operationId: 'o', share: { kind: 'fixed', amount: -4000 } }, { id: 's2', operationId: 'o', share: { kind: 'variable' }, tirelireId: 'ch' }] });
+    await rendu();
+    await allerAuBilan('Où j’en suis');
+    const lu = t(document.querySelector('[data-matelas]'));
+    expect(lu).toContain('sur 140,00 €');
+    expect(lu).toContain('5,00 € absorbés sur les douze dernières périodes');
+    expect(lu).toMatch(/Assurance, .*5,00 €/);
+    expect(t(document.querySelector('[data-tous-les-matelas]'))).toContain('Tous les matelas');
+  });
+
+  it('point 1 : il se corrige dans son panneau, où sa part s’arrête, et se retire de la carte', async () => {
+    await ecran('Tirelires');
+    const ligne = () => tous('.ligne', carte('Charges')).find((l) => t(l).includes('Matelas'))!;
+    await presser(bouton('Modifier', ligne()));
+    await presser(champ('Arrêter sa part', formulaire()));
+    await envoyer();
+    const suite = tous<HTMLButtonElement>('button', carte('Charges')).find((x) => /passé/.test(t(x)));
+    if (suite) await presser(suite);
+    expect(matelas().at(-1)!.monthlyAmount).toBe(0);
+    expect(t(carte('Charges'))).toContain('Sa part est arrêtée');
+    window.confirm = () => true;
+    await presser(ligne().querySelector<HTMLButtonElement>('button.danger')!);
+    expect(matelas()).toEqual([]);
+  });
+});
+
+describe('[niveau 4] #757 · 7 — l’assistant sur un projet vierge', () => {
+  it('il offre le matelas de l’exemple, l’écrit dans le brouillon, et la validation le garde avec la charge rattachée', async () => {
+    fixerLeJour('2026-09-06');
+    await ouvrirLApplication();
+    await arriverAuxComptes();
+    expect(await etape('Charges fixes')).toBe(true);
+    expect(await etape('Pas tous les mois')).toBe(true);
+    expect(t(carte('Assurance auto'))).toContain('Matelas');
+    expect(matelas()).toEqual([]);
+    await validerTelQuel();
+    expect(matelas()).toMatchObject([{ amount: 6000 }]);
+    const f = projet().plannedFlows.find((x) => x.name === 'Assurance habitation')!;
+    expect(f.bufferTirelireId).toBe(matelas()[0]!.tirelireId);
+  });
+});

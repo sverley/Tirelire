@@ -487,6 +487,18 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
       "priority": 10
     },
     {
+      "id": "need-matelas",
+      "tirelire_id": "env-auto",
+      "kind": "buffer",
+      "amount": 6000,
+      "periodicity": {
+        "interval": 12,
+        "unit": "month",
+        "anchorDate": "2026-08-28"
+      },
+      "priority": 15
+    },
+    {
       "id": "need-vac",
       "tirelire_id": "env-vac",
       "kind": "dueDate",
@@ -773,7 +785,8 @@ Le budget de l'exemple embarqué, sans ses opérations. Lu sur un projet vierge,
         "unit": "month",
         "anchorDate": "2026-09-10"
       },
-      "date_window_days": 3
+      "date_window_days": 3,
+      "buffer_tirelire_id": "env-auto"
     },
     {
       "id": "flow-internet",

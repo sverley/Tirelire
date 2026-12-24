@@ -51,6 +51,7 @@ const CHAMPS: Record<string, string> = {
   labelPattern: 'libellé reconnu',
   variable: 'montant variable',
   action: 'action',
+  bufferTirelireId: 'matelas',
 };
 
 /** Les réglages, par clé. */
@@ -74,6 +75,8 @@ function valeurLisible(prop: string, v: unknown, nommer: (prop: string, id: stri
   // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant avec le nom de son compte.
   if (prop === 'openingBalances' && Array.isArray(v)) return soldeInitialLisible(commeSoldeInitial(v) ?? [], (id) => nommer('accountId', id));
   if (typeof v === 'boolean') return v ? 'oui' : 'non';
+  // Une charge fixe et la tirelire dont le matelas la couvre (D98).
+  if (prop === 'bufferTirelireId' && typeof v === 'string') return nommer('tirelireId', v) ?? v;
   if (typeof v === 'string' && prop.endsWith('Id')) return nommer(prop, v) ?? v;
   if (typeof v === 'object') return 'réglé';
   return String(v);
@@ -150,6 +153,7 @@ export function direDifference(
     if (nom) return `« ${nom} »`;
     if (cle === 'needs' && typeof l['tirelireId'] === 'string') {
       const t = nommer('tirelireId', l['tirelireId'] as string);
+      if (l['kind'] === 'buffer') return t ? `le matelas de « ${t} »` : 'un matelas';
       return t ? `le besoin de « ${t} »` : 'un besoin';
     }
     return `« ${l.id} »`;

@@ -304,6 +304,12 @@ import {
   openingFollowingPlacement,
   NEED_KINDS,
   attachCharge,
+  bufferPart,
+  bufferReach,
+  coveredCharges,
+  readBufferProposal,
+  readChargeBuffer,
+  BUFFER_TIRELIRE_NAME,
   needName,
   readBuffers,
   OTHER_ACCOUNT_KINDS,
@@ -2065,6 +2071,7 @@ function repartie(section: IncomeChargesSection, r: ReturnType<IncomeChargesSect
 /** Un flux rendu tel que l'écran Flux prévus le montre (#544, point 1). */
 function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: Id) {
   const provision = dueDateProvision(ledger, f, today);
+  const matelas = readChargeBuffer(ledger, f, today);
   const { id, action, ...champs } = f;
   return {
     flowId: id,
@@ -2077,6 +2084,7 @@ function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: 
     standingOrder: standingOrderTarget(f, principalId) !== undefined,
     ...(standingOrderTarget(f, principalId) !== undefined ? { recentOccurrences: recentOrderOccurrences(ledger, f, principalId, today).map((o) => ({ date: o.date, status: o.status })) } : {}),
     ...(provision ? { provision: provision.status === 'none' ? { status: 'none' } : { status: provision.status, tirelireId: provision.tirelire.id } } : {}),
+    ...(matelas ? { buffer: { tirelireId: matelas.tirelireId ?? null, covered: matelas.covered, menu: matelas.tirelires.map((t) => ({ tirelireId: t.tirelireId })) } } : {}),
   };
 }
 
@@ -2091,7 +2099,9 @@ function besoinRendu(ledger: Ledger, n: Need, today: ISODate) {
   const { id, tirelireId: _t, ...champs } = n;
   const paidBy = dueDatePaidBy(ledger, n, today);
   const annualTotal = variableChargeTotal(ledger, n, today);
-  return { needId: id, ...champs, state: validityState(n, today), ...uniqueRendu(n), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
+  const tirelire = n.kind === 'buffer' && activeAt(n, today) ? ledger.tirelires.find((t) => t.id === n.tirelireId) : undefined;
+  const matelas = n.kind === 'buffer' ? { part: n.monthlyAmount ?? bufferPart(n.amount ?? 0), charges: tirelire ? coveredCharges(ledger, tirelire, today) : [] } : {};
+  return { needId: id, ...champs, state: validityState(n, today), ...uniqueRendu(n), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}), ...matelas };
 }
 
 /** Les sections, lues sur l'exemple ou sur un fichier, en lecture seule. */
@@ -2132,7 +2142,7 @@ const aideDeCategorie: CategoryHelpPicker = (restantes, toutes, nature) => aideC
 
 /** Ce qu'un raccourci de l'exemple créerait : une tirelire, avec ses besoins et le flux de son échéance. */
 function tirelireProposee(p: TirelireSuggestion, today: ISODate) {
-  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, ...(p.rollover ? { rollover: declaredRollover(p) } : {}), needs: p.needs, payments: p.payments };
+  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, ...(p.rollover ? { rollover: declaredRollover(p) } : {}), needs: p.needs, payments: p.payments, ...(p.bufferCharges ? { bufferCharges: p.bufferCharges } : {}) };
 }
 
 /** Pour le test de la table (#526) : une tirelire, un besoin d'échéance, son flux et une catégorie dans le fichier du dossier. */
@@ -4027,10 +4037,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'flux-prevus',
     rend:
-      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. Un revenu saisonnier porte « season » (#626) : « annualTotal », son total de l’année, « months », ses mois dans l’ordre de la saison, et « label », ces mois en toutes lettres ; il est toujours réparti, et n’a pas de « nextOccurrence ». « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, et les catégories dans l’ordre du rangement, chaque sous-catégorie sous sa parente, avec « level », son niveau). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
+      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. Un revenu saisonnier porte « season » (#626) : « annualTotal », son total de l’année, « months », ses mois dans l’ordre de la saison, et « label », ces mois en toutes lettres ; il est toujours réparti, et n’a pas de « nextOccurrence ». « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, et les catégories dans l’ordre du rangement, chaque sous-catégorie sous sa parente, avec « level », son niveau). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56). Une charge fixe qui se rattache à un matelas, ou qui l’est, porte « buffer » (D98) : la tirelire où elle est rattachée (null : aucune), « covered », le matelas de cette tirelire la couvre, et « menu », les tirelires où elle peut se rattacher.',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, isSeasonal, seasonMonthsLabel, openAccounts, categoryRows, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
+    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, readChargeBuffer, isSeasonal, seasonMonthsLabel, openAccounts, categoryRows, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { flux, cible } = sectionsLues(ledger, today);
@@ -4074,10 +4084,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires',
     rend:
-      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », le report de la période lue, « rollovers », la liste de ses reports quand il y en a plusieurs, chacun après le premier avec « from », le jour d’où il vaut, « rolloverNotice », ce que la carte dit d’un report qui n’a pas commencé (#680), et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année, et, pour une dépense qui n’arrive qu’une fois (#592), « once » : ce qu’elle demande par période, et sur combien de périodes. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », le report de la période lue, « rollovers », la liste de ses reports quand il y en a plusieurs, chacun après le premier avec « from », le jour d’où il vaut, « rolloverNotice », ce que la carte dit d’un report qui n’a pas commencé (#680), et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année, et, pour une dépense qui n’arrive qu’une fois (#592), « once » : ce qu’elle demande par période, et sur combien de périodes, et, pour un matelas (D98), « part », ce qu’il met de côté par période, 0 quand elle est arrêtée, et « charges », ce qu’il couvre. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, placementText, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, rolloverOn, rolloversOf, rolloverText, pendingRolloverText, openingTotal, dueDatePaidBy, variableChargeTotal, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf, onceReadingOf, onceLabel],
+    fait: [...OUVERTURE, placementText, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, rolloverOn, rolloversOf, rolloverText, declaredRollover, needName, pendingRolloverText, openingTotal, dueDatePaidBy, variableChargeTotal, bufferPart, coveredCharges, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf, onceReadingOf, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { tirelires } = sectionsLues(ledger, today);
@@ -4748,6 +4758,37 @@ export const COMMANDES: readonly Commande[] = [
       cible.upsert('plannedFlows', r.row);
       return { flowId: f.id, bufferTirelireId: r.row.bufferTirelireId ?? null };
     }, ['--detacher']),
+  },
+  {
+    nom: 'prevoir-matelas',
+    rend:
+      'le geste « Prévoir un matelas » (D98) : le crée, à la priorité de son genre, dans une tirelire qui n’en porte pas ou dans une nouvelle, et lui rattache les charges fixes retenues, en une seule proposition. Sans --montant, le montant proposé (charges-sans-matelas) ; sans --tirelire ni --nouvelle, la tirelire proposée, ou une nouvelle si aucune ne l’est ; sans --charges, toutes les charges fixes sans matelas. Sur une tirelire qui a un passé, il compte à partir de la période en cours (#677). Un second matelas dans la même tirelire, et une charge qui ne se rattache pas : refusés en le disant.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--montant <centimes>', dit: 'le montant pour l’année, qui est aussi le plafond' },
+      { forme: '--tirelire <id|nom>', dit: 'la tirelire qui le porte' },
+      { forme: '--nouvelle <nom>', dit: 'à la place de --tirelire : le nom de la tirelire à créer' },
+      { forme: '--charges <id|nom>,…|aucune', dit: 'les charges fixes à lui rattacher' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, TirelireSection, readBufferProposal, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--date', (await configurationEssai(dossier)).date, '--montant', '6000'] },
+    lancer: configuration(['--montant', '--tirelire', '--nouvelle', '--charges'], ({ cible, lu, today }) => {
+      const ledger = cible.ledger;
+      if (lu.options.has('--tirelire') && lu.options.has('--nouvelle')) throw new MalAppelee('Donnez --tirelire ou --nouvelle, l’une des deux.');
+      const p = readBufferProposal(ledger, today);
+      const tirelireId = lu.options.has('--tirelire') ? uneTirelire(ledger, lu).id : lu.options.has('--nouvelle') ? undefined : p?.tirelireId;
+      const charges = idOuAucun(lu, '--charges');
+      const flowIds =
+        charges === undefined
+          ? (p?.charges ?? []).filter((c) => c.kind === 'fixedCharge').map((c) => c.id)
+          : charges.split(',').map((x) => x.trim()).filter(Boolean).map((x) => designer(ledger.plannedFlows, x, (f) => f.name, 'charge fixe', '--charges').id);
+      const r = sectionsDe(cible).tirelires.prevoirMatelas({ amount: lu.options.has('--montant') ? montantLu(lu, '--montant') : p?.amount, tirelireId, name: lu.options.get('--nouvelle') ?? BUFFER_TIRELIRE_NAME, flowIds });
+      if (!r.ok) refuser(r.message);
+      return { needId: r.needId, tirelireId: r.tirelireId, attached: flowIds.map((flowId) => ({ flowId })) };
+    }),
   },
   {
     nom: 'reviser-besoin',
@@ -5554,6 +5595,22 @@ export const COMMANDES: readonly Commande[] = [
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readBuffers],
     lancer: lecture([], ({ ledger }, _lu, today) => ({ ...readBuffers(ledger, today) })),
+  },
+  {
+    nom: 'charges-sans-matelas',
+    rend:
+      'les charges qu’aucun matelas ne couvre à la date de lecture, et celui que l’application propose pour elles (D98), comme l’écran Tirelires : « charges », les échéances (dueDate, avec leur tirelire) et les charges fixes (fixedCharge), chacune avec son total de l’année, « annualTotal », et « reach », ce que le matelas proposé en ferait — own : l’échéance de sa tirelire, couverte d’office ; attach : une charge fixe, à rattacher ou non ; other : l’échéance d’une autre tirelire, qui ne peut pas l’être, avec la raison (« reason ») — ; « annualTotal », leur total ; « proposal », null quand toutes en ont un : « amount », le montant proposé pour l’année, « ratePct », la part du total qu’il représente avant l’arrondi, « tirelireId », la tirelire proposée (null : une nouvelle), et « tirelires », celles qui peuvent le porter. S’en passer est légitime : ce n’est pas un avertissement, et rien n’en compte dans « À ajuster ». prevoir-matelas l’accepte.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readBufferProposal, bufferReach],
+    lancer: lecture([], ({ ledger }, _lu, today) => {
+      const p = readBufferProposal(ledger, today);
+      return {
+        charges: p ? bufferReach(p, p.tirelireId).map(({ charge, reach, reason }) => ({ ...charge, reach, ...(reason ? { reason } : {}) })) : [],
+        annualTotal: p?.annualTotal ?? 0,
+        proposal: p ? { amount: p.amount, ratePct: p.ratePct, tirelireId: p.tirelireId ?? null, tirelires: p.tirelires } : null,
+      };
+    }),
   },
   {
     nom: 'bilan',

@@ -10,7 +10,8 @@
   import { reponsesDeCorrection, reponsesDeReport } from '../lib/reponsesPasse';
   import FormulaireTirelire from '../lib/FormulaireTirelire.svelte';
   import RaccourcisTirelires from '../lib/RaccourcisTirelires.svelte';
-  import { EXPLICATION } from '../lib/explicationTirelires';
+  import ChargesSansMatelas from '../lib/ChargesSansMatelas.svelte';
+  import { EXPLICATION, MATELAS } from '../lib/explicationTirelires';
   import { SectionTirelires as Section, type GenreDeLaSection } from '../lib/sectionTirelires.svelte';
   import { money, centsToInput, inputToCents, openAccounts, NEED_KINDS, NEED_KINDS_SHORT, ROLLOVER_LABELS, placementLisible } from '../lib/format';
   import { aidesDeBesoin } from '../lib/aides';
@@ -18,6 +19,7 @@
   import {
     alive,
     budgetPeriodContaining,
+    bufferPart,
     tirelireBalance,
     tirelireRealPosition,
     indexLedger,
@@ -257,6 +259,8 @@
     const d = needKindDefaults(needForm.kind);
     needForm.priority = String(d.priority);
     needForm.interval = String(d.interval);
+    // La mensualité d'un objectif n'est pas la part d'un matelas, qui se déduit de son montant (D98).
+    if (needForm.kind === 'buffer') needForm.monthlyAmount = editingNeed?.need.kind === 'buffer' ? centsToInput(editingNeed.need.monthlyAmount) : '';
     // La case n'est que d'une échéance. Revenue à « Échéance », une dépense unique qui existe retrouve sa case
     // et ce que son panneau ne montre pas : rythme, validité, priorité (#592).
     const sienne = needForm.kind === 'dueDate' && editingNeed && !editingNeed.isNew && isOnce(editingNeed.need) ? needFormDe(needPanelFields(editingNeed.need, app.asOf)) : undefined;
@@ -277,6 +281,10 @@
   const ajoutDansLePasse = $derived(!!editingNeed?.isNew && !unique && addedNeedReachesPast(app.ledger, app.asOf, editingNeed.need.tirelireId, needForm.activeFrom, needForm.activeTo));
 
   const lectureAn = $derived(needForm.kind === 'dueDate' && needForm.amountBy === 'year' ? readAnnualTotal(inputToCents(needForm.annualTotal), Number(needForm.interval)) : undefined);
+
+  /** Le matelas saisi : son montant pour l'année, et sa part, arrêtée ou non (D98). */
+  const montantMatelas = $derived(needForm.kind === 'buffer' ? inputToCents(needForm.amount) : undefined);
+  const partArretee = $derived(needForm.kind === 'buffer' && inputToCents(needForm.monthlyAmount) === 0);
 
   function saveNeed(ev: Event | undefined, reponse?: PastAnswer) {
     ev?.preventDefault();
@@ -343,7 +351,7 @@
 
 <details class="explication muted small">
   <summary>Comment ça marche ?</summary>
-  {#each Object.values(EXPLICATION) as texte}<p>{texte}</p>{/each}
+  {#each [...Object.values(EXPLICATION), MATELAS] as texte}<p>{texte}</p>{/each}
 </details>
 
 <div class="actions">
@@ -363,6 +371,7 @@
   </div>
 {/if}
 <RaccourcisTirelires s={section} genres={['everyday', 'periodic', 'savings']} />
+<ChargesSansMatelas s={section} />
 
 <FiltreEtat bind:value={etatsVisibles} counts={états} quoi="les tirelires" />
 
@@ -455,8 +464,7 @@
     <div class="grid">
       <label class="f">Type
         <select bind:value={needForm.kind} onchange={onNeedKindChange}>
-          <!-- Un matelas se déclare par la ligne de commande, en attendant son écran (#757) ; celui du fichier se corrige ici. -->
-          {#each Object.entries(NEED_KINDS).filter(([k]) => k !== 'buffer' || editingNeed?.need.kind === 'buffer') as [k, label]}<option value={k}>{label}</option>{/each}
+          {#each Object.entries(NEED_KINDS) as [k, label]}<option value={k}>{label}</option>{/each}
         </select>
       </label>
       <label class="f">Nom (facultatif) <input bind:value={needForm.name} placeholder={aidesBesoin.name} /></label>
@@ -494,8 +502,12 @@
         <label class="f">Réparti sur (mois) <input type="number" min="1" bind:value={needForm.interval} /></label>
         <label class="f">Depuis le <input type="date" bind:value={needForm.anchorDate} /></label>
       {:else if needForm.kind === 'buffer'}
-        <label class="f">Montant pour l'année <input bind:value={needForm.amount} inputmode="decimal" /></label>
+        <p class="muted small" style="grid-column:1/-1;margin:0">{MATELAS}</p>
+        <label class="f">Montant pour l'année <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} />
+          {#if montantMatelas !== undefined && montantMatelas > 0 && !partArretee}<span class="muted small">soit {money(bufferPart(montantMatelas))} à mettre de côté par période</span>{/if}
+        </label>
         <label class="f">Depuis le <input type="date" bind:value={needForm.anchorDate} /></label>
+        {#if !editingNeed?.isNew}<label class="f check"><input type="checkbox" checked={partArretee} onchange={(e) => (needForm.monthlyAmount = e.currentTarget.checked ? centsToInput(0) : '')} /> Arrêter sa part : garder ce qu'il retient, sans plus rien y mettre</label>{/if}
       {:else}
         <label class="f">Mensualité <input bind:value={needForm.monthlyAmount} inputmode="decimal" placeholder={aidesBesoin.monthlyAmount} /></label>
         <label class="f">Cible (facultatif) <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>

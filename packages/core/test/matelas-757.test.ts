@@ -1,0 +1,121 @@
+/** Tests du codeur pour #757 [niveau 4] : le matelas proposé, ses refus, l'exemple qui l'offre. Foyer inventé (D84). */
+import { describe, expect, it } from 'vitest';
+import { bufferReach, budgetSuggestions, computePlan, emptyLedger, exampleLedger, readAlerts, readBufferProposal, readBuffers, readChargeBuffer, TirelireSection, type Ledger } from '../src/index.js';
+
+const JOUR = '2026-04-10';
+const M = (interval: number, anchorDate: string) => ({ interval, unit: 'month' as const, anchorDate });
+
+/** 2 520 € de charges par an : l'eau (600 €, échéance), l'assurance (40 € par mois) et l'énergie (120 € par mois) ; et l'impôt de `autre`, une échéance d'une autre tirelire. */
+function foyer(autre = false): Ledger {
+  const l = emptyLedger({ periodStartDay: 1 });
+  l.accounts.push({ id: 'p', name: 'Compte', kind: 'principal', openingBalance: 300000, openingDate: '2026-01-01' });
+  l.tirelires.push({ id: 'ch', name: 'Charges', placement: [], openingBalances: [], openingDate: '2026-01-01' });
+  l.needs.push({ id: 'eau', tirelireId: 'ch', kind: 'dueDate', name: 'Eau', amount: 60000, periodicity: M(12, '2026-09-10'), priority: 10 });
+  const charge = (id: string, name: string, amount: number) => l.plannedFlows.push({ id, name, kind: 'fixedCharge', amount, accountId: 'p', periodicity: M(1, '2026-01-08'), dateWindowDays: 5 });
+  charge('ass', 'Assurance', -4000);
+  charge('ene', 'Énergie', -12000);
+  if (autre) {
+    l.tirelires.push({ id: 'im', name: 'Impôt', placement: [], openingBalances: [], openingDate: '2026-01-01' });
+    l.needs.push({ id: 'tf', tirelireId: 'im', kind: 'dueDate', name: 'Taxe', amount: 30000, periodicity: M(12, '2026-10-15'), priority: 10 });
+  }
+  return l;
+}
+
+/** La section Tirelires sur un grand livre en mémoire. */
+function section(l: Ledger) {
+  let n = 0;
+  const upsert = (cle: string, row: { id: string }) => {
+    const t = (l as unknown as Record<string, Array<{ id: string }>>)[cle]!;
+    const i = t.findIndex((x) => x.id === row.id);
+    if (i < 0) t.push(row);
+    else t[i] = row;
+  };
+  const d = { get ledger() { return l; }, asOf: JOUR, upsert, newId: () => `neuf-${++n}`, periodStart: () => '2026-04-01', mainAccountId: () => 'p' };
+  return new TirelireSection(d as never);
+}
+
+describe('[niveau 4] #757 · 5 — le matelas proposé', () => {
+  it('l’exemple chiffré de #633 : 2 520 € de charges par an, 130 € proposés, dans la tirelire de l’échéance', () => {
+    const p = readBufferProposal(foyer(), JOUR)!;
+    expect(p).toMatchObject({ annualTotal: 252000, ratePct: 5, amount: 13000, tirelireId: 'ch' });
+    expect(p.charges.map((c) => [c.name, c.annualTotal])).toEqual([['Eau', 60000], ['Assurance', 48000], ['Énergie', 144000]]);
+  });
+
+  it('l’échéance d’une autre tirelire se liste sans se retenir, avec sa raison', () => {
+    const p = readBufferProposal(foyer(true), JOUR)!;
+    const portees = bufferReach(p, 'ch');
+    expect(portees.map((x) => [x.charge.name, x.reach])).toEqual([['Eau', 'own'], ['Taxe', 'other'], ['Assurance', 'attach'], ['Énergie', 'attach']]);
+    expect(portees[1]!.reason).toMatch(/réuni/);
+  });
+
+  it('accepter crée le matelas et rattache les seules charges retenues ; les autres restent sans matelas', () => {
+    const l = foyer();
+    const r = section(l).prevoirMatelas({ amount: 13000, tirelireId: 'ch', flowIds: ['ass'] });
+    expect(r.ok).toBe(true);
+    expect(l.needs.find((n) => n.kind === 'buffer')).toMatchObject({ tirelireId: 'ch', amount: 13000 });
+    const [lu] = readBuffers(l, JOUR).buffers;
+    expect(lu!.charges.map((c) => c.name)).toEqual(['Eau', 'Assurance']);
+    expect(lu!.year).toEqual({ charges: 108000, buffer: 13000, total: 121000 });
+    expect(readBufferProposal(l, JOUR)!.charges.map((c) => c.name)).toEqual(['Énergie']);
+  });
+
+  it('un refus n’écrit rien : montant absent, nouvelle tirelire sans charge, second matelas', () => {
+    const l = foyer();
+    const s = section(l);
+    const avant = structuredClone(l);
+    expect(s.prevoirMatelas({ amount: undefined, tirelireId: 'ch', flowIds: ['ass'] }).ok).toBe(false);
+    expect(s.prevoirMatelas({ amount: 5000, name: 'Neuve', flowIds: [] }).ok).toBe(false);
+    expect(l).toEqual(avant);
+    expect(s.prevoirMatelas({ amount: 5000, tirelireId: 'ch', flowIds: [] }).ok).toBe(true);
+    const un = structuredClone(l);
+    expect(s.prevoirMatelas({ amount: 5000, tirelireId: 'ch', flowIds: ['ass'] })).toMatchObject({ ok: false, message: expect.stringMatching(/matelas/) });
+    expect(l).toEqual(un);
+  });
+
+  it('une nouvelle tirelire porte un matelas commun aux charges fixes retenues', () => {
+    const l = foyer();
+    const r = section(l).prevoirMatelas({ amount: 10000, name: 'Aléas', flowIds: ['ass', 'ene'] });
+    expect(r.ok && l.tirelires.find((t) => t.id === r.tirelireId)!.name).toBe('Aléas');
+    expect(readBufferProposal(l, JOUR)!.charges.map((c) => c.name)).toEqual(['Eau']);
+  });
+
+  it('point 6 : des charges sans matelas ne produisent aucune alerte', () => {
+    const l = foyer();
+    const avant = readAlerts(l, { today: JOUR });
+    expect(avant.some((a) => /matelas/i.test(a.message))).toBe(false);
+  });
+
+  it('sans charge, rien ne se propose (U5)', () => {
+    expect(readBufferProposal(emptyLedger({ periodStartDay: 1 }), JOUR)).toBeUndefined();
+  });
+});
+
+describe('[niveau 4] #757 · 2 — ce qu’une charge fixe dit de son matelas', () => {
+  it('aucun matelas : aucun geste ; un matelas : la tirelire qui le porte ; une charge payée par une tirelire : aucun geste', () => {
+    const l = foyer();
+    expect(readChargeBuffer(l, l.plannedFlows[0]!, JOUR)).toBeUndefined();
+    section(l).prevoirMatelas({ amount: 13000, tirelireId: 'ch', flowIds: ['ass'] });
+    expect(readChargeBuffer(l, l.plannedFlows.find((f) => f.id === 'ass')!, JOUR)).toMatchObject({ tirelireId: 'ch', covered: true });
+    const ene = l.plannedFlows.find((f) => f.id === 'ene')!;
+    expect(readChargeBuffer(l, ene, JOUR)).toEqual({ covered: false, tirelires: [{ tirelireId: 'ch', tirelireName: 'Charges' }] });
+    expect(readChargeBuffer(l, { ...ene, action: { tirelireId: 'ch' } }, JOUR)).toBeUndefined();
+  });
+});
+
+describe('[niveau 4] #757 · 7 — l’exemple', () => {
+  it('son matelas couvre une échéance et une charge mensuelle, et ajoute 5 € par période', () => {
+    const l = exampleLedger();
+    const [m] = readBuffers(l, '2026-09-06').buffers;
+    expect(m!.charges.map((c) => [c.kind, c.name, c.annualTotal])).toEqual([['dueDate', 'Assurance auto', 60000], ['fixedCharge', 'Assurance habitation', 54000]]);
+    const sans = { ...l, needs: l.needs.filter((n) => n.kind !== 'buffer') };
+    const [a, b] = [computePlan(l, '2026-09-06').totals, computePlan(sans, '2026-09-06').totals];
+    expect([a.funded - b.funded, a.margin - b.margin]).toEqual([500, -500]);
+  });
+
+  it('les raccourcis portent le matelas sous sa tirelire et la charge qui s’y rattache', () => {
+    const s = budgetSuggestions('2026-09-06');
+    const t = s.tirelires.find((x) => x.needs.some((n) => n.kind === 'buffer'))!;
+    expect([t.name, t.bufferCharges]).toEqual(['Assurance auto', ['Assurance habitation']]);
+    expect(s.charges.filter((c) => c.bufferTirelireName).map((c) => c.name)).toEqual(['Assurance habitation']);
+  });
+});

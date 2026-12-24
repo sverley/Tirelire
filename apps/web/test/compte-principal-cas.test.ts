@@ -190,7 +190,9 @@ function sansDemandeSatisfaite(plan: unknown): unknown {
  * Le grand livre sans le prélèvement de la taxe foncière, le 20 octobre, une fois constaté ce qu'il change depuis
  * #590 : 900,00 à ramener du livret, avant le 15 octobre. Le reste du plan est celui d'avant.
  */
-function sansRetour(date: string, l: ReturnType<LedgerStore['load']>): ReturnType<LedgerStore['load']> {
+function sansRetour(date: string, lu: ReturnType<LedgerStore['load']>): ReturnType<LedgerStore['load']> {
+  // Le matelas ajouté à l'exemple par #757 (D98) n'était pas dans ces plans : sans lui, tout le reste en est inchangé.
+  const l = { ...lu, needs: lu.needs.filter((n) => n.kind !== 'buffer') };
   if (date !== '2026-10-20') return l;
   expect(computePlan(l, date).gaps.filter((g) => g.tirelireId === 'env-tf')).toMatchObject([{ fromAccountId: 'acc-livret', amount: 90000, before: '2026-10-15', late: true }]);
   return { ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'flow-tf') };

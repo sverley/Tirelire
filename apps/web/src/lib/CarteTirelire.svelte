@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { divideCents, isOnce, monthsOf, flowRemovalQuestionText, needQuestionText, removalQuestionText, tirelireQuestionText, tirelireRemovalQuestionText, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
+  import { bufferPart, divideCents, isOnce, monthsOf, flowRemovalQuestionText, needQuestionText, removalQuestionText, tirelireQuestionText, tirelireRemovalQuestionText, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
   import { money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
@@ -174,12 +174,17 @@
           {@render suiteBesoin(n)}
         </div>
       {:else if kind === 'buffer'}
+        {@const couvertes = s.chargesCouvertes(n)}
         <div class="ligne ligne-courant">
           {@render quoi(n, 'Matelas')}
           <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Pour l’année" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <span class="vide"></span>
           {@render suiteBesoin(n)}
           {#if s.refusDuBesoin[n.id]}<div class="err suite" role="alert">{s.refusDuBesoin[n.id]}</div>{/if}
+          <p class="muted small suite" data-matelas={n.id}>
+            {#if !entetes}Pour l’année. {/if}{n.monthlyAmount === 0 ? 'Sa part est arrêtée : il ne demande plus rien.' : `${money(bufferPart(s.vu(n).amount ?? 0))} à mettre de côté par période.`}
+            {#if couvertes.length}<br />Couvre : {couvertes.map((c) => `${c.name} (${c.kind === 'dueDate' ? 'échéance' : 'charge fixe'})`).join(', ')}.{:else}<br />Ne couvre encore aucune charge : une charge fixe s’y rattache depuis Flux prévus.{/if}
+          </p>
         </div>
       {:else}
         <div class="ligne ligne-echeance">

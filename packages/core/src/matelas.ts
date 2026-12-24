@@ -6,6 +6,7 @@
 import { alive, activeAt, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, type Cents, type Id, type ISODate, type Ledger, type Need, type Periodicity, type PlannedFlow, type Tirelire } from './model.js';
 import { flowAllocation } from './automations.js';
 import { attribution, indexLedger, needCruise, tirelireBalance, type LedgerIndex, type TirelireEntry } from './balances.js';
+import { divideCents } from './money.js';
 import { occurrenceDatesById } from './correspondance.js';
 import { addDays } from './dates.js';
 import { isOnce } from './depense-unique.js';
@@ -54,6 +55,37 @@ export function attachCharge(ledger: Ledger, flowId: Id, tirelireId: Id | undefi
   if (f.kind !== 'fixedCharge') return non(`« ${f.name} » n’est pas une charge fixe : seule une charge fixe se rattache à un matelas.`);
   if (paidFromTirelire(ledger, f)) return non(`« ${f.name} » est déjà payée par une tirelire, par son action ou par sa catégorie : seule une charge qui compte directement au budget se rattache à un matelas.`);
   return { ok: true, row: { ...f, bufferTirelireId: tirelireId } };
+}
+
+/** La part par mois d'un matelas de ce montant pour l'année (D98) : son douzième. */
+export const bufferPart = (amount: Cents): Cents => divideCents(amount, 12);
+
+/** La tirelire porte-t-elle un matelas, en vigueur ou à venir, part arrêtée ou non ? */
+const carriesBuffer = (ledger: Ledger, tirelireId: Id, asOf: ISODate): boolean => alive(ledger.needs).some((n) => n.kind === 'buffer' && n.tirelireId === tirelireId && !(n.activeTo && n.activeTo < asOf));
+
+/** Ce que l'écran Flux prévus dit et offre pour le matelas d'une charge fixe (D98, #757). */
+export interface ChargeBuffer {
+  /** La tirelire à laquelle elle est rattachée. */
+  tirelireId?: Id;
+  tirelireName?: string;
+  /** Le matelas de cette tirelire la couvre : la tirelire en porte un, et la charge compte directement au budget. */
+  covered: boolean;
+  /** Les tirelires où la rattacher, celle où elle l'est comprise ; vide quand elle ne peut pas l'être. */
+  tirelires: Array<{ tirelireId: Id; tirelireName: string }>;
+}
+
+/** Le matelas d'une charge fixe ; rien pour un autre flux, ni pour une charge qui n'est pas rattachée et ne peut pas l'être. */
+export function readChargeBuffer(ledger: Ledger, f: PlannedFlow, asOf: ISODate): ChargeBuffer | undefined {
+  if (f.kind !== 'fixedCharge') return undefined;
+  const directe = !paidFromTirelire(ledger, f);
+  const ici = alive(ledger.tirelires).find((t) => t.id === f.bufferTirelireId);
+  const tirelires = directe ? alive(ledger.tirelires).filter((t) => t.id === ici?.id || carriesBuffer(ledger, t.id, asOf)) : [];
+  if (!ici && !tirelires.length) return undefined;
+  return {
+    ...(ici ? { tirelireId: ici.id, tirelireName: ici.name } : {}),
+    covered: !!ici && directe && carriesBuffer(ledger, ici.id, asOf),
+    tirelires: tirelires.map((t) => ({ tirelireId: t.id, tirelireName: t.name })),
+  };
 }
 
 // ── Ce qui se lit ─────────────────────────────────────────────────────────────────────────────
@@ -128,6 +160,21 @@ function heldByBuffer(e: Tirelire, idx: LedgerIndex, date: ISODate, balance: Cen
   return needs.reduce((s, n) => (n.kind === 'buffer' ? s + held.get(n.id)! : s), 0);
 }
 
+/** Les échéances d'une tirelire en vigueur à cette date, et son total de l'année. */
+const dueDateCharges = (needs: readonly Need[], e: Tirelire): CoveredCharge[] =>
+  needs.filter((n) => n.kind === 'dueDate' && !isOnce(n)).map((n) => ({ kind: 'dueDate' as const, id: n.id, name: needName(n, e), annualTotal: annual(n.amount ?? 0, n.periodicity) }));
+
+/** Une charge fixe et son total de l'année. */
+const fixedCharge = (f: PlannedFlow): CoveredCharge => ({ kind: 'fixedCharge', id: f.id, name: f.name, annualTotal: annual(f.amount, f.periodicity) });
+
+/** Ce que couvre le matelas d'une tirelire à une date (D98) : ses échéances, puis les charges fixes qu'on lui rattache. */
+export function coveredCharges(ledger: Ledger, e: Tirelire, date: ISODate): CoveredCharge[] {
+  return [
+    ...dueDateCharges(alive(ledger.needs).filter((n) => n.tirelireId === e.id && needActive(n, date)), e),
+    ...alive(ledger.plannedFlows).filter((f) => f.bufferTirelireId === e.id && isAttached(ledger, f) && activeAt(f, date) && !isOnce(f)).map(fixedCharge),
+  ];
+}
+
 /**
  * Les matelas en vigueur à la date de lecture : ce que chacun couvre, retient et a absorbé (D98, points 4
  * et 8 de #633). Les soldes sont ceux du solde prévu à cette date, comme les propositions les lisent.
@@ -145,12 +192,7 @@ export function readBuffers(ledger: Ledger, today: ISODate): BuffersReading {
     const matelas = needs.filter((n) => n.kind === 'buffer');
     if (matelas.length === 0 || e.openingDate > today) continue;
     const parts = attribution(e, needs, tirelireBalance(e, idx, today), courante.start, expectedReserves(e, needs, idx, today, true));
-    const charges: CoveredCharge[] = [
-      ...needs.filter((n) => n.kind === 'dueDate' && !isOnce(n)).map((n) => ({ kind: 'dueDate' as const, id: n.id, name: needName(n, e), annualTotal: annual(n.amount ?? 0, n.periodicity) })),
-      ...alive(ledger.plannedFlows)
-        .filter((f) => f.bufferTirelireId === e.id && isAttached(ledger, f) && activeAt(f, today) && !isOnce(f))
-        .map((f) => ({ kind: 'fixedCharge' as const, id: f.id, name: f.name, annualTotal: annual(f.amount, f.periodicity) })),
-    ];
+    const charges = coveredCharges(ledger, e, today);
     const overruns = absorbedOverruns(e, idx, debut.start, today);
     for (const [i, n] of matelas.entries()) {
       const stopped = n.monthlyAmount === 0;
@@ -212,4 +254,86 @@ function absorbedOverruns(e: Tirelire, idx: LedgerIndex, from: ISODate, to: ISOD
     }
   }
   return out;
+}
+
+// ── Ce qui se propose (D98, #757) ─────────────────────────────────────────────────────────────
+
+/** Le taux du montant proposé, en pour cent du total de l'année des charges sans matelas : une hypothèse (D98), écrite ici seulement. */
+export const BUFFER_RATE_PCT = 5;
+/** Le montant proposé s'arrondit à la dizaine d'euros, et ne descend pas en dessous. */
+const BUFFER_STEP: Cents = 1000;
+
+/** Une charge sans matelas ; une échéance dit la tirelire qui la provisionne. */
+export interface UncoveredCharge extends CoveredCharge {
+  tirelireId?: Id;
+  tirelireName?: string;
+}
+
+/** Les charges sans matelas à une date, et le matelas proposé pour elles. */
+export interface BufferProposal {
+  charges: UncoveredCharge[];
+  /** Leur total de l'année. */
+  annualTotal: Cents;
+  ratePct: number;
+  /** Le montant proposé pour l'année. */
+  amount: Cents;
+  /** Les tirelires qui peuvent le porter : celles de ces échéances ; à défaut, une nouvelle tirelire. */
+  tirelires: Array<{ tirelireId: Id; tirelireName: string }>;
+  /** Celle où il en couvre le plus, sur l'année : le choix de départ ; absente, une nouvelle tirelire. */
+  tirelireId?: Id;
+}
+
+/** Le nom proposé pour la tirelire que le matelas crée. */
+export const BUFFER_TIRELIRE_NAME = 'Matelas des charges';
+
+/**
+ * Les charges — échéances et charges fixes en vigueur à cette date — qu'aucun matelas ne couvre, leur
+ * total de l'année, et le matelas proposé, commun par défaut (D98, #757). Rien quand toutes en ont un.
+ * Une charge fixe déjà payée par une tirelire n'y est pas : c'est l'échéance de cette tirelire qui compte.
+ */
+export function readBufferProposal(ledger: Ledger, asOf: ISODate): BufferProposal | undefined {
+  const sans = alive(ledger.tirelires).filter((t) => !carriesBuffer(ledger, t.id, asOf));
+  const idsSans = new Set(sans.map((t) => t.id));
+  const parTirelire = sans.map((t) => ({
+    tirelireId: t.id,
+    tirelireName: t.name,
+    charges: dueDateCharges(alive(ledger.needs).filter((n) => n.tirelireId === t.id && needActive(n, asOf)), t).filter((c) => c.annualTotal > 0),
+  })).filter((t) => t.charges.length > 0);
+  const total = (cs: readonly CoveredCharge[]) => cs.reduce((s, c) => s + c.annualTotal, 0);
+  const attachees = alive(ledger.tirelires).map((t) => t.id).filter((id) => !idsSans.has(id));
+  const charges: UncoveredCharge[] = [
+    ...parTirelire.flatMap(({ tirelireId, tirelireName, charges }) => charges.map((c) => ({ ...c, tirelireId, tirelireName }))),
+    ...alive(ledger.plannedFlows)
+      .filter((f) => f.kind === 'fixedCharge' && activeAt(f, asOf) && !isOnce(f) && !paidFromTirelire(ledger, f) && !attachees.includes(f.bufferTirelireId ?? ''))
+      .map(fixedCharge)
+      .filter((c) => c.annualTotal > 0),
+  ];
+  if (!charges.length) return undefined;
+  const annualTotal = total(charges);
+  const choisie = parTirelire.reduce<(typeof parTirelire)[number] | undefined>((m, t) => (m && total(m.charges) >= total(t.charges) ? m : t), undefined);
+  return {
+    charges,
+    annualTotal,
+    ratePct: BUFFER_RATE_PCT,
+    amount: Math.max(BUFFER_STEP, Math.round((annualTotal * BUFFER_RATE_PCT) / 100 / BUFFER_STEP) * BUFFER_STEP),
+    tirelires: parTirelire.map(({ tirelireId, tirelireName }) => ({ tirelireId, tirelireName })),
+    ...(choisie ? { tirelireId: choisie.tirelireId } : {}),
+  };
+}
+
+/** Ce qu'un matelas porté par cette tirelire — aucune : une nouvelle — ferait d'une charge sans matelas. */
+export interface BufferReach {
+  charge: UncoveredCharge;
+  /** `own` : une échéance de cette tirelire, couverte d'office ; `attach` : une charge fixe, à retenir ou non ; `other` : l'échéance d'une autre tirelire, qui ne peut pas l'être. */
+  reach: 'own' | 'attach' | 'other';
+  reason?: string;
+}
+export function bufferReach(p: BufferProposal, tirelireId: Id | undefined): BufferReach[] {
+  return p.charges.map((charge) =>
+    charge.kind === 'fixedCharge'
+      ? { charge, reach: 'attach' }
+      : charge.tirelireId === tirelireId
+        ? { charge, reach: 'own' }
+        : { charge, reach: 'other', reason: `Provisionnée par une autre tirelire, « ${charge.tirelireName} » : pour partager ce matelas, il faudrait réunir les deux tirelires.` },
+  );
 }
