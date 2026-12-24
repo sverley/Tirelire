@@ -310,8 +310,8 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
 - **Harnais** · `packages/core/test/copilote-propose-615-harnais.test.ts` — rien de ce qui décrit
   l'instance n'est rendu au copilote : aucune lecture, aucune proposition ni aucun refus d'une commande de
   sa portée ne porte l'identité ou le nom d'une instance, une horloge, la proposition à redonner, une date de
-  sauvegarde ou de synchronisation, la clé du jeu de données, son empreinte, son salon, ni l'adresse du
-  relais (D103, #615).
+  sauvegarde ou de synchronisation, la clé du jeu de données, son empreinte, son salon, l'adresse du
+  relais, ni l'adresse, le modèle ou la clé du copilote renseigné (D103, #615).
   Témoin rouge : « témoin rouge · une lecture qui rend au copilote l’identité de l’instance »
 - **À bâtir** · parler au copilote (D103) : rien ne part sans un message de l'utilisateur ; ses échanges ne
   vont qu'à l'adresse acceptée, sans le fichier, ni une sauvegarde, ni un paquet, ni les secrets du
