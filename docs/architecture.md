@@ -27,6 +27,8 @@ Tirelire/
 │   ├── src/schema.ts       définition des tables aux noms du domaine, colonnes obligatoires et énumérées (une source pour SQL, lecture, écriture, échange), format du fichier, décrit pour qui le fabrique dans `docs/format-depot-sqlite.md`
 │   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format et d'un autre jeu de données (D100)
 │   ├── src/sync.ts         synchronisation par delta d'état, paquets par fichier et par relais
+│   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
+│   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
 │   └── src/example.ts      jeu de données de l'analyse
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
@@ -203,7 +205,8 @@ nomme chacun : l'opération, le flux et l'occurrence qu'elle rapproche (`autoMat
 réécrivent la ligne entière avec une nouvelle horloge ; `receive` fusionne des lignes venues d'une
 autre instance, la plus récente gagne, et rend l'écartée d'un conflit sans la garder. Ce qui décrit l'instance
 (`InstanceState`) n'est pas dans le fichier : `apps/web/src/lib/db.ts` le garde à côté.
-`sync.ts` : protocole symétrique par delta d'état, transport abstrait ; fichier JSON, WebRTC,
+`sync.ts` : protocole symétrique par delta d'état, transport abstrait, sous l'enveloppe chiffrée
+d'`enveloppe.ts`, avec la clé que transmet une invitation ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.
 

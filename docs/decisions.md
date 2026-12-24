@@ -353,12 +353,15 @@ Une tirelire par objectif, chacune avec son solde. Le nom public se décidera pl
 
 `sync.ts` : hello / request / changes / done / bye. Chaque instance annonce au `hello` ce qu'elle
 sait des autres ; l'autre lui envoie les lignes plus récentes (D58). Transports : fichier, direct
-WebRTC à signalisation manuelle, relais privé chiffré (Node, ou PHP servi avec le site). Wi‑Fi
+WebRTC à signalisation manuelle, relais privé (Node, ou PHP servi avec le site). Wi‑Fi
 Direct et Bluetooth demanderaient un module natif Capacitor.
 
 Amendé le 23 décembre 2026 (#667) : ce protocole, sans utilisateur, est à remplacer avant `v1` par deux
 messages de données dans une enveloppe chiffrée, les mêmes sur tous les transports
-(`docs/synchronisation.md`, « Le protocole visé » ; dette : #672, #673).
+(`docs/synchronisation.md`, « Le protocole visé »). Fait (#740) : la clé aléatoire du jeu, l'invitation
+qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; plus de phrase ni de salon
+à saisir. Reste (dette) : les deux messages (#741), le contrat du relais (#673), la liaison en un scan
+(#31), le changement de clé (#742).
 
 ### D18 · Numéro de compte mémorisé sur le compte, indépendant du profil d'import
 
@@ -2724,7 +2727,7 @@ tout automatisme (D36, D39), ou s'écarte.
 Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
 entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
 ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application en
-tient l'identité du jeu (#671), et rien encore du reste (dette : #43 et #299 avant `v1` ; #298 et les
+tient l'identité du jeu (#671), sa clé et son invitation (#740), et rien encore du reste (dette : #43 et #299 avant `v1` ; #298 et les
 versions d'U6 à U8, #300, ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
 
 **Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
@@ -2775,14 +2778,14 @@ par un compte lié, et personne d'autre ne le voit.
   autres.
 - Chaque paquet le porte. Un paquet d'un autre jeu est refusé avant toute écriture, en le disant.
 - Une instance est **vierge** quand aucune ligne ni aucun réglage n'y a jamais été écrit : elle ne porte
-  que le compte principal né à son défaut, sans horloge (D40). Elle ne sait rien, et l'autre la
-  reconnaît à ce qu'elle annonce. Une instance dont tout a été supprimé ligne par ligne n'est pas
+  que le compte principal né à son défaut, sans horloge (D40). Une instance dont tout a été supprimé ligne par ligne n'est pas
   vierge ; une instance qui repart de « Tout effacer » l'est.
-- Une instance vierge qui rejoint un jeu en prend l'identité, avec ses lignes. Deux instances vierges qui
-  échangent en direct gardent toutes deux la plus petite des deux identités, dans l'ordre du texte : aucun
-  message de plus. Une invitation pour un jeu que
+- L'identité d'un jeu ne se prend que par une invitation (#740) : une instance vierge qui rejoint un jeu
+  en prend l'identité et la clé, et ses lignes viennent à la première synchronisation. Recevoir ne la
+  change jamais. Une invitation pour un jeu que
   l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
-  l'ouvre **à côté** : deux jeux ne se fusionnent pas. Reprendre des données de l'un dans l'autre
+  l'ouvrira **à côté** (#299) : deux jeux ne se fusionnent pas. D'ici là, elle est refusée, en disant de
+  sauvegarder, de tout effacer, puis de rejoindre. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.
 - Exporté puis ouvert ailleurs, un fichier garde l'identité du jeu ; l'instance, elle, est nouvelle
   (D58).
