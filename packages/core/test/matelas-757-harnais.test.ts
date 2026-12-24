@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { executer } from '../bin/commandes.js';
-import { bufferReach, budgetSuggestions, computePlan, emptyLedger, exampleLedger, LedgerStore, readAlerts, readBufferProposal, readBuffers, readChargeBuffer, TirelireSection, type Ledger } from '../src/index.js';
+import { bufferCharges, bufferReach, budgetSuggestions, computePlan, emptyLedger, exampleLedger, LedgerStore, readAlerts, readBufferProposal, readBuffers, readChargeBuffer, TirelireSection, type Ledger } from '../src/index.js';
 
 const JOUR = '2026-04-10';
 const M = (interval: number, anchorDate: string) => ({ interval, unit: 'month' as const, anchorDate });
@@ -126,23 +126,31 @@ describe('[niveau 2] #757 · 7 — l’exemple', () => {
   });
 });
 
+/** Le compte principal d'un fichier est unique : le foyer prend son identité. */
+const enFichier = (l: Ledger) => JSON.parse(JSON.stringify(l).replaceAll('"p"', '"acc-principal"')) as Ledger;
+
+/** Le foyer dans un fichier : `jouer` y lance une commande au jour dit, `etat` le relit. */
+async function fichierDe(l: Ledger) {
+  const depot = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'a' });
+  for (const cle of ['accounts', 'tirelires', 'needs', 'plannedFlows'] as const) for (const row of l[cle]) depot.upsert(cle, row as never);
+  const dossier = mkdtempSync(join(tmpdir(), 'tirelire-757-'));
+  const fichier = join(dossier, 'b.sqlite');
+  writeFileSync(fichier, depot.export());
+  const jouer = async (commande: string, ...args: string[]) => {
+    let sortie = '';
+    let erreur = '';
+    const code = await executer([commande, fichier, '--date', JOUR, ...args], { cwd: dossier, sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
+    expect(code, erreur).toBe(0);
+    return JSON.parse(sortie) as Record<string, any>;
+  };
+  const etat = async () => (await LedgerStore.create({ sqlJs: await initSqlJs(), bytes: new Uint8Array(readFileSync(fichier)), siteId: 'b' })).load();
+  return { jouer, etat };
+}
+
 describe('[niveau 1] #757 · 5, I12 — la ligne de commande lit et accepte la proposition que l’écran montre', () => {
   it('charges-sans-matelas rend la lecture du cœur sans rien écrire ; prevoir-matelas écrit, par une proposition à valider, ce qu’écrit l’écran', async () => {
-    // Le compte principal d'un fichier est unique : le foyer prend son identité.
-    const l = JSON.parse(JSON.stringify(foyer(true)).replaceAll('"p"', '"acc-principal"')) as Ledger;
-    const depot = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'a' });
-    for (const cle of ['accounts', 'tirelires', 'needs', 'plannedFlows'] as const) for (const row of l[cle]) depot.upsert(cle, row as never);
-    const dossier = mkdtempSync(join(tmpdir(), 'tirelire-757-'));
-    const fichier = join(dossier, 'b.sqlite');
-    writeFileSync(fichier, depot.export());
-    const jouer = async (commande: string, ...args: string[]) => {
-      let sortie = '';
-      let erreur = '';
-      const code = await executer([commande, fichier, '--date', JOUR, ...args], { cwd: dossier, sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
-      expect(code, erreur).toBe(0);
-      return JSON.parse(sortie) as Record<string, any>;
-    };
-    const etat = async () => (await LedgerStore.create({ sqlJs: await initSqlJs(), bytes: new Uint8Array(readFileSync(fichier)), siteId: 'b' })).load();
+    const l = enFichier(foyer(true));
+    const { jouer, etat } = await fichierDe(l);
 
     const p = readBufferProposal(l, JOUR)!;
     const lu = await jouer('charges-sans-matelas');
@@ -159,5 +167,34 @@ describe('[niveau 1] #757 · 5, I12 — la ligne de commande lit et accepte la p
     section(l).prevoirMatelas({ amount: p.amount, tirelireId: 'ch', flowIds: ['ass', 'ene'] });
     const lire = (x: Ledger) => [x.needs.filter((n) => n.kind === 'buffer').map(({ id: _i, ...n }) => n), x.plannedFlows.map((f) => [f.id, f.bufferTirelireId]).sort()];
     expect(lire(ecrit)).toEqual(lire(l));
+  });
+});
+
+describe('[niveau 2] #757 · 5 — un nouveau matelas ne couvre que les charges retenues', () => {
+  /** Le matelas de « Charges » a pris fin en mars : l'assurance et l'énergie y sont encore rattachées, comme le bail, terminé ; l'alarme est couverte par le matelas d'« Impôt ». */
+  function apresUnMatelas(): Ledger {
+    const l = enFichier(foyer(true));
+    const buffer = (id: string, tirelireId: string) => ({ id, tirelireId, kind: 'buffer' as const, amount: 12000, periodicity: M(12, '2026-01-01'), priority: 15 });
+    l.needs.push({ ...buffer('vieux', 'ch'), activeTo: '2026-03-31' }, buffer('autre', 'im'));
+    l.plannedFlows = l.plannedFlows.map((x) => ({ ...x, bufferTirelireId: 'ch' }));
+    l.plannedFlows.push({ ...l.plannedFlows[0]!, id: 'bail', name: 'Bail', activeTo: '2026-02-28' }, { ...l.plannedFlows[0]!, id: 'ala', name: 'Alarme', bufferTirelireId: 'im' });
+    return l;
+  }
+
+  it.each([
+    { args: ['--charges', 'ass'], detached: ['ene'], couvert: ['Assurance', 'Eau'] },
+    { args: ['--charges', 'aucune'], detached: ['ass', 'ene'], couvert: ['Eau'] },
+    { args: [], detached: [], couvert: ['Assurance', 'Eau', 'Énergie'] },
+    { args: ['--nouvelle', 'Neuve', '--charges', 'ass'], detached: [], couvert: ['Assurance'] },
+  ])('prevoir-matelas $args : ce qui n’est pas retenu se détache, le reste ne bouge pas', async ({ args, detached, couvert }) => {
+    const { jouer, etat } = await fichierDe(apresUnMatelas());
+    const p = await jouer('prevoir-matelas', ...args, '--montant', '5000');
+    expect(p['detached'].map((x: { flowId: string }) => x.flowId).sort()).toEqual(detached);
+    await jouer('prevoir-matelas', ...args, '--montant', '5000', '--valider', p['proposal']);
+    const l = await etat();
+    const neuf = l.needs.find((n) => n.kind === 'buffer' && !['vieux', 'autre'].includes(n.id))!;
+    expect(bufferCharges(l, neuf, JOUR).map((c) => c.name).sort()).toEqual(couvert);
+    const attache = (id: string) => l.plannedFlows.find((x) => x.id === id)!.bufferTirelireId;
+    expect([attache('ala'), attache('bail')]).toEqual(['im', 'ch']);
   });
 });

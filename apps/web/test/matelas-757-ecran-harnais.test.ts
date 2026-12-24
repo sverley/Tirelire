@@ -182,3 +182,21 @@ describe('[niveau 2] #757 · 7 — l’assistant sur un projet vierge', () => {
     expect(f.bufferTirelireId).toBe(matelas()[0]!.tirelireId);
   });
 });
+
+describe('[niveau 2] #757 · 5 — un nouveau matelas ne couvre que les charges retenues', () => {
+  it('décochée, une charge encore rattachée à la tirelire s’en détache : la carte dit couvert ce qui a été retenu', async () => {
+    await foyer();
+    app.upsert('needs', { id: 'vieux', tirelireId: 'ch', kind: 'buffer', amount: 12000, periodicity: M(12, '2026-01-01'), priority: 15, activeTo: '2026-03-31' });
+    for (const id of ['ass', 'ene']) app.upsert('plannedFlows', { ...projet().plannedFlows.find((f) => f.id === id)!, bufferTirelireId: 'ch' });
+    await ecran('Tirelires');
+    await presser(bouton('Prévoir un matelas', bloc()!));
+    bloc()!.querySelector<HTMLInputElement>('[data-charge="ene"] input')!.click();
+    await rendu();
+    await presser(bouton('Enregistrer', bloc()!));
+    const neuf = matelas().find((n) => n.id !== 'vieux')!;
+    const dit = t(document.querySelector(`[data-matelas="${neuf.id}"]`));
+    expect(dit).toContain('Couvre : Eau (échéance), Assurance (charge fixe)');
+    expect(dit).not.toContain('Énergie');
+    expect([attache('ass'), attache('ene')]).toEqual(['ch', undefined]);
+  });
+});
