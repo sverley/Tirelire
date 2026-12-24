@@ -189,7 +189,15 @@ de son test.
   ensuite les tirelires gardées, leurs besoins et les flux gardés, l'échéance hors des charges
   fixes. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi l'application n'est pas atteinte.
-- **À bâtir** · (U4) le parcours complet, des opérations importées au budget reconstruit (#16).
+- **Harnais** · `packages/core/test/parcours-u4.test.ts` — « parcours U4 · des opérations importées au budget reconstruit » :
+  (U4) d'une base vide, un historique du compte principal importé sans budget ; les séries repérées,
+  celle qui s'est arrêtée à part ; trois séries gardées en flux, qui ne reprennent que les
+  occurrences cochées et sans ventilation supposée ; des dépenses classées, puis un budget et une
+  échéance proposés, qui ne tiennent pas dans le revenu gardé ; le budget baissé et gardé, puis
+  l'échéance ; le Plan dit au centime ce que l'arbitrage annonçait, et l'import suivant reprend
+  l'échéance et la ventile sur sa tirelire sans proposition — rien ne s'écrit à la lecture, relu
+  après chaque redémarrage (#461).
+  Témoin rouge : « témoin rouge · un flux gardé qui reprend aussi l’occurrence passée que l’utilisateur n’a pas cochée »
 - **Harnais** · `packages/core/test/import.test.ts` — (U5) lecture des relevés, doublons exacts et
   probables.
   Témoin rouge : « témoin rouge · un import qui ne cherche les doublons que dans le fichier »

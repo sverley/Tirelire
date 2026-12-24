@@ -1,6 +1,6 @@
 /**
- * Le parcours de bout en bout de **U4 · budget reconstruit depuis l'historique** (#16, #461), avec son
- * témoin rouge.
+ * Harnais d'audit de #461 : le parcours de bout en bout de **U4 · budget reconstruit depuis
+ * l'historique** (#16), au registre (I3), avec son témoin rouge.
  *
  * L'usage : sans budget, l'utilisateur importe un historique de son compte principal. Il garde des séries
  * que le Bilan repère, comme flux prévus, avec les occurrences passées qu'il coche ; il classe ses dépenses ;
@@ -323,6 +323,8 @@ async function parcoursU4(site: string, garder: GarderLaSérie): Promise<void> {
   expect(avant.arbitrage!.periods).toHaveLength(4);
   expect(avant.arbitrage!.verdict).toEqual({ kind: 'short', shortPeriods: 4, worst: manque });
   expect(avant.arbitrage!.proposals).toEqual([{ key: clé.budget, periods: 4, worst: manque }]);
+  // Dans chaque période, seul le budget manque : l'échéance est couverte (D06).
+  expect(avant.arbitrage!.periods.map((p) => p.uncovered.map((n) => n.proposalKey))).toEqual(Array.from({ length: 4 }, () => [clé.budget]));
 
   // ─── 7. Trancher, puis garder le budget ──────────────────────────────────────────────────────
   const avantBudget = store.load();
@@ -405,13 +407,13 @@ async function parcoursU4(site: string, garder: GarderLaSérie): Promise<void> {
   store.close();
 }
 
-describe('I3 (U4)', () => {
+describe('[niveau 1] harnais du registre · I3 (U4)', () => {
   describe('U4 · budget reconstruit depuis l’historique, de bout en bout (#16, #461)', () => {
-    it('[niveau 4] parcours U4 · des opérations importées au budget reconstruit', async () => {
+    it('parcours U4 · des opérations importées au budget reconstruit', async () => {
       await parcoursU4('parcours-u4', garderCommeLÉcran);
     });
 
-    it.fails('[niveau 4] témoin rouge · un flux gardé qui reprend aussi l’occurrence passée que l’utilisateur n’a pas cochée', async () => {
+    it.fails('témoin rouge · un flux gardé qui reprend aussi l’occurrence passée que l’utilisateur n’a pas cochée', async () => {
       // Version volontairement cassée : le geste ignore les cases, et reprend toutes les occurrences montrées.
       await parcoursU4('parcours-u4-témoin', (ledger, flow, _cochées, occurrences) => recordFlowPanel(ledger, flow, occurrences));
     });
