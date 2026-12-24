@@ -44,6 +44,8 @@ export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, Pla
 export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
 export * from './sync.js';
+export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, openMessage, relayRoom, sealMessage, type Envelope } from './enveloppe.js';
+export * from './invitation.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
 export * from './adresse.js';

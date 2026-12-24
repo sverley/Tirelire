@@ -303,6 +303,18 @@ Ce qu'un groupe de personnes tient ensemble — un foyer, une colocation, des am
 seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux jeux ne se mélangent pas
 (D100).
 
+## Clé
+
+Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a lit et modifie tout le jeu ; qui ne l'a
+pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, et se transmet par une
+invitation (D100, `docs/synchronisation.md`).
+
+## Invitation
+
+Le texte, montré aussi en QR code, qui fait rejoindre un jeu de données à un autre appareil : l'identité
+du jeu, sa clé et, si on s'en sert, l'adresse du relais (D100). Elle vaut la clé : elle ne se donne qu'à
+qui l'on veut montrer les données.
+
 ## Compte lié
 
 Dans un jeu individuel, le compte qui reflète un jeu commun, comme une banque : son solde est ce que le

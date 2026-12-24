@@ -15,13 +15,15 @@
  * l'échange en le disant, avant que rien ne soit écrit (C8).
  *
  * Il porte aussi l'identité du jeu de données de son émetteur (D100). Deux jeux ne se mélangent pas :
- * l'échange s'arrête de même, sauf pour une instance vierge — elle ne sait rien, et son `knowledge` vide
- * le dit à l'autre —, qui prend l'identité du jeu avec ses lignes. De deux instances vierges, les deux
- * gardent la plus petite des deux identités, sans message de plus.
+ * l'échange s'arrête de même. L'identité d'un jeu ne se prend que par une invitation (`invitation.ts`).
+ *
+ * Par les trois voies, un message ne voyage que sous l'enveloppe chiffrée du jeu (`enveloppe.ts`) : qui
+ * n'a pas sa clé n'envoie rien et ne lit rien (#740).
  */
+import { hasDatasetKey, noKey, openMessage, sealMessage, type Envelope } from './enveloppe.js';
 import { estIdentiteDeJeu } from './ids.js';
 import { FORMAT_VERSION } from './schema.js';
-import { FormatRefused, isBlankKnowledge, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type RowState } from './store.js';
+import { FormatRefused, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type RowState } from './store.js';
 
 /** Marqueur des messages et des paquets de synchronisation. */
 export const SYNC_FORMAT = 'tirelire-etat';
@@ -57,9 +59,10 @@ export type SyncMessage =
   /** Fin de l'échange ; `refused` dit pourquoi l'autre l'arrête. */
   | (Header & { type: 'bye'; refused?: string });
 
+/** Ce qui porte les enveloppes d'un échange direct ; il n'en lit rien. */
 export interface Transport {
-  send(msg: SyncMessage): void | Promise<void>;
-  onMessage(cb: (msg: SyncMessage) => void): void;
+  send(envelope: Envelope): void | Promise<void>;
+  onMessage(cb: (received: unknown) => void): void;
   close(): void;
 }
 
@@ -131,9 +134,11 @@ export function knownPeers(store: LedgerStore): Array<{ site: string; name?: str
 
 /**
  * Déroule un échange complet avec un pair sur un transport déjà connecté.
- * Les deux côtés appellent `runSync` ; le protocole est symétrique.
+ * Les deux côtés appellent `runSync` ; le protocole est symétrique. Sans la clé du jeu, rien ne part.
+ * `signal` l'interrompt : plus rien ne se reçoit ni ne s'écrit.
  */
-export function runSync(store: LedgerStore, transport: Transport, opts: { name?: string; timeoutMs?: number } = {}): Promise<SyncResult> {
+export function runSync(store: LedgerStore, transport: Transport, opts: { name?: string; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<SyncResult> {
+  if (!hasDatasetKey(store)) return Promise.reject(noKey());
   return new Promise((resolve, reject) => {
     let peer: string | undefined;
     let peerName: string | undefined;
@@ -146,80 +151,94 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
     let weAreDone = false;
     let theyAreDone = false;
     let byeSent = false;
-    /** Noté à la fin seulement : une instance vierge d'un autre jeu n'est connue qu'une fois celui-ci rejoint. */
-    let noteAtBye = false;
-    let settled = false;
+    /** Plus rien ne se reçoit : l'échange est fini, refusé ou interrompu. */
+    let stopped = false;
+    /** Pourquoi nous refusons l'échange, le temps de le dire à l'autre. */
+    let refusal: FormatRefused | undefined;
     const timer = setTimeout(() => fail(new Error('Synchronisation : délai dépassé')), opts.timeoutMs ?? 30_000);
-    function fail(err: unknown) {
-      if (settled) return;
-      settled = true;
+    const end = () => {
+      stopped = true;
       clearTimeout(timer);
-      reject(err);
+      opts.signal?.removeEventListener('abort', interrupted);
+    };
+    function fail(err: unknown) {
+      end();
+      reject(refusal ?? err);
     }
+    function interrupted() {
+      fail(opts.signal!.reason);
+    }
+    // Fermer et ouvrir une enveloppe prend du temps : les messages partent, et se lisent, l'un après l'autre.
+    let outgoing: Promise<void> = Promise.resolve();
+    let incoming: Promise<void> = Promise.resolve();
+    const send = (msg: SyncMessage) => {
+      outgoing = outgoing.then(async () => transport.send(await sealMessage(store, msg)));
+      outgoing.catch(fail);
+    };
     const finish = () => {
       if (weAreDone && theyAreDone && !byeSent) {
         byeSent = true;
-        void transport.send({ ...header(store), type: 'bye' });
+        send({ ...header(store), type: 'bye' });
       }
     };
     /** Dire à l'autre pourquoi l'échange s'arrête, s'il sait le lire ; ne rien écrire ici. */
-    const refuse = (err: unknown) => {
-      try {
-        void Promise.resolve(transport.send({ ...header(store), type: 'bye', refused: (err as Error).message })).catch(() => undefined);
-      } catch {
-        /* transport fermé */
-      }
-      fail(err);
+    const refuse = (err: FormatRefused) => {
+      stopped = true;
+      refusal = err;
+      send({ ...header(store), type: 'bye', refused: err.message });
+      outgoing.then(() => fail(err), fail);
     };
-    transport.onMessage((msg) => {
-      if (settled) return;
-      try {
-        checkSyncFormat(msg);
-        ahead = daysAhead(store, msg);
-        if (msg.type === 'hello') {
-          peer = msg.site;
-          peerName = msg.name;
-          peerKnowledge = msg.knowledge ?? {};
-          // Deux jeux qui portent chacun des données : rien ne part, rien ne s'écrit.
-          if (msg.dataset !== store.datasetId && !store.isBlank() && !isBlankKnowledge(peerKnowledge)) throw new OtherDatasetRefused();
-          void transport.send({ ...header(store), type: 'request' });
-        } else if (msg.type === 'request') {
-          const rows = store.rowsNewerThan(peerKnowledge ?? {});
-          sent = rows.length;
-          void transport.send({ ...header(store), type: 'changes', rows, knowledge: store.getKnowledge() });
-          void transport.send({ ...header(store), type: 'done' });
-          weAreDone = true;
-          finish();
-        } else if (msg.type === 'changes') {
-          if (msg.dataset !== store.datasetId && !msg.rows.length && isBlankKnowledge(msg.knowledge) && !(store.isBlank() && msg.dataset < store.datasetId)) {
-            // Une instance vierge d'un autre jeu : c'est elle qui prend l'identité de celui-ci.
-            noteAtBye = true;
-            return;
-          }
-          received += msg.rows.length;
-          // Les lignes ont été choisies d'après ce que nous avions annoncé : les recevoir toutes
-          // nous apprend tout ce que le pair savait.
-          const res = store.receive(msg.rows, { senderKnowledge: msg.knowledge, learn: msg.knowledge, dataset: msg.dataset });
-          applied += res.applied;
-          conflicts.push(...res.conflicts);
-          store.notePeer(msg.site, msg.knowledge, peerName);
-        } else if (msg.type === 'done') {
-          theyAreDone = true;
-          finish();
-        } else if (msg.type === 'bye') {
-          if (msg.refused) return fail(new FormatRefused('etranger', `L’autre appareil a arrêté la synchronisation : ${msg.refused}`));
-          settled = true;
-          clearTimeout(timer);
-          const site = peer ?? msg.site;
-          if (noteAtBye) store.notePeer(site, peerKnowledge ?? {}, peerName);
-          resolve({ peer: site, ...(peerName ? { peerName } : {}), sent, received, applied, conflicts, ...clockSignal(store, site, ahead, peerName) });
-        }
-      } catch (err) {
-        if (err instanceof FormatRefused) refuse(err);
-        else fail(err);
+    const receive = (msg: SyncMessage) => {
+      checkSyncFormat(msg);
+      ahead = daysAhead(store, msg);
+      if (msg.type === 'hello') {
+        peer = msg.site;
+        peerName = msg.name;
+        peerKnowledge = msg.knowledge ?? {};
+        if (msg.dataset !== store.datasetId) throw new OtherDatasetRefused();
+        send({ ...header(store), type: 'request' });
+      } else if (msg.type === 'request') {
+        const rows = store.rowsNewerThan(peerKnowledge ?? {});
+        sent = rows.length;
+        send({ ...header(store), type: 'changes', rows, knowledge: store.getKnowledge() });
+        send({ ...header(store), type: 'done' });
+        weAreDone = true;
+        finish();
+      } else if (msg.type === 'changes') {
+        received += msg.rows.length;
+        // Les lignes ont été choisies d'après ce que nous avions annoncé : les recevoir toutes
+        // nous apprend tout ce que le pair savait.
+        const res = store.receive(msg.rows, { senderKnowledge: msg.knowledge, learn: msg.knowledge, dataset: msg.dataset });
+        applied += res.applied;
+        conflicts.push(...res.conflicts);
+        store.notePeer(msg.site, msg.knowledge, peerName);
+      } else if (msg.type === 'done') {
+        theyAreDone = true;
+        finish();
+      } else if (msg.type === 'bye') {
+        if (msg.refused) return fail(new FormatRefused('etranger', `L’autre appareil a arrêté la synchronisation : ${msg.refused}`));
+        const site = peer ?? msg.site;
+        end();
+        // Notre propre « bye » part avant que l'appelant ne ferme le transport.
+        outgoing.then(() => resolve({ peer: site, ...(peerName ? { peerName } : {}), sent, received, applied, conflicts, ...clockSignal(store, site, ahead, peerName) }), reject);
       }
+    };
+    if (opts.signal?.aborted) return interrupted();
+    opts.signal?.addEventListener('abort', interrupted);
+    transport.onMessage((recu) => {
+      incoming = incoming.then(async () => {
+        if (stopped) return;
+        try {
+          const msg = await openMessage(store, recu);
+          if (!stopped) receive(msg as SyncMessage);
+        } catch (err) {
+          if (stopped) return;
+          if (err instanceof FormatRefused) refuse(err);
+          else fail(err);
+        }
+      });
     });
-    void transport.send({ ...header(store), type: 'hello', ...(opts.name ? { name: opts.name } : {}), knowledge: store.getKnowledge() });
+    send({ ...header(store), type: 'hello', ...(opts.name ? { name: opts.name } : {}), knowledge: store.getKnowledge() });
   });
 }
 
@@ -266,19 +285,6 @@ export function checkBundle(bundle: unknown): asserts bundle is StateBundle {
     throw new FormatRefused('etranger', 'Ce paquet n’est pas un paquet de synchronisation Tirelire complet. Rien n’a été écrit.');
 }
 
-/**
- * Des paquets lus ensemble — les dépôts d'un salon du relais — peuvent-ils tous se recevoir (D100) ? Refuse
- * sinon, avant toute écriture : ils viennent d'un autre jeu de données et l'instance n'est pas vierge, ou
- * de deux jeux différents, dont aucun ne se choisit d'office.
- */
-export function checkSameDataset(store: LedgerStore, bundles: StateBundle[]): void {
-  const datasets = new Set(bundles.map((b) => b.dataset));
-  if (!store.isBlank()) {
-    if ([...datasets].some((d) => d !== store.datasetId)) throw new OtherDatasetRefused(' Vous pouvez aussi choisir un autre salon.');
-  } else if (datasets.size > 1)
-    throw new FormatRefused('autre-jeu', 'Ce salon porte des dépôts de deux jeux de données différents : ils ne se mélangent pas. Rien n’a été écrit. Choisissez un autre salon, propre au jeu à rejoindre.');
-}
-
 export function importBundle(store: LedgerStore, bundle: StateBundle): BundleResult {
   checkBundle(bundle);
   // Ce que le paquet apprend ne vaut que si l'on savait déjà ce qu'il supposait connu : sinon il
@@ -289,13 +295,54 @@ export function importBundle(store: LedgerStore, bundle: StateBundle): BundleRes
   return { ...res, ...clockSignal(store, bundle.site, daysAhead(store, bundle), bundle.name) };
 }
 
+// ── Le paquet par fichier : une enveloppe ─────────────────────────────────────────────────────
+
+/** Un paquet prêt à enregistrer. */
+export interface BundleFile {
+  /** Le contenu du fichier : l'enveloppe, en JSON. */
+  text: string;
+  /** Combien de lignes il porte. */
+  rows: number;
+}
+
+/** Le paquet par fichier pour un pair déjà rencontré, ou de toutes les données ; refuse sans la clé du jeu. */
+export async function makeBundleFile(store: LedgerStore, peer?: string, name?: string): Promise<BundleFile> {
+  if (!hasDatasetKey(store)) throw noKey();
+  const bundle = exportBundleFor(store, peer, name);
+  return { text: JSON.stringify(await sealMessage(store, bundle)), rows: bundle.rows.length };
+}
+
+/** Ce qu'a donné un paquet reçu, et de qui il vient. */
+export interface BundleFileResult extends BundleResult {
+  site: string;
+  name?: string;
+}
+
+/**
+ * Reçoit le contenu d'un fichier de paquet. Ce qui n'est pas un paquet de ce jeu, intact et fermé avec la
+ * clé d'ici, se refuse avant toute écriture. `signal` l'interrompt avant qu'il n'écrive.
+ */
+export async function receiveBundleFile(store: LedgerStore, text: string, signal?: AbortSignal): Promise<BundleFileResult> {
+  if (!hasDatasetKey(store)) throw noKey();
+  let recu: unknown;
+  try {
+    recu = JSON.parse(text);
+  } catch {
+    throw new FormatRefused('illisible', 'Paquet illisible : ce n’est pas un paquet de synchronisation Tirelire, ou il est incomplet. Rien n’a été écrit.');
+  }
+  const bundle = await openMessage(store, recu);
+  signal?.throwIfAborted();
+  checkBundle(bundle);
+  return { ...importBundle(store, bundle), site: bundle.site, ...(bundle.name ? { name: bundle.name } : {}) };
+}
+
 /** Transport en mémoire reliant deux pairs (tests, et même appareil). */
 export function memoryTransportPair(): [Transport, Transport] {
-  let cbA: ((m: SyncMessage) => void) | undefined;
-  let cbB: ((m: SyncMessage) => void) | undefined;
-  const queueA: SyncMessage[] = [];
-  const queueB: SyncMessage[] = [];
-  const deliver = (queue: SyncMessage[], cb: ((m: SyncMessage) => void) | undefined) => {
+  let cbA: ((m: Envelope) => void) | undefined;
+  let cbB: ((m: Envelope) => void) | undefined;
+  const queueA: Envelope[] = [];
+  const queueB: Envelope[] = [];
+  const deliver = (queue: Envelope[], cb: ((m: Envelope) => void) | undefined) => {
     if (!cb) return;
     while (queue.length) {
       const m = queue.shift()!;

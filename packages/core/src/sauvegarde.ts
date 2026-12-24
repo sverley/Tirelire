@@ -106,6 +106,10 @@ const CLE_SYNCHRONISATION = 'derniere_synchronisation';
 export const CLE_RELAIS_RETIRE = 'relay_pulled_after';
 /** Clé, dans l'état de l'instance, de ce que ses dépôts ont déjà porté au relais. */
 export const CLE_RELAIS_DEPOSE = 'relay_pushed';
+/** Clé, dans l'état de l'instance, de l'adresse du relais dont le jeu se sert (#740). */
+export const CLE_RELAIS_ADRESSE = 'relay_address';
+/** Clé, dans l'état de l'instance, de la clé de chiffrement du jeu de données (D100, #740). */
+export const CLE_DU_JEU = 'dataset_key';
 
 /** Par où la synchronisation s'est faite. */
 export type Moyen = 'direct' | 'relais' | 'paquet';
@@ -155,7 +159,7 @@ export function noterSynchronisation(store: LedgerStore, s: DerniereSynchronisat
 /**
  * Ce que devient l'instance quand ses données sont remplacées : elle garde son identité, son horloge et sa
  * dernière synchronisation. Ce qu'elle savait ne valait que pour l'état remplacé : absent d'ici, il se
- * redéduit des lignes à l'ouverture, et le relais se retire depuis le début. La dernière sauvegarde ne
+ * redéduit des lignes à l'ouverture, et le relais se retire depuis le début. La clé du jeu reste (#740). La dernière sauvegarde ne
  * valait, elle aussi, que pour l'état qu'elle a copié : elle redevient « jamais ». L'état nomme encore
  * son jeu de données : ouvert sur un autre, le dépôt en oublie le reste des échanges (D100, #671).
  */

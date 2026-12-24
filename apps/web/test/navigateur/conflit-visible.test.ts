@@ -24,12 +24,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import initSqlJs from 'sql.js';
 import type { HTTPRequest, Page } from 'puppeteer-core';
-import { LedgerStore, exampleLedger } from '@tirelire/core';
+import { createInvitation, LedgerStore, exampleLedger } from '@tirelire/core';
 import { relaySync } from '../../src/lib/relay';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
 
 const SQL = await initSqlJs();
-const RELAIS = { url: 'https://relais.exemple.invalid/tirelire', room: 'salon-conflit-196', passphrase: 'phrase du foyer, conflit 196' };
+const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 const CATEGORIE = exampleLedger().categories.find((c) => c.nature === 'expense' && !c.parentId)!;
 const VERSION_A = 'VERSION-A-196';
 const VERSION_B = 'VERSION-B-196';
@@ -85,12 +85,28 @@ async function ouvrirVide(site: Site): Promise<Page> {
   return page;
 }
 
+/** Rejoint, par l'écran Synchronisation, le jeu dont `invitation` porte la clé (#740). */
+async function rejoindre(page: Page, invitation: string): Promise<void> {
+  await allerÀ(page, 'Plus');
+  expect(await cliquer(page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
+  await pause(200);
+  await page.evaluate((texte: string) => {
+    const champ = [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Invitation reçue'))?.querySelector('textarea');
+    if (!champ) return;
+    champ.value = texte;
+    champ.dispatchEvent(new Event('input', { bubbles: true }));
+  }, invitation);
+  await pause(150);
+  expect(await cliquer(page, 'Rejoindre'), '« Rejoindre » introuvable').toBe(true);
+  await pause(300);
+}
+
 async function synchroniserParLeRelais(page: Page, depots: Depot[]): Promise<void> {
   await allerÀ(page, 'Plus');
   expect(await cliquer(page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
   await pause(200);
   await page.evaluate(
-    (url: string, salon: string, phrase: string) => {
+    (url: string) => {
       const definir = (input: HTMLInputElement | undefined, v: string) => {
         if (!input || input.value === v) return;
         input.value = v;
@@ -98,12 +114,8 @@ async function synchroniserParLeRelais(page: Page, depots: Depot[]): Promise<voi
       };
       const entrees = [...document.querySelectorAll('input')] as HTMLInputElement[];
       definir(entrees.find((i) => i.placeholder === 'https://maison.exemple.fr/tirelire'), url);
-      definir(entrees.find((i) => i.placeholder === 'identifiant secret'), salon);
-      definir(entrees.find((i) => i.type === 'password'), phrase);
     },
     RELAIS.url,
-    RELAIS.room,
-    RELAIS.passphrase,
   );
   await pause(150);
   const avant = depots.length;
@@ -210,12 +222,14 @@ describe('[niveau 0] I8 · harnais du registre', () => {
       const l = exampleLedger();
       for (const cle of ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations'] as const)
         for (const r of l[cle]) a.upsert(cle, r as never);
+      const invitation = createInvitation(a);
       await relaySync(a, RELAIS);
 
       // B : l'application, vide, qui reçoit l'exemple par le relais.
       const page = await ouvrirVide(site);
       await page.setRequestInterception(true);
       page.on('request', pourLaPage);
+      await rejoindre(page, invitation);
       await synchroniserParLeRelais(page, depots);
       await relaySync(a, RELAIS);
 

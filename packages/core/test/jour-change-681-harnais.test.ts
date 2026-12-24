@@ -45,6 +45,7 @@ import {
   type PlannedFlow,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 
@@ -294,7 +295,7 @@ describe('[niveau 2] #681 — à partir de la période suivante (point 10)', () 
 });
 
 async function fichier(l: Ledger): Promise<string> {
-  const store = await LedgerStore.create({ sqlJs: SQL });
+  const store = await relie({ sqlJs: SQL });
   for (const key of LEDGER_KEYS) for (const row of l[key] as Array<{ id: string }>) store.upsert(key, row as never);
   store.setSetting('periodStartDay', 1);
   const chemin = join(mkdtempSync(join(tmpdir(), 'tirelire-681-')), 'essai.sqlite');
@@ -303,7 +304,7 @@ async function fichier(l: Ledger): Promise<string> {
   return chemin;
 }
 async function lire(chemin: string): Promise<Ledger> {
-  const store = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)) });
+  const store = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)) });
   const l = store.load();
   store.close();
   return l;
@@ -331,6 +332,7 @@ describe('[niveau 0] #681 — aucune opération n’est réécrite, quel que soi
     const json = `${parLeBudget}.json`;
     writeFileSync(json, JSON.stringify(budget).replaceAll('2026-01-05', '2026-01-12'));
     await jouer('appliquer-budget', parLeBudget, '--budget', json, '--date', LE_20, '--valider');
+    for (const chemin of [parLaLigne, parLePaquet]) await relierLeFichier(chemin);
     const { bundle } = await jouer('faire-paquet', parLaLigne);
     await jouer('recevoir-paquet', parLePaquet, '--paquet', bundle, '--valider');
     for (const chemin of [parLaLigne, parLeBudget, parLePaquet]) {

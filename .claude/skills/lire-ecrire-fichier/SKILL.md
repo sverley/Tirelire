@@ -354,11 +354,33 @@ jour avec le clone du dépôt.
 La synchronisation par le relais et en direct ne se fait pas encore par la ligne de commande : elle se
 fait dans l'application. Dis-le à l'utilisateur s'il la demande.
 
+## Relier la session à l'application, avant le premier paquet
+
+Un paquet est chiffré avec la clé du jeu de données : sans elle, `faire-paquet` et `recevoir-paquet`
+refusent. Elle vient de l'application, par une invitation :
+
+1. Demande à l'utilisateur d'inviter depuis l'application : Plus → Synchronisation, « Inviter un autre
+   appareil », « Copier l'invitation ». Qui a l'invitation lit et modifie toutes ses données.
+2. Il enregistre **lui-même** ce texte dans un fichier, hors du clone du dépôt, à côté du fichier de ses
+   données, et te dit son nom. Il ne le colle pas dans la conversation.
+3. `rejoindre <fichier> --invitation <ce fichier>` propose, puis se valide comme une écriture. Le fichier
+   est du même jeu, puisqu'il vient de l'application : la commande n'en prend que la clé.
+4. Dis à l'utilisateur qu'il peut supprimer le fichier de l'invitation.
+
+**Tu ne lis ni n'affiches jamais ce fichier**, ni l'invitation que fait `inviter`, ni ce qui décrit
+l'instance (`.instance.json`), qui garde la clé : ni `cat`, ni `head`, ni recherche dedans. Si
+l'utilisateur colle quand même son invitation dans la conversation, ne la recopie nulle part, et dis-lui
+que la conversation la garde.
+
+`inviter <fichier>` fait l'inverse, quand c'est la session qui a créé le fichier : elle écrit
+l'invitation dans un fichier, dont tu ne donnes que le chemin ; l'utilisateur va l'y prendre lui-même,
+sans passer par la conversation, et la colle dans Synchronisation, « Rejoindre ».
+
 ## Ce qui sort, avant le premier paquet
 
 Dis-le à l'utilisateur avant de faire le premier paquet :
 
-- le paquet est du JSON en clair, qui porte les données ;
+- le paquet porte les données, chiffrées : seul un appareil qui a la clé du jeu l'ouvre ;
 - il se pose hors du clone du dépôt, à côté du fichier ;
 - une session cloud ne garde le fichier, ce qui décrit son instance et ses paquets que le temps de
   la session : le paquet se rapporte avant qu'elle finisse, sans quoi ce qui a été écrit reste dans
@@ -382,4 +404,5 @@ propose, avec ce qui s'appliquerait et les lignes modifiées des deux côtés, a
 
 Un fichier, un paquet ou ce qui décrit l'instance d'un autre format que celui du clone est refusé,
 sans rien écrire. Dis-le à l'utilisateur : c'est le clone du dépôt, ou l'application, qui est à
-mettre à jour.
+mettre à jour. Un paquet en clair vient d'une application d'avant l'invitation : elle est à mettre à
+jour. Un paquet fait avec une autre clé demande une nouvelle invitation.

@@ -13,7 +13,7 @@ import {
   LedgerStore,
   ecrireLeProjet,
   exampleLedger,
-  exportBundleFor,
+  makeBundleFile,
   instanceApresRemplacement,
   lireSauvegarde,
   lireSynchronisation,
@@ -26,6 +26,7 @@ import {
 } from '../src/index.js';
 import { cheminInstance, executer } from '../bin/commandes.js';
 import { TEMOINS_ROUGES, lancerSansSortie } from './sans-sortie-cli.js';
+import { relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -56,7 +57,7 @@ const instanceDe = (d: string) => JSON.parse(readFileSync(cheminInstance(join(d,
 
 /** Un dossier où une application, qui a sauvegardé et synchronisé, a posé son export. */
 async function export_() {
-  const app = await LedgerStore.create({ sqlJs: SQL });
+  const app = await relie({ sqlJs: SQL });
   for (const a of exampleLedger().accounts) app.upsert('accounts', a);
   noterSauvegarde(app, { date: '2026-11-01', marque: marqueDesDonnees(app) });
   noterSynchronisation(app, { date: '2026-11-02', moyen: 'relais' });
@@ -65,7 +66,7 @@ async function export_() {
   return { app, dossier };
 }
 async function ouvrir(chemin: string, siteId = 'aaaaaaaaaaaa') {
-  return LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true, siteId });
+  return relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true, siteId });
 }
 /** Les lignes d'un dépôt, horloges à part. */
 const lignes = (s: LedgerStore) => s.rowsNewerThan({}).map(({ hlc: _h, ...r }) => r).sort((a, b) => (a.t + a.id < b.t + b.id ? -1 : 1));
@@ -180,9 +181,9 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
   it('[niveau 1] par l’exemple, un fichier ou rien : les lignes que l’application écrit ; crée le fichier absent', async () => {
     const { app, dossier } = await export_();
     writeFileSync(join(dossier, 'source.sqlite'), app.export());
-    const exemple = await LedgerStore.create({ sqlJs: SQL });
+    const exemple = await relie({ sqlJs: SQL });
     ecrireLeProjet(exemple, exampleLedger());
-    const vide = await LedgerStore.create({ sqlJs: SQL });
+    const vide = await relie({ sqlJs: SQL });
     for (const [args, attendu] of [[['--par-exemple'], exemple], [['--par-fichier', 'source.sqlite'], app], [['--par-rien'], vide]] as const) {
       for (const cible of ['budget.sqlite', `neuf${args[0]}.sqlite`]) {
         const p = await ecrire(['remplacer-donnees', cible, ...args], dossier);
@@ -235,7 +236,8 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
 
   it('l’instance garde identité, horloge et synchronisation, oublie la sauvegarde ; de même si le fichier a changé hors d’elle', async () => {
     const { app, dossier } = await export_();
-    writeFileSync(join(dossier, 'p.json'), JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
+    writeFileSync(join(dossier, 'p.json'), (await makeBundleFile(app, undefined, 'Téléphone')).text);
+    await relierLeFichier(join(dossier, 'budget.sqlite'));
     const recevoir = ['recevoir-paquet', 'budget.sqlite', '--paquet', 'p.json'];
     await jouer(recevoir, dossier);
     await jouer(['faire-paquet', 'budget.sqlite'], dossier);
@@ -261,18 +263,18 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
   });
 
   it('la règle du cœur : les curseurs du relais et la sauvegarde oubliés, le reste gardé', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL });
+    const s = await relie({ sqlJs: SQL });
     s.setSetting('periodStartDay', 3);
     noterSauvegarde(s, { date: '2026-11-01', marque: 'm' });
     noterSynchronisation(s, { date: '2026-11-02', moyen: 'direct' });
     s.setLocal('relay_pulled_after', '12');
     s.setLocal('relay_pushed', 'x');
     const { siteId, lastHlc } = s.instanceState();
-    const apres = await LedgerStore.create({ sqlJs: SQL, instance: instanceApresRemplacement(s.instanceState()) });
+    const apres = await relie({ sqlJs: SQL, instance: instanceApresRemplacement(s.instanceState()) });
     expect(apres.instanceState()).toMatchObject({ siteId, lastHlc, knowledge: {}, peers: {} });
     // Un autre jeu de données : ce qui en a été déposé au relais ne vaut plus rien (D100, #671).
     expect([lireSauvegarde(apres), lireSynchronisation(apres), apres.getLocal('relay_pulled_after'), apres.getLocal('relay_pushed')]).toEqual([undefined, { date: '2026-11-02', moyen: 'direct' }, undefined, undefined]);
-    const restaure = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true, instance: instanceApresRemplacement(s.instanceState()) });
+    const restaure = await relie({ sqlJs: SQL, bytes: s.export(), verifier: true, instance: instanceApresRemplacement(s.instanceState()) });
     expect([restaure.getLocal('relay_pulled_after'), restaure.getLocal('relay_pushed')]).toEqual([undefined, 'x']);
   });
 });

@@ -30,8 +30,8 @@ import {
   enTetes,
   ecritureImport,
   exampleLedger,
-  exportBundleFor,
-  importBundle,
+  makeBundleFile,
+  receiveBundleFile,
   lireReleve,
   preparerReleve,
   profilDuReleve,
@@ -41,10 +41,10 @@ import {
   type ImportPreparation,
   type ImportProfile,
   type Operation,
-  type StateBundle,
 } from '../src/index.js';
 import { COMMANDES, executer, generateurIds, type Commande } from '../bin/commandes.js';
 import { TEMOINS_ROUGES, lancerSansSortie } from './sans-sortie-cli.js';
+import { relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -63,7 +63,7 @@ const op = (id: string, accountId: string, date: string, label: string, amount: 
 
 /** L'exemple écrit ligne à ligne ; `numeros` : le compte principal et le livret portent leur numéro ; `plus`, des opérations connues. */
 async function base({ numeros = true, plus = true } = {}): Promise<Uint8Array> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
+  const store = await relie({ sqlJs: SQL, siteId: 'fabrique' });
   const ex = exampleLedger();
   for (const [k, v] of Object.entries(ex.settings)) store.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) store.upsert(key, row);
@@ -134,7 +134,7 @@ function poser(octets: Uint8Array, releves: Record<string, string | Uint8Array> 
 }
 
 async function lignes(octets: Uint8Array): Promise<Map<string, Record<string, unknown>>> {
-  const s = await LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true });
+  const s = await relie({ sqlJs: SQL, bytes: octets, verifier: true });
   const m = new Map(s.rowsNewerThan({}).map((r) => [`${r.t}/${r.id}`, r.v]));
   s.close();
   return m;
@@ -326,7 +326,7 @@ describe('[niveau 1] #528 · 4 et 6. importer : les mêmes lignes et le même bi
       expect(e.code, e.erreur).toBe(0);
       expect(e.json()['report']).toEqual(proposition['report']);
       const [at, site] = (proposition['proposal'] as string).split('.');
-      const store = await LedgerStore.create({ sqlJs: SQL, bytes: BASE, verifier: true, instance: { siteId: site! }, now: () => Number(at) });
+      const store = await relie({ sqlJs: SQL, bytes: BASE, verifier: true, instance: { siteId: site! }, now: () => Number(at) });
       const vu: Vu = {};
       const bilan = await parLeCoeur(store, octetsReleve, nom, cas.choix, generateurIds(Number(at), site!), vu);
       // Ajouté par l'auditeur : chaque valeur de l'aperçu vient de la fonction du cœur que l'écran appelle pour la montrer (point 6).
@@ -402,22 +402,23 @@ describe('[niveau 0] #528 · 7. entre instances', () => {
     const releve = ofx();
     const { dossier, chemin } = poser(BASE, { 'r.ofx': releve });
     // L'application, sur la même base exportée avant : elle importe le relevé par les fonctions de l'écran.
-    const app = await LedgerStore.create({ sqlJs: SQL, bytes: BASE, verifier: true });
+    const app = await relie({ sqlJs: SQL, bytes: BASE, verifier: true });
     await parLeCoeur(app, new TextEncoder().encode(releve), 'r.ofx', RELEVES['releve.ofx'].choix);
     const args = ['importer', 'budget.sqlite', '--releve', 'r.ofx', ...RELEVES['releve.ofx'].demande];
     const p = await jouer(args, dossier);
     expect(p.code, p.erreur).toBe(0);
     expect((await jouer([...args, '--valider', p.json()['proposal']], dossier)).code).toBe(0);
     // Les paquets, dans les deux sens.
-    writeFileSync(join(dossier, 'app.json'), JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
+    await relierLeFichier(chemin);
+    writeFileSync(join(dossier, 'app.json'), (await makeBundleFile(app, undefined, 'Téléphone')).text);
     expect((await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json', '--valider', (await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json'], dossier)).json()['proposal']], dossier)).code).toBe(0);
     const recu = await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json'], dossier);
     expect(recu.code, recu.erreur).toBe(0);
     const fait = await jouer(['faire-paquet', 'budget.sqlite'], dossier);
     expect(fait.code, fait.erreur).toBe(0);
     const pq = fait.json();
-    importBundle(app, JSON.parse(readFileSync(pq['bundle'], 'utf8')) as StateBundle);
-    const session = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true });
+    await receiveBundleFile(app, readFileSync(pq['bundle'], 'utf8'));
+    const session = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true });
     const ventilees = (s: LedgerStore) => coeur.liveSubOperations(s.load().subOperations).filter((x) => /LOYER|PRET/.test(coeur.alive(s.load().operations).find((o) => o.id === x.operationId)?.label ?? ''));
     for (const s of [app, session]) {
       const ops = coeur.alive(s.load().operations).filter((o) => o.date >= '2026-11-05' && o.origin === 'imported' && !o.id.startsWith('op-connue'));
@@ -427,7 +428,7 @@ describe('[niveau 0] #528 · 7. entre instances', () => {
       expect(ops).toHaveLength(LIGNES.length);
       // Le loyer et le prêt, rapprochés d'office, chacun d'une seule part, la même des deux côtés.
       expect(ventilees(s).map((x) => x.share.kind)).toEqual(['variable', 'variable']);
-      (await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true })).close();
+      (await relie({ sqlJs: SQL, bytes: s.export(), verifier: true })).close();
     }
     expect(ventilees(session).map((x) => x.id).sort()).toEqual(ventilees(app).map((x) => x.id).sort());
     expect(coeur.alive(session.load().operations).map((o) => o.id).sort()).toEqual(coeur.alive(app.load().operations).map((o) => o.id).sort());
