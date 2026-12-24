@@ -148,6 +148,17 @@ describe('[niveau 2] #757 · 4 et 8 — un matelas plein, puis entamé', () => {
     expect(tous('main button, main label, main option').some((x) => /Reprendre la part/.test(t(x)))).toBe(true);
   });
 
+  it('point 1 : révisé, chacune de ses versions dit ce qu’elle couvre, jamais qu’elle ne couvre rien', async () => {
+    app.upsert('needs', { ...projet().needs.find((n) => n.id === 'mat')!, activeTo: '2026-04-30' });
+    app.upsert('needs', { id: 'mat2', tirelireId: 'ch', kind: 'buffer', amount: 24000, periodicity: M(12, '2026-01-01'), priority: 15, activeFrom: '2026-05-01' });
+    await ecran('Tirelires');
+    expect(t(document.querySelector('[data-matelas="mat"]'))).toMatch(/Couvre : .*Eau/);
+    const aVenir = t(document.querySelector('[data-matelas="mat2"]'));
+    expect(aVenir).toContain('20,00 € à mettre de côté par période');
+    expect(aVenir).toMatch(/Couvrira : .*Eau/);
+    expect(aVenir).not.toContain('Ne couvre encore aucune charge');
+  });
+
   it('[niveau 3] point 8 : les textes du matelas ne disent ni « coussin », ni « marge », ni « enveloppe »', async () => {
     await ecran('Tirelires');
     expect(MATELAS).not.toMatch(/coussin|marge|enveloppe/i);
