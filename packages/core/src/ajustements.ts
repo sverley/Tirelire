@@ -25,6 +25,7 @@ import type { AdjustmentAnswer, AdjustmentResponse, Cents, Id, ISODate, Ledger, 
 import { adjustmentAnswerId, alive, needActive, needName } from './model.js';
 import { needCruise } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
+import type { Plan } from './plan.js';
 import { formatCents } from './money.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { EditError } from './edit.js';
@@ -153,12 +154,11 @@ export const adjustmentMagnitude = {
 };
 
 /**
- * Le début de ce que la marge sous le coussin change : le premier jour de la période lue si elle
- * commence après la date de lecture, sinon celui de la période qui suit la date de lecture — un budget
- * ne change pas dans une période commencée (D50).
+ * La marge sous le coussin de ce plan, seulement pour une période qui n'a pas commencé : une période commencée ne change
+ * plus (D50), et ses baisses commencent au premier jour de la période lue (D96).
  */
-export function cushionFrom(period: Period, today: ISODate, startDay: number): ISODate {
-  return period.start > today ? period.start : nextPeriod(budgetPeriodContaining(today, startDay), startDay).start;
+export function upcomingCushionProposal(plan: Plan, today: ISODate): CushionProposal | undefined {
+  return plan.period.start > today ? cushionProposal(plan) : undefined;
 }
 
 /** Une lecture des réponses, pour une date de lecture : ce qu'il faut pour dire si chacune vaut. */
@@ -220,12 +220,14 @@ function bornSince(r: AdjustmentReading, s: AdjustmentSubject, date: ISODate): b
   return true;
 }
 
-/** La réponse gardée pour cette proposition, si elle vaut encore (point 8). */
-function validAnswer(r: AdjustmentReading, s: AdjustmentSubject, magnitude: Cents, from: ISODate): AdjustmentAnswer | undefined {
+/** La réponse gardée pour cette proposition, si elle vaut encore (point 8). `acceptable` : un geste peut encore l'accepter. */
+function validAnswer(r: AdjustmentReading, s: AdjustmentSubject, magnitude: Cents, from: ISODate, acceptable: boolean): AdjustmentAnswer | undefined {
   const a = r.answers.get(adjustmentSubjectAnswerId(s));
   if (!a) return undefined;
   // Une ampleur qui dépasse celle du geste de plus que le pas d'arrondi des ordres ; un pas nul fait revenir toute hausse (D60).
   if (magnitude > a.magnitude + r.ledger.settings.orderRounding) return undefined;
+  // La marge sous le coussin acceptée ne vaut plus dès qu'une dotation peut de nouveau être baissée (D96).
+  if (s.kind === 'cushionCut' && a.response === 'accepted' && acceptable) return undefined;
   // Un besoin qui n'est plus en vigueur à `from` : une nouvelle version le remplace.
   if ('needId' in s) {
     const n = r.needs.get(s.needId);
@@ -243,7 +245,7 @@ function validAnswer(r: AdjustmentReading, s: AdjustmentSubject, magnitude: Cent
 
 /** La réponse, les options et l'ampleur d'une proposition (points 1 et 8). */
 export function adjustmentState(r: AdjustmentReading, s: AdjustmentSubject, magnitude: Cents, from: ISODate, acceptable = true): AdjustmentState {
-  return stateOf(s, magnitude, acceptable ? LIBELLES_ACCEPTER[s.kind] : [], validAnswer(r, s, magnitude, from));
+  return stateOf(s, magnitude, acceptable ? LIBELLES_ACCEPTER[s.kind] : [], validAnswer(r, s, magnitude, from, acceptable));
 }
 
 /** Le refus gardé pour une proposition que le réel contredit, s'il tient encore (#748). */
@@ -317,9 +319,9 @@ function proposalNow(ledger: Ledger, today: ISODate, s: AdjustmentSubject): Foun
     const startDay = ledger.settings.periodStartDay;
     const period = budgetPeriodContaining(s.periodStart, startDay);
     if (period.start !== s.periodStart) throw absente();
-    const x = cushionProposal(readBudgetPeriod(ledger, period, today).plan);
+    const x = upcomingCushionProposal(readBudgetPeriod(ledger, period, today).plan, today);
     if (!x) throw absente();
-    return { kind: 'cushionCut', x, from: cushionFrom(period, today, startDay) };
+    return { kind: 'cushionCut', x, from: period.start };
   }
   const d = dateProposals(ledger, today);
   switch (s.kind) {
@@ -384,7 +386,7 @@ export function prepareAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentS
   const found = proposalNow(ledger, today, s);
   const magnitude = magnitudeOf(found);
   const r = adjustmentReading(ledger, today);
-  if (validAnswer(r, s, magnitude, found.from)) throw dejaRepondue();
+  if (validAnswer(r, s, magnitude, found.from, found.kind !== 'cushionCut' || found.x.cuts.length > 0)) throw dejaRepondue();
   // Le rattrapage d'une remise à zéro ne se lit plus que pour être retiré (#666, point 8).
   if (deficitWiped(ledger, today, s)) throw absente();
   const id = adjustmentSubjectAnswerId(s);
