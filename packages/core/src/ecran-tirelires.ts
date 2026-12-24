@@ -13,6 +13,7 @@ import { addDays, longDate, maxDate, minDate } from './dates.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { indexLedger, tirelireBalance, tirelireValidityState } from './balances.js';
 import { formatCents } from './money.js';
+import { askedRollover, declaredRollover, rolloversWith, sameRollover, sameRollovers } from './report.js';
 import { touchedPast, touchedPastText, type TouchedFlow } from './passe-flux.js';
 import { flowRemovalQuestionText, type FlowRemovalQuestion, type FlowRemovalWrite } from './ecran-flux.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
@@ -46,10 +47,12 @@ import {
   type OpeningPart,
   type PlacementPart,
   type PlannedFlow,
+  type Rollover,
   type StateVisibility,
   type Tirelire,
   type ValidityState,
 } from './model.js';
+import { attachCharge, bufferCharges, readBufferProposal, secondBufferRefusal, withoutBuffer, type BufferProposal, type CoveredCharge } from './matelas.js';
 import { added, closedAccountRefusal, refused, type Added, type SectionTarget } from './ecran-configuration.js';
 
 /** Où la section Tirelires lit et écrit. */
@@ -67,9 +70,9 @@ export interface TirelireTarget extends SectionTarget {
 export type TirelireGenre = 'everyday' | 'periodic' | 'savings';
 export const NEED_KIND_OF_GENRE: Record<TirelireGenre, NeedKind> = { everyday: 'recurring', periodic: 'dueDate', savings: 'goal' };
 
-/** Le genre d'une tirelire proposée : une échéance d'abord, puis un objectif, sinon un budget. */
+/** Le genre d'une tirelire proposée : une échéance ou un matelas d'abord, puis un objectif, sinon un budget. */
 export const tirelireGenreOf = (p: TirelireSuggestion): TirelireGenre =>
-  p.needs.some((n) => n.kind === 'dueDate') ? 'periodic' : p.needs.some((n) => n.kind === 'goal') ? 'savings' : 'everyday';
+  p.needs.some((n) => n.kind === 'dueDate' || n.kind === 'buffer') ? 'periodic' : p.needs.some((n) => n.kind === 'goal') ? 'savings' : 'everyday';
 
 /** Ce que saisit l'ajout d'un budget par période ; le report, tant qu'on n'y a pas touché, est celui de la ligne d'aide. */
 export interface EverydayEntry {
@@ -102,9 +105,19 @@ export interface SavingsEntry {
   target?: Cents | undefined;
 }
 
+/** Ce que saisit « Prévoir un matelas » (D98, #757) : son montant pour l'année, la tirelire qui le porte ou le nom de celle qu'il crée, et les charges fixes à lui rattacher. */
+export interface BufferEntry {
+  amount: Cents | undefined;
+  tirelireId?: Id | undefined;
+  name?: string | undefined;
+  flowIds: readonly Id[];
+}
+/** Le matelas écrit ; `detached` : les charges fixes de cette tirelire non retenues, qui s'en détachent. */
+export type BufferWrite = { ok: true; needId: Id; tirelireId: Id; detached: Id[] } | { ok: false; message: string };
+
 /** La tirelire que le formulaire d'ajout crée : ouverte à cette date, sans solde initial (D19, #483) ni placement (D38), gardant ou non ce qui n'est pas dépensé. */
 export function newTirelire(id: Id, name: string, openingDate: ISODate, keep: boolean): Tirelire {
-  return { id, name, placement: [], openingBalances: [], openingDate, rollover: { mode: keep ? 'unlimited' : 'none' } };
+  return { id, name, placement: [], openingBalances: [], openingDate, rollover: [{ mode: keep ? 'unlimited' : 'none' }] };
 }
 
 /**
@@ -248,11 +261,17 @@ export interface RemovalQuestion {
 }
 /** Ce que rend un retrait : `cut`, les revenus que l'arrêt d'une réserve a coupés (#682). */
 export type RemovalWrite = { ok: true; cut?: CutIncome[] } | { ok: false; message: string; question?: RemovalQuestion };
-/** La question d'un changement de report qui refait un solde passé (#677) : le solde à la date de lecture, avant et après. */
+/**
+ * La question d'un changement de report qui refait un solde passé (#677) : le solde à la date de lecture, avant et
+ * après « Changer aussi le passé ». `from`, le premier jour d'où « à partir de » vaudrait (#680), absent quand la
+ * date du solde initial change aussi le passé d'un flux ; `releases`, le report demandé libère ou plafonne.
+ */
 export interface RolloverQuestion {
   asOf: ISODate;
   before: Cents;
   after: Cents;
+  from?: ISODate;
+  releases: boolean;
 }
 /**
  * La question que pose l'écriture d'une tirelire (#677, #721) : le solde que refait son report, et `flows`, les flux dont
@@ -306,15 +325,19 @@ export function removalQuestionText(q: RemovalQuestion): string {
     .join(' ');
 }
 
-/** La tirelire garde-t-elle ce qui n'est pas dépensé, plafonné ou non ? */
-const keepsRest = (t: Tirelire): boolean => t.rollover?.mode !== 'none';
-
 /** Ce que dit l'écriture d'une tirelire qui changerait le passé : son report, la date de son solde initial, ou les deux. */
 export function tirelireQuestionText(q: TirelireQuestion): string {
-  const { asOf, before, after, flows } = q;
+  const { asOf, before, after, from, releases, flows } = q;
   return [
     asOf !== undefined && before !== undefined && after !== undefined
-      ? `Le report vaut pour toutes les périodes depuis l’ouverture de la tirelire : le changer refait son passé. Son solde au ${longDate(asOf)} passerait de ${formatCents(before)} à ${formatCents(after)}.`
+      ? [
+          'Changer le report depuis l’ouverture de la tirelire refait des soldes passés.',
+          from ? `À partir du ${longDate(from)}, il les garde${releases ? ', et ce qui est déjà de côté au-delà de ce que le nouveau report garde sera libéré à la fin de la période qui commence ce jour-là' : ''}.` : '',
+          `Changer aussi le passé ferait passer son solde au ${longDate(asOf)} de ${formatCents(before)} à ${formatCents(after)}.`,
+          flows ? 'Le report peut se dater en l’enregistrant seul, sans la date du solde initial.' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
       : '',
     flows ? `Changer la date du solde initial change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(flows)}.` : '',
   ]
@@ -327,13 +350,12 @@ export const tirelireRemovalQuestionText = ({ flows }: TirelireRemovalQuestion):
   `Supprimer cette tirelire emporte ses besoins et ses prélèvements attendus, et change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(flows)}.`;
 
 /**
- * La question que pose l'écriture de `row` sur la tirelire `current`, ou rien (#677) : son report change le
- * solde à la fin d'au moins une période close ou à la date de lecture. Sans période close depuis son
+ * La question que pose l'écriture de `row` sur la tirelire `current`, ou rien (#677) : son report, tel que la ligne
+ * le dit, sans date et donc depuis l'ouverture, change le solde à la fin d'au moins une période close ou à la date de lecture. Sans période close depuis son
  * ouverture, rien.
  */
 export function rolloverQuestion(ledger: Ledger, asOf: ISODate, current: Tirelire, row: Tirelire): RolloverQuestion | undefined {
-  const mode = (t: Tirelire) => (t.rollover?.mode === 'capped' ? `capped ${t.rollover.months}` : (t.rollover?.mode ?? 'unlimited'));
-  if (mode(current) === mode(row)) return undefined;
+  if (sameRollovers(current, row)) return undefined;
   const { periodStartDay } = ledger.settings;
   const enCours = currentPeriodStart(ledger, asOf);
   let p = budgetPeriodContaining(row.openingDate, periodStartDay);
@@ -350,7 +372,13 @@ export function rolloverQuestion(ledger: Ledger, asOf: ISODate, current: Tirelir
   const avant = lire(ancienne);
   const apres = lire(row);
   if ([...fins, asOf].every((d) => avant(d) === apres(d))) return undefined;
-  return { asOf, before: tirelireBalance(current, indexLedger(ledger), asOf), after: apres(asOf) };
+  return {
+    asOf,
+    before: tirelireBalance(current, indexLedger(ledger), asOf),
+    after: apres(asOf),
+    from: nextPeriodStart(ledger, asOf),
+    releases: declaredRollover(row).mode !== 'unlimited',
+  };
 }
 
 export class TirelireSection {
@@ -384,8 +412,9 @@ export class TirelireSection {
   /** Les tirelires d'un genre : celles qui en ont un besoin, chacune avec ses besoins de ce genre, dans l'ordre où ils sont venus. */
   parTirelire(genre: TirelireGenre): Array<{ t: Tirelire; besoins: Need[] }> {
     const kind = NEED_KIND_OF_GENRE[genre];
-    const needs = this.needs;
-    return this.tirelires.map((t) => ({ t, besoins: needs.filter((n) => n.tirelireId === t.id && n.kind === kind) })).filter((x) => x.besoins.length > 0);
+    // Un matelas couvre des charges : il se montre avec les échéances (D98, #757).
+    const needs = this.needs.filter((n) => n.kind === kind || (kind === 'dueDate' && n.kind === 'buffer'));
+    return this.tirelires.map((t) => ({ t, besoins: needs.filter((n) => n.tirelireId === t.id) })).filter((x) => x.besoins.length > 0);
   }
   /** Le total de l'année d'une charge à montant variable (#624) ; rien pour un autre besoin. */
   annualTotalOf = (n: Need) => variableChargeTotal(this.#d.ledger, n, this.#d.asOf);
@@ -412,6 +441,11 @@ export class TirelireSection {
     for (const n of cree.needs) d.upsert('needs', n);
     this.#echeance(cree.needs.filter((n) => n.kind === 'dueDate').at(-1)?.id);
     for (const f of cree.flows) d.upsert('plannedFlows', f);
+    // Les charges fixes de l'exemple que son matelas couvre s'y rattachent, si elles sont ici et ne dépendent d'aucun autre (#757).
+    for (const f of this.flows.filter((f) => p.bufferCharges?.includes(f.name) && !f.bufferTirelireId)) {
+      const r = attachCharge(d.ledger, f.id, cree.tirelire.id);
+      if (r.ok) d.upsert('plannedFlows', r.row);
+    }
   };
   garnir(genre: TirelireGenre) {
     this.restantes(genre).forEach(this.appliquer);
@@ -584,6 +618,46 @@ export class TirelireSection {
     return added(false);
   }
 
+  // --- Le matelas (D98, #757) ---
+  /** Les charges qu'aucun matelas ne couvre, et celui qui se propose ; rien quand toutes en ont un. */
+  matelasAPrevoir = (): BufferProposal | undefined => readBufferProposal(this.#d.ledger, this.#d.asOf);
+  /** Ce que couvre un matelas : les échéances de sa tirelire et les charges fixes rattachées ; à venir, ce qu'il couvrira, clos, ce qu'il couvrait. */
+  chargesCouvertes = (n: Need): CoveredCharge[] => bufferCharges(this.#d.ledger, n, this.#d.asOf);
+  /**
+   * « Prévoir un matelas » : le crée dans la tirelire choisie, ou dans une nouvelle, et lui rattache les
+   * charges fixes retenues. Une charge proposée encore rattachée à cette tirelire, celle d'un matelas qui
+   * a pris fin, s'en détache si elle n'est pas retenue : il ne couvre que ce qu'on a retenu. Un refus
+   * n'écrit rien. Sur une tirelire qui a un passé, il compte à partir de la période en cours (#677).
+   */
+  prevoirMatelas(s: BufferEntry): BufferWrite {
+    const non = (message: string): BufferWrite => ({ ok: false, message });
+    const d = this.#d;
+    const ici = s.tirelireId === undefined ? undefined : this.tirelires.find((t) => t.id === s.tirelireId);
+    if (s.tirelireId !== undefined && !ici) return non('Tirelire introuvable.');
+    const nom = (s.name ?? '').trim();
+    if (!ici && !nom) return non('Donnez un nom à la tirelire qui portera le matelas.');
+    if (!ici && !s.flowIds.length) return non('Retenez au moins une charge fixe : une nouvelle tirelire n’a pas d’échéance à couvrir.');
+    const tirelire = ici ?? newTirelire(d.newId(), nom, d.periodStart(), true);
+    const debut = ici ? addedNeedStart(d.ledger, ici.id, d.asOf) : '';
+    const panneau: NeedPanel = { ...newNeedPanel(d.periodStart(), debut), ...needKindDefaults('buffer'), kind: 'buffer', amount: s.amount };
+    const r = saveNeedPanel({ id: d.newId(), tirelireId: tirelire.id }, panneau, { ledger: d.ledger, asOf: d.asOf });
+    if (!r.ok) return non(r.message);
+    const avec = ici ? d.ledger : { ...d.ledger, tirelires: [...d.ledger.tirelires, tirelire] };
+    const flux: PlannedFlow[] = [];
+    for (const id of new Set(s.flowIds)) {
+      const f = attachCharge(avec, id, tirelire.id);
+      if (!f.ok) return non(f.message);
+      flux.push(f.row);
+    }
+    const proposees = new Set(this.matelasAPrevoir()?.charges.map((c) => c.id));
+    const aDetacher = this.flows.filter((f) => f.bufferTirelireId === tirelire.id && proposees.has(f.id) && !s.flowIds.includes(f.id));
+    flux.push(...aDetacher.map(withoutBuffer));
+    if (!ici) d.upsert('tirelires', tirelire);
+    d.upsert('needs', r.row);
+    for (const f of flux) d.upsert('plannedFlows', f);
+    return { ok: true, needId: r.row.id, tirelireId: tirelire.id, detached: aDetacher.map((f) => f.id) };
+  }
+
   // --- Correction sur place ---
   editTirelireName(t: Tirelire, v: string): void {
     if (v.trim() && v.trim() !== t.name) this.#d.upsert('tirelires', { ...t, name: v.trim() });
@@ -628,6 +702,7 @@ export class TirelireSection {
    */
   correctNeed(n: Need, change: NeedChange, answer?: PastAnswer): NeedWrite {
     if (change.amount !== undefined && change.amount < 0) return nonEcrit('Le montant d’un besoin ne peut pas être négatif.');
+    if (n.kind === 'buffer' && change.amount === 0) return nonEcrit('Le montant d’un matelas pour l’année est positif ; pour ne plus rien y mettre, arrêtez sa part.');
     if (change.target !== undefined && change.target < 0) return nonEcrit('La cible d’un objectif ne peut pas être négative.');
     if (isOnce(n)) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
@@ -665,6 +740,8 @@ export class TirelireSection {
   }
   #ecrire(n: Need, proposed: Need, base: Need, answer: PastAnswer | undefined): NeedWrite {
     const question = needQuestion(this.#d.ledger, this.#d.asOf, n, proposed, base);
+    const second = this.#secondMatelas(n, proposed, question, answer);
+    if (second) return nonEcrit(second);
     if (!question) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
       this.#d.upsert('needs', proposed);
@@ -683,6 +760,22 @@ export class TirelireSection {
     this.#d.upsert('needs', { ...proposed, id: openedId, activeFrom: from });
     return { ok: true, openedId };
   }
+  /**
+   * Le refus d'un second matelas (D98), selon ce qui s'écrira. Deux matelas nés de deux instances se
+   * chevauchent déjà : à partir de la période suivante, seule compte la version qui s'ouvre ; sans question,
+   * une ligne qui n'allonge pas sa validité n'ajoute aucun chevauchement.
+   */
+  #secondMatelas(n: Need, proposed: Need, question: NeedQuestion | undefined, answer: PastAnswer | undefined): string {
+    const { ledger } = this.#d;
+    if (question?.from && answer !== 'aussi-le-passe') {
+      const veille = addDays(question.from, -1);
+      const needs = ledger.needs.map((x) => (x.id === n.id ? { ...x, activeTo: x.activeTo ? minDate(x.activeTo, veille) : veille } : x));
+      return secondBufferRefusal({ needs, tirelires: ledger.tirelires }, { ...proposed, id: '', activeFrom: question.from });
+    }
+    const allonge = (!!n.activeFrom && (proposed.activeFrom ?? '') < n.activeFrom) || (!!n.activeTo && (!proposed.activeTo || proposed.activeTo > n.activeTo));
+    if (!question && n.kind === 'buffer' && !allonge) return '';
+    return secondBufferRefusal(ledger, proposed);
+  }
   /** Le montant d'un besoin — la mensualité d'un objectif. Rend le refus, ou la question sans réponse, ou rien. */
   editNeedAmount(n: Need, c: Cents, answer?: PastAnswer): string {
     return message(this.correctNeed(n, { amount: c }, answer));
@@ -698,16 +791,28 @@ export class TirelireSection {
   }
   /**
    * Garder ou non ce qui n'est pas dépensé ; la question d'abord quand un solde passé en change (#677). Redemander
-   * ce qui est enregistré n'écrit rien : un report plafonné garde son plafond.
+   * le dernier report déclaré n'écrit rien : un report plafonné garde son plafond.
    */
   editRollover(t: Tirelire, keep: boolean, answer?: PastAnswer): TirelireWrite {
-    return this.saveTirelireRow(t, keep === keepsRest(t) ? t : { ...t, rollover: { mode: keep ? 'unlimited' : 'none' } }, answer);
+    return this.saveTirelireRow(t, this.#gardant(t, keep), answer);
+  }
+  /** Ce que demande la case « garder » avant sa réponse, ou rien. */
+  rolloverQuestionFor(t: Tirelire, keep: boolean): TirelireQuestion | undefined {
+    return this.rowQuestionFor(t, this.#gardant(t, keep));
+  }
+  /** La tirelire avec le report que demande la case, sans date ; la même si elle le déclare déjà. */
+  #gardant(t: Tirelire, keep: boolean): Tirelire {
+    const demande = askedRollover(t, keep, currentPeriodStart(this.#d.ledger, this.#d.asOf));
+    return demande ? { ...t, rollover: [demande] } : t;
   }
   /** Ce que demande l'écriture de cette ligne de tirelire avant sa réponse ; rien si elle s'écrit sans question : son report (#677), et la date de son solde initial (#721). */
   rowQuestionFor(current: Tirelire, row: Tirelire): TirelireQuestion | undefined {
     const report = rolloverQuestion(this.#d.ledger, this.#d.asOf, current, row);
     const flows = row.openingDate === current.openingDate ? [] : this.#passeTouche(this.#essai((d) => d.upsert('tirelires', row)));
-    return report || flows.length ? { ...report, ...(flows.length ? { flows } : {}) } : undefined;
+    if (!flows.length) return report;
+    // Avec la date du solde initial, « à partir de » ne s'offre pas (#680, point 8).
+    const { from: _from, ...sansDate } = report ?? {};
+    return { ...sansDate, flows };
   }
   /** Le grand livre que laisserait un geste, sans rien écrire dans le vrai. */
   #essai(geste: (d: TirelireTarget) => void): Ledger {
@@ -726,12 +831,16 @@ export class TirelireSection {
   #passeTouche(apres: Ledger): TouchedFlow[] {
     return touchedPast(this.#d.ledger, apres, this.#d.asOf, (id) => this.#d.fluxEnregistre?.(id) !== false);
   }
-  /** Écrit la ligne d'une tirelire, avec la réponse quand la question se pose (#677, #721). */
+  /**
+   * Écrit la ligne d'une tirelire, avec la réponse quand la question se pose (#677, #721). « Suivante » date le report
+   * demandé, à la suite de ceux d'avant ; sinon la ligne s'écrit telle quelle, son report valant aussi pour le passé (#680).
+   */
   saveTirelireRow(current: Tirelire, row: Tirelire, answer?: PastAnswer): TirelireWrite {
     const question = this.rowQuestionFor(current, row);
-    if (question && answer !== 'aussi-le-passe') return { ok: false, message: tirelireQuestionText(question), question };
+    if (question && (!answer || (answer === 'suivante' && !question.from))) return { ok: false, message: tirelireQuestionText(question), question };
     if (answer && !question) return { ok: false, message: SANS_QUESTION };
-    if (row !== current) this.#d.upsert('tirelires', row);
+    if (answer === 'suivante') this.#d.upsert('tirelires', { ...row, rollover: rolloversWith(current, declaredRollover(row), question!.from!) });
+    else if (row !== current) this.#d.upsert('tirelires', row);
     return { ok: true };
   }
   /** La question que pose ne plus attendre le prélèvement de cette échéance : les occurrences closes qu'il emporterait, sans pouvoir l'arrêter (#721) ; ou rien. */
@@ -780,7 +889,7 @@ export class TirelireSection {
     this.#retirerTirelire(t);
     return { ok: true };
   }
-  /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3), et un revenu réparti qu'elle recevait ne la désigne plus (#587), ni un flux qui l'a gardée d'avant un changement de sa catégorie (#684). */
+  /** Retire une tirelire, ses besoins et ses flux d'échéance ; les catégories qui la désignaient se gardent sans (D32, I3), et un revenu réparti qu'elle recevait ne la désigne plus (#587), ni un flux qui l'a gardée d'avant un changement de sa catégorie (#684) ; les charges fixes que couvrait son matelas s'en détachent (D98). */
   #retirerTirelire(t: Tirelire): void {
     const d = this.#d;
     this.#neRepartitPlus([...incomesOfReserve(d.ledger, t), ...keptInTirelire(d.ledger, t.id)], t.id);
@@ -790,6 +899,7 @@ export class TirelireSection {
       const { tirelireId: _retiree, ...sans } = c;
       d.upsert('categories', sans);
     }
+    for (const f of alive(d.ledger.plannedFlows).filter((f) => f.bufferTirelireId === t.id)) d.upsert('plannedFlows', withoutBuffer(f));
     d.remove('tirelires', t.id);
   }
   /** Ces flux n'envoient plus rien à cette tirelire : ils comptent de nouveau dans leur période. */
@@ -974,12 +1084,13 @@ export interface TirelirePanel {
 
 /** Le panneau tel qu'il s'ouvre : sans solde initial, une ligne à 0 sur le compte par défaut (`defaultOpeningAccount`) du compte principal `principalId`. */
 export function tirelirePanelFields(e: Tirelire, principalId: Id = MAIN_ACCOUNT_ID): TirelirePanel {
+  const report = declaredRollover(e);
   return {
     placement: e.placement.map((p) => ({ accountId: p.accountId, share: { ...p.share } })),
     openingBalances: e.openingBalances.length ? e.openingBalances.map((p) => ({ accountId: p.accountId, amount: p.amount })) : [{ accountId: defaultOpeningAccount(e.placement, principalId), amount: 0 }],
     openingDate: e.openingDate,
-    rollover: e.rollover?.mode ?? 'unlimited',
-    rolloverMonths: e.rollover?.mode === 'capped' ? e.rollover.months : 3,
+    rollover: report.mode,
+    rolloverMonths: report.mode === 'capped' ? report.months : 3,
   };
 }
 
@@ -1000,6 +1111,7 @@ export function saveTirelirePanel(ledger: Ledger, asOf: ISODate, current: Tireli
     const clos = closedAccountRefusal(ledger, asOf, p.accountId, ...dejaSolde);
     if (clos) return non(clos);
   }
+  const report: Rollover = form.rollover === 'capped' ? { mode: 'capped', months: Math.max(1, form.rolloverMonths || 1) } : { mode: form.rollover };
   return {
     ok: true,
     row: {
@@ -1007,7 +1119,8 @@ export function saveTirelirePanel(ledger: Ledger, asOf: ISODate, current: Tireli
       placement: form.placement.map((p) => ({ accountId: p.accountId as Id, share: p.share })),
       openingBalances: solde.parts,
       openingDate: form.openingDate,
-      rollover: form.rollover === 'capped' ? { mode: 'capped', months: Math.max(1, form.rolloverMonths || 1) } : { mode: form.rollover },
+      // Le dernier report déclaré, redemandé, laisse la liste telle qu'elle est (#680, point 9).
+      ...(sameRollover(report, declaredRollover(current)) ? {} : { rollover: [report] }),
     },
   };
 }
@@ -1033,7 +1146,7 @@ export interface NeedPanel {
 
 /** Ce que le panneau pose quand le genre change : la priorité par défaut, et le rythme du genre. */
 export function needKindDefaults(kind: NeedKind): { priority: number; interval: number } {
-  return { priority: DEFAULT_PRIORITY[kind], interval: kind === 'dueDate' || kind === 'payout' ? 12 : 1 };
+  return { priority: DEFAULT_PRIORITY[kind], interval: kind === 'dueDate' || kind === 'payout' || kind === 'buffer' ? 12 : 1 };
 }
 
 /** Le panneau d'ajout d'un besoin sur une tirelire : un besoin par période, à la priorité de son genre, ancré à la date de lecture, à partir de `activeFrom` (`addedNeedStart`, #677). */
@@ -1082,6 +1195,17 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel,
     row.monthlyAmount = form.monthlyAmount;
     if (form.amount !== undefined) row.amount = form.amount;
     return { ok: true, row };
+  }
+  if (form.kind === 'buffer') {
+    // D98 : le montant pour l'année est aussi le plafond ; la part en est le douzième, ou 0, arrêtée.
+    if (form.amount === undefined || form.amount <= 0) return non('Indiquez le montant du matelas pour l’année, en positif.');
+    if (form.monthlyAmount) return non('La part d’un matelas est le douzième de son montant, ou 0 pour l’arrêter : elle ne se choisit pas.');
+    row.amount = form.amount;
+    row.periodicity = { interval: 12, unit: 'month', anchorDate: form.anchorDate };
+    if (form.monthlyAmount === 0) row.monthlyAmount = 0;
+    // Un besoin déjà enregistré se juge à l'écriture (`saveNeedRow`), selon la date d'où vaut le changement.
+    const second = ici && !ici.ledger.needs.some((n) => n.id === base.id) && secondBufferRefusal(ici.ledger, row);
+    return second ? non(second) : { ok: true, row };
   }
   const parAn = form.kind === 'dueDate' && form.amountBy === 'year';
   const amount = parAn ? readAnnualTotal(form.annualTotal, interval)?.amount : form.amount;

@@ -323,7 +323,8 @@ describe('[niveau 0] #681 — aucune opération n’est réécrite, quel que soi
     const masque = applyPatchToLedger(base, hidePlannedOperation(base, 'loyer', '2026-08-05').patch);
     const parLaLigne = await fichier(masque);
     const parLeBudget = await fichier(masque);
-    const parLePaquet = await fichier(masque);
+    const parLePaquet = `${parLaLigne}.copie.sqlite`; // une autre instance du même jeu (D100)
+    writeFileSync(parLePaquet, readFileSync(parLaLigne));
     const avant = await lire(parLaLigne);
     await jouer('corriger-flux', parLaLigne, '--date', LE_20, '--flux', 'loyer', '--jour', '12', '--vaut', 'aussi-le-passe', '--valider');
     const { budget } = await jouer('budget', parLeBudget, '--date', LE_20);

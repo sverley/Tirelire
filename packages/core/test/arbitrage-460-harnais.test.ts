@@ -41,7 +41,7 @@ function depenses(l: Ledger, categorie: string, montant: number): void {
   }
 }
 function tirelire(l: Ledger, id: string, besoin: Partial<Ledger['needs'][number]> & { kind: Ledger['needs'][number]['kind'] }): void {
-  l.tirelires.push({ id, name: id, placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: { mode: 'unlimited' } });
+  l.tirelires.push({ id, name: id, placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: [{ mode: 'unlimited' }] });
   l.needs.push({ id: `b-${id}`, tirelireId: id, amount: euros(100), periodicity: { interval: 1, unit: 'month', anchorDate: '2025-01-01' }, priority: 20, ...besoin });
 }
 function vide(): Ledger {
@@ -112,7 +112,7 @@ describe('#460 · l’arbitrage, au cœur', () => {
 
   it('[niveau 1] 2 · un lissage décidé, qu’aucun besoin ne porte, se lit comme au Plan', async () => {
     const l = projet(1100);
-    l.tirelires.push({ id: 'Voiture', name: 'Voiture', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: { mode: 'unlimited' } });
+    l.tirelires.push({ id: 'Voiture', name: 'Voiture', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: [{ mode: 'unlimited' }] });
     const o = op(l, '2026-08-10', 'GARAGE', -euros(700));
     l.subOperations.push({ id: `${o.id}-s`, operationId: o.id, tirelireId: 'Voiture', share: { kind: 'variable' } });
     const w = acceptAdjustment(l, JOUR, { kind: 'deficitCatchUp', tirelireId: 'Voiture' });

@@ -58,7 +58,7 @@ async function centEchanges(): Promise<void> {
   const mA = { t: T0 + AN };
   const mB = { t: T0 };
   let a = await ouvrir(A, mA);
-  let b = await ouvrir(B, mB);
+  let b = await ouvrir(B, mB, { bytes: a.export() }); // le même jeu (D100)
   let passages = 0;
   for (let i = 0; i < 100; i++) {
     if (i % 10 === 5) {
@@ -213,14 +213,12 @@ describe('[niveau 1] #604 · l’appareil en avance', () => {
     expect(ra).not.toHaveProperty('clockAhead');
   });
 
-  it('point 4 : le nom vient du message, sinon de l’appareil enregistré, sinon du dernier entendu ; sans nom, l’instance seule', async () => {
+  it('point 4 : le nom vient du message, sinon du dernier entendu ; sans nom, l’instance seule', async () => {
     const a = await ouvrir(A, { t: T0 + AN });
     const b = await ouvrir(B, { t: T0 });
     expect(envoyer(a, b).clockAhead).toEqual({ site: A, days: 365 });
     envoyer(a, b, 'Entendu');
     expect(envoyer(a, b).clockAhead?.name).toBe('Entendu');
-    a.upsert('devices', { id: A, name: 'Enregistré', lastSeen: new Date(T0).toISOString() });
-    expect(envoyer(a, b).clockAhead?.name).toBe('Enregistré');
     expect(envoyer(a, b, 'Du message').clockAhead?.name).toBe('Du message');
   });
 

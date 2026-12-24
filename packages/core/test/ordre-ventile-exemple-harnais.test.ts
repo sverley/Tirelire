@@ -35,14 +35,14 @@ describe('point 1 : l’ordre de l’exemple porte sa ventilation', () => {
 });
 
 describe('point 2 : le plan du 6 septembre signale l’écart du montant et celui de la part de Vacances', () => {
-  it('[niveau 1] 650 € demandés, détail 100/50/200/300 ; ordre et Vacances signalés, rien d’autre', () => {
+  it('[niveau 1] 655 € demandés, détail 100/55/200/300 ; ordre et Vacances signalés, rien d’autre', () => {
     const l = exampleLedger();
     const t = virementLivret(l);
-    expect(t.permanent).toBe(euros(650));
+    expect(t.permanent).toBe(euros(655));
     expect(Object.fromEntries(t.breakdown.map((b) => [nom(l, b.tirelireId), b.cruise]))).toEqual({
-      'Taxe foncière': euros(100), 'Assurance auto': euros(50), Vacances: euros(200), 'Épargne de précaution': euros(300),
+      'Taxe foncière': euros(100), 'Assurance auto': euros(55), Vacances: euros(200), 'Épargne de précaution': euros(300),
     });
-    expect(t.bankOrder).toMatchObject({ amount: euros(600), drift: euros(50), signaled: true });
+    expect(t.bankOrder).toMatchObject({ amount: euros(600), drift: euros(55), signaled: true });
     const signalees = t.bankOrder!.parts.filter((p) => p.signaled).map((p) => [p.tirelireName, p.amount, p.requested]);
     expect(signalees).toEqual([['Vacances', euros(150), euros(200)]]);
     expect(t.bankOrder!.parts.map((p) => p.tirelireName).sort()).toEqual(['Assurance auto', 'Taxe foncière', 'Vacances']);

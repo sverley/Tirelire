@@ -84,7 +84,7 @@ import {
 import { relaySync } from '../src/lib/relay';
 
 const SQL = await initSqlJs();
-const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles', 'devices'] as const;
+const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles'] as const;
 type Cle = (typeof CLES)[number];
 type Ligne = Record<string, unknown> & { id: string };
 
@@ -168,12 +168,11 @@ function importer(store: LedgerStore): void {
   });
 }
 
-/** L'exemple, un automatisme, un appareil et un relevé importé : toutes les tables ont des lignes. */
-async function semee(siteId?: string): Promise<LedgerStore> {
-  const s = await instance(undefined, siteId);
+/** L'exemple, un automatisme et un relevé importé : toutes les tables ont des lignes. */
+async function semee(siteId?: string, bytes?: Uint8Array): Promise<LedgerStore> {
+  const s = await instance(bytes, siteId);
   charger(s);
   automatiser(s);
-  s.upsert('devices', { id: 'appareil-197', name: 'Tablette du salon' } as never);
   importer(s);
   return s;
 }
@@ -465,7 +464,9 @@ function sansDemandeSatisfaite(plan: Plan): Plan {
  * Le grand livre sans le prélèvement de la taxe foncière, le 20 octobre, une fois constaté ce qu'il change depuis
  * #590 : 900,00 à ramener du livret, avant le 15 octobre. Le reste du plan est celui d'avant.
  */
-function sansRetour(date: string, l: ReturnType<LedgerStore['load']>): ReturnType<LedgerStore['load']> {
+function sansRetour(date: string, lu: ReturnType<LedgerStore['load']>): ReturnType<LedgerStore['load']> {
+  // Le matelas ajouté à l'exemple par #757 (D98) n'était pas dans ces plans : sans lui, tout le reste en est inchangé.
+  const l = { ...lu, needs: lu.needs.filter((n) => n.kind !== 'buffer') };
   if (date !== '2026-10-20') return l;
   expect(computePlan(l, date).gaps.filter((g) => g.tirelireId === 'env-tf')).toMatchObject([{ fromAccountId: 'acc-livret', amount: 90000, before: '2026-10-15', late: true }]);
   return { ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'flow-tf') };
@@ -562,8 +563,9 @@ describe('#197 · 3. la clé est courte et stable', () => {
   });
 
   it('deux instances qui importent le même relevé donnent les mêmes identifiants, et aucun doublon après synchronisation [niveau 0]', async () => {
-    const a = await semee();
-    const b = await semee();
+    const neuve = (await instance()).export(); // le même jeu de données des deux côtés (D100)
+    const a = await semee(undefined, neuve);
+    const b = await semee(undefined, neuve);
     const ids = importees(a).map((o) => o.id).sort();
     expect(importees(b).map((o) => o.id).sort()).toEqual(ids);
     await direct(a, b);

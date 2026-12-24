@@ -14,6 +14,7 @@ import {
   ACCOUNT_KINDS,
   ADJUSTMENT_KINDS,
   ADJUSTMENT_RESPONSES,
+  TIRELIRE_ADJUSTMENT_KINDS,
   CATEGORY_NATURES,
   FLOW_STATE_ACTIONS,
   MAIN_ACCOUNT_ID,
@@ -27,11 +28,13 @@ import {
 import { IMPORT_DATE_FORMATS, IMPORT_DELIMITERS, IMPORT_ENCODINGS, IMPORT_SOURCES } from './importer.js';
 import {
   ACTION,
+  BLOCS,
   GARDE,
   COLONNES_IMPORT,
   estDate,
   estHorodatage,
   PART,
+  PERIMETRE,
   PLACEMENT,
   problemeDeForme,
   SOLDE_INITIAL,
@@ -182,6 +185,26 @@ export const TABLES: Record<string, TableDef> = {
       date('activeTo'),
       DELETED_AT,
     ],
+    constraints: [
+      {
+        // Le matelas (D98, #756) : un montant pour l'année, positif, qui est aussi son plafond, sur
+        // douze mois ; sa part, le douzième du montant, est en cours, ou arrêtée par 0.
+        name: 'needs.buffer',
+        sql: "CASE WHEN kind <> 'buffer' THEN 1 WHEN periodicity IS NULL OR NOT json_valid(periodicity) THEN 0 ELSE coalesce(amount > 0, 0) AND coalesce(monthly_amount, 0) = 0 AND coalesce(json_extract(periodicity, '$.interval') = 12 AND json_extract(periodicity, '$.unit') = 'month', 0) END",
+        problem: (id, v) => {
+          if (v['kind'] !== 'buffer') return undefined;
+          if (!(Number(v['amount'] ?? 0) > 0)) return `needs.amount ${v['amount'] == null ? 'manque' : `vaut ${String(v['amount'])}`} pour « ${id} » : le montant d’un matelas pour l’année est positif.`;
+          if (Number(v['monthly_amount'] ?? 0) !== 0) return `needs.monthly_amount vaut ${String(v['monthly_amount'])} pour « ${id} » : la part d’un matelas est vide, le douzième de son montant, ou 0, arrêtée.`;
+          let p: { interval?: unknown; unit?: unknown } | null = null;
+          try {
+            p = typeof v['periodicity'] === 'string' ? JSON.parse(v['periodicity']) : null;
+          } catch {
+            // Un JSON illisible est dit par la forme de la colonne.
+          }
+          return p?.interval === 12 && p.unit === 'month' ? undefined : `needs.periodicity ne dit pas douze mois pour « ${id} » : un matelas se compte sur l’année.`;
+        },
+      },
+    ],
   },
   categories: {
     name: 'categories',
@@ -205,9 +228,18 @@ export const TABLES: Record<string, TableDef> = {
       date('activeTo'),
       json('action', ACTION), // D24 : l'action du flux, de la forme de celle d'un automatisme
       json('kept', GARDE), // #205 : l'ordre gardé tel quel, et ce que le budget demandait alors
+      ref('bufferTirelireId', 'tirelires'), // D98 : la tirelire dont le matelas couvre cette charge fixe
       DELETED_AT,
     ],
     constraints: [
+      {
+        name: 'planned_flows.buffer',
+        sql: "buffer_tirelire_id IS NULL OR kind = 'fixedCharge'",
+        problem: (id, v) =>
+          v['buffer_tirelire_id'] == null || v['kind'] === 'fixedCharge'
+            ? undefined
+            : `planned_flows.buffer_tirelire_id est posé pour « ${id} », qui n’est pas une charge fixe : un matelas ne couvre qu’une charge fixe.`,
+      },
       {
         // L'action d'un flux est celle d'un automatisme, restreinte (D22, D23, D24) : son état est
         // *Rapprocher* ou *Verrouiller*, jamais *Ne rien faire* ni *Déverrouiller* ; elle ne porte
@@ -327,10 +359,10 @@ export const TABLES: Record<string, TableDef> = {
     constraints: [
       {
         name: 'adjustment_answers.id',
-        sql: "id IS ('ajustement:' || kind || ':' || CASE kind WHEN 'deficitCatchUp' THEN tirelire_id WHEN 'cushionCut' THEN period_start ELSE need_id END)",
+        sql: `id IS ('ajustement:' || kind || ':' || CASE WHEN kind IN (${TIRELIRE_ADJUSTMENT_KINDS.map((k) => `'${k}'`).join(', ')}) THEN tirelire_id WHEN kind = 'cushionCut' THEN period_start ELSE need_id END)`,
         problem: (id, v) => {
           const kind = String(v['kind']);
-          const sujet = kind === 'deficitCatchUp' ? v['tirelire_id'] : kind === 'cushionCut' ? v['period_start'] : v['need_id'];
+          const sujet = TIRELIRE_ADJUSTMENT_KINDS.includes(kind) ? v['tirelire_id'] : kind === 'cushionCut' ? v['period_start'] : v['need_id'];
           return sujet != null && id === `ajustement:${kind}:${String(sujet)}`
             ? undefined
             : `adjustment_answers.id vaut « ${id} » : une réponse se désigne par sa proposition et ce qu’elle concerne, « ajustement:<proposition>:<besoin, tirelire ou période> ».`;
@@ -341,10 +373,6 @@ export const TABLES: Record<string, TableDef> = {
   automations: {
     name: 'automations',
     columns: [ID, c('name'), json('selection', SELECTION, true), json('action', ACTION, true), req('rank'), date('validFrom'), date('validTo'), DELETED_AT],
-  },
-  devices: {
-    name: 'devices',
-    columns: [ID, req('name'), c('user'), c('lastSeen', 'text', { form: 'instant' }), DELETED_AT],
   },
   importProfiles: {
     name: 'import_profiles',
@@ -363,10 +391,33 @@ export const TABLES: Record<string, TableDef> = {
       DELETED_AT,
     ],
   },
+  /**
+   * Les patrons de rapport de l'utilisateur (#630, D101) : lié, une ligne garde le patron de
+   * l'application qu'elle suit ; personnel, sa phrase et ses blocs. `follows` ne désigne pas une ligne
+   * du fichier : il ne se vérifie pas, et le rapport dit quand cette version ne fournit pas ce patron.
+   */
+  reportTemplates: {
+    name: 'report_templates',
+    columns: [ID, req('name'), c('follows'), c('description'), json('blocks', BLOCS), json('scope', PERIMETRE), DELETED_AT],
+    constraints: [
+      {
+        name: 'report_templates.sorte',
+        sql: '(follows IS NULL) <> (blocks IS NULL) AND (description IS NULL OR blocks IS NOT NULL)',
+        problem: (id, v) => {
+          const lie = v['follows'] != null;
+          const personnel = v['blocks'] != null;
+          if (lie && personnel) return `report_templates.follows et report_templates.blocks sont donnés ensemble pour « ${id} » : un patron suit celui de l’application, ou porte ses blocs.`;
+          if (!lie && !personnel) return `report_templates.blocks manque pour « ${id} », qui ne suit aucun patron : un patron suit celui de l’application (follows), ou porte ses blocs.`;
+          if (lie && v['description'] != null) return `report_templates.description est donnée pour « ${id} », qui suit un patron de l’application : sa phrase est celle de ce patron.`;
+          return undefined;
+        },
+      },
+    ],
+  },
 };
 
 /** Clé de `Ledger` correspondant à chaque table. */
-export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles', 'devices'] as const;
+export const LEDGER_KEYS = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'adjustmentAnswers', 'automations', 'importProfiles', 'reportTemplates'] as const;
 export type LedgerKey = (typeof LEDGER_KEYS)[number];
 
 /** Colonne de chaque table, réglages compris : l'horloge logique de la dernière écriture (D58). */
@@ -453,15 +504,24 @@ export const FILE_FORMAT = 'tirelire';
  * (#393) ; la version 8 porte sur le flux le choix de garder un ordre tel quel (#205) ; la version 9 porte
  * le solde initial d'une tirelire par compte, une liste comme son placement (#483) ; la version 10 porte
  * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la
- * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513).
+ * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513) ; la
+ * version 12 porte l'identité du jeu de données, `dataset_id` dans `meta`, et ne tient plus de liste
+ * d'appareils (#671, #484) ; la version 13 porte les patrons de rapport de l'utilisateur,
+ * `report_templates` (#630) ; la version 14 porte les reports d'une tirelire en liste, datés après le
+ * premier (#680), et admet trois propositions de plus dans les réponses d'`adjustment_answers` (#748) ;
+ * la version 15 porte le matelas : le genre de besoin `buffer`, la charge fixe rattachée,
+ * `buffer_tirelire_id`, et ses deux propositions, `bufferFull` et `bufferSpent` (#756).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 11;
+export const FORMAT_VERSION = 15;
+
+/** Clé, dans `meta`, de l'identité du jeu de données (D100). */
+export const DATASET_ID_KEY = 'dataset_id';
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY NOT NULL, value TEXT, ${HLC_COLUMN} TEXT NOT NULL)`,
-  // Le format du fichier et sa version, rien d'autre : ce qui décrit l'instance n'est pas dans le
+  // Le format du fichier, sa version et l'identité du jeu, rien d'autre : ce qui décrit l'instance n'est pas dans le
   // fichier (D58).
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY NOT NULL, value TEXT)`,
 ];

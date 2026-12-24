@@ -13,17 +13,25 @@
  *
  * Chaque message et chaque paquet porte son format et sa version : un autre format arrête
  * l'échange en le disant, avant que rien ne soit écrit (C8).
+ *
+ * Il porte aussi l'identité du jeu de données de son émetteur (D100). Deux jeux ne se mélangent pas :
+ * l'échange s'arrête de même, sauf pour une instance vierge — elle ne sait rien, et son `knowledge` vide
+ * le dit à l'autre —, qui prend l'identité du jeu avec ses lignes. De deux instances vierges, les deux
+ * gardent la plus petite des deux identités, sans message de plus.
  */
+import { estIdentiteDeJeu } from './ids.js';
 import { FORMAT_VERSION } from './schema.js';
-import { FormatRefused, knowledgeCovers, type Conflict, type Knowledge, type LedgerStore, type RowState } from './store.js';
+import { FormatRefused, isBlankKnowledge, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type RowState } from './store.js';
 
 /** Marqueur des messages et des paquets de synchronisation. */
 export const SYNC_FORMAT = 'tirelire-etat';
 
-/** En-tête de chaque message et de chaque paquet : son format, sa version, son émetteur, l'heure de son envoi. */
+/** En-tête de chaque message et de chaque paquet : son format, sa version, le jeu de données et l'instance de son émetteur, l'heure de son envoi. */
 interface Header {
   format: typeof SYNC_FORMAT;
   version: number;
+  /** L'identité du jeu de données de l'émetteur (D100). */
+  dataset: string;
   site: string;
   /**
    * L'heure de l'appareil émetteur à l'envoi, en ISO 8601 UTC telle que l'écrit `toISOString`.
@@ -35,7 +43,7 @@ interface Header {
 /** L'autre appareil, quand son heure à l'envoi avait 24 heures d'avance ou plus sur celle d'ici (#604). */
 export interface ClockAhead {
   site: string;
-  /** Son nom, s'il est connu : celui que porte le message, sinon celui de l'appareil enregistré, sinon le dernier entendu. */
+  /** Son nom, s'il est connu : celui que porte le message, sinon le dernier entendu. */
   name?: string;
   /** Son avance en jours entiers, arrondie au jour inférieur. */
   days: number;
@@ -77,7 +85,10 @@ export function checkSyncFormat(msg: unknown): void {
   const m = msg as Partial<Header> & { format?: unknown; version?: unknown } | null;
   if (!m || typeof m !== 'object') throw new FormatRefused('etranger', 'Paquet illisible : ce n’est pas un paquet de synchronisation Tirelire. Rien n’a été écrit.');
   if (m.format === SYNC_FORMAT) {
-    if (m.version === FORMAT_VERSION) return;
+    if (m.version === FORMAT_VERSION) {
+      if (estIdentiteDeJeu(m.dataset)) return;
+      throw new FormatRefused('illisible', 'Paquet illisible : il ne dit pas de quel jeu de données il vient. Rien n’a été écrit.');
+    }
     const plusRecent = typeof m.version === 'number' && m.version > FORMAT_VERSION;
     throw new FormatRefused(
       plusRecent ? 'recent' : 'ancien',
@@ -92,7 +103,7 @@ export function checkSyncFormat(msg: unknown): void {
 }
 
 function header(store: LedgerStore): Header {
-  return { format: SYNC_FORMAT, version: FORMAT_VERSION, site: store.siteId, sentAt: new Date(store.now()).toISOString() };
+  return { format: SYNC_FORMAT, version: FORMAT_VERSION, dataset: store.datasetId, site: store.siteId, sentAt: new Date(store.now()).toISOString() };
 }
 
 const JOUR_MS = 24 * 60 * 60 * 1000;
@@ -109,8 +120,7 @@ function daysAhead(store: LedgerStore, msg: Header): number {
 /** Le signal d'un appareil en avance, nommé d'après ce que l'instance sait une fois le message reçu. */
 function clockSignal(store: LedgerStore, site: string, days: number, sentName: string | undefined): { clockAhead?: ClockAhead } {
   if (days < 1) return {};
-  const device = store.query('SELECT name FROM devices WHERE id = ? AND deleted_at IS NULL', [site])[0]?.['name'] as string | undefined;
-  const name = sentName || device || store.listPeers().find((p) => p.site === site)?.name;
+  const name = sentName || store.listPeers().find((p) => p.site === site)?.name;
   return { clockAhead: { site, ...(name ? { name } : {}), days } };
 }
 
@@ -136,6 +146,8 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
     let weAreDone = false;
     let theyAreDone = false;
     let byeSent = false;
+    /** Noté à la fin seulement : une instance vierge d'un autre jeu n'est connue qu'une fois celui-ci rejoint. */
+    let noteAtBye = false;
     let settled = false;
     const timer = setTimeout(() => fail(new Error('Synchronisation : délai dépassé')), opts.timeoutMs ?? 30_000);
     function fail(err: unknown) {
@@ -150,25 +162,26 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
         void transport.send({ ...header(store), type: 'bye' });
       }
     };
+    /** Dire à l'autre pourquoi l'échange s'arrête, s'il sait le lire ; ne rien écrire ici. */
+    const refuse = (err: unknown) => {
+      try {
+        void Promise.resolve(transport.send({ ...header(store), type: 'bye', refused: (err as Error).message })).catch(() => undefined);
+      } catch {
+        /* transport fermé */
+      }
+      fail(err);
+    };
     transport.onMessage((msg) => {
       if (settled) return;
       try {
         checkSyncFormat(msg);
-      } catch (err) {
-        // Dire à l'autre pourquoi l'échange s'arrête, s'il sait le lire ; ne rien écrire ici.
-        try {
-          void Promise.resolve(transport.send({ ...header(store), type: 'bye', refused: (err as Error).message })).catch(() => undefined);
-        } catch {
-          /* transport fermé */
-        }
-        return fail(err);
-      }
-      try {
         ahead = daysAhead(store, msg);
         if (msg.type === 'hello') {
           peer = msg.site;
           peerName = msg.name;
           peerKnowledge = msg.knowledge ?? {};
+          // Deux jeux qui portent chacun des données : rien ne part, rien ne s'écrit.
+          if (msg.dataset !== store.datasetId && !store.isBlank() && !isBlankKnowledge(peerKnowledge)) throw new OtherDatasetRefused();
           void transport.send({ ...header(store), type: 'request' });
         } else if (msg.type === 'request') {
           const rows = store.rowsNewerThan(peerKnowledge ?? {});
@@ -178,10 +191,15 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
           weAreDone = true;
           finish();
         } else if (msg.type === 'changes') {
+          if (msg.dataset !== store.datasetId && !msg.rows.length && isBlankKnowledge(msg.knowledge) && !(store.isBlank() && msg.dataset < store.datasetId)) {
+            // Une instance vierge d'un autre jeu : c'est elle qui prend l'identité de celui-ci.
+            noteAtBye = true;
+            return;
+          }
           received += msg.rows.length;
           // Les lignes ont été choisies d'après ce que nous avions annoncé : les recevoir toutes
           // nous apprend tout ce que le pair savait.
-          const res = store.receive(msg.rows, { senderKnowledge: msg.knowledge, learn: msg.knowledge });
+          const res = store.receive(msg.rows, { senderKnowledge: msg.knowledge, learn: msg.knowledge, dataset: msg.dataset });
           applied += res.applied;
           conflicts.push(...res.conflicts);
           store.notePeer(msg.site, msg.knowledge, peerName);
@@ -193,10 +211,12 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
           settled = true;
           clearTimeout(timer);
           const site = peer ?? msg.site;
+          if (noteAtBye) store.notePeer(site, peerKnowledge ?? {}, peerName);
           resolve({ peer: site, ...(peerName ? { peerName } : {}), sent, received, applied, conflicts, ...clockSignal(store, site, ahead, peerName) });
         }
       } catch (err) {
-        fail(err);
+        if (err instanceof FormatRefused) refuse(err);
+        else fail(err);
       }
     });
     void transport.send({ ...header(store), type: 'hello', ...(opts.name ? { name: opts.name } : {}), knowledge: store.getKnowledge() });
@@ -246,12 +266,25 @@ export function checkBundle(bundle: unknown): asserts bundle is StateBundle {
     throw new FormatRefused('etranger', 'Ce paquet n’est pas un paquet de synchronisation Tirelire complet. Rien n’a été écrit.');
 }
 
+/**
+ * Des paquets lus ensemble — les dépôts d'un salon du relais — peuvent-ils tous se recevoir (D100) ? Refuse
+ * sinon, avant toute écriture : ils viennent d'un autre jeu de données et l'instance n'est pas vierge, ou
+ * de deux jeux différents, dont aucun ne se choisit d'office.
+ */
+export function checkSameDataset(store: LedgerStore, bundles: StateBundle[]): void {
+  const datasets = new Set(bundles.map((b) => b.dataset));
+  if (!store.isBlank()) {
+    if ([...datasets].some((d) => d !== store.datasetId)) throw new OtherDatasetRefused(' Vous pouvez aussi choisir un autre salon.');
+  } else if (datasets.size > 1)
+    throw new FormatRefused('autre-jeu', 'Ce salon porte des dépôts de deux jeux de données différents : ils ne se mélangent pas. Rien n’a été écrit. Choisissez un autre salon, propre au jeu à rejoindre.');
+}
+
 export function importBundle(store: LedgerStore, bundle: StateBundle): BundleResult {
   checkBundle(bundle);
   // Ce que le paquet apprend ne vaut que si l'on savait déjà ce qu'il supposait connu : sinon il
   // peut manquer des lignes entre les deux, qu'un autre échange apportera.
   const complete = knowledgeCovers(store.getKnowledge(), bundle.base);
-  const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, ...(complete ? { learn: bundle.knowledge } : {}) });
+  const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, dataset: bundle.dataset, ...(complete ? { learn: bundle.knowledge } : {}) });
   store.notePeer(bundle.site, bundle.knowledge, bundle.name);
   return { ...res, ...clockSignal(store, bundle.site, daysAhead(store, bundle), bundle.name) };
 }

@@ -132,7 +132,7 @@ describe('[niveau 2] #198 · 7. un fichier fabriqué qui s’ouvre devient un fi
     const exporte = rouvert.store.export();
     rouvert.store.close();
     const reimporte = await openStore(exporte); // ce que l'application a enregistré s'importe, sans rien à compléter
-    expect(reimporte.store.completion).toEqual({ tables: [], colonnes: [], horloges: [], comptePrincipal: false });
+    expect(reimporte.store.completion).toEqual({ tables: [], colonnes: [], horloges: [], comptePrincipal: false, identite: false });
     reimporte.store.close();
   });
 });
