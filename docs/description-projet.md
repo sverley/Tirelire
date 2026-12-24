@@ -1116,6 +1116,18 @@ Puis, sur les revenus irréguliers (location saisonnière, crédit d'impôts) qu
 Ce qui en est tiré : D87 amendée ; la `v0.4` porte aussi des revenus irréguliers, que la `v0.5` ne porte
 plus (`docs/versions.md`).
 
+## 22 décembre 2026 · confronter l'outil aux classeurs du porteur
+
+Dans #618 :
+
+> Il faut toujours confronter les résultats du moteur aux fichiers excels déjà remplis et fournis par moi-même. Mêmes si les chiffres doivent toujours être retrouvés, on ne doit pas forcément présenter les résultats de la meme manière.
+
+Puis, le même jour :
+
+> Quand tu fais tes vérifications, comme celle du patron, utilises le JSON et les opérations importées pour confronter l'outil en situation reelle
+
+Ce qui en est tiré : D102.
+
 ## 23 décembre 2026 · plusieurs appareils, plusieurs personnes, un pot commun
 
 Dans #667 :
