@@ -21,7 +21,7 @@
  * liste `labels`, ici d'un seul libellé, le même), rien d'autre ne changeant ; adapté par #477 (point 6
  * de son « Fait quand » : la dotation ne dépend plus du solde ; le 20 octobre, Enfants et loisirs ne
  * rattrape plus ses 36 €, et l'avertissement `belowCushion` disparaît ; le 10 janvier, la taxe
- * foncière, pleine, demande encore sa croisière), et par cela seul.
+ * foncière, pleine, demande encore sa croisière) ; adapté par #474 (elle ne se dit plus « en avance »), et par cela seul.
  *
  * Niveaux (D83) : 2 — un résultat faux, l'usage restant possible.
  */

@@ -586,7 +586,7 @@ describe('[niveau 2] #184 · 8. le plan de l’exemple reste celui d’aujourd�
     // Depuis #590, la taxe foncière prélevée le 15 octobre compte comme faite : 1 100,00 à ramener au lieu de 300,00 à virer.
     expect(oct.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(138500 - 30000 - 110000);
     const jan = computePlan(exampleLedger(), '2027-01-10');
-    expect(line(jan, 'need-tf')).toMatchObject({ balance: 140000, requested: 10000, status: 'ahead' });
+    expect(line(jan, 'need-tf')).toMatchObject({ balance: 140000, requested: 10000, status: 'ok' });
     expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 289500, funded: 289500, margin: 118500, cushion: 60000, principalUnallocated: -74500 });
     expect(jan.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(383500);
   });

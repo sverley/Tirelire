@@ -122,6 +122,8 @@ describe('[niveau 2] #593 · 3. la page qui perd la main n’envoie et ne reçoi
       pair.close();
       message();
       expect(recu).toHaveBeenCalledTimes(1);
+      // La page enregistre la clé qu'elle vient de prendre, puis ferme sa base : l'attendre.
+      await pause(500);
     } finally {
       vi.unstubAllGlobals();
       libre();

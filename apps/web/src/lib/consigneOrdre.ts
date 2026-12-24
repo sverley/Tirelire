@@ -17,7 +17,7 @@ import { periodicityLabel } from './format';
  * enregistré, et rien ne le dit manquant (D52 ; #13, point 7).
  */
 export const EXPLICATION_SUITE =
-  'Importer vos relevés n’est pas nécessaire : sans import, le plan compte l’ordre à sa date, parce qu’il est enregistré, et ne le dit jamais manquant. Si vous importez un relevé, la ligne du virement y est reconnue par son libellé et son montant, dans la tolérance de l’ordre ; l’opération prend les parts de la ventilation de l’ordre, et ce que les parts n’absorbent pas reste non affecté sur le compte qui reçoit le virement. Si votre budget change, le Plan vous dit quand modifier l’ordre chez votre banque ; il ne réécrit jamais l’ordre enregistré.';
+  'Importer vos relevés n’est pas nécessaire : sans import, le plan compte l’ordre à sa date, parce qu’il est enregistré, et ne le dit jamais manquant. Si vous importez un relevé, la ligne du virement y est reconnue par son libellé et son montant, dans la tolérance de l’ordre ; l’opération prend les parts de la ventilation de l’ordre, et ce que les parts n’absorbent pas reste sans tirelire sur le compte qui reçoit le virement. Si votre budget change, le Plan vous dit quand modifier l’ordre chez votre banque ; il ne réécrit jamais l’ordre enregistré.';
 
 /** L'ordre que le plan propose vers un compte, tel que l'écran Plan l'enregistrera : au cœur (`orderToPlace`, #545). */
 export const ordreAPoser = orderToPlace;
