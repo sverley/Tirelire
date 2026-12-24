@@ -334,6 +334,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/c
   d'échanger ou de rouvrir son fichier, l'ordre des écritures gardé, et l'appareil en avance est
   signalé, lui seul (#604).
   Témoin rouge : « témoin rouge · un compteur d’horloge sans limite »
+- **Harnais** · `apps/web/test/jeu-de-donnees-671-harnais.test.ts` — par fichier, en direct et par le
+  relais, un paquet d'un autre jeu de données est refusé sans rien écrire, ni dans le fichier ni dans
+  ce que l'instance retient de ses échanges, et sans rien déposer au relais ; une instance vierge prend
+  l'identité du jeu qu'elle rejoint, avec ses lignes, puis les deux convergent (D100, #671).
+  Témoin rouge : « témoin rouge · un paquet reçu sans regarder de quel jeu il vient »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes

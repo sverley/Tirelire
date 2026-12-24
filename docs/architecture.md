@@ -9,7 +9,7 @@ Tirelire/
 │   ├── src/dates.ts        dates civiles AAAA-MM-JJ sans fuseau
 │   ├── src/periods.ts      périodes de paie, périodicités
 │   ├── src/money.ts        centimes : parsing et formatage français
-│   ├── src/ids.ts          uuidv7, normalizeLabel, operationKey (`op_` + 16 hexadécimaux)
+│   ├── src/ids.ts          uuidv7, uuidv4 (identité d'un jeu de données), normalizeLabel, operationKey (`op_` + 16 hexadécimaux)
 │   ├── src/balances.ts     positions reconstruites (composantes par compte, besoins, dotations, demande d'une période répartie par placement, non affecté, solde à régler, état d'une tirelire)
 │   ├── src/plan.ts         plan de période : dotation déclarée, lissage décidé, priorités, virements
 │   ├── src/forecast.ts     solde prévu d'une période à venir : opérations prévues en mémoire, mouvements et origines, manque
@@ -25,7 +25,7 @@ Tirelire/
 │   ├── src/revenu-reparti.ts  revenu réparti sur l'année : sa réserve, son versement et l'action du revenu, créés, suivis, arrêtés
 │   ├── src/hlc.ts          horloge logique hybride
 │   ├── src/schema.ts       définition des tables aux noms du domaine, colonnes obligatoires et énumérées (une source pour SQL, lecture, écriture, échange), format du fichier, décrit pour qui le fabrique dans `docs/format-depot-sqlite.md`
-│   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format
+│   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format et d'un autre jeu de données (D100)
 │   ├── src/sync.ts         synchronisation par delta d'état, paquets par fichier et par relais
 │   └── src/example.ts      jeu de données de l'analyse
 ├── apps/web/               PWA Svelte 5 + Vite
@@ -55,7 +55,6 @@ Tirelire/
 | `ShortfallAnswer` | réponse au manque d'une échéance (D88, #184) : besoin, date de l'échéance, saisie du lissage retenu (absente pour un refus) ; une par échéance | `reponse:<besoin>:<date>` |
 | `Automation` | sélection + action à champs facultatifs + rang (clé triable) + validité | UUID v7 |
 | `ImportProfile` | colonnes, formats, correspondance des comptes | UUID v7 |
-| `Device` (branche sync) | appareil et personne | siteId |
 | `Settings` | coussin du compte principal, seuil de virement, siteId | clé/valeur |
 
 Montants en centimes entiers signés (négatif = débit). Dates `AAAA-MM-JJ`. Suppression = `deletedAt`.
