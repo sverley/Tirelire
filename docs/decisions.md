@@ -2603,7 +2603,8 @@ En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne s
   principal ; le moins à jour compte. Un compte suivi (D88) est connu jusqu'à sa dernière opération importée, un
   autre jusqu'à sa dernière saisie. Au-delà d'une période de retard, rien ne se propose avant le prochain
   import. Rien ne se propose tant qu'une dépense de ces périodes reste à classer, ou
-  à rattacher à la tirelire (D32). Arrêter la dotation demande six périodes, sans aucune dépense.
+  à rattacher à la tirelire (D32). Arrêter la dotation demande six périodes,
+  sans dépense ou dont la règle de calibrage donne 0.
   L'accepter écrit une nouvelle version du besoin récurrent le plus lourd, au montant qui porte la dotation de
   la tirelire au montant proposé ; s'il n'y suffit pas, le suivant baisse à son tour ; un arrêt les met tous à
   zéro (D50). « Adopter », au Bilan, écrit le même montant quand il suggère la même dotation, mais ne change que

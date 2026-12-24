@@ -5,9 +5,9 @@
  * distinguent par leur réponse : l'accepter fait dire au budget ce que le réel dit, et la proposition cesse
  * de naître, si bien qu'aucune réponse ne s'enregistre. Leur refus ne s'offre pas.
  *
- * Aucun calcul propre du réel, hors le jour jusqu'auquel les dépenses d'une tirelire sont connues : la règle de calibrage et les périodes complètes sont celles du Bilan
- * (`calibrate`, `reviewCategories`), l'échéance payée celle de `reviewProvisions`, l'écart de placement celui
- * du plan (D20). Rien ne s'écrit (I10) : l'acceptation rend ce qu'il faut écrire, et l'appelant l'enregistre.
+ * Aucun calcul propre du réel, hors le jour jusqu'auquel les dépenses d'une tirelire sont connues : la règle
+ * de calibrage et les périodes complètes sont celles du Bilan (`calibrate`, `reviewCategories`), l'échéance
+ * payée celle de `reviewProvisions`, l'écart de placement celui du plan (D20). Rien ne s'écrit (I10) : l'acceptation rend ce qu'il faut écrire, et l'appelant l'enregistre.
  *
  * Interne au cœur : `readAlerts` rend les propositions, `acceptAdjustment` les accepte.
  */
@@ -41,6 +41,8 @@ export interface RecurringAdjustmentProposal {
   average: Cents;
   /** Le nombre de périodes complètes que cette moyenne lit. */
   periods: number;
+  /** Aucune opération de la tirelire n'est lue sur ces périodes : ni ponctuelle, ni dépense remboursée. */
+  noOperation: boolean;
   /** Le premier jour de la période suivante. */
   from: ISODate;
 }
@@ -200,7 +202,7 @@ export function recurringAdjustments(ledger: Ledger, today: ISODate): RecurringA
     if (line.periods.slice(0, read.length).every((p) => p.count === 0)) {
       // Jamais consommé : seules six périodes, toutes dotées, proposent d'arrêter.
       const everFunded = read.every((p) => e.openingDate <= p.start && needs.some((n) => n.kind === 'recurring' && needActive(n, p.start)));
-      if (read.length === FULL_CALIBRATION && linked.length > 0 && everFunded && gapMatters(0)) out.push({ ...base, proposedAllotment: 0, average: 0, periods: read.length });
+      if (read.length === FULL_CALIBRATION && linked.length > 0 && everFunded && gapMatters(0)) out.push({ ...base, proposedAllotment: 0, average: 0, periods: read.length, noOperation: true });
       continue;
     }
     const c = calibrate(averagedSpending(line.periods, complete));
@@ -211,7 +213,7 @@ export function recurringAdjustments(ledger: Ledger, today: ISODate): RecurringA
     const side = Math.sign(proposed - allotment);
     const lastTwo = line.periods.slice(read.length - 2, read.length).map((p) => p.spent - p.oneOff);
     if (side === 0 || [c.average, ...lastTwo].some((x) => Math.sign(x - allotment) !== side) || !gapMatters(proposed)) continue;
-    out.push({ ...base, proposedAllotment: proposed, average: c.average, periods: c.periods });
+    out.push({ ...base, proposedAllotment: proposed, average: c.average, periods: c.periods, noOperation: false });
   }
   return out;
 }

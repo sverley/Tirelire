@@ -545,9 +545,9 @@ function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate): RecurringAdj
     ...x,
     ...correctionState({ kind: 'recurringAdjustment', tirelireId: x.tirelireId }),
     message:
-      (x.average === 0
+      (x.noOperation
         ? `Rien n’a été dépensé sur « ${x.tirelireName} » pendant ses ${x.periods} dernières périodes complètes, ${formatCents(x.average)} en moyenne, pour ${formatCents(x.allotment)} dotés par période. `
-        : `Les dépenses de « ${x.tirelireName} » ${x.average > x.allotment ? 'dépassent' : 'restent sous'} sa dotation : ${formatCents(x.average)} par période en moyenne, sur les ${x.periods} dernières périodes complètes, pour ${formatCents(x.allotment)} dotés. `) +
+        : `Les dépenses de « ${x.tirelireName} » ${x.average > x.allotment ? 'dépassent' : 'restent sous'} sa dotation : ${formatCents(x.average)} par période en moyenne${x.average === 0 ? ', hors ponctuelles' : ''}, sur les ${x.periods} dernières périodes complètes, pour ${formatCents(x.allotment)} dotés. `) +
       `Il vous est proposé ${x.proposedAllotment === 0 ? 'd’arrêter cette dotation, en la portant' : 'de porter cette dotation'} de ${formatCents(x.allotment)} à ${formatCents(x.proposedAllotment)} par période à partir du ${shortDate(x.from)}.` +
       (x.periods < 6 ? ` ${x.periods} périodes, c’est peu pour conclure.` : ''),
   }));
