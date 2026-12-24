@@ -3,7 +3,7 @@
  * la même opération importée de deux sources des deux côtés d'un virement interne — quatre lignes pour un
  * virement —, points 4 à 6, et la recherche des paires bornée par la date, point 2. Données inventées (D84).
  *
- * Niveaux (D83) : 0, accepter une paire, puis supprimer une ligne ou la repartir de zéro, ne fait perdre à aucune
+ * Niveaux (D83) : 0, accepter une paire, puis supprimer des lignes ou en repartir une de zéro, ne fait perdre à aucune
  * autre un virement que l'utilisateur a verrouillé ; 1, le virement compte une fois après la synchronisation
  * (I2, I8) ; 2, défaire l'appariement, ce qui se libère ou s'apparie, et ce qui se propose.
  */
@@ -189,6 +189,65 @@ describe('#578 · 4 et 5. une des quatre opérations s’en va après un accord 
     for (const id of ['x-c', 'y-c']) expect(op(apres, id).transferAccountId).toBe(P);
     liensTenus({ ...apres, operations: apres.operations.filter((o) => o.id !== 'y-c') }, 'non appariés');
   });
+});
+
+describe('[niveau 0] #578 · 4 et 5. trois sources, plusieurs des six lignes supprimées d’un geste', () => {
+  const SIX = ['x-d', 'x-c', 'y-d', 'y-c', 'z-d', 'z-c'];
+  const COTES = ['d', 'c'];
+  const six = (verrous: number): Ledger => {
+    const l = exampleLedger();
+    for (const [i, id] of SIX.entries()) {
+      const debit = id.endsWith('d');
+      const label = `VIR ${debit ? 'VERS LIVRET' : 'DEPUIS COMPTE'} EXEMPLE${['', ' SEPA', ' SEPA INST'][i >> 1]}`;
+      l.operations.push({
+        id, accountId: debit ? P : V, origin: 'imported', date: `2026-10-0${5 + (i >> 1)}`, label, normalizedLabel: normalizeLabel(label), amount: debit ? -7700 : 7700,
+        state: verrous & (1 << i) ? 'locked' : 'reconciled', transferAccountId: debit ? V : P, transferOperationId: SIX[i ^ 1]!,
+      } as Operation);
+      l.subOperations.push({ id: `part-${id}`, operationId: id, tirelireId: 'env-alim', share: { kind: 'variable' } } as never);
+    }
+    return l;
+  };
+  const supprimer = (l: Ledger, ids: Id[]): Ledger => {
+    const e = removeOperations(l, ids, true).ecriture!;
+    const p = applyPatchToLedger(l, e);
+    // Dans l'ordre du magasin : poser, puis retirer.
+    const [ops, parts] = [new Set(e.removedOperations ?? []), new Set(e.removedSubOperations ?? [])];
+    return { ...p, operations: p.operations.filter((o) => !ops.has(o.id)), subOperations: p.subOperations.filter((s) => !parts.has(s.id)) };
+  };
+  const contenu = (l: Ledger) => JSON.stringify([l.operations, [...l.subOperations].sort((a, b) => (a.id < b.id ? -1 : 1))]);
+  const lus = (l: Ledger) => {
+    const p = budgetPeriodContaining(JOUR, l.settings.periodStartDay);
+    return JSON.stringify([l.accounts.map((a) => accountBalance(a, l, JOUR)), reviewCategories(l, [p], JOUR)], (_k, v: unknown) => (v instanceof Map ? [...v] : v));
+  };
+
+  // Aucun verrou, chacun seul, tous : assez pour rougir sur chaque partie de la correction, en deux secondes.
+  for (const accords of [['d', 'd', 'c', 'c'], ['d', 'c', 'd', 'c']])
+    it(`accords ${accords.join(' ')} : chaque ligne qui reste garde son virement et ses parts, comme l’une après l’autre`, { timeout: 30_000 }, () => {
+      for (const v of [0, 1, 2, 4, 8, 16, 32, 63]) {
+        let l = six(v);
+        for (const cote of accords) {
+          const p = sameOperationPairs(l).find((x) => x.firstId.endsWith(`-${cote}`))!;
+          l = accepter(l, [p.firstId, p.secondId]);
+        }
+        const avant = lus(l);
+        for (let n = 1; n < 64; n++) {
+          const ids = SIX.filter((_id, k) => n & (1 << k));
+          if (ids.length < 2) continue;
+          const cas = `verrous ${v}, sans ${ids.join(' ')}`;
+          const apres = supprimer(l, ids);
+          const restent = SIX.filter((id) => !ids.includes(id));
+          const tient = COTES.every((c) => restent.some((id) => id.endsWith(c)));
+          expect(alive(apres.operations).filter((o) => SIX.includes(o.id)).map((o) => o.id), cas).toEqual(restent);
+          for (const id of restent) {
+            const o = op(apres, id);
+            expect(o.transferAccountId, `${cas}, ${id}`).toBe(tient ? op(l, id).transferAccountId : undefined);
+            if (tient) expect(op(apres, o.transferOperationId!)?.accountId, `${cas}, autre côté de ${id}`).toBe(o.transferAccountId);
+          }
+          if (tient) expect(lus(apres), cas).toBe(avant);
+          expect(contenu(apres), `${cas}, l’une après l’autre`).toBe(contenu(ids.reduce((x, id) => supprimer(x, [id]), l)));
+        }
+      }
+    });
 });
 
 describe('[niveau 1] #578 · 6. une paire différente acceptée sur chaque instance', () => {
