@@ -144,6 +144,9 @@ export function defaultMainAccount(): Account {
 
 export type Rollover = { mode: 'none' } | { mode: 'unlimited' } | { mode: 'capped'; months: number };
 
+/** Un report de la liste d'une tirelire (#680) : le premier vaut depuis l'ouverture, sans date ; chacun des suivants à partir de `from`. */
+export type DatedRollover = Rollover & { from?: ISODate };
+
 /**
  * Une tirelire est un pot à solde unique (D28), réparti sur plusieurs comptes (D19) : sa
  * position réelle est un vecteur « compte → composante », reconstruit et jamais stocké
@@ -223,8 +226,8 @@ export interface Tirelire {
    */
   openingBalances: OpeningPart[];
   openingDate: ISODate;
-  /** Sort de l'excédent en fin de période ; `unlimited` par défaut. */
-  rollover?: Rollover;
+  /** Sort de l'excédent en fin de période, par dates croissantes, jamais vide ; absent, `unlimited`. Se lit par `report.ts`. */
+  rollover?: DatedRollover[];
   deletedAt?: string;
 }
 
@@ -243,8 +246,12 @@ export interface Tirelire {
  * au budget. Sert aux revenus concentrés sur quelques mois — une saison touristique, une récolte —
  * dont on veut vivre toute l'année. Le montant se déclare pour la périodicité (typiquement l'année)
  * et se répartit sur les périodes ; la tirelire se vide d'autant.
+ *
+ * `buffer` (D98) est le matelas : `amount`, le montant pour l'année, est aussi son plafond ; il est
+ * mis de côté en douze parts (`periodicity`, douze mois), et absorbe les aléas des charges de sa
+ * tirelire. Sa part s'arrête par `monthlyAmount` à 0, sans changer le montant.
  */
-export const NEED_KINDS = ['recurring', 'dueDate', 'goal', 'payout'] as const;
+export const NEED_KINDS = ['recurring', 'dueDate', 'goal', 'payout', 'buffer'] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 
 export interface Need {
@@ -253,11 +260,11 @@ export interface Need {
   kind: NeedKind;
   /** Libellé facultatif (« Taxe foncière ») ; sinon le nom de la tirelire. */
   name?: string;
-  /** recurring : montant par période ; dueDate : montant de l'échéance ; goal : cible facultative. */
+  /** recurring : montant par période ; dueDate : montant de l'échéance ; goal : cible facultative ; buffer : montant pour l'année, qui est aussi le plafond. */
   amount?: Cents;
-  /** recurring : 1 (mensuel) ou 12 (annuel) avec ancrage ; dueDate : échéance (intervalle + ancrage). */
+  /** recurring : 1 (mensuel) ou 12 (annuel) avec ancrage ; dueDate : échéance (intervalle + ancrage) ; buffer : douze mois. */
   periodicity?: Periodicity;
-  /** goal : mensualité. */
+  /** goal : mensualité ; buffer : absente, la part est le douzième du montant, ou 0, la part est arrêtée (D98). */
   monthlyAmount?: Cents;
   /** Ordre de financement : plus petit = servi en premier. */
   priority: number;
@@ -340,13 +347,15 @@ export const DEFAULT_PRIORITY: Record<NeedKind, number> = {
   // Le versement passe avant tout : il fournit les fonds que les autres se partagent.
   payout: 0,
   dueDate: 10,
+  // Le matelas (D98) protège des charges, mais rien n'est dû : après les échéances, avant les budgets.
+  buffer: 15,
   recurring: 20,
   goal: 30,
 };
 
-/** Nom affiché d'un besoin. */
+/** Nom affiché d'un besoin : le sien, sinon celui de sa tirelire ; un matelas sans nom s'appelle « Matelas » (#756). */
 export function needName(n: Need, e: Tirelire | undefined): string {
-  return n.name ?? e?.name ?? '';
+  return n.name ?? (n.kind === 'buffer' ? 'Matelas' : e?.name) ?? '';
 }
 
 /**
@@ -401,15 +410,18 @@ export interface Category {
   deletedAt?: string;
 }
 
+/** Un nom tel qu'il se compare (D61) : sans tenir compte de la casse, des accents ni des blancs autour. */
+export function foldName(s: string): string {
+  return s
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 /** Compare deux noms de catégorie sans tenir compte de la casse ni des accents. */
 function sameCategoryName(a: string, b: string): boolean {
-  const fold = (s: string) =>
-    s
-      .trim()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-  return fold(a) === fold(b) && fold(a) !== '';
+  return foldName(a) === foldName(b) && foldName(a) !== '';
 }
 
 /**
@@ -419,6 +431,25 @@ function sameCategoryName(a: string, b: string): boolean {
  */
 export function findCategoryByName(categories: Category[], name: string, nature: CategoryNature): Category | undefined {
   return categories.find((c) => !c.deletedAt && c.nature === nature && sameCategoryName(c.name, name));
+}
+
+/**
+ * La catégorie vivante que nomme un relevé, pour une opération de ce montant (#487) : la seule de ce nom,
+ * quelle que soit sa nature ; entre homonymes, la seule de la nature de l'opération, dépense pour un
+ * débit, revenu pour un crédit (D61). Aucune sinon : le nom est inconnu, et rien ne se crée. La case de
+ * l'import et la proposition du panneau d'une opération la lisent toutes deux.
+ */
+export function recognizedCategory(categories: Category[], name: string, amount: Cents): Category | undefined {
+  const homonymes = categories.filter((c) => !c.deletedAt && sameCategoryName(c.name, name));
+  if (homonymes.length === 1) return homonymes[0];
+  const nature: CategoryNature = amount < 0 ? 'expense' : 'income';
+  const deLaNature = homonymes.filter((c) => c.nature === nature);
+  return deLaNature.length === 1 ? deLaNature[0] : undefined;
+}
+
+/** La catégorie de la source, telle qu'elle se montre : la catégorie puis la sous-catégorie, la vide omise (#487). */
+export function sourceCategoryText(o: { suggestedCategory?: string; suggestedSubcategory?: string }): string {
+  return [o.suggestedCategory, o.suggestedSubcategory].filter(Boolean).join(' / ');
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +515,12 @@ export interface PlannedFlow {
    * demande reste dans le pas d'arrondi de ces valeurs (`computePlan`). Absent : l'écart est à faire.
    */
   kept?: KeptOrder;
+  /**
+   * La tirelire dont le matelas couvre cette charge fixe (D98, #756) : le montant prévu reste payé par le
+   * budget, ce qui le dépasse se prend sur la tirelire. Seulement sur une charge fixe qui compte
+   * directement au budget (`attachCharge`).
+   */
+  bufferTirelireId?: Id;
   deletedAt?: string;
 }
 
@@ -567,6 +604,8 @@ export interface Operation {
   accountId: Id;
   origin: OperationOrigin;
   date: ISODate;
+  /** La date de comptabilisation que donne le relevé, quand elle diffère de `date` (#577) ; elle n'entre pas dans l'identité (D09). */
+  postingDate?: ISODate;
   label: string;
   /**
    * Dérivé du libellé (`normalizeLabel`) : jamais stocké, recalculé à la lecture du fichier (D58,
@@ -581,8 +620,9 @@ export interface Operation {
   state: OperationState;
   /** Dépense exceptionnelle : comptée dans les soldes, exclue des moyennes du bilan. */
   oneOff?: boolean;
-  /** Catégorie proposée par la source (banque, Linxo), à confirmer. */
+  /** Catégorie et sous-catégorie proposées par la source (banque, Linxo), telles que lues, à confirmer (#487). */
   suggestedCategory?: string;
+  suggestedSubcategory?: string;
   /**
    * La reprise (D88) : l'opération en reprend au plus une autre, qui désigne le même mouvement et ne
    * compte plus — celle-ci compte à sa place, pour son propre montant (`countedOperations`).
@@ -591,12 +631,19 @@ export interface Operation {
    *   rapprochement de flux de D12 et D22, ou la saisie qui la corrige ou la masque. Les deux vont
    *   ensemble.
    * - Une saisie (`resumedOperationId`) : l'opération bancaire qui réalise ce qu'elle annonçait.
+   * - Une opération importée d'une autre source (`resumedOperationId`), le même mouvement (#577) : elle garde
+   *   ce qu'elle rapprochait, qui se lit de proche en proche (`realizedOccurrence`, `lectureUnie`).
    *
    * La reprise ne change aucun état à elle seule (D22).
    */
   plannedFlowId?: Id;
   plannedDate?: ISODate;
   resumedOperationId?: Id;
+  /**
+   * En mémoire seulement, jamais stocké : dans le grand livre uni (`lectureUnie`), l'opération a pris de sa
+   * copie d'une autre source un classement établi, qu'un passage des automatismes garde (#577, D33).
+   */
+  takenOver?: boolean;
   /** Transfert interne : compte de contrepartie. */
   transferAccountId?: Id;
   /** Opération de contrepartie appariée (si les deux relevés sont importés). */
@@ -609,10 +656,45 @@ export function isLocked(op: Operation): boolean {
   return op.state === 'locked';
 }
 
+/** Des opérations importées qui se rapprochent en rond (#578, point 6) : acceptées dans des sens opposés sur deux instances. */
+export interface CrossedResumption {
+  /** Celle qui compte : la même sur toutes les instances, d'après sa date puis son identifiant. */
+  counted: Operation;
+  /** Toutes, `counted` d'abord, puis dans l'ordre où chacune rapproche la suivante. */
+  operations: Operation[];
+  /** Celle dont le rapprochement ne se lit pas : elle désigne `counted`. */
+  ignoredId: Id;
+}
+
+export function crossedResumptions(operations: Operation[]): CrossedResumption[] {
+  const suivante = new Map<Id, Operation>();
+  for (const o of operations) if (o.resumedOperationId && !o.deletedAt && o.origin === 'imported') suivante.set(o.id, o);
+  const out: CrossedResumption[] = [];
+  const lues = new Set<Id>();
+  for (const depart of suivante.values()) {
+    const chemin: Operation[] = [];
+    let o: Operation | undefined = depart;
+    while (o && !lues.has(o.id)) {
+      lues.add(o.id);
+      chemin.push(o);
+      o = suivante.get(o.resumedOperationId!);
+    }
+    const i = o ? chemin.indexOf(o) : -1;
+    if (i < 0) continue;
+    const rond = chemin.slice(i);
+    const counted = rond.reduce((a, b) => (b.date < a.date || (b.date === a.date && b.id < a.id) ? b : a));
+    const k = rond.indexOf(counted);
+    const ranges = [...rond.slice(k), ...rond.slice(0, k)];
+    out.push({ counted, operations: ranges, ignoredId: ranges[ranges.length - 1]!.id });
+  }
+  return out;
+}
+
 /** Les opérations reprises par une opération vivante (D88) : elles ne comptent plus. */
 export function resumedOperationIds(operations: Operation[]): Set<Id> {
   const out = new Set<Id>();
-  for (const o of operations) if (!o.deletedAt && o.resumedOperationId) out.add(o.resumedOperationId);
+  const ignorees = new Set(crossedResumptions(operations).map((c) => c.ignoredId));
+  for (const o of operations) if (!o.deletedAt && o.resumedOperationId && !ignorees.has(o.id)) out.add(o.resumedOperationId);
   return out;
 }
 
@@ -623,7 +705,30 @@ export function resumedOperationIds(operations: Operation[]): Set<Id> {
  */
 export function countedOperations(operations: Operation[]): Operation[] {
   const resumed = resumedOperationIds(operations);
-  return operations.filter((o) => !o.deletedAt && !resumed.has(o.id));
+  return withCountedOtherSides(operations, operations.filter((o) => !o.deletedAt && !resumed.has(o.id)));
+}
+
+/**
+ * `lues`, des opérations de `operations`, où l'autre côté d'un virement interne se lit à travers les copies
+ * d'autres sources (#578) : quand l'opération désignée est rapprochée par une opération importée, l'autre côté
+ * est celle qui compte à sa place. Le lien écrit, lui, ne change pas : défaire le rapprochement le retrouve.
+ */
+export function withCountedOtherSides(operations: Operation[], lues: Operation[]): Operation[] {
+  const importees = new Set<Id>();
+  for (const o of operations) if (!o.deletedAt && o.origin === 'imported') importees.add(o.id);
+  const ignorees = new Set(crossedResumptions(operations).map((c) => c.ignoredId));
+  const par = new Map<Id, Id>();
+  for (const o of operations) {
+    const copie = importees.has(o.id) && !ignorees.has(o.id) ? o.resumedOperationId : undefined;
+    if (copie && importees.has(copie) && !par.has(copie)) par.set(copie, o.id);
+  }
+  if (!par.size) return lues;
+  return lues.map((o) => {
+    if (!o.transferOperationId || !par.has(o.transferOperationId)) return o;
+    let id = o.transferOperationId;
+    for (const vues = new Set<Id>(); par.has(id) && !vues.has(id); id = par.get(id)!) vues.add(id);
+    return { ...o, transferOperationId: id };
+  });
 }
 
 /**
@@ -738,11 +843,36 @@ export function shortfallAnswerId(needId: Id, dueDate: ISODate): Id {
 }
 
 // ---------------------------------------------------------------------------
+// Paire dite distincte (D88, #578)
+// ---------------------------------------------------------------------------
+
+/**
+ * Deux opérations importées qui se ressemblent et que l'utilisateur a dites différentes, ou que l'import sait
+ * l'être : la paire ne se propose plus au rapprochement, sur aucune instance. Son identifiant se tire des deux
+ * (`distinctPair`), si bien que deux instances qui répondent de même écrivent la même ligne (D58).
+ */
+export interface DistinctPair {
+  id: Id;
+  /** La plus petite des deux dans l'ordre du texte. */
+  firstOperationId: Id;
+  secondOperationId: Id;
+  deletedAt?: string;
+}
+
+/** La paire que forment ces deux opérations, dans l'ordre et sous l'identifiant du format. */
+export function distinctPair(a: Id, b: Id): DistinctPair {
+  const [firstOperationId, secondOperationId] = a < b ? [a, b] : [b, a];
+  return { id: `distinctes:${firstOperationId}:${secondOperationId}`, firstOperationId, secondOperationId };
+}
+
+// ---------------------------------------------------------------------------
 // Réponse à une proposition d'ajustement (D96, #547)
 // ---------------------------------------------------------------------------
 
-/** Les propositions d'ajustement que le réel tire du budget (D96, #478), chacune par son code d'alerte. */
-export const ADJUSTMENT_KINDS = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut'] as const;
+/** Les propositions d'ajustement qui ont une réponse (D96, D98, #478, #748, #756), chacune par son code d'alerte. */
+export const ADJUSTMENT_KINDS = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut', 'recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment', 'bufferFull', 'bufferSpent'] as const;
+/** Celles dont la réponse se désigne par la tirelire (#748) ; la marge sous le coussin, par la période ; les autres, par le besoin. */
+export const TIRELIRE_ADJUSTMENT_KINDS: readonly string[] = ['deficitCatchUp', 'recurringAdjustment', 'placementAdjustment'] satisfies AdjustmentKind[];
 export type AdjustmentKind = (typeof ADJUSTMENT_KINDS)[number];
 /** Ce qu'une réponse dit de sa proposition : acceptée ou refusée. */
 export const ADJUSTMENT_RESPONSES = ['accepted', 'refused'] as const;
@@ -751,7 +881,8 @@ export type AdjustmentResponse = (typeof ADJUSTMENT_RESPONSES)[number];
 /**
  * La réponse de l'utilisateur à une proposition d'ajustement (D96, #547) : la première forme de la
  * réponse (glossaire), étendue. Une par proposition et par ce qu'elle concerne — le besoin pour la
- * provision à sa cible, l'objectif atteint et le versement ; la tirelire pour le déficit ; la période
+ * provision à sa cible, l'objectif atteint, le versement, l'échéance payée à un autre montant et le matelas plein ou entamé ; la
+ * tirelire pour le déficit, le besoin récurrent et le placement que le réel contredit ; la période
  * lue pour la marge sous le coussin —, d'identifiant tiré de là (`adjustmentAnswerId`), si bien que
  * deux instances qui répondent à la même proposition écrivent la même ligne (D58). Elle garde, comme
  * l'ordre gardé tel quel (D60), l'ampleur de la proposition au geste.
@@ -762,14 +893,14 @@ export type AdjustmentResponse = (typeof ADJUSTMENT_RESPONSES)[number];
 export interface AdjustmentAnswer {
   id: Id;
   kind: AdjustmentKind;
-  /** Le besoin concerné : provision, objectif, versement ; pour un déficit, le besoin qui le porte, s'il y en a un. */
+  /** Le besoin concerné : provision, objectif, versement, échéance, matelas ; pour un déficit, le besoin qui le porte, s'il y en a un. */
   needId?: Id;
-  /** La tirelire en déficit. */
+  /** La tirelire en déficit, ou celle dont le réel contredit la dotation ou le placement. */
   tirelireId?: Id;
   /** Le premier jour de la période lue, pour la marge sous le coussin. */
   periodStart?: ISODate;
   response: AdjustmentResponse;
-  /** L'ampleur de la proposition au geste. */
+  /** L'ampleur de la proposition au geste ; négative quand un refus porte sur une baisse (#748). */
   magnitude: Cents;
   /** La date de lecture au geste (D52). */
   date: ISODate;
@@ -891,16 +1022,6 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** L'ensemble des données d'un foyer, tel que chargé en mémoire. */
-/** Un appareil connu du foyer (synchronisé) : identifiant = `siteId`. */
-export interface Device {
-  id: Id;
-  name: string;
-  /** Prénom ou nom de la personne qui utilise l'appareil. */
-  user?: string;
-  lastSeen?: string;
-  deletedAt?: string;
-}
-
 /**
  * Un patron de rapport de l'utilisateur (#630, D101) : **lié**, il suit un patron de l'application
  * (`follows`) et ne garde que son nom et son périmètre ; **personnel**, il porte sa phrase et ses blocs.
@@ -929,9 +1050,10 @@ export interface Ledger {
   shortfallAnswers: ShortfallAnswer[];
   /** Réponses aux propositions d'ajustement (D96, #547). */
   adjustmentAnswers: AdjustmentAnswer[];
+  /** Paires d'opérations importées dites distinctes (D88, #578). */
+  distinctPairs: DistinctPair[];
   automations: Automation[];
   importProfiles: ImportProfile[];
-  devices: Device[];
   reportTemplates: ReportTemplate[];
   settings: Settings;
 }
@@ -947,9 +1069,9 @@ export function emptyLedger(settings: Partial<Settings> = {}): Ledger {
     subOperations: [],
     shortfallAnswers: [],
     adjustmentAnswers: [],
+    distinctPairs: [],
     automations: [],
     importProfiles: [],
-    devices: [],
     reportTemplates: [],
     settings: { ...DEFAULT_SETTINGS, ...settings },
   };

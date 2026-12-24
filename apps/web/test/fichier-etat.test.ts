@@ -47,7 +47,7 @@ import { relaySync } from '../src/lib/relay';
 
 const SQL = await initSqlJs();
 const AUJOURD_HUI = '2026-09-06';
-const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'automations', 'importProfiles', 'devices', 'reportTemplates'] as const;
+const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'automations', 'importProfiles', 'reportTemplates'] as const;
 type Cle = (typeof CLES)[number];
 type Ligne = Record<string, unknown> & { id: string };
 
@@ -74,7 +74,6 @@ function semer(store: LedgerStore): void {
   for (const cle of CLES) for (const r of l[cle] as unknown as Ligne[]) ecrire(store, cle, r);
   ecrire(store, 'automations', { id: 'auto-courses', name: 'Courses', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: l.categories[1]!.id }, rank: rankBetween(undefined, undefined) });
   ecrire(store, 'importProfiles', bankMultiAccountProfile('profil-banque') as unknown as Ligne);
-  ecrire(store, 'devices', { id: 'appareil-salon', name: 'Tablette du salon' });
   ecrire(store, 'reportTemplates', { id: 'patron-630', name: 'Patron', blocks: [{ block: 'durationTotals', options: { periods: 6 } }], scope: { accounts: [l.accounts[0]!.id] } });
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') store.setSetting(k as never, v as never);
   // Une ligne de plus par table, que rien ne référence : partagée par la première synchronisation,
@@ -139,6 +138,11 @@ async function paquet(store: LedgerStore): Promise<unknown> {
 /** Par fichier : chacune importe le paquet de l'autre. */
 async function parFichier(a: LedgerStore, b: LedgerStore): Promise<[unknown, unknown]> {
   const pa = await paquet(a);
+  if (a.datasetId !== b.datasetId) {
+    // Une base neuve rejoint d'abord le jeu de l'autre, qui la refuserait (D100).
+    const rb = await importBundle(b, pa as never);
+    return [await importBundle(a, (await paquet(b)) as never), rb];
+  }
   const pb = await paquet(b);
   const rb = await importBundle(b, pa as never);
   const ra = await importBundle(a, pb as never);

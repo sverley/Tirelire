@@ -15,7 +15,15 @@ Le fichier est un état (D58) : chaque ligne porte l'horloge logique de sa derni
 nomme l'instance qui l'a faite. Chaque instance sait, pour chaque autre, la plus grande horloge
 qu'elle en a vue.
 
-Symétrique, cinq messages, chacun portant le format et sa version : `hello` (identité et ce que
+L'horloge d'une ligne : 13 chiffres pour la milliseconde, 4 hexadécimaux pour le compteur, l'instance.
+Une écriture prend l'heure de l'appareil, ou, si l'horloge est déjà à cette heure ou au-delà, un cran de
+compteur de plus ; à `ffff`, l'horloge avance d'une milliseconde et le compteur repart de 0. Recevoir une
+horloge plus grande amène l'horloge à elle ; recevoir une ligne déjà connue n'avance rien (#604). Chaque
+écriture vient ainsi après tout ce que l'instance a écrit ou reçu, même quand l'heure d'un appareil est
+fausse.
+
+Symétrique, cinq messages, chacun portant le format, sa version, l'identité du jeu de données de
+l'émetteur (`dataset`), l'instance qui l'envoie et l'heure de son envoi (`sentAt`) : `hello` (identité et ce que
 l'instance sait), `request`, `changes` (les lignes plus récentes que ce que l'autre a annoncé, et ce
 que l'émetteur sait), `done`, puis `bye`. Une ligne s'écrit entière et la plus récente gagne,
 suppression logique comprise ; renvoyer une ligne déjà connue est sans effet. Une ventilation dont
@@ -27,7 +35,31 @@ destinataire : celui-ci n'en apprend ce que savait l'émetteur que s'il le savai
 sinon il applique les lignes, et un autre échange comblera le reste. Le relais ne reçoit que
 `site`, `iv` et `blob` : le paquet est chiffré avant de partir.
 
+`sentAt` est l'heure de l'appareil émetteur, en ISO 8601 UTC à la milliseconde
+(`2027-03-01T08:00:00.000Z`). Elle est facultative : absente ou illisible, le message se reçoit de même,
+sans signal. Elle ne se garde pas.
+
 Un message ou un paquet d'un autre format arrête l'échange en le disant, avant toute écriture.
+
+### L'identité du jeu de données
+
+Chaque message et chaque paquet porte `dataset`, l'identité du jeu de son émetteur (D100) ; sans elle,
+il est refusé comme illisible. Au relais, elle est dans le paquet chiffré, jamais en clair.
+
+- **Un autre jeu est refusé** avant toute écriture, par les trois voies, quand l'instance qui reçoit
+  n'est pas vierge : rien ne change dans le fichier ni dans ce que l'instance sait des autres, et rien
+  n'est déposé au relais. Le message le dit, avec la façon de rejoindre l'autre jeu : sauvegarder, tout
+  effacer, recommencer ; ou, au relais, choisir un autre salon. En direct, les deux appareils le disent.
+- **Une instance vierge** — rien n'y a jamais été écrit — ne sait rien : le `knowledge` qu'elle annonce
+  est vide, et l'autre la reconnaît à cela. Elle prend l'identité du jeu avec ses lignes, ou rien si le
+  paquet est refusé. Devant un salon qui porte des dépôts de deux jeux, elle refuse tout.
+- **Deux instances vierges** en direct gardent la plus petite de leurs deux identités, dans l'ordre du
+  texte : chacune fait ce choix seule.
+- **Une instance qui a reçu des lignes sans rien en apprendre** — un paquet qui suppose connu ce qu'elle
+  n'a pas — n'est plus vierge : elle annonce alors, pour elle-même, l'horloge la plus petite.
+- **Quand l'identité du fichier change** — un jeu rejoint, une restauration d'un autre jeu, l'exemple,
+  « Tout effacer » —, l'instance oublie ce qu'elle retenait des échanges de l'ancien : les instances
+  connues, ses deux curseurs du relais. Son premier dépôt porte alors toutes les lignes du nouveau jeu.
 
 ## Le protocole visé
 
@@ -62,7 +94,9 @@ ligne, la plus récente gagne. Le jeu de données et la tolérance entre version
 Les transports sont le direct, le relais et le fichier ; les deux relais, Node et PHP, tiennent le même
 contrat et n'en font qu'un.
 
-Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, dataset, site, type }`.
+Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, dataset, site, type,
+sentAt? }`. `sentAt`, facultatif, est l'heure de l'envoi, comme dans le protocole d'aujourd'hui : elle
+sert le signal d'une heure très en avance (« Une heure très en avance »).
 
 - **`demande`** `{ knowledge }` : ce que je sais, envoyez-moi le reste. **`lignes`** `{ base,
   knowledge, rows }` : les lignes au-delà de `base`, et ce que l'émetteur sait.
@@ -100,8 +134,7 @@ Chaque message porte l'en-tête `{ format: "tirelire-etat", version, min, datase
 
 ### L'horloge
 
-Elle garde sa forme : 13 chiffres, 4 hexadécimaux, l'instance. À `ffff`, elle avance d'une
-milliseconde et le compteur repart de 0 ; recevoir une ligne déjà connue n'avance rien (#604).
+Elle garde sa forme et sa règle, celles de « Protocole ».
 
 ## Conflits
 
@@ -121,18 +154,33 @@ les parts ligne par ligne : face à elle, les deux instances peuvent garder des 
 différentes, jusqu'à ce que l'instance antérieure soit à jour et que cette ventilation soit écrite de
 nouveau.
 
+## Une heure très en avance
+
+Quand l'heure d'un appareil, au moment où il envoie, a **24 heures d'avance ou plus** sur celle de
+l'appareil qui reçoit, celui-ci le signale après l'échange, en direct, par le relais ou par fichier :
+quel appareil, son avance en jours entiers, et la demande de vérifier la date et l'heure des deux
+(écran Synchronisation, bandeau ailleurs). Seule compte l'heure d'envoi (`sentAt`), jamais l'horloge des
+lignes : un appareil à l'heure qui a reçu des lignes datées dans le futur n'est pas signalé, ni un
+appareil dont l'heure a été corrigée. L'échange aboutit, et rien n'est corrigé d'office (I10).
+
+Un appareil n'a qu'un signal, celui du dernier message reçu de lui ; « J'ai vu » le retire. Comme un
+conflit, il ne vit que la session et n'est gardé nulle part (D58). La ligne de commande le rend à la
+réception d'un paquet (#604).
+
 ## Ce qui reste à l'instance
 
-Son identité, son horloge, ce qu'elle sait des autres, les curseurs et secrets du relais, les dates
+Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, les curseurs et secrets du relais, les dates
 de sa dernière sauvegarde et de sa dernière synchronisation ne sont pas dans le fichier :
 l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. Un fichier exporté puis ouvert ailleurs y devient une autre instance ; restauré sur la même, il en garde
 l'identité et redéduit de ses lignes ce qu'il sait, ce qui ne perd rien de ce que les autres ont reçu.
 
 ## Multi-utilisateur
 
-Chaque appareil s'enregistre dans la table synchronisée `devices` (nom, personne). Chaque ligne
-porte l'appareil de sa dernière écriture : on sait qui a modifié quoi en dernier. Il n'y a pas de
-droits : tous les appareils du foyer sont égaux.
+Aucune liste d'appareils n'est tenue, ni dans le fichier ni ailleurs (D58, D100, #484). Le nom d'un
+appareil reste à l'appareil ; il accompagne ses messages et ses paquets (`name`), pour que l'autre dise
+avec qui il a échangé, et sans nom l'autre montre l'identité de l'instance. Chaque instance retient, à
+côté du fichier, celles qu'elle a rencontrées. Chaque ligne porte l'instance de sa dernière écriture. Il
+n'y a pas de droits : toutes les instances d'un jeu sont égales.
 
 ## Limites connues
 

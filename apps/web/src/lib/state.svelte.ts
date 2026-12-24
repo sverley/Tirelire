@@ -33,6 +33,7 @@ import {
   type LedgerStore,
   type Patch,
   type Plan,
+  type ClockAhead,
   type Conflict,
   type Settings,
   type DerniereSauvegarde,
@@ -62,6 +63,7 @@ import {
 } from './brouillon';
 import { EnregistrementRefuse, EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, openStore, OuvertureRefusee, scellerLEtat, type OpenedStore } from './db';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
+import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
 import type { BrouillonDePatron } from './rapport/brouillonDePatron';
@@ -96,6 +98,8 @@ class AppState {
    * ne vit que le temps de la session.
    */
   conflicts = $state<Conflict[]>([]);
+  /** Les appareils dont l'heure était très en avance au dernier échange (#604) : comme les conflits, le temps de la session. */
+  clocksAhead = $state<ClockAhead[]>([]);
   /**
    * Ce que le navigateur a répondu à la demande de garder les données (C4). Refusée ou impossible,
    * l'accueil le signale et Réglages le redit ; accordée, le signal disparaît.
@@ -524,6 +528,16 @@ class AppState {
     this.conflicts = this.conflicts.filter((c) => c.id !== id);
   }
 
+  /** Un échange avec `site` vient d'aboutir : son heure se signale si elle est très en avance, et ne se signale plus sinon. */
+  noteClock(site: string, clockAhead: ClockAhead | undefined): void {
+    this.clocksAhead = signauxApres(this.clocksAhead, site, clockAhead);
+  }
+
+  /** L'utilisateur a vu le signal d'un appareil en avance. */
+  dismissClockAhead(site: string): void {
+    this.noteClock(site, undefined);
+  }
+
   upsert<K extends LedgerKey>(key: K, row: Ledger[K][number]): void {
     this.store.upsert(key, row);
     this.reload();
@@ -648,7 +662,9 @@ class AppState {
     for (const o of patch.operations) this.store.upsert('operations', o);
     for (const a of patch.subOperations) this.store.upsert('subOperations', a);
     for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
-    if (patch.operations.length || patch.subOperations.length || patch.removedSubOperations?.length) this.reload();
+    for (const p of patch.distinctPairs ?? []) this.store.upsert('distinctPairs', p);
+    for (const id of patch.removedDistinctPairs ?? []) this.store.remove('distinctPairs', id);
+    if (patch.operations.length || patch.subOperations.length || patch.removedSubOperations?.length || patch.distinctPairs?.length || patch.removedDistinctPairs?.length) this.reload();
   }
 
   /** Écrit ce qu'un geste du cœur compose (`Ecriture`, #527), puis relit. */
@@ -661,6 +677,8 @@ class AppState {
     for (const o of patch.operations) this.store.upsert('operations', o);
     for (const a of patch.subOperations) this.store.upsert('subOperations', a);
     for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
+    for (const p of patch.distinctPairs ?? []) this.store.upsert('distinctPairs', p);
+    for (const id of patch.removedDistinctPairs ?? []) this.store.remove('distinctPairs', id);
     this.ledger = this.store.load();
     return this.ledger;
   }

@@ -177,12 +177,27 @@ de son test.
   tirés des opérations ; une proposition d'ajustement ne s'applique jamais seule.
   Témoin rouge : « témoin rouge · un bilan qui compte les dépenses ponctuelles dans la moyenne »
 - **Vérification manuelle** · `VM-I3-u4-reconstruction` — Si la PR touche l'application, ou à la fin
-  d'une version (`docs/versions.md`) : (U4) Sans budget, importer un historique inventé et
-  reconstruire un budget depuis les opérations : chaque lien entre une opération et un flux se
-  valide, rien ne s'applique sans accord, et la ventilation est demandée, jamais supposée. Sinon, et
-  notamment si elle ne touche que des tests, de l'outillage ou de la documentation : dire dans le
-  compte rendu du codeur pourquoi l'application n'est pas atteinte.
-- **À bâtir** · (U4) le parcours complet, des opérations importées au budget reconstruit (#16).
+  d'une version (`docs/versions.md`) : (U4) Sans budget, importer un historique inventé de plusieurs
+  mois et reconstruire un budget depuis les opérations, dans les écrans Bilan et Opérations :
+  « Séries repérées » propose les séries qui courent encore et range à part celles qui se sont
+  arrêtées ; garder une série en fait un flux prévu qui ne reprend que les occurrences passées
+  cochées, et dont la ventilation est celle que portent les opérations ou celle que l'on choisit,
+  jamais supposée ; une fois des dépenses classées dans l'écran Opérations, « Tirelires proposées »
+  propose un budget par catégorie et une échéance pour une charge trimestrielle ou annuelle gardée,
+  chacune avec les opérations qui la fondent, et « Ce que vos revenus permettent » dit si elles
+  tiennent dans les revenus gardés ; rien ne s'enregistre avant « Garder », et l'écran Plan montre
+  ensuite les tirelires gardées, leurs besoins et les flux gardés, l'échéance hors des charges
+  fixes. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
+  documentation : dire dans le compte rendu du codeur pourquoi l'application n'est pas atteinte.
+- **Harnais** · `packages/core/test/parcours-u4.test.ts` — « parcours U4 · des opérations importées au budget reconstruit » :
+  (U4) d'une base vide, un historique du compte principal importé sans budget ; les séries repérées,
+  celle qui s'est arrêtée à part ; trois séries gardées en flux, qui ne reprennent que les
+  occurrences cochées et sans ventilation supposée ; des dépenses classées, puis un budget et une
+  échéance proposés, qui ne tiennent pas dans le revenu gardé ; le budget baissé et gardé, puis
+  l'échéance ; le Plan dit au centime ce que l'arbitrage annonçait, et l'import suivant reprend
+  l'échéance et la ventile sur sa tirelire sans proposition — rien ne s'écrit à la lecture, relu
+  après chaque redémarrage (#461).
+  Témoin rouge : « témoin rouge · un flux gardé qui reprend aussi l’occurrence passée que l’utilisateur n’a pas cochée »
 - **Harnais** · `packages/core/test/import.test.ts` — (U5) lecture des relevés, doublons exacts et
   probables.
   Témoin rouge : « témoin rouge · un import qui ne cherche les doublons que dans le fichier »
@@ -282,6 +297,12 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   qui part ensuite ne porte que `site`, `iv`, `blob`, `blob` ne se relisant pas comme du JSON en
   clair.
   Témoin rouge : « témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair »
+- **À bâtir** · avec un copilote renseigné (D103) : rien ne part avant l'acceptation, ni sans un geste
+  de l'utilisateur, et l'essai du réglage ne porte aucune donnée ; changer d'adresse redemande
+  l'acceptation, et retirer le copilote l'efface avec la clé ; ses échanges ne vont qu'à l'adresse
+  acceptée, sans le fichier, ni une sauvegarde, ni un paquet, ni les secrets du relais, ni ce qui décrit
+  l'instance ; une réponse affichée ne fait partir aucune requête ; la clé n'est ni dans le fichier, ni
+  dans une sauvegarde, ni dans un paquet (#614, #615, #616).
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -329,6 +350,16 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/store.ts`, `packages/c
   l'écartée qu'elle ne garde pas telle quelle ; trois instances de même ; deux niveaux différents se
   fusionnent chacun pour soi, et une ventilation écrite tour à tour n'est pas un conflit (#568).
   Témoin rouge : « témoin rouge · une ventilation fusionnée part par part »
+- **Harnais** · `packages/core/test/horloge-en-avance-604-harnais.test.ts` — avec une instance dont
+  l'heure est très en avance, le compteur de l'horloge passe sa limite sans qu'aucune instance cesse
+  d'échanger ou de rouvrir son fichier, l'ordre des écritures gardé, et l'appareil en avance est
+  signalé, lui seul (#604).
+  Témoin rouge : « témoin rouge · un compteur d’horloge sans limite »
+- **Harnais** · `apps/web/test/jeu-de-donnees-671-harnais.test.ts` — par fichier, en direct et par le
+  relais, un paquet d'un autre jeu de données est refusé sans rien écrire, ni dans le fichier ni dans
+  ce que l'instance retient de ses échanges, et sans rien déposer au relais ; une instance vierge prend
+  l'identité du jeu qu'elle rejoint, avec ses lignes, puis les deux convergent (D100, #671).
+  Témoin rouge : « témoin rouge · un paquet reçu sans regarder de quel jeu il vient »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
@@ -381,6 +412,8 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
 - **À bâtir** · les évolutions d'ordre proposées, acceptées ou non (#203 à #206).
+- **À bâtir** · aucune demande du copilote n'écrit : seul le geste de l'utilisateur écrit la proposition
+  montrée, et elle seule (D103, #615, #616).
 
 ## I11 · Les assistants font partie de la vie de l'application
 
@@ -423,6 +456,7 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
 - **À bâtir** · la synchronisation hors du fichier par la ligne de commande, par le relais et en
   direct (#562, #564).
+- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #614).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 

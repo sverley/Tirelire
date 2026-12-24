@@ -215,10 +215,10 @@ describe('[niveau 2] #199 · 8. les tables et les colonnes du document sont cell
     db.close();
   });
 
-  it('[niveau 4] seules deux colonnes portent un horodatage, et le document le dit', () => {
+  it('[niveau 4] seule une colonne porte un horodatage, et le document le dit', () => {
     const colonnes = TOUTES.flatMap((t) => t.columns.filter((c) => c.form === 'instant').map((c) => `${t.name}.${c.col}`));
-    expect(colonnes.every((c) => /\.(deleted_at|last_seen)$/.test(c))).toBe(true);
-    expect(DOC).toContain('`deleted_at` et `devices.last_seen`');
+    expect(colonnes.every((c) => /\.deleted_at$/.test(c))).toBe(true);
+    expect(DOC).toContain('Seule\n  `deleted_at` en porte');
   });
 });
 
@@ -236,7 +236,7 @@ function clesDeMeta(): string[] {
   const dit = lecture.problemes.find((p) => p.table === 'meta' && p.id === 'autre');
   const m = /meta ne porte que (.+)\.$/.exec(dit?.message ?? '');
   if (!m) throw new Error(`La vérification ne dit pas les clés de meta : ${dit?.message ?? 'aucun problème'}`);
-  return m[1]!.split(' et ');
+  return m[1]!.split(/, | et /);
 }
 
 function lireBaseDe(octets: Uint8Array): ReturnType<typeof lireBase> {

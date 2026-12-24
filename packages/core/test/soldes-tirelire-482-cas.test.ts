@@ -23,7 +23,7 @@ function base(rollover: Rollover, openingBalance: number, placement: Tirelire['p
     { id: L, name: 'Livret', kind: 'savings', openingBalance: euros(1000), openingDate: '2025-12-31' } as never,
     { id: J, name: 'Joint', kind: 'savings', openingBalance: 0, openingDate: '2025-12-31', tracksSettlement: true } as never,
   );
-  l.tirelires.push({ id: 't', name: 'T', placement, openingBalances: openingBalance ? [{ accountId: placement[0]?.accountId ?? P, amount: openingBalance }] : [], openingDate: '2026-01-01', rollover });
+  l.tirelires.push({ id: 't', name: 'T', placement, openingBalances: openingBalance ? [{ accountId: placement[0]?.accountId ?? P, amount: openingBalance }] : [], openingDate: '2026-01-01', rollover: [rollover] });
   l.needs.push({ id: 'n', tirelireId: 't', kind: 'recurring', amount: euros(200), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 } as never);
   return l;
 }

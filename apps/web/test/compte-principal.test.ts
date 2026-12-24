@@ -63,7 +63,7 @@ import { relaySync } from '../src/lib/relay';
 
 const SQL = await initSqlJs();
 const AUJOURD_HUI = '2026-09-06';
-const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'automations', 'importProfiles', 'devices'] as const;
+const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'automations', 'importProfiles'] as const;
 type Cle = (typeof CLES)[number];
 type Ligne = Record<string, unknown> & { id: string };
 
@@ -158,6 +158,13 @@ async function direct(a: LedgerStore, b: LedgerStore): Promise<[unknown, unknown
 
 /** Par fichier : chacune importe le paquet de l'autre, détaché de l'instance qui l'a produit. */
 async function parFichier(a: LedgerStore, b: LedgerStore): Promise<[unknown, unknown]> {
+  // Deux jeux encore distincts : la base neuve rejoint d'abord celui de l'autre, qui la refuserait (D100).
+  if (a.datasetId !== b.datasetId) {
+    const [neuve, autre] = a.isBlank() ? [a, b] : [b, a];
+    const recu = importBundle(neuve, structuredClone(exportBundle(autre)));
+    const rendu = importBundle(autre, structuredClone(exportBundle(neuve)));
+    return neuve === a ? [recu, rendu] : [rendu, recu];
+  }
   const pa = structuredClone(await exportBundle(a));
   const pb = structuredClone(await exportBundle(b));
   const rb = await importBundle(b, pa as never);

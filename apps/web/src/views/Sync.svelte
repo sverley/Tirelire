@@ -1,35 +1,19 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
-  import { alive, deviceRow, runSync, knownPeers, type SyncResult } from '@tirelire/core';
+  import { runSync, type SyncResult } from '@tirelire/core';
   import { WebRtcPeer } from '../lib/webrtc';
   import { relaySync, newRoomId, type RelayConfig } from '../lib/relay';
   import { isNative } from '../lib/platform';
   import QRCode from 'qrcode';
   import Conflits from '../lib/Conflits.svelte';
-  import { shortDate } from '../lib/format';
+  import HorlogesEnAvance from '../lib/HorlogesEnAvance.svelte';
+  import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
 
-  // --- Appareil et utilisateur ---------------------------------------------
-  let deviceName = $state('');
-  let userName = $state('');
-  const me = $derived(alive(app.ledger.devices).find((d) => d.id === app.ledger.settings.siteId));
-  $effect(() => {
-    if (me) {
-      deviceName = me.name;
-      userName = me.user ?? '';
-    }
-  });
+  // --- Appareil ---------------------------------------------------------------
+  let deviceName = $state(nomDeLAppareil());
   function saveDevice() {
-    const d = deviceRow(app.ledger.settings.siteId, deviceName, userName);
-    app.upsert('devices', d);
-    try {
-      localStorage.setItem('tirelire.deviceName', d.name);
-    } catch {
-      /* rien */
-    }
-    msg = 'Appareil enregistré.';
+    msg = nommerLAppareil(deviceName);
   }
-  const devices = $derived(alive(app.ledger.devices));
-  const peers = $derived(app.ready ? knownPeers(app.store) : []);
 
   // --- Direct (WebRTC) --------------------------------------------------------
   type Phase = 'idle' | 'offering' | 'waitAnswer' | 'joining' | 'answered' | 'connecting' | 'syncing' | 'done' | 'error';
@@ -100,10 +84,11 @@
     if (!peer) return;
     await peer.connected;
     phase = 'syncing';
-    result = await runSync(app.store, peer.transport(), { ...(deviceName ? { name: deviceName } : {}), timeoutMs: 60_000 });
+    result = await runSync(app.store, peer.transport(), { ...(deviceName.trim() ? { name: deviceName.trim() } : {}), timeoutMs: 60_000 });
     app.reload();
     app.noteSynchronisation('direct');
     app.showConflicts(result.conflicts);
+    app.noteClock(result.peer, result.clockAhead);
     peer.close();
     peer = undefined;
     phase = 'done';
@@ -202,11 +187,12 @@
   async function doRelay() {
     relayBusy = true;
     try {
-      const r = await relaySync(app.store, $state.snapshot(relay), deviceName || undefined, app.arret);
+      const r = await relaySync(app.store, $state.snapshot(relay), deviceName.trim() || undefined, app.arret);
       app.reload();
       // L'aller-retour a abouti : le relais a accepté notre dépôt, ou avait déjà tout ce que nous avons.
       app.noteSynchronisation('relais');
       app.showConflicts(r.conflicts);
+      for (const h of r.heard) app.noteClock(h.site, h.clockAhead);
       msg = `Relais : ${r.pushed} lignes déposées, ${r.pulledBundles} paquets reçus, ${r.applied} lignes mises à jour${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (ci-dessus)` : ''}.`;
     } catch (err) {
       msg = err instanceof Error ? err.message : String(err);
@@ -220,20 +206,14 @@
 <h1>Synchronisation</h1>
 
 <Conflits />
+<HorlogesEnAvance />
 
 <h2>Cet appareil</h2>
 <div class="card">
-  <div class="grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+  <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
     <label class="f">Nom de l'appareil <input bind:value={deviceName} placeholder="Téléphone" /></label>
-    <label class="f">Utilisé par <input bind:value={userName} placeholder="Prénom" /></label>
+    <button class="btn" onclick={saveDevice}>Enregistrer</button>
   </div>
-  <div class="actions" style="margin-bottom:0"><button class="btn" onclick={saveDevice}>Enregistrer</button></div>
-  {#if devices.length}
-    <h3>Appareils du foyer</h3>
-    {#each devices as d (d.id)}
-      <div class="row"><div class="label">{d.name}{d.user ? ` · ${d.user}` : ''}<span class="sub num">{d.id}{peers.find((p) => p.site === d.id) ? ` · dernier échange le ${shortDate(peers.find((p) => p.site === d.id)!.at.slice(0, 10))}` : ''}</span></div></div>
-    {/each}
-  {/if}
 </div>
 
 <h2>Direct, d'appareil à appareil</h2>

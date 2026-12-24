@@ -225,7 +225,7 @@ describe('[niveau 2] #409 · 4 — la différence et l’application', () => {
     if (!r.ok) throw new Error(r.message);
     expect(r.difference.tables.tirelires!.retraits.map((t) => t.id)).toEqual(['env-auto']);
     expect(r.difference.tables.tirelires!.entreesRetirees).toBeUndefined();
-    expect(r.application.retraits).toEqual([{ cle: 'tirelires', id: 'env-auto' }, { cle: 'needs', id: 'need-auto' }]);
+    expect(r.application.retraits).toEqual([{ cle: 'tirelires', id: 'env-auto' }, { cle: 'needs', id: 'need-auto' }, { cle: 'needs', id: 'need-matelas' }]);
     expect(r.application.ecritures).toEqual([]);
     appliquerBudget(s, r.application);
     expect(s.load().tirelires.find((t) => t.id === 'env-auto')!.deletedAt).toBeTruthy();
@@ -249,10 +249,12 @@ describe('[niveau 2] #409 · 4 — la différence et l’application', () => {
     const s = await depot(exemple());
     const l = exemple({ tirelires: ['env-auto'] });
     l.tirelires = l.tirelires.map((t) => (t.id === 'env-auto' ? { ...t, id: 'env-auto-ancienne' } : t));
-    l.needs = l.needs.map((n) => (n.tirelireId === 'env-auto' ? { ...n, id: 'need-auto-ancien', tirelireId: 'env-auto-ancienne' } : n));
+    l.needs = l.needs.map((n) => (n.tirelireId === 'env-auto' ? { ...n, id: `${n.id}-ancien`, tirelireId: 'env-auto-ancienne' } : n));
     l.plannedFlows = l.plannedFlows.map((f) =>
       f.id === ORDRE ? { ...f, action: { allocation: f.action!.allocation!.map((p) => (p.tirelireId === 'env-auto' ? { ...p, tirelireId: 'env-auto-ancienne' } : p)) } } : f,
     );
+    // La charge que couvre le matelas de cette tirelire la suit (D98).
+    l.plannedFlows = l.plannedFlows.map((f) => (f.bufferTirelireId === 'env-auto' ? { ...f, bufferTirelireId: 'env-auto-ancienne' } : f));
     const r = importerBudgetJson(ecrireBudgetJson(l), s.load());
     if (!r.ok) throw new Error(r.message);
     const d = r.difference.tables.tirelires!;
@@ -310,9 +312,9 @@ describe('[niveau 1] #409 · 6 — après la validation', () => {
 });
 
 describe('[niveau 2] #409 · 7 et 8 — rien d’autre ne change ; la version 5, devenue 6 (#483), puis 7 (#535), puis 8 (#513)', () => {
-  it('un projet sans ligne retirée désignée s’écrit sans deleted_at, en version 8', () => {
+  it('un projet sans ligne retirée désignée s’écrit sans deleted_at, en version 10', () => {
     const j = ecrireBudgetJson(exemple({ categories: ['cat-transfert'] }));
-    expect(j['version']).toBe(8);
+    expect(j['version']).toBe(10);
     for (const t of ['accounts', 'tirelires', 'needs', 'categories', 'planned_flows']) expect(retirees(j, t)).toEqual([]);
   });
 
@@ -321,7 +323,7 @@ describe('[niveau 2] #409 · 7 et 8 — rien d’autre ne change ; la version 5,
       const j = { ...ecrireBudgetJson(exemple()), version };
       const lu = lireBudgetJson(j);
       expect(lu.ok).toBe(false);
-      if (!lu.ok) expect(lu.message).toMatch(new RegExp(`version vaut ${version}.*version 8`));
+      if (!lu.ok) expect(lu.message).toMatch(new RegExp(`version vaut ${version}.*version 10`));
     }
   });
 });
