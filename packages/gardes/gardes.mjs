@@ -467,7 +467,7 @@ const AVANT_EXPRESSION_REGULIERE = '(,=:[!&|?{};+-*%<>~^';
  * Commentaires effacés ; intérieurs des chaînes, gabarits et expressions régulières masqués. Les
  * parenthèses et les appels se cherchent alors sans se tromper ; chaque chaîne garde sa valeur.
  */
-function masquer(source) {
+export function masquer(source) {
   const s = String(source);
   const sortie = s.split('');
   const chaines = new Map();
