@@ -318,10 +318,16 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   dans le navigateur, une seule requête part, sans cookie ni donnée, et une redirection n'est pas suivie
   (#614).
   Témoin rouge : « témoin rouge · un essai qui suit une redirection »
+- **Harnais** · `packages/core/test/copilote-propose-615-harnais.test.ts` — rien de ce qui décrit
+  l'instance n'est rendu au copilote : aucune lecture, aucune proposition ni aucun refus d'une commande de
+  sa portée ne porte l'identité ou le nom d'une instance, une horloge, la proposition à redonner, une date de
+  sauvegarde ou de synchronisation, la clé du jeu de données, son empreinte, son salon, l'adresse du
+  relais, ni l'adresse, le modèle ou la clé du copilote renseigné (D103, #615).
+  Témoin rouge : « témoin rouge · une lecture qui rend au copilote l’identité de l’instance »
 - **À bâtir** · parler au copilote (D103) : rien ne part sans un message de l'utilisateur ; ses échanges ne
   vont qu'à l'adresse acceptée, sans le fichier, ni une sauvegarde, ni un paquet, ni les secrets du
   relais, ni ce qui décrit l'instance, ni la clé dans ce qu'il lit ; une réponse affichée ne fait partir
-  aucune requête (#615, #616).
+  aucune requête (#616).
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -481,8 +487,14 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
 - **À bâtir** · les évolutions d'ordre proposées, acceptées ou non (#203 à #206).
-- **À bâtir** · aucune demande du copilote n'écrit : seul le geste de l'utilisateur écrit la proposition
-  montrée, et elle seule (D103, #615, #616).
+- **Harnais** · `packages/core/test/copilote-propose-615-harnais.test.ts` — aucun appel du copilote
+  n'écrit, et valider écrit la proposition montrée, ou rien : chaque commande de sa portée qui écrit rend la
+  proposition de la ligne de commande et laisse les données de la page telles quelles, `--valider` est refusé
+  sous toute forme, et valider écrit chaque valeur proposée et rien d'autre, ou rien si les données ont changé
+  depuis (D103, #615).
+  Témoin rouge : « témoin rouge · une commande appelée par le copilote qui écrit dans les données de la page »
+- **À bâtir** · dans l'application, le geste de l'utilisateur est le seul à écrire la proposition montrée, et
+  elle seule (D103, #616).
 
 ## I11 · Les assistants font partie de la vie de l'application
 
