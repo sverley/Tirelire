@@ -6,6 +6,7 @@
   import { aidesDeSaisie } from '../lib/aides';
   import { alive, liveSubOperations, categoryTirelire, entryPart, entryReading, manualEntries, saveEntry, type SubOperation, type Operation } from '@tirelire/core';
   import { texteSaisie } from '../lib/saisieLue';
+  import OptionsCategories from '../lib/OptionsCategories.svelte';
 
   type Nature = 'expense' | 'income' | 'transfer';
 
@@ -30,7 +31,7 @@
 
   const accounts = $derived(alive(app.ledger.accounts));
   const tirelires = $derived(alive(app.ledger.tirelires));
-  const categories = $derived(alive(app.ledger.categories).sort((a, b) => a.name.localeCompare(b.name, 'fr')));
+  const categories = $derived(alive(app.ledger.categories));
   /** La liste de la Saisie, la plus récente d'abord (au cœur, #527). */
   const operations = $derived(manualEntries(app.ledger));
   /** Sous-opérations vivantes par opération, à tous les niveaux (D88). */
@@ -164,7 +165,7 @@
       <label class="f">Catégorie
         <select bind:value={form.categoryId} onchange={onCategoryPick}>
           <option value="">—</option>
-          {#each categories as c}<option value={c.id}>{c.name}</option>{/each}
+          <OptionsCategories />
         </select>
       </label>
       <label class="f">ou nouvelle catégorie <input bind:value={form.newCategory} placeholder={aides.newCategory} /></label>
