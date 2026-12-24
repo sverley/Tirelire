@@ -1,6 +1,7 @@
 /**
- * #570, point 16 (C9, D54, D55) : au Bilan, « À ajuster », une simulation affichée et le panneau de la nouvelle
- * cible ouvert, le document ne défile pas en largeur, et les cases comme les boutons font 44 px. Foyer inventé (D84).
+ * Harnais d'audit de #570 — le test du codeur, retenu au niveau 1 (C9). Point 16 (D54, D55) : au Bilan, « À ajuster »,
+ * une simulation affichée et le panneau de la nouvelle cible ouvert, le document ne défile pas en largeur, et les cases
+ * comme les boutons font 44 px. Foyer inventé (D84).
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,7 +60,7 @@ async function ouvrirSur(site: Site, l: Ledger, largeur: number): Promise<Page> 
   }
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #570 · 16. la simulation et le panneau, sur un téléphone (C9)', () => {
+describe.skipIf(!navigateur)('[niveau 1] #570 · 16. la simulation et le panneau, sur un téléphone (C9)', () => {
   let site: Site;
   beforeAll(async () => {
     site = await ouvrirLeSite();
@@ -77,7 +78,6 @@ describe.skipIf(!navigateur)('[niveau 4] #570 · 16. la simulation et le panneau
       }
       await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('[data-gestes="goalReached:n-voyage"] button')].find((b) => b.textContent === 'Relever la cible')!.click());
       await pause(500);
-      if (process.env['CAPTURE_570']) await page.screenshot({ path: process.env['CAPTURE_570'], fullPage: true });
       expect(await page.evaluate(() => [!!document.querySelector('[data-simulation] [data-marges] .row'), !!document.querySelector('[data-simulation] [data-ordres] .row'), !!document.querySelector('main form.edit')])).toEqual([true, true, true]);
       const mise = await page.evaluate(mesurer);
       expect(mise.scrollWidth).toBeLessThanOrEqual(375);

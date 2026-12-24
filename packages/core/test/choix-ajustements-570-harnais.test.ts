@@ -1,6 +1,9 @@
 /**
- * Répondre aux propositions d'ajustement, et les essayer ensemble (#570, #632) : le cœur et la ligne de commande.
- * Foyers inventés (D84).
+ * Harnais d'audit de #570 — répondre aux propositions d'ajustement, et les essayer ensemble (#632) : le cœur et la ligne de commande.
+ *
+ * Les cas du codeur, dont le titre porte le numéro de la phrase du « Fait quand » qu'ils tranchent, complétés par l'auditeur.
+ * Niveaux (D83) : 1 pour ce qui tient un énoncé tel qu'il est écrit — I10 (simuler n'écrit rien), I12 (la ligne de commande fait
+ * ce que fait l'écran) ; 2 pour les règles de D96 ; 3 pour les phrases. Foyers inventés (D84).
  */
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +12,7 @@ import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
   LEDGER_KEYS, LedgerStore, acceptAdjustment, acceptAdjustments, answerAdjustment, bilanPeriods, computePlan, emptyLedger, euros,
-  lastPeriods, periodReadingDate, proposalKey, readAdjustmentChoices, readAdoption, readBudgetComparison, readBudgetPeriod, readRealProposals, readToAdjust,
+  lastPeriods, periodReadingDate, proposalKey, readAdjustmentChoices, readAdoption, readBudgetComparison, readRealProposals, readToAdjust,
   simulateAdjustments, writeAdjustmentReply, writeAdjustments, type Ledger, type Need,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
@@ -103,7 +106,7 @@ async function commeLePlan(l: Ledger, keys: string[], today = LE) {
   return { s, sim, a };
 }
 
-describe('[niveau 4] #570 · les gestes', () => {
+describe('[niveau 2] #570 · les gestes', () => {
   it('2. chaque geste offert s’écrit ; la proposition garde sa ligne, dit sa réponse, et offre le geste qui la retire quand il existe', async () => {
     for (const p of readRealProposals(tout(), LE))
       for (const o of p.options) {
@@ -145,7 +148,7 @@ describe('[niveau 4] #570 · les gestes', () => {
     expect(() => answerAdjustment(l, LE, 'goalReached:inconnu', 'refuse')).toThrow(/ne se lit pas/);
   });
 
-  it('4. la phrase dit ce qui est écrit et où le revoir', () => {
+  it('[niveau 3] 4. la phrase dit ce qui est écrit et où le revoir', () => {
     const l = tout();
     const message = (key: string, g: 'accept' | 'stop' = 'accept') => answerAdjustment(l, LE, key, g).message!;
     expect(message('provisionAtTarget:n-tf')).toBe('La dotation de « tf » est suspendue pendant 8 périodes, à partir du 1 avr. 2026. Ce lissage se retire ici, par « Retirer le lissage ».');
@@ -153,7 +156,7 @@ describe('[niveau 4] #570 · les gestes', () => {
   });
 });
 
-describe('[niveau 4] #632 · la simulation', () => {
+describe('[niveau 2] #632 · la simulation', () => {
   it('6. chaque proposition sans réponse et acceptable se coche ; l’objectif atteint vaut « Arrêter la dotation »', async () => {
     const s = await magasin(tout());
     writeAdjustmentReply(s, answerAdjustment(s.load(), LE, 'deficitCatchUp:enf', 'refuse'));
@@ -163,13 +166,20 @@ describe('[niveau 4] #632 · la simulation', () => {
     expect(c.every((x) => x.conflicts.length === 0)).toBe(true);
   });
 
-  it('6 et 8. pour tout ensemble de choix, le Plan du fichier où ils sont acceptés, au centime ; simuler ne change pas le grand livre', async () => {
+  it('[niveau 1] 6. simuler, ou préparer une acceptation, ne change pas le grand livre (I10)', () => {
     const l = tout();
     const avant = JSON.stringify(l);
     const k = cles(l);
+    expect(simulateAdjustments(l, LE, k).outcomes.filter((o) => o.outcome === 'written').length).toBeGreaterThan(3);
+    acceptAdjustments(l, LE, k);
+    expect(JSON.stringify(l)).toBe(avant);
+  });
+
+  it('8. pour tout ensemble de choix, le Plan du fichier où ils sont acceptés, au centime', async () => {
+    const l = tout();
+    const k = cles(l);
     expect(k.length).toBe(8);
     for (let n = 1; n < 2 ** k.length; n += 17) await commeLePlan(l, k.filter((_, i) => n & (1 << i)));
-    expect(JSON.stringify(l)).toBe(avant);
   });
 
   it('9. deux choix sur le même ordre s’additionnent : +30 € et −20 € font +10 €', async () => {
@@ -179,9 +189,7 @@ describe('[niveau 4] #632 · la simulation', () => {
     const seul = k.map((x) => simulateAdjustments(l, JUILLET, [x]).orders[0]!.periods[0]!);
     const { sim } = await commeLePlan(l, k, JUILLET);
     const ensemble = sim.orders[0]!.periods[0]!;
-    expect(seul[0]!.after).toBeGreaterThan(seul[0]!.before);
-    expect(seul[1]!.after).toBeLessThan(seul[1]!.before);
-    expect(ensemble.after - ensemble.before).toBe(seul[0]!.after - seul[0]!.before + seul[1]!.after - seul[1]!.before);
+    expect([...seul, ensemble].map((o) => o.after - o.before)).toEqual([euros(30), euros(-20), euros(10)]);
   });
 
   it('9. marge de 50 €, coussin de 100 €, objectif de 60 € arrêté : la marge sous le coussin, cochée avec lui, ne baisse rien, à aucune période', async () => {
@@ -244,6 +252,18 @@ describe('[niveau 4] #632 · la simulation', () => {
     expect(JSON.stringify(s.load())).toBe(avant);
   });
 
+  it('10. le même Plan que chaque geste fait à son tour, dans l’ordre de l’écran ; une marge à venir baisse la dotation qu’un autre choix vient d’augmenter', async () => {
+    const l = depenses([['plus', 100, 125]]);
+    l.plannedFlows[0]!.amount = euros(150);
+    l.settings.principalCushion = euros(100);
+    const k = ['recurringAdjustment:plus', 'cushionCut:2026-08-01'];
+    const { s, sim } = await commeLePlan(l, k, JUILLET);
+    expect(sim.outcomes[1]).toMatchObject({ outcome: 'written', remaining: 0, cuts: [{ cruise: euros(130), proposedCruise: euros(50) }] });
+    const un = await magasin(l);
+    for (const x of k) writeAdjustmentReply(un, answerAdjustment(un.load(), JUILLET, x, 'accept'));
+    expect(dit(un.load(), JUILLET)).toEqual(dit(s.load(), JUILLET));
+  });
+
   it('14. inconnu, déjà répondu, vide : refusés', async () => {
     const s = await magasin(tout());
     writeAdjustmentReply(s, answerAdjustment(s.load(), LE, 'goalReached:n-prec', 'refuse'));
@@ -263,7 +283,7 @@ function echeancePayee(paye: number, jour: string): Ledger {
   return l;
 }
 
-describe('[niveau 4] #570 · 9. deux propositions sur le même besoin', () => {
+describe('[niveau 2] #570 · 9. deux propositions sur le même besoin', () => {
   it('une échéance payée à un autre montant et la suspension de sa dotation ; la date de son prélèvement aussi (#575)', () => {
     for (const [l, codes] of [[echeancePayee(700, '2026-02-10'), ['provisionAtTarget', 'dueDateAdjustment']], [echeancePayee(600, '2026-02-20'), ['provisionAtTarget', 'flowAdjustment']]] as Array<[Ledger, string[]]>) {
       const p = readRealProposals(l, LE);
@@ -289,7 +309,7 @@ describe('[niveau 4] #570 · 9. deux propositions sur le même besoin', () => {
   });
 });
 
-describe('[niveau 4] #570 · 12. « Adopter »', () => {
+describe('[niveau 2] #570 · 12. « Adopter »', () => {
   it('laisse place à la proposition de la même tirelire ; se tait en le disant là où le cœur le refuse', async () => {
     const s = await magasin(depenses([['courses', 100, 200]]));
     const offre = () => {
@@ -305,7 +325,7 @@ describe('[niveau 4] #570 · 12. « Adopter »', () => {
   });
 });
 
-describe('[niveau 4] #570 · 13 et 14. la ligne de commande', () => {
+describe('[niveau 1] #570 · 13 et 14. la ligne de commande (I12)', () => {
   async function fichier(l: Ledger) {
     const f = join(await mkdtemp(join(tmpdir(), 'tirelire-570-')), 'b.sqlite');
     await writeFile(f, (await magasin(l)).export());
@@ -353,9 +373,18 @@ describe('[niveau 4] #570 · 13 et 14. la ligne de commande', () => {
     expect(await c.ecrire('accepter-propositions', '--propositions', `${keys[0]},goalReached:autre`)).toMatchObject({ code: 1 });
     expect(await readFile(c.f)).toEqual(avant);
     expect((await c.ecrire('accepter-propositions', '--propositions', keys.join(','))).erreur).toBe('');
-    const plan = await c.jouer('plan', c.f, '--date', '2026-04-01');
-    expect(plan.code).toBe(0);
-    const l = tout();
-    expect(readBudgetPeriod(acceptAdjustments(l, LE, keys).ledger, bilanPeriods(l, LE)[1]!, LE).plan.totals.margin).toBe(attendu.margins[0]!.after);
+    const ecrit = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(await readFile(c.f)) });
+    expect(dit(ecrit.load())).toEqual(dit(acceptAdjustments(tout(), LE, keys).ledger));
+    expect(ecrit.load().adjustmentAnswers.map((a) => [a.kind, a.response]).sort()).toEqual([['cushionCut', 'accepted'], ['goalReached', 'accepted']]);
+  });
+
+  it('14. deux choix sur le même besoin : a-ajuster le dit (« notWith »), simuler et accepter refusent, sans rien écrire', async () => {
+    const c = await fichier(echeancePayee(700, '2026-02-10'));
+    const [a, b] = (await c.lire('a-ajuster')).proposals;
+    expect([a.notWith, b.notWith]).toEqual([[b.key], [a.key]]);
+    const avant = await readFile(c.f);
+    expect(await c.jouer('simuler-propositions', c.f, '--date', LE, '--propositions', `${a.key},${b.key}`)).toMatchObject({ code: 1, erreur: expect.stringContaining('même besoin') });
+    expect(await c.ecrire('accepter-propositions', '--propositions', `${a.key},${b.key}`)).toMatchObject({ code: 1, erreur: expect.stringContaining('même besoin') });
+    expect(await readFile(c.f)).toEqual(avant);
   });
 });

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 /**
- * « Propositions sur le budget » au Bilan (#570, #632) : les gestes sur place, la simulation, « Adopter ». Foyer inventé (D84).
+ * Harnais d'audit de #570 — « Propositions sur le budget » au Bilan : les gestes sur place, la simulation (#632), « Adopter ».
+ *
+ * Les cas du codeur, dont le titre porte le numéro de la phrase du « Fait quand », complétés par l'auditeur. Niveaux (D83) : 1 pour
+ * I10 (cocher n'écrit rien) et I3 (rien de neuf sans proposition), 2 pour les règles de l'écran. Foyer inventé (D84).
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, formatCents, readRealProposals, readToAdjust, simulateAdjustments, type Ledger, type Need } from '@tirelire/core';
@@ -39,7 +42,7 @@ const cocher = (key: string) => presser(caseDe(key)!);
 const carte = () => document.querySelector('[data-simulation]');
 const nombre = () => t(tous('main [data-groupes] button')[1]);
 
-describe('[niveau 4] #570 · les gestes, à l’écran', () => {
+describe('[niveau 2] #570 · les gestes, à l’écran', () => {
   it('1. chaque proposition offre les gestes que le cœur lui donne, dans leur ordre, et aucun autre', async () => {
     await ouvrirSur(foyer());
     await allerAuBilan('À ajuster');
@@ -85,8 +88,8 @@ describe('[niveau 4] #570 · les gestes, à l’écran', () => {
   });
 });
 
-describe('[niveau 4] #632 · la simulation, à l’écran', () => {
-  it('6, 7, 10 et 11. cocher n’écrit rien et montre avant et après ; tout décocher l’efface ; accepter écrit l’ensemble', async () => {
+describe('[niveau 2] #632 · la simulation, à l’écran', () => {
+  it('[niveau 1] 6, 7, 10 et 11. cocher n’écrit rien (I10) et montre avant et après ; tout décocher l’efface ; accepter écrit l’ensemble', async () => {
     await ouvrirSur(foyer());
     await allerAuBilan('À ajuster');
     const avant = JSON.stringify(projet());
@@ -121,7 +124,28 @@ describe('[niveau 4] #632 · la simulation, à l’écran', () => {
     expect(t(carte()!.querySelector('[data-marges]'))).toBeTruthy();
   });
 
-  it('15. sans proposition, rien de neuf ne paraît', async () => {
+  it('7. une marge qui ne change pas, un ordre qui ne change pas : c’est dit ; l’ordre enregistré, avant et après', async () => {
+    const l = foyer(0);
+    l.tirelires = l.tirelires.filter((x) => x.id === 'prec');
+    l.needs = l.needs.filter((x) => x.tirelireId === 'prec');
+    l.plannedFlows[0]!.accountId = 'acc-livret';
+    const le = `${JOUR.slice(0, 7)}-01`;
+    l.plannedFlows.push({ id: 'flow-loyer', name: 'Loyer', kind: 'fixedCharge', amount: euros(-800), accountId: 'acc-principal', periodicity: mensuel(le), dateWindowDays: 3, amountTolerance: { pct: 0 } } as never);
+    l.plannedFlows.push({ id: 'flow-ordre', name: 'Virement livret', kind: 'transfer', amount: euros(-100), accountId: 'acc-principal', counterpartAccountId: 'acc-livret', periodicity: mensuel(le), dateWindowDays: 3, amountTolerance: { pct: 0 } } as never);
+    for (const [id, montant, plus] of [['flow-loyer', -830, {}], ['flow-ordre', -150, { transferAccountId: 'acc-livret' }]] as const)
+      l.operations.push({ id: `op-${id}`, accountId: 'acc-principal', date: le, label: id, normalizedLabel: id, amount: euros(montant), state: 'locked', origin: 'imported', plannedFlowId: id, plannedDate: le, ...plus } as never);
+    await ouvrirSur(l);
+    await allerAuBilan('À ajuster');
+    await cocher('flowAdjustment:flow-loyer');
+    expect(tous('[data-marges] .row', carte()!)).toHaveLength(3);
+    expect(t(carte()!.querySelector('[data-ordres]'))).toBe('Aucun ordre permanent ne change.');
+    await cocher('flowAdjustment:flow-loyer');
+    await cocher('flowAdjustment:flow-ordre');
+    expect(t(carte()!.querySelector('[data-marges]'))).toBe('La marge ne change dans aucune de ces périodes.');
+    expect(t(carte()!.querySelector('[data-ordres]'))).toContain('ordre enregistré : 100,00 € → 150,00 €');
+  });
+
+  it('[niveau 1] 15. sans proposition, rien de neuf ne paraît', async () => {
     const l = foyer(0);
     l.tirelires = [];
     l.needs = [];
@@ -132,7 +156,7 @@ describe('[niveau 4] #632 · la simulation, à l’écran', () => {
   });
 });
 
-describe('[niveau 4] #570 · 9 et 12. deux propositions sur le même besoin ; « Adopter »', () => {
+describe('[niveau 2] #570 · 9 et 12. deux propositions sur le même besoin ; « Adopter »', () => {
   /** Une échéance payée 700 € au lieu de 600, déjà à sa cible ; des dépenses au double de leur dotation. */
   function contredit(): Ledger {
     const l = foyer(0);
