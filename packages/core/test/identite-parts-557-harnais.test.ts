@@ -305,7 +305,8 @@ describe('[niveau 0] #557 · témoin', () => {
       for (const sub of etablies) s.upsert('subOperations', { ...sub, id: tire.get(sub.id)!, ...(sub.parentId ? { parentId: tire.get(sub.parentId) ?? sub.parentId } : {}) });
       await verifie(s);
     }
-    parFichier(a, b);
+    // Une ventilation se fusionne entière (#568) : le fichier s'ouvre, mais la synchronisation rend un conflit.
+    expect(parFichier(a, b)).toEqual([]);
     await verifie(a);
     await verifie(b);
   });
