@@ -540,6 +540,9 @@ import {
   differenceBudget,
   differenceDeLAssistant,
   designationsDesRetraits,
+  operationsReclassees,
+  apercuDesOperations,
+  projetUneFoisValide,
   dueDateShortfalls,
   ecrireBudgetJson,
   ecrireDansLeBrouillon,
@@ -3130,12 +3133,14 @@ function resumeRendu(r: ResumeDeLAssistant) {
       conflicts: r.difference.conflits.map((c) => ({
         table: c.table,
         id: c.id,
-        name: (c.retenue ?? c.ecartee)?.['name'] ?? (c.cle ? undefined : c.id),
+        name: c.cle === 'automations' ? automationLabel((c.retenue ?? c.ecartee) as unknown as Automation) : ((c.retenue ?? c.ecartee)?.['name'] ?? (c.cle ? undefined : c.id)),
         kept: c.retenue,
         discarded: c.ecartee,
         differences: c.differences,
       })),
     },
+    // Les opérations que la validation reclassera (#761), telles que l'assistant les montre.
+    reclassifiedOperations: r.operations,
     plan: {
       period: r.plan.period,
       incomes: t.incomes,
@@ -3372,9 +3377,9 @@ const FORMAT_A_LA_DEMANDE = `D93 ; son format se lit par l’aide « ${AIDE_DU_F
 
 /** Ce que rendent budget et appliquer-budget : le même texte à la ligne de commande et au copilote, qui ne lit ni document, ni clone, ni fichier. */
 const rendDuBudget = (format: string, lecteur: string) =>
-  `le budget du projet en budget JSON (${format}), dans la version du format que lit ${lecteur} : « budget », pour les parties que couvre l’assistant complet — comptes, tirelires, besoins, catégories, flux prévus, jour de début de période, coussin du compte principal —, ou, avec --section, celles que couvre l’assistant ouvert sur elle (D94) ; ses lignes et ses réglages sont ceux que le cœur écrit pour ces parties. Enregistré tel quel, il s’importe par « Importer un budget » ; c’est aussi la lecture à garder, sans la modifier, pour l’appliquer ensuite (appliquer-budget --lecture). « parts » : ces parties ; « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.`;
+  `le budget du projet en budget JSON (${format}), dans la version du format que lit ${lecteur} : « budget », pour les parties que couvre l’assistant complet — comptes, tirelires, besoins, catégories, flux prévus, automatismes, jour de début de période, coussin du compte principal —, ou, avec --section, celles que couvre l’assistant ouvert sur elle (D94) ; ses lignes et ses réglages sont ceux que le cœur écrit pour ces parties. Les automatismes y sont dans leur ordre, le premier l’emportant ; leurs motifs de libellé, écrits en clair, peuvent dire où l’on achète. Enregistré tel quel, il s’importe par « Importer un budget » ; c’est aussi la lecture à garder, sans la modifier, pour l’appliquer ensuite (appliquer-budget --lecture). « parts » : ces parties ; « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.`;
 const rendDAppliquerBudget = (ou: string) =>
-  `l’application d’un budget JSON ${ou}, par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera sans tirelire ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « plan » (ce que le Plan dira de la période en cours une fois le budget validé : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».`;
+  `l’application d’un budget JSON ${ou}, par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les automatismes disent leur place dans la liste (« place », à partir de 1, la première l’emportant), et un automatisme déplacé la dit avant et après — par rapport à un autre (« position », avant ou après lui) quand son numéro reste le même ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera sans tirelire ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « reclassifiedOperations » (quand le budget change les automatismes, les opérations que la validation reclassera en les rejouant tous, de la plus récente à la plus ancienne : chacune avec son classement — état, dépense exceptionnelle, parts avec leur catégorie et leur tirelire — avant et après ; une opération verrouillée ne change jamais, D22), « plan » (ce que le Plan dira de la période en cours une fois le budget validé, ces opérations reclassées : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».`;
 
 export const COMMANDES: readonly Commande[] = [
   {
@@ -6259,7 +6264,7 @@ export const COMMANDES: readonly Commande[] = [
   // ── L'assistant (#546) ──
   {
     nom: 'budget',
-    portee: { dit: 'Le budget entier en budget JSON, avec le jour de début de période et le coussin', rend: rendDuBudget(FORMAT_A_LA_DEMANDE, 'l’application') },
+    portee: { dit: 'Le budget entier en budget JSON, avec les automatismes, le jour de début de période et le coussin', rend: rendDuBudget(FORMAT_A_LA_DEMANDE, 'l’application') },
     rend: rendDuBudget('D93, docs/format-budget-json.md', 'le clone'),
     arguments: [...SOURCE, DATE, SECTION_ASSISTANT],
     sorties: SORTIES_LECTURE,
@@ -6443,6 +6448,12 @@ export const COMMANDES: readonly Commande[] = [
       resumeDeLAssistant,
       differenceDeLAssistant,
       designationsDesRetraits,
+      operationsReclassees,
+      apercuDesOperations,
+      projetUneFoisValide,
+      previewAutomations,
+      applyAutomations,
+      automationLabel,
       ordresTouches,
       ordresEnregistresLaisses,
       conflictDifferences,
@@ -7114,7 +7125,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.lineEffects, coeur.needCruise, coeur.attribution, coeur.secondBufferRefusal, coeur.withoutBuffer, coeur.isAttached, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire,
       coeur.smoothingPartsIn, coeur.rolloversWith, coeur.sameRollover, coeur.sameRollovers, coeur.askedRollover, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
-      coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
+      coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet, coeur.ecrituresDesAutomatismes,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
       coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
       coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,

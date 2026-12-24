@@ -40,8 +40,8 @@
 <h1>Importer un budget (JSON)</h1>
 
 <p class="muted small">
-  Un budget tenu ailleurs — comptes, tirelires et leurs besoins, flux prévus, catégories — se retrouve
-  ici sans refaire l'assistant. Il arrive dans l'assistant, sur son résumé : vous le relisez, le
+  Un budget tenu ailleurs — comptes, tirelires et leurs besoins, flux prévus, catégories,
+  automatismes — se retrouve ici sans refaire l'assistant. Il arrive dans l'assistant, sur son résumé : vous le relisez, le
   corrigez si besoin, puis vous le validez. Il est lu sur cet appareil et n'est envoyé nulle part.
 </p>
 

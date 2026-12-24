@@ -129,7 +129,7 @@ describe('[niveau 1] #546 · 1. Le budget du projet en JSON', () => {
     const d = ex.json();
     expect(d.budget.format).toBe('tirelire-budget');
     expect(d.fileName).toBe(nomDuBrouillon(DATE));
-    expect(Object.keys(d.budget).sort()).toEqual(['accounts', 'categories', 'format', 'needs', 'planned_flows', 'settings', 'tirelires', 'version'].sort());
+    expect(Object.keys(d.budget).sort()).toEqual(['accounts', 'automations', 'categories', 'format', 'needs', 'planned_flows', 'settings', 'tirelires', 'version'].sort());
     expect(Object.keys(d.budget.settings).sort()).toEqual(['periodStartDay', 'principalCushion']);
     const { dossier, fichier } = await fichierInvente();
     for (const section of ['comptes', 'revenus', 'tirelires', 'categories'] as const) {

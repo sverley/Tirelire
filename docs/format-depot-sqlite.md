@@ -345,7 +345,7 @@ aux opérations que la sélection retient. Les flux prévus, qui sont aussi des 
 | `name` | TEXT | non | oui | saisie | texte | — | Nom de l'automatisme. |
 | `selection` | TEXT | oui | non | saisie | JSON, forme « sélection » | — | Les opérations qu'il retient : tous les critères renseignés doivent être remplis (D23, D36). |
 | `action` | TEXT | oui | non | saisie | JSON, forme « action » | — | Ce qu'il fait des opérations retenues (D23). |
-| `rank` | TEXT | oui | non | saisie | texte | — | Clé de rang triable (D31) : les automatismes s'appliquent de la clé la plus grande à la plus petite dans l'ordre lexicographique, l'identifiant départageant les égalités. |
+| `rank` | TEXT | oui | non | saisie | texte | — | Clé de rang triable (D31) : les automatismes s'appliquent de la clé la plus petite à la plus grande dans l'ordre lexicographique, l'identifiant départageant les égalités ; la plus grande, en tête de liste, au rang 1, écrit en dernier et l'emporte. |
 | `valid_from` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Premier jour des opérations que l'automatisme peut retenir. |
 | `valid_to` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Dernier jour des opérations que l'automatisme peut retenir : archivé, il ne sélectionne plus rien après. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |

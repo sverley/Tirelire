@@ -32,6 +32,7 @@ export {
   reglerDansLeBrouillon as reglage,
   retireesDuFichier,
   retirerDuBrouillon as retirer,
+  projetUneFoisValide,
   validerLeBrouillon as valider,
   type CarteDOrdre,
   type SectionAssistant,

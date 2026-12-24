@@ -311,19 +311,19 @@ describe('[niveau 1] #409 · 6 — après la validation', () => {
   });
 });
 
-describe('[niveau 2] #409 · 7 et 8 — rien d’autre ne change ; la version 5, devenue 6 (#483), puis 7 (#535), puis 8 (#513)', () => {
-  it('un projet sans ligne retirée désignée s’écrit sans deleted_at, en version 10', () => {
+describe('[niveau 2] #409 · 7 et 8 — rien d’autre ne change ; la version 5, devenue 6 (#483), puis 7 (#535), puis 8 (#513), puis 9 (#680), puis 10 (#756), puis 11 (#761)', () => {
+  it('un projet sans ligne retirée désignée s’écrit sans deleted_at, dans la version du format', () => {
     const j = ecrireBudgetJson(exemple({ categories: ['cat-transfert'] }));
-    expect(j['version']).toBe(10);
+    expect(j['version']).toBe(BUDGET_JSON_VERSION);
     for (const t of ['accounts', 'tirelires', 'needs', 'categories', 'planned_flows']) expect(retirees(j, t)).toEqual([]);
   });
 
-  it('les versions 1 à 7 sont refusées en le disant, sans rien lire', () => {
-    for (const version of [1, 2, 3, 4, 5, 6, 7]) {
+  it('les versions d’avant sont refusées en le disant, sans rien lire', () => {
+    for (let version = 1; version < BUDGET_JSON_VERSION; version++) {
       const j = { ...ecrireBudgetJson(exemple()), version };
       const lu = lireBudgetJson(j);
       expect(lu.ok).toBe(false);
-      if (!lu.ok) expect(lu.message).toMatch(new RegExp(`version vaut ${version}.*version 10`));
+      if (!lu.ok) expect(lu.message).toMatch(new RegExp(`version vaut ${version}.*version ${BUDGET_JSON_VERSION}`));
     }
   });
 });
