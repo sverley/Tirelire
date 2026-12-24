@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 import { app, ouvrirLApplication, rendu, t } from './ecran';
 
 it('[niveau 3] #594 · 8. tant que le message est là, l’accueil ne montre pas en plus son signal sur la sûreté des données ; il revient ensuite', async () => {
-  const signal = 'Vos données peuvent être effacées par le navigateur';
+  const signal = 'Le navigateur peut effacer vos données';
   await ouvrirLApplication();
   app.setSetting('periodStartDay', 5);
   await app.ecrireMaintenant();

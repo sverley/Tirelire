@@ -306,7 +306,8 @@ function signalDansLaPage(cliquer: number): { texte: string | null; commandes: s
   const candidats = [...document.body.querySelectorAll('*')].filter((e) => !e.closest('.tabbar, script, style, template') && dit(t(e)) && visible(e));
   const feuille = candidats.find((e) => ![...e.children].some((c) => dit(t(c))));
   if (!feuille) return { texte: null, commandes: [], cliqué: false };
-  const COMMANDE = 'button, a[href], [role="button"]';
+  // Le titre d'un signal ne fait que l'ouvrir (#279) : ce n'est pas une commande qui mène au fichier.
+  const COMMANDE = 'button:not([aria-expanded]), a[href], [role="button"]';
   const bornes = new Set<Element | null>([document.body, document.documentElement, document.querySelector('main'), document.querySelector('header')]);
   let commandes: HTMLElement[] = [];
   const englobante = feuille.closest(COMMANDE) as HTMLElement | null;

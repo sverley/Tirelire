@@ -201,6 +201,11 @@ export const t = (e?: Element | null): string => (e?.textContent ?? '').replace(
 export const tous = <E extends Element = HTMLElement>(selecteur: string, dans: ParentNode = document): E[] => [...dans.querySelectorAll<E>(selecteur)];
 
 /** Le projet tel que le dépôt le relit : ce que l'application a enregistré. */
+/** Ouvre chaque signal du haut de l'écran encore fermé (#279) : son détail se lit ensuite. */
+export async function ouvrirLesSignaux(): Promise<void> {
+  for (const b of tous<HTMLButtonElement>('main .signal-titre[aria-expanded="false"]')) b.click();
+  await rendu();
+}
 export const projet = (): Ledger => app.store.load();
 
 /** Clique un élément, puis laisse le rendu se faire. */
