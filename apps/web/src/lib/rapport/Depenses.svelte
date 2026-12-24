@@ -1,8 +1,8 @@
 <!--
   `categorySpending` (#629, point 5) : la part non classée d'abord, puis les catégories de la plus forte moyenne à
   la plus faible, les suivantes repliées au-delà de huit. Une moyenne négative — plus de remboursements que de
-  dépenses — reste en chiffres. Les sous-catégories suivent leur catégorie, en retrait, dans l'ordre du cœur (#566) :
-  seules les catégories de premier niveau se trient par moyenne ; le repli compte les lignes.
+  dépenses — reste en chiffres. Les sous-catégories suivent leur catégorie, en retrait (#566) : l'ordre par moyenne
+  vaut à chaque niveau entre les catégories d'une même parente, « sans sous-catégorie » en tête ; le repli compte les lignes.
 -->
 <script lang="ts">
   import { money } from '../format';
@@ -12,17 +12,23 @@
   const PREMIERES = 8;
   const v = $derived(bloc.values);
   type Ligne = (typeof v.categories)[number];
-  /** Chaque catégorie de premier niveau avec ce que le cœur range sous elle. */
-  const groupes = $derived(
-    v.categories
-      .reduce<Ligne[][]>((faits, c) => {
-        if (c.level === 1) faits.push([c]);
-        else faits.at(-1)!.push(c);
-        return faits;
-      }, [])
-      .sort((a, b) => b[0]!.average - a[0]!.average),
-  );
-  const rangees = $derived(groupes.flat());
+  /** Une ligne et ce que le cœur range sous elle. */
+  type Branche = { ligne: Ligne; sous: Branche[] };
+  /** Les lignes du cœur, chaque catégorie suivie de ses descendantes, les sœurs triées par moyenne à chaque niveau. */
+  const rangees = $derived.by(() => {
+    const racines: Branche[] = [];
+    const chemin: Branche[] = [];
+    for (const ligne of v.categories) {
+      const branche = { ligne, sous: [] };
+      chemin.length = ligne.level - 1;
+      (chemin.at(-1)?.sous ?? racines).push(branche);
+      chemin.push(branche);
+    }
+    const rang = (l: Ligne) => (l.withoutSubcategory ? Infinity : l.average);
+    const aPlat = (soeurs: Branche[]): Ligne[] =>
+      soeurs.sort((a, b) => rang(b.ligne) - rang(a.ligne)).flatMap((s) => [s.ligne, ...aPlat(s.sous)]);
+    return aPlat(racines);
+  });
   const haut = $derived(Math.max(0, ...rangees.map((c) => c.average)));
   /** La ligne « sans sous-catégorie » partage l'identifiant de sa catégorie. */
   const cle = (c: Ligne) => `${c.categoryId}|${c.withoutSubcategory ?? ''}`;
