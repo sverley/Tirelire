@@ -1,4 +1,4 @@
-/** #630 — les patrons de rapport de l'utilisateur, par la ligne de commande (points 15 et 16) et face au budget JSON (point 14). Données inventées (D84). */
+/** Harnais d'audit de #630 (2/2) — les patrons de rapport de l'utilisateur, par la ligne de commande (points 15 et 16) et face au budget JSON (point 14). Données inventées (D84). */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,7 +40,7 @@ async function poser(...reportTemplates: ReportTemplate[]) {
 }
 beforeEach(() => poser());
 
-describe('[niveau 4] #630 · la ligne de commande (points 15 et 16)', () => {
+describe('[niveau 2] #630 · la ligne de commande (points 15 et 16)', () => {
   it('créer lié, lister, lire le rapport, délier en le disant, dupliquer, supprimer', async () => {
     const cree = await ecrire('creer-patron-rapport', 'foyer.sqlite', '--suit', 'general', '--nom', 'Zoé', '--tirelires', 'courses');
     const { id } = cree['pattern'];
@@ -91,7 +91,7 @@ describe('[niveau 4] #630 · la ligne de commande (points 15 et 16)', () => {
   });
 });
 
-describe('[niveau 4] #630 · le budget JSON ne touche pas aux patrons (point 14)', () => {
+describe('[niveau 2] #630 · le budget JSON ne touche pas aux patrons (point 14)', () => {
   it('une ligne qu’il retire et qu’un périmètre désigne se retire comme avant ; le rapport la nomme', () => {
     const l = { ...foyer(), reportTemplates: [{ id: 'mien', name: 'Le mien', follows: 'general', scope: { categories: ['maison', 'marche'] } }] };
     const budget = ecrireBudgetJson(l, ['categories']);
