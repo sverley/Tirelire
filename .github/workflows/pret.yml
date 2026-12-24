@@ -10,9 +10,9 @@ name: PR prête
 # - la case de l'aperçu dans la description (#175), ajoutée au Ready si elle manque, et décochée si
 #   l'aperçu en ligne n'est pas le dernier commit ; le porteur la coche pour déposer (`depot-apercu.yml`) ;
 # - l'étiquette « touche un workflow » sur la PR, posée au Ready si elle modifie `.github/workflows/`
-#   ou `.github/actions/`, retirée sinon (#176) : dépôt privé, les identifiants FTP sont lisibles par
-#   ces fichiers, et le porteur le voit avant de fusionner. Un commit après le Ready est signalé
-#   (`suivi.yml`) ; le Ready suivant recalcule l'étiquette.
+#   ou `.github/actions/`, retirée sinon (#176) : les identifiants FTP, au niveau du dépôt, qu'il soit
+#   public ou privé, sont lisibles par ces fichiers, et le porteur le voit avant de fusionner. Un
+#   commit après le Ready est signalé (`suivi.yml`) ; le Ready suivant recalcule l'étiquette.
 #
 # Un workflow à part de `suivi.yml`, pour qu'aucune exécution ne montre sauté un job qu'une autre
 # joue (B1). GitHub le lit sur `main` (`pull_request_target`) ; rien de la PR ne s'exécute.

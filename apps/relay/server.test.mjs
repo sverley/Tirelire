@@ -1,10 +1,10 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { demarrerServeurNode } from '../../packages/gardes/serveur-d-essai.mjs';
 
 /**
  * Ce que le relais doit faire : accepter les dépôts, puis ne rendre à un appareil que ce que les
@@ -32,12 +32,11 @@ async function dépôtPuisRetraitFiltré(racine) {
 describe('[niveau 1] I8 · harnais du registre : le relais ne rend à un appareil que ce que les autres ont déposé', () => {
   test('push puis pull filtré par appareil', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'relay-'));
-    const child = spawn(process.execPath, ['server.mjs'], { env: { ...process.env, PORT: '18787', TIRELIRE_RELAY_DATA: dir }, stdio: 'ignore' });
+    const relais = await demarrerServeurNode('server.mjs', { env: { ...process.env, PORT: '0', TIRELIRE_RELAY_DATA: dir } });
     try {
-      await new Promise((r) => setTimeout(r, 500));
-      await dépôtPuisRetraitFiltré('http://127.0.0.1:18787');
+      await dépôtPuisRetraitFiltré(`http://127.0.0.1:${relais.port}`);
     } finally {
-      child.kill();
+      await relais.arreter();
     }
   });
 
@@ -71,9 +70,9 @@ describe('[niveau 1] I8 · harnais du registre : le relais ne rend à un apparei
 
   test('témoin rouge · un relais qui rend à chaque appareil ce qu’il a lui-même déposé', async () => {
     const serveur = relaisSansFiltre();
-    await new Promise((r) => serveur.listen(18789, '127.0.0.1', r));
+    await new Promise((r) => serveur.listen(0, '127.0.0.1', r));
     try {
-      await assert.rejects(() => dépôtPuisRetraitFiltré('http://127.0.0.1:18789'), /Expected values to be strictly (?:deep-)?equal/);
+      await assert.rejects(() => dépôtPuisRetraitFiltré(`http://127.0.0.1:${serveur.address().port}`), /Expected values to be strictly (?:deep-)?equal/);
     } finally {
       serveur.close();
     }

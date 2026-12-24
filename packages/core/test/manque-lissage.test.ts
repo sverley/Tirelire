@@ -60,7 +60,7 @@ function taxe(l: Ledger, today = asOf) {
 }
 
 describe('[niveau 4] #184 · 1. le plan ne lisse plus rien d’office', () => {
-  it('une échéance déjà en avance ne demande pas moins que sa croisière', () => {
+  it('une échéance dont la cible est déjà réunie ne demande pas moins que sa croisière', () => {
     const auto = line(computePlan(sansReponse(), asOf), 'need-auto');
     expect(auto.requested).toBe(euros(50));
     expect(auto.catchUp).toBe(euros(50));

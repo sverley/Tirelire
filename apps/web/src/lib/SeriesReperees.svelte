@@ -43,7 +43,7 @@
   let messageEnregistre = $state('');
 
   const tirelires = $derived(alive(app.ledger.tirelires));
-  const categories = $derived(alive(app.ledger.categories).sort((a, b) => a.name.localeCompare(b.name, 'fr')));
+  const categories = $derived(alive(app.ledger.categories));
   const noms = $derived({ tirelires, categories, retirees: app.ledger.tirelires.filter((t) => t.deletedAt) });
   const compteDe = (id: Id | undefined) => app.ledger.accounts.find((a) => a.id === id)?.name ?? '?';
 
