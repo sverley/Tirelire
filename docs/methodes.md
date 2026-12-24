@@ -219,7 +219,10 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   L'outil de test prend un seuil N en entrée — `pnpm test N`, ou `pnpm --dir <paquet> run test N`,
   2 sans entrée — et ne joue, dans tous les ensembles (cœur, interface headless et dans le
   navigateur, garde, relais, hébergement), que les tests de niveau N ou moins ; ce qu'il écarte, il
-  le compte et le dit. Les tests navigateur (`apps/web/test/navigateur/`), qui coûtent cher, ne se
+  le compte et le dit. Un fichier dont tous les tests, lus dans le fichier, sont au-dessus du seuil ne se
+  lance pas, sauf appel nommé ; au moindre doute de lecture, il se lance (#267). Il n'est ni joué, ni
+  sauté, ni attesté, et n'empêche pas son ensemble d'être vert ; le lancement dit combien il y en a, et
+  compte leurs tests parmi les écartés, tels qu'ils sont écrits. Les tests navigateur (`apps/web/test/navigateur/`), qui coûtent cher, ne se
   jouent que si l'option `--navigateur` les active, après le seuil (`pnpm test 2 --navigateur`) ;
   sans elle, ils sont écartés, et comptés tels qu'ils sont écrits dans leurs fichiers, sans être
   exécutés : un test écrit dans une boucle compte pour un, et la sortie dit ce qu'elle compte, pour
@@ -264,7 +267,9 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   l'ensemble écarte (`ENSEMBLES`, `packages/gardes/attestation.mjs`), chacun avec sa raison :
   l'ensemble ne le lit pas, ou ce qu'il en lit est vérifié par ce qui se joue quand il change. Un
   chemin oublié de la liste fait jouer plus, jamais moins : tout fichier qu'elle n'écarte pas change
-  l'empreinte. La garde et l'hébergement lisent tout le dépôt. Une PR qui ne change que
+  l'empreinte. La garde et l'hébergement lisent tout le dépôt. L'interface sans navigateur lit, de
+  `.github/`, `ci.yml` et `version-forcee.yml`, et eux seuls : un de ses tests en tire le nom que
+  chaque sorte de build donne à la version, et les changer peut donc le faire rougir (#429, #668). Une PR qui ne change que
   des fichiers de `docs/` ne rejoue donc que la garde et l'hébergement, à tout lancement à
   la main, sur la branche comme sur une tête détachée, et au Ready, `docs/decisions.md`
   compris : ce qui confronte une décision au code se joue dans l'ensemble de la garde, qui lit tout le dépôt ; le lancement dit, pour chaque autre ensemble, qu'il le saute et pourquoi (#314). Pour les tests navigateur, la liste
@@ -590,6 +595,7 @@ que le principe 10.1 demande à la CI vaut pour elle (#351).
   sessions la rejouaient en même temps sur la même machine, et chaque avancée de `main` changeait les
   empreintes. L'auditeur joue le typecheck, le harnais du besoin, les tests existants que le codeur a
   adaptés et la garde hors ligne ; après une fusion de `main` dans la branche, il rejoue cela seul.
+  La confrontation aux classeurs s'y ajoute quand un chiffre de l'outil peut changer (D102).
 - **Des besoins voisins fondus** (porteur, #726). L'architecte cherche, parmi les issues ouvertes, les
   besoins voisins qui répondent au même souci ou touchent le même écran ou module, et les fond en un
   seul, en visant 200 à 500 lignes de produit ; il ne le fait pas si l'ensemble dépasse ce qu'une
@@ -634,3 +640,44 @@ L'hypothèse écartée, tout lire en entier et tout rejouer pour ne rien manquer
 tour de #349, une modification de documentation, a coûté environ 340 000 tokens à trois sessions,
 qui relisaient fils et sorties en entier et rejouaient la suite, puis un second tour de deux
 sessions pour deux phrases.
+
+### D102 · Confronter l'outil aux classeurs du porteur
+
+Les chiffres que l'outil rend se confrontent aux classeurs que le porteur a remplis et fournis :
+chacun y est retrouvé, ou son écart est expliqué (porteur, 22 décembre 2026 : description,
+« confronter l'outil aux classeurs du porteur »). Seuls les chiffres sont tenus, pas la
+présentation des classeurs.
+
+- **Quand.** Pour toute vérification qui porte sur les résultats de l'outil : un changement qui peut
+  changer un chiffre qu'il rend — import, rapprochement, budget, plan, bilan, soldes —, comme une
+  maquette ou un rapport qui en montre. Un changement qui ne touche aucun de ces chiffres ne la
+  demande pas.
+- **Qui.** Pour une PR, l'auditeur, avant le Ready : celui qui vérifie n'est pas celui qui code
+  (principe 11). Il la rejoue quand un nouveau tour touche un calcul. Pour une maquette ou un rapport
+  hors d'une PR, la session qui les rend.
+- **En situation réelle.** Dans un projet de travail, neuf, le budget JSON du porteur s'applique et
+  ses relevés s'importent par les gestes de l'outil — l'application ou la ligne de commande du cœur
+  —, et ce sont les chiffres que l'outil rend qui se comparent aux classeurs. Un chiffre recalculé à
+  côté, ou un jeu préparé pour la vérification, ne suffit pas.
+- **Ce qui se dit avec le verdict** : ce qu'il a fallu adapter pour que l'outil accepte ces fichiers,
+  ce que la session a validé à la place de l'utilisateur dans le projet de travail, et ce que l'outil
+  n'a pas su faire seul, un chiffre qu'il ne rend pas compris.
+- **Le budget JSON à la version lue.** L'outil refuse une version qu'il ne lit pas (D30) : la session
+  qui confronte convertit une copie, selon `docs/format-budget-json.md`, sans changer ce que le
+  budget dit. Ce que la nouvelle version demande et que l'original ne dit pas se demande au porteur.
+  La copie convertie lui est rendue ; son original reste tel quel.
+- **Deux feuilles qui se contredisent.** La session ne choisit pas : elle compare le chiffre de
+  l'outil à chacune, dit laquelle il retrouve, et demande au porteur laquelle fait foi. La
+  contradiction n'est pas un écart de l'outil.
+- **Hors du dépôt** (D84). Ni les classeurs, ni le budget JSON, ni les relevés, ni le projet de
+  travail, ni un extrait, un libellé, un nom ou un montant n'entrent dans le dépôt, une issue, une PR
+  ou leurs commentaires ; ces fichiers se posent hors du clone. La PR n'en dit que le verdict :
+  jouée ou non, les chiffres retrouvés ou non, et la cause de chaque écart et les adaptations en
+  termes de l'outil. Le détail et les questions qui citent ces données vont au porteur, dans la
+  session. Un défaut trouvé s'écrit dans une issue sur un exemple inventé.
+- **Sans les fichiers.** La session les demande au porteur. S'ils manquent encore, elle écrit que la
+  confrontation n'est pas jouée, et ce qui reste à confronter : jamais qu'elle est verte. Le porteur
+  en juge à la fusion.
+
+L'hypothèse écartée, qu'un exemple inventé suffise, ne tient pas : il ne porte que les difficultés
+auxquelles on a pensé. Il reste ce que la CI joue, puisque les données réelles n'y entrent pas.

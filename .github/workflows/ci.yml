@@ -9,10 +9,16 @@ name: CI et livraison
 # d'une PR prête, et le signalement d'un changement après le Ready, #168) et `fin.yml` (« en cours »
 # quitte l'issue fermée).
 #
-# Les identifiants FTP (`OVH_FTP_*`) : dépôt public, dans l'environnement `depot-ftp`, qui n'admet
-# que `main` (#155) ; dépôt privé sur l'offre gratuite, au niveau du dépôt, lisibles par tout workflow
-# d'une branche, risque accepté (#176, `docs/hebergement-web.md`). Les lisent ici `recette`, sur
-# `main`, et `production`, au tag `v*`.
+# Les identifiants FTP (`OVH_FTP_*`) : au niveau du dépôt, qu'il soit public ou privé, lisibles par tout
+# workflow d'une branche, risque accepté ; l'environnement `depot-ftp`, que les jobs de dépôt déclarent
+# encore, ne les protège pas (#176, `docs/hebergement-web.md`, « Où vivent les identifiants »). Les
+# lisent ici `recette`, sur `main`, et `production`, au tag `v*`.
+#
+# Un artefact ne se garde que le temps que le lisent les workflows (#257) : un jour, s'il n'est lu que
+# pendant la CI qui le dépose — par le même passage, ou par `apercu.yml`, qui l'attend ; 7 jours pour
+# l'aperçu d'une PR (`apercu-pr-<numéro>`), que le porteur dépose quand il coche la case. Plus d'un
+# jour après un passage, relancer ses seuls jobs rouges ne trouve donc plus ses artefacts : relancer
+# tout le passage, ce qu'une version forcée refuse une fois son tag posé (`version-forcee.mjs`).
 #
 # Où se dépose le site (#233, D83) : un push sur `main` dépose `main` à la racine de la recette, la
 # version de développement ; seule la publication d'une version, par son tag `v*`, dépose en
@@ -264,7 +270,7 @@ jobs:
           path: ${{ runner.temp }}/bilans
           if-no-files-found: ignore
           overwrite: true
-          retention-days: 7
+          retention-days: 1
 
   test:
     name: Tests navigateur et build web
@@ -343,18 +349,12 @@ jobs:
           path: ${{ runner.temp }}/bilans
           if-no-files-found: ignore
           overwrite: true
-          retention-days: 7
+          retention-days: 1
       - run: pnpm build
         env:
           # Le nom d'une version forcée, que la référence construite (`main`) ne porte pas : la version
           # que l'application affiche (#142). Vide ailleurs : la construction lit sa référence.
           TIRELIRE_VERSION: ${{ needs.prealables.outputs.version_forcee }}
-      - name: Archiver le site (à déposer tel quel sur un serveur privé)
-        uses: actions/upload-artifact@v4
-        with:
-          name: tirelire-web
-          path: apps/web/dist
-          retention-days: 30
 
   hebergement:
     name: Site pour hébergement mutualisé
@@ -385,7 +385,7 @@ jobs:
         with:
           name: tirelire-hebergement
           path: apps/hebergement/tirelire-hebergement.zip
-          retention-days: 30
+          retention-days: 1
 
   recette:
     name: Version de développement à la racine de la recette
@@ -544,8 +544,8 @@ jobs:
     # À la publication d'une version seulement : le push de son tag `v*`, ou une version forcée (#274),
     # après les tests au seuil 3 (`test`, dont dépendent `hebergement` et `etiquette`) et le tag ;
     # jamais sur `main` ni au lancement manuel de ce workflow (#233, D83, D87).
-    # L'environnement `depot-ftp` : dépôt privé sur l'offre gratuite, déclaré sans effet (#176) ; s'il
-    # reprend effet (dépôt public, #155), il doit admettre les tags `v*`.
+    # L'environnement `depot-ftp` ne protège pas les identifiants, rangés au niveau du dépôt (#176) ;
+    # s'ils reviennent dans cet environnement (#155), il doit admettre les tags `v*`.
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.version_forcee
     runs-on: ubuntu-latest
     environment: depot-ftp
@@ -579,7 +579,7 @@ jobs:
               echo
               echo "Les secrets \`OVH_FTP_HOST\`, \`OVH_FTP_USER\` et \`OVH_FTP_PASSWORD\` ne sont pas tous"
               echo "renseignés dans le dépôt. Le site reste téléchargeable dans l'artefact"
-              echo "\`tirelire-hebergement\` de ce passage (\`tirelire-hebergement.zip\`, gardé 30 jours),"
+              echo "\`tirelire-hebergement\` de ce passage (\`tirelire-hebergement.zip\`, gardé un jour),"
               echo "déposé par le job « Site pour hébergement mutualisé », et joint à la release du tag."
               echo "Voir \`docs/hebergement-web.md\`."
             } >> "$GITHUB_STEP_SUMMARY"
@@ -835,7 +835,7 @@ jobs:
         with:
           name: tirelire-apk
           path: ${{ env.APK }}
-          retention-days: 30
+          retention-days: 1
 
   # La release porte le ZIP d'hébergement dès que le site est assemblé et le tag posé : elle n'attend pas
   # `android`, dont l'échec ne doit pas la retenir (#289). L'APK vient après, dans `apk-de-la-release`.
