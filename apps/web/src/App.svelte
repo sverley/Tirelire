@@ -3,11 +3,11 @@
   import { app, type View } from './lib/state.svelte';
   import { shortDate } from './lib/format';
   import { isNative, saveFile } from './lib/platform';
-  import { BETA, texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
+  import { texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
   import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
-  import { readAlerts } from '@tirelire/core';
+  import { BETA, readAlerts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -183,9 +183,7 @@
             {:else}
               <strong>Pensez à enregistrer une copie de vos données</strong>
               <span class="sub">
-                {app.sauvegarde
-                  ? 'Elles ont changé depuis votre dernière copie, qui date de plus d’une période budgétaire.'
-                  : 'Vous n’en avez encore enregistré aucune copie.'} Elles ne vivent que sur vos
+                {app.rappelSauvegarde && TEXTE_DU_RAPPEL[app.rappelSauvegarde]} Elles ne vivent que sur vos
                 appareils : si vous perdez celui-ci, une copie du fichier vous permet de tout retrouver.
               </span>
             {/if}

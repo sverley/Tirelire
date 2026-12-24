@@ -41,6 +41,7 @@ export * from './alertes.js';
 export * from './sync.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
+export * from './ecran-reglages.js';
 export * from './budget-json.js';
 export * from './retours-virement.js';
 export * from './ventilation-ordre.js';

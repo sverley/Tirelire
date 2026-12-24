@@ -5,13 +5,19 @@
 import {
   computePlan,
   lapsedKeptOrders,
+  ecrireLeProjet,
   emptyLedger,
   exampleLedger,
-  LEDGER_KEYS,
+  JOUR_DE_L_EXEMPLE,
+  lireSauvegarde,
+  lireSynchronisation,
+  nomDeLaCopie,
+  noterSauvegarde,
+  noterSynchronisation,
+  raisonDuRappel,
   brouillonDUnBudget,
   marqueDesDonnees,
   refusalAnswer,
-  sauvegardeARappeler,
   smoothingAnswer,
   withdrawnAnswer,
   writeSmoothingAnswer,
@@ -25,6 +31,9 @@ import {
   type Conflict,
   type Settings,
   type DerniereSauvegarde,
+  type DerniereSynchronisation,
+  type Moyen,
+  type RaisonDuRappel,
   type SmoothingPart,
   type AutomationAction,
   type AutomationSelection,
@@ -34,7 +43,6 @@ import {
   writeEcriture,
 } from '@tirelire/core';
 import type { LedgerKey } from '@tirelire/core';
-import { lireSauvegarde, lireSynchronisation, noterSauvegarde, noterSynchronisation, type DerniereSynchronisation, type Moyen } from './sauvegarde';
 import {
   brouillonDeLEcran,
   brouillonIntact,
@@ -55,22 +63,6 @@ import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 
 export type View = 'plan' | 'operations' | 'import' | 'review' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
-
-/** La date de lecture à laquelle l'exemple se montre. */
-const JOUR_DE_L_EXEMPLE = '2026-09-06';
-
-/**
- * Écrit un grand livre complet dans un dépôt neuf.
- *
- * Les tables sont parcourues depuis `LEDGER_KEYS`, jamais énumérées à la main : la liste écrite à la main
- * avait oublié les besoins (D28), et charger l'exemple donnait des tirelires vides, donc un plan sans une
- * seule ligne. Une table ajoutée au modèle est reprise ici d'office. Les réglages suivent le même principe,
- * à une exception près : `siteId` désigne *cette* instance (D58) et n'appartient pas au grand livre recopié.
- */
-const contenuDe = (l: Ledger) => (store: LedgerStore): void => {
-  for (const key of LEDGER_KEYS) for (const row of l[key]) store.upsert(key, row as never);
-  for (const key of Object.keys(l.settings) as Array<keyof Settings>) if (key !== 'siteId') store.setSetting(key, l.settings[key]);
-};
 
 class AppState {
   /**
@@ -275,10 +267,10 @@ class AppState {
   /**
    * Faut-il rappeler d'enregistrer une copie ? Jamais sauvegardé, dès qu'il y a des données ; sinon
    * quand elles ont changé depuis et que la sauvegarde date de plus d'une période budgétaire (#41).
-   * Une synchronisation n'en dispense pas.
+   * Une synchronisation n'en dispense pas. Rend la raison, ou rien s'il n'y a rien à rappeler.
    */
-  rappelSauvegarde: boolean = $derived(
-    sauvegardeARappeler({ derniere: this.sauvegarde, marque: this.marqueDonnees, aujourdhui: todayISO(), debutPeriode: this.ledger.settings.periodStartDay }),
+  rappelSauvegarde: RaisonDuRappel | undefined = $derived(
+    raisonDuRappel({ derniere: this.sauvegarde, marque: this.marqueDonnees, aujourdhui: todayISO(), debutPeriode: this.ledger.settings.periodStartDay }),
   );
 
   plan: Plan = $derived(computePlan(this.ledger, this.asOf));
@@ -478,7 +470,7 @@ class AppState {
   }
 
   private async repartir(example: boolean): Promise<void> {
-    await this.remplacerLeDepot(() => this.ouvrirLeDepot(example ? contenuDe(exampleLedger()) : () => undefined));
+    await this.remplacerLeDepot(() => this.ouvrirLeDepot(example ? (store) => ecrireLeProjet(store, exampleLedger()) : () => undefined));
     this.refused = undefined;
     this.ready = !this.perte;
     if (example) this.asOf = JOUR_DE_L_EXEMPLE;
@@ -701,7 +693,7 @@ class AppState {
   }
 
   private async remplacerPar(l: Ledger): Promise<void> {
-    await this.remplacerLeDepot(() => this.ouvrirLeDepot(contenuDe(l)));
+    await this.remplacerLeDepot(() => this.ouvrirLeDepot((store) => ecrireLeProjet(store, l)));
   }
 
   /** Efface tout et repart d'un dépôt vide. Le navigateur le refuse : rien n'est effacé, et l'erreur `EnregistrementRefuse` le dit. */
@@ -739,10 +731,10 @@ class AppState {
    * perdu la main la fait de ce qu'elle a gardé (#594), sans la dater : elle n'écrit plus rien.
    */
   async saveBackup(): Promise<void> {
-    if (this.copieGardee) return saveFile(`tirelire-${this.asOf}.sqlite`, this.copieGardee, 'application/x-sqlite3');
+    if (this.copieGardee) return saveFile(nomDeLaCopie(this.asOf), this.copieGardee, 'application/x-sqlite3');
     const bytes = await this.exportBytes();
     const marque = marqueDesDonnees(this.store);
-    await saveFile(`tirelire-${this.asOf}.sqlite`, bytes, 'application/x-sqlite3');
+    await saveFile(nomDeLaCopie(this.asOf), bytes, 'application/x-sqlite3');
     noterSauvegarde(this.store, { date: todayISO(), marque });
     this.lireDates();
   }
