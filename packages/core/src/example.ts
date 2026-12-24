@@ -8,10 +8,13 @@
  * si bien que le plan du 6 septembre est celui de l'analyse, inchangé ; c'est en avançant de
  * période en période qu'on les voit prendre effet.
  */
-import type { Ledger } from './model.js';
+import type { ISODate, Ledger } from './model.js';
 import { emptyLedger, shortfallAnswerId } from './model.js';
 import { euros } from './money.js';
 import { normalizeLabel } from './ids.js';
+
+/** La date de lecture à laquelle l'exemple se montre : celle que l'application prend après l'avoir chargé. */
+export const JOUR_DE_L_EXEMPLE: ISODate = '2026-09-06';
 
 export function exampleLedger(): Ledger {
   const l = emptyLedger({ principalCushion: euros(600), periodStartDay: 28 });
