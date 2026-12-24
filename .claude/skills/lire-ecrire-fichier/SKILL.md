@@ -290,6 +290,9 @@ les additionner.
 - Les tirelires proposées d'après les dépenses observées sont, elles aussi, des propositions de
   l'application : montre chacune avec ce qui la fonde et ce qui manque pour en proposer davantage, et
   n'en garde une que sur la décision de l'utilisateur, une par une, jamais en bloc (principe 4).
+- L'arbitrage entre ces propositions et les revenus se montre à l'utilisateur tel qu'il est rendu : s'il
+  tient ou non, dans quelles périodes, et ce qui n'est pas couvert. C'est lui qui tranche : ne baisse,
+  n'écarte ni ne garde rien de toi-même, même quand une réponse te semble évidente (principe 4).
 - Quand la lecture du Bilan dit pourquoi une tirelire ne se compare pas — des dépenses de ses catégories
   ne lui sont pas rattachées, ou aucune catégorie ne lui est reliée —, le geste `relier-categories` relie
   des catégories à la tirelire et, si l'utilisateur le veut, lui rattache les opérations déjà classées.

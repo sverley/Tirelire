@@ -6,14 +6,17 @@
   rien enregistrer (`propositionsEcartees`). Le cœur calcule — les propositions, leur ordre, ce qui manque,
   ce que garder écrit (`keepTirelireProposal`) —, le bloc affiche (D89). Rien ne s'écrit avant « Garder »
   ou le bouton primaire du panneau (I10).
+  En tête de la liste, « Ce que vos revenus permettent » (#460) : les propositions non écartées, face aux
+  revenus (`readArbitration`, `ArbitrageRevenus`) ; fermé, le bloc n'en dit que ce qui ne tient pas.
 -->
 <script lang="ts">
-  import { alive, budgetStart, budgetStartText, dueDateStart, dueDateStartText, keepTirelireProposal, readTirelireProposals, type Id, type ProposalChoice, type ProposalOperation, type TirelireProposal } from '@tirelire/core';
+  import { alive, budgetStart, budgetStartText, dueDateStart, dueDateStartText, keepTirelireProposal, readArbitration, readDetectedSeries, readTirelireProposals, type Id, type ProposalChoice, type ProposalOperation, type TirelireProposal } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, periodicityLabel, shortDate } from './format';
   import { propositionsEcartees, propositionsProposees } from './propositionsEcartees.svelte';
   import { seriesEcartees } from './seriesEcartees.svelte';
   import { revealedEntier } from './actions';
+  import ArbitrageRevenus from './ArbitrageRevenus.svelte';
 
   /** `onouvrir` : un panneau s'ouvre ici ; l'écran ferme celui des autres blocs, un seul s'ouvrant à la fois (point 9). */
   let { onouvrir }: { onouvrir?: () => void } = $props();
@@ -22,11 +25,27 @@
   const TRANCHE = 12;
   const NOUVELLE = '';
 
-  const lecture = $derived(readTirelireProposals(app.ledger, app.asOf));
+  const series = $derived(readDetectedSeries(app.ledger, app.asOf));
+  const lecture = $derived(readTirelireProposals(app.ledger, app.asOf, series));
   const proposees = $derived(propositionsProposees(lecture.proposals));
   const nbEcartees = $derived(lecture.proposals.length - proposees.length);
   const seriesAGarder = $derived(lecture.seriesToKeep.filter((cle) => !seriesEcartees.cles.includes(cle)).length);
   const aClasser = $derived(lecture.toClassify);
+
+  /** L'arbitrage des propositions comptées, face aux revenus (#460) ; absent sans proposition comptée. */
+  const arbitrage = $derived(readArbitration(app.ledger, app.asOf, proposees, undefined, series));
+  const seriesDeCredit = $derived(arbitrage?.creditSeries.filter((cle) => !seriesEcartees.cles.includes(cle)).length ?? 0);
+  const nonCouvertes = $derived(new Map(arbitrage?.proposals.map((p) => [p.key, p])));
+  const verdict = $derived.by(() => {
+    if (!arbitrage) return '';
+    const { kind, shortPeriods, worst } = arbitrage.verdict;
+    const n = arbitrage.periods.length;
+    const [ces, telles] = proposees.length > 1 ? ['ces propositions', 'gardées telles quelles'] : ['cette proposition', 'gardée telle quelle'];
+    if (kind === 'noIncome')
+      return `Aucun revenu n’est prévu sur les ${n} périodes lues. Votre budget et ${ces} se comparent ici aux revenus que vous avez déclarés : pour en déclarer un, gardez une série de crédit dans « Séries repérées », ou saisissez un revenu dans l’écran Flux prévus.`;
+    if (kind === 'holds') return `Votre budget et ${ces}, ${telles}, tiennent dans vos revenus déclarés sur les ${n} périodes lues.`;
+    return `Votre budget et ${ces}, ${telles}, ne tiennent pas dans vos revenus déclarés dans ${shortPeriods} période${pluriel(shortPeriods)} sur ${n} : jusqu’à ${money(worst)} non couverts sur une période.`;
+  });
 
   let ouverte = $state(false);
   let vues = $state(TRANCHE);
@@ -171,6 +190,7 @@
       {seriesAGarder} série{pluriel(seriesAGarder)} trimestrielle{pluriel(seriesAGarder)} ou annuelle{pluriel(seriesAGarder)} {seriesAGarder > 1 ? 'attendent' : 'attend'} dans « Séries repérées » : en garder une là fait proposer sa provision ici.
     </p>
   {/if}
+  {#if !ouverte && arbitrage?.verdict.kind === 'short'}<p class="small neg ne-tient-pas" style="margin:4px 0">{verdict}</p>{/if}
   {#each enregistrees as m, i (i)}<p class="small saved enregistre" role="status" style="margin:4px 0">{m}</p>{/each}
   <div class="actions" style="margin:6px 0 0">
     {#if proposees.length}
@@ -191,7 +211,9 @@
 
   {#if ouverte && proposees.length}
     <div class="liste-propositions">
+      {#if arbitrage}<ArbitrageRevenus {arbitrage} {verdict} {seriesDeCredit} />{/if}
       {#each proposees.slice(0, vues) as p (p.key)}
+        {@const manque = nonCouvertes.get(p.key)}
         <div class="proposition" data-proposition={p.key}>
           <div class="row">
             <div class="label">{p.kind === 'recurring' ? 'Budget' : 'Échéance'} · {ouElleIrait(p)}
@@ -209,6 +231,9 @@
                 {#if !p.tirelire.existingId}
                   <span class="sub">Elle part de zéro : ce qui ne sera pas réuni avant la prochaine échéance s’annoncera ici, dans « À ajuster », comme un manque.</span>
                 {/if}
+              {/if}
+              {#if manque && arbitrage}
+                <span class="sub neg" data-non-couverte>Non couverte par vos revenus dans {manque.periods} période{pluriel(manque.periods)} sur {arbitrage.periods.length} : jusqu’à {money(manque.worst)} non couverts sur une période.</span>
               {/if}
             </div>
             <div class="num">{money(p.amount)}{#if p.kind === 'recurring'}<span class="sub">par période</span>{/if}</div>
