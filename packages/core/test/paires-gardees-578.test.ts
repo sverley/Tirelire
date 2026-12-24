@@ -86,6 +86,8 @@ const BASES: Array<[string, Array<[string, string?]>, Array<[string, string?]>?]
   ['deux copies sur deux lignes voisines', [['A7 A8'], ['B7 B8', 'B7 B8']]],
   ['deux identiques, que leur rang distingue', [['A8 A8'], ['B8', 'B8']]],
   ['deux instances', [['A8'], ['B7 B8', 'B8']], [['C8 C9']]],
+  ['deux lignes d’un relevé à quatre jours, une entre elles', [['A5 A9']], [['C8']]],
+  ['deux lignes d’un relevé à quatre jours, de l’autre instance', [['A9']], [['B7 C11']]],
   ['deux instances, chacune sa copie', [['A8'], ['B8', 'B8']], [['A8'], ['C8 C9', 'C8']]],
 ];
 
@@ -173,6 +175,18 @@ describe('[niveau 4] #578 · retour 5 : ce qui est dit distinct le reste', () =>
     }
   });
 
+  it('deux lignes d’un relevé à quatre jours : accepter l’une avec la ligne d’une autre source laisse deux achats', async () => {
+    for (const [ici, la, x, y] of [['A5 A9', 'C8', 'A9', 'C8'], ['A9', 'B7 C11', 'A9', 'C11']] as const) {
+      const [l] = await preparer([[ici]], [[la]]);
+      const id = (n: string) => l.operations.find((o) => nom(o) === n)!.id;
+      const r = acceptSamePair(l, id(x), id(y));
+      if (!r.ok) throw new Error(r.message);
+      const apres = applyPatchToLedger(l, r.patch);
+      expect(sameOperationPairs(apres)).toEqual([]);
+      expect(comptent(apres)).toBe(2);
+    }
+  });
+
   it('dite différente d’un mouvement à deux lignes, elle se lit une fois et se retire d’un geste', async () => {
     const [l] = await preparer([['A8'], ['B8', 'B8'], ['B9']]);
     const id = (x: string) => l.operations.find((o) => nom(o) === x)!.id;
@@ -186,7 +200,7 @@ describe('[niveau 4] #578 · retour 5 : ce qui est dit distinct le reste', () =>
     const jours = Array.from({ length: 20 }, (_, i) => i + 1);
     const [l] = await preparer([[jours.map((j) => `A${j}`).join(' ')], [jours.map((j) => `B${j}`).join(' '), jours.map((j) => `B${j}`).join(' ')]]);
     expect(sameOperationPairs(l)).toEqual([]);
-    // Au plus trois jours après, dans chaque relevé et de l'un à l'autre.
-    expect(alive(l.distinctPairs).length).toBeLessThanOrEqual(4 * 3 * 20);
+    // Au plus six jours après dans chaque relevé, et trois de l'un à l'autre.
+    expect(alive(l.distinctPairs).length).toBeLessThanOrEqual((2 * 6 + 2 * 3) * 20);
   });
 });

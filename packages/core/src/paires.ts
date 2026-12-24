@@ -36,6 +36,12 @@ interface Graphe {
   voisines: Map<Id, Voisines>;
 }
 
+/**
+ * L'écart, en jours, jusqu'où l'import garde distinctes deux lignes d'un même relevé (#578, point 3) : la ligne
+ * d'une autre source peut ressembler aux deux, trois jours après l'une et trois jours avant l'autre.
+ */
+const ECART_MEME_RELEVE = 2 * ECART_MEME_OPERATION;
+
 /** Deux opérations que seul leur rang distingue (D09) : deux paiements d'une même source. */
 const jumelles = (a: Operation, b: Operation) => a.date === b.date && a.normalizedLabel === b.normalizedLabel && a.amount === b.amount && a.accountId === b.accountId;
 
@@ -50,11 +56,11 @@ const separes = (as: Operation[], bs: Operation[], distinctes: ReadonlySet<Id>) 
  * Les couples d'un groupe assez proches en date pour être la même opération, chacun une fois, dans l'ordre du
  * groupe. Une opération se range à chacune de ses deux dates : le groupe se parcourt sans tout comparer.
  */
-function* couplesProches(groupe: Operation[]): Generator<[Operation, Operation]> {
+function* couplesProches(groupe: Operation[], ecart: number = ECART_MEME_OPERATION): Generator<[Operation, Operation]> {
   const jours = groupe.flatMap((o, i) => datesDe(o).map((d) => ({ jour: toDayNumber(d), i }))).sort((x, y) => x.jour - y.jour);
   const proches = groupe.map(() => new Set<number>());
   for (const [k, { jour, i }] of jours.entries())
-    for (let n = k + 1; n < jours.length && jours[n]!.jour - jour <= ECART_MEME_OPERATION; n++) {
+    for (let n = k + 1; n < jours.length && jours[n]!.jour - jour <= ecart; n++) {
       const j = jours[n]!.i;
       if (i !== j) proches[Math.min(i, j)]!.add(Math.max(i, j));
     }
@@ -523,9 +529,9 @@ export function pairsKeptByRemoval(ledger: Ledger, operationIds: Id[]): Distinct
  * d'écrire : deux lignes du relevé, qui sont deux opérations, et une nouvelle ligne et chacune des opérations déjà
  * là que l'étape des doublons n'a pas dite la même, copies comprises. Elles se gardent de ligne à ligne, sans
  * s'arrêter à celles qu'une copie ou une autre réponse sépare déjà : un geste peut la leur retirer. Seules se
- * gardent celles qui se ressemblent, à trois jours au plus. `statement` : les opérations de toutes les lignes du
- * relevé, déjà connues comprises ; `imported` : les nouvelles. Une paire que la synchronisation proposait déjà,
- * sans réponse, se propose encore quand une ligne en rapproche un côté.
+ * gardent celles qui se ressemblent, à trois jours au plus, et à six entre deux lignes du relevé. `statement` :
+ * les opérations de toutes les lignes du relevé, déjà connues comprises ; `imported` : les nouvelles. Une paire
+ * que la synchronisation proposait déjà, sans réponse, se propose encore quand une ligne en rapproche un côté.
  */
 export function pairsAnsweredByImport(ledger: Ledger, statement: ReadonlySet<Id>, imported: ReadonlySet<Id>): DistinctPair[] {
   const distinctes = ditesDistinctes(ledger);
@@ -559,10 +565,10 @@ export function pairsAnsweredByImport(ledger: Ledger, statement: ReadonlySet<Id>
   };
   for (const g of groupes.values()) {
     if (g.length < 2) continue;
-    for (const [a, b] of couplesProches(g)) {
+    for (const [a, b] of couplesProches(g, ECART_MEME_RELEVE)) {
       const duReleve = statement.has(a.id) && statement.has(b.id);
       if (!duReleve && !imported.has(a.id) && !imported.has(b.id)) continue;
-      if (tetes.get(a.id)!.some((t) => tetes.get(b.id)!.includes(t)) || jumelles(a, b) || !resemblanceOf([a], [b])) continue;
+      if (tetes.get(a.id)!.some((t) => tetes.get(b.id)!.includes(t)) || jumelles(a, b) || !resemblanceOf([a], [b], duReleve ? ECART_MEME_RELEVE : ECART_MEME_OPERATION)) continue;
       if (duReleve || !(imported.has(a.id) ? enAttente(a, b) : enAttente(b, a))) garder(a.id, b.id);
     }
   }

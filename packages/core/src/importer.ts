@@ -546,12 +546,13 @@ export interface Resemblance {
  * après une synchronisation (#578) : même compte, même montant, dates à trois jours au plus, rien dans les
  * libellés qui les distingue, et une ressemblance qui se montre. Chacune se donne avec les copies qu'elle
  * rapproche, elle d'abord : une copie dit du mouvement ce que l'opération qui la rapproche n'en dit plus.
+ * `ecart` : l'écart de dates admis, en jours, plus grand seulement entre deux lignes d'un même relevé (#578).
  */
-export function resemblanceOf(as: Operation[], bs: Operation[]): Resemblance | undefined {
+export function resemblanceOf(as: Operation[], bs: Operation[], ecart: number = ECART_MEME_OPERATION): Resemblance | undefined {
   const [a, b] = [as[0]!, bs[0]!];
   if (a.accountId !== b.accountId || a.amount !== b.amount) return undefined;
   const gap = ecartDeDates(a, b);
-  if (gap > ECART_MEME_OPERATION) return undefined;
+  if (gap > ecart) return undefined;
   if (as.some((x) => bs.some((y) => marksOpposed(x, y)))) return undefined;
   const recognized = labelsRecognized(a, b);
   const similarity = labelSimilarity(a.normalizedLabel, b.normalizedLabel);
