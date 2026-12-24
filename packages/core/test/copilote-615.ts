@@ -7,7 +7,8 @@ import { COMMANDES, executer, type Commande } from '../bin/commandes.js';
 import { appeler, type Proposition, type Reponse } from '../bin/copilote.js';
 
 export const SQL = await initSqlJs();
-export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages'];
+/** Les commandes hors de portée (point 1), parmi celles que la table porte ; les trois dernières touchent à la clé ou à l'invitation. */
+export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'changer-cle'].filter((n) => COMMANDES.some((c) => c.nom === n));
 export const PORTEE = COMMANDES.filter((c) => !HORS.includes(c.nom));
 export const JOUR = JOUR_DE_L_EXEMPLE;
 export const SITE = 'abcdef012345';
