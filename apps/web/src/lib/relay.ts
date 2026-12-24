@@ -1,133 +1,106 @@
 /**
- * Client du relais : dépose chiffré ce que le relais n'a pas encore reçu de nous, tire et applique
- * ce que les autres y ont déposé (delta d'état, D58). Chiffrement AES-GCM avec une clé dérivée
- * (PBKDF2) de la phrase du foyer ; le relais ne voit jamais la phrase ni le contenu. Les curseurs
- * sont propres à l'instance : ils ne sont pas dans le fichier.
+ * Client du relais : tire ce que les autres instances y ont déposé, puis y dépose, sous enveloppe, ce que le
+ * cœur dit de déposer (`receiveDeposits`, `nextDeposit`, #741). Le salon vient de la clé du jeu (#740) :
+ * l'utilisateur ne donne que l'adresse, et le relais ne voit ni la clé ni le contenu.
  */
-import { checkBundle, checkSameDataset, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, exportBundle, importBundle, type ClockAhead, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
+import {
+  ENVELOPE_FORMAT, ENVELOPE_VERSION, isKeyReplacedMessage, keyId, lastDepositRead, needsNewInvitation, nextDeposit, openMessage, pendingKeyNotices, receiveDeposits, relayRoom, sealMessage, setRelayAddress,
+  type Conflict, type Deposit, type DepositsResult, type Envelope, type LedgerStore,
+} from '@tirelire/core';
 
 export interface RelayConfig {
   url: string;
-  room: string;
-  passphrase: string;
-}
-
-const enc = new TextEncoder();
-const dec = new TextDecoder();
-
-async function deriveKey(passphrase: string, room: string): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: enc.encode('tirelire:' + room), iterations: 200_000, hash: 'SHA-256' },
-    base,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
-}
-
-function b64(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-function unb64(s: string): Uint8Array {
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-}
-
-async function encrypt(key: CryptoKey, text: string): Promise<{ iv: string; blob: string }> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(text));
-  return { iv: b64(iv), blob: b64(new Uint8Array(ct)) };
-}
-
-async function decrypt(key: CryptoKey, iv: string, blob: string): Promise<string> {
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) as BufferSource }, key, unb64(blob) as BufferSource);
-  return dec.decode(pt);
-}
-
-export function newRoomId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(18));
-  return b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export interface RelayResult {
+  /** Lignes déposées, nos réponses aux demandes des autres comprises. */
   pushed: number;
   pulledBundles: number;
   applied: number;
   /** Lignes modifiées des deux côtés : la version retenue et l'écartée. */
   conflicts: Conflict[];
-  /** Les instances dont un paquet a été reçu, dans l'ordre, chacune avec son heure si elle était très en avance. */
-  heard: Array<{ site: string; clockAhead?: ClockAhead }>;
+  /** Les instances dont un dépôt a été reçu, dans l'ordre, chacune avec son heure si elle était très en avance. */
+  heard: DepositsResult['heard'];
+  /** La clé de ce jeu a été remplacée : rien n'a été déposé, et il faut une nouvelle invitation (#742). */
+  keyReplaced: boolean;
+}
+
+const salonDe = (relais: string, salon: string) => `${relais.replace(/\/+$/, '')}/r/${salon}`;
+
+/** Le relais ne garde que l'`iv` et le `blob` d'une enveloppe (#673). Rend le numéro du dépôt. */
+async function deposer(salon: string, site: string, { iv, blob }: Envelope, signal?: AbortSignal): Promise<number> {
+  const res = await fetch(salon, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site, iv, blob }), signal: signal ?? null });
+  if (!res.ok) throw new Error(`Relais : ${res.status}`);
+  return Number(((await res.json()) as { id?: unknown }).id);
+}
+
+/** Au-delà, un ancien relais qui ne répond pas ne retient plus la synchronisation, en millisecondes. */
+const ATTENTE_ANNONCE = 10_000;
+
+/**
+ * Dit aux anciens salons que la clé a été remplacée, s'il en reste à prévenir (#742). Un relais qui ne répond
+ * pas n'est pas une erreur : son annonce part à une synchronisation suivante. Rend faux s'il en reste.
+ */
+export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
+  let toutes = true;
+  for (const { relay, room, seal, accepted } of pendingKeyNotices(store, deviceName)) {
+    try {
+      const enveloppe = await seal();
+      arret?.throwIfAborted();
+      await deposer(salonDe(relay, room), store.siteId, enveloppe, AbortSignal.timeout(ATTENTE_ANNONCE));
+      arret?.throwIfAborted();
+      accepted();
+    } catch {
+      toutes = false;
+    }
+  }
+  return toutes;
 }
 
 /**
- * Un aller-retour complet : déposer nos nouveautés, tirer et appliquer celles des autres. `arret`
- * l'interrompt : plus rien ne se reçoit ni ne se dépose, et un prochain échange le reprend.
+ * Un aller-retour complet : tirer et appliquer les dépôts des autres, puis déposer nos nouveautés, notre
+ * demande s'il nous manque quelque chose, et nos réponses aux leurs. `arret` l'interrompt : plus rien ne se
+ * reçoit ni ne se dépose, et un prochain échange le reprend. Sans la clé du jeu, rien ne part ; si elle a été
+ * remplacée, plus rien ne se lit ni ne se dépose dans son salon (#742).
  */
 export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<RelayResult> {
-  const base = cfg.url.replace(/\/+$/, '') + '/r/' + encodeURIComponent(cfg.room);
-  const key = await deriveKey(cfg.passphrase, cfg.room);
+  const base = salonDe(cfg.url, relayRoom(store));
+  const kid = keyId(store);
+  await announceKeyChange(store, deviceName, arret);
+  /** Ce qui vient de ce salon, ou y part, ne vaut que pour sa clé : elle a pu changer pendant une attente. */
+  const continuer = () => {
+    arret?.throwIfAborted();
+    if (keyId(store) !== kid) throw new Error('La clé a changé pendant l’échange : synchronisez de nouveau.');
+  };
+  continuer();
+  if (needsNewInvitation(store)) return { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], keyReplaced: true };
 
-  // Tirer d'abord, tout vérifier avant de rien appliquer : un dépôt d'un autre format arrête
-  // l'échange, et rien n'est reçu ni déposé ; un dépôt d'un autre jeu de données aussi (D100).
-  const after = Number(store.getLocal(CLE_RELAIS_RETIRE) ?? 0);
-  const res = await fetch(`${base}?site=${encodeURIComponent(store.siteId)}&after=${after}`, { signal: arret ?? null });
+  // Tout lire avant de rien appliquer : un dépôt d'un autre format, ou d'un autre jeu de données (D100),
+  // arrête l'échange, et rien n'est reçu ni déposé.
+  const res = await fetch(`${base}?site=${encodeURIComponent(store.siteId)}&after=${lastDepositRead(store)}`, { signal: arret ?? null });
   if (!res.ok) throw new Error(`Relais : ${res.status}`);
   const { records } = (await res.json()) as { records: Array<{ id: number; site: string; iv: string; blob: string }> };
-  const bundles: StateBundle[] = [];
-  let last = after;
-  for (const r of records) {
-    let text: string;
-    try {
-      text = await decrypt(key, r.iv, r.blob);
-    } catch {
-      throw new Error('Phrase de chiffrement incorrecte (ou paquet corrompu).');
-    }
-    let b: unknown;
-    try {
-      b = JSON.parse(text);
-    } catch {
-      throw new Error('Paquet du relais illisible. Rien n’a été reçu.');
-    }
-    checkBundle(b);
-    bundles.push(b);
-    last = Math.max(last, r.id);
+  const deposits: Deposit[] = [];
+  for (const r of records.sort((a, b) => a.id - b.id)) {
+    // Le relais ne garde que l'`iv` et le `blob` (#673) : le reste se sait, puisque le salon vient de la même clé.
+    const message = await openMessage(store, { format: ENVELOPE_FORMAT, v: ENVELOPE_VERSION, kid, iv: r.iv, blob: r.blob });
+    deposits.push({ id: r.id, message });
+    // Ce qui suit ne se lit pas, même illisible : personne ne peut empêcher de l'apprendre.
+    if (isKeyReplacedMessage(message)) break;
   }
-  arret?.throwIfAborted();
-  checkSameDataset(store, bundles);
-  let applied = 0;
-  const conflicts: Conflict[] = [];
-  const heard: RelayResult['heard'] = [];
-  // Tous les paquets, ou aucun : une ligne illisible dans l'un ne laisse rien des autres, ni leur jeu.
-  store.toutOuRien(() => {
-    for (const b of bundles) {
-      const r = importBundle(store, b);
-      applied += r.applied;
-      conflicts.push(...r.conflicts);
-      heard.push({ site: b.site, ...(r.clockAhead ? { clockAhead: r.clockAhead } : {}) });
-    }
-    store.setLocal(CLE_RELAIS_RETIRE, String(last));
-  });
+  continuer();
+  const { bundles, applied, conflicts, heard, keyReplaced } = receiveDeposits(store, deposits);
 
-  // Déposer ce que le relais n'a pas encore reçu de nous.
-  const pushed = readKnowledge(store.getLocal(CLE_RELAIS_DEPOSE));
-  const bundle = exportBundle(store, pushed, deviceName);
-  if (bundle.rows.length) {
-    const { iv, blob } = await encrypt(key, JSON.stringify(bundle));
-    arret?.throwIfAborted();
-    const res2 = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site: store.siteId, iv, blob }), signal: arret ?? null });
-    if (!res2.ok) throw new Error(`Relais : ${res2.status}`);
-    store.setLocal(CLE_RELAIS_DEPOSE, JSON.stringify(bundle.knowledge));
+  let pushed = 0;
+  for (let depot = nextDeposit(store, deviceName); depot; depot = nextDeposit(store, deviceName)) {
+    const { message, accepted } = depot;
+    const enveloppe = await sealMessage(store, message);
+    continuer();
+    const id = await deposer(base, store.siteId, enveloppe, arret);
+    continuer();
+    accepted(id);
+    if (message.type === 'lignes') pushed += message.rows.length;
   }
-  return { pushed: bundle.rows.length, pulledBundles: records.length, applied, conflicts, heard };
-}
-
-function readKnowledge(json: string | undefined): Knowledge {
-  try {
-    const k = JSON.parse(json ?? '{}') as Knowledge;
-    return k && typeof k === 'object' ? k : {};
-  } catch {
-    return {};
-  }
+  setRelayAddress(store, cfg.url);
+  return { pushed, pulledBundles: bundles, applied, conflicts, heard, keyReplaced };
 }

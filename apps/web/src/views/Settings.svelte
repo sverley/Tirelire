@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { bundleFileName, exportBundleFor, importBundle, knownPeers, regler, type DemandeDeReglages, type StateBundle } from '@tirelire/core';
+  import { bundleFileName, knownPeers, makeBundleFile, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
@@ -17,23 +17,25 @@
   }
   const peers = $derived(app.ready ? knownPeers(app.store) : []);
   async function exportChanges() {
-    const bundle = exportBundleFor(app.store, peerFilter || undefined, deviceName.trim() || undefined);
-    const bytes = new TextEncoder().encode(JSON.stringify(bundle));
-    await saveFile(bundleFileName(app.store.siteId), bytes, 'application/json');
-    msg = `${bundle.rows.length} lignes exportées.`;
+    try {
+      const paquet = await makeBundleFile(app.store, peerFilter || undefined, deviceName.trim() || undefined);
+      await saveFile(bundleFileName(app.store.siteId), new TextEncoder().encode(paquet.text), 'application/json');
+      msg = `${paquet.rows} lignes exportées.`;
+    } catch (err) {
+      msg = `Export impossible : ${err instanceof Error ? err.message : String(err)}`;
+    }
   }
   async function importChanges(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const bundle = JSON.parse(await file.text()) as StateBundle;
-      const r = importBundle(app.store, bundle);
+      const r = await receiveBundleFile(app.store, await file.text(), app.arret);
       app.reload();
       app.noteSynchronisation('paquet');
       app.showConflicts(r.conflicts);
-      app.noteClock(bundle.site, r.clockAhead);
-      msg = `Paquet de ${bundle.name ?? bundle.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
+      app.noteClock(r.site, r.clockAhead);
+      msg = `Paquet de ${r.name ?? r.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
     } catch (err) {
       msg = `Import impossible : ${err instanceof Error ? err.message : String(err)}`;
     }
@@ -175,12 +177,16 @@
     <button class="btn" onclick={loadExample}>Charger l'exemple</button>
     <button class="btn danger" onclick={erase}>Tout effacer</button>
   </div>
-  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. Le fichier exporté porte les données, pas l'appareil : ouvert ailleurs, il y devient une autre instance.</p>
+  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. Le fichier exporté porte les données, pas l'appareil : ouvert ailleurs, ou réimporté ici, il donne une nouvelle instance.</p>
 </div>
 
 <h2>Synchronisation entre appareils</h2>
 <div class="card">
-  <p class="small muted">Sans réseau : exportez un paquet ici, importez-le sur l'autre appareil, et inversement. Chaque appareil retient ce que les autres savaient au dernier échange ; les paquets peuvent se recouvrir sans risque.</p>
+  <p class="small muted">Sans réseau : exportez un paquet ici, importez-le sur l'autre appareil, et inversement. Chaque appareil retient ce que les autres savaient au dernier échange ; les paquets peuvent se recouvrir sans risque. Un paquet est chiffré : seuls les appareils qui ont la clé de ces données le lisent. Ce n'est pas une sauvegarde : gardez pour cela le fichier SQLite.</p>
+  {#if !app.aLaCle}
+    <p class="small">Cet appareil n'est encore relié à aucun autre : invitez l'autre appareil, ou rejoignez-le avec son invitation, avant d'échanger un paquet.</p>
+    <div class="actions"><button class="btn" onclick={() => app.go('sync')}>Relier un appareil</button></div>
+  {/if}
   <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
     <label class="f">Nom de cet appareil <input bind:value={deviceName} placeholder="Téléphone" /></label>
     <button class="btn" onclick={saveDeviceName}>Enregistrer</button>

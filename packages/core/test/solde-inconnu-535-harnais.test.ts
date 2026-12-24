@@ -56,6 +56,7 @@ import {
   type Operation,
   type PlannedFlow,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 
@@ -314,17 +315,17 @@ describe('[niveau 0] #535 · point 9. le fichier et la synchronisation', () => {
   const compte = (s: LedgerStore, id: string) => s.load().accounts.find((a) => a.id === id)!;
 
   it('le fichier écrit puis rouvert, vérifié, garde un solde non saisi non saisi et un 0 saisi à 0', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'ecrivain' });
+    const s = await relie({ sqlJs: SQL, siteId: 'ecrivain' });
     avecComptes(s);
-    const rouvert = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true, siteId: 'lecteur' });
+    const rouvert = await relie({ sqlJs: SQL, bytes: s.export(), verifier: true, siteId: 'lecteur' });
     const vide = compte(rouvert, 'acc-vide');
     expect('openingBalance' in vide || 'openingDate' in vide).toBe(false);
     expect(compte(rouvert, 'acc-zero')).toMatchObject({ openingBalance: 0, openingDate: '2025-12-31' });
   });
 
   it('le solde initial voyage avec sa ligne : saisi, puis vidé, il arrive vidé sur l’autre instance', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'b' });
+    const a = await relie({ sqlJs: SQL, siteId: 'a' });
+    const b = await relie({ sqlJs: SQL, siteId: 'b' });
     avecComptes(a);
     importBundle(b, exportBundle(a));
     expect(compte(b, 'acc-zero')).toMatchObject({ openingBalance: 0, openingDate: '2025-12-31' });

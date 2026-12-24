@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import { LedgerStore, computePlan, euros, exampleLedger, exportBundle, exportBundleFor, importBundle, knownPeers, memoryTransportPair, runSync } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 async function seeded(site: string) {
-  const s = await LedgerStore.create({ sqlJs: SQL, siteId: site });
+  const s = await relie({ sqlJs: SQL, siteId: site });
   const l = exampleLedger();
   for (const a of l.accounts) s.upsert('accounts', a);
   for (const e of l.tirelires) s.upsert('tirelires', e);
@@ -18,7 +19,7 @@ describe('[niveau 0] harnais du registre · I8', () => {
   describe('synchronisation', () => {
     it('deux appareils convergent par le protocole, puis n’échangent plus que le delta', async () => {
       const a = await seeded('A');
-      const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+      const b = await relie({ sqlJs: SQL, siteId: 'B' });
       const [ta, tb] = memoryTransportPair();
       const [ra, rb] = await Promise.all([runSync(a, ta, { name: 'Téléphone' }), runSync(b, tb, { name: 'PC' })]);
       expect(ra.peer).toBe('B');
@@ -44,8 +45,8 @@ describe('[niveau 0] harnais du registre · I8', () => {
 
     it('trois appareils : C reçoit les lignes de A par B', async () => {
       const a = await seeded('A');
-      const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
-      const c = await LedgerStore.create({ sqlJs: SQL, siteId: 'C' });
+      const b = await relie({ sqlJs: SQL, siteId: 'B' });
+      const c = await relie({ sqlJs: SQL, siteId: 'C' });
       let [x, y] = memoryTransportPair();
       await Promise.all([runSync(a, x), runSync(b, y)]);
       [x, y] = memoryTransportPair();
@@ -60,7 +61,7 @@ describe('[niveau 0] harnais du registre · I8', () => {
 
     it('échange par fichier : un paquet pour ce qu’un pair ignore, import idempotent', async () => {
       const a = await seeded('A');
-      const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+      const b = await relie({ sqlJs: SQL, siteId: 'B' });
       const bundle = exportBundle(a, undefined, 'Téléphone');
       expect(bundle.rows.length).toBe(lignes(exampleLedger()));
       const r1 = importBundle(b, bundle);
@@ -86,7 +87,7 @@ describe('[niveau 0] harnais du registre · I8', () => {
 
   it.fails('témoin rouge · un échange par fichier qui repart toujours de zéro', async () => {
     const a = await seeded('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     importBundle(b, exportBundle(a, undefined, 'Téléphone'));
     importBundle(a, exportBundle(b));
     const acc = a.load().accounts[0]!;
