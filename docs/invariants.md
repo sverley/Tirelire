@@ -52,10 +52,10 @@ toutes les opérations semblables en 4 gestes au plus, 5 avec une sous-catégori
 Décline le principe 5.
 
 **Valeur** : sans relais ni copilote renseigné, aucune requête ne sort de l'appareil avec des données ;
-avec un relais, seuls des paquets chiffrés sortent, et seulement après l'acceptation explicite de
-l'utilisateur ; avec un copilote, seuls sortent ses échanges (D103), vers la seule adresse renseignée,
-seulement après l'acceptation explicite de l'utilisateur pour cette adresse, et sur son geste : un message
-qu'il envoie, ou l'essai du réglage. Servir l'application par un serveur web n'y déroge pas : le
+vers un relais renseigné, seuls des paquets chiffrés sortent, et seulement après l'acceptation explicite
+de l'utilisateur ; vers l'adresse d'un copilote renseigné, et vers elle seule, seuls sortent ses échanges
+(D103), seulement après l'acceptation explicite de l'utilisateur pour cette adresse, et sur son geste :
+un message qu'il envoie, ou l'essai du réglage. Servir l'application par un serveur web n'y déroge pas : le
 serveur sert l'application, pas les données.
 
 ## I8 · Synchroniser les instances qui partagent les clés

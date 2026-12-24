@@ -2866,9 +2866,14 @@ lecture de l'écran. Une commande lui rend ce qu'elle rend à la ligne de comman
 peut se tromper en citant : l'application montre donc, avec chaque réponse, les lectures qui la fondent,
 telles que le moteur les a rendues.
 
-- **Hors de sa portée** : les commandes qui lisent ou écrivent un fichier de la machine, qui décrivent
-  l'instance, ou qui remplacent toutes les données. Ces gestes restent aux écrans. C'est la table qui le
-  dit de chaque commande, avec sa raison, et non une seconde liste.
+- **Ce qu'une commande prend.** Là où la ligne de commande demande le fichier où lire ou écrire, elle
+  prend les données que la page tient. Un document que le copilote compose ou a déjà lu — le budget JSON
+  d'`appliquer-budget`, la lecture dont il vient — se donne par son contenu, dans l'appel : il peut donc
+  proposer un budget d'ensemble.
+- **Hors de sa portée** : les commandes qui demandent un autre fichier de l'utilisateur ou qui en
+  déposent un (vérifier un fichier, importer un relevé, recevoir ou faire un paquet, sauvegarder,
+  remplacer les données), et celles qui décrivent l'instance. Ces gestes restent aux écrans. C'est la
+  table qui le dit de chaque commande, avec sa raison, et non une seconde liste.
 - **L'aide se lit commande par commande.** L'aide entière dépasse ce que beaucoup de LLM lisent en une
   fois : le copilote reçoit de la table le nom de chaque commande et une ligne sur ce qu'elle fait, puis
   l'aide de celle qu'il veut appeler.
@@ -2879,7 +2884,9 @@ qui le tenterait est refusée. L'application montre la proposition telle que la 
 ligne, chaque valeur avant et après — ; l'utilisateur valide ou refuse, une proposition à la fois, et son
 geste écrit exactement ce qui est montré, ou rien si les données ont changé depuis. Ce qui est écrit se
 retrouve et se modifie par les écrans ordinaires (I11). Un libellé de banque est un texte venu
-d'ailleurs, que le copilote lit : une consigne qui s'y glisserait n'obtient au plus qu'une proposition.
+d'ailleurs, que le copilote lit. Une consigne qui s'y glisserait peut fausser sa réponse, lui faire
+proposer autre chose, ou lui faire lire, donc envoyer à l'adresse acceptée, plus que la question ne
+demandait ; elle ne peut rien écrire, ni rien faire partir ailleurs.
 
 **Ce qui part, et quand** (I7). Un échange porte la consigne de travail, l'aide, les messages de la
 conversation et ce que les commandes ont rendu pour y répondre : soldes, montants, noms des comptes,
@@ -2887,8 +2894,9 @@ libellés d'opérations. Il part **en clair pour le service qui le reçoit**, à
 ce que ce service en garde ne dépend pas de Tirelire. Donc :
 
 - renseigner une adresse ne fait rien partir. L'application dit d'abord ce qui partira, vers quelle
-  adresse, et que ce service le lira ; l'utilisateur l'accepte explicitement, essai compris. Changer
-  d'adresse redemande l'accord ; retirer le copilote l'efface, avec la clé ;
+  adresse, que ce service le lira en clair et peut le garder selon ses propres règles ; l'utilisateur
+  l'accepte explicitement, essai compris. Changer d'adresse redemande l'accord ; retirer le copilote
+  l'efface, avec la clé ;
 - rien ne part sans un geste de l'utilisateur, un message ou l'essai du réglage : ni à l'ouverture, ni en
   arrière-plan. L'essai ne porte aucune donnée. Ce que le copilote lit pour répondre à un message part
   sans nouvel accord, et l'application le montre ;
@@ -2902,8 +2910,10 @@ ce que ce service en garde ne dépend pas de Tirelire. Donc :
 **Le réglage et la clé** : l'adresse, le modèle, la clé et l'accord décrivent l'instance (D58). Ils se
 gardent sur l'appareil, à côté du fichier, comme les secrets du relais ; ils ne sont ni dans le fichier,
 ni dans une sauvegarde, ni dans un paquet, et se renseignent sur chaque appareil. La clé ne part qu'à
-l'adresse acceptée, et n'entre pas dans ce que le copilote lit. **La conversation** n'entre ni dans le
-fichier ni dans un paquet : elle dure le temps de la page. Le format ne change pas.
+l'adresse acceptée, et n'entre pas dans ce que le copilote lit. Renseigner, essayer et retirer le
+copilote par la ligne de commande est une dette d'I12, au registre ; la clé n'y passe ni par un argument
+ni par une sortie. **La conversation** n'entre ni dans le fichier ni dans un paquet : elle dure le temps
+de la page. Le format ne change pas.
 
 **La consigne de travail est une seule source** (D78). Ce qui vaut pour tout LLM — le moteur calcule, il
 cite ; l'application propose, l'utilisateur décide ; quoi dire avant chaque geste — s'écrit une fois,

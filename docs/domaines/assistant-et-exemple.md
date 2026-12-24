@@ -133,7 +133,8 @@ changer reproduit l'exemple.
 
 **Contraintes.** Principe 4, I10 : il propose, l'utilisateur écrit. I7 : rien ne part sans copilote
 renseigné et accepté. I11 : ce qu'il fait créer se modifie dans les écrans ordinaires. I12 : ses gestes
-sont les commandes de la table ; converser avec un LLM par la ligne de commande, c'est U9. C1 : un réglage
+sont les commandes de la table ; converser avec un LLM par la ligne de commande, c'est U9 ; son réglage
+par la ligne de commande est une dette, au registre. C1 : un réglage
 avancé, jamais la seule voie. C3 : ce qu'une page peut appeler. C9 : une proposition se lit et se valide
 sur 375 px.
 
