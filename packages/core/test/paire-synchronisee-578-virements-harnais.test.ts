@@ -1,6 +1,10 @@
 /**
- * [niveau 4] #578, points 4 et 5, second tour : la même opération importée de deux sources des deux côtés
- * d'un virement interne — quatre lignes pour un virement. Données inventées (D84).
+ * Harnais d'audit de #578, suite de `paire-synchronisee-578-harnais.test.ts`, composé des tests du codeur :
+ * la même opération importée de deux sources des deux côtés d'un virement interne — quatre lignes pour un
+ * virement —, points 4 à 6, et la recherche des paires bornée par la date, point 2. Données inventées (D84).
+ *
+ * Niveaux (D83) : 0, accepter ne perd pas un virement que l'utilisateur a verrouillé ; 1, le virement compte une
+ * fois après la synchronisation (I2, I8) ; 2, défaire l'appariement, et ce qui se propose.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -61,7 +65,7 @@ const accepter = (l: Ledger, [a, b]: [Id, Id]): Ledger => {
 };
 const op = (l: Ledger, id: Id) => alive(l.operations).find((o) => o.id === id)!;
 
-describe('[niveau 4] #578 · une paire de chaque côté d’un virement interne', () => {
+describe('[niveau 0] #578 · 4 et 5. une paire de chaque côté d’un virement interne', () => {
   for (const parts of [false, true])
     for (const yAvant of [false, true])
       it(`chaque combinaison classée ou verrouillée, les deux ordres d’accord${parts ? ', ventilées' : ''}${yAvant ? ', la seconde source datée avant' : ''}`, () => {
@@ -87,26 +91,6 @@ describe('[niveau 4] #578 · une paire de chaque côté d’un virement interne'
           }
       });
 
-  it('chaque instance accepte une paire différente : après la synchronisation, les calculs tiennent', () => {
-    for (let v = 0; v < 16; v++) {
-      const l = quatre(v, { parts: true });
-      const [a, b] = [accepter(l, D), accepter(l, C)];
-      const change = new Map(b.operations.filter((o) => JSON.stringify(o) !== JSON.stringify(op(l, o.id))).map((o) => [o.id, o]));
-      expect(calculs({ ...a, operations: a.operations.map((o) => change.get(o.id) ?? o) })).toBe(calculs(deux({ parts: true })));
-    }
-  });
-
-  it('défaire l’appariement après les deux accords libère les deux côtés qui comptent', () => {
-    for (const id of ['x-d', 'y-c']) {
-      const l = accepter(accepter(quatre(0b0010), D), C);
-      const comptent = IDS.filter((x) => op(l, x).resumedOperationId);
-      expect(comptent).toEqual(['x-d', 'y-c']);
-      const apres = applyPatchToLedger(l, unpairTransfer(l, id));
-      for (const x of comptent) expect(op(apres, x).transferOperationId).toBeUndefined();
-      expect(op(apres, id === 'x-d' ? 'y-c' : 'x-d').transferAccountId).toBeUndefined();
-    }
-  });
-
   it('un virement d’un côté, un autre classement verrouillé de l’autre : le côté verrouillé garde son virement', () => {
     const l = quatre(0b0110);
     const y = op(l, 'y-d');
@@ -119,7 +103,31 @@ describe('[niveau 4] #578 · une paire de chaque côté d’un virement interne'
   });
 });
 
-describe('[niveau 4] #578 · la recherche des paires, bornée par la date', () => {
+describe('[niveau 1] #578 · 6. une paire différente acceptée sur chaque instance', () => {
+  it('chaque instance accepte une paire différente : après la synchronisation, les calculs tiennent', () => {
+    for (let v = 0; v < 16; v++) {
+      const l = quatre(v, { parts: true });
+      const [a, b] = [accepter(l, D), accepter(l, C)];
+      const change = new Map(b.operations.filter((o) => JSON.stringify(o) !== JSON.stringify(op(l, o.id))).map((o) => [o.id, o]));
+      expect(calculs({ ...a, operations: a.operations.map((o) => change.get(o.id) ?? o) })).toBe(calculs(deux({ parts: true })));
+    }
+  });
+});
+
+describe('[niveau 2] #578 · 5. défaire l’appariement', () => {
+  it('défaire l’appariement après les deux accords libère les deux côtés qui comptent', () => {
+    for (const id of ['x-d', 'y-c']) {
+      const l = accepter(accepter(quatre(0b0010), D), C);
+      const comptent = IDS.filter((x) => op(l, x).resumedOperationId);
+      expect(comptent).toEqual(['x-d', 'y-c']);
+      const apres = applyPatchToLedger(l, unpairTransfer(l, id));
+      for (const x of comptent) expect(op(apres, x).transferOperationId).toBeUndefined();
+      expect(op(apres, id === 'x-d' ? 'y-c' : 'x-d').transferAccountId).toBeUndefined();
+    }
+  });
+});
+
+describe('[niveau 2] #578 · 2. la recherche des paires, bornée par la date', () => {
   it('une paire que seule la date de comptabilisation rapproche se trouve ; au-delà de trois jours, non', () => {
     for (const [comptabilisee, n] of [['2026-10-12', 1], ['2026-10-11', 0]] as const) {
       const l = exampleLedger();
