@@ -205,6 +205,8 @@ class AppState {
   copieGardee = $state.raw<Uint8Array | undefined>(undefined);
   /** Le geste « Utiliser Tirelire ici » est en cours. */
   priseEnCours = $state(false);
+  /** Les gestes en cours qui ouvrent un autre jeu : jamais en même temps que « Utiliser Tirelire ici ». */
+  changementsDeJeu = $state(0);
   /** Les jeux de données que ce navigateur tient (#299), relus à chaque geste et quand la page redevient visible. */
   jeux = $state.raw<Jeu[]>([]);
   /** Le jeu que cette page montre et modifie. */
@@ -337,7 +339,7 @@ class AppState {
    * ordinaire. Une page qui s'en est déjà servie se recharge : rien de ce qu'elle gardait ne ressort.
    */
   async utiliserIci(): Promise<void> {
-    if (this.priseEnCours) return;
+    if (this.priseEnCours || this.changementsDeJeu) return;
     this.priseEnCours = true;
     // Ce qu'elle avait à enregistrer l'est avant de repartir ; sinon elle le dit d'abord, et attend un autre geste.
     const aDire = () => this.saisiesNonEnregistrees || !!this.copieGardee;
@@ -1046,17 +1048,33 @@ class AppState {
    * ce qui est saisi ne s'enregistre pas ou si l'autre jeu ne se lit pas. Un jeu dont le format est refusé
    * s'ouvre sur ce refus ; celui dont une autre page se sert, sur « déjà ouvert ailleurs ».
    */
-  async ouvrirJeu(id: string): Promise<boolean> {
+  ouvrirJeu(id: string): Promise<boolean> {
+    return this.changerDeJeu(async () => {
+      if (this.perte) {
+        // La page a perdu la main : ce qu'elle n'a pas pu enregistrer se dit d'abord, et attend un autre geste.
+        const aDire = () => this.saisiesNonEnregistrees || !!this.copieGardee;
+        const dejaDit = aDire();
+        await this.perte;
+        if (aDire() && !dejaDit) return false;
+      }
+      await this.enBloc(() => this.passerA(id));
+      return true;
+    });
+  }
+
+  /**
+   * Un geste qui ouvre un autre jeu : rend faux, sans rien faire, si l'utilisateur renonce, ou si « Utiliser
+   * Tirelire ici » est en cours. Et celui-ci ne part pas tant qu'il dure : il prendrait la main sur le nouveau jeu,
+   * et rouvrirait ses données par-dessus ce qu'on y saisit.
+   */
+  private async changerDeJeu(geste: () => Promise<boolean>): Promise<boolean> {
     if (this.priseEnCours || !this.accordPourPartir()) return false;
-    if (this.perte) {
-      // La page a perdu la main : ce qu'elle n'a pas pu enregistrer se dit d'abord, et attend un autre geste.
-      const aDire = () => this.saisiesNonEnregistrees || !!this.copieGardee;
-      const dejaDit = aDire();
-      await this.perte;
-      if (aDire() && !dejaDit) return false;
+    this.changementsDeJeu++;
+    try {
+      return await geste();
+    } finally {
+      this.changementsDeJeu--;
     }
-    await this.enBloc(() => this.passerA(id));
-    return true;
   }
 
   /** Enregistre ce que le jeu ouvert n'a pas encore enregistré, le champ qu'on n'a pas quitté compris ; lève si le navigateur le refuse. */
@@ -1162,21 +1180,22 @@ class AppState {
    * Crée un jeu, vide ou d'un fichier vérifié en entier, puis l'ouvre. Rend faux si l'utilisateur renonce ; lève, sans
    * rien créer, si le fichier ou le nom est refusé, si l'application tient déjà ce jeu, ou si le navigateur n'enregistre pas.
    */
-  async creerJeu(noms: NomsDonnes, fichier?: Uint8Array): Promise<boolean> {
-    if (!this.accordPourPartir()) return false;
-    await this.enBloc(() => this.creerPuisOuvrir(noms, fichier));
-    return true;
+  creerJeu(noms: NomsDonnes, fichier?: Uint8Array): Promise<boolean> {
+    return this.changerDeJeu(async () => {
+      await this.enBloc(() => this.creerPuisOuvrir(noms, fichier));
+      return true;
+    });
   }
 
   private async creerPuisOuvrir({ nom, nomDuSeul }: NomsDonnes, fichier?: Uint8Array, remplir?: (store: LedgerStore) => void, suite?: SuiteDeRejoindre): Promise<void> {
     await this.relireLesJeux();
     accueillir(this.jeux, { nom, nomDuSeul });
     const contenu = await preparerUnJeu(fichier, remplir);
-    accueillir(this.jeux, { nom, nomDuSeul, instance: contenu.instance });
+    accueillir(this.jeux, { nom, nomDuSeul, instance: contenu.instance, ouvert: this.jeu });
     await this.enregistrerAvantDePartir();
     let id: string;
     try {
-      id = await creerLeJeu({ nom, nomDuSeul, ...contenu });
+      id = await creerLeJeu({ nom, nomDuSeul, ...contenu, ouvert: this.jeu });
     } catch (err) {
       if (err instanceof JeuRefuse) throw err;
       throw new EnregistrementRefuse('le jeu de données n’a pas été créé, et rien n’a changé', err);
@@ -1233,22 +1252,23 @@ class AppState {
    * s'ouvre s'il est déjà tenu, ou se crée vierge à côté, et prend la clé (D100). Tenu, mais ouvert dans une autre
    * page, il ne la prend qu'une fois utilisé ici. L'échange se poursuit dans son écran Synchronisation (`suite`).
    */
-  async rejoindreACote(relais: string | false | undefined, noms: NomsDonnes): Promise<boolean> {
-    if (!this.accordPourPartir()) return false;
-    const texte = this.invitationRecue;
-    const invitation = readInvitation(texte);
-    const par = relais === false ? undefined : (relais ?? invitation.relay);
-    const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer };
-    const prendre = (store: LedgerStore) => void this.prendreLInvitation(store, invitation, relais);
-    await this.enBloc(async () => {
-      await this.relireLesJeux();
-      const effet = invitationEffect(this.store, invitation, this.autresIdentites);
-      const tenu = this.jeuTenu(invitation.dataset);
-      if (effet === 'other' && tenu) await this.passerA(tenu.id, { preparer: prendre, suite, invitation: texte });
-      else if (effet === 'beside') await this.creerPuisOuvrir(noms, undefined, prendre, suite);
-      else throw new JeuRefuse('Ce que cet appareil tient a changé entre-temps : relisez ce que l’invitation y fera, puis recommencez.');
+  rejoindreACote(relais: string | false | undefined, noms: NomsDonnes): Promise<boolean> {
+    return this.changerDeJeu(async () => {
+      const texte = this.invitationRecue;
+      const invitation = readInvitation(texte);
+      const par = relais === false ? undefined : (relais ?? invitation.relay);
+      const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer };
+      const prendre = (store: LedgerStore) => void this.prendreLInvitation(store, invitation, relais);
+      await this.enBloc(async () => {
+        await this.relireLesJeux();
+        const effet = invitationEffect(this.store, invitation, this.autresIdentites);
+        const tenu = this.jeuTenu(invitation.dataset);
+        if (effet === 'other' && tenu) await this.passerA(tenu.id, { preparer: prendre, suite, invitation: texte });
+        else if (effet === 'beside') await this.creerPuisOuvrir(noms, undefined, prendre, suite);
+        else throw new JeuRefuse('Ce que cet appareil tient a changé entre-temps : relisez ce que l’invitation y fera, puis recommencez.');
+      });
+      return true;
     });
-    return true;
   }
 }
 

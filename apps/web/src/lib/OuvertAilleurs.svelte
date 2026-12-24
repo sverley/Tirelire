@@ -3,6 +3,8 @@
   import { app } from './state.svelte';
 
   const autres = $derived(app.jeux.length > 1 ? app.jeux.filter((j) => j.id !== app.jeu) : []);
+  /** Un seul geste à la fois : continuer ici, ou ouvrir un autre jeu. */
+  const occupe = $derived(app.priseEnCours || app.changementsDeJeu > 0);
   let refus = $state('');
   /** Se servir ici d'un autre jeu de données, pendant que l'autre page garde celui-ci (#299). */
   async function ouvrir(id: string) {
@@ -44,12 +46,12 @@
     {#if app.copieGardee}<strong>Les modifications non enregistrées de cette page seront abandonnées aussi.</strong>{/if}
   </p>
   <div class="actions" style="margin-bottom:0">
-    <button class="btn" class:primary={!app.copieGardee} disabled={app.priseEnCours} onclick={() => app.utiliserIci()}>Utiliser Tirelire ici</button>
+    <button class="btn" class:primary={!app.copieGardee} disabled={occupe} onclick={() => app.utiliserIci()}>Utiliser Tirelire ici</button>
   </div>
   {#if autres.length}
     <p>Ou ouvrez ici un autre de vos jeux de données : les deux pages servent alors en même temps.</p>
     <div class="actions" style="margin-bottom:0">
-      {#each autres as j (j.id)}<button class="btn" disabled={app.priseEnCours} onclick={() => ouvrir(j.id)}>Ouvrir « {j.nom} »</button>{/each}
+      {#each autres as j (j.id)}<button class="btn" disabled={occupe} onclick={() => ouvrir(j.id)}>Ouvrir « {j.nom} »</button>{/each}
     </div>
     {#if refus}<p class="err" role="alert">{refus}</p>{/if}
   {/if}

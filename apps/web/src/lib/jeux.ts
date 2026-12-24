@@ -121,11 +121,12 @@ export class JeuRefuse extends Error {
 /** Ces données sont celles d'un jeu déjà tenu (`jeu`) : l'application n'en tient jamais deux instances. */
 export class DejaTenu extends JeuRefuse {
   override name = 'DejaTenu';
-  constructor(readonly jeu: Jeu) {
+  /** `ouvert` : cette page le montre déjà. `seul` : l'application n'en tient pas d'autre ; il est donc ouvert, et son nom, s'il en a gardé un, ne se dit pas. */
+  constructor(readonly jeu: Jeu, { ouvert = false, seul = false }: { ouvert?: boolean; seul?: boolean } = {}) {
     super(
-      jeu.nom
-        ? `Vous tenez déjà ces données : c’est votre jeu « ${jeu.nom} ». Ouvrez-le, puis restaurez-y ce fichier depuis Réglages (« Importer un fichier… »). Rien n’a changé.`
-        : 'Ces données sont celles du jeu déjà ouvert : restaurez-y ce fichier depuis Réglages (« Importer un fichier… »). Rien n’a changé.',
+      seul || ouvert
+        ? `Ces données sont celles du jeu déjà ouvert${seul ? '' : `, « ${jeu.nom} »`} : restaurez-y ce fichier depuis Réglages (« Importer un fichier… »). Rien n’a changé.`
+        : `Vous tenez déjà ces données : c’est votre jeu « ${jeu.nom} ». Ouvrez-le, puis restaurez-y ce fichier depuis Réglages (« Importer un fichier… »). Rien n’a changé.`,
     );
   }
 }
@@ -215,12 +216,14 @@ export interface NouveauJeu {
   nomDuSeul?: string | undefined;
   octets: Uint8Array;
   instance: InstanceState;
+  /** Le jeu que la page montre : ce que dit le refus d'un jeu déjà tenu en dépend. */
+  ouvert?: string | undefined;
 }
 
 /** Les noms qu'auraient les jeux si celui-ci arrivait ; lève ce qui l'empêche. */
-export function accueillir(jeux: readonly Jeu[], { nom, nomDuSeul, instance }: Pick<NouveauJeu, 'nom' | 'nomDuSeul'> & { instance?: InstanceState }): Jeu[] {
+export function accueillir(jeux: readonly Jeu[], { nom, nomDuSeul, instance, ouvert }: Pick<NouveauJeu, 'nom' | 'nomDuSeul' | 'ouvert'> & { instance?: InstanceState }): Jeu[] {
   const tenu = instance && jeux.find((j) => j.dataset === instance.dataset);
-  if (tenu) throw new DejaTenu(tenu);
+  if (tenu) throw new DejaTenu(tenu, { ouvert: tenu.id === ouvert, seul: jeux.length === 1 });
   const la = jeux.length === 1 ? [{ ...jeux[0]!, nom: nomDuSeul ?? jeux[0]!.nom }] : [...jeux];
   const probleme = (la.length === 1 ? problemeDeNom(la[0]!.nom, []) : undefined) ?? problemeDeNom(nom, la.map((j) => j.nom));
   if (probleme) throw new JeuRefuse(probleme);
