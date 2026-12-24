@@ -9,7 +9,7 @@ it('[niveau 4] #577 · 7. la première se dit « opération importée » ; celle
   // Après l’ouverture, qui recharge les modules : le même état que l’application.
   const { supprimerOperations } = await import('../src/lib/suppression');
   await cliquer('Charger l\'exemple');
-  await attendre(() => app.ledger.accounts.some((a) => a.id === 'acc-principal'), 'l’exemple');
+  await attendre(() => app.ledger.accounts.some((a) => a.name === 'Livret A'), 'l’exemple');
   const op = (id: string, o: Partial<Operation> = {}) =>
     app.store.upsert('operations', { id, accountId: 'acc-principal', origin: 'imported', date: '2026-09-02', label: id, normalizedLabel: id.toUpperCase(), amount: -5420, state: 'locked', ...o });
   op('un');
