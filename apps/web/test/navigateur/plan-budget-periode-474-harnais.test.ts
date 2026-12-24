@@ -1,8 +1,9 @@
 /**
- * Tests du codeur de #474, dans le navigateur — point 8 : sur un téléphone, à 320 et 375 px, l'exemple lu à sa
+ * Harnais d'audit de #474, dans le navigateur, repris du codeur — point 8 : sur un téléphone, à 320 et 375 px, l'exemple lu à sa
  * date, le Plan de la période en cours et celui d'une période à venir, « Le budget, période par période » déplié
  * sur une période : pas de défilement en largeur, aucun libellé sur son montant (D54), des cibles de 44 px et un
  * texte de 12 px au contraste de 4,5:1 (D55).
+ * Niveau 1 (D83) : C9.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { allerÀ, navigateur, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
@@ -10,7 +11,7 @@ import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
 const pause = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 
-describe.skipIf(!navigateur)('[niveau 4] #474 · 8 — le Plan sur un téléphone', () => {
+describe.skipIf(!navigateur)('[niveau 1] #474 · 8 — le Plan sur un téléphone', () => {
   let site: Site;
   beforeAll(async () => {
     site = await ouvrirLeSite();
@@ -19,7 +20,7 @@ describe.skipIf(!navigateur)('[niveau 4] #474 · 8 — le Plan sur un téléphon
     await site?.fermer();
   });
 
-  it.each([320, 375])('[niveau 4] à %i px, la période en cours puis une période à venir, un détail déplié', async (largeur) => {
+  it.each([320, 375])('[niveau 1] à %i px, la période en cours puis une période à venir, un détail déplié', async (largeur) => {
     const page = await ouvrirLExemple(site, largeur);
     await allerÀ(page, 'Plan');
     await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('main [data-periode] button')].find((b) => b.textContent?.startsWith('Détail'))!.click());
