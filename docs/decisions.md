@@ -2657,8 +2657,26 @@ En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne s
   reste proposé.
 
 L'accepter n'enregistre pas de réponse : le budget dit alors ce que le réel dit, et la proposition cesse de
-naître. La refuser ne s'offre pas encore (dette : #748) ; une opération marquée ponctuelle fait taire les deux
-premières.
+naître. Une opération marquée ponctuelle fait taire les deux premières.
+
+**Refuser ce que le réel contredit** — ajouté le 24 décembre 2026 (#748). Les trois se refusent, et le refus se
+retire (« Revenir sur le refus »), comme les autres propositions ; l'accepter demande d'abord de revenir sur le
+refus. La réponse concerne la tirelire pour le besoin récurrent et le placement, le besoin pour l'échéance.
+L'ampleur gardée est le montant proposé moins la dotation, le montant payé moins le montant déclaré, ou l'écart de
+placement ; les deux premières gardent leur signe. Le refus tient tant que la proposition ne change pas de fond ;
+elle attend de nouveau une réponse :
+
+- quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres ;
+- quand elle change de sens : baisser au lieu de monter, un écart de placement entre d'autres comptes ou dans
+  l'autre sens. La réponse ne désigne que la tirelire : l'écart refusé se relit au jour du geste, et changer
+  le placement retire le refus ;
+- quand, depuis le geste, le réel a cessé de contredire le budget, puis recommence : une période complète revenue
+  dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé ;
+- pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
+
+**Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
+aucune opération ce jour-là, opération à classer, fenêtre de l'échéance encore ouverte — ne fait pas tomber le
+refus ; seul un constat le fait. Accepter une proposition dont le refus ne tient plus le retire.
 
 **Un flux gardé que sa dernière occurrence contredit** — ajouté le 24 décembre 2026 (#575 ; porteur, 20 décembre
 2026 : « l'absence ou l'évolution de montant ou date doit être relevée dès la première occurrence manquante ou

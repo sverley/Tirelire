@@ -33,14 +33,15 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **11** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `11`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **12** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `12`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 11, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 12, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
-porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; un fichier de la version 10 est
-refusé comme toute autre version.
+porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12
+admet dans `adjustment_answers` le refus de trois propositions de plus (#748) ; un fichier de la version 11
+est refusé comme toute autre version.
 
 ## Les conventions
 
@@ -268,23 +269,27 @@ de l'échéance, si bien que deux instances qui répondent à la même échéanc
 
 Les réponses de l'utilisateur aux propositions d'ajustement que le réel tire du budget (glossaire,
 D96) : une par proposition et par ce qu'elle concerne — le besoin pour la provision à sa cible
-(`provisionAtTarget`), l'objectif atteint (`goalReached`) et le versement (`payoutAdjustment`) ; la
-tirelire pour le déficit (`deficitCatchUp`) ; la période lue pour la marge sous le coussin
-(`cushionCut`). Une contrainte de la table, `adjustment_answers.id` : l'identifiant d'une réponse est
-`ajustement:<proposition>:<sujet>`, où le sujet est `need_id`, `tirelire_id` pour un déficit, ou
-`period_start` pour la marge sous le coussin, si bien que deux instances qui répondent à la même
+(`provisionAtTarget`), l'objectif atteint (`goalReached`), le versement (`payoutAdjustment`) et l'échéance
+payée à un autre montant (`dueDateAdjustment`) ; la tirelire pour le déficit (`deficitCatchUp`), le besoin
+récurrent que les dépenses contredisent (`recurringAdjustment`) et le placement que l'argent ne suit pas
+(`placementAdjustment`) ; la période lue pour la marge sous le coussin (`cushionCut`). Pour
+`recurringAdjustment`, `dueDateAdjustment` et `placementAdjustment`, seul un refus s'enregistre : les accepter
+corrige le budget, sans réponse, et une réponse `accepted` y serait sans effet. Une contrainte de la table,
+`adjustment_answers.id` : l'identifiant d'une réponse est `ajustement:<proposition>:<sujet>`, où le sujet est
+`tirelire_id` pour `deficitCatchUp`, `recurringAdjustment` et `placementAdjustment`, `period_start` pour
+`cushionCut`, et `need_id` pour les autres, si bien que deux instances qui répondent à la même
 proposition écrivent la même ligne. Un fichier sans cette table s'ouvre sans réponse à une
 proposition d'ajustement.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | TEXT | oui | non | établie | `ajustement:<proposition>:<sujet>` | — | Identifiant de la réponse. |
-| `kind` | TEXT | oui | non | établie | `provisionAtTarget`, `goalReached`, `payoutAdjustment`, `deficitCatchUp`, `cushionCut` | — | La proposition à laquelle elle répond. |
+| `kind` | TEXT | oui | non | établie | `provisionAtTarget`, `goalReached`, `payoutAdjustment`, `deficitCatchUp`, `cushionCut`, `recurringAdjustment`, `dueDateAdjustment`, `placementAdjustment` | — | La proposition à laquelle elle répond. |
 | `need_id` | TEXT | non | oui | établie | texte | `needs` | Le besoin concerné ; pour un déficit, le besoin qui le porte, s'il y en a un. |
-| `tirelire_id` | TEXT | non | oui | établie | texte | `tirelires` | La tirelire en déficit. |
+| `tirelire_id` | TEXT | non | oui | établie | texte | `tirelires` | La tirelire en déficit, ou celle dont le réel contredit la dotation ou le placement. |
 | `period_start` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | Le premier jour de la période lue, pour la marge sous le coussin. |
 | `response` | TEXT | oui | non | saisie | `accepted`, `refused` | — | Acceptée ou refusée. |
-| `magnitude` | INTEGER | oui | non | établie | entier | — | L'ampleur de la proposition au geste, en centimes : la proposition revient quand la sienne la dépasse de plus que le pas d'arrondi des ordres. |
+| `magnitude` | INTEGER | oui | non | établie | entier | — | L'ampleur de la proposition au geste, en centimes : la proposition revient quand la sienne la dépasse, sans le signe, de plus que le pas d'arrondi des ordres, ou change de signe. Signée pour `recurringAdjustment`, la dotation proposée moins celle du budget, et pour `dueDateAdjustment`, le montant payé moins le montant déclaré : négative pour une baisse. Pour `placementAdjustment`, l'écart de placement, positif. |
 | `date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | La date de lecture au geste. |
 | `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie d'une acceptation écrite comme un lissage ; vide pour un refus ou une acceptation écrite comme une nouvelle version d'un besoin. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
@@ -369,7 +374,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `11` | La version du format que ce document décrit, écrite comme le texte `11`. |
+| `format_version` | `12` | La version du format que ce document décrit, écrite comme le texte `12`. |
 
 ## Les formes JSON
 
@@ -725,7 +730,7 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '11');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '12');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

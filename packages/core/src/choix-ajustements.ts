@@ -28,6 +28,7 @@ import {
   type AdjustmentOption,
   type AdjustmentSubject,
   type AdjustmentWrite,
+  type RefusableSubject,
 } from './ajustements.js';
 import type { CushionCutAlert } from './alertes.js';
 import { readRealProposals, type RealProposal } from './ecran-bilan.js';
@@ -62,7 +63,7 @@ export function answerAdjustment(ledger: Ledger, today: ISODate, key: string, ge
     throw new EditError(`Cette proposition n’offre pas ce geste ; elle offre : ${p.options.map((o) => `« ${o.label} »`).join(', ')}. Rien n’a été écrit.`);
   }
   if (gesture === 'withdraw') return { gesture, withdrawn: withdrawnAdjustmentAnswer(ledger, p.answer!.answerId) };
-  if (gesture === 'refuse') return { gesture, write: refuseAdjustment(ledger, today, p.subject as AdjustmentSubject) };
+  if (gesture === 'refuse') return { gesture, write: refuseAdjustment(ledger, today, p.subject as RefusableSubject) };
   const write = acceptAdjustment(ledger, today, p.subject, gesture === 'raiseTarget' ? { gesture, target: target ?? NaN } : { gesture });
   return { gesture, write, message: acceptedText([{ p, write, ...(gesture === 'raiseTarget' ? { target: target! } : {}) }]) };
 }

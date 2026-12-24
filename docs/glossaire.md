@@ -238,6 +238,8 @@ permanent gardé tel quel, avec ce que le budget en demandait au geste (D60). La
 les propositions d'ajustement (D96) : acceptée ou refusée, désignée par ce qu'elle concerne — le
 besoin, la tirelire en déficit, ou la période lue pour la marge sous le coussin —, avec l'ampleur de
 la proposition au geste, au-delà de laquelle, d'un pas d'arrondi des ordres, la proposition revient.
+Pour ce que le réel contredit durablement — la dotation ou le placement d'une tirelire, le montant d'une
+échéance —, seul le refus s'enregistre : l'accepter corrige le budget (#748).
 
 ## Solde initial
 

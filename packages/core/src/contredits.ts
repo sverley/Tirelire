@@ -3,8 +3,8 @@
  * dépenses dépassent ou n'atteignent pas, une échéance payée à un autre montant, un placement que l'argent
  * ne suit pas. Trois propositions d'ajustement de plus, à côté de celles de `propositions.ts` ; elles s'en
  * distinguent par leur réponse : l'accepter fait dire au budget ce que le réel dit, et la proposition cesse
- * de naître, si bien qu'aucune réponse ne s'enregistre. Leur refus ne s'offre pas. Une quatrième, un flux dont la
- * dernière occurrence contredit ce qu'il déclare (#575), se lit dans `flux-contredits.ts` et s'accepte ici.
+ * de naître, si bien que seul leur refus s'enregistre (#748) ; `refusalStands` dit s'il tient. Une quatrième, un flux
+ * dont la dernière occurrence contredit ce qu'il déclare (#575), se lit dans `flux-contredits.ts`, s'accepte ici, et ne se refuse pas.
  *
  * Aucun calcul propre du réel, hors le jour jusqu'auquel les dépenses d'une tirelire sont connues : la règle
  * de calibrage et les périodes complètes sont celles du Bilan (`calibrate`, `reviewCategories`), l'échéance
@@ -12,7 +12,7 @@
  *
  * Interne au cœur : `readAlerts` rend les propositions, `acceptAdjustment` les accepte.
  */
-import type { Category, Cents, Id, ISODate, Ledger, Need, Operation, PlacementPart, PlannedFlow, SubOperation, Tirelire } from './model.js';
+import type { AdjustmentAnswer, Category, Cents, Id, ISODate, Ledger, Need, Operation, PlacementPart, PlannedFlow, SubOperation, Tirelire } from './model.js';
 import { activeAt, alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
 import { componentsBeforeDotation, indexLedger, needCruise, placementGapsAt, settledForTirelire, tirelireComponents, type LedgerIndex } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, previousPeriod, type Period } from './periods.js';
@@ -25,7 +25,7 @@ import { amountWithinTolerance, knownUntil } from './matching.js';
 import { computePlan } from './plan.js';
 import { hasBudget } from './lecture-budget.js';
 import { pairGaps } from './retours-echeance.js';
-import { ANY_DATE, averagedSpending, calibrate, completePeriods, historyStart, isTirelireLine, provisionPayments, reviewCategories, reviewedLines, reviewProvisions, unattachedByCategory, unclassifiedOperations } from './review.js';
+import { ANY_DATE, averagedSpending, calibrate, completePeriods, historyStart, isTirelireLine, provisionPayments, reviewCategories, reviewedLines, reviewProvisions, unattachedByCategory, unclassifiedOperations, recurringPerPeriod, type ProvisionReview } from './review.js';
 import { dueDateShortfalls, type SmoothingPart } from './shortfall.js';
 import { newVersion, spreadRecurring } from './version-besoin.js';
 import { acceptFlowAdjustment } from './flux-contredits.js';
@@ -83,9 +83,12 @@ export interface PlacementAdjustmentProposal {
 }
 
 /** Ce qu'une de ces propositions concerne : la tirelire, le besoin à échéance, ou le flux (#575). */
-export type CorrectionSubject = { kind: 'recurringAdjustment' | 'placementAdjustment'; tirelireId: Id } | { kind: 'dueDateAdjustment'; needId: Id } | { kind: 'flowAdjustment'; flowId: Id };
+export type CorrectionSubject = { kind: 'recurringAdjustment'; tirelireId: Id } | { kind: 'placementAdjustment'; tirelireId: Id } | { kind: 'dueDateAdjustment'; needId: Id } | { kind: 'flowAdjustment'; flowId: Id };
 
-/** Ce que l'acceptation écrit : l'appelant l'enregistre, tel quel (I10). Aucune réponse n'en fait partie. */
+/** Celles qui se refusent (#748) : toutes, sauf le flux. */
+export type RefusableCorrection = Exclude<CorrectionSubject, { kind: 'flowAdjustment' }>;
+
+/** Ce que l'acceptation écrit : l'appelant l'enregistre, tel quel (I10). Aucune réponse n'en fait partie ; un refus qui ne tient plus est retiré. */
 export interface CorrectionWrite {
   /** Pour chaque besoin changé, la version close la veille de `from`, puis la nouvelle (D50). */
   needs: Need[];
@@ -249,6 +252,27 @@ function written(ledger: Ledger, w: CorrectionWrite): Ledger {
   return { ...ledger, needs: put(ledger.needs, w.needs), plannedFlows: put(ledger.plannedFlows, w.flows), operations: put(ledger.operations, w.operations) };
 }
 
+/**
+ * Ce que dit le paiement d'une échéance : au montant déclaré, ou à un autre. Rien quand il ne prouve ni l'un ni l'autre :
+ * montant variable, prélèvement d'une autre échéance, opération ponctuelle, deux paiements, ou fenêtre encore ouverte.
+ */
+function readPayment(ledger: Ledger, idx: LedgerIndex, byId: Map<Id, Operation>, need: Need, r: ProvisionReview, today: ISODate): { declared: boolean; paidOn: ISODate } | undefined {
+  if (r.paid === 0 || isVariableCharge(ledger, need, r.dueDate)) return undefined;
+  const flow = dueDateFlowForNeed(need, ledger.plannedFlows, r.dueDate)!;
+  // Deux échéances d'une tirelire à des dates voisines : ce prélèvement est peut-être celui de l'autre (D28).
+  if (flow.variable || payingFlow(ledger, need, r.dueDate)?.id !== flow.id) return undefined;
+  const entries = provisionPayments(idx, byId, r.tirelireId, flow.id, r.dueDate);
+  const payments = entries.map((x) => x.operation);
+  if (payments.some((o) => o.oneOff)) return undefined;
+  // Un rythme court met deux échéances dans la même fenêtre : leur somme n'est le montant d'aucune.
+  const occurrences = [...new Set(payments.map((o) => realizedOccurrence(o, byId)!.date))];
+  if (occurrences.length > 1) return undefined;
+  const declared = Math.abs(r.variance) <= ledger.settings.orderRounding || amountWithinTolerance({ ...flow, amount: -r.target }, -r.paid).ok;
+  // Un premier acompte n'est pas une baisse : la fenêtre doit être close.
+  if (!declared && r.paid < r.target && today <= addDays(maxDate(r.dueDate, occurrences[0]!), flow.dateWindowDays)) return undefined;
+  return { declared, paidOn: entries.map((x) => x.date).sort()[0]! };
+}
+
 export function dueDateAdjustments(ledger: Ledger, today: ISODate): DueDateAdjustmentProposal[] {
   if (nothingToSay(ledger)) return [];
   const from = readPeriods(ledger, today).suivante.start;
@@ -263,18 +287,8 @@ export function dueDateAdjustments(ledger: Ledger, today: ISODate): DueDateAdjus
     seen.add(r.needId);
     const need = needsById.get(r.needId)!;
     const e = idx.tireliresById.get(r.tirelireId)!;
-    if (!needActive(need, from) || isOnce(need) || isVariableCharge(ledger, need, r.dueDate)) continue;
-    const flow = dueDateFlowForNeed(need, ledger.plannedFlows, r.dueDate)!;
-    // Deux échéances d'une tirelire à des dates voisines : ce prélèvement est peut-être celui de l'autre (D28).
-    if (flow.variable || payingFlow(ledger, need, r.dueDate)?.id !== flow.id) continue;
-    if (Math.abs(r.variance) <= ledger.settings.orderRounding || amountWithinTolerance({ ...flow, amount: -r.target }, -r.paid).ok) continue;
-    const payments = provisionPayments(idx, byId, e.id, flow.id, r.dueDate).map((x) => x.operation);
-    if (payments.some((o) => o.oneOff)) continue;
-    // Un rythme court met deux échéances dans la même fenêtre : leur somme n'est le montant d'aucune.
-    const occurrences = [...new Set(payments.map((o) => realizedOccurrence(o, byId)!.date))];
-    if (occurrences.length > 1) continue;
-    // Un premier acompte n'est pas une baisse : la fenêtre doit être close.
-    if (r.paid < r.target && today <= addDays(maxDate(r.dueDate, occurrences[0]!), flow.dateWindowDays)) continue;
+    if (!needActive(need, from) || isOnce(need)) continue;
+    if (readPayment(ledger, idx, byId, need, r, today)?.declared !== false) continue;
 
     const accepted = repriced(ledger, need, r.paid, from, `${need.id}~proposé`);
     const opened = accepted.needs.at(-1)!;
@@ -301,10 +315,19 @@ export function dueDateAdjustments(ledger: Ledger, today: ISODate): DueDateAdjus
 
 // ── Un placement que l'argent ne suit pas ─────────────────────────────────────────────────────
 
+type AccountPair = Pick<PlacementAdjustmentProposal, 'fromAccountId' | 'toAccountId'>;
+
 /** Le placement que dit une position : « le reste » où il y a le plus, une part fixe sur chacun des autres comptes. */
 function placementOf(components: Map<Id, Cents>): PlacementPart[] {
   const sorted = [...components].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
   return sorted.map(([accountId, amount], i) => ({ accountId, share: i === 0 ? { kind: 'variable' } : { kind: 'fixed', amount } }));
+}
+
+/** À cette position de la tirelire, un écart « à faire » entre ces deux comptes, dans ce sens (D20). */
+function gapOpen(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id, Cents> | undefined, pair: AccountPair): boolean {
+  if (!position) return false;
+  const gaps = pairGaps(e, placementGapsAt(e, position, idx).filter((g) => !settledForTirelire(e, idx.accountsById.get(g.accountId))), ledger.settings.transferThreshold ?? 0);
+  return gaps.some((g) => g.fromAccountId === pair.fromAccountId && g.toAccountId === pair.toAccountId && g.status === 'todo');
 }
 
 export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementAdjustmentProposal[] {
@@ -313,20 +336,13 @@ export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementA
   // Sans compte principal, le premier compte du placement reçoit les dotations : le changer déplacerait l'argent.
   if (!idx.principal) return [];
   const { lue, precedente } = readPeriods(ledger, today);
-  const threshold = ledger.settings.transferThreshold ?? 0;
   const known = (accountId: Id) => (knownUntil(ledger, accountId, today) ?? '') >= lue.start;
-  const lasting = (e: Tirelire, p: Period, from: Id, to: Id): boolean => {
-    const position = componentsBeforeDotation(e, idx, p);
-    if (!position) return false;
-    const gaps = pairGaps(e, placementGapsAt(e, position, idx).filter((g) => !settledForTirelire(e, idx.accountsById.get(g.accountId))), threshold);
-    return gaps.some((g) => g.fromAccountId === from && g.toAccountId === to && g.status === 'todo');
-  };
   const out: PlacementAdjustmentProposal[] = [];
   for (const g of computePlan(ledger, today, today).gaps) {
     const e = idx.tireliresById.get(g.tirelireId)!;
     if (g.status !== 'todo' || g.before || e.placement.length === 0 || out.some((x) => x.tirelireId === e.id)) continue;
     if (!known(g.fromAccountId) && !known(g.toAccountId)) continue;
-    if (![lue, precedente].every((p) => lasting(e, p, g.fromAccountId, g.toAccountId)) || arrived(e, idx, g.toAccountId, precedente.start, today)) continue;
+    if (![lue, precedente].every((p) => gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, p), g)) || arrivals(e, idx, g.toAccountId, precedente.start, today).length > 0) continue;
     const position = tirelireComponents(e, idx, today);
     if (position.size === 0 || [...position].some(([id, amount]) => amount < 0 || !idx.accountsById.has(id))) continue;
     out.push({
@@ -343,9 +359,145 @@ export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementA
   return out;
 }
 
-/** Un virement a-t-il apporté de l'argent de cette tirelire sur ce compte, entre ces deux dates comprises ? */
-function arrived(e: Tirelire, idx: LedgerIndex, accountId: Id, from: ISODate, to: ISODate): boolean {
-  return (idx.entriesByTirelire.get(e.id) ?? []).some((x) => x.operation.transferAccountId && x.date >= from && x.date <= to && x.effects.some((y) => y.accountId === accountId && y.amount > 0));
+/** Les jours où un virement a apporté de l'argent de cette tirelire sur ce compte, entre ces deux dates comprises. */
+function arrivals(e: Tirelire, idx: LedgerIndex, accountId: Id, from: ISODate, to: ISODate): ISODate[] {
+  return (idx.entriesByTirelire.get(e.id) ?? [])
+    .filter((x) => x.operation.transferAccountId && x.date >= from && x.date <= to && x.effects.some((y) => y.accountId === accountId && y.amount > 0))
+    .map((x) => x.date);
+}
+
+// ── Un refus tient-il encore ? (#748) ─────────────────────────────────────────────────────────
+
+/** Une de ces propositions, avec ce qu'elle concerne. */
+export type RefusableProposal =
+  | { kind: 'recurringAdjustment'; x: RecurringAdjustmentProposal }
+  | { kind: 'dueDateAdjustment'; x: DueDateAdjustmentProposal }
+  | { kind: 'placementAdjustment'; x: PlacementAdjustmentProposal };
+
+/** La proposition qui se lit sur ce sujet à la date de lecture ; rien si elle ne naît pas. */
+export function correctionNow(ledger: Ledger, today: ISODate, s: RefusableCorrection): RefusableProposal | undefined {
+  switch (s.kind) {
+    case 'recurringAdjustment': {
+      const x = recurringAdjustments(ledger, today).find((y) => y.tirelireId === s.tirelireId);
+      return x && { kind: s.kind, x };
+    }
+    case 'dueDateAdjustment': {
+      const x = dueDateAdjustments(ledger, today).find((y) => y.needId === s.needId);
+      return x && { kind: s.kind, x };
+    }
+    case 'placementAdjustment': {
+      const x = placementAdjustments(ledger, today).find((y) => y.tirelireId === s.tirelireId);
+      return x && { kind: s.kind, x };
+    }
+  }
+}
+
+/** Son ampleur, signée pour les deux premières : une baisse et une hausse ne se confondent pas. */
+export function correctionMagnitude(p: RefusableProposal): Cents {
+  switch (p.kind) {
+    case 'recurringAdjustment':
+      return p.x.proposedAllotment - p.x.allotment;
+    case 'dueDateAdjustment':
+      return p.x.paidAmount - p.x.declaredAmount;
+    case 'placementAdjustment':
+      return p.x.amount;
+  }
+}
+
+/**
+ * Le refus de cette proposition tient tant qu'elle ne change pas de fond (D96) : même sens, une ampleur qui ne
+ * dépasse pas celle du geste de plus que le pas d'arrondi, et, depuis le geste, un réel qui n'a pas cessé de
+ * contredire le budget. Ce qui ne se lit pas ne prouve rien (D12) : seul un constat fait tomber le refus.
+ */
+export function refusalStands(ledger: Ledger, today: ISODate, p: RefusableProposal, a: AdjustmentAnswer): boolean {
+  const magnitude = correctionMagnitude(p);
+  if (a.response !== 'refused' || Math.sign(magnitude) !== Math.sign(a.magnitude)) return false;
+  if (Math.abs(magnitude) > Math.abs(a.magnitude) + ledger.settings.orderRounding) return false;
+  switch (p.kind) {
+    case 'recurringAdjustment':
+      return !backInAllotment(ledger, today, p.x, a);
+    case 'dueDateAdjustment':
+      return !paidAsDeclared(ledger, today, p.x, a);
+    case 'placementAdjustment':
+      return sameGap(ledger, today, p.x, a) && !gapFilled(ledger, today, p.x, a);
+  }
+}
+
+/**
+ * Une période complète est revenue dans la dotation depuis le geste : de celle qui précède le geste, que l'import
+ * pouvait ne pas couvrir alors, à la dernière connue. La dotation est celle à quoi la proposition l'aurait comparée
+ * une fois finie. Une dépense à classer ou à rattacher laisse la période sans conclusion.
+ */
+function backInAllotment(ledger: Ledger, today: ISODate, x: RecurringAdjustmentProposal, a: AdjustmentAnswer): boolean {
+  const startDay = ledger.settings.periodStartDay;
+  const idx = indexLedger(ledger);
+  const { lue, suivante } = readPeriods(ledger, today);
+  const known = spendingKnownUntil(ledger, idx, lue, today)(x.tirelireId);
+  const since: Period[] = [];
+  for (let p = previousPeriod(budgetPeriodContaining(a.date, startDay), startDay); p.start < lue.start; p = nextPeriod(p, startDay)) if (known !== undefined && p.end <= known) since.push(p);
+  if (since.length === 0) return false;
+  const e = idx.tireliresById.get(x.tirelireId)!;
+  const linked = alive(ledger.categories).filter((c) => c.tirelireId === e.id);
+  const complete = new Set(completePeriods(ledger, since, today));
+  const line = reviewCategories(ledger, [...since, suivante], today).find((r) => isTirelireLine(r) && r.tirelireId === e.id);
+  return since.some((p, i) => {
+    const allotment = recurringPerPeriod(ledger, e, nextPeriod(nextPeriod(p, startDay), startDay).start);
+    const read = line?.periods[i];
+    if (!read || allotment === undefined || !complete.has(i) || unclassifiedOperations(idx, [p], -1, today).length > 0) return false;
+    const unattached = unattachedByCategory(ledger, idx, [p], today);
+    if (linked.some((c) => unattached.has(c.id))) return false;
+    return Math.sign(read.spent - read.oneOff - allotment) !== Math.sign(a.magnitude);
+  });
+}
+
+/** Une échéance payée depuis celle du geste l'a été au montant déclaré, ou l'écart y était dans l'autre sens. */
+function paidAsDeclared(ledger: Ledger, today: ISODate, x: DueDateAdjustmentProposal, a: AdjustmentAnswer): boolean {
+  const idx = indexLedger(ledger);
+  const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const need = alive(ledger.needs).find((n) => n.id === x.needId)!;
+  const read = reviewProvisions(ledger, addMonths(a.date < today ? a.date : today, -PROVISION_MONTHS), today).flatMap((r) => {
+    const payment = r.needId === need.id ? readPayment(ledger, idx, byId, need, r, today) : undefined;
+    return payment ? [{ dueDate: r.dueDate, paidOn: payment.paidOn, refused: !payment.declared && Math.sign(r.variance) === Math.sign(a.magnitude) }] : [];
+  });
+  // L'échéance refusée : la dernière payée ainsi au jour du geste. Un paiement importé après, même daté d'avant, se lit donc.
+  const refused = read.find((r) => r.refused && r.paidOn <= a.date);
+  return read.some((r) => !r.refused && (refused ? r.dueDate > refused.dueDate : r.paidOn > a.date));
+}
+
+/**
+ * L'écart refusé est-il entre les mêmes comptes, dans le même sens ? La réponse ne garde que la tirelire : l'écart se
+ * relit au jour du geste, tel qu'il se proposait alors, ou, s'il ne s'y propose plus, au début de sa période.
+ */
+function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): boolean {
+  const then = a.date < today ? a.date : today;
+  const refused = placementAdjustments(ledger, then).find((y) => y.tirelireId === x.tirelireId);
+  if (refused) return refused.fromAccountId === x.fromAccountId && refused.toAccountId === x.toAccountId;
+  const idx = indexLedger(ledger);
+  const e = idx.tireliresById.get(x.tirelireId)!;
+  return gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, budgetPeriodContaining(then, ledger.settings.periodStartDay)), x);
+}
+
+/**
+ * L'écart a été comblé depuis le geste : au début d'une période, ou le jour où un virement est arrivé, toujours avant
+ * la dotation de la période, qui n'a pas encore pu être virée. Un début de période que l'import n'atteint sur aucun des
+ * deux comptes ne prouve rien.
+ */
+function gapFilled(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): boolean {
+  const startDay = ledger.settings.periodStartDay;
+  const idx = indexLedger(ledger);
+  const e = idx.tireliresById.get(x.tirelireId)!;
+  const known = [x.fromAccountId, x.toAccountId].map((id) => knownUntil(ledger, id, today) ?? '').sort()[1]!;
+  const geste = budgetPeriodContaining(a.date, startDay);
+  const closed = (position: Map<Id, Cents> | undefined) => position !== undefined && !gapOpen(ledger, idx, e, position, x);
+  for (let p = nextPeriod(geste, startDay); p.start <= today && p.start <= known; p = nextPeriod(p, startDay)) if (closed(componentsBeforeDotation(e, idx, p))) return true;
+  return arrivals(e, idx, x.toAccountId, geste.start, today).some((date) => {
+    const p = budgetPeriodContaining(date, startDay);
+    const position = componentsBeforeDotation(e, idx, p);
+    if (!position) return false;
+    for (const entry of idx.entriesByTirelire.get(e.id) ?? [])
+      if (entry.date >= p.start && entry.date <= date) for (const f of entry.effects) position.set(f.accountId, (position.get(f.accountId) ?? 0) + f.amount);
+    return closed(position);
+  });
 }
 
 // ── L'acceptation ─────────────────────────────────────────────────────────────────────────────

@@ -40,7 +40,7 @@ import {
   type SeasonShortfall,
 } from './propositions.js';
 import { awaitingReserves, bilanPeriods, readReserves, type AwaitingReserve, type ReserveReading } from './reserves.js';
-import { adjustmentMagnitude, adjustmentReading, adjustmentState, correctionState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState, type CorrectionState } from './ajustements.js';
+import { adjustmentMagnitude, adjustmentReading, adjustmentState, correctionState, refusableState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState, type CorrectionState } from './ajustements.js';
 import {
   dueDateAdjustments,
   placementAdjustments,
@@ -48,6 +48,7 @@ import {
   type DueDateAdjustmentProposal,
   type PlacementAdjustmentProposal,
   type RecurringAdjustmentProposal,
+  type RefusableCorrection,
 } from './contredits.js';
 import { ATTENDUS_AVANT, flowAdjustments, type FlowAdjustmentProposal } from './flux-contredits.js';
 import { placementText } from './balances.js';
@@ -215,17 +216,17 @@ export interface DeficitCatchUpAlert extends Said, DeficitProposal, AdjustmentSt
 }
 
 /** Un besoin récurrent que les dépenses contredisent : porter la dotation de sa tirelire à ce qu'elles demandent, ou l'arrêter (#574, points 1 à 5, D96). */
-export interface RecurringAdjustmentAlert extends Said, RecurringAdjustmentProposal, CorrectionState {
+export interface RecurringAdjustmentAlert extends Said, RecurringAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'recurringAdjustment' }>> {
   code: 'recurringAdjustment';
 }
 
 /** Une échéance payée à un autre montant : le porter à ce qui a été payé (#574, points 6 à 8, D53, D96). */
-export interface DueDateAdjustmentAlert extends Said, DueDateAdjustmentProposal, CorrectionState {
+export interface DueDateAdjustmentAlert extends Said, DueDateAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'dueDateAdjustment' }>> {
   code: 'dueDateAdjustment';
 }
 
 /** Un placement que l'argent ne suit pas : le corriger (#574, points 9 à 12, D20, D38, D96). */
-export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, CorrectionState {
+export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'placementAdjustment' }>> {
   code: 'placementAdjustment';
 }
 
@@ -452,9 +453,9 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
     out.push(...awaitingReserveAlerts(ledger, reserves, today, periods).filter((a) => !parlent.has(a.tirelireId)));
   }
   out.push(...propositions.filter((a) => voulu(a.code)));
-  if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today));
-  if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today));
-  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today));
+  if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
+  if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
+  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
   if (voulu('flowAdjustment')) out.push(...flowAdjustmentAlerts(ledger, today));
   if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
@@ -545,11 +546,11 @@ function seasonMessage(x: PayoutAdjustmentProposal, s: SeasonShortfall): string 
 
 // ── Ce que le réel contredit durablement (#574) ───────────────────────────────────────────────
 
-function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate): RecurringAdjustmentAlert[] {
+function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): RecurringAdjustmentAlert[] {
   return recurringAdjustments(ledger, today).map((x) => ({
     code: 'recurringAdjustment',
     ...x,
-    ...correctionState({ kind: 'recurringAdjustment', tirelireId: x.tirelireId }),
+    ...refusableState(r, { kind: 'recurringAdjustment', tirelireId: x.tirelireId }, { kind: 'recurringAdjustment', x }),
     message:
       (x.noOperation
         ? `Rien n’a été dépensé sur « ${x.tirelireName} » pendant ses ${x.periods} dernières périodes complètes, ${formatCents(x.average)} en moyenne, pour ${formatCents(x.allotment)} dotés par période. `
@@ -559,7 +560,7 @@ function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate): RecurringAdj
   }));
 }
 
-function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate): DueDateAdjustmentAlert[] {
+function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): DueDateAdjustmentAlert[] {
   const suite = (x: DueDateAdjustmentProposal): string => {
     if (!x.nextDueDate) return 'Ce besoin finit avant sa prochaine échéance.';
     if (x.shortfall === 0) return `Il ne manquera rien à la prochaine échéance, le ${shortDate(x.nextDueDate)}.`;
@@ -571,20 +572,20 @@ function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate): DueDateAdjustm
   return dueDateAdjustments(ledger, today).map((x) => ({
     code: 'dueDateAdjustment',
     ...x,
-    ...correctionState({ kind: 'dueDateAdjustment', needId: x.needId }),
+    ...refusableState(r, { kind: 'dueDateAdjustment', needId: x.needId }, { kind: 'dueDateAdjustment', x }),
     message:
       `L’échéance ${needAndTirelireText(x.needName, x.tirelireName)} du ${shortDate(x.dueDate)}, déclarée à ${formatCents(x.declaredAmount)}, a été payée ${formatCents(x.paidAmount)}. ` +
       `Il vous est proposé de porter son montant à ${formatCents(x.paidAmount)} à partir du ${shortDate(x.from)} : sa dotation passerait de ${formatCents(x.cruise)} à ${formatCents(x.proposedCruise)} par période. ${suite(x)}`,
   }));
 }
 
-function placementAdjustmentAlerts(ledger: Ledger, today: ISODate): PlacementAdjustmentAlert[] {
+function placementAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): PlacementAdjustmentAlert[] {
   const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
   const nom = (id: Id) => `« ${noms.get(id) ?? id} »`;
   return placementAdjustments(ledger, today).map((x) => ({
     code: 'placementAdjustment',
     ...x,
-    ...correctionState({ kind: 'placementAdjustment', tirelireId: x.tirelireId }),
+    ...refusableState(r, { kind: 'placementAdjustment', tirelireId: x.tirelireId }, { kind: 'placementAdjustment', x }),
     message:
       `L’argent de « ${x.tirelireName} » n’est pas où son placement le veut : ${placementText(x.placement, nom)}. Il manque ${formatCents(x.amount)} sur ${nom(x.toAccountId)}, où aucun virement n’est arrivé pour elle depuis le ${shortDate(x.since)} au moins. ` +
       `Il vous est proposé de corriger ce placement : ${placementText(x.proposedPlacement, nom)}. Faire le virement reste possible.`,
@@ -623,7 +624,7 @@ function flowAdjustmentAlerts(ledger: Ledger, today: ISODate): FlowAdjustmentAle
 /** Une proposition à laquelle une réponse vaut le dit à la fin de son message (#547, point 1). */
 function markAnswer<A extends Alert>(a: A): A {
   if (!('subject' in a) || !a.answer) return a;
-  const rep = (a as AdjustmentState).answer!;
+  const rep = a.answer;
   return { ...a, message: `${a.message} Vous avez ${rep.response === 'accepted' ? 'accepté' : 'refusé'} cette proposition le ${shortDate(rep.date)}.` };
 }
 
