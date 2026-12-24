@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
-import { FORMAT_VERSION, LedgerStore, TirelireSection, appliquerBudget, ecrireBudgetJson, exportBundle, importBundle, importerBudgetJson, lireBudgetJson, readBuffers, saveFlowPanel, flowPanelFields, type Need, type PlannedFlow, type TirelireTarget } from '../src/index.js';
+import { FORMAT_VERSION, LedgerStore, TirelireSection, appliquerBudget, ecrireBudgetJson, exportBundle, importBundle, importerBudgetJson, lireBudgetJson, readBuffers, saveFlowPanel, flowPanelFields, needPanelFields, saveNeedPanel, type Need, type PlannedFlow, type TirelireTarget } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 
 const SQL = await initSqlJs();
@@ -219,5 +219,38 @@ describe('[niveau 1] #633 · 10 — la ligne de commande', () => {
     expect(x).toBeDefined();
     await p.ecrire('repondre-proposition', '--date', '2026-04-10', '--proposition', x.key, '--reponse', 'accepter');
     expect((await p.etat()).needs.filter((n) => n.kind === 'buffer').map((n) => n.monthlyAmount)).toContain(0);
+  });
+});
+
+describe('[niveau 2] #633 · 1 — deux matelas nés de deux instances se réparent par l’écran', () => {
+  const section = async () => {
+    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
+    s.upsert('accounts', { id: P, name: 'Courant', kind: 'principal', openingBalance: 500000, openingDate: '2025-12-31' });
+    s.upsert('tirelires', { id: 'ch', name: 'Charges', placement: [], openingBalances: [], openingDate: '2026-01-01' });
+    s.upsert('needs', MATELAS);
+    s.upsert('needs', { ...MATELAS, id: 'bis' });
+    let i = 0;
+    const cible = {
+      get ledger() { return s.load(); }, asOf: '2026-03-10', newId: () => `neuf-${++i}`, mainAccountId: () => P,
+      upsert: s.upsert.bind(s), remove: s.remove.bind(s),
+    } as unknown as TirelireTarget;
+    return { s, sec: new TirelireSection(cible), besoin: (id: string) => s.load().needs.find((n) => n.id === id)! };
+  };
+  it('tant que le second dure, la correction du premier est refusée ; clos par le panneau, elle vaut à partir de la période suivante, pas pour le passé', async () => {
+    const { s, sec, besoin } = await section();
+    expect(sec.correctNeed(besoin('mat'), { amount: 24000 }, 'suivante')).toMatchObject({ ok: false, message: expect.stringMatching(/porte déjà un matelas/) });
+    const clos = saveNeedPanel(besoin('bis'), { ...needPanelFields(besoin('bis'), '2026-03-10'), activeTo: '2026-03-31' }, { ledger: s.load(), asOf: '2026-03-10' });
+    expect(clos.ok).toBe(true);
+    if (!clos.ok) return;
+    expect(sec.saveNeedRow(besoin('bis'), clos.row)).toEqual({ ok: true });
+    // La validité qui s'allonge à nouveau, elle, est refusée.
+    expect(sec.saveNeedRow(besoin('bis'), { ...clos.row, activeTo: '2026-06-30' }).ok).toBe(false);
+    const panneau = saveNeedPanel(besoin('mat'), { ...needPanelFields(besoin('mat'), '2026-03-10'), amount: 24000 }, { ledger: s.load(), asOf: '2026-03-10' });
+    expect(panneau.ok).toBe(true);
+    if (!panneau.ok) return;
+    expect(sec.saveNeedRow(besoin('mat'), panneau.row)).toMatchObject({ ok: false, question: { from: '2026-04-01' } });
+    expect(sec.saveNeedRow(besoin('mat'), panneau.row, 'aussi-le-passe')).toMatchObject({ ok: false, message: expect.stringMatching(/porte déjà un matelas/) });
+    expect(sec.saveNeedRow(besoin('mat'), panneau.row, 'suivante')).toEqual({ ok: true, openedId: 'neuf-1' });
+    expect([besoin('mat').activeTo, besoin('neuf-1').activeFrom, besoin('neuf-1').amount]).toEqual(['2026-03-31', '2026-04-01', 24000]);
   });
 });
