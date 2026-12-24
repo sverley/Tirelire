@@ -1,6 +1,11 @@
-/** Tests du codeur pour #757 [niveau 4] : le matelas proposé, ses refus, l'exemple qui l'offre. Foyer inventé (D84). */
+/** Harnais d'audit de #757, composé des tests du codeur et complété : le matelas proposé, ses refus, l'exemple qui l'offre, la ligne de commande. Les écrans : `apps/web/test/matelas-757-ecran-harnais.test.ts`. Foyer inventé (D84). Niveau 2 (D83) : des règles de D98 et D43 ; 1 : la ligne de commande (I12). */
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
-import { bufferReach, budgetSuggestions, computePlan, emptyLedger, exampleLedger, readAlerts, readBufferProposal, readBuffers, readChargeBuffer, TirelireSection, type Ledger } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
+import { bufferReach, budgetSuggestions, computePlan, emptyLedger, exampleLedger, LedgerStore, readAlerts, readBufferProposal, readBuffers, readChargeBuffer, TirelireSection, type Ledger } from '../src/index.js';
 
 const JOUR = '2026-04-10';
 const M = (interval: number, anchorDate: string) => ({ interval, unit: 'month' as const, anchorDate });
@@ -34,7 +39,7 @@ function section(l: Ledger) {
   return new TirelireSection(d as never);
 }
 
-describe('[niveau 4] #757 · 5 — le matelas proposé', () => {
+describe('[niveau 2] #757 · 5 — le matelas proposé', () => {
   it('l’exemple chiffré de #633 : 2 520 € de charges par an, 130 € proposés, dans la tirelire de l’échéance', () => {
     const p = readBufferProposal(foyer(), JOUR)!;
     expect(p).toMatchObject({ annualTotal: 252000, ratePct: 5, amount: 13000, tirelireId: 'ch' });
@@ -90,7 +95,7 @@ describe('[niveau 4] #757 · 5 — le matelas proposé', () => {
   });
 });
 
-describe('[niveau 4] #757 · 2 — ce qu’une charge fixe dit de son matelas', () => {
+describe('[niveau 2] #757 · 2 — ce qu’une charge fixe dit de son matelas', () => {
   it('aucun matelas : aucun geste ; un matelas : la tirelire qui le porte ; une charge payée par une tirelire : aucun geste', () => {
     const l = foyer();
     expect(readChargeBuffer(l, l.plannedFlows[0]!, JOUR)).toBeUndefined();
@@ -102,7 +107,7 @@ describe('[niveau 4] #757 · 2 — ce qu’une charge fixe dit de son matelas', 
   });
 });
 
-describe('[niveau 4] #757 · 7 — l’exemple', () => {
+describe('[niveau 2] #757 · 7 — l’exemple', () => {
   it('son matelas couvre une échéance et une charge mensuelle, et ajoute 5 € par période', () => {
     const l = exampleLedger();
     const [m] = readBuffers(l, '2026-09-06').buffers;
@@ -117,5 +122,38 @@ describe('[niveau 4] #757 · 7 — l’exemple', () => {
     const t = s.tirelires.find((x) => x.needs.some((n) => n.kind === 'buffer'))!;
     expect([t.name, t.bufferCharges]).toEqual(['Assurance auto', ['Assurance habitation']]);
     expect(s.charges.filter((c) => c.bufferTirelireName).map((c) => c.name)).toEqual(['Assurance habitation']);
+  });
+});
+
+describe('[niveau 1] #757 · 5, I12 — la ligne de commande lit et accepte la proposition que l’écran montre', () => {
+  it('charges-sans-matelas rend la lecture du cœur sans rien écrire ; prevoir-matelas écrit, par une proposition à valider, ce qu’écrit l’écran', async () => {
+    // Le compte principal d'un fichier est unique : le foyer prend son identité.
+    const l = JSON.parse(JSON.stringify(foyer(true)).replaceAll('"p"', '"acc-principal"')) as Ledger;
+    const depot = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'a' });
+    for (const cle of ['accounts', 'tirelires', 'needs', 'plannedFlows'] as const) for (const row of l[cle]) depot.upsert(cle, row as never);
+    const dossier = mkdtempSync(join(tmpdir(), 'tirelire-757-'));
+    const fichier = join(dossier, 'b.sqlite');
+    writeFileSync(fichier, depot.export());
+    const jouer = async (commande: string, ...args: string[]) => {
+      let sortie = '';
+      let erreur = '';
+      const code = await executer([commande, fichier, '--date', JOUR, ...args], { cwd: dossier, sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
+      expect(code, erreur).toBe(0);
+      return JSON.parse(sortie) as Record<string, any>;
+    };
+    const etat = async () => (await LedgerStore.create({ sqlJs: await initSqlJs(), bytes: new Uint8Array(readFileSync(fichier)), siteId: 'b' })).load();
+
+    const p = readBufferProposal(l, JOUR)!;
+    const lu = await jouer('charges-sans-matelas');
+    expect(lu).toMatchObject({ annualTotal: p.annualTotal, proposal: { amount: p.amount, ratePct: 5, tirelireId: 'ch' } });
+    expect(lu['charges'].map((c: { id: string; reach: string }) => [c.id, c.reach])).toEqual(bufferReach(p, 'ch').map((x) => [x.charge.id, x.reach]));
+
+    const proposee = await jouer('prevoir-matelas');
+    expect((await etat()).needs.some((n) => n.kind === 'buffer')).toBe(false);
+    await jouer('prevoir-matelas', '--valider', proposee['proposal']);
+    const ecrit = await etat();
+    section(l).prevoirMatelas({ amount: p.amount, tirelireId: 'ch', flowIds: ['ass', 'ene'] });
+    const lire = (x: Ledger) => [x.needs.filter((n) => n.kind === 'buffer').map(({ id: _i, ...n }) => n), x.plannedFlows.map((f) => [f.id, f.bufferTirelireId]).sort()];
+    expect(lire(ecrit)).toEqual(lire(l));
   });
 });

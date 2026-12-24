@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-/** Tests du codeur pour #757 [niveau 4] : le matelas aux écrans Tirelires, Flux prévus, Plan, Bilan, et dans l'assistant. Sans navigateur ; foyer inventé (D84). */
+/** Harnais d'audit de #757, composé des tests du codeur et complété : le matelas aux écrans Tirelires, Flux prévus, Plan, Bilan, et dans l'assistant. Le calcul et la ligne de commande : `packages/core/test/matelas-757-harnais.test.ts`. Sans navigateur ; foyer inventé (D84). Niveau 2 (D83) : des règles de D98, D94 et D96 ; 3 : les mots. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readAlerts } from '@tirelire/core';
+import { MATELAS } from '../src/lib/explicationTirelires';
 import { allerA, allerAuBilan, app, arriverAuxComptes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, validerTelQuel } from './ecran';
 
 const M = (interval: number, anchorDate: string) => ({ interval, unit: 'month' as const, anchorDate });
@@ -32,7 +33,7 @@ async function foyer() {
   await rouvrirLApplication();
 }
 
-describe('[niveau 4] #757 — prévoir, rattacher et lire un matelas', () => {
+describe('[niveau 2] #757 — prévoir, rattacher et lire un matelas', () => {
   beforeAll(foyer);
 
   it('points 5 et 6 : sans matelas, l’écran Flux prévus n’offre rien ; l’écran Tirelires liste les charges et propose, sans compter dans « À ajuster »', async () => {
@@ -121,7 +122,40 @@ describe('[niveau 4] #757 — prévoir, rattacher et lire un matelas', () => {
   });
 });
 
-describe('[niveau 4] #757 · 7 — l’assistant sur un projet vierge', () => {
+describe('[niveau 2] #757 · 4 et 8 — un matelas plein, puis entamé', () => {
+  beforeAll(async () => {
+    await foyer();
+    const P = projet().accounts.find((a) => a.kind === 'principal')!.id;
+    app.upsert('tirelires', { ...projet().tirelires.find((x) => x.id === 'ch')!, openingBalances: [{ accountId: P, amount: 40000 }] });
+    app.upsert('needs', { id: 'mat', tirelireId: 'ch', kind: 'buffer', amount: 12000, periodicity: M(12, '2026-01-01'), priority: 15 });
+    await rouvrirLApplication();
+  });
+
+  it('point 4 : plein, « À ajuster » le dit et offre d’arrêter sa part', async () => {
+    await allerAuBilan('À ajuster');
+    expect(t(document.querySelector('main'))).toContain('Le matelas « Matelas » dans « Charges » est plein');
+    expect(tous('main button, main label, main option').some((x) => /Arrêter la part/.test(t(x)))).toBe(true);
+  });
+
+  it('point 4 : entamé alors que sa part est arrêtée, « À ajuster » propose de la reprendre', async () => {
+    app.upsert('needs', { ...projet().needs.find((n) => n.id === 'mat')!, monthlyAmount: 0 });
+    const P = projet().accounts.find((a) => a.kind === 'principal')!.id;
+    app.applyPatch({ operations: [{ id: 'gros', accountId: P, origin: 'imported', date: '2026-02-08', label: 'FUITE', normalizedLabel: 'FUITE', amount: -24000, state: 'locked' }], subOperations: [{ id: 'sg', operationId: 'gros', share: { kind: 'variable' }, tirelireId: 'ch' }] });
+    await rendu();
+    await allerAuBilan('À ajuster');
+    expect(t(document.querySelector('main'))).toMatch(/matelas « Matelas » dans « Charges »/);
+    expect(tous('main button, main label, main option').some((x) => /Reprendre la part/.test(t(x)))).toBe(true);
+  });
+
+  it('[niveau 3] point 8 : les textes du matelas ne disent ni « coussin », ni « marge », ni « enveloppe »', async () => {
+    await ecran('Tirelires');
+    expect(MATELAS).not.toMatch(/coussin|marge|enveloppe/i);
+    expect(MATELAS.match(/\./g)).toHaveLength(1);
+    for (const x of tous('[data-matelas], [data-charges-sans-matelas]')) expect(t(x)).not.toMatch(/coussin|marge|enveloppe/i);
+  });
+});
+
+describe('[niveau 2] #757 · 7 — l’assistant sur un projet vierge', () => {
   it('il offre le matelas de l’exemple, l’écrit dans le brouillon, et la validation le garde avec la charge rattachée', async () => {
     fixerLeJour('2026-09-06');
     await ouvrirLApplication();
