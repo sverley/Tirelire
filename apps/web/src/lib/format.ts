@@ -47,6 +47,7 @@ export const NEED_KINDS: Record<NeedKind, string> = {
   recurring: 'Récurrent (tant par période)',
   goal: "Objectif (montant sans date)",
   payout: 'Versement (une réserve qui alimente le budget)',
+  buffer: 'Matelas (de quoi absorber les aléas des charges)',
 };
 
 /** Nom court pour la pastille d'une ligne de plan. */
@@ -55,6 +56,7 @@ export const NEED_KINDS_SHORT: Record<NeedKind, string> = {
   recurring: 'courant',
   goal: 'objectif',
   payout: 'versement',
+  buffer: 'matelas',
 };
 
 export const ROLLOVER_LABELS: Record<'none' | 'unlimited' | 'capped', string> = {

@@ -76,12 +76,13 @@ import { announceKeyChange } from './relay';
 import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
+import type { BrouillonDePatron } from './rapport/brouillonDePatron';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
 import { nomDeLAppareil } from './nomDeLAppareil';
 
-export type View = 'plan' | 'operations' | 'import' | 'review' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
+export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
 
 class AppState {
   /**
@@ -152,6 +153,15 @@ class AppState {
   nonClassees = $state.raw<UnclassifiedRestriction | undefined>(undefined);
   /** Ce que le Bilan reprend au retour depuis cette liste (#563, point 9) : la durée lue et la case « revenus ». */
   bilanAuRetour = $state.raw<{ duree: Duration; showIncome: boolean } | undefined>(undefined);
+  /**
+   * Le rapport (#629) : le patron affiché, pour qu'un retour le retrouve même si l'appareil ne garde rien, et le
+   * bloc que l'utilisateur a quitté par un geste, où l'écran revient (point 7).
+   */
+  rapport = $state.raw<{ patron?: string; bloc?: string; brouillon?: BrouillonDePatron }>({});
+  /** Ce qu'un geste du rapport demande à l'écran qu'il ouvre de montrer : l'écran le prend, puis l'oublie (#629, point 7). */
+  compteAuPlan = $state.raw<string | undefined>(undefined);
+  operationAMontrer = $state.raw<string | undefined>(undefined);
+  groupeDuBilan = $state.raw<{ groupe: 'situation' | 'ajuster' | 'depense'; duree?: Duration } | undefined>(undefined);
   private opened: OpenedStore | undefined;
 
   /**
@@ -700,7 +710,7 @@ class AppState {
     const rest = this.history.slice(0, -1);
     const previous = this.history.at(-1);
     if (previous === undefined) return false;
-    if (this.view === 'operations' && previous === 'review') this.nonClassees = undefined;
+    if (this.view === 'operations' && (previous === 'review' || previous === 'report')) this.nonClassees = undefined;
     this.history = rest;
     this.view = previous;
     return true;

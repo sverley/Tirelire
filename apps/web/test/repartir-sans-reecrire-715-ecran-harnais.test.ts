@@ -20,7 +20,7 @@ describe('[niveau 1] #715 — à l’écran', () => {
     revenu('prime', 'Prime', { interval: 6, unit: 'month', anchorDate: '2026-01-04' });
     poser('operations', { id: 'recue', accountId: 'acc-principal', origin: 'manual', date: '2026-07-04', label: 'Prime', normalizedLabel: 'PRIME', amount: 120000, state: 'untreated', plannedFlowId: 'prime', plannedDate: '2026-07-04' });
     revenu('mars', 'Mars', { interval: 1, unit: 'year', anchorDate: '2026-03-15' }, { action: { tirelireId: 'res' } });
-    poser('tirelires', { id: 'res', name: 'Réserve', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+    poser('tirelires', { id: 'res', name: 'Réserve', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] });
     // L'ancien finit avec la période en cours : encore montré, il laisse à la ligne du nouveau son bouton de retrait.
     for (const [id, activeFrom, activeTo] of [['v1', '2026-01-01', '2026-07-31'], ['v2', '2026-07-01', undefined]])
       poser('needs', { id, tirelireId: 'res', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-03-15' }, priority: 0, activeFrom, ...(activeTo ? { activeTo } : {}) });

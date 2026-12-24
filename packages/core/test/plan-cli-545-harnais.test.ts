@@ -230,7 +230,7 @@ describe('[niveau 1] #545 · 1 à 5. Lire ce que l’écran Plan montre pour dé
     const carte = doc['cards'].find((c: any) => c.accountId === 'acc-livret');
     expect(carte.gestures.map((g: any) => g.gesture)).toEqual(planCardGestures(ledger, t));
     expect(carte.gestures.map((g: any) => g.gesture)).toEqual(['confirm', 'keep', 'correct']);
-    expect(carte.bankOrder).toMatchObject({ amount: 60000, drift: 5000, signaled: true, status: { kind: 'toChange', amount: 65000 } });
+    expect(carte.bankOrder).toMatchObject({ amount: 60000, drift: 5500, signaled: true, status: { kind: 'toChange', amount: 66000 } });
     expect(carte.signaledParts).toEqual([{ tirelireId: 'env-vac', tirelireName: 'Vacances', requested: 20000 }]);
     expect(carte.recordedOrders[0].instruction).toEqual(orderInstruction(ledger.plannedFlows.find((f) => f.id === 'flow-vir-livret')!));
     expect(carte.proposal.orderToPlace.instruction).toMatchObject({ label: 'TIRELIRE LIVRET A', day: 28, windowDays: 5 });

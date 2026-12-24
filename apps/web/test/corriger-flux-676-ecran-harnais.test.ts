@@ -24,7 +24,7 @@ describe('[niveau 1] #676 — la question sur la ligne, dans les panneaux et dan
     app.upsert('plannedFlows', { id: 'loyer', name: 'Loyer', kind: 'fixedCharge', amount: -80000, accountId: 'acc-principal', periodicity: mensuel('05'), dateWindowDays: 3 });
     app.upsert('plannedFlows', { id: 'box', name: 'Box', kind: 'fixedCharge', amount: -3000, accountId: 'acc-principal', periodicity: mensuel('03'), dateWindowDays: 3 });
     app.upsert('plannedFlows', { id: 'prime', name: 'Prime', kind: 'income', amount: 120000, accountId: 'acc-principal', periodicity: { interval: 12, unit: 'month', anchorDate: '2026-03-25' }, dateWindowDays: 3, action: { tirelireId: 'reserve' } });
-    app.upsert('tirelires', { id: 'reserve', name: 'Prime', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+    app.upsert('tirelires', { id: 'reserve', name: 'Prime', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] });
     app.upsert('needs', { id: 'versement', tirelireId: 'reserve', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-03-25' }, priority: 0, activeFrom: '2026-01-01' });
     await ecran('Flux prévus');
   });
