@@ -170,7 +170,7 @@ const CORPS_DE_L_ESSAI = {
       type: 'function',
       function: {
         name: COMMANDE_D_ESSAI,
-        description: 'Une commande factice, qui montre seulement que tu sais appeler une commande.',
+        description: 'Une commande factice, qui montre seulement que les commandes peuvent être appelées.',
         parameters: { type: 'object', properties: { mot: { type: 'string', description: 'Le mot demandé.' } }, required: ['mot'] },
       },
     },

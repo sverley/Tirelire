@@ -214,7 +214,7 @@
 
   <h2>Retirer</h2>
   <div class="card">
-    <p class="small muted" style="margin-top:0">Efface de cet appareil l'adresse, le modèle, la clé et votre accord.</p>
+    <p class="small muted" style="margin-top:0">Le retrait efface de cet appareil l'adresse, le modèle, la clé et votre accord.</p>
     <div class="actions" style="margin-bottom:0"><button class="btn danger" onclick={retirer}>Retirer le copilote</button></div>
   </div>
 {/if}
