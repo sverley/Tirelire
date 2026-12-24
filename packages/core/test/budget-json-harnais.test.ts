@@ -83,11 +83,11 @@ describe('[niveau 2] #366 · 7 — l’exemple de la documentation, lu sur un pr
 });
 
 describe('[niveau 2] #366 · 1 — le contenu : le budget sans les opérations', () => {
-  it('les tables acceptées sont celles du budget, et les réglages ceux du format', () => {
-    expect(Object.keys(COLONNES_BUDGET_JSON).sort()).toEqual(['accounts', 'categories', 'needs', 'planned_flows', 'settings', 'tirelires']);
+  it('les tables acceptées sont celles du budget et les automatismes (#761), et les réglages ceux du format', () => {
+    expect(Object.keys(COLONNES_BUDGET_JSON).sort()).toEqual(['accounts', 'automations', 'categories', 'needs', 'planned_flows', 'settings', 'tirelires']);
     expect(COLONNES_BUDGET_JSON['settings']!.sort()).toEqual(['orderRounding', 'periodStartDay', 'principalCushion', 'transferThreshold']);
   });
-  it.each(['operations', 'sub_operations', 'shortfall_answers', 'automations', 'import_profiles', 'devices'])('la table %s est refusée', (t) => {
+  it.each(['operations', 'sub_operations', 'shortfall_answers', 'import_profiles', 'devices'])('la table %s est refusée', (t) => {
     const j = copie();
     j[t] = [];
     const lu = importerBudgetJson(j, emptyLedger());

@@ -2332,6 +2332,12 @@ fait pas refuser. La différence dit, avant d'appliquer, ce qui désigne encore 
 les opérations, les automatismes et les lignes du budget (I10). Cette règle remplace les exceptions
 faites pour les ordres enregistrés (#407) et pour le solde initial (#483).
 
+**Amendement du 24 décembre 2026 (#761) : le budget JSON porte aussi les automatismes.** Ils ne sont pas
+du budget (D96) : le format les transporte, le plan ne les lit pas. L'ordre de leur liste est leur rang,
+le premier l'emporte (D23, D31), sans clé dans le fichier. Ils se lisent à la différence, avec le reste,
+sans étape de l'assistant ; un budget JSON qui ne les définit pas n'y change rien. La validation qui les
+change les rejoue tous sur les opérations, après l'aperçu de celles qui changeront (D22, D23, D33, I10).
+
 ### D94 · Une section par partie du budget, écrite une fois
 
 Chaque partie du budget — comptes, revenus et charges fixes, tirelires, catégories, et plus tard les
@@ -3031,6 +3037,20 @@ voie.
 **Visible ou caché, au choix de chacun** (porteur, 23 décembre 2026) : un compte individuel se tient
 dans le jeu commun, avec son titulaire, et tous le voient ; ou dans un jeu à soi, relié au commun
 par un compte lié, et personne d'autre ne le voit.
+
+**Les automatismes** (porteur, 24 décembre 2026, #762) appartiennent au jeu dont ils classent les
+opérations. Les appareils d'une personne et les membres d'un jeu commun ont donc les mêmes, sans
+geste, et aucun n'y est personnel : une opération commune n'a qu'un classement. Recevoir un
+automatisme ne les rejoue pas ; le prochain passage, à l'import ou quand on enregistre une recherche
+comme automatisme, le fait. D'un jeu à l'autre, un automatisme ne passe que par une **copie**, sur
+un appareil qui tient les deux jeux, après que la personne a vu tout ce qui partira et l'aperçu
+(D23, I10). Le compte s'y retrouve par son numéro (D18), la catégorie par sa nature et son nom
+(D61), la tirelire par son nom, jamais par l'identifiant ; ce qui ne se retrouve pas se choisit. La
+copie prend le dernier rang, comme un automatisme proposé que l'on garde (D99), et ne suit plus
+l'original. Son identité est `aut_` + 16 hexadécimaux du SHA-256 de (`dataset_id` de départ,
+`dataset_id` d'arrivée, identifiant de l'automatisme), séparés par U+001F ; si la ligne existe déjà,
+même supprimée, rien ne s'écrit. Le budget JSON ne sert pas à cette copie : il définit entièrement
+ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte le compte lié, #300).
 
 **L'identité du jeu** (#671).
 

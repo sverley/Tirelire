@@ -98,8 +98,8 @@ voir ce qui changera, puis valider — se fait sur le budget JSON.
 ### Quand le prendre
 
 - Pour construire ou reprendre un budget d'ensemble, ou une partie entière (les comptes, les revenus
-  et charges fixes, les tirelires, les catégories) : à partir du budget du projet, de ce que
-  l'exemple propose, ou d'un budget que l'utilisateur tient ailleurs.
+  et charges fixes, les tirelires, les catégories, les automatismes) : à partir du budget du projet,
+  de ce que l'exemple propose, ou d'un budget que l'utilisateur tient ailleurs.
 - Pour corriger une ligne, prends plutôt les gestes des écrans (ci-dessus) : chacun se propose, puis
   se valide.
 
@@ -130,7 +130,8 @@ voir ce qui changera, puis valider — se fait sur le budget JSON.
 
 - Montre ce que la proposition rend : ce qui sera ajouté, modifié — chaque valeur avant et après —,
   retiré ; les ordres enregistrés qu'un retrait touche, qui restent tels quels ; les conflits, avec
-  la version retenue et l'écartée ; ce que le Plan dira de la période en cours.
+  la version retenue et l'écartée ; les opérations que les automatismes changés reclasseront, avec leur
+  classement avant et après ; ce que le Plan dira de la période en cours.
 - Attends la réponse de l'utilisateur ; seule la proposition que tu as montrée se valide.
 
 ### Où dort chaque tirelire

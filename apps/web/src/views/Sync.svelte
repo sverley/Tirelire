@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { app } from '../lib/state.svelte';
-  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_RETENTION_DAYS, relayAddressProblem, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult } from '@tirelire/core';
+  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_RETENTION_DAYS, relayAddressProblem, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult } from '@tirelire/core';
   import { relire } from '../lib/attente';
   import ChoixRelais from '../lib/ChoixRelais.svelte';
   import { WebRtcPeer } from '../lib/webrtc';
@@ -319,7 +319,7 @@
       const held = holdsInvitation(app.store, i);
       const tenu = effet === 'other' ? app.jeuTenu(i.dataset) : undefined;
       const possible = effet !== 'refused';
-      return { possible, dit: invitationEffectText(effet, reste, { syncs, held, ...(tenu?.nom ? { heldName: tenu.nom } : {}) }), i, effet, enDirect: possible && !i.relay && !!i.offer, held, relais: possible ? i.relay : undefined, ecarte: possible ? relayRefused : undefined };
+      return { possible, dit: invitationEffectText(effet, reste, { syncs, held, replaces: replacesKey(app.store, i), ...(tenu?.nom ? { heldName: tenu.nom } : {}) }), i, effet, enDirect: possible && !i.relay && !!i.offer, held, relais: possible ? i.relay : undefined, ecarte: possible ? relayRefused : undefined };
     } catch (err) {
       return { possible: false, dit: texteDe(err) };
     }
@@ -572,6 +572,12 @@
 <HorlogesEnAvance />
 {#if app.cleRemplacee}
   <div class="card"><p class="small" style="margin:0" role="status">{REFUSAL_MESSAGES['cle-remplacee']}</p></div>
+{/if}
+{#if app.autreClePrise}
+  <div class="card warn" role="status">
+    <p class="small" style="margin:0">{KEY_REPLACED_NOTICE}</p>
+    <div class="actions" style="margin:6px 0 0"><button class="btn small" onclick={() => app.dismissAutreCle()}>J’ai vu</button></div>
+  </div>
 {/if}
 {#if app.donneesDemandees}
   <div class="card" role="status">
