@@ -3,8 +3,9 @@
  * principe 13) : la ligne d'une catégorie, son renommage sans doublon (D61), ce qu'elle dit de sa
  * parente, de sa tirelire par défaut (D32) et des flux qui la portent, son retrait, les raccourcis de
  * l'exemple et leurs liens (D46, #212), le formulaire d'ajout et sa ligne d'aide (#214), le garnissage
- * d'un projet vierge ; et, pour l'écran, le rangement par nature et par ordre alphabétique, chaque
- * sous-catégorie sous sa parente, les parentes possibles, et la ligne qu'écrit le panneau.
+ * d'un projet vierge ; et le rangement des catégories, chaque sous-catégorie sous sa parente avec son
+ * niveau, que prennent l'écran, les listes de choix et la ligne de commande (#565), les parentes
+ * possibles, et la ligne qu'écrit le panneau.
  */
 import { budgetSuggestions, suggestedCategory, type CategorySuggestion } from './suggestions.js';
 import { recopieCategorie, type AideCategorie } from './aides.js';
@@ -195,30 +196,52 @@ export function categoryDescendants(ledger: Ledger, id: Id): Set<Id> {
   return out;
 }
 
-/** Les parentes possibles : de même nature, ni la catégorie `sauf` ni l'une de ses descendantes, par ordre alphabétique. */
-export function possibleParents(ledger: Ledger, nature: CategoryNature, sauf?: Id): Category[] {
-  const exclues = sauf ? categoryDescendants(ledger, sauf) : new Set<Id>();
-  return alive(ledger.categories)
-    .filter((c) => c.nature === nature && !exclues.has(c.id))
-    .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+/** Une catégorie à sa place dans le rangement, et son niveau : 1 pour une catégorie principale, un de plus que sa parente pour une sous-catégorie. */
+export interface CategoryRow {
+  c: Category;
+  level: number;
 }
 
-/** Le rangement de l'écran : par ordre alphabétique, chaque sous-catégorie en retrait sous sa parente. */
-export function categoryRows(ledger: Ledger, nature: CategoryNature): Array<{ c: Category; retrait: boolean }> {
-  const categories = alive(ledger.categories);
-  const byId = new Map(categories.map((c) => [c.id, c]));
-  const toutes = categories.filter((c) => c.nature === nature);
-  const alpha = (a: Category, b: Category) => a.name.localeCompare(b.name, 'fr');
-  const sortie: Array<{ c: Category; retrait: boolean }> = [];
-  const vues = new Set<string>();
-  const poser = (c: Category, profondeur: number) => {
-    if (vues.has(c.id)) return;
-    vues.add(c.id);
-    sortie.push({ c, retrait: profondeur > 0 });
-    for (const sous of toutes.filter((x) => x.parentId === c.id).sort(alpha)) poser(sous, profondeur + 1);
+/**
+ * Le rangement des catégories vivantes (#565), le même à l'écran Catégories — par nature — et dans les
+ * listes où l'on choisit une catégorie — toutes natures mêlées, sans `nature` : les catégories
+ * principales par ordre alphabétique, chacune suivie de ses sous-catégories, à tout niveau. Une
+ * catégorie dont la parente est supprimée ou d'une autre nature s'y range comme une catégorie
+ * principale ; de même chaque catégorie prise dans une boucle de parentes, pour qu'on puisse la défaire.
+ */
+export function categoryRows(ledger: Ledger, nature?: CategoryNature): CategoryRow[] {
+  const toutes = alive(ledger.categories)
+    .filter((c) => !nature || c.nature === nature)
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const byId = new Map(toutes.map((c) => [c.id, c]));
+  const parente = (c: Category): Category | undefined => {
+    const p = c.parentId ? byId.get(c.parentId) : undefined;
+    return p?.nature === c.nature ? p : undefined;
   };
-  for (const racine of toutes.filter((c) => !c.parentId || !byId.has(c.parentId) || byId.get(c.parentId)!.nature !== nature).sort(alpha)) poser(racine, 0);
-  return sortie;
+  /** Remonter ses parentes ramène-t-il à elle ? */
+  const enBoucle = (c: Category): boolean => {
+    const vues = new Set<Id>();
+    for (let p = parente(c); p && !vues.has(p.id); p = parente(p)) {
+      if (p.id === c.id) return true;
+      vues.add(p.id);
+    }
+    return false;
+  };
+  const racines: Category[] = [];
+  const sous = new Map<Id, Category[]>();
+  for (const c of toutes) {
+    const p = parente(c);
+    if (!p || enBoucle(c)) racines.push(c);
+    else sous.set(p.id, [...(sous.get(p.id) ?? []), c]);
+  }
+  const ranger = (c: Category, level: number): CategoryRow[] => [{ c, level }, ...(sous.get(c.id) ?? []).flatMap((x) => ranger(x, level + 1))];
+  return racines.flatMap((c) => ranger(c, 1));
+}
+
+/** Les parentes possibles : de même nature, ni la catégorie `sauf` ni l'une de ses descendantes, dans l'ordre et au niveau du rangement. */
+export function possibleParents(ledger: Ledger, nature: CategoryNature, sauf?: Id): CategoryRow[] {
+  const exclues = sauf ? categoryDescendants(ledger, sauf) : new Set<Id>();
+  return categoryRows(ledger, nature).filter(({ c }) => !exclues.has(c.id));
 }
 
 /** Le panneau d'une catégorie (D59) : nature, parente, tirelire par défaut. */
@@ -236,7 +259,7 @@ export interface CategoryPanel {
 export function saveCategoryPanel(ledger: Ledger, current: Category, form: CategoryPanel): { ok: true; row: Category } | { ok: false; message: string } {
   const clash = findCategoryByName(alive(ledger.categories), current.name, form.nature);
   if (clash && clash.id !== current.id) return { ok: false, message: `Une catégorie « ${clash.name} » existe déjà pour cette nature.` };
-  if (form.parentId && !possibleParents(ledger, form.nature, current.id).some((c) => c.id === form.parentId))
+  if (form.parentId && !possibleParents(ledger, form.nature, current.id).some(({ c }) => c.id === form.parentId))
     return { ok: false, message: 'Cette parente n’est pas possible : elle doit être de même nature, et ni la catégorie elle-même ni l’une de ses sous-catégories.' };
   const { parentId: _p, tirelireId: _t, ...reste } = current;
   return {

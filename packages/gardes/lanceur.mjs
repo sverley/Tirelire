@@ -19,6 +19,11 @@
  * ligne le dit, pour que ce nombre ne passe pas pour celui des tests exécutés (#232, point 3). Tout
  * paquet accepte l'option, puisque `pnpm test` la passe à chacun ; hors vitest, elle ne change rien.
  *
+ * Un fichier sans test à jouer ne se lance pas (#267, D83) : hors appel nommé, celui dont tous les
+ * tests, lus sans l'exécuter, sont au-dessus du seuil (`tests-au-seuil.mjs`) ; au moindre doute, il se
+ * lance. Ses tests se comptent parmi les écartés, tels qu'ils sont écrits, et la ligne le dit ; il n'est
+ * ni joué, ni sauté, ni attesté.
+ *
  * L'attestation, fichier par fichier (#237, #266, #302) :
  * - Tout lancement saute chaque fichier de test vert sur la même empreinte à un seuil au moins égal
  *   — attesté vert lui-même, ou couvert avec tout son ensemble —, atteste les fichiers qu'il joue
@@ -71,6 +76,7 @@ import { ajouterALAttestation, arbreDeLaCopie, baseAvecMain, brancheAttestable, 
 import { appelsDeTests } from './gardes.mjs';
 import { lignesDesEchecs } from './echecs.mjs';
 import { NIVEAU_MAX, ligneEcartes, lireSeuil, motifDuSeuil } from './niveaux.mjs';
+import { lireAuSeuil } from './tests-au-seuil.mjs';
 
 const ici = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -108,6 +114,63 @@ const dire = (texte) => console.log(`attestation : ${texte}`);
 /** Le détail du lancement (#352, point 3) : chaque fichier joué ou sauté, et pourquoi, puis la sortie de l'exécuteur. */
 const detail = [];
 const relatif = (racine, f) => relative(racine, f).split('\\').join('/');
+
+// ─── Les fichiers de vitest ─────────────────────────────────────────────────────────────────────
+
+/** Exécutable de vitest : celui du paquet ou d'un dossier parent, sinon celui du PATH. */
+function binaireVitest() {
+  for (let d = process.cwd(); ; d = dirname(d)) {
+    const b = join(d, 'node_modules', '.bin', 'vitest');
+    if (existsSync(b)) return b;
+    if (dirname(d) === d) return 'vitest';
+  }
+}
+
+/** Options de vitest qui prennent une valeur dans l'argument suivant, et qui ne disent pas quels fichiers jouer. */
+const SANS_EFFET_SUR_LES_FICHIERS = /^(?:-t|--testNamePattern|--test-name-pattern|--reporter|--outputFile(?:\.[a-z]+)?)$/;
+const SANS_EFFET_AVEC_VALEUR = /^(?:-t|--testNamePattern|--test-name-pattern|--reporter|--outputFile(?:\.[a-z]+)?)=/;
+
+/**
+ * Les fichiers que vitest jouerait avec ces arguments (`vitest list`), chemins absolus ; `null` s'il ne le
+ * dit pas. La liste part tout de suite, et se lit pendant que git dit le contenu joué.
+ */
+function fichiersVitest(args) {
+  const pour = [];
+  for (let i = 0; i < args.length; i++) {
+    if (SANS_EFFET_SUR_LES_FICHIERS.test(args[i])) i++;
+    else if (!SANS_EFFET_AVEC_VALEUR.test(args[i])) pour.push(args[i]);
+  }
+  const sortie = join(travail, 'liste.json');
+  const p = spawn(binaireVitest(), ['list', '--filesOnly', `--json=${sortie}`, ...pour], { stdio: 'ignore' });
+  return new Promise((fini) => {
+    p.on('error', () => fini(null));
+    p.on('close', (code) => fini(code === 0 ? essaie(() => JSON.parse(readFileSync(sortie, 'utf8')).map((x) => x.file)) : null));
+  });
+}
+
+/** Arguments de vitest du lancement, avant l'exclusion des fichiers sautés. */
+const argsVitest = vitest ? [...argv.slice(1, fin + 1), ...reste] : [];
+/** Le dossier où vitest cherche ses fichiers, dont partent ses exclusions : `--dir`, sinon celui du paquet. */
+function baseVitest() {
+  const i = reste.findIndex((a) => a === '--dir' || a.startsWith('--dir='));
+  return i < 0 ? process.cwd() : resolve(reste[i].startsWith('--dir=') ? reste[i].slice(6) : reste[i + 1]);
+}
+/** Sans `--navigateur`, les tests navigateur sont écartés et comptés sans être chargés. */
+function testsNavigateur() {
+  const dossierNav = join(baseVitest(), 'test', 'navigateur');
+  if (!existsSync(dossierNav)) return null;
+  const compte = { fichiers: 0, tests: 0 };
+  for (const f of readdirSync(dossierNav, { recursive: true })) {
+    if (!/\.test\.[cm]?[jt]s$/.test(f)) continue;
+    compte.fichiers++;
+    compte.tests += appelsDeTests(readFileSync(join(dossierNav, f), 'utf8')).filter((a) => !a.suite).length;
+  }
+  return compte;
+}
+const sansNavigateur = vitest && !navigateur ? testsNavigateur() : null;
+if (sansNavigateur !== null) argsVitest.push('--exclude', 'test/navigateur/**');
+
+const listeVitest = vitest && !nomme ? fichiersVitest(argsVitest.slice(fin)) : null;
 
 // ─── Le contenu joué, et ce qui le couvre (#302) ────────────────────────────────────────────────
 
@@ -195,32 +258,6 @@ const parFichier = Boolean(attester || (fichierBilan && !nomme) || court);
 
 // ─── Les fichiers que le lancement jouerait ─────────────────────────────────────────────────────
 
-/** Exécutable de vitest : celui du paquet ou d'un dossier parent, sinon celui du PATH. */
-function binaireVitest() {
-  for (let d = process.cwd(); ; d = dirname(d)) {
-    const b = join(d, 'node_modules', '.bin', 'vitest');
-    if (existsSync(b)) return b;
-    if (dirname(d) === d) return 'vitest';
-  }
-}
-
-/** Options de vitest qui prennent une valeur dans l'argument suivant, et qui ne disent pas quels fichiers jouer. */
-const SANS_EFFET_SUR_LES_FICHIERS = /^(?:-t|--testNamePattern|--test-name-pattern|--reporter|--outputFile(?:\.[a-z]+)?)$/;
-const SANS_EFFET_AVEC_VALEUR = /^(?:-t|--testNamePattern|--test-name-pattern|--reporter|--outputFile(?:\.[a-z]+)?)=/;
-
-/** Les fichiers que vitest jouerait avec ces arguments (`vitest list`), chemins absolus ; `null` s'il ne le dit pas. */
-function fichiersVitest(args) {
-  const pour = [];
-  for (let i = 0; i < args.length; i++) {
-    if (SANS_EFFET_SUR_LES_FICHIERS.test(args[i])) i++;
-    else if (!SANS_EFFET_AVEC_VALEUR.test(args[i])) pour.push(args[i]);
-  }
-  const sortie = join(travail, 'liste.json');
-  const r = spawnSync(binaireVitest(), ['list', '--filesOnly', `--json=${sortie}`, ...pour], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  if (r.status !== 0) return null;
-  return essaie(() => JSON.parse(readFileSync(sortie, 'utf8')).map((x) => x.file));
-}
-
 /** Motifs par défaut de `node --test` (Node 22), hors `node_modules`. */
 const MOTIFS_NODE = ['**/*.test.{cjs,mjs,js}', '**/*-test.{cjs,mjs,js}', '**/*_test.{cjs,mjs,js}', '**/test-*.{cjs,mjs,js}', '**/test.{cjs,mjs,js}', '**/test/**/*.{cjs,mjs,js}'];
 const horsNodeModules = (f) => !f.split(/[\\/]/).includes('node_modules');
@@ -242,34 +279,23 @@ function fichiersNode(cibles) {
   return [...trouves].sort();
 }
 
-/** Arguments de vitest du lancement, avant l'exclusion des fichiers sautés. */
-const argsVitest = vitest ? [...argv.slice(1, fin + 1), ...reste] : [];
-/** Sans `--navigateur`, les tests navigateur sont écartés et comptés sans être chargés. */
-function testsNavigateur() {
-  const i = reste.findIndex((a) => a === '--dir' || a.startsWith('--dir='));
-  const base = i < 0 ? process.cwd() : resolve(reste[i].startsWith('--dir=') ? reste[i].slice(6) : reste[i + 1]);
-  const dossierNav = join(base, 'test', 'navigateur');
-  if (!existsSync(dossierNav)) return null;
-  const compte = { fichiers: 0, tests: 0 };
-  for (const f of readdirSync(dossierNav, { recursive: true })) {
-    if (!/\.test\.[cm]?[jt]s$/.test(f)) continue;
-    compte.fichiers++;
-    compte.tests += appelsDeTests(readFileSync(join(dossierNav, f), 'utf8')).filter((a) => !a.suite).length;
-  }
-  return compte;
-}
-const sansNavigateur = vitest && !navigateur ? testsNavigateur() : null;
-if (sansNavigateur !== null) argsVitest.push('--exclude', 'test/navigateur/**');
-
 /** Les cibles de node, telles qu'écrites, et ses autres arguments. */
 const { options: optionsNode, cibles: ciblesNode } = vitest ? { options: [], cibles: [] } : separerLesCibles(reste);
 
 let decisions = [];
 let candidats = null;
-if (couverture && !nomme && racine) {
-  candidats = vitest ? fichiersVitest(argsVitest.slice(fin)) : fichiersNode(ciblesNode);
+// Pendant que vitest dresse sa liste, les fichiers du paquet se lisent (#267) ; sa liste dira lesquels comptent.
+const lus = new Map();
+const lireLeFichier = (f) => lus.get(f) ?? lus.set(f, lireAuSeuil(f, seuil)).get(f);
+if (filtre && listeVitest && racine && !demande.cibles.length) {
+  for (const x of copie?.entrees ?? []) {
+    if (x.chemin.startsWith(`${dossier}/`) && estUnFichierDeTest(x.chemin) && (navigateur || !x.chemin.includes('/test/navigateur/'))) lireLeFichier(join(racine, x.chemin));
+  }
+}
+if ((couverture && !nomme && racine) || filtre) {
+  candidats = vitest ? await listeVitest : fichiersNode(ciblesNode);
   if (!candidats) annonces.push('la liste des fichiers ne se lit pas : tout se joue');
-  else {
+  else if (couverture && racine) {
     const dedans = candidats.filter((f) => !relatif(racine, f).startsWith('..'));
     const chemins = new Set(copie?.entrees.map((x) => x.chemin));
     // Un fichier que l'arbre joué ne porte pas (ignoré, hors du dépôt) se joue, et ne s'atteste pas.
@@ -277,6 +303,22 @@ if (couverture && !nomme && racine) {
     decisions = fichiersCouverts(couverture, demande, lisibles.map((f) => relatif(racine, f)), jouees, fichiersJoues);
   }
 }
+
+/** Les fichiers couverts, chemins absolus. */
+const couverts = new Set(decisions.filter((d) => d.couvert).map((d) => join(racine, d.fichier)));
+/** Les fichiers sans test à jouer au seuil, que rien ne couvre, et leurs tests écrits (#267). */
+const nonLances = new Map();
+if (filtre) {
+  for (const f of candidats ?? []) {
+    if (couverts.has(f)) continue;
+    const { tests, doute } = lireLeFichier(f);
+    if (!doute) nonLances.set(f, tests);
+  }
+}
+const testsNonLances = [...nonLances.values()].reduce((n, t) => n + t, 0);
+const estLance = (d) => !d.couvert && !nonLances.has(join(racine, d.fichier));
+/** Ce que le lancement joue, quand il ne joue pas tous ses fichiers. */
+const aLancer = couverts.size || nonLances.size ? candidats.filter((f) => !couverts.has(f) && !nonLances.has(f)) : null;
 
 // ─── Ce qui se dit avant de jouer ───────────────────────────────────────────────────────────────
 
@@ -303,6 +345,18 @@ for (const d of decisions) {
   if (!parEnsemble.has(id)) parEnsemble.set(id, []);
   parEnsemble.get(id).push(d);
 }
+/** Les fichiers non lancés de chaque ensemble, depuis la racine : couverture ou pas, ils se disent (#267). */
+const nonLancesParEnsemble = new Map();
+for (const f of nonLances.keys()) {
+  const chemin = racine ? relatif(racine, f) : f;
+  const id = (racine && ensembleDuFichier(chemin)) || '-';
+  nonLancesParEnsemble.set(id, [...(nonLancesParEnsemble.get(id) ?? []), chemin]);
+}
+/** Chaque ensemble du lancement a sa ligne, même si aucun de ses fichiers ne se lance. */
+const ouvrirLesNonLances = () => {
+  for (const id of nonLancesParEnsemble.keys()) if (!parEnsemble.has(id)) parEnsemble.set(id, []);
+};
+if (couverture || aLancer?.length === 0) ouvrirLesNonLances();
 const raccourci = (f) => f.slice((dossier === '.' ? '' : `${dossier}/`).length);
 /** Ce qui couvre un fichier sauté, en quelques mots (#352, point 1). */
 function sorteDuSaut(raison) {
@@ -313,34 +367,38 @@ function sorteDuSaut(raison) {
   if (raison.includes('premier parent')) return 'premier parent';
   return 'couvert(s) autrement';
 }
-/** Les comptes d'un ensemble : « X joué(s), Y sauté(s) (n raison, …) ». */
-function comptes(ds) {
-  const joues = ds.filter((d) => !d.couvert).length;
+/** Les comptes d'un ensemble : « X joué(s), Y sauté(s) (n raison, …), Z non lancé(s) sans test au seuil ». */
+function comptes(id) {
+  const ds = parEnsemble.get(id);
+  const joues = ds.filter(estLance).length;
+  const sansTest = nonLancesParEnsemble.get(id)?.length ?? 0;
   const parSorte = new Map();
   for (const d of ds.filter((x) => x.couvert)) parSorte.set(sorteDuSaut(d.raison), (parSorte.get(sorteDuSaut(d.raison)) ?? 0) + 1);
-  const sautesIci = ds.length - joues;
-  return `${joues} joué(s), ${sautesIci} sauté(s)${parSorte.size ? ` (${[...parSorte].map(([r, n]) => `${n} ${r}`).join(', ')})` : ''}`;
+  const sautesIci = ds.filter((d) => d.couvert).length;
+  return `${joues} joué(s), ${sautesIci} sauté(s)${parSorte.size ? ` (${[...parSorte].map(([r, n]) => `${n} ${r}`).join(', ')})` : ''}${sansTest ? `, ${sansTest} non lancé(s) sans test au seuil` : ''}`;
 }
 const nomEnsemble = (id) => (id === '-' ? 'hors ensemble' : nomDe(id));
 /** Une ligne par ensemble, de 160 caractères au plus (#352, point 1). */
 function ligneEnsemble(id, verdict) {
-  const l = `${nomEnsemble(id)}, seuil ${seuil} : ${verdict} — ${comptes(parEnsemble.get(id))}.`;
+  const l = `${nomEnsemble(id)}, seuil ${seuil} : ${verdict} — ${comptes(id)}.`;
   return l.length > 160 - 'attestation : '.length ? `${l.slice(0, 160 - 'attestation : '.length - 2)}….` : l;
 }
 for (const [id, ds] of parEnsemble) {
   const nom = nomEnsemble(id);
-  const joues = ds.filter((d) => !d.couvert);
+  const joues = ds.filter(estLance);
+  const sansTest = (nonLancesParEnsemble.get(id) ?? []).map(raccourci);
   const sautesIci = ds.filter((d) => d.couvert);
   const parRaison = new Map();
   for (const d of sautesIci) parRaison.set(d.raison, [...(parRaison.get(d.raison) ?? []), raccourci(d.fichier)]);
   const lignes = [
-    `${nom}, seuil ${seuil} : ${joues.length} fichier(s) joué(s), ${sautesIci.length} sauté(s)${jouees?.[id] ? ` (empreinte ${jouees[id].slice(0, 10)})` : ''}.`,
+    `${nom}, seuil ${seuil} : ${joues.length} fichier(s) joué(s), ${sautesIci.length} sauté(s)${sansTest.length ? `, ${sansTest.length} non lancé(s)` : ''}${jouees?.[id] ? ` (empreinte ${jouees[id].slice(0, 10)})` : ''}.`,
     ...[...parRaison].map(([raison, fs]) => `${nom} : sauté(s) — ${raison} : ${fs.join(', ')}.`),
+    ...(sansTest.length ? [`${nom} : non lancé(s), sans test à jouer au seuil ${seuil} : ${sansTest.join(', ')}.`] : []),
     ...(joues.length ? [`${nom} : joué(s) : ${joues.map((d) => raccourci(d.fichier)).join(', ')}.`] : []),
   ];
   // En CI, tout se dit, fichier par fichier ; hors CI, au détail, et l'ensemble se dit après le verdict.
   if (court) for (const l of lignes) auDetail(l);
-  else for (const l of lignes) if (!(l.includes(' : joué(s) : ') && !sautesIci.length)) dire(l);
+  else for (const l of lignes) if (!(l.includes(' : joué(s) : ') && !sautesIci.length && !sansTest.length)) dire(l);
 }
 
 /** Un fichier de rapport demandé par l'appelant est écrit même quand rien ne se joue. */
@@ -360,12 +418,26 @@ function rapportsVides() {
   }
 }
 
-if (candidats?.length && sautes.length === decisions.length && decisions.length === candidats.length) {
-  dire(`sauté, seuil ${seuil}${navigateur ? ', tests navigateur' : ''}, ${dossier} — chaque fichier est vert sur son empreinte, à un seuil au moins égal.`);
+/** Ce que le lancement écarte, tests des fichiers non lancés compris, et les tests navigateur. */
+function direLesEcartes(ecartes) {
+  console.log(ligneEcartes(seuil, ecartes + testsNonLances, nomme, { fichiers: nonLances.size, tests: testsNonLances }));
+  if (sansNavigateur === null) return;
+  const { fichiers, tests } = sansNavigateur;
+  console.log(
+    `navigateur : ${tests} test(s) écrits écarté(s), dans ${fichiers} fichier(s) de test/navigateur/, ` +
+      `lus sans être exécutés (un test écrit dans une boucle compte pour un) ; l'option --navigateur les active.`,
+  );
+}
+
+if (aLancer?.length === 0) {
+  const ou = `seuil ${seuil}${navigateur ? ', tests navigateur' : ''}, ${dossier}`;
+  if (!nonLances.size) dire(`sauté, ${ou} — chaque fichier est vert sur son empreinte, à un seuil au moins égal.`);
+  else dire(`aucun fichier lancé, ${ou} — chaque fichier est ${couverts.size ? 'vert sur son empreinte, ou ' : ''}sans test à jouer au seuil.`);
   if (court) {
     for (const id of parEnsemble.keys()) dire(ligneEnsemble(id, 'vert'));
+    if (nonLances.size) direLesEcartes(0);
     if (!detailDuCrochet) dire(`détail : ${fichierDetail}`);
-  }
+  } else if (nonLances.size) direLesEcartes(0);
   rapportsVides();
   if (fichierBilan) writeFileSync(fichierBilan, `${JSON.stringify({ lisible: true, fichiers: [] })}\n`);
   rmSync(travail, { recursive: true, force: true });
@@ -392,7 +464,7 @@ let args;
 if (vitest) {
   commande = binaireVitest();
   args = [...argsVitest];
-  for (const d of sautes) args.push('--exclude', relatif(realpathSync(process.cwd()), join(racine, d.fichier)));
+  for (const f of [...couverts, ...nonLances.keys()]) args.push('--exclude', relatif(realpathSync(baseVitest()), realpathSync(f)));
   // Le rapporteur des fichiers dit ce que chacun a donné : il ne s'ajoute que pour attester, ou pour le bilan.
   if ((filtre || parFichier) && !reste.some((a) => /^--reporter(?:=|$)/.test(a))) args.push('--reporter=default');
   if (parFichier) args.push(`--reporter=${resolve(ici, 'fichiers-vitest-rapport.mjs')}`);
@@ -400,9 +472,8 @@ if (vitest) {
   if (filtre) args.push(`--reporter=${resolve(ici, 'niveaux-vitest-rapport.mjs')}`, '-t', motifDuSeuil(seuil));
 } else {
   commande = process.execPath;
-  // Des fichiers sautés : les autres sont nommés un à un.
-  const fichiers = sautes.length ? decisions.filter((d) => !d.couvert).map((d) => relatif(realpathSync(process.cwd()), join(racine, d.fichier))) : null;
-  const hors = sautes.length && candidats ? candidats.filter((f) => !decisions.some((d) => join(racine, d.fichier) === f)).map((f) => relatif(realpathSync(process.cwd()), f)) : [];
+  // Des fichiers sautés ou non lancés : les autres sont nommés un à un.
+  const fichiers = aLancer?.map((f) => relatif(realpathSync(process.cwd()), realpathSync(f))) ?? null;
   // Le rapporteur des fichiers ne s'ajoute que pour attester, ou pour le bilan ; il remplacerait sinon
   // celui que node prend par défaut.
   const rapporteurs = [];
@@ -423,7 +494,7 @@ if (vitest) {
     ...argv.slice(1, fin + 1),
     // Les options de node avant les fichiers : après un fichier, node ne les lit plus comme les siennes.
     ...rapporteurs,
-    ...(fichiers ? [...optionsNode, ...fichiers, ...hors] : reste),
+    ...(fichiers ? [...optionsNode, ...fichiers] : reste),
   ];
 }
 
@@ -480,11 +551,12 @@ enfant.on('close', async (code, signal) => {
         if (!parEnsemble.has(id)) parEnsemble.set(id, []);
         parEnsemble.get(id).push({ fichier: f, ensemble: id, couvert: false });
       }
+      ouvrirLesNonLances();
     }
     for (const [id, ds] of parEnsemble) {
       const rouges = rougesParEnsemble.get(id)?.size ?? 0;
-      const sautesFauteDOutil = resultats ? ds.filter((d) => !d.couvert && [...resultats].some(([a, r]) => racine && relatif(racine, a) === d.fichier && r.etat === 'sauté')).length : 0;
-      const verdict = rouges ? `rouge (${rouges} fichier(s) rouge(s), ${ds.filter((d) => !d.couvert).length - rouges} vert(s))` : sortie !== 0 ? 'rouge' : sautesFauteDOutil ? "vert, des tests sautés faute d'outil" : 'vert';
+      const sautesFauteDOutil = resultats ? ds.filter((d) => estLance(d) && [...resultats].some(([a, r]) => racine && relatif(racine, a) === d.fichier && r.etat === 'sauté')).length : 0;
+      const verdict = rouges ? `rouge (${rouges} fichier(s) rouge(s), ${ds.filter(estLance).length - rouges} vert(s))` : sortie !== 0 ? 'rouge' : sautesFauteDOutil ? "vert, des tests sautés faute d'outil" : 'vert';
       dire(ligneEnsemble(id, verdict));
     }
     if (!parEnsemble.size) dire(`${dossier ?? 'lancement'}, seuil ${seuil} : ${sortie === 0 ? 'vert' : 'rouge'}.`);
@@ -495,14 +567,7 @@ enfant.on('close', async (code, signal) => {
       }
     }
   }
-  console.log(ligneEcartes(seuil, ecartes, nomme));
-  if (sansNavigateur !== null) {
-    const { fichiers, tests } = sansNavigateur;
-    console.log(
-      `navigateur : ${tests} test(s) écrits écarté(s), dans ${fichiers} fichier(s) de test/navigateur/, ` +
-        `lus sans être exécutés (un test écrit dans une boucle compte pour un) ; l'option --navigateur les active.`,
-    );
-  }
+  direLesEcartes(ecartes);
   if (parFichier && !signal) attesterLeLancement(resultats);
   if (court && !detailDuCrochet) dire(`détail : ${fichierDetail}`);
   rmSync(travail, { recursive: true, force: true });
@@ -529,7 +594,7 @@ function attesterLeLancement(resultats) {
   if (!resultats) {
     dire("le lancement ne se lit pas fichier par fichier : rien n'est attesté.");
     // Hors CI, chaque fichier joué est nommé, avec la raison (#352, point 5).
-    if (court) for (const d of decisions.filter((x) => !x.couvert)) dire(`${raccourci(d.fichier)} : non attesté — le rapport du lancement ne se lit pas.`);
+    if (court) for (const d of decisions.filter(estLance)) dire(`${raccourci(d.fichier)} : non attesté — le rapport du lancement ne se lit pas.`);
     return;
   }
   const apres = arbreDeLaCopie(depotGit);

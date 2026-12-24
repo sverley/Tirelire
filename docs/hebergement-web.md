@@ -25,6 +25,7 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 | `relais.test.mjs` | vérifie le relais PHP avec le serveur intégré de PHP (sauté si `php` est absent) |
 | `deposer.sh` | dépôt du site par FTPS ou SFTP (`lftp`), utilisé par la CI et à la main |
 | `deposer.test.mjs` | vérifie le dépôt contre un vrai serveur FTP local (sauté si `lftp` ou `pyftpdlib` manquent) |
+| `ftp-d-essai.mjs` | le serveur FTP local de ces tests, sur un port libre |
 | `verifier.sh` | vérifie un site en ligne (accueil, relais, protections, commit servi) ; la CI de production publie son diagnostic |
 | `apercu.sh` | l'instance de recette : aperçu d'une PR, déposé dans `<dossier>/pr-<numéro>` et retiré à la fermeture ; à sa racine, la version de développement |
 | `case-apercu.sh` | la case de l'aperçu dans la description d'une PR : son état, et ce qu'elle dit du commit en ligne (#175) |
@@ -99,8 +100,8 @@ dans l'environnement :
 Laisser l'environnement `depot-ftp` en place : il ne gêne pas en privé, et reprend effet sur un dépôt
 public quand les secrets y sont et ne sont plus au niveau du dépôt, ce qui referme #155 ; il doit alors
 admettre, outre `main`, les tags `v*`, qui déposent la production. En privé, les
-minutes d'Actions (2 000 par mois) et le stockage des artefacts (500 Mo, rétention 30 jours sur `main`,
-7 jours pour les aperçus) sont comptés ; les dépasser arrête la CI jusqu'au mois suivant.
+minutes d'Actions (2 000 par mois) et le stockage des artefacts (500 Mo ; gardés un jour,
+les aperçus 7 jours) sont comptés ; les dépasser arrête la CI jusqu'au mois suivant.
 
 ### Les secrets
 

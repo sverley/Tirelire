@@ -309,7 +309,7 @@ describe('[niveau 1] #544 · 1 et 2. Lire ce que les quatre écrans montrent, et
       it('1. Catégories : par nature, par ordre alphabétique, chaque sous-catégorie sous sa parente', async () => {
         const ledger = await ledgerDe(k.octets);
         const doc = await lire(k.octets, 'categories');
-        for (const n of doc['natures']) expect(n.categories.map((c: any) => [c.categoryId, c.sub])).toEqual(categoryRows(ledger, n.nature).map((x) => [x.c.id, x.retrait]));
+        for (const n of doc['natures']) expect(n.categories.map((c: any) => [c.categoryId, c.level, c.sub])).toEqual(categoryRows(ledger, n.nature).map((x) => [x.c.id, x.level, x.level > 1]));
       });
     });
 
@@ -330,11 +330,11 @@ describe('[niveau 1] #544 · 1 et 2. Lire ce que les quatre écrans montrent, et
     const avecUn = await fichier(false, (s) => s.upsert('accounts', { id: 'x', name: ex.accounts[0]!.name, kind: 'courant', openingBalance: 0, openingDate: DATE }));
     expect((await lire(avecUn, 'comptes'))['proposals'].shortcuts.map((s: any) => s.name)).not.toContain(ex.accounts[0]!.name);
   });
-  it('2. les menus : les comptes ouverts (D56), les parentes possibles', async () => {
+  it('2. les menus : les comptes ouverts (D56), les parentes possibles, chaque sous-catégorie sous sa parente (#565)', async () => {
     const f = await lire(FABRIQUE, 'flux-prevus');
     expect(f['proposals'].menus.accounts.map((a: any) => a.accountId)).not.toContain('f-clos');
     const k = await lire(FABRIQUE, 'categories');
-    expect(k['proposals'].menus.parents.expense.map((c: any) => c.categoryId)).toEqual(['f-jardin', 'f-maison']);
+    expect(k['proposals'].menus.parents.expense.map((c: any) => c.categoryId)).toEqual(['f-maison', 'f-jardin']);
     const t = await lire(FABRIQUE, 'tirelires');
     expect(t['proposals'].menus.placementAccounts.map((a: any) => a.accountId)).not.toContain('f-clos');
   });
@@ -348,7 +348,7 @@ describe('[niveau 1] #544 · 1 et 2. Lire ce que les quatre écrans montrent, et
       const k = await lire(m.octets, 'categories');
       const cats = k['natures'].flatMap((n: any) => n.categories.map((c: any) => ({ id: c.categoryId, nature: n.nature, parents: c.menus.parents.map((p: any) => p.categoryId) })));
       expect(cats.length).toBeGreaterThan(0);
-      for (const c of cats) expect(c.parents, c.id).toEqual(ids(coeur.possibleParents(ledger, c.nature, c.id)));
+      for (const c of cats) expect(c.parents, c.id).toEqual(ids(coeur.possibleParents(ledger, c.nature, c.id).map((x) => x.c)));
       const f = await lire(m.octets, 'flux-prevus', '--etats', tous);
       const flux = f['groups'].flatMap((g: any) => g.flows);
       expect(flux.length).toBeGreaterThan(0);
@@ -475,7 +475,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
     });
     await memesLignes(FABRIQUE, ['corriger-categorie', '--categorie', 'Jardin', '--nom', 'Extérieur'], (c) => c.categories.renommer(c.categories.categories.find((x) => x.id === 'f-jardin')!, 'Extérieur'));
     await refuse(FABRIQUE, ['corriger-categorie', '--categorie', 'Jardin', '--nom', 'MAISON'], 'Une catégorie « Maison » existe déjà pour cette nature.');
-    await refuse(FABRIQUE, ['corriger-compte', '--compte', MAIN_ACCOUNT_ID, '--coussin', '-1'], 'négatif');
+    await refuse(FABRIQUE, ['corriger-compte', '--compte', MAIN_ACCOUNT_ID, '--coussin', '-1'], 'négative');
     await refuse(FABRIQUE, ['corriger-compte', '--compte', 'f-courant', '--nom', 'Compte joint'], 'ne change rien');
     await refuse(FABRIQUE, ['corriger-besoin', '--besoin', 'Marché', '--montant', 'abc'], 'centimes entiers');
   });
