@@ -83,8 +83,9 @@ vérification (#355).
    de section « Invariants et contraintes », dis-le dans l'issue, sans la chercher ailleurs (#349).
    Elle seule dit les entrées du
    registre que les fichiers modifiés imposent, et leurs vérifications manuelles : ajoute-les dans
-   l'issue, signées (étape 1). Une tête détachée reste permise quand tu en as
-   besoin : elle saute ce que couvre la base commune avec `main`, mais n'atteste rien (D83, « Les
+   l'issue, signées (étape 1). Si le changement peut changer un chiffre que l'outil rend, confronte
+   l'outil aux classeurs du porteur, et n'en écris dans la PR que le verdict (D102). Une tête détachée
+   reste permise quand tu en as besoin : elle saute ce que couvre la base commune avec `main`, mais n'atteste rien (D83, « Les
    empreintes »). Avant de relancer, lis ce que le lanceur dit jouer et sauter, et pourquoi, et son détail s'il le faut (D83, #352).
    Les tests navigateur de l'issue — les fichiers
    de tests navigateur que la PR ajoute ou modifie — se jouent à chaque livraison et au Ready, en

@@ -3,18 +3,20 @@
   suivantes, dans cet ordre, les échéances en manque et leur réponse, les manques des soldes prévus, les
   réserves en attente (#665), les propositions que le réel fait au budget, les virements tirés du réel de la période en cours, ce qui est à ramener d'abord (#590), les
   avertissements qui se lisent sur un solde, puis les séries repérées et les tirelires proposées. Le cœur les lit et les compte
-  (`readToAdjust`, D89) ; ce groupe les affiche. Les propositions se montrent sans geste (#547).
+  (`readToAdjust`, D89) ; ce groupe les affiche ; les propositions ont leurs gestes et leur simulation dans `PropositionsBudget` (#570).
 -->
 <script lang="ts">
   import { app } from './state.svelte';
   import { money, shortDate } from './format';
   import Manque from './Manque.svelte';
   import RemedeManque from './RemedeManque.svelte';
+  import PropositionsBudget from './PropositionsBudget.svelte';
   import SeriesReperees from './SeriesReperees.svelte';
   import TireliresProposees from './TireliresProposees.svelte';
   import { remainingToTransfer, surplusReading, type PlanTransfer, type SurplusReading, type ToAdjust } from '@tirelire/core';
 
-  let { aAjuster, nbPoints, hasImported }: { aAjuster: ToAdjust; nbPoints: number; hasImported: boolean } = $props();
+  /** `ouvrir` : la proposition que montre d'abord l'écran, par sa clé (#570, point 12). */
+  let { aAjuster, nbPoints, hasImported, ouvrir }: { aAjuster: ToAdjust; nbPoints: number; hasImported: boolean; ouvrir?: string | undefined } = $props();
 
   /** Les deux blocs qui ouvrent un panneau : un seul à la fois sur l'écran (#458, point 8 ; #459, point 9). */
   let series = $state<ReturnType<typeof SeriesReperees>>();
@@ -93,18 +95,7 @@
   </div>
 {/if}
 
-{#if aAjuster.proposals.length}
-  <h2>Propositions sur le budget</h2>
-  <div class="card">
-    {#each aAjuster.proposals as p, i (i)}
-      <div class="row" data-proposition={p.code}>
-        <div class="label">
-          {p.message}
-        </div>
-      </div>
-    {/each}
-  </div>
-{/if}
+<PropositionsBudget propositions={aAjuster.proposals} {ouvrir} />
 
 {#if v.accounts.length || v.back.length || v.otherGaps.length}
   <h2>Virements à faire ce mois-ci</h2>

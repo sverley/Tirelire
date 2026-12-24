@@ -94,7 +94,7 @@
     </div>
     {#if perPreview !== undefined}
       <p class="small" style="margin:0">
-        Soit <strong>{money(perPreview)}</strong> à mettre de côté par mois.
+        Soit <strong>{money(perPreview)}</strong> à mettre de côté par période.
       </p>
     {/if}
     {#if lectureUnique}<PrecisionUnique lecture={lectureUnique} />{/if}
