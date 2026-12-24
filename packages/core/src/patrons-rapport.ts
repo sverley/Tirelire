@@ -268,11 +268,10 @@ export function createFromProvided(ledger: Ledger, providedId: string, given: { 
   const donnes = { name: given.name, scope: given.scope };
   const lie = () => createReportTemplate(ledger, { follows: providedId }, donnes, nouvelId, offer);
   if (!provided) return lie();
-  // La composition se vérifie avant de se comparer (#774) : mal formée, son refus est celui qu'elle aurait seule.
-  const essai = createReportTemplate(ledger, { composition: given.composition }, { ...donnes, name: given.name ?? provided.name }, () => '', offer);
-  if (!essai.ok) return essai;
-  if (!changesComposition({ ...provided, origin: { kind: 'provided' } }, given.composition, offer)) return lie();
-  return { ok: true, template: { ...essai.template, id: nouvelId() } };
+  const seule = () => createReportTemplate(ledger, { composition: given.composition }, donnes, nouvelId, offer);
+  // La composition se vérifie avant de se comparer (#774) : essayée sous un nom sûr et sans périmètre, pour ne juger qu'elle.
+  const bienFormee = createReportTemplate(ledger, { composition: given.composition }, { name: provided.name }, () => '', offer).ok;
+  return bienFormee && !changesComposition({ ...provided, origin: { kind: 'provided' } }, given.composition, offer) ? lie() : seule();
 }
 
 /** Rend personnel un patron lié, sans autre changement : mêmes blocs, mêmes options, même identifiant. */
