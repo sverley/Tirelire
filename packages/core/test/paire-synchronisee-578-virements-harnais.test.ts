@@ -3,8 +3,9 @@
  * la même opération importée de deux sources des deux côtés d'un virement interne — quatre lignes pour un
  * virement —, points 4 à 6, et la recherche des paires bornée par la date, point 2. Données inventées (D84).
  *
- * Niveaux (D83) : 0, accepter ne perd pas un virement que l'utilisateur a verrouillé ; 1, le virement compte une
- * fois après la synchronisation (I2, I8) ; 2, défaire l'appariement, et ce qui se propose.
+ * Niveaux (D83) : 0, accepter une paire, puis supprimer une ligne ou la repartir de zéro, ne fait perdre à aucune
+ * autre un virement que l'utilisateur a verrouillé ; 1, le virement compte une fois après la synchronisation
+ * (I2, I8) ; 2, défaire l'appariement, ce qui se libère ou s'apparie, et ce qui se propose.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -18,6 +19,8 @@ import {
   indexLedger,
   normalizeLabel,
   readDurationTotals,
+  removeOperations,
+  resetOperation,
   reviewCategories,
   sameOperationPairs,
   tirelireBalance,
@@ -100,6 +103,91 @@ describe('[niveau 0] #578 · 4 et 5. une paire de chaque côté d’un virement 
     const apres = accepter(l, D);
     expect(op(apres, 'x-d').transferAccountId).toBeUndefined();
     expect(op(apres, 'x-c')).toMatchObject({ state: 'locked', transferAccountId: P });
+  });
+});
+
+describe('#578 · 4 et 5. une des quatre opérations s’en va après un accord ou deux', () => {
+  const ecrire = (l: Ledger, e: ReturnType<typeof resetOperation>): Ledger => {
+    const p = applyPatchToLedger(l, e);
+    const [ops, parts] = [new Set(e.removedOperations ?? []), new Set(e.removedSubOperations ?? [])];
+    return { ...p, operations: p.operations.filter((o) => !ops.has(o.id)), subOperations: p.subOperations.filter((s) => !parts.has(s.id)) };
+  };
+  const supprimer = (l: Ledger, ids: Id[]) => ecrire(l, removeOperations(l, ids, true).ecriture!);
+  /** Les 16 verrous, les deux ordres, un ou deux accords. */
+  const chaque = (nom: string, vu: (l: Ledger, cas: string) => void) => {
+    for (const parts of [false, true])
+      for (const yAvant of [false, true])
+        it(`${nom}${parts ? ' — ventilées' : ''}${yAvant ? ' — la seconde source datée avant' : ''}`, { timeout: 30_000 }, () => {
+          for (let v = 0; v < 16; v++)
+            for (const ordre of [[D, C], [C, D]])
+              for (const accords of [1, 2]) {
+                const l = ordre.slice(0, accords).reduce(accepter, quatre(v, { parts, yAvant }));
+                vu(l, `verrous ${v}, ${ordre[0] === D ? 'débit' : 'crédit'} d’abord, ${accords} accord(s)`);
+              }
+        });
+  };
+  /** L'autre côté d'un virement est toujours là, sur le compte du virement. */
+  const liensTenus = (l: Ledger, cas: string) => {
+    for (const id of IDS) {
+      const o = alive(l.operations).find((x) => x.id === id);
+      if (o?.transferAccountId) expect(op(l, o.transferOperationId!)?.accountId, `${cas}, ${id}`).toBe(o.transferAccountId);
+    }
+  };
+  /** Sans les tirelires : une copie supprimée reprend la ventilation que l'opération non verrouillée en tenait (#577). */
+  const lus = (l: Ledger, avecPlan = true) => {
+    const [soldes, , plan, bilan, durees] = JSON.parse(calculs(l)) as unknown[];
+    return JSON.stringify([soldes, bilan, durees, ...(avecPlan ? [plan] : [])]);
+  };
+
+  chaque('[niveau 0] supprimer une seule : le Bilan, le plan et les soldes de compte ne bougent pas, aucune ne perd son virement', (l, cas) => {
+    const avant = lus(l);
+    for (const id of IDS) {
+      const apres = supprimer(l, [id]);
+      const la = `${cas}, sans ${id}`;
+      expect(lus(apres), la).toBe(avant);
+      for (const x of IDS) if (x !== id) expect(op(apres, x).transferAccountId, `${la}, ${x}`).toBe(op(l, x).transferAccountId);
+      liensTenus(apres, la);
+    }
+  });
+
+  // Les deux ventilations rendues, le plan ne retient plus leur tirelire : seuls les soldes de compte et le Bilan se comparent.
+  chaque('[niveau 0] supprimer une ligne de chaque côté, ensemble ou l’une après l’autre : le virement tient', (l, cas) => {
+    const avant = lus(l, false);
+    for (const d of D)
+      for (const c of C)
+        for (const [quoi, apres] of [['ensemble', supprimer(l, [d, c])], ['à la suite', supprimer(supprimer(l, [d]), [c])], ['à rebours', supprimer(supprimer(l, [c]), [d])]] as const) {
+          const la = `${cas}, sans ${d} ni ${c}, ${quoi}`;
+          expect(lus(apres, false), la).toBe(avant);
+          liensTenus(apres, la);
+        }
+  });
+
+  chaque('[niveau 2] supprimer tout un côté, ensemble ou l’une après l’autre, libère l’autre', (l, cas) => {
+    for (const [cote, autre] of [[D, C], [C, D]] as const)
+      for (const apres of [supprimer(l, [...cote]), supprimer(supprimer(l, [cote[0]]), [cote[1]]), supprimer(supprimer(l, [cote[1]]), [cote[0]])])
+        for (const id of autre) {
+          expect(op(apres, id).transferAccountId, `${cas}, ${id}`).toBeUndefined();
+          expect(op(apres, id).transferOperationId, `${cas}, ${id}`).toBeUndefined();
+        }
+  });
+
+  chaque('[niveau 0] repartir de zéro sur l’une : elle seule perd son virement', (l, cas) => {
+    for (const id of IDS) {
+      const apres = ecrire(l, resetOperation(l, id));
+      const la = `${cas}, ${id} à zéro`;
+      expect(op(apres, id).state, la).toBe('untreated');
+      for (const x of IDS) expect(op(apres, x).transferAccountId, `${la}, ${x}`).toBe(x === id ? undefined : op(l, x).transferAccountId);
+      liensTenus(apres, la);
+    }
+  });
+
+  it('[niveau 2] la source qui reste, dont les côtés n’étaient pas appariés, le devient', () => {
+    const l = quatre(0);
+    for (const id of ['y-d', 'y-c']) delete op(l, id).transferOperationId;
+    const apres = supprimer(accepter(accepter(l, D), C), ['x-d']);
+    expect(lus(apres)).toBe(lus(deux({})));
+    for (const id of ['x-c', 'y-c']) expect(op(apres, id).transferAccountId).toBe(P);
+    liensTenus({ ...apres, operations: apres.operations.filter((o) => o.id !== 'y-c') }, 'non appariés');
   });
 });
 
