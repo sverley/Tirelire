@@ -284,6 +284,14 @@ const { options: optionsNode, cibles: ciblesNode } = vitest ? { options: [], cib
 
 let decisions = [];
 let candidats = null;
+// Pendant que vitest dresse sa liste, les fichiers du paquet se lisent (#267) ; sa liste dira lesquels comptent.
+const lus = new Map();
+const lireLeFichier = (f) => lus.get(f) ?? lus.set(f, lireAuSeuil(f, seuil)).get(f);
+if (filtre && listeVitest && racine && !demande.cibles.length) {
+  for (const x of copie?.entrees ?? []) {
+    if (x.chemin.startsWith(`${dossier}/`) && estUnFichierDeTest(x.chemin) && (navigateur || !x.chemin.includes('/test/navigateur/'))) lireLeFichier(join(racine, x.chemin));
+  }
+}
 if ((couverture && !nomme && racine) || filtre) {
   candidats = vitest ? await listeVitest : fichiersNode(ciblesNode);
   if (!candidats) annonces.push('la liste des fichiers ne se lit pas : tout se joue');
@@ -303,7 +311,7 @@ const nonLances = new Map();
 if (filtre) {
   for (const f of candidats ?? []) {
     if (couverts.has(f)) continue;
-    const { tests, doute } = lireAuSeuil(f, seuil);
+    const { tests, doute } = lireLeFichier(f);
     if (!doute) nonLances.set(f, tests);
   }
 }

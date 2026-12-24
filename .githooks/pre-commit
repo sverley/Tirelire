@@ -71,17 +71,18 @@ trap conserver EXIT
 trap 'exit 130' INT TERM
 debut=$(date +%s)
 
+# Ce que l'attestation de la branche, connue de ce clone, a déjà trouvé vert sur l'empreinte de
+# l'index, et l'empreinte de la base commune avec `main` (#266) : lu pendant que git répond au reste.
+branche=$(git symbolic-ref --short -q HEAD) || branche=''
+echo '[]' >"$journaux/verts"
+[ -n "$branche" ] && node "$racine/.githooks/attestation.mjs" verts "$branche" "$journaux/verts" >/dev/null 2>&1 &
 # Le harnais du besoin se lit dans l'index : avant de retirer GIT_INDEX_FILE.
 . "$racine/.githooks/harnais-du-besoin.sh"
 harnais_du_besoin "$journaux/harnais.txt" >"$journaux/harnais.note" || exit 1
-# Ce que l'attestation de la branche, connue de ce clone, a déjà trouvé vert sur l'empreinte de
-# l'index, et l'empreinte de la base commune avec `main` (#266).
-branche=$(git symbolic-ref --short -q HEAD) || branche=''
-echo '[]' >"$journaux/verts"
-[ -n "$branche" ] && node "$racine/.githooks/attestation.mjs" verts "$branche" "$journaux/verts" >/dev/null 2>&1
 mbase=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null) || mbase=-
 [ "$branche" = main ] && mbase=-
 arbre=$(git write-tree) || exit 1
+wait
 node "$racine/.githooks/attestation.mjs" plan "$arbre" 0 "$journaux/verts" "$journaux/harnais.txt" "$mbase" non "$journaux/plan" pré-commit || exit 1
 joue() { awk -F '\t' -v id="$1" '$1 == id && $2 == 1 { ok = 1 } END { exit !ok }' "$journaux/plan"; }
 # Un ensemble que le pré-commit ne joue pas sort du plan, en le disant.
@@ -136,7 +137,7 @@ lances=''
 # Non-régression au seuil 0, sans les fichiers du harnais du besoin.
 if [ -n "$coeur" ]; then
   # Un exécuteur par cœur : ceux qui attendent un programme qu'ils ont lancé ne retiennent pas les autres.
-  set -- 0 --no-isolate --maxWorkers=100% --minWorkers=100% --passWithNoTests --reporter=default --reporter=json "--outputFile.json=$journaux/cœur.rapport"
+  set -- 0 --no-isolate --maxWorkers=100% --minWorkers=1 --passWithNoTests --reporter=default --reporter=json "--outputFile.json=$journaux/cœur.rapport"
   for f in $(dans packages/core); do set -- "$@" --exclude "$f"; done
   lance cœur packages/core "$@"
   lances="$lances cœur:packages/core:vitest"
