@@ -362,6 +362,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
 describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
   it('chaque commande qui écrit, proposition puis validation, rend son résultat avec toute connexion hors de la machine refusée, le point d’entrée compris', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
+    const octets = readFileSync(fichier);
     const chemin = join(dossier, 'app.json');
     await writeFile(chemin, JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
     const jobs: Job[] = [
@@ -372,8 +373,9 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     // Chaque autre commande de la table qui écrit, sur un export à elle, avec son essai (#527) ;
     // toutes dans un même programme (#727).
     for (const c of COMMANDES.filter((c) => c.ecrit && c.nom !== 'appareil' && c.nom !== 'recevoir-paquet')) {
-      const autre = await dossierAvecExport();
-      jobs.push({ nom: c.nom, args: ['budget.sqlite', ...(await c.ecrit!.essai(autre.dossier))], cwd: autre.dossier, valide: true });
+      const cwd = mkdtempSync(join(tmpdir(), 'tirelire-526-'));
+      writeFileSync(join(cwd, 'budget.sqlite'), octets);
+      jobs.push({ nom: c.nom, args: ['budget.sqlite', ...(await c.ecrit!.essai(cwd))], cwd, valide: true });
     }
     // Comme l'utilisateur : le programme de la ligne de commande, chargement compris, propose ; puis chaque commande.
     const rejeu = await lancerSansSortie(['appareil', 'budget.sqlite', '--nom', 'Session'], dossier, jobs);
