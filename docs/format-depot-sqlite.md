@@ -20,7 +20,7 @@ garde ce qu'une ligne a remplacé. Il porte :
 
 - les tables du format, décrites ci-dessous : `accounts`, `tirelires`, `needs`, `categories`,
   `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `adjustment_answers`,
-  `automations`, `devices`, `import_profiles` ;
+  `automations`, `devices`, `import_profiles`, `report_templates` ;
 - `settings`, les réglages du foyer ;
 - `meta`, qui dit que c'est un fichier Tirelire et de quelle version du format.
 
@@ -33,14 +33,15 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **11** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `11`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **12** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `12`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 11, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 12, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
-porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; un fichier de la version 10 est
-refusé comme toute autre version.
+porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12
+porte les patrons de rapport de l'utilisateur, `report_templates` (#630) ; un fichier de la version 11
+est refusé comme toute autre version.
 
 ## Les conventions
 
@@ -343,6 +344,24 @@ colonnes, le format des dates (`docs/formats-import.md` décrit les relevés).
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
+### Table `report_templates`
+
+Les patrons de rapport de l'utilisateur (glossaire, « Patron » ; D101), une ligne par patron. Ceux que
+l'application fournit n'y sont pas. Une ligne est d'une sorte ou de l'autre, ce que tient la contrainte
+`report_templates.sorte` : elle porte `follows`, et le patron est lié, ou `blocks`, et il est personnel —
+jamais les deux, ni aucun ; `description` ne va qu'avec `blocks`.
+
+| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | oui | non | établie | texte | — | Identifiant du patron. |
+| `name` | TEXT | oui | non | saisie | texte | — | Son nom. |
+| `follows` | TEXT | non | oui | établie | texte | — | Patron lié : l'identifiant du patron de l'application qu'il suit, comme `general`. Il ne désigne pas une ligne du fichier et ne se vérifie pas : si l'application ne fournit pas ce patron, le rapport le dit. |
+| `description` | TEXT | non | oui | saisie | texte | — | Patron personnel : la phrase qui dit à quoi il répond. |
+| `blocks` | TEXT | non | oui | saisie | JSON, forme « blocs » | — | Patron personnel : ses blocs, dans l'ordre. |
+| `scope` | TEXT | non | oui | saisie | JSON, forme « périmètre » | — | Ce que le rapport lit ; vide, tout le projet. |
+| `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
+
 ### Table `settings`
 
 Les réglages du foyer, une ligne par clé (section « Les réglages »). Elle se synchronise, comme les
@@ -369,7 +388,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `11` | La version du format que ce document décrit, écrite comme le texte `11`. |
+| `format_version` | `12` | La version du format que ce document décrit, écrite comme le texte `12`. |
 
 ## Les formes JSON
 
@@ -613,6 +632,43 @@ le compte de Tirelire qu'elle désigne. Colonne : `import_profiles.account_map`.
 { "FR76 0000 1234": "acc-principal", "FR76 0000 5678": "acc-livret" }
 ```
 
+### Forme « blocs »
+
+Les blocs d'un patron de rapport personnel, dans l'ordre : au moins un. Colonne :
+`report_templates.blocks`. Les blocs du catalogue et leurs options se lisent par la commande
+`catalogue-rapport`. Un bloc ou une option que l'application ne connaît pas ne fait pas refuser le
+fichier : le rapport le nomme et le laisse de côté. `options` admet donc tout champ, par exception ; seul
+`periods` y a une forme.
+
+| Champ | Obligatoire | Forme | Désigne | Seulement si |
+| --- | --- | --- | --- | --- |
+| `[].block` | oui | texte non vide : l'identifiant d'un bloc du catalogue | — | — |
+| `[].options` | non | objet : les options du bloc, par leur nom | — | — |
+| `[].options.periods` | non | nombre entier de périodes, au moins 1, ou `"all"`, tout l'historique | — | — |
+
+```json
+[
+  { "block": "durationTotals", "options": { "periods": 12 } },
+  { "block": "categorySpending", "options": { "periods": "all" } }
+]
+```
+
+### Forme « périmètre »
+
+Ce qu'un patron de rapport retient du projet, par genre. Colonne : `report_templates.scope`. Une ligne
+désignée peut être supprimée : le rapport la nomme et n'en retient rien.
+
+| Champ | Obligatoire | Forme | Désigne | Seulement si |
+| --- | --- | --- | --- | --- |
+| `categories` | non | liste d'identifiants de la table `categories`, sous-catégories comprises d'office | — | — |
+| `tirelires` | non | liste d'identifiants de la table `tirelires` | — | — |
+| `accounts` | non | liste d'identifiants de la table `accounts` | — | — |
+| `flows` | non | liste d'identifiants de la table `planned_flows`, avec les versions qui leur succèdent | — | — |
+
+```json
+{ "categories": ["cat-travaux"], "tirelires": ["tir-toiture"] }
+```
+
 ## Les réglages
 
 La table `settings` porte les réglages du foyer, qui se synchronisent. Chaque réglage est une ligne :
@@ -725,7 +781,7 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '11');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '12');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');
@@ -762,6 +818,7 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - table automations absente : ouverte vide
   - table devices absente : ouverte vide
   - table import_profiles absente : ouverte vide
+  - table report_templates absente : ouverte vide
   - table settings absente : ouverte vide
   - colonne accounts.bank absente : vide
   - colonne accounts.account_number absente : vide

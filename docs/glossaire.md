@@ -307,6 +307,13 @@ et, s'il en a un, un **périmètre**. C'est une donnée : le modifier ne demande
 l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler, ou **dédié** à un usage, et
 se lit avec un périmètre.
 
+Selon d'où il vient, un patron est :
+
+- **fourni** : un patron de l'application ; il n'est pas dans le fichier et ne se modifie pas ;
+- **lié** : un patron de l'utilisateur qui suit un patron fourni ; le fichier garde le lien, le nom et le
+  périmètre, et le reste suit les mises à jour de l'application ;
+- **personnel** : un patron de l'utilisateur, gardé en entier ; une mise à jour n'y change rien.
+
 ## Bloc
 
 Une partie d'un **rapport**, prise dans un catalogue (D101) : ce qu'elle lit, la condition où elle se montre, ses

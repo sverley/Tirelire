@@ -901,6 +901,22 @@ export interface Device {
   deletedAt?: string;
 }
 
+/**
+ * Un patron de rapport de l'utilisateur (#630, D101) : **lié**, il suit un patron de l'application
+ * (`follows`) et ne garde que son nom et son périmètre ; **personnel**, il porte sa phrase et ses blocs.
+ */
+export interface ReportTemplate {
+  id: Id;
+  name: string;
+  /** L'identifiant du patron de l'application qu'il suit ; il ne désigne pas une ligne du fichier. */
+  follows?: string;
+  description?: string;
+  blocks?: Array<{ block: string; options?: Record<string, unknown> }>;
+  /** Ce que le rapport lit ; absent, tout le projet. */
+  scope?: { categories?: Id[]; tirelires?: Id[]; accounts?: Id[]; flows?: Id[] };
+  deletedAt?: string;
+}
+
 export interface Ledger {
   accounts: Account[];
   tirelires: Tirelire[];
@@ -916,6 +932,7 @@ export interface Ledger {
   automations: Automation[];
   importProfiles: ImportProfile[];
   devices: Device[];
+  reportTemplates: ReportTemplate[];
   settings: Settings;
 }
 
@@ -933,6 +950,7 @@ export function emptyLedger(settings: Partial<Settings> = {}): Ledger {
     automations: [],
     importProfiles: [],
     devices: [],
+    reportTemplates: [],
     settings: { ...DEFAULT_SETTINGS, ...settings },
   };
 }

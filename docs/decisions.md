@@ -2878,3 +2878,11 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
 - **Il se lit depuis le Bilan** (#629), en pleine page, et s'ouvre sur le dernier patron affiché sur
   l'appareil, à défaut le patron général. Ce souvenir est un choix de l'instance, gardé hors du fichier : il ne
   se synchronise pas et ne se sauvegarde pas.
+- **Les patrons de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un patron **lié**
+  garde le patron fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un patron
+  **personnel** garde tout, options par défaut comprises, et aucune mise à jour ne le change. Changer la
+  composition d'un patron lié le rend personnel. Ce qui est figé est la composition, pas le calcul d'un bloc.
+- **L'application peut donc changer un patron fourni** ; elle ne réemploie jamais l'identifiant d'un patron, d'un
+  bloc ou d'une option pour un autre sens. Une option ajoutée à un bloc a pour valeur par défaut ce que le bloc
+  faisait avant elle, sans quoi elle changerait les patrons personnels.
+- **Ce qu'un appareil ouvre d'office et ce qu'il a déjà montré** restent à l'instance (D58).

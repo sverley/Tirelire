@@ -34,6 +34,17 @@ export interface ReportPattern {
   blocks: ReadonlyArray<{ block: string; options?: Readonly<Record<string, unknown>> }>;
   /** Des identifiants du projet, par genre (`categories`, `tirelires`, `accounts`, `flows`), chacun facultatif. */
   scope?: Readonly<Record<string, unknown>>;
+  /** D'où il vient, posé par `reportPatterns` ; absent d'un patron composé hors du fichier. */
+  origin?: PatternOrigin;
+}
+
+/** La sorte d'un patron (#630) : fourni avec l'application, ou de l'utilisateur, lié à un patron fourni ou personnel. */
+export interface PatternOrigin {
+  kind: 'provided' | 'linked' | 'personal';
+  /** Lié : l'identifiant du patron fourni qu'il suit. */
+  follows?: string;
+  /** Lié : cette version ne fournit pas le patron qu'il suit. */
+  missing?: true;
 }
 
 /** La durée qu'un bloc lit : un nombre de périodes jusqu'à celle de la date de lecture, ou tout l'historique. */
@@ -43,6 +54,7 @@ const MAX_PERIODS = 12000;
 
 /** Ce que le rapport a laissé de côté : ce que cette version ne connaît pas, ou un élément du périmètre qui n'est plus dans le projet. */
 export type LeftAside =
+  | { kind: 'pattern'; pattern: string; message: string }
   | { kind: 'block'; block: string; message: string }
   | { kind: 'option'; block: string; option: string; message: string }
   | { kind: 'field'; field: string; message: string }
@@ -59,15 +71,17 @@ function optionRefusal(option: string, value: unknown): string | undefined {
 }
 
 /** Refuse un patron mal formé ou une valeur d'option impossible (`RangeError`), en disant laquelle ; rend ce que cette version n'en connaît pas. */
-function checkPattern(pattern: unknown): { pattern: ReportPattern; leftAside: LeftAside[] } {
+export function checkPattern(pattern: unknown, catalogue: ReportOffer['blocks'] = REPORT_BLOCKS): { pattern: ReportPattern; leftAside: LeftAside[] } {
   const refuse = (why: string): never => {
     throw new RangeError(`Ce patron ne se lit pas : ${why}`);
   };
   if (!isRecord(pattern)) return refuse('un patron est un objet qui porte « id », « name », « description » et « blocks ».');
   const leftAside: LeftAside[] = [];
-  for (const k of ['id', 'name', 'description'] as const) if (typeof pattern[k] !== 'string' || !pattern[k].trim()) refuse(`« ${k} » est un texte non vide.`);
+  // Un patron du fichier peut n'avoir pas de phrase ; un patron composé dit la sienne.
+  const texts = pattern['origin'] ? (['id', 'name'] as const) : (['id', 'name', 'description'] as const);
+  for (const k of texts) if (typeof pattern[k] !== 'string' || !pattern[k].trim()) refuse(`« ${k} » est un texte non vide.`);
   for (const k of Object.keys(pattern))
-    if (!['id', 'name', 'description', 'blocks', 'scope'].includes(k)) leftAside.push({ kind: 'field', field: k, message: `Le champ « ${k} » du patron est inconnu de cette version : il est laissé de côté.` });
+    if (!['id', 'name', 'description', 'blocks', 'scope', 'origin'].includes(k)) leftAside.push({ kind: 'field', field: k, message: `Le champ « ${k} » du patron est inconnu de cette version : il est laissé de côté.` });
   if (!Array.isArray(pattern['blocks'])) return refuse('« blocks » est une liste de blocs.');
   for (const [i, b] of (pattern['blocks'] as unknown[]).entries()) {
     const where = `le bloc ${i + 1}`;
@@ -75,13 +89,13 @@ function checkPattern(pattern: unknown): { pattern: ReportPattern; leftAside: Le
     if (b['options'] !== undefined && !isRecord(b['options'])) refuse(`les « options » de ${where}, « ${b['block']} », sont un objet.`);
     for (const k of Object.keys(b))
       if (k !== 'block' && k !== 'options') leftAside.push({ kind: 'field', field: `blocks[${i}].${k}`, message: `Le champ « ${k} » du bloc « ${b['block']} » est inconnu de cette version : il est laissé de côté.` });
-    const known = REPORT_BLOCKS.find((d) => d.id === b['block']);
+    const known = catalogue.find((d) => d.id === b['block']);
     if (!known) {
       leftAside.push({ kind: 'block', block: b['block'], message: `Le bloc « ${b['block']} » est inconnu de cette version : il est laissé de côté.` });
       continue;
     }
     for (const [option, value] of Object.entries((b['options'] as Record<string, unknown> | undefined) ?? {})) {
-      if (!(option in known.options)) leftAside.push({ kind: 'option', block: known.id, option, message: `L’option « ${option} » du bloc « ${known.name} » est inconnue de cette version : elle est laissée de côté.` });
+      if (!Object.hasOwn(known.options, option)) leftAside.push({ kind: 'option', block: known.id, option, message: `L’option « ${option} » du bloc « ${known.name} » est inconnue de cette version : elle est laissée de côté.` });
       else {
         const why = optionRefusal(option, value);
         if (why) refuse(`l’option « ${option} » du bloc « ${known.name} » ${why}`);
@@ -97,7 +111,7 @@ function checkPattern(pattern: unknown): { pattern: ReportPattern; leftAside: Le
   return { pattern: pattern as unknown as ReportPattern, leftAside };
 }
 
-const SCOPE_NAMES: Record<ScopeKind, string> = { categories: 'La catégorie', tirelires: 'La tirelire', accounts: 'Le compte', flows: 'Le flux' };
+export const SCOPE_NAMES: Record<ScopeKind, string> = { categories: 'La catégorie', tirelires: 'La tirelire', accounts: 'Le compte', flows: 'Le flux' };
 
 /**
  * Le périmètre du patron sur ce projet, et ses éléments qui n'y sont plus. Sans aucun élément donné, il n'y en a
@@ -815,6 +829,11 @@ export interface ReportBlockDefinition<I extends string = string, V = unknown> {
   inconclusiveWhen?: string;
   /** Ses options, avec leur valeur par défaut ; `periods` nul : sans elle, la période en cours. */
   options: { periods?: ReportPeriods | null; countSpent?: boolean };
+  /**
+   * Les options qui peuvent rester sans valeur. Un patron personnel qui n'en porte pas la lit sans valeur, même
+   * si une version ultérieure lui donne un défaut (#630) : une option entrée ici n'en sort plus.
+   */
+  mayStayUnset?: ReadonlyArray<keyof ReportBlockOptions>;
   /** Faux : ses valeurs sont celles du budget entier, et un périmètre ne s'y applique pas. */
   acceptsScope: boolean;
   /** Sa lecture ; `undefined` quand il n'a rien à dire. `periods` : les périodes de sa durée, s'il en lit une. */
@@ -949,6 +968,7 @@ export const REPORT_BLOCKS = [
     reads: 'Les attendus non reçus de « Où j’en suis », pour la période en cours ; avec « periods », ceux datés depuis le début de ces périodes qu’un relevé couvre.',
     shownWhen: 'Un flux prévu n’a pas son opération.',
     options: { periods: null },
+    mayStayUnset: ['periods'],
     acceptsScope: true,
     read: missingFlows,
   }),
@@ -1033,10 +1053,34 @@ export const REPORT_PATTERNS: readonly ReportPattern[] = [
 /** Les patrons livrés qui ne se lisent qu'avec un périmètre. L'identifiant d'un patron livré n'étant réemployé pour aucun autre, il suffit à le dire. */
 export const SCOPED_REPORT_PATTERNS: ReadonlySet<string> = new Set(['works', 'rental', 'children']);
 
+/** Ce que cette version fournit : son catalogue de blocs, ses patrons, et ceux qui demandent un périmètre. Une autre version en fournit d'autres. */
+export interface ReportOffer {
+  blocks: readonly ReportBlockDefinition[];
+  patterns: readonly ReportPattern[];
+  requiresScope: ReadonlySet<string>;
+}
+export const REPORT_OFFER: ReportOffer = { blocks: REPORT_BLOCKS as unknown as readonly ReportBlockDefinition[], patterns: REPORT_PATTERNS, requiresScope: SCOPED_REPORT_PATTERNS };
+
+/** Ce patron demande-t-il un périmètre ? Lié, comme celui qu'il suit ; personnel, jamais. */
+export function patternRequiresScope(pattern: Pick<ReportPattern, 'id' | 'origin'>, offer: ReportOffer = REPORT_OFFER): boolean {
+  if (pattern.origin?.kind === 'personal') return false;
+  return offer.requiresScope.has(pattern.origin?.follows ?? pattern.id);
+}
+
+/** Les options d'un bloc telles qu'il les lit, défauts compris ; `frozen` : celles d'un patron personnel, où une option sans valeur le reste. */
+export function optionsRead(d: ReportBlockDefinition, given: Readonly<Record<string, unknown>> | undefined, frozen: boolean): ReportBlockOptions {
+  return Object.fromEntries(
+    Object.entries(d.options).flatMap(([k, byDefault]) => {
+      const value = given?.[k] ?? (frozen && (d.mayStayUnset as readonly string[] | undefined)?.includes(k) ? null : byDefault);
+      return value === null ? [] : [[k, value]];
+    }),
+  );
+}
+
 /** Ce dont un patron se compose, en données : les parties, les blocs du catalogue sans leur lecture, et les patrons livrés. */
 export const reportCatalogue = () => ({
   parts: REPORT_PARTS,
-  blocks: REPORT_BLOCKS.map(({ read: _read, ...b }) => b),
+  blocks: REPORT_BLOCKS.map(({ read: _read, ...b }: ReportBlockDefinition) => b),
   patterns: REPORT_PATTERNS.map((p) => ({ ...p, requiresScope: SCOPED_REPORT_PATTERNS.has(p.id) })),
 });
 
@@ -1066,6 +1110,8 @@ function headlineOf(c: Context, blocks: ReportBlock[]): ReportHeadline {
 
 export interface Report {
   pattern: ReportPattern;
+  /** La sorte du patron lu, et celui qu'il suit ; absente d'un patron composé hors du fichier. */
+  origin?: PatternOrigin;
   readingDate: ISODate;
   /** L'essentiel, en tête. */
   headline: ReportHeadline;
@@ -1079,21 +1125,23 @@ export interface Report {
 /**
  * Le rapport d'un patron sur ce projet, lu à `today`. Ce que cette version ne connaît pas, et ce que le projet n'a
  * plus, se nomme dans `leftAside` ; un patron mal formé ou une option impossible : `RangeError`, dont le message
- * dit pourquoi.
+ * dit pourquoi. Un patron de l'utilisateur (`reportPatterns`) et un patron fourni se lisent par cette même voie
+ * (#630) ; `offer` : ce que fournit la version qui lit.
  */
-export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODate): Report {
-  const checked = checkPattern(pattern);
+export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODate, offer: ReportOffer = REPORT_OFFER): Report {
+  const checked = checkPattern(pattern, offer.blocks);
+  const { origin: given, ...shown } = checked.pattern;
+  const provided = offer.patterns.find((p) => p.id === shown.id);
+  const origin: PatternOrigin | undefined = given ?? (provided && JSON.stringify(provided.blocks) === JSON.stringify(shown.blocks) ? { kind: 'provided' } : undefined);
+  if (origin?.missing) checked.leftAside.push({ kind: 'pattern', pattern: origin.follows!, message: `« ${shown.name} » suit le patron « ${origin.follows} », que cette version de l’application ne fournit pas : il n’a pas de bloc à montrer.` });
   const { scope, leftAside } = readScope(ledger, checked.pattern.scope);
-  if (!scope && SCOPED_REPORT_PATTERNS.has(checked.pattern.id))
+  if (!scope && patternRequiresScope(checked.pattern, offer))
     throw new RangeError(`Le patron « ${checked.pattern.name} » demande un périmètre : au moins une catégorie, une tirelire, un compte ou un flux (« categories », « tirelires », « accounts », « flows »).`);
   const c = contextOf(ledger, today, scope);
   const blocks = checked.pattern.blocks.flatMap(({ block, options: given }): ReportBlock[] => {
-    const d = REPORT_BLOCKS.find((x) => x.id === block) as ReportBlockDefinition | undefined;
+    const d = offer.blocks.find((x) => x.id === block);
     if (!d) return [];
-    const options = Object.fromEntries(Object.entries(d.options).flatMap(([k, byDefault]) => {
-      const value = given?.[k] ?? byDefault;
-      return value === null ? [] : [[k, value]];
-    })) as ReportBlockOptions;
+    const options = optionsRead(d, given, origin?.kind === 'personal');
     const { periods } = options;
     let reading = d.read(c, periods ? durationPeriods(ledger, today, periods === 'all' ? { all: true } : { periods }) : [], options);
     if (!reading) return [];
@@ -1102,7 +1150,8 @@ export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODat
   });
   const headline = headlineOf(c, blocks);
   return {
-    pattern: checked.pattern,
+    pattern: shown,
+    ...(origin ? { origin } : {}),
     readingDate: today,
     headline,
     blocks,
