@@ -87,19 +87,8 @@ const depot = async (ids: string) => {
 };
 const relative = (position: 'before' | 'after', id: string) => ({ position, automationId: id, label: `Règle ${id}` });
 
-describe('[niveau 4] #761 — une place ne se dit jamais deux fois', () => {
-  const modifiees = async (avant: string, apres: string) => {
-    const l = (await depot(avant)).load();
-    return resumeDeLAssistant(l, brouillon(l, budget({ automations: lignes(apres) })), JOUR).difference.parties[0]!.modifications.map((m) => [m.id, m.colonnes]);
-  };
-  it('au même numéro, la différence dit devant ou derrière quelle règle la règle est passée', async () => {
-    expect(await modifiees('AB', 'NBA')).toEqual([['B', [{ prop: 'place', avant: relative('after', 'A'), apres: relative('before', 'A') }]]]);
-    for (const [prop, avant, apres] of (await modifiees('PQMAB', 'ABM')).flatMap(([, c]) => (c as Array<{ prop: string; avant: unknown; apres: unknown }>).map((x) => [x.prop, x.avant, x.apres]))) {
-      expect(prop).toBe('place');
-      expect(avant).not.toEqual(apres);
-    }
-  });
-  it('un conflit de place non plus, sauf si les deux côtés l’ont mise au même endroit', async () => {
+describe('[niveau 4] #761 — la place d’une règle déplacée des deux côtés, et l’ordre écrit', () => {
+  it('un conflit ne dit pas deux fois la même place, sauf si les deux côtés l’ont mise au même endroit', async () => {
     const conflits = async (projet: string, lecture: string, fichier: string) => {
       const l = (await depot(projet)).load();
       return resumeDeLAssistant(l, brouillon(l, budget({ automations: lignes(fichier) }), budget({ automations: lignes(lecture) })), JOUR).difference.conflits.map((c) => [c.id, c.differences.columns]);

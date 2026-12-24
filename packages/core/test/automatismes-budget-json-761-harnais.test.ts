@@ -45,7 +45,7 @@ const regle = (id: string, rank: string, motif: string, action: Automation['acti
 /** Un projet inventé : trois catégories, une tirelire, trois automatismes (R1, R2, R3 dans cet ordre), quatre opérations. */
 async function depot(regles: Automation[] = [regle('R1', 'q', 'MARCHE', { categoryId: 'c1', state: 'reconcile' }), regle('R2', 'h', 'MARCHE NORD', { categoryId: 'c2' }), regle('R3', 'd', 'GARAGE', { categoryId: 'c3', state: 'lock' })]) {
   const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
-  s.upsert('tirelires', { id: 'tir', name: 'Repas inventés', placement: [{ accountId: MAIN_ACCOUNT_ID, share: PARTS[0]! }], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } } as never);
+  s.upsert('tirelires', { id: 'tir', name: 'Repas inventés', placement: [{ accountId: MAIN_ACCOUNT_ID, share: PARTS[0]! }], openingBalances: [], openingDate: '2026-01-01' } as never);
   for (const [id, name] of [['c1', 'Un'], ['c2', 'Deux'], ['c3', 'Trois']] as const) s.upsert('categories', { id, name, nature: 'expense', ...(id === 'c2' ? { tirelireId: 'tir' } : {}) } as never);
   const op = (id: string, label: string, amount: number, state = 'untreated') =>
     s.upsert('operations', { id, accountId: MAIN_ACCOUNT_ID, date: `2026-11-0${id.at(-1)}`, label, normalizedLabel: label, amount, state, origin: 'imported' } as never);
@@ -155,6 +155,22 @@ describe('[niveau 2] #761 · 2, 3 — ce que l’import fait des automatismes', 
     const { preparation } = preparerValidation(l, b);
     expect(preparation.ok && preparation.ecritures.map((e) => e.ligne.id)).toEqual(['R3']);
     expect(ordre(valider(s, b))).toEqual(['R3', 'R1', 'R2']);
+  });
+  it('une règle déplacée au même numéro dit devant ou derrière quelle règle elle est passée, jamais deux fois la même place', async () => {
+    const neuve = { id: 'N', name: 'N', selection: {}, action: {} };
+    const lignes: Record<string, unknown> = { N: neuve };
+    const l = (await depot()).load();
+    for (const r of seules(l)) lignes[r['id']] = r;
+    const places = (ids: string[]) => dite(l, brouillon(l, budget({ automations: ids.map((id) => lignes[id]) }))).parties[0]!.modifications.map((m) => [m.id, m.colonnes]);
+    // R2 passe devant R1, et la règle neuve la garde au numéro 2.
+    const r1 = (position: string) => ({ position, automationId: 'R1', label: 'R1' });
+    expect(places(['N', 'R2', 'R1', 'R3'])).toEqual([['R2', [{ prop: 'place', avant: r1('after'), apres: r1('before') }]]]);
+    // R1 retirée : R3 passe devant R2, au numéro 1 ou 2 selon la règle que la différence dit déplacée.
+    for (const ids of [['R3', 'R2'], ['N', 'R3', 'R2'], ['R3', 'N', 'R2', 'R1'], ['R2', 'N', 'R1']]) {
+      const dites = places(ids).flatMap(([, c]) => c as Array<{ avant: unknown; apres: unknown }>);
+      expect(dites.length).toBeGreaterThan(0);
+      for (const c of dites) expect(c.avant).not.toEqual(c.apres);
+    }
   });
   it('ajouter ou retirer ne dit ni ne réécrit aucune autre règle, où que ce soit', async () => {
     const neuve = { id: 'N', name: 'N', selection: {}, action: {} };
