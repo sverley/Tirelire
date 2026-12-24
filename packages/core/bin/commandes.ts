@@ -41,6 +41,7 @@ import {
   readInvitation,
   invitationEffect,
   invitationEffectText,
+  replacesKey,
   joinWithInvitation,
   relayAddress,
   setRelayAddress,
@@ -4343,14 +4344,14 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'rejoindre',
     portee: { hors: 'elle demande une invitation, qui porte la clé des données ; rejoindre se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu : les données viendront par un paquet — ; « text », la même chose en clair ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et hors du clone du dépôt, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
+      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu : les données viendront par un paquet — ; « text », la même chose en clair, qui dit aussi, quand l’invitation fait prendre une autre clé, que les appareils qui gardent l’ancienne sont à réinviter ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et hors du clone du dépôt, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier qui rejoint le jeu, ou à créer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--invitation <chemin>', dit: 'le fichier qui porte l’invitation, hors du clone du dépôt ; jamais l’invitation elle-même' },
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou l’invitation est refusée, ou le fichier tient un autre jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou l’invitation est introuvable ou dans le clone du dépôt, et n’est pas lue ; ou le fichier à créer est dans le clone du dépôt, ou son dossier n’existe pas` },
-    fait: [verifierFichier, LedgerStore, readInvitation, invitationEffect, invitationEffectText, joinWithInvitation, setRelayAddress],
+    fait: [verifierFichier, LedgerStore, readInvitation, invitationEffect, replacesKey, invitationEffectText, joinWithInvitation, setRelayAddress],
     ecrit: { essai: async (dossier) => ['--invitation', await invitationEssai(dossier)] },
     lancer: ecriture(['--invitation'], async ({ store, lu, io, session }) => {
       const p = lu.options.get('--invitation');
@@ -4367,7 +4368,7 @@ export const COMMANDES: readonly Commande[] = [
       const prevu = invitationEffect(store, invitation);
       if (prevu === 'refused')
         throw new Arret(1, `Cette invitation est pour un autre jeu de données que celui de ${lu.fichier} : deux jeux ne se mélangent pas. Rien n’a été écrit. Un fichier par jeu : donnez le fichier qui tient ce jeu ou, si vous n’en avez pas, un chemin où il n’y a pas encore de fichier ; la commande l’y crée.`);
-      const text = invitationEffectText(prevu, invitation);
+      const text = invitationEffectText(prevu, invitation, { replaces: replacesKey(store, invitation) });
       const effect = joinWithInvitation(store, invitation);
       session.fichierInchange = effect === 'key' && !store.completion.horloges.length;
       return { effect, text, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}), ...(invitation.relayRefused ? { relayRefused: invitation.relayRefused } : {}) };

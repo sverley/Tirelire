@@ -32,6 +32,7 @@ import {
   changeDatasetKey,
   createInvitation,
   needsNewInvitation,
+  replacesKey,
   requestUnanswered,
   readInvitation,
   joinWithInvitation,
@@ -179,6 +180,13 @@ class AppState {
   sansRelais = $state(false);
   /** La clé que tient cet appareil a été remplacée : il lui faut une nouvelle invitation (#742). */
   cleRemplacee = $state(false);
+  /**
+   * Le jeu ouvert a pris une autre clé par une invitation, et « J'ai vu » n'a pas été choisi (#781) : l'écran
+   * Synchronisation dit qui réinviter.
+   */
+  autreClePrise = $state(false);
+  /** Les jeux de données dans ce cas, le temps de la session : la liste suit le changement de jeu. */
+  private jeuxAAutreCle: string[] = [];
   /**
    * L'invitation collée, scannée ou portée par l'adresse d'ouverture, dans l'écran Synchronisation (#740) :
    * elle attend « Rejoindre », et rien ne change avant. Elle n'est gardée nulle part.
@@ -693,6 +701,9 @@ class AppState {
     this.donneesDemandees = awaitingRest(this.store);
     this.demandeSansReponse = requestUnanswered(this.store);
     this.cleRemplacee = needsNewInvitation(this.store);
+    // La clé prise a été remplacée à son tour : il faut une nouvelle invitation, et il n'y a plus qui réinviter.
+    if (this.cleRemplacee) this.oublierAutreCle(this.store.datasetId);
+    this.autreClePrise = this.jeuxAAutreCle.includes(this.store.datasetId);
     this.relais = relayAddress(this.store);
     this.sansRelais = relayDeclined(this.store);
   }
@@ -737,16 +748,39 @@ class AppState {
    */
   rejoindre(relais?: string | false): InvitationEffect {
     const jeu = this.store.datasetId;
-    const effet = this.prendreLInvitation(this.store, readInvitation(this.invitationRecue), relais);
+    const { effet, noter } = this.prendreLInvitation(this.store, readInvitation(this.invitationRecue), relais);
+    noter();
     if (this.store.datasetId !== jeu) this.conversation.effacer();
     this.invitationRecue = '';
     this.reload();
     return effet;
   }
 
-  private prendreLInvitation(store: LedgerStore, invitation: Invitation, relais?: string | false): InvitationEffect {
+  /** `noter` retient ce que l'écran aura à dire de la clé (#781) : à appeler quand le jeu a bien pris la sienne. */
+  private prendreLInvitation(store: LedgerStore, invitation: Invitation, relais?: string | false): { effet: InvitationEffect; noter: () => void } {
     const relay = relais === false ? undefined : (relais ?? invitation.relay);
-    return relais === false ? joinWithoutRelay(store, invitation) : relay ? joinThroughRelay(store, { ...invitation, relay }) : joinWithInvitation(store, invitation);
+    const remplace = replacesKey(store, invitation);
+    // Sans clé avant, ou une clé déjà sue remplacée : il n'y a personne à prévenir, et rien d'ancien à redire.
+    const personne = !hasDatasetKey(store) || needsNewInvitation(store);
+    const effet = relais === false ? joinWithoutRelay(store, invitation) : relay ? joinThroughRelay(store, { ...invitation, relay }) : joinWithInvitation(store, invitation);
+    const jeu = store.datasetId;
+    return {
+      effet,
+      noter: () => {
+        if (remplace || personne) this.oublierAutreCle(jeu);
+        if (remplace) this.jeuxAAutreCle.push(jeu);
+      },
+    };
+  }
+
+  private oublierAutreCle(jeu: string): void {
+    this.jeuxAAutreCle = this.jeuxAAutreCle.filter((j) => j !== jeu);
+  }
+
+  /** L'utilisateur a vu ce qu'entraîne la clé qu'a prise le jeu ouvert. */
+  dismissAutreCle(): void {
+    this.oublierAutreCle(this.store.datasetId);
+    this.autreClePrise = false;
   }
 
   /** Une synchronisation vient d'aboutir : elle se date, avec son moyen. Un essai qui échoue n'appelle pas ceci. */
@@ -1258,7 +1292,7 @@ class AppState {
     this.clocksAhead = [];
     this.signalDonneesMasque = false;
     this.sauvegarde = this.synchronisation = undefined;
-    this.aLaCle = this.donneesDemandees = this.demandeSansReponse = this.sansRelais = this.cleRemplacee = false;
+    this.aLaCle = this.donneesDemandees = this.demandeSansReponse = this.sansRelais = this.cleRemplacee = this.autreClePrise = false;
     this.relais = undefined;
     this.copilote = undefined;
     this.conversation.effacer(); // elle ne parlait que du jeu quitté, même si le suivant a le même copilote
@@ -1361,7 +1395,8 @@ class AppState {
       const invitation = readInvitation(texte);
       const par = relais === false ? undefined : (relais ?? invitation.relay);
       const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer };
-      const prendre = (store: LedgerStore) => void this.prendreLInvitation(store, invitation, relais);
+      let noter: (() => void) | undefined;
+      const prendre = (store: LedgerStore) => void ({ noter } = this.prendreLInvitation(store, invitation, relais));
       await this.enBloc(async () => {
         await this.relireLesJeux();
         const effet = invitationEffect(this.store, invitation, this.autresIdentites);
@@ -1369,6 +1404,11 @@ class AppState {
         if (effet === 'other' && tenu) await this.passerA(tenu.id, { preparer: prendre, suite, invitation: texte });
         else if (effet === 'beside') await this.creerPuisOuvrir(noms, undefined, prendre, suite);
         else throw new JeuRefuse('Ce que cet appareil tient a changé entre-temps : relisez ce que l’invitation y fera, puis recommencez.');
+        // Le jeu est ouvert, avec sa clé ; tenu par une autre page, il ne l'a pas encore prise.
+        if (noter) {
+          noter();
+          this.lireDates();
+        }
       });
       return true;
     });

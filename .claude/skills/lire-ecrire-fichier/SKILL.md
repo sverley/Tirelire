@@ -142,7 +142,8 @@ refusent. Elle vient de l'application, par une invitation :
 2. Il enregistre **lui-même** ce texte dans un fichier, hors du clone du dépôt, à côté du fichier de ses
    données, et te dit son nom. Il ne le colle pas dans la conversation.
 3. `rejoindre <fichier> --invitation <ce fichier>` propose, puis se valide comme une écriture. Le fichier
-   est du même jeu, puisqu'il vient de l'application : la commande n'en prend que la clé.
+   est du même jeu, puisqu'il vient de l'application : la commande n'en prend que la clé. Avant de valider,
+   dis à l'utilisateur ce que rend « text » : il dit notamment quand des appareils seront à réinviter.
 4. Dis à l'utilisateur qu'il peut supprimer le fichier de l'invitation.
 
 **Un fichier par jeu de données.** Un foyer et un pot commun de vacances sont deux jeux : deux fichiers, chacun

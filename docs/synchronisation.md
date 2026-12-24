@@ -308,6 +308,11 @@ La nouvelle invitation se montre par le même parcours, sans redemander le relai
 pas envoyé compris, et demande le reste. Quand deux instances ont changé la clé chacune de son côté, inviter
 l'une depuis l'autre les remet ensemble.
 
+**Qui prend une autre clé** en rejoignant, pour un jeu qui en avait une, prévient son utilisateur, avant puis
+après : un appareil qui garde l'ancienne ne se synchronisera plus avec lui, ne le saura pas toujours, et se
+réinvite. Elle ne l'annonce pas au salon qu'elle quitte : rejoindre n'est pas changer la clé, et une vieille
+invitation reprise par erreur fermerait le bon salon. Rien ne s'ajoute si l'instance sait déjà sa clé remplacée.
+
 **Une demande sans réponse.** L'annonce peut être effacée du relais avant qu'une instance absente la lise. Quand
 la demande d'une instance reste sans réponse plus longtemps que la durée de garde du relais, 90 jours
 (`RELAY_RETENTION_DAYS`), l'écran Synchronisation propose de demander une nouvelle invitation, jusqu'à la
