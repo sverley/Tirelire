@@ -1,5 +1,5 @@
 /**
- * Essais du codeur de #616, dans le navigateur, pour ce que lui seul montre : le bouton qui ne prend la place de
+ * Harnais d'audit de #616, dans le navigateur (tests du codeur), pour ce que lui seul montre : le bouton qui ne prend la place de
  * rien (point 1), une proposition de plusieurs lignes lisible à 375 px (points 14 et 15), et un aller complet face
  * à un service d'essai local, d'une autre origine — message, lecture, proposition, validation.
  */
@@ -68,8 +68,8 @@ const barres = (page: Page) =>
   );
 const deborde = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-describe.skipIf(!navigateur)('[niveau 4] #616 · dans le navigateur', () => {
-  it('1. à 375 px et à l’ordinateur, le bouton ne cache ni ne repousse rien des deux barres, et rien ne finit dessous', async () => {
+describe.skipIf(!navigateur)('[niveau 2] #616 · dans le navigateur', () => {
+  it('[niveau 3] 1. à 375 px et à l’ordinateur, le bouton ne cache ni ne repousse rien des deux barres, et rien ne finit dessous', async () => {
     const page = await avecUnCopilote();
     for (const vue of [{ width: 375, height: 667 }, { width: 1280, height: 800 }]) {
       await page.setViewport(vue);

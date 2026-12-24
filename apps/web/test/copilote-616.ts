@@ -1,4 +1,4 @@
-/** Ce que partagent les essais de #616 : l'application sur l'exemple, un copilote prêt, et un service inventé qui répond ce qu'on lui dit. */
+/** Ce que partagent les fichiers du harnais de #616 : l'application sur l'exemple, un copilote prêt, et un service inventé qui répond ce qu'on lui dit. */
 import { vi } from 'vitest';
 import { acceptCopilot, saveCopilot } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, rendu, t, tous } from './ecran';

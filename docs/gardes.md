@@ -283,7 +283,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -313,10 +313,13 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   sauvegarde ou de synchronisation, la clé du jeu de données, son empreinte, son salon, l'adresse du
   relais, ni l'adresse, le modèle ou la clé du copilote renseigné (D103, #615).
   Témoin rouge : « témoin rouge · une lecture qui rend au copilote l’identité de l’instance »
-- **À bâtir** · parler au copilote (D103) : rien ne part sans un message de l'utilisateur ; ses échanges ne
-  vont qu'à l'adresse acceptée, sans le fichier, ni une sauvegarde, ni un paquet, ni les secrets du
-  relais, ni ce qui décrit l'instance, ni la clé dans ce qu'il lit ; une réponse affichée ne fait partir
-  aucune requête (#616).
+- **Harnais** · `apps/web/test/copilote-616-harnais.test.ts` — « [niveau 0] I7 · #616 · ce qui part au copilote » :
+  aucun échange sans message envoyé, ni sans accord ; un échange ne porte que la consigne et la liste, les
+  messages, leurs notes et ce que les commandes ont rendu, sans rien de ce qui décrit l'instance ; interrompu,
+  plus rien ne part, et ce qui a été dit à un service ne part pas à un autre ; une réponse s'affiche comme du
+  texte et ne charge rien ; rien de la conversation n'est gardé, ni dans le navigateur, ni dans le fichier, ni
+  dans un paquet (D103, #616).
+  Témoin rouge : « témoin rouge · un échange parti sans message »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -439,7 +442,7 @@ Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/we
 
 ## I10 · Proposer, et ne jamais faire de manière cachée
 
-Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`
+Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/web/src/lib/conversation.svelte.ts`
 
 - **Harnais** · `packages/core/test/flux-derives-besoin.test.ts` — « I10 · calculer le plan ne modifie ni le budget, ni les flux, ni la base » :
   le plan de trois périodes calculé sur le budget de l'assistant, le registre lu et la base
@@ -460,8 +463,11 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`
   sous toute forme, et valider écrit chaque valeur proposée et rien d'autre, ou rien si les données ont changé
   depuis (D103, #615).
   Témoin rouge : « témoin rouge · une commande appelée par le copilote qui écrit dans les données de la page »
-- **À bâtir** · dans l'application, le geste de l'utilisateur est le seul à écrire la proposition montrée, et
-  elle seule (D103, #616).
+- **Harnais** · `apps/web/test/copilote-616-harnais.test.ts` — « [niveau 0] I10 · #616 · seul le geste de valider écrit, et exactement ce qui est montré » :
+  chaque ligne et chaque colonne que la proposition montre s'écrit, et rien d'autre ; ni « Refuser », ni un appel,
+  ni un texte du copilote n'écrit ; refusée, remplacée, pendant une réponse ou sur des données changées depuis,
+  elle ne s'écrit pas (D103, #616).
+  Témoin rouge : « témoin rouge · une écriture que la proposition ne montrait pas »
 
 ## I11 · Les assistants font partie de la vie de l'application
 

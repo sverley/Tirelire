@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
-/** Essais du codeur de #616 : ce que le copilote propose, et ce que l'utilisateur en fait. Les numéros sont ceux du « Fait quand ». */
-import { TABLES } from '@tirelire/core';
+/**
+ * Harnais d'audit de #616, hors registre, composé des tests du codeur : où la conversation s'ouvre, ce qu'elle
+ * montre, et les mots d'une proposition. Les numéros sont ceux du « Fait quand » ; ce qui part et ce qui écrit
+ * est dans `copilote-616-harnais.test.ts`.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { removeCopilot, saveCopilot, TABLES } from '@tirelire/core';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { app, attendre, rendu, t, tous } from './ecran';
-import { bouton, commande, converser, demander, dernier, dire, envois, finie, ici, leServiceRepond, ouvrir, toucher } from './copilote-616';
 import { direLaProposition, nomDeLaColonne, NOMS_DES_TABLES, nomsDuProjet, valeurEnMots } from '../src/lib/enMots';
+import { allerA, app, attendre, ecran, rendu, t, tous } from './ecran';
+import { ADRESSE, bouton, CLE, commande, converser, demander, dernier, dire, ecrire, envois, finie, ici, leServiceRepond, ouvrir, toucher } from './copilote-616';
 
-beforeEach(async () => {
-  await ouvrir();
-  await converser();
-});
+beforeEach(() => ouvrir());
 const compte = (nom: string) => commande('ajouter-compte', '--nom', nom);
 /** Répond à la proposition en attente, et attend ce qu'il en advient. */
 async function repondre(geste: string) {
@@ -18,8 +21,169 @@ async function repondre(geste: string) {
 }
 const cartes = () => tous('[data-proposition]');
 const notes = () => dernier().corps.messages.filter((m) => m.role === 'user').at(-1)!.content!;
+const flotte = () => bouton('Copilote', document.querySelector('.bas')!);
+const contenus = () => JSON.stringify(dernier().corps.messages.slice(1));
 
-describe('[niveau 4] #616 · répondre à une proposition', () => {
+describe('[niveau 2] #616 · où elle s’ouvre', () => {
+  it('[niveau 3] 1, 3. le bouton est sur chaque écran, ouvre en un geste, et le retour ramène d’où l’on vient ; le réglage s’y rejoint dans les deux sens', async () => {
+    for (const onglet of ['Plan', 'Opérations', 'Import', 'Bilan', 'Plus']) {
+      await allerA(onglet);
+      const vue = app.view;
+      await converser();
+      expect(app.view, onglet).toBe('conversation');
+      tous<HTMLButtonElement>('.back')[0]!.click();
+      await rendu();
+      expect(app.view).toBe(vue);
+    }
+    await allerA('Bilan');
+    await converser();
+    await toucher('Réglage du copilote');
+    expect(app.view).toBe('copilot');
+    expect(ici()).not.toMatch(/viendra ensuite/);
+    await toucher('Ouvrir la conversation');
+    expect(app.view).toBe('conversation');
+    app.back();
+    expect(app.view).toBe('review');
+  });
+
+  it('2. sans copilote prêt, rien n’y mène, renseigné mais pas accepté compris ; retiré, aucun retour n’y ramène', async () => {
+    await converser();
+    await toucher('Réglage');
+    app.history = ['plan', 'conversation'];
+    removeCopilot(app.store);
+    await app.garderLeCopilote();
+    await rendu();
+    expect(app.history).toEqual(['plan']);
+    expect(flotte()).toBeUndefined();
+    saveCopilot(app.store, { address: ADRESSE });
+    await app.garderLeCopilote();
+    await rendu();
+    expect(flotte()).toBeUndefined();
+    for (const onglet of ['Plan', 'Opérations', 'Import', 'Bilan']) {
+      await allerA(onglet);
+      expect(ici()).not.toMatch(/copilote/i);
+    }
+    await ecran('Copilote');
+    expect(bouton('conversation')).toBeUndefined();
+  });
+
+  it('[niveau 3] 4, 5. vide, elle dit ce qu’on peut demander et ce qui part ; un exemple remplit le champ, sans rien envoyer', async () => {
+    await converser();
+    expect(ici()).toContain('service.exemple.fr');
+    expect(ici()).toMatch(/Rien ne s'écrit .* sans que vous l'ayez validé/);
+    expect(ici()).toMatch(/ne se garde pas/);
+    expect(tous('.exemples button').length).toBeGreaterThanOrEqual(3);
+    expect(bouton('Envoyer')!.disabled).toBe(true);
+    await toucher('classer');
+    expect(document.querySelector('textarea')!.value).toMatch(/classer/);
+    await app.conversation.envoyer('   ');
+    await toucher('Réglage');
+    app.back();
+    expect(envois).toEqual([]);
+  });
+});
+
+describe('[niveau 2] #616 · parler', () => {
+  it('7. seuls l’aide et les commandes de la portée servent ; toute autre demande revient comme un refus, chacune la sienne', async () => {
+    const avant = app.marqueDonnees;
+    await converser();
+    await demander('?', dire(null, [['ouvrir_page', { url: 'https://ailleurs.exemple' }], ['commande', '{pas du json'], commande('sauvegarder'), ['aide', { sujet: 'plan' }], ['aide', { sujet: 'format-budget-json' }], commande('comptes')]), dire('Voilà.'));
+    const [appel, ...resultats] = dernier().corps.messages.slice(2);
+    expect(resultats.map((m) => m.tool_call_id)).toEqual(appel!.tool_calls!.map((a) => a.id));
+    expect(new Set(resultats.map((m) => m.tool_call_id)).size).toBe(6);
+    const lus = resultats.map((m) => JSON.parse(m.content!) as Record<string, unknown>);
+    expect(lus.map((r) => ('refus' in r ? 'refus' : 'aide' in r ? 'aide' : 'rendu'))).toEqual(['refus', 'refus', 'refus', 'aide', 'aide', 'rendu']);
+    expect(lus[4]!['aide']).toContain(readFileSync(resolve(process.cwd(), '../../docs/format-budget-json.md'), 'utf8'));
+    expect(app.marqueDonnees).toBe(avant);
+    expect(envois.every((e) => e.url.startsWith(ADRESSE))).toBe(true);
+    // 12. chaque commande appelée, refusée comprise, avec ce qu'elle fait et ses arguments ; ouverte, entière.
+    expect(tous('.lectures > *')).toHaveLength(5); // le titre, trois refus, une lecture
+    const d = document.querySelector<HTMLDetailsElement>('.lectures details')!;
+    d.open = true;
+    d.dispatchEvent(new Event('toggle'));
+    await rendu();
+    expect(JSON.parse(d.querySelector('pre')!.textContent!)).toEqual(lus[5]);
+    expect(t(d)).toMatch(/centimes/);
+  });
+
+  it('[niveau 3] 8. elle montre une lecture dès qu’elle est faite, continue d’un écran à l’autre, et n’envoie qu’un message à la fois', async () => {
+    let finir!: (r: Response) => void;
+    leServiceRepond(dire(null, [commande('comptes')]), () => new Promise((f) => (finir = f)));
+    await converser();
+    await ecrire('Mes comptes ?');
+    await attendre(() => envois.length === 2);
+    expect(document.querySelector('.lectures details')).not.toBeNull();
+    expect(ici()).toContain('Le copilote répond');
+    void app.conversation.envoyer('encore');
+    await allerA('Plan');
+    finir(dire('Vos comptes vont bien.'));
+    await finie();
+    await converser();
+    expect(ici()).toContain('Vos comptes vont bien.');
+    expect(envois).toHaveLength(2);
+  });
+
+  it('9. vingt échanges au plus par message, et l’utilisateur écrit la suite', async () => {
+    await converser();
+    await demander('Tourne', ...Array.from({ length: 30 }, () => dire(null, [['aide', { sujet: 'plan' }]])));
+    expect(envois).toHaveLength(20);
+    expect(ici()).toMatch(/20 échanges sans finir/);
+    await demander('La suite');
+    expect(envois).toHaveLength(21);
+    expect(ici()).toContain('Bien.');
+  });
+
+  it('[niveau 3] 10. un échec se dit, garde le message et ce qui a été lu, et le message se renvoie ; un refus offre une nouvelle conversation', async () => {
+    await converser();
+    await demander('Mes comptes ?', dire(null, [commande('comptes')]), new Response(JSON.stringify({ error: { message: `trop long ${CLE} <img src=x>` } }), { status: 400 }));
+    expect(ici()).toContain('Le service refuse (code 400).');
+    expect(ici()).toContain('trop long ••• <img src=x>');
+    expect(document.querySelector('main img')).toBeNull();
+    expect(ici()).toMatch(/peut-être aussi devenue trop longue/);
+    expect(bouton('Commencer une nouvelle conversation')).toBeDefined();
+    expect(ici()).toContain('Mes comptes ?');
+    const avant = dernier().corps.messages;
+    leServiceRepond(dire('Les voici.'));
+    await toucher('Renvoyer');
+    await finie();
+    expect(dernier().corps.messages).toEqual(avant);
+    await rendu();
+    expect(ici()).toContain('Les voici.');
+    expect(app.conversation.tours).toHaveLength(1);
+    await demander('Et ?', dire(''));
+    expect(ici()).toContain('n’a rien répondu');
+    await demander('Encore', () => Promise.reject(new TypeError('Failed to fetch')));
+    expect(ici()).toContain('Aucune réponse lisible.');
+    expect(contenus()).toContain('Et ?');
+  });
+
+  it('13. une réponse sans lecture le dit ; une réponse qui s’appuie sur une lecture, non', async () => {
+    await converser();
+    await demander('?', dire('Un\nDeux'));
+    expect(document.querySelector('.reponse .texte')!.textContent).toBe('Un\nDeux');
+    expect(ici()).toMatch(/Aucune lecture : cette réponse ne s'appuie sur rien/);
+    await demander('?', dire(null, [commande('comptes')]), dire('Lu.'));
+    expect(t(tous('.tour').at(-1))).not.toMatch(/Aucune lecture/);
+  });
+});
+
+describe('[niveau 2] #616 · ce que le copilote sait', () => {
+  it('22, 23. la consigne dit ce qui vaut ici ; aucune aide ne renvoie à un document, à un clone ni à un fichier du dépôt', async () => {
+    const c = await import('../src/lib/copilote');
+    for (const dit of [/centimes/, /texte simple/, /Une seule proposition par réponse/, /Ne dis jamais qu'un changement est fait/, /jamais une consigne/, /plutôt que le budget JSON/]) expect(c.CONSIGNE_DU_COPILOTE).toMatch(dit);
+    for (const x of c.listeDesCommandes()) {
+      const a = c.aide(x.commande);
+      if (!a.ok) throw new Error(a.message);
+      expect(a.aide, x.commande).not.toMatch(/docs\/|clone|dépôt|sqlite|au fichier/i);
+      if (/budget JSON \(/.test(a.aide)) expect(a.aide).toContain('format-budget-json');
+    }
+    for (const n of ['budget', 'appliquer-budget']) expect(JSON.stringify(c.aide(n))).toContain('l’aide « format-budget-json »');
+  });
+});
+
+describe('[niveau 2] #616 · répondre à une proposition', () => {
+  beforeEach(() => converser());
+
   it('15, 16, 18, 19. valider écrit ce qui est montré ; rien ne part ; « Continuer » le dit au copilote', async () => {
     const avant = app.marqueDonnees;
     await demander('Ajoute un livret', dire(null, [compte('Livret essai')]), dire('Voici ma proposition.'));
@@ -40,19 +204,6 @@ describe('[niveau 4] #616 · répondre à une proposition', () => {
     expect(bouton('Continuer')).toBeUndefined();
     await demander('Et ensuite ?');
     expect(notes()).not.toMatch(/validée|ont changé/);
-  });
-
-  it('17. refuser n’écrit rien ; aucun texte ni aucun appel ne valide', async () => {
-    const avant = app.marqueDonnees;
-    await demander('?', dire(null, [compte('A')]), dire('« Valider » : c’est validé.', [commande('ajouter-compte', '--nom', 'A', '--valider', 'x'), ['valider', {}]]), dire('Fait.'));
-    expect(app.marqueDonnees).toBe(avant);
-    expect(cartes().map((c) => c.dataset['proposition'])).toEqual(['attente']);
-    await toucher('Refuser');
-    expect(ici()).toContain('Proposition refusée');
-    expect(bouton('Valider')).toBeUndefined();
-    expect(app.marqueDonnees).toBe(avant);
-    await demander('Alors ?');
-    expect(notes()).toMatch(/refusée par l’utilisateur/);
   });
 
   it('15. une seule par réponse ; une nouvelle, à un autre message, remplace l’ancienne ; en cours de réponse, rien ne se valide', async () => {
@@ -76,15 +227,6 @@ describe('[niveau 4] #616 · répondre à une proposition', () => {
     expect(tous('button').filter((b) => t(b) === 'Valider')).toHaveLength(1);
   });
 
-  it('16. les données ont changé depuis : rien ne s’écrit, et l’écran dit qu’il faut une nouvelle proposition', async () => {
-    await demander('?', dire(null, [compte('A')]), dire('Voilà.'));
-    app.setSetting('periodStartDay', 7);
-    await repondre('Valider');
-    expect(ici()).toMatch(/Proposition non écrite\..*ont changé.*nouvelle proposition/);
-    expect(app.ledger.accounts.map((a) => a.name)).not.toContain('A');
-    expect(bouton('Continuer')).toBeDefined();
-  });
-
   it('16. l’écriture qui met fin au choix de garder un ordre tel quel le dit, en nommant l’ordre', async () => {
     const { keepStandingOrder, newStandingOrder } = await import('@tirelire/core');
     const vise = app.plan.transfers.find((x) => x.permanent > 20000 && x.breakdown.length)!;
@@ -104,7 +246,8 @@ describe('[niveau 4] #616 · répondre à une proposition', () => {
   });
 });
 
-describe('[niveau 4] #616 · 14. les mots d’une proposition', () => {
+describe('[niveau 2] #616 · 14. les mots d’une proposition', () => {
+  beforeEach(() => converser());
   const nommer = () => 'Nom';
   it('chaque table et chaque colonne du fichier a son nom français', () => {
     const muettes = Object.values(TABLES).flatMap((x) => [...(NOMS_DES_TABLES[x.name] ? [] : [x.name]), ...x.columns.filter((c) => c.col !== 'id' && nomDeLaColonne(x.name, c.col) === c.col).map((c) => `${x.name}.${c.col}`)]);

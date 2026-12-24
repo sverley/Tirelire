@@ -1,4 +1,4 @@
-/** Essai du codeur de #616, point 2 : dans la construction, l'application ne charge la table des commandes et la consigne qu'à la demande. */
+/** Harnais d'audit de #616, hors registre, point 2 (test du codeur ; un fichier à part : la construction ne se joue pas sous jsdom) : dans la construction, l'application ne charge la table des commandes et la consigne qu'à la demande. */
 import { resolve } from 'node:path';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { build, type Rollup } from 'vite';
@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 const WEB = resolve(import.meta.dirname, '..');
 
-describe('[niveau 4] #616 · 2. ce que l’application charge', () => {
+describe('[niveau 3] #616 · 2. ce que l’application charge', () => {
   it('ni la table, ni la consigne, ni le format du budget JSON ne sont dans ce que la page charge à l’ouverture', async () => {
     const sortie = (await build({
       root: WEB,
