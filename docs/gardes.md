@@ -289,7 +289,7 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -394,6 +394,12 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   clic, même si celle qui invite s'est fermée, et celle-ci voit l'autre arriver sans geste, même si elle n'a rien à envoyer ; en
   direct, dans le navigateur, par deux textes, même quand la réponse tarde (#31).
   Témoin rouge : « témoin rouge · une invitation montrée avant que les données soient au relais »
+- **Harnais** · `apps/web/test/plusieurs-jeux-299-harnais.test.ts` — deux jeux de données tenus par le même
+  navigateur ne se mélangent par aucun geste : modifier, relier, synchroniser, changer la clé, sauvegarder,
+  restaurer, charger l'exemple, tout effacer ou retirer l'un laisse à l'autre le même fichier et le même état
+  gardé à côté ; une invitation pour un autre jeu l'ouvre à côté, ou lui donne la clé s'il est déjà tenu, sans
+  toucher à celui que l'on quitte, dont rien ne part (D88, D100, #299).
+  Témoin rouge : « témoin rouge · un autre jeu qui prend la place du premier »
 - **Harnais** · `apps/web/test/compte-principal.test.ts` — le compte principal existe dans toute
   base, même vide, sous la même identité partout ; ce qui est renseigné l'emporte sur le défaut,
   quel que soit l'ordre de naissance des deux bases (#209).
@@ -563,7 +569,7 @@ le dire — se garde dans le navigateur, sur le site construit, données de `mai
 adresse comprises ; la vérification manuelle garde ce que le harnais ne rejoue pas : les données
 d'une vraie version antérieure, retrouvées à la même adresse.
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
 
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
@@ -587,6 +593,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/li
   remplacement, ni d'une page qui a perdu la main ; ce qui ne peut pas être mis à l'abri à temps fait
   demander confirmation (#675).
   Témoin rouge : « témoin rouge · une saisie que rien ne met à l’abri quand la page se ferme »
+- **Harnais** · `apps/web/test/plusieurs-jeux-299-harnais.test.ts` — ce que le navigateur tenait avant de tenir
+  plusieurs jeux de données s'ouvre toujours, avec tout ce qui était gardé à côté, sous le verrou d'avant ; ce qui
+  est saisi s'enregistre avant de quitter un jeu, et une saisie mise à l'abri dans l'un survit à l'usage d'un
+  autre (#299).
+  Témoin rouge : « témoin rouge · un jeu dont l’usage efface ce qu’un autre avait mis à l’abri »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater

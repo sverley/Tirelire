@@ -1,7 +1,7 @@
 /**
- * #299, dans le navigateur, sur le site construit : deux pages se servent en même temps de deux jeux de données
+ * Harnais d'audit de #299, dans le navigateur, sur le site construit : deux pages se servent en même temps de deux jeux de données
  * (point 10) ; le nouvel écran et le nom affiché tiennent à 320 et 375 px (C9). Le reste est sans navigateur :
- * `../plusieurs-jeux-299.test.ts`.
+ * `../plusieurs-jeux-299-harnais.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
@@ -64,7 +64,7 @@ async function jour(p: Page): Promise<string> {
   return p.evaluate(() => document.querySelector<HTMLInputElement>('main input[type=number]')!.value);
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #299 · plusieurs jeux, dans le navigateur', () => {
+describe.skipIf(!navigateur)('#299 · plusieurs jeux, dans le navigateur', () => {
   beforeAll(async () => {
     site = await ouvrirLeSite();
   }, 120_000);
@@ -72,7 +72,7 @@ describe.skipIf(!navigateur)('[niveau 4] #299 · plusieurs jeux, dans le navigat
     await site?.fermer();
   });
 
-  it('10, 9 · deux pages, deux jeux : aucune ne coupe l’autre, et ce que chacune enregistre se retrouve', async () => {
+  it('[niveau 0] 10, 9 · deux pages, deux jeux : aucune ne coupe l’autre, et ce que chacune enregistre se retrouve', async () => {
     const a = await deuxJeux();
     const b = await a.browserContext().newPage();
     await b.goto(site.url, { waitUntil: 'load' });
@@ -98,7 +98,7 @@ describe.skipIf(!navigateur)('[niveau 4] #299 · plusieurs jeux, dans le navigat
   }, 60_000);
 
   for (const largeur of [320, 375])
-    it(`C9 · l’écran et un nom long tiennent à ${largeur} px, avec des cibles et un texte lisibles`, async () => {
+    it(`[niveau 1] C9 · l’écran et un nom long tiennent à ${largeur} px, avec des cibles et un texte lisibles`, async () => {
       const p = await deuxJeux(largeur, 'Colocation de la rue des Peupliers, 2026');
       for (const aller of [() => allerÀ(p, 'Plan'), () => jeux(p), async () => void (await cliquer(p, 'Créer un jeu de données'))]) {
         await aller();

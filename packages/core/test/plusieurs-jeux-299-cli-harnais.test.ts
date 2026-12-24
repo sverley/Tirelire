@@ -1,4 +1,4 @@
-/** Un fichier par jeu de données (#299, point 19) : `rejoindre` sur un nouveau chemin, et ce qu'un fichier est pour un autre. Données inventées (D84). */
+/** Harnais d'audit de #299 au cœur, hors registre. Un fichier par jeu de données (#299, point 19) : `rejoindre` sur un nouveau chemin, et ce qu'un fichier est pour un autre. Données inventées (D84). */
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -24,7 +24,7 @@ async function inviter() {
   return a;
 }
 
-describe('[niveau 4] #299 · un jeu, un fichier', () => {
+describe('[niveau 2] #299 · un jeu, un fichier', () => {
   it('19 · rejoindre sur un chemin sans fichier : rien avant la validation, puis un jeu vierge avec l’identité, la clé et le relais', async () => {
     const a = await inviter();
     const args = ['rejoindre', 'vacances.sqlite', '--invitation', 'invitation.txt'];
