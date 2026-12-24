@@ -18,7 +18,7 @@ function foyer(depenses: Array<[string, number, boolean?]>): Ledger {
     l.subOperations.push({ id: `s-${id}`, operationId: id, share: { kind: 'variable' }, categoryId, ...(categoryId === 'cat' ? { tirelireId: 't' } : {}) });
   };
   op('2026-01-01', 100, 'sal');
-  for (const [date, montant, oneOff] of depenses) op(date, montant, 'cat', { oneOff });
+  for (const [date, montant, oneOff] of depenses) op(date, montant, 'cat', oneOff ? { oneOff: true } : {});
   op(JOUR, 100, 'sal');
   return l;
 }
