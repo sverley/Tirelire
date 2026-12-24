@@ -8,6 +8,7 @@
  * Un geste rend une `Ecriture` : les lignes à écrire, dans l'ordre où l'écran les écrivait, que
  * `writeEcriture` pose sur le magasin, pour l'écran comme pour la ligne de commande.
  */
+import { chainClosures, copyOf, lectureUnie, transferSidesKept } from './copies.js';
 import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlerts, type Alert, type TransferToOrderAlert } from './alertes.js';
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
 import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
@@ -15,12 +16,13 @@ import { occurrenceDateOf } from './correspondance.js';
 import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
-import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, resumersOf, resumesSomething, undoOccurrence, undoResumption, unpairTransfer, type Patch } from './matching.js';
 import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
   alive,
   findCategoryByName,
+  recognizedCategory,
   type AllocationLine,
   type Automation,
   type AutomationAction,
@@ -76,6 +78,8 @@ export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
   for (const id of e.removedSubOperations ?? []) (store.remove('subOperations', id), n++);
   for (const id of e.removedOperations ?? []) (store.remove('operations', id), n++);
   for (const a of e.automations ?? []) (store.upsert('automations', a), n++);
+  for (const p of e.distinctPairs ?? []) (store.upsert('distinctPairs', p), n++);
+  for (const id of e.removedDistinctPairs ?? []) (store.remove('distinctPairs', id), n++);
   return n > 0;
 }
 
@@ -83,16 +87,19 @@ export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
 function suite(a: Ecriture, b: Ecriture): Ecriture {
   const par = <T extends { id: Id }>(x: T[] = [], y: T[] = []) => [...new Map([...x, ...y].map((r) => [r.id, r])).values()];
   const retireesB = new Set(b.removedSubOperations ?? []);
+  // Une part retirée puis posée de nouveau reste : `writeEcriture` retire après avoir posé.
+  const poseesB = new Set(b.subOperations.map((s) => s.id));
   return {
     operations: par(a.operations, b.operations),
     subOperations: par(a.subOperations, b.subOperations).filter((s) => !retireesB.has(s.id)),
-    removedSubOperations: [...new Set([...(a.removedSubOperations ?? []), ...(b.removedSubOperations ?? [])])],
+    removedSubOperations: [...new Set([...(a.removedSubOperations ?? []).filter((id) => !poseesB.has(id)), ...(b.removedSubOperations ?? [])])],
     ...(a.tirelires || b.tirelires ? { tirelires: par(a.tirelires, b.tirelires) } : {}),
     ...(a.needs || b.needs ? { needs: par(a.needs, b.needs) } : {}),
     ...(a.categories || b.categories ? { categories: par(a.categories, b.categories) } : {}),
     ...(a.plannedFlows || b.plannedFlows ? { plannedFlows: par(a.plannedFlows, b.plannedFlows) } : {}),
     ...(a.automations || b.automations ? { automations: par(a.automations, b.automations) } : {}),
     ...(a.removedOperations || b.removedOperations ? { removedOperations: [...new Set([...(a.removedOperations ?? []), ...(b.removedOperations ?? [])])] } : {}),
+    ...(a.distinctPairs || b.distinctPairs ? { distinctPairs: par(a.distinctPairs, b.distinctPairs) } : {}),
     ...(a.refus?.length || b.refus?.length ? { refus: [...(a.refus ?? []), ...(b.refus ?? [])] } : {}),
   };
 }
@@ -169,7 +176,11 @@ export function listedOperations(ledger: Ledger, o: ListingOptions): Operation[]
   const sel = o.selection ?? {};
   const u = o.unclassified;
   const restreintes = u ? new Set(unclassifiedOperations(indexLedger(ledger), u.periods, u.sign, o.today).map((x) => x.op.id)) : undefined;
+  // Une opération et sa copie d'une autre source ne font qu'un mouvement (#577) : une recherche ou un filtre ne
+  // retient que celle qui compte ; la liste entière montre aussi la copie, qui dit par laquelle elle est rapprochée.
+  const comptent = o.filter === 'all' && !Object.keys(sel).length ? undefined : new Set(lectureUnie(ledger).operations.map((x) => x.id));
   return alive(ledger.operations)
+    .filter((op) => !comptent || comptent.has(op.id))
     .filter((op) => selects(sel, op))
     .filter((op) => !restreintes || o.keep?.has(op.id) || restreintes.has(op.id))
     .filter((op) => o.keep?.has(op.id) || (o.filter === 'all' ? true : o.filter === 'transfer' ? !!op.transferAccountId : o.filter === 'untreated' ? aTraiter!.has(op.id) : op.state === o.filter))
@@ -237,6 +248,23 @@ export function categoryTirelire(ledger: Ledger, categoryId: Id | undefined): Id
   return categoryId ? ledger.categories.find((c) => c.id === categoryId && !c.deletedAt)?.tirelireId : undefined;
 }
 
+/**
+ * La catégorie de l'application que propose la source d'une opération sans aucune ventilation (#487,
+ * point 15) : celle que nomme sa sous-catégorie, sinon celle que nomme sa catégorie ; avec la tirelire
+ * qu'elle propose (D32). Rien ne s'écrit : l'accepter est un geste de l'utilisateur (D22).
+ */
+export function sourceCategoryProposal(ledger: Ledger, op: Operation): { categoryId: Id; name: string; tirelireId?: Id } | undefined {
+  const noms = [op.suggestedSubcategory, op.suggestedCategory].filter((n): n is string => !!n);
+  if (!noms.length || liveSubOperations(ledger.subOperations).some((s) => s.operationId === op.id)) return undefined;
+  for (const nom of noms) {
+    const c = recognizedCategory(ledger.categories, nom, op.amount);
+    if (!c) continue;
+    const tirelireId = categoryTirelire(ledger, c.id);
+    return { categoryId: c.id, name: c.name, ...(tirelireId ? { tirelireId } : {}) };
+  }
+  return undefined;
+}
+
 /** La catégorie d'un nom, retrouvée parmi les vivantes, ou créée : rien si le nom est vide. */
 function categoryNamed(ledger: Ledger, name: string | undefined, nature: Category['nature']): { category?: Category; created?: Category } {
   if (!name?.trim()) return {};
@@ -300,10 +328,28 @@ export function saveDivision(ledger: Ledger, operationId: Id, drafts: SubOperati
 
 /**
  * « Tout remettre à zéro » : plus de reprise, plus de virement, plus de ventilation. Appariée,
- * l'opération défait l'appariement des deux côtés : l'autre côté ne la désigne plus (#488, point 5).
+ * l'opération défait l'appariement des deux côtés : l'autre côté ne la désigne plus (#488, point 5), sauf à
+ * désigner la même opération venue d'une autre source, qui reste ce virement (`transferSidesKept`, #578).
  */
 export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
-  const op = alive(ledger.operations).find((o) => o.id === operationId);
+  // Une copie, ou celle qui la rapproche, porte encore le virement : l'autre côté le garde avec elle (#578).
+  const gardes = transferSidesKept(ledger, [operationId]);
+  if (gardes.length) {
+    const p = { ...emptyEcriture(), operations: gardes };
+    return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
+  }
+  const rapproche = alive(ledger.operations).find((o) => o.id === operationId);
+  if (rapproche && copyOf(ledger, rapproche)) {
+    // Elle ne rapproche plus sa copie d'une autre source, qui retrouve son virement (#577), puis repart de zéro.
+    const p = { ...emptyEcriture(), ...undoResumption(ledger, operationId) };
+    return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
+  }
+  if (rapproche && resumesSomething(rapproche) && resumersOf(ledger, operationId).some((o) => copyOf(ledger, o))) {
+    // Une copie rend ce qu'elle réalise : la ligne qui compte le rend avec elle (#577), puis la copie repart de zéro.
+    const p = { ...emptyEcriture(), ...undoOccurrence(ledger, operationId) };
+    return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
+  }
+  const op = rapproche;
   if (!op) return emptyEcriture();
   const autres = unpairTransfer(ledger, op.id).operations.filter((o) => o.id !== op.id);
   const next: Operation = { ...op, state: 'untreated' };
@@ -321,7 +367,10 @@ export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
  * 5) — sauf celui d'une saisie qui corrige un virement prévu, supprimé avec elle (`removalScope`, #549,
  * point 8). Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
  * sans `undoResumptions`, rien ne s'écrit et `blockers` nomme les opérations qui la reprennent ; avec,
- * ces reprises se défont d'abord.
+ * ces reprises se défont d'abord. Une copie d'une autre source, entre deux qui restent, se supprime sans rien
+ * défaire : celle qui la rapprochait rapproche la suivante, et compte seule (#577, point 6). L'autre côté d'un
+ * virement ne se libère que si rien ne le porte plus : une autre source peut l'avoir encore (#578).
+ * Plusieurs opérations supprimées d'un geste le sont comme l'une après l'autre, dans une seule écriture.
  */
 export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
   const ids = removalScope(ledger, operationIds);
@@ -329,20 +378,117 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
   if (blockers.length && !undoResumptions) return { blockers };
   let e = emptyEcriture();
   let l = ledger;
-  for (const o of blockers) {
-    const p = undoResumption(l, o.id);
+  for (const tour of removalRounds(ledger, ids)) {
+    const p = removeRound(l, tour);
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+    const retirees = new Set(p.removedOperations);
+    l = { ...l, operations: l.operations.filter((o) => !retirees.has(o.id)) };
+  }
+  return { blockers, ecriture: e };
+}
+
+/**
+ * Les opérations à supprimer, en tours successifs : deux d'entre elles que relient des copies d'autres sources —
+ * les lignes d'un même mouvement, ou les deux côtés de son virement (#578) — ne sont jamais du même tour. Les
+ * supprimer d'un geste rend ainsi ce que rend leur suppression l'une après l'autre. Sans copie, un seul tour.
+ */
+function removalRounds(ledger: Ledger, ids: Id[]): Id[][] {
+  const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  const liees = new Map<Id, Id[]>();
+  const relier = (a: Id, b: Id) => void (liees.get(a)?.push(b) ?? liees.set(a, [b]));
+  const avecCopie = new Set<Id>();
+  for (const o of ops.values()) {
+    for (const autre of [o.resumedOperationId, o.transferOperationId]) {
+      if (!autre || !ops.has(autre)) continue;
+      relier(o.id, autre);
+      relier(autre, o.id);
+    }
+    if (o.origin === 'imported' && o.resumedOperationId && ops.get(o.resumedOperationId)?.origin === 'imported') avecCopie.add(o.id);
+  }
+  const tours: Id[][] = [];
+  const rang = new Map(ids.map((id, i) => [id, i]));
+  const vues = new Set<Id>();
+  for (const id of ids) {
+    if (vues.has(id)) continue;
+    const groupe = new Set([id]);
+    for (const x of groupe) for (const y of liees.get(x) ?? []) groupe.add(y);
+    const siennes = [...groupe].filter((x) => rang.has(x)).sort((a, b) => rang.get(a)! - rang.get(b)!);
+    const uneParUne = [...groupe].some((x) => avecCopie.has(x));
+    for (const [i, x] of siennes.entries()) {
+      vues.add(x);
+      (tours[uneParUne ? i : 0] ??= []).push(x);
+    }
+  }
+  return tours;
+}
+
+/** Supprimer des opérations dont deux que relient des copies ne sont pas ensemble (`removalRounds`). */
+function removeRound(ledger: Ledger, ids: Id[]): Ecriture {
+  const blockers = removalBlockers(ledger, ids);
+  let e = emptyEcriture();
+  let l = ledger;
+  const cibles = new Set(ids);
+  // Le virement que porte encore une copie, ou celle qui la rapproche, reste à l'autre côté (#578).
+  const gardes = transferSidesKept(ledger, cibles);
+  if (gardes.length) {
+    e = { ...emptyEcriture(), operations: gardes };
+    l = applyPatchToLedger(l, e);
+  }
+  const appariees = l;
+  // La chaîne se referme ensuite : les copies supprimées en sortent, sans rien rendre ni prendre à celles qui restent.
+  for (const [id, copie] of chainClosures(ledger, cibles)) {
+    const lire = (x: Id) => l.operations.find((o) => o.id === x)!;
+    const operations: Operation[] = [{ ...lire(id), resumedOperationId: copie }];
+    for (let x = ledger.operations.find((o) => o.id === id)!.resumedOperationId!; x !== copie; x = ledger.operations.find((o) => o.id === x)!.resumedOperationId!) {
+      const { resumedOperationId: _copie, transferAccountId: _compte, transferOperationId: _autre, ...sortie } = lire(x);
+      operations.push(sortie);
+    }
+    const p = { ...emptyEcriture(), operations };
     e = suite(e, p);
     l = applyPatchToLedger(l, p);
   }
-  const cibles = new Set(ids);
+  for (const o of blockers) {
+    const { distinctPairs: _paires, ...p } = undoResumption(l, o.id);
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
+  // Une opération supprimée rend d'abord à sa copie d'une autre source ce qu'elle en tenait (#577) : la copie compte de nouveau.
+  for (const id of ids) {
+    const op = alive(l.operations).find((o) => o.id === id);
+    if (!op || !copyOf(l, op)) continue;
+    // Supprimer ne dit pas que ce sont deux opérations différentes (#578).
+    const { distinctPairs: _paires, ...p } = undoResumption(l, id);
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
   for (const id of ids) {
     const p = { ...emptyEcriture(), operations: unpairTransfer(l, id).operations.filter((o) => !cibles.has(o.id)) };
     e = suite(e, p);
     l = applyPatchToLedger(l, p);
   }
+  // Une copie qui désignait encore l'une d'elles comme l'autre côté de son virement ne la désigne plus.
+  const orphelines = alive(l.operations).filter((o) => !cibles.has(o.id) && !!o.transferOperationId && cibles.has(o.transferOperationId));
+  if (orphelines.length) {
+    const p = { ...emptyEcriture(), operations: orphelines.map(({ transferAccountId: _compte, transferOperationId: _autre, ...o }) => o) };
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
+  if (gardes.length) {
+    // Le virement tient : défaire un rapprochement n'a pas retiré son autre côté à une ligne qui reste et qui l'avait.
+    const [avant, apres] = [appariees, l].map((x) => new Map(alive(x.operations).map((o) => [o.id, o])));
+    const rendues = [...apres!.values()].flatMap((o) => {
+      if (cibles.has(o.id) || !o.transferAccountId || o.transferOperationId) return [];
+      const cote = apres!.get(avant!.get(o.id)?.transferOperationId ?? '');
+      return cote && !cibles.has(cote.id) && cote.accountId === o.transferAccountId && cote.transferAccountId === o.accountId ? [{ ...o, transferOperationId: cote.id }] : [];
+    });
+    const p = { ...emptyEcriture(), operations: rendues };
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
   const subs = liveSubOperations(l.subOperations).filter((s) => cibles.has(s.operationId)).map((s) => s.id);
   e = suite(e, { ...emptyEcriture(), removedSubOperations: subs, removedOperations: ids.filter((id) => l.operations.some((o) => o.id === id && !o.deletedAt)) });
-  return { blockers, ecriture: e };
+  return e;
 }
 
 // ── L'action groupée et l'automatisme ─────────────────────────────────────────────────────────

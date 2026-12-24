@@ -40,7 +40,7 @@ const LE_10 = '2026-06-10';
 function banc(besoin: Partial<Need> = {}, asOf = LE_10) {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: 'c', name: 'Compte courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2026-01-01' });
-  l.tirelires.push({ id: 't', name: 'Sorties', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+  l.tirelires.push({ id: 't', name: 'Sorties', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] });
   l.needs.push({ id: 'n', tirelireId: 't', kind: 'recurring', amount: euros(100), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20, ...besoin });
   let k = 0;
   const cible = {

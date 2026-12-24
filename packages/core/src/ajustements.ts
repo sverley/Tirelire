@@ -14,13 +14,14 @@
  * proposition au geste (comme l'ordre gardé tel quel, D60).
  *
  * Les propositions de ce que le réel contredit (`contredits.ts`, #574) — un besoin récurrent, une
- * échéance payée à un autre montant, un placement, un flux (#575) — n'ont pas de réponse : l'accepter la fait cesser de
- * naître. Leur seule option est le geste qui les accepte.
+ * échéance payée à un autre montant, un placement, un flux (#575) — cessent de naître quand on les accepte : l'accepter
+ * n'enregistre pas de réponse. Les trois premières se refusent (#748), et leur refus est la seule réponse qu'elles ont ;
+ * le flux n'offre que le geste qui l'accepte.
  *
  * Calculer les propositions, leurs options et leurs réponses n'écrit rien (I10) : seuls les gestes
  * rendent ce qu'il faut écrire, et l'appelant l'enregistre, comme `smoothingAnswer`.
  */
-import type { AdjustmentAnswer, AdjustmentKind, AdjustmentResponse, Cents, Id, ISODate, Ledger, Need, PlannedFlow, Tirelire } from './model.js';
+import type { AdjustmentAnswer, AdjustmentResponse, Cents, Id, ISODate, Ledger, Need, PlannedFlow, Tirelire } from './model.js';
 import { adjustmentAnswerId, alive, needActive, needName } from './model.js';
 import { needCruise } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
@@ -30,11 +31,13 @@ import { EditError } from './edit.js';
 import { smoothingPatch, type SmoothingPart } from './shortfall.js';
 import { readBudgetPeriod } from './lecture-budget.js';
 import { newVersion } from './version-besoin.js';
-import { acceptCorrection, type CorrectionSubject, type CorrectionWrite } from './contredits.js';
+import { acceptCorrection, correctionMagnitude, correctionNow, refusalStands, type CorrectionSubject, type CorrectionWrite, type RefusableCorrection, type RefusableProposal } from './contredits.js';
 import {
   cushionProposal,
   dateProposals,
   wipesDeficit,
+  type BufferFullProposal,
+  type BufferSpentProposal,
   type CushionCut,
   type CushionProposal,
   type DateProposals,
@@ -44,9 +47,9 @@ import {
   type ProvisionAtTargetProposal,
 } from './propositions.js';
 
-/** Ce qu'une proposition d'ajustement concerne : le besoin, la tirelire, ou la période lue (point 7). */
+/** Ce que concerne une proposition d'ajustement dont l'acceptation s'enregistre : le besoin, la tirelire, ou la période lue (point 7). */
 export type AdjustmentSubject =
-  | { kind: 'provisionAtTarget' | 'goalReached' | 'payoutAdjustment'; needId: Id }
+  | { kind: 'provisionAtTarget' | 'goalReached' | 'payoutAdjustment' | 'bufferFull' | 'bufferSpent'; needId: Id }
   | { kind: 'deficitCatchUp'; tirelireId: Id }
   | { kind: 'cushionCut'; periodStart: ISODate };
 
@@ -76,9 +79,12 @@ export interface AdjustmentAnswerState {
   withdrawable: boolean;
 }
 
-/** Ce que `readAlerts` rend avec chaque proposition d'ajustement (point 1). */
-export interface AdjustmentState {
-  subject: AdjustmentSubject;
+/** Ce qui se refuse (#748) : ces propositions-là, et trois de celles que le réel contredit. */
+export type RefusableSubject = AdjustmentSubject | RefusableCorrection;
+
+/** Ce que `readAlerts` rend avec chaque proposition d'ajustement qui se refuse (point 1). */
+export interface AdjustmentState<S extends RefusableSubject = AdjustmentSubject> {
+  subject: S;
   /** L'ampleur de la proposition à la lecture (point 7). */
   magnitude: Cents;
   /** La réponse qui vaut, s'il y en a une : la proposition est alors marquée d'elle. */
@@ -91,7 +97,7 @@ export interface AdjustmentState {
   options: AdjustmentOption[];
 }
 
-const LIBELLES_ACCEPTER: Record<AdjustmentKind, AdjustmentOption[]> = {
+const LIBELLES_ACCEPTER: Record<AdjustmentSubject['kind'], AdjustmentOption[]> = {
   provisionAtTarget: [{ gesture: 'accept', label: 'Suspendre la dotation' }],
   goalReached: [
     { gesture: 'stop', label: 'Arrêter la dotation' },
@@ -100,6 +106,8 @@ const LIBELLES_ACCEPTER: Record<AdjustmentKind, AdjustmentOption[]> = {
   payoutAdjustment: [{ gesture: 'accept', label: 'Ajuster la part' }],
   deficitCatchUp: [{ gesture: 'accept', label: 'Rattraper le déficit' }],
   cushionCut: [{ gesture: 'accept', label: 'Baisser les dotations' }],
+  bufferFull: [{ gesture: 'accept', label: 'Arrêter la part' }],
+  bufferSpent: [{ gesture: 'accept', label: 'Reprendre la part' }],
 };
 const LIBELLES_CORRIGER: Record<CorrectionSubject['kind'], string> = {
   recurringAdjustment: 'Adopter ce montant',
@@ -108,28 +116,28 @@ const LIBELLES_CORRIGER: Record<CorrectionSubject['kind'], string> = {
   flowAdjustment: 'Corriger le flux',
 };
 
-/** Ce que `readAlerts` rend avec une proposition sans réponse (#574) : ce qu'elle concerne, et le geste qui l'accepte, lui seul. */
+/** Ce que `readAlerts` rend avec un flux contredit (#575) : ce qu'il concerne, et le geste qui l'accepte, lui seul. */
 export interface CorrectionState {
-  subject: CorrectionSubject;
+  subject: Extract<CorrectionSubject, { kind: 'flowAdjustment' }>;
   /** Jamais de réponse : l'accepter la fait cesser de naître. */
   answer?: never;
   options: AdjustmentOption[];
 }
 
-/** Le sujet et l'option d'une proposition sans réponse. */
-export const correctionState = (subject: CorrectionSubject, label = LIBELLES_CORRIGER[subject.kind]): CorrectionState => ({ subject, options: [{ gesture: 'accept', label }] });
+/** Le sujet et l'option d'un flux contredit. */
+export const correctionState = (subject: CorrectionState['subject'], label = LIBELLES_CORRIGER[subject.kind]): CorrectionState => ({ subject, options: [{ gesture: 'accept', label }] });
 
 // Les noms des gestes de la réponse au manque d'une échéance (principe 13, `Manque.svelte`).
 const REFUSER: AdjustmentOption = { gesture: 'refuse', label: 'Refuser' };
 const REVENIR_SUR_LE_REFUS: AdjustmentOption = { gesture: 'withdraw', label: 'Revenir sur le refus' };
 const RETIRER_LE_LISSAGE: AdjustmentOption = { gesture: 'withdraw', label: 'Retirer le lissage' };
 
-function subjectKey(s: AdjustmentSubject): string {
-  return s.kind === 'deficitCatchUp' ? s.tirelireId : s.kind === 'cushionCut' ? s.periodStart : s.needId;
+function subjectKey(s: RefusableSubject): string {
+  return 'tirelireId' in s ? s.tirelireId : 'periodStart' in s ? s.periodStart : s.needId;
 }
 
 /** L'identifiant de la réponse à cette proposition. */
-export function adjustmentSubjectAnswerId(s: AdjustmentSubject): Id {
+export function adjustmentSubjectAnswerId(s: RefusableSubject): Id {
   return adjustmentAnswerId(s.kind, subjectKey(s));
 }
 
@@ -140,6 +148,8 @@ export const adjustmentMagnitude = {
   payoutAdjustment: (x: PayoutAdjustmentProposal): Cents => x.declaredPart - x.proposedPart,
   deficitCatchUp: (x: DeficitProposal): Cents => x.deficit,
   cushionCut: (x: CushionProposal): Cents => x.gap,
+  bufferFull: (x: BufferFullProposal): Cents => x.cruise,
+  bufferSpent: (x: BufferSpentProposal): Cents => x.missing,
 };
 
 /**
@@ -185,6 +195,9 @@ function bornIn(d: DateProposals, s: AdjustmentSubject): boolean {
       return d.deficitCatchUp.some((x) => x.tirelireId === s.tirelireId);
     case 'cushionCut':
       return true;
+    case 'bufferFull':
+    case 'bufferSpent':
+      return d[s.kind].some((x) => x.needId === s.needId);
   }
 }
 
@@ -230,11 +243,25 @@ function validAnswer(r: AdjustmentReading, s: AdjustmentSubject, magnitude: Cent
 
 /** La réponse, les options et l'ampleur d'une proposition (points 1 et 8). */
 export function adjustmentState(r: AdjustmentReading, s: AdjustmentSubject, magnitude: Cents, from: ISODate, acceptable = true): AdjustmentState {
-  const a = validAnswer(r, s, magnitude, from);
-  if (!a) return { subject: s, magnitude, options: [...(acceptable ? LIBELLES_ACCEPTER[s.kind] : []), REFUSER] };
+  return stateOf(s, magnitude, acceptable ? LIBELLES_ACCEPTER[s.kind] : [], validAnswer(r, s, magnitude, from));
+}
+
+/** Le refus gardé pour une proposition que le réel contredit, s'il tient encore (#748). */
+function standingRefusal(r: AdjustmentReading, s: RefusableCorrection, p: RefusableProposal): AdjustmentAnswer | undefined {
+  const a = r.answers.get(adjustmentSubjectAnswerId(s));
+  return a && refusalStands(r.ledger, r.today, p, a) ? a : undefined;
+}
+
+/** De même pour ce que le réel contredit (#748). */
+export function refusableState<S extends RefusableCorrection>(r: AdjustmentReading, s: S, p: RefusableProposal): AdjustmentState<S> {
+  return stateOf(s, correctionMagnitude(p), [{ gesture: 'accept', label: LIBELLES_CORRIGER[s.kind] }], standingRefusal(r, s, p));
+}
+
+function stateOf<S extends RefusableSubject>(subject: S, magnitude: Cents, accept: AdjustmentOption[], a: AdjustmentAnswer | undefined): AdjustmentState<S> {
+  if (!a) return { subject, magnitude, options: [...accept, REFUSER] };
   const withdrawable = a.response === 'refused' || a.operationId !== undefined;
   return {
-    subject: s,
+    subject,
     magnitude,
     answer: {
       answerId: a.id,
@@ -272,13 +299,16 @@ type Found =
   | { kind: 'goalReached'; x: GoalReachedProposal; from: ISODate }
   | { kind: 'payoutAdjustment'; x: PayoutAdjustmentProposal; from: ISODate }
   | { kind: 'deficitCatchUp'; x: DeficitProposal; from: ISODate }
-  | { kind: 'cushionCut'; x: CushionProposal; from: ISODate };
+  | { kind: 'cushionCut'; x: CushionProposal; from: ISODate }
+  | { kind: 'bufferFull'; x: BufferFullProposal; from: ISODate }
+  | { kind: 'bufferSpent'; x: BufferSpentProposal; from: ISODate };
 
 const absente = () => new EditError('Cette proposition ne se lit pas à cette date : rien n’a été écrit.');
 
-/** Le déficit d'une tirelire « remise à zéro », que la fin de la période efface : aucun geste ne le rattrape (D96, #666). */
-export function deficitWiped(ledger: Ledger, s: AdjustmentSubject): boolean {
-  return s.kind === 'deficitCatchUp' && alive(ledger.tirelires).some((t) => t.id === s.tirelireId && wipesDeficit(t));
+/** Le déficit d'une tirelire « remise à zéro » dans la période de la date de lecture, que la fin de la période efface : aucun geste ne le rattrape (D96, #666). */
+export function deficitWiped(ledger: Ledger, today: ISODate, s: AdjustmentSubject): boolean {
+  const { start } = budgetPeriodContaining(today, ledger.settings.periodStartDay);
+  return s.kind === 'deficitCatchUp' && alive(ledger.tirelires).some((t) => t.id === s.tirelireId && wipesDeficit(t, start));
 }
 
 /** La proposition telle qu'elle se lit à la date de lecture ; refusé si elle ne naît pas. */
@@ -313,6 +343,16 @@ function proposalNow(ledger: Ledger, today: ISODate, s: AdjustmentSubject): Foun
       if (!x) throw absente();
       return { kind: s.kind, x, from: x.date };
     }
+    case 'bufferFull': {
+      const x = d.bufferFull.find((y) => y.needId === s.needId);
+      if (!x) throw absente();
+      return { kind: s.kind, x, from: x.from };
+    }
+    case 'bufferSpent': {
+      const x = d.bufferSpent.find((y) => y.needId === s.needId);
+      if (!x) throw absente();
+      return { kind: s.kind, x, from: x.from };
+    }
   }
 }
 
@@ -328,6 +368,10 @@ function magnitudeOf(f: Found): Cents {
       return adjustmentMagnitude.deficitCatchUp(f.x);
     case 'cushionCut':
       return adjustmentMagnitude.cushionCut(f.x);
+    case 'bufferFull':
+      return adjustmentMagnitude.bufferFull(f.x);
+    case 'bufferSpent':
+      return adjustmentMagnitude.bufferSpent(f.x);
   }
 }
 
@@ -340,9 +384,9 @@ export function prepareAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentS
   const found = proposalNow(ledger, today, s);
   const magnitude = magnitudeOf(found);
   const r = adjustmentReading(ledger, today);
-  if (validAnswer(r, s, magnitude, found.from)) throw new EditError('Cette proposition a déjà une réponse : rien n’a été écrit.');
+  if (validAnswer(r, s, magnitude, found.from)) throw dejaRepondue();
   // Le rattrapage d'une remise à zéro ne se lit plus que pour être retiré (#666, point 8).
-  if (deficitWiped(ledger, s)) throw absente();
+  if (deficitWiped(ledger, today, s)) throw absente();
   const id = adjustmentSubjectAnswerId(s);
   const ancienne = r.answers.get(id);
   const retired =
@@ -359,7 +403,9 @@ export function prepareAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentS
   return { found, answer, ...(retired ? { retired } : {}) };
 }
 
-const isCorrection = (s: AdjustmentSubject | CorrectionSubject): s is CorrectionSubject => s.kind in LIBELLES_CORRIGER;
+const dejaRepondue = () => new EditError('Cette proposition a déjà une réponse : rien n’a été écrit.');
+
+const isCorrection = <S extends AdjustmentSubject | CorrectionSubject>(s: S): s is Extract<S, CorrectionSubject> => s.kind in LIBELLES_CORRIGER;
 
 function needAndTirelire(ledger: Ledger, needId: Id): { need: Need; e: Tirelire } {
   const need = alive(ledger.needs).find((n) => n.id === needId);
@@ -373,7 +419,7 @@ function needAndTirelire(ledger: Ledger, needId: Id): { need: Need; e: Tirelire 
  * Accepte une proposition d'ajustement (points 2 à 7) : rend ce qu'il faut écrire — le lissage ou les
  * nouvelles versions qu'elle propose, et la réponse acceptée. Refusé, sans rien rendre à écrire, si la
  * proposition ne naît pas à la date de lecture, si une réponse y vaut, ou si le geste ne lui va pas.
- * Une proposition sans réponse (#574) rend ce que son acceptation change du budget, et lui seul.
+ * Ce que le réel contredit (#574) rend ce que son acceptation change du budget, sans réponse à enregistrer.
  */
 export function acceptAdjustment(ledger: Ledger, today: ISODate, s: CorrectionSubject, choice?: AdjustmentAcceptance): CorrectionWrite;
 export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject, choice?: AdjustmentAcceptance): AdjustmentWrite;
@@ -381,7 +427,7 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
 export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject | CorrectionSubject, choice: AdjustmentAcceptance = { gesture: 'accept' }): AdjustmentWrite | CorrectionWrite {
   if (isCorrection(s)) {
     if (choice.gesture !== 'accept') throw new EditError('Ce geste n’accepte pas cette proposition : accept.');
-    return acceptCorrection(ledger, today, s);
+    return acceptContradicted(ledger, today, s);
   }
   const offerts = LIBELLES_ACCEPTER[s.kind].map((o) => o.gesture);
   if (!offerts.includes(choice.gesture)) throw new EditError(`Ce geste n’accepte pas cette proposition : ${offerts.join(' ou ')}.`);
@@ -436,8 +482,23 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
       if (out.needs.length === 0) throw new EditError('Aucune dotation ne peut être baissée : rien n’a été écrit.');
       break;
     }
+    case 'bufferFull':
+    case 'bufferSpent': {
+      // D98 : la part s'arrête ou reprend, le montant pour l'année reste le même.
+      const { need } = needAndTirelire(ledger, found.x.needId);
+      out.needs = newVersion(ledger, need, found.from, { monthlyAmount: 0 });
+      if (found.kind === 'bufferSpent') delete out.needs.at(-1)!.monthlyAmount;
+      break;
+    }
   }
   return out;
+}
+
+/** Ce qui ramène un besoin à cette croisière. Un matelas (D06, D98) : son montant pour l'année, donc son plafond, baisse ; à zéro, sa part s'arrête et son montant reste. */
+function lowered(need: Need, cruise: Cents): Partial<Need> {
+  if (need.kind === 'goal') return { monthlyAmount: cruise };
+  if (need.kind === 'buffer') return cruise === 0 ? { monthlyAmount: 0 } : { amount: cruise * 12 };
+  return { amount: amountForCruise(need, cruise) };
 }
 
 /** Les nouvelles versions des besoins qu'une marge sous le coussin baisse à partir de `from` ; un besoin qui n'y est plus en vigueur n'en a pas. */
@@ -445,7 +506,7 @@ export function cutNeeds(ledger: Ledger, cuts: readonly CushionCut[], from: ISOD
   return cuts.flatMap((cut) => {
     const need = alive(ledger.needs).find((n) => n.id === cut.needId);
     if (!need || !needActive(need, from)) return [];
-    return newVersion(ledger, need, from, need.kind === 'goal' ? { monthlyAmount: cut.proposedCruise } : { amount: amountForCruise(need, cut.proposedCruise) });
+    return newVersion(ledger, need, from, lowered(need, cut.proposedCruise));
   });
 }
 
@@ -471,10 +532,28 @@ export function amountForCruise(need: Need, cruise: Cents): Cents {
   return lo;
 }
 
+/** Accepte ce que le réel contredit : un refus qui tient l'interdit (#748) ; un refus qui ne tient plus part avec lui, sinon il pourrait taire une contradiction du budget corrigé. */
+function acceptContradicted(ledger: Ledger, today: ISODate, s: CorrectionSubject): CorrectionWrite {
+  const w = acceptCorrection(ledger, today, s);
+  if (s.kind === 'flowAdjustment') return w;
+  const r = adjustmentReading(ledger, today);
+  const id = adjustmentSubjectAnswerId(s);
+  if (!r.answers.has(id)) return w;
+  if (standingRefusal(r, s, correctionNow(ledger, today, s)!)) throw dejaRepondue();
+  return { ...w, removed: [{ key: 'adjustmentAnswers', id }] };
+}
+
 /** Refuse une proposition d'ajustement (point 7) : une réponse refusée, qui n'est pas une opération et ne change rien au budget. */
-export function refuseAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject): AdjustmentWrite {
-  const { answer, retired } = prepareAdjustment(ledger, today, s, 'refused');
-  return { answer, needs: [], patch: emptyPatch(), ...(retired ? { retired } : {}) };
+export function refuseAdjustment(ledger: Ledger, today: ISODate, s: RefusableSubject): AdjustmentWrite {
+  if (!isCorrection(s)) {
+    const { answer, retired } = prepareAdjustment(ledger, today, s, 'refused');
+    return { answer, needs: [], patch: emptyPatch(), ...(retired ? { retired } : {}) };
+  }
+  const p = correctionNow(ledger, today, s);
+  if (!p) throw absente();
+  if (standingRefusal(adjustmentReading(ledger, today), s, p)) throw dejaRepondue();
+  const { kind, ...subject } = s;
+  return { answer: { id: adjustmentSubjectAnswerId(s), kind, ...subject, response: 'refused', magnitude: correctionMagnitude(p), date: today }, needs: [], patch: emptyPatch() };
 }
 
 /**

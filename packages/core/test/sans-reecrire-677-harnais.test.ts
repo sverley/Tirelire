@@ -37,7 +37,7 @@ const LE_10 = '2026-06-10';
 function banc({ ouverte = '2026-01-01', asOf = LE_10, besoins }: { ouverte?: string; asOf?: string; besoins?: Partial<Need>[] } = {}) {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2026-01-01' });
-  l.tirelires.push({ id: 't', name: 'Sorties', placement: [], openingBalances: [], openingDate: ouverte, rollover: { mode: 'unlimited' } });
+  l.tirelires.push({ id: 't', name: 'Sorties', placement: [], openingBalances: [], openingDate: ouverte, rollover: [{ mode: 'unlimited' }] });
   const base: Need = { id: 'n', tirelireId: 't', kind: 'recurring', amount: euros(100), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 };
   l.needs.push(...(besoins ?? [{}]).map((b) => ({ ...base, ...b }) as Need));
   let k = 0;
@@ -234,25 +234,25 @@ describe('[niveau 1] #677 — le report (points 10 et 11)', () => {
     }
     expect(soldes(a).slice(0, 2)).toEqual([0, 0]);
     expect(a.s.editRollover(a.t(), false).ok).toBe(true);
-    expect(a.t().rollover).toEqual({ mode: 'none' });
+    expect(a.t().rollover).toEqual([{ mode: 'none' }]);
   });
   it('point 10 : redemander le report enregistré n’écrit rien, le plafond reste', () => {
     const a = banc();
-    a.l.tirelires[0] = { ...a.t(), rollover: { mode: 'capped', months: 12 } };
+    a.l.tirelires[0] = { ...a.t(), rollover: [{ mode: 'capped', months: 12 }] };
     expect(a.s.editRollover(a.t(), true).ok).toBe(true);
-    expect(a.t().rollover).toEqual({ mode: 'capped', months: 12 });
+    expect(a.t().rollover).toEqual([{ mode: 'capped', months: 12 }]);
   });
   it('point 10 : le plafond qui refait un solde passé pose la question, et la ligne reste telle quelle', () => {
     const a = banc();
-    const r = a.s.saveTirelireRow(a.t(), { ...a.t(), rollover: { mode: 'capped', months: 3 } });
+    const r = a.s.saveTirelireRow(a.t(), { ...a.t(), rollover: [{ mode: 'capped', months: 3 }] });
     expect(r).toMatchObject({ ok: false, question: { before: euros(600), after: euros(400) } });
-    expect(a.t().rollover).toEqual({ mode: 'unlimited' });
+    expect(a.t().rollover).toEqual([{ mode: 'unlimited' }]);
   });
   it('points 10 et 11 : la question avec les deux soldes, rien sans réponse', () => {
     const a = banc();
     const r = a.s.editRollover(a.t(), false);
     expect(r).toMatchObject({ ok: false, question: { before: euros(600), after: euros(100) } });
-    expect(a.t().rollover).toEqual({ mode: 'unlimited' });
+    expect(a.t().rollover).toEqual([{ mode: 'unlimited' }]);
     expect(a.s.editRollover(a.t(), false, 'aussi-le-passe').ok).toBe(true);
     expect(a.solde(LE_10)).toBe(euros(100));
     const b = banc({ ouverte: '2026-06-01', asOf: '2026-06-30' });
@@ -293,10 +293,8 @@ describe('[niveau 1] #677 — la ligne de commande (point 14)', () => {
     const avant = readFileSync(f);
     for (const [args, attendu] of [
       [['supprimer-ligne', '--besoin', 'm'], /900,00.*600,00.*--retrait arreter.*--retrait supprimer/s],
-      [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non'], /900,00.*150,00.*--vaut aussi-le-passe/s],
-      [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none'], /900,00.*150,00.*--vaut aussi-le-passe/s],
-      [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none', '--vaut', 'suivante'], /900,00.*150,00.*Seule réponse : --vaut aussi-le-passe/s],
-      [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non', '--vaut', 'suivante'], /900,00.*150,00.*Seule réponse : --vaut aussi-le-passe/s],
+      [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'non'], /900,00.*150,00.*--vaut suivante.*--vaut aussi-le-passe/s],
+      [['panneau-tirelire', '--tirelire', 'Sorties', '--report', 'none'], /900,00.*150,00.*--vaut suivante.*--vaut aussi-le-passe/s],
       [['corriger-tirelire', '--tirelire', 'Sorties', '--garder', 'oui', '--vaut', 'aussi-le-passe'], /aucune réponse/],
       [['supprimer-ligne', '--categorie', 'x', '--retrait', 'arreter'], /--retrait/],
     ] as const) {

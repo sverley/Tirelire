@@ -244,7 +244,7 @@ describe('#478 · 7. la marge sous le coussin [niveau 2]', () => {
     expect(a).toMatchObject({ gap: euros(1150), remaining: euros(100) });
   });
 
-  it('sur l’exemple lu au 20 octobre 2026 : 630 € de marge, rien pour 600 € ; 700 € et 1 000 € de coussin', () => {
+  it('sur l’exemple lu au 20 octobre 2026 : 625 € de marge, rien pour 600 € ; 700 € et 1 000 € de coussin', () => {
     const coussin = (c: number) => {
       const l = exampleLedger();
       l.settings.principalCushion = c;
@@ -252,12 +252,12 @@ describe('#478 · 7. la marge sous le coussin [niveau 2]', () => {
     };
     expect(coussin(euros(600))).toEqual([]);
     const [a] = coussin(euros(700));
-    expect(a!.margin).toBe(euros(630));
-    expect(a!.cuts.map((c) => [c.tirelireName, c.cruise, c.proposedCruise])).toEqual([['Divers et sorties', euros(250), euros(180)]]);
+    expect(a!.margin).toBe(euros(625));
+    expect(a!.cuts.map((c) => [c.tirelireName, c.cruise, c.proposedCruise])).toEqual([['Divers et sorties', euros(250), euros(175)]]);
     const [b] = coussin(euros(1000));
     expect(b!.cuts.map((c) => [c.tirelireName, c.cruise, c.proposedCruise])).toEqual([
       ['Divers et sorties', euros(250), 0],
-      ['Épargne de précaution', euros(300), euros(180)],
+      ['Épargne de précaution', euros(300), euros(175)],
     ]);
   });
 
