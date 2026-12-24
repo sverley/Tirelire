@@ -83,9 +83,15 @@ export function raisonDuRappel(o: Parameters<typeof sauvegardeARappeler>[0]): Ra
   return o.derniere ? 'changees' : 'jamais';
 }
 
-/** Le nom du fichier d'une copie, à la date de lecture de qui la fait : `tirelire-<AAAA-MM-JJ>.sqlite`. */
-export function nomDeLaCopie(asOf: ISODate): string {
-  return `tirelire-${asOf}.sqlite`;
+/**
+ * Le nom du fichier d'une copie, à la date de lecture de qui la fait : `tirelire-<AAAA-MM-JJ>.sqlite`. Quand
+ * l'application tient plusieurs jeux de données, celui du jeu (`jeu`) s'y ajoute, sans ce qu'un nom de fichier
+ * n'admet pas (#299) : `tirelire-<jeu>-<AAAA-MM-JJ>.sqlite`.
+ */
+export function nomDeLaCopie(asOf: ISODate, jeu = ''): string {
+  // Ce que Windows, macOS, Linux ou Android refuse, et ce qui ne se voit pas.
+  const net = [...jeu.replace(/[<>:"/\\|?*\p{C}]+/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, 50).join('').replace(/^[. ]+|[. ]+$/g, '');
+  return `tirelire-${net ? `${net}-` : ''}${asOf}.sqlite`;
 }
 
 // ---------------------------------------------------------------------------
@@ -146,7 +152,10 @@ export interface DerniereSynchronisation {
 
 const MOYENS: Moyen[] = ['direct', 'relais', 'paquet'];
 
-function lireLocal(store: LedgerStore, cle: string): Record<string, unknown> | undefined {
+/** Ce qui rend ce qu'une instance garde à côté du fichier : son dépôt ouvert, ou l'état gardé d'un jeu fermé (#299). */
+export type EtatLocal = Pick<LedgerStore, 'getLocal'>;
+
+function lireLocal(store: EtatLocal, cle: string): Record<string, unknown> | undefined {
   try {
     const v = JSON.parse(store.getLocal(cle) ?? '') as unknown;
     return v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined;
@@ -158,13 +167,13 @@ function lireLocal(store: LedgerStore, cle: string): Record<string, unknown> | u
 const estJour = (v: unknown): v is ISODate => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /** La dernière sauvegarde de cette instance ; rien : jamais. */
-export function lireSauvegarde(store: LedgerStore): DerniereSauvegarde | undefined {
+export function lireSauvegarde(store: EtatLocal): DerniereSauvegarde | undefined {
   const v = lireLocal(store, CLE_SAUVEGARDE);
   return v && estJour(v['date']) && typeof v['marque'] === 'string' ? { date: v['date'], marque: v['marque'] } : undefined;
 }
 
 /** La dernière synchronisation de cette instance ; rien : jamais. */
-export function lireSynchronisation(store: LedgerStore): DerniereSynchronisation | undefined {
+export function lireSynchronisation(store: EtatLocal): DerniereSynchronisation | undefined {
   const v = lireLocal(store, CLE_SYNCHRONISATION);
   return v && estJour(v['date']) && MOYENS.includes(v['moyen'] as Moyen) ? { date: v['date'], moyen: v['moyen'] as Moyen } : undefined;
 }

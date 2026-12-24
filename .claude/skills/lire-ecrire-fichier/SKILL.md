@@ -354,6 +354,13 @@ refusent. Elle vient de l'application, par une invitation :
    est du même jeu, puisqu'il vient de l'application : la commande n'en prend que la clé.
 4. Dis à l'utilisateur qu'il peut supprimer le fichier de l'invitation.
 
+**Un fichier par jeu de données.** Un foyer et un pot commun de vacances sont deux jeux : deux fichiers, chacun
+avec ce qui décrit son instance à côté. `rejoindre` sur le fichier d'un autre jeu refuse, code 1. Rejoindre à
+côté, c'est donner un nouveau chemin, où il n'y a pas encore de fichier, dans un dossier qui existe et hors du
+clone du dépôt : la commande y crée le jeu, vierge ; ses données viennent par un paquet de l'application. En
+changer, le renommer ou le retirer, c'est changer de fichier, ou renommer ou supprimer le fichier et son
+`.instance.json` ensemble — jamais sans que l'utilisateur l'ait demandé.
+
 **Tu ne lis ni n'affiches jamais ce fichier**, ni l'invitation que fait `inviter`, ni ce qui décrit
 l'instance (`.instance.json`), qui garde la clé : ni `cat`, ni `head`, ni recherche dedans. Si
 l'utilisateur colle quand même son invitation dans la conversation, ne la recopie nulle part, et dis-lui

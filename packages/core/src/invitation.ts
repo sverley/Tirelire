@@ -145,17 +145,25 @@ export function readInvitation(texte: string): Invitation {
 
 /**
  * Ce que rejoindre fera ici : `key`, l'instance tient déjà ce jeu et en prend la clé ; `join`, elle est
- * vierge et entre dans le jeu ; `refused`, elle tient un autre jeu.
+ * vierge et entre dans le jeu ; `refused`, elle tient un autre jeu. L'application qui peut tenir plusieurs jeux
+ * (#299) ne refuse pas : `other`, elle en tient déjà une instance, qui s'ouvre et prend la clé ; `beside`, elle ne
+ * le tient pas, et l'ouvre à côté.
  */
-export type InvitationEffect = 'key' | 'join' | 'refused';
+export type InvitationEffect = 'key' | 'join' | 'refused' | 'other' | 'beside';
 
-/** Refuse (`FormatRefused`) une invitation dont l'instance sait la clé remplacée (#742) : elle ne mène plus à personne. */
-export function invitationEffect(store: LedgerStore, invitation: Invitation): InvitationEffect {
+/**
+ * Refuse (`FormatRefused`) une invitation dont l'instance sait la clé remplacée (#742) : elle ne mène plus à
+ * personne. `others` : les identités des autres jeux que l'application tient ; sans lui, un fichier seul, qui ne
+ * peut rien ouvrir à côté de lui.
+ */
+export function invitationEffect(store: LedgerStore, invitation: Invitation, others?: readonly string[]): InvitationEffect {
   if (invitation.dataset === store.datasetId) {
     if (isKeyReplaced(store, invitation.key)) throw new FormatRefused('cle-remplacee', CLE_PERIMEE);
     return 'key';
   }
-  return store.isBlank() ? 'join' : 'refused';
+  if (others?.includes(invitation.dataset)) return 'other';
+  if (store.isBlank()) return 'join';
+  return others ? 'beside' : 'refused';
 }
 
 /** L'instance tient-elle déjà ce jeu, avec cette clé ? Rejoindre n'est alors qu'une synchronisation de plus. */
@@ -166,17 +174,22 @@ export function holdsInvitation(store: LedgerStore, invitation: Invitation): boo
 /**
  * Ce que rejoindre fera, dit avant le geste. `syncs` : l'instance se synchronise aussitôt, par le relais ou en
  * direct (#31) ; sans lui, elle prend la clé et rien ne part. `held` : elle tient déjà ce jeu et cette clé.
+ * `heldName` : le nom, sur cet appareil, de l'autre jeu tenu (`other`).
  */
-export function invitationEffectText(effect: InvitationEffect, invitation: Invitation, { syncs = false, held = false }: { syncs?: boolean; held?: boolean } = {}): string {
+export function invitationEffectText(effect: InvitationEffect, invitation: Invitation, { syncs = false, held = false, heldName }: { syncs?: boolean; held?: boolean; heldName?: string } = {}): string {
   if (effect === 'refused') return REFUSAL_MESSAGES['autre-jeu'];
   const de = invitation.name ? ` de « ${invitation.name} »` : '';
+  const relais = invitation.relay ? ` Il retiendra aussi l’adresse du relais : ${invitation.relay}.` : invitation.relayRefused ? ` L’adresse du relais que porte l’invitation est écartée. ${invitation.relayRefused}` : '';
+  if (effect === 'other')
+    return `Cette invitation est pour un autre jeu de données, que cet appareil tient déjà${heldName ? ` : « ${heldName} »` : ''}. Il s’ouvrira et prendra la clé${syncs ? ', puis les deux appareils échangeront leurs changements' : ''}. Aucune de vos données n’est remplacée, et le jeu ouvert maintenant ne change pas.${syncs ? '' : `${relais} Rien ne sera envoyé.`}`;
+  if (effect === 'beside')
+    return `Cette invitation est pour un autre jeu de données${de} : il s’ouvrira à côté de celui-ci, qui ne change pas. ${syncs ? 'Ses données viendront de l’autre appareil.' : `Ses données viendront à la première synchronisation.${relais} Rien ne sera envoyé.`}`;
   if (syncs) {
     if (held) return `Cet appareil tient déjà le jeu de données${de} : les deux appareils échangeront leurs changements. Vos données ne sont pas remplacées.`;
     return effect === 'key'
       ? `Cet appareil tient déjà le jeu de données${de} : il en prendra la clé, puis les deux appareils échangeront leurs changements. Vos données ne sont pas remplacées.`
       : `Cet appareil n’a encore aucune donnée : il rejoindra le jeu de données${de}, puis en recevra les données.`;
   }
-  const relais = invitation.relay ? ` Il retiendra aussi l’adresse du relais : ${invitation.relay}.` : invitation.relayRefused ? ` L’adresse du relais que porte l’invitation est écartée. ${invitation.relayRefused}` : '';
   return effect === 'key'
     ? `Cet appareil tient déjà le jeu de données${de} : il en prendra la clé, sans changer aucune de vos données.${relais} Rien ne sera envoyé.`
     : `Cet appareil n’a encore aucune donnée : il rejoindra le jeu de données${de}. Les données viendront à la première synchronisation.${relais} Rien ne sera envoyé.`;

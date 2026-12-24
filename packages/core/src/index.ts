@@ -48,6 +48,7 @@ export { awaitingRest, lastDepositRead, nextDeposit, openDeposits, receiveDeposi
 export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
 export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 export * from './invitation.js';
+export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
