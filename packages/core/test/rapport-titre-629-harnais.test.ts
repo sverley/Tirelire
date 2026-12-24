@@ -1,19 +1,15 @@
-/** Ce que #629 ajoute au rapport du cœur : l'essentiel en tête, le nombre d'ordres par état, la marge sous le coussin. Données inventées (D84). */
+/**
+ * Harnais d'audit de #629 (3/3) — ce que le besoin ajoute au rapport du cœur : l'essentiel en tête, le nombre
+ * d'ordres par état, la marge sous le coussin. Données inventées (D84).
+ */
 import { describe, expect, it } from 'vitest';
 import { REPORT_PATTERNS, emptyLedger, readReport, type Ledger, type ReportPattern } from '../src/index.js';
-import { JOUR, budget, comptes, foyer } from './rapport-628-foyer.js';
+import { JOUR, budget, comptes, enPlace, foyer } from './rapport-628-foyer.js';
 
 const GENERAL = REPORT_PATTERNS[0]!;
 const lire = (l: Ledger, blocks: ReportPattern['blocks'] = GENERAL.blocks) => readReport(l, { ...GENERAL, blocks }, JOUR);
-/** Le budget dont le seul ordre demandé est en place : une tirelire, un ordre du même montant. */
-function enPlace(): Ledger {
-  const l = budget();
-  l.needs = l.needs.filter((n) => n.id === 'b-voyage');
-  l.plannedFlows = l.plannedFlows.filter((f) => f.id === 'f-ordre').map((f) => ({ ...f, amount: -12000, periodicity: { ...f.periodicity, anchorDate: '2031-05-20' }, action: { allocation: [{ tirelireId: 'voyage', share: { kind: 'variable' as const } }] } }));
-  return l;
-}
 
-describe('[niveau 4] #629 · l’essentiel du rapport, au cœur (points 2 et 3)', () => {
+describe('[niveau 2] #629 · l’essentiel du rapport, au cœur (points 2 et 3)', () => {
   it('des points à faire : leur total, et chaque bloc qui en a, une fois', () => {
     const r = lire(foyer(), [...GENERAL.blocks, { block: 'missingFlows' }]);
     expect(r.headline.state).toBe('toDo');

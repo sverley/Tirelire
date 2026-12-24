@@ -1,5 +1,5 @@
 /**
- * Le rapport sur un téléphone (#629, points 13 et 14) : ce qui ne se mesure que dans un navigateur, à 320 et 375 px,
+ * Harnais d'audit de #629 (2/3) — le rapport sur un téléphone (C9, points 13 et 14) : ce qui ne se mesure que dans un navigateur, à 320 et 375 px,
  * en clair et en sombre, détails dépliés. Le site se construit ici à part de celui de `harnais.ts`, avec une seule
  * différence : l'état de l'application et la liste des patrons s'y atteignent depuis la page, pour y poser les trente
  * patrons qu'aucun fichier ne porte encore (#630).
@@ -69,7 +69,7 @@ const ATTEINDRE: Plugin = {
   },
 };
 
-describe.skipIf(!navigateur)('[niveau 4] #629 · le rapport sur un téléphone (points 13 et 14)', () => {
+describe.skipIf(!navigateur)('[niveau 1] #629 · le rapport sur un téléphone (points 13 et 14)', () => {
   let serveur: PreviewServer;
   const sortie = mkdtempSync(join(tmpdir(), 'tirelire-629-'));
   let chrome: Browser;

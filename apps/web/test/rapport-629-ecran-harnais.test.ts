@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-/** Le rapport à l'écran (#629), l'application montée sans navigateur, sur l'exemple et sur des données inventées. */
+/**
+ * Harnais d'audit de #629 (1/3) — le rapport à l'écran, l'application montée sans navigateur, sur l'exemple et sur des
+ * données inventées (D84) : points 1 à 12, et 15 pour l'évolution. Points 13 et 14 : `navigateur/rapport-629-harnais.test.ts`.
+ */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REPORT_BLOCKS, REPORT_PATTERNS, exampleLedger, formatCents, readReport, type Ledger, type ReportPattern } from '@tirelire/core';
 import { allerA, app, attendre, ouvrirLApplication, presser, rendu, rouvrirLApplication, t, tous } from './ecran';
-import { JOUR, patron, tousLesBlocs } from './rapport-629-donnees';
+import { JOUR, enPlace, patron, tousLesBlocs } from './rapport-629-donnees';
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
 window.scrollBy = (() => {}) as typeof window.scrollBy;
@@ -39,8 +42,8 @@ beforeEach(async () => {
   await ouvrirLApplication();
 });
 
-describe('[niveau 4] #629 · ouvrir (points 1 et 2)', () => {
-  it('base vide : l’entrée est sous « Construire mon budget », et le rapport dit ce qui le remplira, au même rang', async () => {
+describe('[niveau 2] #629 · ouvrir (points 1 et 2)', () => {
+  it('[niveau 1] I3, I5 · base vide : l’entrée est sous « Construire mon budget », et le rapport dit ce qui le remplira, au même rang', async () => {
     await allerA('Bilan');
     expect(t(document.querySelector('main')).indexOf('Construire mon budget')).toBeLessThan(t(document.querySelector('main')).indexOf('Rapport'));
     await ouvrir();
@@ -66,7 +69,7 @@ describe('[niveau 4] #629 · ouvrir (points 1 et 2)', () => {
     expect((document.activeElement as HTMLElement).dataset['bloc']).toBe(r.headline.blocks[1]!.block);
     expect(t(tous('[data-date-lue]')[0])).toContain('15 mai 2031');
   });
-  it('sans budget, des opérations seules : jamais « tout est en place »', async () => {
+  it('[niveau 1] I3 · sans budget, des opérations seules : jamais « tout est en place »', async () => {
     const l = tousLesBlocs();
     Object.assign(l, { needs: [], plannedFlows: [], tirelires: [], operations: l.operations.filter((o) => o.id.startsWith('magasin')), subOperations: [] });
     await poser(l);
@@ -76,7 +79,25 @@ describe('[niveau 4] #629 · ouvrir (points 1 et 2)', () => {
   });
 });
 
-describe('[niveau 4] #629 · lire (points 3 à 6, 15)', () => {
+describe('[niveau 2] #629 · le titre sans point à faire (point 2)', () => {
+  it('tout est en place, puis plus rien n’est dit en place dès qu’un solde est inconnu, qui se nomme', async () => {
+    const l = enPlace() as unknown as Ledger;
+    await poser(l);
+    await offrir([], [patron('ordres', [{ block: 'standingTransfers' }])]);
+    await ouvrir();
+    expect(h1()).toBe('Tout est en place');
+    const inconnu = structuredClone(l);
+    const livret = inconnu.accounts.find((a) => a.id === 'livret')!;
+    delete livret.openingBalance;
+    delete livret.openingDate;
+    await poser(inconnu);
+    await ouvrir();
+    expect(h1()).toBe('Rien à régler d’après ce que l’application connaît');
+    expect(t(tous('[data-manque-titre]')[0])).toContain(livret.name);
+  });
+});
+
+describe('[niveau 2] #629 · lire (points 3 à 6, 15)', () => {
   it('chaque bloc du catalogue a son affichage', async () => {
     const { AFFICHAGES } = await import('../src/lib/rapport/affichages');
     for (const d of REPORT_BLOCKS) expect(AFFICHAGES[d.id], `${d.id} n’a pas d’affichage`).toBeTypeOf('function');
@@ -145,15 +166,24 @@ describe('[niveau 4] #629 · lire (points 3 à 6, 15)', () => {
           lit(...b.values.categories.flatMap((x) => [x.average, x.total, ...x.periods.map((p) => p.spent)]));
           break;
         case 'budgetComparison':
-          lit(...b.values.tirelires.flatMap((x) => [x.average, x.target, x.suggestion]));
+          for (const x of b.values.tirelires) {
+            const ligne = t(tous(`[data-comparaison="${x.tirelireId}"]`)[0]);
+            for (const c of [x.average, x.target, x.suggestion]) if (c !== undefined) expect(ligne).toContain(euros(c));
+            if (x.verdict === 'over') expect(ligne).toContain(`${euros(x.gap!)} au-dessus du budget`);
+            if (x.verdict === 'under') expect(ligne).toContain(`${euros(-x.gap!)} sous le budget`);
+            if (x.gap === undefined) expect(ligne).toContain('ne se compare pas');
+          }
+          for (const m of b.missing) expect(texte).toContain(net(m.message));
           break;
         case 'transfersToConfirm':
-          lit(...b.values.pairs.map((x) => Math.abs(x.debit.amount)));
+          lit(...b.values.pairs.map((x) => Math.abs(x.debit.amount)), ...b.values.accounts.map((x) => Math.abs(x.operation.amount)));
           break;
         case 'missingFlows':
           lit(...b.values.flows.map((x) => x.amount));
           break;
         case 'adjustments':
+          expect(tous('[data-ajustement="shortfalls"]')).toHaveLength(b.values.shortfalls.length);
+          lit(...b.values.shortfalls.map((x) => x.amount));
           for (const x of [...b.values.dueDates, ...b.values.proposals, ...b.values.warnings, ...b.values.awaitingReserves]) expect(texte).toContain(net(x.message));
       }
     }
@@ -186,7 +216,7 @@ describe('[niveau 4] #629 · lire (points 3 à 6, 15)', () => {
   });
 });
 
-describe('[niveau 4] #629 · agir (points 7 à 9)', () => {
+describe('[niveau 2] #629 · agir (points 7 à 9)', () => {
   beforeEach(async () => {
     await poser(tousLesBlocs());
     await ouvrir();
@@ -196,7 +226,7 @@ describe('[niveau 4] #629 · agir (points 7 à 9)', () => {
     expect(app.view).toBe('report');
     expect((document.activeElement as HTMLElement).dataset['bloc']).toBe(id);
   };
-  it('chaque geste ouvre l’écran sur ce qu’il nomme, « Retour » ramène au bloc quitté, et rien ne s’écrit', async () => {
+  it('[niveau 1] I10 · chaque geste ouvre l’écran sur ce qu’il nomme, « Retour » ramène au bloc quitté, et rien ne s’écrit', async () => {
     const avant = contenu();
     const cartes = tous('[data-ordre]', bloc('standingTransfers'));
     const compte = cartes.at(-1)!.dataset['ordre'];
@@ -240,7 +270,7 @@ describe('[niveau 4] #629 · agir (points 7 à 9)', () => {
     expect(h1()).not.toBe(titre);
     expect((document.activeElement as HTMLElement).tagName).toBe('H1');
   });
-  it('le montant et le libellé d’un ordre se copient, exactement ; sans presse-papiers, l’écran le dit', async () => {
+  it('[niveau 1] C2 · le montant et le libellé d’un ordre se copient, exactement ; sans presse-papiers, l’écran le dit', async () => {
     const carte = tous('[data-ordre="livret"]')[0]!;
     const ecrits: string[] = [];
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x: string) => void ecrits.push(x) } });
@@ -253,6 +283,18 @@ describe('[niveau 4] #629 · agir (points 7 à 9)', () => {
     expect(ecrits[0]).toBe((attendu / 100).toFixed(2).replace('.', ','));
     expect(ecrits[0]).toMatch(/^\d+,\d\d$/);
     expect(t(carte)).toContain(`Montant copié : ${ecrits[0]}`);
+    // Le libellé se copie tel qu'il se lit, là où le Plan l'offre : un ordre sans libellé enregistré n'en offre pas la copie.
+    for (const a of lu?.status === 'read' && lu.block === 'standingTransfers' ? lu.values.accounts : []) {
+      const o = a.order!;
+      const libelles = tous<HTMLButtonElement>('button[aria-label^="Copier le libellé"]', tous(`[data-ordre="${a.accountId}"]`)[0]!);
+      const attendus = (o.recorded.length ? o.recorded.map((r) => r.instruction) : [o.proposed!.instruction!]).flatMap((i) => (i.label === undefined ? [] : [i.label]));
+      expect(libelles.map((b) => b.getAttribute('aria-label'))).toEqual(attendus.map((x) => `Copier le libellé ${x}`));
+      if (!attendus.length) continue;
+      const avant = ecrits.length;
+      await presser(libelles[0]!);
+      await attendre(() => ecrits.length > avant);
+      expect(ecrits.at(-1)).toBe(attendus[0]);
+    }
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
     await presser(montant);
     await attendre(() => t(carte).includes('Rien n’a été copié'));
@@ -260,7 +302,7 @@ describe('[niveau 4] #629 · agir (points 7 à 9)', () => {
   });
 });
 
-describe('[niveau 4] #629 · choisir le patron (points 10 à 12)', () => {
+describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
   const nom = () => tous('[data-patron-lu]')[0]!;
   const touche = async (key: string) => {
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
