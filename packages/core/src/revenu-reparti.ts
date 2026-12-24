@@ -7,6 +7,7 @@
  * lecture d'une répartition, sa création, le versement qui suit le revenu, et son arrêt. Interne au cœur :
  * ces sections le rendent à l'interface et à la ligne de commande.
  */
+import { lectureUnie } from './copies.js';
 import { homeAccount, needCruise } from './balances.js';
 import { occurrenceDates, reprisesDuFlux } from './correspondance.js';
 import { addDays, maxDate, minDate } from './dates.js';
@@ -119,7 +120,8 @@ const followed = (f: PlannedFlow): boolean => hasSeasonShape(f) || (rhythmSkipsM
 const spreadable = (f: PlannedFlow): boolean => skipsMonths(f) || hasSeasonShape(f);
 
 /** Les occurrences du flux déjà reprises — réalisées, corrigées ou masquées — par une opération qui ne met rien dans cette réserve. */
-function takenElsewhere(origine: Ledger, f: PlannedFlow, reserveId?: Id): Set<ISODate> {
+function takenElsewhere(enregistre: Ledger, f: PlannedFlow, reserveId?: Id): Set<ISODate> {
+  const origine = lectureUnie(enregistre);
   // Dans le brouillon, une version n'a pas encore reçu les occurrences déjà reprises sous celle d'avant (D24).
   const ledger = versionBefore(origine, f) ? withCarriedOperations(origine) : origine;
   const reprises = reprisesDuFlux(ledger, f.id);

@@ -45,6 +45,7 @@ import { pathToFileURL } from 'node:url';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  distinctPair,
   computePlan,
   DEFAULT_SETTINGS,
   exampleLedger,
@@ -162,6 +163,8 @@ function exempleCompletDeToutesLesTables(): Ledger {
   });
   // #547 : la table des réponses aux propositions d'ajustement, pour que ses références se vérifient aussi.
   l.adjustmentAnswers.push({ id: 'ajustement:deficitCatchUp:env-tf', kind: 'deficitCatchUp', tirelireId: 'env-tf', response: 'refused', magnitude: 1000, date: '2026-10-20' });
+  // #578 : une paire d'opérations dites distinctes, pour la même raison.
+  l.distinctPairs.push(distinctPair(l.operations[0]!.id, l.operations[1]!.id));
   // #630 : un patron de rapport personnel, et les lignes que désigne son périmètre.
   l.reportTemplates.push({ id: 'patron-198', name: 'Patron', description: 'Une phrase.', blocks: [{ block: 'durationTotals', options: { periods: 6 } }], scope: { categories: ['cat-loyer'], tirelires: ['env-vac'], accounts: [MAIN_ACCOUNT_ID] } });
   return l;

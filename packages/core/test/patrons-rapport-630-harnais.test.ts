@@ -30,6 +30,7 @@ import {
   type ReportTemplateWrite,
 } from '../src/index.js';
 import { foyer, JOUR } from './rapport-628-foyer.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const avec = (...reportTemplates: ReportTemplate[]): Ledger => ({ ...foyer(), reportTemplates });
@@ -168,7 +169,7 @@ describe('[niveau 2] #630 · les gestes (points 6 à 11)', () => {
 });
 
 async function depot(siteId: string, l?: Ledger): Promise<LedgerStore> {
-  const s = await LedgerStore.create({ sqlJs: SQL, siteId });
+  const s = await relie({ sqlJs: SQL, siteId });
   if (l) for (const k of LEDGER_KEYS) for (const r of l[k] as never[]) s.upsert(k, r);
   return s;
 }

@@ -14,6 +14,7 @@
  * Rien ne s'écrit ici (I10) : les propositions se calculent, elles ne se stockent pas (D89) ; seul
  * `recordFlowFromOperations` rend ce que l'application écrira au geste de l'utilisateur.
  */
+import { lectureUnie, surLectureUnie } from './copies.js';
 import type { AllocationLine, Cents, Id, ISODate, Ledger, Operation, Periodicity, PlannedFlow } from './model.js';
 import { alive, monthsOf } from './model.js';
 import { addDays, addMonths, diffDays, parseDate, shortDate, MONTHS_FR } from './dates.js';
@@ -183,6 +184,7 @@ function principalOf(ledger: Ledger): Id | undefined {
 
 /** Point 1 : les opérations désignées, chacune pouvant devenir un flux, toutes du même compte et du même sens, toutes des virements vers un même compte d'accueil ou aucune ; dans l'ordre des dates. */
 function sourcesOf(ledger: Ledger, operationIds: Id[]): { ss: Source[]; principalId?: Id } | undefined {
+  ledger = lectureUnie(ledger);
   const ids = new Set(operationIds);
   if (ids.size === 0) return undefined;
   const ops = alive(ledger.operations).filter((o) => ids.has(o.id));
@@ -213,6 +215,7 @@ function designationOf(ss: Source[], principalId: Id | undefined): Designation |
 
 /** Point 1 : le cœur propose-t-il un flux pour cette opération seule ? */
 export function canBecomeFlow(ledger: Ledger, operationId: Id): boolean {
+  ledger = lectureUnie(ledger);
   const op = ledger.operations.find((o) => o.id === operationId);
   return !!op && sourceOf(ledger, op, principalOf(ledger)) !== undefined;
 }
@@ -261,6 +264,7 @@ interface FoundSeries {
  * opération », qui la coupe (point 3). `only`, s'il est donné, limite la lecture à un compte et un sens.
  */
 function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { accountId: Id; sign: number }): Group[] {
+  ledger = lectureUnie(ledger);
   const lus: { op: Operation; sign: number; counterpart?: string; payment?: string }[] = [];
   for (const op of alive(ledger.operations)) {
     if (resumesSomething(op) || op.amount === 0) continue;
@@ -683,6 +687,7 @@ export interface FlowForTargets {
  * fait pas refuser. Sans cible concernée, ni flux ni refus. Rien ne s'écrit (I10).
  */
 export function flowForTargets(ledger: Ledger, targetIds: Id[], today: ISODate, id: Id): FlowForTargets {
+  ledger = lectureUnie(ledger);
   const wanted = new Set(targetIds);
   const principalId = principalOf(ledger);
   const sources: Source[] = [];
@@ -813,6 +818,7 @@ export function uncheckedMonthRefusal(ledger: Ledger, flow: ProposedFlow, operat
  * n'est reprise (I10).
  */
 export function historyOccurrences(ledger: Ledger, flow: ProposedFlow, designatedIds: Id[]): HistoryOccurrence[] {
+  ledger = lectureUnie(ledger);
   const wanted = new Set(designatedIds);
   const designated = alive(ledger.operations).filter((o) => wanted.has(o.id));
   const horsMois = new Map<Id, number>();
@@ -891,6 +897,16 @@ export function historyOccurrences(ledger: Ledger, flow: ProposedFlow, designate
  * Rien ne s'écrit ici (I10).
  */
 export function recordFlowFromOperations(ledger: Ledger, flow: ProposedFlow, resumptionIds: Id[]): { flow: PlannedFlow; patch: Patch } | undefined {
+  let nouveau: PlannedFlow | undefined;
+  const patch = surLectureUnie(ledger, (l) => {
+    const r = fluxEtReprises(l, flow, resumptionIds);
+    nouveau = r?.flow;
+    return r?.patch ?? emptyPatch();
+  });
+  return nouveau && { flow: nouveau, patch };
+}
+
+function fluxEtReprises(ledger: Ledger, flow: ProposedFlow, resumptionIds: Id[]): { flow: PlannedFlow; patch: Patch } | undefined {
   if (!rhythmKnown(flow) || flow.amount === 0 || ledger.plannedFlows.some((f) => f.id === flow.id)) return undefined;
   const ids = new Set(resumptionIds);
   const ops = alive(ledger.operations).filter((o) => ids.has(o.id));
