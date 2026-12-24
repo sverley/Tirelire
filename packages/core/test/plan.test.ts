@@ -65,9 +65,9 @@ describe('[niveau 1] harnais du registre · I2', () => {
       for (const a of idx.accountsById.values()) {
         expect(componentsOnAccount(a, idx, asOf) + unallocated(a, ledger, idx, asOf)).toBe(accountBalance(a, ledger, asOf));
       }
-      // Principal : 2340 + 3400 − 200 (virement enfants) − dotations (150 + 50 + 200 + 300 + 900 + 200 + 250 + 200 + 100) + 200 (virement)
+      // Principal : 2340 + 3400 − 200 (virement enfants) − dotations (150 + 55 + 200 + 300 + 900 + 200 + 250 + 200 + 100) + 200 (virement)
       const principal = idx.accountsById.get('acc-principal')!;
-      expect(unallocated(principal, ledger, idx, asOf)).toBe(euros(2340 + 3400 - 200 - 2350 + 200));
+      expect(unallocated(principal, ledger, idx, asOf)).toBe(euros(2340 + 3400 - 200 - 2355 + 200));
       const livret = idx.accountsById.get('acc-livret')!;
       expect(unallocated(livret, ledger, idx, asOf)).toBe(euros(15));
     });
@@ -176,7 +176,7 @@ describe('[niveau 2] plan de période, sur l’exemple de l’analyse (D02, D28,
     expect(toLivret.map((g) => [g.tirelireId, g.amount])).toEqual(
       expect.arrayContaining([
         ['env-tf', euros(150)],
-        ['env-auto', euros(50)],
+        ['env-auto', euros(55)],
         ['env-vac', euros(200)],
         ['env-precaution', euros(300)],
       ]),
@@ -189,11 +189,11 @@ describe('[niveau 2] plan de période, sur l’exemple de l’analyse (D02, D28,
   it('virements par compte : un ordre par couple de comptes, détaillé par tirelire (D21)', () => {
     const livret = plan.transfers.find((t) => t.accountId === 'acc-livret')!;
     expect(livret.labels).toEqual(['TIRELIRE LIVRET A']);
-    expect(livret.standing).toBe(euros(100 + 50 + 200 + 300));
+    expect(livret.standing).toBe(euros(100 + 55 + 200 + 300));
     expect(livret.exceptional).toBe(euros(50));
     expect(livret.orders.map((o) => o.tirelireName)).toContain('Taxe foncière');
     expect(livret.surplus).toBe(euros(15));
-    expect(livret.net).toBe(euros(650 + 50 - 15));
+    expect(livret.net).toBe(euros(655 + 50 - 15));
 
     // La carte enfants a déjà reçu sa dotation : rien à virer, rien à régler ; ce que le budget y demande reste affiché (#588, point 9).
     expect(plan.transfers.find((t) => t.accountId === 'acc-enfants')).toMatchObject({ net: 0, standing: 0, settlement: 0, permanent: euros(200) });
@@ -205,7 +205,7 @@ describe('[niveau 2] plan de période, sur l’exemple de l’analyse (D02, D28,
 
   it('marge : lecture de ce que les revenus couvrent', () => {
     const funded = plan.totals.funded;
-    expect(plan.totals.requested).toBe(euros(150 + 50 + 200 + 300 + 900 + 200 + 250 + 200 + 100));
+    expect(plan.totals.requested).toBe(euros(150 + 55 + 200 + 300 + 900 + 200 + 250 + 200 + 100));
     expect(funded).toBe(plan.totals.requested);
     expect(plan.totals.margin).toBe(euros(4200) - plan.totals.fixedCharges - funded);
     expect(plan.warnings.map((w) => w.code)).not.toContain('negativeMargin');
@@ -229,7 +229,7 @@ describe('[niveau 2] marge négative : lecture par priorité (D06)', () => {
     expect(line(plan, 'need-precaution').funded).toBeLessThan(euros(300));
     expect(plan.totals.margin).toBeGreaterThanOrEqual(0);
     // La dotation, elle, est acquise (D29) : le plan le dit par le non affecté du compte principal.
-    expect(plan.totals.requested).toBe(euros(2350));
+    expect(plan.totals.requested).toBe(euros(2355));
   });
 });
 

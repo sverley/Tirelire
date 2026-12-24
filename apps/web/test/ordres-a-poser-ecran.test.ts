@@ -121,7 +121,7 @@ describe('#419 · #13 — les ordres à poser, de l’assistant au Plan, sans na
     expect(blocs.map((b) => b.compte)).toEqual([COMPTE]);
     const b = blocs[0]!;
     expect(b.montant).toBe(fmt(propose.amount));
-    expect(b.montant).toBe('650,00 €');
+    expect(b.montant).toBe('660,00 €');
     expect(b.parts.length, 'la ventilation ne se lit pas').toBeGreaterThanOrEqual(propose.allocation!.length);
     expect(propose.allocation!.length).toBeGreaterThan(0);
     expect(b.libelles).toEqual([LIBELLE]);

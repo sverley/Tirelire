@@ -90,7 +90,7 @@ describe('[niveau 2] #574 · un besoin récurrent que les dépenses contredisent
     const [a] = recurrents(courses(400, [500, 500]));
     expect(dit(a)).toBe('Les dépenses de « Courses » dépassent sa dotation : 500,00 € par période en moyenne, sur les 2 dernières périodes complètes, pour 400,00 € dotés. Il vous est proposé de porter cette dotation de 400,00 € à 530,00 € par période à partir du 1 août 2026. 2 périodes, c’est peu pour conclure.');
     expect(recurrents(courses(400, [500, 500, 500, 500, 500, 500]))[0]!.message).not.toMatch(/peu/);
-    expect(a!.options.map((o) => o.gesture)).toEqual(['accept']);
+    expect(a!.options.map((o) => o.gesture)).toEqual(['accept', 'refuse']);
   });
 
   it('1. se tait : le pas, 5 %, un autre genre de besoin, à classer, à rattacher, les ponctuelles', () => {
@@ -427,7 +427,7 @@ describe('[niveau 1] #574 · pour les trois', () => {
       const avant = structuredClone(l);
       const [a] = lire(l);
       expect(l).toEqual(avant);
-      expect(a!.options.map((o) => o.gesture)).toEqual(['accept']);
+      expect(a!.options.map((o) => o.gesture)).toEqual(['accept', 'refuse']);
       expect(() => acceptAdjustment(l, JOUR, a!.subject, { gesture: 'stop' })).toThrow();
       expect(() => acceptAdjustment(l, '2025-02-01', a!.subject)).toThrow(/ne se lit pas/);
     }

@@ -58,7 +58,7 @@ const projet = (operations: Operation[] = [], plannedFlows: PlannedFlow[] = []):
     { id: CC, name: 'Compte principal', kind: 'principal', openingBalance: euros(9000), openingDate: '2020-01-01' },
     { id: 'livret', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2020-01-01' },
   ],
-  tirelires: [{ id: 'ecole', name: 'École', rollover: { mode: 'unlimited' }, openingBalances: [], openingDate: '2026-01-01', placement: [{ accountId: CC, share: { kind: 'variable' } }] }] as unknown as Ledger['tirelires'],
+  tirelires: [{ id: 'ecole', name: 'École', rollover: [{ mode: 'unlimited' }], openingBalances: [], openingDate: '2026-01-01', placement: [{ accountId: CC, share: { kind: 'variable' } }] }] as unknown as Ledger['tirelires'],
   operations,
   plannedFlows,
 });
@@ -234,7 +234,7 @@ describe('[niveau 1] #550 · 8. la ligne de commande', () => {
     for (const o of l.accounts) s.upsert('accounts', o);
     for (const o of l.operations) s.upsert('operations', o);
     for (const f of l.plannedFlows) s.upsert('plannedFlows', f);
-    s.upsert('tirelires', { id: 'ecole', name: 'École', rollover: { mode: 'unlimited' }, openingBalances: [], openingDate: '2026-01-01', placement: [{ accountId: CC, share: { kind: 'variable' } }] } as never);
+    s.upsert('tirelires', { id: 'ecole', name: 'École', rollover: [{ mode: 'unlimited' }], openingBalances: [], openingDate: '2026-01-01', placement: [{ accountId: CC, share: { kind: 'variable' } }] } as never);
     const d = mkdtempSync(join(tmpdir(), 'tirelire-550-'));
     writeFileSync(join(d, 'budget.sqlite'), s.export());
     s.close();

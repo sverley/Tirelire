@@ -39,7 +39,7 @@ export function budget(l = comptes()): Ledger {
   l.tirelires.push(
     { id: 'voyage', name: 'Voyage', placement: surLivret, openingBalances: [], openingDate: '2031-01-01' },
     { id: 'voiture', name: 'Voiture', placement: surLivret, openingBalances: [], openingDate: '2031-01-01' },
-    { id: 'courses', name: 'Courses', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2031-01-01', rollover: { mode: 'none' } },
+    { id: 'courses', name: 'Courses', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2031-01-01', rollover: [{ mode: 'none' }] },
   );
   l.needs.push(
     { id: 'b-voyage', tirelireId: 'voyage', kind: 'goal', amount: 300000, monthlyAmount: 12000, priority: 30 },

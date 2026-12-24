@@ -40,7 +40,7 @@ import {
   type PeriodUnit,
   type PlannedFlow,
   type PlannedFlowKind,
-  type Rollover,
+  type DatedRollover,
   type SettlementDirection,
   type Share,
   type Tirelire,
@@ -72,6 +72,8 @@ export interface FlowSuggestion {
   activeTo?: ISODate;
   /** Le compte du flux, par son nom, quand l'exemple ne le met pas sur le compte principal. */
   accountName?: string;
+  /** La tirelire dont le matelas couvre cette charge fixe (D98), par son nom, quand l'exemple l'y rattache. */
+  bufferTirelireName?: string;
 }
 
 export type IncomeSuggestion = FlowSuggestion;
@@ -105,7 +107,7 @@ export interface NeedSuggestion {
 export interface TirelireSuggestion {
   name: string;
   /** Le sort du reliquat en fin de période, tel que l'exemple le dit (D05) ; absent, il est gardé. */
-  rollover?: Rollover;
+  rollover?: DatedRollover[];
   /**
    * Ce qui y est déjà mis de côté : le solde initial de la tirelire de l'exemple, sa somme. La
    * tirelire créée le porte sur le compte par défaut de son placement (#483, point 5).
@@ -116,6 +118,8 @@ export interface TirelireSuggestion {
   needs: NeedSuggestion[];
   /** Les prélèvements que l'exemple attend pour ses échéances : ses flux d'échéance, et eux seuls. */
   payments: FlowSuggestion[];
+  /** Les charges fixes que son matelas couvre (D98), par leur nom, une fois chacune. */
+  bufferCharges?: string[];
 }
 
 /**
@@ -194,7 +198,8 @@ export interface BudgetSuggestions {
 }
 
 /** Un flux de l'exemple, tel qu'il se propose : ce que l'exemple en dit, le compte par son nom quand ce n'est pas le principal. */
-function flowSuggestion(f: PlannedFlow, comptes: Account[]): FlowSuggestion {
+function flowSuggestion(f: PlannedFlow, comptes: Account[], tirelires: Tirelire[] = []): FlowSuggestion {
+  const matelas = tirelires.find((t) => t.id === f.bufferTirelireId);
   const compte = comptes.find((a) => a.id === f.accountId);
   return {
     name: f.name,
@@ -210,6 +215,7 @@ function flowSuggestion(f: PlannedFlow, comptes: Account[]): FlowSuggestion {
     ...(f.activeFrom !== undefined ? { activeFrom: f.activeFrom } : {}),
     ...(f.activeTo !== undefined ? { activeTo: f.activeTo } : {}),
     ...(compte && compte.kind !== 'principal' ? { accountName: compte.name } : {}),
+    ...(matelas ? { bufferTirelireName: matelas.name } : {}),
   };
 }
 
@@ -218,7 +224,7 @@ function flowSuggestions(l: Ledger, kind: 'income' | 'fixedCharge'): FlowSuggest
   const comptes = alive(l.accounts);
   return alive(l.plannedFlows)
     .filter((f) => f.kind === kind)
-    .map((f) => flowSuggestion(f, comptes));
+    .map((f) => flowSuggestion(f, comptes, alive(l.tirelires)));
 }
 
 /** Un besoin de l'exemple, tel qu'il se propose : ses champs, sans son identité ni sa tirelire. */
@@ -242,15 +248,17 @@ function tirelireSuggestions(l: Ledger): TirelireSuggestion[] {
     const a = comptes.find((x) => x.id === id);
     return a && a.kind !== 'principal' ? { accountName: a.name } : {};
   };
+  const couvertes = (t: Tirelire) => [...new Set(alive(l.plannedFlows).filter((f) => f.bufferTirelireId === t.id).map((f) => f.name))];
   return alive(l.tirelires).map((t) => ({
     name: t.name,
-    ...(t.rollover ? { rollover: { ...t.rollover } } : {}),
+    ...(t.rollover ? { rollover: t.rollover.map((r) => ({ ...r })) } : {}),
     openingBalance: openingTotal(t),
     placement: t.placement.map((p) => ({ ...nomDuCompte(p.accountId), share: { ...p.share } })),
     needs: alive(l.needs).filter((n) => n.tirelireId === t.id).map(needSuggestion),
     payments: alive(l.plannedFlows)
       .filter((f) => f.kind === 'dueDate' && flowTirelire(f) === t.id)
       .map((f) => flowSuggestion(f, comptes)),
+    ...(couvertes(t).length ? { bufferCharges: couvertes(t) } : {}),
   }));
 }
 
@@ -301,7 +309,7 @@ function categorySuggestions(l: Ledger): CategorySuggestion[] {
 export function suggestedFlow(
   p: FlowSuggestion,
   kind: PlannedFlowKind,
-  ids: { id: Id; accountId: Id; tirelireId?: Id; counterpartAccountId?: Id },
+  ids: { id: Id; accountId: Id; tirelireId?: Id; counterpartAccountId?: Id; bufferTirelireId?: Id },
 ): PlannedFlow {
   return {
     id: ids.id,
@@ -318,6 +326,7 @@ export function suggestedFlow(
     ...(p.variable ? { variable: true } : {}),
     ...(p.activeFrom !== undefined ? { activeFrom: p.activeFrom } : {}),
     ...(p.activeTo !== undefined ? { activeTo: p.activeTo } : {}),
+    ...(ids.bufferTirelireId !== undefined ? { bufferTirelireId: ids.bufferTirelireId } : {}),
   };
 }
 
@@ -360,7 +369,7 @@ export function suggestedTirelire(
       placement,
       openingBalances: p.openingBalance === 0 ? [] : [{ accountId: defaultOpeningAccount(placement, ids.principalId), amount: p.openingBalance }],
       openingDate: ids.openingDate,
-      ...(p.rollover ? { rollover: { ...p.rollover } } : {}),
+      ...(p.rollover ? { rollover: p.rollover.map((r) => ({ ...r })) } : {}),
     },
     needs: p.needs.map((n) => suggestedNeed(n, { id: ids.newId(), tirelireId: ids.id })),
     flows: p.payments.map((f) =>
