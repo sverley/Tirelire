@@ -6,8 +6,11 @@
 -->
 <script lang="ts">
   import { app } from './state.svelte';
+  import type { GesteDAvertissement } from './avertissements';
   import { money, moneyClass, shortDate } from './format';
   import { DEFAULT_REVIEW_HORIZON, REVIEW_HORIZONS, readBudgetAhead, readReviewAlerts, type PlanWarningAlert } from '@tirelire/core';
+
+  let { geste }: { /** Le geste qui mène à ce qui corrige un besoin non couvert, le même qu'en haut du Plan (#548, point 5). */ geste: (a: PlanWarningAlert) => GesteDAvertissement | undefined } = $props();
 
   let horizon = $state<number>(DEFAULT_REVIEW_HORIZON);
   const budget = $derived(readBudgetAhead(app.ledger, app.asOf, horizon));
@@ -57,10 +60,12 @@
         {/each}
       </div>
       {#each signales as n (cleDe(n))}
+        {@const g = geste(n)}
         <div class="row">
           <div class="label neg">{nonCouvert(n)}</div>
           <div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>
         </div>
+        {#if g}<div class="actions" style="margin:6px 0"><button class="btn small" aria-label="{g.nom}, {p.period.label}" onclick={g.aller}>{g.texte}</button></div>{/if}
       {/each}
       {#if p.needs.length}
         <div class="actions" style="margin:6px 0 0">

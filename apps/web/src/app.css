@@ -160,6 +160,9 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 
 .warnings { display: grid; gap: 6px; margin-bottom: 12px; }
 .warnings div { background: var(--warn-soft); border-left: 3px solid var(--warn); padding: 6px 10px; border-radius: 6px; font-size: 14px; }
+.warnings .avertissement { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.warnings .avertissement .texte { flex: 1 1 60%; min-width: 0; overflow-wrap: anywhere; }
+.warnings .avertissement .btn { margin-left: auto; }
 .orders { margin: 6px 0 0 12px; padding-left: 8px; border-left: 2px solid var(--line); }
 
 /* Assistant : raccourcis d'ajout en un geste (D43, D46). */
