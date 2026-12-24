@@ -202,7 +202,8 @@
     </div>
   {:else if hasKnownBalance(app.ledger, a)}
     <div class="row"><div class="label">Solde reconstruit au {shortDate(app.asOf)}</div><div class="num">{money(accountBalance(a, app.ledger, app.asOf))}</div></div>
-    <div class="row"><div class="label">Non affecté (solde − tirelires hébergées)</div><div class="{moneyClass(unallocated(a, app.ledger, idx, app.asOf))}">{money(unallocated(a, app.ledger, idx, app.asOf))}</div></div>
+    <!-- Sans tirelire, le non affecté est le solde : il ne se répète pas (#39). -->
+    {#if alive(app.ledger.tirelires).length}<div class="row"><div class="label">Non affecté (solde − tirelires hébergées)</div><div class="{moneyClass(unallocated(a, app.ledger, idx, app.asOf))}">{money(unallocated(a, app.ledger, idx, app.asOf))}</div></div>{/if}
   {:else}
     <!-- Ni solde saisi, ni opération importée (#535) : le solde est inconnu, et rien ne s'en tire. -->
     <div class="row"><div class="label">Solde au {shortDate(app.asOf)}</div><div class="num muted">Solde inconnu</div></div>

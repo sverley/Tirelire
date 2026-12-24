@@ -6,8 +6,28 @@
  * l'écran affiché a de retours à faire (`profondeur`). Chacune porte son rang ; l'adresse ne change pas. Elles
  * s'ajoutent quand l'écran avance, à la suite d'un clic — Chrome saute au retour celles qu'une page ajoute sans
  * geste —, jamais en réponse à un retour ; un retour fait dans l'application les reprend.
+ *
+ * Une adresse qui porte un budget ou une invitation reste en place tant qu'aucun jeu de données ne sert à la
+ * lire (#785) : l'historique n'est alors pas déplacé. Seule la dernière donnée se lit, une fois.
  */
+import { adressePorteUnBudget } from './importBudget';
+import { adressePorteUneInvitation } from './invitation';
+
 const CLE = 'tirelire';
+/** Le numéro, pour cet onglet, qui périme les adresses des entrées plus anciennes ; il survit au rechargement. */
+const DERNIERE = 'tirelire.adresses';
+
+/** La partie après « # » est-elle de celles que Tirelire lit ? */
+const porteUneAdresse = (): boolean => adressePorteUnBudget(window.location.hash) || adressePorteUneInvitation(window.location.hash);
+
+const derniere = (): number => Number(window.sessionStorage.getItem(DERNIERE)) || 0;
+
+/** Les adresses déjà données sont périmées : une nouvelle vient d'arriver, ou la dernière vient d'être lue. */
+export function perimerLesAdresses(): number {
+  const n = derniere() + 1;
+  window.sessionStorage.setItem(DERNIERE, String(n));
+  return n;
+}
 
 export interface Navigation {
   /** À appeler quand le nombre de retours à faire change. */
@@ -16,24 +36,36 @@ export interface Navigation {
   arreter(): void;
 }
 
-const rangDe = (etat: unknown): number | undefined => {
-  const rang = (etat as { [CLE]?: unknown } | null)?.[CLE];
-  return typeof rang === 'number' ? rang : undefined;
+const nombreDe = (etat: unknown, cle: string): number | undefined => {
+  const n = (etat as Record<string, unknown> | null)?.[cle];
+  return typeof n === 'number' ? n : undefined;
 };
+const rangDe = (etat: unknown): number | undefined => nombreDe(etat, CLE);
+
+/** L'entrée d'une adresse donnée : son rang, et le numéro sous lequel elle l'a été. */
+const etatDe = (rang: number): Record<string, number> => ({ [CLE]: rang, ...(porteUneAdresse() ? { adresse: perimerLesAdresses() } : {}) });
+
+/** Une entrée dont l'adresse est périmée la perd, avant que rien ne la lise. */
+function oublierLAdressePerimee(etat: unknown): void {
+  const numero = nombreDe(etat, 'adresse');
+  if (numero !== undefined && numero < derniere() && porteUneAdresse()) window.history.replaceState(etat, '', window.location.pathname + window.location.search);
+}
 
 export function relierAuNavigateur(profondeur: () => number, retour: () => void): Navigation {
   const { history } = window;
   // Après un rechargement, le rang de l'entrée courante est gardé : l'application s'ouvre sur le Plan, sans
   // retour à faire, et le premier `suivre` revient à l'entrée d'entrée.
   let position = rangDe(history.state) ?? 0;
-  if (rangDe(history.state) === undefined) history.replaceState({ [CLE]: position }, '');
+  if (rangDe(history.state) === undefined) history.replaceState(etatDe(position), '');
+  else oublierLAdressePerimee(history.state);
   // Chaque écran se rouvre comme au retour de l'application, sans que le navigateur y remette un défilement.
   history.scrollRestoration = 'manual';
   /** Un `history.go` demandé ici n'est pas encore arrivé : rien d'autre ne se demande avant. */
   let enRoute = false;
 
   const suivre = (): void => {
-    if (enRoute) return;
+    // Une adresse attend d'être lue : revenir en arrière l'effacerait.
+    if (enRoute || porteUneAdresse()) return;
     const voulue = profondeur();
     while (position < voulue) history.pushState({ [CLE]: ++position }, '');
     if (position > voulue) {
@@ -46,11 +78,13 @@ export function relierAuNavigateur(profondeur: () => number, retour: () => void)
     const rang = rangDe(e.state);
     if (rang === undefined) {
       // Pas un retour : l'entrée que le navigateur ajoute pour une adresse qui ne change qu'après « # » (un
-      // budget porté par l'adresse). Elle prend le rang suivant, puis suit l'écran une fois le budget lu.
-      history.replaceState({ [CLE]: ++position }, '');
+      // budget porté par l'adresse). Elle prend le rang suivant, puis suit l'écran une fois l'adresse lue.
+      history.replaceState(etatDe(++position), '');
       setTimeout(suivre);
       return;
     }
+    // Une entrée déjà connue n'est pas une adresse qu'on donne : la sienne a pu être lue ou remplacée depuis.
+    oublierLAdressePerimee(e.state);
     const demande = enRoute;
     enRoute = false;
     // Un retour de l'utilisateur, un écran par entrée remontée. « Page suivante » ne change pas l'écran : `suivre` en revient.

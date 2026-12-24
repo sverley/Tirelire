@@ -14,7 +14,7 @@ import { occurrenceDateOf, occurrenceDates, occurrenceDatesById, reprisesDuFlux 
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
 import { chainClosures, copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, resumeCopy, surLectureUnie, withoutLinks } from './copies.js';
-import { applyAutomations, flowAllocation } from './automations.js';
+import { applyAutomations, flowAllocation, previewAutomations } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
 import { distinctPairsBetween } from './importer.js';
 import { transferDoubts } from './retours-virement.js';
@@ -1358,7 +1358,15 @@ function defaireOccurrence(ledger: Ledger, operationId: Id): Patch {
     operations.set(c.id, { ...(operations.get(c.id) ?? c), state: 'untreated' });
     removedSubOperations.push(...subOperationsOf(ledger, c.id).map((s) => s.id));
   }
-  return { ...patch, operations: [...operations.values()], removedSubOperations };
+  const suite: Patch = { ...patch, operations: [...operations.values()], removedSubOperations };
+  // La marque se lit sur la copie (#793), que le grand livre uni de `defaire` ne montre pas : celle d'un passage.
+  const passage = previewAutomations(applyPatchToLedger(ledger, suite)).find((d) => d.operation.id === operationId);
+  if (!passage) return suite;
+  const next: Operation = { ...operations.get(operationId)! };
+  if (passage.after.oneOff) next.oneOff = true;
+  else delete next.oneOff;
+  operations.set(operationId, next);
+  return { ...suite, operations: [...operations.values()] };
 }
 
 function defaire(ledger: Ledger, operationId: Id): Patch {

@@ -11,6 +11,7 @@ import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { FORMAT_VERSION, LedgerStore, TirelireSection, appliquerBudget, ecrireBudgetJson, exportBundle, importBundle, importerBudgetJson, lireBudgetJson, readBuffers, saveFlowPanel, flowPanelFields, needPanelFields, saveNeedPanel, type Need, type PlannedFlow, type TirelireTarget } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const P = 'acc-principal';
@@ -19,7 +20,7 @@ const MATELAS: Need = { id: 'mat', tirelireId: 'ch', kind: 'buffer', amount: 180
 const ASSURANCE: PlannedFlow = { id: 'f-ass', name: 'Assurance', kind: 'fixedCharge', amount: -4000, accountId: P, periodicity: M(1, '2026-01-08'), dateWindowDays: 5, bufferTirelireId: 'ch' };
 
 async function depot(sans = false): Promise<LedgerStore> {
-  const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
+  const s = await relie({ sqlJs: SQL, siteId: 'a' });
   s.upsert('accounts', { id: P, name: 'Courant', kind: 'principal', openingBalance: 500000, openingDate: '2025-12-31' });
   s.upsert('tirelires', { id: 'ch', name: 'Charges', placement: [], openingBalances: [{ accountId: P, amount: 30000 }], openingDate: '2026-01-01' });
   s.upsert('needs', { id: 'eau', tirelireId: 'ch', kind: 'dueDate', name: 'Eau', amount: 60000, periodicity: M(12, '2026-09-10'), priority: 10 });
@@ -62,7 +63,7 @@ describe('[niveau 1] #756 · 1 — le format', () => {
       expect(l.adjustmentAnswers.map((a) => a.kind).sort()).toEqual(['bufferFull', 'bufferSpent']);
     };
     verifier((await rouvrir(s.export())).load());
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'b' });
+    const b = await relie({ sqlJs: SQL, siteId: 'b' });
     importBundle(b, exportBundle(s));
     verifier(b.load());
   });
@@ -84,7 +85,7 @@ describe('[niveau 1] #756 · 1 — le format', () => {
     const [colonne, valeur] = sql.split(' = ') as [string, string];
     const recue = paquet.rows.find((r) => r.t === 'needs' && r.id === 'mat')!;
     recue.v = { ...recue.v, [colonne]: valeur === 'NULL' ? null : valeur.startsWith("'") ? valeur.slice(1, -1) : Number(valeur) };
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'b' });
+    const b = await relie({ sqlJs: SQL, siteId: 'b' });
     expect(() => importBundle(b, paquet)).toThrow(/matelas/);
     await expect(rouvrir(forge(s, `UPDATE needs SET ${sql} WHERE id = 'mat'`))).rejects.toThrow(/matelas/);
     const json = ecrireBudgetJson(s.load()) as { needs: Array<Record<string, unknown>> };
@@ -224,7 +225,7 @@ describe('[niveau 1] #633 · 10 — la ligne de commande', () => {
 
 describe('[niveau 2] #633 · 1 — deux matelas nés de deux instances se réparent par l’écran', () => {
   const section = async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
+    const s = await relie({ sqlJs: SQL, siteId: 'a' });
     s.upsert('accounts', { id: P, name: 'Courant', kind: 'principal', openingBalance: 500000, openingDate: '2025-12-31' });
     s.upsert('tirelires', { id: 'ch', name: 'Charges', placement: [], openingBalances: [], openingDate: '2026-01-01' });
     s.upsert('needs', MATELAS);

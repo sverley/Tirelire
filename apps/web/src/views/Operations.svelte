@@ -78,6 +78,7 @@
     bulkOccurrenceRefusalMessage,
     flowTargetsRefusalMessage,
     entryReading,
+    readBilanOpening,
   } from '@tirelire/core';
 
   type Filter = 'untreated' | 'all' | 'reconciled' | 'locked' | 'transfer';
@@ -156,6 +157,7 @@
   let repriseLigne = $state<{ id: string; titre: string } | undefined>(undefined);
 
   const accounts = $derived(alive(app.ledger.accounts));
+  /** Les tirelires vivantes ; sans aucune, l'écran n'en propose pas le choix (U5, #39). */
   const tirelires = $derived(alive(app.ledger.tirelires));
   const categories = $derived(alive(app.ledger.categories));
   const flows = $derived(alive(app.ledger.plannedFlows));
@@ -816,7 +818,7 @@
    * (points 1 et 11). Rien ne s'écrit avant son « Enregistrer » (I10, point 10).
    */
   let panneauFlux = $state<{ source: 'operation'; id: string; titre: string } | { source: 'selection'; ids: string[]; titre: string } | undefined>(undefined);
-  const noms = $derived({ tirelires, categories, retirees: app.ledger.tirelires.filter((t) => t.deletedAt) });
+  const noms = $derived({ tirelires, categories, retirees: app.ledger.tirelires.filter((t) => t.deletedAt), sansChoixDeTirelire: tirelires.length === 0 });
 
   /** Le flux que le cœur propose pour cette opération seule (#456, point 1) ; un aperçu, que rien n'écrit. */
   function fluxDe(op: Operation) {
@@ -887,7 +889,7 @@
 <div class="card" style="margin-top:8px" data-sans-operation>
   <p style="margin-top:0">
     Aucune opération pour l'instant : votre budget et votre plan se tiennent sans elles ; des
-    opérations, importées d'un relevé ou saisies, les confronteront au réel.
+    opérations, importées d'un relevé ou saisies, les confronteront au réel.{readBilanOpening(app.ledger, app.asOf).withoutBudget ? " Sans budget, elles se classent et s'analysent par catégorie." : ''}
   </p>
   <div class="actions" style="margin:0">
     <button class="btn primary" onclick={() => app.switchTab('import')}>Importer un relevé</button>
@@ -1045,12 +1047,14 @@
           <OptionsCategories />
         </select>
       </label>
+      {#if tirelires.length}
       <label class="f">Tirelire
         <select bind:value={bulkTirelire}>
           <option value="">— (ne pas toucher)</option>
           {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
         </select>
       </label>
+      {/if}
       <label class="f">État
         <select bind:value={bulkState}>
           <option value="lock">Verrouiller</option>
@@ -1316,12 +1320,14 @@
                   <OptionsCategories />
                 </select>
               </label>
+              {#if tirelires.length}
               <label class="f">Tirelire
                 <select bind:value={l.tirelireId} onchange={() => choisir(op)}>
                   <option value="">{herite.tirelireId ? `— (${tirelireName(herite.tirelireId)})` : '— (sans tirelire)'}</option>
                   {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
                 </select>
               </label>
+              {/if}
               {#if l.tirelireId}
                 <label class="f">Renflouement
                   <select bind:value={l.replenishment} onchange={() => choisir(op)}>

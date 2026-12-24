@@ -150,7 +150,8 @@ describe('[niveau 0] C4 · #675 · 2 · le champ qu’on n’a pas quitté', () 
   it.each(['Comptes', 'Tirelires', 'Flux prévus', 'Catégories'])('%s : fermer écrit comme quitter, champ par champ', async (nom) => {
     const contenu = () => {
       const { settings, ...tables } = projet();
-      return JSON.stringify([settings, tables]);
+      // Recharger l'exemple donne une autre identité à l'instance (#741) : elle n'est pas un contenu.
+      return JSON.stringify([{ ...settings, siteId: '' }, tables]);
     };
     const champs = () => tous<HTMLInputElement>('main input:not([type=checkbox]):not([type=file]):not([type=radio])');
     const saisie = (el: HTMLInputElement) => (el.type === 'date' ? '2026-10-15' : el.type === 'number' ? '3' : /numeric|decimal/.test(el.inputMode || el.getAttribute('inputmode') || '') ? '12,34' : 'Autre nom');

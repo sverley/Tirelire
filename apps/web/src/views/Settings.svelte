@@ -1,7 +1,12 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
+  import { DejaTenu, nomsProposes, type Jeu } from '../lib/jeux';
+  import NomsDesJeux from '../lib/NomsDesJeux.svelte';
+  import RetourConfiguration from '../lib/RetourConfiguration.svelte';
+  import { onMount } from 'svelte';
+  import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { bundleFileName, exportBundleFor, importBundle, knownPeers, regler, type DemandeDeReglages, type StateBundle } from '@tirelire/core';
+  import { bundleFileName, knownPeers, makeBundleFile, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
@@ -14,23 +19,27 @@
   }
   const peers = $derived(app.ready ? knownPeers(app.store) : []);
   async function exportChanges() {
-    const bundle = exportBundleFor(app.store, peerFilter || undefined, deviceName.trim() || undefined);
-    const bytes = new TextEncoder().encode(JSON.stringify(bundle));
-    await saveFile(bundleFileName(app.store.siteId), bytes, 'application/json');
-    msg = `${bundle.rows.length} lignes exportées.`;
+    try {
+      const paquet = await makeBundleFile(app.store, peerFilter || undefined, deviceName.trim() || undefined);
+      await saveFile(bundleFileName(app.store.siteId), new TextEncoder().encode(paquet.text), 'application/json');
+      msg = `${paquet.rows} lignes exportées.`;
+    } catch (err) {
+      msg = `Export impossible : ${err instanceof Error ? err.message : String(err)}`;
+    }
   }
   async function importChanges(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    const { store } = app;
     try {
-      const bundle = JSON.parse(await file.text()) as StateBundle;
-      const r = importBundle(app.store, bundle);
+      const r = await receiveBundleFile(store, await file.text(), app.arret);
+      if (!app.tient(store)) return;
       app.reload();
       app.noteSynchronisation('paquet');
       app.showConflicts(r.conflicts);
-      app.noteClock(bundle.site, r.clockAhead);
-      msg = `Paquet de ${bundle.name ?? bundle.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
+      app.noteClock(r.site, r.clockAhead);
+      msg = `Paquet de ${r.name ?? r.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
     } catch (err) {
       msg = `Import impossible : ${err instanceof Error ? err.message : String(err)}`;
     }
@@ -62,6 +71,11 @@
     montrer();
     msg = fait;
   }
+  // « Changer la marge minimum », depuis un avertissement du Plan (#548).
+  const demande = app.aCorriger;
+  app.aCorriger = undefined;
+  onMount(() => montrerLaCible('data-reglage', demande?.quoi === 'marge' ? 'marge' : undefined, 'input'));
+
   // Un jour laissé vide se lit 1.
   const saveStartDay = () => enregistrer({ periodStartDay: Number(startDay) || 1 }, montrerLeJour);
   const saveCushion = () => enregistrer({ principalCushion: inputToCents(cushion) }, montrerLeCoussin, 'Marge minimum enregistrée.');
@@ -75,20 +89,60 @@
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    if (!confirm('Remplacer toutes les données par ce fichier ?')) return void (input.value = '');
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    msg = '';
+    tenu = autresDonnees = undefined;
     try {
-      msg = (await app.importFile(bytes))
-        ? 'Fichier importé.'
-        : 'Le fichier est ouvert, mais votre navigateur a refusé de l’enregistrer.';
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const lu = await app.lireUnFichierDonne(bytes);
+      if (lu.tenu && lu.tenu.id !== app.jeu) throw new DejaTenu(lu.tenu);
+      if (lu.effet === 'other') {
+        noms = nomsProposes(app.jeux);
+        autresDonnees = bytes;
+      } else if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?`)) await remplacer(bytes);
     } catch (err) {
-      msg = `Import impossible : ${err instanceof Error ? err.message : String(err)} Vos données n’ont pas changé.`;
+      refuser(err);
     }
     input.value = '';
   }
+  /** Le jeu ouvert, nommé quand il y en a plusieurs (#299, point 14). */
+  const duJeu = $derived(app.nomDuJeu ? `du jeu « ${app.nomDuJeu} »` : 'de cet appareil');
+  const seulement = $derived(app.nomDuJeu ? ' Vos autres jeux de données ne changent pas.' : ' Seul le jeu de données ouvert est touché.');
+  /** Le fichier donné est d'un autre jeu, ou ne dit pas duquel : l'ouvrir à côté, ou remplacer ? Rien ne change avant. */
+  let autresDonnees = $state.raw<Uint8Array | undefined>(undefined);
+  let noms = $state(nomsProposes(app.jeux));
+  let nomsRefuses = $state(false);
+  let enCours = $state(false);
+  /** Le jeu, déjà tenu, dont était le fichier donné. */
+  let tenu = $state<Jeu | undefined>(undefined);
+  function refuser(err: unknown) {
+    if (err instanceof DejaTenu) tenu = err.jeu;
+    msg = err instanceof DejaTenu ? err.message : `Import impossible : ${err instanceof Error ? err.message : String(err)} Vos données n’ont pas changé.`;
+  }
+  async function remplacer(bytes: Uint8Array) {
+    msg = (await app.importFile(bytes)) ? 'Fichier importé.' : 'Le fichier est ouvert, mais votre navigateur a refusé de l’enregistrer.';
+  }
+  async function choisir(geste: (bytes: Uint8Array) => Promise<unknown>) {
+    if (!autresDonnees || enCours) return;
+    enCours = true;
+    try {
+      if ((await geste(autresDonnees)) !== false) autresDonnees = undefined;
+    } catch (err) {
+      refuser(err);
+    } finally {
+      enCours = false;
+    }
+  }
+  async function ouvrirLeTenu({ id }: Jeu) {
+    try {
+      await app.ouvrirJeu(id);
+    } catch (err) {
+      msg = err instanceof Error ? err.message : String(err);
+    }
+  }
 
   async function erase() {
-    if (!confirm('Effacer toutes les données de cet appareil ? (pensez à exporter avant)')) return;
+    const avecLeCopilote = app.copilote ? ' Votre copilote sera retiré aussi, avec sa clé et votre accord.' : '';
+    if (!confirm(`Effacer toutes les données ${duJeu} ?${seulement} (pensez à exporter avant)${avecLeCopilote}`)) return;
     try {
       await app.eraseAll();
       msg = 'Données effacées.';
@@ -98,13 +152,13 @@
   }
 
   async function loadExample() {
-    if (app.ledger.accounts.length && !confirm("Remplacer les données courantes par l'exemple ?")) return;
+    if (app.ledger.accounts.length && !confirm(`Remplacer toutes les données ${duJeu} par l’exemple ?${seulement}`)) return;
     await app.loadExample();
     app.switchTab('plan');
   }
 </script>
 
-<p class="small"><a href="#top" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('more'); }}>‹ Configuration</a></p>
+<RetourConfiguration />
 <h1>Réglages</h1>
 
 <h2>Début de la période budgétaire</h2>
@@ -124,7 +178,7 @@
 <div class="card">
   <p class="small muted">Le montant sous lequel la marge d’une période ne devrait pas descendre : le Plan vous avertit quand elle passe en dessous.</p>
   <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
-    <label class="f">Marge minimum <input bind:value={cushion} inputmode="decimal" /></label>
+    <label class="f" data-reglage="marge">Marge minimum <input bind:value={cushion} inputmode="decimal" /></label>
     <button class="btn" onclick={saveCushion}>Enregistrer</button>
   </div>
 </div>
@@ -167,12 +221,32 @@
     <button class="btn" onclick={loadExample}>Charger l'exemple</button>
     <button class="btn danger" onclick={erase}>Tout effacer</button>
   </div>
-  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. Le fichier exporté porte les données, pas l'appareil : ouvert ailleurs, il y devient une autre instance.</p>
+  <p class="small muted">« Charger l'exemple » et « Tout effacer » ne touchent que le jeu de données ouvert{app.nomDuJeu ? ` : « ${app.nomDuJeu} »` : ''}.</p>
+  {#if autresDonnees}
+    <div class="card warn" role="alert">
+      <h3 style="margin-top:0">Ce fichier porte d'autres données</h3>
+      <p class="small">Ce ne sont pas celles qui sont ouvertes{app.nomDuJeu ? ` (« ${app.nomDuJeu} »)` : ''} : elles ne se mélangent pas. Ouvrez-les à côté, dans leur propre jeu de données, et rien ne change ici ; ou remplacez les données ouvertes par celles du fichier : elles sont alors effacées de cet appareil.</p>
+      <NomsDesJeux bind:noms bind:refuses={nomsRefuses} />
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn primary" onclick={() => choisir((b) => app.creerJeu(noms, b))} disabled={enCours || nomsRefuses}>Ouvrir à côté</button>
+        <button class="btn danger" onclick={() => choisir(remplacer)} disabled={enCours}>Remplacer les données ouvertes</button>
+        <button class="btn" onclick={() => (autresDonnees = undefined)} disabled={enCours}>Annuler</button>
+      </div>
+    </div>
+  {/if}
+  {#if tenu && tenu.id !== app.jeu}
+    <div class="actions"><button class="btn primary" onclick={() => ouvrirLeTenu(tenu!)}>Ouvrir « {tenu.nom} »</button></div>
+  {/if}
+  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. Le fichier exporté porte les données, pas l'appareil : ouvert ailleurs, ou réimporté ici, il donne une nouvelle instance.</p>
 </div>
 
 <h2>Synchronisation entre appareils</h2>
 <div class="card">
-  <p class="small muted">Sans réseau : exportez un paquet ici, importez-le sur l'autre appareil, et inversement. Chaque appareil retient ce que les autres savaient au dernier échange ; les paquets peuvent se recouvrir sans risque.</p>
+  <p class="small muted">Sans réseau : exportez un paquet ici, importez-le sur l'autre appareil, et inversement. Chaque appareil retient ce que les autres savaient au dernier échange ; les paquets peuvent se recouvrir sans risque. Un paquet est chiffré : seuls les appareils qui ont la clé de ces données le lisent. Ce n'est pas une sauvegarde : gardez pour cela le fichier SQLite.</p>
+  {#if !app.aLaCle}
+    <p class="small">Cet appareil n'est encore relié à aucun autre : invitez l'autre appareil, ou rejoignez-le avec son invitation, avant d'échanger un paquet.</p>
+    <div class="actions"><button class="btn" onclick={() => app.go('sync')}>Relier un appareil</button></div>
+  {/if}
   <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
     <label class="f">Nom de cet appareil <input bind:value={deviceName} placeholder="Téléphone" /></label>
     <button class="btn" onclick={saveDeviceName}>Enregistrer</button>

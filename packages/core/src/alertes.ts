@@ -33,7 +33,6 @@ import { countedLines, liveSubOperations } from './suboperations.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
 import { transferDoubts } from './retours-virement.js';
 import {
-  cushionProposal,
   dateProposals,
   type CushionProposal,
   type DeficitProposal,
@@ -45,7 +44,7 @@ import {
   type SeasonShortfall,
 } from './propositions.js';
 import { awaitingReserves, bilanPeriods, readReserves, type AwaitingReserve, type ReserveReading } from './reserves.js';
-import { adjustmentMagnitude, adjustmentReading, adjustmentState, correctionState, refusableState, cushionFrom, deficitWiped, type AdjustmentReading, type AdjustmentState, type CorrectionState } from './ajustements.js';
+import { adjustmentMagnitude, adjustmentReading, adjustmentState, correctionState, refusableState, upcomingCushionProposal, deficitWiped, type AdjustmentReading, type AdjustmentState, type CorrectionState } from './ajustements.js';
 import {
   dueDateAdjustments,
   placementAdjustments,
@@ -691,9 +690,9 @@ function markAnswer<A extends Alert>(a: A): A {
 }
 
 function cushionCutAlerts(plan: Plan, r: AdjustmentReading): Alert[] {
-  const c = cushionProposal(plan);
+  const c = upcomingCushionProposal(plan, r.today);
   if (!c) return [];
-  const from = cushionFrom(c.period, r.today, r.ledger.settings.periodStartDay);
+  const from = c.period.start;
   const baisses = c.cuts.map((x) => `« ${x.needName} » de ${formatCents(x.cruise)} à ${formatCents(x.proposedCruise)}`).join(', ');
   const alerts: CushionCutAlert[] = [
     {

@@ -374,14 +374,23 @@ Une tirelire par objectif, chacune avec son solde. Le nom public se décidera pl
 
 ### D16 · Synchronisation : protocole unique, transports interchangeables
 
-`sync.ts` : hello / request / changes / done / bye. Chaque instance annonce au `hello` ce qu'elle
-sait des autres ; l'autre lui envoie les lignes plus récentes (D58). Transports : fichier, direct
-WebRTC à signalisation manuelle, relais privé chiffré (Node, ou PHP servi avec le site). Wi‑Fi
+`sync.ts` : deux messages de données, les mêmes partout. `demande` dit ce qu'une instance sait, et demande
+le reste ; `lignes` porte les lignes au-delà de ce qu'il suppose connu (`base`), et ce que son émetteur sait
+(D58). Les règles sont dans `docs/synchronisation.md` (#741). Transports : fichier, direct
+WebRTC à signalisation manuelle, relais (Node, ou PHP servi avec le site). Wi‑Fi
 Direct et Bluetooth demanderaient un module natif Capacitor.
 
-Amendé le 23 décembre 2026 (#667) : ce protocole, sans utilisateur, est à remplacer avant `v1` par deux
-messages de données dans une enveloppe chiffrée, les mêmes sur tous les transports
-(`docs/synchronisation.md`, « Le protocole visé » ; dette : #672, #673).
+Amendé le 23 décembre 2026 (#667) : le protocole d'avant, sans utilisateur, est remplacé avant `v1` par ces
+deux messages, dans une enveloppe chiffrée, les mêmes sur tous les transports
+(`docs/synchronisation.md`). Fait : les deux messages (#741) ; la clé aléatoire du jeu, l'invitation
+qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; plus de phrase ni de salon
+à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742) ; le contrat du
+relais, le même sur les deux, qui efface ce qu'il garde et ne perd rien (#673) ; la mise en relation (#31).
+
+Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
+passe par lui, et non par un direct mis en relation par le salon : qui rejoint a tout, même si l'autre s'est fermé.
+Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en
+`http://` hors de la machine est refusé, puisqu'un navigateur ne l'appellerait pas (C3, #67).
 
 ### D18 · Numéro de compte mémorisé sur le compte, indépendant du profil d'import
 
@@ -1740,11 +1749,12 @@ tout le fichier se réécrit dans IndexedDB à chaque correction. À l'usage pro
 Le fichier SQLite est donc un **état** : les tables, plus une colonne `hlc` par ligne (horloge
 logique hybride, qui porte l'appareil), `settings` compris. Fusion par ligne entière, la plus
 récente gagne, `deleted_at` inclus. Synchronisation par delta d'état : chaque instance sait, pour
-chaque autre, la plus grande horloge qu'elle en a vue ; au `hello` les pairs l'échangent, chacun
+chaque autre, la plus grande horloge jusqu'à laquelle elle en a tout reçu ; elle le dit, chacun
 envoie les lignes plus récentes que ce que l'autre sait, et le relais entre appareils qui ne se
-croisent pas est gratuit puisque l'état d'un pair contient ce qu'il a reçu des autres. Un paquet
-déposé ou échangé par fichier dit aussi ce qu'il suppose connu : il n'apprend à qui le reçoit que ce
-que celui-ci savait déjà compléter. Le protocole et les transports de D16 restent ; seul le contenu
+croisent pas est gratuit puisque l'état d'un pair contient ce qu'il a reçu des autres. Des lignes
+disent aussi ce qu'elles supposent connu : si qui les reçoit ne l'a pas, rien ne s'en écrit, et il
+demande ce qui manque (#741). Un fichier n'a donc jamais de trou, et ce qu'une instance déduit de ses
+lignes est juste. Le protocole et les transports de D16 restent ; seul le contenu
 des paquets change.
 
 Une ligne modifiée des deux côtés sans que l'un ait vu la version de l'autre est un **conflit** :
@@ -1767,11 +1777,14 @@ usage (I3) :
   l'instance qui l'a faite ; une suppression est une écriture : rien d'une ligne synchronisable ne
   disparaît physiquement. Une ligne réécrite ne laisse rien d'elle dans le fichier.
 - **Ce qui décrit une instance reste à l'instance.** Son identité, son horloge, ce qu'elle sait des
-  autres, les secrets et curseurs du relais et ce qui ne concerne qu'elle ne voyagent ni par la
-  synchronisation ni dans un fichier : l'application les garde à côté du fichier. Deux instances ouvertes depuis le même fichier sont deux
-  instances, qui convergent sans perte ; un fichier restauré garde l'identité de l'instance qui le
-  restaure, sans rien croire savoir de plus que ses lignes, si bien que synchroniser ne perd rien de
-  ce que les autres ont reçu entre-temps.
+  autres, les secrets et curseurs du relais, le réglage du copilote et sa clé (D103), et ce qui ne
+  concerne qu'elle ne voyagent ni par la synchronisation ni dans un fichier : l'application les garde à
+  côté du fichier. Deux instances ouvertes depuis le même fichier sont deux
+  instances, qui convergent sans perte. Ouvrir un fichier sans l'état que l'on gardait de lui, une
+  restauration comprise, donne une nouvelle instance, qui sait ce que disent les lignes du fichier (#741) :
+  sous l'ancienne identité, sa première écriture ferait croire qu'elle a tout ce qu'elle avait écrit après la
+  sauvegarde, et synchroniser ne le lui rendrait plus. Ainsi, synchroniser ne perd rien de ce que les
+  autres ont reçu entre-temps.
 - **Une instance n'a qu'une page à la fois.** Dans un navigateur, une seule page — onglet, fenêtre ou
   application installée — lit et écrit une instance : deux pages écriraient sous la même identité, et
   l'une effacerait ce que l'autre a enregistré. La page ouverte ensuite le dit et propose de prendre la
@@ -1815,11 +1828,10 @@ d'autres il y a ; la commande `verifier-fichier` du cœur rend le même verdict 
 sur la machine, chaque problème nommé. Le format est documenté dans
 `docs/format-depot-sqlite.md` pour pouvoir être fabriqué depuis l'extérieur.
 
-Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #672, #43). Le fichier dit son
+Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #43). Le fichier dit son
 jeu de données (#671). À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
 d'une version plus récente que l'application peut lire : elle se garde, à part, et se retransmet ; c'est
-la seule place que le format fait à ce qu'une version ne comprend pas. Une instance qui ouvre un
-fichier sans l'état qu'elle en gardait ne redéduit plus de ses lignes ce qu'elle sait des autres. Deux
+la seule place que le format fait à ce qu'une version ne comprend pas. Deux
 instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
 l'autre.
 
@@ -2216,8 +2228,8 @@ les mêmes gestes (#547).
 
 **Plusieurs instances.** Des groupes différents — un couple, une colocation, des amis en vacances
 (U6 à U8) — partagent chacun leurs données par leurs clés. Un même navigateur doit pouvoir tenir
-plusieurs instances, chacune avec ses clés ; l'application n'en tient qu'une aujourd'hui (`DB_NAME`,
-`apps/web/src/lib/db.ts`). Le partage de certaines opérations seulement, pour une gestion
+plusieurs instances, chacune avec ses clés : l'application en tient une par jeu de données, une seule
+ouverte à la fois par page (#299, `apps/web/src/lib/jeux.ts`). Le partage de certaines opérations seulement, pour une gestion
 individuelle, passe par un compte lié (D100).
 
 **Ce qui ne change pas.** Ce qui se fige (D57) ; l'ordre permanent, somme des croisières, et ce qui se
@@ -2614,8 +2626,10 @@ remonte pas seule ; l'utilisateur la révise (D51).
 se refuse ; tant qu'elle attend, les calculs gardent le budget déclaré, et elle n'empêche aucun autre
 geste. Chaque acceptation écrit l'une des deux formes déjà connues, à partir de `from`, le premier
 jour d'une période qui n'a pas commencé (D50) — pour la marge sous le coussin, le premier jour de la
-période lue si elle commence après la date de lecture, sinon celui de la période qui suit la date de
-lecture :
+période lue ~~si elle commence après la date de lecture, sinon celui de la période qui suit la date de
+lecture~~ — amendé le 24 décembre 2026 (#755) : elle ne se propose que pour une période qui n'a pas commencé,
+c'est-à-dire dont le premier jour suit la date de lecture. La période en cours ne peut plus changer (D50), et
+la suivante a déjà sa propre proposition, avec son propre écart :
 
 - la **provision à sa cible** : un lissage (D88) en `s` parts de moins la croisière, au premier jour
   de chacune des `s` périodes à partir de `from` ; sa dotation y est nulle, puis reprend ; sa cible,
@@ -2639,7 +2653,10 @@ lecture :
   acceptée sur une telle tirelire reste comptée, et se retire ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
   croisière proposée ; qui veut couper autrement révise ses besoins (D51) ; ce que devient la baisse d'un
-  matelas est dit par D06 ;
+  matelas est dit par D06. Les baisses comptent le reste d'arrondi (D29 ; ajouté le 24 décembre 2026, #755) :
+  ce qu'un besoin demande dans la période lue est sa croisière et ce reste, et, en mois ou en années, la
+  nouvelle version vaut exactement `N` croisières proposées, sans reste ; l'acceptation rend ainsi la marge
+  au coussin ;
 - le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
   version de part nulle et de même montant ;
 - le **matelas entamé** dont la part est arrêtée (D98 ; même date) : la reprendre — une nouvelle
@@ -2663,7 +2680,12 @@ cessé de naître — la même qui renaît attend de nouveau ; quand le besoin c
 vigueur à `from` ; pour une acceptation écrite comme un lissage, quand sa saisie n'existe plus. Un
 refus se retire (« Revenir sur le refus ») ; une acceptation écrite comme un lissage aussi, avec sa
 saisie (« Retirer le lissage ») ; une acceptation écrite comme une nouvelle version se révise comme
-toute version (D51). Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
+toute version (D51). Pour la marge sous le coussin, une acceptation cesse aussi de valoir dès qu'une
+dotation peut de nouveau être baissée (ajouté le 24 décembre 2026, #755) : la proposition attend de nouveau,
+et l'accepter remplace la réponse. Sans cela, un nouvel écart de la même période se lirait « acceptée », sans
+geste. Une acceptation qui a tout baissé sans suffire vaut encore tant qu'aucune dotation ne peut être baissée,
+dans la limite d'ampleur ci-dessus ; un refus n'est pas touché. Une réponse enregistrée pour une période
+commencée reste dans le fichier, sans se lire ni rien changer. Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
 refuse, la réponse qui vaut et s'il est possible de la retirer — sont rendues par le cœur, de sorte
 que toute interface les montre de même. Précisé le 24 décembre 2026 (#570) : une acceptation écrite comme une
 nouvelle version remplace elle-même le besoin concerné ; sa réponse vaut jusqu'à la fin de la période du geste.
@@ -2679,8 +2701,7 @@ budget demande, ce qui gênerait. Cocher n'écrit rien et ne se garde pas ; seul
 - **L'ordre** est celui de l'écran, chaque choix étant relu sur le budget que les précédents ont changé ; un choix
   qu'ils ont réglé n'écrit rien, et le dit.
 - **La marge sous le coussin vient en dernier**, de la première période à la dernière : ses baisses se relisent sur
-  ce que les autres choix laissent. Pour la période commencée, qui ne change plus (D50), elles comptent ce que les
-  autres choix rendent à la marge de la période suivante, où elles commencent.
+  ce que les autres choix laissent.
 - **Deux propositions qui portent sur le même besoin se contredisent** : l'écran n'en laisse cocher qu'une, et le
   cœur refuse l'ensemble. Une correction de flux porte aussi sur le besoin qu'elle change (D53). La marge sous le
   coussin n'est pas concernée.
@@ -2970,14 +2991,17 @@ tout automatisme (D36, D39), ou s'écarte.
 Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
 entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
 ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application en
-tient l'identité du jeu (#671), et rien encore du reste (dette : #43 et #299 avant `v1` ; #298 et les
+tient l'identité du jeu (#671), sa clé et son invitation (#740), et plusieurs jeux dans un même navigateur (#299), et rien encore du reste (dette : #43 avant `v1` ; #298 et les
 versions d'U6 à U8, #300, ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
 
 **Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
 tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
 par la séparation des jeux, jamais par des lignes cachées dans un jeu : la synchronisation résume ce
 qu'une instance sait par une horloge par instance (D58), et retenir une ligne ferait croire à
-l'autre qu'il l'a reçue. Une application tient plusieurs jeux (#299).
+l'autre qu'il l'a reçue. Une application tient plusieurs jeux (#299), et de chacun une seule instance : un
+fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Tant que `datasetName`
+n'existe pas, le nom donné à un jeu reste à l'appareil : ni dans le fichier, ni dans un échange, ni dans
+une invitation.
 
 | Cas | Jeux de données | Ce qui le porte |
 |---|---|---|
@@ -3021,14 +3045,14 @@ par un compte lié, et personne d'autre ne le voit.
   autres.
 - Chaque paquet le porte. Un paquet d'un autre jeu est refusé avant toute écriture, en le disant.
 - Une instance est **vierge** quand aucune ligne ni aucun réglage n'y a jamais été écrit : elle ne porte
-  que le compte principal né à son défaut, sans horloge (D40). Elle ne sait rien, et l'autre la
-  reconnaît à ce qu'elle annonce. Une instance dont tout a été supprimé ligne par ligne n'est pas
+  que le compte principal né à son défaut, sans horloge (D40). Une instance dont tout a été supprimé ligne par ligne n'est pas
   vierge ; une instance qui repart de « Tout effacer » l'est.
-- Une instance vierge qui rejoint un jeu en prend l'identité, avec ses lignes. Deux instances vierges qui
-  échangent en direct gardent toutes deux la plus petite des deux identités, dans l'ordre du texte : aucun
-  message de plus. Une invitation pour un jeu que
+- L'identité d'un jeu ne se prend que par une invitation (#740) : une instance vierge qui rejoint un jeu
+  en prend l'identité et la clé, et ses lignes viennent à la première synchronisation. Recevoir ne la
+  change jamais. Une invitation pour un jeu que
   l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
-  l'ouvre **à côté** : deux jeux ne se fusionnent pas. Reprendre des données de l'un dans l'autre
+  l'ouvre **à côté** (#299), sans toucher à celui qui était ouvert : deux jeux ne se fusionnent pas. Par la
+  ligne de commande, un jeu est un fichier : rejoindre à côté, c'est donner un nouveau chemin. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.
 - Exporté puis ouvert ailleurs, un fichier garde l'identité du jeu ; l'instance, elle, est nouvelle
   (D58).
@@ -3199,3 +3223,98 @@ rien ne se crée.
 **La proposition du panneau.** Une opération sans ventilation propose la catégorie de l'application que
 nomme la sous-catégorie de la source, sinon celle que nomme sa catégorie. L'accepter écrit aussitôt
 (D97) ce qu'écrirait le choix de cette catégorie dans la liste, et verrouille (D22).
+
+### D103 · Le copilote : un LLM que l'utilisateur renseigne, qui lit le moteur et propose
+
+L'usage U10 met un LLM dans l'application. Il s'appelle le **copilote** : « assistant » désigne déjà ce
+qui guide la construction du budget (D40, I11). C'est « un réglage avancé. Mais pas un usage
+nécessaire » (porteur, #453) : aucun écran n'en dépend, et sans copilote renseigné seul son réglage le
+nomme (C1, I3). L'application sait le renseigner, l'essayer et le retirer (#614), lui offrir les commandes
+de sa portée (#615) et lui parler (#616) ; le parcours d'U10, de bout en bout, a son harnais et sa
+vérification manuelle, au registre sous I3 (#617).
+
+**Le moteur calcule, le copilote cite.** Il ne lit et ne fait rien que par les commandes de la table de
+la ligne de commande, la seule liste (I12, principe 13), sur les données que la page tient, à la date de
+lecture de l'écran. Une commande lui rend ce qu'elle rend à la ligne de commande. Il ne calcule rien ; il
+peut se tromper en citant : l'application montre donc, avec chaque réponse, les lectures qui la fondent,
+telles que le moteur les a rendues.
+
+- **Ce qu'une commande prend.** Là où la ligne de commande demande le fichier où lire ou écrire, elle
+  prend les données que la page tient. Un document que le copilote compose ou a déjà lu — le budget JSON
+  d'`appliquer-budget`, la lecture dont il vient — se donne par son contenu, dans l'appel : il peut donc
+  proposer un budget d'ensemble.
+- **Hors de sa portée** : les commandes qui demandent un autre fichier de l'utilisateur ou qui en
+  déposent un (vérifier un fichier, importer un relevé, recevoir ou faire un paquet, sauvegarder,
+  remplacer les données), et celles qui décrivent l'instance. Ces gestes restent aux écrans. C'est la
+  table qui le dit de chaque commande, avec sa raison, et non une seconde liste.
+- **L'aide se lit commande par commande.** L'aide entière dépasse ce que beaucoup de LLM lisent en une
+  fois : le copilote reçoit de la table le nom de chaque commande et une ligne sur ce qu'elle fait, puis
+  l'aide de celle qu'il veut appeler. Le format du budget JSON se lit de même, à la demande : aucune aide
+  ne le renvoie à un document, un clone ou un fichier, qu'il ne peut pas lire.
+
+**Le copilote propose, l'utilisateur écrit** (principe 4, I10). Une commande qui écrit, appelée par le
+copilote, rend sa proposition et n'écrit rien. Valider ne lui est pas offert, et une demande de sa part
+qui le tenterait est refusée. L'application montre la proposition telle que la commande la rend — chaque
+ligne, chaque valeur avant et après — ; l'utilisateur valide ou refuse, une proposition à la fois, et son
+geste écrit exactement ce qui est montré, ou rien si les données ont changé depuis. Ce qui est écrit se
+retrouve et se modifie par les écrans ordinaires (I11). La proposition se lit dans les mots de
+l'application — les noms, les euros et les dates des écrans —, sans qu'une ligne ni une colonne soit tue.
+Une seule attend à la fois : dans une même réponse, une seconde est refusée au copilote ; à un message
+suivant, une nouvelle remplace celle qui attend, qui reste lisible et ne se valide plus. Une écriture qui
+met fin au choix de garder un ordre permanent tel quel (#205) le dit aussitôt, en nommant l'ordre. Un
+libellé de banque est un texte venu
+d'ailleurs, que le copilote lit. Une consigne qui s'y glisserait peut fausser sa réponse, lui faire
+proposer autre chose, ou lui faire lire, donc envoyer à l'adresse acceptée, plus que la question ne
+demandait ; elle ne peut rien écrire, ni rien faire partir ailleurs.
+
+**Ce qui part, et quand** (I7). Un échange porte la consigne de travail, l'aide, les messages de la
+conversation et ce que les commandes ont rendu pour y répondre : soldes, montants, noms des comptes
+et leurs numéros, libellés d'opérations. Il part **en clair pour le service qui le reçoit**, à la différence du relais, et
+ce que ce service en garde ne dépend pas de Tirelire. Le porteur l'accepte : l'utilisateur renseigne
+l'adresse et accepte après avertissement ; le fournisseur lit alors les données échangées et peut les
+garder (porteur, #613). Donc :
+
+- renseigner une adresse ne fait rien partir. L'application dit d'abord ce qui partira, vers quelle
+  adresse, que ce service le lira en clair et peut le garder selon ses propres règles ; l'utilisateur
+  l'accepte explicitement, essai compris. Changer d'adresse redemande l'accord ; retirer le copilote
+  l'efface, avec la clé ;
+- rien ne part sans un geste de l'utilisateur, un message ou l'essai du réglage : ni à l'ouverture, ni en
+  arrière-plan. L'essai ne porte aucune donnée. Ce que le copilote lit pour répondre à un message part
+  sans nouvel accord, et l'application le montre. Un message demande au plus vingt échanges avec le
+  service : au vingtième sans réponse finale, l'application s'arrête et le dit. Valider ou refuser ne fait
+  rien partir : le copilote l'apprend avec le message suivant ;
+- rien ne part ailleurs qu'à l'adresse acceptée, sans suivre de redirection. Une réponse s'affiche comme
+  du texte : elle ne charge ni image, ni page, et n'ouvre rien d'elle-même ;
+- le fichier, une sauvegarde, un paquet, les secrets du relais et ce qui décrit l'instance ne partent
+  jamais ;
+- quand le LLM tourne sur la machine même, rien n'en sort par Tirelire ; l'application le dit ainsi, sans
+  promettre ce que ce programme fait ensuite de ce qu'il reçoit.
+
+**Le réglage et la clé** : l'adresse, le modèle, la clé et l'accord décrivent l'instance (D58). Ils se
+gardent sur l'appareil, à côté du fichier, comme les secrets du relais ; ils ne sont ni dans le fichier,
+ni dans une sauvegarde, ni dans un paquet, et se renseignent sur chaque appareil. La clé ne part qu'à
+l'adresse acceptée, et n'entre pas dans ce que le copilote lit. Changer d'adresse oublie la clé avec
+l'accord : la clé d'un service ne part jamais chez un autre. Remplacer les données — importer un fichier,
+charger l'exemple — garde le copilote, qui décrit l'instance ; « Tout effacer » le retire, car un secret
+ne survit pas à un effacement de l'appareil. Renseigner, essayer et retirer le
+copilote par la ligne de commande est une dette d'I12, au registre ; la clé n'y passe ni par un argument
+ni par une sortie. **La conversation** n'entre ni dans le fichier ni dans un paquet : elle dure le temps
+de la page, d'un écran à l'autre. « Nouvelle conversation » l'efface, proposition en attente comprise ;
+retirer le copilote, changer son adresse, ouvrir un autre jeu de données et remplacer les données
+l'effacent aussi ; changer le modèle ou la clé la garde. Le format ne change pas.
+
+**La consigne de travail est une seule source** (D78). Ce qui vaut pour tout LLM — le moteur calcule, il
+cite ; l'application propose, l'utilisateur décide ; quoi dire avant chaque geste — s'écrit une fois,
+dans le dépôt, à part de ce qui ne vaut que pour une session sur une machine (le clone, les chemins, les
+paquets). La skill `lire-ecrire-fichier` y renvoie, et l'application l'embarque à sa construction, sans
+la recopier ni la demander à un serveur. Le copilote répond en français et vouvoie (D85).
+
+**Les services qu'on peut brancher.** Un seul langage : celui des API dites compatibles OpenAI
+(« chat completions »), appels d'outils compris, que parlent des fournisseurs et des LLM qui tournent
+sur la machine, comme Ollama. Un second langage ne s'ajoute que si un besoin l'exige. La page appelle le
+service elle-même : aucun serveur de Tirelire ne s'interpose, et le relais reste aveugle. Le service doit
+donc (C3) accepter les appels venus de l'adresse de l'application, et se servir en HTTPS, ou tourner sur
+la machine même. Un LLM sur un autre appareil de la maison demande donc HTTPS ; sur un téléphone, la
+machine même est le téléphone. L'application ne tient pas de liste de fournisseurs, qui vieillirait :
+l'essai du réglage dit si le service répond et s'il sait appeler une commande, et sinon ce qui manque.
+Cibles : les deux webapps actives ; les autres, quand elles le deviennent.

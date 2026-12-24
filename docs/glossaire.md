@@ -284,16 +284,39 @@ exceptionnel, à rapatrier, écarts entre comptes, dont le retour avant une éch
 et les propositions d'ajustement qu'il en tire. Il vit dans le Bilan (D96). À ne pas confondre avec un compte **suivi**, qui porte des
 opérations importées (D88).
 
+## Copilote
+
+Le LLM que l'utilisateur renseigne dans l'application pour l'aider à gérer ses comptes (U10, D103) : il
+lit ce que le moteur calcule, l'explique et propose ; l'utilisateur valide. À ne pas confondre avec
+l'**assistant**, qui guide pas à pas la construction du budget, sans LLM (D40), ni avec un LLM extérieur,
+qui se sert du moteur par la ligne de commande (U9). L'application sait le renseigner, l'essayer, le
+retirer (#614) et lui parler (#615, #616). Ses mots : une **lecture**, une commande qu'il appelle et
+qui n'écrit pas ; une **proposition**, ce que rend une commande qui écrit, que l'utilisateur valide ou
+refuse ; un **échange**, une requête à son service et la réponse.
+
 ## Instance
 
 La copie d'un jeu de données sur un appareil ; les instances qui partagent les mêmes clés se
-synchronisent (I8). Un navigateur doit pouvoir en tenir plusieurs, de jeux différents (D88).
+synchronisent (I8). Un navigateur en tient plusieurs, de jeux différents, et une seule de chaque jeu (D88,
+D100).
 
 ## Jeu de données
 
 Ce qu'un groupe de personnes tient ensemble — un foyer, une colocation, des amis en vacances —, sous une
 seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux jeux ne se mélangent pas
 (D100).
+
+## Clé
+
+Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a lit et modifie tout le jeu ; qui ne l'a
+pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, et se transmet par une
+invitation (D100, `docs/synchronisation.md`).
+
+## Invitation
+
+Le texte, montré aussi en QR code, qui fait rejoindre un jeu de données à un autre appareil : l'identité
+du jeu, sa clé et, si on s'en sert, l'adresse du relais (D100). Elle vaut la clé : elle ne se donne qu'à
+qui l'on veut montrer les données.
 
 ## Compte lié
 

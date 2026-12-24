@@ -43,9 +43,20 @@ export * from './ajustements.js';
 export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, PlacementAdjustmentProposal, RecurringAdjustmentProposal, RefusableCorrection, RefusableProposal } from './contredits.js';
 export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
-export * from './sync.js';
+export {
+  checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, isKeyReplacedMessage, knownPeers, makeBundleFile, memoryTransportPair, receiveBundleFile, runSync, SYNC_FORMAT,
+  type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type DataMessage, type KeyReplacedMessage, type RequestMessage, type StateBundle, type SyncMessage, type SyncResult, type Transport,
+} from './sync.js';
+export { awaitingRest, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
+export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
+export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
+export * from './invitation.js';
+export * from './jeux.js';
+export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
+export * from './adresse.js';
+export * from './copilote.js';
 export * from './ecran-reglages.js';
 export * from './budget-json.js';
 export * from './retours-virement.js';
@@ -67,6 +78,7 @@ export * from './choix-ajustements.js';
 export * from './assistant-brouillon.js';
 export * from './assistant-resume.js';
 export * from './tirelires-proposees.js';
+export * from './arbitrage.js';
 export * from './relier-categories.js';
 export * from './rapport.js';
 export * from './patrons-rapport.js';

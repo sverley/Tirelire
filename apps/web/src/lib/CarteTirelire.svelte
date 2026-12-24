@@ -143,7 +143,7 @@
     {#if entetes}<EnTeteDesBesoins {kind} />{/if}
     {#each lignes as n (n.id)}
       {#if kind === 'recurring'}
-        <div class="ligne ligne-courant">
+        <div class="ligne ligne-courant" data-besoin={n.id}>
           {@render quoi(n, 'Par période')}
           <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <span class="vide"></span>
@@ -151,7 +151,7 @@
         </div>
       {:else if kind === 'dueDate'}
         {@const unique = onceReadingOf(n)}
-        <div class="ligne ligne-echeance">
+        <div class="ligne ligne-echeance" data-besoin={n.id}>
           {@render quoi(n, 'La facture')}
           <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Montant" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <input class="date" type="date" value={s.vu(n).periodicity?.anchorDate ?? todayISO()} aria-label={isOnce(n) ? 'Date de la dépense' : 'Prochaine échéance'} onchange={(e) => { s.editNeedDueDate(n, e.currentTarget.value); if (s.refusDuBesoin[n.id]) e.currentTarget.value = n.periodicity?.anchorDate ?? ''; }} />
@@ -167,7 +167,7 @@
           </p>
         </div>
       {:else if kind === 'goal'}
-        <div class="ligne ligne-epargne">
+        <div class="ligne ligne-epargne" data-besoin={n.id}>
           {@render quoi(n, 'Par période, et la cible')}
           <input class="mt" value={centsToInput(s.vu(n).monthlyAmount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <input class="mt" value={s.vu(n).amount ? centsToInput(s.vu(n).amount) : ''} inputmode="decimal" placeholder="cible" aria-label="Cible" onchange={(e) => s.editNeedTarget(n, e.currentTarget.value)} />
@@ -188,7 +188,7 @@
           </p>
         </div>
       {:else}
-        <div class="ligne ligne-echeance">
+        <div class="ligne ligne-echeance" data-besoin={n.id}>
           {@render quoi(n, 'La réserve')}
           <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Montant à reverser" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <input class="date" type="date" value={s.vu(n).periodicity?.anchorDate ?? todayISO()} aria-label="Depuis le" onchange={(e) => s.editNeedDueDate(n, e.currentTarget.value)} />

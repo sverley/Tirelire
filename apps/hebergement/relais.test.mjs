@@ -28,12 +28,11 @@ describe('[niveau 1] I8 · harnais du registre : le relais PHP ne rend à un app
       const racine = `http://127.0.0.1:${serveur.port}`;
       const base = `${racine}/r/salon-de-test-1234`;
       const post = async (site) =>
-        (await fetch(base, { method: 'POST', body: JSON.stringify({ site, upTo: 3, iv: 'aa', blob: 'bb' }) })).json();
+        (await fetch(base, { method: 'POST', body: JSON.stringify({ site, envelope: { iv: 'aa', blob: `de-${site}` } }) })).json();
       assert.equal((await post('A')).id, 1);
       assert.equal((await post('B')).id, 2);
       const forA = await (await fetch(`${base}?site=A&after=0`)).json();
-      assert.deepEqual(forA.records.map((r) => r.site), ['B']);
-      assert.equal(forA.records[0].blob, 'bb');
+      assert.deepEqual(forA.records, [{ id: 2, envelope: { iv: 'aa', blob: 'de-B' } }]);
       const forB = await (await fetch(`${base}?site=B&after=1`)).json();
       assert.equal(forB.records.length, 0);
       const bad = await fetch(`${racine}/r/x`);

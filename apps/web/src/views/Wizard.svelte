@@ -11,8 +11,11 @@
   puis un résumé qui ne valide qu'elle ; le reste de l'assistant est celui de l'assistant complet.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
+  import { montrerLaCible } from '../lib/actions';
+  import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
+  import { gesteDuResume } from '../lib/avertissements';
   import Manque from '../lib/Manque.svelte';
   import SectionTirelires from '../lib/SectionTirelires.svelte';
   import SectionComptes from '../lib/SectionComptes.svelte';
@@ -150,6 +153,17 @@
     step = s;
     brouillon.etape = s;
     semer(s);
+  }
+  /**
+   * Mène, depuis un avertissement du résumé, à l'étape et au champ qui le corrigent (#548, point 6). Le brouillon
+   * n'en change pas : une étape jamais visitée ne se garnit pas des raccourcis de l'exemple, ni alors ni plus tard,
+   * mais les offre toujours (D46).
+   */
+  async function corrigerIci(etape: Step, attribut: string, valeur: string, champ: string) {
+    if (!brouillon.semees.includes(etape)) brouillon.semees.push(etape);
+    goStep(etape);
+    await tick();
+    montrerLaCible(attribut, valeur, champ);
   }
   function next() {
     if (stepIndex < STEPS.length - 1) goStep(STEPS[stepIndex + 1]!.id);
@@ -533,13 +547,7 @@
     <div class="row total"><div class="label">Marge{totals.cushion ? ` (minimum ${money(totals.cushion)})` : ''}</div><div class="num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div></div>
   </div>
 
-  {#if resume.avertissements.length}
-    <div class="warnings">
-      {#each resume.avertissements as w}
-        <div>{w.message}</div>
-      {/each}
-    </div>
-  {/if}
+  <AvertissementsDuBudget avertissements={resume.signales} geste={valide ? undefined : (a) => gesteDuResume(a, app.assistantLedger, resume.plan, corrigerIci)} />
 
   {#if manques.length}
     <h3>Échéances en manque</h3>
@@ -561,7 +569,7 @@
     <ExplicationVentilation />
     {#each ordres as f (f.id)}
       {@const c = carte(f)}
-      <div class="card ordre">
+      <div class="card ordre" data-ordre={f.id}>
         <div class="row">
           <div class="label">
             <strong>{f.name}</strong>

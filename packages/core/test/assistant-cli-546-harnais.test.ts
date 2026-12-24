@@ -33,7 +33,7 @@ import {
   comptesOuDort,
   ecrireDansLeBrouillon,
   exampleLedger,
-  exportBundle,
+  makeBundleFile,
   fichierAEnregistrer,
   importerBudgetJson,
   lireBudgetJson,
@@ -53,6 +53,7 @@ import {
 } from '../src/index.js';
 import { COMMANDES, executer } from '../bin/commandes.js';
 import { TEMOINS_ROUGES, lancerSansSortie } from './sans-sortie-cli.js';
+import { relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -67,7 +68,7 @@ async function jouer(args: string[], cwd: string) {
 
 /** Un fichier fabriqué de données inventées (D84) : les lignes et les réglages de l'exemple, écrits comme l'application les écrit. */
 async function fichierInvente(vierge = false): Promise<{ dossier: string; fichier: string }> {
-  const store = await LedgerStore.create({ sqlJs: SQL });
+  const store = await relie({ sqlJs: SQL });
   if (!vierge) {
     const ex = exampleLedger();
     for (const k of LEDGER_KEYS) for (const r of ex[k] as unknown[]) store.upsert(k, r as never);
@@ -81,7 +82,7 @@ async function fichierInvente(vierge = false): Promise<{ dossier: string; fichie
 }
 
 async function charger(fichier: string): Promise<{ store: LedgerStore; ledger: Ledger }> {
-  const store = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+  const store = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
   return { store, ledger: store.load() };
 }
 
@@ -209,7 +210,7 @@ describe('[niveau 1] #546 · 3 à 7. Appliquer un budget JSON', () => {
     const attendu = brouillonDUnBudget(ledger, readFileSync(join(dossier, 'faux.json'), 'utf8'));
     store.close();
     expect(attendu.ok).toBe(false);
-    if (!attendu.ok) expect(r.erreur.trim()).toBe(attendu.message);
+    if (!attendu.ok) expect(r.erreur.trim()).toBe(`--budget : ${attendu.message} Rien n’a été écrit.`);
     const clone = await jouer(['appliquer-budget', fichier, '--budget', join(RACINE, 'package.json')], dossier);
     expect(clone.code).toBe(2);
   });
@@ -287,7 +288,8 @@ describe('[niveau 1] #546 · 3 à 7. Appliquer un budget JSON', () => {
     const ajout = await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100'], dossier);
     expect(ajout.code, ajout.erreur).toBe(0);
     expect((await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100', '--valider', ajout.json().proposal], dossier)).code).toBe(0);
-    const autre = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+    await relierLeFichier(fichier);
+    const autre = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
     const tl = autre.load().tirelires.find((t) => t.id === t1!.id)!;
     autre.upsert('tirelires', { ...tl, name: 'Changée ailleurs' });
     // Une ligne que le projet change et que le budget ne change pas (ajouté par l'auditeur).
@@ -295,7 +297,7 @@ describe('[niveau 1] #546 · 3 à 7. Appliquer un budget JSON', () => {
     autre.upsert('tirelires', { ...tl2, name: 'Seulement ailleurs' });
     const cat = autre.load().categories.find((c) => !c.deletedAt)!;
     autre.remove('categories', cat.id);
-    writeFileSync(join(dossier, 'paquet.json'), JSON.stringify(exportBundle(autre, undefined, 'Ailleurs')));
+    writeFileSync(join(dossier, 'paquet.json'), (await makeBundleFile(autre, undefined, 'Ailleurs')).text);
     autre.close();
     const pq = await jouer(['recevoir-paquet', fichier, '--paquet', join(dossier, 'paquet.json')], dossier);
     expect((await jouer(['recevoir-paquet', fichier, '--paquet', join(dossier, 'paquet.json'), '--valider', pq.json().proposal], dossier)).code).toBe(0);
@@ -442,10 +444,11 @@ describe('[niveau 1] #546 · 6 et 7. Un budget tenu ailleurs ; le même brouillo
       writeFileSync(join(dossier, 'b.json'), JSON.stringify(budget));
       const ajout = await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100'], dossier);
       expect((await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100', '--valider', ajout.json().proposal], dossier)).code).toBe(0);
-      const autre = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+      await relierLeFichier(fichier);
+      const autre = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
       const tl = autre.load().tirelires.find((t) => t.id === budget.tirelires[1].id)!;
       autre.upsert('tirelires', { ...tl, name: 'Changée ailleurs' });
-      writeFileSync(join(dossier, 'paquet.json'), JSON.stringify(exportBundle(autre, undefined, 'Ailleurs')));
+      writeFileSync(join(dossier, 'paquet.json'), (await makeBundleFile(autre, undefined, 'Ailleurs')).text);
       autre.close();
       const pq = await jouer(['recevoir-paquet', fichier, '--paquet', join(dossier, 'paquet.json')], dossier);
       expect((await jouer(['recevoir-paquet', fichier, '--paquet', join(dossier, 'paquet.json'), '--valider', pq.json().proposal], dossier)).code).toBe(0);

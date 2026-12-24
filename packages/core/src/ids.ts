@@ -140,6 +140,6 @@ export function flowVersionKey(flowId: string, from: ISODate, rank = 0): string 
   return 'flow_' + bytesToHex(sha256(new TextEncoder().encode(material))).slice(0, 16);
 }
 
-export function sha256Hex(s: string): string {
-  return bytesToHex(sha256(new TextEncoder().encode(s)));
+export function sha256Hex(s: string | Uint8Array): string {
+  return bytesToHex(sha256(typeof s === 'string' ? new TextEncoder().encode(s) : s));
 }

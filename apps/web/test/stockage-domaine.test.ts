@@ -77,11 +77,15 @@ import {
   prepareImport,
   rankBetween,
   runPipeline,
+  relayRoomAt,
   runSync,
+  sealMessage,
   type Ledger,
   type Plan,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { RelaisEnMemoire } from './relaisEnMemoire';
+import { relie } from './jeuDEssai';
 
 const SQL = await initSqlJs();
 const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles'] as const;
@@ -93,7 +97,7 @@ type Ligne = Record<string, unknown> & { id: string };
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 function instance(bytes?: Uint8Array, siteId?: string): Promise<LedgerStore> {
-  return LedgerStore.create({ sqlJs: SQL, ...(bytes ? { bytes } : {}), ...(siteId ? { siteId } : {}) });
+  return relie({ sqlJs: SQL, ...(bytes ? { bytes } : {}), ...(siteId ? { siteId } : {}) });
 }
 
 function lignes(store: LedgerStore, cle: Cle): Ligne[] {
@@ -677,25 +681,7 @@ describe('#197 · 4. le fichier refuse l’incohérent', () => {
 // 6. Le format précédent est refusé comme #196 le prévoit
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const RELAIS = { url: 'https://relais.exemple.invalid/tirelire', room: 'salon-197', passphrase: 'phrase du foyer 197' };
-
-/** Un relais en mémoire, au contrat de `apps/hebergement/serveur/relais.php`. */
-function relaisFactice() {
-  const depots: Array<Record<string, unknown> & { id: number; site?: unknown }> = [];
-  const repondre = (corps: unknown) => new Response(JSON.stringify(corps), { status: 200, headers: { 'content-type': 'application/json' } });
-  vi.stubGlobal('fetch', async (entree: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url);
-    if ((init?.method ?? 'GET').toUpperCase() === 'POST') {
-      const id = depots.length + 1;
-      depots.push({ ...(JSON.parse(String(init?.body)) as Record<string, unknown>), id });
-      return repondre({ id });
-    }
-    const site = url.searchParams.get('site') ?? '';
-    const apres = Number(url.searchParams.get('after') ?? 0);
-    return repondre({ records: depots.filter((r) => r.id > apres && r.site !== site) });
-  });
-  return depots;
-}
+const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -704,8 +690,8 @@ afterEach(() => {
 /** Le chiffrement du relais de `main` avant #197. */
 async function depotAvant(texte: string): Promise<{ iv: string; blob: string }> {
   const enc = new TextEncoder();
-  const base = await webcrypto.subtle.importKey('raw', enc.encode(RELAIS.passphrase), 'PBKDF2', false, ['deriveKey']);
-  const cle = await webcrypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('tirelire:' + RELAIS.room), iterations: 200_000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const base = await webcrypto.subtle.importKey('raw', enc.encode('phrase du foyer 197'), 'PBKDF2', false, ['deriveKey']);
+  const cle = await webcrypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('tirelire:salon-197'), iterations: 200_000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
   const iv = webcrypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, cle, enc.encode(texte)));
   return { iv: Buffer.from(iv).toString('base64'), blob: Buffer.from(ct).toString('base64') };
@@ -748,14 +734,15 @@ describe('#197 · 6. le format précédent est refusé comme #196 le prévoit', 
     verifierRienEcrit(avant, contenu(a.export()));
   });
 
-  it('par le relais : un dépôt d’une instance de main avant #197 arrête la synchronisation, et rien n’est reçu [niveau 0]', async () => {
+  it('par le relais : un dépôt d’une instance de main avant #197 se passe en le disant, et rien n’en est reçu (#673) [niveau 0]', async () => {
     const a = await instance();
     charger(a);
-    const depots = relaisFactice();
-    const { iv, blob } = await depotAvant(JSON.stringify(paquetAvant()));
-    depots.push({ id: 1, site: 'avant197000', iv, blob, at: '2026-09-25T00:00:00Z' });
+    const relais = new RelaisEnMemoire().brancher();
+    const salon = relayRoomAt(a, RELAIS.url).url;
+    relais.ranger(salon, 'avant197000', await depotAvant(JSON.stringify(paquetAvant())));
+    relais.ranger(salon, 'avant197000', await sealMessage(a, paquetAvant()));
     const avant = JSON.stringify(etat(a));
-    verifierRefus(await issue(() => relaySync(a, RELAIS), 10_000));
+    expect(await relaySync(a, RELAIS)).toMatchObject({ skipped: 2, pulledBundles: 0, applied: 0, conflicts: [], heard: [] });
     verifierRienEcrit(avant, JSON.stringify(etat(a)));
   });
 });

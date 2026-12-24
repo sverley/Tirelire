@@ -18,7 +18,8 @@ et se code dans la première version qui l'exerce (D87). Ce que le fichier doit 
 porte de vraies données, pour qu'elle vienne sans migration cassante, est dans D58 ; ce que plusieurs appareils, plusieurs personnes et un pot commun lui demanderont,
 dans D100.
 
-**Contraintes.** I7 : rien ne sort sans relais, et seulement chiffré avec lui. I8 : les instances qui
+**Contraintes.** I7 : rien ne sort sans relais ni copilote, et seulement chiffré
+avec un relais ; ce que le copilote fait partir est dans D103. I8 : les instances qui
 partagent les clés convergent sans perte, en direct comme par un relais. C2 : aucune voie ne dépend
 d'une capacité propre à une plateforme — lire un QR code se fait surtout sur Chrome Android, le
 copier-coller vaut partout. C3 : le relais se sert en HTTPS. C5 : un fichier exporté est aussi une
