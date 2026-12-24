@@ -26,12 +26,13 @@ function ledgerPartage(): Ledger {
 }
 
 /** Ouvre les lignes du Bilan qui portent ce nom et dit, pour chacune, sa ligne et si elle offre « Adopter ». */
-async function ouvrirLesLignes(nom: string): Promise<{ ligne: string; adopter: boolean }[]> {
+async function ouvrirLesLignes(nom: string): Promise<{ ligne: string; adopter: boolean; proposition: boolean }[]> {
   const boutons = tous<HTMLButtonElement>('main button.row').filter((b) => t(b.querySelector('strong')) === nom);
   expect(boutons.length, `les lignes « ${nom} »`).toBeGreaterThan(0);
   for (const b of boutons) b.click();
   await rendu();
-  return boutons.map((b) => ({ ligne: t(b), adopter: tous('button', b.parentElement!).some((x) => t(x) === 'Adopter') }));
+  const offre = (b: HTMLElement, nom: string) => tous('button', b.parentElement!).some((x) => t(x) === nom);
+  return boutons.map((b) => ({ ligne: t(b), adopter: offre(b, 'Adopter'), proposition: offre(b, 'Voir la proposition') }));
 }
 
 describe('bilan : catégories qui partagent leur tirelire (#498)', () => {
@@ -43,10 +44,11 @@ describe('bilan : catégories qui partagent leur tirelire (#498)', () => {
     for (const nom of ['Alimentation', 'Hygiène']) {
       const [ligne] = await ouvrirLesLignes(nom);
       expect(ligne!.ligne, nom).not.toContain('cible');
-      expect(ligne!.adopter, nom).toBe(false);
+      expect(ligne!.adopter || ligne!.proposition, nom).toBe(false);
     }
     const [budget] = await ouvrirLesLignes('Budget « Alimentation »');
     expect(budget!.ligne).toContain('cible 900,00 €');
-    expect(budget!.adopter).toBe(true);
+    // Une proposition de recalibrage se lit pour cette tirelire (#574) : son geste prend la place d'« Adopter » (#570, point 12).
+    expect([budget!.adopter, budget!.proposition]).toEqual([false, true]);
   });
 });

@@ -381,7 +381,7 @@
     <div class="stat"><div class="v num pos">{money(totals.incomes)}</div><div class="k">Revenus par période</div></div>
     <div class="stat"><div class="v num">{money(-totals.fixedCharges)}</div><div class="k">Charges fixes</div></div>
     <div class="stat"><div class="v num">{money(totals.requested)}</div><div class="k">À mettre de côté</div></div>
-    <div class="stat"><div class="v num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div><div class="k">Reste à vivre</div></div>
+    <div class="stat"><div class="v num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div><div class="k">Marge</div></div>
   </div>
 {/if}
 
@@ -520,17 +520,14 @@
   <div class="card">
     <div class="row"><div class="label">Revenus prévus{#if resume.revenusEnReserve}<span class="sub num">Mis en réserve : {money(resume.revenusEnReserve.total)} ({resume.revenusEnReserve.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num pos">{money(totals.incomes)}</div></div>
     <div class="row"><div class="label">Charges fixes{#if resume.chargesPayeesParTirelires}<span class="sub num">Payé par des tirelires : {money(resume.chargesPayeesParTirelires.total)} ({resume.chargesPayeesParTirelires.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num">{money(totals.fixedCharges)}</div></div>
-    <div class="row"><div class="label">Dotations demandées ({resume.besoinsEnVigueur})</div><div class="num">{money(totals.requested)}</div></div>
+    <div class="row"><div class="label">Dotations ({resume.besoinsEnVigueur})</div><div class="num">{money(totals.requested)}</div></div>
     <div class="row"><div class="label">Couvert par les revenus</div><div class="num">{money(totals.funded)}</div></div>
-    {#if resume.nonAffecteSignale}
-      <div class="row"><div class="label">Non affecté sur le compte principal</div><div class="num neg">{money(totals.principalUnallocated)}</div></div>
-    {/if}
-    <div class="row total"><div class="label">Marge{totals.cushion ? ` (coussin ${money(totals.cushion)})` : ''}</div><div class="num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div></div>
+    <div class="row total"><div class="label">Marge{totals.cushion ? ` (minimum ${money(totals.cushion)})` : ''}</div><div class="num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div></div>
   </div>
 
-  {#if plan.warnings.length}
+  {#if resume.avertissements.length}
     <div class="warnings">
-      {#each plan.warnings as w}
+      {#each resume.avertissements as w}
         <div>{w.message}</div>
       {/each}
     </div>
@@ -538,7 +535,7 @@
 
   {#if manques.length}
     <h3>Échéances en manque</h3>
-    <p class="muted small">Ce qui ne sera pas réuni à temps par les virements permanents. Rien ne se lisse sans vous : le Plan vous propose de lisser, une fois votre budget validé.</p>
+    <p class="muted small">Ce qui ne sera pas réuni à temps par les virements permanents. Rien ne se lisse sans vous : le Bilan vous propose de lisser, une fois votre budget validé.</p>
     <div class="card warn">
       {#each manques as m (m.needId + m.dueDate)}
         <Manque manque={m} repondre={false} />
@@ -570,7 +567,7 @@
         </div>
         <VentilationOrdre {...c.ventilation} />
         <p class="muted small" style="margin:4px 0 0">
-          Votre budget demande <strong class="num">{money(demandeVers(f.counterpartAccountId))}</strong> par mois pour {c.vers}.
+          Votre budget demande <strong class="num">{money(demandeVers(f.counterpartAccountId))}</strong> par période pour {c.vers}.
         </p>
       </div>
     {/each}

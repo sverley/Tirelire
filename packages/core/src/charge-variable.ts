@@ -91,7 +91,8 @@ function payingFlows(ledger: Ledger, tirelireId: Id, date: ISODate): Map<Id, Pla
 /** La date où lire un besoin : celle demandée, ramenée dans sa période de validité (D50). */
 const dateInForce = (n: Need, date: ISODate): ISODate => (n.activeFrom && date < n.activeFrom ? n.activeFrom : n.activeTo && date > n.activeTo ? n.activeTo : date);
 
-const payingFlow = (ledger: Ledger, n: Need, date: ISODate): PlannedFlow | undefined => (n.kind === 'dueDate' ? payingFlows(ledger, n.tirelireId, dateInForce(n, date)).get(n.id) : undefined);
+/** Le flux qui paie cette échéance à une date, chacun n'en payant qu'une ; rien si aucun ne la paie. */
+export const payingFlow = (ledger: Ledger, n: Need, date: ISODate): PlannedFlow | undefined => (n.kind === 'dueDate' ? payingFlows(ledger, n.tirelireId, dateInForce(n, date)).get(n.id) : undefined);
 
 /** Une échéance dont le prélèvement est marqué « montant variable ». */
 export function isVariableCharge(ledger: Ledger, n: Need, date: ISODate): boolean {

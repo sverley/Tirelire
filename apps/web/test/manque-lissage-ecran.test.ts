@@ -53,8 +53,8 @@ async function leBlocDit(motif: RegExp): Promise<{ texte: string; boutons: strin
 /** Les réponses vivantes que le projet enregistré porte pour la taxe foncière. */
 const reponsesDeLaTaxe = () => alive(projet().shortfallAnswers).filter((a) => a.needId === 'need-tf');
 
-/** La ligne « Tirelires » de la taxe foncière, celle qui dit sa croisière. */
-const ligneDeLaTaxe = () => t(tous('main .row').find((r) => t(r.querySelector('.label strong')) === 'Taxe foncière' && /croisière/.test(t(r))));
+/** La ligne « Tirelires » de la taxe foncière, celle qui dit son montant par période. */
+const ligneDeLaTaxe = () => t(tous('main .row').find((r) => t(r.querySelector('.label strong')) === 'Taxe foncière' && /€ par période/.test(t(r))));
 
 // Le montant, la date et la proposition que le cœur annonce pour la taxe foncière sans réponse, à la même date.
 const manque = (() => {
@@ -89,8 +89,8 @@ describe('#419 · #184 — le manque d’une échéance à l’écran, sur l’e
     expect(reponsesDeLaTaxe(), 'une réponse s’est enregistrée sans geste').toEqual([]);
     await allerA('Plan');
     const ligne = ligneDeLaTaxe();
-    expect(ligne).toContain(`croisière ${fmt(manque.cruise)}`);
-    expect(ligne).not.toMatch(/demandé|lissage décidé/);
+    expect(ligne).toContain(`${fmt(manque.cruise)} par période`);
+    expect(ligne).not.toMatch(/· dotation|lissage décidé/);
   });
 
   it('[niveau 2] #184 point 5 (table #419, manque-lissage 2) — refuser, revenir sur le refus, puis lisser : la réponse se lit, la proposition ne revient pas, le manque qui reste se dit toujours', async () => {

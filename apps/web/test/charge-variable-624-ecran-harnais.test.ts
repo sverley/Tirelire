@@ -43,7 +43,7 @@ describe('[niveau 2] #624 — les écrans', () => {
     await envoyer();
     expect(t(formulaire().querySelector('.err'))).toContain('total de l’année');
     await mettre('Total de l', '1440', formulaire());
-    expect(t(formulaire())).toMatch(/240,00 € par facture en moyenne, et 120,00 € à mettre de côté par mois/);
+    expect(t(formulaire())).toMatch(/240,00 € par facture en moyenne, et 120,00 € à mettre de côté par période/);
     await envoyer();
     expect(projet().needs[0]).toMatchObject({ amount: euros(240) });
     expect(projet().plannedFlows[0]).toMatchObject({ amount: -euros(240), variable: true });

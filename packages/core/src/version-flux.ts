@@ -44,7 +44,7 @@ export function newFlowVersionId(ledger: Ledger, flowId: Id, from: ISODate): Id 
 }
 
 /** Les versions vivantes qui suivent ce flux clos. */
-function versionsAfter(ledger: Ledger, f: PlannedFlow): PlannedFlow[] {
+export function versionsAfter(ledger: Ledger, f: PlannedFlow): PlannedFlow[] {
   const lignes = new Map(ledger.plannedFlows.map((x) => [x.id, x]));
   const dates = new Set(alive(ledger.plannedFlows).flatMap((x) => (x.activeFrom && x.activeFrom > f.activeTo! ? [x.activeFrom] : [])));
   const out: PlannedFlow[] = [];

@@ -9,7 +9,7 @@
     { id: 'flows', label: 'Flux prévus', desc: 'Revenus, charges fixes, échéances' },
     { id: 'importBudget', label: 'Importer un budget (JSON)', desc: 'Un fichier ou un texte : il s’ouvre dans l’assistant, pour le valider' },
     { id: 'sync', label: 'Synchronisation', desc: 'D’appareil à appareil, ou par un relais privé' },
-    { id: 'settings', label: 'Réglages', desc: 'Année budgétaire, coussin, sauvegarde' },
+    { id: 'settings', label: 'Réglages', desc: 'Année budgétaire, marge minimum, sauvegarde' },
   ];
 </script>
 
