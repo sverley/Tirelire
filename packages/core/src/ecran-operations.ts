@@ -8,7 +8,7 @@
  * Un geste rend une `Ecriture` : les lignes à écrire, dans l'ordre où l'écran les écrivait, que
  * `writeEcriture` pose sur le magasin, pour l'écran comme pour la ligne de commande.
  */
-import { copyOf, lectureUnie } from './copies.js';
+import { chainClosures, copyOf, lectureUnie } from './copies.js';
 import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlerts, type Alert, type TransferToOrderAlert } from './alertes.js';
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
 import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
@@ -355,7 +355,8 @@ export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
  * 5) — sauf celui d'une saisie qui corrige un virement prévu, supprimé avec elle (`removalScope`, #549,
  * point 8). Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
  * sans `undoResumptions`, rien ne s'écrit et `blockers` nomme les opérations qui la reprennent ; avec,
- * ces reprises se défont d'abord.
+ * ces reprises se défont d'abord. Une copie d'une autre source, entre deux qui restent, se supprime sans rien
+ * défaire : celle qui la rapprochait rapproche la suivante, et compte seule (#577, point 6).
  */
 export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
   const ids = removalScope(ledger, operationIds);
@@ -363,12 +364,24 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
   if (blockers.length && !undoResumptions) return { blockers };
   let e = emptyEcriture();
   let l = ledger;
+  const cibles = new Set(ids);
+  // La chaîne se referme d'abord : les copies supprimées en sortent, sans rien rendre ni prendre à celles qui restent.
+  for (const [id, copie] of chainClosures(ledger, cibles)) {
+    const lire = (x: Id) => l.operations.find((o) => o.id === x)!;
+    const operations: Operation[] = [{ ...lire(id), resumedOperationId: copie }];
+    for (let x = ledger.operations.find((o) => o.id === id)!.resumedOperationId!; x !== copie; x = ledger.operations.find((o) => o.id === x)!.resumedOperationId!) {
+      const { resumedOperationId: _copie, transferAccountId: _compte, transferOperationId: _autre, ...sortie } = lire(x);
+      operations.push(sortie);
+    }
+    const p = { ...emptyEcriture(), operations };
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
   for (const o of blockers) {
     const p = undoResumption(l, o.id);
     e = suite(e, p);
     l = applyPatchToLedger(l, p);
   }
-  const cibles = new Set(ids);
   // Une opération supprimée rend d'abord à sa copie d'une autre source ce qu'elle en tenait (#577) : la copie compte de nouveau.
   for (const id of ids) {
     const op = alive(l.operations).find((o) => o.id === id);

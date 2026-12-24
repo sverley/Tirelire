@@ -13,7 +13,7 @@ import { validOccurrences } from './version-flux.js';
 import { occurrenceDateOf, occurrenceDates, occurrenceDatesById, reprisesDuFlux } from './correspondance.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
-import { copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, resumeCopy, surLectureUnie, withoutLinks } from './copies.js';
+import { chainClosures, copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, resumeCopy, surLectureUnie, withoutLinks } from './copies.js';
 import { applyAutomations, flowAllocation } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
 import { transferDoubts } from './retours-virement.js';
@@ -1378,11 +1378,13 @@ export function resumerOf(ledger: Ledger, operationId: Id): Operation | undefine
  * Ce qui empêche de supprimer ces opérations (#306, point 9) : les opérations vivantes qui en
  * reprennent une. Tant que la reprise tient, la saisie reprise ne se supprime pas — sinon
  * l'occurrence qu'elle corrigeait redeviendrait libre, et le mouvement compterait deux fois.
- * Défaire d'abord la reprise (`undoResumption`) la rend supprimable.
+ * Défaire d'abord la reprise (`undoResumption`) la rend supprimable. Une copie qui en rapproche elle-même
+ * une autre, qui reste, n'est pas retenue : la supprimer referme la chaîne (`chainClosures`, #577).
  */
 export function removalBlockers(ledger: Ledger, operationIds: Id[]): Operation[] {
   const ids = new Set(operationIds);
-  return alive(ledger.operations).filter((o) => !!o.resumedOperationId && ids.has(o.resumedOperationId) && !ids.has(o.id));
+  const refermees = chainClosures(ledger, ids);
+  return alive(ledger.operations).filter((o) => !!o.resumedOperationId && ids.has(o.resumedOperationId) && !ids.has(o.id) && !refermees.has(o.id));
 }
 
 /**

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  accountBalance,
   alive,
   applyAutomations,
   applyMatch,
@@ -172,5 +173,66 @@ describe('[niveau 4] #577 · 5 b, 8. défaire la copie du milieu d’un virement
     expect(lire(base, 'autre').transferOperationId).toBe('trois');
     const l = applyPatchToLedger(base, undoResumption(base, 'deux'));
     expect(['un', 'deux', 'trois', 'autre'].map((id) => lire(l, id).transferOperationId)).toEqual(['autre', undefined, undefined, 'un']);
+  });
+});
+
+describe('[niveau 4] #577 · 5, 6. supprimer une copie d’une chaîne de trois', () => {
+  const TROIS = ['un', 'deux', 'trois'];
+  const comptent = (l: Ledger) => countedOperations(l.operations).filter((o) => TROIS.includes(o.id)).map((o) => o.id);
+  const supprimer = (l: Ledger, ids: Id[]): Ledger => {
+    const { ecriture } = removeOperations(l, ids, true);
+    expect(ecriture!.removedOperations).toEqual(ids);
+    const x = applyPatchToLedger(l, ecriture!);
+    return { ...x, operations: x.operations.filter((o) => !ids.includes(o.id)) };
+  };
+  const parts = (l: Ledger, id: Id) => alive(l.subOperations).filter((s) => s.operationId === id);
+  const solde = (l: Ledger) => accountBalance(l.accounts.find((a) => a.id === P)!, l, '2026-10-31');
+  const base = () => ajouter(depart(), 'un');
+  const paire = (): Ledger => {
+    const autre: Operation = { ...ligne('autre'), accountId: 'acc-autre', amount: 4500, state: 'locked', transferAccountId: P, transferOperationId: 'un' };
+    const d = base();
+    return { ...d, operations: [...d.operations.map((o) => (o.id === 'un' ? { ...o, state: 'locked' as const, transferAccountId: 'acc-autre', transferOperationId: 'autre' } : o)), autre] };
+  };
+  const chaine = (l: Ledger) => copier(copier(l, 'deux', 'un'), 'trois', 'deux');
+  const occurrence = () => applyPatchToLedger(base(), applyMatch(base(), proposeMatches(base(), '2026-10-01', '2026-10-31').find((m) => m.operationId === 'un')!));
+  const cas = [
+    ['une occurrence', () => chaine(occurrence())],
+    ['une saisie', () => chaine(applyPatchToLedger(base(), resumeEntry(base(), 'un', 'saisie')))],
+    ['un virement apparié', () => chaine(paire())],
+    ['une occurrence, la troisième verrouillée et exceptionnelle', () => {
+      const l = etat(chaine(occurrence()), 'trois', 'locked');
+      return { ...l, operations: l.operations.map((o) => (o.id === 'trois' ? { ...o, oneOff: true } : o)) };
+    }],
+  ] as const;
+
+  it.each(cas)('celle du milieu, %s : la troisième rapproche la première et compte seule, tout le reste est intact', (_n, faire) => {
+    const l = faire();
+    // Rien ne se défait : la suppression n'est pas retenue, et ne demande aucun accord de plus.
+    expect(removeOperations(l, ['deux'], false)).toMatchObject({ blockers: [], ecriture: { removedOperations: ['deux'] } });
+    const fin = supprimer(l, ['deux']);
+    expect(comptent(fin)).toEqual(['trois']);
+    expect(solde(fin)).toBe(solde(l));
+    expect(lire(fin, 'trois')).toEqual({ ...lire(l, 'trois'), resumedOperationId: 'un' });
+    for (const o of alive(l.operations).filter((x) => !['deux', 'trois'].includes(x.id))) expect(lire(fin, o.id), o.id).toEqual(o);
+    for (const id of ['un', 'trois']) expect(parts(fin, id), id).toEqual(parts(l, id));
+    expect(parts(fin, 'deux')).toEqual([]);
+  });
+
+  it.each(cas)('les deux premières ensemble, %s : la troisième ne rapproche plus rien, et compte seule', (_n, faire) => {
+    const l = faire();
+    expect(removeOperations(l, ['un', 'deux'], false)).toEqual({ blockers: [lire(l, 'trois')] });
+    const fin = supprimer(l, ['un', 'deux']);
+    expect(comptent(fin)).toEqual(['trois']);
+    // La saisie que la première rapprochait compte de nouveau, comme quand on supprime une opération sans copie.
+    expect(solde(fin)).toBe(solde(l) - (lire(l, 'un').resumedOperationId ? 4500 : 0));
+    expect(lire(fin, 'trois').resumedOperationId).toBeUndefined();
+  });
+
+  it('quatre sources, les deux du milieu ensemble : la dernière rapproche la première', () => {
+    const l = copier(chaine(occurrence()), 'quatre', 'trois');
+    const fin = supprimer(l, ['deux', 'trois']);
+    expect(lire(fin, 'quatre')).toEqual({ ...lire(l, 'quatre'), resumedOperationId: 'un' });
+    expect(lire(fin, 'un')).toEqual(lire(l, 'un'));
+    expect(solde(fin)).toBe(solde(l));
   });
 });

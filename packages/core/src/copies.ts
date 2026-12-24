@@ -29,6 +29,27 @@ export function copyOf(ledger: Ledger, op: Operation): Operation | undefined {
   return ledger.operations.find((o) => o.id === op.resumedOperationId && o.id !== op.id && !o.deletedAt && o.origin === 'imported');
 }
 
+/**
+ * Supprimer `operationIds` referme la chaîne des copies (#577) : chaque opération qui reste et qui en
+ * rapprochait une directement, avec la plus proche copie qui reste au-dessous, qu'elle rapproche désormais.
+ * Sans copie restante au-dessous, elle n'y est pas : son rapprochement se défait.
+ */
+export function chainClosures(ledger: Ledger, operationIds: Iterable<Id>): Map<Id, Id> {
+  const retirees = new Set(operationIds);
+  const out = new Map<Id, Id>();
+  for (const o of ledger.operations) {
+    if (retirees.has(o.id) || !o.resumedOperationId || !retirees.has(o.resumedOperationId)) continue;
+    const vues = new Set<Id>([o.id]);
+    let copie = copyOf(ledger, o);
+    while (copie && retirees.has(copie.id) && !vues.has(copie.id)) {
+      vues.add(copie.id);
+      copie = copyOf(ledger, copie);
+    }
+    if (copie && !vues.has(copie.id)) out.set(o.id, copie.id);
+  }
+  return out;
+}
+
 /** L'opération a une copie sous elle : ce qui se lit d'elle dans le grand livre uni. */
 function union(ledger: Ledger): Union | undefined {
   const rapprochent = ledger.operations.filter(rapprocheEncore);
