@@ -66,6 +66,7 @@ import {
   type LedgerKey,
   type RowState,
 } from '../src/index.js';
+import { rejoint, relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 
@@ -93,7 +94,7 @@ function fabriquer(tables: Tables = {}): Uint8Array {
   return octets;
 }
 
-const ouvrir = (octets: Uint8Array, siteId = 'ouvreur') => LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true, siteId });
+const ouvrir = (octets: Uint8Array, siteId = 'ouvreur') => relie({ sqlJs: SQL, bytes: octets, verifier: true, siteId });
 
 async function refus(octets: Uint8Array): Promise<FichierRefuse> {
   try {
@@ -318,7 +319,7 @@ describe('[niveau 2] #198 · 2. est refusé, sans rien ouvrir, un fichier où…
       expect(e.problemes[0]).toMatchObject({ table: v.table, ...(v.id ? { id: v.id } : {}), ...(v.colonne ? { colonne: v.colonne } : {}) });
       expect((await verifierFichier(octets, { sqlJs: SQL })).ouvre).toBe(false);
       if (!v.lie) {
-        const dest = await LedgerStore.create({ sqlJs: SQL, siteId: 'destinataire' });
+        const dest = await relie({ sqlJs: SQL, siteId: 'destinataire' });
         expect(() => dest.receive([recue(v)], { senderKnowledge: {} })).toThrow(FormatRefused);
       }
     });
@@ -383,7 +384,7 @@ describe('[niveau 2] #198 · 5. la même vérification se lance hors de l’inte
 
 describe('[niveau 2] #198 · 6. une ligne refusée à l’ouverture l’est aussi à l’écriture (à la réception : dans chaque cas du point 2)', () => {
   it('un montant non entier, une date mal formée, deux parts variables dans un placement, un réglage hors de sa forme : refusés, et rien n’est écrit', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'ecrivain' });
+    const s = await relie({ sqlJs: SQL, siteId: 'ecrivain' });
     const ligne = { id: 'op-1', accountId: MAIN_ACCOUNT_ID, origin: 'manual', date: '2026-09-06', label: 'Pain', normalizedLabel: 'PAIN', amount: -350, state: 'untreated' };
     expect(() => s.upsert('operations', { ...ligne, amount: -3.5 } as never)).toThrow(RowRefused);
     expect(() => s.upsert('operations', { ...ligne, date: '6 sept.' } as never)).toThrow(RowRefused);
@@ -410,7 +411,7 @@ describe('#198 · 7. un fichier fabriqué qui s’est ouvert devient un fichier 
 
   it('[niveau 1] toutes ses lignes atteignent une autre instance à la synchronisation (I8)', async () => {
     const a = await ouvrir(fabriquer(tablesDe(exampleLedger(), { reglages: true })), 'a');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'b' });
+    const b = rejoint(a, await LedgerStore.create({ sqlJs: SQL, siteId: 'b' }));
     importBundle(b, exportBundle(a));
     const { settings: _sa, ...la } = a.load();
     const { settings: _sb, ...lb } = b.load();
@@ -421,7 +422,7 @@ describe('#198 · 7. un fichier fabriqué qui s’est ouvert devient un fichier 
   it('[niveau 1] un compte principal resté à son défaut cède toujours devant un compte principal renseigné, dans les deux sens (D40, I8)', async () => {
     const renseigne = { id: MAIN_ACCOUNT_ID, name: 'Compte joint', kind: 'principal', openingBalance: 123_45, openingDate: '2026-01-01' } as const;
     const parDefaut: Ligne = { id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal' };
-    const ancien = (bytes?: Uint8Array) => LedgerStore.create({ sqlJs: SQL, ...(bytes ? { bytes, verifier: true } : {}), siteId: 'ailleurs', now: () => 1_700_000_000_000 }); // le compte renseigné est plus vieux que l'ouverture du fichier : seule l'absence d'horloge le fait gagner
+    const ancien = (bytes?: Uint8Array) => relie({ sqlJs: SQL, ...(bytes ? { bytes, verifier: true } : {}), siteId: 'ailleurs', now: () => 1_700_000_000_000 }); // le compte renseigné est plus vieux que l'ouverture du fichier : seule l'absence d'horloge le fait gagner
     const nomDuPrincipal = (s: LedgerStore) => s.load().accounts.find((x) => x.id === MAIN_ACCOUNT_ID)?.name;
     for (const [cas, fichier] of [
       ['compte principal absent du fichier', (plus: Tables = {}) => fabriquer(plus)],
@@ -472,7 +473,7 @@ describe('[niveau 2] #198 · 8. les lignes de l’exemple, fabriquées dehors, d
 describe('[niveau 2] #198 · 9. le fichier que l’application tient déjà ne passe que par le contrôle du format', () => {
   it('sans l’option de vérification, une référence vers une ligne absente n’empêche pas l’ouverture ; avec elle, elle refuse', async () => {
     const octets = fabriquer({ sub_operations: [part('s-1', VARIABLE, { operation_id: 'op-absente', hlc: '1788000000000:0000:a' })] });
-    const s = await LedgerStore.create({ sqlJs: SQL, bytes: octets, siteId: 'a' });
+    const s = await relie({ sqlJs: SQL, bytes: octets, siteId: 'a' });
     expect(s.load().subOperations.map((x) => x.id)).toEqual(['s-1']);
     await expect(ouvrir(octets)).rejects.toBeInstanceOf(FichierRefuse);
   });
@@ -522,7 +523,7 @@ describe('[niveau 2] #198 · 10. toute colonne qui désigne une ligne d’une au
 
 describe('[niveau 0] #198 · C5. une sauvegarde de l’application se rouvre sous la vérification entière', () => {
   it('toutes les tables, des identifiants dans les colonnes JSON, des lignes supprimées dont certaines qu’ils désignent, des sous-opérations sur trois niveaux, des réglages : rien n’est refusé, rien n’est complété, tout revient', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
+    const s = await relie({ sqlJs: SQL, siteId: 'a' });
     const l = exempleCompletDeToutesLesTables();
     for (const cle of Object.keys(TABLES) as LedgerKey[]) for (const r of l[cle] as unknown as Array<Record<string, unknown>>) s.upsert(cle, r as never);
     s.upsert('operations', { id: 'op-198', accountId: MAIN_ACCOUNT_ID, origin: 'manual', date: '2026-09-06', label: 'Courses', normalizedLabel: 'COURSES', amount: -5000, state: 'untreated' } as never);
@@ -535,7 +536,7 @@ describe('[niveau 0] #198 · C5. une sauvegarde de l’application se rouvre sou
     s.remove('categories', 'cat-loyer'); // les identifiants de l'automatisme, de ses allocations et du profil désignent encore des lignes : supprimées, mais présentes
     s.remove('tirelires', 'env-vac');
     s.remove('subOperations', 's-petit-fils');
-    const r = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true, siteId: 'b' });
+    const r = await relie({ sqlJs: SQL, bytes: s.export(), verifier: true, siteId: 'b' });
     expect(r.completion).toEqual({ tables: [], colonnes: [], horloges: [], comptePrincipal: false, identite: false });
     expect(r.load()).toEqual({ ...s.load(), settings: { ...s.load().settings, siteId: 'b' } });
   });

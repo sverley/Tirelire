@@ -37,6 +37,7 @@ import {
   type Patch,
   type PlannedFlow,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const CC = 'cc';
 
@@ -201,8 +202,8 @@ describe('[niveau 2] #481 · 3 et 4. le double rapprochement se lit sur l\'état
 
   it('deux instances qui ont rapproché chacune la leur, fusionnées : le signal paraît ; le choix converge', async () => {
     const SQL = await initSqlJs();
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'A' });
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const a = await relie({ sqlJs: SQL, siteId: 'A' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     // Le compte principal existe déjà dans un dépôt neuf : « acc-principal ».
     a.upsert('plannedFlows', { ...loyer(), accountId: 'acc-principal' });
     a.upsert('operations', op({ id: 'x', accountId: 'acc-principal', date: '2026-10-05', amount: -euros(700) }));

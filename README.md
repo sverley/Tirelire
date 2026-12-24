@@ -48,8 +48,8 @@ données de l'analyse pour voir le plan tout de suite.
   avec propositions, ventilation, flux attendus non reçus.
 - **C · Budgets et calibrage** (fait) : règles de classement créées depuis le tri, bilan par
   catégorie et par période, moyennes glissantes 3/6/12, cibles suggérées, provisions prévu vs payé.
-- **Synchronisation** : paquets de changements par fichier, direct WebRTC (QR code) et relais
-  privé chiffré (voir `docs/synchronisation.md`).
+- **Synchronisation** : une invitation relie les appareils ; paquets de changements par fichier, direct
+  WebRTC (QR code) et relais privé, tous chiffrés avec la même clé (voir `docs/synchronisation.md`).
 - **Hébergement web mutualisé** : la PWA et son relais en PHP à déposer par FTP sur un
   hébergement Apache + PHP (OVHcloud sans VPS), dépôt FTP automatique dès que les secrets
   `OVH_FTP_*` existent dans le dépôt, archive `tirelire-hebergement.zip` jointe aux

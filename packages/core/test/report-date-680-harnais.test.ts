@@ -41,6 +41,7 @@ import {
   type TirelirePanel,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const LE_10 = '2026-06-10';
@@ -261,7 +262,7 @@ describe('[niveau 1] #680 — le format (point 12)', () => {
 
   it.each(REFUS)('%s se refuse, à la colonne, à l’écriture, à la réception, à l’ouverture et au budget JSON', async (_nom, valeur, attendu) => {
     expect(problemeDeForme('tirelires.rollover', valeur, REPORT)).toMatch(attendu);
-    const store = await LedgerStore.create({ sqlJs: SQL });
+    const store = await relie({ sqlJs: SQL });
     expect(() => store.upsert('tirelires', { ...banc(undefined).t(), rollover: valeur } as never)).toThrow(/tirelires\.rollover/);
     store.upsert('tirelires', { ...banc(undefined).t(), rollover: [GARDER] });
     const db = new SQL.Database(store.export());
@@ -272,7 +273,7 @@ describe('[niveau 1] #680 — le format (point 12)', () => {
     const paquet = exportBundle(store);
     const recue = paquet.rows.find((r) => r.t === 'tirelires')!;
     recue.v = { ...recue.v, rollover: JSON.stringify(valeur) };
-    const autre = await LedgerStore.create({ sqlJs: SQL });
+    const autre = await relie({ sqlJs: SQL });
     expect(() => importBundle(autre, paquet)).toThrow(/tirelires\.rollover/);
     expect(autre.load().tirelires).toEqual([]);
     const lu = lireBudgetJson({ format: BUDGET_JSON_FORMAT, version: BUDGET_JSON_VERSION, tirelires: [ligne(valeur)] });
@@ -281,18 +282,18 @@ describe('[niveau 1] #680 — le format (point 12)', () => {
 
   it('une liste datée s’écrit, se rouvre et se lit au budget JSON ; la version d’avant se refuse', async () => {
     expect(rowProblem(TABLES.tirelires!, 't', { ...ligne(null), placement: '[]', opening_balances: '[]', rollover: JSON.stringify(bonne) })).toBeUndefined();
-    const store = await LedgerStore.create({ sqlJs: SQL });
+    const store = await relie({ sqlJs: SQL });
     store.upsert('tirelires', { ...banc(undefined).t(), rollover: bonne });
-    const rouvert = await LedgerStore.create({ sqlJs: SQL, bytes: store.export() });
+    const rouvert = await relie({ sqlJs: SQL, bytes: store.export() });
     expect(rouvert.load().tirelires[0]!.rollover).toEqual(bonne);
     expect(lireBudgetJson({ format: BUDGET_JSON_FORMAT, version: BUDGET_JSON_VERSION, tirelires: [ligne(bonne)] }).ok).toBe(true);
     expect(lireBudgetJson({ format: BUDGET_JSON_FORMAT, version: BUDGET_JSON_VERSION - 1, tirelires: [ligne(bonne)] }).ok).toBe(false);
   });
 
   it('deux instances qui datent chacune le report de la même tirelire convergent, et le conflit se montre (I8, D58)', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'A' });
+    const a = await relie({ sqlJs: SQL, siteId: 'A' });
     a.upsert('tirelires', { ...banc(undefined).t(), rollover: [GARDER] });
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     importBundle(b, exportBundle(a));
     const reports = (x: LedgerStore) => x.load().tirelires[0]!.rollover;
     a.upsert('tirelires', { ...a.load().tirelires[0]!, rollover: [GARDER, { ...JUILLET, mode: 'none' }] });

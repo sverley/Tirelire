@@ -4,11 +4,12 @@
 /** L'identité du jeu de données à l'écran et par le relais (#671) : tests du codeur retenus. */
 import initSqlJs from 'sql.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exportBundle, LedgerStore, type StateBundle } from '@tirelire/core';
+import { LedgerStore, makeBundleFile } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
+import { dansSonJeu, rejoint } from './jeuDEssai';
 
-const RELAIS = { url: 'https://relais.exemple.invalid', room: 'salon', passphrase: 'phrase inventée' };
+const RELAIS = { url: 'https://relais.exemple.invalid' };
 let depots: Array<{ id: number; site: string; iv: string; blob: string }> = [];
 /** Un relais en mémoire, à la place du réseau. */
 function relaisEnMemoire(): void {
@@ -34,24 +35,10 @@ const bouton = (libelle: string) => [...document.querySelectorAll('button')].fil
 const champDuNom = () => document.querySelector<HTMLInputElement>('input[placeholder="Téléphone"]')!;
 
 describe('[niveau 2] #671 · 5 à 10. par le relais', () => {
-  it('devant un salon à deux jeux, une instance vierge refuse tout et le dit', async () => {
-    relaisEnMemoire();
-    const [a, b, v] = [await garni('a'), await garni('b'), await neuf('v')];
-    await relaySync(a, RELAIS);
-    // Un second jeu déposé dans le même salon par une instance qui ne le lit pas.
-    const autreSalon = depots;
-    relaisEnMemoire();
-    await relaySync(b, RELAIS);
-    depots.unshift(...autreSalon);
-    depots.forEach((d, i) => (d.id = i + 1));
-    const vierge = tout(v);
-    await expect(relaySync(v, RELAIS)).rejects.toThrow(/dépôts de deux jeux de données différents.*Rien n’a été écrit.*autre salon/);
-    expect([tout(v), depots.length]).toEqual([vierge, 2]);
-  });
-
   it('un dépôt abîmé après un bon ne laisse rien du premier, ni son jeu', async () => {
     relaisEnMemoire();
-    const [a, v] = [await garni('a'), await neuf('v')];
+    const a = dansSonJeu(await garni('a'));
+    const v = rejoint(a, await neuf('v'));
     await relaySync(a, RELAIS);
     a.upsert('categories', { id: 'plus', name: 'Plus', nature: 'expense' });
     const vraies = a.rowsNewerThan.bind(a);
@@ -67,7 +54,7 @@ describe('[niveau 2] #671 · 5 à 10. par le relais', () => {
     await ouvrirLApplication();
     app.setSetting('periodStartDay', 5);
     const vus = [app.store.datasetId];
-    await relaySync(app.store, RELAIS);
+    await relaySync(dansSonJeu(app.store), RELAIS);
     const autre = await garni('autre');
     const gestes: Array<[string, () => Promise<unknown>]> = [
       ['restaurer', () => app.importFile(autre.export())],
@@ -78,8 +65,9 @@ describe('[niveau 2] #671 · 5 à 10. par le relais', () => {
       await geste();
       vus.push(app.store.datasetId);
       relaisEnMemoire();
-      await relaySync(app.store, RELAIS);
-      const v = await neuf('v');
+      expect(app.aLaCle, `${nom} : la clé du jeu d’avant est oubliée`).toBe(false);
+      await relaySync(dansSonJeu(app.store), RELAIS);
+      const v = rejoint(app.store, await neuf('v'));
       await relaySync(v, RELAIS);
       expect([v.datasetId, lignes(v)], nom).toEqual([app.store.datasetId, lignes(app.store)]);
     }
@@ -95,21 +83,23 @@ describe('[niveau 2] #671 · 5 à 10. par le relais', () => {
 });
 
 describe('[niveau 2] #671 · 6, 7, 12 et 13. à l’écran', () => {
-  async function importer(b: StateBundle): Promise<void> {
+  async function importer(texte: string): Promise<void> {
     app.go('settings');
     await rendu();
     const champ = document.querySelector<HTMLInputElement>('input[type=file][accept^=".json"]')!;
-    Object.defineProperty(champ, 'files', { configurable: true, value: [{ text: async () => JSON.stringify(b) }] });
+    Object.defineProperty(champ, 'files', { configurable: true, value: [{ text: async () => texte }] });
     champ.dispatchEvent(new Event('change', { bubbles: true }));
     await vi.waitFor(() => expect(page()).toMatch(/lignes mises à jour|Import impossible/));
     await rendu();
   }
 
-  it('l’application qui vient de s’ouvrir est vierge et rejoint un jeu ; ensuite elle refuse un autre paquet, sans dater de synchronisation', async () => {
+  it('l’application qui vient de s’ouvrir est vierge et, reliée, reçoit un jeu ; ensuite elle refuse un autre paquet, sans dater de synchronisation', async () => {
     await ouvrirLApplication();
     expect(app.store.isBlank()).toBe(true);
-    const [a, b] = [await garni('a'), await garni('b')];
-    await importer(exportBundle(a, undefined, 'Ordinateur'));
+    const [a, b] = [dansSonJeu(await garni('a')), dansSonJeu(await garni('b'))];
+    rejoint(a, app.store);
+    app.reload();
+    await importer((await makeBundleFile(a, undefined, 'Ordinateur')).text);
     expect(app.store.datasetId).toBe(a.datasetId);
     app.store.setLocal('derniere_synchronisation', undefined);
     const avant = tout(app.store);
@@ -118,7 +108,7 @@ describe('[niveau 2] #671 · 6, 7, 12 et 13. à l’écran', () => {
     app.go('settings');
     await rendu();
     expect(page()).toContain('Depuis le dernier échange avec Ordinateur');
-    await importer(exportBundle(b));
+    await importer((await makeBundleFile(b)).text);
     expect(page()).toMatch(/Import impossible : Ce sont deux jeux de données différents/);
     expect(tout(app.store)).toEqual(avant);
   });
