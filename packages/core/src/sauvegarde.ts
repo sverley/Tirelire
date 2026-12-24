@@ -127,6 +127,8 @@ export const CLES_DU_RELAIS: readonly string[] = [
 export const DEMANDE_A_FAIRE = JSON.stringify({ wanted: true });
 /** Clé, dans l'état de l'instance, de l'adresse du relais dont le jeu se sert (#740). */
 export const CLE_RELAIS_ADRESSE = 'relay_address';
+/** Clé, dans l'état de l'instance, du choix de relier ce jeu sans relais (#31). */
+export const CLE_SANS_RELAIS = 'relay_declined';
 /** Clé, dans l'état de l'instance, de la clé de chiffrement du jeu de données (D100, #740). */
 export const CLE_DU_JEU = 'dataset_key';
 /** Clé, dans l'état de l'instance, des empreintes des clés du jeu dont elle sait qu'elles ont été remplacées (#742). */

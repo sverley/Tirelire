@@ -29,7 +29,7 @@ import { settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import {
   createTableSQL,
   DATASET_ID_KEY,
@@ -615,6 +615,7 @@ export class LedgerStore {
   private oublierLeJeu(): void {
     this.oublierLeRelais();
     delete this.local[CLE_RELAIS_ADRESSE];
+    delete this.local[CLE_SANS_RELAIS];
     delete this.local[CLE_DU_JEU];
     delete this.local[CLE_CLES_REMPLACEES];
     delete this.local[CLE_SALONS_A_PREVENIR];
@@ -753,7 +754,9 @@ export class LedgerStore {
     return this.local[key];
   }
 
+  /** Rien à enregistrer quand la valeur est déjà celle-là : relire le relais en attendant n'écrit rien (#31). */
   setLocal(key: string, value: string | undefined): void {
+    if (this.local[key] === value) return;
     if (value === undefined) delete this.local[key];
     else this.local[key] = value;
     this.notify();

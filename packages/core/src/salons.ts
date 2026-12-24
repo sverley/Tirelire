@@ -63,7 +63,7 @@ export function enterRoom(store: LedgerStore, room: string): void {
   if (ici === room) return;
   if (ici !== undefined) {
     const { [room]: garde, ...autres } = lesAutres(store);
-    const { wanted, missing, ...asked } = readRequest(store);
+    const { wanted, missing, arrival, ...asked } = readRequest(store);
     const local: Record<string, string> = {};
     for (const cle of DU_SALON) {
       const v = store.getLocal(cle);
@@ -71,7 +71,7 @@ export function enterRoom(store: LedgerStore, room: string): void {
       store.setLocal(cle, garde?.local[cle]);
     }
     store.setLocal(CLE_RELAIS_AUTRES, JSON.stringify({ ...autres, [ici]: { local, asked } }));
-    writeRequest(store, { wanted, ...(missing ? { missing } : {}), ...garde?.asked });
+    writeRequest(store, { wanted, ...(missing ? { missing } : {}), ...(arrival ? { arrival } : {}), ...garde?.asked });
   }
   store.setLocal(CLE_RELAIS_SALON, room);
 }

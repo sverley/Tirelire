@@ -386,6 +386,8 @@ export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Kno
 export interface PendingRequest {
   /** Le reste est à demander, sans qu'on sache lequel : le jeu rejoint, un fichier restauré, des dépôts disparus. */
   wanted: boolean;
+  /** Cette instance vient de rejoindre le jeu par le relais : sa demande est à déposer même si rien ne lui manque, pour que qui l'invite la voie arriver (#31). */
+  arrival?: boolean;
   /** Ce que savaient les émetteurs des paquets restés en attente au relais : cela manque jusqu'à ce que l'instance le sache, ou qu'un dépôt réponde à sa demande. */
   missing?: Knowledge;
   /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit, ou que le relais l'a effacée. */
@@ -398,7 +400,7 @@ export interface PendingRequest {
 export function readRequest(store: LedgerStore): PendingRequest {
   try {
     const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
-    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
+    return { wanted: d.wanted === true, ...(d.arrival === true ? { arrival: true } : {}), ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
   } catch {
     return { wanted: false };
   }
@@ -408,6 +410,11 @@ export function readRequest(store: LedgerStore): PendingRequest {
 export function renewRequest(store: LedgerStore): void {
   const { wanted, missing } = readRequest(store);
   writeRequest(store, { wanted, ...(missing ? { missing } : {}) });
+}
+
+/** L'instance rejoint le jeu par le relais : une demande est à déposer, même si l'une attend déjà (#31). */
+export function noteArrival(store: LedgerStore): void {
+  writeRequest(store, { ...readRequest(store), arrival: true });
 }
 
 /** Manque-t-il encore quelque chose ? */
@@ -433,7 +440,7 @@ function forgetOtherSilences(store: LedgerStore): void {
 export function writeRequest(store: LedgerStore, { at, ...request }: PendingRequest): void {
   const d: PendingRequest = restNeeded(request) && at !== undefined ? { ...request, at } : request;
   if (!restNeeded(d)) forgetOtherSilences(store);
-  const json = restNeeded(d) || d.id !== undefined ? JSON.stringify(d) : undefined;
+  const json = restNeeded(d) || d.arrival || d.id !== undefined ? JSON.stringify(d) : undefined;
   if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
 }
 
