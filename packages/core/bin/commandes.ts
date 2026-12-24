@@ -6392,7 +6392,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.smoothingPatch, coeur.cushionFrom, coeur.amountForCruise, coeur.accountBalanceStart,
-      coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate, coeur.averagedSpending, coeur.provisionPayments, coeur.payingFlow,
+      coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.dropLoneOwnRows, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate, coeur.averagedSpending, coeur.provisionPayments, coeur.payingFlow,
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
       coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
       coeur.unePeriodeApres, coeur.cushionRefusal,
