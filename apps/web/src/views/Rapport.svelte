@@ -6,7 +6,19 @@
 -->
 <script lang="ts">
   import { onMount, tick, type Component } from 'svelte';
-  import { readBilanOpening, readReport, REPORT_PARTS, type Report, type ReportBlock, type ReportPattern } from '@tirelire/core';
+  import {
+    createReportTemplate,
+    editReportTemplate,
+    patternRequiresScope,
+    readBilanOpening,
+    readReport,
+    removeReportTemplate,
+    REPORT_PARTS,
+    SCOPE_KINDS,
+    type Report,
+    type ReportBlock,
+    type ReportPattern,
+  } from '@tirelire/core';
   import { app } from '../lib/state.svelte';
   import { shortDate } from '../lib/format';
   import { montrerLaCible } from '../lib/actions';
@@ -15,16 +27,39 @@
   import { dernierPatron, noterLePatron, patrons } from '../lib/rapport/patrons.svelte';
   import CeQuiManque from '../lib/rapport/CeQuiManque.svelte';
   import ChoixDuPatron from '../lib/rapport/ChoixDuPatron.svelte';
+  import PanneauPatron from '../lib/rapport/PanneauPatron.svelte';
+  import type { BrouillonDePatron } from '../lib/rapport/brouillonDePatron';
 
   const tous = $derived([...patrons.miens, ...patrons.livres]);
   /** Le patron affiché à l'ouverture (point 11) : celui qu'on lisait, sinon le dernier que l'appareil a gardé. */
   let choisi = $state(app.rapport.patron ?? dernierPatron());
-  const patron = $derived<ReportPattern>(tous.find((p) => p.id === choisi) ?? tous.find((p) => p.id === 'general') ?? tous[0]!);
+  /** Un patron fourni dédié ne se lit pas sans périmètre : il ouvre le panneau (#631, point 2). */
+  const demande = (p: ReportPattern) => (p.origin?.kind ?? 'provided') === 'provided' && patternRequiresScope(p);
+  const patron = $derived<ReportPattern>(tous.find((p) => p.id === choisi && !demande(p)) ?? tous.find((p) => p.id === 'general') ?? tous[0]!);
+  const aMoi = $derived(patron.origin?.kind === 'linked' || patron.origin?.kind === 'personal');
   let annonce = $state('');
 
-  const lecture = $derived.by((): { rapport: Report } | { refus: string } => {
+  const brouillon = $derived(app.rapport.brouillon);
+  let erreur = $state('');
+  /** Le patron que le brouillon compose : le fourni, lié, ou celui qu'on modifie. */
+  const base = $derived(brouillon ? tous.find((p) => p.id === (brouillon.id ?? brouillon.fourni)) : undefined);
+  const apercu = $derived.by((): ReportPattern | undefined => {
+    if (!brouillon || !base) return undefined;
+    return {
+      ...base,
+      name: brouillon.nom.trim() || base.name,
+      scope: brouillon.scope,
+      origin: brouillon.id ? base.origin! : { kind: 'linked', follows: base.id },
+    };
+  });
+  /** Rien n'est encore retenu : un patron qui demande un périmètre n'a rien à montrer, et ne s'en plaint pas (point 6). */
+  const enAttente = $derived(!!apercu && patternRequiresScope(apercu) && SCOPE_KINDS.every((k) => !brouillon!.scope[k].length));
+  const lu = $derived(apercu ?? patron);
+
+  const lecture = $derived.by((): { rapport: Report } | { refus: string } | { attente: true } => {
+    if (enAttente) return { attente: true };
     try {
-      return { rapport: readReport(app.ledger, patron, app.asOf) };
+      return { rapport: readReport(app.ledger, lu, app.asOf) };
     } catch (e) {
       if (e instanceof RangeError) return { refus: e.message };
       throw e;
@@ -50,6 +85,7 @@
   const TITRES = { allInPlace: 'Tout est en place', nothingKnown: 'Rien à régler d’après ce que l’application connaît' };
   const titre = $derived.by(() => {
     if (!rapport) return 'Ce patron ne se lit pas';
+    if (rapport.origin?.missing) return 'Cette version de l’application ne connaît pas ce patron';
     if (!rapport.blocks.length) return vierge ? 'Ce rapport n’a encore rien à lire' : 'Ce patron n’a rien à dire à cette date';
     const { state } = rapport.headline;
     return state === 'toDo' ? `${rapport.actions} point${rapport.actions > 1 ? 's' : ''} à faire` : TITRES[state];
@@ -62,6 +98,59 @@
     void tick().then(() => (annonce = `Patron affiché : ${patron.name}. ${titre}.`));
   }
 
+  const vide = () => Object.fromEntries(SCOPE_KINDS.map((k) => [k, [] as string[]])) as BrouillonDePatron['scope'];
+
+  function composer(b: BrouillonDePatron) {
+    app.rapport = { ...app.rapport, brouillon: b };
+  }
+  async function ouvrir(b: BrouillonDePatron) {
+    erreur = '';
+    composer(b);
+    await tick();
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true });
+  }
+  function fermer() {
+    erreur = '';
+    app.rapport = { patron: patron.id };
+    void tick().then(() => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }));
+  }
+
+  /** Depuis la liste : un patron dédié ouvre le panneau ; un autre s'affiche, comme avant (point 2). */
+  function toucher(id: string) {
+    const p = tous.find((x) => x.id === id);
+    if (p && demande(p)) void ouvrir({ titre: `Nouveau rapport : ${p.name}`, fourni: p.id, nom: p.name, scope: vide(), touche: true });
+    else choisir(id);
+  }
+
+  function modifier() {
+    const scope = Object.fromEntries(SCOPE_KINDS.map((k) => [k, [...((patron.scope?.[k] as string[] | undefined) ?? [])]])) as BrouillonDePatron['scope'];
+    void ouvrir({ titre: `Modifier « ${patron.name} »`, id: patron.id, nom: patron.name, scope, touche: false });
+  }
+
+  function enregistrer() {
+    const b = brouillon!;
+    const r = b.id
+      ? editReportTemplate(app.ledger, b.id, { name: b.nom, ...(b.touche ? { scope: b.scope } : {}) })
+      : createReportTemplate(app.ledger, { follows: b.fourni! }, { name: b.nom, scope: b.scope }, () => app.newId());
+    if (!r.ok) {
+      erreur = r.message;
+      return;
+    }
+    app.upsert('reportTemplates', r.template);
+    erreur = '';
+    choisir(r.template.id);
+    window.scrollTo(0, 0);
+    void tick().then(() => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }));
+  }
+
+  function supprimer() {
+    const r = removeReportTemplate(app.ledger, patron.id);
+    if (!r.ok || !confirm(`Supprimer le patron « ${patron.name} » ?`)) return;
+    app.remove('reportTemplates', patron.id);
+    choisir('general');
+  }
+
   /** Les affichages, tels que la boucle les emploie : la table garantit que chacun reçoit son bloc. */
   const affichage = (b: ReportBlock) => AFFICHAGES[b.block] as unknown as Component<{ bloc: ReportBlock; gestes: ReturnType<typeof gestesDuBloc> }>;
   /** Ce qu'un affichage dit lui-même de ce qui manque ne se redit pas dessous : le non attribué, et la raison d'une tirelire qui ne se compare pas. */
@@ -70,12 +159,12 @@
   const duree = (b: ReportBlock) => (b.options.periods === undefined ? '' : b.options.periods === 'all' ? 'tout l’historique' : b.options.periods === 1 ? 'la période en cours' : `${b.options.periods} périodes, celle en cours comprise`);
 
   onMount(() => {
-    app.rapport = { ...app.rapport, patron: patron.id };
+    // Un brouillon ne se retrouve qu'au retour d'un geste du rapport qu'il montrait.
+    const { bloc, brouillon: garde } = app.rapport;
+    app.rapport = { patron: patron.id, ...(bloc !== undefined && garde ? { brouillon: garde } : {}) };
     noterLePatron(patron.id);
     // Au retour d'un geste : le bloc quitté ; s'il n'a plus rien à dire, le titre, qui a changé.
-    const { bloc } = app.rapport;
     if (bloc === undefined) return;
-    app.rapport = { patron: patron.id };
     if (suites.some((s) => s.blocs.some((x) => x.cle === bloc))) montrerLaCible('data-cle', bloc);
     else {
       window.scrollTo(0, 0);
@@ -85,13 +174,28 @@
 </script>
 
 <p class="small"><a href="#top" style="min-width:44px" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('review'); }}>‹ Bilan</a></p>
-<ChoixDuPatron lu={patron} onchoisir={choisir} />
+<ChoixDuPatron lu={patron} onchoisir={toucher} />
 <p class="small muted" data-date-lue>Rapport lu au {shortDate(app.asOf)}</p>
-<h1 tabindex="-1" data-titre-rapport={rapport?.headline.state}>{titre}</h1>
+{#if brouillon}
+  <h1 tabindex="-1" data-titre-panneau>{brouillon.titre}</h1>
+  <PanneauPatron {brouillon} lit={base?.description ?? ''} {erreur} onchange={composer} onenregistrer={enregistrer} onannuler={fermer} />
+  {#if !enAttente}<p class="titre-apercu" data-titre-rapport={rapport?.headline.state}>{titre}</p>{/if}
+{:else}
+  <h1 tabindex="-1" data-titre-rapport={rapport?.headline.state}>{titre}</h1>
+  {#if aMoi}
+    <div class="actions" data-gestes-patron>
+      <button class="btn small" type="button" onclick={modifier}>Modifier</button>
+      <button class="btn small danger" type="button" onclick={supprimer}>Supprimer</button>
+    </div>
+  {/if}
+{/if}
 <p class="annonce" role="status">{annonce}</p>
 
 {#if 'refus' in lecture}
-  <div class="card warn">{lecture.refus}</div>
+  <div class="card warn">
+    <p>{lecture.refus}</p>
+    {#if aMoi && !brouillon && patternRequiresScope(patron)}<button class="btn primary" type="button" onclick={modifier}>Choisir ce qu’il doit lire</button>{/if}
+  </div>
 {:else if rapport}
   {#if rapport.headline.blocks.length}
     <ul class="points">
@@ -103,7 +207,9 @@
     {#each rapport.headline.missing as m (m.message)}<p class="small" data-manque-titre={m.reason}>{m.message}</p>{/each}
   {/if}
 
-  {#if !rapport.blocks.length && vierge}
+  {#if rapport.origin?.missing}
+    {#each rapport.leftAside as x, i (i)}{#if x.kind === 'pattern'}<div class="card warn" data-patron-inconnu>{x.message}</div>{/if}{/each}
+  {:else if !rapport.blocks.length && vierge}
     <div class="card accent" data-amorce>
       <p>Avec un budget, il dira les virements à mettre en place à la banque et les échéances qui viennent. Avec des opérations, importées ou saisies, il dira ce que les comptes montrent. L’un se lit sans l’autre.</p>
       <div class="actions" style="margin-bottom:0">
@@ -134,16 +240,18 @@
     {/each}
   {/each}
 
-  {#if rapport.leftAside.length}
+  {@const reste = rapport.leftAside.filter((x) => x.kind !== 'pattern')}
+  {#if reste.length}
     <h2>Laissé de côté</h2>
     <div class="card" data-laisse-de-cote>
-      {#each rapport.leftAside as x, i (i)}<p class="small">{x.message}</p>{/each}
+      {#each reste as x, i (i)}<p class="small">{x.message}</p>{/each}
     </div>
   {/if}
 {/if}
 
 <style>
   h1 { margin: 4px 0 10px; font-size: 24px; overflow-wrap: anywhere; }
+  .titre-apercu { margin: 4px 0 10px; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
   h1:focus, .bloc:focus { outline: none; }
   .bloc:focus-visible, h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .points { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; }

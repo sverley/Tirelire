@@ -519,6 +519,9 @@ import {
   duplicateReportTemplate,
   editReportTemplate,
   findReportPattern,
+  nameMatches,
+  patternSummary,
+  readScopePanel,
   makeReportTemplatePersonal,
   patternRequiresScope,
   removeReportTemplate,
@@ -1196,6 +1199,7 @@ function patronRendu(ledger: Ledger, p: ReportPattern): Record<string, unknown> 
     name: p.name,
     ...p.origin,
     ...(p.description ? { description: p.description } : {}),
+    ...patternSummary(ledger, p),
     ...(p.scope ? { scope: p.scope, scopeNames: Object.fromEntries(Object.entries(p.scope).map(([k, ids]) => [k, (ids as string[]).map((id) => lignes[k]?.find((x) => x.id === id)?.name ?? null)])) } : {}),
     requiresScope: patternRequiresScope(p),
     ...(composition ? { composition } : {}),
@@ -5664,11 +5668,24 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'patrons-rapport',
     rend:
-      'les patrons de rapport du projet (#630, D101), dans « patterns » : les vôtres, par ordre alphabétique, puis ceux que l’application livre. Chacun avec « id », « name », sa sorte (« kind ») — linked : lié, il suit un patron livré et ses mises à jour ; personal : personnel, aucune mise à jour ne le change ; provided : livré avec l’application, il ne se modifie pas —, « follows », le patron livré que suit un patron lié, et « missing », vrai si cette version ne le fournit pas, « description », sa phrase, « scope », son périmètre, des listes d’identifiants, et « scopeNames », les noms de ces éléments, dans le même ordre, « requiresScope », s’il demande un périmètre, et « composition », sa phrase et ses blocs, options par défaut comprises, à la forme que creer-patron-rapport et modifier-patron-rapport lisent. Cette lecture n’écrit rien.',
+      'les patrons de rapport du projet (#630, D101), dans « patterns » : les vôtres, par ordre alphabétique, puis ceux que l’application livre. Chacun avec « id », « name », sa sorte (« kind ») — linked : lié, il suit un patron livré et ses mises à jour ; personal : personnel, aucune mise à jour ne le change ; provided : livré avec l’application, il ne se modifie pas —, « follows », le patron livré que suit un patron lié, et « missing », vrai si cette version ne le fournit pas, « description », sa phrase, « scope », son périmètre, des listes d’identifiants, et « scopeNames », les noms de ces éléments, dans le même ordre, « requiresScope », s’il demande un périmètre, « followsName », le nom du patron livré qu’il suit, « scopeStart », le début de son périmètre par nom, « asksScope », s’il est livré et demandera ce qu’il doit lire, et « composition », sa phrase et ses blocs, options par défaut comprises, à la forme que creer-patron-rapport et modifier-patron-rapport lisent. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, reportPatterns, reportComposition, patternRequiresScope],
+    fait: [...OUVERTURE, reportPatterns, reportComposition, patternRequiresScope, patternSummary],
     lancer: lecture([], ({ ledger }) => ({ patterns: reportPatterns(ledger).map((p) => patronRendu(ledger, p)) })),
+  },
+  {
+    nom: 'perimetre-rapport',
+    rend:
+      'ce que montre le panneau où l’on choisit le périmètre d’un patron (#631), pour le périmètre donné : « empty », vrai s’il n’y a rien à retenir : ni catégorie, ni tirelire, ni flux, ni opération, et pas d’autre compte que le principal né avec la base ; « choices », ce qu’un périmètre peut porter — « kind », le genre (categories, tirelires, accounts, flows), « id », « name », « level » pour une catégorie, « closed », « retained », et « coveredBy », la catégorie retenue qui l’emporte ; un flux et ses versions (D51) n’y font qu’une ligne, sous le nom de la version en vigueur, avec toutes leurs identifiants dans « ids » — ; « retained », ce qui est retenu, « removed » pour ce qui n’est plus dans le projet et « subcategories », le nombre qu’une catégorie emporte ; « proposals », ce que les données relient au périmètre et qu’il ne couvre pas, avec « why » et « brings », ce qu’il ferait entrer d’autre. Rien n’y est ajouté de lui-même, et cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, ...PERIMETRE_ECRIT, { forme: '--recherche <texte>', dit: 'ne rend, dans « choices », que ce dont le nom contient ce texte, sans tenir compte de la casse ni des accents' }],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readScopePanel, nameMatches],
+    lancer: lecture([...GENRES_PERIMETRE, '--recherche'], ({ ledger }, lu, today) => {
+      const panel = readScopePanel(ledger, perimetreDonne(lu) ?? {}, today);
+      const texte = lu.options.get('--recherche');
+      return { ...panel, choices: texte === undefined ? panel.choices : panel.choices.filter((c) => nameMatches(c.name, texte)) };
+    }),
   },
   {
     nom: 'creer-patron-rapport',

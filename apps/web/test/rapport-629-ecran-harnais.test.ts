@@ -313,6 +313,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
   };
   it('un seul patron : son nom, sans rien à ouvrir', async () => {
     await poser(tousLesBlocs());
+    await offrir([]);
     await ouvrir();
     expect(nom().tagName).toBe('P');
     expect(t(nom())).toBe(GENERAL.name);
@@ -364,6 +365,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
 
     await rouvrirLApplication();
     app.asOf = JOUR;
+    await offrir([]);
     await ouvrir();
     expect(t(nom())).toBe(GENERAL.name);
 

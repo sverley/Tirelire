@@ -71,8 +71,8 @@ describe('[niveau 2] #734 · le raccord avec l’écran (point 12)', () => {
     await offrirEtOuvrir(false);
     expect(tous('[data-graphique] .hachure', bloc())).toHaveLength(0);
   });
-  it('la liste de l’écran n’offre pas les patrons qui demandent un périmètre', async () => {
+  it('la liste de l’écran offre aussi les patrons qui demandent un périmètre (#631)', async () => {
     const { patrons } = await import('../src/lib/rapport/patrons.svelte');
-    expect(patrons.livres.map((p) => p.id)).toEqual(['general']);
+    expect(patrons.livres.map((p) => p.id)).toEqual(['general', 'works', 'rental', 'children']);
   });
 });

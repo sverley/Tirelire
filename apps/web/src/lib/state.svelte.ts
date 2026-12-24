@@ -59,6 +59,7 @@ import { EnregistrementRefuse, EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, op
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
+import type { BrouillonDePatron } from './rapport/brouillonDePatron';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 
@@ -122,7 +123,7 @@ class AppState {
    * Le rapport (#629) : le patron affiché, pour qu'un retour le retrouve même si l'appareil ne garde rien, et le
    * bloc que l'utilisateur a quitté par un geste, où l'écran revient (point 7).
    */
-  rapport = $state.raw<{ patron?: string; bloc?: string }>({});
+  rapport = $state.raw<{ patron?: string; bloc?: string; brouillon?: BrouillonDePatron }>({});
   /** Ce qu'un geste du rapport demande à l'écran qu'il ouvre de montrer : l'écran le prend, puis l'oublie (#629, point 7). */
   compteAuPlan = $state.raw<string | undefined>(undefined);
   operationAMontrer = $state.raw<string | undefined>(undefined);

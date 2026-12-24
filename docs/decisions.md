@@ -2870,6 +2870,10 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
 - **Général ou dédié.** L'application livre un patron général, qui se lit sans rien régler, et des patrons dédiés
   à un usage — travaux, gestion immobilière, enfants —, qui ne se lisent qu'avec un périmètre (#734). Ce qui reste
   à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le patron, pas selon une donnée du projet.
+  Un patron de l'utilisateur lié à un patron dédié demande un périmètre lui aussi ; un patron personnel, non :
+  sans périmètre, il lit tout le projet (#631).
+- **Ce qui complète un périmètre se propose d'après les liens que portent les données**, jamais d'après un nom
+  (#631).
 - **Le périmètre se lit par part** (D88). Il réunit des catégories avec leurs sous-catégories, des tirelires,
   des comptes et des flux ; chaque part y compte une fois. Une même dépense peut figurer dans plusieurs
   rapports : deux rapports ne s'additionnent pas.

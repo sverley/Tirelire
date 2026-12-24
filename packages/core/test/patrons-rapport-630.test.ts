@@ -104,7 +104,9 @@ describe('[niveau 4] #630 · le rapport d’un patron de l’utilisateur (points
 describe('[niveau 4] #630 · les gestes (points 6 à 11)', () => {
   it('créer : lié, personnel d’un patron fourni ou d’une composition ; le nom et le périmètre', () => {
     const l = avec();
-    expect(ecrit(createReportTemplate(l, { follows: 'works' }, { scope: { tirelires: [], accounts: [] } }, n))).toEqual({ id: 'neuf', name: 'Travaux', follows: 'works' });
+    expect(ecrit(createReportTemplate(l, { follows: 'general' }, { scope: { tirelires: [], accounts: [] } }, n))).toEqual({ id: 'neuf', name: 'Rapport général', follows: 'general' });
+    // #631, point 7 : un patron lié à un patron dédié ne s’enregistre pas sans périmètre.
+    expect(refus(createReportTemplate(l, { follows: 'works' }, { scope: { tirelires: [] } }, n))).toContain('demande un périmètre');
     const p = ecrit(createReportTemplate(l, { from: 'works' }, { name: ' Toiture ', scope: { tirelires: ['voyage', 'voyage'], flows: ['f-loyer'] } }, n));
     expect(p).toMatchObject({ name: 'Toiture', description: REPORT_OFFER.patterns[1]!.description, scope: { tirelires: ['voyage'], flows: ['f-loyer'] } });
     expect(p.blocks).toContainEqual({ block: 'goalProgress', options: { countSpent: true } });

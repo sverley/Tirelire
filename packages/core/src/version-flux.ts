@@ -59,6 +59,13 @@ export function withLaterVersions(ledger: Ledger, f: PlannedFlow): PlannedFlow[]
   return out;
 }
 
+/** Les flux vivants, chacun avec ses versions, la première d'abord (D51). */
+export function versionsOfFlows(ledger: Ledger): PlannedFlow[][] {
+  const flows = alive(ledger.plannedFlows);
+  const followers = new Set(flows.flatMap((f) => (f.activeTo ? versionsAfter(ledger, f).map((x) => x.id) : [])));
+  return flows.filter((f) => !followers.has(f.id)).map((f) => withLaterVersions(ledger, f));
+}
+
 /** La version vivante à laquelle ce flux succède, close avant qu'il s'ouvre ; rien s'il n'en suit aucune. */
 export const versionBefore = (ledger: Ledger, f: PlannedFlow): PlannedFlow | undefined =>
   f.activeFrom ? alive(ledger.plannedFlows).find((x) => !!x.activeTo && x.activeTo < f.activeFrom! && versionsAfter(ledger, x).some((y) => y.id === f.id)) : undefined;

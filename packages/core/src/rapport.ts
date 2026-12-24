@@ -1133,7 +1133,7 @@ export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODat
   const { origin: given, ...shown } = checked.pattern;
   const provided = offer.patterns.find((p) => p.id === shown.id);
   const origin: PatternOrigin | undefined = given ?? (provided && JSON.stringify(provided.blocks) === JSON.stringify(shown.blocks) ? { kind: 'provided' } : undefined);
-  if (origin?.missing) checked.leftAside.push({ kind: 'pattern', pattern: origin.follows!, message: `« ${shown.name} » suit le patron « ${origin.follows} », que cette version de l’application ne fournit pas : il n’a pas de bloc à montrer.` });
+  if (origin?.missing) checked.leftAside.push({ kind: 'pattern', pattern: origin.follows!, message: `« ${shown.name} » suit le patron « ${origin.follows} », que cette version de l’application ne fournit pas : il n’a pas de bloc à montrer. Une mise à jour peut le ramener : ce patron n’est pas perdu.` });
   const { scope, leftAside } = readScope(ledger, checked.pattern.scope);
   if (!scope && patternRequiresScope(checked.pattern, offer))
     throw new RangeError(`Le patron « ${checked.pattern.name} » demande un périmètre : au moins une catégorie, une tirelire, un compte ou un flux (« categories », « tirelires », « accounts », « flows »).`);

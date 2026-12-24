@@ -166,6 +166,12 @@ function compositionLue(given: unknown): { description?: string; blocks?: unknow
   return { ...(d !== undefined ? { description: d.trim() } : {}), ...(given['blocks'] !== undefined ? { blocks: given['blocks'] } : {}) };
 }
 
+/** Un patron lié à un patron dédié ne s'enregistre pas sans périmètre : il ne se lirait pas (#631, point 7). */
+function lisible(follows: string, scope: TemplateScope | undefined, offer: ReportOffer): void {
+  if (!scope && offer.requiresScope.has(follows))
+    throw new Refus(`« ${offer.patterns.find((p) => p.id === follows)?.name ?? follows} » demande un périmètre : retenez au moins une catégorie, une tirelire, un compte ou un flux.`);
+}
+
 /** Le patron de l'utilisateur que le geste désigne ; un patron fourni ne se modifie ni ne se supprime. */
 function leSien(ledger: Ledger, id: string, offer: ReportOffer): { t: ReportTemplate; pattern: ReportPattern } {
   const fourni = offer.patterns.find((p) => p.id === id);
@@ -210,6 +216,7 @@ export function createReportTemplate(ledger: Ledger, source: ReportTemplateSourc
     const provided = 'follows' in source ? leFourni(source.follows, offer) : 'from' in source ? leFourni(source.from, offer) : undefined;
     const name = nomLu(given.name ?? provided?.name ?? '');
     const scope = given.scope === undefined ? undefined : perimetreLu(ledger, given.scope);
+    if ('follows' in source) lisible(source.follows, scope, offer);
     if ('follows' in source) return { ok: true, template: { id: nouvelId(), name, follows: source.follows, ...(scope ? { scope } : {}) } };
     let composition: ReportComposition;
     if ('composition' in source) {
@@ -238,6 +245,7 @@ export function editReportTemplate(ledger: Ledger, id: Id, given: { name?: strin
       apres = { ...(description ? { description } : {}), blocks: 'blocks' in c ? blocsLus(c.blocks, offer, pattern) : avant.blocks };
     }
     if (memes(avant, apres)) apres = avant;
+    if (t.follows !== undefined && apres === avant) lisible(t.follows, scope, offer);
     if (t.follows !== undefined && apres === avant) return { ok: true, template: { id, name, follows: t.follows, ...(scope ? { scope } : {}) } };
     return { ok: true, template: personnel(id, name, apres!, scope), ...(t.follows !== undefined ? { unlinked: delie({ ...t, name }, offer) } : {}) };
   });

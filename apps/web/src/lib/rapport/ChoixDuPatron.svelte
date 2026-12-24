@@ -4,7 +4,8 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { ReportPattern } from '@tirelire/core';
+  import { patternSummary, type PatternSummary, type ReportPattern } from '@tirelire/core';
+  import { app } from '../state.svelte';
   import { patrons } from './patrons.svelte';
 
   let { lu, onchoisir }: { lu: ReportPattern; onchoisir: (id: string) => void } = $props();
@@ -14,6 +15,9 @@
   let liste = $state<HTMLElement>();
   const groupes = $derived([{ cle: 'miens', titre: 'Vos patrons', liste: patrons.miens }, { cle: 'livres', titre: 'Patrons de l’application', liste: patrons.livres }].filter((g) => g.liste.length));
   const plusieurs = $derived(patrons.miens.length + patrons.livres.length > 1);
+
+  /** Ce qu'un patron suit, le début de son périmètre, ou ce qu'il demandera (#631, point 1). */
+  const precisions = (s: PatternSummary) => [s.followsName && `Suit « ${s.followsName} »`, s.scopeStart, s.asksScope && 'Demande ce qu’il doit lire'].filter(Boolean).join(' · ');
 
   async function basculer() {
     ouverte = !ouverte;
@@ -58,6 +62,7 @@
                 <button type="button" aria-current={p.id === lu.id ? 'true' : undefined} data-patron={p.id} onclick={() => choisir(p.id)}>
                   <span class="nom">{p.name}{#if p.id === lu.id}<span class="pill ok">✓ affiché</span>{/if}</span>
                   {#if p.description?.trim()}<span class="small muted phrase">{p.description}</span>{/if}
+                  {#if precisions(patternSummary(app.ledger, p))}<span class="small muted phrase" data-precisions>{precisions(patternSummary(app.ledger, p))}</span>{/if}
                 </button>
               </li>
             {/each}

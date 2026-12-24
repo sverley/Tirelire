@@ -16,7 +16,7 @@ import { JOUR, patron, pireCas } from '../rapport-629-donnees.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
 const LONG = 'Un patron au nom particulièrement long, pour la maison de vacances et ses anticonstitutionnelles dépenses';
-const TRENTE = Array.from({ length: 29 }, (_, i) => patron(`p${i}`, REPORT_PATTERNS[0]!.blocks, { name: `${LONG} ${i + 1}`, description: `${LONG}, dit en une phrase.` }));
+const TRENTE = Array.from({ length: 26 }, (_, i) => patron(`p${i}`, REPORT_PATTERNS[0]!.blocks, { name: `${LONG} ${i + 1}`, description: `${LONG}, dit en une phrase.` }));
 
 /** Les tracés dont la couleur ne tient pas 3:1 sur leur fond, et les étiquettes d'un graphique qui se recouvrent. */
 function mesurerLesTraces() {
