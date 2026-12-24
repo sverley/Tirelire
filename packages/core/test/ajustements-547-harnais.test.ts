@@ -37,6 +37,7 @@ import {
   type Need,
   type Tirelire,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const LECTURE = '2026-03-10';
@@ -335,7 +336,7 @@ describe('[niveau 1] #547 · 10 et 13. rien sans le geste ; sans tirelire, rien'
 
 describe('[niveau 1] #547 · 11. le fichier et deux instances', () => {
   async function deposer(l: Ledger, siteId = 'A'): Promise<LedgerStore> {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId });
+    const s = await relie({ sqlJs: SQL, siteId });
     for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
     for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') s.setSetting(k as never, v as never);
     return s;
@@ -358,14 +359,14 @@ describe('[niveau 1] #547 · 11. le fichier et deux instances', () => {
     const v = await verifierFichier(octets, { sqlJs: SQL });
     expect(v.ouvre).toBe(true);
     for (const verifier of [true, false]) {
-      const t = await LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier });
+      const t = await relie({ sqlJs: SQL, bytes: octets, verifier });
       expect(t.load().adjustmentAnswers).toEqual([]);
     }
   });
 
   it('deux instances qui acceptent le même déficit : une réponse, un conflit, un seul lissage', async () => {
     const a = await deposer(enfants(), 'A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     const [t1a, t1b] = memoryTransportPair();
     await Promise.all([runSync(a, t1a), runSync(b, t1b)]);
     const repondre = (s: LedgerStore) => {

@@ -374,14 +374,18 @@ Une tirelire par objectif, chacune avec son solde. Le nom public se décidera pl
 
 ### D16 · Synchronisation : protocole unique, transports interchangeables
 
-`sync.ts` : hello / request / changes / done / bye. Chaque instance annonce au `hello` ce qu'elle
-sait des autres ; l'autre lui envoie les lignes plus récentes (D58). Transports : fichier, direct
-WebRTC à signalisation manuelle, relais privé chiffré (Node, ou PHP servi avec le site). Wi‑Fi
+`sync.ts` : deux messages de données, les mêmes partout. `demande` dit ce qu'une instance sait, et demande
+le reste ; `lignes` porte les lignes au-delà de ce qu'il suppose connu (`base`), et ce que son émetteur sait
+(D58). Les règles sont dans `docs/synchronisation.md` (#741). Transports : fichier, direct
+WebRTC à signalisation manuelle, relais privé (Node, ou PHP servi avec le site). Wi‑Fi
 Direct et Bluetooth demanderaient un module natif Capacitor.
 
-Amendé le 23 décembre 2026 (#667) : ce protocole, sans utilisateur, est à remplacer avant `v1` par deux
-messages de données dans une enveloppe chiffrée, les mêmes sur tous les transports
-(`docs/synchronisation.md`, « Le protocole visé » ; dette : #672, #673).
+Amendé le 23 décembre 2026 (#667) : le protocole d'avant, sans utilisateur, est remplacé avant `v1` par ces
+deux messages, dans une enveloppe chiffrée, les mêmes sur tous les transports
+(`docs/synchronisation.md`). Fait : les deux messages (#741) ; la clé aléatoire du jeu, l'invitation
+qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; plus de phrase ni de salon
+à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742). Reste
+(dette) : le contrat du relais (#673), la liaison en un scan (#31).
 
 ### D18 · Numéro de compte mémorisé sur le compte, indépendant du profil d'import
 
@@ -1740,11 +1744,12 @@ tout le fichier se réécrit dans IndexedDB à chaque correction. À l'usage pro
 Le fichier SQLite est donc un **état** : les tables, plus une colonne `hlc` par ligne (horloge
 logique hybride, qui porte l'appareil), `settings` compris. Fusion par ligne entière, la plus
 récente gagne, `deleted_at` inclus. Synchronisation par delta d'état : chaque instance sait, pour
-chaque autre, la plus grande horloge qu'elle en a vue ; au `hello` les pairs l'échangent, chacun
+chaque autre, la plus grande horloge jusqu'à laquelle elle en a tout reçu ; elle le dit, chacun
 envoie les lignes plus récentes que ce que l'autre sait, et le relais entre appareils qui ne se
-croisent pas est gratuit puisque l'état d'un pair contient ce qu'il a reçu des autres. Un paquet
-déposé ou échangé par fichier dit aussi ce qu'il suppose connu : il n'apprend à qui le reçoit que ce
-que celui-ci savait déjà compléter. Le protocole et les transports de D16 restent ; seul le contenu
+croisent pas est gratuit puisque l'état d'un pair contient ce qu'il a reçu des autres. Des lignes
+disent aussi ce qu'elles supposent connu : si qui les reçoit ne l'a pas, rien ne s'en écrit, et il
+demande ce qui manque (#741). Un fichier n'a donc jamais de trou, et ce qu'une instance déduit de ses
+lignes est juste. Le protocole et les transports de D16 restent ; seul le contenu
 des paquets change.
 
 Une ligne modifiée des deux côtés sans que l'un ait vu la version de l'autre est un **conflit** :
@@ -1770,9 +1775,11 @@ usage (I3) :
   autres, les secrets et curseurs du relais, le réglage du copilote et sa clé (D103), et ce qui ne
   concerne qu'elle ne voyagent ni par la synchronisation ni dans un fichier : l'application les garde à
   côté du fichier. Deux instances ouvertes depuis le même fichier sont deux
-  instances, qui convergent sans perte ; un fichier restauré garde l'identité de l'instance qui le
-  restaure, sans rien croire savoir de plus que ses lignes, si bien que synchroniser ne perd rien de
-  ce que les autres ont reçu entre-temps.
+  instances, qui convergent sans perte. Ouvrir un fichier sans l'état que l'on gardait de lui, une
+  restauration comprise, donne une nouvelle instance, qui sait ce que disent les lignes du fichier (#741) :
+  sous l'ancienne identité, sa première écriture ferait croire qu'elle a tout ce qu'elle avait écrit après la
+  sauvegarde, et synchroniser ne le lui rendrait plus. Ainsi, synchroniser ne perd rien de ce que les
+  autres ont reçu entre-temps.
 - **Une instance n'a qu'une page à la fois.** Dans un navigateur, une seule page — onglet, fenêtre ou
   application installée — lit et écrit une instance : deux pages écriraient sous la même identité, et
   l'une effacerait ce que l'autre a enregistré. La page ouverte ensuite le dit et propose de prendre la
@@ -1816,11 +1823,10 @@ d'autres il y a ; la commande `verifier-fichier` du cœur rend le même verdict 
 sur la machine, chaque problème nommé. Le format est documenté dans
 `docs/format-depot-sqlite.md` pour pouvoir être fabriqué depuis l'extérieur.
 
-Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #672, #43). Le fichier dit son
+Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #43). Le fichier dit son
 jeu de données (#671). À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
 d'une version plus récente que l'application peut lire : elle se garde, à part, et se retransmet ; c'est
-la seule place que le format fait à ce qu'une version ne comprend pas. Une instance qui ouvre un
-fichier sans l'état qu'elle en gardait ne redéduit plus de ses lignes ce qu'elle sait des autres. Deux
+la seule place que le format fait à ce qu'une version ne comprend pas. Deux
 instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
 l'autre.
 
@@ -2974,7 +2980,7 @@ tout automatisme (D36, D39), ou s'écarte.
 Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
 entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
 ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application en
-tient l'identité du jeu (#671), et rien encore du reste (dette : #43 et #299 avant `v1` ; #298 et les
+tient l'identité du jeu (#671), sa clé et son invitation (#740), et rien encore du reste (dette : #43 et #299 avant `v1` ; #298 et les
 versions d'U6 à U8, #300, ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
 
 **Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
@@ -3025,14 +3031,14 @@ par un compte lié, et personne d'autre ne le voit.
   autres.
 - Chaque paquet le porte. Un paquet d'un autre jeu est refusé avant toute écriture, en le disant.
 - Une instance est **vierge** quand aucune ligne ni aucun réglage n'y a jamais été écrit : elle ne porte
-  que le compte principal né à son défaut, sans horloge (D40). Elle ne sait rien, et l'autre la
-  reconnaît à ce qu'elle annonce. Une instance dont tout a été supprimé ligne par ligne n'est pas
+  que le compte principal né à son défaut, sans horloge (D40). Une instance dont tout a été supprimé ligne par ligne n'est pas
   vierge ; une instance qui repart de « Tout effacer » l'est.
-- Une instance vierge qui rejoint un jeu en prend l'identité, avec ses lignes. Deux instances vierges qui
-  échangent en direct gardent toutes deux la plus petite des deux identités, dans l'ordre du texte : aucun
-  message de plus. Une invitation pour un jeu que
+- L'identité d'un jeu ne se prend que par une invitation (#740) : une instance vierge qui rejoint un jeu
+  en prend l'identité et la clé, et ses lignes viennent à la première synchronisation. Recevoir ne la
+  change jamais. Une invitation pour un jeu que
   l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
-  l'ouvre **à côté** : deux jeux ne se fusionnent pas. Reprendre des données de l'un dans l'autre
+  l'ouvrira **à côté** (#299) : deux jeux ne se fusionnent pas. D'ici là, elle est refusée, en disant de
+  sauvegarder, de tout effacer, puis de rejoindre. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.
 - Exporté puis ouvert ailleurs, un fichier garde l'identité du jeu ; l'instance, elle, est nouvelle
   (D58).

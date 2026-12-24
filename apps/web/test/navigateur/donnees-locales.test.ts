@@ -15,7 +15,7 @@
  *    que `{ site, iv, blob }` (aucun champ en clair de plus), et `blob` ne se relit pas comme
  *    du JSON en clair.
  *
- * Portée tranchée avec le porteur le 13 septembre 2026 : remplir l'adresse, le salon et la phrase
+ * Portée tranchée avec le porteur le 13 septembre 2026 : remplir l'adresse
  * puis cliquer sur « Synchroniser maintenant » vaut l'acceptation, avertissement compris (le
  * paragraphe permanent au-dessus du formulaire), sans exiger de geste de consentement distinct.
  * Le harnais vérifie donc seulement qu'aucune requête ne part avant ce clic explicite, pas
@@ -113,24 +113,14 @@ describe('[niveau 0] I7 · harnais du registre', () => {
 // Mesures dans le navigateur
 // ---------------------------------------------------------------------------
 
-/** Remplit les trois champs du relais par leur `placeholder` ou leur type — sans les enregistrer. */
-async function remplirRelais(page: Page, url: string, salon: string, phrase: string): Promise<void> {
-  await page.evaluate(
-    (url: string, salon: string, phrase: string) => {
-      const définir = (input: HTMLInputElement | undefined, v: string) => {
-        if (!input) return;
-        input.value = v;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      const entrées = [...document.querySelectorAll('input')] as HTMLInputElement[];
-      définir(entrées.find((i) => i.placeholder === 'https://maison.exemple.fr/tirelire'), url);
-      définir(entrées.find((i) => i.placeholder === 'identifiant secret'), salon);
-      définir(entrées.find((i) => i.type === 'password'), phrase);
-    },
-    url,
-    salon,
-    phrase,
-  );
+/** Remplit l'adresse du relais — sans l'enregistrer. Le salon et la clé viennent de l'invitation (#740). */
+async function remplirRelais(page: Page, url: string): Promise<void> {
+  await page.evaluate((url: string) => {
+    const champ = [...document.querySelectorAll('input')].find((i) => i.placeholder === 'https://maison.exemple.fr/tirelire');
+    if (!champ) return;
+    champ.value = url;
+    champ.dispatchEvent(new Event('input', { bubbles: true }));
+  }, url);
 }
 
 describe('[niveau 0] I7 · harnais du registre', () => {
@@ -210,12 +200,14 @@ describe('[niveau 0] I7 · harnais du registre', () => {
         });
       });
 
-      await remplirRelais(page, RELAIS, 'salon-invente-harnais-i7', 'phrase de test suffisamment longue et inventée');
+      // Inviter tire la clé, sans laquelle rien ne part ; cela non plus ne fait rien sortir.
+      expect(await cliquer(page, 'Inviter un autre appareil'), '« Inviter un autre appareil » introuvable').toBe(true);
+      await remplirRelais(page, RELAIS);
       await pause(150);
 
       accordé = true;
       await cliquer(page, 'Synchroniser maintenant');
-      // Le dépôt suit le retrait et le chiffrement (dérivation de clé) : l'attendre, sans s'y fier.
+      // Le dépôt suit le retrait et le chiffrement : l'attendre, sans s'y fier.
       for (let i = 0; i < 50 && !aprèsAccord.some((r) => r.méthode === 'POST'); i++) await pause(100);
       await pause(200);
 

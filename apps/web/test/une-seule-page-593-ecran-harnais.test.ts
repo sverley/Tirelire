@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { app, attendre, cliquer, ecran, ouvrirLApplication, pause, presser, saisir, t, tous } from './ecran';
+import { relier } from './jeuDEssai';
 
 /** Une autre page tient la main et ne la rend pas : le verrou n'est jamais libre, sauf retiré. */
 function tenueAilleurs(): void {
@@ -63,11 +64,11 @@ describe('[niveau 2] #593 · 3. la page qui perd la main n’envoie et ne reçoi
     });
     try {
       await ouvrirLApplication();
+      relier(app.store);
+      app.reload();
       app.setSetting('periodStartDay', 5);
       await ecran('Synchronisation');
       await saisir(tous<HTMLInputElement>('input').find((i) => i.placeholder.startsWith('https://maison'))!, 'https://relais.exemple.invalid');
-      await saisir(tous<HTMLInputElement>('input').find((i) => i.placeholder === 'identifiant secret')!, 'salon');
-      await saisir(tous<HTMLInputElement>('input[type=password]')[0]!, 'phrase');
       expect(await cliquer('Synchroniser maintenant')).toBe(true);
       await attendre(() => methodes.length === 1, 'la lecture du relais');
       retirer();
@@ -83,7 +84,8 @@ describe('[niveau 2] #593 · 3. la page qui perd la main n’envoie et ne reçoi
 
   it('en direct : la connexion se ferme, et ce qui arriverait encore n’est pas lu', async () => {
     const retirer = mainRetirable();
-    const canal = Object.assign(new EventTarget(), { readyState: 'open', send: vi.fn(), close: vi.fn() });
+    // Comme un vrai canal, il annonce sa fermeture.
+    const canal: EventTarget = Object.assign(new EventTarget(), { readyState: 'open', send: vi.fn(), close: () => void canal.dispatchEvent(new Event('close')) });
     const fermee = vi.fn();
     vi.stubGlobal(
       'RTCPeerConnection',
@@ -99,6 +101,8 @@ describe('[niveau 2] #593 · 3. la page qui perd la main n’envoie et ne reçoi
     );
     try {
       await ouvrirLApplication();
+      relier(app.store);
+      app.reload();
       await ecran('Synchronisation');
       const { WebRtcPeer } = await import('../src/lib/webrtc');
       const fermer = vi.spyOn(WebRtcPeer.prototype, 'close');
@@ -118,6 +122,8 @@ describe('[niveau 2] #593 · 3. la page qui perd la main n’envoie et ne reçoi
       pair.close();
       message();
       expect(recu).toHaveBeenCalledTimes(1);
+      // La page enregistre la clé qu'elle vient de prendre, puis ferme sa base : l'attendre.
+      await pause(500);
     } finally {
       vi.unstubAllGlobals();
       libre();
