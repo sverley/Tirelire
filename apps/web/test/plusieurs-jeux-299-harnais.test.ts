@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInvitation, relayRoom, setRelayAddress } from '@tirelire/core';
 import { app, attendre, ecran, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, saisir } from './ecran';
-import { aLaCategorie, bouton, categorie, champ, cleDe, deuxJeux, duPremier, garde, invite, magasin, ouvrir, page, presser } from './jeuxDEssai';
+import { aLaCategorie, bouton, categorie, champ, cleDe, deuxJeux, duPremier, garde, invite, magasin, ouvrir, page, presser, retenu } from './jeuxDEssai';
 import { ecrire, neuf, relais, RELAIS, sync } from './salonDEssai';
 
 const jour = () => projet().settings.periodStartDay;
@@ -139,7 +139,7 @@ describe('[niveau 0] I8 · #299 · 7, 12, 16, 18 · deux jeux tenus par le même
 async function unAutreJeuPuisLePremier(entreTemps: () => void = () => undefined): Promise<void> {
   const second = await deuxJeux();
   await ouvrir('premier');
-  await pause();
+  await retenu();
   const avant = await duPremier();
   app.setSetting('periodStartDay', 17);
   window.dispatchEvent(new Event('pagehide'));
@@ -153,6 +153,7 @@ async function unAutreJeuPuisLePremier(entreTemps: () => void = () => undefined)
   sessionStorage.setItem('tirelire.jeu', second);
   await rouvrirLApplication();
   expect(app.jeu).toBe(second);
+  await retenu();
   // L'autre jeu, modifié, fermé aussitôt lui aussi, puis rouvert : ses abris vont et viennent.
   app.setSetting('periodStartDay', 3);
   window.dispatchEvent(new Event('pagehide'));

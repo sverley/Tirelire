@@ -196,16 +196,39 @@ export interface CopilotTrial {
   message?: string;
 }
 
+/** Un échange qui n'a pas rendu de réponse : ce qui a manqué, à l'essai comme dans la conversation. */
+export interface CopilotFailure extends CopilotTrial {
+  outcome: Exclude<CopilotTrialOutcome, 'ready' | 'noCommands'>;
+}
+
 const LONGUEUR_DU_MESSAGE = 300;
+
+/** Une clé plus courte est un mot de passe de façade (« x », « ollama ») : elle ne se masque que seule, sinon elle rongerait les mots. */
+const CLE_ENTIERE = 8;
+
+/** Un texte du service, la clé masquée sous toutes ses formes. */
+function sansLaCle(texte: string, key: string | undefined): string {
+  if (!key) return texte;
+  const formes = new Set([key, encodeURIComponent(key), JSON.stringify(key).slice(1, -1), key.replaceAll('/', '\\/')]);
+  let masque = texte;
+  for (const f of formes) {
+    const motif = f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    masque = masque.replace(new RegExp(key.length < CLE_ENTIERE ? `(?<![\\p{L}\\p{N}_-])${motif}(?![\\p{L}\\p{N}_-])` : motif, 'giu'), '•••');
+  }
+  return masque;
+}
+
+/** Une valeur du service, la clé masquée dans chacun de ses textes. */
+function valeurSansLaCle(v: unknown, key: string | undefined): unknown {
+  if (typeof v === 'string') return sansLaCle(v, key);
+  if (Array.isArray(v)) return v.map((x) => valeurSansLaCle(x, key));
+  const o = objet(v);
+  return o ? Object.fromEntries(Object.entries(o).map(([k, x]) => [sansLaCle(k, key), valeurSansLaCle(x, key)])) : v;
+}
 
 /** Le message d'un service, prêt à s'afficher : la clé masquée avant toute coupe, sans caractère invisible, coupé s'il est long. */
 function direDuService(brut: string, key: string | undefined): string | undefined {
-  let texte = brut;
-  if (key) {
-    const formes = new Set([key, encodeURIComponent(key), JSON.stringify(key).slice(1, -1), key.replaceAll('/', '\\/')]);
-    for (const f of formes) texte = texte.replace(new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '•••');
-  }
-  texte = texte.replace(/[\p{C}\s]+/gu, ' ').trim();
+  const texte = sansLaCle(brut, key).replace(/[\p{C}\s]+/gu, ' ').trim();
   const caracteres = [...texte];
   return caracteres.length > LONGUEUR_DU_MESSAGE ? `${caracteres.slice(0, LONGUEUR_DU_MESSAGE).join('')}…` : texte || undefined;
 }
@@ -228,9 +251,12 @@ function lireJSON(texte: string): unknown {
   }
 }
 
-/** La réponse du service, jugée : sait-il appeler une commande, et sinon que manque-t-il ? */
-async function juger(res: Response, key: string | undefined): Promise<CopilotTrial> {
-  if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return { outcome: 'redirected' };
+/** Ce qu'un service a répondu : le message de son LLM, ou ce qui a manqué. */
+type Lue = { message: Record<string, unknown>; finish: unknown } | { failure: CopilotFailure };
+
+/** La réponse du service, lue : le message que porte une API compatible OpenAI, ou l'échec. */
+async function lireLaReponse(res: Response, key: string | undefined): Promise<Lue> {
+  if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return { failure: { outcome: 'redirected' } };
   const texte = await res.text();
   const lu = lireJSON(texte);
   const choix = objet(lu)?.['choices'];
@@ -240,30 +266,42 @@ async function juger(res: Response, key: string | undefined): Promise<CopilotTri
     const message = direDuService(messageDuRefus(texte, lu), key);
     const outcome = res.status === 401 || res.status === 403 ? 'keyRefused' : res.status === 404 ? 'notFound' : 'refused';
     const code = objet(objet(lu)?.['error'])?.['code'];
-    return { outcome, status: res.ok && typeof code === 'number' ? code : res.status, ...(message ? { message } : {}) };
+    return { failure: { outcome, status: res.ok && typeof code === 'number' ? code : res.status, ...(message ? { message } : {}) } };
   }
-  const reponse = objet(Array.isArray(choix) ? objet(choix[0])?.['message'] : undefined);
-  if (!reponse) return { outcome: 'otherLanguage' };
-  const appels = Array.isArray(reponse['tool_calls']) ? reponse['tool_calls'] : [];
-  return { outcome: appels.some((a) => objet(objet(a)?.['function'])?.['name'] === COMMANDE_D_ESSAI) ? 'ready' : 'noCommands' };
+  const premier = objet(Array.isArray(choix) ? choix[0] : undefined);
+  const message = objet(premier?.['message']);
+  return message ? { message, finish: premier?.['finish_reason'] } : { failure: { outcome: 'otherLanguage' } };
+}
+
+const appelsDe = (message: Record<string, unknown>): unknown[] => (Array.isArray(message['tool_calls']) ? message['tool_calls'] : []);
+
+/** Un échange : un seul envoi, et ce qu'il rend. Interrompu, lève la raison de l'interruption, même si une réponse est arrivée. */
+async function echanger(s: CopilotSettings, corps: Record<string, unknown>, sending: CopilotSending & MachineRefusee): Promise<Lue> {
+  if (!copilotAccepted(s)) throw new Error('Le copilote n’a pas votre accord pour cette adresse : rien n’est parti.');
+  let lue: Lue;
+  try {
+    lue = await lireLaReponse(await sendToCopilot(s, corps, sending), s.key);
+  } catch {
+    sending.signal?.throwIfAborted();
+    lue = { failure: { outcome: isThisMachine(s.address) && (await sending.machineRefusee?.()) ? 'permission' : 'unreadable' } };
+  }
+  sending.signal?.throwIfAborted();
+  return lue;
+}
+
+/** Dit, quand rien ne répond, si le navigateur refuse à la page l'accès à la machine même. */
+interface MachineRefusee {
+  machineRefusee?: () => Promise<boolean>;
 }
 
 /**
  * Essaie le copilote : une seule requête, à l'adresse appelée. Rend ce qui s'est passé ; interrompu, lève la
- * raison de l'interruption, même si une réponse est arrivée entre-temps. `machineRefusee` dit, quand rien ne
- * répond, si le navigateur refuse à la page l'accès à la machine même.
+ * raison de l'interruption.
  */
-export async function tryCopilot(s: CopilotSettings, sending: CopilotSending & { machineRefusee?: () => Promise<boolean> } = {}): Promise<CopilotTrial> {
-  if (!copilotAccepted(s)) throw new Error('Le copilote n’a pas votre accord pour cette adresse : rien n’est parti.');
-  let essai: CopilotTrial;
-  try {
-    essai = await juger(await sendToCopilot(s, CORPS_DE_L_ESSAI, sending), s.key);
-  } catch {
-    sending.signal?.throwIfAborted();
-    essai = { outcome: isThisMachine(s.address) && (await sending.machineRefusee?.()) ? 'permission' : 'unreadable' };
-  }
-  sending.signal?.throwIfAborted();
-  return essai;
+export async function tryCopilot(s: CopilotSettings, sending: CopilotSending & MachineRefusee = {}): Promise<CopilotTrial> {
+  const lue = await echanger(s, CORPS_DE_L_ESSAI, sending);
+  if ('failure' in lue) return lue.failure;
+  return { outcome: appelsDe(lue.message).some((a) => objet(objet(a)?.['function'])?.['name'] === COMMANDE_D_ESSAI) ? 'ready' : 'noCommands' };
 }
 
 /** Ce que dit un essai : le constat, et ce qu'il y a à faire. */
@@ -290,5 +328,75 @@ export function copilotTrialText({ outcome, status }: CopilotTrial): { title: st
         title: 'Aucune réponse lisible.',
         todo: 'Plusieurs causes sont possibles : pas de réseau, un service arrêté, une adresse fausse, ou un service qui n’accepte pas les appels de cette application. Pour cette dernière, autorisez l’adresse de Tirelire dans les réglages du service.',
       };
+  }
+}
+
+// ── La conversation (#616) ────────────────────────────────────────────────────────────────────
+
+/** Un message d'une conversation, dans le langage des API compatibles OpenAI. */
+export interface CopilotMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | null;
+  tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
+  tool_call_id?: string;
+}
+
+/** Un appel que demande le LLM, tel qu'il l'a donné : rien n'y est encore jugé. */
+export interface CopilotCall {
+  id?: string;
+  name?: string;
+  /** Ses arguments, lus ; rien s'ils ne se lisent pas comme un objet JSON. */
+  arguments?: Record<string, unknown>;
+}
+
+export type CopilotAnswer =
+  /** `cut` : le service a arrêté le LLM avant la fin de sa réponse. */
+  | { ok: true; text: string; calls: CopilotCall[]; cut: boolean }
+  | { ok: false; failure: CopilotFailure };
+
+/** Le texte d'un message : un texte, ou une liste de morceaux dont certains sont du texte. */
+function texteDuMessage(content: unknown): string {
+  if (typeof content === 'string') return content;
+  return Array.isArray(content) ? content.map((m) => texteOuRien(objet(m)?.['text']) ?? '').join('') : '';
+}
+
+/**
+ * Un échange de la conversation : `messages` et la liste des outils partent, et ce que le LLM répond revient —
+ * du texte, des appels, ou les deux, la clé masquée partout. Interrompu, lève la raison de l'interruption.
+ */
+export async function askCopilot(s: CopilotSettings, corps: { messages: readonly CopilotMessage[]; tools: readonly unknown[] }, sending: CopilotSending & MachineRefusee = {}): Promise<CopilotAnswer> {
+  const lue = await echanger(s, { ...corps }, sending);
+  if ('failure' in lue) return { ok: false, failure: lue.failure };
+  const calls = appelsDe(lue.message).map((a): CopilotCall => {
+    const appel = objet(a);
+    const f = objet(appel?.['function']);
+    const brut = f?.['arguments'];
+    // Certains services rendent les arguments en objet, et rien pour un appel qui n'en a pas.
+    const lus = objet(typeof brut === 'string' ? lireJSON(brut.trim() || '{}') : (brut ?? {}));
+    const id = texteOuRien(appel?.['id']);
+    const name = texteOuRien(f?.['name']);
+    return { ...(id ? { id } : {}), ...(name ? { name: sansLaCle(name, s.key) } : {}), ...(lus ? { arguments: valeurSansLaCle(lus, s.key) as Record<string, unknown> } : {}) };
+  });
+  return { ok: true, text: sansLaCle(texteDuMessage(lue.message['content']), s.key).trim(), calls, cut: lue.finish === 'length' };
+}
+
+/** Ce que dit un échange manqué de la conversation : le constat de l'essai, et ce qu'il y a à faire ici. */
+export function copilotExchangeText(failure: CopilotFailure): { title: string; todo: string } {
+  const { title } = copilotTrialText(failure);
+  switch (failure.outcome) {
+    case 'keyRefused':
+      return { title, todo: 'Copiez de nouveau la clé que le service vous donne, enregistrez-la dans le réglage du copilote, puis renvoyez votre message.' };
+    case 'notFound':
+      return { title, todo: 'Vérifiez l’adresse et le nom exact du modèle dans le réglage du copilote, puis renvoyez votre message.' };
+    case 'refused':
+      return { title, todo: 'Son message dit pourquoi, s’il en donne un. Renvoyez le vôtre plus tard. La conversation est peut-être aussi devenue trop longue pour ce modèle : commencez-en alors une nouvelle.' };
+    case 'redirected':
+      return { title, todo: 'La redirection n’a pas été suivie, et rien n’est parti ailleurs. Renseignez la bonne adresse dans le réglage du copilote.' };
+    case 'otherLanguage':
+      return { title, todo: 'La réponse n’est pas celle d’une API compatible OpenAI. Renvoyez votre message ; si cela se répète, vérifiez l’adresse dans le réglage du copilote.' };
+    case 'permission':
+      return { title, todo: 'Rendez-lui cette permission dans les réglages du site, que le navigateur ouvre depuis l’icône à gauche de l’adresse, puis renvoyez votre message.' };
+    case 'unreadable':
+      return { title, todo: 'Plusieurs causes sont possibles : pas de réseau, un service arrêté, une adresse fausse, ou un service qui n’accepte pas les appels de cette application. Renvoyez votre message ; si cela se répète, faites l’essai depuis le réglage du copilote.' };
   }
 }

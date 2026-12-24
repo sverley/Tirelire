@@ -21,7 +21,7 @@ describe('[niveau 2] #614 · l’écran Copilote', () => {
     expect(t(tous('main .card button.row').at(-1))).toMatch(/^Copilote.*Avancé et facultatif/);
     await cliquer('Copilote');
     expect(ici()).toMatch(/Tirelire fait tout sans lui/);
-    expect(ici()).toMatch(/Lui parler viendra ensuite/);
+    expect(ici()).not.toMatch(/viendra ensuite|conversation/); // #616 : la phrase d'attente a disparu, et rien ne mène à la conversation
     expect(bouton('Essayer') ?? bouton('Retirer') ?? bouton('Accepter')).toBeUndefined();
   });
 

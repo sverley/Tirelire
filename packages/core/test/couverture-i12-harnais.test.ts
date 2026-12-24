@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as coeur from '../src/index.js';
 import { COMMANDES, INTERNES, type Commande, type Interne } from '../bin/commandes.js';
+import * as copilote from '../bin/copilote.js';
 
 const RACINE = resolve(import.meta.dirname, '../../..');
 const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette']);
@@ -22,6 +23,8 @@ const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette']);
  * Les noms que les fichiers de l'interface importent ou réexportent de `@tirelire/core`, types exclus ;
  * sous `''`, les fichiers qui nomment le cœur sous une autre forme (import d'espace de noms, dynamique,
  * chemin sous le paquet), que cette lecture ne sait pas lire : la couverture les dit, au lieu de les taire.
+ * Un seul chemin sous le paquet se lit : `@tirelire/core/copilote`, par lequel l'interface joue la table des
+ * commandes elle-même (#615). Un nom qu'il n'exporte pas, ou le même chemin sous une autre forme, est dit aussi.
  */
 function appeleesParLInterface(): Map<string, string[]> {
   const fichiers = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web/src'], { cwd: RACINE, encoding: 'utf8' })
@@ -32,7 +35,10 @@ function appeleesParLInterface(): Map<string, string[]> {
   for (const f of fichiers) {
     const texte = readFileSync(join(RACINE, f), 'utf8');
     const lus = [...texte.matchAll(/(?:import|export)\s+(type\s+)?\{([^}]*)\}\s*from\s*['"]@tirelire\/core['"]/g)];
-    if (lus.length !== (texte.match(/['"`]@tirelire\/core/g) ?? []).length) ajouter('', f);
+    const deLaTable = [...texte.matchAll(/(?:import|export)\s+(type\s+)?\{([^}]*)\}\s*from\s*['"]@tirelire\/core\/copilote['"]/g)];
+    const nomsDeLaTable = deLaTable.flatMap((m) => (m[1] ? [] : m[2]!.split(','))).map((n) => n.trim().replace(/\s+as\s+\w+$/, '')).filter((n) => n && !n.startsWith('type '));
+    if (nomsDeLaTable.some((n) => !(n in copilote))) ajouter('', f);
+    else if (lus.length + deLaTable.length !== (texte.match(/['"`]@tirelire\/core/g) ?? []).length) ajouter('', f);
     for (const m of lus) {
       if (m[1]) continue;
       for (const n of m[2]!.split(',')) {

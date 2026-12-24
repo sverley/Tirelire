@@ -9,6 +9,7 @@ import {
   emptyLedger,
   exampleLedger,
   instanceWithoutCopilot,
+  copilotAccepted,
   readCopilot,
   type CopilotSettings,
   JOUR_DE_L_EXEMPLE,
@@ -98,12 +99,14 @@ import type { BrouillonDePatron } from './rapport/brouillonDePatron';
 import { saveFile } from './platform';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
+import { perimerLesAdresses } from './retourNavigateur';
 import { nomDeLAppareil } from './nomDeLAppareil';
+import { Conversation } from './conversation.svelte';
 import { propositionsEcartees } from './propositionsEcartees.svelte';
 import { seriesEcartees } from './seriesEcartees.svelte';
 import { automatismesEcartes } from './automatismesProposes.svelte';
 
-export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'jeux' | 'wizard' | 'importBudget' | 'copilot';
+export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'jeux' | 'wizard' | 'importBudget' | 'copilot' | 'conversation';
 
 /** Les noms que l'utilisateur donne quand un jeu arrive : le sien et, si l'autre était seul, celui de l'autre (#299). */
 export interface NomsDonnes {
@@ -212,6 +215,8 @@ class AppState {
   groupeDuBilan = $state.raw<{ groupe: 'situation' | 'ajuster' | 'depense'; duree?: Duration } | undefined>(undefined);
   /** Le copilote renseigné sur cette instance (D103) ; aucun tant que l'utilisateur n'en renseigne pas. */
   copilote = $state.raw<CopilotSettings | undefined>(undefined);
+  /** Le copilote est-il prêt (#616) : renseigné, et son adresse acceptée ? Sinon, rien ne mène à la conversation. */
+  copilotePret: boolean = $derived(!!this.copilote && copilotAccepted(this.copilote));
   /** Ce qu'un avertissement du Plan demande à l'écran qu'il ouvre de montrer : l'écran le prend, puis l'oublie (#548). */
   aCorriger = $state.raw<ACorriger | undefined>(undefined);
   /** La période du Plan qu'un geste d'avertissement a quittée, au rang de `history` où le Plan attend (#548, point 4). */
@@ -276,6 +281,15 @@ class AppState {
     return this.finDeMain.signal;
   }
 
+  /** Ce qui s'échange s'arrête : la synchronisation, et la réponse en cours du copilote (#616). */
+  private couperLesEchanges(): void {
+    this.finDeMain.abort();
+    this.conversation.interrompre();
+  }
+
+  /** La conversation avec le copilote (D103, #616) : elle dure le temps de la page, d'un écran à l'autre, et n'est gardée nulle part. */
+  readonly conversation = new Conversation(this);
+
   /** Un remplacement à la fois : le suivant attend que le précédent ait installé son dépôt, ou renoncé. */
   private enBloc<T>(faire: () => Promise<T>): Promise<T> {
     const fait = this.bloc.then(faire);
@@ -321,6 +335,7 @@ class AppState {
    */
   private async remplacerLeDepot(ouvrir: () => Promise<OpenedStore>): Promise<OpenedStore> {
     const ancien = this.opened;
+    this.conversation.interrompre();
     try {
       await ancien?.suspendre();
       const suivant = await ouvrir();
@@ -337,6 +352,7 @@ class AppState {
     this.opened?.fermer();
     this.opened = suivant;
     this.assistant = undefined;
+    this.conversation.effacer(); // elle ne parlait que des données remplacées
     this.suivreLEnregistrement();
     this.reload();
   }
@@ -351,7 +367,7 @@ class AppState {
     this.perte ??= (async () => {
       this.page = 'attente';
       this.ready = false;
-      this.finDeMain.abort();
+      this.couperLesEchanges();
       await this.bloc;
       if (main !== this.laMain) return; // le jeu est déjà quitté, enregistré : la page en montre un autre
       const ouvert = this.opened;
@@ -495,6 +511,7 @@ class AppState {
     const invitation = adressePorteUneInvitation(hash);
     if (!invitation && !adressePorteUnBudget(hash)) return;
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    perimerLesAdresses(); // lue : aucune des adresses données avant elle ne se relit (#785)
     if (invitation) {
       this.invitationRecue = hash;
       this.montrerLInvitation();
@@ -640,6 +657,7 @@ class AppState {
     this.refused = undefined;
     this.ready = !this.perte;
     if (example) this.asOf = JOUR_DE_L_EXEMPLE;
+    if (this.ready) this.ouvrirParAdresse(); // ce que l'adresse portait attendait des données qui s'ouvrent (#785)
   }
 
   reload(): void {
@@ -650,8 +668,20 @@ class AppState {
       for (const f of cesses) this.store.upsert('plannedFlows', f);
       this.ledger = this.store.load();
     }
-    this.copilote = readCopilot(this.store);
+    this.lireLeCopilote();
     this.lireDates();
+  }
+
+  /** Relit le copilote renseigné. Retiré, ou à une autre adresse, la conversation s'efface ; pas prêt, rien n'y ramène. */
+  private lireLeCopilote(): void {
+    this.copilote = readCopilot(this.store);
+    this.conversation.suivreLeReglage();
+    if (this.copilotePret) return;
+    const gardees = this.history.map((v, i) => ({ v, p: this.periodesQuittees[i] })).filter((x) => x.v !== 'conversation');
+    while (gardees.at(-1)?.v === this.view) gardees.pop();
+    this.history = gardees.map((x) => x.v);
+    this.periodesQuittees = gardees.map((x) => x.p);
+    if (this.view === 'conversation' && !this.back()) this.view = 'plan';
   }
 
   /**
@@ -659,7 +689,7 @@ class AppState {
    * Faux si le navigateur le refuse (#594) : il ne vaut que pour cette page, jusqu'à ce qu'un enregistrement aboutisse.
    */
   async garderLeCopilote(): Promise<boolean> {
-    this.copilote = readCopilot(this.store);
+    this.lireLeCopilote();
     return this.ecrireMaintenant();
   }
 
@@ -717,8 +747,10 @@ class AppState {
    * faux, « Rejoindre sans relais » (#31).
    */
   rejoindre(relais?: string | false): InvitationEffect {
+    const jeu = this.store.datasetId;
     const { effet, noter } = this.prendreLInvitation(this.store, readInvitation(this.invitationRecue), relais);
     noter();
+    if (this.store.datasetId !== jeu) this.conversation.effacer();
     this.invitationRecue = '';
     this.reload();
     return effet;
@@ -881,6 +913,12 @@ class AppState {
     this.periodesQuittees = quittees;
     this.history = [...this.history, this.view];
     this.view = view;
+  }
+
+  /** Passe d'un écran à l'autre des deux qui se rejoignent (#616) : y revient si l'on en vient, sinon l'ouvre. */
+  rejoindreEcran(view: View): void {
+    if (this.history.at(-1) === view) this.back();
+    else this.go(view);
   }
 
   /**
@@ -1189,7 +1227,7 @@ class AppState {
   private async passerA(id: string, { preparer, suite, invitation }: { preparer?: (store: LedgerStore) => void; suite?: SuiteDeRejoindre; invitation?: string } = {}): Promise<void> {
     if (id === this.jeu && this.page === 'active') return;
     // Une synchronisation en cours s'arrête, avant le dernier enregistrement.
-    this.finDeMain.abort();
+    this.couperLesEchanges();
     this.finDeMain = new AbortController();
     await this.enregistrerAvantDePartir();
     const main = this.mainDe(id);
@@ -1232,7 +1270,7 @@ class AppState {
         this.ready = true;
         this.suiteDeRejoindre = suite;
         if (suite) this.montrerLInvitation();
-        else this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore un jeu ouvert
+        this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore un jeu ouvert
       }
     }
     this.ouverture++;
@@ -1257,6 +1295,7 @@ class AppState {
     this.aLaCle = this.donneesDemandees = this.demandeSansReponse = this.sansRelais = this.cleRemplacee = this.autreClePrise = false;
     this.relais = undefined;
     this.copilote = undefined;
+    this.conversation.effacer(); // elle ne parlait que du jeu quitté, même si le suivant a le même copilote
     this.invitationRecue = '';
     this.suiteDeRejoindre = undefined;
     this.automatismeAModifier = undefined;

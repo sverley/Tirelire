@@ -208,6 +208,13 @@ de son test.
   appliqué et relu après redémarrage ; le bilan par catégorie se lit et le plan ne réclame rien,
   sans qu'aucune tirelire, aucun besoin ni aucun budget n'existe jamais.
   Témoin rouge : « témoin rouge · un bilan qui ne compte que les opérations rattachées à une tirelire »
+- **Harnais** · `apps/web/test/parcours-u5-39-harnais.test.ts` — « #39 [niveau 1] parcours U5 · par les écrans, de la base vide au bilan par catégorie, sans tirelire ni budget » :
+  (U5) le même usage par les écrans, sans navigateur : depuis l'accueil d'une base vide, un relevé
+  inventé importé ; un salaire et un achat classés dans des catégories créées sur place, avec un
+  automatisme qui classe les achats semblables à l'import suivant ; depuis le Plan sans budget, le
+  Bilan par catégorie se lit au centime, relu après un redémarrage, sans qu'aucune tirelire, aucun
+  besoin ni aucun flux prévu n'existe jamais (#39).
+  Témoin rouge : « [niveau 1] témoin rouge · un classement qui n’est retenu que s’il désigne une tirelire »
 - **Vérification manuelle** · `VM-I3-u5-sans-tirelire` — Si la PR touche l'application, ou à la fin
   d'une version (`docs/versions.md`) : (U5) Sur une base vide, importer un relevé inventé, classer
   ses opérations et lire l'analyse par catégorie sans jamais créer de tirelire ni de budget : aucun
@@ -223,9 +230,27 @@ de son test.
 - **À bâtir** · (U9) le parcours complet par la seule ligne de commande, sans écran : d'une base vide
   au budget et au plan, puis un relevé importé, classé et rapproché, chaque geste qui écrit proposé
   puis validé, ce que le moteur rend cité sans rien recalculer (#609).
-- **À bâtir** · (U10) le parcours complet dans l'application, un LLM renseigné : il lit ce que le
-  moteur calcule, propose de classer des opérations ou de créer un flux, et rien ne s'écrit sans la
-  validation de l'utilisateur ; sans LLM renseigné, rien ne part (#609).
+- **Harnais** · `apps/web/test/parcours-u10-617-harnais.test.ts` — « parcours U10 · dans l’application, d’une base vide : le copilote lit et propose, l’utilisateur valide » :
+  (U10) par les écrans, sans navigateur, un LLM simulé qui ne connaît que ce que les échanges lui ont
+  porté : sans copilote, rien ne part ; renseigné, accepté et essayé, il aide à renseigner le compte
+  principal, à examiner les comptes d'un relevé que l'utilisateur importe, à classer des dépenses
+  semblables, à en tirer un flux, refusé puis validé, à faire un budget et à le changer ; à chaque
+  proposition, rien ne s'écrit avant le geste, et « Valider » écrit ce qu'elle montre et rien d'autre ;
+  ce qui est validé se relit dans les écrans, après un rechargement, se corrige sans le copilote et
+  reste quand il est retiré ; seuls l'essai et les messages envoyés font partir une requête (#617).
+  Témoin rouge : « témoin rouge · une application où une proposition s’écrit dès que le copilote la fait »
+- **Vérification manuelle** · `VM-I3-u10-copilote` — Si la PR touche ce que le copilote lit, propose
+  ou montre, ou à la fin de `v0.8` et de chaque version qui la suit (`docs/versions.md`) : (U10)
+  avec un vrai LLM et des données inventées seulement, sur une base vide, constater qu'aucun bouton
+  « Copilote » ne paraît ; importer un relevé inventé de plusieurs mois, renseigner le copilote,
+  lire l'avertissement, l'accepter et l'essayer ; lui demander tour à tour d'examiner ses comptes,
+  de classer des dépenses semblables, de faire un flux prévu d'une dépense qui revient chaque mois,
+  de créer un budget puis d'en changer le montant : les montants de ses réponses sont ceux de ses
+  lectures et des écrans, chaque proposition se comprend sans aide, rien ne change dans les écrans
+  avant « Valider », une proposition refusée ne laisse rien, et ce qui est validé se retrouve et se
+  modifie dans les écrans Opérations, Flux prévus et Tirelires. Dire quel LLM a servi, et ce qu'il a
+  mal fait. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
+  documentation : dire dans le compte rendu du codeur pourquoi le copilote n'est pas atteint.
 
 ## I4 · Simple par défaut, souple sur demande
 
@@ -283,7 +308,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -311,10 +336,19 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   dans le navigateur, une seule requête part, sans cookie ni donnée, et une redirection n'est pas suivie
   (#614).
   Témoin rouge : « témoin rouge · un essai qui suit une redirection »
-- **À bâtir** · parler au copilote (D103) : rien ne part sans un message de l'utilisateur ; ses échanges ne
-  vont qu'à l'adresse acceptée, sans le fichier, ni une sauvegarde, ni un paquet, ni les secrets du
-  relais, ni ce qui décrit l'instance, ni la clé dans ce qu'il lit ; une réponse affichée ne fait partir
-  aucune requête (#615, #616).
+- **Harnais** · `packages/core/test/copilote-propose-615-harnais.test.ts` — rien de ce qui décrit
+  l'instance n'est rendu au copilote : aucune lecture, aucune proposition ni aucun refus d'une commande de
+  sa portée ne porte l'identité ou le nom d'une instance, une horloge, la proposition à redonner, une date de
+  sauvegarde ou de synchronisation, la clé du jeu de données, son empreinte, son salon, l'adresse du
+  relais, ni l'adresse, le modèle ou la clé du copilote renseigné (D103, #615).
+  Témoin rouge : « témoin rouge · une lecture qui rend au copilote l’identité de l’instance »
+- **Harnais** · `apps/web/test/copilote-616-harnais.test.ts` — « [niveau 0] I7 · #616 · ce qui part au copilote » :
+  aucun échange sans message envoyé, ni sans accord ; un échange ne porte que la consigne et la liste, les
+  messages, leurs notes et ce que les commandes ont rendu, sans rien de ce qui décrit l'instance ; interrompu,
+  plus rien ne part, et ce qui a été dit ne part ni à un autre service, ni d'un autre jeu de données ; une
+  réponse s'affiche comme du texte et ne charge rien ; rien de la conversation n'est gardé, ni dans le
+  navigateur, ni dans le fichier, ni dans un paquet (D103, #616).
+  Témoin rouge : « témoin rouge · un échange parti sans message »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -459,7 +493,7 @@ Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/we
 
 ## I10 · Proposer, et ne jamais faire de manière cachée
 
-Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`
+Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/web/src/lib/conversation.svelte.ts`
 
 - **Harnais** · `packages/core/test/flux-derives-besoin.test.ts` — « I10 · calculer le plan ne modifie ni le budget, ni les flux, ni la base » :
   le plan de trois périodes calculé sur le budget de l'assistant, le registre lu et la base
@@ -474,8 +508,17 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
 - **À bâtir** · les évolutions d'ordre proposées, acceptées ou non (#203 à #206).
-- **À bâtir** · aucune demande du copilote n'écrit : seul le geste de l'utilisateur écrit la proposition
-  montrée, et elle seule (D103, #615, #616).
+- **Harnais** · `packages/core/test/copilote-propose-615-harnais.test.ts` — aucun appel du copilote
+  n'écrit, et valider écrit la proposition montrée, ou rien : chaque commande de sa portée qui écrit rend la
+  proposition de la ligne de commande et laisse les données de la page telles quelles, `--valider` est refusé
+  sous toute forme, et valider écrit chaque valeur proposée et rien d'autre, ou rien si les données ont changé
+  depuis (D103, #615).
+  Témoin rouge : « témoin rouge · une commande appelée par le copilote qui écrit dans les données de la page »
+- **Harnais** · `apps/web/test/copilote-616-harnais.test.ts` — « [niveau 0] I10 · #616 · seul le geste de valider écrit, et exactement ce qui est montré » :
+  chaque ligne et chaque colonne que la proposition montre s'écrit, et rien d'autre ; ni « Refuser », ni un appel,
+  ni un texte du copilote n'écrit ; refusée, remplacée, pendant une réponse ou sur des données changées depuis,
+  elle ne s'écrit pas (D103, #616).
+  Témoin rouge : « témoin rouge · une écriture que la proposition ne montrait pas »
 
 ## I11 · Les assistants font partie de la vie de l'application
 

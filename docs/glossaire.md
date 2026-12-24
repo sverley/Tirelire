@@ -289,8 +289,10 @@ opérations importées (D88).
 Le LLM que l'utilisateur renseigne dans l'application pour l'aider à gérer ses comptes (U10, D103) : il
 lit ce que le moteur calcule, l'explique et propose ; l'utilisateur valide. À ne pas confondre avec
 l'**assistant**, qui guide pas à pas la construction du budget, sans LLM (D40), ni avec un LLM extérieur,
-qui se sert du moteur par la ligne de commande (U9). L'application sait le renseigner, l'essayer et le
-retirer (#614) ; lui parler et lui faire lire les comptes reste à faire (dette : #615 à #617).
+qui se sert du moteur par la ligne de commande (U9). L'application sait le renseigner, l'essayer, le
+retirer (#614) et lui parler (#615, #616). Ses mots : une **lecture**, une commande qu'il appelle et
+qui n'écrit pas ; une **proposition**, ce que rend une commande qui écrit, que l'utilisateur valide ou
+refuse ; un **échange**, une requête à son service et la réponse.
 
 ## Instance
 

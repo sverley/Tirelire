@@ -1,7 +1,7 @@
 /** Plusieurs jeux de données dans l'application montée sans navigateur (#299) : ses gestes, et ce que le navigateur garde de chacun. Données inventées (D84). */
 import { expect } from 'vitest';
 import { createInvitation, readInvitation, setRelayAddress, type LedgerStore } from '@tirelire/core';
-import { app, attendre, ecran, rendu, t, tous } from './ecran';
+import { app, attendre, ecran, pause, rendu, t, tous } from './ecran';
 import { ecrire, neuf, RELAIS, sync } from './salonDEssai';
 
 export const page = () => t(document.body);
@@ -52,13 +52,30 @@ export const duPremier = async () => Object.fromEntries(Object.entries(await gar
 export const categorie = (id: string) => app.upsert('categories', { id, name: `Catégorie ${id}`, nature: 'expense' });
 export const aLaCategorie = (id: string) => app.ledger.categories.some((c) => c.id === id);
 
+/**
+ * Attend que l'application ait retenu le jeu ouvert, ce qu'elle fait après l'avoir montré : pour la page, et, s'il y en a
+ * plusieurs, pour le prochain lancement (`dernier`, dans `jeux.json`). À attendre à chaque jeu ouvert : ce qui reste à
+ * retenir d'un jeu d'avant ferait passer `dernier` par lui.
+ */
+export async function retenu(): Promise<void> {
+  const { lireLesJeux } = await import('../src/lib/jeux');
+  for (let i = 0; i < 200; i++) {
+    const { jeux, dernier } = await lireLesJeux();
+    if (sessionStorage.getItem('tirelire.jeu') === app.jeu && (jeux.length < 2 || dernier === app.jeu)) return;
+    await pause(10);
+  }
+  throw new Error('le jeu ouvert n’a pas été retenu');
+}
+
 /** Un second jeu, vide, par l'écran. Le premier porte la catégorie « foyer ». Rend le second. */
 export async function deuxJeux(): Promise<string> {
   categorie('foyer');
+  await retenu();
   await ecran('Jeux de données');
   await presser('Créer un jeu de données');
   await presser('Créer un jeu vide');
   await attendre(() => app.jeu !== 'premier', 'le second jeu');
+  await retenu();
   return app.jeu;
 }
 export async function ouvrir(id: string) {

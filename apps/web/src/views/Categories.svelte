@@ -133,7 +133,7 @@
   </form>
 {/snippet}
 
-<!-- Les champs avancés (D59) : la catégorie parente, et la tirelire par défaut d'une catégorie de dépense (D32). -->
+<!-- Les champs avancés (D59) : la catégorie parente, et la tirelire par défaut d'une catégorie de dépense (D32), s'il y a une tirelire (#39). -->
 {#snippet champsAvances(v: { parentId: string; tirelireId: string }, nature: CategoryNature, sauf: string | undefined)}
   <label class="f">Catégorie parente (facultatif)
     <select bind:value={v.parentId}>
@@ -141,7 +141,7 @@
       <OptionsCategories lignes={parentsPossibles(nature, sauf)} />
     </select>
   </label>
-  {#if nature === 'expense'}
+  {#if nature === 'expense' && tirelires.length}
     <label class="f">Tirelire par défaut (facultatif)
       <select bind:value={v.tirelireId}>
         <option value="">— (aucune)</option>
