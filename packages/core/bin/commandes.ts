@@ -11,7 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import * as coeur from '../src/index.js';
@@ -33,6 +33,24 @@ import {
   rowName,
   uuidv7,
   withIdSource,
+  BETA,
+  HLC_COLUMN,
+  JOUR_DE_L_EXEMPLE,
+  TABLES,
+  TEXTE_DU_RAPPEL,
+  ecrireLeProjet,
+  instanceApresRemplacement,
+  lireSauvegarde,
+  lireSynchronisation,
+  marqueDesDonnees,
+  nomDeLaCopie,
+  noterSauvegarde,
+  noterSynchronisation,
+  raisonDuRappel,
+  regler,
+  sauvegardeARappeler,
+  siteOf,
+  type DemandeDeReglages,
   type Conflict,
   type InstanceState,
   type RowState,
@@ -770,12 +788,17 @@ const empreinte = (donnees: Uint8Array | string) => createHash('sha256').update(
 /** La racine du clone du dépôt d'où la commande est lancée : aucun paquet ne s'y pose (D84). */
 const DEPOT = fileURLToPath(new URL('../../../', import.meta.url));
 
+/** Le chemin, liens résolus : le sien s'il existe, sinon celui de son dossier. */
+async function cheminReel(chemin: string): Promise<string> {
+  return realpath(chemin).catch(async () => join(await realpath(dirname(chemin)), basename(chemin)));
+}
+
 /** Refuse, code 2, un chemin dont le dossier est dans le clone du dépôt, ou ne se lit pas. */
 async function horsDuDepot(chemin: string, refus = `${chemin} est dans le clone du dépôt : un paquet porte les données en clair, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`): Promise<void> {
   let dossier: string;
   let depot: string;
   try {
-    dossier = await realpath(dirname(chemin));
+    dossier = dirname(await cheminReel(chemin));
     depot = await realpath(DEPOT);
   } catch (err) {
     throw new Arret(2, `Le dossier de ${chemin} ne se lit pas : ${err instanceof Error ? err.message : String(err)}`);
@@ -786,9 +809,9 @@ async function horsDuDepot(chemin: string, refus = `${chemin} est dans le clone 
 
 /**
  * Ce qui décrit l'instance de la ligne de commande pour ce fichier (D58) : absent, rien (une instance
- * neuve) ; si le fichier n'est plus tel qu'elle l'a laissé, son identité et son horloge seulement — ce
- * qu'elle sait se redéduit des lignes, comme l'application pour un fichier restauré. Ce qui ne se lit
- * pas : code 2 ; d'un autre format : code 1.
+ * neuve) ; si le fichier n'est plus tel qu'elle l'a laissé, ses données ont été remplacées : elle suit la
+ * règle du cœur, comme l'application pour un fichier restauré (`instanceApresRemplacement`). Ce qui ne se
+ * lit pas : code 2 ; d'un autre format : code 1.
  */
 async function lireInstance(chemin: string, octets: Uint8Array): Promise<{ brut: string | null; instance?: InstanceState }> {
   let brut: string;
@@ -808,9 +831,7 @@ async function lireInstance(chemin: string, octets: Uint8Array): Promise<{ brut:
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ce n’est pas l’état d’une instance de Tirelire. Rien n’a été écrit ; retirez-le pour repartir d’une instance neuve.`);
   if (g.version !== FORMAT_VERSION)
     throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : mettez à jour le clone du dépôt, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
-  if (g.fichier === empreinte(octets)) return { brut, instance: g.instance };
-  const { siteId, lastHlc } = g.instance;
-  return { brut, instance: { siteId, ...(lastHlc ? { lastHlc } : {}) } };
+  return { brut, instance: g.fichier === empreinte(octets) ? g.instance : instanceApresRemplacement(g.instance) };
 }
 
 /** Le fichier ouvert par l'instance de la ligne de commande. */
@@ -823,45 +844,54 @@ interface Session {
   instanceLue: string | null;
   /** L'instant de l'écriture : toute horloge et toute date écrite en part. */
   at: number;
+  /** Le fichier n'existe pas encore : ce qui s'écrira le crée. */
+  absent: boolean;
 }
 
 /**
  * Ouvre le fichier comme l'application l'ouvre (D58), au nom de l'instance de la ligne de commande :
  * celle qui est à côté du fichier, ou une instance neuve dont l'identité diffère de toutes celles dont
- * le fichier porte des lignes. `fixe` : l'instant et l'identité d'une proposition à valider.
+ * le fichier porte des lignes. `fixe` : l'instant et l'identité d'une proposition à valider. `creer` : un
+ * fichier qui n'existe pas encore s'ouvre vide.
  */
-async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }): Promise<Session> {
+async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false): Promise<Session> {
   const chemin = resolve(io.cwd, fichier);
-  let octets: Uint8Array;
+  let octets = new Uint8Array();
+  let absent = false;
   try {
     octets = new Uint8Array(await readFile(chemin));
   } catch (err) {
-    throw new Arret(2, `Lecture impossible de ${fichier} : ${err instanceof Error ? err.message : String(err)}`);
+    absent = creer && (err as NodeJS.ErrnoException).code === 'ENOENT';
+    if (!absent) throw new Arret(2, `Lecture impossible de ${fichier} : ${err instanceof Error ? err.message : String(err)}`);
   }
-  const verdict = await verdictDe(fichier, octets);
-  if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
+  if (!absent) {
+    const verdict = await verdictDe(fichier, octets);
+    if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
+  }
   const lue = await lireInstance(cheminInstance(chemin), octets);
   const at = fixe?.at ?? Date.now();
   for (;;) {
     const instance = lue.instance ?? { siteId: fixe?.site ?? uuidv7(at).slice(-12) };
-    const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: octets, verifier: true, instance, now: () => at });
-    // Une instance neuve n'a l'identité d'aucune dont le fichier porte des lignes.
-    if (lue.instance || !(store.siteId in store.getKnowledge())) return { chemin, octets, store, instanceLue: lue.brut, at };
+    const store = await LedgerStore.create({ sqlJs: await SQL(), ...(absent ? {} : { bytes: octets, verifier: true }), instance, now: () => at });
+    // Une instance neuve n'a l'identité d'aucune dont le fichier porte des lignes ; celles que l'ouverture
+    // vient de dater, dans un fichier fabriqué, sont les siennes.
+    const siennes = store.rowsNewerThan({}).filter((r) => siteOf(r.hlc) === store.siteId).length;
+    if (lue.instance || siennes <= store.completion.horloges.length) return { chemin, octets, store, instanceLue: lue.brut, at, absent };
     store.close();
     if (fixe) throw new Arret(1, 'La proposition ne correspond plus au fichier. Rien n’a été écrit ; faites une nouvelle proposition.');
   }
 }
 
 /**
- * Refuse, code 2, un chemin de paquet qui désigne le fichier ou ce qui décrit l'instance à côté :
- * le paquet s'écrirait par-dessus, et rien ne s'en retrouverait. Les dossiers se comparent résolus.
+ * Refuse, code 2, un chemin de paquet ou de copie (`quoi`) qui désigne le fichier ou ce qui décrit
+ * l'instance à côté : il s'écrirait par-dessus, et rien ne s'en retrouverait. Les chemins se comparent
+ * résolus.
  */
-async function pasSurLeFichier(chemin: string, fichier: string): Promise<void> {
-  const reel = async (c: string) => join(await realpath(dirname(c)), basename(c));
-  const cible = await reel(chemin);
+async function pasSurLeFichier(chemin: string, fichier: string, quoi = 'le paquet'): Promise<void> {
+  const cible = await cheminReel(chemin);
   for (const proche of [fichier, cheminInstance(fichier)])
-    if (cible === (await reel(proche)))
-      throw new Arret(2, `${chemin} est ${proche === fichier ? 'le fichier' : 'ce qui décrit l’instance de la ligne de commande, à côté du fichier'} : le paquet l’écraserait. Rien n’a été écrit ; donnez un autre chemin.`);
+    if (cible === (await cheminReel(proche)))
+      throw new Arret(2, `${chemin} est ${proche === fichier ? 'le fichier' : 'ce qui décrit l’instance de la ligne de commande, à côté du fichier'} : ${quoi} l’écraserait. Rien n’a été écrit ; donnez un autre chemin.`);
 }
 
 /** Écrit, ensemble, le fichier et ce qui décrit l'instance ; une écriture interrompue laisse le fichier tel quel. */
@@ -897,7 +927,8 @@ export interface Changement {
   table: string;
   id: string;
   name: string;
-  change: 'created' | 'modified' | 'deleted';
+  /** `removed` : la ligne n'est plus dans le fichier, dont les données ont été remplacées (#561). */
+  change: 'created' | 'modified' | 'deleted' | 'removed';
   /** L'horloge qui la date : celle de l'instance de la ligne de commande, ou de l'instance d'où elle vient. */
   hlc: string;
   columns: Array<{ column: string; before: SqlValue; after: SqlValue }>;
@@ -907,12 +938,37 @@ function etat(store: LedgerStore): Map<string, RowState> {
   return new Map(store.rowsNewerThan({}).map((r) => [`${r.t}\u0000${r.id}`, r]));
 }
 
+/** Toutes les lignes d'un dépôt, celles sans horloge comprises : le compte principal à son défaut (D40). */
+function etatEntier(store: LedgerStore): Map<string, RowState> {
+  const lignes: RowState[] = [
+    ...Object.values(TABLES).flatMap((t) => store.query(`SELECT * FROM ${t.name}`).map(({ id, [HLC_COLUMN]: hlc, ...v }) => ({ t: t.name, id: String(id), hlc: String(hlc ?? ''), v: v as Record<string, SqlValue> }))),
+    ...store.query(`SELECT key, value, ${HLC_COLUMN} AS hlc FROM settings`).map((r) => ({ t: 'settings', id: String(r['key']), hlc: String(r['hlc'] ?? ''), v: { value: r['value'] as SqlValue } })),
+  ];
+  return new Map(lignes.map((r) => [`${r.t}\u0000${r.id}`, r]));
+}
+
+/**
+ * La marque des données d'un fichier ouvert. Des lignes sans horloge — un fichier fabriqué — se datent à
+ * l'ouverture, de l'instant et de l'instance qui ouvrent : la marque se lit alors comme si une même
+ * instance l'ouvrait toujours au même instant, pour que le même fichier ait toujours la même.
+ */
+async function marqueDeLaSession({ absent, octets, store }: Session): Promise<string> {
+  if (absent) return '';
+  if (!store.completion.horloges.length) return marqueDesDonnees(store);
+  const lu = await LedgerStore.create({ sqlJs: await SQL(), bytes: octets, verifier: true, instance: { siteId: '0'.repeat(12) }, now: () => 0 });
+  try {
+    return marqueDesDonnees(lu);
+  } finally {
+    lu.close();
+  }
+}
+
 function changements(avant: Map<string, RowState>, apres: Map<string, RowState>): Changement[] {
   const out: Changement[] = [];
   for (const [cle, a] of apres) {
     const b = avant.get(cle);
-    if (b && b.hlc === a.hlc) continue;
     const cols = [...new Set([...Object.keys(b?.v ?? {}), ...Object.keys(a.v)])];
+    if (b && b.hlc === a.hlc && cols.every((c) => (b.v[c] ?? null) === (a.v[c] ?? null))) continue;
     out.push({
       table: a.t,
       id: a.id,
@@ -921,6 +977,10 @@ function changements(avant: Map<string, RowState>, apres: Map<string, RowState>)
       hlc: a.hlc,
       columns: cols.map((column) => ({ column, before: b?.v[column] ?? null, after: a.v[column] ?? null })).filter((c) => c.before !== c.after),
     });
+  }
+  for (const [cle, b] of avant) {
+    if (apres.has(cle)) continue;
+    out.push({ table: b.t, id: b.id, name: rowName(b), change: 'removed', hlc: b.hlc, columns: Object.entries(b.v).filter(([, v]) => v !== null).map(([column, before]) => ({ column, before, after: null })) });
   }
   return out;
 }
@@ -950,6 +1010,8 @@ export interface Geste {
   at: Date;
   /** Un identifiant neuf, le même à la proposition et à sa validation. */
   nouvelId(): string;
+  /** Le fichier ouvert ; un geste qui remplace toutes les données y pose le dépôt qui les remplace. */
+  session: Session;
 }
 
 /**
@@ -980,14 +1042,16 @@ const SORTIES_ECRITURE = {
  * Une commande qui écrit (#526) : appelée sans `--valider`, elle fait son geste sur le fichier ouvert en
  * mémoire et rend ce qu'il écrirait, sans rien écrire ; avec, elle refait le même geste au même instant
  * et au nom de la même instance, et n'écrit que si ce qui s'écrirait est exactement ce qu'elle a
- * proposé. Ce qu'elle écrit, le magasin l'écrit (D89).
+ * proposé. Ce qu'elle écrit, le magasin l'écrit (D89). `avant` : ce qui se refuse avant d'ouvrir le
+ * fichier ; `creer` : un fichier qui n'existe pas encore se crée.
  */
-export function ecriture(options: readonly string[], geste: (g: Geste) => Record<string, unknown> | Promise<Record<string, unknown>>, drapeaux: readonly string[] = []) {
+export function ecriture(options: readonly string[], geste: (g: Geste) => Record<string, unknown> | Promise<Record<string, unknown>>, drapeaux: readonly string[] = [], { avant: verifier, creer }: { avant?: (lu: Lu, io: Io) => void | Promise<void>; creer?: boolean } = {}) {
   return async (args: readonly string[], io: Io): Promise<number> => {
     const lu = lireArguments(args, ['--valider', ...options], 'Donnez le chemin du fichier où écrire.', drapeaux);
     const valider = lu.options.get('--valider');
     const fixe = valider === undefined ? undefined : lireJeton(valider);
-    const session = await ouvrirSession(lu.fichier!, io, fixe);
+    await verifier?.(lu, io);
+    const session = await ouvrirSession(lu.fichier!, io, fixe, creer);
     const { store, at } = session;
     try {
       const avant = etat(store);
@@ -995,12 +1059,12 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
       let rendu: Record<string, unknown>;
       try {
         // Les identifiants neufs que le cœur crée sont ceux de `nouvelId` : les mêmes à la proposition et à sa validation (#527).
-        rendu = await withIdSource(nouvelId, () => geste({ store, lu, io, at: new Date(at), nouvelId }));
+        rendu = await withIdSource(nouvelId, () => geste({ store, lu, io, at: new Date(at), nouvelId, session }));
       } catch (err) {
         if (err instanceof RowRefused || err instanceof FormatRefused) throw new Arret(1, err.message);
         throw err;
       }
-      const changes = changements(avant, etat(store));
+      const changes = session.store === store ? changements(avant, etat(store)) : changements(session.absent ? new Map() : etatEntier(store), etatEntier(session.store));
       const demande = args.filter((_, i) => args[i] !== '--valider' && args[i - 1] !== '--valider');
       const digest = empreinte(JSON.stringify({ demande, chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, changes }));
       const source = { file: lu.fichier };
@@ -1014,6 +1078,7 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
       io.sortie(JSON.stringify({ source, written: true, instance: store.siteId, changes, ...rendu }, null, 2));
       return 0;
     } finally {
+      if (session.store !== store) session.store.close();
       store.close();
     }
   };
@@ -2261,7 +2326,7 @@ async function exempleEssai<R>(dossier: string, apres?: (store: LedgerStore, led
     store.close();
   }
 }
-const EXEMPLE_DATE: ISODate = '2026-09-06';
+const EXEMPLE_DATE = JOUR_DE_L_EXEMPLE;
 const LIVRET = 'acc-livret';
 
 /** Pour le test de la table : la première opération prévue par un flux, au solde prévu de la période qui suit la date de l'exemple. */
@@ -2655,6 +2720,11 @@ async function relierEssai(dossier: string): Promise<readonly string[]> {
 
 /** Une proposition telle que le bloc « Tirelires proposées » la montre, `key` d'abord. */
 const propositionRendue = ({ key, kind, tirelire: { existingId, name }, ...p }: TirelireProposal) => ({ key, kind, tirelire: existingId ? { new: false, tirelireId: existingId, name } : { new: true, name }, ...p });
+
+/** Les options de la commande regler, et le réglage de chacune. */
+const OPTIONS_REGLAGES = [['--jour', 'periodStartDay'], ['--coussin', 'principalCushion'], ['--arrondi', 'orderRounding']] as const;
+
+const existe = (chemin: string) => stat(chemin).then(() => true, () => false);
 
 export const COMMANDES: readonly Commande[] = [
   {
@@ -3648,14 +3718,14 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'recevoir-paquet',
     rend:
-      'l’application au fichier d’un paquet que l’application a exporté (Réglages, « Exporter un paquet »), comme « Importer un paquet… » : « bundle », d’où il vient ; « applied », les lignes qui s’appliquent ; « ignored », celles déjà connues ; « stale », celles plus anciennes que celles du fichier ; « conflicts », chaque ligne modifiée des deux côtés, comme l’application la montre — sa table, son identifiant, son nom, la version retenue (« kept »), l’écartée (« discarded ») et ce qui les distingue (« differences » : « deleted », la ligne supprimée d’un côté ; « columns », chaque colonne qui diffère). Ensuite, la ligne de commande connaît l’instance du paquet.',
+      'l’application au fichier d’un paquet que l’application a exporté (Réglages, « Exporter un paquet »), comme « Importer un paquet… » : « bundle », d’où il vient ; « applied », les lignes qui s’appliquent ; « ignored », celles déjà connues ; « stale », celles plus anciennes que celles du fichier ; « conflicts », chaque ligne modifiée des deux côtés, comme l’application la montre — sa table, son identifiant, son nom, la version retenue (« kept »), l’écartée (« discarded ») et ce qui les distingue (« differences » : « deleted », la ligne supprimée d’un côté ; « columns », chaque colonne qui diffère). Ensuite, la ligne de commande connaît l’instance du paquet, et sa dernière synchronisation se date de ce jour, par paquet.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier où écrire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--paquet <paquet.json>', dit: 'le paquet que l’application a exporté' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, checkBundle, importBundle, conflictName, conflictDifferences],
+    fait: [verifierFichier, LedgerStore, checkBundle, importBundle, noterSynchronisation, conflictName, conflictDifferences],
     ecrit: { essai: async (dossier) => ['--paquet', await paquetEssai(dossier)] },
     lancer: ecriture(['--paquet'], async ({ store, lu, io }) => {
       const p = lu.options.get('--paquet');
@@ -3674,9 +3744,180 @@ export const COMMANDES: readonly Commande[] = [
       }
       checkBundle(bundle);
       const r = importBundle(store, bundle as StateBundle);
+      noterSynchronisation(store, { date: todayISO(), moyen: 'paquet' });
       const b = bundle as StateBundle;
       return { bundle: { file: p, site: b.site, ...(b.name ? { name: b.name } : {}) }, applied: r.applied, ignored: r.ignored, stale: r.stale, conflicts: r.conflicts.map(conflitRendu) };
     }),
+  },
+  // ── Réglages : régler, sauvegarder, remplacer les données (#561) ──
+  {
+    nom: 'reglages',
+    rend:
+      'ce que l’écran Réglages et le signal de l’accueil montrent des données, pour l’instance de la ligne de commande, au jour de la machine (« today »). « settings » : le jour de début de la période budgétaire (« periodStartDay »), le coussin du compte principal (« principalCushion ») et le pas d’arrondi des ordres permanents (« orderRounding ») ; « lastBackup » : le jour de la dernière sauvegarde, ou « jamais » ; « lastSync » : le jour (« date ») et le moyen (« means » : paquet, relais, direct) de la dernière synchronisation, ou « jamais » ; « backupReminder » : s’il faut rappeler de sauvegarder (« remind »), et pourquoi (« reason » : jamais, aucune copie encore ; changees, des données changées depuis une copie qui date de plus d’une période budgétaire ; « text », la raison en clair) ; « beta » : vrai tant que la version est une bêta, où un fichier d’aujourd’hui peut ne plus s’ouvrir à la version suivante ; « instance » : l’identité de l’instance, null tant qu’elle n’existe pas. Ces dates sont celles de la ligne de commande, pas celles de l’application. Cette lecture n’écrit rien.',
+    arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à lire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
+    sorties: { ...SORTIES_LECTURE, 1: 'le fichier, ou ce qui décrit l’instance, est refusé, sur la sortie d’erreur, et rien d’autre' },
+    fait: [verifierFichier, LedgerStore, lireSauvegarde, lireSynchronisation, marqueDesDonnees, sauvegardeARappeler, raisonDuRappel],
+    async lancer(args, io) {
+      const lu = lireArguments(args, [], 'Donnez le chemin du fichier à lire.');
+      const session = await ouvrirSession(lu.fichier!, io);
+      const { store } = session;
+      try {
+        const today = todayISO();
+        const { periodStartDay, principalCushion, orderRounding } = store.readSettings();
+        const derniere = lireSauvegarde(store);
+        const sync = lireSynchronisation(store);
+        const etatDesDonnees = { derniere, marque: await marqueDeLaSession(session), aujourdhui: today, debutPeriode: periodStartDay };
+        const raison = raisonDuRappel(etatDesDonnees);
+        const rendu = {
+          source: { file: lu.fichier },
+          today,
+          settings: { periodStartDay, principalCushion, orderRounding },
+          lastBackup: derniere?.date ?? 'jamais',
+          lastSync: sync ? { date: sync.date, means: sync.moyen } : 'jamais',
+          backupReminder: { remind: sauvegardeARappeler(etatDesDonnees), ...(raison ? { reason: raison, text: TEXTE_DU_RAPPEL[raison] } : {}) },
+          beta: BETA,
+          instance: session.instanceLue === null ? null : store.siteId,
+        };
+        io.sortie(JSON.stringify(rendu, null, 2));
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'regler',
+    rend:
+      'les réglages de l’écran Réglages, un ou plusieurs à la fois, avec ses bornes et ses refus : un jour hors de 1 à 31 se ramène à la borne ; un montant qui n’est pas en centimes entiers, un coussin négatif et un pas d’arrondi négatif sont refusés, et rien n’est alors écrit. « settings » : chaque réglage qui change (« setting » : periodStartDay, principalCushion, orderRounding), avec sa valeur avant (« before ») et après (« after »), le jour tel qu’il est ramené. Une valeur égale à l’actuelle n’écrit rien ; si rien ne change, la commande le dit et sort avec le code 1.',
+    arguments: [
+      FICHIER_ECRIT,
+      { forme: '--jour <1-31>', dit: 'le jour du mois où commence la période budgétaire ; 1, le mois calendaire' },
+      { forme: '--coussin <centimes>', dit: 'le coussin du compte principal' },
+      { forme: '--arrondi <centimes>', dit: 'le pas d’arrondi des ordres permanents ; 0, au centime près' },
+      VALIDER,
+    ],
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou une valeur est refusée, ou rien ne change` },
+    fait: [verifierFichier, LedgerStore, regler],
+    ecrit: { essai: async () => ['--jour', '12'] },
+    lancer: ecriture(
+      ['--jour', '--coussin', '--arrondi'],
+      ({ store, lu }) => {
+        const demande: DemandeDeReglages = {};
+        for (const [option, cle] of OPTIONS_REGLAGES) {
+          const v = lu.options.get(option);
+          if (v !== undefined) demande[cle] = /^[+-]?\d+$/.test(v) ? Number(v) : undefined;
+        }
+        const r = regler({ settings: store.readSettings(), setSetting: (k, v) => store.setSetting(k, v) }, demande);
+        if (!r.ok) refuser(r.message);
+        if (!r.changes.length) throw new Arret(1, 'Ce geste ne change rien : rien n’a été écrit.');
+        return { settings: r.changes };
+      },
+      [],
+      {
+        avant(lu) {
+          if (!OPTIONS_REGLAGES.some(([option]) => lu.options.has(option))) throw new MalAppelee('Donnez au moins un réglage : --jour, --coussin ou --arrondi.');
+        },
+      },
+    ),
+  },
+  {
+    nom: 'sauvegarder',
+    rend:
+      'une copie du fichier, identique à l’octet près, comme « Exporter le fichier SQLite » de l’écran Réglages : c’est la sauvegarde, en clair, qui porte les données. Elle s’écrit dans le dossier du fichier, sous le nom que l’application donne à sa copie, au jour de la machine — suivi d’un numéro si un autre fichier le porte déjà —, ou au chemin donné ; jamais dans le clone du dépôt. Rien ne s’écrit dans le fichier ; la sauvegarde se date à côté, dans ce qui décrit l’instance, et le rappel disparaît (reglages). « copy » : le chemin de la copie ; « backupDate » : le jour de la sauvegarde ; « instance » : l’identité de l’instance.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier à copier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--sortie <chemin>', dit: 'où écrire la copie, hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; un fichier qui s’y trouve est remplacé ; sans lui, dans le dossier du fichier' },
+    ],
+    sorties: {
+      0: 'la copie est écrite, et la sauvegarde datée',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé : rien n’est écrit',
+      2: 'la commande est mal appelée, le chemin de la copie est dans le clone du dépôt ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas',
+    },
+    fait: [verifierFichier, LedgerStore, nomDeLaCopie, marqueDesDonnees, noterSauvegarde],
+    async lancer(args, io) {
+      const lu = lireArguments(args, ['--sortie'], 'Donnez le chemin du fichier à sauvegarder.');
+      const session = await ouvrirSession(lu.fichier!, io);
+      const { store } = session;
+      try {
+        const date = todayISO();
+        const sortie = lu.options.get('--sortie');
+        let chemin = sortie !== undefined ? resolve(io.cwd, sortie) : join(dirname(session.chemin), nomDeLaCopie(date));
+        await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : une copie porte les données en clair, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+        await pasSurLeFichier(chemin, session.chemin, 'la copie');
+        // Sans chemin donné, la copie ne remplace aucun fichier : elle prend un numéro, comme un téléchargement.
+        if (sortie === undefined) {
+          const { dir, name, ext } = parse(chemin);
+          for (let n = 1; await existe(chemin); n++) chemin = join(dir, `${name} (${n})${ext}`);
+        }
+        const tmp = `${chemin}.ecriture-${process.pid}`;
+        try {
+          await writeFile(tmp, session.octets);
+          await rename(tmp, chemin);
+        } catch (err) {
+          await rm(tmp, { force: true });
+          throw new Arret(2, `Écriture impossible de ${chemin} : ${err instanceof Error ? err.message : String(err)}. Rien n’a été écrit.`);
+        }
+        noterSauvegarde(store, { date, marque: await marqueDeLaSession(session) });
+        try {
+          await enregistrerInstance(session);
+        } catch (err) {
+          throw new Arret(2, `La copie est écrite, ${chemin}, mais la sauvegarde n’a pas pu se dater à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)}`);
+        }
+        io.sortie(JSON.stringify({ source: { file: lu.fichier }, copy: chemin, backupDate: date, instance: store.siteId }, null, 2));
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'remplacer-donnees',
+    rend:
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance garde son identité, son horloge et sa dernière synchronisation, et sa dernière sauvegarde est « jamais ».',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier dont remplacer les données, ou à créer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--par-fichier <source.sqlite>', dit: 'par les données de ce fichier, qui ne change pas' },
+      { forme: '--par-exemple', dit: 'par l’exemple de l’application, inventé' },
+      { forme: '--par-rien', dit: 'par une base vide' },
+      VALIDER,
+    ],
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est dans le clone du dépôt, ou son dossier n’existe pas` },
+    fait: [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, ecrireLeProjet, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
+    ecrit: { essai: async () => ['--par-exemple'] },
+    lancer: ecriture(
+      ['--par-fichier'],
+      async ({ store, lu, io, session }) => {
+        const marque = await marqueDeLaSession(session);
+        const source = lu.options.get('--par-fichier');
+        const exemple = lu.options.has('--par-exemple');
+        let bytes: Uint8Array | undefined;
+        if (source !== undefined) {
+          bytes = await lireOctets(source, io);
+          if (!bytes) throw new Arret(2, 'Rien n’a été écrit.');
+          const verdict = await verdictDe(source, bytes);
+          if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
+        }
+        const neuf = await LedgerStore.create({ sqlJs: await SQL(), ...(bytes ? { bytes, verifier: true } : {}), instance: instanceApresRemplacement(store.instanceState()), now: () => session.at });
+        session.store = neuf;
+        if (exemple) ecrireLeProjet(neuf, exampleLedger());
+        const compte = (s: LedgerStore, table: string) => Number(s.query(`SELECT COUNT(*) AS n FROM ${table}`)[0]!['n']);
+        return {
+          replacedBy: source !== undefined ? { file: source } : exemple ? { example: true } : { empty: true },
+          tables: [...Object.values(TABLES).map((t) => t.name), 'settings'].map((table) => ({ table, before: session.absent ? 0 : compte(store, table), after: compte(neuf, table) })),
+          currentData: { empty: !marque, backedUp: lireSauvegarde(store)?.marque === marque },
+          ...(exemple ? { readingDate: JOUR_DE_L_EXEMPLE } : {}),
+        };
+      },
+      ['--par-exemple', '--par-rien'],
+      {
+        creer: true,
+        async avant(lu, io) {
+          if (['--par-fichier', '--par-exemple', '--par-rien'].filter((o) => lu.options.has(o)).length !== 1) throw new MalAppelee('Donnez une source, et une seule : --par-fichier <source.sqlite>, --par-exemple ou --par-rien.');
+          const chemin = resolve(io.cwd, lu.fichier!);
+          await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : aucun fichier de données ne s’y pose (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+        },
+      },
+    ),
   },
   // ── La configuration (#544) ──
   {
@@ -5466,10 +5707,9 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'dette',
-    dit: 'la synchronisation hors du fichier et la sauvegarde à rappeler, que la ligne de commande ne fait pas encore (#555)',
+    dit: 'la synchronisation hors du fichier, par le relais et en direct, que la ligne de commande ne fait pas encore (#562, #564)',
     fonctions: [
       coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.memoryTransportPair,
-      coeur.marqueDesDonnees, coeur.sauvegardeARappeler, coeur.unePeriodeApres,
     ],
   },
   {
@@ -5538,6 +5778,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate,
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
       coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
+      coeur.unePeriodeApres, coeur.cushionRefusal,
     ],
   },
   {
@@ -5569,9 +5810,9 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
     '',
     'Les lectures rendent un document JSON sur la sortie standard : les montants en centimes entiers signés, les dates en AAAA-MM-JJ ; chaque compte, tirelire, besoin, catégorie, flux et opération porte son identifiant et, à côté, le nom que l’application lui montre (pour une opération, son libellé). Un rythme mensuel qui ne porte que certains mois, « months », dit à côté lesquels, dans les mots de l’écran, « exceptMonths » : ceux qu’il saute (« sauf août et septembre »), ou ceux qu’il porte quand il en porte cinq ou moins (« seulement en janvier, avril et octobre »). « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.',
     '',
-    'Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : « changes », chaque ligne, avec sa table (« table »), son identifiant (« id »), le nom que l’application lui montre (« name »), si elle est créée, modifiée ou supprimée (« change » : created, modified, deleted), l’horloge qui la date (« hlc »), et chaque colonne qui change, avec sa valeur avant (« before ») et après (« after ») ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition.',
+    'Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : « changes », chaque ligne, avec sa table (« table »), son identifiant (« id »), le nom que l’application lui montre (« name »), si elle est créée, modifiée ou supprimée (« change » : created, modified, deleted ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et chaque colonne qui change, avec sa valeur avant (« before ») et après (« after ») ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition.',
     '',
-    'La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Elle naît à la première commande qui écrit ou fait un paquet, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé, elle garde son identité et son horloge et redéduit de ses lignes ce qu’elle sait. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ce clone est refusé, code 1, sans rien écrire.',
+    'La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Elle naît à la première commande qui écrit, fait un paquet ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé, elle garde son identité, son horloge et sa dernière synchronisation, redéduit de ses lignes ce qu’elle sait, et oublie sa dernière sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ce clone est refusé, code 1, sans rien écrire.',
     '',
     'Les commandes :',
   ];

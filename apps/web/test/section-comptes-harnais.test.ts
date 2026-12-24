@@ -58,7 +58,8 @@ describe('[niveau 2] #362 · 2 — dans l’assistant, rien ne change : même te
 describe('[niveau 2] #362 · 3 — l’écran écrit dans le projet, et dit « tiers » d’après le solde à régler (D45)', () => {
   it('l’écran construit la section sur le projet, avec le coussin de Réglages', () => {
     expect(ecran).toMatch(/new SectionDesComptes\(\{[\s\S]*?app\.ledger[\s\S]*?app\.upsert[\s\S]*?app\.remove[\s\S]*?app\.setSetting\('principalCushion'/);
-    expect(lire('src/views/Settings.svelte')).toMatch(/app\.setSetting\('principalCushion'/);
+    // Réglages le règle par le cœur (#561), sur le même projet.
+    expect(lire('src/views/Settings.svelte')).toMatch(/regler\(\{[^}]*app\.setSetting\(k, v\) \}, demande\)[\s\S]*principalCushion: inputToCents\(cushion\)/);
   });
   it('un compte est tiers s’il suit un solde à régler, non selon son genre', () => {
     expect(section).toMatch(/estTiers = \(a: Account\) => !!a\.tracksSettlement/);
