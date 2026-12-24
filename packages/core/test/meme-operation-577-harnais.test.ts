@@ -59,6 +59,7 @@ import {
   undoOccurrence,
   undoResumption,
   verifierFichier,
+  writeEcriture,
   type Ledger,
   type Operation,
   type Patch,
@@ -455,7 +456,8 @@ describe('[niveau 0] #577 · 6 et 8. une troisième source, et défaire', () => 
     await importer(store, 'ofx', B);
     await importer(store, 'csv', B.map((b) => ({ date: b.date, label: `${b.label} X`, montant: b.montant })));
     const l = store.load();
-    return { l, chaines: [1, 2].map((i) => [A[i]!.label, B[i]!.label, `${B[i]!.label} X`].map((x) => op(l, x).id)) };
+    const chaine = (i: number) => [A[i]!.label, B[i]!.label, `${B[i]!.label} X`].map((x) => op(l, x).id);
+    return { store, l, chaines: [1, 2].map(chaine), toutes: A.map((_, i) => chaine(i)) };
   }
   const apres = (l: Ledger, p: Patch) => applyPatchToLedger(l, p);
   const verrouiller = (l: Ledger, id: string): Ledger => ({ ...l, operations: l.operations.map((o) => (o.id === id ? { ...o, state: 'locked' as const } : o)) });
@@ -501,6 +503,31 @@ describe('[niveau 0] #577 · 6 et 8. une troisième source, et défaire', () => 
     const fin = apres(l, removeOperations(l, ['saisie-cadeau'], true).ecriture!);
     expect(comptent(fin, chaines[1]!)).toEqual([chaines[1]![2]]);
     for (const x of chaines[1]!) expect([lire(fin, x).state, parts(fin, x)]).toEqual(['untreated', []]);
+  });
+
+  /** La copie du milieu de chaque mouvement supprimée, dans le fichier. */
+  const milieuSupprime = async () =>
+    Promise.all([...A.keys()].map(async (i) => {
+      const { store, l, toutes } = await troisSources();
+      const ids = toutes[i]!;
+      const { blockers, ecriture } = removeOperations(l, [ids[1]!], true);
+      writeEcriture(store, ecriture!);
+      return { l, ids, blockers, fin: store.load() };
+    }));
+
+  it('[niveau 1] la copie du milieu supprimée : le mouvement compte une fois, aux mêmes soldes', async () => {
+    for (const { l, ids, blockers, fin } of await milieuSupprime()) {
+      expect([blockers, comptent(fin, ids)]).toEqual([[], [ids[2]]]);
+      for (const c of l.accounts) expect(accountBalance(c, fin, '2026-10-31')).toBe(accountBalance(c, l, '2026-10-31'));
+    }
+  });
+
+  it('la copie du milieu supprimée : rien de ce qui est décidé sur les autres ne change, l’appariement compris', async () => {
+    for (const { l, ids: [un, deux, trois], fin } of await milieuSupprime()) {
+      const attendues = alive(l.operations).filter((o) => o.id !== deux).map((o) => (o.id === trois ? { ...o, resumedOperationId: un } : o));
+      expect(brut(alive(fin.operations))).toBe(brut(attendues));
+      expect(brut(alive(fin.subOperations))).toBe(brut(alive(l.subOperations).filter((s) => s.operationId !== deux)));
+    }
   });
 
   it('« Tout remettre à zéro » sur la ligne laisse l’opération déjà là intacte', async () => {
