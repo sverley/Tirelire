@@ -62,6 +62,11 @@ export interface AccountEntry {
   balance?: Cents | undefined;
 }
 
+/** Le refus d'un coussin négatif, ou rien : la même règle à Comptes et à Réglages (#561). */
+export function cushionRefusal(c: Cents): string {
+  return c < 0 ? 'Le coussin ne peut pas être négatif.' : '';
+}
+
 export class AccountsSection {
   readonly #d: AccountsTarget;
   constructor(destination: AccountsTarget) {
@@ -181,7 +186,8 @@ export class AccountsSection {
   }
   /** Le coussin du compte principal (D41). Rend le refus d'un coussin négatif, ou rien. */
   editCoussin(c: Cents): string {
-    if (c < 0) return 'Le coussin ne peut pas être négatif.';
+    const refus = cushionRefusal(c);
+    if (refus) return refus;
     if (c !== this.#d.coussin) this.#d.setCoussin(c);
     return '';
   }

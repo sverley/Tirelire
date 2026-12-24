@@ -28,7 +28,10 @@ describe('[niveau 2] #225 · 1 — l\'application ne tutoie jamais', () => {
   it('aucune forme du tutoiement dans les sources de l\'interface et du cœur', () => {
     // Pronoms et possessifs de la deuxième personne ; impératifs, qui ne se distinguent de la troisième personne
     // que par leur place : en tête de phrase ou de texte (après une apostrophe de chaîne, « > », un point, « : » ou « ; »).
-    const pronoms = /\b(tu|toi|ton|tes|tien|tiens|tienne)\b|\b[Tt][’'](?=[a-zéèêàâîôûh])|\b(ta|te)\s+(banque|tirelire|budget|compte|ordre|salon|phrase|appareil|machine|propre)\b|-(toi|tu)\b/gi;
+    // Bornes de mot qui comptent les lettres accentuées, ce que `\b` ne fait pas (« complètes » n'est pas « tes »).
+    const début = '(?<![\\p{L}\\p{M}\\p{N}_])';
+    const fin = '(?![\\p{L}\\p{M}\\p{N}_])';
+    const pronoms = new RegExp(`${début}(?:tu|toi|ton|tes|tien|tiens|tienne)${fin}|${début}t[’'](?=[a-zéèêàâîôûh])|${début}(?:ta|te)\\s+(?:banque|tirelire|budget|compte|ordre|salon|phrase|appareil|machine|propre)${fin}|-(?:toi|tu)${fin}`, 'giu');
     const verbes = 'saisis|choisis|importe|ajoute|crée|donne|indique|commence|élargis|passe|scanne|sélectionne|détache|supprime|renseigne|laisse|fais|vérifie|clique|appuie|utilise|regarde|essaie|réessaie|ouvre|reviens|prends|colle|déplace|confirme|nomme|télécharge|envoie|connecte|relie|désactive|attends|patiente|exporte|enregistre|remplis|complète|précise|oublie|coche|décoche|retire|efface|annule|définis|entre';;
     const impératifs = new RegExp(`(?:^|['"\`>}]|[.!?:;]\\s+|\\s\\(|\\s—\\s)(?:${verbes})(?:-(?:le|la|les|en|y|moi|nous))?(?=[\\s.,;:!?)»'’"\`<]|$)`, 'gim');
     const trouves = fichiers.flatMap((f) => {

@@ -93,3 +93,11 @@ export function foyer(): Ledger {
   poser(operation('inconnue', '2031-04-22', -1700, { state: 'untreated' }));
   return l;
 }
+
+/** Le budget dont le seul ordre demandé est en place : une tirelire, un ordre du même montant. */
+export function enPlace(): Ledger {
+  const l = budget();
+  l.needs = l.needs.filter((n) => n.id === 'b-voyage');
+  l.plannedFlows = l.plannedFlows.filter((f) => f.id === 'f-ordre').map((f) => ({ ...f, amount: -12000, periodicity: { ...f.periodicity, anchorDate: '2031-05-20' }, action: { allocation: [{ tirelireId: 'voyage', share: { kind: 'variable' as const } }] } }));
+  return l;
+}

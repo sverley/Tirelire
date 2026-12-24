@@ -1,8 +1,8 @@
 /** Des données inventées (D84) qui font paraître les treize blocs du rapport (#629), pour ses tests d'écran et de navigateur. */
 import type { Ledger, ReportPattern } from '@tirelire/core';
-import { JOUR, foyer, operation, part } from '../../../packages/core/test/rapport-628-foyer.js';
+import { JOUR, enPlace, foyer, operation, part } from '../../../packages/core/test/rapport-628-foyer.js';
 
-export { JOUR };
+export { JOUR, enPlace };
 
 /** Le foyer du rapport au cœur, plus ce qui lui manque : une marge sous le coussin, un virement à confirmer, un compte au solde inconnu, neuf catégories dont une remboursée. */
 export function tousLesBlocs(): Ledger {
