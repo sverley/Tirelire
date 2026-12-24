@@ -492,7 +492,8 @@ function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal,
 
 /**
  * Ce que les dotations versées depuis le geste ajoutent à l'écart : lui, moins ce qu'il serait sans elles. Une dotation
- * arrive sur son compte au début de la période ; ce que la tirelire libère en fin de période en repart.
+ * arrive sur son compte au début de la période ; ce que la tirelire libère en fin de période en repart, comme ce qui
+ * en est sorti, dépense ou virement : une dotation déjà dépensée ne creuse pas l'écart.
  */
 function grownByDotations(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): Cents {
   const idx = indexLedger(ledger);
@@ -503,6 +504,8 @@ function grownByDotations(ledger: Ledger, today: ISODate, x: PlacementAdjustment
     if (s.period.start > a.date && s.period.start <= today) paid += s.dotation;
     if (s.period.end >= a.date && s.period.end < today) paid -= s.releaseParts.get(dot) ?? 0;
   }
+  for (const entry of idx.entriesByTirelire.get(e.id) ?? [])
+    if (entry.date > a.date && entry.date <= today) for (const f of entry.effects) if (f.accountId === dot && f.amount < 0) paid += f.amount;
   if (paid <= 0) return 0;
   const position = tirelireComponents(e, idx, today);
   const gap = (c: Map<Id, Cents>) => gapBetween(ledger, idx, e, c, x)?.amount ?? 0;

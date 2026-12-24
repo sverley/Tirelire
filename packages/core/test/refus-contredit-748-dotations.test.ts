@@ -50,4 +50,21 @@ describe('[niveau 4] #748 · question ouverte. les dotations versées depuis le 
     expect(ampleur(l, '2026-08-14')! - l.adjustmentAnswers[0]!.magnitude).toBe(euros(repris));
     expect(lire(l, '2026-08-14')!.answer !== undefined).toBe(tient);
   });
+  it.each([[10, true], [11, false], [400, false]])('des dotations dépensées à mesure n’excusent rien : %d € repris du livret, le refus tient = %s', (repris, tient) => {
+    const l = refusee();
+    for (const mois of ['08', '09', '10', '11', '12']) op(l, `2026-${mois}-05`, -100, {}, 'Vac');
+    op(l, '2026-12-14', 10);
+    expect(ampleur(l, '2026-12-14')).toBe(euros(1400));
+    expect(lire(l, '2026-12-14')!.answer?.response).toBe('refused');
+    op(l, '2026-12-15', -repris, { accountId: 'l', transferAccountId: 'p' }, 'Vac');
+    expect(ampleur(l, '2026-12-16')).toBe(euros(1400 + repris));
+    expect(lire(l, '2026-12-16')!.answer !== undefined).toBe(tient);
+  });
+  it.each([[60, 10, true], [60, 11, false]])('une dotation dépensée en partie (%d €) n’excuse que le reste, %d € de plus : le refus tient = %s', (depense, repris, tient) => {
+    const l = refusee();
+    op(l, '2026-08-05', -depense, {}, 'Vac');
+    op(l, '2026-08-14', -repris, { accountId: 'l', transferAccountId: 'p' }, 'Vac');
+    expect(ampleur(l, '2026-08-16')).toBe(euros(1400 + 100 - depense + repris));
+    expect(lire(l, '2026-08-16')!.answer !== undefined).toBe(tient);
+  });
 });

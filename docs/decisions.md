@@ -2684,8 +2684,9 @@ placement ; les deux premières gardent leur signe. Le refus tient tant que la p
 elle attend de nouveau une réponse :
 
 - quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres. Pour un
-  placement, ce que les dotations versées depuis le geste ajoutent à l'écart ne compte pas (hypothèse, en
-  attente de la réponse du porteur : #748, « Question ouverte ») ;
+  placement, ce que les dotations versées depuis le geste ajoutent à l'écart ne compte pas, une fois déduit ce
+  qui est sorti de la tirelire, depuis, sur le compte où elles arrivent (hypothèse, en attente de la réponse
+  du porteur : #748, « Question ouverte ») ;
 - quand elle change de sens : baisser au lieu de monter, un écart de placement entre d'autres comptes ou dans
   l'autre sens. La réponse ne désigne que la tirelire : l'écart refusé se relit au jour du geste, et changer
   le placement retire le refus. Limite entre deux instances : si l'une change le placement pendant que l'autre
