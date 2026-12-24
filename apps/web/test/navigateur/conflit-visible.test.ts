@@ -27,6 +27,7 @@ import type { HTTPRequest, Page } from 'puppeteer-core';
 import { createInvitation, LedgerStore, exampleLedger } from '@tirelire/core';
 import { relaySync } from '../../src/lib/relay';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { RelaisEnMemoire } from '../relaisEnMemoire.js';
 
 const SQL = await initSqlJs();
 const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
@@ -39,25 +40,9 @@ const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
 // Le relais en mémoire, commun à Node et à la page
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-type Depot = Record<string, unknown> & { id: number };
-
 function relais() {
-  const depots: Depot[] = [];
-  const traiter = (methode: string, url: URL, corps: string | undefined): unknown => {
-    if (methode === 'POST') {
-      const id = depots.length + 1;
-      depots.push({ ...(JSON.parse(corps ?? '{}') as Record<string, unknown>), id });
-      return { id };
-    }
-    const site = url.searchParams.get('site') ?? '';
-    const apres = Number(url.searchParams.get('after') ?? 0);
-    return { records: depots.filter((r) => r.id > apres && r['site'] !== site) };
-  };
-  const pourNode = async (entree: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url);
-    const reponse = traiter((init?.method ?? 'GET').toUpperCase(), url, init?.body ? String(init.body) : undefined);
-    return new Response(JSON.stringify(reponse), { status: 200, headers: { 'content-type': 'application/json' } });
-  };
+  const memoire = new RelaisEnMemoire();
+  const pourNode = memoire.fetch;
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
   const pourLaPage = (req: HTTPRequest) => {
     if (!req.url().startsWith(RELAIS.url)) {
@@ -68,10 +53,10 @@ function relais() {
       void req.respond({ status: 204, headers: cors, body: '' });
       return;
     }
-    const reponse = traiter(req.method(), new URL(req.url()), req.postData());
-    void req.respond({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify(reponse) });
+    const { statut, reponse } = memoire.traiter(req.method(), new URL(req.url()), req.postData());
+    void req.respond({ status: statut, headers: cors, contentType: 'application/json', body: JSON.stringify(reponse) });
   };
-  return { depots, pourNode, pourLaPage };
+  return { memoire, pourNode, pourLaPage };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -101,7 +86,7 @@ async function rejoindre(page: Page, invitation: string): Promise<void> {
   await pause(300);
 }
 
-async function synchroniserParLeRelais(page: Page, depots: Depot[]): Promise<void> {
+async function synchroniserParLeRelais(page: Page, memoire: RelaisEnMemoire): Promise<void> {
   await allerÀ(page, 'Plus');
   expect(await cliquer(page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
   await pause(200);
@@ -118,10 +103,10 @@ async function synchroniserParLeRelais(page: Page, depots: Depot[]): Promise<voi
     RELAIS.url,
   );
   await pause(150);
-  const avant = depots.length;
+  const avant = memoire.depots.length;
   expect(await cliquer(page, 'Synchroniser maintenant'), 'bouton « Synchroniser maintenant » introuvable').toBe(true);
   // Laisse l'échange se faire : chiffrement, dépôt, retrait, application.
-  for (let i = 0; i < 50 && depots.length === avant; i++) await pause(100);
+  for (let i = 0; i < 50 && memoire.depots.length === avant; i++) await pause(100);
   await pause(1500);
 }
 
@@ -214,7 +199,7 @@ describe('[niveau 0] I8 · harnais du registre', () => {
     });
 
     it('une catégorie renommée des deux côtés : après la synchronisation, l’écran montre le nom retenu et le nom écarté', async () => {
-      const { depots, pourNode, pourLaPage } = relais();
+      const { memoire, pourNode, pourLaPage } = relais();
       vi.stubGlobal('fetch', pourNode);
 
       // A : le cœur, l'exemple déposé sur le relais.
@@ -230,7 +215,7 @@ describe('[niveau 0] I8 · harnais du registre', () => {
       await page.setRequestInterception(true);
       page.on('request', pourLaPage);
       await rejoindre(page, invitation);
-      await synchroniserParLeRelais(page, depots);
+      await synchroniserParLeRelais(page, memoire);
       await relaySync(a, RELAIS);
 
       // Chacune renomme la même catégorie, hors ligne.
@@ -239,15 +224,15 @@ describe('[niveau 0] I8 · harnais du registre', () => {
 
       // A se synchronise, puis B : B reçoit la version de A et dépose la sienne.
       await relaySync(a, RELAIS);
-      await synchroniserParLeRelais(page, depots);
+      await synchroniserParLeRelais(page, memoire);
 
       const vu = await ceQueVoitLUtilisateur(page);
       await page.close();
 
       // Le scénario a bien eu lieu : B a déposé sur le relais, et A, qui reçoit ce dépôt, retient
       // l'une des deux versions.
-      const siteA = depots[0]?.['site'];
-      expect(depots.some((d) => d['site'] !== siteA), 'la page n’a rien déposé sur le relais').toBe(true);
+      const siteA = memoire.depots[0]?.site;
+      expect(memoire.depots.some((d) => d.site !== siteA), 'la page n’a rien déposé sur le relais').toBe(true);
       await relaySync(a, RELAIS);
       expect([VERSION_A, VERSION_B], 'A ne retient aucune des deux versions').toContain(a.load().categories.find((c) => c.id === CATEGORIE.id)?.name);
 

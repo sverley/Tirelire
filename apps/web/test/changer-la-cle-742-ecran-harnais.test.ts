@@ -180,7 +180,7 @@ describe('[niveau 2] #742 · l’écran Synchronisation', () => {
     const salon = relayRoom(app.store);
     await presser('Changer la clé');
     expect(String(demande.mock.calls[1]![0])).toMatch(/Un message chiffré le dira aux autres appareils/);
-    expect([relais.requetes, deposes(salon).length]).toEqual([[`POST ${salon}`], 1]);
+    expect([relais.requetes.map((r) => `${r.methode} ${r.url.pathname.split('/').at(-1)}`), deposes(salon).length]).toEqual([[`POST ${salon}`], 1]);
     demande.mockRestore();
   });
 });

@@ -8,18 +8,10 @@ import { LedgerStore, makeBundleFile } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
 import { dansSonJeu, rejoint } from './jeuDEssai';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const RELAIS = { url: 'https://relais.exemple.invalid' };
-let depots: Array<{ id: number; site: string; iv: string; blob: string }> = [];
-/** Un relais en mémoire, à la place du réseau. */
-function relaisEnMemoire(): void {
-  depots = [];
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') return new Response(JSON.stringify({ id: depots.push({ ...JSON.parse(String(init.body)), id: depots.length + 1 }) }));
-    const q = new URL(url).searchParams;
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== q.get('site') && d.id > Number(q.get('after'))) }));
-  });
-}
+const relaisEnMemoire = () => void new RelaisEnMemoire().brancher();
 afterEach(() => void vi.unstubAllGlobals());
 
 const neuf = async (siteId: string) => LedgerStore.create({ sqlJs: await initSqlJs(), siteId });
@@ -35,7 +27,7 @@ const bouton = (libelle: string) => [...document.querySelectorAll('button')].fil
 const champDuNom = () => document.querySelector<HTMLInputElement>('input[placeholder="Téléphone"]')!;
 
 describe('[niveau 2] #671 · 5 à 10. par le relais', () => {
-  it('un dépôt abîmé après un bon ne laisse rien du premier, ni son jeu', async () => {
+  it('un dépôt illisible après un bon ne laisse rien de lui ; le bon est reçu (#673)', async () => {
     relaisEnMemoire();
     const a = dansSonJeu(await garni('a'));
     const v = rejoint(a, await neuf('v'));
@@ -44,9 +36,9 @@ describe('[niveau 2] #671 · 5 à 10. par le relais', () => {
     const vraies = a.rowsNewerThan.bind(a);
     a.rowsNewerThan = (k) => vraies(k).map((r) => ({ ...r, t: 'inconnue' }));
     await relaySync(a, RELAIS);
-    const avant = tout(v);
-    await expect(relaySync(v, RELAIS)).rejects.toThrow(/illisible/);
-    expect(tout(v)).toEqual(avant);
+    expect(await relaySync(v, RELAIS)).toMatchObject({ skipped: 1, pulledBundles: 1, applied: 1 });
+    expect(lignes(v).map((r) => r.id)).toEqual(['cat-a']);
+    expect(v.getKnowledge()).toEqual({ a: lignes(v)[0]!.hlc });
   });
 
   it('l’application qui restaure un autre jeu, charge l’exemple ou efface tout : son premier dépôt porte tout le nouveau jeu', async () => {

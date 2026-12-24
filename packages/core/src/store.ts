@@ -29,7 +29,7 @@ import { settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, CLE_SALONS_A_PREVENIR, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import {
   createTableSQL,
   DATASET_ID_KEY,
@@ -544,7 +544,7 @@ export class LedgerStore {
     if (opts.base && !knowledgeCovers(this.knowledge, opts.base)) throw refused('incomplet');
     for (const row of rows) checkRow(row);
     const result: ReceiveResult = { applied: 0, ignored: 0, stale: 0, conflicts: [] };
-    const before = { knowledge: { ...this.knowledge }, lastHlc: this.lastHlc };
+    const before = { hlc: this.hlc.etat(), knowledge: { ...this.knowledge }, lastHlc: this.lastHlc };
     try {
       this.transaction(() => {
         // D'abord tout ce que l'horloge reçoit : ce que la fusion écrit elle-même vient après.
@@ -593,6 +593,7 @@ export class LedgerStore {
         this.lastHlc = this.hlc.etat();
       });
     } catch (err) {
+      this.hlc.restore(before.hlc);
       this.knowledge = before.knowledge;
       this.lastHlc = before.lastHlc;
       throw err;
@@ -623,10 +624,7 @@ export class LedgerStore {
   }
 
   private oublierLeRelais(): void {
-    delete this.local[CLE_RELAIS_RETIRE];
-    delete this.local[CLE_RELAIS_DEPOSE];
-    delete this.local[CLE_RELAIS_DEMANDE];
-    delete this.local[CLE_RELAIS_A_REPONDRE];
+    for (const cle of CLES_DU_RELAIS) delete this.local[cle];
   }
 
   /** Ce que l'instance ne retient que pour un jeu : sa clé, son relais et ce qu'elle en a lu et déposé. */

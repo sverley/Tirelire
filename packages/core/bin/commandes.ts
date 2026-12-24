@@ -6522,7 +6522,8 @@ export const INTERNES: readonly Interne[] = [
     dit: 'la synchronisation hors du fichier, par le relais et en direct, que la ligne de commande ne fait pas encore (#562, #564)',
     fonctions: [
       coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.memoryTransportPair, coeur.relayRoom, coeur.keyId,
-      coeur.lastDepositRead, coeur.receiveDeposits, coeur.nextDeposit, coeur.awaitingRest, coeur.requestRest,
+      coeur.lastDepositRead, coeur.openDeposits, coeur.receiveDeposits, coeur.nextDeposit, coeur.awaitingRest, coeur.requestRest,
+      coeur.relayRoomAt, coeur.roomCursor, coeur.roomRestarted, coeur.noteDeposit, coeur.skippedDepositsText,
       coeur.needsNewInvitation, coeur.requestUnanswered, coeur.pendingKeyNotices, coeur.isKeyReplacedMessage,
     ],
   },

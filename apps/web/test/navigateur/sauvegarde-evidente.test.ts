@@ -94,6 +94,7 @@ import type { HTTPRequest, Page } from 'puppeteer-core';
 import { createInvitation, LEDGER_KEYS, LedgerStore, exampleLedger, makeBundleFile } from '@tirelire/core';
 import { shortDate } from '../../src/lib/format';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { RelaisEnMemoire } from '../relaisEnMemoire.js';
 
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
 
@@ -297,22 +298,17 @@ function vérifierRienNeSort(où: string, origine: string, requêtes: Requête[]
 
 const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
-type Dépôt = Record<string, unknown> & { id: number };
-
-/** Un relais au contrat de `relais.php` ; `refuser` le fait répondre 500 à chaque dépôt. */
+/** Un relais en mémoire ; `refuser` le fait répondre 500 à chaque dépôt. */
 function relais() {
-  const dépôts: Dépôt[] = [];
-  const état = { refuser: false };
-  const traiter = (méthode: string, url: URL, corps: string | undefined): { statut: number; réponse: unknown } => {
-    if (méthode === 'POST') {
-      if (état.refuser) return { statut: 500, réponse: { error: 'dépôt refusé' } };
-      const id = dépôts.length + 1;
-      dépôts.push({ ...(JSON.parse(corps ?? '{}') as Record<string, unknown>), id });
-      return { statut: 200, réponse: { id } };
-    }
-    const site = url.searchParams.get('site') ?? '';
-    const après = Number(url.searchParams.get('after') ?? 0);
-    return { statut: 200, réponse: { records: dépôts.filter((r) => r.id > après && r['site'] !== site) } };
+  const mémoire = new RelaisEnMemoire();
+  const état = {
+    set refuser(oui: boolean) {
+      mémoire.accepte = oui ? 0 : Infinity;
+    },
+  };
+  const traiter = (méthode: string, url: URL, corps: string | undefined) => {
+    const { statut, reponse } = mémoire.traiter(méthode, url, corps);
+    return { statut, réponse: reponse };
   };
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
   const pourLaPage = (req: HTTPRequest) => {
@@ -328,7 +324,7 @@ function relais() {
     const { statut, réponse } = traiter(req.method(), new URL(req.url()), req.postData());
     void req.respond({ status: statut, headers: cors, contentType: 'application/json', body: JSON.stringify(réponse) });
   };
-  return { dépôts, état, pourLaPage };
+  return { mémoire, état, pourLaPage };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -930,15 +926,15 @@ describe('[niveau 1] C5 · #41 · 2. ce qui compte', () => {
         await chargerLExemple(a);
         await inviter(a);
         await synchroniserParLeRelais(a);
-        expect(r.dépôts.length, "la page n'a rien déposé sur le relais").toBeGreaterThan(0);
+        expect(r.mémoire.depots.length, "la page n'a rien déposé sur le relais").toBeGreaterThan(0);
         await rouvrir(a);
         const acceptée = await lireLaCarte(a);
         await rouvrir(a, J2);
         await changerLesDonnées(a, 'CHANGÉE-41-2');
         r.état.refuser = true;
-        const avant = r.dépôts.length;
+        const avant = r.mémoire.depots.length;
         await synchroniserParLeRelais(a);
-        expect(r.dépôts.length, 'le relais devait refuser le dépôt').toBe(avant);
+        expect(r.mémoire.depots.length, 'le relais devait refuser le dépôt').toBe(avant);
         await rouvrir(a);
         const refusée = await lireLaCarte(a);
 
@@ -1014,7 +1010,7 @@ describe('[niveau 0] C5 · #41 · 3. le rappel', () => {
         const données = await lireLAccueil(a, 'exemple chargé, jamais sauvegardé', true);
         await inviter(a);
         await synchroniserParLeRelais(a);
-        expect(r.dépôts.length, "la page n'a rien déposé sur le relais").toBeGreaterThan(0);
+        expect(r.mémoire.depots.length, "la page n'a rien déposé sur le relais").toBeGreaterThan(0);
         await rouvrir(a);
         const synchronisées = await lireLAccueil(a, 'synchronisé par le relais, jamais sauvegardé', true);
 
@@ -1182,7 +1178,7 @@ describe('[niveau 0] C5 · #41 · 6. des dates propres à l’instance', () => {
         expect(s.octets, `la carte « Données » n'enregistre plus le fichier (${s.essais.join(' ; ')})`).not.toBeNull();
         const invitation = await inviter(a);
         await synchroniserParLeRelais(a);
-        expect(r.dépôts.length, "A n'a rien déposé sur le relais").toBeGreaterThan(0);
+        expect(r.mémoire.depots.length, "A n'a rien déposé sur le relais").toBeGreaterThan(0);
 
         b = await instance(site, '2026-09-23');
         await brancher(b, r);

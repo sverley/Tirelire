@@ -3,26 +3,17 @@ import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { createInvitation, joinWithInvitation, LedgerStore, readInvitation, setRelayAddress, type StoreOptions } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 export const RELAIS = { url: 'https://relais.exemple.invalid' };
 export const sqlJs = await initSqlJs();
 
-/** Un relais en mémoire, à la place du réseau : un salon par adresse. */
-export const relais = { salons: new Map<string, Array<{ id: number; site: string; iv: string; blob: string }>>(), requetes: [] as string[], muet: false };
-export const deposes = (salon: string) => relais.salons.get(salon) ?? [];
-beforeEach(() => {
-  Object.assign(relais, { salons: new Map(), requetes: [], muet: false });
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (relais.muet) throw new TypeError('réseau coupé');
-    const u = new URL(url);
-    const salon = u.pathname.split('/r/')[1]!;
-    relais.requetes.push(`${init?.method ?? 'GET'} ${salon}`);
-    const depots = deposes(salon);
-    relais.salons.set(salon, depots);
-    if (init?.method === 'POST') return new Response(JSON.stringify({ id: depots.push({ ...JSON.parse(String(init.body)), id: depots.length + 1 }) }));
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== u.searchParams.get('site') && d.id > Number(u.searchParams.get('after'))) }));
-  });
-});
+/** Le relais de l'essai en cours, à la place du réseau. */
+export let relais: RelaisEnMemoire;
+export const deposes = (salon: string) => relais.salon(salon)?.depots ?? [];
+/** Range un dépôt de Z dans un salon, sans passer par une instance. */
+export const deposer = (salon: string, envelope: unknown) => relais.ranger(`${RELAIS.url}/r/${salon}`, 'z', envelope);
+beforeEach(() => void (relais = new RelaisEnMemoire().brancher()));
 afterEach(() => vi.unstubAllGlobals());
 
 export const neuf = (siteId: string, o: StoreOptions = {}) => LedgerStore.create({ sqlJs, siteId, ...o });

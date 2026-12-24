@@ -8,25 +8,12 @@ import { setRelayAddress } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
 import { relie, relier } from './jeuDEssai';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const RELAIS = { url: 'https://relais.exemple.invalid' };
 const MANQUE = 'Il manque des données à cet appareil. Synchronisez un autre appareil, puis de nouveau celui-ci.';
 const page = () => t(document.body);
 
-let depots: Array<{ id: number; site: string; iv: string; blob: string }> = [];
-/** Un relais en mémoire, à la place du réseau. `accepte` : combien de dépôts il prend encore. */
-function relaisEnMemoire(accepte = { encore: Infinity }) {
-  depots = [];
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') {
-      if (accepte.encore-- <= 0) return new Response('{}', { status: 500 });
-      return new Response(JSON.stringify({ id: depots.push({ ...JSON.parse(String(init.body)), id: depots.length + 1 }) }));
-    }
-    const q = new URL(url).searchParams;
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== q.get('site') && d.id > Number(q.get('after'))) }));
-  });
-  return accepte;
-}
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -41,7 +28,7 @@ async function synchroniser() {
 
 describe('[niveau 2] #741 · l’écran et le client du relais', () => {
   it('« Il manque des données » tant que la demande attend, sans erreur ; la réponse le retire ; le fichier réimporté le redit après sa synchronisation', async () => {
-    relaisEnMemoire();
+    const relais = new RelaisEnMemoire().brancher();
     await ouvrirLApplication();
     relier(app.store);
     app.reload();
@@ -73,23 +60,23 @@ describe('[niveau 2] #741 · l’écran et le client du relais', () => {
     expect(page()).not.toContain(MANQUE);
     // Au calme, plus rien ne se dépose.
     for (let i = 0; i < 2; i++) for (const s of [app.store, autre]) await relaySync(s, RELAIS);
-    const avant = depots.length;
+    const avant = relais.depots.length;
     for (const s of [app.store, autre]) await relaySync(s, RELAIS);
-    expect(depots.length).toBe(avant);
+    expect(relais.depots.length).toBe(avant);
   });
 
   it('le relais refuse un dépôt en cours de route : la synchronisation suivante dépose ce qui restait', async () => {
-    const accepte = relaisEnMemoire();
+    const relais = new RelaisEnMemoire().brancher();
     const [a, b] = [await relie({ sqlJs: await initSqlJs() }), await relie({ sqlJs: await initSqlJs() })];
     a.setSetting('periodStartDay', 5);
     await relaySync(a, RELAIS);
     b.setSetting('orderRounding', 500);
-    accepte.encore = 1; // les changements de B passent, pas sa demande
+    relais.accepte = 1; // les changements de B passent, pas sa demande
     await expect(relaySync(b, RELAIS)).rejects.toThrow('Relais : 500');
-    expect(depots.length).toBe(3);
-    accepte.encore = Infinity;
+    expect(relais.depots.length).toBe(3);
+    relais.accepte = Infinity;
     const r = await relaySync(b, RELAIS);
-    expect([r.pushed, r.pulledBundles, depots.length]).toEqual([0, 0, 4]); // sa demande ; ses changements répondaient déjà à celle d'A
+    expect([r.pushed, r.pulledBundles, relais.depots.length]).toEqual([0, 0, 4]); // sa demande ; ses changements répondaient déjà à celle d'A
     await relaySync(a, RELAIS);
     expect(a.readSettings().orderRounding).toBe(500);
   });

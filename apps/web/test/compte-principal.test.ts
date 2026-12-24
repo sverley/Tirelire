@@ -60,6 +60,7 @@ import {
   type Plan,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 import { relie } from './jeuDEssai';
 
 const SQL = await initSqlJs();
@@ -175,32 +176,13 @@ async function parFichier(a: LedgerStore, b: LedgerStore): Promise<[unknown, unk
 
 const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
-/** Un relais en mémoire, au contrat de `apps/hebergement/serveur/relais.php` : rien ne sort de la machine. */
-function relaisFactice(): void {
-  const depots: Array<Record<string, unknown> & { id: number; site?: unknown }> = [];
-  const repondre = (corps: unknown) => new Response(JSON.stringify(corps), { status: 200, headers: { 'content-type': 'application/json' } });
-  const faux = async (entree: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url);
-    if ((init?.method ?? 'GET').toUpperCase() === 'POST') {
-      const corps = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const id = depots.length + 1;
-      depots.push({ ...corps, id });
-      return repondre({ id });
-    }
-    const site = url.searchParams.get('site') ?? '';
-    const apres = Number(url.searchParams.get('after') ?? 0);
-    return repondre({ records: depots.filter((r) => r.id > apres && r.site !== site) });
-  };
-  vi.stubGlobal('fetch', faux);
-}
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 /** Par le relais : A dépose, B dépose et retire, A retire. */
 async function parRelais(a: LedgerStore, b: LedgerStore): Promise<[unknown, unknown]> {
-  relaisFactice();
+  new RelaisEnMemoire().brancher();
   const ra1 = await relaySync(a, RELAIS);
   const rb = await relaySync(b, RELAIS);
   const ra2 = await relaySync(a, RELAIS);

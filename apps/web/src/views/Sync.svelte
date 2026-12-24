@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
-  import { invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, readInvitation, REFUSAL_MESSAGES, relayAddress, runSync, setRelayAddress, UNANSWERED_REQUEST_TEXT, type SyncResult } from '@tirelire/core';
+  import { invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, readInvitation, REFUSAL_MESSAGES, relayAddress, runSync, setRelayAddress, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult, type SyncResult } from '@tirelire/core';
   import { WebRtcPeer } from '../lib/webrtc';
   import { relaySync } from '../lib/relay';
   import { adresseDeLApplication } from '../lib/invitation';
@@ -236,21 +236,40 @@
   }
   async function doRelay() {
     relayBusy = true;
+    /** Ce que chaque lecture a donné : c'est écrit, et se montre même si le dépôt échoue ensuite (I10). */
+    const lectures: DepositsResult[] = [];
+    const somme = (f: (l: DepositsResult) => number) => lectures.reduce((n, l) => n + f(l), 0);
+    const recu = () => {
+      const [conflits, passes] = [somme((l) => l.conflicts.length), somme((l) => l.skipped)];
+      return {
+        lignes: `${somme((l) => l.bundles)} paquets reçus, ${somme((l) => l.applied)} lignes mises à jour`,
+        conflits: conflits ? `, ${conflits} modifiées des deux côtés (ci-dessus)` : '',
+        aSavoir: `${passes ? ` ${skippedDepositsText(passes)}` : ''}${lectures.at(-1)?.tooRecent ? ` ${TOO_RECENT_DEPOSIT_TEXT}` : ''}`,
+      };
+    };
     try {
-      const r = await relaySync(app.store, { url: relayUrl.trim() }, deviceName.trim() || undefined, app.arret);
+      const r = await relaySync(app.store, { url: relayUrl.trim() }, deviceName.trim() || undefined, app.arret, (l) => {
+        lectures.push(l);
+        app.reload();
+        app.showConflicts(l.conflicts);
+        for (const h of l.heard) app.noteClock(h.site, h.clockAhead);
+      });
       app.reload();
-      app.showConflicts(r.conflicts);
-      for (const h of r.heard) app.noteClock(h.site, h.clockAhead);
+      const { lignes, conflits, aSavoir } = recu();
       if (r.keyReplaced) {
         cacherLInvitation();
-        msg = `Relais : ${r.pulledBundles} paquets reçus, ${r.applied} lignes mises à jour, rien n’a été déposé. ${REFUSAL_MESSAGES['cle-remplacee']}`;
+        msg = `Relais : ${lignes}, rien n’a été déposé. ${REFUSAL_MESSAGES['cle-remplacee']}${aSavoir}`;
         return;
       }
       // L'aller-retour a abouti : le relais a accepté notre dépôt, ou avait déjà tout ce que nous avons.
       app.noteSynchronisation('relais');
-      msg = `Relais : ${r.pushed} lignes déposées, ${r.pulledBundles} paquets reçus, ${r.applied} lignes mises à jour${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (ci-dessus)` : ''}.`;
+      msg = `Relais : ${r.pushed} lignes déposées, ${lignes}${conflits}.${aSavoir}`;
     } catch (err) {
       msg = err instanceof Error ? err.message : String(err);
+      if (!lectures.length || app.arret.aborted) return;
+      app.reload();
+      const { lignes, conflits, aSavoir } = recu();
+      msg = `Relais : ${lignes}${conflits}.${aSavoir} ${msg}`;
     } finally {
       relayBusy = false;
     }

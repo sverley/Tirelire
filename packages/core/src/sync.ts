@@ -26,7 +26,7 @@
 import { hasDatasetKey, noKey, openMessage, sealMessage, type Envelope } from './enveloppe.js';
 import { parseTimestamp } from './hlc.js';
 import { estIdentiteDeJeu } from './ids.js';
-import { CLE_RELAIS_DEMANDE } from './sauvegarde.js';
+import { CLE_RELAIS_AUTRES, CLE_RELAIS_DEMANDE } from './sauvegarde.js';
 import { FORMAT_VERSION } from './schema.js';
 import { FormatRefused, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult, type RowState } from './store.js';
 
@@ -388,17 +388,17 @@ export interface PendingRequest {
   wanted: boolean;
   /** Ce que savaient les émetteurs des paquets restés en attente au relais : cela manque jusqu'à ce que l'instance le sache, ou qu'un dépôt réponde à sa demande. */
   missing?: Knowledge;
-  /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit. */
+  /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit, ou que le relais l'a effacée. */
   id?: number;
   knowledge?: Knowledge;
-  /** Depuis quand personne n'y a répondu, en millisecondes : son dépôt, ou la dernière réponse incomplète. */
+  /** Depuis quand personne n'y a répondu, en millisecondes : son premier dépôt, ou la dernière réponse incomplète. Absent quand rien ne manque. */
   at?: number;
 }
 
 export function readRequest(store: LedgerStore): PendingRequest {
   try {
     const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
-    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge, ...(typeof d.at === 'number' ? { at: d.at } : {}) } : {}) };
+    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
   } catch {
     return { wanted: false };
   }
@@ -415,7 +415,24 @@ export function restNeeded(d: PendingRequest): boolean {
   return d.wanted || d.missing !== undefined;
 }
 
-export function writeRequest(store: LedgerStore, d: PendingRequest): void {
+/** Oublie, dans les autres salons (`salons.ts`), depuis quand une demande est sans réponse. */
+function forgetOtherSilences(store: LedgerStore): void {
+  const ranges = store.getLocal(CLE_RELAIS_AUTRES);
+  if (ranges === undefined) return;
+  try {
+    const autres = JSON.parse(ranges) as Record<string, { asked: PendingRequest }>;
+    for (const { asked } of Object.values(autres)) delete asked.at;
+    const json = JSON.stringify(autres);
+    if (json !== ranges) store.setLocal(CLE_RELAIS_AUTRES, json);
+  } catch {
+    // Illisible, `salons.ts` le tient pour vide.
+  }
+}
+
+/** Retient la demande. Dès que rien ne manque plus, plus aucun silence ne se compte, dans aucun salon (#673). */
+export function writeRequest(store: LedgerStore, { at, ...request }: PendingRequest): void {
+  const d: PendingRequest = restNeeded(request) && at !== undefined ? { ...request, at } : request;
+  if (!restNeeded(d)) forgetOtherSilences(store);
   const json = restNeeded(d) || d.id !== undefined ? JSON.stringify(d) : undefined;
   if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
 }
