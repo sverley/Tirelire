@@ -3032,6 +3032,20 @@ voie.
 dans le jeu commun, avec son titulaire, et tous le voient ; ou dans un jeu à soi, relié au commun
 par un compte lié, et personne d'autre ne le voit.
 
+**Les automatismes** (porteur, 24 décembre 2026, #762) appartiennent au jeu dont ils classent les
+opérations. Les appareils d'une personne et les membres d'un jeu commun ont donc les mêmes, sans
+geste, et aucun n'y est personnel : une opération commune n'a qu'un classement. Recevoir un
+automatisme ne les rejoue pas ; le prochain passage, à l'import ou quand on enregistre une recherche
+comme automatisme, le fait. D'un jeu à l'autre, un automatisme ne passe que par une **copie**, sur
+un appareil qui tient les deux jeux, après que la personne a vu tout ce qui partira et l'aperçu
+(D23, I10). Le compte s'y retrouve par son numéro (D18), la catégorie par sa nature et son nom
+(D61), la tirelire par son nom, jamais par l'identifiant ; ce qui ne se retrouve pas se choisit. La
+copie prend le dernier rang, comme un automatisme proposé que l'on garde (D99), et ne suit plus
+l'original. Son identité est `aut_` + 16 hexadécimaux du SHA-256 de (`dataset_id` de départ,
+`dataset_id` d'arrivée, identifiant de l'automatisme), séparés par U+001F ; si la ligne existe déjà,
+même supprimée, rien ne s'écrit. Le budget JSON ne sert pas à cette copie : il définit entièrement
+ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte le compte lié, #300).
+
 **L'identité du jeu** (#671).
 
 - `meta` porte `dataset_id` : un UUID v4, tiré à la création du jeu. Un fichier fabriqué peut
