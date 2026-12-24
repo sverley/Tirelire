@@ -218,6 +218,22 @@ describe('[niveau 3] #548 · 1 à 3 — au Plan', () => {
     expect(ligne.querySelector('button')).toBeNull();
   });
 
+  it('[niveau 3] « À ajuster » : le focus à l’ouverture par l’avertissement, pas au retour du rapport ; « ‹ Plan » reste', async () => {
+    await poser(quiNeTientPas());
+    writeSmoothingAnswer(app.store, smoothingAnswer(app.ledger, 'need-tf', '2026-10-15', [{ date: '2026-08-28', amount: 90000 }]));
+    app.remove('needs', 'need-tf');
+    await rendu();
+    await presser(tous('main .avertissement button').find((b) => t(b) === 'Voir dans « À ajuster »')!);
+    expect(actif().dataset['groupe']).toBe('ajuster');
+    await presser(tous('main [data-entree-rapport] button')[0]!);
+    expect(app.view).toBe('report');
+    app.retourner();
+    await rendu();
+    expect(app.view).toBe('review');
+    expect(actif().dataset['groupe']).toBeUndefined();
+    expect(lien()).toBe('‹ Plan');
+  });
+
   it('[niveau 3] « Le budget, période par période » : le même geste sur chaque besoin non couvert (point 5)', async () => {
     const l = quiNeTientPas();
     await poser(l);
@@ -287,7 +303,7 @@ describe('[niveau 3] #548 · 6 — dans l’assistant, au résumé', () => {
     expect(tous('main .avertissement button')).toEqual([]);
   });
 
-  it('[niveau 2] sur un projet vierge, le geste vers une étape jamais visitée ne garnit pas le brouillon', async () => {
+  it('[niveau 2] sur un projet vierge, le geste vers une étape jamais visitée ne garnit pas le brouillon, et les raccourcis restent offerts', async () => {
     app.demanderAssistant();
     await rendu();
     await etape('Budgets');
@@ -299,5 +315,7 @@ describe('[niveau 3] #548 · 6 — dans l’assistant, au résumé', () => {
     await etape('Résumé');
     await etape('Revenus');
     expect(montre()).toBe(avant);
+    // Les raccourcis de l'exemple, eux, restent offerts (D46).
+    expect(tous('main button .n').filter((x) => t(x).startsWith('+ ')).length).toBeGreaterThan(0);
   });
 });
