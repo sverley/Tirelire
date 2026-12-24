@@ -4,7 +4,8 @@
  *
  * Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
  * l'application le dit, et propose de défaire d'abord la reprise. La reprise défaite, la saisie se
- * supprime, et l'occurrence qu'elle corrigeait ou masquait compte de nouveau.
+ * supprime, et l'occurrence qu'elle corrigeait ou masquait compte de nouveau. Il en va de même d'une
+ * opération importée qu'une autre source reprend, sauf entre deux copies qui restent (#577) : rien ne s'y défait.
  */
 import { removalBlockers, removalScope, removeOperations } from '@tirelire/core';
 import { app } from './state.svelte';
@@ -25,7 +26,9 @@ export function supprimerOperations(demandees: string[], question?: string): boo
   const reprises = removalBlockers(app.ledger, ids);
   if (reprises.length) {
     const qui = reprises.map((o) => `« ${o.label} » du ${shortDate(o.date)}`).join(', ');
-    const texte = `Cette saisie est reprise par ${qui} : elle ne se supprime pas tant que la reprise tient.\n\nDéfaire d’abord la reprise, puis supprimer la saisie ?${aussi}`;
+    const importee = reprises.every((r) => app.ledger.operations.find((o) => o.id === r.resumedOperationId)?.origin === 'imported');
+    const quoi = importee ? 'opération importée' : 'saisie';
+    const texte = `Cette ${quoi} est reprise par ${qui} : elle ne se supprime pas tant que la reprise tient.\n\nDéfaire d’abord la reprise, puis supprimer ${importee ? 'l’' : 'la '}${quoi} ?${aussi}`;
     if (!confirm(texte)) return false;
   } else if (question && !confirm(question + aussi)) return false;
   const { ecriture } = removeOperations(app.ledger, ids, true);

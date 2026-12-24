@@ -20,7 +20,7 @@ garde ce qu'une ligne a remplacé. Il porte :
 
 - les tables du format, décrites ci-dessous : `accounts`, `tirelires`, `needs`, `categories`,
   `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `adjustment_answers`,
-  `automations`, `import_profiles`, `report_templates` ;
+  `distinct_pairs`, `automations`, `import_profiles`, `report_templates` ;
 - `settings`, les réglages du foyer ;
 - `meta`, qui dit que c'est un fichier Tirelire, de quelle version du format et de quel jeu de données.
 
@@ -33,10 +33,10 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **15** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `15`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **16** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `16`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 15, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 16, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
@@ -45,7 +45,13 @@ porte les patrons de rapport de l'utilisateur, `report_templates` (#630) ; la ve
 d'une tirelire en liste, datés après le premier (#680), et admet dans `adjustment_answers` le refus de
 trois propositions de plus (#748) ; la version 15 porte le matelas, le genre de besoin `buffer`, la charge
 fixe qui s'y rattache, `buffer_tirelire_id`, et ses deux propositions, `bufferFull` et `bufferSpent`
-(#756) ; un fichier de la version 14 est refusé comme toute autre version.
+(#756) ; la version 16
+garde à part la catégorie et la sous-catégorie que propose la source, `suggested_category` et
+`suggested_subcategory`, et la forme « colonnes » d'un profil d'import porte `tirelire` et
+`transferAccount` (#487) ; elle garde aussi la date de comptabilisation d'une opération importée,
+`posting_date`, `resumed_operation_id` peut y désigner une opération importée (#577), et
+`distinct_pairs` y garde les paires d'opérations dites distinctes (#578) ; un fichier de la version 15
+est refusé comme toute autre version.
 
 ## Les conventions
 
@@ -220,15 +226,17 @@ rapproche au plus une autre (D88). Les colonnes d'une opération saisie à la ma
 | `account_id` | TEXT | oui | non | importée ou saisie | texte | `accounts` | Le compte de l'opération. |
 | `origin` | TEXT | oui | non | établie | `imported`, `manual` | — | Comment la ligne est née ; elle ne se lit pas dans la forme de l'identifiant (D58). |
 | `date` | TEXT | oui | non | importée ou saisie | date `AAAA-MM-JJ` | — | Date de l'opération. |
+| `posting_date` | TEXT | non | oui | importée | date `AAAA-MM-JJ` | — | Date de comptabilisation que donne le relevé, quand elle diffère de `date` (#577). |
 | `label` | TEXT | oui | non | importée ou saisie | texte | — | Libellé de l'opération, tel que la source le donne. |
 | `details` | TEXT | non | oui | importée ou saisie | texte | — | Libellé complet fourni par la banque, quand il diffère du libellé. |
 | `amount` | INTEGER | oui | non | importée ou saisie | entier | — | Montant signé, en centimes : négatif = débit du compte. |
 | `state` | TEXT | oui | non | établie | `untreated`, `reconciled`, `locked` | — | État de traitement (D22) : `untreated`, qu'aucun automatisme n'a vue ; `reconciled`, classée par un automatisme, reclassée à chaque passage ; `locked`, de la vérité, qu'aucun automatisme ne réécrit. |
 | `one_off` | INTEGER | non | oui | saisie | `0`, `1` | — | Dépense exceptionnelle : comptée dans les soldes, exclue des moyennes du bilan. |
-| `suggested_category` | TEXT | non | oui | importée ou saisie | texte | — | La catégorie que propose la source (banque, Linxo), à confirmer. |
+| `suggested_category` | TEXT | non | oui | importée ou saisie | texte | — | La catégorie que propose la source (banque, Linxo), à confirmer ; seule, sans sa sous-catégorie. |
+| `suggested_subcategory` | TEXT | non | oui | importée ou saisie | texte | — | La sous-catégorie que propose la source, à confirmer. |
 | `planned_flow_id` | TEXT | non | oui | établie | texte | `planned_flows` | L'opération prévue rapprochée (D88), désignée par son flux… |
 | `planned_date` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | … et par sa date. |
-| `resumed_operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie rapprochée (D88) : l'opération qui annonçait le même mouvement. |
+| `resumed_operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie rapprochée (D88), qui annonçait le même mouvement, ou, sur une opération importée, l'opération importée d'une autre source qui est la même (#577). Elle ne compte plus. |
 | `transfer_account_id` | TEXT | non | oui | établie | texte | `accounts` | Virement interne : le compte de contrepartie. |
 | `transfer_operation_id` | TEXT | non | oui | établie | texte | `operations` | Virement interne : l'opération de contrepartie. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
@@ -304,6 +312,25 @@ proposition d'ajustement.
 | `date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | La date de lecture au geste. |
 | `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie d'une acceptation écrite comme un lissage ; vide pour un refus ou une acceptation écrite comme une nouvelle version d'un besoin. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
+
+### Table `distinct_pairs`
+
+Les paires d'opérations importées que l'utilisateur a dites distinctes (glossaire, « Réponse » ; D88,
+#578), ou que l'import sait l'être : deux opérations qui se ressemblent et ne sont pas la même, chacune des lignes
+d'un même mouvement ayant sa paire. Aucune ne se propose plus au
+rapprochement de l'autre. Deux contraintes de la table : `distinct_pairs.ordre`, l'identifiant de la
+première opération vient avant celui de la seconde dans l'ordre du texte, si bien qu'une opération ne fait
+pas une paire avec elle-même ; `distinct_pairs.id`, l'identifiant d'une paire est
+`distinctes:<première>:<seconde>`, si bien que deux instances qui répondent à la même paire écrivent la
+même ligne. Un fichier sans cette table s'ouvre sans paire distincte.
+
+| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | oui | non | établie | `distinctes:<première>:<seconde>` | — | Identifiant de la paire. |
+| `first_operation_id` | TEXT | oui | non | établie | texte | `operations` | La première des deux opérations, dans l'ordre du texte de leurs identifiants. |
+| `second_operation_id` | TEXT | oui | non | établie | texte | `operations` | La seconde. |
+| `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique : la paire n'est plus dite distincte. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `automations`
@@ -389,7 +416,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `15` | La version du format que ce document décrit, écrite comme le texte `15`. |
+| `format_version` | `16` | La version du format que ce document décrit, écrite comme le texte `16`. |
 | `dataset_id` | un UUID v4 en minuscules, comme `3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c` | L'identité du jeu de données (glossaire, D100), tirée à sa création et gardée par toutes ses copies. |
 
 **Un fichier fabriqué peut omettre `dataset_id`** : clé absente, `NULL` ou texte vide. L'ouverture la
@@ -627,6 +654,8 @@ Quelle colonne du relevé porte quoi, par le nom de son en-tête. Colonne : `imp
 | `account` | non | texte : l'en-tête de la colonne de compte | — | — |
 | `category` | non | texte : l'en-tête de la colonne de catégorie | — | — |
 | `subCategory` | non | texte : l'en-tête de la colonne de sous-catégorie | — | — |
+| `tirelire` | non | texte : l'en-tête de la colonne de tirelire | — | — |
+| `transferAccount` | non | texte : l'en-tête de la colonne de compte de contrepartie | — | — |
 
 ```json
 { "date": "Date", "label": "Libellé", "amount": "Montant" }
@@ -796,7 +825,7 @@ l'instance qui ouvre date les lignes ; l'identité du jeu de données se tire à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '15');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '16');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');
@@ -830,6 +859,7 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - table sub_operations absente : ouverte vide
   - table shortfall_answers absente : ouverte vide
   - table adjustment_answers absente : ouverte vide
+  - table distinct_pairs absente : ouverte vide
   - table automations absente : ouverte vide
   - table import_profiles absente : ouverte vide
   - table report_templates absente : ouverte vide

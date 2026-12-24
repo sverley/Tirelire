@@ -75,14 +75,14 @@ describe('[niveau 0] l’écran Import, un import en entier ou pas du tout (#599
     await ouvrirLApplication();
     expect(await cliquer('Charger l\'exemple')).toBe(true);
     await attendre(() => app.ledger.accounts.some((a) => a.name === 'Livret A'), 'l’exemple');
-    // Une ligne ressemble à une opération connue, la veille : un doublon probable, que l'utilisateur coche.
+    // Une ligne ressemble à une opération connue, la veille : la même opération, cochée d'avance (#577), que l'utilisateur décoche.
     const modele = projet().operations.find((o) => o.accountId === 'acc-principal')!;
     app.store.upsert('operations', { ...modele, id: 'connue', date: '2026-11-04', amount: -3100, label: 'ACHAT QUATRE', normalizedLabel: 'ACHAT QUATRE', origin: 'imported' });
     app.reload();
     await jusquAuxDoublons(`${CONSTAT}05/11/2026;ACHAT QUATRE;-31,00\n`);
     expect(await cliquer('Vérifier les doublons')).toBe(true);
     const cases = () => tous<HTMLInputElement>('main input[type=checkbox]');
-    expect(cases().map((c) => c.checked)).toEqual([false]);
+    expect(cases().map((c) => c.checked)).toEqual([true]);
     cases()[0]!.click();
     await rendu();
     const avant = etat();
@@ -97,7 +97,7 @@ describe('[niveau 0] l’écran Import, un import en entier ou pas du tout (#599
     piege.mockRestore();
     expect(tous('main .err')).toHaveLength(1);
     expect(etat()).toEqual(avant);
-    expect(cases().map((c) => c.checked)).toEqual([true]);
+    expect(cases().map((c) => c.checked)).toEqual([false]);
 
     expect(await cliquer('Importer 3')).toBe(true);
     await attendre(() => main().includes('Import terminé'), '« Import terminé »');

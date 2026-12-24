@@ -410,15 +410,18 @@ export interface Category {
   deletedAt?: string;
 }
 
+/** Un nom tel qu'il se compare (D61) : sans tenir compte de la casse, des accents ni des blancs autour. */
+export function foldName(s: string): string {
+  return s
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 /** Compare deux noms de catégorie sans tenir compte de la casse ni des accents. */
 function sameCategoryName(a: string, b: string): boolean {
-  const fold = (s: string) =>
-    s
-      .trim()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-  return fold(a) === fold(b) && fold(a) !== '';
+  return foldName(a) === foldName(b) && foldName(a) !== '';
 }
 
 /**
@@ -428,6 +431,25 @@ function sameCategoryName(a: string, b: string): boolean {
  */
 export function findCategoryByName(categories: Category[], name: string, nature: CategoryNature): Category | undefined {
   return categories.find((c) => !c.deletedAt && c.nature === nature && sameCategoryName(c.name, name));
+}
+
+/**
+ * La catégorie vivante que nomme un relevé, pour une opération de ce montant (#487) : la seule de ce nom,
+ * quelle que soit sa nature ; entre homonymes, la seule de la nature de l'opération, dépense pour un
+ * débit, revenu pour un crédit (D61). Aucune sinon : le nom est inconnu, et rien ne se crée. La case de
+ * l'import et la proposition du panneau d'une opération la lisent toutes deux.
+ */
+export function recognizedCategory(categories: Category[], name: string, amount: Cents): Category | undefined {
+  const homonymes = categories.filter((c) => !c.deletedAt && sameCategoryName(c.name, name));
+  if (homonymes.length === 1) return homonymes[0];
+  const nature: CategoryNature = amount < 0 ? 'expense' : 'income';
+  const deLaNature = homonymes.filter((c) => c.nature === nature);
+  return deLaNature.length === 1 ? deLaNature[0] : undefined;
+}
+
+/** La catégorie de la source, telle qu'elle se montre : la catégorie puis la sous-catégorie, la vide omise (#487). */
+export function sourceCategoryText(o: { suggestedCategory?: string; suggestedSubcategory?: string }): string {
+  return [o.suggestedCategory, o.suggestedSubcategory].filter(Boolean).join(' / ');
 }
 
 // ---------------------------------------------------------------------------
@@ -582,6 +604,8 @@ export interface Operation {
   accountId: Id;
   origin: OperationOrigin;
   date: ISODate;
+  /** La date de comptabilisation que donne le relevé, quand elle diffère de `date` (#577) ; elle n'entre pas dans l'identité (D09). */
+  postingDate?: ISODate;
   label: string;
   /**
    * Dérivé du libellé (`normalizeLabel`) : jamais stocké, recalculé à la lecture du fichier (D58,
@@ -596,8 +620,9 @@ export interface Operation {
   state: OperationState;
   /** Dépense exceptionnelle : comptée dans les soldes, exclue des moyennes du bilan. */
   oneOff?: boolean;
-  /** Catégorie proposée par la source (banque, Linxo), à confirmer. */
+  /** Catégorie et sous-catégorie proposées par la source (banque, Linxo), telles que lues, à confirmer (#487). */
   suggestedCategory?: string;
+  suggestedSubcategory?: string;
   /**
    * La reprise (D88) : l'opération en reprend au plus une autre, qui désigne le même mouvement et ne
    * compte plus — celle-ci compte à sa place, pour son propre montant (`countedOperations`).
@@ -606,12 +631,19 @@ export interface Operation {
    *   rapprochement de flux de D12 et D22, ou la saisie qui la corrige ou la masque. Les deux vont
    *   ensemble.
    * - Une saisie (`resumedOperationId`) : l'opération bancaire qui réalise ce qu'elle annonçait.
+   * - Une opération importée d'une autre source (`resumedOperationId`), le même mouvement (#577) : elle garde
+   *   ce qu'elle rapprochait, qui se lit de proche en proche (`realizedOccurrence`, `lectureUnie`).
    *
    * La reprise ne change aucun état à elle seule (D22).
    */
   plannedFlowId?: Id;
   plannedDate?: ISODate;
   resumedOperationId?: Id;
+  /**
+   * En mémoire seulement, jamais stocké : dans le grand livre uni (`lectureUnie`), l'opération a pris de sa
+   * copie d'une autre source un classement établi, qu'un passage des automatismes garde (#577, D33).
+   */
+  takenOver?: boolean;
   /** Transfert interne : compte de contrepartie. */
   transferAccountId?: Id;
   /** Opération de contrepartie appariée (si les deux relevés sont importés). */
@@ -624,10 +656,45 @@ export function isLocked(op: Operation): boolean {
   return op.state === 'locked';
 }
 
+/** Des opérations importées qui se rapprochent en rond (#578, point 6) : acceptées dans des sens opposés sur deux instances. */
+export interface CrossedResumption {
+  /** Celle qui compte : la même sur toutes les instances, d'après sa date puis son identifiant. */
+  counted: Operation;
+  /** Toutes, `counted` d'abord, puis dans l'ordre où chacune rapproche la suivante. */
+  operations: Operation[];
+  /** Celle dont le rapprochement ne se lit pas : elle désigne `counted`. */
+  ignoredId: Id;
+}
+
+export function crossedResumptions(operations: Operation[]): CrossedResumption[] {
+  const suivante = new Map<Id, Operation>();
+  for (const o of operations) if (o.resumedOperationId && !o.deletedAt && o.origin === 'imported') suivante.set(o.id, o);
+  const out: CrossedResumption[] = [];
+  const lues = new Set<Id>();
+  for (const depart of suivante.values()) {
+    const chemin: Operation[] = [];
+    let o: Operation | undefined = depart;
+    while (o && !lues.has(o.id)) {
+      lues.add(o.id);
+      chemin.push(o);
+      o = suivante.get(o.resumedOperationId!);
+    }
+    const i = o ? chemin.indexOf(o) : -1;
+    if (i < 0) continue;
+    const rond = chemin.slice(i);
+    const counted = rond.reduce((a, b) => (b.date < a.date || (b.date === a.date && b.id < a.id) ? b : a));
+    const k = rond.indexOf(counted);
+    const ranges = [...rond.slice(k), ...rond.slice(0, k)];
+    out.push({ counted, operations: ranges, ignoredId: ranges[ranges.length - 1]!.id });
+  }
+  return out;
+}
+
 /** Les opérations reprises par une opération vivante (D88) : elles ne comptent plus. */
 export function resumedOperationIds(operations: Operation[]): Set<Id> {
   const out = new Set<Id>();
-  for (const o of operations) if (!o.deletedAt && o.resumedOperationId) out.add(o.resumedOperationId);
+  const ignorees = new Set(crossedResumptions(operations).map((c) => c.ignoredId));
+  for (const o of operations) if (!o.deletedAt && o.resumedOperationId && !ignorees.has(o.id)) out.add(o.resumedOperationId);
   return out;
 }
 
@@ -638,7 +705,30 @@ export function resumedOperationIds(operations: Operation[]): Set<Id> {
  */
 export function countedOperations(operations: Operation[]): Operation[] {
   const resumed = resumedOperationIds(operations);
-  return operations.filter((o) => !o.deletedAt && !resumed.has(o.id));
+  return withCountedOtherSides(operations, operations.filter((o) => !o.deletedAt && !resumed.has(o.id)));
+}
+
+/**
+ * `lues`, des opérations de `operations`, où l'autre côté d'un virement interne se lit à travers les copies
+ * d'autres sources (#578) : quand l'opération désignée est rapprochée par une opération importée, l'autre côté
+ * est celle qui compte à sa place. Le lien écrit, lui, ne change pas : défaire le rapprochement le retrouve.
+ */
+export function withCountedOtherSides(operations: Operation[], lues: Operation[]): Operation[] {
+  const importees = new Set<Id>();
+  for (const o of operations) if (!o.deletedAt && o.origin === 'imported') importees.add(o.id);
+  const ignorees = new Set(crossedResumptions(operations).map((c) => c.ignoredId));
+  const par = new Map<Id, Id>();
+  for (const o of operations) {
+    const copie = importees.has(o.id) && !ignorees.has(o.id) ? o.resumedOperationId : undefined;
+    if (copie && importees.has(copie) && !par.has(copie)) par.set(copie, o.id);
+  }
+  if (!par.size) return lues;
+  return lues.map((o) => {
+    if (!o.transferOperationId || !par.has(o.transferOperationId)) return o;
+    let id = o.transferOperationId;
+    for (const vues = new Set<Id>(); par.has(id) && !vues.has(id); id = par.get(id)!) vues.add(id);
+    return { ...o, transferOperationId: id };
+  });
 }
 
 /**
@@ -750,6 +840,29 @@ export interface ShortfallAnswer {
 /** Identifiant de la réponse à une échéance : le même sur toutes les instances. */
 export function shortfallAnswerId(needId: Id, dueDate: ISODate): Id {
   return `reponse:${needId}:${dueDate}`;
+}
+
+// ---------------------------------------------------------------------------
+// Paire dite distincte (D88, #578)
+// ---------------------------------------------------------------------------
+
+/**
+ * Deux opérations importées qui se ressemblent et que l'utilisateur a dites différentes, ou que l'import sait
+ * l'être : la paire ne se propose plus au rapprochement, sur aucune instance. Son identifiant se tire des deux
+ * (`distinctPair`), si bien que deux instances qui répondent de même écrivent la même ligne (D58).
+ */
+export interface DistinctPair {
+  id: Id;
+  /** La plus petite des deux dans l'ordre du texte. */
+  firstOperationId: Id;
+  secondOperationId: Id;
+  deletedAt?: string;
+}
+
+/** La paire que forment ces deux opérations, dans l'ordre et sous l'identifiant du format. */
+export function distinctPair(a: Id, b: Id): DistinctPair {
+  const [firstOperationId, secondOperationId] = a < b ? [a, b] : [b, a];
+  return { id: `distinctes:${firstOperationId}:${secondOperationId}`, firstOperationId, secondOperationId };
 }
 
 // ---------------------------------------------------------------------------
@@ -937,6 +1050,8 @@ export interface Ledger {
   shortfallAnswers: ShortfallAnswer[];
   /** Réponses aux propositions d'ajustement (D96, #547). */
   adjustmentAnswers: AdjustmentAnswer[];
+  /** Paires d'opérations importées dites distinctes (D88, #578). */
+  distinctPairs: DistinctPair[];
   automations: Automation[];
   importProfiles: ImportProfile[];
   reportTemplates: ReportTemplate[];
@@ -954,6 +1069,7 @@ export function emptyLedger(settings: Partial<Settings> = {}): Ledger {
     subOperations: [],
     shortfallAnswers: [],
     adjustmentAnswers: [],
+    distinctPairs: [],
     automations: [],
     importProfiles: [],
     reportTemplates: [],
