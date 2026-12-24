@@ -35,13 +35,14 @@
   import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
   import Signal from './lib/Signal.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
+  import Copilote from './views/Copilote.svelte';
 
   const tabs: Array<{ id: View; label: string; ico: string; group: View[] }> = [
     { id: 'plan', label: 'Plan', ico: '▤', group: ['plan'] },
     { id: 'operations', label: 'Opérations', ico: '☰', group: ['operations', 'entries', 'automations'] },
     { id: 'import', label: 'Import', ico: '⇩', group: ['import'] },
     { id: 'review', label: 'Bilan', ico: '◔', group: ['review', 'report'] },
-    { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'wizard', 'importBudget'] },
+    { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'wizard', 'importBudget', 'copilot'] },
   ];
 
   // Geste « retour » Android : revient à l'écran précédent au lieu de quitter l'appli
@@ -298,6 +299,8 @@
       <Sync />
     {:else if app.view === 'importBudget'}
       <ImportBudget />
+    {:else if app.view === 'copilot'}
+      <Copilote />
     {:else}
       <Settings />
     {/if}
