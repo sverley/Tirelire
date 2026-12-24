@@ -207,7 +207,7 @@ describe.skipIf(!navigateur)('#407 · un retrait laisse l’ordre enregistré, �
     expect(resume.lignes[0]).toMatch(/Virement Livret A/);
     expect(resume.lignes[0]).toMatch(/reste enregistré tel quel/);
     expect(resume.lignes[0]).toMatch(/« Assurance auto »/);
-    expect(resume.lignes[0]).toMatch(/non affecté sur « Livret A »/);
+    expect(resume.lignes[0]).toMatch(/sans tirelire sur « Livret A »/);
     expect(resume.lignes[0]).toMatch(/le Plan la signalera/);
     expect(resume.retirees).toHaveLength(1);
     expect(resume.retirees[0]).toMatch(/Assurance auto/);

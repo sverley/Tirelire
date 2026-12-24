@@ -18,7 +18,8 @@ qu'elle en a vue.
 Symétrique, cinq messages, chacun portant le format et sa version : `hello` (identité et ce que
 l'instance sait), `request`, `changes` (les lignes plus récentes que ce que l'autre a annoncé, et ce
 que l'émetteur sait), `done`, puis `bye`. Une ligne s'écrit entière et la plus récente gagne,
-suppression logique comprise ; renvoyer une ligne déjà connue est sans effet. Ce qu'un appareil a
+suppression logique comprise ; renvoyer une ligne déjà connue est sans effet. Une ventilation dont
+une part est plus récente part avec toutes ses parts (voir « Conflits »). Ce qu'un appareil a
 reçu d'un troisième fait partie de son état et se propage avec lui.
 
 Les paquets par fichier et les dépôts au relais portent en plus ce qu'ils supposent connu du
@@ -108,6 +109,17 @@ Une ligne modifiée des deux côtés sans que l'un ait vu la version de l'autre 
 retiennent la plus récente, et la synchronisation qui le détecte rend la ligne, la version retenue
 et l'écartée. L'application les montre (écran Synchronisation, bandeau ailleurs) le temps de la
 session ; le conflit n'est gardé nulle part (D58).
+
+Une ventilation — les parts d'un même niveau d'une opération — se fusionne entière (D58, #568).
+Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente, elle est un
+conflit : les deux instances retiennent la plus récente des deux, avec ses parts et aucune autre.
+L'utilisateur voit, parmi les lignes modifiées des deux côtés, chaque part de la ventilation écartée
+qui n'est pas gardée telle quelle : retirée, changée ou rétablie, avec la version retenue et
+l'écartée. Deux ventilations identiques ne sont pas un conflit, et deux niveaux différents d'une
+même opération se fusionnent chacun pour soi. Une instance d'une version antérieure fusionne encore
+les parts ligne par ligne : face à elle, les deux instances peuvent garder des ventilations
+différentes, jusqu'à ce que l'instance antérieure soit à jour et que cette ventilation soit écrite de
+nouveau.
 
 ## Ce qui reste à l'instance
 
