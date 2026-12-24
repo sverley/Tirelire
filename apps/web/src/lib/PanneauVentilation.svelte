@@ -116,6 +116,7 @@
       <fieldset class="part-saisie" data-part={i} use:revealed>
         <legend>Part {i + 1}</legend>
         <div class="grid">
+          {#if !noms.sansChoixDeTirelire || p.tirelireId}
           <label class="f">Tirelire
             <select bind:value={p.tirelireId} onchange={toucher}>
               <option value="">—</option>
@@ -124,6 +125,7 @@
               {#each (noms.retirees ?? []).filter((t) => t.id === p.tirelireId) as t (t.id)}<option value={t.id}>{t.name} (retirée)</option>{/each}
             </select>
           </label>
+          {/if}
           <label class="f">Catégorie
             <select bind:value={p.categoryId} onchange={toucher}>
               <option value="">—</option>
