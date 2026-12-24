@@ -51,6 +51,7 @@ import {
   type Operation,
   type SamePairProposalAlert,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const P = 'acc-principal';
@@ -75,7 +76,7 @@ async function importer(store: LedgerStore, ls: L[], cases?: boolean | number[])
 }
 
 async function exemple(): Promise<LedgerStore> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'origine' });
+  const store = await relie({ sqlJs: SQL, siteId: 'origine' });
   const ex = exampleLedger();
   for (const [k, v] of Object.entries(ex.settings)) store.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) store.upsert(key, row);
@@ -431,7 +432,7 @@ describe('[niveau 1] #578 · 10 et 11. le format', () => {
       const paquet = JSON.parse(JSON.stringify(exportBundleFor(s, undefined, 'X')));
       const ligne = paquet.rows.find((r: { t: string }) => r.t === 'distinct_pairs');
       Object.assign(ligne, { id: p['id'], v: { ...ligne.v, id: p['id'], first_operation_id: p['firstOperationId'], second_operation_id: p['secondOperationId'] } });
-      const neuf = await LedgerStore.create({ sqlJs: SQL, siteId: 'neuf' });
+      const neuf = await relie({ sqlJs: SQL, siteId: 'neuf' });
       expect(() => importBundle(neuf, paquet), cas).toThrow(/distinct_pairs/);
       expect(alive(neuf.load().distinctPairs), cas).toEqual([]);
 
