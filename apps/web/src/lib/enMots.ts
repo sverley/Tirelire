@@ -268,9 +268,12 @@ export function valeurEnMots(table: string, colonne: string, v: SqlValue | undef
   }
   // Le solde initial d'un compte peut ne pas être saisi (#535) : il se dit tel, ni 0 ni vide.
   if (vide && (colonne === 'opening_balance' || colonne === 'opening_date')) return 'non saisi';
+  // Une colonne sans valeur qui a un sens dans l'application se dit par lui : un report non déclaré garde tout, une case non cochée est un « non ».
+  const def = COLONNES_DU_FICHIER.get(`${table}.${colonne}`);
+  if (vide && colonne === 'rollover') return reportLisible(undefined);
+  if (vide && (def?.type === 'boolean' || colonne === 'kept')) return 'non';
   if (vide) return '(vide)';
   if (table === 'report_templates' && colonne === 'follows') return `« ${REPORT_PATTERNS.find((p) => p.id === v)?.name ?? String(v)} »`;
-  const def = COLONNES_DU_FICHIER.get(`${table}.${colonne}`);
   const dite = VALEURS[`${table}.${colonne}`]?.[String(v)];
   if (dite) return dite;
   if (def?.ref) return `« ${nommer(def.ref, String(v)) ?? String(v)} »`;
@@ -333,11 +336,11 @@ export function nomsDuProjet(ledger: Ledger, lignes: readonly LigneProposee[] = 
     const proposee = proposees.get(`${table}/${id}`);
     const tenue = dansLeProjet(table, id);
     if (!proposee && !tenue) return undefined;
-    /** Le champ de la ligne : celui que la proposition lui donne, sinon celui du projet. */
+    /** Le champ de la ligne : celui que la proposition lui donne, sinon celui du projet ; retirée, elle garde celui qu'elle avait. */
     const champ = (colonne: string): unknown => {
       const c = proposee?.columns.find((x) => x.column === colonne);
       const def = COLONNES_DU_FICHIER.get(`${table}.${colonne}`)!;
-      if (!c) return tenue?.[def.prop];
+      if (!c || proposee?.change === 'removed') return tenue?.[def.prop];
       return def.type === 'json' && typeof c.after === 'string' ? (JSON.parse(c.after) as unknown) : (c.after ?? undefined);
     };
     const de = (t: string, colonne: string) => {
@@ -351,7 +354,8 @@ export function nomsDuProjet(ledger: Ledger, lignes: readonly LigneProposee[] = 
         return typeof propre === 'string' && propre ? propre : champ('kind') === 'buffer' ? `Matelas${tirelire ? ` (${tirelire})` : ''}` : tirelire;
       }
       case 'operations':
-        return champ('label') as string | undefined;
+        // Comme l'écran Opérations la montre : deux opérations de même libellé, courantes sur un relevé, se distinguent.
+        return [champ('label') as string, shortDate(champ('date') as string), money(champ('amount') as number)].filter(Boolean).join(' · ');
       case 'sub_operations': {
         const visee = de('categories', 'category_id') ?? de('tirelires', 'tirelire_id');
         return `part de ${de('operations', 'operation_id') ?? 'l’opération'}${visee ? ` : ${visee}` : ''}`;

@@ -10,8 +10,8 @@
   import { nomDeLaColonne, NOMS_DES_TABLES, nomsDuProjet, valeurEnMots } from './enMots';
 
   const nommer = $derived(nomsDuProjet(app.ledger));
-  /** Le nom de la ligne ; une ligne qui n'en porte pas, un besoin par exemple, se nomme comme les écrans la montrent. */
-  const nomDe = (c: Conflict) => (conflictName(c) === c.rowId ? (nommer(c.table, c.rowId) ?? c.rowId) : conflictName(c));
+  /** Le nom de la ligne ; une opération, ou une ligne sans nom, un besoin par exemple, se nomme comme les écrans la montrent. */
+  const nomDe = (c: Conflict) => (c.table === 'operations' || conflictName(c) === c.rowId ? (nommer(c.table, c.rowId) ?? conflictName(c)) : conflictName(c));
 
   interface Ecart {
     label: string;
