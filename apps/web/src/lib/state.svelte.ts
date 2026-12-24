@@ -79,6 +79,7 @@ import {
   brouillonIntact,
   ecrire as ecrireDansLeBrouillon,
   montrer,
+  projetUneFoisValide,
   nouveauBrouillon,
   reglage as reglerDansLeBrouillon,
   retirer as retirerDuBrouillon,
@@ -556,8 +557,11 @@ class AppState {
   /** Le projet tel que l'assistant le montre : le projet, avec son brouillon dessus. Sans brouillon, le projet. */
   assistantLedger: Ledger = $derived(this.assistant ? montrer(this.ledger, this.assistant) : this.ledger);
 
-  /** Le plan de ce que l'assistant montre : ce que le projet donnerait une fois l'assistant validé. */
-  assistantPlan: Plan = $derived(computePlan(this.assistantLedger, this.asOf));
+  /** Le projet tel que la validation de l'assistant le laissera : ce qu'il montre, opérations reclassées (#761). */
+  assistantValide: Ledger = $derived(this.assistant ? projetUneFoisValide(this.ledger, this.assistant, this.assistantLedger) : this.ledger);
+
+  /** Le plan de l'assistant : ce que le projet donnerait une fois l'assistant validé. */
+  assistantPlan: Plan = $derived(computePlan(this.assistantValide, this.asOf));
 
   /** La date de lecture est-elle le jour même ? Sinon, toute l'application lit une autre date. */
   readingToday: boolean = $derived(this.asOf === todayISO());

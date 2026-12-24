@@ -74,9 +74,9 @@ describe('#640 · le projet que l’état donne aux écrans', () => {
     };
     expect(() => app.validerAssistant()).toThrow('écriture en échec');
     await rendu();
-    // Chaque écriture est sa propre transaction : la première reste, la seconde est annulée.
+    // La validation de l'assistant est une seule suite d'écritures (#761) : la première s'annule avec la seconde.
     expect(app.ledger).toEqual(app.store.load());
-    expect(lEcran()).toContain('Compte annulé A');
+    expect(lEcran()).not.toContain('Compte annulé A');
     expect(lEcran()).not.toContain('Compte annulé B');
     depot.writeRow = ecrire;
     app.validerAssistant();

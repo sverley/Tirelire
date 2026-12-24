@@ -2332,6 +2332,12 @@ fait pas refuser. La différence dit, avant d'appliquer, ce qui désigne encore 
 les opérations, les automatismes et les lignes du budget (I10). Cette règle remplace les exceptions
 faites pour les ordres enregistrés (#407) et pour le solde initial (#483).
 
+**Amendement du 24 décembre 2026 (#761) : le budget JSON porte aussi les automatismes.** Ils ne sont pas
+du budget (D96) : le format les transporte, le plan ne les lit pas. L'ordre de leur liste est leur rang,
+le premier l'emporte (D23, D31), sans clé dans le fichier. Ils se lisent à la différence, avec le reste,
+sans étape de l'assistant ; un budget JSON qui ne les définit pas n'y change rien. La validation qui les
+change les rejoue tous sur les opérations, après l'aperçu de celles qui changeront (D22, D23, D33, I10).
+
 ### D94 · Une section par partie du budget, écrite une fois
 
 Chaque partie du budget — comptes, revenus et charges fixes, tirelires, catégories, et plus tard les
