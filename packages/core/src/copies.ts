@@ -52,6 +52,60 @@ export function chainClosures(ledger: Ledger, operationIds: Iterable<Id>): Map<I
   return out;
 }
 
+/**
+ * Des opérations s'en vont — supprimées, ou repartant de zéro — alors qu'une copie d'une autre source, ou celle
+ * qui la rapproche, reste un virement vers le même compte (#578) : le virement tient. Ce qui désignait l'une
+ * d'elles comme son autre côté désigne celle qui reste, et celles qui s'en vont ne portent plus de virement : les
+ * défaire ensuite n'en retire à personne. Un côté dont rien ne reste n'y est pas : l'autre se libère (#488, point 5).
+ */
+export function transferSidesKept(ledger: Ledger, operationIds: Iterable<Id>): Operation[] {
+  const partent = new Set(operationIds);
+  const vivantes = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  if (![...partent].some((id) => vivantes.has(id))) return [];
+  const voisines = new Map<Id, Id[]>();
+  const designent = new Map<Id, Id[]>();
+  const ajouter = (m: Map<Id, Id[]>, a: Id, b: Id) => void (m.get(a)?.push(b) ?? m.set(a, [b]));
+  const rapprochees = new Set<Id>();
+  for (const o of vivantes.values()) {
+    if (o.transferOperationId) ajouter(designent, o.transferOperationId, o.id);
+    if (!rapprocheEncore(o) || vivantes.get(o.resumedOperationId!)?.origin !== 'imported') continue;
+    ajouter(voisines, o.id, o.resumedOperationId!);
+    ajouter(voisines, o.resumedOperationId!, o.id);
+    rapprochees.add(o.resumedOperationId!);
+  }
+  // Les lignes d'un même mouvement, d'une source à l'autre.
+  const memeMouvement = (ids: Iterable<Id>): Set<Id> => {
+    const out = new Set(ids);
+    for (const id of out) for (const v of voisines.get(id) ?? []) out.add(v);
+    return out;
+  };
+  const enFace = (ids: Set<Id>): Set<Id> => memeMouvement([...ids].flatMap((id) => [vivantes.get(id)!.transferOperationId ?? '', ...(designent.get(id) ?? [])]).filter((id) => vivantes.has(id)));
+
+  const ecrites = new Map<Id, Operation>();
+  const lire = (id: Id) => ecrites.get(id) ?? vivantes.get(id)!;
+  for (const id of partent) {
+    const part = vivantes.get(id);
+    if (!part || (!part.transferOperationId && !designent.has(id))) continue;
+    const autres = enFace(memeMouvement([id]));
+    if (!autres.size) continue;
+    const compte = vivantes.get([...autres][0]!)!.accountId;
+    // Le même côté, lu aussi depuis l'autre : deux sources dont seul l'autre côté est rapproché y ont chacune leur ligne.
+    const restent = [...enFace(autres)].filter((x) => !partent.has(x) && vivantes.get(x)!.accountId === part.accountId && vivantes.get(x)!.transferAccountId === compte).sort();
+    if (!restent.length) continue;
+    const compteEncore = restent.find((x) => !rapprochees.has(x)) ?? restent[0]!;
+    for (const a of autres) {
+      const autre = lire(a);
+      if (partent.has(a) || !autre.transferOperationId || !partent.has(autre.transferOperationId)) continue;
+      const cote = restent.find((x) => lire(x).transferOperationId === a) ?? compteEncore;
+      ecrites.set(a, { ...autre, transferOperationId: cote });
+      if (!vivantes.has(lire(cote).transferOperationId ?? '')) ecrites.set(cote, { ...lire(cote), transferOperationId: a });
+    }
+    const { transferAccountId: _compte, transferOperationId: _autre, ...sans } = lire(id);
+    ecrites.set(id, sans);
+  }
+  return [...ecrites.values()];
+}
+
 /** L'opération a une copie sous elle : ce qui se lit d'elle dans le grand livre uni. */
 function union(ledger: Ledger): Union | undefined {
   const rapprochent = ledger.operations.filter(rapprocheEncore);

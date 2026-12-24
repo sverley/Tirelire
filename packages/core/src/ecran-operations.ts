@@ -8,7 +8,7 @@
  * Un geste rend une `Ecriture` : les lignes à écrire, dans l'ordre où l'écran les écrivait, que
  * `writeEcriture` pose sur le magasin, pour l'écran comme pour la ligne de commande.
  */
-import { chainClosures, copyOf, lectureUnie } from './copies.js';
+import { chainClosures, copyOf, lectureUnie, transferSidesKept } from './copies.js';
 import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlerts, type Alert, type TransferToOrderAlert } from './alertes.js';
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
 import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
@@ -326,9 +326,16 @@ export function saveDivision(ledger: Ledger, operationId: Id, drafts: SubOperati
 
 /**
  * « Tout remettre à zéro » : plus de reprise, plus de virement, plus de ventilation. Appariée,
- * l'opération défait l'appariement des deux côtés : l'autre côté ne la désigne plus (#488, point 5).
+ * l'opération défait l'appariement des deux côtés : l'autre côté ne la désigne plus (#488, point 5), sauf à
+ * désigner la même opération venue d'une autre source, qui reste ce virement (`transferSidesKept`, #578).
  */
 export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
+  // Une copie, ou celle qui la rapproche, porte encore le virement : l'autre côté le garde avec elle (#578).
+  const gardes = transferSidesKept(ledger, [operationId]);
+  if (gardes.length) {
+    const p = { ...emptyEcriture(), operations: gardes };
+    return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
+  }
   const rapproche = alive(ledger.operations).find((o) => o.id === operationId);
   if (rapproche && copyOf(ledger, rapproche)) {
     // Elle ne rapproche plus sa copie d'une autre source, qui retrouve son virement (#577), puis repart de zéro.
@@ -359,7 +366,8 @@ export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
  * point 8). Une saisie qu'une opération reprend ne se supprime pas tant que la reprise tient (#306, point 9) :
  * sans `undoResumptions`, rien ne s'écrit et `blockers` nomme les opérations qui la reprennent ; avec,
  * ces reprises se défont d'abord. Une copie d'une autre source, entre deux qui restent, se supprime sans rien
- * défaire : celle qui la rapprochait rapproche la suivante, et compte seule (#577, point 6).
+ * défaire : celle qui la rapprochait rapproche la suivante, et compte seule (#577, point 6). L'autre côté d'un
+ * virement ne se libère que si rien ne le porte plus : une autre source peut l'avoir encore (#578).
  */
 export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumptions: boolean): { blockers: Operation[]; ecriture?: Ecriture } {
   const ids = removalScope(ledger, operationIds);
@@ -368,7 +376,13 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
   let e = emptyEcriture();
   let l = ledger;
   const cibles = new Set(ids);
-  // La chaîne se referme d'abord : les copies supprimées en sortent, sans rien rendre ni prendre à celles qui restent.
+  // Le virement que porte encore une copie, ou celle qui la rapproche, reste à l'autre côté (#578).
+  const gardes = transferSidesKept(ledger, cibles);
+  if (gardes.length) {
+    e = { ...emptyEcriture(), operations: gardes };
+    l = applyPatchToLedger(l, e);
+  }
+  // La chaîne se referme ensuite : les copies supprimées en sortent, sans rien rendre ni prendre à celles qui restent.
   for (const [id, copie] of chainClosures(ledger, cibles)) {
     const lire = (x: Id) => l.operations.find((o) => o.id === x)!;
     const operations: Operation[] = [{ ...lire(id), resumedOperationId: copie }];
