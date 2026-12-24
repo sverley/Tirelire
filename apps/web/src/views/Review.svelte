@@ -101,7 +101,7 @@
   const nbTirelires = $derived(seriesLues ? propositionsProposees(readTirelireProposals(app.ledger, app.asOf, seriesLues).proposals).length : 0);
   const nbAAjuster = $derived(aAjuster.count + nbSeries + nbTirelires);
 
-  const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`; };
+  const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}|${r.withoutSubcategory ?? ''}`; };
   const tirelireName = (id: string | undefined) => tirelires.find((e) => e.id === id)?.name;
 
   /**
@@ -208,7 +208,7 @@
     {#each rows as l (keyOf(l))}
       {@const r = l.review}
       {@const g = l.gap}
-      <div style="padding:10px 16px;border-bottom:1px solid var(--line)">
+      <div class="ligne-bilan" style:--crans={r.level - 1} data-niveau={r.level}>
         <button class="row" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(l) ? undefined : keyOf(l))}>
           <div class="label">
             <strong>{r.name}</strong>
