@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** #578 · point 12, à l'écran Opérations, sans navigateur : la liste des paires évidentes, une case chacune, un seul geste. Données inventées (D84). */
+/** Harnais d'audit de #578, composé d'un test du codeur · point 12, à l'écran Opérations, sans navigateur : la liste des paires évidentes, une case chacune, un seul geste. Données inventées (D84). */
 import { expect, it } from 'vitest';
 import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
@@ -8,7 +8,7 @@ const poser = (id: string, date: string, label: string, amount: number) =>
 const liste = () => document.querySelector('[data-paires-evidentes]');
 const reprise = (id: string) => projet().operations.find((o) => o.id === id)!.resumedOperationId;
 
-it('[niveau 4] #578 · 12. deux paires évidentes : cochées d’avance ; la décochée reste proposée, sans être dite distincte', async () => {
+it('[niveau 2] #578 · 12. deux paires évidentes : cochées d’avance ; la décochée reste proposée, sans être dite distincte', async () => {
   await ouvrirLApplication();
   expect(await cliquer('Charger l\'exemple')).toBe(true);
   await attendre(() => app.ledger.accounts.some((a) => a.name === 'Livret A'), 'l’exemple');

@@ -1,5 +1,5 @@
 /**
- * #578 · points 1, 3 et 7 · tous les achats comptent jusqu'à un geste, et ce que l'import ou l'utilisateur a dit distinct ne
+ * Harnais d'audit de #578, composé des tests du codeur · points 1, 3 et 7 · tous les achats comptent jusqu'à un geste, et ce que l'import ou l'utilisateur a dit distinct ne
  * se propose plus. Toutes les suites de trois gestes au plus — supprimer, défaire, repartir de zéro, accepter, refuser,
  * trancher, puis importer et synchroniser — sur des bases fabriquées par l'import. Données inventées (D84).
  */
@@ -150,7 +150,7 @@ function gestes(l: Ledger, faits: Faits): Geste[] {
   return out;
 }
 
-describe('[niveau 4] #578 · 1, 3 et 7. les suites de gestes', () => {
+describe('[niveau 1] #578 · 1, 3 et 7. les suites de gestes', () => {
   for (const [cas, ici, la] of BASES)
     it(cas, async () => {
       const [depart, faits] = await preparer(ici, la);
@@ -248,7 +248,7 @@ describe('[niveau 4] #578 · 1, 3 et 7. les suites de gestes', () => {
     expect(comptent(applyPatchToLedger(l, r.patch))).toBe(2);
   });
 
-  it('dite différente d’un mouvement à deux lignes, elle se lit une fois et se retire d’un geste', async () => {
+  it('[niveau 2] dite différente d’un mouvement à deux lignes, elle se lit une fois et se retire d’un geste', async () => {
     const [l] = await preparer([['A8'], ['B8', 'B8'], ['B9']]);
     const id = (x: string) => l.operations.find((o) => nom(o) === x)!.id;
     expect(distinctOperationsOf(l, id('B9')).map((d) => nom(d.operation))).toEqual(['B8']);
@@ -257,7 +257,7 @@ describe('[niveau 4] #578 · 1, 3 et 7. les suites de gestes', () => {
     expect(sameOperationPairs(apres)).toHaveLength(1);
   });
 
-  it('un achat par jour, deux sources : les paires gardées restent celles qui se ressemblent', async () => {
+  it('[niveau 2] un achat par jour, deux sources : les paires gardées restent celles qui se ressemblent', async () => {
     const jours = Array.from({ length: 20 }, (_, i) => i + 1);
     const [l] = await preparer([[jours.map((j) => `A${j}`).join(' ')], [jours.map((j) => `B${j}`).join(' '), jours.map((j) => `B${j}`).join(' ')]]);
     expect(sameOperationPairs(l)).toEqual([]);

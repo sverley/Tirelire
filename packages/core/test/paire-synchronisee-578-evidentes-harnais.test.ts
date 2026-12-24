@@ -1,5 +1,5 @@
 /**
- * #578 · points 1, 6, 9 et 12 · la règle d'attente et le geste qui accepte les paires évidentes ensemble. Données inventées (D84).
+ * Harnais d'audit de #578, composé des tests du codeur · points 1, 6, 9 et 12 · la règle d'attente et le geste qui accepte les paires évidentes ensemble. Données inventées (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,7 +81,7 @@ function melange(verrous = 0, autre = 0): Ledger {
   return l;
 }
 
-describe('[niveau 4] #578 · 1. une paire proposée ne change aucun calcul', () => {
+describe('[niveau 1] #578 · 1. une paire proposée ne change aucun calcul', () => {
   it('une dépense, un revenu, un virement dont chaque côté vient de deux sources : comme dites distinctes', () => {
     const l = melange();
     const paires = sameOperationPairs(l);
@@ -100,7 +100,7 @@ describe('[niveau 4] #578 · 1. une paire proposée ne change aucun calcul', () 
   });
 });
 
-describe('[niveau 4] #578 · 12. les paires évidentes ensemble', () => {
+describe('[niveau 1] #578 · 12. les paires évidentes ensemble', () => {
   it('un geste écrit ce qu’écrivent les mêmes accords, un par un, dans tous les ordres', () => {
     let joues = 0;
     for (let v = 0; v < 16; v++)
@@ -117,7 +117,7 @@ describe('[niveau 4] #578 · 12. les paires évidentes ensemble', () => {
     expect(joues).toBeGreaterThan(100);
   });
 
-  it('évidente : reconnue seule, sans classement à choisir, sans copie ; les autres s’acceptent seules', () => {
+  it('[niveau 2] évidente : reconnue seule, sans classement à choisir, sans copie ; les autres s’acceptent seules', () => {
     const cas = (prepare: (l: Ledger) => void) => {
       const l = exampleLedger();
       op(l, 'a', '2026-10-05', 'Epicerie Exemple', -5420);
