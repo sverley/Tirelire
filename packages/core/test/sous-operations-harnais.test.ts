@@ -66,6 +66,7 @@ import {
   type SubOperation,
   type Tirelire,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const LECTURE = '2026-09-06';
@@ -519,7 +520,7 @@ describe('#297 · 6. modifier un niveau garde ce que contiennent les autres', ()
 
 describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se synchronisent', () => {
   async function instance(site: string): Promise<LedgerStore> {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId: site });
+    const s = await relie({ sqlJs: SQL, siteId: site });
     const { ledger, op } = exempleDuPoint3();
     for (const a of alive(ledger.accounts)) s.upsert('accounts', a);
     for (const e of ledger.tirelires) s.upsert('tirelires', e);
@@ -548,7 +549,7 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
   it('[niveau 0] un fichier sauvegardé se restaure avec tous les niveaux', async () => {
     const a = await instance('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B', bytes: a.export() });
+    const b = await relie({ sqlJs: SQL, siteId: 'B', bytes: a.export() });
     expect(b.load().subOperations.map((x) => [x.id, x.parentId]).sort()).toEqual([
       ['s-reste', undefined],
       ['s-resto', 's-vac'],
@@ -560,7 +561,7 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
   it('[niveau 1] deux instances qui modifient deux niveaux différents d’une même opération convergent, sans conflit', async () => {
     const a = await instance('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     expect(await synchroniser(a, b)).toEqual([]);
     ecrire(a, editDivision(a.load(), 'op-297', [{ id: 's-vac', tirelireId: VACANCES, categoryId: RESTAURANT, share: fixe(-70) }, { id: 's-reste', share: variable }]));
     ecrire(b, editDivision(b.load(), 'op-297', [{ id: 's-resto', categoryId: RESTAURANT, share: fixe(-25) }, { id: 's-sans', share: variable }], {}, 's-vac'));
@@ -571,7 +572,7 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
   it('[niveau 1] après synchronisation, aucune sous-opération ne reste sans le niveau qui la contient', async () => {
     const a = await instance('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     await synchroniser(a, b);
     // A retire « Vacances » et ce qu'elle contient ; B, sans le savoir, la divise davantage.
     ecrire(a, editDivision(a.load(), 'op-297', [{ id: 's-reste', share: variable }]));
@@ -601,7 +602,7 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
   it('[niveau 1] un paquet par fichier porte tous les niveaux', async () => {
     const a = await instance('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     importBundle(b, exportBundle(a));
     expect(vivantes(b)).toEqual(vivantes(a));
   });
@@ -609,19 +610,19 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
 describe('#297 · 8. le format change de version : la précédente est refusée en le disant, et le code ne garde rien d’elle', () => {
   it('[niveau 0] un fichier de la version précédente est refusé, sans rien ouvrir ni écrire', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'A' });
+    const a = await relie({ sqlJs: SQL, siteId: 'A' });
     const db = new SQL.Database(a.export());
     db.run(`UPDATE meta SET value = '3' WHERE key = 'format_version'`);
     const avant = db.export();
     db.close();
     const copie = avant.slice();
-    await expect(LedgerStore.create({ sqlJs: SQL, siteId: 'A', bytes: avant })).rejects.toBeInstanceOf(FormatRefused);
+    await expect(relie({ sqlJs: SQL, siteId: 'A', bytes: avant })).rejects.toBeInstanceOf(FormatRefused);
     expect(Buffer.from(avant).equals(Buffer.from(copie))).toBe(true);
   });
 
   it('[niveau 1] un paquet de la version précédente est refusé, sans rien écrire', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'A' });
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const a = await relie({ sqlJs: SQL, siteId: 'A' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     a.upsert('categories', { id: RESTAURANT, name: 'Restaurant', nature: 'expense' });
     const avant = Buffer.from(b.export());
     expect(() => importBundle(b, { ...exportBundle(a), version: 3 })).toThrow(/version antérieure/);
@@ -630,7 +631,7 @@ describe('#297 · 8. le format change de version : la précédente est refusée 
   });
 
   it('[niveau 2] un fichier neuf n’a que la table des sous-opérations : aucune table de la ventilation à un niveau', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'A' });
+    const a = await relie({ sqlJs: SQL, siteId: 'A' });
     const db = new SQL.Database(a.export());
     const tables = db.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`)[0]!.values.map((v) => String(v[0]));
     const colonnes = db.exec(`PRAGMA table_info(sub_operations)`)[0]!.values.map((v) => String(v[1]));

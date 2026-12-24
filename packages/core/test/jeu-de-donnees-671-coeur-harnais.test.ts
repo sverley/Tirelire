@@ -20,13 +20,18 @@ import {
   importBundle,
   instanceApresRemplacement,
   LedgerStore,
+  makeBundleFile,
   memoryTransportPair,
+  openMessage,
   runSync,
+  sealMessage,
   TABLES,
   verifierFichier,
   type InstanceState,
   type StateBundle,
+  type SyncMessage,
 } from '../src/index.js';
+import { contenuDuPaquet, dansSonJeu, rejoint, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const ID = '3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c';
@@ -58,7 +63,7 @@ const direct = async (a: LedgerStore, b: LedgerStore) => {
 };
 /** Tout ce qu'un refus laisse tel quel. */
 const tout = (s: LedgerStore) => ({ octets: Buffer.from(s.export()).toString('base64'), instance: s.instanceState() });
-const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*enregistrez une copie.*Tout effacer.*recommencez/;
+const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*enregistrez une copie.*Tout effacer.*rejoignez-le avec une invitation/;
 
 describe('[niveau 2] #671 · 1 à 3. l’identité du jeu dans le fichier', () => {
   it('naît avec la base, différente d’une base à l’autre, et se garde : modification, réouverture, autre appareil', async () => {
@@ -96,16 +101,19 @@ describe('[niveau 2] #671 · 1 à 3. l’identité du jeu dans le fichier', () =
 });
 
 describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
-  it('chaque paquet et chaque message porte l’identité ; sans identité lisible, il est refusé comme illisible', async () => {
+  it('chaque paquet et chaque message porte l’identité, sous l’enveloppe ; sans identité lisible, il est refusé comme illisible', async () => {
     const [a, b] = [await garni('a'), await neuf('b')];
     const paquet = voyage(exportBundle(a));
     expect(paquet.dataset).toBe(a.datasetId);
     const avant = tout(b);
     for (const dataset of [undefined, null, '', 'x', a.datasetId.toUpperCase()]) expect(() => importBundle(b, { ...paquet, dataset } as never)).toThrow(/illisible/);
     expect(tout(b)).toEqual(avant);
+    dansSonJeu(a);
+    rejoint(a, b);
     const [x, y] = memoryTransportPair();
     const vus: unknown[] = [];
-    await Promise.all([runSync(a, { ...x, send: (m) => (vus.push(m.dataset), x.send(m)) }), runSync(b, y)]);
+    const lu = async (m: unknown) => vus.push(((await openMessage(a, m)) as SyncMessage).dataset);
+    await Promise.all([runSync(a, { ...x, send: async (m) => (await lu(m), x.send(m)) }), runSync(b, y)]);
     expect(vus.length).toBeGreaterThan(3);
     expect(new Set(vus)).toEqual(new Set([a.datasetId]));
   });
@@ -124,39 +132,45 @@ describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
     expect((await neuf(undefined, instanceApresRemplacement(a.instanceState()))).isBlank()).toBe(true);
   });
 
-  it('un paquet refusé pour une ligne illisible laisse une instance vierge telle quelle ; l’autre l’apprend en direct', async () => {
-    const [a, v] = [await garni('a'), await neuf('v')];
+  it('un paquet refusé pour une ligne illisible laisse une instance sans données telle quelle ; l’autre l’apprend en direct', async () => {
+    const a = dansSonJeu(await garni('a'));
+    const v = rejoint(a, await neuf('v'));
     const avant = tout(v);
     const p = voyage(exportBundle(a));
     expect(() => importBundle(v, { ...p, rows: [...p.rows, { ...p.rows[0]!, t: 'inconnue' }] })).toThrow(/illisible/);
     expect(() => importBundle(v, { ...p, version: FORMAT_VERSION - 1 })).toThrow(/version antérieure/);
     expect(tout(v)).toEqual(avant);
     const [x, y] = memoryTransportPair();
-    const abime = { ...x, send: (m: Parameters<typeof x.send>[0]) => x.send(m.type === 'changes' ? { ...m, rows: [{ ...m.rows[0]!, t: 'inconnue' }] } : m) };
+    const altere = (m: SyncMessage) => (m.type === 'changes' ? { ...m, rows: [{ ...m.rows[0]!, t: 'inconnue' }] } : m);
+    const abime = { ...x, send: async (e: Parameters<typeof x.send>[0]) => x.send(await sealMessage(a, altere((await openMessage(a, e)) as SyncMessage))) };
     const rendus = await Promise.allSettled([runSync(a, abime), runSync(v, y)]);
     expect(rendus.map((r) => r.status)).toEqual(['rejected', 'rejected']);
     expect(tout(v)).toEqual(avant);
-    expect(a.listPeers()).toEqual([]);
+    // De v, a n'a pu entendre que ce qu'il sait : rien, et surtout pas les lignes refusées.
+    expect(a.listPeers().flatMap((p) => Object.keys(p.knowledge))).toEqual([]);
   });
 
   it('un paquet partiel, qui suppose connu ce qu’elle n’a pas : l’instance n’est plus vierge, et reçoit encore tout ensuite', async () => {
-    const [a, v] = [await garni('a'), await neuf('v')];
+    const a = dansSonJeu(await garni('a'));
+    const v = rejoint(a, await neuf('v'));
     const vu = a.getKnowledge();
     categorie(a, 'apres');
     importBundle(v, voyage(exportBundle(a, vu)));
     expect([v.datasetId, v.isBlank(), lignes(v).length]).toEqual([a.datasetId, false, 1]);
     // Un autre jeu ne la prend pas pour vierge : les deux refusent.
-    const autre = await garni('b');
+    const autre = dansSonJeu(await garni('b'));
     expect((await direct(autre, v)).map((r) => r.status)).toEqual(['rejected', 'rejected']);
     await direct(v, a);
     expect(lignes(v)).toEqual(lignes(a));
   });
 
   it('une instance qui a tout effacé retrouve, en rejoignant le jeu, les lignes qu’elle y avait écrites', async () => {
-    const [a, b] = [await garni('a'), await neuf('b')];
+    const a = dansSonJeu(await garni('a'));
+    const b = rejoint(a, await neuf('b'));
     await direct(a, b);
     const vide = await neuf(undefined, instanceApresRemplacement(a.instanceState()));
     expect(vide.datasetId).not.toBe(b.datasetId);
+    rejoint(b, vide);
     await direct(vide, b);
     expect([vide.datasetId, lignes(vide)]).toEqual([b.datasetId, lignes(b)]);
   });
@@ -164,7 +178,8 @@ describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
 
 describe('[niveau 2] #671 · 10. un jeu remplacé ne laisse rien de l’ancien dans les échanges', () => {
   it('un autre jeu oublie pairs, curseurs et dépôts ; le même jeu, restauré, garde ce qu’il a déposé', async () => {
-    const [a, b] = [await garni('a'), await neuf('b')];
+    const a = dansSonJeu(await garni('a'));
+    const b = rejoint(a, await neuf('b'));
     await direct(a, b);
     a.setLocal('relay_pushed', JSON.stringify(a.getKnowledge()));
     a.setLocal('relay_pulled_after', '7');
@@ -182,7 +197,7 @@ describe('[niveau 2] #671 · 10. un jeu remplacé ne laisse rien de l’ancien d
     const v = await neuf('v');
     v.setLocal('relay_pushed', '{"v":"z"}');
     v.setLocal('relay_pulled_after', '3');
-    importBundle(v, voyage(exportBundle(a)));
+    rejoint(a, v);
     expect([v.getLocal('relay_pushed'), v.getLocal('relay_pulled_after')]).toEqual([undefined, undefined]);
   });
 });
@@ -194,7 +209,8 @@ describe('[niveau 2] #671 · 11 et 15. la table des appareils et la version 11',
     expect(Object.values(TABLES).map((t) => t.name)).not.toContain('devices');
     const v = await verifierFichier(fabrique(ID, FORMAT_VERSION, 'CREATE TABLE devices (id TEXT, name TEXT)'), { sqlJs: SQL });
     expect(!v.ouvre && v.message).toContain('« devices » n’est pas du format');
-    const [a, b] = [await garni('a'), await neuf('b')];
+    const a = await garni('a');
+    const b = rejoint(a, await neuf('b'));
     const p = voyage(exportBundle(a));
     expect(() => importBundle(b, { ...p, rows: [{ t: 'devices', id: 'x', hlc: p.rows[0]!.hlc, v: { name: 'x' } }] })).toThrow(/devices/);
   });
@@ -239,32 +255,28 @@ describe('[niveau 2] #671 · la ligne de commande', () => {
     const id = (await lire(f)).datasetId;
     expect((await jouer(['verifier-fichier', f], d)).sortie).toContain('Rien à compléter');
     await valider(['regler', f, '--jour', '6'], d);
-    const p = JSON.parse(readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8')) as StateBundle;
+    await relierLeFichier(f);
+    const p = await contenuDuPaquet(readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8'));
     expect([(await lire(f)).datasetId, p.dataset]).toEqual([id, id]);
   });
 
-  it('6 et 7. recevoir-paquet refuse un autre jeu, code 1 ; un fichier vierge le rejoint, et la proposition le dit', async () => {
+  it('6 et 7. recevoir-paquet refuse un autre jeu, code 1 ; un fichier vierge le reçoit une fois relié', async () => {
     const d = dossier();
     const f = join(d, 'budget.sqlite');
-    const a = await garni('a');
-    writeFileSync(join(d, 'p.json'), JSON.stringify(exportBundle(a, undefined, 'Téléphone')));
+    const a = dansSonJeu(await garni('a'));
+    const paquet = async (s: LedgerStore) => (await makeBundleFile(s, undefined, 'Téléphone')).text;
+    writeFileSync(join(d, 'p.json'), await paquet(a));
     await valider(['remplacer-donnees', f, '--par-rien'], d);
-    const { p, e } = await valider(['recevoir-paquet', f, '--paquet', 'p.json'], d);
-    expect([p['joinedDataset'], e['joinedDataset'], (await lire(f)).datasetId]).toEqual([a.datasetId, a.datasetId, a.datasetId]);
+    await relierLeFichier(f, a.datasetId);
+    await valider(['recevoir-paquet', f, '--paquet', 'p.json'], d);
+    expect((await lire(f)).datasetId).toBe(a.datasetId);
     expect(lignes(await lire(f))).toEqual(lignes(a));
-    const encore = await jouer(['recevoir-paquet', f, '--paquet', 'p.json'], d);
-    expect(encore.json()).not.toHaveProperty('joinedDataset');
 
-    writeFileSync(join(d, 'autre.json'), JSON.stringify(exportBundle(await garni('b'))));
+    writeFileSync(join(d, 'autre.json'), await paquet(dansSonJeu(await garni('b'))));
     const avant = contenu(d);
     const r = await jouer(['recevoir-paquet', f, '--paquet', 'autre.json'], d);
     expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(DEUX_JEUX)]);
     expect(contenu(d)).toEqual(avant);
-    // La proposition d'un paquet ne vaut pas pour un autre jeu, même aux lignes identiques.
-    await valider(['remplacer-donnees', f, '--par-rien'], d);
-    const q = (await jouer(['recevoir-paquet', f, '--paquet', 'p.json'], d)).json();
-    writeFileSync(join(d, 'p.json'), JSON.stringify({ ...exportBundle(a, undefined, 'Téléphone'), dataset: ID }));
-    expect((await jouer(['recevoir-paquet', f, '--paquet', 'p.json', '--valider', q['proposal']], d)).code).toBe(1);
   });
 
   it('14. appareil nomme l’instance à côté du fichier, sans validation ; le nom reste quand le fichier change ; --personne n’existe plus', async () => {
@@ -277,7 +289,10 @@ describe('[niveau 2] #671 · la ligne de commande', () => {
     expect([r.code, r.json()['name'], r.json()['written']]).toEqual([0, 'Session', undefined]);
     expect(readFileSync(f).equals(avant)).toBe(true);
     expect(JSON.parse(readFileSync(cheminInstance(f), 'utf8')).instance.siteId).toBe(r.json()['instance']);
-    const nom = async () => (JSON.parse(readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8')) as StateBundle).name;
+    const nom = async () => {
+      await relierLeFichier(f);
+      return (await contenuDuPaquet(readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8'))).name;
+    };
     expect(await nom()).toBe('Session');
     writeFileSync(f, (await garni('b')).export());
     expect(await nom()).toBe('Session');

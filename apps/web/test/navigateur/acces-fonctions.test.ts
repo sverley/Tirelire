@@ -57,7 +57,7 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'entries', nom: 'Saisie manuelle', par: 'Opérations', point: 'Saisie manuelle', marque: 'Saisie', amorce: 'Saisir une opération' },
   { vue: 'automations', nom: 'Automatismes', par: 'Opérations', point: 'Automatismes', marque: 'Automatismes', amorce: 'On les crée depuis l\'écran Opérations' },
   { vue: 'importBudget', nom: 'Importer un budget (JSON)', par: 'Configuration', point: 'Importer un budget (JSON)', marque: 'Importer un budget (JSON)', amorce: 'Importer ce texte' },
-  { vue: 'sync', nom: 'Synchronisation', par: 'Configuration', point: 'Synchronisation', marque: 'Synchronisation', amorce: 'Proposer' },
+  { vue: 'sync', nom: 'Synchronisation', par: 'Configuration', point: 'Synchronisation', marque: 'Synchronisation', amorce: 'Inviter un autre appareil' },
   { vue: 'settings', nom: 'Réglages', par: 'Configuration', point: 'Réglages', marque: 'Réglages', amorce: 'Exporter le fichier SQLite' },
 ];
 

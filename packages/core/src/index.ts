@@ -39,6 +39,8 @@ export * from './propositions.js';
 export * from './ajustements.js';
 export * from './alertes.js';
 export * from './sync.js';
+export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, openMessage, relayRoom, sealMessage, type Envelope } from './enveloppe.js';
+export * from './invitation.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
 export * from './ecran-reglages.js';
