@@ -1,8 +1,10 @@
 /**
- * Tests du codeur de #561 : les réglages, la sauvegarde, son rappel et le remplacement des données, par le
- * cœur et par la ligne de commande. Données inventées (D84).
+ * Harnais d'audit de #561 : les réglages, la sauvegarde, son rappel et le remplacement des données, par le
+ * cœur et par la ligne de commande. Les tests du codeur, retenus et complétés par l'auditeur ; hors
+ * registre. Données inventées (D84).
  */
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import initSqlJs from 'sql.js';
@@ -68,7 +70,7 @@ async function ouvrir(chemin: string, siteId = 'aaaaaaaaaaaa') {
 /** Les lignes d'un dépôt, horloges à part. */
 const lignes = (s: LedgerStore) => s.rowsNewerThan({}).map(({ hlc: _h, ...r }) => r).sort((a, b) => (a.t + a.id < b.t + b.id ? -1 : 1));
 
-describe('[niveau 4] #561 · 1 et 2. La lecture', () => {
+describe('[niveau 1] #561 · 1 et 2. La lecture', () => {
   it('rend les réglages, « jamais » deux fois, le rappel et sa raison, sans créer d’instance', async () => {
     const { dossier } = await export_();
     const avant = contenu(dossier);
@@ -86,7 +88,7 @@ describe('[niveau 4] #561 · 1 et 2. La lecture', () => {
   });
 });
 
-describe('[niveau 4] #561 · 4 et 5. Régler', () => {
+describe('[niveau 1] #561 · 4 et 5. Régler', () => {
   it('par la commande et par la fonction de l’écran : les mêmes lignes, les mêmes valeurs ; le jour ramené', async () => {
     const cas: Array<[string[], DemandeDeReglages, unknown[]]> = [
       [['--jour', '45'], { periodStartDay: 45 }, [{ setting: 'periodStartDay', before: 1, after: 31 }]],
@@ -106,7 +108,7 @@ describe('[niveau 4] #561 · 4 et 5. Régler', () => {
     expect((await ecrire(['regler', 'budget.sqlite', '--jour', '0'], dossier))['settings'][0].after).toBe(1);
   });
 
-  it('refuse, code 1, rien écrit, même à côté d’une valeur bonne ; rien à changer, code 1 ; sans réglage, code 2', async () => {
+  it('[niveau 2] refuse, code 1, rien écrit, même à côté d’une valeur bonne ; rien à changer, code 1 ; sans réglage, code 2', async () => {
     const { dossier } = await export_();
     const avant = contenu(dossier);
     for (const [args, message] of [
@@ -126,7 +128,7 @@ describe('[niveau 4] #561 · 4 et 5. Régler', () => {
   });
 });
 
-describe('[niveau 4] #561 · 6 et 7. Sauvegarder', () => {
+describe('[niveau 0] #561 · 6 et 7. Sauvegarder', () => {
   it('la copie identique, sous le nom de l’application ; le rappel disparaît, puis revient une période après un changement', async () => {
     const { dossier } = await export_();
     const fichier = readFileSync(join(dossier, 'budget.sqlite'));
@@ -152,13 +154,14 @@ describe('[niveau 4] #561 · 6 et 7. Sauvegarder', () => {
     for (const c of [join(RACINE, 'copie-561.sqlite'), 'budget.sqlite', 'budget.sqlite.instance.json', 'lien.sqlite', 'absent/copie.sqlite'])
       expect((await jouer(['sauvegarder', 'budget.sqlite', '--sortie', c], dossier)).code, c).toBe(2);
     expect(contenu(dossier)).toEqual(avant);
+    expect(existsSync(join(RACINE, 'copie-561.sqlite'))).toBe(false);
     expect((await jouer(['sauvegarder', 'budget.sqlite', '--sortie', 'ma-copie.sqlite'], dossier)).code).toBe(0);
     writeFileSync(join(dossier, 'casse.sqlite'), 'pas une base');
     expect((await jouer(['sauvegarder', 'casse.sqlite', '--sortie', 'c.sqlite'], dossier)).code).toBe(1);
     expect(readdirSync(dossier)).not.toContain('c.sqlite');
   });
 
-  it('un fichier fabriqué, aux lignes sans horloge : sa copie se reconnaît d’un appel à l’autre', async () => {
+  it('[niveau 2] un fichier fabriqué, aux lignes sans horloge : sa copie se reconnaît d’un appel à l’autre', async () => {
     const { dossier } = await export_();
     const chemin = join(dossier, 'budget.sqlite');
     const db = new SQL.Database(readFileSync(chemin));
@@ -173,8 +176,8 @@ describe('[niveau 4] #561 · 6 et 7. Sauvegarder', () => {
   });
 });
 
-describe('[niveau 4] #561 · 8 à 12. Remplacer les données', () => {
-  it('par l’exemple, un fichier ou rien : les lignes que l’application écrit ; crée le fichier absent', async () => {
+describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
+  it('[niveau 1] par l’exemple, un fichier ou rien : les lignes que l’application écrit ; crée le fichier absent', async () => {
     const { app, dossier } = await export_();
     writeFileSync(join(dossier, 'source.sqlite'), app.export());
     const exemple = await LedgerStore.create({ sqlJs: SQL });
@@ -184,6 +187,7 @@ describe('[niveau 4] #561 · 8 à 12. Remplacer les données', () => {
       for (const cible of ['budget.sqlite', `neuf${args[0]}.sqlite`]) {
         const p = await ecrire(['remplacer-donnees', cible, ...args], dossier);
         const s = await ouvrir(join(dossier, cible));
+        expect((await jouer(['verifier-fichier', cible], dossier)).code).toBe(0);
         expect(lignes(s)).toEqual(lignes(attendu));
         expect(s.load().accounts).toEqual(attendu.load().accounts);
         expect(p['tables'].find((t: any) => t.table === 'accounts')).toEqual({ table: 'accounts', before: cible === 'budget.sqlite' ? expect.any(Number) : 0, after: attendu.load().accounts.length });
@@ -204,7 +208,7 @@ describe('[niveau 4] #561 · 8 à 12. Remplacer les données', () => {
     expect((await jouer(args, dossier)).json()['currentData']).toEqual({ empty: false, backedUp: true });
   });
 
-  it('refuse une source absente, double, illisible ou refusée, et une cible dans le clone : rien ne change', async () => {
+  it('refuse une source absente, double, illisible ou refusée, et un dossier absent : rien ne change', async () => {
     const { dossier } = await export_();
     await jouer(['sauvegarder', 'budget.sqlite'], dossier);
     writeFileSync(join(dossier, 'casse.sqlite'), 'pas une base');
@@ -214,12 +218,19 @@ describe('[niveau 4] #561 · 8 à 12. Remplacer les données', () => {
       [['budget.sqlite', '--par-rien', '--par-exemple'], 2],
       [['budget.sqlite', '--par-fichier', 'absent.sqlite'], 2],
       [['budget.sqlite', '--par-fichier', 'casse.sqlite'], 1],
-      [[join(RACINE, 'neuf-561.sqlite'), '--par-rien'], 2],
       [['absent/neuf.sqlite', '--par-rien'], 2],
     ] as const)
       expect((await jouer(['remplacer-donnees', ...args], dossier)).code, args.join(' ')).toBe(code);
     expect((await jouer(['verifier-fichier', 'casse.sqlite'], dossier)).sortie + (await jouer(['verifier-fichier', 'casse.sqlite'], dossier)).erreur).toContain((await jouer(['remplacer-donnees', 'budget.sqlite', '--par-fichier', 'casse.sqlite'], dossier)).erreur.trim());
     expect(contenu(dossier)).toEqual(avant);
+  });
+
+  it('[niveau 0] un fichier dans le clone n’y est ni créé ni remplacé, même par un lien', async () => {
+    const { dossier } = await export_();
+    symlinkSync(RACINE, join(dossier, 'clone'));
+    for (const args of [['--par-rien'], ['--par-exemple'], ['--par-fichier', join(dossier, 'budget.sqlite')]])
+      for (const cible of [join(RACINE, 'neuf-561.sqlite'), 'clone/neuf-561.sqlite']) expect((await jouer(['remplacer-donnees', cible, ...args], dossier)).code, cible).toBe(2);
+    expect(existsSync(join(RACINE, 'neuf-561.sqlite'))).toBe(false);
   });
 
   it('l’instance garde identité, horloge et synchronisation, oublie la sauvegarde ; de même si le fichier a changé hors d’elle', async () => {
@@ -260,5 +271,21 @@ describe('[niveau 4] #561 · 8 à 12. Remplacer les données', () => {
     const apres = await LedgerStore.create({ sqlJs: SQL, instance: instanceApresRemplacement(s.instanceState()) });
     expect(apres.instanceState()).toMatchObject({ siteId, lastHlc, knowledge: {}, peers: {} });
     expect([lireSauvegarde(apres), lireSynchronisation(apres), apres.getLocal('relay_pulled_after'), apres.getLocal('relay_pushed')]).toEqual([undefined, { date: '2026-11-02', moyen: 'direct' }, undefined, 'x']);
+  });
+});
+
+describe('[niveau 0] #561 · 14. Rien ne sort (I7)', () => {
+  it('lire et sauvegarder aboutissent toute connexion hors de la machine refusée, et n’en tentent aucune ; rien ne s’écrit que la copie et l’instance', async () => {
+    const { dossier } = await export_();
+    const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
+    for (const commande of ['reglages', 'sauvegarder']) {
+      const r = spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', commande, 'budget.sqlite'], {
+        cwd: resolve(import.meta.dirname, '..'),
+        encoding: 'utf8',
+        env: { ...process.env, INIT_CWD: dossier },
+      });
+      expect([r.status, r.stderr], commande).toEqual([0, '']);
+      expect(readdirSync(dossier)).toHaveLength(commande === 'reglages' ? 1 : 3);
+    }
   });
 });

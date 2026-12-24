@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+// Harnais d'audit de #561, points 3, 5, 11 et 18 ; les tests du codeur, retenus et complétés par l'auditeur.
 /**
- * Tests du codeur de #561, points 5 et 18 : à l'écran Réglages, chaque champ suit son réglage et lui seul
- * (#643), prend du cœur ses refus, et une valeur égale à l'actuelle n'écrit rien.
+ * À l'écran Réglages, chaque champ suit son réglage et lui seul (#643), prend du cœur ses refus, et une
+ * valeur égale à l'actuelle n'écrit rien ; les données remplacées, l'instance suit la règle du cœur. Hors
+ * registre.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { exportBundleFor, LedgerStore, type Settings } from '@tirelire/core';
+import { exportBundleFor, LedgerStore, marqueDesDonnees, noterSauvegarde, type Settings } from '@tirelire/core';
 import initSqlJs from 'sql.js';
 import { app, attendre, ecran, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
@@ -29,7 +31,7 @@ async function importerUnPaquet(reglages: Partial<Settings>) {
   await attendre(() => t(document.querySelector('main')).includes('Paquet de Autre'), 'l’import du paquet');
 }
 
-describe('[niveau 4] #561 · Réglages', () => {
+describe('[niveau 2] #561 · Réglages', () => {
   beforeEach(async () => {
     await ouvrirLApplication();
     expect(await ecran('Réglages')).toBe(true);
@@ -72,5 +74,24 @@ describe('[niveau 4] #561 · Réglages', () => {
     await saisir('Jour', '');
     await enregistrer('Jour');
     expect([champ('Jour').value, app.ledger.settings.periodStartDay]).toEqual(['1', 1]);
+  });
+
+  it('[niveau 0] 3 et 11. les données remplacées : identité, horloge et synchronisation gardées, sauvegarde et curseur du relais oubliés ; l’accueil le rappelle', async () => {
+    for (const remplacer of [() => app.loadExample(), () => app.eraseAll(), async () => void (await app.importFile((await LedgerStore.create({ sqlJs: await initSqlJs() })).export()))]) {
+      app.setSetting('periodStartDay', 5);
+      noterSauvegarde(app.store, { date: '2026-01-02', marque: marqueDesDonnees(app.store) });
+      app.noteSynchronisation('relais');
+      app.store.setLocal('relay_pulled_after', '12');
+      const { siteId, lastHlc } = app.store.instanceState();
+      const synchronisation = app.synchronisation;
+      expect([app.sauvegarde?.date, synchronisation?.moyen]).toEqual(['2026-01-02', 'relais']);
+      await remplacer();
+      expect([app.store.siteId, app.sauvegarde, app.synchronisation, app.store.getLocal('relay_pulled_after')]).toEqual([siteId, undefined, synchronisation, undefined]);
+      expect(app.store.instanceState().lastHlc! >= lastHlc!).toBe(true);
+    }
+    await app.loadExample();
+    app.go('plan');
+    await rendu();
+    expect(t(document.querySelector('main'))).toContain('Vous n’en avez encore enregistré aucune copie. Elles ne vivent que sur vos appareils');
   });
 });
