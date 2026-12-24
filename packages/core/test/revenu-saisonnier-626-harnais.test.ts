@@ -352,8 +352,11 @@ describe('[niveau 2] #626 · 6 et 7. les alertes, le Bilan, la fin de la saison'
     for (const [geste, reste] of [[refuseAdjustment, 9600], [acceptAdjustment, 7200]] as const) {
       const b = recus(declare(), 3, '2026-09-20');
       expect(attente(b, '2026-09-20')).toEqual([]);
-      expect(readToAdjust(b.l, '2026-09-20').count).toBe(1);
-      b.ecrire(geste(b.l, '2026-09-20', propositions(b, '2026-09-20')[0]!.subject));
+      // Le relevé ne porte ni le salaire ni le loyer : chacun se propose à arrêter (#575).
+      const autres = readToAdjust(b.l, '2026-09-20').proposals.flatMap((x) => (x.code === 'flowAdjustment' ? [x.stopsOn] : []));
+      expect(autres).toEqual(['2026-09-30', '2026-09-30']);
+      expect(readToAdjust(b.l, '2026-09-20').count - autres.length).toBe(1);
+      b.ecrire(geste(b.l, '2026-09-20', propositions(b, '2026-09-20')[0]!.subject) as AdjustmentWrite);
       expect(attente(b, '2026-09-20')).toMatchObject([{ remaining: euros(reste), months: 'de mai à août', label: 'mai à août 2027' }]);
     }
   });
@@ -585,8 +588,8 @@ describe('[niveau 1] #626 · 11. la ligne de commande (I12)', () => {
     expect((await lecture('operation', '--operation', 'op0')).resumption).toMatchObject({ season: { label: 'mai à août 2026' } });
     expect((await lecture('situation')).seasons).toMatchObject([{ payments: 2, received: 720000, declared: 960000, expected: 0, finished: true }]);
     const proposition = async () => (await lecture('a-ajuster')).proposals.find((p: any) => p.code === 'payoutAdjustment');
-    const { needId } = await proposition();
-    const repondre = (x: string) => jouer('repondre-part-reserve', f, '--date', '2026-09-20', '--besoin', needId, '--reponse', x, '--valider');
+    const { key } = await proposition();
+    const repondre = (x: string) => jouer('repondre-proposition', f, '--date', '2026-09-20', '--proposition', key, '--reponse', x, '--valider');
     expect((await repondre('revenir')).erreur).toContain('pas de réponse');
     expect((await repondre('refuser')).erreur).toBe('');
     expect((await proposition()).answer).toMatchObject({ response: 'refused' });

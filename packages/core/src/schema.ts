@@ -14,6 +14,7 @@ import {
   ACCOUNT_KINDS,
   ADJUSTMENT_KINDS,
   ADJUSTMENT_RESPONSES,
+  TIRELIRE_ADJUSTMENT_KINDS,
   CATEGORY_NATURES,
   FLOW_STATE_ACTIONS,
   MAIN_ACCOUNT_ID,
@@ -327,10 +328,10 @@ export const TABLES: Record<string, TableDef> = {
     constraints: [
       {
         name: 'adjustment_answers.id',
-        sql: "id IS ('ajustement:' || kind || ':' || CASE kind WHEN 'deficitCatchUp' THEN tirelire_id WHEN 'cushionCut' THEN period_start ELSE need_id END)",
+        sql: `id IS ('ajustement:' || kind || ':' || CASE WHEN kind IN (${TIRELIRE_ADJUSTMENT_KINDS.map((k) => `'${k}'`).join(', ')}) THEN tirelire_id WHEN kind = 'cushionCut' THEN period_start ELSE need_id END)`,
         problem: (id, v) => {
           const kind = String(v['kind']);
-          const sujet = kind === 'deficitCatchUp' ? v['tirelire_id'] : kind === 'cushionCut' ? v['period_start'] : v['need_id'];
+          const sujet = TIRELIRE_ADJUSTMENT_KINDS.includes(kind) ? v['tirelire_id'] : kind === 'cushionCut' ? v['period_start'] : v['need_id'];
           return sujet != null && id === `ajustement:${kind}:${String(sujet)}`
             ? undefined
             : `adjustment_answers.id vaut « ${id} » : une réponse se désigne par sa proposition et ce qu’elle concerne, « ajustement:<proposition>:<besoin, tirelire ou période> ».`;
@@ -454,7 +455,8 @@ export const FILE_FORMAT = 'tirelire';
  * le solde initial d'une tirelire par compte, une liste comme son placement (#483) ; la version 10 porte
  * un solde initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la
  * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513) ;
- * la version 12 porte les reports d'une tirelire en liste, datés après le premier (#680).
+ * la version 12 porte les reports d'une tirelire en liste, datés après le premier (#680), et admet trois
+ * propositions de plus dans les réponses d'`adjustment_answers` (#748).
  * Aucune version antérieure n'est plus lue.
  */
 export const FORMAT_VERSION = 12;

@@ -446,6 +446,11 @@ export function cushionProposal(plan: Plan): CushionProposal | undefined {
   const margin = incomes - fixedCharges - requested;
   if (margin >= cushion) return undefined;
   const gap = cushion - margin;
+  return { period: plan.period, margin, cushion, gap, ...cutsFor(plan, gap) };
+}
+
+/** Les croisières que baisse un écart de `gap` dans ce plan, et ce qu'elles n'en couvrent pas (D06). */
+export function cutsFor(plan: Plan, gap: Cents): Pick<CushionProposal, 'cuts' | 'remaining'> {
   let remaining = gap;
   const cuts: CushionCut[] = [];
   const candidates = plan.lines
@@ -458,5 +463,5 @@ export function cushionProposal(plan: Plan): CushionProposal | undefined {
     remaining -= baisse;
     cuts.push({ needId: l.needId!, needName: l.name, tirelireId: l.tirelireId, tirelireName: l.tirelireName, cruise: l.cruise, proposedCruise: l.cruise - baisse });
   }
-  return { period: plan.period, margin, cushion, gap, cuts, remaining };
+  return { cuts, remaining };
 }

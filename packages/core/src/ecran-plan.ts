@@ -358,13 +358,16 @@ export function writeSmoothingAnswer(store: LedgerStore, w: AnswerWrite): void {
   store.upsert('shortfallAnswers', w.answer);
 }
 
-/** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse ; sans réponse pour ce que le réel contredit (#574). */
-export function writeAdjustment(store: LedgerStore, w: AdjustmentWrite | CorrectionWrite): void {
+/** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse ; sans réponse quand elle accepte ce que le réel contredit (#574). */
+export function writeAdjustment(store: Pick<LedgerStore, 'upsert' | 'remove'>, w: AdjustmentWrite | CorrectionWrite): void {
   if (!('answer' in w)) {
     for (const n of w.needs) store.upsert('needs', n);
     for (const f of w.flows) store.upsert('plannedFlows', f);
     for (const o of w.operations) store.upsert('operations', o);
     for (const t of w.tirelires) store.upsert('tirelires', t);
+    for (const s of w.subOperations ?? []) store.upsert('subOperations', s);
+    for (const c of w.categories ?? []) store.upsert('categories', c);
+    for (const { key, id } of w.removed ?? []) store.remove(key, id);
     return;
   }
   if (w.retired) {
