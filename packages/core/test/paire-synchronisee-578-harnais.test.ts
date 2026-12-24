@@ -6,7 +6,7 @@
  * Relevés inventés (D84).
  *
  * Niveaux (D83) : 0, accepter ne perd ni ne réécrit ce que l'utilisateur a décidé ; 1, le mouvement compte une
- * fois et les instances convergent (I2, I8), le format se refuse (C8) ; 2, ce qui se propose.
+ * fois, ce qui est dit distinct le reste, et les instances convergent (I2, I8), le format se refuse (C8) ; 2, ce qui se propose.
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
@@ -60,8 +60,8 @@ type L = { date: string; label: string; montant: string };
 const jma = (d: string) => d.split('-').reverse().join('/');
 const csv = (ls: L[]) => ['Date;Libellé;Montant', ...ls.map((l) => [jma(l.date), l.label, l.montant.replace('.', ',')].join(';'))].join('\n') + '\n';
 
-/** L'import, comme à l'écran ; `cases` corrige la case « même opération » de tous les doublons probables. */
-async function importer(store: LedgerStore, ls: L[], cases?: boolean) {
+/** L'import, comme à l'écran ; `cases` corrige la case « même opération » de tous les doublons probables, ou ne la coche qu'à ces jours. */
+async function importer(store: LedgerStore, ls: L[], cases?: boolean | number[]) {
   const releve = await lireReleve(new TextEncoder().encode(csv(ls)), 'r.csv');
   if (releve.format === 'ofx') throw new Error('OFX');
   const ledger = store.load();
@@ -69,7 +69,8 @@ async function importer(store: LedgerStore, ls: L[], cases?: boolean) {
   const profile = { ...r.profile, accountId: P };
   const p = preparerReleve(ledger, { parsed: r.parsed, profile });
   if (!p.ok) throw new Error(p.message);
-  const decisions = cases === undefined ? p.decisions : Object.fromEntries(Object.keys(p.decisions).map((k) => [k, cases]));
+  const jour = (k: string) => Number(p.prep.candidates.find((c) => c.row.line === Number(k))!.operation.date.slice(8));
+  const decisions = cases === undefined ? p.decisions : Object.fromEntries(Object.keys(p.decisions).map((k) => [k, Array.isArray(cases) ? cases.includes(jour(k)) : cases]));
   return { decisions: p.decisions, bilan: ecrireImport(store, ecritureImport(ledger, { prep: p.prep, decisions, profile, comptes: profile.accountMap, remember: r.remember })) };
 }
 
@@ -233,8 +234,9 @@ describe('[niveau 2] #578 · 3. une instance seule ne se propose rien à elle-m�
       expect(sameOperationPairs(s.load())).toEqual([]);
       expect(solde(s.load())).toBe(avant - 7 * 310);
     }
-    // Seules les paires qui se proposeraient sinon se gardent : jamais toutes.
-    expect(alive(a.load().distinctPairs).length).toBeLessThanOrEqual(6);
+    // Seules se gardent les paires qui se proposeraient sinon, ou qu'une ligne d'une autre source entre les deux
+    // ferait se proposer : à six jours au plus, jamais toutes (21).
+    expect(alive(a.load().distinctPairs).length).toBeLessThanOrEqual(15);
   });
   it('une ligne décochée est dite distincte de celle qu’elle montrait ; cochée, elle la rapproche ; aucune ne se propose', async () => {
     for (const coche of [true, false]) {
@@ -366,6 +368,34 @@ describe('[niveau 1] #578 · 7 et 8. refuser, et revenir', () => {
       expect(distinctOperationsOf(s.load(), op(s.load(), ACHAT.label).id)).toEqual([]);
     }
   });
+});
+
+describe('[niveau 1] #578 · 3. deux achats que l’import a dits distincts le restent', () => {
+  const [ICI, LA] = ['Boulangerie Exemple', 'CB BOULANGERIE EXEMPLE'];
+  const pain = (label: string, ...jours: number[]) => jours.map((j): L => ({ date: `2026-10-0${j}`, label, montant: '-12.00' }));
+  const du = (l: Ledger, label: string, jour: number) => alive(l.operations).find((o) => o.label === label && o.date === `2026-10-0${jour}`)!.id;
+  const CAS: Array<[string, (s: LedgerStore) => Promise<unknown>, [string, number]]> = [
+    ['deux lignes du même relevé', async (s) => (await importer(s, pain(ICI, 8)), await importer(s, pain(LA, 6, 8), [8])), [ICI, 8]],
+    ['une ligne décochée et une opération déjà là', async (s) => (await importer(s, pain(ICI, 8)), await importer(s, pain(LA, 8), true), await importer(s, pain(LA, 9), false)), [LA, 8]],
+  ];
+  for (const [cas, preparer, supprimee] of CAS)
+    it(`${cas} : supprimer une copie ou défaire le rapprochement ne les confond pas, ici ni après une synchronisation`, async () => {
+      for (const geste of ['supprimer', 'défaire']) {
+        const [a, b] = await deuxInstances();
+        const avant = solde(a.load());
+        await preparer(a);
+        synchroniser(a, b);
+        for (const s of [a, b]) expect(solde(s.load())).toBe(avant - 2 * 1200);
+        // Le geste se fait sur l'autre instance que celle qui a importé.
+        const l = b.load();
+        writeEcriture(b, geste === 'supprimer' ? removeOperations(l, [du(l, ...supprimee)], true).ecriture! : undoResumption(l, du(l, LA, 8)));
+        expect(synchroniser(a, b)).toEqual([]);
+        for (const s of [a, b]) {
+          expect(sameOperationPairs(s.load()), geste).toEqual([]);
+          expect(solde(s.load()), geste).toBe(avant - (geste === 'supprimer' ? 2 : 3) * 1200);
+        }
+      }
+    });
 });
 
 describe('[niveau 2] #578 · 7. supprimer n’est pas répondre', () => {
