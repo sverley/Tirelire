@@ -6,7 +6,7 @@
  * L'ancien salon l'apprend par un `cle_remplacee`, sous l'ancienne clé. L'instance garde celle-ci, à côté du
  * fichier, le temps de le déposer, et pas au-delà.
  */
-import { datasetKey, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, roomOfKey, sealWithKey, type Envelope } from './enveloppe.js';
+import { datasetKey, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, roomAt, sealWithKey, type Envelope, type RelayRoom } from './enveloppe.js';
 import { relayAddress } from './invitation.js';
 import { CLE_SALONS_A_PREVENIR } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
@@ -48,9 +48,7 @@ export function changeDatasetKey(store: LedgerStore): void {
 
 /** Une annonce à déposer dans un ancien salon. */
 export interface KeyNotice {
-  /** L'adresse du relais, et le salon. */
-  relay: string;
-  room: string;
+  room: RelayRoom;
   /** L'annonce sous enveloppe, fermée avec l'ancienne clé. */
   seal(): Promise<Envelope>;
   /** À appeler une fois l'annonce acceptée : l'ancienne clé s'oublie. Sans cela, elle reste à déposer. */
@@ -60,8 +58,7 @@ export interface KeyNotice {
 /** Les annonces qui restent à déposer : une par ancienne clé, la plus ancienne d'abord. */
 export function pendingKeyNotices(store: LedgerStore, name?: string): KeyNotice[] {
   return roomsToNotify(store).map(({ key, relay }) => ({
-    relay,
-    room: roomOfKey(key),
+    room: roomAt(relay, key, store.siteId),
     seal: () => sealWithKey(key, keyReplacedMessage(store, name)),
     accepted: () => {
       const left = roomsToNotify(store).filter((r) => r.key !== key);

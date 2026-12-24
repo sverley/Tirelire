@@ -9,6 +9,7 @@ import {
 } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran';
 import { announceKeyChange, relaySync } from '../src/lib/relay';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const RELAIS = { url: 'https://relais.exemple.invalid' };
 const REMPLACEE = 'La clé de ce jeu a été remplacée. Demandez une nouvelle invitation. Vos données sont toujours là.';
@@ -16,22 +17,11 @@ const SILENCE = 'Aucun autre appareil n’a répondu depuis 90 jours. Si les aut
 const MANQUE = 'Il manque des données à cet appareil.';
 const sqlJs = await initSqlJs();
 
-/** Un relais en mémoire, à la place du réseau : un salon par adresse. */
-const relais = { salons: new Map<string, Array<{ id: number; site: string; iv: string; blob: string }>>(), requetes: [] as string[], muet: false };
-const deposes = (salon: string) => relais.salons.get(salon) ?? [];
-beforeEach(() => {
-  Object.assign(relais, { salons: new Map(), requetes: [], muet: false });
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (relais.muet) throw new TypeError('réseau coupé');
-    const u = new URL(url);
-    const salon = u.pathname.split('/r/')[1]!;
-    relais.requetes.push(`${init?.method ?? 'GET'} ${salon}`);
-    const depots = deposes(salon);
-    relais.salons.set(salon, depots);
-    if (init?.method === 'POST') return new Response(JSON.stringify({ id: depots.push({ ...JSON.parse(String(init.body)), id: depots.length + 1 }) }));
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== u.searchParams.get('site') && d.id > Number(u.searchParams.get('after'))) }));
-  });
-});
+let relais: RelaisEnMemoire;
+beforeEach(() => void (relais = new RelaisEnMemoire().brancher()));
+const deposes = (salon: string) => relais.salon(salon)?.depots ?? [];
+const requetes = () => relais.requetes.map((r) => `${r.methode} ${r.url.pathname.split('/r/')[1]}`);
+const deposer = (salon: string, envelope: unknown) => relais.ranger(`${RELAIS.url}/r/${salon}`, 'z', envelope);
 afterEach(() => vi.unstubAllGlobals());
 
 const neuf = (siteId: string, o: StoreOptions = {}) => LedgerStore.create({ sqlJs, siteId, ...o });
@@ -69,8 +59,9 @@ describe('[niveau 4] I8 · #742 · 1 et 2. changer la clé, et le dire à l’an
     expect([a.datasetId, keyId(a) === kid, relayRoom(a) === salon]).toEqual([jeu, false, false]);
     expect(await announceKeyChange(a, 'Téléphone')).toBe(true);
     expect(deposes(salon)).toHaveLength(avant + 1);
-    const { iv, blob } = deposes(salon).at(-1)!;
-    const message = (await openMessage(b, { format: 'tirelire-enveloppe', v: 1, kid, iv, blob })) as Record<string, unknown>;
+    const { envelope } = deposes(salon).at(-1)!;
+    expect(envelope['kid']).toBe(kid);
+    const message = (await openMessage(b, envelope)) as Record<string, unknown>;
     expect(Object.keys(message).sort()).toEqual(['dataset', 'format', 'min', 'name', 'sentAt', 'site', 'type', 'version']);
     const nouvelle = readInvitation(createInvitation(a)).key;
     for (const secret of [nouvelle, keyId(a), relayRoom(a)]) expect(JSON.stringify(message)).not.toContain(secret);
@@ -82,7 +73,7 @@ describe('[niveau 4] I8 · #742 · 1 et 2. changer la clé, et le dire à l’an
     const seul = await neuf('s');
     createInvitation(seul);
     changeDatasetKey(seul);
-    expect([await announceKeyChange(seul), relais.requetes]).toEqual([true, []]);
+    expect([await announceKeyChange(seul), requetes()]).toEqual([true, []]);
 
     let [a, b] = (await groupe('b')) as [LedgerStore, LedgerStore];
     const salon = relayRoom(a);
@@ -145,8 +136,8 @@ describe('[niveau 4] I8 · #742 · 3 à 6. absente, réinvitée, exclue', () => 
     changeDatasetKey(a);
     await announceKeyChange(a);
     ecrire(z, 'apres');
-    const { iv, blob } = await sealMessage(z, { n: 1 });
-    deposes(salon).push({ id: deposes(salon).length + 1, site: 'z', iv, blob }, { id: deposes(salon).length + 2, site: 'z', iv: 'x', blob: 'x' });
+    deposer(salon, await sealMessage(z, { n: 1 }));
+    deposer(salon, { iv: 'x', blob: 'x' });
     const combien = deposes(salon).length;
     expect(await sync(c)).toMatchObject({ applied: 1, pushed: 0, keyReplaced: true });
     const ids = lignes(c).map((r) => r.id);
@@ -154,7 +145,7 @@ describe('[niveau 4] I8 · #742 · 3 à 6. absente, réinvitée, exclue', () => 
     expect(ids).not.toContain('apres');
     relais.requetes = [];
     for (let i = 0; i < 2; i++) expect(await sync(await copie(c))).toMatchObject({ applied: 0, keyReplaced: true });
-    expect([relais.requetes, deposes(salon).length]).toEqual([[], combien]);
+    expect([requetes(), deposes(salon).length]).toEqual([[], combien]);
     // Elle n'invite plus avec cette clé, et une ancienne invitation ne la remet pas dans ce salon.
     expect(() => createInvitation(c)).toThrow(REMPLACEE);
     expect(() => invite(z, c)).toThrow(/clé qui a été remplacée/);
@@ -201,9 +192,8 @@ describe('[niveau 4] I8 · #742 · 3 à 6. absente, réinvitée, exclue', () => 
     ecrire(z, 'de-z');
     await sync(z);
     expect(needsNewInvitation(z)).toBe(true);
-    for (const { iv, blob } of deposes(relayRoom(a))) await expect(openMessage(z, { format: 'tirelire-enveloppe', v: 1, kid: keyId(a), iv, blob })).rejects.toThrow(/pas la même clé/);
-    const { iv, blob } = await sealMessage(z, { n: 1 });
-    deposes(ancien).push({ id: 99, site: 'z', iv, blob });
+    for (const { envelope } of deposes(relayRoom(a))) await expect(openMessage(z, envelope)).rejects.toThrow(/pas la même clé/);
+    deposer(ancien, await sealMessage(z, { n: 1 }));
     for (const s of [a, b]) {
       await sync(s);
       expect(lignes(s).map((r) => r.id)).not.toContain('de-z');
@@ -284,7 +274,7 @@ describe('[niveau 4] #742 · l’écran Synchronisation', () => {
     const demande = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await presser('Changer la clé');
     expect(demande.mock.calls[0]![0]).toMatch(/ne se synchroniseront plus tant qu’ils n’auront pas la nouvelle invitation.*déjà reçu, elle le garde/);
-    expect([keyId(app.store), invitationMontree(), relais.requetes]).toEqual([kid, ancienne, []]);
+    expect([keyId(app.store), invitationMontree(), requetes()]).toEqual([kid, ancienne, []]);
     demande.mockReturnValue(true);
     relais.muet = true;
     await presser('Changer la clé');

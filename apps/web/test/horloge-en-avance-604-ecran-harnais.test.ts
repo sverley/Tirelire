@@ -8,6 +8,7 @@ import { LedgerStore, makeBundleFile, memoryTransportPair, runSync, setRelayAddr
 import { app, ouvrirLApplication, rendu, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
 import { relie, relier } from './jeuDEssai';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const JOUR = 86_400_000;
 /** L'horloge simulée avance un peu pendant l'import : une marge, pour rester au même nombre de jours. */
@@ -30,15 +31,7 @@ vi.doMock('../src/lib/webrtc', () => ({
   },
 }));
 const RELAIS = { url: 'https://relais.exemple.invalid' };
-/** Un relais en mémoire, à la place du réseau. */
-function relaisEnMemoire(): void {
-  const depots: Array<{ id: number; site: string }> = [];
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') return new Response(JSON.stringify({ id: depots.push({ ...JSON.parse(String(init.body)), id: depots.length + 1 }) }));
-    const q = new URL(url).searchParams;
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== q.get('site') && d.id > Number(q.get('after'))) }));
-  });
-}
+const relaisEnMemoire = () => void new RelaisEnMemoire().brancher();
 
 /** L'application entre dans le jeu d'essai, comme après « Rejoindre ». */
 function relierLApplication(): void {

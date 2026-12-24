@@ -388,17 +388,17 @@ export interface PendingRequest {
   wanted: boolean;
   /** Ce que savaient les émetteurs des paquets restés en attente au relais : cela manque jusqu'à ce que l'instance le sache, ou qu'un dépôt réponde à sa demande. */
   missing?: Knowledge;
-  /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit. */
+  /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit, ou que le relais l'a effacée. */
   id?: number;
   knowledge?: Knowledge;
-  /** Depuis quand personne n'y a répondu, en millisecondes : son dépôt, ou la dernière réponse incomplète. */
+  /** Depuis quand personne n'y a répondu, en millisecondes : son premier dépôt, ou la dernière réponse incomplète. */
   at?: number;
 }
 
 export function readRequest(store: LedgerStore): PendingRequest {
   try {
     const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
-    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge, ...(typeof d.at === 'number' ? { at: d.at } : {}) } : {}) };
+    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
   } catch {
     return { wanted: false };
   }

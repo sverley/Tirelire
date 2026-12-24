@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { cheminInstance, executer } from '../bin/commandes.js';
-import { awaitingRest, exportBundle, FORMAT_VERSION, importBundle, LedgerStore, makeBundleFile, memoryTransportPair, nextDeposit, openMessage, receiveDeposits, requestRest, runSync, sealMessage, type StateBundle, type SyncMessage } from '../src/index.js';
+import { awaitingRest, exportBundle, FORMAT_VERSION, importBundle, lastDepositRead, LedgerStore, makeBundleFile, memoryTransportPair, nextDeposit, openMessage, receiveDeposits, requestRest, runSync, sealMessage, type StateBundle, type SyncMessage } from '../src/index.js';
 import { dansSonJeu, relierLeFichier } from './jeu-d-essai.js';
 import { direct, ecrire, etat, hote, invite, lignes, ouvrir, Salon, types, unTrou, voyage } from './salon-d-essai.js';
 
@@ -34,8 +34,14 @@ describe('[niveau 2] #741 · 1 et 2. les messages', () => {
     ];
     for (const [nom, m, dit] of refus) {
       expect(() => importBundle(b, m as StateBundle), nom).toThrow(dit);
-      expect(() => receiveDeposits(b, [{ id: 1, message: p }, { id: 2, message: nom.startsWith('une demande') ? { ...p, type: 'demande', knowledge: 3 } : m }]), nom).toThrow(dit);
       expect(etat(b), nom).toEqual(avant);
+      // Au relais, le dépôt en cause se passe, ou arrête la lecture s'il est trop récent ; rien n'en est écrit (#673).
+      const c = await invite(a, 'c');
+      const vierge = etat(c);
+      const trop = nom === 'min trop grand';
+      const lu = receiveDeposits(c, [{ id: 1, message: nom.startsWith('une demande') ? { ...p, type: 'demande', knowledge: 3 } : m }]);
+      expect([lu.skipped, lu.tooRecent, lu.applied, lastDepositRead(c)], nom).toEqual(trop ? [0, true, 0, 0] : [1, false, 0, 1]);
+      expect(etat(c), nom).toEqual(vierge);
     }
     // Une version plus récente qu'on sait lire, avec un champ de plus.
     expect(importBundle(b, { ...p, version: FORMAT_VERSION + 1, inconnu: 1 } as never).applied).toBe(1);

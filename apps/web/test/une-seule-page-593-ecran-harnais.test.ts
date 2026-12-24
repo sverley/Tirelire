@@ -60,7 +60,7 @@ describe('[niveau 2] #593 · 3. la page qui perd la main n’envoie et ne reçoi
     let repondre = () => {};
     vi.stubGlobal('fetch', (_u: string, o?: RequestInit) => {
       methodes.push(o?.method ?? 'GET');
-      return new Promise((r) => (repondre = () => r(new Response(JSON.stringify({ records: [] })))));
+      return new Promise((r) => (repondre = () => r(new Response(JSON.stringify({ latest: 0, records: [] })))));
     });
     try {
       await ouvrirLApplication();

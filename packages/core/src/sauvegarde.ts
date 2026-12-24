@@ -111,6 +111,18 @@ export const CLE_RELAIS_DEPOSE = 'relay_pushed';
 export const CLE_RELAIS_DEMANDE = 'relay_request';
 /** Clé, dans l'état de l'instance, des demandes lues des autres et auxquelles elle doit répondre (#741). */
 export const CLE_RELAIS_A_REPONDRE = 'relay_to_answer';
+/** Clé, dans l'état de l'instance, du salon où valent les quatre clés ci-dessus et les deux qui suivent : son adresse (#673, `salons.ts`). */
+export const CLE_RELAIS_SALON = 'relay_room';
+/** Clé, dans l'état de l'instance, de la génération de ce salon (#673). */
+export const CLE_RELAIS_GENERATION = 'relay_generation';
+/** Clé, dans l'état de l'instance, du plus grand numéro qu'elle connaît de ce salon, ses dépôts compris (#673). */
+export const CLE_RELAIS_DERNIER = 'relay_latest';
+/** Clé, dans l'état de l'instance, de ce qu'elle retient des autres salons où elle est allée (#673). */
+export const CLE_RELAIS_AUTRES = 'relay_other_rooms';
+/** Tout ce que l'instance retient de ses échanges par le relais. */
+export const CLES_DU_RELAIS: readonly string[] = [
+  CLE_RELAIS_RETIRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_SALON, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_AUTRES,
+];
 /** La valeur de `CLE_RELAIS_DEMANDE` d'une instance qui doit demander et ne l'a pas encore fait. */
 export const DEMANDE_A_FAIRE = JSON.stringify({ wanted: true });
 /** Clé, dans l'état de l'instance, de l'adresse du relais dont le jeu se sert (#740). */
@@ -185,7 +197,8 @@ export function newSiteId(): string {
  * autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
 export function instanceApresRemplacement(instance: InstanceState, siteId: string = newSiteId()): InstanceState {
-  const { [CLE_RELAIS_RETIRE]: _lu, [CLE_RELAIS_DEPOSE]: _depose, [CLE_RELAIS_DEMANDE]: _demande, [CLE_RELAIS_A_REPONDRE]: _reponses, [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
+  const { [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
+  for (const cle of CLES_DU_RELAIS) delete local[cle];
   if (local[CLE_DU_JEU]) local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
   return {
     siteId,

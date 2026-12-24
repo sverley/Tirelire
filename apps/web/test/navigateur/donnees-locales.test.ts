@@ -12,7 +12,7 @@
  * 1. Un parcours complet sans toucher à la synchronisation (exemple, Opérations, Bilan, import
  *    d'un relevé inventé, export) : le journal réseau du navigateur doit rester vide.
  * 2. Le relais activé : seules des requêtes vers l'adresse renseignée partent, leur corps ne porte
- *    que `{ site, iv, blob }` (aucun champ en clair de plus), et `blob` ne se relit pas comme
+ *    que `{ site, envelope }`, l'enveloppe `{ format, v, kid, iv, blob }` (aucun champ en clair de plus), et `blob` ne se relit pas comme
  *    du JSON en clair.
  *
  * Portée tranchée avec le porteur le 13 septembre 2026 : remplir l'adresse
@@ -88,12 +88,14 @@ function vérifierRelaisChiffré(avantAccord: RequêteRelais[], aprèsAccord: Re
     expect(r.url.startsWith(RELAIS), `requête vers une adresse imprévue : ${r.url}`).toBe(true);
     if (r.méthode !== 'POST' || !r.corps) continue;
     const corps = JSON.parse(r.corps) as Record<string, unknown>;
-    expect(Object.keys(corps).sort(), `le paquet envoyé ne porte pas exactement site/iv/blob : ${Object.keys(corps).join(', ')}`).toEqual(['blob', 'iv', 'site']);
+    expect(Object.keys(corps).sort(), `le dépôt envoyé ne porte pas exactement site/envelope : ${Object.keys(corps).join(', ')}`).toEqual(['envelope', 'site']);
+    const enveloppe = corps['envelope'] as Record<string, unknown>;
+    expect(Object.keys(enveloppe).sort(), `l’enveloppe ne porte pas exactement format/v/kid/iv/blob : ${Object.keys(enveloppe).join(', ')}`).toEqual(['blob', 'format', 'iv', 'kid', 'v']);
     const enClair = JSON.stringify(corps);
     for (const motPossible of ['Alimentation', 'Compte principal', 'Assurance', 'TIRELIRE']) {
       expect(enClair.includes(motPossible), `le paquet envoyé contient « ${motPossible} » en clair`).toBe(false);
     }
-    expect(() => JSON.parse(atob(corps['blob'] as string)), 'le contenu du paquet se relit comme du JSON en clair : il n’est pas chiffré').toThrow();
+    expect(() => JSON.parse(atob((enveloppe['blob'] as string).replace(/-/g, '+').replace(/_/g, '/'))), 'le contenu du paquet se relit comme du JSON en clair : il n’est pas chiffré').toThrow();
   }
 }
 
@@ -104,7 +106,7 @@ function vérifierRelaisChiffré(avantAccord: RequêteRelais[], aprèsAccord: Re
 describe('[niveau 0] I7 · harnais du registre', () => {
   it.fails('témoin rouge · un paquet envoyé au relais dont le contenu se relit en clair', () => {
     const enClair = JSON.stringify({ tirelire: 'Alimentation', montant: -1234 });
-    const corps = JSON.stringify({ site: 's1', iv: 'abc', blob: btoa(enClair) });
+    const corps = JSON.stringify({ site: 's1', envelope: { format: 'tirelire-enveloppe', v: 1, kid: 'k', iv: 'abc', blob: btoa(enClair) } });
     vérifierRelaisChiffré([], [{ méthode: 'POST', url: `${RELAIS}/r/salon`, corps }]);
   });
 });
@@ -196,7 +198,7 @@ describe('[niveau 0] I7 · harnais du registre', () => {
           status: 200,
           headers: cors,
           contentType: 'application/json',
-          body: req.method() === 'GET' ? JSON.stringify({ records: [] }) : JSON.stringify({ id: 1 }),
+          body: req.method() === 'GET' ? JSON.stringify({ latest: 0, records: [] }) : JSON.stringify({ id: aprèsAccord.filter((r) => r.méthode === 'POST').length, generation: 'inventée' }),
         });
       });
 
