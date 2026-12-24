@@ -1,9 +1,16 @@
 /**
- * #755 — la marge sous le coussin ne se propose que pour une période qui n'a pas commencé (D50, D96), et son
- * acceptation cesse de valoir dès qu'une dotation peut de nouveau être baissée.
+ * Harnais d'audit de #755 : la marge sous le coussin ne se propose que pour une période qui n'a pas commencé (D50,
+ * D96), et son acceptation cesse de valoir dès qu'une dotation peut de nouveau être baissée. Composé par l'auditeur
+ * des tests du codeur, retenus et complétés ; hors registre. De niveau 2 : la règle est celle d'une décision (D96).
  */
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  LEDGER_KEYS,
+  LedgerStore,
   acceptAdjustment,
   acceptAdjustments,
   answerAdjustment,
@@ -11,25 +18,30 @@ import {
   emptyLedger,
   euros,
   proposalKey,
+  readAdjustmentChoices,
   readAlerts,
   readRealProposals,
   refuseAdjustment,
   simulateAdjustments,
+  withdrawnAdjustmentAnswer,
   type AdjustmentWrite,
   type Alert,
   type Ledger,
   type Need,
 } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
+
+const SQL = await initSqlJs();
 
 const LE = '2026-03-10';
 
 /** Le foyer du défaut : 1 000 € de revenu, un objectif atteint doté de 60 €, des courses de 890 €. */
 function foyer(coussin = 100): Ledger {
   const l = emptyLedger({ principalCushion: euros(coussin), periodStartDay: 1 });
-  l.accounts.push({ id: 'acc', name: 'Compte courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2025-12-31' });
-  l.plannedFlows.push({ id: 'sal', name: 'Salaire', kind: 'income', amount: euros(1000), accountId: 'acc', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-02' }, dateWindowDays: 3 });
+  l.accounts.push({ id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2025-12-31' });
+  l.plannedFlows.push({ id: 'sal', name: 'Salaire', kind: 'income', amount: euros(1000), accountId: 'acc-principal', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-02' }, dateWindowDays: 3 });
   const tirelire = (id: string, solde: number, need: Partial<Need> & { kind: Need['kind'] }) => {
-    l.tirelires.push({ id, name: id, placement: [{ accountId: 'acc', share: { kind: 'variable' } }], openingBalances: solde ? [{ accountId: 'acc', amount: euros(solde) }] : [], openingDate: '2026-01-01' });
+    l.tirelires.push({ id, name: id, placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: solde ? [{ accountId: 'acc-principal', amount: euros(solde) }] : [], openingDate: '2026-01-01' });
     l.needs.push({ id: `n-${id}`, tirelireId: id, priority: 20, ...need } as Need);
   };
   tirelire('prec', 600, { kind: 'goal', amount: euros(500), monthlyAmount: euros(60), priority: 10 });
@@ -47,7 +59,7 @@ const avril = { kind: 'cushionCut', periodStart: '2026-04-01' } as const;
 const mars = { kind: 'cushionCut', periodStart: '2026-03-01' } as const;
 const arreter = (l: Ledger) => ecrire(l, acceptAdjustment(l, LE, { kind: 'goalReached', needId: 'n-prec' }, { gesture: 'stop' }));
 
-describe('#755 · une période commencée ne propose rien [niveau 4]', () => {
+describe('#755 · une période commencée ne propose rien [niveau 2]', () => {
   it('points 1 et 3 : avril, mai, juin, chacune de 50 € ; rien pour mars ni pour février', () => {
     expect(lues(foyer()).map((a) => [a.period.start, a.gap])).toEqual([['2026-04-01', euros(50)], ['2026-05-01', euros(50)], ['2026-06-01', euros(50)]]);
     expect(readAlerts(foyer(), { today: LE, from: '2026-02-01', count: 2 }, ['cushionCut'])).toEqual([]);
@@ -85,7 +97,7 @@ describe('#755 · une période commencée ne propose rien [niveau 4]', () => {
   });
 });
 
-describe('#755 · 4. ce que vaut une réponse [niveau 4]', () => {
+describe('#755 · 4. ce que vaut une réponse [niveau 2]', () => {
   const acceptee = () => ecrire(foyer(), acceptAdjustment(foyer(), LE, avril));
   const remonter = (l: Ledger): Ledger => ({ ...l, needs: l.needs.map((n) => (n.tirelireId === 'courses' && n.activeFrom === '2026-04-01' ? { ...n, amount: n.amount! + euros(40) } : n)) });
 
@@ -108,6 +120,31 @@ describe('#755 · 4. ce que vaut une réponse [niveau 4]', () => {
     expect(() => acceptAdjustment(apres, LE, avril)).toThrow(/déjà une réponse/);
   });
 
+  it('une proposition renée se coche de nouveau, avec un autre choix', () => {
+    const l = remonter(acceptee());
+    expect(readAdjustmentChoices(l, LE).find((c) => c.key === 'cushionCut:2026-04-01')!.option).toBeDefined();
+    const ensemble = acceptAdjustments(l, LE, ['goalReached:n-prec', 'cushionCut:2026-04-01']);
+    expect(ensemble.writes).toHaveLength(1);
+    expect(marges(ensemble.ledger)[0]).toBe(euros(120));
+    const seule = acceptAdjustments(l, LE, ['cushionCut:2026-04-01']).ledger;
+    expect(marges(seule)[0]).toBe(euros(100));
+    expect(lues(seule)).toEqual([]);
+  });
+
+  it('sans rien à baisser, un écart qui grandit de plus que le pas d’arrondi rouvre la question', () => {
+    const l = foyer(2000);
+    const apres = ecrire(l, acceptAdjustment(l, LE, avril));
+    const gardee = apres.adjustmentAnswers[0]!.magnitude;
+    expect(gardee).toBe(euros(1950));
+    // La marge est alors de 1 000 € : l'écart atteint l'ampleur gardée et le pas pour ce coussin.
+    apres.settings.principalCushion = euros(1000) + gardee + apres.settings.orderRounding;
+    expect(lues(apres)[0]!.answer?.response).toBe('accepted');
+    apres.settings.principalCushion += 1;
+    const [a] = lues(apres);
+    expect(a).not.toHaveProperty('answer');
+    expect(a!.options.map((o) => o.label)).toEqual(['Refuser']);
+  });
+
   it('une réponse d’une période commencée ne se lit pas, et les baisses écrites restent', () => {
     const l = acceptee();
     expect(lues(l, '2026-04-10', 1)).toEqual([]);
@@ -115,13 +152,68 @@ describe('#755 · 4. ce que vaut une réponse [niveau 4]', () => {
     expect(computePlan(l, '2026-04-10').totals.margin).toBe(euros(100));
   });
 
-  it('un refus reste : un écart plus petit ne le rouvre pas', () => {
+  it('un refus ne change pas : il tient, se rouvre sur un écart plus grand que le pas d’arrondi, et se retire', () => {
     const l = ecrire(foyer(), refuseAdjustment(foyer(), LE, avril));
     expect(lues(l)[0]!.answer?.response).toBe('refused');
+    expect(lues(l)[0]!.options.map((o) => o.label)).toEqual(['Revenir sur le refus']);
+    l.settings.principalCushion += l.settings.orderRounding;
+    expect(lues(l)[0]!.answer?.response).toBe('refused');
+    l.settings.principalCushion += 1;
+    expect(lues(l)[0]).not.toHaveProperty('answer');
+    l.settings.principalCushion = euros(100);
+    expect(withdrawnAdjustmentAnswer(l, 'ajustement:cushionCut:2026-04-01').answerId).toBe('ajustement:cushionCut:2026-04-01');
   });
 });
 
-describe('#755 · 7. la simulation [niveau 4]', () => {
+describe('#755 · 2. une période à venir se calcule comme avant [niveau 2]', () => {
+  it('la marge, l’écart, les baisses et le message d’avril', () => {
+    const [a] = lues(foyer(2000));
+    expect(a).toMatchObject({ from: '2026-04-01', margin: euros(50), gap: euros(1950), remaining: euros(1000) });
+    // De la dernière priorité vers la première (D06).
+    expect(a!.cuts.map((c) => [c.needId, c.cruise, c.proposedCruise])).toEqual([['n-courses', euros(890), 0], ['n-prec', euros(60), 0]]);
+    expect(a!.message.replace(/\s/g, ' ')).toContain('à partir du 1 avr. 2026 ; il resterait 1 000,00 € à trouver.');
+  });
+});
+
+describe('#755 · 1. par la ligne de commande, à la même date [niveau 2]', () => {
+  it('a-ajuster ne porte que les périodes à venir et les compte ; répondre à la période en cours est refusé, fichier intact', async () => {
+    const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
+    const l = foyer();
+    for (const [k, v] of Object.entries(l.settings)) store.setSetting(k as never, v as never);
+    for (const key of LEDGER_KEYS) for (const row of l[key] as never[]) store.upsert(key, row);
+    const cwd = mkdtempSync(join(tmpdir(), 'marge-755-'));
+    writeFileSync(join(cwd, 'b.sqlite'), store.export());
+    store.close();
+    const jouer = async (args: string[]) => {
+      let sortie = '';
+      let erreur = '';
+      const code = await executer(args, { cwd, sortie: (t) => (sortie += t + '\n'), erreur: (t) => (erreur += t + '\n') });
+      return { code, sortie, erreur };
+    };
+    const vue = await jouer(['a-ajuster', 'b.sqlite', '--date', LE]);
+    expect(vue.code).toBe(0);
+    const { proposals, count } = JSON.parse(vue.sortie) as { proposals: Array<{ key: string }>; count: number };
+    expect(proposals.map((p) => p.key).filter((k) => k.startsWith('cushionCut'))).toEqual(['cushionCut:2026-04-01', 'cushionCut:2026-05-01', 'cushionCut:2026-06-01']);
+    // Les trois marges et l'objectif atteint.
+    expect(count).toBe(4);
+    const avant = readFileSync(join(cwd, 'b.sqlite'));
+    for (const reponse of ['accepter', 'refuser']) {
+      const r = await jouer(['repondre-proposition', 'b.sqlite', '--date', LE, '--proposition', 'cushionCut:2026-03-01', '--reponse', reponse]);
+      expect(r.code).not.toBe(0);
+      expect(r.erreur).toMatch(/ne se lit pas/);
+    }
+    expect(readFileSync(join(cwd, 'b.sqlite'))).toEqual(avant);
+  });
+});
+
+describe('#755 · 7. ce qui ne change pas [niveau 2]', () => {
+  it('le Plan de la période en cours garde sa marge et son avertissement', () => {
+    const plan = computePlan(foyer(), LE, LE);
+    expect(plan.totals.margin).toBe(euros(50));
+    expect(plan.warnings.map((w) => w.code)).toContain('belowCushion');
+    expect(readAlerts(foyer(), { today: LE }, ['belowCushion'])).toHaveLength(1);
+  });
+
   it('la marge sous le coussin de la période en cours se dit toujours parmi ce qui gênerait', () => {
     const { obstacles } = simulateAdjustments(foyer(), LE, ['goalReached:n-prec']);
     expect(obstacles.filter((o) => o.kind === 'belowCushion').map((o) => [o.period.start, o.already])).toEqual([['2026-03-01', euros(50)]]);
