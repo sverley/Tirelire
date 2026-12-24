@@ -1,4 +1,5 @@
-/** L'avertissement des 90 jours ne compte que le silence d'une demande qui attend encore (#673, points 8 à 10). Données inventées (D84). */
+/** L'avertissement des 90 jours ne compte que le silence d'une demande qui attend encore (#673, points 8 à 10). Ce qu'en dit
+ * l'écran, quand la demande satisfaite a été effacée : `contrat-du-relais-673-ecran-harnais.test.ts`. Données inventées (D84). */
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { awaitingRest, createInvitation, exportBundle, importBundle, joinWithInvitation, LedgerStore, readInvitation, relayRoomAt, requestUnanswered } from '@tirelire/core';
@@ -48,27 +49,6 @@ async function compteDIci(b: LedgerStore): Promise<void> {
   passer(2);
   expect(requestUnanswered(b)).toBe(true);
 }
-
-it('[niveau 4] satisfaite en direct, puis effacée : la demande suivante se compte de son dépôt', async () => {
-  const [a, b] = await demande();
-  enDirect(a, b);
-  ecrire(a, 'neuve');
-  await sync(UN, a);
-  passer(100);
-  await sync(UN, b);
-  await compteDIci(b);
-});
-
-it('[niveau 4] satisfaite par un autre relais, puis effacée du premier : de même', async () => {
-  const [a, b] = await demande();
-  await sync(DEUX, a, b, a, b);
-  expect(awaitingRest(b)).toBe(false);
-  ecrire(a, 'neuve');
-  await sync(UN, a);
-  passer(100);
-  await sync(UN, b);
-  await compteDIci(b);
-});
 
 it('[niveau 4] satisfaite ailleurs, puis en attente d’autre chose dans cet autre salon : revenir au premier ne ramène pas l’ancienne date', async () => {
   const [a, b] = await demande();

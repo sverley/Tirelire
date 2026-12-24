@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Harnais d'audit de #673, hors registre : niveau 2. Test du codeur retenu ; niveaux 0 et 1, au registre :
+// Harnais d'audit de #673, hors registre : niveau 2. Tests du codeur retenus ; niveaux 0 et 1, au registre :
 // `contrat-du-relais-673-harnais.test.ts`, et `apps/hebergement/contrat-relais-673-harnais.test.mjs`.
-/** Ce que l'écran Synchronisation dit des points 12, 13 et 15 (#673), sans navigateur. Données inventées (D84). */
+/** Ce que l'écran Synchronisation dit des points 8 à 10, 12, 13 et 15 (#673), sans navigateur. Données inventées (D84). */
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createInvitation, exportBundle, LedgerStore, relayRoomAt, sealMessage, setRelayAddress } from '@tirelire/core';
+import { createInvitation, exportBundle, importBundle, LedgerStore, relayRoomAt, sealMessage, setRelayAddress } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
 import { RelaisEnMemoire } from './relaisEnMemoire';
@@ -13,7 +13,9 @@ const UN = 'https://relais.exemple.invalid/un';
 let relais: RelaisEnMemoire;
 beforeEach(() => void (relais = new RelaisEnMemoire().brancher()));
 afterEach(() => vi.unstubAllGlobals());
-const sync = (s: LedgerStore) => relaySync(s, { url: UN });
+const DEUX = 'https://autre.exemple.invalid';
+const JOUR = 24 * 60 * 60 * 1000;
+const sync = (s: LedgerStore, url = UN) => relaySync(s, { url });
 
 const page = () => t(document.body);
 async function synchroniser() {
@@ -67,4 +69,40 @@ describe('[niveau 2] #673 · l’écran Synchronisation', () => {
     await synchroniser();
     expect(page()).toContain('ne répond pas comme un relais Tirelire à jour');
   });
+
+  for (const moyen of ['en direct', 'par un autre relais'] as const)
+    it(`8 à 10. une demande satisfaite ${moyen}, puis effacée : ce qui manque ensuite se demande sans parler des 90 jours, qui se comptent de là`, async () => {
+      await ouvrirLApplication();
+      const a = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'aaaaaaaaaaaa' });
+      const ecrire = (id: string) => a.upsert('categories', { id, name: id, nature: 'expense' });
+      ecrire('un');
+      setRelayAddress(a, UN);
+      app.invitationRecue = createInvitation(a);
+      app.rejoindre();
+      app.go('sync');
+      await rendu();
+      await synchroniser();
+      const manque = () => [page().includes('Il manque des données à cet appareil.'), page().includes('Aucun autre appareil n’a répondu depuis 90 jours')];
+      expect(manque()).toEqual([true, false]);
+
+      if (moyen === 'en direct') importBundle(app.store, exportBundle(a, {}));
+      else for (const s of [a, app.store, a, app.store]) await sync(s, DEUX);
+      setRelayAddress(app.store, UN); // l'écran synchronise le relais retenu (#31)
+      app.reload();
+      await rendu();
+      expect(manque()).toEqual([false, false]);
+
+      ecrire('neuve');
+      await sync(a);
+      const retour = Date.now() + 100 * JOUR;
+      vi.setSystemTime(retour);
+      await synchroniser();
+      expect(manque()).toEqual([true, false]);
+      for (const [jours, dit] of [[89, false], [91, true]] as const) {
+        vi.setSystemTime(retour + jours * JOUR);
+        app.reload();
+        await rendu();
+        expect(manque(), `${jours} jours`).toEqual([true, dit]);
+      }
+    });
 });
