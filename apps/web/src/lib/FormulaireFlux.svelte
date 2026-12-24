@@ -42,7 +42,7 @@
   const basculer = (m: number) => (s.saisies[genre].mois = ALL_MONTHS.filter((x) => (x === m) !== mois.includes(x)));
 </script>
 
-<form class="edit" onsubmit={(e) => { e.preventDefault(); if (s.ajouter(genre, !!avances)) onajoute?.(); }}>
+<form class="edit" data-ajout={genre} onsubmit={(e) => { e.preventDefault(); if (s.ajouter(genre, !!avances)) onajoute?.(); }}>
   {#if titre}<p class="titre-panneau">{titre}</p>{/if}
   <div class="grid">
     <label class="f">Quoi ? <input bind:value={s.saisies[genre].name} placeholder={aide?.name} /></label>

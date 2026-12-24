@@ -1,7 +1,8 @@
 <!--
   `categorySpending` (#629, point 5) : la part non classée d'abord, puis les catégories de la plus forte moyenne à
   la plus faible, les suivantes repliées au-delà de huit. Une moyenne négative — plus de remboursements que de
-  dépenses — reste en chiffres.
+  dépenses — reste en chiffres. Les sous-catégories suivent leur catégorie, en retrait (#566) : l'ordre par moyenne
+  vaut à chaque niveau entre les catégories d'une même parente, « sans sous-catégorie » en tête ; le repli compte les lignes.
 -->
 <script lang="ts">
   import { money } from '../format';
@@ -10,13 +11,32 @@
   let { bloc, gestes }: PropsDuBloc<'categorySpending'> = $props();
   const PREMIERES = 8;
   const v = $derived(bloc.values);
-  const rangees = $derived([...v.categories].sort((a, b) => b.average - a.average));
+  type Ligne = (typeof v.categories)[number];
+  /** Une ligne et ce que le cœur range sous elle. */
+  type Branche = { ligne: Ligne; sous: Branche[] };
+  /** Les lignes du cœur, chaque catégorie suivie de ses descendantes, les sœurs triées par moyenne à chaque niveau. */
+  const rangees = $derived.by(() => {
+    const racines: Branche[] = [];
+    const chemin: Branche[] = [];
+    for (const ligne of v.categories) {
+      const branche = { ligne, sous: [] };
+      chemin.length = ligne.level - 1;
+      (chemin.at(-1)?.sous ?? racines).push(branche);
+      chemin.push(branche);
+    }
+    const rang = (l: Ligne) => (l.withoutSubcategory ? Infinity : l.average);
+    const aPlat = (soeurs: Branche[]): Ligne[] =>
+      soeurs.sort((a, b) => rang(b.ligne) - rang(a.ligne)).flatMap((s) => [s.ligne, ...aPlat(s.sous)]);
+    return aPlat(racines);
+  });
   const haut = $derived(Math.max(0, ...rangees.map((c) => c.average)));
+  /** La ligne « sans sous-catégorie » partage l'identifiant de sa catégorie. */
+  const cle = (c: Ligne) => `${c.categoryId}|${c.withoutSubcategory ?? ''}`;
 </script>
 
-{#snippet lignes(categories: typeof rangees)}
-  {#each categories as c (c.categoryId)}
-    <div class="categorie" data-categorie={c.categoryId}>
+{#snippet lignes(categories: Ligne[])}
+  {#each categories as c (cle(c))}
+    <div class="categorie" data-categorie={c.categoryId} data-niveau={c.level} style:--crans={c.level - 1}>
       <div class="row">
         <div class="label">{c.name}<span class="sub">total {money(c.total)}</span></div>
         <div class="num">{money(c.average)}<span class="sub">par période</span></div>
@@ -45,13 +65,15 @@
     <summary>Chaque période, catégorie par catégorie</summary>
     <div class="tbl"><table>
       <thead><tr><th>Catégorie</th>{#each [...rangees[0]!.periods].reverse() as p (p.key)}<th class="n">{p.label}{#if p.partial}<br />partiel{/if}</th>{/each}</tr></thead>
-      <tbody>{#each rangees as c (c.categoryId)}<tr><td>{c.name}</td>{#each [...c.periods].reverse() as p (p.key)}<td class="n">{money(p.spent)}</td>{/each}</tr>{/each}</tbody>
+      <tbody>{#each rangees as c (cle(c))}<tr><td style:--crans={c.level - 1}>{c.name}</td>{#each [...c.periods].reverse() as p (p.key)}<td class="n">{money(p.spent)}</td>{/each}</tr>{/each}</tbody>
     </table></div>
   </details>
 {/if}
 <div class="actions"><button class="btn small" type="button" onclick={gestes.depense}>Ouvrir « Ce qui a été dépensé »</button></div>
 
 <style>
+  .categorie { padding-left: calc(min(var(--crans, 0), 3) * 20px); }
+  td:first-child { text-indent: calc(min(var(--crans, 0), 3) * 12px); }
   .categorie { padding-bottom: 8px; }
   .categorie .row { border-bottom: 0; padding-bottom: 2px; }
   .num .sub { display: block; font-family: var(--sans); font-size: 12px; color: var(--muted); text-align: right; }

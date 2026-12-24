@@ -46,6 +46,7 @@ import {
   type Ledger,
   type LedgerStore,
   type Patch,
+  type Period,
   type Plan,
   type ClockAhead,
   type Conflict,
@@ -88,6 +89,9 @@ import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
 import { nomDeLAppareil } from './nomDeLAppareil';
 
 export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'wizard' | 'importBudget';
+
+/** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le groupe « À ajuster » du Bilan. */
+export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre'; id: string };
 
 class AppState {
   /**
@@ -171,6 +175,12 @@ class AppState {
   compteAuPlan = $state.raw<string | undefined>(undefined);
   operationAMontrer = $state.raw<string | undefined>(undefined);
   groupeDuBilan = $state.raw<{ groupe: 'situation' | 'ajuster' | 'depense'; duree?: Duration } | undefined>(undefined);
+  /** Ce qu'un avertissement du Plan demande à l'écran qu'il ouvre de montrer : l'écran le prend, puis l'oublie (#548). */
+  aCorriger = $state.raw<ACorriger | undefined>(undefined);
+  /** La période du Plan qu'un geste d'avertissement a quittée, au rang de `history` où le Plan attend (#548, point 4). */
+  private periodesQuittees = $state.raw<Array<Period | undefined>>([]);
+  /** La période que le Plan reprend au retour d'un de ces gestes : il la prend, puis l'oublie. */
+  periodeAuPlan = $state.raw<Period | undefined>(undefined);
   private opened: OpenedStore | undefined;
 
   /**
@@ -714,12 +724,28 @@ class AppState {
     this.nonClassees = undefined;
     this.bilanAuRetour = undefined;
     this.history = [];
+    this.periodesQuittees = [];
     this.view = view;
   }
 
-  /** Ouvre une vue en gardant trace de la précédente pour le retour. */
-  go(view: View): void {
+  /** Mène, depuis un avertissement du Plan, à l'écran qui le corrige, ouvert sur ce qu'il nomme (#548) ; le retour ramène à `periode`. Rien ne s'écrit (I10). */
+  corriger(view: View, periode: Period, cible?: ACorriger): void {
+    this.aCorriger = cible;
+    this.go(view, periode);
+    window.scrollTo(0, 0);
+  }
+
+  /** L'écran affiché a-t-il été ouvert par un avertissement du Plan (#548, point 4) ? */
+  get ouvertDuPlan(): boolean {
+    return this.history.length > 0 && !!this.periodesQuittees[this.history.length - 1];
+  }
+
+  /** Ouvre une vue en gardant trace de la précédente pour le retour, et de la période du Plan quittée quand elle se retrouve. */
+  go(view: View, periode?: Period): void {
     if (view === this.view) return;
+    const quittees = this.periodesQuittees.slice(0, this.history.length);
+    quittees[this.history.length] = periode;
+    this.periodesQuittees = quittees;
     this.history = [...this.history, this.view];
     this.view = view;
   }
@@ -734,6 +760,8 @@ class AppState {
     const previous = this.history.at(-1);
     if (previous === undefined) return false;
     if (this.view === 'operations' && (previous === 'review' || previous === 'report')) this.nonClassees = undefined;
+    this.periodeAuPlan = previous === 'plan' ? this.periodesQuittees[rest.length] : undefined;
+    this.periodesQuittees = this.periodesQuittees.slice(0, rest.length);
     this.history = rest;
     this.view = previous;
     return true;
