@@ -449,6 +449,60 @@ describe('[niveau 0] #577 · 6 et 8. une troisième source, et défaire', () => 
       }
   });
 
+  /** Trois sources : pour l'eau (une occurrence) et le cadeau (une saisie), la première, celle du milieu, celle qui compte. */
+  async function troisSources() {
+    const store = await decor();
+    await importer(store, 'ofx', B);
+    await importer(store, 'csv', B.map((b) => ({ date: b.date, label: `${b.label} X`, montant: b.montant })));
+    const l = store.load();
+    return { l, chaines: [1, 2].map((i) => [A[i]!.label, B[i]!.label, `${B[i]!.label} X`].map((x) => op(l, x).id)) };
+  }
+  const apres = (l: Ledger, p: Patch) => applyPatchToLedger(l, p);
+  const verrouiller = (l: Ledger, id: string): Ledger => ({ ...l, operations: l.operations.map((o) => (o.id === id ? { ...o, state: 'locked' as const } : o)) });
+  const comptent = (l: Ledger, ids: string[]) => ids.filter((id) => countedOperations(alive(l.operations)).some((o) => o.id === id));
+  const lire = (l: Ledger, id: string) => l.operations.find((o) => o.id === id)!;
+
+  it('[niveau 1] défaire l’occurrence ou la saisie depuis une copie, celle du milieu comprise : le mouvement compte une fois', async () => {
+    const { l, chaines } = await troisSources();
+    for (const ids of chaines) for (const id of ids) expect(comptent(apres(l, undoOccurrence(l, id)), ids)).toEqual([ids[2]]);
+    for (const ids of chaines)
+      for (const id of ids) {
+        const fin = apres(l, undoOccurrence(l, id));
+        // [niveau 2] Point 5 e : comme demandé sur la ligne qui compte ; aucune ne garde le classement de ce qui est défait.
+        expect(brut(fin)).toBe(brut(apres(l, undoOccurrence(l, ids[2]!))));
+        for (const x of ids) expect([lire(fin, x).state, parts(fin, x)]).toEqual(['untreated', []]);
+      }
+  });
+
+  it('défaire depuis une copie laisse à chaque ligne verrouillée ce qui a été décidé sur elle', async () => {
+    const { l, chaines } = await troisSources();
+    for (const ids of chaines)
+      for (const verrou of ids) {
+        const v = verrouiller(l, verrou);
+        const garde = ventilation(l, verrou);
+        expect(garde).toHaveLength(1);
+        for (const geste of [undoOccurrence(v, ids[0]!), undoOccurrence(v, ids[1]!), undoResumption(v, ids[1]!)])
+          expect([lire(apres(v, geste), verrou).state, ventilation(apres(v, geste), verrou)]).toEqual(['locked', garde]);
+      }
+  });
+
+  it('[niveau 2] « même opération » défait depuis celle du milieu : la première garde tout, les deux autres restent la même', async () => {
+    const { l, chaines } = await troisSources();
+    for (const ids of chaines) {
+      const fin = apres(l, undoResumption(l, ids[1]!));
+      expect(comptent(fin, ids)).toEqual([ids[0], ids[2]]);
+      expect([brut(lire(fin, ids[0]!)), ventilation(fin, ids[0]!)]).toEqual([brut(lire(l, ids[0]!)), ventilation(l, ids[0]!)]);
+      expect([lire(fin, ids[2]!).resumedOperationId, lire(fin, ids[2]!).state, parts(fin, ids[2]!)]).toEqual([ids[1], 'untreated', []]);
+    }
+  });
+
+  it('[niveau 2] la saisie supprimée : aucune des trois ne garde son classement', async () => {
+    const { l, chaines } = await troisSources();
+    const fin = apres(l, removeOperations(l, ['saisie-cadeau'], true).ecriture!);
+    expect(comptent(fin, chaines[1]!)).toEqual([chaines[1]![2]]);
+    for (const x of chaines[1]!) expect([lire(fin, x).state, parts(fin, x)]).toEqual(['untreated', []]);
+  });
+
   it('« Tout remettre à zéro » sur la ligne laisse l’opération déjà là intacte', async () => {
     const store = await decor();
     await importer(store, 'ofx', [B[0]!]);
