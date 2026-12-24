@@ -3224,8 +3224,8 @@ L'usage U10 met un LLM dans l'application. Il s'appelle le **copilote** : « ass
 qui guide la construction du budget (D40, I11). C'est « un réglage avancé. Mais pas un usage
 nécessaire » (porteur, #453) : aucun écran n'en dépend, et sans copilote renseigné seul son réglage le
 nomme (C1, I3). L'application sait le renseigner, l'essayer et le retirer (#614), lui offrir les commandes
-de sa portée (#615) et lui parler (#616) ; le parcours d'U10 et son harnais restent à faire (dette :
-#617).
+de sa portée (#615) et lui parler (#616) ; le parcours d'U10, de bout en bout, a son harnais et sa
+vérification manuelle, au registre sous I3 (#617).
 
 **Le moteur calcule, le copilote cite.** Il ne lit et ne fait rien que par les commandes de la table de
 la ligne de commande, la seule liste (I12, principe 13), sur les données que la page tient, à la date de

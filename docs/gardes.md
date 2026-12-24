@@ -233,6 +233,18 @@ de son test.
 - **À bâtir** · (U10) le parcours complet dans l'application, un LLM renseigné : il lit ce que le
   moteur calcule, propose de classer des opérations ou de créer un flux, et rien ne s'écrit sans la
   validation de l'utilisateur ; sans LLM renseigné, rien ne part (#609).
+- **Vérification manuelle** · `VM-I3-u10-copilote` — Si la PR touche ce que le copilote lit, propose
+  ou montre, ou à la fin de `v0.8` et de chaque version qui la suit (`docs/versions.md`) : (U10)
+  avec un vrai LLM et des données inventées seulement, sur une base vide, constater qu'aucun bouton
+  « Copilote » ne paraît ; importer un relevé inventé de plusieurs mois, renseigner le copilote,
+  lire l'avertissement, l'accepter et l'essayer ; lui demander tour à tour d'examiner ses comptes,
+  de classer des dépenses semblables, de faire un flux prévu d'une dépense qui revient chaque mois,
+  de créer un budget puis d'en changer le montant : les montants de ses réponses sont ceux de ses
+  lectures et des écrans, chaque proposition se comprend sans aide, rien ne change dans les écrans
+  avant « Valider », une proposition refusée ne laisse rien, et ce qui est validé se retrouve et se
+  modifie dans les écrans Opérations, Flux prévus et Tirelires. Dire quel LLM a servi, et ce qu'il a
+  mal fait. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
+  documentation : dire dans le compte rendu du codeur pourquoi le copilote n'est pas atteint.
 
 ## I4 · Simple par défaut, souple sur demande
 
