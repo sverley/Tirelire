@@ -8,7 +8,7 @@
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
-  import { BETA, readAlerts, TEXTE_DU_RAPPEL } from '@tirelire/core';
+  import { BETA, nomDeLaCopie, readAlerts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -31,6 +31,7 @@
   import Wizard from './views/Wizard.svelte';
   import ChoixAssistant from './views/ChoixAssistant.svelte';
   import Sync from './views/Sync.svelte';
+  import Jeux from './views/Jeux.svelte';
   import OuvertAilleurs from './lib/OuvertAilleurs.svelte';
   import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
   import Signal from './lib/Signal.svelte';
@@ -42,7 +43,7 @@
     { id: 'operations', label: 'Opérations', ico: '☰', group: ['operations', 'entries', 'automations'] },
     { id: 'import', label: 'Import', ico: '⇩', group: ['import'] },
     { id: 'review', label: 'Bilan', ico: '◔', group: ['review', 'report'] },
-    { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'wizard', 'importBudget', 'copilot'] },
+    { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'jeux', 'wizard', 'importBudget', 'copilot'] },
   ];
 
   // Geste « retour » Android : revient à l'écran précédent au lieu de quitter l'appli
@@ -76,6 +77,7 @@
     <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
   {/if}
   <div class="brand"><img src="{import.meta.env.BASE_URL}icon.svg" alt="" /> Tirelire</div>
+  {#if app.nomDuJeu}<div class="jeu" title={app.nomDuJeu}>{app.nomDuJeu}</div>{/if}
   <div class="spacer"></div>
   {#if app.page === 'active'}
     <label class="small muted">
@@ -91,6 +93,7 @@
   <main><p class="muted">Ouverture de la base…</p></main>
 {:else}
 <main>
+{#key app.ouverture}
   {#if miseAJour.prete && !miseAJour.masquee}
     <!-- Une version plus récente attend (#142) : l'utilisateur choisit quand recharger ; rien ne
          se recharge de soi-même. Le signal ne bloque aucun écran. -->
@@ -110,19 +113,25 @@
       </div>
     </div>
   {/if}
-  {#if app.refused}
+  {#if app.view === 'jeux'}
+    <Jeux />
+  {:else if app.refused}
     <div class="card warn" role="alert">
       <h2 style="margin-top:0">Ces données ne s'ouvrent pas ici</h2>
       <p>{app.refused.message}</p>
       <p class="small">Rien n'a été effacé. Enregistrez-les d'abord si vous voulez les garder, telles quelles, puis repartez d'un fichier neuf ou de l'exemple : c'est seulement à ce moment qu'elles seront remplacées.</p>
       <div class="actions" style="margin-bottom:0">
-        <button class="btn" onclick={() => saveFile('tirelire-ancien-format.sqlite', app.refused!.bytes, 'application/x-sqlite3')}>Enregistrer ces données telles quelles</button>
+        <button class="btn" onclick={() => saveFile(nomDeLaCopie('ancien-format', app.nomDuJeu), app.refused!.bytes, 'application/x-sqlite3')}>Enregistrer ces données telles quelles</button>
         <button class="btn primary" onclick={() => app.startOver(false)}>Repartir d'un fichier neuf</button>
         <button class="btn" onclick={() => app.startOver(true)}>Repartir de l'exemple</button>
       </div>
+      <p class="small">Ce choix ne touche que ce jeu de données. Vous pouvez aussi laisser celui-ci tel quel et en ouvrir un autre.</p>
+      <div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => app.go('jeux')}>Jeux de données</button></div>
     </div>
   {:else if app.error}
-    <div class="card warn">Impossible d'ouvrir la base : {app.error}</div>
+    <div class="card warn">Impossible d'ouvrir la base : {app.error}
+      <div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => app.go('jeux')}>Jeux de données</button></div>
+    </div>
   {:else if !app.ready}
     <p class="muted">Ouverture de la base…</p>
   {:else}
@@ -305,6 +314,7 @@
       <Settings />
     {/if}
   {/if}
+{/key}
 </main>
 
 <div class="bas">

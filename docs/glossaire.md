@@ -295,7 +295,8 @@ retirer (#614) ; lui parler et lui faire lire les comptes reste à faire (dette 
 ## Instance
 
 La copie d'un jeu de données sur un appareil ; les instances qui partagent les mêmes clés se
-synchronisent (I8). Un navigateur doit pouvoir en tenir plusieurs, de jeux différents (D88).
+synchronisent (I8). Un navigateur en tient plusieurs, de jeux différents, et une seule de chaque jeu (D88,
+D100).
 
 ## Jeu de données
 

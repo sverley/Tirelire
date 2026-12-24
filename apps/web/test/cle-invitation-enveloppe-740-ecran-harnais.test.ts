@@ -29,28 +29,31 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
     await ouvrirLApplication();
     app.setSetting('periodStartDay', 5);
     await ecran('Synchronisation');
-    expect([bouton('Proposer'), bouton('Synchroniser maintenant')!.disabled]).toEqual([undefined, true]);
+    // Le direct passe par l'invitation, et le relais se choisit (#31).
+    expect([bouton('Activer un relais'), bouton('Synchroniser maintenant')]).toEqual([undefined, undefined]);
     expect(app.store.instanceState().local?.['dataset_key']).toBeUndefined();
     expect(await cliquer('Inviter un autre appareil')).toBe(true);
-    await rendu();
+    await attendre(() => !!bouton('Relier sans relais'), 'la question du relais');
+    await cliquer('Relier sans relais');
+    await attendre(() => !!champ('Invitation (texte)'), 'l’invitation');
     const texte = champ('Invitation (texte)')!.value;
     expect(readInvitation(texte).dataset).toBe(app.store.datasetId);
     expect(texte).toMatch(/^http:\/\/localhost[^#]*#rejoindre=/);
     expect(page()).toContain('Qui a cette invitation peut lire et modifier toutes ces données.');
-    expect(bouton('Proposer')).toBeDefined();
+    await cliquer('Activer un relais');
     // Le relais ne demande que son adresse, et dit ce qui partira, à côté du bouton.
     expect(tous('input[type=password], input[placeholder="identifiant secret"]')).toEqual([]);
-    const carte = bouton('Synchroniser maintenant')!.closest('.card')!;
-    expect([t(carte).includes('dépose à cette adresse vos données chiffrées'), carte.querySelectorAll('input').length]).toEqual([true, 1]);
+    const carte = bouton('Activer ce relais')!.closest('.card')!;
+    expect([t(carte).includes('Vos données seront déposées, chiffrées, à l’adresse http://localhost'), carte.querySelectorAll('input').length]).toEqual([true, 0]);
     // Inviter de nouveau, même après réouverture, montre la même.
     await rouvrirLApplication();
     await ecran('Synchronisation');
     await cliquer('Inviter un autre appareil');
-    await rendu();
+    await attendre(() => !!champ('Invitation (texte)'), 'l’invitation');
     expect(champ('Invitation (texte)')!.value).toBe(texte);
   });
 
-  it('[niveau 1] 5 et 14 · rejoindre : l’écran dit ce qui se passera, rien ne change avant le geste, et rien n’est envoyé', async () => {
+  it('[niveau 1] 5 et 14 · rejoindre : l’écran dit ce qui se passera, rien ne change avant le geste, et, sans relais, rien n’est envoyé', async () => {
     const appels = vi.fn();
     vi.stubGlobal('fetch', appels);
     await ouvrirLApplication();
@@ -61,18 +64,25 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
     await coller(createInvitation(a, { name: 'Ordinateur' }));
     expect(page()).toMatch(/n’a encore aucune donnée : il rejoindra le jeu de données de « Ordinateur »/);
     expect(etat()).toEqual(avant);
-    await cliquerExactement('Rejoindre');
-    expect([app.store.datasetId, app.aLaCle, champ('Adresse du relais')!.value, champ('Invitation reçue')!.value]).toEqual([a.datasetId, true, 'https://relais.exemple.invalid', '']);
+    expect(appels).not.toHaveBeenCalled();
+    await cliquerExactement('Rejoindre sans relais');
+    await attendre(() => app.aLaCle, 'la clé');
+    await rendu();
+    expect([app.store.datasetId, app.relais, app.sansRelais, champ('Invitation reçue')!.value]).toEqual([a.datasetId, undefined, true, '']);
     expect(appels).not.toHaveBeenCalled();
   });
 
-  it('4 et 5 · un autre jeu ou un texte abîmé : le refus se lit, et « Rejoindre » ne se presse pas', async () => {
+  it('4 et 5 · un autre jeu s’annonce à côté ; un texte abîmé : le refus se lit, et « Rejoindre » ne se presse pas', async () => {
     await ouvrirLApplication();
     app.setSetting('periodStartDay', 5);
     await ecran('Synchronisation');
     const avant = etat();
     const texte = createInvitation(await autre());
-    for (const [collee, dit] of [[texte, /deux jeux de données différents.*Tout effacer.*rejoignez-le/], [texte.slice(0, -4), /incomplète ou abîmée/], ['bonjour', /pas une invitation de Tirelire/]] as const) {
+    // Un autre jeu ne se refuse plus : il s'ouvrira à côté, et rien ne change avant le geste (#299, point 16).
+    await coller(texte);
+    expect(page()).toMatch(/un autre jeu de données.*s’ouvrira à côté de celui-ci, qui ne change pas/);
+    expect(etat()).toEqual(avant);
+    for (const [collee, dit] of [[texte.slice(0, -4), /incomplète ou abîmée/], ['bonjour', /pas une invitation de Tirelire/]] as const) {
       await coller(collee);
       expect(page()).toMatch(dit);
       expect(bouton('Rejoindre')!.disabled).toBe(true);
@@ -88,7 +98,7 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
     expect([window.location.href.includes('rejoindre'), JSON.stringify(window.history.state ?? null).includes('rejoindre')]).toEqual([false, false]);
     expect([champ('Invitation reçue')!.value, app.store.isBlank(), app.aLaCle, app.store.datasetId === a.datasetId]).toEqual([invitation, true, false, false]);
     await cliquerExactement('Rejoindre');
-    expect(app.store.datasetId).toBe(a.datasetId);
+    await attendre(() => app.store.datasetId === a.datasetId, 'le jeu rejoint');
     // Dans l'application déjà ouverte, de même.
     window.location.hash = invitation;
     const historique: string[] = [];

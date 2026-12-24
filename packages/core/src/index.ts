@@ -47,9 +47,11 @@ export {
   checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, isKeyReplacedMessage, knownPeers, makeBundleFile, memoryTransportPair, receiveBundleFile, runSync, SYNC_FORMAT,
   type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type DataMessage, type KeyReplacedMessage, type RequestMessage, type StateBundle, type SyncMessage, type SyncResult, type Transport,
 } from './sync.js';
-export { awaitingRest, lastDepositRead, nextDeposit, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
-export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, sealMessage, type Envelope } from './enveloppe.js';
+export { awaitingRest, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
+export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
+export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 export * from './invitation.js';
+export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
 export * from './sauvegarde.js';

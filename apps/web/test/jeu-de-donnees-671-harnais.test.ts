@@ -20,21 +20,14 @@ import {
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
 import { dansSonJeu, rejoint } from './jeuDEssai';
+import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const SQL = await initSqlJs();
 const RELAIS = { url: 'https://relais.exemple.invalid' };
-const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*enregistrez une copie.*Tout effacer.*rejoignez-le avec une invitation/;
+const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*demandez une invitation.*rejoignez-le avec elle.*l’ouvre à côté/;
 
-let depots: Array<{ id: number; site: string; iv: string; blob: string }> = [];
-/** Un relais en mémoire, à la place du réseau. */
-beforeEach(() => {
-  depots = [];
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') return new Response(JSON.stringify({ id: depots.push({ ...JSON.parse(String(init.body)), id: depots.length + 1 }) }));
-    const q = new URL(url).searchParams;
-    return new Response(JSON.stringify({ records: depots.filter((d) => d.site !== q.get('site') && d.id > Number(q.get('after'))) }));
-  });
-});
+let relais: RelaisEnMemoire;
+beforeEach(() => void (relais = new RelaisEnMemoire().brancher()));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -85,16 +78,14 @@ describe('[niveau 0] #671 · 6. un autre jeu est refusé sans rien écrire', () 
     expect([tout(a), tout(b)]).toEqual(avant);
   });
 
-  it('par le relais : rien n’est écrit, rien n’est déposé', async () => {
+  it('par le relais : le dépôt se passe et se dit, rien n’en est écrit (#673)', async () => {
     const [a, b] = [dansSonJeu(await garni('a')), await dejaReliee('b')];
     await relaySync(a, RELAIS);
     b.upsert('categories', { id: 'a-deposer', name: 'À déposer', nature: 'expense' });
     const avant = tout(b);
-    const deja = depots.length;
-    const erreur = await relaySync(b, RELAIS).then(() => '', (e: Error) => e.message);
-    expect(erreur).toMatch(DEUX_JEUX);
-    expect(tout(b)).toEqual(avant);
-    expect(depots).toHaveLength(deja);
+    expect(await relaySync(b, RELAIS)).toMatchObject({ skipped: 2, pulledBundles: 0, applied: 0, conflicts: [], heard: [] });
+    const { octets, instance } = tout(b);
+    expect([octets, instance.dataset, instance.lastHlc, instance.knowledge, instance.peers]).toEqual([avant.octets, avant.instance.dataset, avant.instance.lastHlc, avant.instance.knowledge, avant.instance.peers]);
   });
 
   it('une instance qui n’a écrit qu’un réglage, ou dont tout a été supprimé ligne par ligne, n’est pas vierge : elle refuse', async () => {
@@ -139,8 +130,9 @@ describe('[niveau 1] #671 · 5, 7, 8 et 10. rejoindre un jeu, et continuer d’�
       expect(lignes(v)).toEqual(lignes(a));
       expect(lignes(a).filter((r) => r.t === 'categories')).toHaveLength(3);
       // L'identité ne paraît jamais en clair au relais (I7).
-      for (const d of depots) expect(Object.keys(d).sort()).toEqual(['blob', 'id', 'iv', 'site']);
-      expect(JSON.stringify(depots)).not.toContain(jeu);
+      for (const { corps } of relais.requetes) if (corps) expect(Object.keys(corps).sort()).toEqual(['envelope', 'site']);
+      for (const d of relais.depots) expect(Object.keys(d.envelope).sort()).toEqual(['blob', 'format', 'iv', 'kid', 'v']);
+      expect(JSON.stringify(relais.requetes)).not.toContain(jeu);
     });
 
   it('un jeu remplacé ou rejoint : le premier dépôt dans un salon neuf porte toutes ses lignes', async () => {
@@ -155,7 +147,7 @@ describe('[niveau 1] #671 · 5, 7, 8 et 10. rejoindre un jeu, et continuer d’�
     rejointe.setLocal('relay_pushed', JSON.stringify(autre.getKnowledge()));
     rejointe.setLocal('relay_pulled_after', '7');
     for (const s of [await ouvert(etat), await ouvert(instanceApresRemplacement(etat)), rejointe]) {
-      depots = [];
+      relais = new RelaisEnMemoire().brancher();
       rejoint(autre, s);
       if (s === rejointe) parFichier(autre, rejointe);
       await relaySync(s, RELAIS);

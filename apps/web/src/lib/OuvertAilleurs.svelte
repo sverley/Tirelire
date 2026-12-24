@@ -1,10 +1,25 @@
 <script lang="ts">
   /** Une autre page du navigateur se sert de Tirelire (#593) : cette page le dit, et propose de continuer ici. */
   import { app } from './state.svelte';
+
+  const autres = $derived(app.jeux.length > 1 ? app.jeux.filter((j) => j.id !== app.jeu) : []);
+  /** Un seul geste à la fois : continuer ici, ou ouvrir un autre jeu. */
+  const occupe = $derived(app.priseEnCours || app.changementsDeJeu > 0);
+  let refus = $state('');
+  /** Se servir ici d'un autre jeu de données, pendant que l'autre page garde celui-ci (#299). */
+  async function ouvrir(id: string) {
+    refus = '';
+    try {
+      await app.ouvrirJeu(id);
+    } catch (err) {
+      refus = err instanceof Error ? err.message : String(err);
+    }
+  }
 </script>
 
 <div class="card warn" role="alert">
   <h2 style="margin-top:0">Tirelire est déjà ouvert ailleurs dans ce navigateur</h2>
+  {#if app.nomDuJeu}<p>Une autre page se sert de votre jeu de données « {app.nomDuJeu} ».</p>{/if}
   {#if app.copieGardee}
     <!-- Ce que le navigateur avait refusé d'enregistrer avant que la main ne passe (#594) : une copie reste possible. -->
     <p>
@@ -31,6 +46,13 @@
     {#if app.copieGardee}<strong>Les modifications non enregistrées de cette page seront abandonnées aussi.</strong>{/if}
   </p>
   <div class="actions" style="margin-bottom:0">
-    <button class="btn" class:primary={!app.copieGardee} disabled={app.priseEnCours} onclick={() => app.utiliserIci()}>Utiliser Tirelire ici</button>
+    <button class="btn" class:primary={!app.copieGardee} disabled={occupe} onclick={() => app.utiliserIci()}>Utiliser Tirelire ici</button>
   </div>
+  {#if autres.length}
+    <p>Ou ouvrez ici un autre de vos jeux de données : les deux pages servent alors en même temps.</p>
+    <div class="actions" style="margin-bottom:0">
+      {#each autres as j (j.id)}<button class="btn" disabled={occupe} onclick={() => ouvrir(j.id)}>Ouvrir « {j.nom} »</button>{/each}
+    </div>
+    {#if refus}<p class="err" role="alert">{refus}</p>{/if}
+  {/if}
 </div>
