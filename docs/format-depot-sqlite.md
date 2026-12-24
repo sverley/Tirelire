@@ -137,7 +137,9 @@ un ou plusieurs comptes réels (glossaire). Les besoins qui la font vivre sont d
 ### Table `needs`
 
 Les besoins qu'une tirelire porte (D28) : ce qu'elle doit financer, et à quel rythme. Une tirelire
-en porte plusieurs, et un seul matelas en vigueur à la fois (D98). Une contrainte de la table,
+en porte plusieurs, et un seul matelas en vigueur à la fois (D98) : l'application le refuse à la
+déclaration, mais ni la table ni l'ouverture ne le vérifient, et deux instances qui en déclarent un
+chacune avant de se synchroniser gardent les deux. Une contrainte de la table,
 `needs.buffer` : un matelas a un `amount` positif, une `periodicity` de douze mois (`interval` 12,
 `unit` `month`), et un `monthly_amount` vide ou nul.
 

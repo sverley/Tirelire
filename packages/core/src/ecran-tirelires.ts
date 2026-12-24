@@ -683,9 +683,9 @@ export class TirelireSection {
     return r.ok ? r.row : n;
   }
   #ecrire(n: Need, proposed: Need, base: Need, answer: PastAnswer | undefined): NeedWrite {
-    const second = secondBufferRefusal(this.#d.ledger, proposed);
-    if (second) return nonEcrit(second);
     const question = needQuestion(this.#d.ledger, this.#d.asOf, n, proposed, base);
+    const second = this.#secondMatelas(n, proposed, question, answer);
+    if (second) return nonEcrit(second);
     if (!question) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
       this.#d.upsert('needs', proposed);
@@ -703,6 +703,22 @@ export class TirelireSection {
     this.#d.upsert('needs', closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, veille) : veille));
     this.#d.upsert('needs', { ...proposed, id: openedId, activeFrom: from });
     return { ok: true, openedId };
+  }
+  /**
+   * Le refus d'un second matelas (D98), selon ce qui s'écrira. Deux matelas nés de deux instances se
+   * chevauchent déjà : à partir de la période suivante, seule compte la version qui s'ouvre ; sans question,
+   * une ligne qui n'allonge pas sa validité n'ajoute aucun chevauchement.
+   */
+  #secondMatelas(n: Need, proposed: Need, question: NeedQuestion | undefined, answer: PastAnswer | undefined): string {
+    const { ledger } = this.#d;
+    if (question?.from && answer !== 'aussi-le-passe') {
+      const veille = addDays(question.from, -1);
+      const needs = ledger.needs.map((x) => (x.id === n.id ? { ...x, activeTo: x.activeTo ? minDate(x.activeTo, veille) : veille } : x));
+      return secondBufferRefusal({ needs, tirelires: ledger.tirelires }, { ...proposed, id: '', activeFrom: question.from });
+    }
+    const allonge = (!!n.activeFrom && (proposed.activeFrom ?? '') < n.activeFrom) || (!!n.activeTo && (!proposed.activeTo || proposed.activeTo > n.activeTo));
+    if (!question && n.kind === 'buffer' && !allonge) return '';
+    return secondBufferRefusal(ledger, proposed);
   }
   /** Le montant d'un besoin — la mensualité d'un objectif. Rend le refus, ou la question sans réponse, ou rien. */
   editNeedAmount(n: Need, c: Cents, answer?: PastAnswer): string {
@@ -1131,7 +1147,8 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel,
     row.amount = form.amount;
     row.periodicity = { interval: 12, unit: 'month', anchorDate: form.anchorDate };
     if (form.monthlyAmount === 0) row.monthlyAmount = 0;
-    const second = ici && secondBufferRefusal(ici.ledger, row);
+    // Un besoin déjà enregistré se juge à l'écriture (`saveNeedRow`), selon la date d'où vaut le changement.
+    const second = ici && !ici.ledger.needs.some((n) => n.id === base.id) && secondBufferRefusal(ici.ledger, row);
     return second ? non(second) : { ok: true, row };
   }
   const parAn = form.kind === 'dueDate' && form.amountBy === 'year';

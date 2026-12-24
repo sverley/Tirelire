@@ -2804,7 +2804,7 @@ ensemble.
 tirelire doit déjà en avoir pour que les dotations à venir la complètent à temps : son montant moins
 sa croisière pour chaque période qui reste à doter jusqu'à sa date, jamais moins de zéro. Le matelas
 retient ce que la tirelire contient au-delà des réserves attendues de ses échéances, entre zéro et son
-plafond. Ce qu'un dépassement lui a pris est la baisse de ce qu'il retient à la date de l'opération.
+plafond ; un déficit se lit sur le solde de la tirelire, jamais sur le matelas. Ce qu'un dépassement lui a pris est la baisse de ce qu'il retient à la date de l'opération.
 
 **Plein, il cesse de demander, sur proposition.** Sa part est déclarée et ne suit pas le solde
 (D96). Quand le matelas est à son plafond, le suivi propose d'arrêter sa part ; quand il a été entamé
@@ -2831,6 +2831,26 @@ prend que si un matelas, part arrêtée ou non, est en vigueur dans la tirelire 
 sinon l'opération compte entière sur le compte. Une opération verrouillée ne se reventile pas (D22), et une
 opération déjà ventilée garde ce qui a été décidé sur elle (D24). Rattacher ou détacher laisse les
 opérations déjà rapprochées telles quelles.
+
+**Quand une échéance est payée** (ajouté le 24 décembre 2026, #756). La réserve attendue est celle de la
+première échéance non payée ; une échéance passée que rien n'a payée est due entière. La paie la dépense
+de la tirelire qui rapproche l'occurrence de son prélèvement, à quinze jours au plus de sa date ; à
+défaut, une dépense que rien ne rapproche, à quinze jours au plus aussi, et qui vaut au moins la moitié du
+montant prévu : sans elle, une facture payée resterait réservée. Le seuil de la moitié est une hypothèse,
+en attente de la réponse du porteur (#756) ; il ne change que ce que les besoins retiennent et ce que le
+suivi en propose, aucun solde ni aucune dotation. Une dépense ne paie qu'une échéance, celle dont elle est
+la plus proche, et une échéance n'est payée que par une dépense : les couples se forment du plus proche au
+plus éloigné, celles qui rapprochent une occurrence d'abord. Une échéance sans prélèvement est réputée
+payée à sa date. Limite : la date décide, pas le montant ; entre deux échéances voisines, une dépense que
+rien ne rapproche peut donc payer l'autre, et la rapprocher le corrige.
+
+**Limite entre deux instances** (même date). Un second matelas est refusé par l'application, la ligne de
+commande et le budget JSON, pas par le fichier : deux instances qui en déclarent un chacune avant de se
+synchroniser les gardent tous les deux, car en refuser un à la réception le perdrait (I8). Leurs parts
+comptent toutes les deux au budget, sur deux lignes, et l'argent de la tirelire ne se compte qu'une fois
+dans ce qu'ils retiennent. On en clôt un ; l'autre se corrige ensuite à partir de la période suivante, seule la
+version qui s'ouvre étant alors comparée. Pour le passé aussi, la correction reste refusée tant que les
+deux s'y chevauchent.
 
 Les hypothèses écartées :
 

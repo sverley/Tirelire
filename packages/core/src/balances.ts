@@ -379,8 +379,7 @@ function reserveOf(needs: Need[]): Cents {
  *
  * Avec un matelas (D98), chaque échéance ne retient d'abord que ce qu'elle devrait avoir à la date lue
  * (`expected`) : au-delà, c'est l'argent du matelas, jusqu'à son plafond ; le reste va aux autres, à
- * commencer par les échéances, jusqu'à leur cible. Un déficit ne se lit sur le matelas que s'il est
- * seul (`attribution`).
+ * commencer par les échéances, jusqu'à leur cible. Un déficit ne se lit jamais sur le matelas (`attribution`).
  */
 export function needSnapshots(
   e: Tirelire,
@@ -469,8 +468,9 @@ function snapshotsWithBuffer(
  * À qui est l'argent d'une tirelire qui porte un matelas (D98) : à ses échéances d'abord, dans l'ordre
  * des priorités, chacune jusqu'à ce qu'elle devrait avoir à cette date (`expectedReserves`) ; au
  * matelas ensuite, jusqu'à son plafond ; puis à tous, dans l'ordre des priorités, comme sans matelas.
- * Un déficit se lit comme sans matelas (D29), et jamais sur le matelas s'il n'est pas seul. Ce que les
- * besoins retiennent ne dépasse pas ce solde : la somme lui est égale, sauf un excédent qu'aucun ne garde.
+ * Un déficit se lit comme sans matelas (D29), mais jamais sur le matelas, qui retient entre zéro et son
+ * plafond. La somme de ce que les besoins retiennent est ce solde, sauf un excédent qu'aucun ne garde, et
+ * un déficit quand le matelas est seul : celui-là ne se lit que sur le solde.
  */
 export function attribution(e: Tirelire, needs: readonly Need[], balance: Cents, date: ISODate, expected?: ReadonlyMap<Id, Cents>): Map<Id, Cents> {
   const held = new Map<Id, Cents>(needs.map((n) => [n.id, 0]));
@@ -489,7 +489,7 @@ export function attribution(e: Tirelire, needs: readonly Need[], balance: Cents,
   }
   if (remaining < 0) {
     const autres = needs.filter((n) => n.kind !== 'buffer');
-    const bearer = (rolloverOn(e, date).mode !== 'none' ? autres.find((n) => n.kind === 'recurring') : undefined) ?? autres[0] ?? needs[0];
+    const bearer = (rolloverOn(e, date).mode !== 'none' ? autres.find((n) => n.kind === 'recurring') : undefined) ?? autres[0];
     if (bearer) held.set(bearer.id, held.get(bearer.id)! + remaining);
   }
   return held;
