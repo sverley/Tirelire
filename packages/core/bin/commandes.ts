@@ -4769,7 +4769,7 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--montant <centimes>', dit: 'le montant pour l’année, qui est aussi le plafond' },
       { forme: '--tirelire <id|nom>', dit: 'la tirelire qui le porte' },
       { forme: '--nouvelle <nom>', dit: 'à la place de --tirelire : le nom de la tirelire à créer' },
-      { forme: '--charges <id|nom>,…|aucune', dit: 'les charges fixes à lui rattacher' },
+      { forme: '--charges <id|nom>,…|aucune', dit: 'les charges fixes à lui rattacher ; une charge sans matelas encore rattachée à cette tirelire et qui n’y est pas nommée s’en détache (« detached »)' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
@@ -4787,7 +4787,7 @@ export const COMMANDES: readonly Commande[] = [
           : charges.split(',').map((x) => x.trim()).filter(Boolean).map((x) => designer(ledger.plannedFlows, x, (f) => f.name, 'charge fixe', '--charges').id);
       const r = sectionsDe(cible).tirelires.prevoirMatelas({ amount: lu.options.has('--montant') ? montantLu(lu, '--montant') : p && proposedBufferAmount(p.charges, tirelireId, flowIds).amount, tirelireId, name: lu.options.get('--nouvelle') ?? BUFFER_TIRELIRE_NAME, flowIds });
       if (!r.ok) refuser(r.message);
-      return { needId: r.needId, tirelireId: r.tirelireId, attached: flowIds.map((flowId) => ({ flowId })) };
+      return { needId: r.needId, tirelireId: r.tirelireId, attached: flowIds.map((flowId) => ({ flowId })), detached: r.detached.map((flowId) => ({ flowId })) };
     }),
   },
   {

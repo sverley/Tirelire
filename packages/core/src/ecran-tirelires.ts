@@ -112,7 +112,8 @@ export interface BufferEntry {
   name?: string | undefined;
   flowIds: readonly Id[];
 }
-export type BufferWrite = { ok: true; needId: Id; tirelireId: Id } | { ok: false; message: string };
+/** Le matelas écrit ; `detached` : les charges fixes de cette tirelire non retenues, qui s'en détachent. */
+export type BufferWrite = { ok: true; needId: Id; tirelireId: Id; detached: Id[] } | { ok: false; message: string };
 
 /** La tirelire que le formulaire d'ajout crée : ouverte à cette date, sans solde initial (D19, #483) ni placement (D38), gardant ou non ce qui n'est pas dépensé. */
 export function newTirelire(id: Id, name: string, openingDate: ISODate, keep: boolean): Tirelire {
@@ -624,8 +625,9 @@ export class TirelireSection {
   chargesCouvertes = (n: Need): CoveredCharge[] => bufferCharges(this.#d.ledger, n, this.#d.asOf);
   /**
    * « Prévoir un matelas » : le crée dans la tirelire choisie, ou dans une nouvelle, et lui rattache les
-   * charges fixes retenues. Un refus n'écrit rien. Sur une tirelire qui a un passé, il compte à partir de
-   * la période en cours (#677).
+   * charges fixes retenues. Une charge proposée encore rattachée à cette tirelire, celle d'un matelas qui
+   * a pris fin, s'en détache si elle n'est pas retenue : il ne couvre que ce qu'on a retenu. Un refus
+   * n'écrit rien. Sur une tirelire qui a un passé, il compte à partir de la période en cours (#677).
    */
   prevoirMatelas(s: BufferEntry): BufferWrite {
     const non = (message: string): BufferWrite => ({ ok: false, message });
@@ -647,10 +649,13 @@ export class TirelireSection {
       if (!f.ok) return non(f.message);
       flux.push(f.row);
     }
+    const proposees = new Set(this.matelasAPrevoir()?.charges.map((c) => c.id));
+    const aDetacher = this.flows.filter((f) => f.bufferTirelireId === tirelire.id && proposees.has(f.id) && !s.flowIds.includes(f.id));
+    flux.push(...aDetacher.map(withoutBuffer));
     if (!ici) d.upsert('tirelires', tirelire);
     d.upsert('needs', r.row);
     for (const f of flux) d.upsert('plannedFlows', f);
-    return { ok: true, needId: r.row.id, tirelireId: tirelire.id };
+    return { ok: true, needId: r.row.id, tirelireId: tirelire.id, detached: aDetacher.map((f) => f.id) };
   }
 
   // --- Correction sur place ---
