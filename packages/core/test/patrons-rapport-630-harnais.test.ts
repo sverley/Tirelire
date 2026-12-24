@@ -68,6 +68,9 @@ describe('[niveau 2] #630 · le rapport d’un patron de l’utilisateur (points
     expect(lire(l, 'perso', MISE_A_JOUR).blocks).toEqual(lire(l, 'perso').blocks);
     expect(JSON.stringify(l.reportTemplates)).toBe(avant);
   });
+  it('toute option du catalogue sans valeur par défaut est déclarée telle : sans quoi un patron personnel prendrait celle qu’une mise à jour lui donnerait', () => {
+    for (const d of REPORT_OFFER.blocks) for (const [k, v] of Object.entries(d.options)) if (v === null) expect(d.mayStayUnset, `${d.id}.${k}`).toContain(k);
+  });
   it('une option qui n’a pas de valeur au moment où il s’enregistre n’en prend pas une du nouveau catalogue', () => {
     const l = avec();
     l.reportTemplates.push(ecrit(createReportTemplate(l, { composition: { blocks: [{ block: 'missingFlows' }] } }, { name: 'Attendus' }, n)));
