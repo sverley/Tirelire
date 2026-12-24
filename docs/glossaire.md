@@ -45,7 +45,7 @@ Ce à quoi sert une tirelire : elle en porte un ou plusieurs, sur un solde uniqu
 genres : **récurrent**, tant par période (un **budget**) ; **à échéance**, un montant pour une date
 (une **provision**) ; **objectif**, un montant sans date ; **versement**, une part que la tirelire
 verse au budget au lieu de le consommer (D48) ; **matelas**, de quoi absorber les aléas des charges de
-la tirelire (D98), que l'application ne connaît pas encore (dette : #633). Chaque besoin a sa **croisière** et sa priorité (D06,
+la tirelire (D98). Chaque besoin a sa **croisière** et sa priorité (D06,
 D28). À ne pas confondre avec le besoin au sens du travail (partie « Le travail »).
 
 ## Croisière
@@ -55,6 +55,12 @@ périodicité, arrondi au centime, ou, pour un objectif, sa mensualité déclar�
 **dotation** (D29). Quand le montant ne se divise pas par le nombre de mois de sa périodicité, le
 **reste d'arrondi** — le montant moins autant de croisières — est porté par la dotation de la période
 de chaque occurrence, hors de l'ordre permanent (D29, #496).
+
+## Report
+
+Ce que devient, en fin de période, ce qu'une tirelire n'a pas dépensé : gardé, libéré vers le non
+affecté, ou gardé jusqu'à un plafond (D05, D29). Il vaut depuis l'ouverture de la tirelire, ou à
+partir d'une date.
 
 ## Non affecté
 
@@ -121,8 +127,7 @@ budget**, la partie de l'application qui déclare les montants de chaque périod
 
 Prélèvement ou virement régulier de montant connu — loyer, crédit, abonnements. Ce n'est pas une
 tirelire : c'est un flux prévu, directement sur un compte. Rattachée à une tirelire, elle le reste :
-seul ce qui dépasse son montant prévu se prend sur le **matelas** de cette tirelire (D98), que l'application ne connaît
-pas encore (dette : #633). La part que son action ventile sur une tirelire est payée par cette
+seul ce qui dépasse son montant prévu se prend sur le **matelas** de cette tirelire (D98). La part que son action ventile sur une tirelire est payée par cette
 tirelire, et ne compte pas en charge fixe (D96) : ventiler n'est pas rattacher.
 
 ## Matelas
@@ -133,7 +138,7 @@ Seul pour une charge ou commun à plusieurs, selon ce que porte la tirelire. Son
 **plafond** : ce qui n'a pas servi reste, et ne s'ajoute pas l'année suivante. À ne pas confondre avec
 le **coussin** du compte principal, un seuil sous la marge du budget, qui ne met rien de côté, ni avec
 la **marge** du budget, ce que les revenus laissent après les charges fixes et les dotations, ni avec
-un **objectif**, qui est de l'épargne. L'application ne le connaît pas encore (dette : #633).
+un **objectif**, qui est de l'épargne.
 
 ## Automatisme
 
@@ -179,15 +184,19 @@ tirelires, catégories ou personnes, ou la divisent dans le temps (**lissage**) 
 Le lien entre deux opérations qui désignent le même mouvement. L'opération bancaire rapproche
 l'opération prévue qu'elle réalise, désignée par son flux et sa date, ou une saisie : celle qui
 annonçait le même mouvement, ou celle qui corrige ou masque cette opération prévue ; une saisie
-rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. Une opération en rapproche
-au plus une autre, et n'est rapprochée qu'une fois — sauf la saison d'un **revenu saisonnier**, que
-rapprochent autant d'opérations qu'il en vient (D12, D88). L'opération rapprochée ne compte plus : celle qui
-la rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible
-(D12, D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
+rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. L'opération bancaire
+rapproche aussi une opération bancaire déjà importée d'une autre source pour le même mouvement,
+quand l'utilisateur la désigne à l'import comme la même : elle en prend la ventilation, l'état, ce
+qu'elle rapprochait et son **appariement** (D09, D88, #577). Une opération en rapproche au plus une
+autre, et n'est rapprochée qu'une fois — sauf la saison d'un **revenu saisonnier**, que rapprochent
+autant d'opérations qu'il en vient (D12, D88). L'opération rapprochée ne compte plus : celle qui la
+rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible (D12,
+D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
 automatique quand la sélection d'un flux le permet — le motif du flux reconnaît le libellé, exactement ou souplement — et que le candidat se distingue — entre les flux qui
 retiennent l'opération, comme entre les opérations qui se disputent une occurrence, le mieux noté a un
 libellé reconnu, et aucun autre n'a une note élevée et proche de la sienne, ni la même (D12) —, validé par
-l'utilisateur sinon (principe 4.4) ; en attendant, les calculs retiennent l'option la plus probable (D12).
+l'utilisateur sinon (principe 4.4) ; en attendant, les calculs retiennent l'option la plus probable (D12), sauf entre
+deux opérations importées, qui comptent toutes les deux (D88, #578).
 À ne pas confondre avec l'état *classée* d'une opération (D22).
 
 ## Appariement
@@ -232,12 +241,17 @@ chaque période suspendue est nulle, sans que la cible change (D88, D96).
 
 La réponse de l'utilisateur à une proposition de l'application, enregistrée avec ce à quoi elle
 répond, pour que la proposition ne revienne pas tant que cela ne change pas de fond (principe 1.2).
-Elle a deux formes, et une troisième ne s'invente pas (principe 13) : la réponse au manque d'une
+Elle a trois formes, et une quatrième ne s'invente pas (principe 13) : la réponse au manque d'une
 échéance, lissage retenu ou refus, désignée par le besoin et la date de l'échéance (D88) ; l'ordre
-permanent gardé tel quel, avec ce que le budget en demandait au geste (D60). La première couvre aussi
+permanent gardé tel quel, avec ce que le budget en demandait au geste (D60) ;
+la paire de deux opérations importées dites distinctes, désignée par les deux, que l'utilisateur dit à
+l'import, en refusant le **rapprochement** proposé ou en le défaisant, et qu'il peut retirer (D88, #578 ;
+porteur, 22 décembre 2026 : « Oui. Une information issue de l'utilisateur lève le doute »). La première couvre aussi
 les propositions d'ajustement (D96) : acceptée ou refusée, désignée par ce qu'elle concerne — le
 besoin, la tirelire en déficit, ou la période lue pour la marge sous le coussin —, avec l'ampleur de
 la proposition au geste, au-delà de laquelle, d'un pas d'arrondi des ordres, la proposition revient.
+Pour ce que le réel contredit durablement — la dotation ou le placement d'une tirelire, le montant d'une
+échéance —, seul le refus s'enregistre : l'accepter corrige le budget (#748).
 
 ## Solde initial
 
@@ -269,6 +283,14 @@ tirelires, non affecté, manques, attendus non reçus, virements tirés du réel
 exceptionnel, à rapatrier, écarts entre comptes, dont le retour avant une échéance (D20), règlements —,
 et les propositions d'ajustement qu'il en tire. Il vit dans le Bilan (D96). À ne pas confondre avec un compte **suivi**, qui porte des
 opérations importées (D88).
+
+## Copilote
+
+Le LLM que l'utilisateur renseigne dans l'application pour l'aider à gérer ses comptes (U10, D103) : il
+lit ce que le moteur calcule, l'explique et propose ; l'utilisateur valide. À ne pas confondre avec
+l'**assistant**, qui guide pas à pas la construction du budget, sans LLM (D40), ni avec un LLM extérieur,
+qui se sert du moteur par la ligne de commande (U9). L'application ne le connaît pas encore (dette :
+#614 à #617).
 
 ## Instance
 
@@ -308,6 +330,36 @@ Un compte saisi à la main, sans banque derrière : le pot commun, ou ce qu'une 
 
 L'intervalle sur lequel se lit un budget : de date de paie à date de paie, ou le mois calendaire
 (D02).
+
+## Rapport
+
+La lecture d'un projet à une date, selon un **patron** (D101) : des **blocs**, dans l'ordre du patron, et ce
+qui a été laissé de côté. Il ne se stocke pas et n'écrit rien.
+
+## Patron
+
+Ce qui compose un **rapport** (D101) : un nom, une phrase, une liste ordonnée de **blocs** avec leurs options,
+et, s'il en a un, un **périmètre**. C'est une donnée : le modifier ne demande pas de code. Un patron livré avec
+l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler, ou **dédié** à un usage, et
+se lit avec un périmètre.
+
+Selon d'où il vient, un patron est :
+
+- **fourni** : un patron de l'application ; il n'est pas dans le fichier et ne se modifie pas ;
+- **lié** : un patron de l'utilisateur qui suit un patron fourni ; le fichier garde le lien, le nom et le
+  périmètre, et le reste suit les mises à jour de l'application ;
+- **personnel** : un patron de l'utilisateur, gardé en entier ; une mise à jour n'y change rien.
+
+## Bloc
+
+Une partie d'un **rapport**, prise dans un catalogue (D101) : ce qu'elle lit, la condition où elle se montre, ses
+options et leurs valeurs par défaut. À ne pas confondre avec le bloc fonctionnel qui définit un **domaine**.
+
+## Périmètre
+
+Ce qu'un **rapport** retient d'un projet (D101) : des catégories avec leurs sous-catégories, des tirelires, des
+comptes et des flux. Il se lit par part (D88), et chaque part y compte une fois. Sans périmètre, un rapport lit
+le projet entier.
 
 # Le travail
 

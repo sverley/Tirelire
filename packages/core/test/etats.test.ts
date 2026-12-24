@@ -63,7 +63,7 @@ describe('[niveau 2] état d’une tirelire (D56)', () => {
       placement: [{ accountId: 'acc', share: { kind: 'variable' } }],
       openingBalances: [],
       openingDate: '2025-01-01',
-      rollover: { mode: rollover },
+      rollover: [{ mode: rollover }],
     });
     for (const b of besoins)
       l.needs.push({

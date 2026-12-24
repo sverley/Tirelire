@@ -33,8 +33,8 @@ interface Fonction {
   /** L'écran du shell, tel que le type `View` le nomme. */
   vue: string;
   nom: string;
-  /** Par où on l'atteint : un onglet de la barre du bas, ou une entrée de Configuration ou de l'écran Opérations (#472). */
-  par: 'onglet' | 'Configuration' | 'Opérations';
+  /** Par où on l'atteint : un onglet de la barre du bas, ou une entrée de Configuration, de l'écran Opérations (#472) ou du Bilan (#629). */
+  par: 'onglet' | 'Configuration' | 'Opérations' | 'Bilan';
   /** Le libellé du point d'entrée, tel qu'on le lit à l'écran. */
   point: string;
   /** Ce que l'écran atteint doit dire de lui-même. */
@@ -48,6 +48,7 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'operations', nom: 'Opérations', par: 'onglet', point: 'Opérations', marque: 'Opérations', amorce: 'Importer un relevé' },
   { vue: 'import', nom: 'Import', par: 'onglet', point: 'Import', marque: "Import d'un relevé", amorce: 'compte principal' },
   { vue: 'review', nom: 'Bilan', par: 'onglet', point: 'Bilan', marque: 'Bilan', amorce: 'Construire mon budget' },
+  { vue: 'report', nom: 'Rapport', par: 'Bilan', point: 'Rapport', marque: 'Ce rapport n’a encore rien à lire', amorce: 'Importer un relevé' },
   { vue: 'more', nom: 'Configuration', par: 'onglet', point: 'Plus', marque: 'Configuration', amorce: 'Construire mon budget' },
   { vue: 'wizard', nom: 'Construire mon budget', par: 'Configuration', point: 'Lancer', marque: 'Le problème que Tirelire résout', amorce: 'Commencer' },
   { vue: 'accounts', nom: 'Comptes', par: 'Configuration', point: 'Comptes', marque: 'Comptes', amorce: 'Ajouter un compte' },

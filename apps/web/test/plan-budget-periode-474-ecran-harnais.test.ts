@@ -130,7 +130,7 @@ describe('[niveau 3] #474 · 6 — les mots du budget', () => {
     expect(main()).toMatch(/Marge \(minimum 600,00 €\)/);
     expect(main()).not.toMatch(/non affecté sur le compte principal|dotations demandées|par mois/i);
     expect(main()).toContain('le Bilan vous propose de lisser, une fois votre budget validé');
-    expect(main()).toMatch(/Votre budget demande 650,00 € par période pour Livret A/);
+    expect(main()).toMatch(/Votre budget demande 655,00 € par période pour Livret A/);
   });
 
   it('[niveau 3] la carte d’une tirelire dit « à mettre de côté par période », le lissage « est versée à la tirelire »', async () => {
@@ -150,7 +150,7 @@ describe('[niveau 3] #474 · 6 — les mots du budget', () => {
     const src = join(import.meta.dirname, '..', 'src');
     const parMois: string[] = [];
     const coeur = join(import.meta.dirname, '..', '..', '..', 'packages', 'core', 'src');
-    // « Heure en avance » (#604) parle de l'horloge d'un appareil, non d'un statut du budget.
+    // « Heure en avance » (#604) dit l'heure d'un appareil, pas un état du budget.
     const MOTS = /croisière|(?<!Heure )en avance|Reste à vivre|(?<!\w)Coussin|(?<=[\s(’])coussin(?=[ ,.)])/g;
     const sansCommentaires = (x: string) => x.replace(/<!--[^]*?-->/g, '').replace(/\/\*[^]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
     for (const f of readdirSync(coeur).filter((x) => x.endsWith('.ts'))) {
@@ -159,7 +159,7 @@ describe('[niveau 3] #474 · 6 — les mots du budget', () => {
       expect(lu, `core/${f}`).not.toMatch(/par mois|ce mois-ci/);
     }
     for (const d of ['views', 'lib'])
-      for (const f of readdirSync(join(src, d))) {
+      for (const f of readdirSync(join(src, d), { recursive: true, encoding: 'utf8' }).filter((x) => /\.(ts|svelte)$/.test(x))) {
         // Sans les commentaires ; un identifiant du code (« editCoussin », « get coussin() », « s.coussin ») n'est pas un texte.
         const lu = sansCommentaires(readFileSync(join(src, d, f), 'utf8'));
         expect(lu.match(MOTS) ?? [], `${d}/${f}`).toEqual([]);

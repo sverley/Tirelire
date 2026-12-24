@@ -532,7 +532,7 @@ describe('[niveau 0] #306 · 6. modifier un flux ne réécrit aucune opération 
 
 describe('[niveau 1] #306 · 7. le format change de version, et la précédente est refusée en le disant (D30, C8)', () => {
   it('la version du format est la 7 ; un fichier de la version 6 est refusé, sans rien ouvrir', async () => {
-    expect(FORMAT_VERSION).toBe(12);
+    expect(FORMAT_VERSION).toBe(16);
     const s = await LedgerStore.create({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
     db.run(`UPDATE meta SET value = '6' WHERE key = 'format_version'`);
@@ -553,16 +553,16 @@ describe('[niveau 2] #306 · 7. l’exemple s’écrit et se relit au nouveau fo
   it('les montants que `main` donnait : le 6 septembre, le 20 octobre, le 10 janvier', () => {
     const net = (p: ReturnType<typeof computePlan>) => p.transfers.find((t) => t.accountId === 'acc-livret')!.net;
     const sept = computePlan(exampleLedger(), '2026-09-06');
-    expect(sept.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235000, funded: 235000, margin: 63000, cushion: 60000, principalUnallocated: 339000 });
-    expect(net(sept)).toBe(68500);
+    expect(sept.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235500, funded: 235500, margin: 62500, cushion: 60000, principalUnallocated: 338500 });
+    expect(net(sept)).toBe(69000);
     const oct = computePlan(exampleLedger(), '2026-10-20');
     // Depuis #477 (point 6), la dotation ne dépend plus du solde : le 20 octobre et le 10 janvier changent.
-    expect(oct.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235000, funded: 235000, margin: 63000, cushion: 60000, principalUnallocated: 249000 });
+    expect(oct.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235500, funded: 235500, margin: 62500, cushion: 60000, principalUnallocated: 248000 });
     // Depuis #590, la taxe foncière prélevée le 15 octobre compte comme faite : 1 100,00 à ramener au lieu de 300,00 à virer.
-    expect(net(oct)).toBe(138500 - 30000 - 110000);
+    expect(net(oct)).toBe(139500 - 30000 - 110000);
     const jan = computePlan(exampleLedger(), '2027-01-10');
-    expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 289500, funded: 289500, margin: 118500, cushion: 60000, principalUnallocated: -74500 });
-    expect(net(jan)).toBe(383500);
+    expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 290000, funded: 290000, margin: 118000, cushion: 60000, principalUnallocated: -77000 });
+    expect(net(jan)).toBe(386000);
   });
 });
 

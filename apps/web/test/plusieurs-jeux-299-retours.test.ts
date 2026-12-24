@@ -79,3 +79,29 @@ describe('[niveau 4] #299 · un fichier dont l’application tient déjà le jeu
     expect([page().includes('Jeu 1'), !!bouton('Ouvrir « Jeu 1 »')]).toEqual([false, false]);
   });
 });
+
+describe('[niveau 4] #299 · le rapport, d’un jeu à l’autre', () => {
+  it('6, 7, 12 · chaque jeu retient ses patrons ; rien de ce qu’on lisait ne passe dans l’autre ; un jeu retiré emporte les siens', async () => {
+    const { blocsVus, dernierPatron, noterLePatron, noterLesBlocs, ouverture } = await import('../src/lib/rapport/patrons.svelte');
+    const lus = () => [dernierPatron(), ouverture.id, blocsVus('x')];
+    const noter = (id: string) => {
+      noterLePatron(id);
+      ouverture.id = id;
+      noterLesBlocs('x', [{ block: id }]);
+    };
+    noter('a');
+    expect(Object.keys(localStorage)).toEqual(expect.arrayContaining(['tirelire.dernierPatron', 'tirelire.patronDOuverture', 'tirelire.blocsVus.x']));
+    const second = await deuxJeux();
+    expect(lus()).toEqual([undefined, undefined, undefined]);
+    noter('b');
+    app.rapport = { patron: 'b', bloc: 'durationTotals' };
+    app.bilanAuRetour = { duree: { periods: 1 }, showIncome: true };
+    app.operationAMontrer = 'op';
+    await ouvrir('premier');
+    expect(lus()).toEqual(['a', 'a', [{ block: 'a' }]]);
+    expect([app.rapport, app.bilanAuRetour, app.operationAMontrer]).toEqual([{}, undefined, undefined]);
+    await app.retirerJeu(second);
+    expect(Object.keys(localStorage).filter((c) => c.includes(second))).toEqual([]);
+    expect(lus()).toEqual(['a', 'a', [{ block: 'a' }]]);
+  });
+});

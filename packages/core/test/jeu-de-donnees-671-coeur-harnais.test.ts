@@ -221,7 +221,7 @@ describe('[niveau 2] #671 · 11 et 15. la table des appareils et la version 11',
     const v = await verifierFichier(fabrique(undefined, 11), { sqlJs: SQL });
     expect(!v.ouvre && [v.reason, v.message]).toEqual(['ancien', expect.stringContaining('version antérieure')]);
     const p = voyage(exportBundle(await garni('a')));
-    expect(() => checkBundle({ ...p, version: 11 })).toThrow(/version antérieure de Tirelire \(format 11, ici 12\)/);
+    expect(() => checkBundle({ ...p, version: 11 })).toThrow(`version antérieure de Tirelire (format 11, ici ${FORMAT_VERSION})`);
   });
 });
 

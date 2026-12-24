@@ -12,7 +12,7 @@ const questions = (l: ParentNode = document) => tous('.question-passe', l);
 const reponses = () => tous('button', questions()[0]!).map(t);
 const tous12 = { interval: 12, unit: 'month' as const, anchorDate: '2026-03-15' };
 const echeance = (nom: string) => {
-  app.upsert('tirelires', { id: `t-${nom}`, name: nom, placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+  app.upsert('tirelires', { id: `t-${nom}`, name: nom, placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] });
   app.upsert('needs', { id: `n-${nom}`, tirelireId: `t-${nom}`, kind: 'dueDate', amount: 30000, periodicity: tous12, priority: 10 });
   app.upsert('plannedFlows', { id: nom, name: nom, kind: 'dueDate', amount: -30000, accountId: 'acc-principal', action: { tirelireId: `t-${nom}` }, periodicity: tous12, dateWindowDays: 7 });
 };

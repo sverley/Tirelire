@@ -118,8 +118,8 @@ de travail : une version prévue attend que les précédentes soient publiées (
 - **Usage** · U4 · Budget reconstruit depuis l'historique. En dernier : « refaire le plan d'après les
   comptes n'est pas une fonction nécessaire rapidement, c'est du bonus » (porteur, 22 décembre 2026).
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · le parcours U4 d'I3 est vert — son harnais reste à bâtir (dette d'I3 au registre), et le
-  porteur a fait `VM-I3-u4-reconstruction` sur chacune des deux cibles.
+- **Fin** · le parcours U4 d'I3 (`packages/core/test/parcours-u4.test.ts`) est vert, et le porteur a
+  fait `VM-I3-u4-reconstruction` sur chacune des deux cibles.
 - **Tag** · `v0.9`.
 
 ## v1 · Format figé

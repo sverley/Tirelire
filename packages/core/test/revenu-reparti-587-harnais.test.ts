@@ -163,7 +163,7 @@ describe('[niveau 2] #587 — déclarer et répartir', () => {
     const b = banc();
     b.l.categories.push({ id: 'cat', name: 'Revenus', nature: 'income' });
     b.s.ajouter('income', PRIME, { ...b.s.valeursAvancees('income'), categoryId: 'cat', locks: true });
-    expect(b.l.tirelires).toEqual([{ id: expect.any(String), name: 'Prime', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } }]);
+    expect(b.l.tirelires).toEqual([{ id: expect.any(String), name: 'Prime', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] }]);
     const [t] = b.l.tirelires;
     expect(b.l.needs).toEqual([{ id: expect.any(String), tirelireId: t!.id, kind: 'payout', amount: euros(2400), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-06-15' }, priority: 0, activeFrom: '2026-01-01' }]);
     expect(b.prime().action).toEqual({ categoryId: 'cat', state: 'lock', tirelireId: t!.id });

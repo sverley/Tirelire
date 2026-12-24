@@ -13,6 +13,7 @@
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
   import FormulaireTirelire from './FormulaireTirelire.svelte';
   import RaccourcisTirelires from './RaccourcisTirelires.svelte';
+  import ChargesSansMatelas from './ChargesSansMatelas.svelte';
   import { EXPLICATION } from './explicationTirelires';
   import { GENRE_DU_BESOIN, type GenreDeLaSection, type SectionTirelires } from './sectionTirelires.svelte';
 
@@ -47,3 +48,5 @@
 {/each}
 <RaccourcisTirelires {s} genres={[genre]} />
 <FormulaireTirelire {s} {genre} />
+<!-- Le matelas proposé pour les charges qui n'en ont pas se lit avec les échéances (#757, point 6). -->
+{#if genre === 'periodic'}<ChargesSansMatelas {s} />{/if}

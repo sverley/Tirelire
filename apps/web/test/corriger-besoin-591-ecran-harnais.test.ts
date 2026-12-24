@@ -24,7 +24,7 @@ describe('[niveau 1] #591 — la question à l’écran', () => {
   beforeAll(async () => {
     fixerLeJour('2026-06-10');
     await ouvrirLApplication();
-    app.upsert('tirelires', { id: 't', name: 'Sorties', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+    app.upsert('tirelires', { id: 't', name: 'Sorties', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] });
     app.upsert('needs', { id: 'n', tirelireId: 't', kind: 'recurring', amount: 10000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     await ecran('Tirelires');
   });
@@ -104,7 +104,7 @@ describe('[niveau 1] #591 — la question à l’écran', () => {
 
 describe('[niveau 2] #591 — la dépense unique à l’écran (point 7)', () => {
   it('la dépense unique se corrige sans question, et sa carte dit que sa répartition se refait', async () => {
-    app.upsert('tirelires', { id: 'v', name: 'Toiture', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+    app.upsert('tirelires', { id: 'v', name: 'Toiture', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] });
     app.upsert('needs', { id: 'u', tirelireId: 'v', kind: 'dueDate', amount: 90000, periodicity: { interval: 9, unit: 'month', anchorDate: '2026-09-30' }, activeFrom: '2026-01-01', activeTo: '2026-09-30', priority: 10 });
     await ecran('Plan');
     await ecran('Tirelires');
