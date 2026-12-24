@@ -41,13 +41,13 @@ describe('[niveau 2] l’écran Import, le numéro de la ligne du fichier (#664)
 
     expect(await cliquer('Vérifier les doublons')).toBe(true);
     const cases = () => tous<HTMLInputElement>('main input[type=checkbox]');
-    expect(cases().map((c) => c.checked)).toEqual([false, false]);
+    expect(cases().map((c) => c.checked)).toEqual([true, true]);
     cases()[1]!.click();
     await rendu();
-    expect(cases().map((c) => c.checked)).toEqual([false, true]);
-    expect(await cliquer('Importer 2')).toBe(true);
+    expect(cases().map((c) => c.checked)).toEqual([true, false]);
+    expect(await cliquer('Importer 3')).toBe(true);
     await attendre(() => main().includes('Import terminé'), '« Import terminé »');
     const importes = projet().operations.filter((o) => o.label.startsWith('ACHAT ') && o.id !== 'q' && o.id !== 'c');
-    expect(importes.map((o) => o.label).sort()).toEqual(['ACHAT CINQ', 'ACHAT UN']);
+    expect(importes.map((o) => o.label).sort()).toEqual(['ACHAT CINQ', 'ACHAT QUATRE', 'ACHAT UN']); // #577 : toutes s'importent
   });
 });
