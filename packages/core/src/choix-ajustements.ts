@@ -303,7 +303,7 @@ export function simulateAdjustments(ledger: Ledger, today: ISODate, keys: readon
         period,
         amount: apres,
         ...(already ? { already: avant } : {}),
-        message: `En ${period.label}, la marge serait de ${formatCents(apres)}, sous le coussin de ${formatCents(out.cushion)}.${dejaVrai(already, avant, apres)}`,
+        message: `En ${period.label}, la marge serait de ${formatCents(apres)}, sous la marge minimum de ${formatCents(out.cushion)}.${dejaVrai(already, avant, apres)}`,
       });
     }
     for (const n of after.reading.uncovered) {
