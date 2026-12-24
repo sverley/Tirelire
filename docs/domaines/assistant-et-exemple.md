@@ -1,6 +1,6 @@
 # Domaine · Assistant et exemple
 
-L'assistant, et l'exemple embarqué d'où viennent les propositions. Reprend les lettres des anciens
+L'assistant, l'exemple embarqué d'où viennent les propositions, et le copilote. Reprend les lettres des anciens
 chantiers 2, 5, 11 et 12 (#46, #49, #55, #56), et l'analyse du chantier 2.
 
 ## Intention
@@ -32,6 +32,11 @@ Un assistant part d'une définition de budget, construit le plan et le consigne 
 > mais attention, tout ceci ne doit pas être fait trop tot car ça nécessite beaucoup de fonctionnalités. […]
 
 Un second assistant aide à construire le plan et le budget à partir des opérations. Il ne vient pas trop tôt : il s'appuie sur beaucoup de fonctionnalités.
+
+### Un LLM dans l'application (U10)
+
+Le copilote, que l'utilisateur renseigne s'il le veut : D103 pose son nom, ce qu'il lit, ce qu'il propose
+et ce qui part. Sa parole d'origine est l'usage U10 de la description.
 
 L'analyse qui suit porte sur les propositions de l'exemple ; la reproduction de l'exemple et les
 deux assistants n'en ont pas encore.
@@ -123,3 +128,18 @@ en vigueur se propose). L'avertissement de D41 sur l'absence de compte principal
 La reproduction de l'exemple (intention ci-dessus) vérifie de bout en bout ce que les propositions
 fournissent : l'assistant parcouru sans rien
 changer reproduit l'exemple.
+
+## Le copilote
+
+**Contraintes.** Principe 4, I10 : il propose, l'utilisateur écrit. I7 : rien ne part sans copilote
+renseigné et accepté. I11 : ce qu'il fait créer se modifie dans les écrans ordinaires. I12 : ses gestes
+sont les commandes de la table ; converser avec un LLM par la ligne de commande, c'est U9. C1 : un réglage
+avancé, jamais la seule voie. C3 : ce qu'une page peut appeler. C9 : une proposition se lit et se valide
+sur 375 px.
+
+**Hypothèses.** Qui le renseigne a déjà un service et sa clé, ou un LLM sur sa machine. Un petit LLM peut
+mal choisir ses commandes : il se trompe alors en lisant ou en proposant, jamais en écrivant.
+
+**Cibles.** Les deux webapps actives.
+
+**Usages.** U10 seul. Les autres s'accomplissent sans lui (I3).
