@@ -17,6 +17,7 @@
  * Rien ne s'écrit (I10, D89 : « jamais stocker ce qui se recalcule ») : la fonction ne fait que lire,
  * et aucune proposition qu'elle rend ne s'applique, pas même une reprise que D12 dit automatique.
  */
+import { lectureUnie } from './copies.js';
 import type { Cents, Id, ISODate, Ledger, Operation, Tirelire } from './model.js';
 import { alive } from './model.js';
 import { addDays, diffDays, shortDate } from './dates.js';
@@ -528,6 +529,7 @@ function cushionCutAlerts(plan: Plan, r: AdjustmentReading): Alert[] {
 }
 
 function staleHistory(ledger: Ledger, today: ISODate): StaleHistoryAlert[] {
+  ledger = lectureUnie(ledger);
   let last: ISODate | undefined;
   for (const o of alive(ledger.operations)) if (last === undefined || o.date > last) last = o.date;
   if (last === undefined) return [];
@@ -563,6 +565,7 @@ function orphanTirelires(ledger: Ledger): OrphanTirelireAlert[] {
 }
 
 function untreatedOperations(ledger: Ledger): UntreatedOperationsAlert[] {
+  ledger = lectureUnie(ledger);
   const ops = alive(ledger.operations).filter((o) => o.state === 'untreated');
   if (ops.length === 0) return [];
   const n = ops.length;
@@ -623,8 +626,10 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
     else if (a.code === 'transferPairProposal') for (const id of [a.debitId, a.creditId]) paires.set(id, [...(paires.get(id) ?? []), a]);
     else if (a.code === 'transferToOrder') ordres.set(a.operationId, a);
   }
+  // Telles que le fichier les porte, sans la copie d'une autre source, qui ne compte plus (#577).
+  const comptent = new Set(lectureUnie(ledger).operations.map((o) => o.id));
   return alive(ledger.operations)
-    .filter((o) => o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id))
+    .filter((o) => comptent.has(o.id) && (o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id)))
     .sort(operationListOrder)
     .map((o) => ({
       operation: o,

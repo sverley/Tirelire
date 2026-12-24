@@ -178,11 +178,14 @@ tirelires, catégories ou personnes, ou la divisent dans le temps (**lissage**) 
 Le lien entre deux opérations qui désignent le même mouvement. L'opération bancaire rapproche
 l'opération prévue qu'elle réalise, désignée par son flux et sa date, ou une saisie : celle qui
 annonçait le même mouvement, ou celle qui corrige ou masque cette opération prévue ; une saisie
-rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. Une opération en rapproche
-au plus une autre, et n'est rapprochée qu'une fois — sauf la saison d'un **revenu saisonnier**, que
-rapprochent autant d'opérations qu'il en vient (D12, D88). L'opération rapprochée ne compte plus : celle qui
-la rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible
-(D12, D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
+rapproche l'opération prévue qu'elle corrige, ou, de zéro, qu'elle masque. L'opération bancaire
+rapproche aussi une opération bancaire déjà importée d'une autre source pour le même mouvement,
+quand l'utilisateur la désigne à l'import comme la même : elle en prend la ventilation, l'état, ce
+qu'elle rapprochait et son **appariement** (D09, D88, #577). Une opération en rapproche au plus une
+autre, et n'est rapprochée qu'une fois — sauf la saison d'un **revenu saisonnier**, que rapprochent
+autant d'opérations qu'il en vient (D12, D88). L'opération rapprochée ne compte plus : celle qui la
+rapproche compte à sa place, pour son propre montant, et l'écart entre les deux reste visible (D12,
+D88). Le lien est porté par l'opération qui rapproche, pas par une sous-opération. Il est
 automatique quand la sélection d'un flux le permet — le motif du flux reconnaît le libellé, exactement ou souplement — et que le candidat se distingue — entre les flux qui
 retiennent l'opération, comme entre les opérations qui se disputent une occurrence, le mieux noté a un
 libellé reconnu, et aucun autre n'a une note élevée et proche de la sienne, ni la même (D12) —, validé par

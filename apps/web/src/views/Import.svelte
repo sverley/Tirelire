@@ -4,6 +4,7 @@
   import {
     ambiguiteDesDates,
     apercuImport,
+    choisirMemeOperation,
     comptesOfx,
     ecrireImport,
     ecritureImport,
@@ -42,7 +43,7 @@
   let isNewProfile = $state(false);
   let parsed = $state<ParseResult | undefined>(undefined);
   let prep = $state<ImportPreparation | undefined>(undefined);
-  let decisions = $state<Record<number, boolean>>({}); // ligne → importer malgré doublon probable
+  let decisions = $state<Record<number, boolean>>({}); // ligne → même opération que celle à laquelle elle ressemble (#577)
   let rememberNumber = $state<Record<string, boolean>>({}); // valeur de la colonne compte → mémoriser sur le compte choisi
   let classer = $state(false); // « Classer d'après le fichier » (#487) : décochée à chaque fichier, mémorisée nulle part
   let detailRapproches = $state(false);
@@ -125,6 +126,10 @@
     prep = r.prep;
     decisions = r.decisions;
     step = 'preview';
+  }
+
+  function memeOperation(line: number, same: boolean) {
+    if (prep) decisions = choisirMemeOperation($state.snapshot(prep) as ImportPreparation, $state.snapshot(decisions), line, same);
   }
 
   function doImport() {
@@ -347,6 +352,7 @@
     <div class="stat"><div class="v">{prep.counts.new}</div><div class="k">Nouvelles</div></div>
     <div class="stat"><div class="v">{prep.counts.exact}</div><div class="k">Déjà connues</div></div>
     <div class="stat"><div class="v">{prep.counts.probable}</div><div class="k">Doublons probables</div></div>
+    <div class="stat" data-memes-operations><div class="v">{apercu?.resumed ?? 0}</div><div class="k">Même opération</div></div>
     <div class="stat"><div class="v">{prep.counts.unmapped}</div><div class="k">Comptes ignorés</div></div>
   </div>
   {#if prep.unmappedAccounts.length}
@@ -354,13 +360,13 @@
   {/if}
   {#if prep.counts.probable}
     <h2>Doublons probables</h2>
-    <p class="small muted">Même compte, même montant, à trois jours près, libellé proche : rien, dans les relevés, ne permet de savoir s’il s’agit du même paiement ou d’un autre. Une ligne cochée s’importe comme un nouveau paiement ; une ligne non cochée ne s’importe pas.</p>
+    <p class="small muted">Même compte, même montant, à trois jours près, libellé proche : rien, dans les relevés, ne permet de savoir s’il s’agit du même paiement ou d’un autre. Toutes ces lignes s’importent. Cochée, une ligne est la même opération que celle qui est déjà là : elle la rapproche, en garde le classement, et le paiement ne compte qu’une fois. Décochée, elle s’importe à part, comme un autre paiement.</p>
     <div class="card">
-      {#each apercu?.probables ?? [] as { candidate: c, resembles, similarityPct } (c.row.line)}
+      {#each apercu?.probables ?? [] as { candidate: c, resembles, similarityPct, same } (c.row.line)}
         <div class="row">
           <label class="label" style="display:flex;gap:8px;align-items:flex-start">
-            <input type="checkbox" bind:checked={decisions[c.row.line]} />
-            <span>{c.row.label}<span class="sub">{shortDate(c.row.date)} · ressemble à « {resembles.label} » du {shortDate(resembles.date)} ({similarityPct} %)</span></span>
+            <input type="checkbox" checked={same} onchange={(e) => memeOperation(c.row.line, (e.target as HTMLInputElement).checked)} />
+            <span>{c.row.label}<span class="sub">{shortDate(c.row.date)} · ressemble à « {resembles.label} » du {shortDate(resembles.date)} ({similarityPct} %)</span><span class="sub">Même opération</span></span>
           </label>
           <div class="num">{money(c.row.amount)}</div>
         </div>
@@ -384,6 +390,7 @@
   <div class="card accent">
     <h2 style="margin-top:0">Import terminé</h2>
     <div class="row"><div class="label">Opérations importées</div><div class="num">{report.inserted}</div></div>
+    <div class="row" data-rapprochees><div class="label">Dont rapprochées d’une opération déjà là</div><div class="num">{report.resumed}</div></div>
     <div class="row"><div class="label">Virements internes appariés</div><div class="num">{report.transfersPaired}</div></div>
     <div class="row"><div class="label">Virements internes à confirmer</div><div class="num">{report.transferProposals}</div></div>
     <div class="row"><div class="label">Virements avec un compte du foyer à confirmer</div><div class="num">{report.transferAccountProposals}</div></div>

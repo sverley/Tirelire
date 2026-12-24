@@ -589,6 +589,8 @@ export interface Operation {
   accountId: Id;
   origin: OperationOrigin;
   date: ISODate;
+  /** La date de comptabilisation que donne le relevé, quand elle diffère de `date` (#577) ; elle n'entre pas dans l'identité (D09). */
+  postingDate?: ISODate;
   label: string;
   /**
    * Dérivé du libellé (`normalizeLabel`) : jamais stocké, recalculé à la lecture du fichier (D58,
@@ -614,12 +616,19 @@ export interface Operation {
    *   rapprochement de flux de D12 et D22, ou la saisie qui la corrige ou la masque. Les deux vont
    *   ensemble.
    * - Une saisie (`resumedOperationId`) : l'opération bancaire qui réalise ce qu'elle annonçait.
+   * - Une opération importée d'une autre source (`resumedOperationId`), le même mouvement (#577) : elle garde
+   *   ce qu'elle rapprochait, qui se lit de proche en proche (`realizedOccurrence`, `lectureUnie`).
    *
    * La reprise ne change aucun état à elle seule (D22).
    */
   plannedFlowId?: Id;
   plannedDate?: ISODate;
   resumedOperationId?: Id;
+  /**
+   * En mémoire seulement, jamais stocké : dans le grand livre uni (`lectureUnie`), l'opération a pris de sa
+   * copie d'une autre source un classement établi, qu'un passage des automatismes garde (#577, D33).
+   */
+  takenOver?: boolean;
   /** Transfert interne : compte de contrepartie. */
   transferAccountId?: Id;
   /** Opération de contrepartie appariée (si les deux relevés sont importés). */

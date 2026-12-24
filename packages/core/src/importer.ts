@@ -3,7 +3,9 @@
  * clés déterministes, déduplication exacte et doublons probables.
  */
 import type { Account, Cents, Id, ISODate, Ledger, Operation } from './model.js';
-import { alive } from './model.js';
+import { alive, resumedOperationIds } from './model.js';
+import { copiesByOperation } from './copies.js';
+import { labelsRecognized } from './matching.js';
 import { CARTE_DANS_LIBELLE, DATE_DANS_LIBELLE, NUMERO_CARTE_SEUL, normalizeLabel, operationKey } from './ids.js';
 import { parseCents } from './money.js';
 import { diffDays, formatDate, jourExistant, parseDate } from './dates.js';
@@ -414,11 +416,17 @@ export interface ImportCandidate {
   /** Déjà en base avec la même clé : ignoré. */
   exact: boolean;
   /**
-   * Opération existante qui ressemble (même compte, même montant, ±3 jours, libellé proche), et que
-   * rien dans les relevés ne distingue de la ligne (#622).
+   * L'opération importée déjà là à laquelle la ligne ressemble (même compte, même montant, ±3 jours, libellé
+   * proche ou reconnu), et que rien dans les relevés ne distingue d'elle (#622) : la même, peut-être, venue
+   * d'une autre source (#577). Elle compte : ce n'est jamais une opération qu'une autre rapproche.
    */
   probable?: Operation;
   similarity?: number;
+  /**
+   * L'opération montrée est la seule dont le libellé est reconnu, et aucune autre ligne ne la reconnaît
+   * (#577, point 4 a ; D12) : la case « même opération » est cochée d'avance.
+   */
+  recognized?: boolean;
 }
 
 export interface ImportPreparation {
@@ -500,6 +508,12 @@ function seDistinguent(a: Marques, b: Marques): boolean {
 /** Ce que la préparation lit d'un profil : où se trouve le compte de chaque ligne, et à quel compte il correspond. */
 export type ImportAccountTarget = Pick<ImportProfile, 'accountMap' | 'accountId'> & { columns: Pick<ImportColumns, 'account'> };
 
+/** L'écart en jours entre les plus proches des dates connues de deux opérations : celle de l'opération, et sa comptabilisation (#577). */
+function ecartDeDates(a: Operation, b: Operation): number {
+  const dates = (o: Operation) => [o.date, ...(o.postingDate ? [o.postingDate] : [])];
+  return Math.min(...dates(a).flatMap((x) => dates(b).map((y) => Math.abs(diffDays(x, y)))));
+}
+
 export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: ImportAccountTarget): ImportPreparation {
   const existing = alive(ledger.operations);
   const byKey = new Map(existing.map((o) => [o.id, o]));
@@ -537,6 +551,7 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
       accountId,
       origin: 'imported',
       date: row.date,
+      ...(row.valueDate && row.valueDate !== row.date ? { postingDate: row.valueDate } : {}),
       label: row.label,
       ...(row.fullLabel ? { details: row.fullLabel } : {}),
       normalizedLabel: normalized,
@@ -553,29 +568,43 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
   // Les doublons probables se cherchent une fois toutes les lignes connues : une opération déjà là qui
   // a sa propre ligne dans le relevé, où qu'elle soit, n'est le doublon d'aucune autre (#622) — un
   // relevé n'écrit pas deux fois le même paiement.
+  const copies = copiesByOperation(ledger);
+  const rapprochees = resumedOperationIds(ledger.operations);
+  const reconnuesPar = new Map<Id, ImportCandidate[]>();
+  const vues: Array<{ c: ImportCandidate; reconnues: Operation[]; montree?: { o: Operation; similarity: number } }> = [];
   for (const c of candidates) {
     if (c.exact) continue;
     const { row, operation } = c;
     const lues = marques(row.label, row.fullLabel);
-    let probable: Operation | undefined;
-    let similarity = 0;
-    let best = 0;
+    const reconnues: Operation[] = [];
+    let montree: { o: Operation; similarity: number } | undefined;
+    let best = -1;
     for (const o of byAccount.get(operation.accountId) ?? []) {
-      if (o.amount !== row.amount) continue;
-      if (Math.abs(diffDays(o.date, row.date)) > 3) continue;
-      if (o.origin !== 'imported') continue;
-      if (seenInFile.has(o.id)) continue;
-      if (seDistinguent(marques(o.label, o.details), lues)) continue;
-      const sim = labelSimilarity(o.normalizedLabel, operation.normalizedLabel);
-      const score = sim + (o.date === row.date ? 0.25 : 0);
+      if (o.amount !== row.amount || o.origin !== 'imported' || rapprochees.has(o.id)) continue;
+      if (ecartDeDates(o, operation) > 3) continue;
+      // Une copie d'une autre source dit du mouvement ce que l'opération qui la rapproche n'en dit plus.
+      const lignes = [o, ...(copies.get(o.id) ?? [])];
+      if (lignes.some((x) => seenInFile.has(x.id) || seDistinguent(marques(x.label, x.details), lues))) continue;
+      const reconnue = labelsRecognized(o, operation);
+      if (reconnue) {
+        reconnues.push(o);
+        reconnuesPar.set(o.id, [...(reconnuesPar.get(o.id) ?? []), c]);
+      }
+      const similarity = labelSimilarity(o.normalizedLabel, operation.normalizedLabel);
+      if (!reconnue && similarity < 0.34 && o.date !== row.date) continue;
+      const score = similarity + (o.date === row.date ? 0.25 : 0);
       if (score > best) {
         best = score;
-        probable = o;
-        similarity = sim;
+        montree = { o, similarity };
       }
     }
-    if (probable && similarity < 0.34 && probable.date !== row.date) probable = undefined;
-    if (probable) Object.assign(c, { probable, similarity });
+    vues.push({ c, reconnues, ...(montree ? { montree } : {}) });
+  }
+  for (const { c, reconnues, montree } of vues) {
+    if (!montree) continue;
+    const seule = reconnues.length === 1 && reconnuesPar.get(reconnues[0]!.id)!.length === 1 ? reconnues[0]! : undefined;
+    if (seule) Object.assign(c, { probable: seule, similarity: labelSimilarity(seule.normalizedLabel, c.operation.normalizedLabel), recognized: true });
+    else Object.assign(c, { probable: montree.o, similarity: montree.similarity });
   }
   const counts = {
     total: parsed.length,

@@ -4,6 +4,7 @@
  * groupement, avec le même motif de libellé. Elle se recalcule à chaque lecture et ne s'enregistre
  * jamais (D89, I10) ; « Garder » est dans `ecran-operations.ts` (`keepAutomationProposal`).
  */
+import { lectureUnie } from './copies.js';
 import type { Automation, AutomationAction, AutomationSelection, Category, Cents, Id, ISODate, Ledger, Operation, SubOperation } from './model.js';
 import { alive, isLocked, sourceCategoryText } from './model.js';
 import { actionAllocation, automationApplies, automationsByRank, outcomeFor, selects } from './automations.js';
@@ -48,7 +49,10 @@ export interface AutomationProposal {
 
 const named = (o: Operation): AutomationProposalOperation => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount });
 
-/** Un flux, une autre opération ou l'appariement d'un virement interne a établi ce que l'opération porte (D24, D33). */
+/**
+ * Un flux, une saisie ou l'appariement d'un virement interne a établi ce que l'opération porte (D24, D33).
+ * Rapprocher sa copie d'une autre source n'établit rien : la proposition lit le grand livre uni (#577, D99).
+ */
 const established = (o: Operation) => resumesSomething(o) || !!o.transferAccountId;
 
 /** L'élément commun à toutes les valeurs, s'il y en a un. */
@@ -64,6 +68,7 @@ const compareText = (a: string, b: string) => a.localeCompare(b, 'fr');
  * liste, dans le même ordre.
  */
 export function automationProposals(ledger: Ledger): AutomationProposal[] {
+  ledger = lectureUnie(ledger);
   const operations = alive(ledger.operations);
   const categories = new Map<Id, Category>(alive(ledger.categories).map((c) => [c.id, c]));
   const tirelires = new Set(alive(ledger.tirelires).map((t) => t.id));
@@ -76,7 +81,7 @@ export function automationProposals(ledger: Ledger): AutomationProposal[] {
   /** Les automatismes existants et les flux appliqués, l'opération reste-t-elle sans catégorie ? */
   const unclassified = (o: Operation): boolean => {
     let r = without.get(o.id);
-    if (r === undefined) without.set(o.id, (r = !outcomeFor(o, automations, categories).allocation.some((l) => l.categoryId)));
+    if (r === undefined) without.set(o.id, (r = !outcomeFor(o, automations, categories, parts(o).filter((s) => !s.parentId)).allocation.some((l) => l.categoryId)));
     return r;
   };
 

@@ -83,19 +83,20 @@ L'application propose ; l'utilisateur décide (principe 4) :
 
 - le profil deviné ou repris (les colonnes, le format de date, la ligne d'en-tête), le compte de
   chaque valeur de la colonne compte ou de chaque compte d'un OFX, la mémorisation d'un numéro de
-  compte (D18) et l'import d'un doublon probable sont des propositions de l'application ;
+  compte (D18) et la case « même opération » d'un doublon probable sont des propositions de l'application ;
 - montre-les à l'utilisateur telles qu'elles sont rendues ; pour chaque doublon probable, montre
-  l'opération connue à laquelle il ressemble et demande-lui s'il s'agit bien d'une nouvelle
-  opération ;
-- ne choisis rien seul : ni un compte, ni un numéro à mémoriser, ni un doublon à importer ou à
-  laisser, même quand la proposition de l'application te semble évidente ;
+  l'opération déjà là à laquelle il ressemble et demande-lui si c'est la même opération : oui, la
+  ligne la rapproche, en garde le classement, et le mouvement ne compte qu'une fois ; non, elle
+  s'importe à part. Dans les deux cas, elle s'importe ;
+- ne choisis rien seul : ni un compte, ni un numéro à mémoriser, ni si deux opérations sont la
+  même, même quand la proposition de l'application te semble évidente ;
 - classer d'après le fichier — ses catégories, ses tirelires, ses virements — est un choix de
   l'utilisateur : quand le relevé en porte, demande-le-lui à chaque import, et ne le fais jamais seule
   (principe 4). Montre-lui les désaccords et les noms inconnus tels qu'ils sont rendus.
 
 ### Rien ne se calcule à côté
 
-Les nombres de l'aperçu (nouvelles, déjà connues, doublons probables, comptes ignorés), ceux du bilan
+Les nombres de l'aperçu (nouvelles, déjà connues, doublons probables, même opération, comptes ignorés), ceux du bilan
 et les opérations rapprochées d'office viennent de la commande : cite-les tels qu'elle les rend, sans
 les compter, les additionner ni les déduire.
 

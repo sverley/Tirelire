@@ -115,6 +115,12 @@ ligne, une opération que la date ou le numéro de carte écrits dans les libell
 identité, dans le relevé importé : un relevé n'écrit pas deux fois le même paiement. La clé, elle,
 ne change pas.
 
+Amendé le 24 décembre 2026 (#577) : ce que le détecteur reconnaît ne s'écarte plus. Il propose de
+rapprocher l'opération déjà là, venue d'une autre source, de la ligne qui lui ressemble (D88) ; les deux
+sont en base, chacune de sa clé, et le mouvement compte une fois ; sans ce rapprochement, la ligne
+s'importe à part. Les dates se comparent entre les plus proches de celles que chacune porte, opération
+et comptabilisation ; la date de comptabilisation n'entre pas dans la clé.
+
 Amendé le 22 décembre 2026 (#557) : une part qu'établit l'application à la place de l'utilisateur —
 la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme — a une
 identité calculée depuis l'opération qu'elle ventile et sa place dans la ventilation établie : deux
@@ -1791,13 +1797,14 @@ instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, son
 l'autre.
 
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
-recalcule (D89). Importées : `account_id`, `date`, `label`, `details`, `amount`,
+recalcule (D89). Importées : `account_id`, `date`, `posting_date`, la
+date de comptabilisation quand elle diffère de `date` (#577), `label`, `details`, `amount`,
 `suggested_category` et `suggested_subcategory`, la catégorie et la sous-catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
 d'une opération saisie à la main. `origin` dit comment la ligne est née ; il ne se lit pas dans la
 forme de l'identifiant, qui n'est qu'une identité (D09). Six colonnes établies sont gardées :
 `state`, que posent l'import, les automatismes ou l'utilisateur (D22) ; `planned_flow_id` et
 `planned_date`, l'opération prévue rapprochée, désignée par son flux et sa date, ou
-`resumed_operation_id`, la saisie rapprochée, que le rapprochement établit (D88) ;
+`resumed_operation_id`, la saisie, ou l'opération importée d'une autre source, rapprochée, que le rapprochement établit (D88) ;
 `transfer_account_id` et `transfer_operation_id`, que la reconnaissance des virements établit. Elles
 ne se recalculent pas à l'identique : le rapprochement et la reconnaissance des virements dépendent
 des flux et des opérations du jour où elles ont eu lieu, une proposition confirmée ou un
@@ -2059,6 +2066,15 @@ pas (D24). Le ranger parmi les sous-opérations ne tenait pas : une sous-opérat
 alors que le rapprochement fait compter une opération à la place d'une autre ; porté par
 l'opération, il n'est qu'un lien, et l'implémentation n'en est pas alourdie, ce que le porteur
 posait comme condition à ce modèle (30 septembre).
+
+Amendé le 24 décembre 2026 (#577) : l'opération bancaire rapproche aussi une opération bancaire déjà
+importée d'une autre source pour le même mouvement, quand l'utilisateur la désigne à l'import comme la
+même. Porteur, 25 septembre (#229) : « ok, 2 operations identiques importées par des fichiers différents
+qui les rendent distingables dans l'outil doivent rester 2 lignes dans la database et c'est leur
+rapprochement qui les rend "unique" dans les comptes. De la meme manière qu'un flux prévu "fusionne" avec
+une ligne de compte. » Outre sa ventilation, elle en prend l'état, ce qu'elle rapprochait et son
+appariement ; elle peut encore rapprocher une occurrence ou une saisie, qui se lit alors de proche en
+proche. Défait, chacune compte de nouveau, et l'opération qui était là retrouve son appariement.
 
 **Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
 catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;
@@ -2698,6 +2714,10 @@ montant. Rien ne se propose quand aucun motif ne les reconnaît toutes, quand un
 même catégorie les retient déjà toutes, ni quand la sélection retiendrait une opération qui en rapproche
 une autre — l'occurrence d'un flux, une saisie — ou un virement interne : les automatismes écrivent
 par-dessus ce que le flux ou l'appariement a établi (D33), et le flux, qui classe déjà (D24), l'emporte.
+
+Amendé le 24 décembre 2026 (#577) : une opération qui n'en rapproche qu'une importée d'une autre source,
+elle-même sans flux ni saisie, fonde une proposition et n'en empêche aucune, comme si elle ne
+rapprochait rien ; l'opération rapprochée n'y paraît pas.
 
 **Ce qu'il fait.** Il classe sans verrouiller (D22, D23), dans la catégorie, et dans la tirelire quand
 toutes les opérations qui le fondent portent la même ; sinon, celle de la catégorie s'applique (D32).

@@ -14,6 +14,7 @@ import initSqlJs from 'sql.js';
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import {
+  countedOperations,
   LedgerStore,
   accountBalance,
   alive,
@@ -130,7 +131,7 @@ async function importer(format: string, releves: L[][]) {
   }
   const session = await ouvrir(new Uint8Array(readFileSync(chemin)));
   const l = session.load();
-  const rendu = { vus, ops: contenu(l), opsEcran: contenu(ecran.load()), solde: accountBalance(l.accounts[0]!, l, '2026-12-31') };
+  const rendu = { vus, comptent: countedOperations(alive(l.operations)).length, ops: contenu(l), opsEcran: contenu(ecran.load()), solde: accountBalance(l.accounts[0]!, l, '2026-12-31') };
   session.close();
   ecran.close();
   return rendu;
@@ -165,7 +166,9 @@ describe.each(Object.keys(FORMATS))('[niveau 0] #622 · %s, par la commande et c
     const r = await importer(format, [attente, attente, [['2026-02-27', 'CARTE X0000 26/02 CANTINE EXEMPLE']]]);
     expect(r.vus[1]!.ecran).toMatchObject({ exact: 1, new: 0, probable: 0 });
     expect(r.vus[2]!.ecran).toMatchObject({ new: 0, probable: 1 });
-    expect(r.ops).toHaveLength(1);
+    // Depuis #577, la ligne comptabilisée s'importe et prend la place de l'attente : une seule compte.
+    expect(r.comptent).toBe(1);
+    expect(r.ops).toEqual(r.opsEcran);
     expect(r.solde).toBe(100000 - 1000);
   });
 });
@@ -206,17 +209,17 @@ describe('[niveau 0] #622 · les règles de la préparation', () => {
     }
   });
 
-  it('4c. sans rien qui distingue : trois jours au plus, et la case cochée sous 50 % de ressemblance seulement', () => {
+  it('4c. sans rien qui distingue : trois jours au plus, et la case cochée d’avance pour le libellé reconnu seulement (#577)', () => {
     const l = apres(ligne('2026-02-27', 'ALPHA BRAVO CHARLIE'));
     const voir = (date: string, label: string) => {
       const r = preparerReleve(l, { parsed: { rows: [ligne(date, label)], errors: [], headers: [] }, profile: profil as never });
       if (!r.ok) throw new Error(r.message);
       return [r.prep.counts.probable, r.decisions[1]];
     };
-    expect(voir('2026-03-02', 'ALPHA BRAVO CHARLIE')).toEqual([1, false]);
+    expect(voir('2026-03-02', 'ALPHA BRAVO CHARLIE')).toEqual([1, true]);
     expect(voir('2026-03-03', 'ALPHA BRAVO CHARLIE')).toEqual([0, undefined]);
     expect(voir('2026-02-28', 'ALPHA DELTA ECHO')).toEqual([0, undefined]);
-    expect(voir('2026-02-27', 'ALPHA DELTA ECHO')).toEqual([1, true]);
+    expect(voir('2026-02-27', 'ALPHA DELTA ECHO')).toEqual([1, false]);
   });
 
   it('4d. l’opération écartée par la date, ou par sa propre ligne, laisse sa place à une autre qui ressemble', () => {

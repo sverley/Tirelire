@@ -242,6 +242,7 @@ export const TABLES: Record<string, TableDef> = {
       ref('accountId', 'accounts', true),
       oneOf('origin', OPERATION_ORIGINS, true),
       date('date', true),
+      date('postingDate'), // #577 : la date de comptabilisation, quand elle diffère
       req('label'),
       c('details'),
       req('amount', 'integer'),
@@ -251,7 +252,7 @@ export const TABLES: Record<string, TableDef> = {
       c('suggestedSubcategory'),
       ref('plannedFlowId', 'planned_flows'), // D88 : l'opération prévue reprise, désignée par son flux…
       date('plannedDate'), // … et sa date
-      ref('resumedOperationId', 'operations'), // D88 : la saisie reprise
+      ref('resumedOperationId', 'operations'), // D88 : la saisie reprise, ou l'opération importée d'une autre source
       ref('transferAccountId', 'accounts'),
       ref('transferOperationId', 'operations'),
       DELETED_AT,
@@ -457,10 +458,11 @@ export const FILE_FORMAT = 'tirelire';
  * version 11 porte les mois du rythme mensuel d'un flux qui n'en a pas tous, `months` (#513).
  * La version 12 garde à part la catégorie et la sous-catégorie que propose la source,
  * `suggested_category` et `suggested_subcategory`, et donne au profil d'import les colonnes de tirelire
- * et de compte de contrepartie (#487).
+ * et de compte de contrepartie (#487) ; la version 13 garde la date de comptabilisation d'une opération
+ * importée, `posting_date`, et une opération importée peut en reprendre une autre (#577).
  * Aucune version antérieure n'est plus lue.
  */
-export const FORMAT_VERSION = 12;
+export const FORMAT_VERSION = 13;
 
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.

@@ -8,6 +8,7 @@
  * Un geste rend une `Ecriture` : les lignes à écrire, dans l'ordre où l'écran les écrivait, que
  * `writeEcriture` pose sur le magasin, pour l'écran comme pour la ligne de commande.
  */
+import { copyOf, lectureUnie } from './copies.js';
 import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlerts, type Alert, type TransferToOrderAlert } from './alertes.js';
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
 import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
@@ -170,7 +171,11 @@ export function listedOperations(ledger: Ledger, o: ListingOptions): Operation[]
   const sel = o.selection ?? {};
   const u = o.unclassified;
   const restreintes = u ? new Set(unclassifiedOperations(indexLedger(ledger), u.periods, u.sign, o.today).map((x) => x.op.id)) : undefined;
+  // Une opération et sa copie d'une autre source ne font qu'un mouvement (#577) : une recherche ou un filtre ne
+  // retient que celle qui compte ; la liste entière montre aussi la copie, qui dit par laquelle elle est rapprochée.
+  const comptent = o.filter === 'all' && !Object.keys(sel).length ? undefined : new Set(lectureUnie(ledger).operations.map((x) => x.id));
   return alive(ledger.operations)
+    .filter((op) => !comptent || comptent.has(op.id))
     .filter((op) => selects(sel, op))
     .filter((op) => !restreintes || o.keep?.has(op.id) || restreintes.has(op.id))
     .filter((op) => o.keep?.has(op.id) || (o.filter === 'all' ? true : o.filter === 'transfer' ? !!op.transferAccountId : o.filter === 'untreated' ? aTraiter!.has(op.id) : op.state === o.filter))
@@ -321,6 +326,12 @@ export function saveDivision(ledger: Ledger, operationId: Id, drafts: SubOperati
  * l'opération défait l'appariement des deux côtés : l'autre côté ne la désigne plus (#488, point 5).
  */
 export function resetOperation(ledger: Ledger, operationId: Id): Ecriture {
+  const rapproche = alive(ledger.operations).find((o) => o.id === operationId);
+  if (rapproche && copyOf(ledger, rapproche)) {
+    // Elle ne rapproche plus sa copie d'une autre source, qui retrouve son virement (#577), puis repart de zéro.
+    const p = { ...emptyEcriture(), ...undoResumption(ledger, operationId) };
+    return suite(p, resetOperation(applyPatchToLedger(ledger, p), operationId));
+  }
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op) return emptyEcriture();
   const autres = unpairTransfer(ledger, op.id).operations.filter((o) => o.id !== op.id);
@@ -353,8 +364,23 @@ export function removeOperations(ledger: Ledger, operationIds: Id[], undoResumpt
     l = applyPatchToLedger(l, p);
   }
   const cibles = new Set(ids);
+  // Une opération supprimée rend d'abord à sa copie d'une autre source ce qu'elle en tenait (#577) : la copie compte de nouveau.
+  for (const id of ids) {
+    const op = alive(l.operations).find((o) => o.id === id);
+    if (!op || !copyOf(l, op)) continue;
+    const p = undoResumption(l, id);
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
   for (const id of ids) {
     const p = { ...emptyEcriture(), operations: unpairTransfer(l, id).operations.filter((o) => !cibles.has(o.id)) };
+    e = suite(e, p);
+    l = applyPatchToLedger(l, p);
+  }
+  // Une copie qui désignait encore l'une d'elles comme l'autre côté de son virement ne la désigne plus.
+  const orphelines = alive(l.operations).filter((o) => !cibles.has(o.id) && !!o.transferOperationId && cibles.has(o.transferOperationId));
+  if (orphelines.length) {
+    const p = { ...emptyEcriture(), operations: orphelines.map(({ transferAccountId: _compte, transferOperationId: _autre, ...o }) => o) };
     e = suite(e, p);
     l = applyPatchToLedger(l, p);
   }

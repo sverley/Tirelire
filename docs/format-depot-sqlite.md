@@ -33,16 +33,18 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **12** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `12`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **13** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `13`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 12, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 13, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 garde à part la
 catégorie et la sous-catégorie que propose la source, `suggested_category` et `suggested_subcategory`, et
-la forme « colonnes » d'un profil d'import porte `tirelire` et `transferAccount` (#487) ; un fichier de
-la version 11 est refusé comme toute autre version.
+la forme « colonnes » d'un profil d'import porte `tirelire` et `transferAccount` (#487) ; la version 13
+garde la date de comptabilisation d'une opération importée, `posting_date`, et `resumed_operation_id`
+peut désigner une opération importée (#577) ; un fichier de la version 12 est refusé comme toute autre
+version.
 
 ## Les conventions
 
@@ -211,6 +213,7 @@ rapproche au plus une autre (D88). Les colonnes d'une opération saisie à la ma
 | `account_id` | TEXT | oui | non | importée ou saisie | texte | `accounts` | Le compte de l'opération. |
 | `origin` | TEXT | oui | non | établie | `imported`, `manual` | — | Comment la ligne est née ; elle ne se lit pas dans la forme de l'identifiant (D58). |
 | `date` | TEXT | oui | non | importée ou saisie | date `AAAA-MM-JJ` | — | Date de l'opération. |
+| `posting_date` | TEXT | non | oui | importée | date `AAAA-MM-JJ` | — | Date de comptabilisation que donne le relevé, quand elle diffère de `date` (#577). |
 | `label` | TEXT | oui | non | importée ou saisie | texte | — | Libellé de l'opération, tel que la source le donne. |
 | `details` | TEXT | non | oui | importée ou saisie | texte | — | Libellé complet fourni par la banque, quand il diffère du libellé. |
 | `amount` | INTEGER | oui | non | importée ou saisie | entier | — | Montant signé, en centimes : négatif = débit du compte. |
@@ -220,7 +223,7 @@ rapproche au plus une autre (D88). Les colonnes d'une opération saisie à la ma
 | `suggested_subcategory` | TEXT | non | oui | importée ou saisie | texte | — | La sous-catégorie que propose la source, à confirmer. |
 | `planned_flow_id` | TEXT | non | oui | établie | texte | `planned_flows` | L'opération prévue rapprochée (D88), désignée par son flux… |
 | `planned_date` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | … et par sa date. |
-| `resumed_operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie rapprochée (D88) : l'opération qui annonçait le même mouvement. |
+| `resumed_operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie rapprochée (D88), qui annonçait le même mouvement, ou, sur une opération importée, l'opération importée d'une autre source qui est la même (#577). Elle ne compte plus. |
 | `transfer_account_id` | TEXT | non | oui | établie | texte | `accounts` | Virement interne : le compte de contrepartie. |
 | `transfer_operation_id` | TEXT | non | oui | établie | texte | `operations` | Virement interne : l'opération de contrepartie. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
@@ -372,7 +375,7 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `12` | La version du format que ce document décrit, écrite comme le texte `12`. |
+| `format_version` | `13` | La version du format que ce document décrit, écrite comme le texte `13`. |
 
 ## Les formes JSON
 
@@ -730,7 +733,7 @@ l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '12');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '13');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

@@ -240,8 +240,10 @@
     const r = resumptionOf(app.ledger, op);
     if (!r) return '';
     if (r.season) return `rejoint la saison « ${r.flow?.name ?? '?'}, ${r.season.label} »`;
-    const quoi = r.operation ? `la saisie « ${r.operation.label} » du ${shortDate(r.date)}` : `l’opération prévue « ${r.flow?.name ?? '?'} » du ${shortDate(r.date)}`;
-    return `reprend ${quoi} · écart ${r.gap === 0 ? 'nul' : money(r.gap)}`;
+    const quoi = r.operation ? `${r.operation.origin === 'imported' ? 'l’opération importée' : 'la saisie'} « ${r.operation.label} » du ${shortDate(r.date)}` : `l’opération prévue « ${r.flow?.name ?? '?'} » du ${shortDate(r.date)}`;
+    // Une opération importée d'une autre source garde ce qu'elle reprenait (#577) : la ligne le dit à la suite.
+    const suite = r.operation?.origin === 'imported' ? repriseText(r.operation) : '';
+    return `reprend ${quoi} · écart ${r.gap === 0 ? 'nul' : money(r.gap)}${suite ? `, qui ${suite}` : ''}`;
   }
 
   /** Ce que propose un flux : l'occurrence qu'il reconnaît, ou la saisie qui la corrige déjà. */
@@ -900,7 +902,7 @@
     {#each doubles as d (d.occurrence ? `${d.occurrence.flowId}|${d.occurrence.date}` : d.entry!.id)}
       <p class="sub" style="margin-top:0">
         {#if d.occurrence}L’occurrence « {d.occurrence.flow?.name ?? '?'} » du {shortDate(d.occurrence.date)} est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.
-        {:else}La saisie « {d.entry!.label} » du {shortDate(d.entry!.date)}, {money(d.entry!.amount)}, est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.{/if}
+        {:else}{d.entry!.origin === 'imported' ? 'L’opération importée' : 'La saisie'} « {d.entry!.label} » du {shortDate(d.entry!.date)}, {money(d.entry!.amount)}, est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.{/if}
       </p>
       {#each d.operations as o (o.id)}
         <div class="row" style="align-items:center">
@@ -1147,7 +1149,9 @@
             <h3>Reprise</h3>
             <p class="small">Cette opération {repriseText(op)} : elle compte {resumptionOf(app.ledger, op)?.season ? '' : 'à sa place, '}pour son propre montant.</p>
             <div class="actions" style="margin:0"><button class="btn" type="button" onclick={() => undoReprise(op)}>Défaire la reprise</button></div>
-          {:else if op.origin === 'imported'}
+          {/if}
+          {#if op.origin === 'imported'}
+            <!-- Une opération qui reprend sa copie d'une autre source peut encore reprendre une saisie ou une occurrence (#577). -->
             {@const saisies = entryCandidates(app.ledger, op.id).slice(0, 3)}
             {#if saisies.length}
               <h3>Reprendre une saisie</h3>
