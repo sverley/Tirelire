@@ -792,12 +792,19 @@ function adjustments(c: Context): Reading<Adjustments> | undefined {
   const { scope } = c;
   const a = c.toAdjust();
   const ofTirelire = (x: { tirelireId: Id }) => !scope || scope.tirelire(x.tirelireId);
+  // La correction d'un flux (#575) ne se partage pas : elle entre entière dès que le périmètre retient une part de son occurrence.
+  const partsOf = flowPartsReader(c.ledger);
+  const ofFlow = (x: { flowId: Id; occurrenceDate: ISODate }) => {
+    if (!scope) return true;
+    const f = c.ledger.plannedFlows.find((y) => y.id === x.flowId)!;
+    return partsOf(f, x.occurrenceDate).some((p) => scope.flowPart(f, p));
+  };
   const values: Adjustments = {
     dueDates: a.dueDates.filter(ofTirelire),
     shortfalls: a.shortfalls.filter((x) => !scope || scope[x.kind](x.id)),
     awaitingReserves: a.awaitingReserves.filter(ofTirelire),
     // La marge est celle du budget entier : un périmètre laisse de côté ce qui la remonte.
-    proposals: a.proposals.filter((x) => (x.code === 'cushionCut' ? !scope : ofTirelire(x))),
+    proposals: a.proposals.filter((x) => (x.code === 'cushionCut' ? !scope : x.code === 'flowAdjustment' ? ofFlow(x) : ofTirelire(x))),
     warnings: a.warnings.filter((x) => (x.code === 'payoutShort' ? ofTirelire(x) : !scope || scope.account(x.accountId))),
   };
   if (!Object.values(values).some((v) => v.length > 0)) return undefined;

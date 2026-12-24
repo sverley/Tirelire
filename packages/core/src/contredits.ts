@@ -3,7 +3,8 @@
  * dépenses dépassent ou n'atteignent pas, une échéance payée à un autre montant, un placement que l'argent
  * ne suit pas. Trois propositions d'ajustement de plus, à côté de celles de `propositions.ts` ; elles s'en
  * distinguent par leur réponse : l'accepter fait dire au budget ce que le réel dit, et la proposition cesse
- * de naître, si bien qu'aucune réponse ne s'enregistre. Leur refus ne s'offre pas.
+ * de naître, si bien qu'aucune réponse ne s'enregistre. Leur refus ne s'offre pas. Une quatrième, un flux dont la
+ * dernière occurrence contredit ce qu'il déclare (#575), se lit dans `flux-contredits.ts` et s'accepte ici.
  *
  * Aucun calcul propre du réel, hors le jour jusqu'auquel les dépenses d'une tirelire sont connues : la règle
  * de calibrage et les périodes complètes sont celles du Bilan (`calibrate`, `reviewCategories`), l'échéance
@@ -11,7 +12,7 @@
  *
  * Interne au cœur : `readAlerts` rend les propositions, `acceptAdjustment` les accepte.
  */
-import type { Cents, Id, ISODate, Ledger, Need, Operation, PlacementPart, PlannedFlow, Tirelire } from './model.js';
+import type { Category, Cents, Id, ISODate, Ledger, Need, Operation, PlacementPart, PlannedFlow, SubOperation, Tirelire } from './model.js';
 import { activeAt, alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
 import { componentsBeforeDotation, indexLedger, needCruise, placementGapsAt, settledForTirelire, tirelireComponents, type LedgerIndex } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, previousPeriod, type Period } from './periods.js';
@@ -27,6 +28,8 @@ import { pairGaps } from './retours-echeance.js';
 import { ANY_DATE, averagedSpending, calibrate, completePeriods, historyStart, isTirelireLine, provisionPayments, reviewCategories, reviewedLines, reviewProvisions, unattachedByCategory, unclassifiedOperations } from './review.js';
 import { dueDateShortfalls, type SmoothingPart } from './shortfall.js';
 import { newVersion, spreadRecurring } from './version-besoin.js';
+import { acceptFlowAdjustment } from './flux-contredits.js';
+import type { LedgerKey } from './schema.js';
 import type { ProposalNeed } from './propositions.js';
 
 /** Un besoin récurrent que les dépenses contredisent : porter la dotation de sa tirelire à ce qu'elles demandent, ou l'arrêter. */
@@ -79,8 +82,8 @@ export interface PlacementAdjustmentProposal {
   since: ISODate;
 }
 
-/** Ce qu'une de ces propositions concerne : la tirelire, ou le besoin à échéance. */
-export type CorrectionSubject = { kind: 'recurringAdjustment' | 'placementAdjustment'; tirelireId: Id } | { kind: 'dueDateAdjustment'; needId: Id };
+/** Ce qu'une de ces propositions concerne : la tirelire, le besoin à échéance, ou le flux (#575). */
+export type CorrectionSubject = { kind: 'recurringAdjustment' | 'placementAdjustment'; tirelireId: Id } | { kind: 'dueDateAdjustment'; needId: Id } | { kind: 'flowAdjustment'; flowId: Id };
 
 /** Ce que l'acceptation écrit : l'appelant l'enregistre, tel quel (I10). Aucune réponse n'en fait partie. */
 export interface CorrectionWrite {
@@ -92,6 +95,10 @@ export interface CorrectionWrite {
   operations: Operation[];
   /** La tirelire dont le placement change (D38). */
   tirelires: Tirelire[];
+  /** Pour un flux (#575) : la ventilation de l'opération rapprochée, et ce que l'arrêt d'un revenu réparti change ou retire (#682). */
+  subOperations?: SubOperation[];
+  categories?: Category[];
+  removed?: Array<{ key: LedgerKey; id: Id }>;
 }
 
 /** Le nombre de périodes complètes que la règle de calibrage lit au plus, et qu'il faut pour arrêter une dotation. */
@@ -360,6 +367,8 @@ export function acceptCorrection(ledger: Ledger, today: ISODate, s: CorrectionSu
       const x = found(dueDateAdjustments(ledger, today).find((y) => y.needId === s.needId));
       return repriced(ledger, alive(ledger.needs).find((n) => n.id === s.needId)!, x.paidAmount, x.from);
     }
+    case 'flowAdjustment':
+      return found(acceptFlowAdjustment(ledger, today, s.flowId));
     case 'placementAdjustment': {
       const x = found(placementAdjustments(ledger, today).find((y) => y.tirelireId === s.tirelireId));
       return { needs: [], flows: [], operations: [], tirelires: [{ ...alive(ledger.tirelires).find((t) => t.id === s.tirelireId)!, placement: x.proposedPlacement }] };
