@@ -1,5 +1,5 @@
 /**
- * Le rapport par la ligne de commande (#628, point 16) : chaque bloc y a les valeurs des lectures `plan`,
+ * Harnais d'audit de #628 (2/2) — le rapport par la ligne de commande (point 16) : chaque bloc y a les valeurs des lectures `plan`,
  * `situation`, `a-ajuster`, `bilan` et `alertes`, sur l'exemple et sur un fichier inventé (D84) qui porte un
  * budget et des relevés ; un patron livré ou d'un fichier, le catalogue, et les refus.
  */
@@ -49,7 +49,7 @@ beforeAll(async () => {
 describe.each([
   { nom: 'l’exemple', source: ['--exemple'], jour: '2026-10-15', blocs: 8 },
   { nom: 'un fichier inventé, budget et relevés', source: ['foyer.sqlite'], jour: JOUR, blocs: 12 },
-])('[niveau 4] #628 · $nom : chaque bloc a les valeurs des lectures', ({ source, jour, blocs }) => {
+])('[niveau 2] #628 · $nom : chaque bloc a les valeurs des lectures', ({ source, jour, blocs }) => {
   const lectures: Record<string, Doc> = {};
   const bloc = (id: string) => (lectures['rapport']!['blocks'] as Doc[]).find((b) => b['block'] === id)!;
   beforeAll(async () => {
@@ -76,6 +76,12 @@ describe.each([
     for (const a of t.accounts) {
       expect(vers(['settlement'], a.accountId), a.accountName).toBe(a.settlement);
       expect(vers(['toReturn', 'uncovered', 'negativeBalance'], a.accountId), a.accountName).toBe(a.surplusReading ? -a.surplus : 0);
+    }
+    // Les compléments exceptionnels, moins ce qui est à ramener, font l'écart exceptionnel du compte ; ce qui reste à virer de l'ordre n'y entre pas.
+    const principal = 'acc-principal';
+    for (const a of t.accounts) {
+      const ramene = t.back.filter((g: Doc) => g.fromAccountId === a.accountId && g.toAccountId === principal).reduce((s: number, g: Doc) => s + g.amount, 0);
+      expect(vers(['exceptional'], a.accountId) - ramene, a.accountName).toBe(a.exceptional);
     }
     const ecarts = (l: Doc[]) => l.map((g) => champs(g, 'fromAccountId', 'toAccountId', 'amount', 'status', 'tirelireId', 'before', 'late'));
     expect(ecarts(virements.filter((v) => v['kind'] === 'back'))).toEqual(ecarts(t.back));
@@ -117,7 +123,7 @@ describe.each([
   });
 });
 
-describe('[niveau 4] #628 · le patron et le catalogue par la ligne de commande (point 16)', () => {
+describe('[niveau 2] #628 · le patron et le catalogue par la ligne de commande (point 16)', () => {
   const patron = (nom: string, contenu: unknown) => writeFileSync(join(dossier, nom), typeof contenu === 'string' ? contenu : JSON.stringify(contenu));
   it('un patron d’un fichier, avec un périmètre', async () => {
     patron('mien.json', { id: 'mien', name: 'Le mien', description: 'Un patron inventé.', blocks: [{ block: 'tirelireTransfers', options: { periods: 2 } }, { block: 'demain' }], scope: { tirelires: ['voyage'] } });
