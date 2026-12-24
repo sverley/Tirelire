@@ -20,8 +20,8 @@
  * première écriture locale lui donne une horloge, et elle voyage alors comme toute autre ligne.
  *
  * Le fichier porte l'identité de son jeu de données (D100), tirée à sa création ou, pour un fichier
- * fabriqué qui l'omet, à son ouverture. Les lignes d'un autre jeu se refusent avant toute écriture, sauf
- * à une instance vierge, qui en prend l'identité avec elles.
+ * fabriqué qui l'omet, à son ouverture. Les lignes d'un autre jeu se refusent toujours, avant toute
+ * écriture : seule une instance vierge prend l'identité d'un autre jeu, par une invitation (#740).
  */
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { settingProblem } from './formes.js';
