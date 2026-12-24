@@ -28,10 +28,9 @@
  * récente attend (`miseAJour.prete`), ses commandes, et la ligne de la version que Plus montre pour `main`, aux formes
  * que repérait le test retiré : son expression `TUTOIEMENT`, recopiée.
  *
- * **Son empreinte.** Ce fichier lit `.github/workflows/ci.yml` et `version-forcee.yml`, que l'ensemble « interface sans
- * navigateur » écarte de ce qu'il lit (`OUTILLAGE_CI`, `packages/gardes/attestation.mjs`) : un changement de ces seuls
- * fichiers ne le rejoue pas, comme il ne rejouait pas le test retiré, dans l'ensemble du navigateur (D83, « Les
- * empreintes »). Lancé par son nom (`-t`), il se joue toujours.
+ * **Son empreinte.** Ce fichier lit `.github/workflows/ci.yml` et `version-forcee.yml`, les deux seuls workflows que
+ * l'ensemble « interface sans navigateur » garde dans ce qu'il lit (`packages/gardes/attestation.mjs`) : un changement
+ * de l'un d'eux le rejoue (D83, « Les empreintes » ; #668). Lancé par son nom (`-t`), il se joue toujours.
  *
  * Niveaux (D83) : ceux des tests retirés, que la table de #421 recopie. 2 pour les sept (D83, « Livraison » : le nom
  * de chaque sorte de build ; D85 : les textes vouvoient), vus rouges au codage sur deux mutations : `TIRELIRE_VERSION`
