@@ -2615,8 +2615,10 @@ remonte pas seule ; l'utilisateur la révise (D51).
 se refuse ; tant qu'elle attend, les calculs gardent le budget déclaré, et elle n'empêche aucun autre
 geste. Chaque acceptation écrit l'une des deux formes déjà connues, à partir de `from`, le premier
 jour d'une période qui n'a pas commencé (D50) — pour la marge sous le coussin, le premier jour de la
-période lue si elle commence après la date de lecture, sinon celui de la période qui suit la date de
-lecture :
+période lue ~~si elle commence après la date de lecture, sinon celui de la période qui suit la date de
+lecture~~ — amendé le 24 décembre 2026 (#755) : elle ne se propose que pour une période qui n'a pas commencé,
+c'est-à-dire dont le premier jour suit la date de lecture. La période en cours ne peut plus changer (D50), et
+la suivante a déjà sa propre proposition, avec son propre écart :
 
 - la **provision à sa cible** : un lissage (D88) en `s` parts de moins la croisière, au premier jour
   de chacune des `s` périodes à partir de `from` ; sa dotation y est nulle, puis reprend ; sa cible,
@@ -2640,7 +2642,10 @@ lecture :
   acceptée sur une telle tirelire reste comptée, et se retire ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
   croisière proposée ; qui veut couper autrement révise ses besoins (D51) ; ce que devient la baisse d'un
-  matelas est dit par D06 ;
+  matelas est dit par D06. Les baisses comptent le reste d'arrondi (D29 ; ajouté le 24 décembre 2026, #755) :
+  ce qu'un besoin demande dans la période lue est sa croisière et ce reste, et, en mois ou en années, la
+  nouvelle version vaut exactement `N` croisières proposées, sans reste ; l'acceptation rend ainsi la marge
+  au coussin ;
 - le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
   version de part nulle et de même montant ;
 - le **matelas entamé** dont la part est arrêtée (D98 ; même date) : la reprendre — une nouvelle
@@ -2664,7 +2669,12 @@ cessé de naître — la même qui renaît attend de nouveau ; quand le besoin c
 vigueur à `from` ; pour une acceptation écrite comme un lissage, quand sa saisie n'existe plus. Un
 refus se retire (« Revenir sur le refus ») ; une acceptation écrite comme un lissage aussi, avec sa
 saisie (« Retirer le lissage ») ; une acceptation écrite comme une nouvelle version se révise comme
-toute version (D51). Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
+toute version (D51). Pour la marge sous le coussin, une acceptation cesse aussi de valoir dès qu'une
+dotation peut de nouveau être baissée (ajouté le 24 décembre 2026, #755) : la proposition attend de nouveau,
+et l'accepter remplace la réponse. Sans cela, un nouvel écart de la même période se lirait « acceptée », sans
+geste. Une acceptation qui a tout baissé sans suffire vaut encore tant qu'aucune dotation ne peut être baissée,
+dans la limite d'ampleur ci-dessus ; un refus n'est pas touché. Une réponse enregistrée pour une période
+commencée reste dans le fichier, sans se lire ni rien changer. Les options de chaque proposition — chaque geste qui l'accepte, celui qui la
 refuse, la réponse qui vaut et s'il est possible de la retirer — sont rendues par le cœur, de sorte
 que toute interface les montre de même. Précisé le 24 décembre 2026 (#570) : une acceptation écrite comme une
 nouvelle version remplace elle-même le besoin concerné ; sa réponse vaut jusqu'à la fin de la période du geste.
@@ -2680,8 +2690,7 @@ budget demande, ce qui gênerait. Cocher n'écrit rien et ne se garde pas ; seul
 - **L'ordre** est celui de l'écran, chaque choix étant relu sur le budget que les précédents ont changé ; un choix
   qu'ils ont réglé n'écrit rien, et le dit.
 - **La marge sous le coussin vient en dernier**, de la première période à la dernière : ses baisses se relisent sur
-  ce que les autres choix laissent. Pour la période commencée, qui ne change plus (D50), elles comptent ce que les
-  autres choix rendent à la marge de la période suivante, où elles commencent.
+  ce que les autres choix laissent.
 - **Deux propositions qui portent sur le même besoin se contredisent** : l'écran n'en laisse cocher qu'une, et le
   cœur refuse l'ensemble. Une correction de flux porte aussi sur le besoin qu'elle change (D53). La marge sous le
   coussin n'est pas concernée.
