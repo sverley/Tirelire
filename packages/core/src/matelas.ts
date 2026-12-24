@@ -168,7 +168,7 @@ const dueDateCharges = (needs: readonly Need[], e: Tirelire): CoveredCharge[] =>
 const fixedCharge = (f: PlannedFlow): CoveredCharge => ({ kind: 'fixedCharge', id: f.id, name: f.name, annualTotal: annual(f.amount, f.periodicity) });
 
 /** Ce que couvre le matelas d'une tirelire à une date (D98) : ses échéances, puis les charges fixes qu'on lui rattache. */
-export function coveredCharges(ledger: Ledger, e: Tirelire, date: ISODate): CoveredCharge[] {
+function coveredCharges(ledger: Ledger, e: Tirelire, date: ISODate): CoveredCharge[] {
   return [
     ...dueDateCharges(alive(ledger.needs).filter((n) => n.tirelireId === e.id && needActive(n, date)), e),
     ...alive(ledger.plannedFlows).filter((f) => f.bufferTirelireId === e.id && isAttached(ledger, f) && activeAt(f, date) && !isOnce(f)).map(fixedCharge),
