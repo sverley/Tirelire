@@ -1122,6 +1122,23 @@ export interface Report {
   actions: number;
 }
 
+const readOne = (c: Context, d: ReportBlockDefinition, options: ReportBlockOptions) =>
+  d.read(c, options.periods ? durationPeriods(c.ledger, c.today, options.periods === 'all' ? { all: true } : { periods: options.periods }) : [], options);
+
+/**
+ * Pour chaque bloc d'un patron, dans son ordre : a-t-il quelque chose à dire à cette date (#733, point 4) ? Vrai
+ * pour un bloc que le catalogue ne connaît pas, qui ne se lit pas : rien n'en est à dire ici.
+ */
+export function silentBlocks(ledger: Ledger, pattern: ReportPattern, today: ISODate, offer: ReportOffer = REPORT_OFFER): boolean[] {
+  const checked = checkPattern(pattern, offer.blocks).pattern;
+  const { scope } = readScope(ledger, checked.scope);
+  const c = contextOf(ledger, today, scope);
+  return checked.blocks.map(({ block, options }) => {
+    const d = offer.blocks.find((x) => x.id === block);
+    return !!d && !readOne(c, d, optionsRead(d, options, pattern.origin?.kind === 'personal'));
+  });
+}
+
 /**
  * Le rapport d'un patron sur ce projet, lu à `today`. Ce que cette version ne connaît pas, et ce que le projet n'a
  * plus, se nomme dans `leftAside` ; un patron mal formé ou une option impossible : `RangeError`, dont le message
@@ -1142,8 +1159,7 @@ export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODat
     const d = offer.blocks.find((x) => x.id === block);
     if (!d) return [];
     const options = optionsRead(d, given, origin?.kind === 'personal');
-    const { periods } = options;
-    let reading = d.read(c, periods ? durationPeriods(ledger, today, periods === 'all' ? { all: true } : { periods }) : [], options);
+    let reading = readOne(c, d, options);
     if (!reading) return [];
     if (scope && !d.acceptsScope) reading = { status: 'notApplicable', missing: [{ reason: 'wholeBudget', message: `« ${d.name} » vaut pour le budget entier : le périmètre ne s’y applique pas.` }], actions: 0 };
     return [{ block: d.id, name: d.name, part: d.part, options, ...reading } as ReportBlock];

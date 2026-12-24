@@ -7,14 +7,22 @@
 <script lang="ts">
   import { onMount, tick, type Component } from 'svelte';
   import {
+    changesComposition,
+    compositionDifferences,
+    createFromProvided,
     createReportTemplate,
+    duplicateReportTemplate,
     editReportTemplate,
+    makeReportTemplatePersonal,
+    reportComposition,
+    silentBlocks,
     patternRequiresScope,
     readBilanOpening,
     readReport,
     removeReportTemplate,
     REPORT_PARTS,
     SCOPE_KINDS,
+    type CompositionDifferences,
     type Report,
     type ReportBlock,
     type ReportPattern,
@@ -24,15 +32,19 @@
   import { montrerLaCible } from '../lib/actions';
   import { AFFICHAGES } from '../lib/rapport/affichages';
   import { gestesDuBloc } from '../lib/rapport/gestes';
-  import { dernierPatron, noterLePatron, patrons } from '../lib/rapport/patrons.svelte';
+  import { blocsVus, dernierPatron, noterLePatron, noterLesBlocs, ouverture, patrons } from '../lib/rapport/patrons.svelte';
   import CeQuiManque from '../lib/rapport/CeQuiManque.svelte';
   import ChoixDuPatron from '../lib/rapport/ChoixDuPatron.svelte';
   import PanneauPatron from '../lib/rapport/PanneauPatron.svelte';
   import type { BrouillonDePatron } from '../lib/rapport/brouillonDePatron';
 
   const tous = $derived([...patrons.miens, ...patrons.livres]);
-  /** Le patron affiché à l'ouverture (point 11) : celui qu'on lisait, sinon le dernier que l'appareil a gardé. */
-  let choisi = $state(app.rapport.patron ?? dernierPatron());
+  ouverture.relire();
+  /**
+   * Le patron affiché à l'ouverture : celui qu'on lisait, sinon celui que l'appareil désigne (#733, point 11),
+   * sinon le dernier qu'il a gardé.
+   */
+  let choisi = $state(app.rapport.patron ?? [ouverture.id, dernierPatron()].find((id) => [...patrons.miens, ...patrons.livres].some((p) => p.id === id)));
   /** Un patron fourni dédié ne se lit pas sans périmètre : il ouvre le panneau (#631, point 2). */
   const demande = (p: ReportPattern) => (p.origin?.kind ?? 'provided') === 'provided' && patternRequiresScope(p);
   const patron = $derived<ReportPattern>(tous.find((p) => p.id === choisi && !demande(p)) ?? tous.find((p) => p.id === 'general') ?? tous[0]!);
@@ -43,13 +55,30 @@
   let erreur = $state('');
   /** Le patron que le brouillon compose : le fourni, lié, ou celui qu'on modifie. */
   const base = $derived(brouillon ? tous.find((p) => p.id === (brouillon.id ?? brouillon.fourni)) : undefined);
+  /** Lié ou personnel : ce que sera le patron enregistré (#733, points 6 et 7). */
+  const sorte = $derived.by((): 'linked' | 'personal' => {
+    if (!brouillon) return 'linked';
+    const { composition, id, fourni, delier } = brouillon;
+    if (!id && !fourni) return 'personal';
+    if (id && base?.origin?.kind === 'personal') return 'personal';
+    return delier || (base && composition && changesComposition(base, composition)) ? 'personal' : 'linked';
+  });
+  /** Le patron fourni que le brouillon suit, ou dont il part. */
+  const fourni = (p: ReportPattern) => (p.origin?.kind ?? 'provided') === 'provided';
+  const suivi = $derived.by(() => {
+    const id = base && (fourni(base) ? base.id : base.origin!.follows);
+    return id === undefined ? undefined : (patrons.livres.find((p) => p.id === id)?.name ?? id);
+  });
   const apercu = $derived.by((): ReportPattern | undefined => {
-    if (!brouillon || !base) return undefined;
+    if (!brouillon || (!base && (brouillon.id || brouillon.fourni))) return undefined;
+    const follows = base && (fourni(base) ? base.id : base.origin!.follows);
     return {
-      ...base,
-      name: brouillon.nom.trim() || base.name,
+      id: base?.id ?? 'nouveau',
+      name: brouillon.nom.trim() || base?.name || 'Nouveau patron',
+      description: brouillon.composition?.description ?? base?.description ?? '',
+      blocks: brouillon.composition?.blocks ?? base?.blocks ?? [],
       scope: brouillon.scope,
-      origin: brouillon.id ? base.origin! : { kind: 'linked', follows: base.id },
+      origin: sorte === 'personal' ? { kind: 'personal' } : { kind: 'linked', follows: follows!, ...(base?.origin?.missing ? { missing: true as const } : {}) },
     };
   });
   /** Rien n'est encore retenu : un patron qui demande un périmètre n'a rien à montrer, et ne s'en plaint pas (point 6). */
@@ -66,6 +95,7 @@
     }
   });
   const rapport = $derived('rapport' in lecture ? lecture.rapport : undefined);
+  const muets = $derived(apercu && !enAttente && rapport ? silentBlocks(app.ledger, apercu, app.asOf) : []);
   /** Un projet qui n'a encore rien à lire (I3, I5) : la condition est celle du Bilan. */
   const vierge = $derived(!readBilanOpening(app.ledger, app.asOf).showsGroups);
 
@@ -82,6 +112,8 @@
     return out;
   });
 
+  const LISTES = [['added', 'Blocs ajoutés'], ['removed', 'Blocs retirés'], ['moved', 'Blocs déplacés']] as const;
+
   const TITRES = { allInPlace: 'Tout est en place', nothingKnown: 'Rien à régler d’après ce que l’application connaît' };
   const titre = $derived.by(() => {
     if (!rapport) return 'Ce patron ne se lit pas';
@@ -93,6 +125,7 @@
 
   function choisir(id: string) {
     choisi = id;
+    maj = undefined;
     app.rapport = { patron: id };
     noterLePatron(id);
     void tick().then(() => (annonce = `Patron affiché : ${patron.name}. ${titre}.`));
@@ -116,39 +149,90 @@
     void tick().then(() => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }));
   }
 
-  /** Depuis la liste : un patron dédié ouvre le panneau ; un autre s'affiche, comme avant (point 2). */
+  /** Ce que la composition d'un patron devient dans un brouillon ; rien pour un patron lié dont le patron fourni manque. */
+  function composition(p: ReportPattern): Pick<BrouillonDePatron, 'composition' | 'cles'> {
+    const c = reportComposition(p);
+    if (!c) return { cles: [] };
+    return { composition: { description: c.description ?? '', blocks: c.blocks }, cles: c.blocks.map((_, i) => i) };
+  }
+
+  /** Depuis la liste : un patron dédié ouvre le panneau ; un autre s'affiche, comme avant (#631, point 2). */
   function toucher(id: string) {
     const p = tous.find((x) => x.id === id);
-    if (p && demande(p)) void ouvrir({ titre: `Nouveau rapport : ${p.name}`, fourni: p.id, nom: p.name, scope: vide(), touche: true });
+    if (p && demande(p)) void ouvrir({ titre: `Nouveau rapport : ${p.name}`, fourni: p.id, nom: p.name, scope: vide(), touche: true, ...composition(p), replie: true });
     else choisir(id);
+  }
+
+  function partirDeRien() {
+    void ouvrir({ titre: 'Nouveau patron', nom: '', scope: vide(), touche: true, composition: { description: '', blocks: [] }, cles: [] });
   }
 
   function modifier() {
     const scope = Object.fromEntries(SCOPE_KINDS.map((k) => [k, [...((patron.scope?.[k] as string[] | undefined) ?? [])]])) as BrouillonDePatron['scope'];
-    void ouvrir({ titre: `Modifier « ${patron.name} »`, id: patron.id, nom: patron.name, scope, touche: false });
+    const origine = aMoi ? { id: patron.id, touche: false } : { fourni: patron.id, touche: true };
+    void ouvrir({ titre: `Modifier « ${patron.name} »`, nom: patron.name, scope, ...origine, ...composition(patron) });
   }
 
   function enregistrer() {
     const b = brouillon!;
-    const r = b.id
-      ? editReportTemplate(app.ledger, b.id, { name: b.nom, ...(b.touche ? { scope: b.scope } : {}) })
-      : createReportTemplate(app.ledger, { follows: b.fourni! }, { name: b.nom, scope: b.scope }, () => app.newId());
+    const given = { name: b.nom, scope: b.scope };
+    const nouvelId = () => app.newId();
+    let r;
+    if (b.id) r = editReportTemplate(app.ledger, b.id, { name: b.nom, ...(b.touche ? { scope: b.scope } : {}), ...(b.composition && changesComposition(base!, b.composition) ? { composition: b.composition } : {}) });
+    else if (b.fourni) r = createFromProvided(app.ledger, b.fourni, { ...given, composition: b.composition! }, nouvelId);
+    else r = createReportTemplate(app.ledger, { composition: b.composition }, given, nouvelId);
     if (!r.ok) {
       erreur = r.message;
       return;
     }
     app.upsert('reportTemplates', r.template);
+    if (b.delier && r.template.follows !== undefined) {
+      const p = makeReportTemplatePersonal(app.ledger, r.template.id);
+      if (p.ok) app.upsert('reportTemplates', p.template);
+    }
     erreur = '';
-    choisir(r.template.id);
+    montrer(r.template.id);
+  }
+
+  function montrer(id: string) {
+    choisir(id);
     window.scrollTo(0, 0);
     void tick().then(() => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }));
+  }
+
+  function dupliquer() {
+    const r = duplicateReportTemplate(app.ledger, patron.id, () => app.newId());
+    if (!r.ok) return;
+    app.upsert('reportTemplates', r.template);
+    montrer(r.template.id);
   }
 
   function supprimer() {
     const r = removeReportTemplate(app.ledger, patron.id);
     if (!r.ok || !confirm(`Supprimer le patron « ${patron.name} » ?`)) return;
     app.remove('reportTemplates', patron.id);
-    choisir('general');
+    // Le patron désigné, s'il existe encore ; sinon le général.
+    choisir(tous.find((p) => p.id === ouverture.id)?.id ?? 'general');
+  }
+
+  /** Ce qu'une mise à jour a changé au patron lié affiché, dit une fois sur cet appareil (#733, point 12). */
+  let maj = $state.raw<{ id: string; differences: CompositionDifferences } | undefined>(undefined);
+  $effect(() => {
+    if (brouillon || patron.origin?.kind !== 'linked') return;
+    const blocs = reportComposition(patron)?.blocks;
+    if (!blocs) return;
+    const vus = blocsVus(patron.id);
+    const differences = vus && compositionDifferences(vus, blocs);
+    if (differences) maj = { id: patron.id, differences };
+    noterLesBlocs(patron.id, blocs);
+  });
+
+  function garderPersonnel() {
+    const r = makeReportTemplatePersonal(app.ledger, patron.id);
+    if (!r.ok) return;
+    app.upsert('reportTemplates', r.template);
+    maj = undefined;
+    annonce = `« ${patron.name} » est devenu personnel.`;
   }
 
   /** Les affichages, tels que la boucle les emploie : la table garantit que chacun reçoit son bloc. */
@@ -174,18 +258,31 @@
 </script>
 
 <p class="small"><a href="#top" style="min-width:44px" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('review'); }}>‹ Bilan</a></p>
-<ChoixDuPatron lu={patron} onchoisir={toucher} />
+<ChoixDuPatron lu={patron} onchoisir={toucher} onvide={partirDeRien} />
 <p class="small muted" data-date-lue>Rapport lu au {shortDate(app.asOf)}</p>
 {#if brouillon}
   <h1 tabindex="-1" data-titre-panneau>{brouillon.titre}</h1>
-  <PanneauPatron {brouillon} lit={base?.description ?? ''} {erreur} onchange={composer} onenregistrer={enregistrer} onannuler={fermer} />
+  <PanneauPatron {brouillon} lit={base?.description ?? ''} {sorte} {suivi} toutLeProjet={!!apercu && !patternRequiresScope(apercu)} {muets} {erreur} onchange={composer} onenregistrer={enregistrer} onannuler={fermer} />
   {#if !enAttente}<p class="titre-apercu" data-titre-rapport={rapport?.headline.state}>{titre}</p>{/if}
 {:else}
   <h1 tabindex="-1" data-titre-rapport={rapport?.headline.state}>{titre}</h1>
-  {#if aMoi}
-    <div class="actions" data-gestes-patron>
-      <button class="btn small" type="button" onclick={modifier}>Modifier</button>
+  <div class="actions gestes" data-gestes-patron>
+    <button class="btn small" type="button" onclick={modifier}>Modifier ce patron</button>
+    {#if aMoi}
+      <button class="btn small" type="button" onclick={dupliquer}>Dupliquer</button>
       <button class="btn small danger" type="button" onclick={supprimer}>Supprimer</button>
+    {/if}
+    <button class="btn small" type="button" aria-pressed={ouverture.id === patron.id} data-ouvrir-d-office onclick={() => (ouverture.id = ouverture.id === patron.id ? undefined : patron.id)}>{ouverture.id === patron.id ? '✓ Le rapport s’ouvre sur ce patron' : 'Ouvrir le rapport sur ce patron'}</button>
+  </div>
+  {#if maj && maj.id === patron.id && patron.origin?.kind === 'linked'}
+    <div class="card warn" data-mise-a-jour>
+      <p><strong>Une mise à jour de l’application a changé la composition de ce patron.</strong></p>
+      {#each LISTES as [cle, nom] (cle)}
+        {#if maj.differences[cle].length}<p class="small">{nom} : {maj.differences[cle].join(', ')}.</p>{/if}
+      {/each}
+      {#each maj.differences.options as o, i (i)}<p class="small">{o.name} : {o.before}, devenu {o.after}.</p>{/each}
+      <p class="small muted">Devenu personnel, il reste tel qu’il est maintenant et ne suit plus les mises à jour.</p>
+      <div class="actions" style="margin:0"><button class="btn small" type="button" onclick={garderPersonnel}>Le garder ainsi, en patron personnel</button></div>
     </div>
   {/if}
 {/if}
@@ -254,6 +351,8 @@
   .titre-apercu { margin: 4px 0 10px; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
   h1:focus, .bloc:focus { outline: none; }
   .bloc:focus-visible, h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .gestes .btn { min-height: 44px; }
+  .card p { overflow-wrap: anywhere; }
   .points { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; }
   .points .btn { text-align: left; }
   .annonce { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

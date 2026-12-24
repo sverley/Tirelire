@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ouverture as patronDOuverture } from '../lib/rapport/patrons.svelte';
   import { app } from '../lib/state.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
   import BilanSituation from '../lib/BilanSituation.svelte';
@@ -75,7 +76,7 @@
   }
   /** L'entrée du rapport (#629, point 1) : il s'ouvre en haut. */
   function ouvrirLeRapport() {
-    app.rapport = app.rapport.patron ? { patron: app.rapport.patron } : {};
+    app.rapport = app.rapport.patron && !patronDOuverture.id ? { patron: app.rapport.patron } : {};
     app.go('report');
     window.scrollTo(0, 0);
   }

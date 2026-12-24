@@ -251,6 +251,24 @@ export function editReportTemplate(ledger: Ledger, id: Id, given: { name?: strin
   });
 }
 
+/**
+ * Cette composition diffère-t-elle de celle du patron (#733, point 6) ? Les options laissées par défaut valent
+ * leur défaut : les redire ne change rien. Faux pour un patron lié dont le patron fourni manque.
+ */
+export function changesComposition(pattern: ReportPattern, composition: ReportComposition, offer: ReportOffer = REPORT_OFFER): boolean {
+  const before = reportComposition(pattern, offer);
+  if (!before) return false;
+  const description = composition.description?.trim() ?? '';
+  return description !== (before.description ?? '') || !memes(complete(composition.blocks, offer, () => pattern.origin?.kind === 'personal'), before.blocks);
+}
+
+/** Part d'un patron fourni : nom et périmètre seuls changés, un patron lié ; une autre composition, un patron personnel. */
+export function createFromProvided(ledger: Ledger, providedId: string, given: { name?: string | undefined; scope?: unknown; composition: ReportComposition }, nouvelId: () => Id = uuidv7, offer: ReportOffer = REPORT_OFFER): ReportTemplateWrite {
+  const provided = offer.patterns.find((p) => p.id === providedId);
+  const source: ReportTemplateSource = provided && changesComposition({ ...provided, origin: { kind: 'provided' } }, given.composition, offer) ? { composition: given.composition } : { follows: providedId };
+  return createReportTemplate(ledger, source, { name: given.name, scope: given.scope }, nouvelId, offer);
+}
+
 /** Rend personnel un patron lié, sans autre changement : mêmes blocs, mêmes options, même identifiant. */
 export function makeReportTemplatePersonal(ledger: Ledger, id: Id, offer: ReportOffer = REPORT_OFFER): ReportTemplateWrite {
   return tenter(() => {

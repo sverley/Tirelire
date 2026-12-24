@@ -1,5 +1,5 @@
 <!--
-  Le panneau d'un patron (#631) : son nom et son périmètre. Le cœur dit ce que le périmètre peut porter, ce qui y
+  Le panneau d'un patron (#631, #733) : son nom, sa sorte, son périmètre et ses blocs. Le cœur dit ce que le périmètre peut porter, ce qui y
   est retenu et ce qui va avec (`readScopePanel`) ; l'écran le montre et le saisit (D89). Rien ne s'ajoute ni ne
   s'enregistre sans geste (I10).
 -->
@@ -7,10 +7,15 @@
   import { nameMatches, readScopePanel, SCOPE_KINDS, type Id, type ScopeChoice, type ScopeKind } from '@tirelire/core';
   import { app } from '../state.svelte';
   import type { BrouillonDePatron } from './brouillonDePatron';
+  import CompositionPatron from './CompositionPatron.svelte';
 
   let {
     brouillon,
     lit,
+    sorte,
+    suivi,
+    toutLeProjet,
+    muets,
     erreur,
     onchange,
     onenregistrer,
@@ -19,6 +24,13 @@
     brouillon: BrouillonDePatron;
     /** La phrase du patron : ce qu'il lit. */
     lit: string;
+    /** Ce que sera le patron enregistré. */
+    sorte: 'linked' | 'personal';
+    /** Le nom du patron fourni suivi, ou dont il part. */
+    suivi: string | undefined;
+    /** Sans rien retenir, le rapport lit tout le projet. */
+    toutLeProjet: boolean;
+    muets: boolean[];
     erreur: string;
     onchange: (b: BrouillonDePatron) => void;
     onenregistrer: () => void;
@@ -68,7 +80,24 @@
     <input value={brouillon.nom} oninput={(e) => onchange({ ...brouillon, nom: e.currentTarget.value })} />
   </label>
 
-  {#if lit}<p class="small" style="margin:0">{lit}</p>{/if}
+  <p class="small" style="margin:0" data-sorte-brouillon={sorte}>
+    {#if !brouillon.id && suivi}« {suivi} » ne change pas : vous créez le vôtre.{/if}
+    {#if sorte === 'linked'}
+      Patron lié à « {suivi} » : il suivra les mises à jour de l’application.
+    {:else if suivi && brouillon.id}
+      Patron personnel : il ne suivra plus les mises à jour de « {suivi} ».
+    {:else if suivi}
+      Patron personnel : il ne suivra pas les mises à jour de « {suivi} ».
+    {:else}
+      Patron personnel : les mises à jour de l’application ne le changent pas.
+    {/if}
+  </p>
+
+  {#if sorte === 'personal' && brouillon.composition}
+    <label class="f">Phrase du patron, à quoi il répond
+      <input value={brouillon.composition.description} oninput={(e) => onchange({ ...brouillon, composition: { ...brouillon.composition!, description: e.currentTarget.value } })} />
+    </label>
+  {:else if lit}<p class="small" style="margin:0">{lit}</p>{/if}
 
   {#if panneau.empty}
     <div data-rien-a-retenir>
@@ -82,7 +111,7 @@
     <section aria-labelledby="titre-perimetre" data-retenus>
       <h2 id="titre-perimetre" tabindex="-1" bind:this={retenus}>Périmètre</h2>
       {#if !panneau.retained.length}
-        <p class="small muted">Rien n’est retenu. Un périmètre se compose de catégories, de tirelires, de comptes et de flux.</p>
+        <p class="small muted">Rien n’est retenu. Un périmètre se compose de catégories, de tirelires, de comptes et de flux.{toutLeProjet ? ' Le rapport lit tout le projet.' : ''}</p>
       {:else}
         <ul class="lignes">
           {#each panneau.retained as r (r.kind + r.id)}
@@ -143,6 +172,20 @@
   {/if}
 
   <p class="annonce" role="status">{annonce}</p>
+
+  {#if brouillon.composition}
+    <CompositionPatron blocs={brouillon.composition.blocks} cles={brouillon.cles} {muets} replie={!!brouillon.replie} onchange={(blocks, cles) => onchange({ ...brouillon, composition: { ...brouillon.composition!, blocks }, cles })} />
+  {:else}
+    <p class="small" data-blocs-inconnus>Cette version de l’application ne connaît pas le patron « {suivi} » que celui-ci suit : il n’y a ni blocs ni options à changer, et il ne peut pas devenir personnel. Son nom et son périmètre se modifient.</p>
+  {/if}
+
+  {#if brouillon.id && brouillon.composition && (brouillon.delier || sorte === 'linked')}
+    <div>
+      <button class="btn" type="button" aria-pressed={!!brouillon.delier} onclick={() => onchange({ ...brouillon, delier: !brouillon.delier })}>{brouillon.delier ? 'Le garder lié' : 'Le rendre personnel'}</button>
+      <p class="small muted" style="margin:4px 0 0">Sans rien changer à ce qu’il montre.</p>
+    </div>
+  {/if}
+
   {#if erreur}<div class="err" role="alert">{erreur}</div>{/if}
   <div class="actions" style="margin:0">
     <button class="btn primary" type="submit">Enregistrer</button>

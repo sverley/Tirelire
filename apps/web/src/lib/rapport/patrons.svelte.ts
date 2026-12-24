@@ -7,6 +7,7 @@
  */
 import { REPORT_PATTERNS, reportPatterns, type ReportPattern } from '@tirelire/core';
 import { app } from '../state.svelte';
+import type { BlocsDePatron } from './brouillonDePatron';
 
 /** La liste se lit du projet ; un test peut en donner une autre. */
 class Patrons {
@@ -47,3 +48,53 @@ export function noterLePatron(id: string): void {
     // L'appareil ne garde rien : le rapport s'ouvrira sur le patron général.
   }
 }
+
+const OUVERTURE = 'tirelire.patronDOuverture';
+const VUS = 'tirelire.blocsVus.';
+
+function lire(cle: string): string | undefined {
+  try {
+    return localStorage.getItem(cle) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+function ecrire(cle: string, valeur: string | undefined): void {
+  try {
+    if (valeur === undefined) localStorage.removeItem(cle);
+    else localStorage.setItem(cle, valeur);
+  } catch {
+    // L'appareil ne garde rien.
+  }
+}
+
+/** Le patron sur lequel le rapport s'ouvre (#733, point 11) : un choix de l'appareil, à côté du fichier. */
+class Ouverture {
+  #id = $state<string | undefined>(undefined);
+  #lu = false;
+  get id(): string | undefined {
+    return this.#lu ? this.#id : lire(OUVERTURE);
+  }
+  set id(id: string | undefined) {
+    ecrire(OUVERTURE, id);
+    this.#lu = true;
+    this.#id = id;
+  }
+  /** Relit ce que l'appareil garde : au montage du rapport. */
+  relire(): void {
+    this.#id = lire(OUVERTURE);
+    this.#lu = true;
+  }
+}
+export const ouverture = new Ouverture();
+
+/** Les blocs qu'un patron lié montrait la dernière fois sur cet appareil (#733, point 12). */
+export function blocsVus(id: string): BlocsDePatron | undefined {
+  try {
+    const v: unknown = JSON.parse(lire(VUS + id) ?? 'null');
+    return Array.isArray(v) ? (v as BlocsDePatron) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export const noterLesBlocs = (id: string, blocs: BlocsDePatron): void => ecrire(VUS + id, JSON.stringify(blocs));
