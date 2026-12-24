@@ -8,7 +8,7 @@ import {
   awaitingRest, changeDatasetKey, createInvitation, exportBundle, instanceApresRemplacement, joinWithInvitation, LedgerStore, openMessage, readInvitation, relayRoomAt, requestUnanswered, roomCursor,
   sealMessage, setRelayAddress, type InstanceState, type RowState,
 } from '@tirelire/core';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const UN = 'https://relais.exemple.invalid/un';

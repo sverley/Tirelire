@@ -7,7 +7,7 @@ import {
   changeDatasetKey, createInvitation, exportBundle, keyId, LedgerStore, makeBundleFile, memoryTransportPair, needsNewInvitation, openMessage, pendingKeyNotices, readInvitation,
   receiveBundleFile, receiveDeposits, relayRoom, runSync, sealMessage,
 } from '@tirelire/core';
-import { announceKeyChange } from '../src/lib/relay';
+import { announceKeyChange } from '@tirelire/core';
 import { copie, deposer, deposes, ecrire, groupe, invite, lignes, neuf, relais, sync } from './salonDEssai';
 
 const REMPLACEE = 'La clé de ce jeu a été remplacée. Demandez une nouvelle invitation. Vos données sont toujours là.';

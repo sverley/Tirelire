@@ -2,7 +2,7 @@
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { createInvitation, joinWithInvitation, LedgerStore, readInvitation, setRelayAddress, type StoreOptions } from '@tirelire/core';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
 export const RELAIS = { url: 'https://relais.exemple.invalid' };

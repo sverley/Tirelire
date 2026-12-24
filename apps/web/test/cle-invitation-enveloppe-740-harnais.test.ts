@@ -26,7 +26,7 @@ import {
   sealMessage,
   type Envelope,
 } from '@tirelire/core';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { CLE, dansSonJeu, rejoint } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 

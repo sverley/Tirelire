@@ -18,6 +18,7 @@ import {
   nomDeLaCopie,
   noterSauvegarde,
   noterSynchronisation,
+  announceKeyChange,
   fileEffect,
   invitationEffect,
   type FileEffect,
@@ -91,7 +92,6 @@ import { viderLesAbris } from './abri';
 import { oublierLesReperes } from './rapport/reperes';
 import { accueillir, creerLeJeu, DejaTenu, JeuRefuse, jeuAOuvrir, lieuDe, lireLesJeux, PREMIER, problemeDeNom, renommerLeJeu, retenirLeJeu, retirerLeJeu, type Jeu, type Tenus } from './jeux';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
-import { announceKeyChange } from './relay';
 import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
