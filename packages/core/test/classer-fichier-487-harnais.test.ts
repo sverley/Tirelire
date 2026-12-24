@@ -1,8 +1,12 @@
 /**
- * Tests du codeur de #487 : « Classer d'après le fichier », la catégorie de la banque proposée, et la ligne
- * de commande. Données inventées (D84).
+ * Harnais d'audit de #487 (avec `apps/web/test/classer-fichier-487-ecran-harnais.test.ts`), composé des
+ * tests du codeur et complété : « Classer d'après le fichier », la catégorie de la banque proposée, et la
+ * ligne de commande. Données inventées (D84).
+ *
+ * Niveaux (D83) : 0, un import ne défait pas ce que l'utilisateur a classé ; 1, rien ne se classe sans son
+ * geste (principe 4), I2, I8 et I12 ; 2, les règles du classement et de la proposition.
  */
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
@@ -30,6 +34,7 @@ import {
   saveDivision,
   sourceCategoryProposal,
   sourceCategoryText,
+  transferDoubts,
   unallocated,
   writeEcriture,
   type Automation,
@@ -77,7 +82,7 @@ const parts = (s: LedgerStore, label: string) => liveSubOperations(s.load().subO
 const regle = (id: string, motif: string, action: Automation['action']): Automation => ({ id, selection: { labelPattern: motif }, action, rank: id });
 const csv = (entete: string, ...l: string[]) => [entete, ...l].join('\n') + '\n';
 
-describe('[niveau 4] #487 · les colonnes du profil', () => {
+describe('[niveau 2] #487 · les colonnes du profil', () => {
   it('« Tirelire » et « contrepartie » se proposent ; le numéro de la contrepartie ne passe pas pour le compte', () => {
     expect(guessColumns(['Date', 'Libellé', 'Montant', 'TIRELIRE', 'Numéro de compte de contrepartie', 'Compte'])).toMatchObject({ tirelire: 'TIRELIRE', transferAccount: 'Numéro de compte de contrepartie', account: 'Compte' });
     expect(guessColumns(['Date', 'Nom contrepartie', 'Compte contrepartie', 'Libellé'])).toMatchObject({ transferAccount: 'Compte contrepartie', label: 'Libellé' });
@@ -88,7 +93,7 @@ describe('[niveau 4] #487 · les colonnes du profil', () => {
   });
 });
 
-describe('[niveau 4] #487 · la ventilation', () => {
+describe('[niveau 2] #487 · la ventilation', () => {
   it('sans colonne tirelire, celle de la catégorie ; les noms sans casse, accents ni blancs ; les inconnus listés ; verrouillées', async () => {
     const s = await base();
     const r = await importer(
@@ -137,7 +142,7 @@ describe('[niveau 4] #487 · la ventilation', () => {
   });
 });
 
-describe('[niveau 4] #487 · les virements et les paires', () => {
+describe('[niveau 2] #487 · les virements et les paires', () => {
   const ENTETE = 'Date;Libellé;Montant;Compte;Compte de contrepartie';
   it('par le nom ou le numéro ; soi-même et vide : pas de virement ; inconnu et homonymes listés', async () => {
     const s = await base();
@@ -158,6 +163,16 @@ describe('[niveau 4] #487 · les virements et les paires', () => {
     ]);
   });
 
+  it('un virement seulement proposé (D11) : la cellule qui désigne un compte lève le doute, vide elle le laisse', async () => {
+    const s = await base();
+    const r = await importer(s, csv(ENTETE, `05/03/2026;VIR RECU ${NUMERO} A;10,00;courant;Livret`, `15/03/2026;VIR RECU ${NUMERO} B;11,00;courant;`, `25/03/2026;VIR RECU ${NUMERO} C;12,00;courant;Jumeau 3`), true);
+    const [a, b, c] = ['A', 'B', 'C'].map((x) => op(s, `VIR RECU ${NUMERO} ${x}`));
+    expect(a).toMatchObject({ transferAccountId: 'livret', state: 'locked' });
+    for (const o of [b!, c!]) expect([o.transferAccountId, o.state]).toEqual([undefined, 'untreated']);
+    expect(transferDoubts(s.load()).map((d) => d.operationId).sort()).toEqual([b!.id, c!.id].sort());
+    expect(r).toMatchObject({ transferAccountProposals: 2, classement: { transfersDesignated: 1, disagreements: [] } });
+  });
+
   it('les paires : à deux jours près, la plus proche, jamais à égalité ; un nouvel import n’y change rien', async () => {
     const s = await base();
     const r = await importer(
@@ -175,7 +190,7 @@ describe('[niveau 4] #487 · les virements et les paires', () => {
   });
 });
 
-describe('[niveau 4] #487 · I2 sur une paire', () => {
+describe('[niveau 1] #487 · I2 sur une paire', () => {
   it('les deux côtés nomment la tirelire : chaque compte compte le virement une fois, et son non affecté ne bouge pas', async () => {
     const s = await base();
     const r = await importer(s, csv('Date;Libellé;Montant;Compte;Tirelire;Contrepartie', '05/03/2026;D;-10,00;courant;Vacances;Livret', '06/03/2026;C;10,00;livret;Vacances;Courant'), true);
@@ -190,7 +205,7 @@ describe('[niveau 4] #487 · I2 sur une paire', () => {
   });
 });
 
-describe('[niveau 4] #487 · décochée, et ce qui dure', () => {
+describe('[niveau 1] #487 · décochée, et ce qui dure', () => {
   const releve = csv('Date;Libellé;Montant;Catégorie;Tirelire;Contrepartie', '05/03/2026;A;-10,00;Alimentation;Vacances;', '06/03/2026;B;-10,00;Santé;;Livret');
   it('décochée : non traitées, sans ventilation ni virement, aucun bilan de classement ; le profil garde ses colonnes', async () => {
     const s = await base();
@@ -203,7 +218,7 @@ describe('[niveau 4] #487 · décochée, et ce qui dure', () => {
     await expect(LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true })).resolves.toBeTruthy();
   });
 
-  it('un nouvel import, décochée, garde ce que le fichier a classé, même contre un automatisme ; ce qui était en base ne bouge pas', async () => {
+  it('[niveau 0] un nouvel import, décochée, garde ce que le fichier a classé, même contre un automatisme ; ce qui était en base ne bouge pas', async () => {
     const s = await base();
     await importer(s, csv('Date;Libellé;Montant;Catégorie', '01/02/2026;DEJA;-1,00;Santé'), false);
     await importer(s, releve, true);
@@ -221,13 +236,13 @@ describe('[niveau 4] #487 · décochée, et ce qui dure', () => {
     await importer(b!, releve, true);
     expect(b!.load().subOperations).toEqual(a!.load().subOperations);
     const recu = importBundle(b!, exportBundleFor(a!, undefined));
-    expect(JSON.stringify(recu)).not.toContain('sub_operations');
+    expect(recu.conflicts).toEqual([]);
     expect(b!.load().subOperations).toEqual(a!.load().subOperations);
     expect(b!.load().operations).toEqual(a!.load().operations);
   });
 });
 
-describe('[niveau 4] #487 · la catégorie de la banque se propose', () => {
+describe('[niveau 2] #487 · la catégorie de la banque se propose', () => {
   it('la sous-catégorie d’abord, sinon la catégorie ; la même reconnaissance que la case ; accepter puis remettre à zéro', async () => {
     const s = await base();
     await importer(s, csv('Date;Libellé;Montant;Catégorie;Sous-Catégorie', '05/03/2026;SOUS;-10,00;Santé;ALIMENTATION', '05/03/2026;CAT;-10,00;Santé;Zzz', '05/03/2026;NUL;-10,00;Ancienne;Zzz', '05/03/2026;HOMO;10,00; divers;', '05/03/2026;SANS;-10,00;;'), false);
@@ -254,7 +269,7 @@ describe('[niveau 4] #487 · la catégorie de la banque se propose', () => {
   });
 });
 
-describe('[niveau 4] #487 · par la ligne de commande', () => {
+describe('[niveau 1] #487 · par la ligne de commande', () => {
   async function jouer(args: string[], cwd: string) {
     let sortie = '';
     let erreur = '';
@@ -283,6 +298,13 @@ describe('[niveau 4] #487 · par la ligne de commande', () => {
       const x = await jouer(['importer', 'b.sqlite', '--releve', nom, ...(nom === 'nu.csv' ? cible : []), '--classer-d-apres-le-fichier'], cwd);
       expect([x.code, x.erreur]).toEqual([2, expect.stringMatching(/rien ne se classe/)]);
     }
+    writeFileSync(join(cwd, 'classe.sqlite'), readFileSync(join(cwd, 'b.sqlite')));
+    const memes = ['importer', 'classe.sqlite', ...args.slice(2)];
+    const ecrit = await jouer([...memes, '--valider', (await jouer(memes, cwd)).json()['proposal']], cwd);
+    expect(ecrit.code, ecrit.erreur).toBe(0);
+    expect(ecrit.json()['report']['classement']).toEqual(c);
+    const lignes = (l: ReturnType<LedgerStore['load']>) => [l.operations, l.subOperations];
+    expect(lignes((await LedgerStore.create({ sqlJs: SQL, bytes: readFileSync(join(cwd, 'classe.sqlite')) })).load())).toEqual(lignes(s.load()));
     const sans = args.slice(0, -1);
     const q = (await jouer(sans, cwd)).json();
     expect((await jouer([...sans, '--valider', q['proposal']], cwd)).code).toBe(0);

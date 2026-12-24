@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #487 à l'écran, sans navigateur : la case de l'import et son rapport, la catégorie de la
+ * Harnais d'audit de #487 (avec `packages/core/test/classer-fichier-487-harnais.test.ts`), composé des tests
+ * du codeur, à l'écran, sans navigateur : la case de l'import et son rapport, la catégorie de la
  * banque proposée dans le panneau d'une opération. L'exemple, et des relevés inventés (D84).
+ * Niveaux (D83) : 1, ouvrir un panneau ne classe rien (principe 4) ; 2, la case et son rapport.
  */
 import { describe, expect, it } from 'vitest';
 import { alive, liveSubOperations, saveDivision, type SubOperation } from '@tirelire/core';
@@ -42,7 +44,7 @@ async function verifier(cible: string) {
   expect(await cliquer('Vérifier les doublons')).toBe(true);
 }
 
-describe('[niveau 4] #487 · la case à l’écran Import', () => {
+describe('[niveau 2] #487 · la case à l’écran Import', () => {
   it('les deux colonnes se proposent ; la case se montre décochée, classe, et le rapport le dit ; elle est décochée au fichier suivant', async () => {
     const { categorie, tirelire, cible } = await ouvrir();
     await choisirFichier('r.csv', `Date;Libellé;Montant;Catégorie;tirelire;Nom contrepartie\n05/03/2026;ZZ UN;-10,00;${categorie.toUpperCase()};;\n06/03/2026;ZZ DEUX;-11,00;Inexistante;;\n07/03/2026;TIRELIRE LIVRET A ZZ;-12,00;;;\n`);
@@ -84,7 +86,7 @@ describe('[niveau 4] #487 · la case à l’écran Import', () => {
   });
 });
 
-describe('[niveau 4] #487 · la catégorie de la banque dans le panneau', () => {
+describe('[niveau 1] #487 · la catégorie de la banque dans le panneau', () => {
   const ligne = (label: string) => tous('main .card .row').find((x) => t(x.querySelector(':scope > button.label strong')) === label)!;
   const ouvrirLigne = (label: string) => presser(ligne(label).querySelector<HTMLButtonElement>(':scope > button.label')!);
   const proposition = () => document.querySelector<HTMLElement>('form.edit [data-categorie-banque]');
