@@ -1,6 +1,6 @@
 /**
- * Test du codeur de #566, point 7, à 375 px : avec une catégorie de quatrième niveau qui a des dépenses, le Bilan ne
- * défile pas en largeur, et le libellé d'aucune ligne ne recouvre son montant (C9, D54). Données inventées (D84).
+ * Harnais d'audit de #566 dans le navigateur (test du codeur), point 7, à 375 px : avec une catégorie de quatrième niveau qui a des dépenses, le Bilan ne
+ * défile pas en largeur, et le libellé d'aucune ligne ne recouvre son montant (C9, D54). Données inventées (D84). Niveau 1 (D83).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +27,7 @@ async function fichier(chemin: string) {
   store.close();
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #566 · les niveaux du Bilan à 375 px', () => {
+describe.skipIf(!navigateur)('[niveau 1] #566 · les niveaux du Bilan à 375 px', () => {
   let site: Site;
   let page: Page;
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-566-'));

@@ -1,6 +1,8 @@
 /**
- * Tests du codeur de #566, au cœur : au Bilan, une catégorie compte ses sous-catégories, à tout niveau. Le rendu :
- * `apps/web/test/bilan-niveaux-566-ecran.test.ts` ; la largeur : `apps/web/test/navigateur/bilan-niveaux-566.test.ts`.
+ * Harnais d'audit de #566 (avec `apps/web/test/bilan-niveaux-566-ecran-harnais.test.ts` et
+ * `apps/web/test/navigateur/bilan-niveaux-566-harnais.test.ts`), composé des tests du codeur : au Bilan, une catégorie
+ * compte ses sous-catégories, à tout niveau (points 1 à 6 et 9). Niveau 2 (D83) : une ligne, une somme ou une
+ * comparaison fausse ; niveau 1 : la ligne de commande lit et fait ce que l'écran montre (I12).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,7 +63,7 @@ const classe = (l: Ledger, nature: string) => {
   return nature === 'income' ? total : -total;
 };
 
-describe('[niveau 4] #566 · une catégorie compte ses descendantes (points 1 à 5)', () => {
+describe('[niveau 2] #566 · une catégorie compte ses descendantes (points 1 à 5)', () => {
   it('1 — une part de 80 € compte à chaque niveau, avec les moyennes, les bornes et les périodes partielles', () => {
     const l = foyer(false);
     l.operations = [];
@@ -138,7 +140,7 @@ describe('[niveau 4] #566 · une catégorie compte ses descendantes (points 1 à
   });
 });
 
-describe('[niveau 4] #566 · la comparaison au budget (point 6)', () => {
+describe('[niveau 2] #566 · la comparaison au budget (point 6)', () => {
   it('la parente se compare, sa descendante liée à la même tirelire et la ligne « sans sous-catégorie » non', () => {
     const l = foyer();
     // 110 € par mois, pour une cible de 80 €.
@@ -183,7 +185,7 @@ describe('[niveau 4] #566 · la comparaison au budget (point 6)', () => {
   });
 });
 
-describe('[niveau 4] #566 · la ligne de commande et le rapport (point 9)', () => {
+describe('[niveau 1] #566 · I12 · la ligne de commande lit et fait ce que l’écran montre (point 9)', () => {
   async function fichier(l: Ledger) {
     const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-566' });
     for (const [k, v] of Object.entries(l.settings)) store.setSetting(k as never, v as never);
@@ -204,8 +206,9 @@ describe('[niveau 4] #566 · la ligne de commande et le rapport (point 9)', () =
     const dossier = await fichier(foyer(false));
     const lu = await jouer(dossier, 'bilan', 'budget.sqlite', '--date', JOUR, '--revenus');
     expect(lu.code, lu.erreur).toBe(0);
-    const attendu = lire(foyer(false)).map((r) => [cle(r), r.level, r.parentId, r.totalSpent]);
-    expect(lu.json()['rows'].map((r: any) => [cle(r), r.level, r.parentId, r.totalSpent])).toEqual(attendu);
+    const detail = (r: any) => [cle(r), r.name, r.level, r.parentId, r.target ?? null, r.totalSpent, r.periods.map((p: any) => [p.spent, p.count])];
+    const attendu = lire(foyer(false)).map(detail);
+    expect(lu.json()['rows'].map(detail)).toEqual(attendu);
     expect(attendu.some(([k]) => k === 'logement*')).toBe(true);
   });
 
@@ -219,6 +222,9 @@ describe('[niveau 4] #566 · la ligne de commande et le rapport (point 9)', () =
     expect(readFileSync(join(dossier, 'budget.sqlite')).equals(avant)).toBe(true);
   });
 
+});
+
+describe('[niveau 2] #566 · « Où part l’argent » du rapport (point 9)', () => {
   const patron = (scope?: ReportPattern['scope']): ReportPattern => ({ id: 'essai', name: 'Essai', description: 'Inventé.', blocks: [{ block: 'categorySpending' }], ...(scope ? { scope } : {}) });
   function depenses(l: Ledger, scope?: ReportPattern['scope']) {
     const b = readReport(l, patron(scope), JOUR).blocks[0];

@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /**
- * Test du codeur de #566 : au Bilan, chaque niveau de catégorie se lit sous sa parente (points 2, 3 et 6). Le calcul :
- * `packages/core/test/bilan-niveaux-566.test.ts` ; la mise en page à 375 px : `navigateur/bilan-niveaux-566.test.ts`.
+ * Harnais d'audit de #566, à l'écran (test du codeur) : chaque niveau de catégorie se lit sous sa parente (points 2, 3 et 6).
+ * Le calcul : `packages/core/test/bilan-niveaux-566-harnais.test.ts`. Niveau 2 (D83).
  */
 import { expect, it } from 'vitest';
 import { foyer } from '../../../packages/core/test/bilan-niveaux-566-foyer';
 import { allerAuBilan, app, ouvrirLApplication, rendu, t, tous } from './ecran';
 
-it('[niveau 4] les sous-catégories sous leur parente, en retrait, la part de la parente d’abord ; seule la ligne comparée offre « Adopter »', async () => {
+it('[niveau 2] les sous-catégories sous leur parente, en retrait, la part de la parente d’abord ; seule la ligne comparée offre « Adopter »', async () => {
   await ouvrirLApplication();
   await app.replaceWith(foyer(false));
   await rendu();
