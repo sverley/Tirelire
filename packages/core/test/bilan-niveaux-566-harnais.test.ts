@@ -241,6 +241,15 @@ describe('[niveau 2] #566 · « Où part l’argent » du rapport (point 9)', ()
     expect(categories.filter((c) => c.level === 1).reduce((s, c) => s + c.total, 0) + unclassified.total).toBe(classe(l, 'expense') + euros(12));
   });
 
+  it('sa seule sœur au Bilan n’ayant aucune dépense, la ligne « sans sous-catégorie » ne répète pas sa catégorie', () => {
+    const l = foyer();
+    for (const m of MOIS) poser(l, `vie-${m}`, `2026-${m}-10`, -30, ['vie', 30]);
+    expect(lire(l).filter((r) => r.parentId === 'vie').map(cle)).toEqual(['vie*', 'marche']);
+    const { categories } = depenses(l);
+    expect(categories.filter((c) => c.categoryId === 'vie' || c.parentId === 'vie').map(cle)).toEqual(['vie']);
+    tientAuCentime(categories);
+  });
+
   it('avec un périmètre, une ligne ne compte que les parts retenues, et les sommes tiennent', () => {
     const { categories } = depenses(foyer(), { categories: ['electricite'] });
     expect(categories.map((c) => [cle(c), c.total / 100])).toEqual([['logement', 300], ['energie', 300], ['electricite', 300], ['electricite*', 250], ['chauffage', 50]]);
