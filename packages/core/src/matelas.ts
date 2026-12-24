@@ -299,7 +299,7 @@ export interface BufferProposal {
 /**
  * Le montant proposé d'un matelas porté par cette tirelire — aucune : une nouvelle — : le taux, sur les
  * seules charges qu'il couvrira, les échéances de cette tirelire et les charges fixes retenues (toutes,
- * sans `flowIds`). Une hypothèse, sans réponse du porteur (D98). Rien à couvrir : 0.
+ * sans `flowIds`). Ce qu'il compte est la réponse du porteur ; le taux, une hypothèse (D98). Rien à couvrir : 0.
  */
 export function proposedBufferAmount(charges: readonly UncoveredCharge[], tirelireId: Id | undefined, flowIds?: readonly Id[]): Pick<BufferProposal, 'coveredTotal' | 'amount'> {
   const coveredTotal = charges

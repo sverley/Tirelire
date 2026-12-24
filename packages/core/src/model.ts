@@ -909,16 +909,6 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** L'ensemble des données d'un foyer, tel que chargé en mémoire. */
-/** Un appareil connu du foyer (synchronisé) : identifiant = `siteId`. */
-export interface Device {
-  id: Id;
-  name: string;
-  /** Prénom ou nom de la personne qui utilise l'appareil. */
-  user?: string;
-  lastSeen?: string;
-  deletedAt?: string;
-}
-
 export interface Ledger {
   accounts: Account[];
   tirelires: Tirelire[];
@@ -933,7 +923,6 @@ export interface Ledger {
   adjustmentAnswers: AdjustmentAnswer[];
   automations: Automation[];
   importProfiles: ImportProfile[];
-  devices: Device[];
   settings: Settings;
 }
 
@@ -950,7 +939,6 @@ export function emptyLedger(settings: Partial<Settings> = {}): Ledger {
     adjustmentAnswers: [],
     automations: [],
     importProfiles: [],
-    devices: [],
     settings: { ...DEFAULT_SETTINGS, ...settings },
   };
 }

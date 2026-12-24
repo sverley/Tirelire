@@ -33,6 +33,7 @@ import {
   type LedgerStore,
   type Patch,
   type Plan,
+  type ClockAhead,
   type Conflict,
   type Settings,
   type DerniereSauvegarde,
@@ -62,6 +63,7 @@ import {
 } from './brouillon';
 import { EnregistrementRefuse, EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, openStore, OuvertureRefusee, scellerLEtat, type OpenedStore } from './db';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
+import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
 import { saveFile } from './platform';
@@ -95,6 +97,8 @@ class AppState {
    * ne vit que le temps de la session.
    */
   conflicts = $state<Conflict[]>([]);
+  /** Les appareils dont l'heure était très en avance au dernier échange (#604) : comme les conflits, le temps de la session. */
+  clocksAhead = $state<ClockAhead[]>([]);
   /**
    * Ce que le navigateur a répondu à la demande de garder les données (C4). Refusée ou impossible,
    * l'accueil le signale et Réglages le redit ; accordée, le signal disparaît.
@@ -512,6 +516,16 @@ class AppState {
   /** L'utilisateur a vu un conflit. */
   dismissConflict(id: string): void {
     this.conflicts = this.conflicts.filter((c) => c.id !== id);
+  }
+
+  /** Un échange avec `site` vient d'aboutir : son heure se signale si elle est très en avance, et ne se signale plus sinon. */
+  noteClock(site: string, clockAhead: ClockAhead | undefined): void {
+    this.clocksAhead = signauxApres(this.clocksAhead, site, clockAhead);
+  }
+
+  /** L'utilisateur a vu le signal d'un appareil en avance. */
+  dismissClockAhead(site: string): void {
+    this.noteClock(site, undefined);
   }
 
   upsert<K extends LedgerKey>(key: K, row: Ledger[K][number]): void {

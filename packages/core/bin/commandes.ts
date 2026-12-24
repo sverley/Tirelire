@@ -10,7 +10,7 @@
  * machine (I7).
  */
 import { createHash } from 'node:crypto';
-import { readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
@@ -25,12 +25,13 @@ import {
   checkBundle,
   conflictDifferences,
   conflictName,
-  deviceRow,
+  deviceName,
   exportBundle,
   exportBundleFor,
   importBundle,
   knownPeers,
   rowName,
+  setDeviceName,
   uuidv7,
   withIdSource,
   BETA,
@@ -695,6 +696,7 @@ async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: 
       ...c.colonnes.map((col) => `colonne ${col} absente : vide`),
       ...(c.horloges.length ? [`${c.horloges.length} ligne(s) sans horloge : datée(s) par l’instance qui ouvre`] : []),
       ...(c.comptePrincipal ? ['compte principal absent : il naît à son défaut'] : []),
+      ...(c.identite ? ['identité du jeu de données absente : tirée par l’ouverture'] : []),
     ];
     return { code: 0, lignes: [`${chemin} : s’ouvre.${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`)] };
   }
@@ -940,7 +942,7 @@ async function enregistrer(session: Session): Promise<void> {
   }
 }
 
-/** Garde ce qui décrit l'instance, sans toucher au fichier (un paquet fait). */
+/** Garde ce qui décrit l'instance, sans toucher au fichier (un paquet fait, un nom donné). */
 async function enregistrerInstance(session: Session): Promise<void> {
   const gardee: InstanceGardee = { format: INSTANCE_FORMAT, version: FORMAT_VERSION, fichier: empreinte(session.octets), instance: session.store.instanceState() };
   const instance = cheminInstance(session.chemin);
@@ -1093,7 +1095,9 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
       }
       const changes = session.store === store ? changements(avant, etat(store)) : changements(session.absent ? new Map() : etatEntier(store), etatEntier(session.store));
       const demande = args.filter((_, i) => args[i] !== '--valider' && args[i - 1] !== '--valider');
-      const digest = empreinte(JSON.stringify({ demande, chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, changes }));
+      // L'identité du jeu, quand le geste la change pour une autre qu'il a lue ; tirée au sort, elle ne se compare pas.
+      const jeu = session.store.datasetIdDrawn ? null : session.store.datasetId;
+      const digest = empreinte(JSON.stringify({ demande, chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, jeu, changes }));
       const source = { file: lu.fichier };
       if (!fixe) {
         io.sortie(JSON.stringify({ source, written: false, proposal: jeton(at, store.siteId, digest), instance: store.siteId, changes, ...rendu }, null, 2));
@@ -1111,9 +1115,10 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
   };
 }
 
-/** Écrit un paquet d'essai dans un dossier : une instance neuve qui a changé un réglage. */
+/** Écrit un paquet d'essai dans un dossier : une autre instance du fichier qui s'y trouve, qui a changé un réglage. */
 async function paquetEssai(dossier: string): Promise<string> {
-  const autre = await LedgerStore.create({ sqlJs: await SQL() });
+  const fichier = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  const autre = await LedgerStore.create({ sqlJs: await SQL(), ...(fichier ? { bytes: new Uint8Array(await readFile(join(dossier, fichier))), verifier: true } : {}) });
   try {
     autre.setSetting('principalCushion', 12345);
     const chemin = join(dossier, 'paquet-essai.json');
@@ -1416,7 +1421,6 @@ interface Essai {
  * écrirait, et rend leurs identifiants.
  */
 async function fichierEssai(dossier: string): Promise<Essai> {
-  const { readdir } = await import('node:fs/promises');
   const nom = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
   if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
   const fichier = join(dossier, nom);
@@ -1575,7 +1579,7 @@ function lectureRendue(releve: Releve, brut: string, parsed: ParseResult) {
 
 /** Pour le test de la table (#526) : un relevé inventé (D84) dans le dossier, et le compte où l'importer. */
 async function releveEssai(dossier: string): Promise<string[]> {
-  const fichier = (await (await import('node:fs/promises')).readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  const fichier = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
   if (!fichier) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
   const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(join(dossier, fichier))) });
   try {
@@ -1591,7 +1595,7 @@ async function releveEssai(dossier: string): Promise<string[]> {
 
 /** Pour le test de la table (#526) : un profil enregistré dans le fichier du dossier, dont rend l'identifiant. */
 async function profilEssai(dossier: string): Promise<string[]> {
-  const nom = (await (await import('node:fs/promises')).readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  const nom = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
   if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
   const fichier = join(dossier, nom);
   const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(fichier)) });
@@ -2378,7 +2382,6 @@ function partsLissage(lu: Lu): Array<{ date: string; amount: Cents | undefined }
  * comme « Charger l'exemple » l'écrit, puis ce que `apres` y ajoute ; la date où l'exemple se lit.
  */
 async function exempleEssai<R>(dossier: string, apres?: (store: LedgerStore, ledger: Ledger) => R): Promise<{ date: ISODate; r: R | undefined }> {
-  const { readdir } = await import('node:fs/promises');
   const nom = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
   if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
   const fichier = join(dossier, nom);
@@ -2646,7 +2649,6 @@ async function budgetDuChemin(chemin: string, io: Io): Promise<string | unknown>
 
 /** Pour le test de la table (#526) : un budget JSON qui change le jour de début de période du fichier du dossier. */
 async function budgetEssai(dossier: string): Promise<string> {
-  const { readdir } = await import('node:fs/promises');
   const nom = (await readdir(dossier)).find((f) => f.endsWith('.sqlite'));
   if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
   const store = await LedgerStore.create({
@@ -3717,27 +3719,40 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'appareil',
     rend:
-      'le geste « Enregistrer » de l’écran Synchronisation pour l’instance de la ligne de commande : la ligne de l’appareil (table devices), son identité, son nom (« Appareil » s’il est vide), la personne si elle est donnée, la date de la visite ; « device », la ligne. L’application, après le retour, sait sous quel nom la ligne de commande a écrit.',
+      'le geste « Enregistrer » du nom de l’appareil, écrans Synchronisation et Réglages, pour l’instance de la ligne de commande : le nom se garde dans ce qui la décrit, à côté du fichier, et y reste quand le fichier change ; rien ne s’écrit dans le fichier, donc rien ne se valide. Ses paquets portent ce nom (faire-paquet), et l’application dit avec qui elle a échangé. « name » : le nom, null s’il est vide ; « instance » : l’identité de l’instance.',
     arguments: [
-      { forme: '<fichier.sqlite>', dit: 'le fichier où écrire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
-      { forme: '--nom <nom>', dit: 'le nom de l’appareil ; sans lui, celui sous lequel l’instance s’est déjà enregistrée' },
-      { forme: '--personne <nom>', dit: 'la personne qui l’utilise ; sans lui, celle déjà enregistrée ; vide, aucune' },
-      VALIDER,
+      { forme: '<fichier.sqlite>', dit: 'le fichier dont nommer l’instance ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--nom <nom>', dit: 'le nom de l’appareil ; vide, l’instance n’a plus de nom' },
     ],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, deviceRow, rowName],
-    ecrit: { essai: async () => ['--nom', 'Essai'] },
-    lancer: ecriture(['--nom', '--personne'], ({ store, lu, at }) => {
-      const existant = alive(store.load().devices).find((d) => d.id === store.siteId);
-      const device = deviceRow(store.siteId, lu.options.get('--nom') ?? existant?.name ?? '', lu.options.get('--personne') ?? existant?.user, at);
-      store.upsert('devices', device);
-      return { device };
-    }),
+    sorties: {
+      0: 'le nom est gardé à côté du fichier',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé : rien n’est écrit',
+      2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
+    },
+    fait: [verifierFichier, LedgerStore, setDeviceName, deviceName],
+    async lancer(args, io) {
+      const lu = lireArguments(args, ['--nom'], 'Donnez le chemin du fichier dont nommer l’instance.');
+      const nom = lu.options.get('--nom');
+      if (nom === undefined) throw new MalAppelee('Donnez le nom de l’appareil : --nom <nom>.');
+      const session = await ouvrirSession(lu.fichier!, io);
+      try {
+        setDeviceName(session.store, nom);
+        try {
+          await enregistrerInstance(session);
+        } catch (err) {
+          throw new Arret(2, `Écriture impossible à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)}`);
+        }
+        io.sortie(JSON.stringify({ source: { file: lu.fichier }, name: deviceName(session.store) ?? null, instance: session.store.siteId }, null, 2));
+        return 0;
+      } finally {
+        session.store.close();
+      }
+    },
   },
   {
     nom: 'faire-paquet',
     rend:
-      'le paquet de l’échange par fichier que fait Réglages, « Exporter un paquet », depuis l’instance de la ligne de commande : toutes les données, ou ce qu’une instance connue n’avait pas au dernier échange ; il porte le nom sous lequel l’instance s’est enregistrée comme appareil, s’il y en a un. Il s’écrit dans le dossier du fichier, sous le nom que Réglages donne à ses paquets, ou au chemin donné, jamais dans le clone du dépôt ; rien ne s’écrit dans le fichier. « bundle » : le chemin du paquet ; « rows » : son nombre de lignes ; « instance » : l’identité de l’instance ; « knownPeers » : les instances connues.',
+      'le paquet de l’échange par fichier que fait Réglages, « Exporter un paquet », depuis l’instance de la ligne de commande : toutes les données, ou ce qu’une instance connue n’avait pas au dernier échange ; il porte l’identité du jeu de données, le nom de l’instance, si la commande appareil lui en a donné un, et l’heure de cet ordinateur : l’appareil qui le reçoit signale ainsi une heure de 24 heures ou plus en avance sur la sienne (#604). Il s’écrit dans le dossier du fichier, sous le nom que Réglages donne à ses paquets, ou au chemin donné, jamais dans le clone du dépôt ; rien ne s’écrit dans le fichier. « bundle » : le chemin du paquet ; « rows » : son nombre de lignes ; « instance » : l’identité de l’instance ; « knownPeers » : les instances connues.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier dont faire le paquet ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--pour <identité>', dit: 'seulement ce que cette instance connue n’avait pas au dernier échange ; sans lui, toutes les données' },
@@ -3745,20 +3760,22 @@ export const COMMANDES: readonly Commande[] = [
     ],
     sorties: {
       0: 'le paquet est écrit',
-      1: 'le fichier, ou ce qui décrit l’instance, est refusé : rien n’est écrit',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données : rien n’est écrit',
       2: 'la commande est mal appelée (une instance inconnue comprise), le chemin du paquet est dans le clone du dépôt ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
     },
-    fait: [verifierFichier, LedgerStore, exportBundleFor, knownPeers, bundleFileName],
+    fait: [verifierFichier, LedgerStore, exportBundleFor, knownPeers, bundleFileName, deviceName],
     async lancer(args, io) {
       const lu = lireArguments(args, ['--pour', '--sortie'], 'Donnez le chemin du fichier dont faire le paquet.');
       const session = await ouvrirSession(lu.fichier!, io);
       const { store } = session;
       try {
+        if (store.completion.identite)
+          throw new Arret(1, `${lu.fichier} ne porte pas l’identité de son jeu de données : chaque paquet en porterait une différente, et les appareils n’y verraient pas le même jeu. Aucun paquet n’est fait. Écrivez d’abord dans le fichier par une commande qui propose puis valide (« Écrit dans le fichier : oui » dans l’aide), ou ouvrez-le dans l’application et exportez-le : il reçoit son identité et la garde.`);
         const pour = lu.options.get('--pour');
         const pairs = knownPeers(store);
         if (pour !== undefined && !pairs.some((p) => p.site === pour))
           throw new MalAppelee(`L’instance ${pour} n’est pas connue de la ligne de commande. ${pairs.length ? `Les instances connues : ${pairs.map((p) => p.site + (p.name ? ` (${p.name})` : '')).join(', ')}.` : 'Elle n’en connaît aucune : faites un paquet de toutes les données.'}`);
-        const nom = alive(store.load().devices).find((d) => d.id === store.siteId)?.name;
+        const nom = deviceName(store);
         const bundle = exportBundleFor(store, pour, nom);
         const sortie = lu.options.get('--sortie');
         const chemin = sortie !== undefined ? resolve(io.cwd, sortie) : join(dirname(session.chemin), bundleFileName(store.siteId, new Date(session.at)));
@@ -3786,14 +3803,14 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'recevoir-paquet',
     rend:
-      'l’application au fichier d’un paquet que l’application a exporté (Réglages, « Exporter un paquet »), comme « Importer un paquet… » : « bundle », d’où il vient ; « applied », les lignes qui s’appliquent ; « ignored », celles déjà connues ; « stale », celles plus anciennes que celles du fichier ; « conflicts », chaque ligne modifiée des deux côtés, comme l’application la montre — sa table, son identifiant, son nom, la version retenue (« kept »), l’écartée (« discarded ») et ce qui les distingue (« differences » : « deleted », la ligne supprimée d’un côté ; « columns », chaque colonne qui diffère). Ensuite, la ligne de commande connaît l’instance du paquet, et sa dernière synchronisation se date de ce jour, par paquet.',
+      'l’application au fichier d’un paquet que l’application a exporté (Réglages, « Exporter un paquet »), comme « Importer un paquet… » : « bundle », d’où il vient ; « applied », les lignes qui s’appliquent ; « ignored », celles déjà connues ; « stale », celles plus anciennes que celles du fichier ; « conflicts », chaque ligne modifiée des deux côtés, comme l’application la montre — sa table, son identifiant, son nom, la version retenue (« kept »), l’écartée (« discarded ») et ce qui les distingue (« differences » : « deleted », la ligne supprimée d’un côté ; « columns », chaque colonne qui diffère) ; « clockAhead », seulement si l’heure de l’instance du paquet avait, quand elle l’a fait, 24 heures d’avance ou plus sur celle de cet ordinateur (#604) : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days »), comme l’application le signale ; « joinedDataset », seulement si le fichier est vierge — rien n’y a jamais été écrit — et le paquet d’un autre jeu de données : l’identité de ce jeu, que le fichier prend avec ses lignes. Un fichier qui porte des données refuse le paquet d’un autre jeu, code 1. Ensuite, la ligne de commande connaît l’instance du paquet, et sa dernière synchronisation se date de ce jour, par paquet.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier où écrire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--paquet <paquet.json>', dit: 'le paquet que l’application a exporté' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, checkBundle, importBundle, noterSynchronisation, conflictName, conflictDifferences],
+    fait: [verifierFichier, LedgerStore, checkBundle, importBundle, noterSynchronisation, rowName, conflictName, conflictDifferences],
     ecrit: { essai: async (dossier) => ['--paquet', await paquetEssai(dossier)] },
     lancer: ecriture(['--paquet'], async ({ store, lu, io }) => {
       const p = lu.options.get('--paquet');
@@ -3811,10 +3828,11 @@ export const COMMANDES: readonly Commande[] = [
         throw new Arret(1, `${p} : paquet illisible, ce n’est pas un paquet de synchronisation Tirelire. Rien n’a été écrit.`);
       }
       checkBundle(bundle);
+      const jeu = store.datasetId;
       const r = importBundle(store, bundle as StateBundle);
       noterSynchronisation(store, { date: todayISO(), moyen: 'paquet' });
       const b = bundle as StateBundle;
-      return { bundle: { file: p, site: b.site, ...(b.name ? { name: b.name } : {}) }, applied: r.applied, ignored: r.ignored, stale: r.stale, conflicts: r.conflicts.map(conflitRendu) };
+      return { bundle: { file: p, site: b.site, ...(b.name ? { name: b.name } : {}) }, applied: r.applied, ignored: r.ignored, stale: r.stale, conflicts: r.conflicts.map(conflitRendu), ...(r.clockAhead ? { clockAhead: r.clockAhead } : {}), ...(store.datasetId !== jeu ? { joinedDataset: store.datasetId } : {}) };
     }),
   },
   // ── Réglages : régler, sauvegarder, remplacer les données (#561) ──
@@ -5871,14 +5889,14 @@ export const INTERNES: readonly Interne[] = [
     raison: 'dette',
     dit: 'la synchronisation hors du fichier, par le relais et en direct, que la ligne de commande ne fait pas encore (#562, #564)',
     fonctions: [
-      coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.memoryTransportPair,
+      coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.checkSameDataset, coeur.memoryTransportPair,
     ],
   },
   {
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.FichierRefuse, coeur.RowRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
     ],
   },
   {
@@ -5888,7 +5906,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.addDays, coeur.addMonths, coeur.addUnits, coeur.compareDates, coeur.dateInMonth,
       coeur.daysInMonth, coeur.diffDays, coeur.formatDate, coeur.fromDayNumber, coeur.isLeap, coeur.jourExistant, coeur.maxDate,
       coeur.minDate, coeur.toDayNumber, coeur.HLC, coeur.formatTimestamp, coeur.parseTimestamp,
-      coeur.normalizeLabel, coeur.operationKey, coeur.sha256Hex, coeur.withIdSource, coeur.euros, coeur.partKey,
+      coeur.normalizeLabel, coeur.operationKey, coeur.sha256Hex, coeur.withIdSource, coeur.euros, coeur.partKey, coeur.uuidv4, coeur.estIdentiteDeJeu,
       coeur.adjustmentAnswerId, coeur.adjustmentSubjectAnswerId,
     ],
   },
@@ -5932,7 +5950,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.tirelirePath, coeur.passagesBelowZero, coeur.reserveCycleEnd, coeur.reserveOutlook, coeur.readReserves, coeur.awaitingReserves,
       coeur.canResumeOccurrence, coeur.serveNearest, coeur.historyStart, coeur.recurringPerPeriod,
       coeur.reviewProvisions, coeur.createTableSQL, coeur.rowProblem, coeur.valueProblem, coeur.seriesWeight,
-      coeur.proposeSmoothing, coeur.knowledgeCovers, coeur.siteOf, coeur.descendantsOf, coeur.divisionOf,
+      coeur.proposeSmoothing, coeur.knowledgeCovers, coeur.isBlankKnowledge, coeur.siteOf, coeur.descendantsOf, coeur.divisionOf,
       coeur.resolveShares, coeur.variableRest, coeur.entrySuggestions, coeur.orderPartsShown, coeur.lireBase,
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
       coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,

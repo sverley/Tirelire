@@ -78,8 +78,10 @@ function refuser(l: Ledger, today = JOUR): AdjustmentAnswer {
   l.adjustmentAnswers.push(r.answer);
   return r.answer;
 }
+/** Une base neuve : chaque dépôt en part, et tient ainsi le même jeu de données (D100). */
+const NEUVE = (await LedgerStore.create({ sqlJs: SQL })).export();
 async function depot(l: Ledger): Promise<LedgerStore> {
-  const s = await LedgerStore.create({ sqlJs: SQL });
+  const s = await LedgerStore.create({ sqlJs: SQL, bytes: NEUVE });
   for (const [k, v] of Object.entries(l.settings)) s.setSetting(k as never, v as never);
   for (const k of LEDGER_KEYS) for (const row of l[k] as Array<{ id: string }>) s.upsert(k, row as never);
   return s;
