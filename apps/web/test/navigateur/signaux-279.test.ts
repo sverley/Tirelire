@@ -1,0 +1,136 @@
+/**
+ * #279, points 2 et 3 : la place des signaux et leurs seuils tactiles, à 375 et 320 px, sur les cinq à la
+ * fois. La persistance est refusée par la page, la date de lecture est changée par l'en-tête ; l'appareil
+ * en avance et les lignes modifiées des deux côtés viennent d'un paquet importé dans Réglages.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
+import type { ElementHandle, Page } from 'puppeteer-core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { exportBundle, importBundle, LedgerStore } from '@tirelire/core';
+import { allerÀ, cliquer, JOUR_DES_TESTS, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+
+const NOM = 'Téléphone de la salle à manger, celui des courses';
+const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Le paquet d'une seconde instance du même jeu, en avance de trois jours : elle part du paquet que
+ * l'application exporte, puis change le début de période, que l'application change aussi de son côté.
+ */
+async function paquetDeLAutre(recu: string, dossier: string): Promise<string> {
+  const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'aaaaaaaaaaaa', now: () => Date.parse(JOUR_DES_TESTS) + 3 * 86_400_000 + 3_600_000 });
+  importBundle(store, JSON.parse(recu));
+  store.setSetting('periodStartDay', 7);
+  const chemin = join(dossier, `paquet-${Math.random().toString(36).slice(2)}.json`);
+  writeFileSync(chemin, JSON.stringify(exportBundle(store, undefined, NOM)));
+  return chemin;
+}
+
+async function cinqSignaux(site: Site, largeur: number, dossier: string): Promise<Page> {
+  const page = await nouvellePage(site, largeur, 812);
+  await page.evaluateOnNewDocument(() => {
+    Object.defineProperty(navigator.storage, 'persisted', { value: async () => false });
+    Object.defineProperty(navigator.storage, 'persist', { value: async () => false });
+    // Le paquet exporté se lit ici, sans téléchargement.
+    const creer = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (b: Blob) => {
+      void b.text().then((x) => ((window as unknown as { exporte: string }).exporte = x));
+      return creer(b);
+    };
+  });
+  await page.goto(site.url, { waitUntil: 'networkidle0' });
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => x.textContent?.includes("Charger l'exemple")));
+  expect(await cliquer(page, "Charger l'exemple")).toBe(true);
+  await page.waitForFunction(() => [...document.querySelectorAll('h2')].some((h) => h.textContent === 'Tirelires'));
+  await allerÀ(page, 'Plus');
+  expect(await cliquer(page, 'Réglages')).toBe(true);
+  await pause();
+  expect(await cliquer(page, 'Exporter un paquet')).toBe(true);
+  await page.waitForFunction(() => !!(window as unknown as { exporte?: string }).exporte);
+  const fichier = await paquetDeLAutre(await page.evaluate(() => (window as unknown as { exporte: string }).exporte), dossier);
+  await page.evaluate(() => {
+    const h = [...document.querySelectorAll('main h2')].find((x) => x.textContent === 'Début de la période budgétaire')!;
+    const champ = h.nextElementSibling!.querySelector<HTMLInputElement>('input')!;
+    champ.value = '9';
+    champ.dispatchEvent(new Event('input', { bubbles: true }));
+    h.nextElementSibling!.querySelector<HTMLButtonElement>('button')!.click();
+  });
+  await pause();
+  const champ = (await page.$('input[type=file][accept^=".json"]')) as ElementHandle<HTMLInputElement>;
+  await champ.uploadFile(fichier);
+  await page.waitForFunction(() => document.body.textContent?.includes('lignes mises à jour') || document.body.textContent?.includes('Import impossible'));
+  await allerÀ(page, 'Plan');
+  await page.$eval('header input[type=date]', (i) => {
+    (i as HTMLInputElement).value = '2026-10-25';
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await pause();
+  return page;
+}
+
+const lire = (page: Page) =>
+  page.evaluate(() => {
+    const signaux = [...document.querySelectorAll<HTMLElement>('main .signal')];
+    return {
+      deborde: document.documentElement.scrollWidth - window.innerWidth,
+      signaux: signaux.map((s, i) => {
+        const titre = s.querySelector<HTMLElement>('.signal-titre strong')!;
+        const r = titre.getBoundingClientRect();
+        const boutons = [...s.querySelectorAll<HTMLElement>('button')].map((b) => ({ nom: b.textContent!.trim(), r: b.getBoundingClientRect() }));
+        const gestes = [...s.querySelectorAll<HTMLElement>('.signal-gestes button')].map((b) => b.getBoundingClientRect());
+        const textes = [s, ...s.querySelectorAll<HTMLElement>('*')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()));
+        return {
+          titre: titre.textContent!.replace(/\s+/g, ' ').trim(),
+          hauteur: s.getBoundingClientRect().height,
+          ecart: i + 1 < signaux.length ? signaux[i + 1]!.getBoundingClientRect().top - s.getBoundingClientRect().bottom : 0,
+          lignes: Math.round(r.height / parseFloat(getComputedStyle(titre).lineHeight)),
+          recouvre: gestes.some((g) => r.right > g.left + 0.5 && r.left < g.right && r.bottom > g.top && r.top < g.bottom),
+          petits: boutons.filter((b) => b.r.width < 44 || b.r.height < 44).map((b) => b.nom),
+          police: Math.min(...textes.map((e) => parseFloat(getComputedStyle(e).fontSize))),
+        };
+      }),
+    };
+  });
+
+describe.skipIf(!navigateur)('#279 — la place et les seuils des signaux', () => {
+  let site: Site;
+  let dossier: string;
+  beforeAll(async () => {
+    dossier = mkdtempSync(join(tmpdir(), 'tirelire-279-'));
+    site = await ouvrirLeSite();
+  }, 120_000);
+  afterAll(async () => {
+    await site?.fermer();
+    rmSync(dossier, { recursive: true, force: true });
+  });
+
+  for (const largeur of [375, 320]) {
+    it(`[niveau 4] points 2 et 3 : à ${largeur} px, les cinq signaux fermés puis ouverts`, async () => {
+      const page = await cinqSignaux(site, largeur, dossier);
+      try {
+        const fermes = await lire(page);
+        expect(fermes.signaux.length).toBe(5);
+        if (largeur === 375)
+          for (const s of fermes.signaux) {
+            expect(s.hauteur, s.titre).toBeLessThanOrEqual(56);
+            expect(s.ecart, s.titre).toBeLessThanOrEqual(8);
+            expect(s.lignes, s.titre).toBeLessThanOrEqual(2);
+          }
+        await page.evaluate(() => document.querySelectorAll<HTMLElement>('main .signal-titre').forEach((b) => b.click()));
+        await pause();
+        for (const lu of [fermes, await lire(page)]) {
+          expect(lu.deborde).toBeLessThanOrEqual(0);
+          for (const s of lu.signaux) {
+            expect(s.recouvre, s.titre).toBe(false);
+            expect(s.petits, s.titre).toEqual([]);
+            expect(s.police, s.titre).toBeGreaterThanOrEqual(12);
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
+});

@@ -466,7 +466,8 @@ async function chargerLExemple(i: Instance): Promise<void> {
  * « navigateur ». `clic` clique, dans le premier, la commande qui porte ce nom.
  */
 function signauxDansLaPage(clic: string | null): Array<{ texte: string; commandes: string[] }> {
-  const COMMANDE = 'button, a[href], [role="button"], label';
+  // Le titre d'un signal, qui l'ouvre (#279), se lit avec le signal : ce n'est pas une de ses commandes.
+  const COMMANDE = 'button:not([aria-expanded]), a[href], [role="button"], label';
   const t = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
   const visible = (e: Element) => {
     const r = e.getBoundingClientRect();
@@ -484,13 +485,21 @@ function signauxDansLaPage(clic: string | null): Array<{ texte: string; commande
   return lus.map(({ b, commandes }) => ({ texte: (b as HTMLElement).innerText, commandes: commandes.map((c) => t(c.textContent)) }));
 }
 
-/** L'accueil, sans aucun geste : les signaux qui paraissent dans les 5 s, ou leur absence après 2,5 s. */
-async function lireLAccueil(i: Instance, où: string, attendu: boolean): Promise<Accueil> {
+/**
+ * L'accueil : les signaux qui paraissent dans les 5 s, ou leur absence après 2,5 s. Chacun est ouvert
+ * avant d'être lu (#279), sauf `fermés`, qui lit les lignes telles qu'elles paraissent, sans aucun geste.
+ */
+async function lireLAccueil(i: Instance, où: string, attendu: boolean, fermés = false): Promise<Accueil> {
   await allerÀ(i.page, 'Plan');
   if (!attendu) await pause(2_500);
   const fin = Date.now() + (attendu ? 5_000 : 0);
   let signaux = await i.page.evaluate(signauxDansLaPage, null);
   while (!signaux.length && Date.now() < fin) {
+    await pause(100);
+    signaux = await i.page.evaluate(signauxDansLaPage, null);
+  }
+  if (!fermés && signaux.length) {
+    await i.page.evaluate(() => document.querySelectorAll<HTMLElement>('main .signal-titre[aria-expanded="false"]').forEach((b) => b.click()));
     await pause(100);
     signaux = await i.page.evaluate(signauxDansLaPage, null);
   }
@@ -606,7 +615,8 @@ async function sauvegarderDepuisLaCarte(i: Instance, où: string): Promise<Geste
 
 /** Sauvegarde depuis le signal de l'accueil, d'un seul geste : sa commande « Enregistrer une copie » (#42). */
 async function sauvegarderDepuisLeSignal(i: Instance, où: string): Promise<Geste> {
-  const { signaux } = await lireLAccueil(i, où, true);
+  // En un geste (C5) : la commande est sur la ligne fermée.
+  const { signaux } = await lireLAccueil(i, où, true, true);
   if (!signaux.length) return { où, chemin: null, essais: ["aucun signal sur l'accueil"], fichier: null };
   if (!signaux[0]!.commandes.includes('Enregistrer une copie'))
     return { où, chemin: null, essais: [`le signal n'a pas de commande « Enregistrer une copie » (${signaux[0]!.commandes.join(', ')})`], fichier: null };

@@ -33,6 +33,7 @@
   import Sync from './views/Sync.svelte';
   import OuvertAilleurs from './lib/OuvertAilleurs.svelte';
   import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
+  import Signal from './lib/Signal.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
 
   const tabs: Array<{ id: View; label: string; ico: string; group: View[] }> = [
@@ -146,90 +147,101 @@
         </div>
       </div>
     {/if}
+    <!-- Les signaux (#279) : chacun sur sa ligne, fermé, avec son titre et son geste ; rien n'est
+         regroupé ni caché (I10). -->
     {#if enRetard}
-      <div class="card warn">
-        <div class="row">
-          <div class="label">
-            <strong>Dernière opération connue le {shortDate(enRetard.lastOperationDate)}</strong>
-            <span class="sub">
-              Il y a {enRetard.days} jours. Les soldes s'arrêtent à cette opération, et les opérations
-              prévues depuis restent attendues : mettez vos opérations à jour, en important un relevé
-              ou en les saisissant, ou lisez à cette date.
-            </span>
+      <Signal>
+        {#snippet titre()}Dernière opération le {shortDate(enRetard.lastOperationDate)}{/snippet}
+        {#snippet geste()}
+          <!-- Importer et saisir au même rang (#321) : l'import n'est qu'un des deux moyens (D57). -->
+          <button class="btn small primary" aria-label="Importer un relevé" onclick={() => app.switchTab('import')}>Importer</button>
+          <button class="btn small primary" aria-label="Saisir une opération" onclick={() => app.go('entries')}>Saisir</button>
+        {/snippet}
+        {#snippet detail()}
+          <p>
+            Il y a {enRetard.days} jours. Les soldes s'arrêtent à cette opération, et les opérations
+            prévues depuis restent attendues : mettez vos opérations à jour, en important un relevé
+            ou en les saisissant, ou lisez à cette date.
+          </p>
+          <div class="actions">
+            <button class="btn small" onclick={() => (app.asOf = enRetard.lastOperationDate)}>Lire au {shortDate(enRetard.lastOperationDate)}</button>
           </div>
-        </div>
-        <!-- Importer et saisir au même rang (#321) : l'import n'est qu'un des deux moyens (D57). -->
-        <div class="actions" style="margin:6px 0 0">
-          <button class="btn small primary" onclick={() => app.switchTab('import')}>Importer un relevé</button>
-          <button class="btn small primary" onclick={() => app.go('entries')}>Saisir une opération</button>
-          <button class="btn small" onclick={() => (app.asOf = enRetard.lastOperationDate)}>Lire au {shortDate(enRetard.lastOperationDate)}</button>
-        </div>
-      </div>
+        {/snippet}
+      </Signal>
     {/if}
     {#if (app.effacable || app.rappelSauvegarde) && app.view === 'plan' && !app.signalDonneesMasque && !app.enregistrementRefuse}
       <!-- Un seul signal sur la sûreté des données (#41) : ce que le navigateur peut effacer (C4,
            #42), la sauvegarde à faire et les deux dates (C5). Il ne bloque rien, et se masque
            pour cette ouverture. Il laisse la place au message d'un enregistrement refusé (#594). -->
-      <div class="card warn" aria-live="polite">
-        <div class="row">
-          <div class="label">
-            {#if app.effacable}
-              <strong>Vos données peuvent être effacées par le navigateur</strong>
-              <span class="sub">
-                {app.persistance === 'impossible'
-                  ? 'Ce navigateur ne permet pas de les mettre à l’abri'
-                  : 'Votre navigateur n’a pas accepté de les mettre à l’abri'} : s'il manque de place, il
-                peut les effacer sans prévenir. Une copie du fichier, enregistrée sur votre appareil, vous
-                permet de tout retrouver.
-              </span>
-            {:else}
-              <strong>Pensez à enregistrer une copie de vos données</strong>
-              <span class="sub">
-                {app.rappelSauvegarde && TEXTE_DU_RAPPEL[app.rappelSauvegarde]} Elles ne vivent que sur vos
-                appareils : si vous perdez celui-ci, une copie du fichier vous permet de tout retrouver.
-              </span>
-            {/if}
-          </div>
-        </div>
-        <div class="small">Dernière sauvegarde : {texteSauvegarde(app.sauvegarde)}</div>
-        <div class="small">Dernière synchronisation : {texteSynchronisation(app.synchronisation)}</div>
-        {#if BETA}
-          <p class="small" style="margin:6px 0 0">
-            Version bêta : à la version suivante de Tirelire, un fichier d'aujourd'hui peut ne plus
-            s'ouvrir. La copie que vous enregistrez garde vos données telles quelles.
-          </p>
-        {/if}
-        <div class="actions" style="margin:6px 0 0">
+      <Signal annonce="polite">
+        {#snippet titre()}{app.effacable ? 'Le navigateur peut effacer vos données' : 'Sauvegarde à faire'}{/snippet}
+        {#snippet geste()}
           <button class="btn small primary" onclick={() => app.saveBackup()}>Enregistrer une copie</button>
-          <button class="btn small" onclick={() => (app.signalDonneesMasque = true)}>Masquer</button>
-        </div>
-      </div>
+        {/snippet}
+        {#snippet detail()}
+          {#if app.effacable}
+            <p>
+              {app.persistance === 'impossible'
+                ? 'Ce navigateur ne permet pas de les mettre à l’abri'
+                : 'Votre navigateur n’a pas accepté de les mettre à l’abri'} : s'il manque de place, il
+              peut les effacer sans prévenir. Une copie du fichier, enregistrée sur votre appareil, vous
+              permet de tout retrouver.
+            </p>
+          {:else}
+            <p>
+              {app.rappelSauvegarde && TEXTE_DU_RAPPEL[app.rappelSauvegarde]} Elles ne vivent que sur vos
+              appareils : si vous perdez celui-ci, une copie du fichier vous permet de tout retrouver.
+            </p>
+          {/if}
+          <div>Dernière sauvegarde : {texteSauvegarde(app.sauvegarde)}</div>
+          <div>Dernière synchronisation : {texteSynchronisation(app.synchronisation)}</div>
+          {#if BETA}
+            <p>
+              Version bêta : à la version suivante de Tirelire, un fichier d'aujourd'hui peut ne plus
+              s'ouvrir. La copie que vous enregistrez garde vos données telles quelles.
+            </p>
+          {/if}
+          <div class="actions">
+            <button class="btn small" onclick={() => (app.signalDonneesMasque = true)}>Masquer</button>
+          </div>
+        {/snippet}
+      </Signal>
     {/if}
     {#if app.conflicts.length && app.view !== 'sync'}
-      <div class="card warn">
-        <div class="row">
-          <div class="label"><strong>{app.conflicts.length === 1 ? 'Une ligne modifiée' : `${app.conflicts.length} lignes modifiées`} des deux côtés à la synchronisation</strong><span class="sub">Une version a été retenue, l'autre écartée : voyez lesquelles.</span></div>
+      <Signal>
+        {#snippet titre()}{app.conflicts.length === 1 ? 'Une ligne modifiée' : `${app.conflicts.length} lignes modifiées`} des deux côtés{/snippet}
+        {#snippet geste()}
           <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
-        </div>
-      </div>
+        {/snippet}
+        {#snippet detail()}
+          <p>Cela vient de la synchronisation. Une version a été retenue, l'autre écartée : voyez lesquelles.</p>
+        {/snippet}
+      </Signal>
     {/if}
     {#if app.view !== 'sync'}
       {#each app.clocksAhead as s (s.site)}
-        <div class="card warn">
-          <div class="row">
-            <div class="label small">{direHorlogeEnAvance(s)}</div>
+        <Signal>
+          <!-- Seul le nom de l'appareil peut être abrégé ; le détail le donne en entier. -->
+          {#snippet titre()}« <span class="signal-nom">{s.name ?? s.site}</span> »&nbsp;: {s.days} jour{s.days > 1 ? 's' : ''} d'avance{/snippet}
+          {#snippet geste()}
             <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
-          </div>
-        </div>
+          {/snippet}
+          {#snippet detail()}
+            <p>{direHorlogeEnAvance(s)}</p>
+          {/snippet}
+        </Signal>
       {/each}
     {/if}
     {#if !app.readingToday}
-      <div class="card">
-        <div class="row">
-          <div class="label sub">Lecture au {shortDate(app.asOf)}, pas aujourd'hui : tous les écrans suivent cette date.</div>
+      <Signal avertit={false}>
+        {#snippet titre()}Lecture au {shortDate(app.asOf)}{/snippet}
+        {#snippet geste()}
           <button class="btn small" onclick={() => app.backToToday()}>Revenir à aujourd'hui</button>
-        </div>
-      </div>
+        {/snippet}
+        {#snippet detail()}
+          <p>Tous les écrans suivent cette date, pas celle d'aujourd'hui.</p>
+        {/snippet}
+      </Signal>
     {/if}
     {#if app.view === 'plan'}
       <Plan />
