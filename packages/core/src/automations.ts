@@ -11,6 +11,7 @@
  * chaque champ renseigné écrasant ce qu'une règle moins prioritaire avait posé, les champs vides
  * laissant en place. Il n'y a pas de détection de conflit ; le rang tranche.
  */
+import { lectureUnie, surLectureUnie } from './copies.js';
 import { liveSubOperations } from './suboperations.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
 import { signedAllocation } from './ventilation-ordre.js';
@@ -188,10 +189,11 @@ export function flowAllocation(f: Pick<PlannedFlow, 'kind' | 'amount' | 'action'
  *
  * Le calcul repart à chaque passage de ce que l'import a établi (D33) : une opération qui en reprend
  * une autre (D88) ou appariée en virement interne garde cet acquis, les autres partent vierges. Sans
- * cela, le moteur effacerait le travail que le pipeline vient de faire.
+ * cela, le moteur effacerait le travail que le pipeline vient de faire. Celle qui rapproche sa copie d'une
+ * autre source garde de même ce qu'elle en a pris (`takenOver`, #577) ; sans rien à prendre, elle part vierge.
  */
 export function outcomeFor(op: Operation, automations: Automation[], categories: Map<Id, Category>, base: SubOperation[] = []): Outcome {
-  const fromImport = !!op.plannedFlowId || !!op.resumedOperationId || !!op.transferAccountId;
+  const fromImport = !!op.plannedFlowId || !!op.resumedOperationId || !!op.transferAccountId || !!op.takenOver;
   const out: Outcome = {
     operationId: op.id,
     state: fromImport ? 'reconciled' : 'untreated',
@@ -296,6 +298,7 @@ function replaceVentilation(patch: Patch, operationId: Id, existing: SubOperatio
  * avant validation — l'aperçu est obligatoire (D23), donc il doit être calculable sans écrire.
  */
 export function previewAutomations(ledger: Ledger, extra?: Automation): AutomationDiff[] {
+  ledger = lectureUnie(ledger);
   const rules = extra ? [...automationsByRank(ledger), extra].sort((a, b) => (a.rank < b.rank ? 1 : a.rank > b.rank ? -1 : b.id.localeCompare(a.id))) : automationsByRank(ledger);
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const subsByOp = subOperationsByOperation(ledger);
@@ -318,6 +321,10 @@ export function previewAutomations(ledger: Ledger, extra?: Automation): Automati
  * catégorie bouge.
  */
 export function applyAutomations(ledger: Ledger): Patch {
+  return surLectureUnie(ledger, automatiser);
+}
+
+function automatiser(ledger: Ledger): Patch {
   const patch = emptyPatch();
   for (const d of previewAutomations(ledger)) {
     if (!d.changed) continue;
@@ -342,6 +349,10 @@ export function applyAutomations(ledger: Ledger): Patch {
  * verrouille par défaut — c'est un geste de l'utilisateur, donc de la vérité (D22).
  */
 export function applyBulkAction(ledger: Ledger, operationIds: Id[], action: AutomationAction): Patch {
+  return surLectureUnie(ledger, (l) => appliquerAuGroupe(l, operationIds, action));
+}
+
+function appliquerAuGroupe(ledger: Ledger, operationIds: Id[], action: AutomationAction): Patch {
   const patch = emptyPatch();
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const wanted = new Set(operationIds);
