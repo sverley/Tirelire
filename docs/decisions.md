@@ -2636,7 +2636,10 @@ la suivante a déjà sa propre proposition, avec son propre écart :
   acceptée sur une telle tirelire reste comptée, et se retire ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
   croisière proposée ; qui veut couper autrement révise ses besoins (D51) ; ce que devient la baisse d'un
-  matelas est dit par D06 ;
+  matelas est dit par D06. Les baisses comptent le reste d'arrondi (D29 ; ajouté le 24 décembre 2026, #755) :
+  ce qu'un besoin demande dans la période lue est sa croisière et ce reste, et, en mois ou en années, la
+  nouvelle version vaut exactement `N` croisières proposées, sans reste ; l'acceptation rend ainsi la marge
+  au coussin ;
 - le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
   version de part nulle et de même montant ;
 - le **matelas entamé** dont la part est arrêtée (D98 ; même date) : la reprendre — une nouvelle

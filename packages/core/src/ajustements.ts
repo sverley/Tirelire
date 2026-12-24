@@ -22,7 +22,7 @@
  * rendent ce qu'il faut écrire, et l'appelant l'enregistre, comme `smoothingAnswer`.
  */
 import type { AdjustmentAnswer, AdjustmentResponse, Cents, Id, ISODate, Ledger, Need, PlannedFlow, Tirelire } from './model.js';
-import { adjustmentAnswerId, alive, needActive, needName } from './model.js';
+import { adjustmentAnswerId, alive, monthsOf, needActive, needName } from './model.js';
 import { needCruise } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import type { Plan } from './plan.js';
@@ -500,7 +500,9 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
 function lowered(need: Need, cruise: Cents): Partial<Need> {
   if (need.kind === 'goal') return { monthlyAmount: cruise };
   if (need.kind === 'buffer') return cruise === 0 ? { monthlyAmount: 0 } : { amount: cruise * 12 };
-  return { amount: amountForCruise(need, cruise) };
+  // Un nombre entier de mois `N` (mois, années) : `N` croisières exactement, pour qu'aucun reste d'arrondi ne fasse demander plus à une période (D29, D96).
+  const mois = need.periodicity ? monthsOf(need.periodicity) : 1;
+  return { amount: Number.isInteger(mois) ? cruise * mois : amountForCruise(need, cruise) };
 }
 
 /** Les nouvelles versions des besoins qu'une marge sous le coussin baisse à partir de `from` ; un besoin qui n'y est plus en vigueur n'en a pas. */
