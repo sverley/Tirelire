@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Harnais d'audit de #742, hors registre : l'écran Synchronisation (points 1, 2, 3 et 7), la demande sans réponse (7), et
+// Harnais d'audit de #742, hors registre : l'écran Synchronisation (points 1, 2, 3, 7 et 11), la demande sans réponse (7), et
 // les cas limites de l'annonce. Le reste : `changer-la-cle-742-harnais.test.ts`, et le cœur pour la ligne de commande.
 /** Tests du codeur retenus. */
 import { randomBytes } from 'node:crypto';
@@ -149,5 +149,38 @@ describe('[niveau 2] #742 · l’écran Synchronisation', () => {
     app.rejoindre();
     await rendu();
     expect(page()).not.toContain(REMPLACEE);
+  });
+
+  it('11. la clé déjà remplacée ailleurs, la confirmation dit de réinviter, et rien ne part ; ensuite, l’annonce se promet et part', async () => {
+    await ouvrirLApplication();
+    const a = await neuf('a');
+    ecrire(a, 'un');
+    setRelayAddress(a, RELAIS.url);
+    app.invitationRecue = createInvitation(a);
+    app.rejoindre();
+    app.go('sync');
+    await rendu();
+    changeDatasetKey(a);
+    await announceKeyChange(a);
+    bouton('Synchroniser maintenant')!.click();
+    await vi.waitFor(() => expect(app.cleRemplacee).toBe(true));
+    await rendu();
+    relais.requetes.length = 0;
+
+    const demande = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await presser('Changer la clé');
+    const dit = String(demande.mock.calls[0]![0]);
+    expect(dit).toMatch(/n’apprendront pas d’eux-mêmes.*il faut les réinviter/);
+    expect(dit).not.toMatch(/message chiffré|Aucun relais/);
+    expect([relais.requetes, pendingKeyNotices(app.store)]).toEqual([[], []]);
+    expect(page()).not.toContain('L’ancien relais');
+    expect(readInvitation(invitationMontree()!).key).not.toBe(readInvitation(createInvitation(a)).key);
+
+    // La clé qu'elle vient de poser est la sienne : la changer encore s'annonce.
+    const salon = relayRoom(app.store);
+    await presser('Changer la clé');
+    expect(String(demande.mock.calls[1]![0])).toMatch(/Un message chiffré le dira aux autres appareils/);
+    expect([relais.requetes, deposes(salon).length]).toEqual([[`POST ${salon}`], 1]);
+    demande.mockRestore();
   });
 });
