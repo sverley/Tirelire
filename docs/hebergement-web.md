@@ -40,9 +40,10 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
    `.htaccess` et `.ovhconfig` sont cachés : vérifier qu'ils sont bien transférés.
 3. Activer le certificat SSL (Let's Encrypt, inclus chez OVHcloud) : la PWA et le service
    worker exigent HTTPS.
-4. Ouvrir l'adresse, puis « Plus → Synchronisation → Par un serveur privé » : l'adresse du
-   relais est proposée d'office (le site lui-même). « Inviter un autre appareil » relie les autres
-   appareils du foyer ; une fois l'adresse enregistrée, l'invitation la porte aussi.
+4. Ouvrir l'adresse, puis « Plus → Synchronisation → Inviter un autre appareil » : l'adresse du
+   relais est proposée d'office (le site lui-même), avec ce que le serveur verra et ne verra pas. « Utiliser ce
+   relais » y dépose les données chiffrées, puis montre l'invitation. Sur l'autre appareil, à la même personne ou à
+   une autre, la scanner ou la coller, puis « Rejoindre » : il n'y a rien d'autre à saisir.
 
 Le premier déploiement est le vrai test des règles `.htaccess` (réécriture et HTTPS) : elles
 sont écrites pour Apache 2.4 tel que configuré chez OVHcloud, mais n'ont été vérifiées ici
@@ -273,7 +274,7 @@ variable en cause. Il ne dépose ni ne supprime rien ailleurs que dans `<dossier
   s'en déduit pas ; il ne connaît que des blobs AES-GCM, l'heure de leur dépôt, et, pour chaque appareil, un pseudonyme propre
   au salon. Ne publier ni une invitation, ni l'adresse d'un
   salon.
-- Rien ne limite le nombre de salons ni la taille des fichiers : l'hébergement est privé, on
+- Rien ne limite le nombre de salons ni la taille des fichiers : on
   compte sur le fait que le salon reste secret.
 - Un dépôt est gardé 90 jours, puis effacé, à la requête suivante : rien à programmer ni à lancer. Il ne reste d'un
   salon effacé que sa génération et son compteur.

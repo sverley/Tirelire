@@ -6,9 +6,9 @@ partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du je
 | Transport | Où | Serveur | État |
 |---|---|---|---|
 | Paquet (fichier JSON, chiffré) | Réglages, et la ligne de commande | aucun | sur `main` |
-| Direct WebRTC, messages chiffrés, signalisation par QR code ou copier-coller | Plus → Synchronisation | aucun (un STUN public pour sortir du réseau local) | sur `main`, testé entre deux navigateurs |
-| Relais privé (`apps/relay`), paquets chiffrés côté client | Plus → Synchronisation | le tien, Node sans dépendance | sur `main`, testé de bout en bout |
-| Même relais en PHP (`apps/hebergement`), servi avec la PWA par un hébergement mutualisé | Plus → Synchronisation (adresse proposée d'office) | hébergement web Apache + PHP, sans VPS | sur `main`, testé avec le serveur intégré de PHP (voir `docs/hebergement-web.md`) |
+| Relais (`apps/hebergement`), en PHP, servi avec la PWA par un hébergement mutualisé ; messages chiffrés côté client | Plus → Synchronisation, « Inviter un autre appareil » (adresse proposée d'office) | hébergement web Apache + PHP, sans VPS | sur `main`, testé avec le serveur intégré de PHP (voir `docs/hebergement-web.md`) |
+| Le même relais, seul (`apps/relay`) | Plus → Synchronisation, « Utiliser une autre adresse » | Node sans dépendance | sur `main`, testé de bout en bout |
+| Direct WebRTC, messages chiffrés, mise en relation par l'invitation et une réponse, en QR code ou en texte | Plus → Synchronisation, « Relier sans relais » | aucun dépôt (un STUN public aide les deux appareils à se trouver, sans recevoir de donnée) | sur `main`, testé entre deux navigateurs |
 
 ## Protocole
 
@@ -87,7 +87,8 @@ Synchroniser, c'est lire tous les dépôts des autres depuis la dernière lectur
   apportera le tout.
 - **Déposer ses changements** : un `lignes` ordinaire, au-delà de son dépôt ordinaire précédent, s'il a des
   lignes.
-- **Demander**, ensuite : en rejoignant le jeu, quand un paquet reste en attente, après une restauration
+- **Demander**, ensuite : en rejoignant le jeu par le relais, toujours, une fois, même s'il ne manque rien :
+  c'est ce qui dit à qui invite que l'autre est là (« Se relier ») ; quand un paquet reste en attente, après une restauration
   (« Ce qui reste à l'instance »), quand un dépôt illisible a été passé, et quand des dépôts ont été effacés
   avant d'être lus (« Retrouver ce qui manque »). L'instance ne dépose
   pas d'autre demande tant qu'aucun dépôt d'une autre n'a suivi la précédente et que le relais la garde. Elle n'en a plus besoin dès
@@ -203,24 +204,80 @@ JSON (UTF-8) :
 | `dataset` | l'identité du jeu de données |
 | `name` | facultatif : le nom de l'appareil qui invite |
 | `key` | la clé : 32 octets en base64url, 43 caractères |
-| `relay` | facultatif : l'adresse du relais, si l'utilisateur l'a enregistrée ou s'en est servi |
+| `relay` | facultatif : l'adresse du relais choisi pour ce jeu, par qui se relier |
+| `offer` | facultatif : l'offre, pour se relier en direct (« Se relier ») |
 
-Un champ inconnu s'ignore. Collée, l'invitation se lit sans l'adresse qui précède `#`, et les espaces et
+L'application n'écrit jamais `relay` et `offer` ensemble ; qui les lit ensemble passe par le relais, et
+en direct si l'utilisateur choisit « Rejoindre sans relais ». Un champ inconnu s'ignore, un `offer` qui n'est pas un texte
+aussi. Un `relay` qui ne peut pas servir (« L'adresse d'un relais ») s'écarte, et le reste se lit. Collée, l'invitation se lit sans l'adresse qui précède `#`, et les espaces et
 les retours à la ligne n'y comptent pas. Tronquée, abîmée ou étrangère, elle se refuse, sans rien changer.
 
 Ce qui suit `#` n'est pas envoyé au serveur ; ouverte comme adresse, l'invitation remplit l'écran
 Synchronisation, quitte l'adresse et l'historique de la page, et attend « Rejoindre ». **Qui a
 l'invitation lit et modifie toutes les données du jeu** : l'écran le dit.
 
-Rejoindre n'envoie rien, et ne se fait que sur ce geste :
+Rien ne part et rien ne change avant ce geste. Il prend la clé, puis synchronise aussitôt, par le relais ou en
+direct ; « Rejoindre sans relais », ou la commande `rejoindre`, prend la clé et n'envoie rien :
 
-- l'instance qui tient déjà ce jeu en prend la clé, et l'adresse du relais si l'invitation en porte une ;
-- une instance vierge prend aussi l'identité du jeu : les données viendront à la première synchronisation ;
+- l'instance qui tient déjà ce jeu en prend la clé, et l'adresse du relais si l'invitation en porte une ; ses
+  données ne sont pas remplacées ;
+- une instance vierge prend aussi l'identité du jeu, et reçoit les données par cette synchronisation ;
 - une instance qui tient un autre jeu refuse, et rien n'y change. L'ouvrir à côté : #299 ;
 - une instance qui sait que cette clé a été remplacée refuse de même : cette invitation ne mène plus à personne.
 
 Une clé différente nomme un autre salon : ce que l'instance retient du relais repart de zéro, et elle y
 dépose tout son état, puis sa demande.
+
+### L'adresse d'un relais
+
+Une page servie en HTTPS ne peut pas appeler un relais en HTTP (C3). Une adresse de relais est donc en
+`https://`, ou en `http://` vers `localhost`, `127.0.0.1` ou `[::1]`. Toute autre se refuse dès la saisie, avant
+toute requête, en disant quoi corriger ; reçue dans une invitation, elle s'écarte, l'écran le dit, et l'on peut en donner une
+autre ou se relier sans relais. La règle est au cœur (`relayAddressProblem`).
+
+### Se relier
+
+**Le choix du relais.** La première invitation d'un jeu demande d'abord par où garder les appareils à jour : par un
+relais, dont l'adresse est proposée — celle du site qui sert l'application —, ou sans relais. Avec ce choix, avant
+le bouton, l'écran dit ce qui sera déposé, à quelle adresse et pour combien de temps, ce que le serveur voit et ce
+qu'il ne voit jamais. Choisir le relais vaut l'acceptation (I7) ; rien ne part avant. Le choix se garde à côté
+du fichier, pour ce jeu, et s'oublie avec la clé quand le jeu change ; il se change dans la section « Relais ».
+Arrêter le relais ne prévient personne et n'efface rien : ce qui y est déposé s'efface après sa durée de garde.
+
+**Par le relais, une seule invitation.**
+
+1. L'instance qui invite synchronise : tout son état est au relais. Puis elle montre l'invitation, qui porte `relay`. Si
+   le relais ne répond pas, le choix n'est pas retenu, et l'écran propose de réessayer, de changer d'adresse ou de
+   continuer sans relais.
+2. Celle qui rejoint lit le même avertissement ; « Rejoindre » vaut son acceptation. Elle prend la clé, lit le
+   salon, y dépose ce qu'elle a, puis sa `demande`. Elle a tout, même si l'autre s'est fermée. Quand elle a lu tous
+   les dépôts du salon depuis le premier, dont un `lignes` de `base` vide, rien ne lui manque, et l'application ne le dit pas.
+3. Tant que l'invitation est affichée, l'instance qui invite relit le salon toutes les 4 secondes. La première
+   `demande` qu'elle y lit est celle de l'arrivante : elle y répond, et l'écran dit « Relié avec » et le `name` du message. S'il manque des données à l'arrivante,
+   elle relit de même jusqu'à la réponse.
+4. Ces lectures s'arrêtent une fois l'autre arrivée, l'écran quitté, la page cachée ou la main passée à une autre
+   page, et au bout de dix minutes ; l'écran propose de les reprendre. Elles ne déposent rien quand il n'y a rien à dire
+   ni à répondre.
+
+**Sans relais, une invitation et une réponse.** Les deux applications restent ouvertes.
+
+1. L'instance qui invite crée une connexion WebRTC et son canal de données `tirelire`, ordonné, attend ses candidats 2,5 secondes au plus,
+   et met l'offre dans `offer`.
+2. Celle qui rejoint prend la clé, crée la réponse, et la montre en QR code et en texte : `#reponse=<base64url>`,
+   qui code en JSON (UTF-8) une enveloppe (« L'enveloppe ») fermée avec la clé du jeu. Son message est
+   `{ "type": "reponse", "offer": …, "answer": … }` : `offer` est l'empreinte de l'offre, les 16 premiers octets du SHA-256 de
+   son texte (UTF-8), en base64url ; `answer`, la réponse.
+3. La première la lit, et l'échange se fait (« En direct »). Tronquée, abîmée, d'une autre clé ou faite pour une
+   autre offre, la réponse se refuse en le disant, et l'invitation affichée reste valable. L'offre ne vaut que
+   tant que l'écran de l'instance qui invite reste ouvert.
+
+L'offre et la réponse s'écrivent de même : le SDP, sans ses lignes vides ni celles qui commencent par `a=extmap`, `a=rtcp-fb`,
+`a=fmtp`, `a=rtpmap`, `a=ssrc`, `a=msid`, `a=ice-options` et `a=end-of-candidates`, une ligne par U+000A, compressé en
+deflate-raw, en base64url. Chaque message du canal est une enveloppe en JSON, découpée en morceaux de 12 000
+caractères au plus : `{ "id", "i", "n", "part" }`, où `id` nomme le message, `i` le rang du morceau à partir de 0, et `n` leur nombre.
+
+Le même parcours sert à chaque synchronisation directe : qui tient déjà ce jeu et cette clé ne voit
+qu'une synchronisation à accepter. Un jeu qui a un relais garde cette voie, par un bouton.
 
 ### Changer la clé
 
@@ -239,6 +296,8 @@ nouvelle invitation, le redit à chaque synchronisation sans plus rien lire ni d
 n'invite plus elle-même avec cette clé. Ce que la personne exclue écrirait dans l'ancien salon après l'annonce
 ne revient donc pas dans le jeu ; seul le peut ce qu'elle a déposé avant. En direct et par fichier, une
 ancienne clé se refuse comme toute autre.
+
+La nouvelle invitation se montre par le même parcours, sans redemander le relais (« Se relier »).
 
 **Réinvitée**, l'instance garde ses données, repart de curseurs neufs, dépose tout son état, ce qu'elle n'avait
 pas envoyé compris, et demande le reste. Quand deux instances ont changé la clé chacune de son côté, inviter
@@ -291,17 +350,8 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
 inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), les deux messages (#741), le
-changement de clé (#742) et le contrat du relais (#673) sont en place ; reste ce qui suit (dette : la mise en relation #31, la
-tolérance entre versions #43, dans D100).
-
-### L'invitation, la suite
-
-- **L'invitation porte aussi `offer`**, facultatif : l'offre du direct, pour relier en un scan (#31).
-
-### La mise en relation en un scan (#31)
-
-Avec un relais, l'offre et la réponse du direct passent par le salon, chiffrées. Sans relais, `offer` est dans
-l'invitation et la réponse revient par un second scan ou un copier-coller.
+changement de clé (#742), le contrat du relais (#673) et la mise en relation (#31) sont en place ; reste la tolérance
+entre versions (dette : #43, dans D100).
 
 ## Conflits
 
@@ -336,7 +386,7 @@ réception d'un paquet (#604).
 
 ## Ce qui reste à l'instance
 
-Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, la clé du jeu, l'adresse et les curseurs du relais, les dates
+Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, la clé du jeu, l'adresse et les curseurs du relais ou le choix de s'en passer, les dates
 de sa dernière sauvegarde et de sa dernière synchronisation ne sont pas dans le fichier :
 l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. Ce qu'il lui reste à demander et à
 répondre s'y garde aussi. Rouvrir l'application n'y change rien.

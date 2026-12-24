@@ -357,7 +357,7 @@ Une tirelire par objectif, chacune avec son solde. Le nom public se décidera pl
 `sync.ts` : deux messages de données, les mêmes partout. `demande` dit ce qu'une instance sait, et demande
 le reste ; `lignes` porte les lignes au-delà de ce qu'il suppose connu (`base`), et ce que son émetteur sait
 (D58). Les règles sont dans `docs/synchronisation.md` (#741). Transports : fichier, direct
-WebRTC à signalisation manuelle, relais privé (Node, ou PHP servi avec le site). Wi‑Fi
+WebRTC à signalisation manuelle, relais (Node, ou PHP servi avec le site). Wi‑Fi
 Direct et Bluetooth demanderaient un module natif Capacitor.
 
 Amendé le 23 décembre 2026 (#667) : le protocole d'avant, sans utilisateur, est remplacé avant `v1` par ces
@@ -365,8 +365,12 @@ deux messages, dans une enveloppe chiffrée, les mêmes sur tous les transports
 (`docs/synchronisation.md`). Fait : les deux messages (#741) ; la clé aléatoire du jeu, l'invitation
 qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; plus de phrase ni de salon
 à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742) ; le contrat du
-relais, le même sur les deux, qui efface ce qu'il garde et ne perd rien (#673). Reste (dette) : la liaison en
-un scan (#31).
+relais, le même sur les deux, qui efface ce qu'il garde et ne perd rien (#673) ; la mise en relation (#31).
+
+Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
+passe par lui, et non par un direct mis en relation par le salon : qui rejoint a tout, même si l'autre s'est fermé.
+Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en
+`http://` hors de la machine est refusé, puisqu'un navigateur ne l'appellerait pas (C3, #67).
 
 ### D18 · Numéro de compte mémorisé sur le compte, indépendant du profil d'import
 
