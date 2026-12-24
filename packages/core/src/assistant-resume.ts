@@ -29,8 +29,9 @@ import { IncomeChargesSection, type FlowsTarget, type IncomeChargeKind } from '.
 import { TirelireSection, type TirelireGenre, type TirelireTarget } from './ecran-tirelires.js';
 import { CategorySection } from './ecran-categories.js';
 import { openAccounts } from './ecran-configuration.js';
+import type { PlanWarningAlert } from './alertes.js';
 import { BALANCE_WARNING_CODES } from './ecran-bilan.js';
-import { orderToPlace } from './ecran-plan.js';
+import { orderedPlanWarnings, orderToPlace } from './ecran-plan.js';
 import { aideCategorie, type FluxPropose } from './aides.js';
 import { addDays, parseDate } from './dates.js';
 import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
@@ -604,6 +605,8 @@ export interface PlanDuResume {
   manques: DueDateShortfall[];
   /** Les avertissements du plan que l'écran Plan montre : sans ceux qui se lisent sur un solde, que le Bilan dit (#473, #474). */
   avertissements: PlanWarning[];
+  /** Les mêmes, dans l'ordre de l'écran, chacun avec ce qu'il nomme et ses montants (`orderedPlanWarnings`, #548). */
+  signales: PlanWarningAlert[];
   /** Ses annonces : ces avertissements et les échéances en manque ; aucune, « Tout est finançable ». */
   annonces: number;
   /** Les besoins en vigueur à la date de lecture, dont les dotations sont demandées. */
@@ -647,6 +650,7 @@ export function planDuResume(montre: Ledger, asOf: ISODate, plan: Plan = compute
     period: plan.period,
     manques,
     avertissements,
+    signales: orderedPlanWarnings(montre, asOf),
     annonces: avertissements.length + manques.length,
     besoinsEnVigueur: alive(montre.needs).filter((n) => activeAt(n, asOf)).length,
     nonAffecteSignale: plan.warnings.some((w) => w.code === 'principalOverdrawn'),

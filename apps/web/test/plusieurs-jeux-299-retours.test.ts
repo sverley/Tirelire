@@ -97,9 +97,10 @@ describe('[niveau 4] #299 · le rapport, d’un jeu à l’autre', () => {
     app.rapport = { patron: 'b', bloc: 'durationTotals' };
     app.bilanAuRetour = { duree: { periods: 1 }, showIncome: true };
     app.operationAMontrer = 'op';
+    app.aCorriger = { quoi: 'besoin', id: 'n' };
     await ouvrir('premier');
     expect(lus()).toEqual(['a', 'a', [{ block: 'a' }]]);
-    expect([app.rapport, app.bilanAuRetour, app.operationAMontrer]).toEqual([{}, undefined, undefined]);
+    expect([app.rapport, app.bilanAuRetour, app.operationAMontrer, app.aCorriger]).toEqual([{}, undefined, undefined, undefined]);
     await app.retirerJeu(second);
     expect(Object.keys(localStorage).filter((c) => c.includes(second))).toEqual([]);
     expect(lus()).toEqual(['a', 'a', [{ block: 'a' }]]);

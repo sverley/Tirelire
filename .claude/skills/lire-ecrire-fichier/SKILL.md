@@ -285,6 +285,8 @@ les additionner.
 - Les moyennes, les cibles suggérées et les séries repérées du Bilan sont des propositions de
   l'application : montre-les à l'utilisateur telles que les commandes les rendent, sans les calculer
   ni les déduire.
+- La ligne d'une catégorie compte ses sous-catégories, qui la suivent : n'additionne jamais une
+  catégorie et ses sous-catégories, le même euro compterait deux fois (D88).
 - N'adopte une suggestion, ne garde une série et ne supprime un automatisme que sur la décision de
   l'utilisateur (principe 4), après lui avoir montré la proposition.
 - Les tirelires proposées d'après les dépenses observées sont, elles aussi, des propositions de
