@@ -25,7 +25,7 @@ import {
   type StateBundle,
 } from '../src/index.js';
 import { COMMANDES, aide, cheminInstance, ecriture, executer, type Commande } from '../bin/commandes.js';
-import { TEMOINS_ROUGES, lancerPointDEntree, rejouer, type Job } from './sans-sortie-cli.js';
+import { TEMOINS_ROUGES, lancerSansSortie, type Job } from './sans-sortie-cli.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -364,11 +364,6 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const chemin = join(dossier, 'app.json');
     await writeFile(chemin, JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
-    // Comme l'utilisateur : le programme de la ligne de commande, chargement compris.
-    const p = await lancerPointDEntree(['appareil', 'budget.sqlite', '--nom', 'Session'], dossier);
-    expect(p.status, p.stderr).toBe(0);
-    expect(typeof (JSON.parse(p.stdout) as { proposal: string }).proposal).toBe('string');
-    expect(p.stderr).not.toContain('hors de la machine');
     const jobs: Job[] = [
       { nom: 'appareil', args: ['budget.sqlite', '--nom', 'Session'], cwd: dossier, valide: true },
       { nom: 'recevoir-paquet', args: ['budget.sqlite', '--paquet', 'app.json'], cwd: dossier, valide: true },
@@ -380,9 +375,12 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
       const autre = await dossierAvecExport();
       jobs.push({ nom: c.nom, args: ['budget.sqlite', ...(await c.ecrit!.essai(autre.dossier))], cwd: autre.dossier, valide: true });
     }
-    const rejeu = await rejouer(jobs);
+    // Comme l'utilisateur : le programme de la ligne de commande, chargement compris, propose ; puis chaque commande.
+    const rejeu = await lancerSansSortie(['appareil', 'budget.sqlite', '--nom', 'Session'], dossier, jobs);
     expect(rejeu.manques, rejeu.stderr).toEqual([]);
-    expect(rejeu.etapes).toHaveLength(2 * jobs.length - 1);
+    expect(typeof (JSON.parse(rejeu.etapes[0]!.sortie) as { proposal: string }).proposal).toBe('string');
+    // Le point d'entrée, puis deux étapes par commande, sauf « faire-paquet », qui n'attend pas de validation.
+    expect(rejeu.etapes).toHaveLength(1 + 2 * jobs.length - 1);
     const paquet = rejeu.etapes.find((e) => e.nom === 'faire-paquet')!;
     expect(readdirSync(dossier).sort()).toEqual(['app.json', 'budget.sqlite', 'budget.sqlite.instance.json', JSON.parse(paquet.sortie).bundle.split('/').at(-1)].sort());
     // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non,

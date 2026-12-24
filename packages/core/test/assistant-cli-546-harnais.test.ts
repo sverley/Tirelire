@@ -52,7 +52,7 @@ import {
   type SectionAssistant,
 } from '../src/index.js';
 import { COMMANDES, executer } from '../bin/commandes.js';
-import { TEMOINS_ROUGES, lancerPointDEntree, rejouer } from './sans-sortie-cli.js';
+import { TEMOINS_ROUGES, lancerSansSortie } from './sans-sortie-cli.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -500,25 +500,20 @@ describe('[niveau 0] #546 · 10. Rien ne sort, rien d’autre ne s’écrit', ()
   it('les deux lectures, la première par le point d’entrée, et la commande qui écrit, avec toute connexion hors de la machine refusée : leur résultat, et seulement le fichier et son instance écrits (ajouté par l’auditeur)', async () => {
     const { dossier, fichier } = await fichierInvente(true);
     const octets = readFileSync(fichier);
-    const r = await lancerPointDEntree(['budget', 'budget.sqlite', '--date', DATE], dossier);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.length).toBeGreaterThan(0);
-    expect(r.stderr).not.toContain('hors de la machine');
-    expect(readFileSync(fichier).equals(octets)).toBe(true);
-    expect(readdirSync(dossier)).toEqual(['budget.sqlite']);
-    const rejeu = await rejouer([
+    const rejeu = await lancerSansSortie(['budget', 'budget.sqlite', '--date', DATE], dossier, [
       { nom: 'propositions-budget', args: ['budget.sqlite', '--tous', '--date', DATE], cwd: dossier, vers: 'tous.json' },
       { nom: 'appliquer-budget', args: ['budget.sqlite', '--budget', 'tous.json', '--date', DATE], cwd: dossier, valide: true },
     ]);
     expect(rejeu.manques, rejeu.stderr).toEqual([]);
-    const [lecture, proposition, validation] = rejeu.etapes;
+    const [budget, lecture, proposition, validation] = rejeu.etapes;
     expect(rejeu.etapes.map((e) => [e.nom, e.etape, e.code, e.sortie.length > 0])).toEqual([
+      ["point d'entrée", 'commande', 0, true],
       ['propositions-budget', 'commande', 0, true],
       ['appliquer-budget', 'proposition', 0, true],
       ['appliquer-budget', 'validation', 0, true],
     ]);
     const avant = createHash('sha1').update(octets).digest('hex');
-    expect(lecture!.dossier).toEqual({ 'budget.sqlite': avant });
+    for (const l of [budget, lecture]) expect(l!.dossier).toEqual({ 'budget.sqlite': avant });
     expect(Object.keys(proposition!.dossier)).toEqual(['budget.sqlite', 'tous.json']);
     expect(proposition!.dossier['budget.sqlite']).toBe(avant);
     expect(Object.keys(validation!.dossier)).toEqual(['budget.sqlite', 'budget.sqlite.instance.json', 'tous.json']);

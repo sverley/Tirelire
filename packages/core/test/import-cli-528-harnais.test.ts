@@ -44,7 +44,7 @@ import {
   type StateBundle,
 } from '../src/index.js';
 import { COMMANDES, executer, generateurIds, type Commande } from '../bin/commandes.js';
-import { TEMOINS_ROUGES, lancerPointDEntree, rejouer } from './sans-sortie-cli.js';
+import { TEMOINS_ROUGES, lancerSansSortie } from './sans-sortie-cli.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -467,15 +467,13 @@ describe('[niveau 1] #528 · 8 et 9. l’écran prend du cœur ; chaque fonction
 describe('[niveau 0] #528 · 10. rien ne sort (I7)', () => {
   it('l’import, sa proposition, celle-ci aussi par le point d’entrée, et la lecture des profils, avec toute connexion hors de la machine refusée', async () => {
     const { dossier } = poser(BASE, { 'r.csv': csvMulti() });
-    const p = await lancerPointDEntree(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier);
-    expect(p.status, p.stderr).toBe(0);
-    expect(typeof (JSON.parse(p.stdout) as { proposal: string }).proposal).toBe('string');
-    const rejeu = await rejouer([
+    const rejeu = await lancerSansSortie(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier, [
       { nom: 'importer', args: ['budget.sqlite', '--releve', 'r.csv'], cwd: dossier, valide: true },
       { nom: 'profils-import', args: ['budget.sqlite'], cwd: dossier },
     ]);
     expect(rejeu.manques, rejeu.stderr).toEqual([]);
-    expect(rejeu.etapes.map((e) => [e.nom, e.etape, e.code])).toEqual([['importer', 'proposition', 0], ['importer', 'validation', 0], ['profils-import', 'commande', 0]]);
+    expect(rejeu.etapes.map((e) => [e.nom, e.etape, e.code])).toEqual([["point d'entrée", 'commande', 0], ['importer', 'proposition', 0], ['importer', 'validation', 0], ['profils-import', 'commande', 0]]);
+    expect(typeof (JSON.parse(rejeu.etapes[0]!.sortie) as { proposal: string }).proposal).toBe('string');
     expect(readdirSync(dossier).sort()).toEqual(['budget.sqlite', 'budget.sqlite.instance.json', 'r.csv']);
     // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
     expect(rejeu.temoins, rejeu.stderr).toEqual(TEMOINS_ROUGES);

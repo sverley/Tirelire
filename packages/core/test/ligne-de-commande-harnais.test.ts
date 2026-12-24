@@ -38,7 +38,7 @@ import {
   type Ledger,
 } from '../src/index.js';
 import { APPEL, COMMANDES, aide, executer, type Commande } from '../bin/commandes.js';
-import { TEMOINS_ROUGES, lancerPointDEntree, rejouer } from './sans-sortie-cli.js';
+import { TEMOINS_ROUGES, lancerSansSortie } from './sans-sortie-cli.js';
 
 const SQL = await initSqlJs();
 const COEUR = resolve(import.meta.dirname, '..');
@@ -226,14 +226,10 @@ describe('[niveau 2] #464 · 5 à 7. le fichier ou l’exemple, ouvert comme l�
 describe('[niveau 0] #464 · 8. rien ne sort de la machine (I7)', () => {
   it('chaque commande, avec toute connexion hors de la machine refusée, rend pourtant son résultat, la première par le point d’entrée', async () => {
     const { dossier } = poser(FABRIQUE);
-    const r = await lancerPointDEntree(['verifier-fichier', 'budget.sqlite'], dossier);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.length).toBeGreaterThan(0);
-    expect(r.stderr).not.toContain('hors de la machine');
     const jobs = [...LECTURES.map((nom) => ({ nom, args: ['budget.sqlite', '--date', DATE], cwd: dossier })), { nom: 'soldes', args: ['--exemple'], cwd: dossier }];
-    const rejeu = await rejouer(jobs);
+    const rejeu = await lancerSansSortie(['verifier-fichier', 'budget.sqlite'], dossier, jobs);
     expect(rejeu.manques, rejeu.stderr).toEqual([]);
-    expect(rejeu.etapes.map((e) => [e.nom, e.code, e.sortie.length > 0])).toEqual(jobs.map((j) => [j.nom, 0, true]));
+    expect(rejeu.etapes.map((e) => [e.nom, e.code, e.sortie.length > 0])).toEqual(["point d'entrée", ...jobs.map((j) => j.nom)].map((nom) => [nom, 0, true]));
     // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
     expect(rejeu.temoins, rejeu.stderr).toEqual(TEMOINS_ROUGES);
   }, 60_000);
