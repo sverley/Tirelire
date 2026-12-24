@@ -7,7 +7,7 @@
  * est ce que l'application pose d'elle-même pour ses propres lignes — une table absente vaut une table
  * vide, une colonne facultative absente vaut vide, un réglage absent prend sa valeur par défaut, le
  * compte principal absent naît (D40), une ligne sans horloge reçoit une horloge de l'instance qui
- * ouvre. Tout le reste refuse, en nommant la table, la ligne et la colonne.
+ * ouvre, un fichier sans identité de jeu en reçoit une (D100). Tout le reste refuse, en nommant la table, la ligne et la colonne.
  *
  * Ce qui se vérifie ligne par ligne est `rowProblem` et `settingProblem`, les mêmes qu'à l'écriture et
  * à la réception. Ce qui lie plusieurs lignes — un identifiant répété, une référence vers une ligne
@@ -18,8 +18,9 @@
 import type { Database } from 'sql.js';
 import { referencesDe, settingProblem, type Description } from './formes.js';
 import { parseTimestamp } from './hlc.js';
+import { estIdentiteDeJeu } from './ids.js';
 import { DEFAULT_MAIN_ACCOUNT, MAIN_ACCOUNT_ID } from './model.js';
-import { HLC_COLUMN, rowProblem, TABLES, type TableDef } from './schema.js';
+import { DATASET_ID_KEY, HLC_COLUMN, rowProblem, TABLES, type TableDef } from './schema.js';
 
 /** Un problème du fichier : la table, la ligne et la colonne quand il en a, et ce qui ne va pas. */
 export interface Probleme {
@@ -46,6 +47,8 @@ export interface Completion {
   horloges: Array<{ table: string; id: string }>;
   /** Le compte principal manquait : il naît à son défaut (D40). */
   comptePrincipal: boolean;
+  /** L'identité du jeu manquait : elle se tire à l'ouverture (D100). */
+  identite: boolean;
 }
 
 export interface Lecture {
@@ -53,11 +56,13 @@ export interface Lecture {
   /** Les lignes de chaque table du format, par nom SQL ; les réglages sous `settings`. */
   lignes: Map<string, LigneLue[]>;
   completion: Completion;
+  /** L'identité du jeu que porte le fichier (D100) ; absente, l'ouverture la tire. */
+  identite?: string;
 }
 
 const SETTINGS = 'settings';
 const META = 'meta';
-const META_CLES = ['format', 'format_version'];
+const META_CLES = ['format', 'format_version', DATASET_ID_KEY];
 
 /** Les colonnes que le format connaît pour une table, horloge comprise. */
 function colonnesDuFormat(nom: string): string[] {
@@ -94,7 +99,7 @@ function estComptePrincipalParDefaut(v: Record<string, string | number | null>):
 export function lireBase(db: Database): Lecture {
   const problemes: Probleme[] = [];
   const lignes = new Map<string, LigneLue[]>();
-  const completion: Completion = { tables: [], colonnes: [], horloges: [], comptePrincipal: false };
+  const completion: Completion = { tables: [], colonnes: [], horloges: [], comptePrincipal: false, identite: false };
 
   // Les tables et leurs colonnes.
   const presentes = (db.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name`)[0]?.values ?? []).map(
@@ -112,8 +117,16 @@ export function lireBase(db: Database): Lecture {
     for (const col of cols) if (!connues.includes(col)) problemes.push({ table: nom, colonne: col, message: `La colonne « ${nom}.${col} » n’est pas du format.` });
   }
 
-  const meta = colonnesPresentes.has(META) ? (db.exec(`SELECT key FROM ${META}`)[0]?.values ?? []).map((r) => String(r[0])) : [];
-  for (const cle of meta) if (!META_CLES.includes(cle)) problemes.push({ table: META, id: cle, message: `meta « ${cle} » n’est pas du format : meta ne porte que ${META_CLES.join(' et ')}.` });
+  const meta = colonnesPresentes.has(META) ? (db.exec(`SELECT key, value FROM ${META}`)[0]?.values ?? []) : [];
+  for (const cle of meta.map((r) => String(r[0]))) if (!META_CLES.includes(cle)) problemes.push({ table: META, id: cle, message: `meta « ${cle} » n’est pas du format : meta ne porte que ${META_CLES.slice(0, -1).join(', ')} et ${META_CLES.at(-1)}.` });
+
+  // L'identité du jeu (D100) : absente ou vide, elle se complète ; présente, elle a sa forme.
+  const identites = meta.filter((r) => r[0] === DATASET_ID_KEY).map((r) => r[1]);
+  const identite = identites[0] ?? '';
+  if (identites.length > 1) problemes.push({ table: META, id: DATASET_ID_KEY, colonne: 'key', message: `meta « ${DATASET_ID_KEY} » se répète.` });
+  else if (identite === '') completion.identite = true;
+  else if (!estIdentiteDeJeu(identite))
+    problemes.push({ table: META, id: DATASET_ID_KEY, colonne: 'value', message: `meta « ${DATASET_ID_KEY} » vaut « ${String(identite)} », qui n’est pas l’identité d’un jeu de données : un UUID v4 en minuscules.` });
 
   // Chaque table du format, ligne par ligne.
   for (const t of Object.values(TABLES)) {
@@ -155,7 +168,7 @@ export function lireBase(db: Database): Lecture {
   if (!lignes.get('accounts')!.some((l) => l.id === MAIN_ACCOUNT_ID)) completion.comptePrincipal = true;
 
   verifierLiens(lignes, problemes);
-  return { problemes, lignes, completion };
+  return { problemes, lignes, completion, ...(estIdentiteDeJeu(identite) ? { identite } : {}) };
 }
 
 function lireTable(db: Database, t: TableDef, presentes: Set<string>, lues: LigneLue[], problemes: Probleme[], completion: Completion): void {

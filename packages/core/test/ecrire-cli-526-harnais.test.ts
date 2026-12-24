@@ -17,11 +17,12 @@ import {
   bundleFileName,
   conflictDifferences,
   conflictName,
-  deviceRow,
+  deviceName,
   exampleLedger,
   exportBundleFor,
   importBundle,
   knownPeers,
+  setDeviceName,
   type Conflict,
   type StateBundle,
 } from '../src/index.js';
@@ -96,8 +97,8 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
     const texte = aide();
     // Les gestes d'Opérations et de la Saisie écrivent aussi (#527).
     const ecrivent = COMMANDES.filter((c) => c.ecrit).map((c) => c.nom);
-    expect(ecrivent).toEqual(expect.arrayContaining(['appareil', 'recevoir-paquet', 'ventiler', 'saisir']));
-    for (const n of ['soldes', 'plan', 'alertes', 'operations', 'operation', 'propositions-groupe', 'saisies', 'faire-paquet']) expect(ecrivent).not.toContain(n);
+    expect(ecrivent).toEqual(expect.arrayContaining(['regler', 'recevoir-paquet', 'ventiler', 'saisir']));
+    for (const n of ['appareil', 'soldes', 'plan', 'alertes', 'operations', 'operation', 'propositions-groupe', 'saisies', 'faire-paquet']) expect(ecrivent).not.toContain(n);
     for (const c of COMMANDES) expect(texte).toContain(`${c.nom} `);
     expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length);
     expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length);
@@ -106,16 +107,16 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
 
   it('chaque commande qui écrit propose sans rien écrire, écrit exactement la proposition validée, une fois ; témoin : une commande qui écrit sans validation rougit', async () => {
     for (const c of COMMANDES.filter((c) => c.ecrit)) expect(await manquesEcriture(c, COMMANDES)).toEqual([]);
-    const appareil = COMMANDES.find((c) => c.nom === 'appareil')!;
+    const regler = COMMANDES.find((c) => c.nom === 'regler')!;
     // Témoin : une commande qui écrit le fichier dès le premier appel, sans attendre la validation.
     const temoin: Commande = {
-      ...appareil,
+      ...regler,
       nom: 'temoin',
       async lancer(args, io) {
         let sortie = '';
-        const r = await appareil.lancer(args, { ...io, sortie: (t) => (sortie += t) });
+        const r = await regler.lancer(args, { ...io, sortie: (t) => (sortie += t) });
         if (r !== 0 || args.includes('--valider')) return r;
-        return appareil.lancer([...args, '--valider', (JSON.parse(sortie) as { proposal: string }).proposal], io);
+        return regler.lancer([...args, '--valider', (JSON.parse(sortie) as { proposal: string }).proposal], io);
       },
     };
     expect((await manquesEcriture(temoin, [...COMMANDES, temoin]))[0]).toBe('temoin : la proposition a écrit');
@@ -124,31 +125,31 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
   it('la proposition rend chaque ligne : table, identifiant, nom, création, chaque colonne avant et après ; le fichier ne bouge pas', async () => {
     const { dossier, fichier } = await dossierAvecExport();
     const avant = readFileSync(fichier);
-    const r = await jouer(['appareil', fichier, '--nom', 'Portable', '--personne', 'Alex'], dossier);
+    const r = await jouer(['regler', fichier, '--jour', '5', '--coussin', '777'], dossier);
     expect(r.code, r.erreur).toBe(0);
     const p = r.json();
     expect(readFileSync(fichier).equals(avant)).toBe(true);
     expect(existsSync(cheminInstance(fichier))).toBe(false);
-    expect(p['changes']).toHaveLength(1);
-    const ch = p['changes'][0];
-    expect(ch).toMatchObject({ table: 'devices', id: p['instance'], name: 'Portable', change: 'created' });
-    expect(ch.columns).toContainEqual({ column: 'name', before: null, after: 'Portable' });
-    expect(ch.columns).toContainEqual({ column: 'user', before: null, after: 'Alex' });
+    expect(p['changes']).toHaveLength(2);
+    const ch = p['changes'].find((x: { id: string }) => x.id === 'principalCushion');
+    expect(ch).toMatchObject({ table: 'settings', name: 'principalCushion', change: 'created' });
+    expect(ch.columns).toEqual([{ column: 'value', before: null, after: '777' }]);
+    expect(p['changes'].find((x: { id: string }) => x.id === 'periodStartDay').columns).toEqual([{ column: 'value', before: null, after: '5' }]);
   });
 
   it('un fichier changé entre la proposition et la validation : refus, code 1, rien d’écrit', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
-    const p = (await jouer(['appareil', fichier, '--nom', 'Portable'], dossier)).json();
+    const p = (await jouer(['regler', fichier, '--coussin', '777'], dossier)).json();
     app.setSetting('principalCushion', 999);
     writeFileSync(fichier, app.export());
     const avant = readFileSync(fichier);
-    const e = await jouer(['appareil', fichier, '--nom', 'Portable', '--valider', p['proposal']], dossier);
+    const e = await jouer(['regler', fichier, '--coussin', '777', '--valider', p['proposal']], dossier);
     expect(e.code).toBe(1);
     expect(e.erreur).toContain('nouvelle proposition');
     expect(readFileSync(fichier).equals(avant)).toBe(true);
     // La demande n'est plus la même.
-    const p2 = (await jouer(['appareil', fichier, '--nom', 'Portable'], dossier)).json();
-    expect((await jouer(['appareil', fichier, '--nom', 'Autre', '--valider', p2['proposal']], dossier)).code).toBe(1);
+    const p2 = (await jouer(['regler', fichier, '--coussin', '777'], dossier)).json();
+    expect((await jouer(['regler', fichier, '--coussin', '778', '--valider', p2['proposal']], dossier)).code).toBe(1);
     expect(readFileSync(fichier).equals(avant)).toBe(true);
   });
 
@@ -159,7 +160,7 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
       rend: 'un refus, pour le test.',
       arguments: [],
       sorties: {},
-      fait: [deviceRow],
+      fait: [importBundle],
       ecrit: { essai: async () => [] },
       lancer: ecriture([], ({ store }) => {
         store.upsert('accounts', { id: 'x' } as never);
@@ -179,29 +180,30 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     const { app, dossier, fichier } = await dossierAvecExport();
     expect((await jouer(['soldes', fichier], dossier)).code).toBe(0);
     expect(readdirSync(dossier)).toEqual(['budget.sqlite']);
-    const { proposition, e } = await proposerEtEcrire(['appareil', fichier, '--nom', 'Session'], dossier);
+    const { proposition, e } = await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     expect(e.code, e.erreur).toBe(0);
     const site = proposition['instance'] as string;
     expect(site).not.toBe(app.siteId);
     const gardee = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
     expect(gardee.instance.siteId).toBe(site);
     expect(readFileSync(fichier).includes(Buffer.from('lastHlc'))).toBe(false);
-    const p2 = (await jouer(['appareil', fichier, '--nom', 'Session 2'], dossier)).json();
+    const p2 = (await jouer(['regler', fichier, '--coussin', '778'], dossier)).json();
     expect(p2['instance']).toBe(site);
-    expect(p2['changes'][0]).toMatchObject({ change: 'modified', id: site });
+    expect(p2['changes'][0]).toMatchObject({ change: 'modified', id: 'principalCushion' });
+    expect(p2['changes'][0].hlc.endsWith(site)).toBe(true);
     const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
-    expect(alive(s.load().devices).find((d) => d.id === site)?.name).toBe('Session');
+    expect(s.readSettings().principalCushion).toBe(777);
     s.close();
   });
 
   it('absente, une instance neuve ; le fichier remplacé, elle garde son identité et son horloge ; illisible, code 2 ; d’un autre format, code 1', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
-    const { proposition } = await proposerEtEcrire(['appareil', fichier, '--nom', 'Session'], dossier);
+    const { proposition } = await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     const site = proposition['instance'];
     const gardee = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
     // Un autre export posé à sa place : même identité, ce qu'elle sait redéduit des lignes.
     writeFileSync(fichier, app.export());
-    const p = (await jouer(['appareil', fichier, '--nom', 'Session'], dossier)).json();
+    const p = (await jouer(['regler', fichier, '--coussin', '777'], dossier)).json();
     expect(p['instance']).toBe(site);
     expect(p['changes'][0].change).toBe('created');
     expect(p['changes'][0].hlc > gardee.instance.lastHlc).toBe(true);
@@ -233,7 +235,7 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     expect(Object.keys(gardee.instance.knowledge)).toContain(tiers.siteId);
     // L'export d'origine reposé à sa place : les lignes de l'autre instance n'y sont plus.
     writeFileSync(fichier, original);
-    const { e: e2 } = await proposerEtEcrire(['appareil', fichier, '--nom', 'Session'], dossier);
+    const { e: e2 } = await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     expect(e2.code, e2.erreur).toBe(0);
     const apres = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
     expect(apres.instance.siteId).toBe(gardee.instance.siteId);
@@ -242,12 +244,15 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     tiers.close();
   });
 
-  it('[niveau 2] s’enregistrer comme appareil : la ligne que fait « Enregistrer », de la même fonction du cœur', () => {
-    const at = new Date('2026-12-20T10:00:00Z');
-    expect(deviceRow('abc', '  ', undefined, at)).toEqual({ id: 'abc', name: 'Appareil', lastSeen: at.toISOString() });
-    expect(deviceRow('abc', ' Portable ', ' Alex ', at)).toEqual({ id: 'abc', name: 'Portable', user: 'Alex', lastSeen: at.toISOString() });
-    const ecran = readFileSync(join(RACINE, 'apps/web/src/views/Sync.svelte'), 'utf8');
-    expect(ecran).toContain('deviceRow(app.ledger.settings.siteId, deviceName, userName)');
+  it('[niveau 2] nommer l’appareil : le nom se garde avec l’instance, à côté du fichier, sans les blancs du bord ; vide, il s’en va', async () => {
+    const s = await application();
+    const avant = s.export();
+    setDeviceName(s, ' Portable ');
+    expect(deviceName(s)).toBe('Portable');
+    expect(s.export()).toEqual(avant);
+    setDeviceName(s, '  ');
+    expect(deviceName(s)).toBeUndefined();
+    s.close();
   });
 });
 
@@ -255,7 +260,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
   it('[niveau 0] faire un paquet : dans le dossier du fichier, sous le nom de Réglages, avec le nom de l’appareil ; jamais dans le clone', async () => {
     const { dossier, fichier } = await dossierAvecExport();
     const avant = readFileSync(fichier);
-    await proposerEtEcrire(['appareil', fichier, '--nom', 'Session'], dossier);
+    expect((await jouer(['appareil', fichier, '--nom', 'Session'], dossier)).code).toBe(0);
     const ecrit = readFileSync(fichier);
     const r = await jouer(['faire-paquet', fichier], dossier);
     expect(r.code, r.erreur).toBe(0);
@@ -265,7 +270,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
     expect(b.name).toBe('Session');
     expect(b.rows).toHaveLength(out['rows']);
     expect(readFileSync(fichier).equals(ecrit)).toBe(true);
-    expect(ecrit.equals(avant)).toBe(false);
+    expect(ecrit.equals(avant)).toBe(true); // nommer l'appareil ne touche pas au fichier (#671)
     const dansLeClone = await jouer(['faire-paquet', fichier, '--sortie', join(RACINE, 'paquet.json')], dossier);
     expect(dansLeClone.code).toBe(2);
     expect(existsSync(join(RACINE, 'paquet.json'))).toBe(false);
@@ -274,7 +279,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
 
   it('[niveau 0] faire un paquet ne s’écrit jamais sur le fichier ni sur ce qui décrit l’instance', async () => {
     const { dossier, fichier } = await dossierAvecExport();
-    await proposerEtEcrire(['appareil', fichier, '--nom', 'Session'], dossier);
+    await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     const avant = contenu(dossier);
     for (const cible of [fichier, cheminInstance(fichier)]) {
       expect((await jouer(['faire-paquet', fichier, '--sortie', cible], dossier)).code).toBe(2);
@@ -282,18 +287,20 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
     }
   });
 
-  it('[niveau 0] l’aller-retour converge sans perte, et l’application liste la ligne de commande parmi ses appareils', async () => {
+  it('[niveau 0] l’aller-retour converge sans perte, et l’application connaît la ligne de commande par son nom', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const [compteA] = alive(app.load().accounts).filter((a) => a.name !== app.load().accounts[0]!.name);
-    // La session écrit : son appareil, puis le paquet de l'application déjà connue.
-    await proposerEtEcrire(['appareil', fichier, '--nom', 'Session', '--personne', 'Alex'], dossier);
+    // La session se nomme, écrit un réglage, puis fait son paquet.
+    expect((await jouer(['appareil', fichier, '--nom', 'Session'], dossier)).code).toBe(0);
+    await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     // L'application change d'autres lignes entre-temps.
     app.upsert('accounts', { ...compteA!, name: 'Renommé dans l’application' });
     // Le paquet de la session, importé dans l'application.
     const pq = (await jouer(['faire-paquet', fichier], dossier)).json();
     const r1 = importBundle(app, JSON.parse(readFileSync(pq['bundle'], 'utf8')) as StateBundle);
     expect(r1.conflicts).toEqual([]);
-    expect(alive(app.load().devices).find((d) => d.id === pq['instance'])).toMatchObject({ name: 'Session', user: 'Alex' });
+    expect(knownPeers(app).find((p) => p.site === pq['instance'])?.name).toBe('Session');
+    expect(app.readSettings().principalCushion).toBe(777);
     expect(app.load().accounts.find((a) => a.id === compteA!.id)?.name).toBe('Renommé dans l’application');
     // Le paquet de l'application, reçu par la session.
     const chemin = join(dossier, 'de-l-application.json');
@@ -384,7 +391,9 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     await writeFile(chemin, JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
     // Comme l'utilisateur : le programme de la ligne de commande, chargement compris.
     const lancer = (args: string[]) => sousRefus(['bin/tirelire.ts', ...args], { env: { ...process.env, INIT_CWD: dossier } });
-    for (const args of [['appareil', 'budget.sqlite', '--nom', 'Session'], ['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json']]) {
+    const nom = lancer(['appareil', 'budget.sqlite', '--nom', 'Session']);
+    expect(nom.status, `appareil : ${nom.stderr}`).toBe(0);
+    for (const args of [['regler', 'budget.sqlite', '--coussin', '777'], ['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json']]) {
       const p = lancer(args);
       expect(p.status, `${args.join(' ')} : ${p.stderr}`).toBe(0);
       const e = lancer([...args, '--valider', (JSON.parse(p.stdout) as { proposal: string }).proposal]);
@@ -397,7 +406,7 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     // Chaque autre commande de la table qui écrit, sur un export à elle, avec son essai (#527) ;
     // toutes dans un même programme (#727).
     const jobs = [];
-    for (const c of COMMANDES.filter((c) => c.ecrit && c.nom !== 'appareil' && c.nom !== 'recevoir-paquet')) {
+    for (const c of COMMANDES.filter((c) => c.ecrit && c.nom !== 'recevoir-paquet')) {
       const autre = await dossierAvecExport();
       jobs.push({ nom: c.nom, args: ['budget.sqlite', ...(await c.ecrit!.essai(autre.dossier))], cwd: autre.dossier });
     }

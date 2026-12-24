@@ -1764,7 +1764,8 @@ l'application tient déjà, rouvert au démarrage, ne passe que par le contrôle
 écriture l'ayant vérifié ligne par ligne. S'y complète ce que l'application pose d'elle-même pour
 ses propres lignes : une table absente vaut une table vide, une colonne facultative absente vaut
 vide, un réglage absent prend sa valeur par défaut, le compte principal absent naît (D40), une ligne
-sans horloge reçoit une horloge de l'instance qui ouvre. Tout le reste le fait refuser, sans rien
+sans horloge reçoit une horloge de l'instance qui ouvre, un fichier sans identité de jeu de données en
+reçoit une, que ce fichier garde (D100, #671). Tout le reste le fait refuser, sans rien
 ouvrir, écrire ni effacer (D30) : une table ou une colonne hors du format ; une valeur qui ne tient
 pas dans sa colonne — obligatoire, énumération, booléen, entier, date, horodatage, JSON et sa forme,
 dont une seule part variable par ventilation et par placement (D27, D38) ; un identifiant répété ;
@@ -1778,8 +1779,8 @@ d'autres il y a ; la commande `verifier-fichier` du cœur rend le même verdict 
 sur la machine, chaque problème nommé. Le format est documenté dans
 `docs/format-depot-sqlite.md` pour pouvoir être fabriqué depuis l'extérieur.
 
-Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #671, #672, #43). Le fichier dit son
-jeu de données. À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
+Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #672, #43). Le fichier dit son
+jeu de données (#671). À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
 d'une version plus récente que l'application peut lire : elle se garde, à part, et se retransmet ; c'est
 la seule place que le format fait à ce qu'une version ne comprend pas. Une instance qui ouvre un
 fichier sans l'état qu'elle en gardait ne redéduit plus de ses lignes ce qu'elle sait des autres. Deux
@@ -2722,9 +2723,9 @@ tout automatisme (D36, D39), ou s'écarte.
 
 Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
 entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
-ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application n'en
-tient encore rien (dette : #671, #43 et #299 avant `v1` ; #298 et les versions d'U6 à U8, #300,
-ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
+ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application en
+tient l'identité du jeu (#671), et rien encore du reste (dette : #43 et #299 avant `v1` ; #298 et les
+versions d'U6 à U8, #300, ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
 
 **Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
 tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
@@ -2773,7 +2774,13 @@ par un compte lié, et personne d'autre ne le voit.
   l'omettre ; l'ouverture le complète. Un tel fichier s'ouvre sur un seul appareil, qui invite les
   autres.
 - Chaque paquet le porte. Un paquet d'un autre jeu est refusé avant toute écriture, en le disant.
-- Une instance vierge qui rejoint un jeu en prend l'identité. Une invitation pour un jeu que
+- Une instance est **vierge** quand aucune ligne ni aucun réglage n'y a jamais été écrit : elle ne porte
+  que le compte principal né à son défaut, sans horloge (D40). Elle ne sait rien, et l'autre la
+  reconnaît à ce qu'elle annonce. Une instance dont tout a été supprimé ligne par ligne n'est pas
+  vierge ; une instance qui repart de « Tout effacer » l'est.
+- Une instance vierge qui rejoint un jeu en prend l'identité, avec ses lignes. Deux instances vierges qui
+  échangent en direct gardent toutes deux la plus petite des deux identités, dans l'ordre du texte : aucun
+  message de plus. Une invitation pour un jeu que
   l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
   l'ouvre **à côté** : deux jeux ne se fusionnent pas. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.

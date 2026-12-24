@@ -90,7 +90,7 @@ describe('[niveau 4] #535 · points 2, 8 et 9. le solde initial non saisi, dans 
 
   it('[niveau 4] le budget JSON est passé à la version 7, puis 8 (#513), le fichier à la version 10, puis 11 (#513)', () => {
     expect(BUDGET_JSON_VERSION).toBe(8);
-    expect(FORMAT_VERSION).toBe(11);
+    expect(FORMAT_VERSION).toBe(12);
   });
 
   it('[niveau 4] la version précédente du budget JSON est refusée en le disant', () => {
