@@ -1,12 +1,15 @@
-/** Tests du codeur de #807 : « Tout remettre à zéro » sur des opérations qui se rapprochent en rond. Données inventées (D84). */
+/**
+ * Harnais d'audit de #807 : « Tout remettre à zéro » sur des opérations qui se rapprochent en rond. Les numéros
+ * renvoient au « Fait quand » ; le point 6 se tranche par les tests existants, non modifiés. Données inventées (D84).
+ */
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import {
-  LEDGER_KEYS, LedgerStore, acceptSamePair, alive, applyPatchToLedger, crossedResumptions, distinctPair, doublesRapprochements,
-  emptyEcriture, exampleLedger, normalizeLabel, resetOperation, sameOperationPairs, writeEcriture, type Ledger, type Operation,
+  LEDGER_KEYS, LedgerStore, acceptSamePair, alive, applyPatchToLedger, countedOperations, crossedResumptions, distinctPair, doublesRapprochements,
+  emptyEcriture, exampleLedger, normalizeLabel, resetOperation, sameOperationPairs, withdrawDistinctPair, writeEcriture, type Ledger, type Operation,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 
@@ -52,39 +55,47 @@ async function croisees(): Promise<LedgerStore[]> {
 const vives = (l: Ledger) => new Map(alive(l.operations).map((o) => [o.id, o]));
 const remettre = (s: LedgerStore, id: string) => writeEcriture(s, resetOperation(s.load(), id));
 
-describe('[niveau 4] #807', () => {
-  it('1-2. le geste aboutit sur les deux, sur chaque instance, avec le même résultat', async () => {
+describe('#807', () => {
+  it('[niveau 0] 1-2. le geste aboutit sur les deux, sur chaque instance, avec le même résultat', async () => {
     for (const instance of [0, 1]) {
       for (const id of ['un', 'deux']) {
         const s = (await croisees())[instance]!;
         expect(crossedResumptions(s.load().operations)).toHaveLength(1);
+        const autre = id === 'un' ? 'deux' : 'un';
+        const partDeLAutre = alive(s.load().subOperations).filter((x) => x.operationId === autre);
         remettre(s, id);
         const l = s.load();
         for (const o of vives(l).values()) expect(o.resumedOperationId).toBeUndefined();
         expect(vives(l).get(id)!.state).toBe('untreated');
-        const autre = id === 'un' ? 'deux' : 'un';
+        for (const o of vives(l).values()) expect(o.transferAccountId ?? o.transferOperationId).toBeUndefined();
         expect(vives(l).get(autre)!.state).toBe('locked');
-        expect(alive(l.subOperations).map((x) => x.operationId)).toEqual([autre]);
+        expect(partDeLAutre).toHaveLength(1);
+        expect(alive(l.subOperations)).toEqual(partDeLAutre);
+        expect(countedOperations(l.operations).map((o) => o.id).sort()).toEqual(['deux', 'un']);
         expect(doublesRapprochements(l)).toHaveLength(0);
         expect(alive(l.distinctPairs).map((p) => p.id)).toEqual([distinctPair('un', 'deux').id]);
         expect(sameOperationPairs(l)).toHaveLength(0);
+        // Elle se retire comme toute paire dite distincte.
+        writeEcriture(s, { ...emptyEcriture(), ...withdrawDistinctPair(l, 'un', 'deux') });
+        expect(alive(s.load().distinctPairs)).toHaveLength(0);
       }
     }
   });
 
-  it('2. l’autre garde son état et sa ventilation, verrouillée ou non', async () => {
+  it('[niveau 0] 2. l’autre garde son état et sa ventilation, verrouillée ou non', async () => {
     for (const state of ['locked', 'reconciled'] as const)
       for (const [id, autre] of [['un', 'deux'], ['deux', 'un']] as const) {
         const s = await base([ligne('un', { state, resumedOperationId: 'deux' }), ligne('deux', { state, resumedOperationId: 'un' })]);
         for (const x of ['un', 'deux']) s.upsert('subOperations', part(x));
+        const partDeLAutre = alive(s.load().subOperations).filter((x) => x.operationId === autre);
         remettre(s, id);
         const l = s.load();
         expect(vives(l).get(autre)!.state).toBe(state);
-        expect(alive(l.subOperations).map((x) => x.operationId)).toEqual([autre]);
+        expect(alive(l.subOperations)).toEqual(partDeLAutre);
       }
   });
 
-  it('3. un rond de trois : seuls son rapprochement et celui qui la visait disparaissent', async () => {
+  it('[niveau 2] 3. un rond de trois : seuls son rapprochement et celui qui la visait disparaissent', async () => {
     const rond: Record<string, string> = { un: 'deux', deux: 'trois', trois: 'un' };
     for (const id of Object.keys(rond)) {
       const s = await base(Object.entries(rond).map(([x, y]) => ligne(x, { resumedOperationId: y })));
@@ -92,13 +103,13 @@ describe('[niveau 4] #807', () => {
       const ops = vives(s.load());
       const visait = Object.keys(rond).find((x) => rond[x] === id)!;
       const troisieme = rond[id]!;
-      expect(ops.get(id)!.resumedOperationId).toBeUndefined();
+      expect([ops.get(id)!.state, ops.get(id)!.resumedOperationId]).toEqual(['untreated', undefined]);
       expect(ops.get(visait)!.resumedOperationId).toBeUndefined();
       expect(ops.get(troisieme)!.resumedOperationId).toBe(rond[troisieme]);
     }
   });
 
-  it('1, 3. deux à quatre opérations, toutes les façons de se rapprocher, avec et sans occurrence : le geste aboutit partout', async () => {
+  it('[niveau 2] 1, 3. deux à quatre opérations, toutes les façons de se rapprocher, avec et sans occurrence : le geste aboutit partout', async () => {
     const flux = exampleLedger().plannedFlows[0]!;
     const ids = ['un', 'deux', 'trois', 'quatre'];
     let gestes = 0;
@@ -121,7 +132,7 @@ describe('[niveau 4] #807', () => {
     expect(gestes).toBeGreaterThan(500);
   });
 
-  it('4. virements : l’opération remise à zéro perd seule le sien, les autres désignent une vivante du compte', async () => {
+  it('[niveau 0] 4. virements : l’opération remise à zéro perd seule le sien, les autres désignent une vivante du compte', async () => {
     const compte: Record<string, string> = { a1: 'acc-principal', a2: 'acc-principal', b1: 'acc-livret', b2: 'acc-livret' };
     const enFace: Record<string, string> = { a1: 'b', a2: 'b', b1: 'a', b2: 'a' };
     const rapprocheurs = [
@@ -161,7 +172,7 @@ describe('[niveau 4] #807', () => {
     expect(cas).toBeGreaterThan(200);
   });
 
-  it('5. la commande écrit les lignes de la fonction du cœur', async () => {
+  it('[niveau 1] 5. I12 : la commande écrit les lignes de la fonction du cœur', async () => {
     const depart = (await croisees())[0]!;
     const compte = crossedResumptions(depart.load().operations)[0]!;
     const id = compte.ignoredId;
@@ -179,6 +190,7 @@ describe('[niveau 4] #807', () => {
     remettre(depart, id);
     const attendu = depart.load();
     expect(alive(lu.operations)).toEqual(alive(attendu.operations));
+    expect(alive(lu.subOperations)).toEqual(alive(attendu.subOperations));
     expect(alive(lu.distinctPairs)).toEqual(alive(attendu.distinctPairs));
   });
 });
