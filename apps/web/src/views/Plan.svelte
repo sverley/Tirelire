@@ -13,6 +13,7 @@
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
   import AnneeDesMatelas from '../lib/AnneeDesMatelas.svelte';
   import BudgetParPeriode from '../lib/BudgetParPeriode.svelte';
+  import BarrePartagee from '../lib/graphiques/BarrePartagee.svelte';
   import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
   import { gesteDuPlan } from '../lib/avertissements';
   import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
@@ -233,6 +234,7 @@
       <div class="k">Marge{plan.totals.cushion ? ` (minimum ${money(plan.totals.cushion)})` : ''}</div>
     </div>
   </div>
+  <BarrePartagee totaux={plan.totals} legende />
 
   <AvertissementsDuBudget {avertissements} {geste} />
 

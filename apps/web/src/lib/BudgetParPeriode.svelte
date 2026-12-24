@@ -8,6 +8,7 @@
   import { app } from './state.svelte';
   import type { GesteDAvertissement } from './avertissements';
   import { money, moneyClass, shortDate } from './format';
+  import BarresParPeriode from './graphiques/BarresParPeriode.svelte';
   import { DEFAULT_REVIEW_HORIZON, REVIEW_HORIZONS, readBudgetAhead, readReviewAlerts, type PlanWarningAlert } from '@tirelire/core';
 
   let { geste }: { /** Le geste qui mène à ce qui corrige un besoin non couvert, le même qu'en haut du Plan (#548, point 5). */ geste: (a: PlanWarningAlert) => GesteDAvertissement | undefined } = $props();
@@ -41,6 +42,8 @@
       <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
     {/each}
   </div>
+  <h3>Marge de chaque période</h3>
+  <BarresParPeriode chaque nom="Marge du budget, par période" series={[{ nom: 'Marge', motif: 'plein' }]} groupes={budget.periods.map((p) => ({ cle: p.period.key, label: p.period.label, montants: [p.totals.margin] }))} />
   {#each budget.periods as p, i (p.period.key)}
     {@const cle = p.period.key}
     {@const signales = nonCouverts(cle)}

@@ -3318,3 +3318,17 @@ la machine même. Un LLM sur un autre appareil de la maison demande donc HTTPS ;
 machine même est le téléphone. L'application ne tient pas de liste de fournisseurs, qui vieillirait :
 l'essai du réglage dit si le service répond et s'il sait appeler une commande, et sinon ce qui manque.
 Cibles : les deux webapps actives ; les autres, quand elles le deviennent.
+
+### D104 · Un graphique sert une information
+
+Le porteur, le 13 octobre 2026 (#475) : « Ajoute un ticket proposant d'ajouter des graphiques illustratifs, lisibles
+et permettant d'avoir la lecture la plus directe et évidente des informations à faire comprendre ».
+
+- **Ce qu'il montre.** Un graphique est illustratif, lisible, et donne de son information la lecture la plus directe
+  et la plus évidente. Il montre une proportion, une comparaison ou une évolution qu'il faudrait sinon reconstituer
+  de tête ; il ne décore pas, et ne répète pas un chiffre qui se lit déjà aussi bien.
+- **Une même forme partout.** Un même graphique a une même forme au rapport (D101) et aux autres écrans : mêmes
+  motifs, mêmes repères, même façon de dire l'échelle (principe 13).
+- **Il se lit sans lui.** Ses chiffres se lisent en texte à côté ou dans le détail, jamais au seul survol ; il a un
+  nom pour le lecteur d'écran, qui dit ce qu'il montre et ses valeurs utiles. Deux séries se distinguent par autre
+  chose que la teinte.
