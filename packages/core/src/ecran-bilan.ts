@@ -13,7 +13,7 @@
  * Rien ne s'écrit ici (I10).
  */
 import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert } from './alertes.js';
-import { computeForecast, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
+import { balancePoints, computeForecast, lowestPoint, type BalancePoint, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
 import { addMonths, longDate } from './dates.js';
@@ -45,6 +45,8 @@ export interface Situation {
   principalUnknown: boolean;
   /** Pour chaque compte en manque dans la période, les virements qui le couvrent (#590, point 8) ; absent des autres. */
   covers: Array<ShortfallCover & { accountId: Id }>;
+  /** Le solde prévu jour par jour des comptes ; absent d'un solde inconnu, et d'un compte où rien ne bouge sur ces jours (#475). */
+  paths: BalancePath[];
 }
 
 /**
@@ -123,14 +125,31 @@ function readCovers(ledger: Ledger, today: ISODate, periods: Period[]): Array<(b
 
 /** Le point le plus bas d'un solde prévu depuis `from`, chaque virement de `transfers` arrivé à sa date limite. */
 function lowestWith(b: ForecastBalance, from: ISODate, transfers: CoveringTransfer[]): Shortfall {
-  const events = [...b.movements, ...transfers.map((x) => ({ date: x.before, amount: x.amount }))];
-  let solde = b.start + events.reduce((s, m) => (m.date <= from ? s + m.amount : s), 0);
-  let low: Shortfall = { date: from, amount: solde };
-  for (const date of [...new Set(events.map((m) => m.date))].filter((d) => d > from).sort()) {
-    solde += events.reduce((s, m) => (m.date === date ? s + m.amount : s), 0);
-    if (solde < low.amount) low = { date, amount: solde };
-  }
-  return low;
+  return lowestPoint(balancePoints(b.start, [...b.movements, ...transfers.map((x) => ({ date: x.before, amount: x.amount }))], from));
+}
+
+/**
+ * Le solde prévu d'un compte sur les jours où se cherche son manque (#475) : de la date de lecture à la fin de la
+ * période en cours, du début à la fin d'une période à venir. Le dernier point vaut son solde prévu, et le plus bas,
+ * quand il est négatif, est son manque.
+ */
+export interface BalancePath {
+  accountId: Id;
+  from: ISODate;
+  to: ISODate;
+  /** Le solde à la fin de `from`, puis à la fin de chaque jour où il y a un mouvement. */
+  points: BalancePoint[];
+  lowest: BalancePoint;
+}
+
+/** Les comptes au solde connu dont un mouvement tombe sur ces jours. */
+function balancePaths(forecast: Forecast, period: Period, today: ISODate): BalancePath[] {
+  const from = period.start > today ? period.start : today;
+  return forecast.accounts.flatMap((a): BalancePath[] => {
+    if (a.unknownBalance || !a.movements.some((m) => m.date >= from)) return [];
+    const points = balancePoints(a.start, a.movements, from);
+    return [{ accountId: a.id, from, to: period.end, points, lowest: lowestPoint(points) }];
+  });
 }
 
 /** « Où j'en suis » pour la période choisie (#473, point 2). */
@@ -149,6 +168,7 @@ export function readSituation(ledger: Ledger, period: Period, today: ISODate): S
       const cover = lire?.(a).cover;
       return cover ? [{ accountId: a.id, ...cover }] : [];
     }),
+    paths: balancePaths(forecast, period, today),
     missing: readAlerts(ledger, { today, from: period.start }, ['missingFlow']),
     principalUnallocated: enCours.totals.principalUnallocated,
     principalUnknown: !!principal && (enCours.unknownBalances ?? []).includes(principal),

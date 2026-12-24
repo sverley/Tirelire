@@ -1,7 +1,7 @@
 <!-- `tirelireTransfers` (#629, points 5 et 15) : une évolution depuis une date, par tirelire, jamais un solde. -->
 <script lang="ts">
   import { money, shortDate } from '../format';
-  import CourbeEnEscalier from './CourbeEnEscalier.svelte';
+  import CourbeEnEscalier from '../graphiques/CourbeEnEscalier.svelte';
   import type { PropsDuBloc } from './affichages';
 
   let { bloc }: PropsDuBloc<'tirelireTransfers'> = $props();
@@ -17,7 +17,7 @@
       <div class="num" class:neg={t.difference < 0}>{money(t.difference, true)}</div>
     </div>
     {#if t.points}
-      <CourbeEnEscalier nom={t.name} from={v.from} to={v.to} points={t.points} />
+      <CourbeEnEscalier nom={t.name} from={v.from} to={v.to} points={t.points.map((p) => ({ date: p.date, montant: p.cumulative }))} />
       <details class="explication">
         <summary>Chaque mouvement de « {t.name} »</summary>
         <div class="tbl"><table>

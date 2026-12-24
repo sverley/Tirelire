@@ -531,6 +531,15 @@ function goalProgress(c: Context, _periods: Period[], options: ReportBlockOption
   return read({ goals, note: 'La date suit les dotations que le budget déclare et ne suppose aucune dépense à venir.' }, { missing });
 }
 
+/**
+ * L'avancement des objectifs de tout le projet à la date de lecture, sans compter ce qui est déjà dépensé : le bloc
+ * `goalProgress` avec ses options par défaut, que le Bilan montre aussi (#475). Absent sans objectif en vigueur.
+ */
+export function readGoalProgress(ledger: Ledger, today: ISODate): Exclude<Reading<GoalProgress>, { status: 'notApplicable' }> | undefined {
+  const c = contextOf(ledger, today, undefined);
+  return goalProgress(c, [c.period], { countSpent: false }) as ReturnType<typeof readGoalProgress>;
+}
+
 /** La première période suivante au début de laquelle les dotations déclarées du besoin auront comblé `remaining` (D29, D96). */
 function dateReached(c: Context, n: Need, remaining: Cents, say: (reason: ReportMissing['reason'], message: string) => void, of: string): Partial<GoalAdvance> {
   const idx = c.idx();

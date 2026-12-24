@@ -295,3 +295,14 @@ details.explication > p { margin: 0 0 8px; }
 
 .row > .reprendre-occurrence { margin-left: auto; }
 .liste-rapproches { list-style: none; margin: 0 0 8px; padding: 0 0 0 12px; }
+
+/* Les tracés d'un graphique, au rapport et aux autres écrans (#629, point 14 ; #475, point 11) : trois motifs, qui se
+   distinguent sans la teinte, le trait du zéro et celui d'un repère. */
+:root { --trait: var(--ink-2); }
+.trace { display: block; border-radius: 2px; box-sizing: border-box; }
+.trace.plein { background-color: var(--accent); }
+.trace.hachure { background-image: repeating-linear-gradient(45deg, var(--trait) 0 2px, transparent 2px 5px); border: 1px solid var(--trait); }
+.trace.creux { border: 2px solid var(--trait); }
+.repere-legende { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; }
+.zero.trait { border-bottom: 1px solid var(--trait); }
+.repere.trait { border-left: 3px solid var(--ink); }

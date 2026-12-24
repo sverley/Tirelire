@@ -1,15 +1,18 @@
 <!--
-  Des barres par période (#629, point 14), d'une ou de plusieurs séries. Une série se distingue par son motif —
+  Des barres par période (#629, point 14 ; #475), d'une ou de plusieurs séries. Une série se distingue par son motif —
   plein, hachuré, creux —, pas par la seule teinte ; un montant sous zéro descend sous la ligne. Aucun chiffre ne
-  se lit au seul survol : l'appelant les donne en texte. À plusieurs séries, un long historique défile dans son cadre.
+  se lit au seul survol : l'appelant les donne en texte. À plusieurs séries,
+  ou quand chaque période se nomme (`chaque`), un long historique défile dans son cadre.
 -->
 <script lang="ts">
   import { money } from '../format';
 
-  let { nom, series, groupes }: {
+  let { nom, series, groupes, chaque = false }: {
     nom: string;
     series: Array<{ nom: string; motif: 'plein' | 'hachure' | 'creux' }>;
     groupes: Array<{ cle: string; label: string; montants: number[] }>;
+    /** Chaque période est nommée sous sa barre, même à une seule série. */
+    chaque?: boolean;
   } = $props();
 
   const montants = $derived(groupes.flatMap((g) => g.montants));
@@ -17,7 +20,7 @@
   const bas = $derived(Math.min(0, ...montants));
   const pct = (c: number) => (c / (haut - bas || 1)) * 100;
   const zero = $derived(pct(-bas));
-  const large = $derived(series.length > 1);
+  const large = $derived(chaque || series.length > 1);
   const premier = $derived(groupes[0]?.label ?? '');
   const dernier = $derived(groupes.at(-1)?.label ?? '');
 
@@ -27,7 +30,7 @@
   const annee = (label: string, i: number) => (i === 0 || label.startsWith('janvier') ? label.split(' ')[1] : '');
 </script>
 
-{#if large}
+{#if series.length > 1}
   <p class="small legende">{#each series as s (s.nom)}<span><span class="trace repere-legende {s.motif}" aria-hidden="true"></span>{s.nom}</span>{/each}</p>
 {/if}
 <p class="small muted echelle">Échelle : de {money(bas)} à {money(haut)}</p>
