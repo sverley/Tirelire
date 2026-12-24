@@ -269,7 +269,7 @@ function absorbedOverruns(e: Tirelire, idx: LedgerIndex, from: ISODate, to: ISOD
 
 // ── Ce qui se propose (D98, #757) ─────────────────────────────────────────────────────────────
 
-/** Le taux du montant proposé, en pour cent du total de l'année des charges sans matelas : une hypothèse (D98), écrite ici seulement. */
+/** Le taux du montant proposé, en pour cent du total de l'année des charges que ce matelas couvrira : une hypothèse (D98), écrite ici seulement. */
 export const BUFFER_RATE_PCT = 5;
 /** Le montant proposé s'arrondit à la dizaine d'euros, et ne descend pas en dessous. */
 const BUFFER_STEP: Cents = 1000;
@@ -286,12 +286,26 @@ export interface BufferProposal {
   /** Leur total de l'année. */
   annualTotal: Cents;
   ratePct: number;
+  /** Le total de l'année des charges qu'il couvrira dans la tirelire proposée, toutes les charges fixes retenues. */
+  coveredTotal: Cents;
   /** Le montant proposé pour l'année. */
   amount: Cents;
   /** Les tirelires qui peuvent le porter : celles de ces échéances ; à défaut, une nouvelle tirelire. */
   tirelires: Array<{ tirelireId: Id; tirelireName: string }>;
   /** Celle où il en couvre le plus, sur l'année : le choix de départ ; absente, une nouvelle tirelire. */
   tirelireId?: Id;
+}
+
+/**
+ * Le montant proposé d'un matelas porté par cette tirelire — aucune : une nouvelle — : le taux, sur les
+ * seules charges qu'il couvrira, les échéances de cette tirelire et les charges fixes retenues (toutes,
+ * sans `flowIds`). Une hypothèse, sans réponse du porteur (D98). Rien à couvrir : 0.
+ */
+export function proposedBufferAmount(charges: readonly UncoveredCharge[], tirelireId: Id | undefined, flowIds?: readonly Id[]): Pick<BufferProposal, 'coveredTotal' | 'amount'> {
+  const coveredTotal = charges
+    .filter((c) => (c.kind === 'fixedCharge' ? !flowIds || flowIds.includes(c.id) : c.tirelireId === tirelireId))
+    .reduce((s, c) => s + c.annualTotal, 0);
+  return { coveredTotal, amount: coveredTotal && Math.max(BUFFER_STEP, Math.round((coveredTotal * BUFFER_RATE_PCT) / 100 / BUFFER_STEP) * BUFFER_STEP) };
 }
 
 /** Le nom proposé pour la tirelire que le matelas crée. */
@@ -326,7 +340,7 @@ export function readBufferProposal(ledger: Ledger, asOf: ISODate): BufferProposa
     charges,
     annualTotal,
     ratePct: BUFFER_RATE_PCT,
-    amount: Math.max(BUFFER_STEP, Math.round((annualTotal * BUFFER_RATE_PCT) / 100 / BUFFER_STEP) * BUFFER_STEP),
+    ...proposedBufferAmount(charges, choisie?.tirelireId),
     tirelires: parTirelire.map(({ tirelireId, tirelireName }) => ({ tirelireId, tirelireName })),
     ...(choisie ? { tirelireId: choisie.tirelireId } : {}),
   };

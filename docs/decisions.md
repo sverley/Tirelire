@@ -2853,12 +2853,14 @@ deux s'y chevauchent.
 
 **Le matelas proposé** (ajouté le 24 décembre 2026, #757). Il porte sur toutes les charges en vigueur qu'aucun
 matelas ne couvre, échéances et charges fixes ; une dépense qui n'arrive qu'une fois n'en est pas, ni une charge
-fixe déjà payée par une tirelire. Son montant est 5 % de leur total de l'année, arrondi à la dizaine d'euros la
-plus proche, et jamais moins de 10 € : une **hypothèse, sans réponse du porteur**, écrite à un seul endroit du
-code, à changer si sa réponse diffère. Il est commun par défaut, dans la tirelire où il couvre le plus
+fixe déjà payée par une tirelire. Son montant est 5 % du total de l'année des seules charges qu'il couvrira — les
+échéances de sa tirelire et les charges fixes retenues —, arrondi à la dizaine d'euros la plus proche, et jamais
+moins de 10 €. Le taux et ce qu'il compte sont deux **hypothèses, sans réponse du porteur**, chacune écrite à un
+seul endroit du code, à changer si sa réponse diffère ; l'autre lecture compte toutes les charges sans matelas,
+et une échéance d'une autre tirelire y pèse alors deux fois, ici et dans le matelas de sa propre tirelire. Il est commun par défaut, dans la tirelire où il couvre le plus
 d'échéances sur l'année ; on choisit une autre tirelire, ou une nouvelle. L'accepter crée le matelas et rattache
-les charges fixes retenues. L'échéance d'une autre tirelire reste dans la liste et dans le total, sans pouvoir
-être retenue : seule la tirelire qui la porte peut la couvrir, et l'écran le dit. Il se lit à l'écran Tirelires
+les charges fixes retenues. L'échéance d'une autre tirelire reste dans la liste et dans le total affiché, sans pouvoir
+être retenue ni compter dans le montant proposé : seule la tirelire qui la porte peut la couvrir, et l'écran le dit. Il se lit à l'écran Tirelires
 et à l'étape des échéances de l'assistant, jamais parmi les points « À ajuster ».
 
 Les hypothèses écartées :

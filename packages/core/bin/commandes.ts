@@ -307,6 +307,7 @@ import {
   bufferPart,
   bufferReach,
   bufferCharges,
+  proposedBufferAmount,
   readBufferProposal,
   readChargeBuffer,
   BUFFER_TIRELIRE_NAME,
@@ -4761,7 +4762,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'prevoir-matelas',
     rend:
-      'le geste « Prévoir un matelas » (D98) : le crée, à la priorité de son genre, dans une tirelire qui n’en porte pas ou dans une nouvelle, et lui rattache les charges fixes retenues, en une seule proposition. Sans --montant, le montant proposé (charges-sans-matelas) ; sans --tirelire ni --nouvelle, la tirelire proposée, ou une nouvelle si aucune ne l’est ; sans --charges, toutes les charges fixes sans matelas. Sur une tirelire qui a un passé, il compte à partir de la période en cours (#677). Un second matelas dans la même tirelire, et une charge qui ne se rattache pas : refusés en le disant.',
+      'le geste « Prévoir un matelas » (D98) : le crée, à la priorité de son genre, dans une tirelire qui n’en porte pas ou dans une nouvelle, et lui rattache les charges fixes retenues, en une seule proposition. Sans --montant, le montant proposé, calculé comme dans charges-sans-matelas sur les seules charges sans matelas qu’il couvrira ici : les échéances de sa tirelire et les charges fixes retenues ; sans --tirelire ni --nouvelle, la tirelire proposée, ou une nouvelle si aucune ne l’est ; sans --charges, toutes les charges fixes sans matelas. Sur une tirelire qui a un passé, il compte à partir de la période en cours (#677). Un second matelas dans la même tirelire, et une charge qui ne se rattache pas : refusés en le disant.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4772,7 +4773,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, readBufferProposal, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, readBufferProposal, proposedBufferAmount, writeEcriture],
     ecrit: { essai: async (dossier) => ['--date', (await configurationEssai(dossier)).date, '--montant', '6000'] },
     lancer: configuration(['--montant', '--tirelire', '--nouvelle', '--charges'], ({ cible, lu, today }) => {
       const ledger = cible.ledger;
@@ -4784,7 +4785,7 @@ export const COMMANDES: readonly Commande[] = [
         charges === undefined
           ? (p?.charges ?? []).filter((c) => c.kind === 'fixedCharge').map((c) => c.id)
           : charges.split(',').map((x) => x.trim()).filter(Boolean).map((x) => designer(ledger.plannedFlows, x, (f) => f.name, 'charge fixe', '--charges').id);
-      const r = sectionsDe(cible).tirelires.prevoirMatelas({ amount: lu.options.has('--montant') ? montantLu(lu, '--montant') : p?.amount, tirelireId, name: lu.options.get('--nouvelle') ?? BUFFER_TIRELIRE_NAME, flowIds });
+      const r = sectionsDe(cible).tirelires.prevoirMatelas({ amount: lu.options.has('--montant') ? montantLu(lu, '--montant') : p && proposedBufferAmount(p.charges, tirelireId, flowIds).amount, tirelireId, name: lu.options.get('--nouvelle') ?? BUFFER_TIRELIRE_NAME, flowIds });
       if (!r.ok) refuser(r.message);
       return { needId: r.needId, tirelireId: r.tirelireId, attached: flowIds.map((flowId) => ({ flowId })) };
     }),
@@ -5598,7 +5599,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'charges-sans-matelas',
     rend:
-      'les charges qu’aucun matelas ne couvre à la date de lecture, et celui que l’application propose pour elles (D98), comme l’écran Tirelires : « charges », les échéances (dueDate, avec leur tirelire) et les charges fixes (fixedCharge), chacune avec son total de l’année, « annualTotal », et « reach », ce que le matelas proposé en ferait — own : l’échéance de sa tirelire, couverte d’office ; attach : une charge fixe, à rattacher ou non ; other : l’échéance d’une autre tirelire, qui ne peut pas l’être, avec la raison (« reason ») — ; « annualTotal », leur total ; « proposal », null quand toutes en ont un : « amount », le montant proposé pour l’année, « ratePct », la part du total qu’il représente avant l’arrondi, « tirelireId », la tirelire proposée (null : une nouvelle), et « tirelires », celles qui peuvent le porter. S’en passer est légitime : ce n’est pas un avertissement, et rien n’en compte dans « À ajuster ». prevoir-matelas l’accepte.',
+      'les charges qu’aucun matelas ne couvre à la date de lecture, et celui que l’application propose pour elles (D98), comme l’écran Tirelires : « charges », les échéances (dueDate, avec leur tirelire) et les charges fixes (fixedCharge), chacune avec son total de l’année, « annualTotal », et « reach », ce que le matelas proposé en ferait — own : l’échéance de sa tirelire, couverte d’office ; attach : une charge fixe, à rattacher ou non ; other : l’échéance d’une autre tirelire, qui ne peut pas l’être, avec la raison (« reason ») — ; « annualTotal », leur total ; « proposal », null quand toutes en ont un : « amount », le montant proposé pour l’année, « coveredTotal », le total de l’année des charges qu’il couvrira — own et attach —, « ratePct », la part de ce total qu’il représente avant l’arrondi, « tirelireId », la tirelire proposée (null : une nouvelle), et « tirelires », celles qui peuvent le porter. S’en passer est légitime : ce n’est pas un avertissement, et rien n’en compte dans « À ajuster ». prevoir-matelas l’accepte.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readBufferProposal, bufferReach],
@@ -5607,7 +5608,7 @@ export const COMMANDES: readonly Commande[] = [
       return {
         charges: p ? bufferReach(p, p.tirelireId).map(({ charge, reach, reason }) => ({ ...charge, reach, ...(reason ? { reason } : {}) })) : [],
         annualTotal: p?.annualTotal ?? 0,
-        proposal: p ? { amount: p.amount, ratePct: p.ratePct, tirelireId: p.tirelireId ?? null, tirelires: p.tirelires } : null,
+        proposal: p ? { amount: p.amount, coveredTotal: p.coveredTotal, ratePct: p.ratePct, tirelireId: p.tirelireId ?? null, tirelires: p.tirelires } : null,
       };
     }),
   },

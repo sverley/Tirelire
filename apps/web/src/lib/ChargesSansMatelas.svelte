@@ -6,7 +6,7 @@
   calcule au cœur (`readBufferProposal`, D89).
 -->
 <script lang="ts">
-  import { BUFFER_TIRELIRE_NAME, bufferPart, bufferReach } from '@tirelire/core';
+  import { BUFFER_TIRELIRE_NAME, bufferPart, bufferReach, proposedBufferAmount } from '@tirelire/core';
   import { centsToInput, inputToCents, money } from './format';
   import { MATELAS } from './explicationTirelires';
   import type { SectionTirelires } from './sectionTirelires.svelte';
@@ -14,16 +14,18 @@
   let { s }: { s: SectionTirelires } = $props();
 
   const p = $derived(s.matelasAPrevoir);
-  /** Le formulaire ouvert : ses valeurs de départ sont celles de la proposition. `sans` : les charges fixes qu'on ne retient pas. */
-  let form = $state<{ montant: string; tirelireId: string; nom: string; sans: string[] } | undefined>(undefined);
+  /** Le formulaire ouvert : ses valeurs de départ sont celles de la proposition. `montant` : le montant saisi ; absent, le proposé, qui suit la tirelire et les charges retenues. `sans` : les charges fixes qu'on ne retient pas. */
+  let form = $state<{ montant?: string; tirelireId: string; nom: string; sans: string[] } | undefined>(undefined);
   let erreur = $state('');
   let fait = $state('');
   const portees = $derived(p ? bufferReach(p, form ? form.tirelireId || undefined : p.tirelireId) : []);
-  const montant = $derived(form ? inputToCents(form.montant) : undefined);
+  const retenues = $derived(portees.filter((x) => x.reach === 'attach' && !form?.sans.includes(x.charge.id)).map((x) => x.charge.id));
+  const propose = $derived(proposedBufferAmount(p?.charges ?? [], form ? form.tirelireId || undefined : p?.tirelireId, retenues));
+  const montant = $derived(form?.montant === undefined ? propose.amount : inputToCents(form.montant));
 
   function ouvrir() {
     if (!p) return;
-    form = { montant: centsToInput(p.amount), tirelireId: p.tirelireId ?? '', nom: BUFFER_TIRELIRE_NAME, sans: [] };
+    form = { tirelireId: p.tirelireId ?? '', nom: BUFFER_TIRELIRE_NAME, sans: [] };
     erreur = '';
     fait = '';
   }
@@ -33,7 +35,6 @@
   function enregistrer(e: Event) {
     e.preventDefault();
     if (!form) return;
-    const retenues = portees.filter((x) => x.reach === 'attach' && !form!.sans.includes(x.charge.id)).map((x) => x.charge.id);
     const r = s.prevoirMatelas({ amount: montant, tirelireId: form.tirelireId || undefined, name: form.nom, flowIds: retenues });
     if (!r.ok) return void (erreur = r.message);
     form = undefined;
@@ -49,7 +50,7 @@
       <form class="edit" onsubmit={enregistrer}>
         <p class="titre-panneau">Prévoir un matelas</p>
         <div class="grid">
-          <label class="f">Montant pour l’année <input bind:value={form.montant} inputmode="decimal" /></label>
+          <label class="f">Montant pour l’année <input value={form.montant ?? centsToInput(propose.amount)} inputmode="decimal" oninput={(e) => form && (form.montant = e.currentTarget.value)} /></label>
           <label class="f">Dans quelle tirelire ?
             <select bind:value={form.tirelireId}>
               {#each p.tirelires as t (t.tirelireId)}<option value={t.tirelireId}>{t.tirelireName}</option>{/each}
@@ -59,7 +60,7 @@
           {#if !form.tirelireId}<label class="f">Nom de la tirelire <input bind:value={form.nom} /></label>{/if}
         </div>
         <p class="muted" style="margin:0">
-          Proposé : {money(p.amount)}, soit {p.ratePct} % du total de ces charges, arrondi à la dizaine d’euros.{#if montant !== undefined && montant > 0} {money(bufferPart(montant))} à mettre de côté par période.{/if}
+          Proposé : {money(propose.amount)}, soit {p.ratePct} % des {money(propose.coveredTotal)} par an des charges qu’il couvrira, celles qui sont cochées, arrondi à la dizaine d’euros.{#if montant !== undefined && montant > 0} {money(bufferPart(montant))} à mettre de côté par période.{/if}
         </p>
         <div>
           {#each portees as { charge: c, reach, reason } (c.id)}
