@@ -14,7 +14,7 @@
  */
 import type { AdjustmentAnswer, Category, Cents, Id, ISODate, Ledger, Need, Operation, PlacementPart, PlannedFlow, SubOperation, Tirelire } from './model.js';
 import { activeAt, alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
-import { componentsBeforeDotation, indexLedger, needCruise, placementGapsAt, settledForTirelire, tirelireComponents, type LedgerIndex } from './balances.js';
+import { componentsBeforeDotation, dotationAccount, indexLedger, needCruise, placementGapsAt, settledForTirelire, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths, maxDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
@@ -322,11 +322,15 @@ function placementOf(components: Map<Id, Cents>): PlacementPart[] {
   return sorted.map(([accountId, amount], i) => ({ accountId, share: i === 0 ? { kind: 'variable' } : { kind: 'fixed', amount } }));
 }
 
-/** À cette position de la tirelire, un écart « à faire » entre ces deux comptes, dans ce sens (D20). */
-function gapOpen(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id, Cents> | undefined, pair: AccountPair): boolean {
-  if (!position) return false;
+/** À cette position de la tirelire, l'écart entre ces deux comptes, dans ce sens (D20) ; rien s'il n'y en a pas. */
+function gapBetween(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id, Cents>, pair: AccountPair) {
   const gaps = pairGaps(e, placementGapsAt(e, position, idx).filter((g) => !settledForTirelire(e, idx.accountsById.get(g.accountId))), ledger.settings.transferThreshold ?? 0);
-  return gaps.some((g) => g.fromAccountId === pair.fromAccountId && g.toAccountId === pair.toAccountId && g.status === 'todo');
+  return gaps.find((g) => g.fromAccountId === pair.fromAccountId && g.toAccountId === pair.toAccountId);
+}
+
+/** Cet écart y est-il « à faire » ? */
+function gapOpen(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id, Cents> | undefined, pair: AccountPair): boolean {
+  return position !== undefined && gapBetween(ledger, idx, e, position, pair)?.status === 'todo';
 }
 
 export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementAdjustmentProposal[] {
@@ -405,13 +409,14 @@ export function correctionMagnitude(p: RefusableProposal): Cents {
 
 /**
  * Le refus de cette proposition tient tant qu'elle ne change pas de fond (D96) : même sens, une ampleur qui ne
- * dépasse pas celle du geste de plus que le pas d'arrondi, et, depuis le geste, un réel qui n'a pas cessé de
+ * dépasse pas celle du geste de plus que le pas d'arrondi (pour un placement, hors les dotations versées depuis), et, depuis le geste, un réel qui n'a pas cessé de
  * contredire le budget. Ce qui ne se lit pas ne prouve rien (D12) : seul un constat fait tomber le refus.
  */
 export function refusalStands(ledger: Ledger, today: ISODate, p: RefusableProposal, a: AdjustmentAnswer): boolean {
   const magnitude = correctionMagnitude(p);
   if (a.response !== 'refused' || Math.sign(magnitude) !== Math.sign(a.magnitude)) return false;
-  if (Math.abs(magnitude) > Math.abs(a.magnitude) + ledger.settings.orderRounding) return false;
+  const growth = p.kind === 'placementAdjustment' ? grownByDotations(ledger, today, p.x, a) : 0;
+  if (Math.abs(magnitude) - growth > Math.abs(a.magnitude) + ledger.settings.orderRounding) return false;
   switch (p.kind) {
     case 'recurringAdjustment':
       return !backInAllotment(ledger, today, p.x, a);
@@ -483,6 +488,25 @@ function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal,
   const idx = indexLedger(ledger);
   const e = idx.tireliresById.get(x.tirelireId)!;
   return gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, budgetPeriodContaining(then, ledger.settings.periodStartDay)), x);
+}
+
+/**
+ * Ce que les dotations versées depuis le geste ajoutent à l'écart : lui, moins ce qu'il serait sans elles. Une dotation
+ * arrive sur son compte au début de la période ; ce que la tirelire libère en fin de période en repart.
+ */
+function grownByDotations(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): Cents {
+  const idx = indexLedger(ledger);
+  const e = idx.tireliresById.get(x.tirelireId)!;
+  const dot = dotationAccount(e, idx);
+  let paid = 0;
+  for (const s of tirelireTimeline(e, idx, today)) {
+    if (s.period.start > a.date && s.period.start <= today) paid += s.dotation;
+    if (s.period.end >= a.date && s.period.end < today) paid -= s.releaseParts.get(dot) ?? 0;
+  }
+  if (paid <= 0) return 0;
+  const position = tirelireComponents(e, idx, today);
+  const gap = (c: Map<Id, Cents>) => gapBetween(ledger, idx, e, c, x)?.amount ?? 0;
+  return Math.max(0, gap(position) - gap(new Map(position).set(dot, (position.get(dot) ?? 0) - paid)));
 }
 
 /**
