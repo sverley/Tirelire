@@ -1,9 +1,13 @@
 /**
- * Tests du codeur de #565 : le rangement des catégories et leur niveau, un seul calcul du cœur (point 6)
+ * Harnais d'audit de #565 (avec `apps/web/test/categories-niveaux-565-ecran-harnais.test.ts` et
+ * `apps/web/test/navigateur/categories-niveaux-565-harnais.test.ts`), composé des tests du codeur : le rangement des catégories et leur niveau, un seul calcul du cœur (point 6)
  * que la ligne de commande rend (point 7). Le fichier est de données inventées : deux chaînes de quatre
  * niveaux, une de chaque nature, des sœurs créées dans l'ordre inverse de l'alphabet, une catégorie sous
  * une parente d'une autre nature, une sous une parente supprimée, et une boucle de deux catégories dont
  * l'une a une sous-catégorie hors de la boucle.
+ *
+ * Niveaux (D83) : 2 pour le rangement (un ordre, un niveau faux, une catégorie qui ne paraît pas) ; 1 pour
+ * la ligne de commande, qui lit ce que l'écran montre (I12).
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
@@ -86,7 +90,7 @@ async function lire(commande: string): Promise<any> {
 }
 const lu = (l: any[]) => l.map((x) => [x.categoryId, x.level]);
 
-describe('[niveau 4] #565 · 6. le rangement et le niveau de chaque catégorie, au cœur', () => {
+describe('[niveau 2] #565 · 6. le rangement et le niveau de chaque catégorie, au cœur', () => {
   it('par nature : l’ordre et le niveau de chacune, boucle, orpheline et autre nature comprises', () => {
     expect(rang(categoryRows(LEDGER, 'expense'))).toEqual(DEPENSES);
     expect(rang(categoryRows(LEDGER, 'income'))).toEqual(REVENUS);
@@ -105,7 +109,7 @@ describe('[niveau 4] #565 · 6. le rangement et le niveau de chaque catégorie, 
   });
 });
 
-describe('[niveau 4] #565 · 7. la ligne de commande lit ce que l’écran montre', () => {
+describe('[niveau 1] #565 · 7. la ligne de commande lit ce que l’écran montre', () => {
   it('« categories » : le niveau et la parente de chacune, dans l’ordre du rangement, et ses parentes possibles de même', async () => {
     const doc = await lire('categories');
     expect(doc.natures.map((n: any) => lu(n.categories))).toEqual([defaite(DEPENSES), REVENUS]);

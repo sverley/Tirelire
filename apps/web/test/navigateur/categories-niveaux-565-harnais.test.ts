@@ -1,9 +1,10 @@
 /**
- * Tests du codeur de #565 dans le navigateur, à 375 px, sur les points de sa ligne « Navigateur : » :
+ * Harnais d'audit de #565 dans le navigateur, à 375 px, composé des tests du codeur, sur les points de sa ligne « Navigateur : » :
  * le retrait de chaque niveau à l'écran Catégories (point 1), la ligne qui y tient (point 2), et les
  * écrans qui portent une liste de catégories, sa catégorie de quatrième niveau choisie (point 4). Le
  * projet est l'exemple, plus deux chaînes de quatre niveaux (`../categories-niveaux-565.ts`), importé par
  * le champ « Importer un fichier… » de Réglages. Le point 5 est au harnais d'I6.
+ * Niveau 1 (D83) : à 375 px, sans défilement en largeur ni cible sous 44 px (C9).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -77,7 +78,7 @@ const ouvrirDansPlus = async (page: Page, nom: string) => {
 };
 const presser = (page: Page, selecteur: string) => page.evaluate((s: string) => document.querySelector<HTMLElement>(s)!.click(), selecteur);
 
-describe.skipIf(!navigateur)('[niveau 4] #565 · les niveaux de catégories à 375 px', () => {
+describe.skipIf(!navigateur)('[niveau 1] #565 · les niveaux de catégories à 375 px', () => {
   let site: Site;
   let page: Page;
   beforeAll(async () => {
@@ -123,6 +124,7 @@ describe.skipIf(!navigateur)('[niveau 4] #565 · les niveaux de catégories à 3
   });
 
   it('4 — aucun écran qui porte une liste de catégories ne défile en largeur, sa catégorie de quatrième niveau choisie', async () => {
+    await ouvrirDansPlus(page, 'Catégories');
     await cliquer(page, 'Ajouter une catégorie de dépenses');
     await choisirEtMesurer(page, 'Catégories, à l’ajout', 'Catégorie parente');
 

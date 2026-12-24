@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #565, sans navigateur : l'écran Catégories (point 1, hors du retrait mesuré), chacune
+ * Harnais d'audit de #565, sans navigateur, composé des tests du codeur : l'écran Catégories (point 1, hors du retrait mesuré), chacune
  * des listes où l'on choisit une catégorie (point 3) et le choix d'une catégorie de quatrième niveau en un
  * seul choix (point 5). L'application est montée sous jsdom sur l'exemple, plus deux chaînes de quatre
  * niveaux et une boucle (`categories-niveaux-565.ts`).
+ *
+ * Niveaux (D83) : 2 pour les points 1 et 3 (une catégorie qui ne paraît pas, une liste qui n'offre pas les
+ * bonnes) ; 1 pour le point 5 (I6). L'ordre et le niveau attendus sont fixés au harnais du cœur.
  */
 import { describe, expect, it } from 'vitest';
 import { categoryRows, liveSubOperations, possibleParents, type Category, type CategoryRow } from '@tirelire/core';
@@ -47,7 +50,7 @@ const ouvrirLaPremiereDuSport = () => presser(tous<HTMLButtonElement>('button.la
 const ligneDe = (nom: string) => tous('.ligne-categorie').find((x) => x.querySelector<HTMLInputElement>('.nom')!.value === nom)!;
 const parente = () => champ('Catégorie parente').el as HTMLSelectElement;
 
-describe('[niveau 4] #565 · 1. l’écran Catégories', () => {
+describe('[niveau 2] #565 · 1. l’écran Catégories', () => {
   it('chaque catégorie vivante une fois, dans l’ordre du rangement ; une boucle paraît, avec « Modifier », et se défait', async () => {
     await ouvrir();
     await aLEcran('Catégories');
@@ -65,7 +68,7 @@ describe('[niveau 4] #565 · 1. l’écran Catégories', () => {
   });
 });
 
-describe('[niveau 4] #565 · 3. une sous-catégorie se reconnaît sous sa parente, dans chaque liste', () => {
+describe('[niveau 2] #565 · 3. une sous-catégorie se reconnaît sous sa parente, dans chaque liste', () => {
   it('le champ « Catégorie parente », dans « Modifier » et à l’ajout', async () => {
     await ouvrir();
     await aLEcran('Catégories');
@@ -80,15 +83,12 @@ describe('[niveau 4] #565 · 3. une sous-catégorie se reconnaît sous sa parent
     }
   });
 
-  it('l’écran Opérations : chaque ligne du panneau, à chaque niveau de sa division ; 5. un seul choix classe au quatrième niveau', async () => {
+  it('l’écran Opérations : chaque ligne du panneau, à chaque niveau de sa division', async () => {
     await ouvrir();
     await allerA('Opérations');
     await ouvrirLaPremiereDuSport();
     verifier(listes('form.edit')[0], /^—/);
     await saisir(listes('form.edit')[0]!, 'd4');
-    const parts = () => liveSubOperations(projet().subOperations).filter((s) => s.operationId.startsWith('sport-'));
-    expect(parts().map((s) => s.categoryId)).toEqual(['d4']);
-    expect(listes('form.edit')[0]!.value).toBe('d4');
 
     // Une part contenue : la catégorie héritée reste en tête, entre parenthèses, sans retrait.
     expect(await cliquer('Diviser')).toBe(true);
@@ -158,5 +158,17 @@ describe('[niveau 4] #565 · 3. une sous-catégorie se reconnaît sous sa parent
     for (const s of l) verifier(s);
     await saisir(l.at(-1)!, 'd4');
     expect(listes('form.edit').at(-1)!.value).toBe('d4');
+  });
+});
+
+describe('[niveau 1] #565 · 5. pas un geste de plus (I6)', () => {
+  it('un seul choix dans la liste classe une opération au quatrième niveau', async () => {
+    await ouvrir();
+    await allerA('Opérations');
+    await ouvrirLaPremiereDuSport();
+    await saisir(listes('form.edit')[0]!, 'd4');
+    const parts = liveSubOperations(projet().subOperations).filter((s) => s.operationId.startsWith('sport-'));
+    expect(parts.map((s) => s.categoryId)).toEqual(['d4']);
+    expect(listes('form.edit')[0]!.value).toBe('d4');
   });
 });
