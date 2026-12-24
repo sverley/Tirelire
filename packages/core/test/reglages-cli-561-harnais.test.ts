@@ -3,7 +3,6 @@
  * cœur et par la ligne de commande. Les tests du codeur, retenus et complétés par l'auditeur ; hors
  * registre. Données inventées (D84).
  */
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -26,6 +25,7 @@ import {
   type DemandeDeReglages,
 } from '../src/index.js';
 import { cheminInstance, executer } from '../bin/commandes.js';
+import { TEMOINS_ROUGES, lancerSansSortie } from './sans-sortie-cli.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -115,7 +115,7 @@ describe('[niveau 1] #561 · 4 et 5. Régler', () => {
       [['--jour', '3,5'], 'nombre entier'],
       [['--jour', 'x'], 'nombre entier'],
       [['--jour', '3', '--coussin', '12,50'], 'Montant invalide.'],
-      [['--jour', '3', '--coussin', '-1'], 'Le coussin ne peut pas être négatif.'],
+      [['--jour', '3', '--coussin', '-1'], 'La marge minimum ne peut pas être négative.'],
       [['--arrondi', '-1'], 'Montant invalide.'],
       [['--jour', '1', '--coussin', '0'], 'ne change rien'],
     ] as const) {
@@ -277,15 +277,10 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
 describe('[niveau 0] #561 · 14. Rien ne sort (I7)', () => {
   it('lire et sauvegarder aboutissent toute connexion hors de la machine refusée, et n’en tentent aucune ; rien ne s’écrit que la copie et l’instance', async () => {
     const { dossier } = await export_();
-    const sansSortie = new URL('../../gardes/sans-sortie.mjs', import.meta.url).href;
-    for (const commande of ['reglages', 'sauvegarder']) {
-      const r = spawnSync(process.execPath, ['--import', sansSortie, '--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', commande, 'budget.sqlite'], {
-        cwd: resolve(import.meta.dirname, '..'),
-        encoding: 'utf8',
-        env: { ...process.env, INIT_CWD: dossier },
-      });
-      expect([r.status, r.stderr], commande).toEqual([0, '']);
-      expect(readdirSync(dossier)).toHaveLength(commande === 'reglages' ? 1 : 3);
-    }
+    const rejeu = await lancerSansSortie(['reglages', 'budget.sqlite'], dossier, [{ nom: 'sauvegarder', args: ['budget.sqlite'], cwd: dossier }]);
+    expect(rejeu.manques, rejeu.stderr).toEqual([]);
+    expect(rejeu.etapes.map((e) => [e.nom, e.code, e.erreur, Object.keys(e.dossier).length])).toEqual([["point d'entrée", 0, '', 1], ['sauvegarder', 0, '', 3]]);
+    // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
+    expect(rejeu.temoins, rejeu.stderr).toEqual(TEMOINS_ROUGES);
   });
 });

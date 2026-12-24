@@ -88,7 +88,7 @@
       <label class="f check"><input type="checkbox" checked={saisonnier} onchange={(e) => (s.saisies[genre].saisonnier = e.currentTarget.checked)} /> Revenu saisonnier</label>
       {#if saisonnier}
         <p class="muted small" style="margin:0;grid-column:1/-1">
-          Une location d’été, un travail d’hiver : son total de l’année et ses mois suffisent, sans date ni montant de chaque versement. Le budget en compte un douzième par mois.
+          Une location d’été, un travail d’hiver : son total de l’année et ses mois suffisent, sans date ni montant de chaque versement. Le budget en compte un douzième par période.
           {#if saison}Soit <strong>{money(saison.perPeriod)}</strong> par période{#if saison.annualTotal !== s.totalSaisi(genre)}, et {money(saison.annualTotal)} par an : le total se partage entre les mois, au centime{/if}.{/if}
         </p>
       {/if}
