@@ -218,6 +218,13 @@ export function knowledgeCovers(a: Knowledge, b: Knowledge): boolean {
   return Object.entries(b).every(([site, h]) => (a[site] ?? '') >= h);
 }
 
+/** Ce que savent `a` et `b` réunis. */
+export function knowledgeUnion(a: Knowledge, b: Knowledge): Knowledge {
+  const union = { ...a };
+  for (const [site, h] of Object.entries(b)) if ((union[site] ?? '') < h) union[site] = h;
+  return union;
+}
+
 export class LedgerStore {
   readonly siteId: string;
   private readonly hlc: HLC;

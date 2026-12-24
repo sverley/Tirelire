@@ -7,7 +7,9 @@
  *
  * - Un `lignes` dont l'instance ne sait pas tout `base`, une fois tous les autres lus, attend : rien ne
  *   s'en écrit ni ne s'en apprend, et l'instance demande ce qui manque. Elle ne garde pas ses lignes : la
- *   réponse à sa demande les apporte avec le reste.
+ *   réponse à sa demande les apporte avec le reste. Elle retient ce qu'en savait l'émetteur : un échange
+ *   direct ou un paquet par fichier qui ne l'apporte pas n'éteint pas ce besoin. Au relais, un `lignes` qui
+ *   répond à sa demande l'éteint toujours : ce que plus personne n'a ne se redemande pas sans fin.
  * - Elle ne redemande pas tant qu'aucun dépôt d'une autre instance n'a suivi sa demande : personne n'a pu
  *   y répondre.
  * - Elle répond à la demande d'une autre par ce qui dépasse ce que celle-ci sait, même si ce n'est rien,
@@ -17,8 +19,8 @@
  * synchronisation suivante.
  */
 import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE } from './sauvegarde.js';
-import { knowledgeCovers, type Conflict, type Knowledge, type LedgerStore } from './store.js';
-import { applyBundle, bundleCovered, checkDataMessage, checkSameDataset, clockOf, exportBundle, exportRequest, readRequest, writeRequest, type ClockAhead, type DataMessage, type StateBundle } from './sync.js';
+import { knowledgeCovers, knowledgeUnion, type Conflict, type Knowledge, type LedgerStore } from './store.js';
+import { applyBundle, bundleCovered, checkDataMessage, checkSameDataset, clockOf, exportBundle, exportRequest, readRequest, restNeeded, writeRequest, type ClockAhead, type DataMessage, type StateBundle } from './sync.js';
 
 /** Un dépôt lu : son numéro, et le message qu'il porte. */
 export interface Deposit {
@@ -63,7 +65,7 @@ export function lastDepositRead(store: LedgerStore): number {
 /** Une demande attend-elle sa réponse : manque-t-il des données que cette instance a demandées ? */
 export function awaitingRest(store: LedgerStore): boolean {
   const d = readRequest(store);
-  return d.wanted && d.id !== undefined;
+  return restNeeded(d) && d.id !== undefined;
 }
 
 /** Fait demander ce qui manque à la synchronisation : pour qui lit les dépôts et constate que certains ont disparu, ou ne se lisent pas (#673). */
@@ -93,6 +95,10 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[]): Deposi
       waiting = waiting.filter((b) => {
         if (!bundleCovered(store, b)) return true;
         const r = applyBundle(store, b, asked);
+        if (asked && knowledgeCovers(asked, b.base)) {
+          const { missing: _repondu, ...rest } = readRequest(store);
+          writeRequest(store, rest);
+        }
         result.applied += r.applied;
         result.conflicts.push(...r.conflicts);
         return false;
@@ -105,10 +111,11 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[]): Deposi
     }
 
     const request = readRequest(store);
-    const followed = request.id !== undefined && read.some((d) => d.id > request.id!);
+    const { id, knowledge: _asked, ...need } = request;
+    const followed = id !== undefined && read.some((d) => d.id > id);
     // Ce qui attend et porte du nouveau manque ; ce qui n'en porte pas n'est pas un manque.
-    const wanted = request.wanted || waiting.some((b) => !knowledgeCovers(known, b.knowledge));
-    writeRequest(store, followed ? { wanted } : { ...request, wanted });
+    for (const b of waiting) if (!knowledgeCovers(known, b.knowledge)) need.missing = knowledgeUnion(need.missing ?? {}, b.knowledge);
+    writeRequest(store, followed ? need : { ...request, ...need });
 
     const requests = [...readJson<ToAnswer[]>(store, CLE_RELAIS_A_REPONDRE, []), ...read.flatMap(({ id, message: m }) => (m.type === 'demande' ? [{ id, site: m.site, knowledge: m.knowledge }] : []))];
     const answered = (r: ToAnswer) => bundles.some((d) => d.id > r.id && d.message.site !== r.site && knowledgeCovers(r.knowledge, d.message.base) && knowledgeCovers(d.message.knowledge, known));
@@ -146,10 +153,10 @@ export function nextDeposit(store: LedgerStore, name?: string): DepositToMake | 
     };
 
   const request = readRequest(store);
-  if (request.wanted && request.id === undefined) {
+  if (restNeeded(request) && request.id === undefined) {
     const message = exportRequest(store, name);
     // Sans numéro lisible, tout ce qui se lira ensuite la suit.
-    return { message, accepted: (id) => writeRequest(store, { wanted: true, id: Number.isFinite(id) ? id : lastDepositRead(store), knowledge: message.knowledge }) };
+    return { message, accepted: (id) => writeRequest(store, { ...readRequest(store), id: Number.isFinite(id) ? id : lastDepositRead(store), knowledge: message.knowledge }) };
   }
 
   const first = toAnswer[0];

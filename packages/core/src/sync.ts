@@ -346,14 +346,16 @@ export function bundleCovered(store: LedgerStore, bundle: StateBundle): boolean 
 /**
  * Écrit les lignes d'un paquet et apprend ce que son émetteur savait, d'un trait ou pas du tout. Refuse, sans
  * rien écrire, un paquet qui suppose connu ce que l'instance n'a pas : ce qu'il apprendrait serait faux.
- * `asked` : ce que l'instance disait savoir en demandant ce qui manque. Le paquet y répond si elle le
- * couvre, et il n'y a plus rien à demander.
+ * `asked` : ce que l'instance disait savoir en demandant le reste. Le paquet y répond si elle le couvre ;
+ * ce qui attendait au relais, lui, manque tant que l'instance ne le sait pas.
  */
 export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Knowledge): ReceiveResult {
   return store.toutOuRien(() => {
     const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, learn: bundle.knowledge, dataset: bundle.dataset, base: bundle.base });
     store.notePeer(bundle.site, bundle.knowledge, bundle.name);
-    if (asked && knowledgeCovers(asked, bundle.base)) requestAnswered(store);
+    const { missing, ...request } = readRequest(store);
+    const still = missing && !knowledgeCovers(store.getKnowledge(), missing);
+    writeRequest(store, { ...request, wanted: request.wanted && !(asked && knowledgeCovers(asked, bundle.base)), ...(still ? { missing } : {}) });
     return res;
   });
 }
@@ -362,8 +364,10 @@ export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Kno
 
 /** Gardée à côté du fichier : elle survit à la fermeture de l'application. */
 export interface PendingRequest {
-  /** Quelque chose manque encore : la réponse n'est pas venue. */
+  /** Le reste est à demander, sans qu'on sache lequel : le jeu rejoint, un fichier restauré, des dépôts disparus. */
   wanted: boolean;
+  /** Ce que savaient les émetteurs des paquets restés en attente au relais : cela manque jusqu'à ce que l'instance le sache, ou qu'un dépôt réponde à sa demande. */
+  missing?: Knowledge;
   /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit. */
   id?: number;
   knowledge?: Knowledge;
@@ -372,19 +376,20 @@ export interface PendingRequest {
 export function readRequest(store: LedgerStore): PendingRequest {
   try {
     const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
-    return { wanted: d.wanted === true, ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}) };
+    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}) };
   } catch {
     return { wanted: false };
   }
 }
 
-export function writeRequest(store: LedgerStore, d: PendingRequest): void {
-  const json = d.wanted || d.id !== undefined ? JSON.stringify(d) : undefined;
-  if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
+/** Manque-t-il encore quelque chose ? */
+export function restNeeded(d: PendingRequest): boolean {
+  return d.wanted || d.missing !== undefined;
 }
 
-function requestAnswered(store: LedgerStore): void {
-  writeRequest(store, { ...readRequest(store), wanted: false });
+export function writeRequest(store: LedgerStore, d: PendingRequest): void {
+  const json = restNeeded(d) || d.id !== undefined ? JSON.stringify(d) : undefined;
+  if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
 }
 
 /** Reçoit un paquet par fichier ; celui qui suppose connu ce que l'instance n'a pas se refuse (#741). */

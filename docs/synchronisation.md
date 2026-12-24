@@ -88,8 +88,11 @@ Synchroniser, c'est lire tous les dépôts des autres depuis la dernière lectur
 - **Demander**, ensuite : en rejoignant le jeu, quand un paquet reste en attente, après une restauration
   (« Ce qui reste à l'instance »), et quand le code qui lit le relais le demande (#673). L'instance ne dépose
   pas d'autre demande tant qu'aucun dépôt d'une autre n'a suivi la précédente. Elle n'en a plus besoin dès
-  qu'un `lignes` dont la demande couvre `base` lui est parvenu, par quelque voie que ce soit. Ce besoin
-  survit à la fermeture de l'application ; l'écran Synchronisation le dit tant que la demande attend.
+  qu'un `lignes` dont la demande couvre `base` lui est parvenu : au relais, toujours ; en direct et par
+  fichier, sauf si un paquet du relais est resté en attente. Ce besoin-là ne s'éteint alors que quand
+  l'instance sait ce que disait le `knowledge` du paquet en attente : l'autre appareil peut ne pas l'avoir
+  non plus. Ce besoin survit à la fermeture de l'application ; l'écran Synchronisation le dit tant que la
+  demande attend.
 - **Répondre**, enfin, aux demandes des autres : un `lignes` dont `base` est le `knowledge` de la demande, même
   sans aucune ligne, pour que celle qui demande sache qu'on l'a lue. L'instance ne répond pas si un dépôt
   postérieur, d'une autre instance que celle qui demande, y répond déjà : son `base` est couvert par la

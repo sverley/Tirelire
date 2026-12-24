@@ -19,6 +19,16 @@ describe('[niveau 0] I8 · #741 · 3 à 6. rien ne s’écrit à moitié, et un 
     expect(etat(b)).toEqual(avant);
   });
 
+  it.each(['direct', 'fichier'])('ce qui attend ne s’oublie pas : interrompue avant de demander, puis un échange (%s) avec une instance qui ne l’a pas non plus', async (voie) => {
+    const { salon, a, b } = await unTrou();
+    const c = await invite(a, 'c');
+    salon.lire(b); // « suite » attend, « perdu » manque ; la demande n’est pas encore déposée
+    if (voie === 'direct') await direct(b, c);
+    else importBundle(b, voyage(exportBundle(c)));
+    for (const s of [b, a, b]) salon.synchroniser(s);
+    expect(lignes(b)).toEqual(lignes(a));
+  });
+
   it('un trou se comble par le relais seul', () => unTrouSeComble());
 
   it('[niveau 1] C, qui a lu tous les dépôts d’A, répond à sa place', async () => {
