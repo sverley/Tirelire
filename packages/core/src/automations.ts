@@ -356,22 +356,39 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const subsByOp = subOperationsByOperation(file);
   const parts = (id: Id): SubOperation[] => subsByOp.get(id) ?? [];
-  const out: AutomationDiff[] = [];
-  for (const op of alive(ledger.operations)) {
-    if (isLocked(op)) continue;
+  const libres = new Map(alive(ledger.operations).flatMap((o) => (isLocked(o) ? [] : [[o.id, o] as const])));
+  const lus = new Map<Id, AutomationDiff | undefined>();
+  const lire = (op: Operation): AutomationDiff | undefined => {
+    if (lus.has(op.id)) return lus.get(op.id);
+    lus.set(op.id, undefined); // une saisie qui se rapprocherait elle-même se lit telle qu'elle est
     const subs = parts(op.id);
     const now = { state: op.state, oneOff: !!op.oneOff, allocation: subs.filter((s) => !s.parentId), subOperations: subs };
     const copy = copies.get(op.id)?.[0];
     const after = outcomeFor(op, rules, categories, now.allocation, !!copy?.oneOff);
     if (after.keepsVentilation && before && classedBy(before, op)) {
-      const source = sourceVentilation(ledger, op, copy, parts);
+      const source = sourceVentilation(ledger, op, copy, partsApres);
       if (!sameVentilation(subs, source)) Object.assign(after, { keepsVentilation: false, restored: source, allocation: source.filter((s) => !s.parentId).map(lineOf) });
     }
     const ventilationChanged = !!after.restored || (!after.keepsVentilation && (subs.length !== now.allocation.length || !sameAllocation(now.allocation, after.allocation)));
     const changed = now.state !== after.state || now.oneOff !== after.oneOff || ventilationChanged;
-    out.push({ operation: op, before: now, after, changed });
-  }
-  return out;
+    const diff = { operation: op, before: now, after, changed };
+    lus.set(op.id, diff);
+    return diff;
+  };
+  /**
+   * Les parts d'une opération du fichier après ce passage : une saisie déverrouillée y passe aussi, et ce qu'une règle
+   * retirée lui avait mis ne doit pas revenir par elle (#802). Une copie, hors du grand livre uni, n'y passe pas.
+   */
+  const partsApres = (id: Id): SubOperation[] => {
+    const op = libres.get(id);
+    const after = op && lire(op)?.after;
+    if (!after || after.keepsVentilation) return parts(id);
+    if (after.restored) return after.restored;
+    const patch = emptyPatch();
+    replaceVentilation(patch, id, parts(id), after.allocation, 'automation');
+    return patch.subOperations;
+  };
+  return [...libres.values()].map((op) => lire(op)!);
 }
 
 /**

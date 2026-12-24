@@ -1179,7 +1179,7 @@ function entryVentilation(ledger: Ledger, op: Operation, entry: Operation, subs:
  * Ce que sa source donne aujourd'hui à une opération non verrouillée du grand livre uni (D33, amendé par #802), à
  * tous les niveaux : la ventilation de sa copie d'une autre source, `copy`, si elle en a pris son classement (#577) ;
  * sinon celle du flux, ou de la saisie, qu'elle rapproche, comme si elle la rapprochait ce jour ; sinon rien. `parts`
- * rend les parts vivantes d'une opération du fichier.
+ * rend les parts d'une opération du fichier telles que le geste les laisse, celles de la saisie comprises.
  */
 export function sourceVentilation(ledger: Ledger, op: Operation, copy: Operation | undefined, parts: (id: Id) => SubOperation[]): SubOperation[] {
   if (op.takenOver && copy) return copiedVentilation(parts(copy.id), copy.id, op.id);
