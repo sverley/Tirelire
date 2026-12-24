@@ -6,7 +6,7 @@
  * les lignes à écrire (`Patch`). L'application les enregistre dans le dépôt.
  */
 import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
-import { alive, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
+import { alive, hasOpeningBalance, isLocked, needActive, resumedOperationIds, standingOrderTarget } from './model.js';
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { validOccurrences } from './version-flux.js';
@@ -959,16 +959,39 @@ function horsToleranceDe(op: Operation, flows: PlannedFlow[], lecteurs: Map<Id, 
  * les parts n'absorbent pas reste sans tirelire, le non affecté du compte (D21, D29). Aucune
  * ventilation ne se calcule depuis l'état du plan ou des tirelires au jour de l'opération (D27).
  * Chaque part a l'identité établie de son rang (`partKey` ; D09, amendé par #557).
+ *
+ * `paid` : l'opération, et la date de l'occurrence qu'elle réalise. Une charge fixe rattachée à un
+ * matelas y prend son dépassement (D98, `overflowVentilation`) ; sans `paid`, il ne se prend pas.
  */
-export function flowVentilation(ledger: Ledger, f: PlannedFlow, operationId: Id): SubOperation[] {
+export function flowVentilation(ledger: Ledger, f: PlannedFlow, operationId: Id, paid?: { amount: Cents; date: ISODate; occurrence: ISODate }): SubOperation[] {
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
-  return (flowAllocation(f, categories) ?? []).map((l, i) => ({
+  const parts = (flowAllocation(f, categories) ?? []).map((l, i): SubOperation => ({
     id: partKey(operationId, i),
     operationId,
     share: l.share,
     ...(l.categoryId ? { categoryId: l.categoryId } : {}),
     ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}),
   }));
+  return (paid && overflowVentilation(ledger, f, operationId, paid, parts)) ?? parts;
+}
+
+/**
+ * Le dépassement d'une charge fixe rattachée (D98, #756) : son montant prévu reste sans tirelire, payé par
+ * le budget, et le reste se prend sur la tirelire du matelas ; les deux gardent la catégorie du flux. Rien
+ * si l'opération ne dépasse pas le montant prévu, si la charge passe déjà par une tirelire, ou si aucun
+ * matelas, part arrêtée ou non, n'est en vigueur dans la tirelire à la date de l'occurrence. Un flux divisé
+ * en parts garde sa division sous le montant prévu ; le reste prend la catégorie de sa part variable.
+ */
+function overflowVentilation(ledger: Ledger, f: PlannedFlow, operationId: Id, paid: { amount: Cents; date: ISODate; occurrence: ISODate }, parts: SubOperation[]): SubOperation[] | undefined {
+  if (f.kind !== 'fixedCharge' || !f.bufferTirelireId || parts.some((p) => p.tirelireId)) return undefined;
+  if (f.amount === 0 || Math.sign(paid.amount) !== Math.sign(f.amount) || Math.abs(paid.amount) <= Math.abs(f.amount)) return undefined;
+  const e = alive(ledger.tirelires).find((t) => t.id === f.bufferTirelireId);
+  if (!e || paid.date < e.openingDate || !alive(ledger.needs).some((n) => n.kind === 'buffer' && n.tirelireId === e.id && needActive(n, paid.occurrence))) return undefined;
+  const seule = parts.length <= 1 ? parts[0]?.categoryId : undefined;
+  const reste = parts.length <= 1 ? seule : parts.find((p) => p.share.kind === 'variable')?.categoryId;
+  const prevu: SubOperation = { id: partKey(operationId, 0), operationId, share: { kind: 'fixed', amount: f.amount }, ...(seule ? { categoryId: seule } : {}) };
+  const depassement: SubOperation = { id: partKey(operationId, 1), operationId, share: { kind: 'variable' }, tirelireId: e.id, ...(reste ? { categoryId: reste } : {}) };
+  return [prevu, depassement, ...(parts.length > 1 ? parts.map((p, i) => ({ ...p, id: partKey(operationId, i + 2), parentId: prevu.id })) : [])];
 }
 
 /** Ce qu'un flux reprend devient rapproché (D22), verrouillé s'il le demande ; verrouillé, il le reste. */
@@ -1001,7 +1024,9 @@ export function applyMatch(ledger: Ledger, m: MatchProposal): Patch {
     delete next.transferOperationId;
   }
   patch.operations.push(next);
-  if (subOperationsOf(ledger, op.id).length === 0) patch.subOperations.push(...flowVentilation(ledger, f, op.id));
+  // Une opération verrouillée ne se reventile pas (D22) : son dépassement ne se prend pas (D98).
+  const paid = isLocked(op) ? undefined : { amount: op.amount, date: op.date, occurrence: m.expectedDate };
+  if (subOperationsOf(ledger, op.id).length === 0) patch.subOperations.push(...flowVentilation(ledger, f, op.id, paid));
   return patch;
 }
 
@@ -1066,6 +1091,16 @@ function resumeEntryWith(ledger: Ledger, op: Operation, entryId: Id, flow: Plann
   // celle qu'une saisie qui corrige une occurrence a prise du flux à sa création compris. Chaque
   // copie a l'identité établie de la part qu'elle recopie (`partKey` ; D09, amendé par #557).
   const subs = subOperationsOf(ledger, entry.id);
+  const paidFlow = isLocked(op) ? undefined : alive(ledger.plannedFlows).find((f) => f.id === entry.plannedFlowId && f.bufferTirelireId);
+  if (paidFlow && entry.plannedDate) {
+    // La ventilation que le flux a donnée à la saisie se refait sur le montant de l'opération : le dépassement est le sien (D98).
+    const occurrence = occurrenceDateOf(ledger, entry)!;
+    const same = (a: SubOperation[]) => a.length === subs.length && a.every((x) => subs.some((s) => s.id === x.id && s.parentId === x.parentId && s.categoryId === x.categoryId && s.tirelireId === x.tirelireId && JSON.stringify(s.share) === JSON.stringify(x.share)));
+    if (same(flowVentilation(ledger, paidFlow, entry.id, { amount: entry.amount, date: entry.date, occurrence }))) {
+      patch.subOperations.push(...flowVentilation(ledger, paidFlow, op.id, { amount: op.amount, date: op.date, occurrence }));
+      return patch;
+    }
+  }
   const ids = new Map(subs.map((s) => [s.id, partKey(op.id, s.id)]));
   for (const s of subs) {
     const copy: SubOperation = { ...s, id: ids.get(s.id)!, operationId: op.id };
@@ -1257,7 +1292,7 @@ export function correctPlannedOperation(ledger: Ledger, flowId: Id, occurrenceDa
     op.transferOperationId = twin.id;
     patch.operations.push(twin);
   }
-  patch.subOperations.push(...flowVentilation(ledger, f, op.id));
+  patch.subOperations.push(...flowVentilation(ledger, f, op.id, { amount, date, occurrence: occurrenceDate }));
   return patch;
 }
 

@@ -4,6 +4,9 @@
  */
 import type { GenreDeLaSection } from './sectionTirelires.svelte';
 
+/** Ce que fait un matelas, en une phrase (D98, #757). */
+export const MATELAS = 'Un matelas met de côté un montant pour l’année, qui absorbe les aléas des charges de sa tirelire quand elles coûtent plus que prévu.';
+
 export const EXPLICATION: Record<GenreDeLaSection, string> = {
   everyday:
     'Courses, essence, restaurants : le montant varie, mais vous voulez vous fixer une limite par période et voir ce qu\'il en reste. C\'est une tirelire qui se remplit à chaque paie.',

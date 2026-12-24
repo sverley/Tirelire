@@ -57,7 +57,9 @@ est arrivé ni que l'échéance a été payée depuis le bon compte.
 
 ### D05 · Report des budgets au cas par cas
 
-`tirelire.rollover` : `none` (remise à zéro), `unlimited`, `capped { months }`. Défaut proposé
+`tirelire.rollover` : une liste de reports, chacun `none` (remise à zéro), `unlimited` ou
+`capped { months }` ; le premier vaut depuis l'ouverture de la tirelire, chacun des suivants à partir
+de sa date, `from` (D29 ; amendé le 24 décembre 2026, #680). Défaut proposé
 dans l'interface : remise à zéro sur le compte principal, report ailleurs (l'argent y est physiquement).
 Un budget hébergé sur le compte principal est « financé virtuellement » (réservation, pas de virement).
 
@@ -68,12 +70,17 @@ physiquement là.
 
 ### D06 · Ordre de financement quand la marge est négative
 
-Chaque tirelire a une `priority` (petit = financé d'abord ; défauts : provision 10, budget 20,
-objectif 30). Les planchers (ce qu'une échéance demande, lissage décidé compris, D88) sont servis
+Chaque tirelire a une `priority` (petit = financé d'abord ; défauts : provision 10, matelas 15 (D98),
+budget 20, objectif 30). Les planchers (ce qu'une échéance demande, lissage décidé compris, D88) sont servis
 avant tout le reste, puis le demandé dans l'ordre des priorités. Le plan dit quelles lignes sont
 réduites ou non financées. Ajouté le 22 décembre 2026 (#666) : la part d'un lissage décidé suit la ligne
 qui la porte (D96) — la priorité du besoin, et le plancher pour une échéance seulement ; la ligne propre
 à une tirelire, qui n'a pas de priorité, se sert en dernier, après tous les besoins.
+
+Ajouté le 24 décembre 2026 (#756) : le matelas (D98) est servi après les échéances et avant les budgets
+et les objectifs — il protège des charges, mais rien n'est dû. Il n'a pas de plancher. La marge sous le
+coussin (D96) peut donc le baisser, après eux : baisser un matelas, c'est baisser son montant pour
+l'année, donc son plafond ; le baisser à zéro, c'est arrêter sa part, sans changer son montant.
 
 Ce que l'hypothèse « il y a toujours assez » cachait : le mois où les revenus ne couvrent pas les
 charges, les provisions, l'épargne et les budgets, quelqu'un doit céder. L'épargne se décale ; une
@@ -548,7 +555,7 @@ passent par l'arbre des catégories, et le seul apport propre d'un groupe — ar
 entre ses membres — s'obtient en fusionnant les tirelires plutôt qu'en les coiffant.
 
 Amendé le 22 décembre 2026 (#633) : un genre de plus, le matelas, qui couvre les charges de sa
-tirelire (D98). L'application ne le connaît pas encore (dette : #633).
+tirelire (D98). Le cœur, la ligne de commande et les écrans le font (#756, #757).
 
 ### D29 · Dotation calculée, virements neutres, report par libération
 
@@ -605,13 +612,16 @@ s'attribue d'abord aux échéances, chacune jusqu'à sa réserve attendue (D98) 
 entière, dans l'ordre des priorités ; puis au matelas, jusqu'à son plafond ; puis aux autres besoins
 dans l'ordre des priorités, les échéances jusqu'à leur cible. Le plafond du matelas compte dans la
 réserve qu'un report `none` ou `capped` ne libère pas. Une tirelire sans matelas s'attribue comme
-avant. L'application ne connaît pas encore le matelas (dette : #633).
+avant. Le cœur, la ligne de commande et les écrans font le matelas (#756, #757).
 
-Amendé le 23 décembre 2026 (#677) : le report n'a pas de date, il vaut pour toutes les périodes depuis
-l'ouverture de la tirelire, et la libération, calculée, se refait. Quand un changement de report change le solde
-à la fin d'une période close ou à la date de lecture, l'application le dit, avec le solde avant et après, et
-n'écrit qu'après une réponse. Changer le report à partir d'une date demanderait un report daté, donc un autre
-format (#680).
+Amendé le 24 décembre 2026 (#680), à la place de l'amendement de #677, qui disait que le report n'a pas de
+date : le report se date. Celui d'une période est le dernier dont la date est au plus tard son premier jour,
+comme un besoin (D50) ; le premier vaut depuis l'ouverture de la tirelire. Il décide de la libération de cette
+période, et de tout ce qui s'y lit du report. Un report nouveau vaut à partir de la période suivante, ou aussi
+pour le passé ; l'application le demande quand, valant depuis l'ouverture, il changerait le solde à la fin
+d'une période close ou à la date de lecture, dit ce solde avant et après, et n'écrit qu'après une réponse. Ce
+qui s'était accumulé sous l'ancien report se libère selon le nouveau, à la fin de la première période où
+celui-ci vaut.
 
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
@@ -1364,6 +1374,10 @@ attendre le prélèvement d'une échéance ; changer la date du solde initial d'
 (#677) ; supprimer une tirelire. Pour les deux derniers, la question nomme les flux, avec le nombre de leurs occurrences
 touchées et leur montant prévu ; retirer le dernier besoin d'une tirelire, qui l'emporte, les nomme aussi, et pose la
 question de #677 pour eux même si ce besoin n'a pas de passé.
+
+Amendé le 24 décembre 2026 (#680) : la question d'un changement de report offre, comme celle d'un besoin, « à partir
+de la période suivante » (D29). Quand le même enregistrement change aussi le passé de flux par la date du solde
+initial, elle ne l'offre pas, et dit que le report peut se dater en l'enregistrant seul.
 
 Amendé le 24 décembre 2026 (#575) : la correction d'un flux, ou son arrêt, se propose aussi d'elle-même, d'après sa
 dernière occurrence, à partir de la période suivante (D96).
@@ -2571,7 +2585,8 @@ lecture :
   pas naître cette proposition, car la fin de la période efface son déficit (D29) ; une réponse déjà
   acceptée sur une telle tirelire reste comptée, et se retire ;
 - la **marge sous le coussin** : d'un seul geste, une nouvelle version de chaque besoin baissé, à sa
-  croisière proposée ; qui veut couper autrement révise ses besoins (D51) ;
+  croisière proposée ; qui veut couper autrement révise ses besoins (D51) ; ce que devient la baisse d'un
+  matelas est dit par D06 ;
 - le **matelas plein** (D98 ; ajouté le 22 décembre 2026, #633) : arrêter sa part — une nouvelle
   version de part nulle et de même montant ;
 - le **matelas entamé** dont la part est arrêtée (D98 ; même date) : la reprendre — une nouvelle
@@ -2579,8 +2594,8 @@ lecture :
 
 Pour ces deux dernières, la réponse concerne le besoin, et l'ampleur gardée au geste est la part pour
 le matelas plein, ce qui manque au plafond pour le matelas entamé. La réponse à l'une ou à l'autre cesse
-de valoir, comme pour la provision, quand la proposition a cessé de naître. L'application ne connaît pas
-encore le matelas (dette : #633).
+de valoir, comme pour la provision, quand la proposition a cessé de naître. Le cœur, la
+ligne de commande et les écrans font le matelas (#756, #757).
 
 Chaque geste qui accepte ou refuse l'une d'elles enregistre une **réponse** (glossaire), acceptée ou refusée, une
 par proposition et par ce qu'elle concerne — le besoin pour la provision, l'objectif et le versement,
@@ -2676,8 +2691,36 @@ En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne s
   reste proposé.
 
 L'accepter n'enregistre pas de réponse : le budget dit alors ce que le réel dit, et la proposition cesse de
-naître. La refuser ne s'offre pas encore (dette : #748) ; une opération marquée ponctuelle fait taire les deux
-premières.
+naître. Une opération marquée ponctuelle fait taire les deux premières.
+
+**Refuser ce que le réel contredit** — ajouté le 24 décembre 2026 (#748). Les trois se refusent, et le refus se
+retire (« Revenir sur le refus »), comme les autres propositions ; l'accepter demande d'abord de revenir sur le
+refus. La réponse concerne la tirelire pour le besoin récurrent et le placement, le besoin pour l'échéance.
+L'ampleur gardée est le montant proposé moins la dotation, le montant payé moins le montant déclaré, ou l'écart de
+placement ; les deux premières gardent leur signe. Le refus tient tant que la proposition ne change pas de fond ;
+elle attend de nouveau une réponse :
+
+- quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres. Pour un
+  placement, ce que les dotations versées depuis le geste ajoutent à l'écart ne compte pas, une fois déduit ce
+  qui est sorti de la tirelire, depuis, sur le compte où elles arrivent (hypothèse, en attente de la réponse
+  du porteur : #748, « Question ouverte ») ;
+- quand elle change de sens : baisser au lieu de monter, un écart de placement entre d'autres comptes ou dans
+  l'autre sens. La réponse ne désigne que la tirelire : l'écart refusé se relit au jour du geste, et changer
+  le placement retire le refus. Limite entre deux instances : si l'une change le placement pendant que l'autre
+  refuse, sans s'être encore synchronisées, elles gardent toutes deux le nouveau placement et le refus, et la
+  proposition qui en naît se lit déjà refusée ; « Revenir sur le refus » la rouvre ;
+- quand, depuis le geste, le réel a cessé de contredire le budget, puis recommence : une période complète revenue
+  dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé. Corriger à la main le
+  montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non. Limite : la
+  réponse ne garde pas l'échéance refusée. Si le refus est donné après une échéance qui n'est pas encore au
+  relevé, et le montant corrigé ensuite à la main, un nouvel écart sur cette échéance, ou sur la suivante si
+  celle-là n'est jamais payée, se lit déjà refusé ; la ligne reste visible, « Revenir sur le refus » la rouvre,
+  et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
+- pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
+
+**Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
+aucune opération ce jour-là, opération à classer, fenêtre de l'échéance encore ouverte — ne fait pas tomber le
+refus ; seul un constat le fait. Accepter une proposition dont le refus ne tient plus le retire.
 
 **Un flux gardé que sa dernière occurrence contredit** — ajouté le 24 décembre 2026 (#575 ; porteur, 20 décembre
 2026 : « l'absence ou l'évolution de montant ou date doit être relevée dès la première occurrence manquante ou
@@ -2762,7 +2805,7 @@ ensemble.
 tirelire doit déjà en avoir pour que les dotations à venir la complètent à temps : son montant moins
 sa croisière pour chaque période qui reste à doter jusqu'à sa date, jamais moins de zéro. Le matelas
 retient ce que la tirelire contient au-delà des réserves attendues de ses échéances, entre zéro et son
-plafond. Ce qu'un dépassement lui a pris est la baisse de ce qu'il retient à la date de l'opération.
+plafond ; un déficit se lit sur le solde de la tirelire, jamais sur le matelas. Ce qu'un dépassement lui a pris est la baisse de ce qu'il retient à la date de l'opération.
 
 **Plein, il cesse de demander, sur proposition.** Sa part est déclarée et ne suit pas le solde
 (D96). Quand le matelas est à son plafond, le suivi propose d'arrêter sa part ; quand il a été entamé
@@ -2778,6 +2821,51 @@ ne doit pas descendre : il ne met rien de côté et ne couvre aucune charge. La 
 ce que les revenus laissent après les charges fixes et les dotations, part du matelas comprise. Un
 **objectif** est de l'épargne : le matelas s'en distingue partout où l'un et l'autre se totalisent.
 
+**Rattacher une charge fixe, et ce que prend un dépassement** (ajouté le 24 décembre 2026, #756). Seule une
+charge fixe qui compte directement au budget se rattache : celle qui passe déjà par une tirelire, par son
+action ou par sa catégorie (D32, D96), est refusée en le disant ; si elle y passe plus tard, son
+rattachement reste sans effet. Une nouvelle version du flux garde le rattachement (D50, D51) ; supprimer
+la tirelire détache ses charges fixes. Le dépassement se prend au moment où une opération rapproche
+l'occurrence, ou où une saisie la corrige (D88), par la ventilation de l'opération (D24, D27) : le montant
+prévu reste sans tirelire, le reste va à la tirelire, et les deux gardent la catégorie du flux. Il ne se
+prend que si un matelas, part arrêtée ou non, est en vigueur dans la tirelire à la date de l'occurrence ;
+sinon l'opération compte entière sur le compte. Une opération verrouillée ne se reventile pas (D22), et une
+opération déjà ventilée garde ce qui a été décidé sur elle (D24). Rattacher ou détacher laisse les
+opérations déjà rapprochées telles quelles.
+
+**Quand une échéance est payée** (ajouté le 24 décembre 2026, #756). La réserve attendue est celle de la
+première échéance non payée ; une échéance passée que rien n'a payée est due entière. La paie la dépense
+de la tirelire qui rapproche l'occurrence de son prélèvement, à quinze jours au plus de sa date ; à
+défaut, une dépense que rien ne rapproche, à quinze jours au plus aussi, et qui vaut au moins la moitié du
+montant prévu : sans elle, une facture payée resterait réservée. Le seuil de la moitié est une hypothèse,
+en attente de la réponse du porteur (#756) ; il ne change que ce que les besoins retiennent et ce que le
+suivi en propose, aucun solde ni aucune dotation. Une dépense ne paie qu'une échéance, celle dont elle est
+la plus proche, et une échéance n'est payée que par une dépense : les couples se forment du plus proche au
+plus éloigné, celles qui rapprochent une occurrence d'abord. Une échéance sans prélèvement est réputée
+payée à sa date. Limite : la date décide, pas le montant ; entre deux échéances voisines, une dépense que
+rien ne rapproche peut donc payer l'autre, et la rapprocher le corrige.
+
+**Limite entre deux instances** (même date). Un second matelas est refusé par l'application, la ligne de
+commande et le budget JSON, pas par le fichier : deux instances qui en déclarent un chacune avant de se
+synchroniser les gardent tous les deux, car en refuser un à la réception le perdrait (I8). Leurs parts
+comptent toutes les deux au budget, sur deux lignes, et l'argent de la tirelire ne se compte qu'une fois
+dans ce qu'ils retiennent. On en clôt un ; l'autre se corrige ensuite à partir de la période suivante, seule la
+version qui s'ouvre étant alors comparée. Pour le passé aussi, la correction reste refusée tant que les
+deux s'y chevauchent.
+
+**Le matelas proposé** (ajouté le 24 décembre 2026, #757). Il porte sur toutes les charges en vigueur qu'aucun
+matelas ne couvre, échéances et charges fixes ; une dépense qui n'arrive qu'une fois n'en est pas, ni une charge
+fixe déjà payée par une tirelire. Son montant est 5 % du total de l'année des seules charges qu'il couvrira — les
+échéances de sa tirelire et les charges fixes retenues —, arrondi à la dizaine d'euros la plus proche, et jamais
+moins de 10 €. Ce qu'il compte est tranché par le porteur le 24 décembre 2026 : à « Proposer un
+matelas de 5 % : sur quelles charges le calculer ? », il a choisi « Celles que ce matelas couvrira ». L'autre
+lecture comptait toutes les charges sans matelas, et une échéance d'une autre tirelire y pesait deux fois, ici et
+dans le matelas de sa propre tirelire. Le taux reste une **hypothèse**, écrite à un seul endroit du code. Il est commun par défaut, dans la tirelire où il couvre le plus
+d'échéances sur l'année ; on choisit une autre tirelire, ou une nouvelle. L'accepter crée le matelas et rattache
+les charges fixes retenues. L'échéance d'une autre tirelire reste dans la liste et dans le total affiché, sans pouvoir
+être retenue ni compter dans le montant proposé : seule la tirelire qui la porte peut la couvrir, et l'écran le dit. Il se lit à l'écran Tirelires
+et à l'étape des échéances de l'assistant, jamais parmi les points « À ajuster ».
+
 Les hypothèses écartées :
 
 - **Une marge portée par chaque charge**, en plus de son montant : rien ne se mettrait en commun, et la
@@ -2790,7 +2878,7 @@ Les hypothèses écartées :
   (glossaire) : ce serait virer chaque mois un montant connu pour couvrir son seul écart.
 - **Une part qui s'arrête d'elle-même quand le matelas est plein** : le budget suivrait le réel (D96).
 
-L'application ne connaît pas encore le matelas (dette : #633).
+Le cœur, la ligne de commande et les écrans font le matelas (#756, #757).
 
 ### D99 · Un automatisme proposé se constate sur ce qui est classé à la main
 
@@ -2976,6 +3064,45 @@ solde comme de l'argent disponible.
 - **Des droits à l'intérieur d'un jeu** (lecture seule, administrateur) : contraires au modèle des
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
+
+### D101 · Un rapport suit un patron, qui est une donnée
+
+Un **rapport** est la lecture d'un projet à une date (#628), selon un **patron** : une liste ordonnée de
+**blocs** pris dans un catalogue, leurs options, et un **périmètre** facultatif. Ajouter, retirer ou déplacer
+un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
+
+- **Aucune valeur recalculée à côté.** Ce que le Plan ou le Bilan donne déjà vient de la fonction du cœur qui
+  le leur donne (D89, principe 13) ; l'évolution des tirelires et les versements réguliers, qu'ils ne donnent
+  pas, se calculent au cœur, pour le rapport. Un rapport ne se stocke pas, n'écrit rien, et mène aux gestes,
+  qui restent où ils sont (I10).
+- **Un bloc dit quelque chose, ou ne paraît pas.** Celui qui ne peut pas conclure le dit, avec ce qui lui
+  manque.
+- **Un patron livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
+  réemployé. Un bloc, une option ou un genre de périmètre que la version ne connaît pas se nomment et se
+  laissent de côté (C8).
+- **Général ou dédié.** L'application livre un patron général, qui se lit sans rien régler, et des patrons dédiés
+  à un usage — travaux, gestion immobilière, enfants —, qui ne se lisent qu'avec un périmètre (#734). Ce qui reste
+  à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le patron, pas selon une donnée du projet.
+  Un patron de l'utilisateur lié à un patron dédié demande un périmètre lui aussi ; un patron personnel, non :
+  sans périmètre, il lit tout le projet (#631).
+- **Ce qui complète un périmètre se propose d'après les liens que portent les données**, jamais d'après un nom
+  (#631).
+- **Le périmètre se lit par part** (D88). Il réunit des catégories avec leurs sous-catégories, des tirelires,
+  des comptes et des flux ; chaque part y compte une fois. Une même dépense peut figurer dans plusieurs
+  rapports : deux rapports ne s'additionnent pas.
+- **L'évolution d'une tirelire** dans un rapport vient des seuls virements réels, par leur ventilation (D21) ;
+  ce n'est pas un solde.
+- **Il se lit depuis le Bilan** (#629), en pleine page, et s'ouvre sur le dernier patron affiché sur
+  l'appareil, à défaut le patron général. Ce souvenir est un choix de l'instance, gardé hors du fichier : il ne
+  se synchronise pas et ne se sauvegarde pas.
+- **Les patrons de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un patron **lié**
+  garde le patron fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un patron
+  **personnel** garde tout, options par défaut comprises, et aucune mise à jour ne le change. Changer la
+  composition d'un patron lié le rend personnel. Ce qui est figé est la composition, pas le calcul d'un bloc.
+- **L'application peut donc changer un patron fourni** ; elle ne réemploie jamais l'identifiant d'un patron, d'un
+  bloc ou d'une option pour un autre sens. Une option ajoutée à un bloc a pour valeur par défaut ce que le bloc
+  faisait avant elle, sans quoi elle changerait les patrons personnels.
+- **Ce qu'un appareil ouvre d'office et ce qu'il a déjà montré** restent à l'instance (D58).
 
 ### D103 · Le copilote : un LLM que l'utilisateur renseigne, qui lit le moteur et propose
 

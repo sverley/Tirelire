@@ -173,6 +173,9 @@ import {
   type AlertCode,
   type ISODate,
   type Ledger,
+  type ReportPattern,
+  type ReportComposition,
+  type ReportTemplateWrite,
   FLOW_PREVIEW_ID,
   OPERATION_FILTERS,
   acceptInternalTransfer,
@@ -299,10 +302,21 @@ import {
   MAIN_ACCOUNT_ID,
   openingTotal,
   singleOpening,
+  declaredRollover,
   defaultOpeningAccount,
   readOpeningLines,
   openingFollowingPlacement,
   NEED_KINDS,
+  attachCharge,
+  bufferPart,
+  bufferReach,
+  bufferCharges,
+  proposedBufferAmount,
+  readBufferProposal,
+  readChargeBuffer,
+  BUFFER_TIRELIRE_NAME,
+  needName,
+  readBuffers,
   OTHER_ACCOUNT_KINDS,
   PLANNED_FLOW_KINDS,
   TirelireSection,
@@ -374,13 +388,18 @@ import {
   addedNeedReachesPast,
   ADDED_NEED_PAST_NOTICE,
   removalQuestionText,
+  rolloverOn,
   rolloverQuestion,
+  rolloversOf,
+  rolloverText,
   nextOccurrence,
   exceptMonths,
   ALL_MONTHS,
   monthlyRhythm,
   checkedMonths,
+  keepsRest,
   openAccounts,
+  pendingRolloverText,
   parNom,
   parseCents,
   parseDate,
@@ -525,6 +544,23 @@ import {
   readBudgetComparison,
   durationPeriods,
   readDurationTotals,
+  readReport,
+  createFromProvided,
+  createReportTemplate,
+  duplicateReportTemplate,
+  editReportTemplate,
+  findReportPattern,
+  nameMatches,
+  patternSummary,
+  readScopePanel,
+  makeReportTemplatePersonal,
+  patternRequiresScope,
+  removeReportTemplate,
+  reportComposition,
+  reportPatterns,
+  silentBlocks,
+  reportCatalogue,
+  REPORT_PATTERNS,
   type Duration,
   type UnclassifiedRestriction,
   unclassifiedSpending,
@@ -733,7 +769,7 @@ function nommer(valeur: unknown, ledger: Ledger): unknown {
   const tables: Array<{ motif: RegExp; noms: Map<string, string>; nom: string }> = [
     { motif: /^(.*)(accountId|AccountId)$/, noms: noms(ledger.accounts), nom: 'Name' },
     { motif: /^(.*)(tirelireId|TirelireId)$/, noms: noms(ledger.tirelires), nom: 'Name' },
-    { motif: /^(.*)(needId|NeedId)$/, noms: new Map(ledger.needs.map((n) => [n.id, n.name ?? ledger.tirelires.find((t) => t.id === n.tirelireId)?.name ?? ''])), nom: 'Name' },
+    { motif: /^(.*)(needId|NeedId)$/, noms: new Map(ledger.needs.map((n) => [n.id, nomDuBesoin(ledger)(n)])), nom: 'Name' },
     { motif: /^(.*)(categoryId|CategoryId)$/, noms: noms(ledger.categories), nom: 'Name' },
     { motif: /^(.*)(flowId|FlowId)$/, noms: noms(ledger.plannedFlows), nom: 'Name' },
     { motif: /^(.*)(operationId|OperationId|debitId|creditId)$/, noms: new Map(ledger.operations.map((o) => [o.id, o.label])), nom: 'Label' },
@@ -1135,6 +1171,116 @@ function lecture(options: readonly string[], lire: (source: Source, lu: Lu, toda
     io.sortie(JSON.stringify(nommer(document, source.ledger), null, 2));
     return 0;
   };
+}
+
+/** Les options qui donnent un périmètre sans écrire un patron entier (#734), et le genre que chacune porte. */
+const OPTIONS_PERIMETRE = [['--categories', 'categories'], ['--tirelires', 'tirelires'], ['--comptes', 'accounts'], ['--flux', 'flows']] as const;
+
+/** Le patron, avec le périmètre que la commande donne à la place du sien, s'il en donne un. */
+function avecPerimetre(patron: ReportPattern, lu: Lu): ReportPattern {
+  const scope = perimetreDonne(lu);
+  return scope ? { ...patron, scope } : patron;
+}
+
+/** Le périmètre que donnent les options, s'il y en a une ; `--sans-perimetre` : aucun élément. */
+function perimetreDonne(lu: Lu): Record<string, string[]> | undefined {
+  const scope = Object.fromEntries(OPTIONS_PERIMETRE.flatMap(([option, genre]) => {
+    const ids = listeIds(lu, option);
+    return ids ? [[genre, ids]] : [];
+  }));
+  const donne = Object.keys(scope).length > 0;
+  if (lu.options.has('--sans-perimetre') && donne) throw new MalAppelee('Donnez un périmètre ou --sans-perimetre, pas les deux.');
+  return donne || lu.options.has('--sans-perimetre') ? scope : undefined;
+}
+
+/** Le patron que la commande désigne par --patron : de l'utilisateur ou livré, le général par défaut (#628, #630). */
+function patronDuProjet(ledger: Ledger, lu: Lu): ReportPattern {
+  const id = lu.options.get('--patron') ?? REPORT_PATTERNS[0]!.id;
+  const patron = findReportPattern(ledger, id);
+  if (!patron) throw new MalAppelee(`Aucun patron n’a l’identifiant « ${id} » : ${reportPatterns(ledger).map((p) => p.id).join(', ')}.`);
+  return patron;
+}
+
+/** Le patron d'un fichier JSON, que `readReport` vérifie (#628), s'il en est donné un. */
+async function patronDeFichier(lu: Lu, io: Io): Promise<ReportPattern | undefined> {
+  const chemin = lu.options.get('--patron-fichier');
+  if (chemin === undefined) return undefined;
+  if (lu.options.has('--patron')) throw new MalAppelee('Donnez un patron du projet (--patron) ou celui d’un fichier (--patron-fichier), pas les deux.');
+  const patron = (await jsonLu(chemin, io)) as ReportPattern;
+  if (typeof patron === 'object' && patron && 'origin' in patron) throw new MalAppelee('Un patron écrit dans un fichier ne porte pas « origin », qui dit la sorte d’un patron du projet.');
+  return patron;
+}
+
+/** Ce que porte un fichier JSON. */
+async function jsonLu(chemin: string, io: Io): Promise<unknown> {
+  let texte: string;
+  try {
+    texte = await readFile(resolve(io.cwd, chemin), 'utf8');
+  } catch (err) {
+    throw new MalAppelee(`Lecture impossible de ${chemin} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    return JSON.parse(texte) as unknown;
+  } catch {
+    throw new MalAppelee(`${chemin} n’est pas un fichier JSON.`);
+  }
+}
+
+/** Un patron du projet, tel que les commandes le rendent (#630). */
+function patronRendu(ledger: Ledger, p: ReportPattern): Record<string, unknown> {
+  const lignes = { categories: ledger.categories, tirelires: ledger.tirelires, accounts: ledger.accounts, flows: ledger.plannedFlows } as Record<string, Array<{ id: string; name: string }>>;
+  const composition = reportComposition(p);
+  return {
+    id: p.id,
+    name: p.name,
+    ...p.origin,
+    ...(p.description ? { description: p.description } : {}),
+    ...patternSummary(ledger, p),
+    ...(p.scope ? { scope: p.scope, scopeNames: Object.fromEntries(Object.entries(p.scope).map(([k, ids]) => [k, (ids as string[]).map((id) => lignes[k]?.find((x) => x.id === id)?.name ?? null)])) } : {}),
+    requiresScope: patternRequiresScope(p),
+    ...(composition ? { composition } : {}),
+  };
+}
+
+/** Une commande qui écrit un patron de l'utilisateur (#630) : elle fait le geste du cœur, l'écrit, et rend le patron. */
+function gestePatron(options: readonly string[], faire: (g: Geste) => ReportTemplateWrite | Promise<ReportTemplateWrite>, drapeaux: readonly string[] = []) {
+  return ecriture(
+    options,
+    async (g) => {
+      const r = await faire(g);
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      g.store.upsert('reportTemplates', r.template);
+      const ledger = g.store.load();
+      return { pattern: patronRendu(ledger, findReportPattern(ledger, r.template.id)!), ...(r.unlinked ? { unlinked: r.unlinked } : {}) };
+    },
+    drapeaux,
+  );
+}
+
+const GENRES_PERIMETRE = OPTIONS_PERIMETRE.map(([option]) => option);
+const PERIMETRE_ECRIT: readonly Argument[] = [
+  { forme: '--categories <id,id>', dit: 'le périmètre : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, c’est le périmètre entier du patron' },
+  { forme: '--tirelires <id,id>', dit: 'les tirelires du périmètre' },
+  { forme: '--comptes <id,id>', dit: 'les comptes du périmètre' },
+  { forme: '--flux <id,id>', dit: 'les flux du périmètre' },
+];
+const PATRON_ECRIT: Argument = { forme: '--patron <id>', dit: 'un de vos patrons, par son identifiant (patrons-rapport les donne)' };
+const COMPOSITION: Argument = { forme: '--composition <composition.json>', dit: 'une composition, dans un fichier JSON : « blocks », une liste de { "block": <id>, "options": { … } }, et « description », sa phrase ; patrons-rapport rend celle de chaque patron, catalogue-rapport les blocs et leurs options' };
+
+/** Pour le test de la table (#526) : un patron lié enregistré dans le fichier du dossier, que la commande désigne. */
+async function patronEssai(dossier: string): Promise<string[]> {
+  const nom = (await (await import('node:fs/promises')).readdir(dossier)).find((f) => f.endsWith('.sqlite'));
+  if (!nom) throw new Error(`Aucun fichier .sqlite dans ${dossier}.`);
+  const fichier = join(dossier, nom);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(fichier)) });
+  try {
+    const id = uuidv7();
+    store.upsert('reportTemplates', { id, name: 'Patron d’essai', follows: 'general' });
+    await writeFile(fichier, store.export());
+    return ['--patron', id];
+  } finally {
+    store.close();
+  }
 }
 
 // ── Les opérations (#527) ─────────────────────────────────────────────────────────────────────
@@ -1670,7 +1816,7 @@ function designer<T extends { id: Id; deletedAt?: string }>(rows: T[], valeur: s
   throw new Arret(1, `Aucun(e) ${quoi} vivant(e) n’a l’identifiant ou le nom « ${valeur} » (${option}). Rien n’a été écrit.`);
 }
 
-const nomDuBesoin = (ledger: Ledger) => (n: Need) => n.name ?? ledger.tirelires.find((t) => t.id === n.tirelireId)?.name ?? '';
+const nomDuBesoin = (ledger: Ledger) => (n: Need) => needName(n, ledger.tirelires.find((t) => t.id === n.tirelireId));
 const unCompte = (ledger: Ledger, lu: Lu, option = '--compte') => designer(ledger.accounts, requis(lu, option, 'le compte'), (a) => a.name, 'compte', option);
 const unFlux = (ledger: Ledger, lu: Lu) => designer(ledger.plannedFlows, requis(lu, '--flux', 'le flux'), (f) => f.name, 'flux', '--flux');
 const uneTirelire = (ledger: Ledger, lu: Lu) => designer(ledger.tirelires, requis(lu, '--tirelire', 'la tirelire'), (t) => t.name, 'tirelire', '--tirelire');
@@ -1904,7 +2050,7 @@ function panneauBesoinDemande(lu: Lu, base: NeedPanel): NeedPanel {
     Object.assign(v, total);
   }
   if (lu.options.has('--montant')) v.amount = lu.options.get('--montant') === 'aucun' ? undefined : montantLu(lu, '--montant');
-  if (lu.options.has('--mensualite')) v.monthlyAmount = montantLu(lu, '--mensualite');
+  if (lu.options.has('--mensualite')) v.monthlyAmount = lu.options.get('--mensualite') === 'aucune' ? undefined : montantLu(lu, '--mensualite');
   const tous = entierLu(lu, '--tous-les');
   if (tous !== undefined) v.interval = tous;
   const ancrage = dateLue(lu, '--ancrage');
@@ -1956,23 +2102,25 @@ function siRetrait<T extends RemovalWrite | FlowRemovalWrite | TirelireRemovalWr
   );
 }
 /** La réponse au changement de report qui refait un solde passé (#677). */
-const ARG_REPORT: Argument = { forme: '--vaut aussi-le-passe', dit: 'quand le changement de report refait un solde passé : changer aussi le passé' };
+const ARG_REPORT: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'quand le changement de report refait un solde passé : à partir de la période suivante, le passé restant tel qu’il est (#680), ou changer aussi le passé' };
 /** La même réponse au panneau d'une tirelire, pour son report ou la date de son solde initial (#721). */
-const ARG_PANNEAU_TIRELIRE: Argument = { forme: '--vaut aussi-le-passe', dit: 'quand le changement de report refait un solde passé, ou que la date du solde initial change ce que des flux prévus comptent dans des périodes passées : changer aussi le passé' };
+const ARG_PANNEAU_TIRELIRE: Argument = { forme: '--vaut suivante|aussi-le-passe', dit: 'quand le changement de report refait un solde passé : à partir de la période suivante, le passé restant tel qu’il est (#680), ou changer aussi le passé ; quand la date du solde initial change ce que des flux prévus comptent dans des périodes passées : aussi-le-passe seulement' };
 /** La réponse au prélèvement qu'on n'attend plus (#721). */
 const ARG_RETRAIT_PRELEVEMENT: Argument = { forme: '--retrait supprimer', dit: 'avec --prelevement non, pour un prélèvement qui compte déjà dans des périodes passées : le supprimer, passé compris' };
 /** Refuse l'écriture d'une tirelire sans sa réponse, ou avec une réponse que l'écran n'offre pas. */
 function siReport(r: TirelireWrite): void {
   if (r.ok) return;
-  refuser(r.question ? `${r.message} Seule réponse : --vaut aussi-le-passe (changer aussi le passé).` : r.message);
+  if (!r.question) refuser(r.message);
+  const passe = '--vaut aussi-le-passe (changer aussi le passé)';
+  refuser(`${r.message} ${r.question.from ? `Répondez par --vaut suivante (à partir du ${longDate(r.question.from)}) ou ${passe}` : `Seule réponse : ${passe}`}.`);
 }
 const OPTIONS_PANNEAU_BESOIN = ['--genre', '--nom', '--montant', '--total-annee', '--mensualite', '--tous-les', '--ancrage', '--priorite', '--debut', '--fin'] as const;
 const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
-  { forme: '--genre recurring|dueDate|goal|payout', dit: 'le genre du besoin ; le changer pose la priorité et le rythme de ce genre' },
-  { forme: '--nom <nom>|aucun', dit: 'le nom propre du besoin ; sans, celui de sa tirelire' },
-  { forme: '--montant <centimes>|aucun', dit: 'le montant par période, de l’échéance, à reverser, ou la cible d’un objectif' },
+  { forme: '--genre recurring|dueDate|goal|payout|buffer', dit: 'le genre du besoin — buffer : un matelas (D98), de quoi absorber les aléas des charges de la tirelire, un seul à la fois — ; le changer pose la priorité et le rythme de ce genre' },
+  { forme: '--nom <nom>|aucun', dit: 'le nom propre du besoin ; sans, celui de sa tirelire, ou « Matelas » pour un matelas' },
+  { forme: '--montant <centimes>|aucun', dit: 'le montant par période, de l’échéance, à reverser, la cible d’un objectif, ou, pour un matelas, le montant de l’année, qui est aussi son plafond' },
   TOTAL_ANNEE,
-  { forme: '--mensualite <centimes>', dit: 'la mensualité d’un objectif' },
+  { forme: '--mensualite <centimes>|aucune', dit: 'la mensualité d’un objectif ; pour un matelas, 0 arrête sa part, aucune la reprend au douzième de son montant' },
   { forme: '--tous-les <mois>', dit: 'le rythme, en mois' },
   { forme: '--ancrage AAAA-MM-JJ', dit: 'l’échéance, ou le début du rythme' },
   { forme: '--priorite <n>', dit: 'la priorité (plus petite : servie d’abord)' },
@@ -2058,6 +2206,7 @@ function repartie(section: IncomeChargesSection, r: ReturnType<IncomeChargesSect
 /** Un flux rendu tel que l'écran Flux prévus le montre (#544, point 1). */
 function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: Id) {
   const provision = dueDateProvision(ledger, f, today);
+  const matelas = readChargeBuffer(ledger, f, today);
   const { id, action, ...champs } = f;
   return {
     flowId: id,
@@ -2070,6 +2219,7 @@ function fluxRendu(ledger: Ledger, f: PlannedFlow, today: ISODate, principalId: 
     standingOrder: standingOrderTarget(f, principalId) !== undefined,
     ...(standingOrderTarget(f, principalId) !== undefined ? { recentOccurrences: recentOrderOccurrences(ledger, f, principalId, today).map((o) => ({ date: o.date, status: o.status })) } : {}),
     ...(provision ? { provision: provision.status === 'none' ? { status: 'none' } : { status: provision.status, tirelireId: provision.tirelire.id } } : {}),
+    ...(matelas ? { buffer: { tirelireId: matelas.tirelireId ?? null, covered: matelas.covered, menu: matelas.tirelires.map((t) => ({ tirelireId: t.tirelireId })) } } : {}),
   };
 }
 
@@ -2084,7 +2234,8 @@ function besoinRendu(ledger: Ledger, n: Need, today: ISODate) {
   const { id, tirelireId: _t, ...champs } = n;
   const paidBy = dueDatePaidBy(ledger, n, today);
   const annualTotal = variableChargeTotal(ledger, n, today);
-  return { needId: id, ...champs, state: validityState(n, today), ...uniqueRendu(n), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}) };
+  const matelas = n.kind === 'buffer' ? { part: n.monthlyAmount ?? bufferPart(n.amount ?? 0), charges: bufferCharges(ledger, n, today) } : {};
+  return { needId: id, ...champs, state: validityState(n, today), ...uniqueRendu(n), ...(annualTotal !== undefined ? { annualTotal } : {}), ...(paidBy !== undefined ? { paidBy: paidBy ? { flowId: paidBy.id } : null } : {}), ...matelas };
 }
 
 /** Les sections, lues sur l'exemple ou sur un fichier, en lecture seule. */
@@ -2125,11 +2276,11 @@ const aideDeCategorie: CategoryHelpPicker = (restantes, toutes, nature) => aideC
 
 /** Ce qu'un raccourci de l'exemple créerait : une tirelire, avec ses besoins et le flux de son échéance. */
 function tirelireProposee(p: TirelireSuggestion, today: ISODate) {
-  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, ...(p.rollover ? { rollover: p.rollover } : {}), needs: p.needs, payments: p.payments };
+  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, ...(p.rollover ? { rollover: declaredRollover(p) } : {}), needs: p.needs, payments: p.payments, ...(p.bufferCharges ? { bufferCharges: p.bufferCharges } : {}) };
 }
 
 /** Pour le test de la table (#526) : une tirelire, un besoin d'échéance, son flux et une catégorie dans le fichier du dossier. */
-async function configurationEssai(dossier: string): Promise<{ date: ISODate; compte: Id; flux: Id; tirelire: Id; besoin: Id; categorie: Id }> {
+async function configurationEssai(dossier: string): Promise<{ date: ISODate; compte: Id; flux: Id; chargeFixe: Id; tirelire: Id; besoin: Id; categorie: Id }> {
   const e = await fichierEssai(dossier);
   const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(e.fichier)) });
   try {
@@ -2140,8 +2291,10 @@ async function configurationEssai(dossier: string): Promise<{ date: ISODate; com
     store.upsert('needs', { id: besoin, tirelireId: tirelire, kind: 'recurring', amount: 5000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     store.upsert('needs', { id: uuidv7(), tirelireId: tirelire, kind: 'recurring', name: 'Autre besoin d’essai', amount: 1000, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-01' }, priority: 20 });
     store.upsert('categories', { id: categorie, name: 'Catégorie d’essai', nature: 'expense' });
+    const chargeFixe = uuidv7();
+    store.upsert('plannedFlows', { id: chargeFixe, name: 'Charge fixe d’essai', kind: 'fixedCharge', amount: -1000, accountId: MAIN_ACCOUNT_ID, periodicity: { interval: 1, unit: 'month', anchorDate: '2026-01-15' }, dateWindowDays: 3 });
     await writeFile(e.fichier, store.export());
-    return { date: e.date, compte: e.autreCompte, flux: e.flux, tirelire, besoin, categorie };
+    return { date: e.date, compte: e.autreCompte, flux: e.flux, chargeFixe, tirelire, besoin, categorie };
   } finally {
     store.close();
   }
@@ -2324,7 +2477,7 @@ const acceptationRendue = (w: AdjustmentWrite | CorrectionWrite) => ({
 
 /** Pour le test de la table (#526) : une réserve ouverte vide, que rien n'alimente ; sa part ne tiendra pas. */
 function reserveEssai(store: LedgerStore): void {
-  store.upsert('tirelires', { id: 'env-essai-reserve', name: 'Réserve d’essai', openingBalances: [], openingDate: '2026-08-28', placement: [], rollover: { mode: 'unlimited' }, rank: 99 } as never);
+  store.upsert('tirelires', { id: 'env-essai-reserve', name: 'Réserve d’essai', openingBalances: [], openingDate: '2026-08-28', placement: [], rollover: [{ mode: 'unlimited' }], rank: 99 } as never);
   store.upsert('needs', { id: 'need-essai-reserve', tirelireId: 'env-essai-reserve', kind: 'payout', amount: 120000, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 3 } as never);
 }
 
@@ -4032,10 +4185,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'flux-prevus',
     rend:
-      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. Un revenu saisonnier porte « season » (#626) : « annualTotal », son total de l’année, « months », ses mois dans l’ordre de la saison, et « label », ces mois en toutes lettres ; il est toujours réparti, et n’a pas de « nextOccurrence ». « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, et les catégories dans l’ordre du rangement, chaque sous-catégorie sous sa parente, avec « level », son niveau). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
+      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. Un revenu saisonnier porte « season » (#626) : « annualTotal », son total de l’année, « months », ses mois dans l’ordre de la saison, et « label », ces mois en toutes lettres ; il est toujours réparti, et n’a pas de « nextOccurrence ». « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, et les catégories dans l’ordre du rangement, chaque sous-catégorie sous sa parente, avec « level », son niveau). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56). Une charge fixe qui se rattache à un matelas, ou qui l’est, porte « buffer » (D98) : la tirelire où elle est rattachée (null : aucune), « covered », le matelas de cette tirelire la couvre, et « menu », les tirelires où elle peut se rattacher.',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, isSeasonal, seasonMonthsLabel, openAccounts, categoryRows, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
+    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, readChargeBuffer, isSeasonal, seasonMonthsLabel, openAccounts, categoryRows, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { flux, cible } = sectionsLues(ledger, today);
@@ -4079,10 +4232,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'tirelires',
     rend:
-      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année, et, pour une dépense qui n’arrive qu’une fois (#592), « once » : ce qu’elle demande par période, et sur combien de périodes. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
+      'ce que l’écran Tirelires montre, à la date de lecture, sous les états retenus, aux deux niveaux de D56 (la tirelire, ses besoins) : « shelves », les cartes rangées par compte de placement (D94), et « orphans », à part, celles dont le compte où elles se rangent n’existe plus ; chaque carte avec « state », « balance », « placement » (voulu, D20), « position » (réelle, D38), « openingBalances » (le solde initial, un montant par compte, D19), « openingTotal » (sa somme, ce que la carte dit « déjà de côté »), « openingDate », « rollover », le report de la période lue, « rollovers », la liste de ses reports quand il y en a plusieurs, chacun après le premier avec « from », le jour d’où il vaut, « rolloverNotice », ce que la carte dit d’un report qui n’a pas commencé (#680), et « needs », ses besoins que les états retenus laissent voir — en vigueur, puis à venir, puis clos, chacun dans l’ordre de ses priorités —, avec leurs champs, « state » et, pour une échéance, « paidBy », le flux qui la paie, ou null, et, pour une charge à montant variable (#624), « annualTotal », son total de l’année, et, pour une dépense qui n’arrive qu’une fois (#592), « once » : ce qu’elle demande par période, et sur combien de périodes, et, pour un matelas (D98), « part », ce qu’il met de côté par période, 0 quand elle est arrêtée, et « charges », ce qu’il couvre — à venir, ce qu’il couvrira à son début, clos, ce qu’il couvrait à sa fin. « counts » : les cartes que fait paraître chaque état ; « hidden ». « proposals » : les raccourcis de l’exemple qui restent, chacun avec ses besoins et le flux de son échéance ; les lignes d’aide des formulaires d’ajout (budget, échéance, objectif, besoin d’une carte, panneaux) ; les comptes offerts au placement d’une tirelire nouvelle. Chaque carte porte aussi « menus » : « placementAccounts » et « openingAccounts », les comptes qu’offrent les menus de son placement et de son solde initial, les ouverts plus ceux qu’il désigne déjà (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, placementText, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, openingTotal, dueDatePaidBy, variableChargeTotal, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf, onceReadingOf, onceLabel],
+    fait: [...OUVERTURE, placementText, TirelireSection, tirelireFilter, tirelireNeeds, tirelireShelves, tirelireValidityState, tirelireBalance, tirelireRealPosition, rolloverOn, rolloversOf, rolloverText, declaredRollover, needName, pendingRolloverText, openingTotal, dueDatePaidBy, variableChargeTotal, bufferPart, bufferCharges, validityState, activeAt, openAccounts, tirelireGenreOf, montantDeLaTirelire, besoinMontre, aideCourant, aidePeriodique, aideEpargne, aideBesoin, aidesDeTirelire, aidesDeBesoin, readAlerts, tirelireShelfAccount, divideCents, monthsOf, onceReadingOf, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { tirelires } = sectionsLues(ledger, today);
@@ -4098,7 +4251,9 @@ export const COMMANDES: readonly Commande[] = [
         openingBalances: t.openingBalances,
         openingTotal: openingTotal(t),
         openingDate: t.openingDate,
-        rollover: t.rollover ?? { mode: 'unlimited' },
+        rollover: rolloverOn(t, budgetPeriodContaining(today, ledger.settings.periodStartDay).start),
+        ...(rolloversOf(t).length > 1 ? { rollovers: rolloversOf(t) } : {}),
+        rolloverNotice: pendingRolloverText(t, today, ledger.settings.periodStartDay) || undefined,
         needs: filtre.needsShown(t).map((n) => besoinRendu(ledger, n, today)),
         // Les comptes qu'offre le menu de son placement : les ouverts, plus ceux qu'il désigne déjà (D56).
         menus: {
@@ -4522,10 +4677,10 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'corriger-tirelire',
-    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé). Un changement de report qui refait un solde passé demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit (#677).',
+    rend: 'la correction sur place d’une carte de l’écran Tirelires : le nom de la tirelire, ce qui y est déjà mis de côté (son solde initial, jamais négatif, sur son seul compte ou le compte par défaut ; porté par plusieurs comptes, il se corrige par panneau-tirelire, #483) et son report (garder ce qui n’a pas été dépensé). Un changement de report qui refait un solde passé demande sa réponse (--vaut) : « suivante » date le report au premier jour de la période suivante et laisse le passé, « aussi-le-passe » le change depuis l’ouverture ; sans elle, rien ne s’écrit (#677, #680). Redemander le dernier report déclaré n’écrit rien.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--tirelire <id|nom>', dit: 'la tirelire' }, { forme: '--nom <nom>', dit: 'le nom' }, { forme: '--solde-initial <centimes>', dit: 'ce qui y est déjà mis de côté' }, { forme: '--garder oui|non', dit: 'garder ce qui n’a pas été dépensé' }, ARG_REPORT, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, rolloverQuestion, tirelireQuestionText, writeEcriture],
+    fait: [verifierFichier, LedgerStore, TirelireSection, singleOpening, keepsRest, rolloverQuestion, tirelireQuestionText, writeEcriture],
     ecrit: { essai: async (dossier) => ['--tirelire', (await configurationEssai(dossier)).tirelire, '--solde-initial', '2000'] },
     lancer: configuration(['--tirelire', '--nom', '--solde-initial', '--garder', '--vaut'], ({ cible, lu }) => {
       const s = sectionsDe(cible).tirelires;
@@ -4676,7 +4831,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'panneau-tirelire',
     rend:
-      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56). Un changement de report qui refait un solde passé (#677), ou une date du solde initial qui change ce que des flux prévus comptent dans des périodes passées (#721), demande sa réponse (--vaut aussi-le-passe) ; sans elle, rien ne s’écrit, et le refus nomme ces flux.',
+      'le panneau « Modifier la tirelire » de l’écran Tirelires, depuis la tirelire telle qu’elle est : son placement voulu (D20, D38), son solde initial par compte et sa date, son report (D05, D29). Deux lignes « le reste », une ligne sans compte, deux lignes du solde initial sur le même compte : le message de l’écran ; un compte clos qu’elle ne désignait pas est refusé (D56). Un changement de report qui refait un solde passé (#677), ou une date du solde initial qui change ce que des flux prévus comptent dans des périodes passées (#721), demande sa réponse (--vaut) ; sans elle, rien ne s’écrit, et le refus nomme ces flux et les réponses offertes. Le report seul se date au premier jour de la période suivante (« suivante », #680) ; avec la date du solde initial, « aussi-le-passe » est la seule réponse.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4735,6 +4890,55 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'rattacher-charge',
+    rend:
+      'le rattachement d’une charge fixe à la tirelire dont le matelas la couvre (D98), ou son détachement : la charge reste comptée au budget pour son montant prévu, et seul ce qui le dépasse se prend sur la tirelire, quand une opération rapproche l’occurrence. Une charge fixe déjà payée par une tirelire, par son action ou par sa catégorie, et tout autre flux : refusés en le disant. Les opérations déjà rapprochées ne changent pas. « bufferTirelireId » : la tirelire, null quand la charge est détachée.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--flux <id|nom>', dit: 'la charge fixe' }, { forme: '--tirelire <id|nom>', dit: 'la tirelire du matelas' }, { forme: '--detacher', dit: 'détacher la charge, à la place de --tirelire' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, attachCharge, writeEcriture],
+    ecrit: { essai: async (dossier) => { const e = await configurationEssai(dossier); return ['--flux', e.chargeFixe, '--tirelire', e.tirelire]; } },
+    lancer: configuration(['--flux', '--tirelire'], ({ cible, lu }) => {
+      const f = unFlux(cible.ledger, lu);
+      const detacher = lu.options.has('--detacher');
+      if (detacher === lu.options.has('--tirelire')) throw new MalAppelee('Donnez la tirelire (--tirelire) ou --detacher, l’un des deux.');
+      const r = attachCharge(cible.ledger, f.id, detacher ? undefined : uneTirelire(cible.ledger, lu).id);
+      if (!r.ok) refuser(r.message);
+      cible.upsert('plannedFlows', r.row);
+      return { flowId: f.id, bufferTirelireId: r.row.bufferTirelireId ?? null };
+    }, ['--detacher']),
+  },
+  {
+    nom: 'prevoir-matelas',
+    rend:
+      'le geste « Prévoir un matelas » (D98) : le crée, à la priorité de son genre, dans une tirelire qui n’en porte pas ou dans une nouvelle, et lui rattache les charges fixes retenues, en une seule proposition. Sans --montant, le montant proposé, calculé comme dans charges-sans-matelas sur les seules charges sans matelas qu’il couvrira ici : les échéances de sa tirelire et les charges fixes retenues ; sans --tirelire ni --nouvelle, la tirelire proposée, ou une nouvelle si aucune ne l’est ; sans --charges, toutes les charges fixes sans matelas. Sur une tirelire qui a un passé, il compte à partir de la période en cours (#677). Un second matelas dans la même tirelire, et une charge qui ne se rattache pas : refusés en le disant.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--montant <centimes>', dit: 'le montant pour l’année, qui est aussi le plafond' },
+      { forme: '--tirelire <id|nom>', dit: 'la tirelire qui le porte' },
+      { forme: '--nouvelle <nom>', dit: 'à la place de --tirelire : le nom de la tirelire à créer' },
+      { forme: '--charges <id|nom>,…|aucune', dit: 'les charges fixes à lui rattacher ; une charge sans matelas encore rattachée à cette tirelire et qui n’y est pas nommée s’en détache (« detached »)' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, TirelireSection, readBufferProposal, proposedBufferAmount, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--date', (await configurationEssai(dossier)).date, '--montant', '6000'] },
+    lancer: configuration(['--montant', '--tirelire', '--nouvelle', '--charges'], ({ cible, lu, today }) => {
+      const ledger = cible.ledger;
+      if (lu.options.has('--tirelire') && lu.options.has('--nouvelle')) throw new MalAppelee('Donnez --tirelire ou --nouvelle, l’une des deux.');
+      const p = readBufferProposal(ledger, today);
+      const tirelireId = lu.options.has('--tirelire') ? uneTirelire(ledger, lu).id : lu.options.has('--nouvelle') ? undefined : p?.tirelireId;
+      const charges = idOuAucun(lu, '--charges');
+      const flowIds =
+        charges === undefined
+          ? (p?.charges ?? []).filter((c) => c.kind === 'fixedCharge').map((c) => c.id)
+          : charges.split(',').map((x) => x.trim()).filter(Boolean).map((x) => designer(ledger.plannedFlows, x, (f) => f.name, 'charge fixe', '--charges').id);
+      const r = sectionsDe(cible).tirelires.prevoirMatelas({ amount: lu.options.has('--montant') ? montantLu(lu, '--montant') : p && proposedBufferAmount(p.charges, tirelireId, flowIds).amount, tirelireId, name: lu.options.get('--nouvelle') ?? BUFFER_TIRELIRE_NAME, flowIds });
+      if (!r.ok) refuser(r.message);
+      return { needId: r.needId, tirelireId: r.tirelireId, attached: flowIds.map((flowId) => ({ flowId })), detached: r.detached.map((flowId) => ({ flowId })) };
+    }),
+  },
+  {
     nom: 'reviser-besoin',
     rend:
       'le geste « Réviser » d’un besoin en vigueur (D50) : le besoin se clôt à la fin de la période en cours, et un besoin semblable s’ouvre au début de la suivante, avec les corrections données (celles du panneau du besoin) ; les deux s’écrivent par une seule proposition, et les périodes passées restent telles qu’elles étaient. Un besoin qui finit avant la période suivante, déjà révisé par exemple, ne se révise pas : la correction va à la version qui suit (#591) ; la nouvelle version garde la fin de validité du besoin. Un besoin qui n’est pas en vigueur ne se révise pas, ni une dépense qui n’arrive qu’une fois, qui se corrige sur place (#592). « openedNeedId » : le besoin ouvert. Donnée par son total de l’année (#624), une échéance reçoit pour montant la moyenne par facture, au centime ; « annual » la rend, avec ce qu’il faut mettre de côté par mois et le total de l’année qui en résulte (« amount », « perMonth », « annualTotal ») ; son flux ne change pas. « shortfalls » : le manque d’une échéance enregistrée (principe 1.4).',
@@ -4749,9 +4953,9 @@ export const COMMANDES: readonly Commande[] = [
       if (!revisable(n, today, cible.ledger)) refuser(`Ce besoin s’arrête le ${longDate(n.activeTo!)}, avant la période suivante : corrigez la version qui suit.`);
       const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
       const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today));
-      const r = saveNeedPanel(opened, panneau);
-      if (!r.ok) refuser(r.message);
       cible.upsert('needs', closed);
+      const r = saveNeedPanel(opened, panneau, panneau.kind === 'buffer' ? { ledger: cible.ledger, asOf: today } : undefined);
+      if (!r.ok) refuser(r.message);
       cible.upsert('needs', r.row);
       return { needId: n.id, openedNeedId: r.row.id, ...lectureDuTotal(totalAnneeLu(lu), panneau.interval) };
     }),
@@ -5178,7 +5382,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'repondre-proposition',
-    rend: 'la réponse à une proposition de « À ajuster » (D96), par l’un des gestes qu’elle offre (« options » dans a-ajuster) : l’accepter, arrêter la dotation d’un objectif atteint ou en relever la cible, la refuser, revenir sur ce refus, ou retirer le lissage qu’elle a écrit. « gesture » : le geste ; « message » : après une acceptation, ce qui a été écrit et où le revoir, la phrase de l’écran ; « answerId » : la réponse, absente pour ce que le réel contredit (#574, #575) ; « needs », « flows », « tirelires », « operations » : ce que l’accepter a écrit ; « operationId », « subOperationIds » : le lissage retiré. Une proposition qui ne naît pas à cette date, ou qui n’offre pas ce geste : la commande refuse.',
+    rend: 'la réponse à une proposition de « À ajuster » (D96), par l’un des gestes qu’elle offre (« options » dans a-ajuster) : l’accepter, arrêter la dotation d’un objectif atteint ou en relever la cible, la refuser, revenir sur ce refus, ou retirer le lissage qu’elle a écrit. « gesture » : le geste ; « message » : après une acceptation, ce qui a été écrit et où le revoir, la phrase de l’écran ; « answerId » : la réponse, absente quand on accepte ce que le réel contredit (#574, #575), qui ne s’enregistre qu’en refus (#748) ; « needs », « flows », « tirelires », « operations » : ce que l’accepter a écrit ; « operationId », « subOperationIds » : le lissage retiré. Une proposition qui ne naît pas à cette date, ou qui n’offre pas ce geste : la commande refuse.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -5486,7 +5690,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'a-ajuster',
     rend:
-      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), une marge sous le coussin (cushionCut), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer ni refus ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), un matelas plein, dont la part s’arrêterait (bufferFull), un matelas entamé dont la part est arrêtée et reprendrait (bufferSpent, D98), une marge sous le coussin (cushionCut), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer quand on les accepte ; les trois premières se refusent, tant que l’écart ne change pas de fond (#748), pas le flux ; « magnitude » : l’ampleur de la proposition, absente pour le flux, négative pour une dotation ou une échéance à baisser ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAdjustmentChoices, proposalKey, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, transfersBack, gapsBetweenOtherAccounts, remainingToTransfer, surplusReading, smoothingTotal, shortfallGestures, hasImportedOperations, readDetectedSeries, seriesKey, readTirelireProposals],
@@ -5528,6 +5732,31 @@ export const COMMANDES: readonly Commande[] = [
         warnings: a.warnings,
         series: series.map((s) => ({ key: seriesKey(s), flow: s.flow })),
         tirelires: proposals.map(propositionRendue).map(({ key, kind, tirelire, amount }) => ({ key, kind, tirelire, amount })),
+      };
+    }),
+  },
+  {
+    nom: 'matelas',
+    rend:
+      'le suivi des matelas en vigueur à la date de lecture (D98). « buffers », un par matelas : son besoin, sa tirelire, « cap », son plafond, le montant pour l’année, « part », ce qu’il met de côté par période (0 quand « stopped » est vrai, sa part arrêtée), « held », ce qu’il retient à cette date, « charges », ce qu’il couvre — les échéances de sa tirelire (dueDate) et les charges fixes rattachées (fixedCharge) —, chacune avec son total de l’année, « annualTotal », « year », les totaux de l’année : les charges, le matelas et les deux, et « absorbed », ce qu’il a absorbé sur les douze dernières périodes : le total, et chaque dépassement, sa charge, sa date et son montant. « held » : ce que retiennent tous les matelas ensemble, à part des objectifs ; « year » : les totaux de l’année de tous.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readBuffers],
+    lancer: lecture([], ({ ledger }, _lu, today) => ({ ...readBuffers(ledger, today) })),
+  },
+  {
+    nom: 'charges-sans-matelas',
+    rend:
+      'les charges qu’aucun matelas ne couvre à la date de lecture, et celui que l’application propose pour elles (D98), comme l’écran Tirelires : « charges », les échéances (dueDate, avec leur tirelire) et les charges fixes (fixedCharge), chacune avec son total de l’année, « annualTotal », et « reach », ce que le matelas proposé en ferait — own : l’échéance de sa tirelire, couverte d’office ; attach : une charge fixe, à rattacher ou non ; other : l’échéance d’une autre tirelire, qui ne peut pas l’être, avec la raison (« reason ») — ; « annualTotal », leur total ; « proposal », null quand toutes en ont un : « amount », le montant proposé pour l’année, « coveredTotal », le total de l’année des charges qu’il couvrira — own et attach —, « ratePct », la part de ce total qu’il représente avant l’arrondi, « tirelireId », la tirelire proposée (null : une nouvelle), et « tirelires », celles qui peuvent le porter. S’en passer est légitime : ce n’est pas un avertissement, et rien n’en compte dans « À ajuster ». prevoir-matelas l’accepte.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readBufferProposal, bufferReach],
+    lancer: lecture([], ({ ledger }, _lu, today) => {
+      const p = readBufferProposal(ledger, today);
+      return {
+        charges: p ? bufferReach(p, p.tirelireId).map(({ charge, reach, reason }) => ({ ...charge, reach, ...(reason ? { reason } : {}) })) : [],
+        annualTotal: p?.annualTotal ?? 0,
+        proposal: p ? { amount: p.amount, coveredTotal: p.coveredTotal, ratePct: p.ratePct, tirelireId: p.tirelireId ?? null, tirelires: p.tirelires } : null,
       };
     }),
   },
@@ -5577,6 +5806,160 @@ export const COMMANDES: readonly Commande[] = [
       },
       ['--revenus', '--tout'],
     ),
+  },
+  // ── Le rapport (#628) ──────────────────────────────────────────────────────────────────────
+  {
+    nom: 'rapport',
+    rend:
+      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du patron qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
+    arguments: [
+      ...SOURCE,
+      DATE,
+      { forme: '--patron <id>', dit: 'un patron du projet, le vôtre ou livré, par son identifiant (patrons-rapport les donne) ; sans lui, le patron général' },
+      { forme: '--patron-fichier <patron.json>', dit: 'à la place, un patron écrit dans un fichier JSON : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all">, "countSpent": <true ou false> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »' },
+      { forme: '--categories <id,id>', dit: 'le périmètre, sans écrire un patron : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, il remplace celui du patron. Les patrons dédiés (« requiresScope » dans catalogue-rapport) en demandent un' },
+      { forme: '--tirelires <id,id>', dit: 'les tirelires du périmètre' },
+      { forme: '--comptes <id,id>', dit: 'les comptes du périmètre' },
+      { forme: '--flux <id,id>', dit: 'les flux du périmètre, avec les versions qui leur succèdent' },
+    ],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readReport, findReportPattern, silentBlocks],
+    lancer: async (args, io) => {
+      const perimetre = OPTIONS_PERIMETRE.map(([option]) => option);
+      const donne = lireArguments(args, ['--date', '--patron', '--patron-fichier', ...perimetre]);
+      const deFichier = await patronDeFichier(donne, io);
+      return lecture(['--patron', '--patron-fichier', ...perimetre], ({ ledger }, _lu, today) => {
+        try {
+          const patron = avecPerimetre(deFichier ?? patronDuProjet(ledger, donne), donne);
+          const rapport = readReport(ledger, patron, today);
+          const muets = silentBlocks(ledger, patron, today);
+          return { ...rapport, silent: rapport.pattern.blocks.filter((_, i) => muets[i]).map(({ block }) => ({ block })) };
+        } catch (err) {
+          if (err instanceof RangeError) throw new MalAppelee(err.message);
+          throw err;
+        }
+      })(args, io);
+    },
+  },
+  {
+    nom: 'catalogue-rapport',
+    rend:
+      'ce dont un patron de rapport se compose (#628, D101), sans lire de fichier. « blocks » : les blocs du catalogue, chacun avec « id », « name », « part », la partie où il se range (« parts » les nomme), « reads », ce qu’il lit, « shownWhen », la condition où il se montre, « inconclusiveWhen », quand il ne peut pas conclure et ce qu’il en dit, « options », ses options avec leur valeur par défaut, « mayStayUnset », celles qui peuvent rester sans valeur, et « acceptsScope », si un périmètre s’y applique ; « patterns » : les patrons livrés, chacun avec sa phrase (« description »), ses blocs, et « requiresScope », s’il demande un périmètre.',
+    arguments: [],
+    sorties: { 0: 'le catalogue est rendu', 2: 'la commande est mal appelée' },
+    fait: [reportCatalogue],
+    lancer: async (args, io) => {
+      if (args.length) throw new MalAppelee(`Cette commande ne prend pas d’argument : ${args[0]} est de trop.`);
+      io.sortie(JSON.stringify(reportCatalogue(), null, 2));
+      return 0;
+    },
+  },
+  // ── Les patrons de l'utilisateur (#630) ────────────────────────────────────────────────────
+  {
+    nom: 'patrons-rapport',
+    rend:
+      'les patrons de rapport du projet (#630, D101), dans « patterns » : les vôtres, par ordre alphabétique, puis ceux que l’application livre. Chacun avec « id », « name », sa sorte (« kind ») — linked : lié, il suit un patron livré et ses mises à jour ; personal : personnel, aucune mise à jour ne le change ; provided : livré avec l’application, il ne se modifie pas —, « follows », le patron livré que suit un patron lié, et « missing », vrai si cette version ne le fournit pas, « description », sa phrase, « scope », son périmètre, des listes d’identifiants, et « scopeNames », les noms de ces éléments, dans le même ordre, « requiresScope », s’il demande un périmètre, « followsName », le nom du patron livré qu’il suit, « scopeStart », le début de son périmètre par nom, « asksScope », s’il est livré et demandera ce qu’il doit lire, et « composition », sa phrase et ses blocs, options par défaut comprises, à la forme que creer-patron-rapport et modifier-patron-rapport lisent. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, reportPatterns, reportComposition, patternRequiresScope, patternSummary],
+    lancer: lecture([], ({ ledger }) => ({ patterns: reportPatterns(ledger).map((p) => patronRendu(ledger, p)) })),
+  },
+  {
+    nom: 'perimetre-rapport',
+    rend:
+      'ce que montre le panneau où l’on choisit le périmètre d’un patron (#631), pour le périmètre donné : « empty », vrai s’il n’y a rien à retenir : ni catégorie, ni tirelire, ni flux, ni opération, et pas d’autre compte que le principal né avec la base ; « choices », ce qu’un périmètre peut porter — « kind », le genre (categories, tirelires, accounts, flows), « id », « name », « level » pour une catégorie, « closed », « retained », et « coveredBy », la catégorie retenue qui l’emporte ; un flux et ses versions (D51) n’y font qu’une ligne, sous le nom de la version en vigueur, avec toutes leurs identifiants dans « ids » — ; « retained », ce qui est retenu, « removed » pour ce qui n’est plus dans le projet et « subcategories », le nombre qu’une catégorie emporte ; « proposals », ce que les données relient au périmètre et qu’il ne couvre pas, avec « why » et « brings », ce qu’il ferait entrer d’autre. Rien n’y est ajouté de lui-même, et cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, ...PERIMETRE_ECRIT, { forme: '--recherche <texte>', dit: 'ne rend, dans « choices », que ce dont le nom contient ce texte, sans tenir compte de la casse ni des accents' }],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readScopePanel, nameMatches],
+    lancer: lecture([...GENRES_PERIMETRE, '--recherche'], ({ ledger }, lu, today) => {
+      const panel = readScopePanel(ledger, perimetreDonne(lu) ?? {}, today);
+      const texte = lu.options.get('--recherche');
+      return { ...panel, choices: texte === undefined ? panel.choices : panel.choices.filter((c) => nameMatches(c.name, texte)) };
+    }),
+  },
+  {
+    nom: 'creer-patron-rapport',
+    rend: 'la création d’un patron de rapport à vous (#630) : lié à un patron livré, dont il suivra les mises à jour, ou personnel, à partir d’un patron livré ou d’une composition. « pattern » : le patron, comme patrons-rapport le rend.',
+    arguments: [
+      FICHIER_ECRIT,
+      { forme: '--suit <id>', dit: 'un patron lié à ce patron livré' },
+      { forme: '--depuis <id>', dit: 'ou un patron personnel, qui part de ce patron livré' },
+      { ...COMPOSITION, dit: `${COMPOSITION.dit} ; seule, un patron personnel ; avec --depuis, le patron part du patron livré avec cette composition : lié si c’est la sienne, personnel sinon` },
+      { forme: '--nom <nom>', dit: 'son nom ; sans lui, celui du patron livré' },
+      ...PERIMETRE_ECRIT,
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, createReportTemplate, createFromProvided],
+    ecrit: { essai: async () => ['--suit', 'general', '--nom', 'Essai'] },
+    lancer: gestePatron(['--suit', '--depuis', '--composition', '--nom', ...GENRES_PERIMETRE], async ({ store, lu, io, nouvelId }) => {
+      const [suit, depuis, chemin] = ['--suit', '--depuis', '--composition'].map((o) => lu.options.get(o));
+      const donnes = { name: lu.options.get('--nom'), scope: perimetreDonne(lu) };
+      if (depuis !== undefined && chemin !== undefined && suit === undefined)
+        return createFromProvided(store.load(), depuis, { ...donnes, composition: (await jsonLu(chemin, io)) as ReportComposition }, nouvelId);
+      if ([suit, depuis, chemin].filter((x) => x !== undefined).length !== 1) throw new MalAppelee('Donnez ce dont naît le patron : --suit, --depuis ou --composition, un seul des trois, ou --depuis avec --composition.');
+      const source = suit !== undefined ? { follows: suit } : depuis !== undefined ? { from: depuis } : { composition: await jsonLu(chemin!, io) };
+      return createReportTemplate(store.load(), source, donnes, nouvelId);
+    }),
+  },
+  {
+    nom: 'modifier-patron-rapport',
+    rend: 'la modification d’un de vos patrons de rapport (#630) : ce qui n’est pas donné reste. Le nom et le périmètre d’un patron lié le laissent lié ; une autre composition le rend personnel, et la même ne change rien. « pattern » : le patron, comme patrons-rapport le rend ; « unlinked » : le patron livré qu’il ne suivra plus (« follows »), et la phrase qui le dit (« message »).',
+    arguments: [
+      FICHIER_ECRIT,
+      PATRON_ECRIT,
+      { forme: '--nom <nom>', dit: 'son nouveau nom' },
+      COMPOSITION,
+      ...PERIMETRE_ECRIT,
+      { forme: '--sans-perimetre', dit: 'il lira tout le projet' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, editReportTemplate],
+    ecrit: { essai: async (dossier) => [...(await patronEssai(dossier)), '--nom', 'Renommé'] },
+    lancer: gestePatron(
+      ['--patron', '--composition', '--nom', ...GENRES_PERIMETRE],
+      async ({ store, lu, io }) => {
+        const id = requis(lu, '--patron', 'le patron à modifier');
+        const chemin = lu.options.get('--composition');
+        const donne = { name: lu.options.get('--nom'), scope: perimetreDonne(lu), composition: chemin === undefined ? undefined : await jsonLu(chemin, io) };
+        if (Object.values(donne).every((v) => v === undefined)) throw new MalAppelee('Donnez ce qui change : --nom, --composition, un périmètre ou --sans-perimetre.');
+        return editReportTemplate(store.load(), id, donne);
+      },
+      ['--sans-perimetre'],
+    ),
+  },
+  {
+    nom: 'personnaliser-patron-rapport',
+    rend: 'un patron lié rendu personnel, sans autre changement (#630) : les mêmes blocs, les mêmes options, le même identifiant ; aucune mise à jour ne le changera plus, et il n’y a pas de geste inverse. « pattern » : le patron ; « unlinked » : le patron livré qu’il ne suivra plus (« follows »), et la phrase qui le dit (« message »).',
+    arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, makeReportTemplatePersonal],
+    ecrit: { essai: patronEssai },
+    lancer: gestePatron(['--patron'], ({ store, lu }) => makeReportTemplatePersonal(store.load(), requis(lu, '--patron', 'le patron à rendre personnel'))),
+  },
+  {
+    nom: 'dupliquer-patron-rapport',
+    rend: 'un second patron, de même sorte et de même contenu qu’un des vôtres, sous un autre identifiant et le nom « … (copie) » (#630). « pattern » : le nouveau patron.',
+    arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, duplicateReportTemplate],
+    ecrit: { essai: patronEssai },
+    lancer: gestePatron(['--patron'], ({ store, lu, nouvelId }) => duplicateReportTemplate(store.load(), requis(lu, '--patron', 'le patron à dupliquer'), nouvelId)),
+  },
+  {
+    nom: 'supprimer-patron-rapport',
+    rend: 'la suppression d’un de vos patrons de rapport (#630). « deleted » : son identifiant et son nom.',
+    arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, removeReportTemplate],
+    ecrit: { essai: patronEssai },
+    lancer: ecriture(['--patron'], ({ store, lu }) => {
+      const r = removeReportTemplate(store.load(), requis(lu, '--patron', 'le patron à supprimer'));
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      store.remove('reportTemplates', r.template.id);
+      return { deleted: { id: r.template.id, name: r.template.name } };
+    }),
   },
   {
     nom: 'series-reperees',
@@ -5774,6 +6157,21 @@ export interface Interne {
 export const INTERNES: readonly Interne[] = [
   {
     raison: 'afficher',
+    dit: 'un patron de rapport dit à l’écran (#733) : les blocs que le panneau propose, un bloc et ses options en mots, ce qui sera enregistré lié ou personnel, et ce qu’une mise à jour a changé depuis ce que cet appareil a montré',
+    fonctions: [
+      coeur.composableBlocks, coeur.blockName, coeur.periodsInWords, coeur.optionsInWords, coeur.blockInWords,
+      coeur.changesComposition, coeur.compositionDifferences,
+    ],
+  },
+  {
+    raison: 'saisir',
+    dit: 'un bloc ajouté au brouillon d’un patron, ses options par défaut : la composition que creer-patron-rapport et modifier-patron-rapport lisent',
+    fonctions: [
+      coeur.newBlock,
+    ],
+  },
+  {
+    raison: 'afficher',
     dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend)',
     fonctions: [
       coeur.emptyLedger, coeur.FormatRefused,
@@ -5817,9 +6215,9 @@ export const INTERNES: readonly Interne[] = [
     fonctions: [
       coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
-      coeur.lineEffects, coeur.needCruise, coeur.needRoundingIn, coeur.needSnapshots,
+      coeur.lineEffects, coeur.needCruise, coeur.attribution, coeur.secondBufferRefusal, coeur.withoutBuffer, coeur.isAttached, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire,
-      coeur.smoothingPartsIn, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
+      coeur.smoothingPartsIn, coeur.rolloversWith, coeur.sameRollover, coeur.sameRollovers, coeur.askedRollover, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
       coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
@@ -5840,7 +6238,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.refusDeRapprochement, coeur.refusPatch, coeur.resumerOf, coeur.resumersOf,
       coeur.resumesSomething, coeur.runPipeline, coeur.tracksOperations, coeur.countedOperations,
       coeur.defaultMainAccount, coeur.dueDateFlowForNeed, coeur.fixedShare, coeur.flowTirelire,
-      coeur.flowTirelireIds, coeur.isLocked, coeur.needActive, coeur.needForDueDateFlow, coeur.needName,
+      coeur.flowTirelireIds, coeur.isLocked, coeur.needActive, coeur.needForDueDateFlow,
       coeur.realizedOccurrence, coeur.resumedOperationIds, coeur.shortfallAnswerId, coeur.dateOfx,
       coeur.decoderEntites, coeur.estOfx, coeur.lireOctetsOfx, coeur.lireOfx, coeur.montantOfx,
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,
@@ -5859,13 +6257,13 @@ export const INTERNES: readonly Interne[] = [
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate, coeur.averagedSpending, coeur.provisionPayments, coeur.payingFlow,
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
       coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
-      coeur.unePeriodeApres, coeur.cushionRefusal,
+      coeur.unePeriodeApres, coeur.cushionRefusal, coeur.checkPattern, coeur.optionsRead,
     ],
   },
   {
     raison: 'autre',
     dit: 'l’état d’une proposition d’ajustement, sa réponse et ses gestes (#547), que readAlerts lit et rend avec elle, et les étapes de son acceptation, que repondre-proposition et accepter-propositions font (#570)',
-    fonctions: [coeur.adjustmentReading, coeur.adjustmentState, coeur.correctionState, coeur.prepareAdjustment, coeur.cutNeeds, coeur.cutsFor],
+    fonctions: [coeur.adjustmentReading, coeur.adjustmentState, coeur.correctionState, coeur.refusableState, coeur.prepareAdjustment, coeur.cutNeeds, coeur.cutsFor],
   },
 ];
 

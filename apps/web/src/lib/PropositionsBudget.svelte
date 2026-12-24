@@ -131,7 +131,7 @@
 
     <div data-marges>
       {#if simulation.margins.length}
-        <p style="margin:6px 0"><strong>Marge</strong> <span class="small muted">coussin de {money(simulation.cushion)}</span></p>
+        <p style="margin:6px 0"><strong>Marge</strong> <span class="small muted">marge minimum de {money(simulation.cushion)}</span></p>
         {#each simulation.margins as m (m.period.key)}
           <div class="row"><div class="label">{m.period.label}</div><div class="num avant-apres">{money(m.before)} → <strong>{money(m.after)}</strong></div></div>
         {/each}
