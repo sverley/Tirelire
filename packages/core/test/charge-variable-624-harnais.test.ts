@@ -146,8 +146,9 @@ describe('[niveau 2] #624 · 3 et 4. la réserve absorbe, et n’est pas une ava
     expect(alertes(constat(240, { variable: false }), 'provisionAtTarget').length).toBeGreaterThan(0);
   });
   it('ajouté par l’auditeur : le manque, le déficit et les autres alertes ne changent pas', () => {
+    // Sans flux variable, une facture payée à un autre montant se propose aussi (#574).
     const autres = (variable: boolean, ouverture: number) =>
-      LECTURES.map((today) => readAlerts(connuLe(constat(ouverture, { variable, eau: true }), today), { today }).filter((x) => x.code !== 'provisionAtTarget'));
+      LECTURES.map((today) => readAlerts(connuLe(constat(ouverture, { variable, eau: true }), today), { today }).filter((x) => x.code !== 'provisionAtTarget' && x.code !== 'dueDateAdjustment'));
     for (const o of [0, 240]) expect(autres(true, o)).toEqual(autres(false, o));
     expect(autres(true, 0).flat().length).toBeGreaterThan(0);
   });

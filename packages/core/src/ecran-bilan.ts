@@ -12,7 +12,7 @@
  *
  * Rien ne s'écrit ici (I10).
  */
-import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert, type AwaitingReserveAlert } from './alertes.js';
+import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert } from './alertes.js';
 import { computeForecast, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
@@ -24,6 +24,7 @@ import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetO
 import { returnsForPeriod } from './retours-echeance.js';
 import { hasBudget } from './lecture-budget.js';
 import { reviewProvisions, type CategoryReview, type ProvisionReview } from './review.js';
+import { heaviestFirst, recurringAmount } from './version-besoin.js';
 
 // ── Où j'en suis ──────────────────────────────────────────────────────────────────────────────
 
@@ -174,13 +175,13 @@ export interface BalanceShortfall {
   cover?: ShortfallCover;
 }
 
-export type RealProposal = ProvisionAtTargetAlert | GoalReachedAlert | PayoutAdjustmentAlert | DeficitCatchUpAlert | CushionCutAlert;
+export type RealProposal = ProvisionAtTargetAlert | GoalReachedAlert | PayoutAdjustmentAlert | DeficitCatchUpAlert | RecurringAdjustmentAlert | DueDateAdjustmentAlert | PlacementAdjustmentAlert | CushionCutAlert;
 
 /** Les avertissements du plan qui se lisent sur un solde, et qui quittent le Plan (#473, point 3, v). */
 export const BALANCE_WARNING_CODES = ['principalOverdrawn', 'payoutShort', 'settlementBlocked'] as const;
 export type BalanceWarningAlert = Extract<PlanWarningAlert, { code: (typeof BALANCE_WARNING_CODES)[number] }>;
 
-const REAL_PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut'] as const;
+const REAL_PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment', 'cushionCut'] as const;
 
 export interface ToAdjust {
   /** i. Les échéances en manque, ou déjà répondues, que le plan signale dans l'une des périodes, une fois chacune. */
@@ -332,15 +333,13 @@ export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate
   if (!tirelire) return { ok: false, message: `La tirelire de « ${r.name} » n’existe plus.` };
   if (r.suggestion === undefined) return { ok: false, message: `« ${r.name} » n’a pas de cible suggérée : il faut au moins deux périodes de dépenses terminées, sans historique partiel.` };
   if (r.suggestion === r.target) return { ok: false, message: `La cible suggérée de « ${r.name} » est déjà celle du budget : il n’y a rien à adopter.` };
-  const recurring = alive(ledger.needs)
-    .filter((n) => n.tirelireId === tirelire.id && n.kind === 'recurring' && needActive(n, asOf))
-    .sort((a, b) => needCruise(b) - needCruise(a));
+  const recurring = heaviestFirst(alive(ledger.needs).filter((n) => n.tirelireId === tirelire.id && needActive(n, asOf)));
   const need = recurring[0];
   if (!need) return { ok: false, message: `La tirelire « ${tirelire.name} » n’a aucun besoin récurrent en vigueur au ${asOf} : il n’y a rien à réviser.` };
   if (endsBeforeNextPeriod(ledger, need, asOf)) return { ok: false, message: `Le budget de « ${tirelire.name} » s’arrête le ${longDate(need.activeTo!)}, avant la période suivante : corrigez la version qui suit.` };
   const others = recurring.slice(1).reduce((s, n) => s + needCruise(n), 0);
   const interval = need.periodicity ? monthsOf(need.periodicity) : 1;
-  const amount = Math.max(0, r.suggestion - others) * interval;
+  const amount = recurringAmount(need, Math.max(0, r.suggestion - others));
   const { closed, opened } = reviseNeed(ledger, need, asOf, id);
   return { ok: true, need, amount, interval, effectiveFrom: opened.activeFrom!, closed, opened: { ...opened, amount } };
 }
