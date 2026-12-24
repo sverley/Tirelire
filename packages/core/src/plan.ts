@@ -67,7 +67,7 @@ export interface PlanReservePart {
   amount: Cents;
 }
 
-export type LineStatus = 'ok' | 'ahead' | 'catchUp' | 'reduced' | 'unfunded';
+export type LineStatus = 'ok' | 'catchUp' | 'reduced' | 'unfunded';
 
 /**
  * Une ligne par besoin (D28), et la ligne propre à une tirelire (D96, #666) : ce qu'un lissage décidé
@@ -440,16 +440,15 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       continue;
     }
     // « Réduit » et « non financé » lisent le financement par les revenus (D06), avant tout autre
-    // statut. « En avance » dit seulement que la cible est déjà réunie : la ligne demande sa
-    // croisière, comme les autres (D29). « Rattrapage » ne vient que de la part d'un lissage décidé
-    // (D88) : un déficit ne se rattrape plus de lui-même, il se lit sur le « retenu ».
+    // statut. « Rattrapage » ne vient que de la part d'un lissage décidé (D88). Aucun statut ne lit le
+    // solde (D96, #474) : une cible déjà réunie ou un déficit se lisent sur le « retenu », et le Bilan
+    // en fait une proposition.
     if (l.requested > 0 && l.funded === 0) l.status = 'unfunded';
     else if (l.funded < l.requested) l.status = 'reduced';
-    else if ((l.kind === 'dueDate' || l.kind === 'goal') && l.target !== undefined && l.held >= l.target) l.status = 'ahead';
     else if (l.smoothing !== 0) l.status = 'catchUp';
     else l.status = 'ok';
     if (l.status === 'unfunded')
-      warnings.push({ code: 'unfunded', message: `« ${l.name} » n'est pas couverte par les revenus ce mois-ci.`, tirelireId: l.tirelireId, ...(l.needId ? { needId: l.needId } : {}) });
+      warnings.push({ code: 'unfunded', message: `« ${l.name} » n'est pas couverte par les revenus sur cette période.`, tirelireId: l.tirelireId, ...(l.needId ? { needId: l.needId } : {}) });
     else if (l.status === 'reduced')
       warnings.push({ code: 'reduced', message: `« ${l.name} » n'est couverte qu'en partie par les revenus.`, tirelireId: l.tirelireId, ...(l.needId ? { needId: l.needId } : {}) });
   }
@@ -464,7 +463,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       amount: manqueAuxRevenus,
     });
   else if (margin < cushion)
-    warnings.push({ code: 'belowCushion', message: 'La marge est inférieure au coussin minimum du compte principal.' });
+    warnings.push({ code: 'belowCushion', message: 'La marge est sous la marge minimum que vous avez fixée.' });
 
   // Écarts de placement (D20), tous comptes. Avec un compte tiers, ceux des seules tirelires placées là : des autres,
   // le règlement couvre tout (D04, #701). C'est le partage de `settlementBalance` : ce qui est dans l'un n'est pas dans l'autre.
@@ -553,7 +552,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
         warnings.push({
           code: 'bankOrderPartDrift',
           message: part.retired
-            ? `La part de « ${part.tirelireName} » dans l'ordre permanent vers « ${a.name} » vire ${formatCents(part.amount)} par mois, mais cette tirelire est retirée : le budget ne lui demande plus rien. L'ordre est à modifier chez votre banque, puis à confirmer ici.`
+            ? `La part de « ${part.tirelireName} » dans l'ordre permanent vers « ${a.name} » vire ${formatCents(part.amount)} par période, mais cette tirelire est retirée : le budget ne lui demande plus rien. L'ordre est à modifier chez votre banque, puis à confirmer ici.`
             : `La part de « ${part.tirelireName} » dans l'ordre permanent vers « ${a.name} » est enregistrée à ${formatCents(part.amount)}, le budget lui en demande ${formatCents(part.requested)} : l'ordre est à modifier chez votre banque, puis à confirmer ici.`,
           accountId: a.id,
           tirelireId: part.tirelireId,
