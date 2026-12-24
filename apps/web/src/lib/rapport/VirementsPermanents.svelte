@@ -1,0 +1,85 @@
+<!--
+  `standingTransfers` (#629, points 5 et 9) : l'état de l'ordre de chaque compte, ceux à mettre à jour d'abord,
+  avec ce qu'il faut poser à la banque. Le libellé et le montant d'un ordre à créer ou à corriger se copient ; un
+  motif que l'import reconnaît ne se recopie pas, comme au Plan.
+-->
+<script lang="ts">
+  import type { StandingTransferCard, StandingTransferState } from '@tirelire/core';
+  import { centsToInput, money } from '../format';
+  import { consigneEnMots } from '../consigneOrdre';
+  import LibelleACopier from '../LibelleACopier.svelte';
+  import MotifReconnu from '../MotifReconnu.svelte';
+  import type { PropsDuBloc } from './affichages';
+
+  let { bloc, gestes }: PropsDuBloc<'standingTransfers'> = $props();
+  const n = $derived(bloc.values.counts);
+  const ETATS: Record<StandingTransferState, { mots: string; rang: number }> = {
+    toCreate: { mots: 'À créer', rang: 0 },
+    toChange: { mots: 'À corriger', rang: 0 },
+    notRequested: { mots: 'À supprimer', rang: 0 },
+    kept: { mots: 'Gardé tel quel', rang: 1 },
+    inPlace: { mots: 'En place', rang: 1 },
+  };
+  const cartes = $derived([...bloc.values.accounts].sort((a, b) => (a.order ? ETATS[a.order.state].rang : 1) - (b.order ? ETATS[b.order.state].rang : 1)));
+  const tirelire = (c: StandingTransferCard, id: string) => c.breakdown.find((b) => b.tirelireId === id)?.tirelireName;
+  /** Les consignes de l'ordre : celle de l'ordre à créer, sinon celles des ordres enregistrés, dont le libellé ne change pas. */
+  const consignes = (o: NonNullable<StandingTransferCard['order']>) =>
+    o.recorded.length
+      ? o.recorded.map((r) => ({ cle: r.flowId, montant: r.amount, consigne: consigneEnMots(r.instruction) }))
+      : o.proposed?.instruction
+        ? [{ cle: 'propose', montant: o.proposed.amount, consigne: consigneEnMots(o.proposed.instruction) }]
+        : [];
+</script>
+
+<p data-essentiel>
+  <strong>{n.toUpdate ? `${n.toUpdate} à mettre à jour` : 'Aucun à mettre à jour'}</strong>, {n.inPlace} en place{n.kept ? `, ${n.kept} gardé${n.kept > 1 ? 's' : ''} tel${n.kept > 1 ? 's' : ''} quel${n.kept > 1 ? 's' : ''}` : ''}.
+</p>
+{#each cartes as c (c.accountId)}
+  {@const o = c.order}
+  <div class="compte" data-ordre={c.accountId}>
+    <div class="row">
+      <div class="label">
+        <strong>{c.accountName}</strong>
+        {#if !o}<span class="sub">la part que retient le périmètre, sur le virement permanent de ce compte</span>{/if}
+        {#if o}<span class="pill {ETATS[o.state].rang ? 'ok' : 'catchUp'}" data-etat={o.state}>{ETATS[o.state].mots}</span>{/if}
+        {#if o?.state === 'toChange' && o.proposed && o.recordedAmount !== undefined}
+          <span class="sub">{o.recordedAmount === o.proposed.amount ? 'le montant ne change pas, sa répartition oui' : `de ${money(o.recordedAmount)} à ${money(o.proposed.amount)}`}</span>
+        {:else if o?.state === 'notRequested'}
+          <span class="sub">le budget ne demande plus ce virement : à supprimer à la banque, puis au Plan</span>
+        {:else if o?.state === 'kept'}
+          <span class="sub">le budget demande {money(c.requested)}</span>
+        {/if}
+      </div>
+      <div class="num">{money(o?.proposed?.amount ?? o?.recordedAmount ?? c.requested)}</div>
+    </div>
+    {#if o?.state === 'toChange'}
+      {#each o.signaledParts as p (p.tirelireId)}<p class="small">Le budget demande {money(p.requested)} pour « {tirelire(c, p.tirelireId) ?? 'une tirelire retirée'} ».</p>{/each}
+    {/if}
+    {#if o}
+      {@const aPoser = o.state === 'toCreate' || o.state === 'toChange'}
+      {#if aPoser && o.proposed?.instruction}<LibelleACopier quoi="montant" libelle={centsToInput(o.proposed.amount)} />{/if}
+      {#each consignes(o) as x (x.cle)}
+        {#if o.recorded.length > 1}<p class="small ordre"><strong>Un ordre de {money(x.montant)}</strong></p>{/if}
+        {#if x.consigne.libelle !== undefined}
+          {#if aPoser}<LibelleACopier libelle={x.consigne.libelle} />{:else}<p class="small">Libellé : <span class="num libelle">{x.consigne.libelle}</span></p>{/if}
+        {:else if x.consigne.motif !== undefined}
+          <MotifReconnu motif={x.consigne.motif} />
+        {:else}
+          <p class="small muted">Aucun libellé n’est enregistré avec cet ordre.</p>
+        {/if}
+        <p class="small">Jour du virement : <strong>{x.consigne.quand}</strong></p>
+      {/each}
+    {/if}
+    {#if c.breakdown.length || c.charges}
+      <p class="small">Il finance : {[...c.breakdown.map((b) => `${b.tirelireName} ${money(b.cruise)}`), ...(c.charges?.lines ?? []).map((l) => `${l.name} ${money(l.amount)}${l.amount < 0 ? ' (revenu de ce compte)' : ''}`)].join(' · ')}</p>
+    {/if}
+    <div class="actions"><button class="btn small" type="button" aria-label="Voir « {c.accountName} » au Plan" onclick={() => gestes.plan(c.accountId)}>Voir au Plan</button></div>
+  </div>
+{/each}
+
+<style>
+  .compte + .compte { border-top: 1px solid var(--line-strong); margin-top: 12px; padding-top: 6px; }
+  p { overflow-wrap: anywhere; }
+  .libelle { white-space: pre-wrap; }
+  .compte p.small { margin: 4px 0; }
+</style>

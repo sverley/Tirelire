@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { automatismesProposes } from '../lib/automatismesProposes.svelte';
   import { money, shortDate, centsToInput, inputToCents } from '../lib/format';
@@ -7,7 +7,7 @@
   import OptionsCategories from '../lib/OptionsCategories.svelte';
   import PanneauFlux from '../lib/PanneauFlux.svelte';
   import RepriseOccurrence from '../lib/RepriseOccurrence.svelte';
-  import { revealed } from '../lib/actions';
+  import { montrerLaCible, revealed } from '../lib/actions';
   import { texteSaisie } from '../lib/saisieLue';
   import {
     alive,
@@ -85,6 +85,9 @@
   let periodOnly = $state(false);
   // Arrivé depuis une ligne « non classé » du Bilan (#563) : toutes les opérations qu'elle compte, quel que soit leur état.
   if (app.nonClassees) filter = 'all';
+  /** L'opération qu'un geste du rapport a nommée (#629, point 7) : la liste s'ouvre sur elle, avec la question qui l'attend. */
+  const operationDemandee = app.operationAMontrer;
+  app.operationAMontrer = undefined;
   function oterRestriction() {
     app.nonClassees = undefined;
     filter = 'untreated';
@@ -257,6 +260,16 @@
     void periodOnly;
     void app.nonClassees;
     shown = PAGE;
+  });
+  onMount(() => {
+    if (operationDemandee === undefined) return;
+    if (!matching.some((o) => o.id === operationDemandee)) filter = 'all';
+    // Après l'effet ci-dessus, qui repart de la première tranche.
+    void tick().then(async () => {
+      shown = Math.max(PAGE, matching.findIndex((o) => o.id === operationDemandee) + 1);
+      await tick();
+      montrerLaCible('data-operation', operationDemandee);
+    });
   });
 
   const accountName = (id: string | undefined) => accounts.find((a) => a.id === id)?.name ?? '?';
@@ -1136,7 +1149,7 @@
     <!-- Une correction, un lissage : la ligne dit ce qu'ils sont (#472, points 4 et 5), le même texte qu'à la Saisie. -->
     {@const lue = entryReading(app.ledger, op)}
     {@const props = proposals.get(op.id) ?? []}
-    <div class="row" style="flex-wrap:wrap">
+    <div class="row" style="flex-wrap:wrap" data-operation={op.id} tabindex="-1">
       <!-- L'étiquette porte la cible : une case à cocher nue fait 13 px de côté, on la manque au doigt. -->
       <label class="cocher" aria-label="Sélectionner l’opération {op.label}">
         <input type="checkbox" checked={selected.has(op.id)} onchange={() => toggle(op.id)} />

@@ -5,6 +5,7 @@
   import { isNative, saveFile } from './lib/platform';
   import { texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
+  import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
   import { BETA, readAlerts, TEXTE_DU_RAPPEL } from '@tirelire/core';
@@ -25,6 +26,7 @@
   import Import from './views/Import.svelte';
   import More from './views/More.svelte';
   import Review from './views/Review.svelte';
+  import Rapport from './views/Rapport.svelte';
   import Automations from './views/Automations.svelte';
   import Wizard from './views/Wizard.svelte';
   import ChoixAssistant from './views/ChoixAssistant.svelte';
@@ -37,7 +39,7 @@
     { id: 'plan', label: 'Plan', ico: '▤', group: ['plan'] },
     { id: 'operations', label: 'Opérations', ico: '☰', group: ['operations', 'entries', 'automations'] },
     { id: 'import', label: 'Import', ico: '⇩', group: ['import'] },
-    { id: 'review', label: 'Bilan', ico: '◔', group: ['review'] },
+    { id: 'review', label: 'Bilan', ico: '◔', group: ['review', 'report'] },
     { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'wizard', 'importBudget'] },
   ];
 
@@ -211,6 +213,16 @@
         </div>
       </div>
     {/if}
+    {#if app.view !== 'sync'}
+      {#each app.clocksAhead as s (s.site)}
+        <div class="card warn">
+          <div class="row">
+            <div class="label small">{direHorlogeEnAvance(s)}</div>
+            <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
+          </div>
+        </div>
+      {/each}
+    {/if}
     {#if !app.readingToday}
       <div class="card">
         <div class="row">
@@ -247,6 +259,8 @@
       <Import />
     {:else if app.view === 'review'}
       <Review />
+    {:else if app.view === 'report'}
+      <Rapport />
     {:else if app.view === 'more'}
       <More />
     {:else if app.view === 'wizard'}

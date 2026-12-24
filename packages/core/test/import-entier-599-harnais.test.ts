@@ -40,9 +40,12 @@ afterAll(() => void vi.useRealTimers());
 const SQL = await initSqlJs();
 const octets = (texte: string) => new TextEncoder().encode(texte);
 
+/** Une base neuve : chaque magasin en part, et tient ainsi le même jeu de données (D100). */
+const NEUVE = (await LedgerStore.create({ sqlJs: SQL })).export();
+
 /** L'exemple, dans un magasin à l'horloge fixe : deux essais du même geste écrivent les mêmes horloges. */
 async function magasin(): Promise<LedgerStore> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique', now: () => Date.UTC(2026, 11, 1) });
+  const store = await LedgerStore.create({ sqlJs: SQL, bytes: NEUVE, siteId: 'fabrique', now: () => Date.UTC(2026, 11, 1) });
   const ex = exampleLedger();
   for (const [k, v] of Object.entries(ex.settings)) store.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) store.upsert(key, row);

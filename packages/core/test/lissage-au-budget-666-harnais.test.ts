@@ -34,7 +34,7 @@ function base(o: { needs?: Need[]; initial?: number; tirelire?: Partial<Tirelire
     id: 't', name: 'Voiture', openingDate: '2026-01-01',
     openingBalances: o.initial ? [{ accountId: 'acc-principal', amount: euros(o.initial) }] : [],
     placement: o.livret ? [{ accountId: 'l', share: { kind: 'variable' } }] : [],
-    rollover: { mode: 'unlimited' }, ...o.tirelire,
+    rollover: [{ mode: 'unlimited' }], ...o.tirelire,
   });
   l.needs.push(...(o.needs ?? [BUDGET]));
   l.plannedFlows.push({ id: 's', name: 'Salaire', kind: 'income', amount: euros(o.salaire ?? 3000), accountId: 'acc-principal', periodicity: mensuel('2026-01-02'), dateWindowDays: 5 });
@@ -231,7 +231,7 @@ describe('[niveau 2] #666 · ce que le suivi en tire (point 8)', () => {
 
   it('une remise à zéro ne propose rien ; un rattrapage déjà accepté y compte, et se retire', () => {
     const l = base({ depense: 0, initial: -500, tirelire: { openingDate: '2026-02-05' } });
-    const zero = (x: Ledger): Ledger => ({ ...x, tirelires: x.tirelires.map((t) => ({ ...t, rollover: { mode: 'none' } })) });
+    const zero = (x: Ledger): Ledger => ({ ...x, tirelires: x.tirelires.map((t) => ({ ...t, rollover: [{ mode: 'none' }] })) });
     expect(deficits(l, LECTURE)).toHaveLength(1);
     expect(deficits(zero(l), LECTURE)).toEqual([]);
     expect(() => acceptAdjustment(zero(l), LECTURE, { kind: 'deficitCatchUp', tirelireId: 't' })).toThrow(/ne se lit pas/);

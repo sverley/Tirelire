@@ -19,9 +19,9 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 
 ## Classer d'après le fichier (relevé lu par un profil)
 
-- **La catégorie et la sous-catégorie** se gardent à part sur l'opération, chacune telle que lue. Elles restent une suggestion : elles ne classent rien d'elles-mêmes, et se proposent dans le panneau d'une opération sans ventilation (D101).
+- **La catégorie et la sous-catégorie** se gardent à part sur l'opération, chacune telle que lue. Elles restent une suggestion : elles ne classent rien d'elles-mêmes, et se proposent dans le panneau d'une opération sans ventilation (D102).
 - **Deux colonnes facultatives** du profil : la **tirelire**, par son nom, et le **compte de contrepartie** d'un virement interne, par son nom ou son numéro (D18). Un en-tête `Tirelire` et un en-tête qui contient « contrepartie » se proposent. Ces cellules ne se gardent pas sur l'opération.
-- **La case « Classer d'après le fichier »** se montre avant « Importer » quand le profil désigne une colonne de catégorie, de tirelire ou de compte de contrepartie, jamais pour un OFX. Elle est décochée à chaque fichier. Cochée, les catégories, tirelires et virements du fichier classent les opérations que les flux et les automatismes n'ont pas classées, et les verrouillent ; « Import terminé » liste les noms inconnus et les désaccords. La règle est dans D101.
+- **La case « Classer d'après le fichier »** se montre avant « Importer » quand le profil désigne une colonne de catégorie, de tirelire ou de compte de contrepartie, jamais pour un OFX. Elle est décochée à chaque fichier. Cochée, les catégories, tirelires et virements du fichier classent les opérations que les flux et les automatismes n'ont pas classées, et les verrouillent ; « Import terminé » liste les noms inconnus et les désaccords. La règle est dans D102.
 - **Une cellule à plusieurs catégories** est un nom inconnu : la répartition se fait à la main.
 
 ## Ce qui ne se lit pas (texte délimité ou Excel)

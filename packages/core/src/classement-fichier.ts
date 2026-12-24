@@ -1,5 +1,5 @@
 /**
- * « Classer d'après le fichier » (#487, D101) : ce qu'un relevé dit de ses opérations — catégorie,
+ * « Classer d'après le fichier » (#487, D102) : ce qu'un relevé dit de ses opérations — catégorie,
  * tirelire, compte de contrepartie — classe celles que l'enchaînement de l'import n'a pas classées. La
  * chaîne l'emporte : ce qu'elle a posé ne se défait pas, et ce que le relevé dit autrement se liste. Les
  * noms sont ceux de l'application ; un nom inconnu se liste, et rien ne se crée.

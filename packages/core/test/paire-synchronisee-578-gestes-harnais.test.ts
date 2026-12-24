@@ -79,7 +79,9 @@ async function importer(s: LedgerStore, faits: Faits, lignes: string, coches = '
   if (bilan.resumed !== (coches ? coches.split(' ').length : 0)) throw new Error(`${lignes} : ${bilan.resumed} rapprochées`);
 }
 
-const base = (siteId: string) => LedgerStore.create({ sqlJs: SQL, siteId });
+/** Une base neuve : les instances en partent, et tiennent ainsi le même jeu de données (D100). */
+const NEUVE = (await LedgerStore.create({ sqlJs: SQL })).export();
+const base = (siteId: string) => LedgerStore.create({ sqlJs: SQL, bytes: NEUVE, instance: { siteId } });
 
 /** Chaque base : les relevés importés l'un après l'autre par une instance, puis par une autre, réunies. */
 const BASES: Array<[string, Array<[string, string?]>, Array<[string, string?]>?]> = [

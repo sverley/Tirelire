@@ -59,7 +59,7 @@ describe("[niveau 2] propositions de l'assistant (D43)", () => {
     expect(s.tirelires.flatMap((t) => t.needs.map((n) => besoin(t.name, n))).sort()).toEqual(
       alive(l.needs).map((n) => besoin(tirelireDe(n.tirelireId), n)).sort(),
     );
-    expect(alive(l.needs).length).toBe(13);
+    expect(alive(l.needs).length).toBe(14);
 
     const fluxCle = (f: { name: string; amount: number; accountName?: string | undefined; anchorDate: string; interval: number; unit: string; dateWindowDays: number; labelPattern?: string | undefined; amountTolerance?: unknown }, autre: unknown) =>
       JSON.stringify([f.name, Math.abs(f.amount), f.accountName ?? null, f.anchorDate, f.interval, f.unit, f.dateWindowDays, f.labelPattern ?? null, f.amountTolerance ?? null, autre]);
@@ -96,7 +96,7 @@ describe("[niveau 2] propositions de l'assistant (D43)", () => {
     const genres = new Set(s.tirelires.flatMap((t) => t.needs.map((n) => n.kind)));
     expect(s.incomes.length).toBeGreaterThan(0);
     expect(s.charges.length).toBeGreaterThan(0);
-    expect([...genres].sort()).toEqual(['dueDate', 'goal', 'recurring']);
+    expect([...genres].sort()).toEqual(['buffer', 'dueDate', 'goal', 'recurring']);
   });
 
   it('propose toutes les versions des besoins comme des flux, chacune avec ses dates, à toute date (D51)', () => {

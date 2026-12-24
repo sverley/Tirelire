@@ -20,9 +20,9 @@ garde ce qu'une ligne a remplacé. Il porte :
 
 - les tables du format, décrites ci-dessous : `accounts`, `tirelires`, `needs`, `categories`,
   `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `adjustment_answers`,
-  `distinct_pairs`, `automations`, `devices`, `import_profiles` ;
+  `distinct_pairs`, `automations`, `import_profiles`, `report_templates` ;
 - `settings`, les réglages du foyer ;
-- `meta`, qui dit que c'est un fichier Tirelire et de quelle version du format.
+- `meta`, qui dit que c'est un fichier Tirelire, de quelle version du format et de quel jeu de données.
 
 Chaque table du format porte en plus une colonne `hlc`, l'horloge de la ligne ; `settings` aussi
 (voir « Les conventions »).
@@ -33,18 +33,24 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **14** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `14`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **16** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `16`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 14, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 16, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
-porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 garde à part la
-catégorie et la sous-catégorie que propose la source, `suggested_category` et `suggested_subcategory`, et
-la forme « colonnes » d'un profil d'import porte `tirelire` et `transferAccount` (#487) ; la version 13
-garde la date de comptabilisation d'une opération importée, `posting_date`, et `resumed_operation_id`
-peut désigner une opération importée (#577) ; la version 14
-garde les paires d'opérations dites distinctes, `distinct_pairs` (#578) ; un fichier de la version 13
+porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
+du jeu de données, `dataset_id` dans `meta`, et n'a plus de table `devices` (#671, #484) ; la version 13
+porte les patrons de rapport de l'utilisateur, `report_templates` (#630) ; la version 14 porte les reports
+d'une tirelire en liste, datés après le premier (#680), et admet dans `adjustment_answers` le refus de
+trois propositions de plus (#748) ; la version 15 porte le matelas, le genre de besoin `buffer`, la charge
+fixe qui s'y rattache, `buffer_tirelire_id`, et ses deux propositions, `bufferFull` et `bufferSpent`
+(#756) ; la version 16
+garde à part la catégorie et la sous-catégorie que propose la source, `suggested_category` et
+`suggested_subcategory`, et la forme « colonnes » d'un profil d'import porte `tirelire` et
+`transferAccount` (#487) ; elle garde aussi la date de comptabilisation d'une opération importée,
+`posting_date`, `resumed_operation_id` peut y désigner une opération importée (#577), et
+`distinct_pairs` y garde les paires d'opérations dites distinctes (#578) ; un fichier de la version 15
 est refusé comme toute autre version.
 
 ## Les conventions
@@ -57,8 +63,8 @@ Chacune est dite ici une fois ; les tableaux de colonnes n'y renvoient que par l
 - **Dates** : un texte `AAAA-MM-JJ`, un jour qui existe au calendrier (`2026-09-15`), sans heure ni
   fuseau.
 - **Horodatages** : un texte `AAAA-MM-JJTHH:MM:SS.mmmZ`, en UTC, tel que l'écrit
-  `Date.prototype.toISOString` (`2026-09-15T08:30:00.000Z`). Seules deux colonnes en portent :
-  `deleted_at` et `devices.last_seen`.
+  `Date.prototype.toISOString` (`2026-09-15T08:30:00.000Z`). Seule
+  `deleted_at` en porte.
 - **Booléens** : l'entier `0` ou `1`.
 - **Suppression logique** : rien ne disparaît physiquement. Une ligne supprimée reste dans la table,
   sa colonne `deleted_at` posée à l'horodatage de la suppression ; une ligne vivante a `deleted_at`
@@ -139,17 +145,21 @@ un ou plusieurs comptes réels (glossaire). Les besoins qui la font vivre sont d
 ### Table `needs`
 
 Les besoins qu'une tirelire porte (D28) : ce qu'elle doit financer, et à quel rythme. Une tirelire
-en porte plusieurs.
+en porte plusieurs, et un seul matelas en vigueur à la fois (D98) : l'application le refuse à la
+déclaration, mais ni la table ni l'ouverture ne le vérifient, et deux instances qui en déclarent un
+chacune avant de se synchroniser gardent les deux. Une contrainte de la table,
+`needs.buffer` : un matelas a un `amount` positif, une `periodicity` de douze mois (`interval` 12,
+`unit` `month`), et un `monthly_amount` vide ou nul.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | TEXT | oui | non | établie | texte | — | Identifiant du besoin. |
 | `tirelire_id` | TEXT | oui | non | saisie | texte | `tirelires` | La tirelire qui porte le besoin. |
-| `kind` | TEXT | oui | non | saisie | `recurring`, `dueDate`, `goal`, `payout` | — | `recurring` : un montant par période ; `dueDate` : un montant pour chaque échéance du rythme ; `goal` : une mensualité jusqu'à une cible facultative ; `payout` : une tirelire à l'envers, qui verse une dotation au budget (D48). |
-| `name` | TEXT | non | oui | saisie | texte | — | Libellé du besoin (« Taxe foncière ») ; sans lui, le nom de la tirelire. |
-| `amount` | INTEGER | non | oui | saisie | entier | — | En centimes. `recurring` : le montant par période ; `dueDate` : le montant de l'échéance ; `goal` : la cible, facultative ; `payout` : le montant versé pour la périodicité. |
-| `periodicity` | TEXT | non | oui | saisie | JSON, forme « rythme » | — | `recurring` : 1 (mensuel) ou 12 (annuel) avec ancrage ; `dueDate` : l'échéance (intervalle et ancrage) (D47). |
-| `monthly_amount` | INTEGER | non | oui | saisie | entier | — | `goal` : la mensualité, en centimes. |
+| `kind` | TEXT | oui | non | saisie | `recurring`, `dueDate`, `goal`, `payout`, `buffer` | — | `recurring` : un montant par période ; `dueDate` : un montant pour chaque échéance du rythme ; `goal` : une mensualité jusqu'à une cible facultative ; `payout` : une tirelire à l'envers, qui verse une dotation au budget (D48) ; `buffer` : un matelas, de quoi absorber les aléas des charges de la tirelire (D98). |
+| `name` | TEXT | non | oui | saisie | texte | — | Libellé du besoin (« Taxe foncière ») ; sans lui, le nom de la tirelire, ou « Matelas » pour un matelas. |
+| `amount` | INTEGER | non | oui | saisie | entier | — | En centimes. `recurring` : le montant par période ; `dueDate` : le montant de l'échéance ; `goal` : la cible, facultative ; `payout` : le montant versé pour la périodicité ; `buffer` : le montant pour l'année, positif, qui est aussi le plafond. |
+| `periodicity` | TEXT | non | oui | saisie | JSON, forme « rythme » | — | `recurring` : 1 (mensuel) ou 12 (annuel) avec ancrage ; `dueDate` : l'échéance (intervalle et ancrage) (D47) ; `buffer` : douze mois. |
+| `monthly_amount` | INTEGER | non | oui | saisie | entier | — | `goal` : la mensualité, en centimes ; `buffer` : vide, la part est le douzième du montant ; `0`, la part est arrêtée. |
 | `priority` | INTEGER | oui | non | saisie | entier | — | Ordre de financement : le plus petit est servi en premier. |
 | `active_from` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Premier jour de validité du besoin (D50), bornes incluses. |
 | `active_to` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Dernier jour de validité du besoin (D50). |
@@ -177,7 +187,8 @@ virement interne —, décrites par un montant, un rythme et une sélection qui 
 bancaire qui réalise chaque occurrence (D12, D24), et une action, celle d'un automatisme, qui la
 classe (D24). Un flux de virement du compte principal vers un compte d'accueil est un ordre
 permanent (D57, D60). Une contrainte de la table, `planned_flows.action` : l'état de l'action vaut
-`reconcile` ou `lock`, jamais `none` ni `unlock`, et l'action ne porte pas `oneOff` (D22, D23).
+`reconcile` ou `lock`, jamais `none` ni `unlock`, et l'action ne porte pas `oneOff` (D22, D23). Une autre,
+`planned_flows.buffer` : `buffer_tirelire_id` n'est posé que sur un flux de genre `fixedCharge` (D98).
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -196,6 +207,7 @@ permanent (D57, D60). Une contrainte de la table, `planned_flows.action` : l'ét
 | `active_to` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Dernier jour de validité du flux. |
 | `action` | TEXT | non | oui | saisie | JSON, forme « action » | — | Ce que le flux fait de l'opération qui rapproche une occurrence (D24) : sa catégorie, sa tirelire — celle qu'une échéance vide —, sa ventilation, son état. |
 | `kept` | TEXT | non | oui | saisie | JSON, forme « garde » | — | Sur un ordre permanent gardé tel quel (#205, D20) : ce que le budget demandait au geste. Absent : l'écart de l'ordre est à faire. |
+| `buffer_tirelire_id` | TEXT | non | oui | saisie | texte | `tirelires` | La tirelire dont le matelas couvre cette charge fixe (D98) : son montant prévu reste payé par le budget, et ce qui le dépasse se prend sur la tirelire quand une opération rapproche l'occurrence. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
@@ -275,23 +287,28 @@ de l'échéance, si bien que deux instances qui répondent à la même échéanc
 
 Les réponses de l'utilisateur aux propositions d'ajustement que le réel tire du budget (glossaire,
 D96) : une par proposition et par ce qu'elle concerne — le besoin pour la provision à sa cible
-(`provisionAtTarget`), l'objectif atteint (`goalReached`) et le versement (`payoutAdjustment`) ; la
-tirelire pour le déficit (`deficitCatchUp`) ; la période lue pour la marge sous le coussin
-(`cushionCut`). Une contrainte de la table, `adjustment_answers.id` : l'identifiant d'une réponse est
-`ajustement:<proposition>:<sujet>`, où le sujet est `need_id`, `tirelire_id` pour un déficit, ou
-`period_start` pour la marge sous le coussin, si bien que deux instances qui répondent à la même
+(`provisionAtTarget`), l'objectif atteint (`goalReached`), le versement (`payoutAdjustment`), l'échéance
+payée à un autre montant (`dueDateAdjustment`), le matelas plein (`bufferFull`) et le matelas entamé
+(`bufferSpent`) ; la tirelire pour le déficit (`deficitCatchUp`), le besoin
+récurrent que les dépenses contredisent (`recurringAdjustment`) et le placement que l'argent ne suit pas
+(`placementAdjustment`) ; la période lue pour la marge sous le coussin (`cushionCut`). Pour
+`recurringAdjustment`, `dueDateAdjustment` et `placementAdjustment`, seul un refus s'enregistre : les accepter
+corrige le budget, sans réponse, et une réponse `accepted` y serait sans effet. Une contrainte de la table,
+`adjustment_answers.id` : l'identifiant d'une réponse est `ajustement:<proposition>:<sujet>`, où le sujet est
+`tirelire_id` pour `deficitCatchUp`, `recurringAdjustment` et `placementAdjustment`, `period_start` pour
+`cushionCut`, et `need_id` pour les autres, si bien que deux instances qui répondent à la même
 proposition écrivent la même ligne. Un fichier sans cette table s'ouvre sans réponse à une
 proposition d'ajustement.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | TEXT | oui | non | établie | `ajustement:<proposition>:<sujet>` | — | Identifiant de la réponse. |
-| `kind` | TEXT | oui | non | établie | `provisionAtTarget`, `goalReached`, `payoutAdjustment`, `deficitCatchUp`, `cushionCut` | — | La proposition à laquelle elle répond. |
+| `kind` | TEXT | oui | non | établie | `provisionAtTarget`, `goalReached`, `payoutAdjustment`, `deficitCatchUp`, `cushionCut`, `recurringAdjustment`, `dueDateAdjustment`, `placementAdjustment`, `bufferFull`, `bufferSpent` | — | La proposition à laquelle elle répond. |
 | `need_id` | TEXT | non | oui | établie | texte | `needs` | Le besoin concerné ; pour un déficit, le besoin qui le porte, s'il y en a un. |
-| `tirelire_id` | TEXT | non | oui | établie | texte | `tirelires` | La tirelire en déficit. |
+| `tirelire_id` | TEXT | non | oui | établie | texte | `tirelires` | La tirelire en déficit, ou celle dont le réel contredit la dotation ou le placement. |
 | `period_start` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | Le premier jour de la période lue, pour la marge sous le coussin. |
 | `response` | TEXT | oui | non | saisie | `accepted`, `refused` | — | Acceptée ou refusée. |
-| `magnitude` | INTEGER | oui | non | établie | entier | — | L'ampleur de la proposition au geste, en centimes : la proposition revient quand la sienne la dépasse de plus que le pas d'arrondi des ordres. |
+| `magnitude` | INTEGER | oui | non | établie | entier | — | L'ampleur de la proposition au geste, en centimes : la proposition revient quand la sienne la dépasse, sans le signe, de plus que le pas d'arrondi des ordres, ou change de signe. Signée pour `recurringAdjustment`, la dotation proposée moins celle du budget, et pour `dueDateAdjustment`, le montant payé moins le montant déclaré : négative pour une baisse. Pour `placementAdjustment`, l'écart de placement, positif. |
 | `date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | La date de lecture au geste. |
 | `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie d'une acceptation écrite comme un lissage ; vide pour un refus ou une acceptation écrite comme une nouvelle version d'un besoin. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
@@ -334,20 +351,6 @@ aux opérations que la sélection retient. Les flux prévus, qui sont aussi des 
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
-### Table `devices`
-
-Les appareils connus du foyer (glossaire, « Instance ») ; l'identifiant d'un appareil est celui de son
-instance. Un fichier fabriqué n'a rien à y écrire.
-
-| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `id` | TEXT | oui | non | établie | texte | — | Identifiant de l'instance de l'appareil. |
-| `name` | TEXT | oui | non | saisie | texte | — | Nom de l'appareil. |
-| `user` | TEXT | non | oui | saisie | texte | — | Prénom ou nom de la personne qui l'utilise. |
-| `last_seen` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Dernière fois que l'appareil a été vu. |
-| `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
-| `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
-
 ### Table `import_profiles`
 
 Les profils d'import : comment lire un relevé CSV d'une source — l'encodage, le séparateur, les
@@ -369,6 +372,24 @@ colonnes, le format des dates (`docs/formats-import.md` décrit les relevés).
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
+### Table `report_templates`
+
+Les patrons de rapport de l'utilisateur (glossaire, « Patron » ; D101), une ligne par patron. Ceux que
+l'application fournit n'y sont pas. Une ligne est d'une sorte ou de l'autre, ce que tient la contrainte
+`report_templates.sorte` : elle porte `follows`, et le patron est lié, ou `blocks`, et il est personnel —
+jamais les deux, ni aucun ; `description` ne va qu'avec `blocks`.
+
+| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | oui | non | établie | texte | — | Identifiant du patron. |
+| `name` | TEXT | oui | non | saisie | texte | — | Son nom. |
+| `follows` | TEXT | non | oui | établie | texte | — | Patron lié : l'identifiant du patron de l'application qu'il suit, comme `general`. Il ne désigne pas une ligne du fichier et ne se vérifie pas : si l'application ne fournit pas ce patron, le rapport le dit. |
+| `description` | TEXT | non | oui | saisie | texte | — | Patron personnel : la phrase qui dit à quoi il répond. |
+| `blocks` | TEXT | non | oui | saisie | JSON, forme « blocs » | — | Patron personnel : ses blocs, dans l'ordre. |
+| `scope` | TEXT | non | oui | saisie | JSON, forme « périmètre » | — | Ce que le rapport lit ; vide, tout le projet. |
+| `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
+
 ### Table `settings`
 
 Les réglages du foyer, une ligne par clé (section « Les réglages »). Elle se synchronise, comme les
@@ -382,20 +403,26 @@ tables du format. Sa colonne `hlc` suit la même convention.
 
 ### Table `meta`
 
-Le marqueur et la version du format. Elle ne se synchronise pas et ne porte que les deux clés
-ci-dessous. Elle ne peut pas manquer : sans elle, le fichier n'est pas reconnu comme un fichier
+Le marqueur, la version du format et l'identité du jeu de données. Elle ne se synchronise pas et ne
+porte que les trois clés ci-dessous. Elle ne peut pas manquer : sans elle, le fichier n'est pas reconnu comme un fichier
 Tirelire. Ses deux colonnes, `key` et `value`, doivent y être : une table `meta` à laquelle l'une manque
 fait refuser le fichier, la colonne nommée.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `key` | TEXT | oui | non | établie | `format`, `format_version` | — | Le nom de la clé ; unique dans la table. |
-| `value` | TEXT | non | non | établie | texte | — | Sa valeur : sans elle, la clé ne dit rien et le fichier n'est pas reconnu. |
+| `key` | TEXT | oui | non | établie | `format`, `format_version`, `dataset_id` | — | Le nom de la clé ; unique dans la table. |
+| `value` | TEXT | non | non | établie | texte | — | Sa valeur : sans celle de `format` ou de `format_version`, le fichier n'est pas reconnu ; sans celle de `dataset_id`, l'ouverture la complète. |
 
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `14` | La version du format que ce document décrit, écrite comme le texte `14`. |
+| `format_version` | `16` | La version du format que ce document décrit, écrite comme le texte `16`. |
+| `dataset_id` | un UUID v4 en minuscules, comme `3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c` | L'identité du jeu de données (glossaire, D100), tirée à sa création et gardée par toutes ses copies. |
+
+**Un fichier fabriqué peut omettre `dataset_id`** : clé absente, `NULL` ou texte vide. L'ouverture la
+tire alors, et le fichier la garde ensuite. Ouvert ainsi sur deux appareils, il y devient deux jeux de
+données, qui ne se synchronisent pas : ouvrez-le sur un seul, puis reliez un autre appareil vide à
+celui-ci. Une identité présente d'une autre forme fait refuser le fichier.
 
 ## Les formes JSON
 
@@ -473,19 +500,25 @@ montant non nul. Colonne : `tirelires.opening_balances`.
 
 ### Forme « report »
 
-Ce que devient l'excédent d'une tirelire en fin de période. Colonne : `tirelires.rollover`.
+Ce que devient l'excédent d'une tirelire en fin de période (D29). Une liste, jamais vide, d'éléments.
+Le premier vaut depuis l'ouverture de la tirelire, et ne porte pas de date ; chacun des suivants porte
+la sienne, `from`, en ordre strictement croissant. Le report d'une période est le dernier dont la date
+est au plus tard son premier jour. Colonne : `tirelires.rollover`.
 
 | Champ | Obligatoire | Forme | Désigne | Seulement si |
 | --- | --- | --- | --- | --- |
-| `mode` | oui | `none`, `unlimited` ou `capped` | — | — |
-| `months` | oui | nombre entier de mois, au moins 0 | — | `mode = capped` |
+| `[].mode` | oui | `none`, `unlimited` ou `capped` | — | — |
+| `[].months` | oui | nombre entier de mois, au moins 0 | — | `mode = capped` |
+| `[].from` | non | date `AAAA-MM-JJ`, le jour d'où ce report vaut ; absente du premier élément, présente dans chacun des suivants | — | `mode = none` |
+| `[].from` | non | date `AAAA-MM-JJ`, le jour d'où ce report vaut ; absente du premier élément, présente dans chacun des suivants | — | `mode = unlimited` |
+| `[].from` | non | date `AAAA-MM-JJ`, le jour d'où ce report vaut ; absente du premier élément, présente dans chacun des suivants | — | `mode = capped` |
 
 ```json
-{ "mode": "none" }
+[{ "mode": "none" }]
 ```
 
 ```json
-{ "mode": "capped", "months": 3 }
+[{ "mode": "unlimited" }, { "from": "2026-07-01", "mode": "capped", "months": 3 }]
 ```
 
 ### Forme « rythme »
@@ -641,6 +674,43 @@ le compte de Tirelire qu'elle désigne. Colonne : `import_profiles.account_map`.
 { "FR76 0000 1234": "acc-principal", "FR76 0000 5678": "acc-livret" }
 ```
 
+### Forme « blocs »
+
+Les blocs d'un patron de rapport personnel, dans l'ordre : au moins un. Colonne :
+`report_templates.blocks`. Les blocs du catalogue et leurs options se lisent par la commande
+`catalogue-rapport`. Un bloc ou une option que l'application ne connaît pas ne fait pas refuser le
+fichier : le rapport le nomme et le laisse de côté. `options` admet donc tout champ, par exception ; seul
+`periods` y a une forme.
+
+| Champ | Obligatoire | Forme | Désigne | Seulement si |
+| --- | --- | --- | --- | --- |
+| `[].block` | oui | texte non vide : l'identifiant d'un bloc du catalogue | — | — |
+| `[].options` | non | objet : les options du bloc, par leur nom | — | — |
+| `[].options.periods` | non | nombre entier de périodes, au moins 1, ou `"all"`, tout l'historique | — | — |
+
+```json
+[
+  { "block": "durationTotals", "options": { "periods": 12 } },
+  { "block": "categorySpending", "options": { "periods": "all" } }
+]
+```
+
+### Forme « périmètre »
+
+Ce qu'un patron de rapport retient du projet, par genre. Colonne : `report_templates.scope`. Une ligne
+désignée peut être supprimée : le rapport la nomme et n'en retient rien.
+
+| Champ | Obligatoire | Forme | Désigne | Seulement si |
+| --- | --- | --- | --- | --- |
+| `categories` | non | liste d'identifiants de la table `categories`, sous-catégories comprises d'office | — | — |
+| `tirelires` | non | liste d'identifiants de la table `tirelires` | — | — |
+| `accounts` | non | liste d'identifiants de la table `accounts` | — | — |
+| `flows` | non | liste d'identifiants de la table `planned_flows`, avec les versions qui leur succèdent | — | — |
+
+```json
+{ "categories": ["cat-travaux"], "tirelires": ["tir-toiture"] }
+```
+
 ## Les réglages
 
 La table `settings` porte les réglages du foyer, qui se synchronisent. Chaque réglage est une ligne :
@@ -659,7 +729,9 @@ curseurs du relais — n'est pas dans le fichier : l'application le garde à cô
 décrit une, comme `siteId`, fait refuser le fichier, et tout réglage hors de ce tableau aussi.
 
 **Ce qui se synchronise** : les tables du format et `settings`, ligne par ligne, la plus récente
-gagnant, les parts d'un même niveau d'une opération ensemble (D58). **Ce qui ne voyage pas** : `meta`, qui ne dit que le format et sa version.
+gagnant, les parts d'un même niveau d'une opération ensemble (D58). **Ce qui ne voyage pas**
+comme une ligne : `meta`. Le format, sa version et l'identité du jeu sont dans l'en-tête de chaque
+message et de chaque paquet (`docs/synchronisation.md`).
 
 ## La clé d'une opération importée
 
@@ -749,11 +821,11 @@ propose un virement permanent de 50,00 € vers le compte d'accueil « Livret A 
 tirelire « Vacances ». Il ne porte que ce que ce plan demande : le marqueur du format, un compte
 d'accueil, une tirelire placée sur lui, un besoin qui lui demande 50,00 € par période. Le compte
 principal naît à l'ouverture ; les réglages prennent leurs défauts ; aucune horloge n'est écrite, et
-l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à celles d'ouverture.
+l'instance qui ouvre date les lignes ; l'identité du jeu de données se tire à l'ouverture. Le plan se lit à une date postérieure à celles d'ouverture.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '14');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '16');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');
@@ -789,8 +861,8 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - table adjustment_answers absente : ouverte vide
   - table distinct_pairs absente : ouverte vide
   - table automations absente : ouverte vide
-  - table devices absente : ouverte vide
   - table import_profiles absente : ouverte vide
+  - table report_templates absente : ouverte vide
   - table settings absente : ouverte vide
   - colonne accounts.bank absente : vide
   - colonne accounts.account_number absente : vide
@@ -810,11 +882,12 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - colonne needs.deleted_at absente : vide
   - 3 ligne(s) sans horloge : datée(s) par l’instance qui ouvre
   - compte principal absent : il naît à son défaut
+  - identité du jeu de données absente : tirée par l’ouverture
 ```
 
 Chaque ligne à tiret dit ce que l'application pose d'elle-même : une table du format absente, ouverte
 vide ; une colonne facultative absente, vide ; les lignes sans horloge, que l'instance qui ouvre
-date ; le compte principal, absent, qui naît à son défaut. « Rien à compléter. » signifie que le
+date ; le compte principal, absent, qui naît à son défaut ; l'identité du jeu de données, absente, qui se tire. « Rien à compléter. » signifie que le
 fichier est tel que l'application l'aurait écrit.
 
 Un fichier refusé dit combien de problèmes il a, puis chacun, en nommant la table, la ligne et la

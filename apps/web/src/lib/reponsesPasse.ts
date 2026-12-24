@@ -1,5 +1,5 @@
 /** Les réponses qu'offre chaque question sur le passé (#591, #677, #682, #684, #721) : ce qu'elle permet est au cœur. */
-import { longDate, type ISODate, type NeedQuestion, type PastAnswer, type RemovalAnswer } from '@tirelire/core';
+import { longDate, type ISODate, type NeedQuestion, type PastAnswer, type RemovalAnswer, type TirelireQuestion } from '@tirelire/core';
 
 export const reponsesDeCorrection = (q: NeedQuestion, repondre: (r: PastAnswer) => void) => [
   ...(q.from ? [{ libelle: `À partir du ${longDate(q.from)}`, principale: true, choisir: () => repondre('suivante') }] : []),
@@ -17,4 +17,8 @@ export const reponsesDeLien = (q: { from: ISODate }, repondre: (r: PastAnswer) =
   { libelle: 'Changer aussi le passé', choisir: () => repondre('aussi-le-passe') },
 ];
 
-export const reponsesDeReport = (repondre: (r: PastAnswer) => void) => [{ libelle: 'Changer aussi le passé', choisir: () => repondre('aussi-le-passe') }];
+/** Changer le report d'une tirelire, ou la date de son solde initial, qui n'offre pas de date (#677, #680, #721). */
+export const reponsesDeReport = (q: TirelireQuestion, repondre: (r: PastAnswer) => void) => [
+  ...(q.from ? [{ libelle: `À partir du ${longDate(q.from)}`, principale: true, choisir: () => repondre('suivante') }] : []),
+  { libelle: 'Changer aussi le passé', choisir: () => repondre('aussi-le-passe') },
+];

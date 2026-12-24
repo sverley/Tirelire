@@ -37,7 +37,8 @@ type Regle = (nom: string, v: unknown) => string | undefined;
 
 /**
  * La forme d'une valeur JSON :
- * - `objet` : des champs nommés, aucun autre ; `regle`, ce qui lie ses champs entre eux (#513) ;
+ * - `objet` : des champs nommés, aucun autre, sauf `ouvert`, où un champ inconnu s'admet tel quel (#630) ;
+ *   `regle`, ce qui lie ses champs entre eux (#513) ;
  * - `liste` : des éléments de même forme ; `parts`, des éléments à part (`share`), une seule variable (D27, D38) ;
  *   `unique`, le champ qu'aucun élément ne partage avec un autre (un compte, #483) ; `regle`, ce que la
  *   liste entière doit être (#513) ;
@@ -46,7 +47,7 @@ type Regle = (nom: string, v: unknown) => string | undefined;
  * - `valeur` : une valeur simple.
  */
 export type Description =
-  | { genre: 'objet'; champs: Record<string, Champ>; regle?: Regle }
+  | { genre: 'objet'; champs: Record<string, Champ>; ouvert?: true; regle?: Regle }
   | { genre: 'liste'; de: Description; parts?: boolean; unique?: string; regle?: Regle }
   | { genre: 'table'; de: Description }
   | { genre: 'choix'; cle: string; cas: Record<string, Record<string, Champ>> }
@@ -111,11 +112,26 @@ export const SOLDE_INITIAL: Description = {
   de: { genre: 'objet', champs: { accountId: requis(ident('accounts')), amount: requis(valeur((x) => estEntier(x) && x !== 0, 'un montant entier non nul en centimes')) } },
 };
 
-/** Le report d'une tirelire. */
+const DEPUIS: Record<string, Champ> = { from: facultatif(date) };
+
+/** Les reports d'une tirelire (D05, D29, #680) : le premier depuis l'ouverture, sans date ; les suivants datés, en ordre croissant. */
 export const REPORT: Description = {
-  genre: 'choix',
-  cle: 'mode',
-  cas: { none: {}, unlimited: {}, capped: { months: requis(valeur((x) => estEntier(x) && (x as number) >= 0, 'un nombre entier de mois')) } },
+  genre: 'liste',
+  de: {
+    genre: 'choix',
+    cle: 'mode',
+    cas: { none: DEPUIS, unlimited: DEPUIS, capped: { months: requis(valeur((x) => estEntier(x) && (x as number) >= 0, 'un nombre entier de mois')), ...DEPUIS } },
+  },
+  regle: (nom, v) => {
+    const dates = (v as Array<{ from?: string }>).map((r) => r.from);
+    if (dates.length === 0) return `${nom} est vide : une tirelire qui déclare un report en porte au moins un.`;
+    if (dates[0] !== undefined) return `${nom}[0].from vaut ${vu(dates[0])} : le premier report vaut depuis l’ouverture, sans date.`;
+    for (let i = 1; i < dates.length; i++) {
+      if (dates[i] === undefined) return `${nom}[${i}].from est absent : chaque report après le premier porte sa date.`;
+      if (i > 1 && dates[i]! <= dates[i - 1]!) return `${nom}[${i}].from vaut ${vu(dates[i])} : les dates des reports sont en ordre strictement croissant.`;
+    }
+    return undefined;
+  },
 };
 
 const CHAMPS_RYTHME: Record<string, Champ> = {
@@ -196,13 +212,37 @@ export const COLONNES_IMPORT: Description = {
 /** La table des comptes d'un profil d'import : valeur lue dans le relevé → identifiant de compte. */
 export const TABLE_COMPTES: Description = { genre: 'table', de: ident('accounts') };
 
+/**
+ * Les blocs d'un patron de rapport personnel, dans l'ordre (#630, D101). Un bloc ou une option que cette
+ * version ne connaît pas s'admet : le rapport le nomme et le laisse de côté (C8).
+ */
+export const BLOCS: Description = {
+  genre: 'liste',
+  de: {
+    genre: 'objet',
+    champs: {
+      block: requis(valeur((x) => typeof x === 'string' && x !== '', 'un texte non vide')),
+      options: facultatif({ genre: 'objet', ouvert: true, champs: { periods: facultatif(valeur((x) => x === 'all' || (estEntier(x) && (x as number) >= 1), 'un nombre entier d’au moins 1 ou « all »')) } }),
+    },
+  },
+  regle: (nom, v) => ((v as unknown[]).length === 0 ? `${nom} est vide : un patron porte au moins un bloc.` : undefined),
+};
+
+/** Le périmètre d'un patron de rapport (#630, D101) : des lignes du projet, par genre. */
+export const PERIMETRE: Description = {
+  genre: 'objet',
+  champs: Object.fromEntries(
+    Object.entries({ categories: 'categories', tirelires: 'tirelires', accounts: 'accounts', flows: 'planned_flows' }).map(([genre, table]) => [genre, facultatif({ genre: 'liste', de: ident(table) })]),
+  ),
+};
+
 /** Ce qui ne va pas dans une valeur JSON déjà lue, nommée `nom` ; `undefined` si elle a sa forme. */
 export function problemeDeForme(nom: string, v: unknown, d: Description): string | undefined {
   switch (d.genre) {
     case 'valeur':
       return d.test(v) ? undefined : `${nom} vaut ${vu(v)}, qui n’est pas ${d.attendu}.`;
     case 'objet':
-      return champs(nom, v, d.champs, 'un objet') ?? d.regle?.(nom, v);
+      return champs(nom, v, d.champs, 'un objet', d.ouvert) ?? d.regle?.(nom, v);
     case 'choix': {
       if (!estObjet(v) || typeof v[d.cle] !== 'string' || !Object.hasOwn(d.cas, v[d.cle] as string))
         return `${nom} vaut ${vu(v)} : ${d.cle} doit valoir ${Object.keys(d.cas)
@@ -241,9 +281,9 @@ export function problemeDeForme(nom: string, v: unknown, d: Description): string
   }
 }
 
-function champs(nom: string, v: unknown, liste: Record<string, Champ>, quoi: string): string | undefined {
+function champs(nom: string, v: unknown, liste: Record<string, Champ>, quoi: string, ouvert = false): string | undefined {
   if (!estObjet(v)) return `${nom} vaut ${vu(v)}, qui n’est pas ${quoi}.`;
-  const trop = Object.keys(v).find((k) => !Object.hasOwn(liste, k));
+  const trop = ouvert ? undefined : Object.keys(v).find((k) => !Object.hasOwn(liste, k));
   if (trop) return `${nom} porte « ${trop} », qui n’est pas du format.`;
   for (const [cle, ch] of Object.entries(liste)) {
     if (v[cle] === undefined) {

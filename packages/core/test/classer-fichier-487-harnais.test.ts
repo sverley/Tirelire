@@ -52,7 +52,7 @@ async function base(automatismes: Automation[] = [], siteId = 'base'): Promise<L
   s.upsert('accounts', { ...principal, name: 'Courant', openingBalance: 100000, openingDate: '2026-01-01' });
   s.upsert('accounts', { ...principal, id: 'livret', name: 'Livret', kind: 'epargne', accountNumber: NUMERO, openingBalance: 0, openingDate: '2026-01-01' });
   for (const id of ['jum1', 'jum2']) s.upsert('accounts', { ...principal, id, name: 'Jumeau', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01' });
-  for (const [id, name] of [['t-courses', 'Courses'], ['t-vac', 'Vacances'], ['t-d1', 'Double'], ['t-d2', 'double']]) s.upsert('tirelires', { id: id!, name: name!, placement: [{ accountId: principal.id, share: { kind: 'variable' } }] as never, openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'none' } });
+  for (const [id, name] of [['t-courses', 'Courses'], ['t-vac', 'Vacances'], ['t-d1', 'Double'], ['t-d2', 'double']]) s.upsert('tirelires', { id: id!, name: name!, placement: [{ accountId: principal.id, share: { kind: 'variable' } }] as never, openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'none' }] });
   const cat = (c: Category) => s.upsert('categories', c);
   cat({ id: 'c-alim', name: 'Alimentation', nature: 'expense', tirelireId: 't-courses' });
   cat({ id: 'c-sante', name: 'Santé', nature: 'expense' });
