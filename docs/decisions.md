@@ -2858,8 +2858,10 @@ Un **rapport** est la lecture d'un projet à une date (#628), selon un **patron*
 **blocs** pris dans un catalogue, leurs options, et un **périmètre** facultatif. Ajouter, retirer ou déplacer
 un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
 
-- **Aucun calcul propre.** Chaque valeur vient de la fonction du cœur qui la donne au Plan ou au Bilan (D89,
-  principe 13). Un rapport ne se stocke pas, n'écrit rien, et mène aux gestes, qui restent où ils sont (I10).
+- **Aucune valeur recalculée à côté.** Ce que le Plan ou le Bilan donne déjà vient de la fonction du cœur qui
+  le leur donne (D89, principe 13) ; l'évolution des tirelires et les versements réguliers, qu'ils ne donnent
+  pas, se calculent au cœur, pour le rapport. Un rapport ne se stocke pas, n'écrit rien, et mène aux gestes,
+  qui restent où ils sont (I10).
 - **Un bloc dit quelque chose, ou ne paraît pas.** Celui qui ne peut pas conclure le dit, avec ce qui lui
   manque.
 - **Un patron livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
