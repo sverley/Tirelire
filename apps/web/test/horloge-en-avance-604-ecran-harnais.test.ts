@@ -5,7 +5,7 @@
 import initSqlJs from 'sql.js';
 import { describe, expect, it, vi } from 'vitest';
 import { LedgerStore, makeBundleFile, memoryTransportPair, runSync, setRelayAddress, type Transport } from '@tirelire/core';
-import { app, ouvrirLApplication, rendu, t } from './ecran';
+import { app, ouvrirLApplication, ouvrirLesSignaux, rendu, t } from './ecran';
 import { relaySync } from '../src/lib/relay';
 import { relie, relier } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
@@ -60,6 +60,7 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
     const avance = { ms: 365 * JOUR + HEURE };
     const a = await autre(avance);
     await importer(a, 'Téléphone');
+    await ouvrirLesSignaux();
     expect(page()).toContain(texte('Téléphone', '365 jours'));
     bouton('Voir')[0]!.click();
     await rendu();
@@ -73,8 +74,10 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
     await importer(a);
     await importer(a);
     expect(app.clocksAhead).toEqual([{ site: A, name: 'Téléphone', days: 1 }]);
+    await ouvrirLesSignaux();
     expect(page()).toContain(texte('Téléphone', '1 jour'));
     await importer(await autre({ ms: 2 * JOUR + HEURE }, 'cccccccccccc'));
+    await ouvrirLesSignaux();
     expect(page()).toContain(texte('cccccccccccc', '2 jours'));
     expect(JSON.stringify(app.store.instanceState())).not.toContain('clockAhead');
 
