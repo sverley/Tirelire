@@ -20,9 +20,9 @@ garde ce qu'une ligne a remplacé. Il porte :
 
 - les tables du format, décrites ci-dessous : `accounts`, `tirelires`, `needs`, `categories`,
   `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `adjustment_answers`,
-  `automations`, `devices`, `import_profiles`, `report_templates` ;
+  `automations`, `import_profiles`, `report_templates` ;
 - `settings`, les réglages du foyer ;
-- `meta`, qui dit que c'est un fichier Tirelire et de quelle version du format.
+- `meta`, qui dit que c'est un fichier Tirelire, de quelle version du format et de quel jeu de données.
 
 Chaque table du format porte en plus une colonne `hlc`, l'horloge de la ligne ; `settings` aussi
 (voir « Les conventions »).
@@ -33,14 +33,15 @@ est refusé ; l'application n'en écarte jamais une partie.
 
 ### La version du format
 
-La version du format décrite ici est **12** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `12`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+La version du format décrite ici est **13** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `13`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 12, et un test le tient juste. La
+refusé en le disant (D30, D91) : ce document décrit la version 13, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
-porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12
-porte les patrons de rapport de l'utilisateur, `report_templates` (#630) ; un fichier de la version 11
+porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
+du jeu de données, `dataset_id` dans `meta`, et n'a plus de table `devices` (#671, #484) ; la version 13
+porte les patrons de rapport de l'utilisateur, `report_templates` (#630) ; un fichier de la version 12
 est refusé comme toute autre version.
 
 ## Les conventions
@@ -53,8 +54,8 @@ Chacune est dite ici une fois ; les tableaux de colonnes n'y renvoient que par l
 - **Dates** : un texte `AAAA-MM-JJ`, un jour qui existe au calendrier (`2026-09-15`), sans heure ni
   fuseau.
 - **Horodatages** : un texte `AAAA-MM-JJTHH:MM:SS.mmmZ`, en UTC, tel que l'écrit
-  `Date.prototype.toISOString` (`2026-09-15T08:30:00.000Z`). Seules deux colonnes en portent :
-  `deleted_at` et `devices.last_seen`.
+  `Date.prototype.toISOString` (`2026-09-15T08:30:00.000Z`). Seule
+  `deleted_at` en porte.
 - **Booléens** : l'entier `0` ou `1`.
 - **Suppression logique** : rien ne disparaît physiquement. Une ligne supprimée reste dans la table,
   sa colonne `deleted_at` posée à l'horodatage de la suppression ; une ligne vivante a `deleted_at`
@@ -309,20 +310,6 @@ aux opérations que la sélection retient. Les flux prévus, qui sont aussi des 
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
-### Table `devices`
-
-Les appareils connus du foyer (glossaire, « Instance ») ; l'identifiant d'un appareil est celui de son
-instance. Un fichier fabriqué n'a rien à y écrire.
-
-| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `id` | TEXT | oui | non | établie | texte | — | Identifiant de l'instance de l'appareil. |
-| `name` | TEXT | oui | non | saisie | texte | — | Nom de l'appareil. |
-| `user` | TEXT | non | oui | saisie | texte | — | Prénom ou nom de la personne qui l'utilise. |
-| `last_seen` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Dernière fois que l'appareil a été vu. |
-| `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
-| `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
-
 ### Table `import_profiles`
 
 Les profils d'import : comment lire un relevé CSV d'une source — l'encodage, le séparateur, les
@@ -375,20 +362,26 @@ tables du format. Sa colonne `hlc` suit la même convention.
 
 ### Table `meta`
 
-Le marqueur et la version du format. Elle ne se synchronise pas et ne porte que les deux clés
-ci-dessous. Elle ne peut pas manquer : sans elle, le fichier n'est pas reconnu comme un fichier
+Le marqueur, la version du format et l'identité du jeu de données. Elle ne se synchronise pas et ne
+porte que les trois clés ci-dessous. Elle ne peut pas manquer : sans elle, le fichier n'est pas reconnu comme un fichier
 Tirelire. Ses deux colonnes, `key` et `value`, doivent y être : une table `meta` à laquelle l'une manque
 fait refuser le fichier, la colonne nommée.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `key` | TEXT | oui | non | établie | `format`, `format_version` | — | Le nom de la clé ; unique dans la table. |
-| `value` | TEXT | non | non | établie | texte | — | Sa valeur : sans elle, la clé ne dit rien et le fichier n'est pas reconnu. |
+| `key` | TEXT | oui | non | établie | `format`, `format_version`, `dataset_id` | — | Le nom de la clé ; unique dans la table. |
+| `value` | TEXT | non | non | établie | texte | — | Sa valeur : sans celle de `format` ou de `format_version`, le fichier n'est pas reconnu ; sans celle de `dataset_id`, l'ouverture la complète. |
 
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `12` | La version du format que ce document décrit, écrite comme le texte `12`. |
+| `format_version` | `13` | La version du format que ce document décrit, écrite comme le texte `13`. |
+| `dataset_id` | un UUID v4 en minuscules, comme `3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c` | L'identité du jeu de données (glossaire, D100), tirée à sa création et gardée par toutes ses copies. |
+
+**Un fichier fabriqué peut omettre `dataset_id`** : clé absente, `NULL` ou texte vide. L'ouverture la
+tire alors, et le fichier la garde ensuite. Ouvert ainsi sur deux appareils, il y devient deux jeux de
+données, qui ne se synchronisent pas : ouvrez-le sur un seul, puis reliez un autre appareil vide à
+celui-ci. Une identité présente d'une autre forme fait refuser le fichier.
 
 ## Les formes JSON
 
@@ -687,7 +680,9 @@ curseurs du relais — n'est pas dans le fichier : l'application le garde à cô
 décrit une, comme `siteId`, fait refuser le fichier, et tout réglage hors de ce tableau aussi.
 
 **Ce qui se synchronise** : les tables du format et `settings`, ligne par ligne, la plus récente
-gagnant, les parts d'un même niveau d'une opération ensemble (D58). **Ce qui ne voyage pas** : `meta`, qui ne dit que le format et sa version.
+gagnant, les parts d'un même niveau d'une opération ensemble (D58). **Ce qui ne voyage pas**
+comme une ligne : `meta`. Le format, sa version et l'identité du jeu sont dans l'en-tête de chaque
+message et de chaque paquet (`docs/synchronisation.md`).
 
 ## La clé d'une opération importée
 
@@ -777,11 +772,11 @@ propose un virement permanent de 50,00 € vers le compte d'accueil « Livret A 
 tirelire « Vacances ». Il ne porte que ce que ce plan demande : le marqueur du format, un compte
 d'accueil, une tirelire placée sur lui, un besoin qui lui demande 50,00 € par période. Le compte
 principal naît à l'ouverture ; les réglages prennent leurs défauts ; aucune horloge n'est écrite, et
-l'instance qui ouvre date les lignes. Le plan se lit à une date postérieure à celles d'ouverture.
+l'instance qui ouvre date les lignes ; l'identité du jeu de données se tire à l'ouverture. Le plan se lit à une date postérieure à celles d'ouverture.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '12');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '13');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');
@@ -816,7 +811,6 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - table shortfall_answers absente : ouverte vide
   - table adjustment_answers absente : ouverte vide
   - table automations absente : ouverte vide
-  - table devices absente : ouverte vide
   - table import_profiles absente : ouverte vide
   - table report_templates absente : ouverte vide
   - table settings absente : ouverte vide
@@ -838,11 +832,12 @@ mon-budget.sqlite : s’ouvre. Complété à l’ouverture :
   - colonne needs.deleted_at absente : vide
   - 3 ligne(s) sans horloge : datée(s) par l’instance qui ouvre
   - compte principal absent : il naît à son défaut
+  - identité du jeu de données absente : tirée par l’ouverture
 ```
 
 Chaque ligne à tiret dit ce que l'application pose d'elle-même : une table du format absente, ouverte
 vide ; une colonne facultative absente, vide ; les lignes sans horloge, que l'instance qui ouvre
-date ; le compte principal, absent, qui naît à son défaut. « Rien à compléter. » signifie que le
+date ; le compte principal, absent, qui naît à son défaut ; l'identité du jeu de données, absente, qui se tire. « Rien à compléter. » signifie que le
 fichier est tel que l'application l'aurait écrit.
 
 Un fichier refusé dit combien de problèmes il a, puis chacun, en nommant la table, la ligne et la

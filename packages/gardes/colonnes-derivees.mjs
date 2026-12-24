@@ -1,7 +1,7 @@
 /**
  * Sonde des colonnes dérivées (#314, point 6 ; reprise de #197, point 5) : ce n'est pas un test.
  * Elle sème un fichier comme le fait le harnais de #197 — l'exemple chargé comme l'application, un
- * automatisme, un appareil, puis un relevé inventé importé comme l'écran Import —, et écrit sur la
+ * automatisme, puis un relevé inventé importé comme l'écran Import —, et écrit sur la
  * sortie standard, en JSON, les colonnes de la table des opérations qui valent, pour chaque opération
  * importée, son libellé normalisé : `{ derivees, normalisables }`, `normalisables` disant qu'au moins
  * un libellé importé change en se normalisant (sans quoi la mesure ne trancherait rien).
@@ -17,7 +17,7 @@ const { LedgerStore, addDays, bankMultiAccountProfile, exampleLedger, normalizeL
 const initSqlJs = createRequire(new URL('../core/package.json', import.meta.url))('sql.js');
 const SQL = await initSqlJs();
 
-const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'automations', 'importProfiles', 'devices'];
+const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'automations', 'importProfiles'];
 const NUM_COURANT = '00011111999';
 const NUM_LIVRET = '00022222999';
 /** Le relevé inventé du harnais de #197 (D84). */
@@ -39,9 +39,8 @@ const store = await LedgerStore.create({ sqlJs: SQL });
 const l = exampleLedger();
 for (const cle of CLES) for (const r of l[cle]) store.upsert(cle, r);
 for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') store.setSetting(k, v);
-// Un automatisme, comme l'écran Opérations en crée depuis une recherche (D39), et un appareil.
+// Un automatisme, comme l'écran Opérations en crée depuis une recherche (D39).
 store.upsert('automations', { id: 'auto-supermarche-197', name: 'Supermarché', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim' }, rank: rankBetween(undefined, undefined) });
-store.upsert('devices', { id: 'appareil-197', name: 'Tablette du salon' });
 // L'import comme l'écran Import (`doImport`) : profil, opérations retenues, puis la chaîne automatique.
 const p = bankMultiAccountProfile('profil-197');
 p.accountMap = { [NUM_COURANT]: 'acc-principal', [NUM_LIVRET]: 'acc-livret' };

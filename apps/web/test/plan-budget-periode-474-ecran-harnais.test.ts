@@ -150,7 +150,8 @@ describe('[niveau 3] #474 · 6 — les mots du budget', () => {
     const src = join(import.meta.dirname, '..', 'src');
     const parMois: string[] = [];
     const coeur = join(import.meta.dirname, '..', '..', '..', 'packages', 'core', 'src');
-    const MOTS = /croisière|en avance|Reste à vivre|(?<!\w)Coussin|(?<=[\s(’])coussin(?=[ ,.)])/g;
+    // « Heure en avance » (#604) dit l'heure d'un appareil, pas un état du budget.
+    const MOTS = /croisière|(?<!Heure )en avance|Reste à vivre|(?<!\w)Coussin|(?<=[\s(’])coussin(?=[ ,.)])/g;
     const sansCommentaires = (x: string) => x.replace(/<!--[^]*?-->/g, '').replace(/\/\*[^]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
     for (const f of readdirSync(coeur).filter((x) => x.endsWith('.ts'))) {
       const lu = sansCommentaires(readFileSync(join(coeur, f), 'utf8'));

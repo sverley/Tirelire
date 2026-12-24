@@ -270,7 +270,10 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
     const { siteId, lastHlc } = s.instanceState();
     const apres = await LedgerStore.create({ sqlJs: SQL, instance: instanceApresRemplacement(s.instanceState()) });
     expect(apres.instanceState()).toMatchObject({ siteId, lastHlc, knowledge: {}, peers: {} });
-    expect([lireSauvegarde(apres), lireSynchronisation(apres), apres.getLocal('relay_pulled_after'), apres.getLocal('relay_pushed')]).toEqual([undefined, { date: '2026-11-02', moyen: 'direct' }, undefined, 'x']);
+    // Un autre jeu de données : ce qui en a été déposé au relais ne vaut plus rien (D100, #671).
+    expect([lireSauvegarde(apres), lireSynchronisation(apres), apres.getLocal('relay_pulled_after'), apres.getLocal('relay_pushed')]).toEqual([undefined, { date: '2026-11-02', moyen: 'direct' }, undefined, undefined]);
+    const restaure = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true, instance: instanceApresRemplacement(s.instanceState()) });
+    expect([restaure.getLocal('relay_pulled_after'), restaure.getLocal('relay_pushed')]).toEqual([undefined, 'x']);
   });
 });
 

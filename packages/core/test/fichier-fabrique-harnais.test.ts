@@ -401,7 +401,7 @@ describe('#198 · 7. un fichier fabriqué qui s’est ouvert devient un fichier 
     const s = await ouvrir(fabriquer(tablesDe(exampleLedger(), { reglages: true })));
     expect(s.completion.horloges.length).toBeGreaterThan(0);
     const r = await ouvrir(s.export(), 'autre');
-    expect(r.completion).toEqual({ tables: [], colonnes: [], horloges: [], comptePrincipal: false });
+    expect(r.completion).toEqual({ tables: [], colonnes: [], horloges: [], comptePrincipal: false, identite: false });
     expect(r.load()).toEqual({ ...s.load(), settings: { ...s.load().settings, siteId: 'autre' } });
   });
 
@@ -418,11 +418,11 @@ describe('#198 · 7. un fichier fabriqué qui s’est ouvert devient un fichier 
   it('[niveau 1] un compte principal resté à son défaut cède toujours devant un compte principal renseigné, dans les deux sens (D40, I8)', async () => {
     const renseigne = { id: MAIN_ACCOUNT_ID, name: 'Compte joint', kind: 'principal', openingBalance: 123_45, openingDate: '2026-01-01' } as const;
     const parDefaut: Ligne = { id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal' };
-    const ancien = () => LedgerStore.create({ sqlJs: SQL, siteId: 'ailleurs', now: () => 1_700_000_000_000 }); // le compte renseigné est plus vieux que l'ouverture du fichier : seule l'absence d'horloge le fait gagner
+    const ancien = (bytes?: Uint8Array) => LedgerStore.create({ sqlJs: SQL, ...(bytes ? { bytes, verifier: true } : {}), siteId: 'ailleurs', now: () => 1_700_000_000_000 }); // le compte renseigné est plus vieux que l'ouverture du fichier : seule l'absence d'horloge le fait gagner
     const nomDuPrincipal = (s: LedgerStore) => s.load().accounts.find((x) => x.id === MAIN_ACCOUNT_ID)?.name;
     for (const [cas, fichier] of [
-      ['compte principal absent du fichier', () => fabriquer()],
-      ['compte principal écrit à son défaut dans le fichier, sans horloge', () => fabriquer({ accounts: [parDefaut] })],
+      ['compte principal absent du fichier', (plus: Tables = {}) => fabriquer(plus)],
+      ['compte principal écrit à son défaut dans le fichier, sans horloge', (plus: Tables = {}) => fabriquer({ ...plus, accounts: [parDefaut] })],
     ] as const) {
       const b = await ancien();
       b.upsert('accounts', renseigne);
@@ -430,9 +430,11 @@ describe('#198 · 7. un fichier fabriqué qui s’est ouvert devient un fichier 
       importBundle(a, exportBundle(b));
       expect(nomDuPrincipal(a), `${cas} : le défaut reçoit le renseigné`).toBe('Compte joint');
 
-      const d = await ancien();
+      // Le même jeu des deux côtés (D100) : le renseigné ne reçoit rien d'un autre.
+      const meta = [{ key: 'dataset_id', value: '3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c' }];
+      const d = await ancien(fichier({ meta }));
       d.upsert('accounts', renseigne);
-      const c = await ouvrir(fichier(), 'c');
+      const c = await ouvrir(fichier({ meta }), 'c');
       importBundle(d, exportBundle(c));
       expect(nomDuPrincipal(d), `${cas} : le défaut envoyé ne remplace pas le renseigné`).toBe('Compte joint');
     }
@@ -516,7 +518,7 @@ describe('[niveau 2] #198 · 10. toute colonne qui désigne une ligne d’une au
 });
 
 describe('[niveau 0] #198 · C5. une sauvegarde de l’application se rouvre sous la vérification entière', () => {
-  it('toutes les tables, des identifiants dans les colonnes JSON, des lignes supprimées dont certaines qu’ils désignent, des sous-opérations sur trois niveaux, un appareil, des réglages : rien n’est refusé, rien n’est complété, tout revient', async () => {
+  it('toutes les tables, des identifiants dans les colonnes JSON, des lignes supprimées dont certaines qu’ils désignent, des sous-opérations sur trois niveaux, des réglages : rien n’est refusé, rien n’est complété, tout revient', async () => {
     const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
     const l = exempleCompletDeToutesLesTables();
     for (const cle of Object.keys(TABLES) as LedgerKey[]) for (const r of l[cle] as unknown as Array<Record<string, unknown>>) s.upsert(cle, r as never);
@@ -525,15 +527,13 @@ describe('[niveau 0] #198 · C5. une sauvegarde de l’application se rouvre sou
     s.upsert('subOperations', { id: 's-reste', operationId: 'op-198', share: { kind: 'variable' } } as never);
     s.upsert('subOperations', { id: 's-fils', operationId: 'op-198', parentId: 's-racine', share: { kind: 'percent', pct: 50 } } as never);
     s.upsert('subOperations', { id: 's-petit-fils', operationId: 'op-198', parentId: 's-fils', share: { kind: 'variable' } } as never);
-    s.upsert('devices', { id: 'telephone', name: 'Téléphone', user: 'Marie', lastSeen: '2026-09-06T08:00:00.000Z' } as never);
     s.setSetting('periodStartDay', 5);
     s.remove('operations', l.operations[0]!.id);
     s.remove('categories', 'cat-loyer'); // les identifiants de l'automatisme, de ses allocations et du profil désignent encore des lignes : supprimées, mais présentes
     s.remove('tirelires', 'env-vac');
     s.remove('subOperations', 's-petit-fils');
-    s.remove('devices', 'telephone');
     const r = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true, siteId: 'b' });
-    expect(r.completion).toEqual({ tables: [], colonnes: [], horloges: [], comptePrincipal: false });
+    expect(r.completion).toEqual({ tables: [], colonnes: [], horloges: [], comptePrincipal: false, identite: false });
     expect(r.load()).toEqual({ ...s.load(), settings: { ...s.load().settings, siteId: 'b' } });
   });
 });
