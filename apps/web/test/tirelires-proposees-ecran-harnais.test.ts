@@ -192,7 +192,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
 
   it('[niveau 2] 6, 7, 9, 11 · une tirelire qui porte déjà l’échéance, ou celle de deux catégories, se lit comme existante ; les opérations viennent par 12 ; garder relie sans ajouter de besoin', async () => {
     const l = historique(2);
-    l.tirelires.push({ id: 'tir', name: 'Foyer', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: { mode: 'unlimited' } });
+    l.tirelires.push({ id: 'tir', name: 'Foyer', placement: [], openingBalances: [], openingDate: '2025-01-01', rollover: [{ mode: 'unlimited' }] });
     l.needs.push({ id: 'besoin', tirelireId: 'tir', kind: 'dueDate', name: 'Impôts', amount: euros(1200), periodicity: { interval: 1, unit: 'year', anchorDate: '2025-10-15' }, priority: 10 });
     l.plannedFlows[0]!.action = { tirelireId: 'tir' };
     for (const c of l.categories) c.tirelireId = 'tir';

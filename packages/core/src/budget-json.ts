@@ -21,7 +21,7 @@
  * Les automatismes (#761) n'y portent pas leur clé de rang : l'ordre de leur liste est leur rang, le
  * premier l'emporte (D23, D31). La clé se donne à l'application (`rang-automatismes.ts`).
  */
-import type { Automation, Ledger, Settings } from './model.js';
+import type { Automation, Ledger, Need, Settings } from './model.js';
 import { MAIN_ACCOUNT_ID } from './model.js';
 import { CLES_REGLAGES, settingProblem, referencesDe } from './formes.js';
 import { automationLabel, automationsByRank } from './automations.js';
@@ -29,12 +29,13 @@ import { sha256Hex } from './ids.js';
 import { clesDeRang, deplaces, passage, placeChangee } from './rang-automatismes.js';
 import { rowProblem, TABLES, type ColumnDef, type TableDef } from './schema.js';
 import type { LedgerStore } from './store.js';
+import { secondBufferRefusal } from './matelas.js';
 import { messageDeRefus, verifierLiens, type LigneLue, type Probleme } from './verification.js';
 
 /** Le nom du format, que porte la clé `format` du JSON. */
 export const BUDGET_JSON_FORMAT = 'tirelire-budget';
 /** La version du format que cette application lit et écrit, que porte la clé `version` (D30). */
-export const BUDGET_JSON_VERSION = 9;
+export const BUDGET_JSON_VERSION = 11;
 
 /** Les tables du budget, dans l'ordre où elles se lisent, par clé de `Ledger`. */
 export const CLES_TABLES_BUDGET = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'automations'] as const;
@@ -795,6 +796,14 @@ function verifierResultat(projet: Ledger, ecritures: ApplicationBudget['ecriture
   const liens: Probleme[] = [];
   verifierLiens(lignesApres(projet, ecritures, retraits), liens);
   problemes.push(...liens.filter((p) => !dejaLa.has(cleDe(p))));
+  // Un second matelas en vigueur le même jour dans la même tirelire (D98) : la règle des écrans, que le format ne porte pas.
+  const ecrits = new Map(ecritures.filter((e) => e.cle === 'needs').map((e) => [e.ligne.id, e.ligne as unknown as Need]));
+  const retires = new Set(retraits.filter((r) => r.cle === 'needs').map((r) => r.id));
+  const needs = [...projet.needs.filter((n) => !ecrits.has(n.id) && !retires.has(n.id)), ...ecrits.values()];
+  for (const n of ecrits.values()) {
+    const message = secondBufferRefusal({ needs, tirelires: projet.tirelires }, n);
+    if (message) problemes.push({ table: 'needs', id: n.id, colonne: 'kind', message });
+  }
   return problemes;
 }
 

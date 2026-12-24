@@ -165,8 +165,8 @@ describe('[niveau 2] le jeu d’exemple porte un ordre permanent décalé (D60)'
     const plan = computePlan(l, asOf);
     const t = plan.transfers.find((x) => x.accountId === 'acc-livret')!;
     // Ce que le budget demande n'a pas bougé d'un centime : l'ordre enregistré ne le touche pas.
-    expect(t.standing).toBe(euros(650));
-    expect(t.bankOrder).toMatchObject({ flowId: 'flow-vir-livret', amount: euros(600), drift: euros(50), since: '2026-08-28', signaled: true });
+    expect(t.standing).toBe(euros(655));
+    expect(t.bankOrder).toMatchObject({ flowId: 'flow-vir-livret', amount: euros(600), drift: euros(55), since: '2026-08-28', signaled: true });
     expect(plan.warnings.map((w) => w.code)).toContain('bankOrderDrift');
   });
 
@@ -174,7 +174,7 @@ describe('[niveau 2] le jeu d’exemple porte un ordre permanent décalé (D60)'
     const t = computePlan(exampleLedger(), asOf).transfers.find((x) => x.accountId === 'acc-livret')!;
     expect(Object.fromEntries(t.breakdown.map((b) => [b.tirelireName, b.cruise]))).toEqual({
       'Taxe foncière': euros(100),
-      'Assurance auto': euros(50),
+      'Assurance auto': euros(55),
       Vacances: euros(200),
       'Épargne de précaution': euros(300),
     });

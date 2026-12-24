@@ -401,7 +401,7 @@ describe('[niveau 1] #715 — retirer le versement d’une réserve (points 9 à
 
 function main(asOf: string, flux: PlannedFlow[] = [], besoin: object = {}) {
   const b = banc(asOf, [prime(tous(12, '2026-03-15'), { action: { tirelireId: 'res' } }), ...flux]);
-  b.cible.upsert('tirelires', { id: 'res', name: 'Réserve', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } } as never);
+  b.cible.upsert('tirelires', { id: 'res', name: 'Réserve', placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] } as never);
   b.cible.upsert('needs', { id: 'v', tirelireId: 'res', kind: 'payout', amount: euros(1200), periodicity: tous(12, '2026-03-15'), priority: 0, activeFrom: '2026-07-01', ...besoin } as never);
   return b;
 }

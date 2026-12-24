@@ -108,7 +108,7 @@ describe('[niveau 4] #761 — la place d’une règle déplacée des deux côté
 it('[niveau 4] #761 — les ordres à poser du résumé comptent les opérations reclassées, comme le Plan une fois validé', async () => {
   const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
   s.upsert('accounts', { id: 'liv', name: 'Livret inventé', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01' } as never);
-  s.upsert('tirelires', { id: 'tir', name: 'Repas inventés', placement: [{ accountId: 'liv', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } } as never);
+  s.upsert('tirelires', { id: 'tir', name: 'Repas inventés', placement: [{ accountId: 'liv', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01' } as never);
   s.upsert('categories', { id: 'c', name: 'Repas', nature: 'expense', tirelireId: 'tir' } as never);
   s.upsert('needs', { id: 'n', tirelireId: 'tir', kind: 'dueDate', name: 'Échéance inventée', priority: 1, amount: 60000, periodicity: { interval: 12, unit: 'month', anchorDate: '2027-06-10' } } as never);
   s.upsert('operations', { id: 'o', accountId: MAIN_ACCOUNT_ID, date: '2026-10-05', label: 'MARCHE', normalizedLabel: 'MARCHE', amount: -5000, state: 'untreated', origin: 'imported' } as never);

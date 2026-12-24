@@ -39,6 +39,7 @@ import { carriedOperations, closeFlow, newFlowVersionId, validOccurrences, withC
 import { calibrate, completePeriods, historyStart, lastPeriods, reviewedLines, unclassifiedOperations, type ToClassify } from './review.js';
 import { flowMatchers, readDetectedSeries, recognizedByFlow, seriesKey, type SeriesReading } from './series-reperees.js';
 import { dueDateProvision } from './ecran-flux.js';
+import { withoutBuffer } from './matelas.js';
 import { TirelireSection, newTirelire } from './ecran-tirelires.js';
 import { emptyEcriture, type Ecriture } from './ecran-operations.js';
 import type { CountedLine } from './suboperations.js';
@@ -413,7 +414,7 @@ function actionSurLaTirelire(action: FlowAction | undefined, tirelireId: Id): Fl
 }
 
 /** Le flux devenu l'échéance de cette tirelire (D53) : tout le reste est inchangé. */
-const devenuEcheance = (f: PlannedFlow, tirelireId: Id): PlannedFlow => ({ ...f, kind: 'dueDate', action: actionSurLaTirelire(f.action, tirelireId) });
+const devenuEcheance = (f: PlannedFlow, tirelireId: Id): PlannedFlow => ({ ...withoutBuffer(f), kind: 'dueDate', action: actionSurLaTirelire(f.action, tirelireId) });
 
 /**
  * Quand un flux devient l'échéance d'une tirelire, et s'il en reste une version d'avant (#682, points 8 à 10) : le

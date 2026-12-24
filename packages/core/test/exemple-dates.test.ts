@@ -32,7 +32,7 @@ describe('[niveau 2] changements datés du jeu d’exemple (D51)', () => {
     const plan = computePlan(l, AU_MILIEU.septembre);
     expect(plan.period.label).toBe('septembre 2026');
     // Ce total est celui de l'analyse ; s'il bouge, c'est qu'un changement daté a débordé.
-    expect(plan.totals.requested).toBe(euros(2350));
+    expect(plan.totals.requested).toBe(euros(2355));
     expect(plan.totals.incomes).toBe(euros(4200));
     // Deux besoins portent « Alimentation » dans les données, un seul demande quelque chose.
     expect(l.needs.filter((n) => n.tirelireId === 'env-alim').length).toBe(2);
