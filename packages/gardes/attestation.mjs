@@ -54,6 +54,11 @@ export const STATUT_DU_READY = 'Toute la CI sur ce commit';
 // ─── Ce que chaque ensemble lit ─────────────────────────────────────────────────────────────────
 
 const DOCUMENTATION = { motifs: ['docs/', '*.md', '.gitignore'], raison: 'la documentation : ses tests ne la lisent pas' };
+/** La documentation, pour un ensemble dont des tests lisent `lus` : écartée quand même, et la raison le dit (#314). */
+const documentationLue = (lus) => ({
+  motifs: DOCUMENTATION.motifs,
+  raison: `la documentation : des tests lisent ${lus}, et un changement de documentation ne les rejoue pas (#314)`,
+});
 const OUTILLAGE_CI = { motifs: ['.github/', '.githooks/'], raison: 'les workflows et les crochets lancent ses tests, qui ne les lisent pas' };
 /** Un test de l'interface sans navigateur lit deux workflows (`version-affichee-ecran.test.ts`) : ils restent lus (#429, #668). */
 const OUTILLAGE_CI_SAUF_LE_NOM_DES_BUILDS = {
@@ -93,7 +98,12 @@ export const ENSEMBLES = Object.freeze([
     id: 'coeur',
     nom: 'cœur',
     dossier: 'packages/core',
-    ecartes: [DOCUMENTATION, OUTILLAGE_CI, { motifs: ['apps/'], raison: "le cœur ne dépend d'aucune application (D89)" }, TESTS_DE_LA_GARDE],
+    ecartes: [
+      documentationLue('`docs/format-budget-json.md` et `docs/format-depot-sqlite.md`'),
+      OUTILLAGE_CI,
+      { motifs: ['apps/'], raison: "le cœur ne dépend d'aucune application (D89) ; des tests lisent des fichiers d'`apps/web/`, et un changement de ces fichiers ne les rejoue pas" },
+      TESTS_DE_LA_GARDE,
+    ],
   },
   {
     id: 'relais',
@@ -119,7 +129,7 @@ export const ENSEMBLES = Object.freeze([
     dossier: 'apps/web',
     navigateur: false,
     ecartes: [
-      DOCUMENTATION,
+      documentationLue('`docs/format-budget-json.md`'),
       OUTILLAGE_CI_SAUF_LE_NOM_DES_BUILDS,
       { motifs: ['apps/relay/', 'apps/hebergement/'], raison: "l'interface ne les importe pas ; ses tests tiennent le relais en mémoire" },
       { motifs: ['apps/web/test/navigateur/'], raison: 'les tests navigateur : sans navigateur, le lanceur les écarte' },
@@ -133,13 +143,17 @@ export const ENSEMBLES = Object.freeze([
     dossier: 'apps/web',
     navigateur: true,
     ecartes: [
-      { motifs: ['docs/', '*.md', '.gitignore'], raison: 'la documentation : les tests navigateur ne la lisent pas' },
+      documentationLue('`docs/format-budget-json.md`'),
       {
         motifs: OUTILLAGE_CI.motifs,
         raison:
           "les workflows et les crochets : des workflows, les tests navigateur ne lisent que `ci.yml` (`version-affichee.test.ts`), et l'interface sans navigateur, la garde et l'hébergement, qui le lisent, se rejouent quand il change (D83)",
       },
-      { motifs: ['apps/hebergement/', 'apps/relay/'], raison: "les tests navigateur ne lisent ni l'hébergement ni le relais" },
+      {
+        motifs: ['apps/hebergement/', 'apps/relay/'],
+        raison:
+          "les tests navigateur ne lisent pas le relais ; `version-affichee.test.ts` joue l'assemblage du site d'`apps/hebergement/`, et l'hébergement, qui lit tout, se rejoue quand il change (D83)",
+      },
       {
         motifs: ['packages/gardes/'],
         raison:
