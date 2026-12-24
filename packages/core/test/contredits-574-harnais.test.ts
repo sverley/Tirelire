@@ -131,6 +131,17 @@ describe('[niveau 2] #574 · un besoin récurrent que les dépenses contredisent
     expect(recurrents(ponctuelle)).toEqual([]);
   });
 
+  it('2, 3. à moyenne nulle, « Rien n’a été dépensé » ne se dit que sans opération lue', () => {
+    const arret = /^Les dépenses de « Courses » restent sous sa dotation : 0,00 € par période en moyenne, hors ponctuelles, sur les 6 dernières.*d’arrêter cette dotation/;
+    const ponctuelle = courses(400, [0, 0, 0, 0, 0, 0]);
+    op(ponctuelle, '2026-01-12', -900, { oneOff: true }, { categoryId: 'cat', tirelireId: 'Courses' });
+    expect(dit(recurrents(ponctuelle)[0])).toMatch(arret);
+    const remboursee = courses(400, [50, 50, 50, 50, 50, 50]);
+    for (let m = 1; m <= 6; m++) op(remboursee, `2026-0${m}-20`, 50, {}, { categoryId: 'cat', tirelireId: 'Courses' });
+    expect(dit(recurrents(remboursee)[0])).toMatch(arret);
+    expect(dit(recurrents(courses(400, [0, 0, 0, 0, 0, 0]))[0])).toMatch(/^Rien n’a été dépensé sur « Courses »/);
+  });
+
   it('4, 5. l’accepter : le plus lourd, pour son rythme, à partir de from ; elle ne se lit plus ; Adopter écrit le même montant', async () => {
     const l = courses(100, [500, 500, 500, 500, 500, 500]);
     besoin(l, { id: 'gros', tirelireId: 'Courses', kind: 'recurring', amount: euros(900), periodicity: { interval: 3, unit: 'month', anchorDate: '2026-01-01' } });
