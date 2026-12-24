@@ -1,7 +1,9 @@
 /**
- * Tests du codeur de #267 (D83) : l'outil de test ne lance pas un fichier dont tous les tests, lus sans
- * l'exécuter, sont au-dessus du seuil ; au moindre doute, il le lance. La lecture se vérifie sur des
- * textes inventés, le lancement dans un petit dépôt inventé, sous node comme sous vitest.
+ * Harnais d'audit de #267 : l'outil de test ne lance pas un fichier dont tous les tests, lus sans
+ * l'exécuter, sont au-dessus du seuil ; au moindre doute, il le lance (D83). Tests du codeur, tous retenus
+ * par l'auditeur au niveau 2 : jouer moins que ce qu'une règle dit de jouer est un cas faux. La
+ * lecture se vérifie sur des textes inventés, le lancement dans un petit dépôt inventé, sous node comme
+ * sous vitest. Hors registre.
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -29,7 +31,7 @@ function lu(corps, seuil, { entete = "import { describe, it, test } from 'vitest
   return lireAuSeuil(join(d, 'x.test.ts'), seuil);
 }
 
-describe('[niveau 4] #267 point 1 · un fichier dont tous les tests sont au-dessus du seuil se reconnaît', () => {
+describe('[niveau 2] #267 point 1 · un fichier dont tous les tests sont au-dessus du seuil se reconnaît', () => {
   test('la marque du test, ou celle de la suite la plus proche, à chaque seuil ; ses tests comptés tels qu’écrits', () => {
     const corps = "test('a [niveau 3]', () => {});\ndescribe('[niveau 2] s', () => {\n  it('b', () => {});\n  describe('t', () => { it.skip('c', () => {}); });\n});\nfor (const n of [1, 2]) test(`${n} [niveau 4]`, () => {});\n";
     assert.deepEqual([0, 1].map((s) => lu(corps, s)), [{ tests: 4, doute: null }, { tests: 4, doute: null }]);
@@ -137,7 +139,7 @@ function depotInvente() {
   return { depot, git, ecrire, tester, attestes, oublier: () => git('update-ref', '-d', 'refs/attestations/codage/998-invente') };
 }
 
-describe('[niveau 4] #267 points 1 à 3 · le lancement', { concurrency: true }, () => {
+describe('[niveau 2] #267 points 1 à 3 · le lancement', { concurrency: true }, () => {
   for (const sorte of Object.keys(PAQUETS)) {
     test(`${sorte} : à chaque seuil, les mêmes tests se jouent, et un fichier sans test au seuil ne se charge pas ; il se dit, ses tests se comptent, il ne s’atteste pas`, async () => {
       const d = depotInvente();
