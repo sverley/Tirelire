@@ -1,7 +1,7 @@
 <!-- `regularTransfers` (#629, point 5) : par destination, le total et une barre par période ; les chiffres dépliés. -->
 <script lang="ts">
   import { money } from '../format';
-  import BarresParPeriode from './BarresParPeriode.svelte';
+  import BarresParPeriode from '../graphiques/BarresParPeriode.svelte';
   import type { PropsDuBloc } from './affichages';
 
   let { bloc }: PropsDuBloc<'regularTransfers'> = $props();

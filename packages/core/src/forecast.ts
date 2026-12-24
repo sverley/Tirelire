@@ -315,21 +315,33 @@ export function tirelirePath(e: Tirelire, idx: LedgerIndex, from: ISODate, end: 
   return out;
 }
 
+/** Le solde à la fin d'un jour. */
+export interface BalancePoint {
+  date: ISODate;
+  amount: Cents;
+}
+
+/**
+ * Un solde prévu jour par jour depuis `from` : à la fin de `from`, tout ce qui le précède compris, puis à la fin
+ * de chaque jour où un mouvement tombe. C'est sur ces points que se cherche le manque (D88).
+ */
+export function balancePoints(start: Cents, movements: ReadonlyArray<BalancePoint>, from: ISODate): BalancePoint[] {
+  const points: BalancePoint[] = [{ date: from, amount: start }];
+  for (const m of [...movements].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+    const last = points.at(-1)!;
+    if (m.date <= last.date) last.amount += m.amount;
+    else points.push({ date: m.date, amount: last.amount + m.amount });
+  }
+  return points;
+}
+
+/** Le point le plus bas d'un solde, à sa première date. */
+export const lowestPoint = (points: readonly BalancePoint[]): BalancePoint => points.reduce((low, p) => (p.amount < low.amount ? p : low));
+
 /** Trie les mouvements, en déduit le solde de départ et le manque au point le plus bas de la période. */
 function balance(id: Id, name: string, end: Cents, movements: ForecastMovement[], period: Period): ForecastBalance {
   movements.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const start = end - movements.reduce((s, m) => s + m.amount, 0);
-  // Solde à la fin de chaque jour de la période où il bouge, et à son premier jour.
-  let solde = start;
-  let i = 0;
-  for (; i < movements.length && movements[i]!.date < period.start; i++) solde += movements[i]!.amount;
-  let low: Shortfall = { date: period.start, amount: solde };
-  for (; i < movements.length; ) {
-    const date = movements[i]!.date;
-    for (; i < movements.length && movements[i]!.date === date; i++) solde += movements[i]!.amount;
-    if (date === period.start) low = { date, amount: solde };
-    else if (solde < low.amount) low = { date, amount: solde };
-  }
+  const low = lowestPoint(balancePoints(start, movements, period.start));
   return { id, name, start, end, movements, ...(low.amount < 0 ? { shortfall: low } : {}) };
 }
-

@@ -6,6 +6,7 @@
 <script lang="ts">
   import { app } from './state.svelte';
   import { money, shortDate } from './format';
+  import BarreVersMontant from './graphiques/BarreVersMontant.svelte';
   import { readBuffers } from '@tirelire/core';
 
   const lus = $derived(readBuffers(app.ledger, app.asOf));
@@ -26,6 +27,7 @@
         </div>
         <div class="num">{money(b.held)}<span class="sub">sur {money(b.cap)}</span></div>
       </div>
+      <BarreVersMontant nom="{b.needName}, dans {b.tirelireName} : {money(b.held)} retenus sur {money(b.cap)}" montant={b.held} sur={b.cap} />
     {/each}
     <div class="row total" data-tous-les-matelas><div class="label">Tous les matelas</div><div class="num">{money(lus.held)}</div></div>
   </div>

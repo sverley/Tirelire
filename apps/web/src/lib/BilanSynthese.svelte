@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { money, moneyClass, shortDate } from './format';
+  import SyntheseParPeriode from './graphiques/SyntheseParPeriode.svelte';
   import type { DurationTotals, Period, Totals } from '@tirelire/core';
 
   let {
@@ -32,6 +33,8 @@
 
 <div class:card={!dansUnBloc} data-synthese>
   {#if !dansUnBloc}<p class="small muted" style="margin:0 0 4px" data-duree>Du {shortDate(periods[0]!.start)} au {shortDate(periods.at(-1)!.end)} · {periods.length} période{periods.length > 1 ? 's' : ''}</p>{/if}
+  <!-- Le rapport montre déjà ce graphique au-dessus de la synthèse (#475, point 7). -->
+  {#if !dansUnBloc && totaux.periods.length > 1}<SyntheseParPeriode periodes={totaux.periods} />{/if}
   {#each lignes(totaux.total) as l (l.cle)}
     <div class="row" data-ligne={l.cle}>
       <div class="label">{l.nom}</div>
