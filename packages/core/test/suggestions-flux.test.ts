@@ -53,12 +53,14 @@ describe('[niveau 4] #213 · 1 — tous les flux de revenu et de charge fixe de 
 });
 
 describe('[niveau 4] #213 · 2 — chaque flux arrive avec ce que l’exemple en dit : nom, montant, rythme, jour ou date, compte, premières occurrences, dates, et ce que l’étape ne montre pas', () => {
-  it('le flux que crée une proposition est celui de l’exemple, champ pour champ — hors identité, compte du projet et catégorie (#212)', () => {
+  it('le flux que crée une proposition est celui de l’exemple, champ pour champ — hors identité, compte du projet, catégorie (#212) et matelas (#757)', () => {
     for (const [p, genre] of propositions) {
       const dans = fluxDeLExemple.find((f) => f.name === p.name && f.periodicity.anchorDate === p.anchorDate)!;
       expect(dans, `${p.name} : pas de flux de l’exemple à cette date`).toBeDefined();
       const attendu = { ...dans };
       delete attendu.action;
+      // La tirelire du matelas se lie par son nom, comme la catégorie (D98).
+      delete attendu.bufferTirelireId;
       expect(suggestedFlow(p, genre, { id: dans.id, accountId: dans.accountId }), `${p.name} (${p.anchorDate})`).toEqual(attendu);
     }
   });

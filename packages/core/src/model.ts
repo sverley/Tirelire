@@ -144,6 +144,9 @@ export function defaultMainAccount(): Account {
 
 export type Rollover = { mode: 'none' } | { mode: 'unlimited' } | { mode: 'capped'; months: number };
 
+/** Un report de la liste d'une tirelire (#680) : le premier vaut depuis l'ouverture, sans date ; chacun des suivants à partir de `from`. */
+export type DatedRollover = Rollover & { from?: ISODate };
+
 /**
  * Une tirelire est un pot à solde unique (D28), réparti sur plusieurs comptes (D19) : sa
  * position réelle est un vecteur « compte → composante », reconstruit et jamais stocké
@@ -223,8 +226,8 @@ export interface Tirelire {
    */
   openingBalances: OpeningPart[];
   openingDate: ISODate;
-  /** Sort de l'excédent en fin de période ; `unlimited` par défaut. */
-  rollover?: Rollover;
+  /** Sort de l'excédent en fin de période, par dates croissantes, jamais vide ; absent, `unlimited`. Se lit par `report.ts`. */
+  rollover?: DatedRollover[];
   deletedAt?: string;
 }
 
@@ -243,8 +246,12 @@ export interface Tirelire {
  * au budget. Sert aux revenus concentrés sur quelques mois — une saison touristique, une récolte —
  * dont on veut vivre toute l'année. Le montant se déclare pour la périodicité (typiquement l'année)
  * et se répartit sur les périodes ; la tirelire se vide d'autant.
+ *
+ * `buffer` (D98) est le matelas : `amount`, le montant pour l'année, est aussi son plafond ; il est
+ * mis de côté en douze parts (`periodicity`, douze mois), et absorbe les aléas des charges de sa
+ * tirelire. Sa part s'arrête par `monthlyAmount` à 0, sans changer le montant.
  */
-export const NEED_KINDS = ['recurring', 'dueDate', 'goal', 'payout'] as const;
+export const NEED_KINDS = ['recurring', 'dueDate', 'goal', 'payout', 'buffer'] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 
 export interface Need {
@@ -253,11 +260,11 @@ export interface Need {
   kind: NeedKind;
   /** Libellé facultatif (« Taxe foncière ») ; sinon le nom de la tirelire. */
   name?: string;
-  /** recurring : montant par période ; dueDate : montant de l'échéance ; goal : cible facultative. */
+  /** recurring : montant par période ; dueDate : montant de l'échéance ; goal : cible facultative ; buffer : montant pour l'année, qui est aussi le plafond. */
   amount?: Cents;
-  /** recurring : 1 (mensuel) ou 12 (annuel) avec ancrage ; dueDate : échéance (intervalle + ancrage). */
+  /** recurring : 1 (mensuel) ou 12 (annuel) avec ancrage ; dueDate : échéance (intervalle + ancrage) ; buffer : douze mois. */
   periodicity?: Periodicity;
-  /** goal : mensualité. */
+  /** goal : mensualité ; buffer : absente, la part est le douzième du montant, ou 0, la part est arrêtée (D98). */
   monthlyAmount?: Cents;
   /** Ordre de financement : plus petit = servi en premier. */
   priority: number;
@@ -340,13 +347,15 @@ export const DEFAULT_PRIORITY: Record<NeedKind, number> = {
   // Le versement passe avant tout : il fournit les fonds que les autres se partagent.
   payout: 0,
   dueDate: 10,
+  // Le matelas (D98) protège des charges, mais rien n'est dû : après les échéances, avant les budgets.
+  buffer: 15,
   recurring: 20,
   goal: 30,
 };
 
-/** Nom affiché d'un besoin. */
+/** Nom affiché d'un besoin : le sien, sinon celui de sa tirelire ; un matelas sans nom s'appelle « Matelas » (#756). */
 export function needName(n: Need, e: Tirelire | undefined): string {
-  return n.name ?? e?.name ?? '';
+  return n.name ?? (n.kind === 'buffer' ? 'Matelas' : e?.name) ?? '';
 }
 
 /**
@@ -484,6 +493,12 @@ export interface PlannedFlow {
    * demande reste dans le pas d'arrondi de ces valeurs (`computePlan`). Absent : l'écart est à faire.
    */
   kept?: KeptOrder;
+  /**
+   * La tirelire dont le matelas couvre cette charge fixe (D98, #756) : le montant prévu reste payé par le
+   * budget, ce qui le dépasse se prend sur la tirelire. Seulement sur une charge fixe qui compte
+   * directement au budget (`attachCharge`).
+   */
+  bufferTirelireId?: Id;
   deletedAt?: string;
 }
 
@@ -741,8 +756,10 @@ export function shortfallAnswerId(needId: Id, dueDate: ISODate): Id {
 // Réponse à une proposition d'ajustement (D96, #547)
 // ---------------------------------------------------------------------------
 
-/** Les propositions d'ajustement que le réel tire du budget (D96, #478), chacune par son code d'alerte. */
-export const ADJUSTMENT_KINDS = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut'] as const;
+/** Les propositions d'ajustement qui ont une réponse (D96, D98, #478, #748, #756), chacune par son code d'alerte. */
+export const ADJUSTMENT_KINDS = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut', 'recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment', 'bufferFull', 'bufferSpent'] as const;
+/** Celles dont la réponse se désigne par la tirelire (#748) ; la marge sous le coussin, par la période ; les autres, par le besoin. */
+export const TIRELIRE_ADJUSTMENT_KINDS: readonly string[] = ['deficitCatchUp', 'recurringAdjustment', 'placementAdjustment'] satisfies AdjustmentKind[];
 export type AdjustmentKind = (typeof ADJUSTMENT_KINDS)[number];
 /** Ce qu'une réponse dit de sa proposition : acceptée ou refusée. */
 export const ADJUSTMENT_RESPONSES = ['accepted', 'refused'] as const;
@@ -751,7 +768,8 @@ export type AdjustmentResponse = (typeof ADJUSTMENT_RESPONSES)[number];
 /**
  * La réponse de l'utilisateur à une proposition d'ajustement (D96, #547) : la première forme de la
  * réponse (glossaire), étendue. Une par proposition et par ce qu'elle concerne — le besoin pour la
- * provision à sa cible, l'objectif atteint et le versement ; la tirelire pour le déficit ; la période
+ * provision à sa cible, l'objectif atteint, le versement, l'échéance payée à un autre montant et le matelas plein ou entamé ; la
+ * tirelire pour le déficit, le besoin récurrent et le placement que le réel contredit ; la période
  * lue pour la marge sous le coussin —, d'identifiant tiré de là (`adjustmentAnswerId`), si bien que
  * deux instances qui répondent à la même proposition écrivent la même ligne (D58). Elle garde, comme
  * l'ordre gardé tel quel (D60), l'ampleur de la proposition au geste.
@@ -762,14 +780,14 @@ export type AdjustmentResponse = (typeof ADJUSTMENT_RESPONSES)[number];
 export interface AdjustmentAnswer {
   id: Id;
   kind: AdjustmentKind;
-  /** Le besoin concerné : provision, objectif, versement ; pour un déficit, le besoin qui le porte, s'il y en a un. */
+  /** Le besoin concerné : provision, objectif, versement, échéance, matelas ; pour un déficit, le besoin qui le porte, s'il y en a un. */
   needId?: Id;
-  /** La tirelire en déficit. */
+  /** La tirelire en déficit, ou celle dont le réel contredit la dotation ou le placement. */
   tirelireId?: Id;
   /** Le premier jour de la période lue, pour la marge sous le coussin. */
   periodStart?: ISODate;
   response: AdjustmentResponse;
-  /** L'ampleur de la proposition au geste. */
+  /** L'ampleur de la proposition au geste ; négative quand un refus porte sur une baisse (#748). */
   magnitude: Cents;
   /** La date de lecture au geste (D52). */
   date: ISODate;
