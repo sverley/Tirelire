@@ -84,7 +84,11 @@ const ENTITES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"',
 /** Décode les entités (`&amp;`, `&lt;`, `&#233;`…) d'un coup ; une entité inconnue reste telle quelle. */
 export function decoderEntites(s: string): string {
   return s.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z]+));/g, (tout, dec?: string, hex?: string, nom?: string) => {
-    if (nom !== undefined) return ENTITES[nom.toLowerCase()] ?? tout;
+    if (nom !== undefined) {
+      const cle = nom.toLowerCase();
+      // Une clé propre à la table : `&constructor;` n'est pas une entité.
+      return Object.prototype.hasOwnProperty.call(ENTITES, cle) ? ENTITES[cle]! : tout;
+    }
     const code = dec !== undefined ? Number(dec) : parseInt(hex!, 16);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : tout;
   });
@@ -92,24 +96,74 @@ export function decoderEntites(s: string): string {
 
 type Jeton = { t: 'debut' | 'fin'; nom: string; auto?: boolean } | { t: 'texte'; texte: string };
 
+/**
+ * La première occurrence de `motif` à partir d'une position, -1 s'il n'y en a plus. Les positions
+ * demandées ne reculent jamais : le texte n'est parcouru qu'une fois par motif, même quand
+ * beaucoup de `<` attendent une fermeture qui ne vient pas.
+ */
+function chercheur(texte: string, motif: string): (depuis: number) => number {
+  let trouve: number | undefined;
+  return (depuis) => {
+    if (trouve === undefined || (trouve >= 0 && trouve < depuis)) trouve = texte.indexOf(motif, depuis);
+    return trouve;
+  };
+}
+
+/** Le `<`, l'éventuel `/` et le nom d'une balise, à une position donnée. */
+const DEBUT_BALISE = /<(\/?)([A-Za-z][\w.:-]*)/y;
+
+/**
+ * Découpe le texte en balises et en morceaux de texte, en un temps proportionnel à sa taille. Les
+ * instructions `<?…?>`, les commentaires et les déclarations `<!…>` s'ignorent ; un `<` qui n'ouvre
+ * rien de fermé reste du texte.
+ */
 function jetons(texte: string): Jeton[] {
   const out: Jeton[] = [];
-  const re = /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<![^>]*>|<(\/?)([A-Za-z][\w.:-]*)[^>]*?(\/?)>/g;
+  const finInstruction = chercheur(texte, '?>');
+  const finCommentaire = chercheur(texte, '-->');
+  const finCdata = chercheur(texte, ']]>');
+  const chevron = chercheur(texte, '>');
   let dernier = 0;
   const pousseTexte = (s: string) => {
     if (s) out.push({ t: 'texte', texte: s });
   };
-  for (let m = re.exec(texte); m; m = re.exec(texte)) {
-    pousseTexte(texte.slice(dernier, m.index));
-    dernier = m.index + m[0].length;
-    if (m[1] !== undefined) out.push({ t: 'texte', texte: m[1].replace(/&/g, '&amp;') }); // CDATA : littéral
-    else if (m[3] !== undefined) {
-      const nom = m[3].toUpperCase();
-      if (m[2]) out.push({ t: 'fin', nom });
-      else if (m[4]) {
-        out.push({ t: 'debut', nom, auto: true });
-      } else out.push({ t: 'debut', nom });
+  /** Ce qui est fermé à partir du `<` en `i` : sa position de fin, et son jeton s'il en donne un. */
+  const lis = (i: number): { fin: number; jeton?: Jeton } | undefined => {
+    if (texte.startsWith('<?', i)) {
+      const f = finInstruction(i + 2);
+      return f < 0 ? undefined : { fin: f + 2 };
     }
+    if (texte.startsWith('<!', i)) {
+      if (texte.startsWith('<!--', i)) {
+        const f = finCommentaire(i + 4);
+        if (f >= 0) return { fin: f + 3 };
+      } else if (texte.startsWith('<![CDATA[', i)) {
+        const f = finCdata(i + 9);
+        // CDATA : littéral.
+        if (f >= 0) return { fin: f + 3, jeton: { t: 'texte', texte: texte.slice(i + 9, f).replace(/&/g, '&amp;') } };
+      }
+      const f = chevron(i + 2);
+      return f < 0 ? undefined : { fin: f + 1 };
+    }
+    DEBUT_BALISE.lastIndex = i;
+    const m = DEBUT_BALISE.exec(texte);
+    if (!m) return undefined;
+    const f = chevron(DEBUT_BALISE.lastIndex);
+    if (f < 0) return undefined;
+    const nom = m[2]!.toUpperCase();
+    if (m[1]) return { fin: f + 1, jeton: { t: 'fin', nom } };
+    return { fin: f + 1, jeton: texte[f - 1] === '/' ? { t: 'debut', nom, auto: true } : { t: 'debut', nom } };
+  };
+  for (let i = texte.indexOf('<'); i >= 0; ) {
+    const lu = lis(i);
+    if (!lu) {
+      i = texte.indexOf('<', i + 1);
+      continue;
+    }
+    pousseTexte(texte.slice(dernier, i));
+    if (lu.jeton) out.push(lu.jeton);
+    dernier = lu.fin;
+    i = texte.indexOf('<', dernier);
   }
   pousseTexte(texte.slice(dernier));
   return out;
@@ -124,6 +178,8 @@ function arbre(texte: string): Noeud {
   const js = jetons(texte);
   const racine: Noeud = { nom: '', enfants: [] };
   const pile: Noeud[] = [racine];
+  // Les rangs dans la pile des éléments ouverts de chaque nom : une balise fermante trouve le sien sans la parcourir.
+  const ouverts = new Map<string, number[]>();
   // Position de la dernière balise fermante de chaque nom, pour reconnaître un élément sans valeur qui contient d'autres éléments.
   const derniereFermeture = new Map<string, number>();
   js.forEach((j, i) => {
@@ -133,8 +189,8 @@ function arbre(texte: string): Noeud {
     const j = js[i]!;
     const courant = pile[pile.length - 1]!;
     if (j.t === 'fin') {
-      const rang = pile.map((n) => n.nom).lastIndexOf(j.nom);
-      if (rang > 0) pile.length = rang;
+      const rang = ouverts.get(j.nom)?.at(-1);
+      if (rang !== undefined) while (pile.length > rang) ouverts.get(pile.pop()!.nom)!.pop();
       continue;
     }
     if (j.t === 'texte') continue; // texte hors d'une feuille : ignoré
@@ -157,7 +213,11 @@ function arbre(texte: string): Noeud {
       noeud.valeur = '';
       i = k;
     } else if (AGREGATS.has(j.nom) || (derniereFermeture.get(j.nom) ?? -1) > i) {
-      pile.push(noeud); // un élément qui en contient d'autres
+      // un élément qui en contient d'autres
+      const rangs = ouverts.get(j.nom);
+      if (rangs) rangs.push(pile.length);
+      else ouverts.set(j.nom, [pile.length]);
+      pile.push(noeud);
     } else {
       noeud.valeur = '';
     }
@@ -165,10 +225,20 @@ function arbre(texte: string): Noeud {
   return racine;
 }
 
-function descendants(n: Noeud, nom: string, out: Noeud[] = []): Noeud[] {
-  for (const e of n.enfants) {
-    if (e.nom === nom) out.push(e);
-    else descendants(e, nom, out);
+/**
+ * Les éléments les plus proches de `n` qui portent l'un de ces noms, dans l'ordre du fichier, sans
+ * descendre dedans. Sans récursion : des milliers d'éléments jamais fermés s'imbriquent.
+ */
+function descendants(n: Noeud, ...noms: string[]): Noeud[] {
+  const out: Noeud[] = [];
+  const reste: Noeud[] = [];
+  const empile = (x: Noeud) => {
+    for (let i = x.enfants.length - 1; i >= 0; i--) reste.push(x.enfants[i]!);
+  };
+  empile(n);
+  for (let e = reste.pop(); e; e = reste.pop()) {
+    if (noms.includes(e.nom)) out.push(e);
+    else empile(e);
   }
   return out;
 }
@@ -232,15 +302,8 @@ export function lireOfx(texte: string): OfxLecture {
   let rang = 0;
 
   // Les relevés, dans l'ordre du fichier.
-  const releves: Array<readonly [Noeud, boolean]> = [];
-  (function parcourir(x: Noeud) {
-    for (const e of x.enfants) {
-      if (e.nom === 'STMTRS' || e.nom === 'CCSTMTRS') releves.push([e, e.nom === 'CCSTMTRS']);
-      else parcourir(e);
-    }
-  })(racine);
-
-  for (const [releve, carte] of releves) {
+  for (const releve of descendants(racine, 'STMTRS', 'CCSTMTRS')) {
+    const carte = releve.nom === 'CCSTMTRS';
     const de = releve.enfants.find((e) => e.nom === (carte ? 'CCACCTFROM' : 'BANKACCTFROM'));
     const numero = valeurDe(de, 'ACCTID') ?? '';
     const devise = (valeurDe(releve, 'CURDEF') ?? 'EUR').toUpperCase();
