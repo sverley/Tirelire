@@ -671,9 +671,10 @@ export interface Argument {
 
 /**
  * La portée du copilote (D103, #615) : la commande y est, avec ce qu'elle fait en une ligne d'au plus 120
- * caractères (`dit`), ou elle en est hors, avec sa raison (`hors`).
+ * caractères (`dit`), ou elle en est hors, avec sa raison (`hors`). `rend` : ce qu'elle rend, dit au copilote,
+ * là où l'aide de la ligne de commande renvoie à ce qu'il ne peut pas lire (#616).
  */
-export type Portee = { dit: string } | { hors: string };
+export type Portee = { dit: string; rend?: string } | { hors: string };
 
 /** Une commande de la table. */
 export interface Commande {
@@ -3175,6 +3176,16 @@ const propositionRendue = ({ key, kind, tirelire: { existingId, name }, ...p }: 
 const OPTIONS_REGLAGES = [['--jour', 'periodStartDay'], ['--coussin', 'principalCushion'], ['--arrondi', 'orderRounding']] as const;
 
 const existe = (chemin: string) => stat(chemin).then(() => true, () => false);
+
+/** Le sujet d'aide sous lequel l'application rend au copilote le format du budget JSON, `docs/format-budget-json.md` (#616). */
+export const AIDE_DU_FORMAT = 'format-budget-json';
+const FORMAT_A_LA_DEMANDE = `D93 ; son format se lit par l’aide « ${AIDE_DU_FORMAT} »`;
+
+/** Ce que rendent budget et appliquer-budget : le même texte à la ligne de commande et au copilote, qui ne lit ni document, ni clone, ni fichier. */
+const rendDuBudget = (format: string, lecteur: string) =>
+  `le budget du projet en budget JSON (${format}), dans la version du format que lit ${lecteur} : « budget », pour les parties que couvre l’assistant complet — comptes, tirelires, besoins, catégories, flux prévus, jour de début de période, coussin du compte principal —, ou, avec --section, celles que couvre l’assistant ouvert sur elle (D94) ; ses lignes et ses réglages sont ceux que le cœur écrit pour ces parties. Enregistré tel quel, il s’importe par « Importer un budget » ; c’est aussi la lecture à garder, sans la modifier, pour l’appliquer ensuite (appliquer-budget --lecture). « parts » : ces parties ; « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.`;
+const rendDAppliquerBudget = (ou: string) =>
+  `l’application d’un budget JSON ${ou}, par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera sans tirelire ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « plan » (ce que le Plan dira de la période en cours une fois le budget validé : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».`;
 
 export const COMMANDES: readonly Commande[] = [
   {
@@ -5962,8 +5973,8 @@ export const COMMANDES: readonly Commande[] = [
   // ── L'assistant (#546) ──
   {
     nom: 'budget',
-    portee: { dit: 'Le budget entier en budget JSON, avec le jour de début de période et le coussin' },
-    rend: 'le budget du projet en budget JSON (D93, docs/format-budget-json.md), dans la version du format que lit le clone : « budget », pour les parties que couvre l’assistant complet — comptes, tirelires, besoins, catégories, flux prévus, jour de début de période, coussin du compte principal —, ou, avec --section, celles que couvre l’assistant ouvert sur elle (D94) ; ses lignes et ses réglages sont ceux que le cœur écrit pour ces parties. Enregistré tel quel, il s’importe par « Importer un budget » ; c’est aussi la lecture à garder, sans la modifier, pour l’appliquer ensuite (appliquer-budget --lecture). « parts » : ces parties ; « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.',
+    portee: { dit: 'Le budget entier en budget JSON, avec le jour de début de période et le coussin', rend: rendDuBudget(FORMAT_A_LA_DEMANDE, 'l’application') },
+    rend: rendDuBudget('D93, docs/format-budget-json.md', 'le clone'),
     arguments: [...SOURCE, DATE, SECTION_ASSISTANT],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, ecrireBudgetJson, etatDuProjet, budgetDefiniEnJson, nomDuBrouillon],
@@ -6099,8 +6110,8 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'appliquer-budget',
-    portee: { dit: 'Applique un budget JSON : construire ou reprendre un budget d’ensemble' },
-    rend: 'l’application d’un budget JSON au fichier par sa différence (D93), par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera sans tirelire ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « plan » (ce que le Plan dira de la période en cours une fois le budget validé : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».',
+    portee: { dit: 'Applique un budget JSON : construire ou reprendre un budget d’ensemble', rend: rendDAppliquerBudget(`aux données de l’écran par sa différence (${FORMAT_A_LA_DEMANDE})`) },
+    rend: rendDAppliquerBudget('au fichier par sa différence (D93)'),
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -6782,6 +6793,13 @@ export const INTERNES: readonly Interne[] = [
       coeur.addressProblem, coeur.isThisMachine, coeur.copilotAddressProblem, coeur.copilotCalledAddress, coeur.copilotService,
       coeur.readCopilot, coeur.saveCopilot, coeur.copilotAccepted, coeur.acceptCopilot, coeur.removeCopilot, coeur.instanceWithoutCopilot,
       coeur.copilotWarning, coeur.sendToCopilot, coeur.tryCopilot, coeur.copilotTrialText,
+    ],
+  },
+  {
+    raison: 'afficher',
+    dit: 'la conversation avec le copilote (D103, #616) : un message et sa réponse, et ce qui a manqué ; ses lectures et ses propositions sont les commandes de cette table, et converser avec un LLM par la ligne de commande est l’usage U9',
+    fonctions: [
+      coeur.askCopilot, coeur.copilotExchangeText,
     ],
   },
   {

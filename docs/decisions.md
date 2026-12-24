@@ -3223,8 +3223,9 @@ nomme la sous-catégorie de la source, sinon celle que nomme sa catégorie. L'ac
 L'usage U10 met un LLM dans l'application. Il s'appelle le **copilote** : « assistant » désigne déjà ce
 qui guide la construction du budget (D40, I11). C'est « un réglage avancé. Mais pas un usage
 nécessaire » (porteur, #453) : aucun écran n'en dépend, et sans copilote renseigné seul son réglage le
-nomme (C1, I3). L'application sait le renseigner, l'essayer et le retirer (#614) ; lui faire lire les
-comptes, lui parler et lui faire proposer reste à faire (dette : #615 à #617).
+nomme (C1, I3). L'application sait le renseigner, l'essayer et le retirer (#614), lui offrir les commandes
+de sa portée (#615) et lui parler (#616) ; le parcours d'U10 et son harnais restent à faire (dette :
+#617).
 
 **Le moteur calcule, le copilote cite.** Il ne lit et ne fait rien que par les commandes de la table de
 la ligne de commande, la seule liste (I12, principe 13), sur les données que la page tient, à la date de
@@ -3242,14 +3243,20 @@ telles que le moteur les a rendues.
   table qui le dit de chaque commande, avec sa raison, et non une seconde liste.
 - **L'aide se lit commande par commande.** L'aide entière dépasse ce que beaucoup de LLM lisent en une
   fois : le copilote reçoit de la table le nom de chaque commande et une ligne sur ce qu'elle fait, puis
-  l'aide de celle qu'il veut appeler.
+  l'aide de celle qu'il veut appeler. Le format du budget JSON se lit de même, à la demande : aucune aide
+  ne le renvoie à un document, un clone ou un fichier, qu'il ne peut pas lire.
 
 **Le copilote propose, l'utilisateur écrit** (principe 4, I10). Une commande qui écrit, appelée par le
 copilote, rend sa proposition et n'écrit rien. Valider ne lui est pas offert, et une demande de sa part
 qui le tenterait est refusée. L'application montre la proposition telle que la commande la rend — chaque
 ligne, chaque valeur avant et après — ; l'utilisateur valide ou refuse, une proposition à la fois, et son
 geste écrit exactement ce qui est montré, ou rien si les données ont changé depuis. Ce qui est écrit se
-retrouve et se modifie par les écrans ordinaires (I11). Un libellé de banque est un texte venu
+retrouve et se modifie par les écrans ordinaires (I11). La proposition se lit dans les mots de
+l'application — les noms, les euros et les dates des écrans —, sans qu'une ligne ni une colonne soit tue.
+Une seule attend à la fois : dans une même réponse, une seconde est refusée au copilote ; à un message
+suivant, une nouvelle remplace celle qui attend, qui reste lisible et ne se valide plus. Une écriture qui
+met fin au choix de garder un ordre permanent tel quel (#205) le dit aussitôt, en nommant l'ordre. Un
+libellé de banque est un texte venu
 d'ailleurs, que le copilote lit. Une consigne qui s'y glisserait peut fausser sa réponse, lui faire
 proposer autre chose, ou lui faire lire, donc envoyer à l'adresse acceptée, plus que la question ne
 demandait ; elle ne peut rien écrire, ni rien faire partir ailleurs.
@@ -3267,7 +3274,9 @@ garder (porteur, #613). Donc :
   l'efface, avec la clé ;
 - rien ne part sans un geste de l'utilisateur, un message ou l'essai du réglage : ni à l'ouverture, ni en
   arrière-plan. L'essai ne porte aucune donnée. Ce que le copilote lit pour répondre à un message part
-  sans nouvel accord, et l'application le montre ;
+  sans nouvel accord, et l'application le montre. Un message demande au plus vingt échanges avec le
+  service : au vingtième sans réponse finale, l'application s'arrête et le dit. Valider ou refuser ne fait
+  rien partir : le copilote l'apprend avec le message suivant ;
 - rien ne part ailleurs qu'à l'adresse acceptée, sans suivre de redirection. Une réponse s'affiche comme
   du texte : elle ne charge ni image, ni page, et n'ouvre rien d'elle-même ;
 - le fichier, une sauvegarde, un paquet, les secrets du relais et ce qui décrit l'instance ne partent
@@ -3284,7 +3293,9 @@ charger l'exemple — garde le copilote, qui décrit l'instance ; « Tout efface
 ne survit pas à un effacement de l'appareil. Renseigner, essayer et retirer le
 copilote par la ligne de commande est une dette d'I12, au registre ; la clé n'y passe ni par un argument
 ni par une sortie. **La conversation** n'entre ni dans le fichier ni dans un paquet : elle dure le temps
-de la page. Le format ne change pas.
+de la page, d'un écran à l'autre. « Nouvelle conversation » l'efface, proposition en attente comprise ;
+retirer le copilote, changer son adresse, ouvrir un autre jeu de données et remplacer les données
+l'effacent aussi ; changer le modèle ou la clé la garde. Le format ne change pas.
 
 **La consigne de travail est une seule source** (D78). Ce qui vaut pour tout LLM — le moteur calcule, il
 cite ; l'application propose, l'utilisateur décide ; quoi dire avant chaque geste — s'écrit une fois,

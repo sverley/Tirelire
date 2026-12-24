@@ -9,7 +9,9 @@
  */
 import type { SqlJsStatic } from 'sql.js';
 import { FormatRefused, marqueDesDonnees, RowRefused, type ISODate, type LedgerStore, type RowState } from '../src/index.js';
-import { COLONNES_PROPOSEES, COMMANDES, LIGNES_PROPOSEES, offertAuCopilote, refusDit, synopsis, VALEURS_RENDUES, type Argument, type Commande } from './commandes.js';
+import { AIDE_DU_FORMAT, COLONNES_PROPOSEES, COMMANDES, LIGNES_PROPOSEES, offertAuCopilote, refusDit, synopsis, VALEURS_RENDUES, type Argument, type Commande } from './commandes.js';
+
+export { AIDE_DU_FORMAT };
 
 /** Ce que la page tient au moment d'un appel. */
 export interface Donnees {
@@ -96,7 +98,7 @@ export function aideDeLaCommande(nom: string, commandes: readonly Commande[] = C
   const args: Argument[] = c.arguments.filter(offertAuCopilote).map((a) => a.copilote ?? a);
   const aide = [
     `${c.nom} ${synopsis(args)}`.trimEnd(),
-    `  Rend ${c.rend}`,
+    `  Rend ${(c.portee && 'dit' in c.portee && c.portee.rend) || c.rend}`,
     `  Propose une écriture : ${c.ecrit ? `oui — ${LIGNES_PROPOSEES}), et ${COLONNES_PROPOSEES} ; rien ne s’écrit sans la validation de l’utilisateur` : 'non'}`,
     `  Valeurs rendues : ${VALEURS_RENDUES}`,
     ...(args.length ? ['  Arguments :', ...args.map((a) => `    ${a.forme} : ${a.dit}`)] : ['  Sans argument.']),

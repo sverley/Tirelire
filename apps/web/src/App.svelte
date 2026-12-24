@@ -37,13 +37,14 @@
   import Signal from './lib/Signal.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
   import Copilote from './views/Copilote.svelte';
+  import Conversation from './views/Conversation.svelte';
 
   const tabs: Array<{ id: View; label: string; ico: string; group: View[] }> = [
     { id: 'plan', label: 'Plan', ico: '▤', group: ['plan'] },
     { id: 'operations', label: 'Opérations', ico: '☰', group: ['operations', 'entries', 'automations'] },
     { id: 'import', label: 'Import', ico: '⇩', group: ['import'] },
     { id: 'review', label: 'Bilan', ico: '◔', group: ['review', 'report'] },
-    { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'jeux', 'wizard', 'importBudget', 'copilot'] },
+    { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'jeux', 'wizard', 'importBudget', 'copilot', 'conversation'] },
   ];
 
   // Geste « retour » Android : revient à l'écran précédent au lieu de quitter l'appli
@@ -309,6 +310,8 @@
       <ImportBudget />
     {:else if app.view === 'copilot'}
       <Copilote />
+    {:else if app.view === 'conversation'}
+      <Conversation />
     {:else}
       <Settings />
     {/if}
@@ -317,6 +320,11 @@
 </main>
 
 <div class="bas">
+  {#if app.ready && app.copilotePret && app.view !== 'conversation'}
+    <!-- Le copilote (#616), un geste d'où qu'on soit : au-dessus des onglets, où il ne prend la place de rien
+         de ce que portent l'en-tête et la barre du bas. Sans copilote prêt, il n'existe pas. -->
+    <button class="btn primary ouvrir-copilote" title="Lui parler de vos comptes et de votre budget" onclick={() => app.go('conversation')}><span aria-hidden="true">✦</span> Copilote</button>
+  {/if}
   {#if app.enregistrementRefuse}<RefusEnregistrement />{/if}
   <nav class="tabbar">
     {#each tabs as t (t.id)}

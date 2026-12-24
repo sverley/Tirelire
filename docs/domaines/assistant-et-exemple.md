@@ -141,6 +141,10 @@ sur 375 px.
 **Hypothèses.** Qui le renseigne a déjà un service et sa clé, ou un LLM sur sa machine. Un petit LLM peut
 mal choisir ses commandes : il se trompe alors en lisant ou en proposant, jamais en écrivant.
 
+**Fait.** Le réglage (#614), les commandes de sa portée (#615) et la conversation (#616), dont l'écran
+s'ouvre d'un bouton présent partout dès que le copilote est prêt ; ce qu'il lit et ce qu'il propose s'y
+montrent, et l'utilisateur y valide. Dû : le parcours d'U10 et son harnais (#617).
+
 **Cibles.** Les deux webapps actives.
 
 **Usages.** U10 seul. Les autres s'accomplissent sans lui (I3).

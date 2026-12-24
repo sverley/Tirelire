@@ -7,7 +7,8 @@
  * qui en distingue les deux versions — vient du cœur (`differenceDeLAssistant`, #546) ; seules les
  * phrases sont ici. Sans Svelte ni navigateur : le résumé de l'assistant l'affiche.
  */
-import { TABLES, differenceDeLAssistant, longDate, rolloverText, rolloversOf, ordresTouches, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type DatedRollover, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
+import { TABLES, differenceDeLAssistant, ordresTouches, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type DatedRollover, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
+import { NOMS_DES_REGLAGES, reportLisible } from './enMots';
 import { money } from './format';
 import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 
@@ -54,14 +55,6 @@ const CHAMPS: Record<string, string> = {
   bufferTirelireId: 'matelas',
 };
 
-/** Les réglages, par clé. */
-const REGLAGES: Record<string, string> = {
-  periodStartDay: 'Jour de début de période',
-  principalCushion: 'Marge minimum',
-  transferThreshold: 'Seuil des virements',
-  orderRounding: 'Arrondi des ordres',
-};
-
 const MONTANTS = new Set(['amount', 'openingBalance', 'monthlyAmount', 'settlementThreshold', 'principalCushion', 'transferThreshold', 'orderRounding']);
 
 /** Une valeur, lisible : un montant en euros, une date, un nom ; une valeur composée se dit « réglée ». */
@@ -69,7 +62,7 @@ function valeurLisible(prop: string, v: unknown, nommer: (prop: string, id: stri
   // Le solde initial d'un compte peut ne pas être saisi (#535) : il se dit tel.
   if ((v === undefined || v === null) && (prop === 'openingBalance' || prop === 'openingDate')) return 'non saisi';
   // Le report, chacun avec sa date (#680, point 10) ; non déclaré, il est illimité.
-  if (prop === 'rollover') return rolloversOf(v ? { rollover: v as DatedRollover[] } : {}).map((r) => `${rolloverText(r)}${r.from ? ` à partir du ${longDate(r.from)}` : ''}`).join(', puis ');
+  if (prop === 'rollover') return reportLisible(v as DatedRollover[] | null | undefined);
   if (v === undefined || v === null || v === '') return 'vide';
   if (MONTANTS.has(prop) && typeof v === 'number') return money(v);
   // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant avec le nom de son compte.
@@ -183,7 +176,7 @@ export function direDifference(
     })),
   }));
   const reglages = v.reglages.map((r) => ({
-    texte: REGLAGES[r.cle] ?? r.cle,
+    texte: NOMS_DES_REGLAGES[r.cle] ?? r.cle,
     detail: `${valeurLisible(r.cle, r.avant, nommer)} → ${valeurLisible(r.cle, r.apres, nommer)}`,
   }));
 
@@ -191,7 +184,7 @@ export function direDifference(
     if (!c.cle) {
       const val = (l: LigneModele | null) => valeurLisible(c.id, l?.['value'], nommer);
       return {
-        texte: REGLAGES[c.id] ?? c.id,
+        texte: NOMS_DES_REGLAGES[c.id] ?? c.id,
         detail: `retenu : ${val(c.retenue)} ; écarté : ${val(c.ecartee)}`,
       };
     }

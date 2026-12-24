@@ -137,7 +137,9 @@
     <p class="small muted" style="margin-bottom:0">Pour le brancher, renseignez son adresse ci-dessous. Enregistrer ne fait rien partir.</p>
   </div>
 {/if}
-<p class="small">Cette version permet de renseigner et d'essayer le copilote. Lui parler viendra ensuite.</p>
+{#if accepte}
+  <div class="actions"><button class="btn primary" onclick={() => app.rejoindreEcran('conversation')}>Ouvrir la conversation</button></div>
+{/if}
 
 <h2>Le service</h2>
 <div class="card">
