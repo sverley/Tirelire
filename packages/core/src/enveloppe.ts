@@ -12,7 +12,7 @@
  */
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha2';
-import { CLE_DU_JEU } from './sauvegarde.js';
+import { CLE_CLES_REMPLACEES, CLE_DU_JEU } from './sauvegarde.js';
 import { FormatRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
 
 /** Marqueur des enveloppes. */
@@ -100,14 +100,48 @@ export function keyFingerprint(cle: string): string {
   return toBase64Url(deriver(cle, ETIQUETTES.empreinte, 16));
 }
 
-/** Le salon du relais : 32 octets dérivés de la clé du jeu, que les relais acceptent tels quels. Refuse sans clé. */
+/** Le salon du relais d'une clé : 32 octets dérivés, que les relais acceptent tels quels. */
+export function roomOfKey(cle: string): string {
+  return toBase64Url(deriver(cle, ETIQUETTES.salon, 32));
+}
+
+/** Le salon du relais du jeu ; refuse sans clé. */
 export function relayRoom(store: LedgerStore): string {
-  return toBase64Url(deriver(requireKey(store), ETIQUETTES.salon, 32));
+  return roomOfKey(requireKey(store));
 }
 
 /** Le `kid` des enveloppes que ferme et ouvre l'instance ; refuse sans clé. */
 export function keyId(store: LedgerStore): string {
   return keyFingerprint(requireKey(store));
+}
+
+// ── Les clés remplacées (#742) ────────────────────────────────────────────────────────────────
+
+/** Les empreintes des clés remplacées : le salon d'une telle clé ne se lit plus, et personne n'y invite plus. */
+function replacedKeys(store: LedgerStore): string[] {
+  try {
+    const v = JSON.parse(store.getLocal(CLE_CLES_REMPLACEES) ?? '') as unknown;
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Cette instance sait-elle que `cle` a été remplacée ? */
+export function isKeyReplaced(store: LedgerStore, cle: string): boolean {
+  const remplacees = replacedKeys(store);
+  return remplacees.length > 0 && remplacees.includes(keyFingerprint(cle));
+}
+
+/** Retient que `cle` a été remplacée. */
+export function noteKeyReplaced(store: LedgerStore, cle: string): void {
+  if (!isKeyReplaced(store, cle)) store.setLocal(CLE_CLES_REMPLACEES, JSON.stringify([...replacedKeys(store), keyFingerprint(cle)]));
+}
+
+/** La clé que tient l'instance a-t-elle été remplacée ailleurs ? Il lui faut alors une nouvelle invitation. */
+export function needsNewInvitation(store: LedgerStore): boolean {
+  const cle = datasetKey(store);
+  return cle !== undefined && isKeyReplaced(store, cle);
 }
 
 const cleAes = (cle: string, usage: 'encrypt' | 'decrypt') =>
@@ -136,9 +170,13 @@ async function passer(octets: Uint8Array, par: CompressionStream | Decompression
   return tout;
 }
 
-/** Met un message sous enveloppe, avec la clé du jeu ; refuse sans clé. L'`iv` est neuf à chaque fois. */
+/** Met un message sous enveloppe, avec la clé du jeu ; refuse sans clé. */
 export async function sealMessage(store: LedgerStore, message: unknown): Promise<Envelope> {
-  const cle = requireKey(store);
+  return sealWithKey(requireKey(store), message);
+}
+
+/** Met un message sous enveloppe, avec cette clé. L'`iv` est neuf à chaque fois. */
+export async function sealWithKey(cle: string, message: unknown): Promise<Envelope> {
   const kid = keyFingerprint(cle);
   const clair = await passer(enc.encode(JSON.stringify(message)), new CompressionStream('deflate-raw'));
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));

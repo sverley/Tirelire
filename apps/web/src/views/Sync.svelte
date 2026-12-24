@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
-  import { invitationEffect, invitationEffectText, readInvitation, relayAddress, runSync, setRelayAddress, type SyncResult } from '@tirelire/core';
+  import { invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, readInvitation, REFUSAL_MESSAGES, relayAddress, runSync, setRelayAddress, UNANSWERED_REQUEST_TEXT, type SyncResult } from '@tirelire/core';
   import { WebRtcPeer } from '../lib/webrtc';
   import { relaySync } from '../lib/relay';
   import { adresseDeLApplication } from '../lib/invitation';
@@ -22,6 +22,24 @@
     msg = '';
     invitation = app.inviter();
     invitationQr = await qrDe(invitation);
+  }
+  /** « Changer la clé » (#742) : la nouvelle invitation se montre aussitôt, que le relais réponde ou non. */
+  let changement = $state(false);
+  async function changerLaCle() {
+    const relais = relayAddress(app.store);
+    const annonce = relais ? `Un message chiffré le dira aux autres appareils, par le relais ${relais}.` : 'Aucun relais n’est enregistré : rien ne préviendra les autres appareils.';
+    if (!confirm(`Changer la clé de ces données ?\n${KEY_CHANGE_WARNING}\n${annonce}`)) return;
+    changement = true;
+    try {
+      invitation = app.changerLaCle();
+      msg = 'La clé est changée. Donnez cette nouvelle invitation aux appareils que vous gardez.';
+      invitationQr = await qrDe(invitation);
+      if (relais && !(await app.prevenirDuChangement())) msg += ' L’ancien relais n’a pas pu être prévenu : il le sera à une prochaine synchronisation.';
+    } catch (err) {
+      msg = err instanceof Error ? err.message : String(err);
+    } finally {
+      changement = false;
+    }
   }
   function cacherLInvitation() {
     invitation = '';
@@ -215,10 +233,15 @@
     try {
       const r = await relaySync(app.store, { url: relayUrl.trim() }, deviceName.trim() || undefined, app.arret);
       app.reload();
-      // L'aller-retour a abouti : le relais a accepté notre dépôt, ou avait déjà tout ce que nous avons.
-      app.noteSynchronisation('relais');
       app.showConflicts(r.conflicts);
       for (const h of r.heard) app.noteClock(h.site, h.clockAhead);
+      if (r.keyReplaced) {
+        cacherLInvitation();
+        msg = `Relais : ${r.pulledBundles} paquets reçus, ${r.applied} lignes mises à jour, rien n’a été déposé. ${REFUSAL_MESSAGES['cle-remplacee']}`;
+        return;
+      }
+      // L'aller-retour a abouti : le relais a accepté notre dépôt, ou avait déjà tout ce que nous avons.
+      app.noteSynchronisation('relais');
       msg = `Relais : ${r.pushed} lignes déposées, ${r.pulledBundles} paquets reçus, ${r.applied} lignes mises à jour${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (ci-dessus)` : ''}.`;
     } catch (err) {
       msg = err instanceof Error ? err.message : String(err);
@@ -233,8 +256,14 @@
 
 <Conflits />
 <HorlogesEnAvance />
+{#if app.cleRemplacee}
+  <div class="card"><p class="small" style="margin:0" role="status">{REFUSAL_MESSAGES['cle-remplacee']}</p></div>
+{/if}
 {#if app.donneesDemandees}
-  <div class="card"><p class="small" style="margin:0" role="status">Il manque des données à cet appareil. Synchronisez un autre appareil, puis de nouveau celui-ci.</p></div>
+  <div class="card" role="status">
+    <p class="small" style="margin:0">Il manque des données à cet appareil. Synchronisez un autre appareil, puis de nouveau celui-ci.</p>
+    {#if app.demandeSansReponse}<p class="small" style="margin:8px 0 0">{UNANSWERED_REQUEST_TEXT}</p>{/if}
+  </div>
 {/if}
 
 <h2>Cet appareil</h2>
@@ -257,7 +286,7 @@
       <button class="btn primary" onclick={() => copier(invitation, 'Invitation copiée.')}>Copier l'invitation</button>
       <button class="btn" onclick={cacherLInvitation}>Cacher</button>
     </div>
-  {:else}
+  {:else if !app.cleRemplacee}
     <div class="actions"><button class="btn primary" onclick={inviter}>Inviter un autre appareil</button></div>
   {/if}
   <label class="f">Invitation reçue <textarea bind:value={app.invitationRecue} rows="3" style="width:100%" placeholder="Collez ici l'invitation de l'autre appareil"></textarea></label>
@@ -267,6 +296,10 @@
   <div class="actions" style="margin-bottom:0">
     <button class="btn" class:primary={lue?.possible} onclick={rejoindre} disabled={!lue?.possible}>Rejoindre</button>
   </div>
+  {#if app.aLaCle}
+    <p class="small muted" style="margin-top:14px">Quelqu'un quitte le groupe, ou un appareil est perdu : changez la clé, puis réinvitez les autres. Leurs données restent.</p>
+    <div class="actions" style="margin-bottom:0"><button class="btn" onclick={changerLaCle} disabled={relayBusy || changement}>Changer la clé</button></div>
+  {/if}
 </div>
 
 <h2>Direct, d'appareil à appareil</h2>

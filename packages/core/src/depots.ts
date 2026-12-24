@@ -15,12 +15,16 @@
  * - Elle répond à la demande d'une autre par ce qui dépasse ce que celle-ci sait, même si ce n'est rien,
  *   sauf si un dépôt postérieur y répond déjà en entier.
  *
+ * Un `cle_remplacee` ferme le salon (#742) : ce qui le précède s'applique, rien de ce qui le suit, et
+ * l'instance n'y lit ni n'y dépose plus rien, jusqu'à une nouvelle invitation.
+ *
  * Tout ce qui reste à faire se garde à côté du fichier : interrompue, l'instance reprend à la
  * synchronisation suivante.
  */
+import { datasetKey, needsNewInvitation, noteKeyReplaced } from './enveloppe.js';
 import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE } from './sauvegarde.js';
 import { knowledgeCovers, knowledgeUnion, type Conflict, type Knowledge, type LedgerStore } from './store.js';
-import { applyBundle, bundleCovered, checkDataMessage, checkSameDataset, clockOf, exportBundle, exportRequest, readRequest, restNeeded, writeRequest, type ClockAhead, type DataMessage, type StateBundle } from './sync.js';
+import { applyBundle, bundleCovered, checkDataMessage, checkSameDataset, checkSyncFormat, clockOf, exportBundle, exportRequest, isKeyReplacedMessage, JOUR_MS, readRequest, restNeeded, writeRequest, type ClockAhead, type DataMessage, type KeyReplacedMessage, type StateBundle } from './sync.js';
 
 /** Un dépôt lu : son numéro, et le message qu'il porte. */
 export interface Deposit {
@@ -36,6 +40,8 @@ export interface DepositsResult {
   conflicts: Conflict[];
   /** Les instances dont un dépôt a été lu, dans l'ordre, chacune avec son heure si elle était très en avance. */
   heard: Array<{ site: string; clockAhead?: ClockAhead }>;
+  /** La clé de ce salon a été remplacée : rien n'y est plus à lire ni à déposer (#742). */
+  keyReplaced: boolean;
 }
 
 /** La demande d'une autre instance, à laquelle il reste à répondre. */
@@ -65,7 +71,22 @@ export function lastDepositRead(store: LedgerStore): number {
 /** Une demande attend-elle sa réponse : manque-t-il des données que cette instance a demandées ? */
 export function awaitingRest(store: LedgerStore): boolean {
   const d = readRequest(store);
-  return restNeeded(d) && d.id !== undefined;
+  return restNeeded(d) && d.id !== undefined && !needsNewInvitation(store);
+}
+
+/**
+ * La durée de garde du relais, en jours (#673). Une demande restée sans réponse plus longtemps a pu être
+ * effacée, comme l'annonce d'une clé remplacée : c'est écrit ici, et nulle part ailleurs.
+ */
+export const RELAY_RETENTION_DAYS = 90;
+
+/** Ce qui se dit quand une demande attend depuis plus longtemps que la durée de garde. */
+export const UNANSWERED_REQUEST_TEXT = `Aucun autre appareil n’a répondu depuis ${RELAY_RETENTION_DAYS} jours. Si les autres se synchronisent encore, demandez-leur une nouvelle invitation.`;
+
+/** Une demande attend-elle depuis plus longtemps que la durée de garde du relais (#742) ? */
+export function requestUnanswered(store: LedgerStore): boolean {
+  const { at } = readRequest(store);
+  return at !== undefined && store.now() - at > RELAY_RETENTION_DAYS * JOUR_MS && awaitingRest(store);
 }
 
 /** Fait demander ce qui manque à la synchronisation : pour qui lit les dépôts et constate que certains ont disparu, ou ne se lisent pas (#673). */
@@ -78,14 +99,19 @@ export function requestRest(store: LedgerStore): void {
  * autre jeu, les fait tous refuser, sans rien écrire.
  */
 export function receiveDeposits(store: LedgerStore, deposits: Deposit[]): DepositsResult {
-  const read = deposits.map(({ id, message }) => {
-    checkDataMessage(message);
+  const read: Array<{ id: number; message: DataMessage | KeyReplacedMessage }> = [];
+  let keyReplaced = needsNewInvitation(store);
+  for (const { id, message } of keyReplaced ? [] : [...deposits].sort((a, b) => a.id - b.id)) {
+    if (isKeyReplacedMessage(message)) {
+      checkSyncFormat(message);
+      keyReplaced = true;
+    } else checkDataMessage(message);
     checkSameDataset(store, message);
-    return { id, message };
-  });
-  read.sort((a, b) => a.id - b.id);
+    read.push({ id, message });
+    if (keyReplaced) break;
+  }
   const bundles = read.flatMap(({ id, message }) => (message.type === 'lignes' ? [{ id, message }] : []));
-  const result: DepositsResult = { bundles: bundles.length, applied: 0, conflicts: [], heard: [] };
+  const result: DepositsResult = { bundles: bundles.length, applied: 0, conflicts: [], heard: [], keyReplaced };
   return store.toutOuRien(() => {
     const asked = readRequest(store).knowledge;
     // Un paquet que les autres rendent applicable s'applique, quel que soit leur ordre.
@@ -111,7 +137,7 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[]): Deposi
     }
 
     const request = readRequest(store);
-    const { id, knowledge: _asked, ...need } = request;
+    const { id, knowledge: _asked, at: _at, ...need } = request;
     const followed = id !== undefined && read.some((d) => d.id > id);
     // Ce qui attend et porte du nouveau manque ; ce qui n'en porte pas n'est pas un manque.
     for (const b of waiting) if (!knowledgeCovers(known, b.knowledge)) need.missing = knowledgeUnion(need.missing ?? {}, b.knowledge);
@@ -121,6 +147,8 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[]): Deposi
     const answered = (r: ToAnswer) => bundles.some((d) => d.id > r.id && d.message.site !== r.site && knowledgeCovers(r.knowledge, d.message.base) && knowledgeCovers(d.message.knowledge, known));
     writeToAnswer(store, requests.filter((r) => !answered(r)));
     store.setLocal(CLE_RELAIS_RETIRE, String(read.reduce((n, d) => Math.max(n, d.id), lastDepositRead(store))));
+    const key = datasetKey(store);
+    if (keyReplaced && key) noteKeyReplaced(store, key);
     return result;
   });
 }
@@ -134,9 +162,10 @@ export interface DepositToMake {
 
 /**
  * Le prochain dépôt à faire, s'il en reste : d'abord les changements que les dépôts ordinaires n'ont pas
- * encore portés, puis la demande, puis les réponses aux demandes des autres.
+ * encore portés, puis la demande, puis les réponses aux demandes des autres. Rien dans le salon d'une clé remplacée.
  */
 export function nextDeposit(store: LedgerStore, name?: string): DepositToMake | undefined {
+  if (needsNewInvitation(store)) return undefined;
   const toAnswer = readJson<ToAnswer[]>(store, CLE_RELAIS_A_REPONDRE, []);
   /** Ce que nous déposons après une demande y répond en entier dès qu'elle en couvre la base : c'est tout ce que nous savons. */
   const answer = (bundle: StateBundle) => writeToAnswer(store, toAnswer.filter((r) => !knowledgeCovers(r.knowledge, bundle.base)));
@@ -156,7 +185,7 @@ export function nextDeposit(store: LedgerStore, name?: string): DepositToMake | 
   if (restNeeded(request) && request.id === undefined) {
     const message = exportRequest(store, name);
     // Sans numéro lisible, tout ce qui se lira ensuite la suit.
-    return { message, accepted: (id) => writeRequest(store, { ...readRequest(store), id: Number.isFinite(id) ? id : lastDepositRead(store), knowledge: message.knowledge }) };
+    return { message, accepted: (id) => writeRequest(store, { ...readRequest(store), id: Number.isFinite(id) ? id : lastDepositRead(store), knowledge: message.knowledge, at: store.now() }) };
   }
 
   const first = toAnswer[0];

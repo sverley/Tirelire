@@ -363,6 +363,12 @@ que la conversation la garde.
 l'invitation dans un fichier, dont tu ne donnes que le chemin ; l'utilisateur va l'y prendre lui-même,
 sans passer par la conversation, et la colle dans Synchronisation, « Rejoindre ».
 
+`changer-cle <fichier>` exclut quelqu'un, ou un appareil perdu : elle propose, puis se valide, sans toucher aux
+données, et écrit la nouvelle invitation comme `inviter`, à ne pas lire non plus. Avant de valider, dis à
+l'utilisateur ce que rendent « text » et « notice » : chaque autre appareil, son application comprise, ne se
+synchronisera plus sans cette invitation ; la ligne de commande ne le leur apprend pas ; ce que la personne
+exclue a déjà reçu, elle le garde.
+
 ## Ce qui sort, avant le premier paquet
 
 Dis-le à l'utilisateur avant de faire le premier paquet :

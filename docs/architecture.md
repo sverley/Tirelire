@@ -30,6 +30,7 @@ Tirelire/
 │   ├── src/depots.ts       les règles des dépôts au relais : lire, déposer, demander, répondre
 │   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
 │   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
+│   ├── src/changer-cle.ts  changer la clé du jeu, et l'annoncer à l'ancien salon
 │   └── src/example.ts      jeu de données de l'analyse
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB

@@ -35,7 +35,7 @@ contrat et n'en font qu'un. Chaque message porte l'en-tête :
 | `min` | la plus ancienne version qui sait le lire ; celle qui l'écrit, jusqu'à #43 |
 | `dataset` | l'identité du jeu de données de l'émetteur |
 | `site` | l'instance qui l'envoie |
-| `type` | `demande`, `lignes` ou `bye` |
+| `type` | `demande`, `lignes`, `bye` ou `cle_remplacee` |
 | `sentAt` | facultatif : l'heure de l'envoi |
 | `name` | facultatif : le nom de l'appareil |
 
@@ -43,6 +43,8 @@ contrat et n'en font qu'un. Chaque message porte l'en-tête :
 - **`lignes`** `{ base, knowledge, rows }` : voici les lignes au-delà de `base`, et ce que je sais.
 - **`bye`**, en direct seulement et sans donnée : j'ai reçu ce que j'attendais ; ou, avec `refused`,
   pourquoi j'arrête l'échange.
+- **`cle_remplacee`**, au relais seulement et sans donnée : la clé de ce jeu a été remplacée (« Changer la
+  clé »).
 
 Un champ inconnu s'ignore. Un `min` au-delà de la version de l'application demande la mise à jour de cet
 appareil ; une version plus ancienne, ou un message sans `min`, d'avant ces messages, celle de l'autre.
@@ -112,12 +114,13 @@ sans signal. Elle ne se garde pas.
 ### La clé
 
 Un jeu de données a une clé : 32 octets aléatoires, que tire « Inviter un autre appareil »
-(Synchronisation) ou la commande `inviter`, quand le jeu n'en a pas. Rien d'autre n'en crée une, et
+(Synchronisation) ou la commande `inviter`, quand le jeu n'en a pas. Seul « Changer la clé » en tire une autre ;
 inviter de nouveau garde la même. Sans elle, aucun des transports ne synchronise : rien ne part, rien ne
 s'écrit, et l'application dit d'inviter ou de rejoindre.
 
 Elle reste à côté du fichier, jamais dedans (D58), et ne vaut que pour son jeu : l'instance l'oublie
-quand le jeu du fichier change. Perdue partout, une nouvelle invitation en tire une autre, que chaque appareil
+quand le jeu du fichier change. L'instance garde de même les empreintes (`kid`) des clés dont elle sait qu'elles
+ont été remplacées, et une ancienne clé, le temps de prévenir son salon. Perdue partout, une nouvelle invitation en tire une autre, que chaque appareil
 prend en rejoignant.
 
 Trois valeurs en dérivent par HKDF-SHA-256 (RFC 5869). La matière de départ est les 32 octets de la clé,
@@ -158,10 +161,38 @@ Rejoindre n'envoie rien, et ne se fait que sur ce geste :
 
 - l'instance qui tient déjà ce jeu en prend la clé, et l'adresse du relais si l'invitation en porte une ;
 - une instance vierge prend aussi l'identité du jeu : les données viendront à la première synchronisation ;
-- une instance qui tient un autre jeu refuse, et rien n'y change. L'ouvrir à côté : #299.
+- une instance qui tient un autre jeu refuse, et rien n'y change. L'ouvrir à côté : #299 ;
+- une instance qui sait que cette clé a été remplacée refuse de même : cette invitation ne mène plus à personne.
 
 Une clé différente nomme un autre salon : les deux curseurs du relais repartent de zéro, et l'instance y
 dépose tout son état, puis sa demande.
+
+### Changer la clé
+
+Qui a la clé lit et modifie tout. Exclure quelqu'un, ou un appareil perdu, c'est donc changer la clé
+(Synchronisation, « Changer la clé », ou la commande `changer-cle`) et réinviter les autres. Le jeu garde ses
+données et son identité. Ce que la personne exclue a déjà reçu, elle le garde ; avec l'ancienne clé, elle
+n'ouvre rien de ce qui s'échange ensuite, et rien de ce qu'elle dépose ne parvient à qui tient la nouvelle.
+
+**L'ancien salon l'apprend.** L'instance y dépose un `cle_remplacee`, dans une enveloppe fermée avec l'ancienne
+clé ; il ne porte ni la nouvelle clé ni rien qui y mène. Sans relais enregistré, rien ne part. Si le relais ne
+répond pas, la clé change quand même, et l'annonce part à une synchronisation suivante, à la même adresse ;
+l'instance oublie alors l'ancienne clé. La ligne de commande ne passe pas encore par le relais (#562).
+
+**Qui le lit** applique ce qui le précède, rien de ce qui le suit, et ne dépose rien. Elle dit qu'il faut une
+nouvelle invitation, le redit à chaque synchronisation sans plus rien lire ni déposer dans ce salon, et
+n'invite plus elle-même avec cette clé. Ce que la personne exclue écrirait dans l'ancien salon après l'annonce
+ne revient donc pas dans le jeu ; seul le peut ce qu'elle a déposé avant. En direct et par fichier, une
+ancienne clé se refuse comme toute autre.
+
+**Réinvitée**, l'instance garde ses données, repart de curseurs neufs, dépose tout son état, ce qu'elle n'avait
+pas envoyé compris, et demande le reste. Quand deux instances ont changé la clé chacune de son côté, inviter
+l'une depuis l'autre les remet ensemble.
+
+**Une demande sans réponse.** L'annonce peut être effacée du relais avant qu'une instance absente la lise. Quand
+la demande d'une instance reste sans réponse plus longtemps que la durée de garde du relais, 90 jours
+(`RELAY_RETENTION_DAYS`, #673), l'écran Synchronisation propose de demander une nouvelle invitation, jusqu'à la
+première réponse ou à une nouvelle invitation. Si celle-ci porte la même clé, la demande se dépose de nouveau.
 
 ### L'enveloppe
 
@@ -205,20 +236,13 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 ## Le protocole visé
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
-inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), puis les deux messages (#741),
-sont en place ; reste ce qui suit (dette : le relais #673, la mise en relation #31, l'exclusion #742, la
+inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), les deux messages (#741), puis le
+changement de clé (#742) sont en place ; reste ce qui suit (dette : le relais #673, la mise en relation #31, la
 tolérance entre versions #43, dans D100).
 
-### L'invitation et la clé, la suite
+### L'invitation, la suite
 
 - **L'invitation porte aussi `offer`**, facultatif : l'offre du direct, pour relier en un scan (#31).
-- **Exclure quelqu'un**, c'est tirer une nouvelle clé et réinviter les autres. Un message
-  `cle_remplacee`, sans la nouvelle clé, se dépose dans l'ancien salon : qui le lit demande une
-  nouvelle invitation. Il s'efface comme les autres ; une instance dont la demande reste sans
-  réponse au-delà de la durée de garde le dit, et propose de redemander une invitation. L'instance
-  réinvitée garde ses données, repart de curseurs neufs et redépose son état. Ce que la personne exclue a
-  déjà reçu, elle le garde ; et tant qu'une instance n'est pas réinvitée, elle lit encore l'ancien
-  salon, et ce que la personne exclue y écrit peut revenir dans le jeu avec elle.
 
 ### Le relais, la suite
 

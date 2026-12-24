@@ -364,8 +364,8 @@ Amendé le 23 décembre 2026 (#667) : le protocole d'avant, sans utilisateur, es
 deux messages, dans une enveloppe chiffrée, les mêmes sur tous les transports
 (`docs/synchronisation.md`). Fait : les deux messages (#741) ; la clé aléatoire du jeu, l'invitation
 qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; plus de phrase ni de salon
-à saisir (#740). Reste (dette) : le contrat du relais (#673), la liaison en un scan
-(#31), le changement de clé (#742).
+à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742). Reste
+(dette) : le contrat du relais (#673), la liaison en un scan (#31).
 
 ### D18 · Numéro de compte mémorisé sur le compte, indépendant du profil d'import
 

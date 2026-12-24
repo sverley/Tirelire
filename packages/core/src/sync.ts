@@ -79,6 +79,14 @@ export interface StateBundle extends Header {
 /** Un message de données. */
 export type DataMessage = RequestMessage | StateBundle;
 
+/**
+ * « La clé de ce jeu a été remplacée » (#742), sous l'ancienne clé : le dernier message que lit son salon. Il ne
+ * porte ni la nouvelle clé ni rien qui y mène.
+ */
+export interface KeyReplacedMessage extends Header {
+  type: 'cle_remplacee';
+}
+
 export type SyncMessage =
   | DataMessage
   /** En direct seulement, sans donnée : tout est reçu ; ou, avec `refused`, pourquoi l'échange s'arrête. */
@@ -162,7 +170,17 @@ export function exportRequest(store: LedgerStore, name?: string): RequestMessage
   return { ...header(store, name), type: 'demande', knowledge: store.getKnowledge() };
 }
 
-const JOUR_MS = 24 * 60 * 60 * 1000;
+/** L'annonce, à l'ancien salon, que la clé a été remplacée. */
+export function keyReplacedMessage(store: LedgerStore, name?: string): KeyReplacedMessage {
+  return { ...header(store, name), type: 'cle_remplacee' };
+}
+
+/** Le message dit-il que la clé a été remplacée ? Rien de ce qui le suit dans son salon ne se lit. */
+export function isKeyReplacedMessage(msg: unknown): msg is KeyReplacedMessage {
+  return (msg as { type?: unknown } | null)?.type === 'cle_remplacee';
+}
+
+export const JOUR_MS = 24 * 60 * 60 * 1000;
 
 /** L'avance, en jours entiers, de l'heure d'envoi d'un message sur l'heure d'ici : 0 sans heure lisible, ou venu d'ici. */
 function daysAhead(store: LedgerStore, msg: Header): number {
@@ -174,7 +192,7 @@ function daysAhead(store: LedgerStore, msg: Header): number {
 }
 
 /** Le signal de l'heure d'un message reçu, si elle était très en avance. */
-export function clockOf(store: LedgerStore, msg: DataMessage): { clockAhead?: ClockAhead } {
+export function clockOf(store: LedgerStore, msg: DataMessage | KeyReplacedMessage): { clockAhead?: ClockAhead } {
   return clockSignal(store, msg.site, daysAhead(store, msg), msg.name);
 }
 
@@ -334,7 +352,7 @@ export function checkBundle(bundle: unknown): asserts bundle is StateBundle {
 }
 
 /** Refuse, sans rien écrire, un message d'un autre jeu de données (D100). */
-export function checkSameDataset(store: LedgerStore, msg: DataMessage): void {
+export function checkSameDataset(store: LedgerStore, msg: DataMessage | KeyReplacedMessage): void {
   if (msg.dataset !== store.datasetId) throw new OtherDatasetRefused();
 }
 
@@ -355,7 +373,9 @@ export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Kno
     store.notePeer(bundle.site, bundle.knowledge, bundle.name);
     const { missing, ...request } = readRequest(store);
     const still = missing && !knowledgeCovers(store.getKnowledge(), missing);
-    writeRequest(store, { ...request, wanted: request.wanted && !(asked && knowledgeCovers(asked, bundle.base)), ...(still ? { missing } : {}) });
+    const answered = asked !== undefined && knowledgeCovers(asked, bundle.base);
+    // Un autre appareil a répondu, même sans tout apporter : le silence se compte de là (#742).
+    writeRequest(store, { ...request, wanted: request.wanted && !answered, ...(still ? { missing } : {}), ...(answered && request.id !== undefined ? { at: store.now() } : {}) });
     return res;
   });
 }
@@ -371,15 +391,23 @@ export interface PendingRequest {
   /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit. */
   id?: number;
   knowledge?: Knowledge;
+  /** Depuis quand personne n'y a répondu, en millisecondes : son dépôt, ou la dernière réponse incomplète. */
+  at?: number;
 }
 
 export function readRequest(store: LedgerStore): PendingRequest {
   try {
     const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
-    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}) };
+    return { wanted: d.wanted === true, ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge, ...(typeof d.at === 'number' ? { at: d.at } : {}) } : {}) };
   } catch {
     return { wanted: false };
   }
+}
+
+/** La même demande, à déposer de nouveau. */
+export function renewRequest(store: LedgerStore): void {
+  const { wanted, missing } = readRequest(store);
+  writeRequest(store, { wanted, ...(missing ? { missing } : {}) });
 }
 
 /** Manque-t-il encore quelque chose ? */

@@ -17,7 +17,10 @@ import {
   raisonDuRappel,
   hasDatasetKey,
   awaitingRest,
+  changeDatasetKey,
   createInvitation,
+  needsNewInvitation,
+  requestUnanswered,
   readInvitation,
   joinWithInvitation,
   type InvitationEffect,
@@ -69,6 +72,7 @@ import {
 } from './brouillon';
 import { EnregistrementRefuse, EtatPlusRecent, eraseStore, NOM_DE_L_INSTANCE, openStore, OuvertureRefusee, scellerLEtat, type OpenedStore } from './db';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
+import { announceKeyChange } from './relay';
 import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
@@ -127,6 +131,10 @@ class AppState {
   aLaCle = $state(false);
   /** L'instance a-t-elle demandé des données qui lui manquent, sans réponse encore (#741) ? L'écran Synchronisation le dit. */
   donneesDemandees = $state(false);
+  /** Personne n'a répondu à cette demande depuis la durée de garde du relais (#742). */
+  demandeSansReponse = $state(false);
+  /** La clé que tient cet appareil a été remplacée : il lui faut une nouvelle invitation (#742). */
+  cleRemplacee = $state(false);
   /**
    * L'invitation collée, scannée ou portée par l'adresse d'ouverture, dans l'écran Synchronisation (#740) :
    * elle attend « Rejoindre », et rien ne change avant. Elle n'est gardée nulle part.
@@ -529,6 +537,8 @@ class AppState {
     this.synchronisation = lireSynchronisation(this.store);
     this.aLaCle = hasDatasetKey(this.store);
     this.donneesDemandees = awaitingRest(this.store);
+    this.demandeSansReponse = requestUnanswered(this.store);
+    this.cleRemplacee = needsNewInvitation(this.store);
   }
 
   /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. */
@@ -536,6 +546,25 @@ class AppState {
     const texte = createInvitation(this.store, { name: nomDeLAppareil(), appAddress: adresseDeLApplication() });
     this.lireDates();
     return texte;
+  }
+
+  /** « Changer la clé » (#742) : le jeu en reçoit une neuve ; rend la nouvelle invitation. */
+  changerLaCle(): string {
+    changeDatasetKey(this.store);
+    return this.inviter();
+  }
+
+  /**
+   * Dit à l'ancien salon que la clé a changé ; rend faux si l'annonce reste à faire. Elle ne part qu'une fois la
+   * nouvelle clé enregistrée : fermée sans elle, l'application reviendrait à un salon où plus personne n'est.
+   */
+  async prevenirDuChangement(): Promise<boolean> {
+    try {
+      if (!(await this.opened?.flush())) return false;
+    } catch {
+      return false;
+    }
+    return announceKeyChange(this.store, nomDeLAppareil(), this.arret);
   }
 
   /** « Rejoindre » (#740) : prend la clé de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. */
