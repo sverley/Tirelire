@@ -1,5 +1,6 @@
+// Harnais d'audit de #798 : niveau 2, hors registre. Tests du codeur retenus.
 /**
- * #798, tour 2 : une ligne supprimée que l'ordre ou le patron modifié porte déjà se garde, comme à l'écran ; toute
+ * #798 : une ligne supprimée que l'ordre ou le patron modifié porte déjà se garde, comme à l'écran ; toute
  * autre, et une ligne inconnue, se refusent. Et le refus d'un budget JSON nomme l'argument et dit que rien n'est écrit.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -51,7 +52,7 @@ async function propose(r: ReturnType<Appel>, ...dits: string[]) {
 }
 const part = (p: object) => JSON.stringify([{ kind: 'variable', ...p }]);
 
-describe('[niveau 4] #798 · une ligne supprimée déjà portée', () => {
+describe('[niveau 2] #798 · une ligne supprimée déjà portée', () => {
   it('modifier-ordre garde la tirelire et la catégorie supprimées que l’ordre porte, et refuse les autres', async () => {
     const { jouer } = await fichier((s) => {
       const f = s.load().plannedFlows.find((x) => x.id === 'flow-vir-livret')!;
@@ -91,7 +92,7 @@ describe('[niveau 4] #798 · une ligne supprimée déjà portée', () => {
   });
 });
 
-describe('[niveau 4] #798 · un budget JSON qui désigne une ligne inconnue', () => {
+describe('[niveau 2] #798 · un budget JSON qui désigne une ligne inconnue', () => {
   it('appliquer-budget nomme l’argument et la valeur, et dit que rien n’est écrit', async () => {
     const { dossier, jouer, ledger } = await fichier(() => {});
     const budget = (nom: string, parties: PartieBudget[], tirelire?: string) => {
