@@ -44,6 +44,7 @@
   import { UNITS, centsToInput, inputToCents, money, shortDate, validityLabel } from './format';
   import ChampMois from './ChampMois.svelte';
   import ConsigneOrdre from './ConsigneOrdre.svelte';
+  import OptionsCategories from './OptionsCategories.svelte';
   import PanneauVentilation from './PanneauVentilation.svelte';
   import VentilationOrdre from './VentilationOrdre.svelte';
   import { allocationDeSaisie, enSaisie, lirePartsSaisies, type Noms, type PartEnSaisie } from './ventilationOrdre';
@@ -398,7 +399,7 @@
                 <label class="f">Catégorie
                   <select bind:value={p.categoryId} onchange={toucher}>
                     <option value="">—</option>
-                    {#each noms.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+                    <OptionsCategories />
                   </select>
                 </label>
                 <label class="f">Forme

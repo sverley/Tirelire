@@ -419,6 +419,7 @@ import {
   type Added,
   type CategoryHelpPicker,
   type CategoryNature,
+  type CategoryRow,
   type CategoryPanel,
   type Cents,
   type FlowAdvancedFields,
@@ -1303,6 +1304,9 @@ function lectureSaisie(ledger: Ledger, o: Operation): { entry?: Exclude<EntryRea
   return lue.kind === 'entry' ? {} : { entry: lue };
 }
 const operationRendue = (o: Operation) => ({ operationId: o.id, date: o.date, label: o.label, accountId: o.accountId, amount: o.amount, state: o.state, ...(o.origin ? { origin: o.origin } : {}) });
+
+/** Une catégorie dans une liste où on la choisit : à sa place dans le rangement, avec son niveau (#565). */
+const rangRendu = ({ c, level }: CategoryRow) => ({ categoryId: c.id, level });
 
 /** Les noms que montre le panneau du flux : tirelires vivantes et retirées, catégories vivantes (comme Opérations). */
 function nomsDuFichier(ledger: Ledger): PartNames {
@@ -4004,10 +4008,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'flux-prevus',
     rend:
-      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. Un revenu saisonnier porte « season » (#626) : « annualTotal », son total de l’année, « months », ses mois dans l’ordre de la saison, et « label », ces mois en toutes lettres ; il est toujours réparti, et n’a pas de « nextOccurrence ». « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, les catégories). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
+      'ce que l’écran Flux prévus montre, à la date de lecture, sous les états retenus (D56) : « groups », les revenus et les charges fixes dans l’ordre du projet, puis les échéances et les virements par montant décroissant ; chaque flux avec ses champs, « state », « nextOccurrence » — ou « once », pour un flux qui n’arrive qu’une fois (#592) —, « standingOrder » (un ordre permanent, D57, D60) et, pour un ordre, « recentOccurrences », ses occurrences des trois derniers mois au pointage quand son compte suit ses opérations ; pour une échéance, « provision » : la tirelire qui la provisionne (« provided »), ou que la sienne ne porte aucun besoin d’échéance (« noNeed »), ou qu’aucune ne la provisionne (« none »). Un revenu qui saute des mois porte « spread » (#587) : « offered », il peut se répartir sur l’année, et « perPeriod », ce que cela donnerait par période ; « spread », il est réparti, avec sa réserve (« tirelireId »), ce qu’elle verse par période (« perPeriod »), et, dans « steps », ce qu’elle versera à partir d’une période à venir, le compte où l’argent attend (« placement »), les comptes offerts (« accounts ») et si ce choix se modifie là (« editable ») ; « elsewhere », il va déjà à d’autres tirelires. Un revenu saisonnier porte « season » (#626) : « annualTotal », son total de l’année, « months », ses mois dans l’ordre de la saison, et « label », ces mois en toutes lettres ; il est toujours réparti, et n’a pas de « nextOccurrence ». « counts », « hidden ». « proposals » : les raccourcis de l’exemple qui restent, par genre, chacun avec toutes ses versions (D51) ; la ligne d’aide de chaque formulaire (« help » : revenus et charges fixes, avec le compte qu’elle désigne ici et ses champs avancés ; échéance et virement, celle du panneau) ; ce que les menus du formulaire d’ajout offrent (« menus » : les comptes ouverts, les tirelires, et les catégories dans l’ordre du rangement, chaque sous-catégorie sous sa parente, avec « level », son niveau). Chaque flux porte aussi « menus », ce que les menus de sa ligne et de son panneau offrent : « accounts », les comptes ouverts plus celui qu’il désigne déjà, et « counterpartAccounts », ceux de la contrepartie, plus celle qu’il désigne déjà, sans son compte (D56).',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, isSeasonal, seasonMonthsLabel, openAccounts, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
+    fait: [...OUVERTURE, IncomeChargesSection, alive, validityState, countStates, stateShown, flowGroups, nextOccurrence, standingOrderTarget, recentOrderOccurrences, dueDateProvision, isSeasonal, seasonMonthsLabel, openAccounts, categoryRows, aideFlux, aidesDeFluxPrevu, parNom, versionMontree, montantAide, parseDate, isOnce, onceLabel],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { flux, cible } = sectionsLues(ledger, today);
@@ -4042,7 +4046,7 @@ export const COMMANDES: readonly Commande[] = [
           menus: {
             accounts: openAccounts(alive(ledger.accounts), cible.asOf).map((a) => ({ accountId: a.id })),
             tirelires: alive(ledger.tirelires).map((t) => ({ tirelireId: t.id })),
-            categories: alive(ledger.categories).map((c) => ({ categoryId: c.id })),
+            categories: categoryRows(ledger).map(rangRendu),
           },
         },
       };
@@ -4104,7 +4108,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'categories',
     rend:
-      'ce que l’écran Catégories montre : « natures », les dépenses puis les revenus, chacune par ordre alphabétique, chaque sous-catégorie sous sa parente (« sub ») ; chaque catégorie avec « parentId », « tirelireId », sa tirelire par défaut (D32), et « flows », les flux qui la portent. « proposals » : les raccourcis de l’exemple qui restent (D46, D61), chacun avec sa tirelire par défaut et les flux qu’elle porterait ici ; la ligne d’aide du formulaire, par nature ; ce que les menus offrent : par nature, les parentes possibles d’une catégorie nouvelle, et les tirelires. Chaque catégorie porte aussi « menus » : « parents », ses parentes possibles, de même nature, ni elle-même ni l’une de ses descendantes.',
+      'ce que l’écran Catégories montre : « natures », les dépenses puis les revenus, chacune par ordre alphabétique, chaque sous-catégorie sous sa parente (« sub »), à tout niveau ; chaque catégorie avec « level », son niveau (1 : une catégorie principale), « parentId », « tirelireId », sa tirelire par défaut (D32), et « flows », les flux qui la portent. « proposals » : les raccourcis de l’exemple qui restent (D46, D61), chacun avec sa tirelire par défaut et les flux qu’elle porterait ici ; la ligne d’aide du formulaire, par nature ; ce que les menus offrent : par nature, les parentes possibles d’une catégorie nouvelle, et les tirelires. Chaque catégorie porte aussi « menus » : « parents », ses parentes possibles, de même nature, ni elle-même ni l’une de ses descendantes. Les parentes possibles viennent dans le même ordre, chacune avec son « level ».',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, CategorySection, categoryRows, possibleParents, categoryDescendants, aideCategorieDeNature, aideCategorie, aidesDeCategorie, ligneDAide, findCategoryByName],
@@ -4114,9 +4118,9 @@ export const COMMANDES: readonly Commande[] = [
       return {
         natures: natures.map((nature) => ({
           nature,
-          categories: categoryRows(ledger, nature).map(({ c, retrait }) => {
+          categories: categoryRows(ledger, nature).map(({ c, level }) => {
             const d = categories.details(c);
-            return { categoryId: c.id, sub: retrait, ...(c.parentId ? { parentId: c.parentId } : {}), ...(c.tirelireId ? { tirelireId: c.tirelireId } : {}), flows: d.flows.map((f) => ({ flowId: f.id })), menus: { parents: possibleParents(ledger, nature, c.id).map((p) => ({ categoryId: p.id })) } };
+            return { categoryId: c.id, level, sub: level > 1, ...(c.parentId ? { parentId: c.parentId } : {}), ...(c.tirelireId ? { tirelireId: c.tirelireId } : {}), flows: d.flows.map((f) => ({ flowId: f.id })), menus: { parents: possibleParents(ledger, nature, c.id).map(rangRendu) } };
           }),
         })),
         proposals: {
@@ -4126,7 +4130,7 @@ export const COMMANDES: readonly Commande[] = [
           helpAnyNature: aideCategorie(categories.restantes, categories.propositions) ?? null,
           exampleNames: Object.fromEntries(natures.map((n) => [n, aidesDeCategorie(n).name ?? null])),
           menus: {
-            parents: Object.fromEntries(natures.map((n) => [n, possibleParents(ledger, n).map((c) => ({ categoryId: c.id }))])),
+            parents: Object.fromEntries(natures.map((n) => [n, possibleParents(ledger, n).map(rangRendu)])),
             tirelires: alive(ledger.tirelires).map((t) => ({ tirelireId: t.id })),
           },
         },
