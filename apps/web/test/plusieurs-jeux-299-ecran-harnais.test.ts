@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, attendre, cliquerExactement, ecran, ouvrirLApplication, pause, rendu, rouvrirLApplication, saisir, t } from './ecran';
-import { aLaCategorie, bouton, categorie, champ, deuxJeux, donner, duPremier, garde, invite, magasin, ouvrir, page, presser, sansStockage } from './jeuxDEssai';
+import { aLaCategorie, bouton, categorie, champ, deuxJeux, donner, duPremier, garde, invite, magasin, ouvrir, page, presser, retenu, sansStockage } from './jeuxDEssai';
 import { ecrire, neuf } from './salonDEssai';
 
 beforeEach(async () => {
@@ -75,17 +75,17 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
     const second = app.jeu;
     await ouvrir('premier');
     expect([aLaCategorie('foyer'), aLaCategorie('vacances'), app.view, app.history, app.conflicts, app.readingToday]).toEqual([true, false, 'plan', [], [], true]);
-    await pause();
+    await retenu();
     await ouvrir(second);
     expect(aLaCategorie('vacances')).toBe(true);
-    await pause();
+    await retenu();
     // Une autre page a ouvert le premier depuis : celle-ci, rechargée, garde le sien.
     sessionStorage.setItem('tirelire.jeu', 'premier');
     await rouvrirLApplication();
     expect(app.jeu).toBe('premier');
-    await pause();
+    await retenu();
     await ouvrir(second);
-    await pause();
+    await retenu();
     sessionStorage.clear();
     await rouvrirLApplication();
     expect(app.jeu).toBe(second);
@@ -151,7 +151,7 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
     await ecran('Jeux de données');
     let demande = '';
     window.confirm = (m) => ((demande = m!), false);
-    await pause(); // le jeu ouvert se retient
+    await retenu();
     const avant = await garde();
     await presser('Retirer « Jeu 2 » de cet appareil');
     await rendu();
