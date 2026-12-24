@@ -8,7 +8,7 @@
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
-  import { BETA, nomDeLaCopie, readAlerts, TEXTE_DU_RAPPEL } from '@tirelire/core';
+  import { alive, BETA, nomDeLaCopie, readAlerts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -169,8 +169,7 @@
         {/snippet}
         {#snippet detail()}
           <p>
-            Il y a {enRetard.days} jours. Les soldes s'arrêtent à cette opération, et les opérations
-            prévues depuis restent attendues : mettez vos opérations à jour, en important un relevé
+            Il y a {enRetard.days} jours. Les soldes s'arrêtent à cette opération{alive(app.ledger.plannedFlows).length ? ', et les opérations prévues depuis restent attendues' : ''} : mettez vos opérations à jour, en important un relevé
             ou en les saisissant, ou lisez à cette date.
           </p>
           <div class="actions">
