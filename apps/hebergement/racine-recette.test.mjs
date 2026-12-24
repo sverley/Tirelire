@@ -14,12 +14,14 @@
  * `packages/gardes/distributions.test.mjs`. Aucune adresse réelle ici (#141).
  */
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { describe } from 'node:test';
+import { jouerEnGroupe } from '../../packages/gardes/serveur-d-essai.mjs';
+import { demarrerServeurFtp } from './ftp-d-essai.mjs';
 
 const ICI = path.dirname(fileURLToPath(import.meta.url));
 const APERCU = path.join(ICI, 'apercu.sh');
@@ -29,8 +31,8 @@ const pyftpdlib = spawnSync('python3', ['-c', 'import pyftpdlib'], { stdio: 'ign
 const raison = !lftp ? 'lftp absent' : !pyftpdlib ? 'pyftpdlib absent' : false;
 const strict = Boolean(process.env.TIRELIRE_STRICT);
 
-// Distinct des ports de `deposer.test.mjs` et `apercu.test.mjs` : `node --test` joue les fichiers en parallèle.
-const PORT = 2123;
+/** Le port du serveur FTP que le test a lancé. */
+let port = 0;
 
 function écrire(racine, rel, contenu) {
   mkdirSync(path.dirname(path.join(racine, rel)), { recursive: true });
@@ -92,21 +94,6 @@ function siteDeTest(racine) {
   écrire(racine, 'donnees/.htaccess', 'Require all denied');
 }
 
-function démarrerServeurFtp(racine) {
-  const code = `
-import sys
-from pyftpdlib.authorizers import DummyAuthorizer
-from pyftpdlib.handlers import FTPHandler
-from pyftpdlib.servers import FTPServer
-a = DummyAuthorizer()
-a.add_user('simon', 'secret', sys.argv[1], perm='elradfmwMT')
-h = FTPHandler
-h.authorizer = a
-FTPServer(('127.0.0.1', ${PORT}), h).serve_forever()
-`;
-  return spawn('python3', ['-c', code, racine], { stdio: 'ignore' });
-}
-
 /** Réglages valides : un dossier de recette distinct de la production, une adresse de recette. */
 const RECETTE = {
   TIRELIRE_DEV_FTP_DOSSIER: 'recette',
@@ -115,8 +102,8 @@ const RECETTE = {
 };
 
 function apercu(action, env) {
-  const complet = { PATH: process.env.PATH, HOME: process.env.HOME, HOTE: `127.0.0.1:${PORT}`, UTILISATEUR: 'simon', MOTDEPASSE: 'secret', PROTOCOLE: 'ftp', ...env };
-  const r = spawnSync('bash', [APERCU, action], {
+  const complet = { PATH: process.env.PATH, HOME: process.env.HOME, HOTE: `127.0.0.1:${port}`, UTILISATEUR: 'simon', MOTDEPASSE: 'secret', PROTOCOLE: 'ftp', ...env };
+  const r = jouerEnGroupe('bash', [APERCU, action], {
     env: Object.fromEntries(Object.entries(complet).filter(([, v]) => v !== undefined)),
     encoding: 'utf8',
     timeout: 60_000,
@@ -149,8 +136,8 @@ describe('[niveau 4] D83, livraison (#233) · main se dépose à la racine de la
     const distant = path.join(base, 'serveur');
     siteDeTest(source);
     serveurDeTest(distant);
-    const serveur = démarrerServeurFtp(distant);
-    await new Promise((r) => setTimeout(r, 600));
+    const serveur = await demarrerServeurFtp(distant);
+    port = serveur.port;
 
     try {
       for (const nettoyer of ['oui', 'non']) {
@@ -189,7 +176,7 @@ describe('[niveau 4] D83, livraison (#233) · main se dépose à la racine de la
         });
       }
     } finally {
-      serveur.kill();
+      await serveur.arreter();
       rmSync(base, { recursive: true, force: true });
     }
   });
