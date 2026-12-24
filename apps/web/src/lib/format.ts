@@ -5,12 +5,12 @@ import {
   isOnce,
   onceLabel,
   parseCents,
+  placementText,
   shortDate,
   validityState,
   type Account,
   type Cents,
   type NeedKind,
-  type PlacementPart,
   type AccountKind,
   type PlannedFlowKind,
   type PeriodUnit,
@@ -117,17 +117,8 @@ export function validityLabel(x: { kind?: string; periodicity?: Periodicity; act
   return '';
 }
 
-/** Un placement voulu (D38), en clair : chaque part et son compte. */
-export function placementLisible(placement: PlacementPart[], nomDuCompte: (id: string) => string): string {
-  return placement
-    .map(({ accountId, share }) => {
-      const ou = nomDuCompte(accountId);
-      if (share.kind === 'fixed') return `${money(share.amount)} sur ${ou}`;
-      if (share.kind === 'percent') return `${share.pct} % sur ${ou}`;
-      return `le reste sur ${ou}`;
-    })
-    .join(', ');
-}
+/** Un placement voulu, en clair : écrit au cœur, qui compose aussi les messages des alertes (#574). */
+export { placementText as placementLisible };
 
 /** Nom de chaque état, tel qu'il s'écrit sur son interrupteur (D56). */
 export const STATE_LABELS: Record<ValidityState, string> = {

@@ -13,6 +13,10 @@
  * proposition et par ce qu'elle concerne, d'identifiant tiré de là (D58), avec l'ampleur de la
  * proposition au geste (comme l'ordre gardé tel quel, D60).
  *
+ * Les trois propositions de ce que le réel contredit (`contredits.ts`, #574) — un besoin récurrent, une
+ * échéance payée à un autre montant, un placement — n'ont pas de réponse : l'accepter la fait cesser de
+ * naître. Leur seule option est le geste qui les accepte.
+ *
  * Calculer les propositions, leurs options et leurs réponses n'écrit rien (I10) : seuls les gestes
  * rendent ce qu'il faut écrire, et l'appelant l'enregistre, comme `smoothingAnswer`.
  */
@@ -20,14 +24,13 @@ import type { AdjustmentAnswer, AdjustmentKind, AdjustmentResponse, Cents, Id, I
 import { adjustmentAnswerId, alive, needActive, needName } from './model.js';
 import { needCruise } from './balances.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
-import { addDays } from './dates.js';
-import { closeNeed } from './depense-unique.js';
-import { uuidv7 } from './ids.js';
 import { formatCents } from './money.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { EditError } from './edit.js';
 import { smoothingPatch, type SmoothingPart } from './shortfall.js';
 import { readBudgetPeriod } from './lecture-budget.js';
+import { newVersion } from './version-besoin.js';
+import { acceptCorrection, type CorrectionSubject, type CorrectionWrite } from './contredits.js';
 import {
   cushionProposal,
   dateProposals,
@@ -97,6 +100,23 @@ const LIBELLES_ACCEPTER: Record<AdjustmentKind, AdjustmentOption[]> = {
   deficitCatchUp: [{ gesture: 'accept', label: 'Rattraper le déficit' }],
   cushionCut: [{ gesture: 'accept', label: 'Baisser les dotations' }],
 };
+const LIBELLES_CORRIGER: Record<CorrectionSubject['kind'], string> = {
+  recurringAdjustment: 'Adopter ce montant',
+  dueDateAdjustment: 'Adopter le montant payé',
+  placementAdjustment: 'Corriger le placement',
+};
+
+/** Ce que `readAlerts` rend avec une proposition sans réponse (#574) : ce qu'elle concerne, et le geste qui l'accepte, lui seul. */
+export interface CorrectionState {
+  subject: CorrectionSubject;
+  /** Jamais de réponse : l'accepter la fait cesser de naître. */
+  answer?: never;
+  options: AdjustmentOption[];
+}
+
+/** Le sujet et l'option d'une proposition sans réponse. */
+export const correctionState = (subject: CorrectionSubject): CorrectionState => ({ subject, options: [{ gesture: 'accept', label: LIBELLES_CORRIGER[subject.kind] }] });
+
 // Les noms des gestes de la réponse au manque d'une échéance (principe 13, `Manque.svelte`).
 const REFUSER: AdjustmentOption = { gesture: 'refuse', label: 'Refuser' };
 const REVENIR_SUR_LE_REFUS: AdjustmentOption = { gesture: 'withdraw', label: 'Revenir sur le refus' };
@@ -333,18 +353,7 @@ function prepare(ledger: Ledger, today: ISODate, s: AdjustmentSubject, response:
   return { found, answer, ...(retired ? { retired } : {}) };
 }
 
-/**
- * Une nouvelle version du besoin à partir de `from` (D50, D51) : la version en cours close la veille,
- * une copie ouverte à `from`, qui garde la fin de l'ancienne. Une version qui commence à `from` ou
- * après — aucune période commencée ne la lit — change en place.
- */
-function newVersion(ledger: Ledger, n: Need, from: ISODate, changes: Partial<Need>): Need[] {
-  if (n.activeFrom && n.activeFrom >= from) return [{ ...n, ...changes }];
-  return [
-    closeNeed(ledger, n, addDays(from, -1)),
-    { ...n, id: uuidv7(), activeFrom: from, ...changes },
-  ];
-}
+const isCorrection = (s: AdjustmentSubject | CorrectionSubject): s is CorrectionSubject => s.kind in LIBELLES_CORRIGER;
 
 function needAndTirelire(ledger: Ledger, needId: Id): { need: Need; e: Tirelire } {
   const need = alive(ledger.needs).find((n) => n.id === needId);
@@ -358,8 +367,16 @@ function needAndTirelire(ledger: Ledger, needId: Id): { need: Need; e: Tirelire 
  * Accepte une proposition d'ajustement (points 2 à 7) : rend ce qu'il faut écrire — le lissage ou les
  * nouvelles versions qu'elle propose, et la réponse acceptée. Refusé, sans rien rendre à écrire, si la
  * proposition ne naît pas à la date de lecture, si une réponse y vaut, ou si le geste ne lui va pas.
+ * Une proposition sans réponse (#574) rend ce que son acceptation change du budget, et lui seul.
  */
-export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject, choice: AdjustmentAcceptance = { gesture: 'accept' }): AdjustmentWrite {
+export function acceptAdjustment(ledger: Ledger, today: ISODate, s: CorrectionSubject, choice?: AdjustmentAcceptance): CorrectionWrite;
+export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject, choice?: AdjustmentAcceptance): AdjustmentWrite;
+export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject | CorrectionSubject, choice?: AdjustmentAcceptance): AdjustmentWrite | CorrectionWrite;
+export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSubject | CorrectionSubject, choice: AdjustmentAcceptance = { gesture: 'accept' }): AdjustmentWrite | CorrectionWrite {
+  if (isCorrection(s)) {
+    if (choice.gesture !== 'accept') throw new EditError('Ce geste n’accepte pas cette proposition : accept.');
+    return acceptCorrection(ledger, today, s);
+  }
   const offerts = LIBELLES_ACCEPTER[s.kind].map((o) => o.gesture);
   if (!offerts.includes(choice.gesture)) throw new EditError(`Ce geste n’accepte pas cette proposition : ${offerts.join(' ou ')}.`);
   const { found, answer, retired } = prepare(ledger, today, s, 'accepted');
