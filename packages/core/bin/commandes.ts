@@ -152,6 +152,7 @@ import {
   writeWithdrawnAnswer,
   type Alert,
   type AnswerWrite,
+  type DivisionLevel,
   type DueDateShortfallAlert,
   type Forecast,
   type ForecastMovement,
@@ -1486,11 +1487,11 @@ function vivants(ledger: Ledger, lu: Lu, options: Readonly<Record<string, keyof 
   }
 }
 
-/** Comme `vivant`, pour ce que désigne une part ou une ligne d'un tableau JSON ; un champ absent, nul ou vide ne désigne rien. `portees` : les parts que l'ordre a déjà. */
-function partVivante(ledger: Ledger, p: Record<string, unknown>, ou: string, portees: readonly AllocationLine[] = []): void {
+/** Comme `vivant`, pour ce que désigne une part ou une ligne d'un tableau JSON ; un champ absent, nul ou vide ne désigne rien. `portees` : les parts ou les lignes que l'objet modifié a déjà. */
+function partVivante(ledger: Ledger, p: Record<string, unknown>, ou: string, portees: ReadonlyArray<{ categoryId?: Id; tirelireId?: Id; accountId?: Id }> = []): void {
   for (const [champ, genre] of [['categoryId', 'categorie'], ['tirelireId', 'tirelire'], ['accountId', 'compte']] as const) {
     const id = p[champ];
-    if (id !== undefined && id !== null && id !== '') vivant(ledger, genre, id, `${ou}, « ${champ} »`, champ === 'accountId' ? [] : portees.map((l) => l[champ]));
+    if (id !== undefined && id !== null && id !== '') vivant(ledger, genre, id, `${ou}, « ${champ} »`, portees.map((l) => l[champ]));
   }
 }
 
@@ -1597,8 +1598,11 @@ function ecrire(store: LedgerStore, e: Ecriture, rien: string): void {
 
 const refusRendus = (p: Patch) => (p.refus ?? []).map((r) => ({ ...(r.operationId ? { operationId: r.operationId } : {}), message: r.message, byOperationId: r.rapprocheuse.id }));
 
-/** Les parts d'une ventilation, en JSON : `[{"kind":"fixed","amount":-1200,"categoryId":"…"}, …]`. */
-function partsVentilation(ledger: Ledger, lu: Lu): SubOperationDraft[] {
+/**
+ * Les parts d'une ventilation, en JSON : `[{"kind":"fixed","amount":-1200,"categoryId":"…"}, …]`. `depart` : les parts
+ * du niveau ouvert ; une ligne supprimée qu'elles portent se garde, comme à l'écran (#798).
+ */
+function partsVentilation(ledger: Ledger, lu: Lu, depart: DivisionLevel['division']): SubOperationDraft[] {
   const brut = requis(lu, '--parts', 'les parts de la ventilation, en JSON');
   let v: unknown;
   try {
@@ -1620,7 +1624,7 @@ function partsVentilation(ledger: Ledger, lu: Lu): SubOperationDraft[] {
             : (() => {
                 throw new MalAppelee(`${n} : « kind » vaut fixed (avec « amount », en centimes signés), percent (avec « pct ») ou variable.`);
               })();
-    partVivante(ledger, p, n);
+    partVivante(ledger, p, n, depart);
     const texte = (k: string) => (typeof p[k] === 'string' && p[k] ? { [k]: p[k] as string } : {});
     if (p['replenishment'] !== undefined && p['replenishment'] !== 'internal' && p['replenishment'] !== 'external') throw new MalAppelee(`${n} : « replenishment » vaut internal ou external.`);
     return { ...texte('id'), ...texte('categoryId'), ...texte('tirelireId'), ...texte('replenishment'), ...texte('date'), share } as SubOperationDraft;
@@ -2299,8 +2303,8 @@ const ARGS_PANNEAU_BESOIN: readonly Argument[] = [
   { forme: '--fin AAAA-MM-JJ|aucune', dit: 'la fin de validité (D50)' },
 ];
 
-/** Le placement voulu d'une tirelire, en JSON : `[{"accountId":"…","kind":"fixed","amount":1000}, {"accountId":"…","kind":"percent","pct":30}, {"accountId":"…","kind":"variable"}]`, ou `aucun`. */
-function placementDemande(ledger: Ledger, lu: Lu): TirelirePanel['placement'] | undefined {
+/** Le placement voulu d'une tirelire, en JSON : `[{"accountId":"…","kind":"fixed","amount":1000}, {"accountId":"…","kind":"percent","pct":30}, {"accountId":"…","kind":"variable"}]`, ou `aucun`. `depart` : le placement de la tirelire ; un compte supprimé qu'il porte se garde (#798). */
+function placementDemande(ledger: Ledger, lu: Lu, depart: Tirelire['placement']): TirelirePanel['placement'] | undefined {
   const brut = lu.options.get('--placement');
   if (brut === undefined) return undefined;
   if (brut === 'aucun') return [];
@@ -2312,7 +2316,7 @@ function placementDemande(ledger: Ledger, lu: Lu): TirelirePanel['placement'] | 
   }
   if (!Array.isArray(v)) throw new MalAppelee('--placement attend un tableau JSON, ou aucun.');
   return v.map((p: Record<string, unknown>, i) => {
-    partVivante(ledger, p, `--placement, ligne ${i + 1}`);
+    partVivante(ledger, p, `--placement, ligne ${i + 1}`, depart);
     const accountId = typeof p['accountId'] === 'string' ? p['accountId'] : '';
     if (p['kind'] === 'fixed' && Number.isInteger(p['amount'])) return { accountId, share: { kind: 'fixed', amount: p['amount'] as number } };
     if (p['kind'] === 'percent' && typeof p['pct'] === 'number') return { accountId, share: { kind: 'percent', pct: p['pct'] } };
@@ -2321,8 +2325,8 @@ function placementDemande(ledger: Ledger, lu: Lu): TirelirePanel['placement'] | 
   });
 }
 
-/** Le solde initial d'une tirelire, en JSON : `[{"accountId":"…","amount":1000}]`, ou `aucun` (#483). */
-function soldeInitialDemande(ledger: Ledger, lu: Lu): TirelirePanel['openingBalances'] | undefined {
+/** Le solde initial d'une tirelire, en JSON : `[{"accountId":"…","amount":1000}]`, ou `aucun` (#483). `depart` : le solde initial de la tirelire ; un compte supprimé qu'il porte se garde (#798). */
+function soldeInitialDemande(ledger: Ledger, lu: Lu, depart: Tirelire['openingBalances']): TirelirePanel['openingBalances'] | undefined {
   const brut = lu.options.get('--solde-initial');
   if (brut === undefined) return undefined;
   if (brut === 'aucun') return [];
@@ -2334,7 +2338,7 @@ function soldeInitialDemande(ledger: Ledger, lu: Lu): TirelirePanel['openingBala
   }
   if (!Array.isArray(v)) throw new MalAppelee('--solde-initial attend un tableau JSON, ou aucun.');
   return v.map((p: Record<string, unknown>, i) => {
-    partVivante(ledger, p, `--solde-initial, ligne ${i + 1}`);
+    partVivante(ledger, p, `--solde-initial, ligne ${i + 1}`, depart);
     if (!Number.isInteger(p['amount'])) throw new MalAppelee('--solde-initial : chaque ligne porte « accountId » et « amount », en centimes entiers.');
     return { accountId: typeof p['accountId'] === 'string' ? p['accountId'] : '', amount: p['amount'] as number };
   });
@@ -3367,7 +3371,7 @@ export const COMMANDES: readonly Commande[] = [
       const level = lu.options.get('--niveau');
       const niveau = divisionLevel(ledger, op.id, level);
       if (!niveau) throw new Arret(1, `La sous-opération ${level} n’est pas une part de cette opération. Rien n’a été écrit.`);
-      const drafts = partsVentilation(ledger, lu);
+      const drafts = partsVentilation(ledger, lu, niveau.division);
       const m = draftAmounts(niveau.amount, drafts);
       const r = saveDivision(ledger, op.id, drafts, {
         oneOff: ouiNon(lu, '--ponctuelle') ?? !!op.oneOff,
@@ -5224,9 +5228,9 @@ export const COMMANDES: readonly Commande[] = [
     lancer: configuration(['--tirelire', '--placement', '--solde-initial', '--solde-le', '--report', '--report-mois', '--vaut'], ({ cible, lu, today }) => {
       const t = uneTirelire(cible.ledger, lu);
       const form = tirelirePanelFields(t, alive(cible.ledger.accounts).find((a) => a.kind === 'principal')?.id ?? MAIN_ACCOUNT_ID);
-      const placement = placementDemande(cible.ledger, lu);
+      const placement = placementDemande(cible.ledger, lu, t.placement);
       if (placement) form.placement = placement;
-      const solde = soldeInitialDemande(cible.ledger, lu);
+      const solde = soldeInitialDemande(cible.ledger, lu, t.openingBalances);
       if (solde) form.openingBalances = solde;
       const le = dateLue(lu, '--solde-le');
       if (le) form.openingDate = le;
