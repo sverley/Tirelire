@@ -161,7 +161,7 @@
             {money(unique.perPeriod)} à mettre de côté par période, sur {unique.periods} période{unique.periods > 1 ? 's' : ''}.
             {#if s.aUnPasse(n)}Changer son montant ou sa date refait sa répartition depuis le début.{/if}
             {:else}
-            {money(perPeriod(n.amount ?? 0, n.periodicity ? monthsOf(n.periodicity) : 12))} à mettre de côté par mois{s.totalDeLAnnee(n) !== undefined ? ` · factures variables, ${money(s.totalDeLAnnee(n)!)} par an` : ''}.
+            {money(perPeriod(n.amount ?? 0, n.periodicity ? monthsOf(n.periodicity) : 12))} à mettre de côté par période{s.totalDeLAnnee(n) !== undefined ? ` · factures variables, ${money(s.totalDeLAnnee(n)!)} par an` : ''}.
             {/if}
           </p>
         </div>

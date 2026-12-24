@@ -143,7 +143,7 @@ describe('[niveau 2] plan de période, sur l’exemple de l’analyse (D02, D28,
     expect(auto.status).toBe('ok');
   });
 
-  it('échéance entièrement provisionnée : elle demande sa croisière, et se dit en avance (D29, #477)', () => {
+  it('échéance entièrement provisionnée : elle demande sa croisière, sans statut à part (D29, #477, #474)', () => {
     const l = exampleLedger();
     l.tirelires.find((e) => e.id === 'env-tf')!.openingBalances = [{ accountId: 'acc-livret', amount: euros(1200) }];
     // Sans lissage décidé (#184) : celui de l'exemple n'a plus de raison d'être.
@@ -151,7 +151,7 @@ describe('[niveau 2] plan de période, sur l’exemple de l’analyse (D02, D28,
     l.operations = l.operations.filter((o) => o.id !== 'op-lissage-tf');
     const tf = line(computePlan(l, asOf), 'need-tf');
     expect(tf.requested).toBe(euros(100));
-    expect(tf.status).toBe('ahead');
+    expect(tf.status).toBe('ok');
   });
 
   it('objectif : mensualité fixe', () => {

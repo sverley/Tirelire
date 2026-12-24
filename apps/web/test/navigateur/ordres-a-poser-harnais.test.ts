@@ -214,7 +214,7 @@ describe.skipIf(!navigateur)('[niveau 1] #13 — les ordres à poser, de l’ass
         return { replie: !!d && !d.open, texte: d?.querySelector('p')?.textContent ?? '' };
       });
       expect(suite.replie, 'le texte de la suite n’est pas replié sur le Plan').toBe(true);
-      expect(suite.texte).toMatch(/non affecté/);
+      expect(suite.texte).toMatch(/sans tirelire/);
       expect(await lisible(page)).toMatchObject({ deborde: false, horsEcran: 0, rognes: 0, boutonsPetits: 0 });
     });
   });

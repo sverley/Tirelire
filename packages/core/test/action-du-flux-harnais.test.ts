@@ -433,7 +433,7 @@ describe('[niveau 0] #393 · 14. deux instances de formats différents (C8)', ()
     const avant = b.export();
     for (const version of [FORMAT_VERSION - 1, FORMAT_VERSION + 1]) {
       expect(() => importBundle(b, { ...paquet, version })).toThrow(/Rien n’a été écrit/);
-      expect(b.export()).toEqual(avant);
+      expect(Buffer.from(b.export()).equals(avant)).toBe(true);
     }
     expect(importBundle(b, paquet).applied).toBeGreaterThan(0);
     expect(b.load().plannedFlows.filter((f) => !f.deletedAt).map((f) => [f.id, f.action])).toEqual(exampleLedger().plannedFlows.map((f) => [f.id, f.action]));
