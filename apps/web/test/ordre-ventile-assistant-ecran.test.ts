@@ -75,7 +75,7 @@ describe('#418 · #395 — parcouru sans rien modifier, sans navigateur', () => 
     expect(enregistre, 'le Plan ne montre pas l’ordre enregistré').toBeTruthy();
     const enEcart = tous('.ventilation .row.part.ecart', enregistre!).map((r) => t({ textContent: r.querySelector('.label')?.firstChild?.textContent ?? '' } as Element));
     expect(enEcart, 'les parts que le Plan signale').toEqual(['Vacances']);
-    expect(t(tous('.ventilation .row.part.ecart', enregistre!)[0]), 'la part de Vacances ne dit pas ce que le budget demande').toMatch(/le budget demande 200,00 € par mois/);
+    expect(t(tous('.ventilation .row.part.ecart', enregistre!)[0]), 'la part de Vacances ne dit pas ce que le budget demande').toMatch(/le budget demande 200,00 € par période/);
   });
 });
 

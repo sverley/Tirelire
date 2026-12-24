@@ -75,7 +75,7 @@
   }
   // Un jour laissé vide se lit 1.
   const saveStartDay = () => enregistrer({ periodStartDay: Number(startDay) || 1 }, montrerLeJour);
-  const saveCushion = () => enregistrer({ principalCushion: inputToCents(cushion) }, montrerLeCoussin, 'Coussin enregistré.');
+  const saveCushion = () => enregistrer({ principalCushion: inputToCents(cushion) }, montrerLeCoussin, 'Marge minimum enregistrée.');
   const saveArrondi = () => enregistrer({ orderRounding: inputToCents(arrondi) }, montrerLArrondi, 'Pas d’arrondi enregistré.');
 
   async function exportFile() {
@@ -131,11 +131,11 @@
   </div>
 </div>
 
-<h2>Coussin du compte principal</h2>
+<h2>Marge minimum</h2>
 <div class="card">
-  <p class="small muted">Montant minimum à laisser en non affecté sur le compte principal ; le plan avertit si la marge passe en dessous.</p>
+  <p class="small muted">Le montant sous lequel la marge d’une période ne devrait pas descendre : le Plan vous avertit quand elle passe en dessous.</p>
   <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">
-    <label class="f">Coussin <input bind:value={cushion} inputmode="decimal" /></label>
+    <label class="f">Marge minimum <input bind:value={cushion} inputmode="decimal" /></label>
     <button class="btn" onclick={saveCushion}>Enregistrer</button>
   </div>
 </div>

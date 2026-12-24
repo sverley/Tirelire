@@ -716,7 +716,7 @@ async function réglerLeCoussin(page: Page, montant: string): Promise<void> {
   await allerÀ(page, 'Plus');
   await cliquer(page, 'Réglages');
   await page.evaluate((v: string) => {
-    const étiquette = [...document.querySelectorAll('label.f')].find((x) => x.textContent?.includes('Coussin'));
+    const étiquette = [...document.querySelectorAll('label.f')].find((x) => x.textContent?.includes('Marge minimum'));
     const champ = étiquette?.querySelector('input') as HTMLInputElement | null;
     if (!champ) return;
     champ.value = v;
@@ -730,7 +730,7 @@ async function lireLeCoussin(page: Page): Promise<string> {
   await allerÀ(page, 'Plus');
   await cliquer(page, 'Réglages');
   return page.evaluate(() => {
-    const étiquette = [...document.querySelectorAll('label.f')].find((x) => x.textContent?.includes('Coussin'));
+    const étiquette = [...document.querySelectorAll('label.f')].find((x) => x.textContent?.includes('Marge minimum'));
     return ((étiquette?.querySelector('input') as HTMLInputElement | null)?.value ?? '').trim();
   });
 }

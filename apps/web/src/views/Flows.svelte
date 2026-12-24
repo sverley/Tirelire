@@ -5,6 +5,7 @@
   import SectionRevenusCharges from '../lib/SectionRevenusCharges.svelte';
   import FormulaireFlux from '../lib/FormulaireFlux.svelte';
   import ChampMois from '../lib/ChampMois.svelte';
+  import OptionsCategories from '../lib/OptionsCategories.svelte';
   import QuestionPasse from '../lib/QuestionPasse.svelte';
   import { reponsesDeCorrection, reponsesDeRetrait } from '../lib/reponsesPasse';
   import {
@@ -128,7 +129,6 @@
 
   const accounts = $derived(alive(app.ledger.accounts));
   const tirelires = $derived(alive(app.ledger.tirelires));
-  const categories = $derived(alive(app.ledger.categories));
   const flows = $derived(alive(app.ledger.plannedFlows));
   const principalId = $derived(accounts.find((a) => a.kind === 'principal')?.id ?? '');
   /** Un ordre permanent : un flux de virement du compte principal vers un autre compte (D57, D60). */
@@ -320,7 +320,7 @@
   <label class="f">Catégorie
     <select value={v.categoryId} onchange={(e) => poser('categoryId', e.currentTarget.value)}>
       <option value="">—</option>
-      {#each categories as c}<option value={c.id}>{c.name}</option>{/each}
+      <OptionsCategories />
     </select>
   </label>
   <label class="f">Fenêtre des échéances (± jours) <input type="number" min="0" value={v.dateWindowDays} oninput={(e) => poser('dateWindowDays', e.currentTarget.value)} /></label>
@@ -417,7 +417,7 @@
       <label class="f">Catégorie
         <select bind:value={form.categoryId}>
           <option value="">—</option>
-          {#each categories as c}<option value={c.id}>{c.name}</option>{/each}
+          <OptionsCategories />
         </select>
       </label>
       <label class="f">Tous les <input type="number" min="1" bind:value={form.interval} /></label>

@@ -28,7 +28,7 @@ import { centsToInput, inputToCents, money } from './format';
 
 /** Le texte qui explique la ventilation : affiché dans l'assistant, replié sur l'écran Plan (D94). */
 export const EXPLICATION_VENTILATION =
-  'Un ordre permanent se répartit entre vos tirelires en parts : une part fixe (un montant), une part en pourcentage du montant de l’ordre, ou la part restante, qui prend ce qui reste. Ce que les parts n’absorbent pas reste non affecté sur le compte qui reçoit le virement.';
+  'Un ordre permanent se répartit entre vos tirelires en parts : une part fixe (un montant), une part en pourcentage du montant de l’ordre, ou la part restante, qui prend ce qui reste. Ce que les parts n’absorbent pas reste sans tirelire sur le compte qui reçoit le virement.';
 
 export interface LigneDeVentilation {
   /** Ce que la part nomme : la tirelire, la catégorie, ou les deux. */
@@ -76,10 +76,10 @@ export function lireVentilation(montant: Cents, allocation: AllocationLine[] | u
   return { lignes, nonAffecte: lu.unallocated, pourLesCharges: lu.forCharges ?? 0 };
 }
 
-/** La ligne du non affecté, ou rien quand il est nul (point 1 de #394). */
+/** La ligne de ce que les parts n'absorbent pas, « Sans tirelire » à l'écran (#474), ou rien quand c'est nul (point 1 de #394). */
 export function ligneNonAffecte(nonAffecte: Cents, compte: string): { libelle: string; detail?: string } | undefined {
   if (nonAffecte === 0) return undefined;
-  const libelle = `Non affecté sur « ${compte} »`;
+  const libelle = `Sans tirelire sur « ${compte} »`;
   return nonAffecte < 0 ? { libelle, detail: `les parts dépassent le montant de ${money(-nonAffecte)}` } : { libelle };
 }
 
