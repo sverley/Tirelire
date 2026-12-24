@@ -207,6 +207,24 @@ describe('[niveau 2] #748 · point 3. elle attend de nouveau une réponse', () =
     releve(tard, '2026-08-28');
     attend(tard, '2026-08-28');
   });
+  it.each([[130, 160], [150, 180]])('échéance : corrigée à la main à %d €, puis payée %d €', (corrige, paye) => {
+    const l = abonnement(130);
+    refuser(l);
+    l.needs[0]!.amount = euros(corrige);
+    l.plannedFlows[0]!.amount = euros(-corrige);
+    payer(l, '2026-07', paye);
+    releve(l, '2026-07-28');
+    attend(l, '2026-07-28');
+  });
+  it('échéance : le paiement refusé marqué ponctuel ne prouve rien, ni celui d’avant, au montant déclaré', () => {
+    const l = abonnement(130);
+    payer(l, '2026-05', 100);
+    refuser(l);
+    l.operations.find((o) => o.plannedDate === '2026-06-15')!.oneOff = true;
+    payer(l, '2026-07', 130);
+    releve(l, '2026-07-28');
+    expect(lire(l, '2026-07-28')!.answer?.response).toBe('refused');
+  });
   it('échéance : un nouveau besoin n’a pas la réponse de l’ancien', () => {
     const l = abonnement(130);
     refuser(l);
