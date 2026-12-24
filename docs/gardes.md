@@ -177,11 +177,18 @@ de son test.
   tirés des opérations ; une proposition d'ajustement ne s'applique jamais seule.
   Témoin rouge : « témoin rouge · un bilan qui compte les dépenses ponctuelles dans la moyenne »
 - **Vérification manuelle** · `VM-I3-u4-reconstruction` — Si la PR touche l'application, ou à la fin
-  d'une version (`docs/versions.md`) : (U4) Sans budget, importer un historique inventé et
-  reconstruire un budget depuis les opérations : chaque lien entre une opération et un flux se
-  valide, rien ne s'applique sans accord, et la ventilation est demandée, jamais supposée. Sinon, et
-  notamment si elle ne touche que des tests, de l'outillage ou de la documentation : dire dans le
-  compte rendu du codeur pourquoi l'application n'est pas atteinte.
+  d'une version (`docs/versions.md`) : (U4) Sans budget, importer un historique inventé de plusieurs
+  mois et reconstruire un budget depuis les opérations, dans les écrans Bilan et Opérations :
+  « Séries repérées » propose les séries qui courent encore et range à part celles qui se sont
+  arrêtées ; garder une série en fait un flux prévu qui ne reprend que les occurrences passées
+  cochées, et dont la ventilation est celle que portent les opérations ou celle que l'on choisit,
+  jamais supposée ; une fois des dépenses classées dans l'écran Opérations, « Tirelires proposées »
+  propose un budget par catégorie et une échéance pour une charge trimestrielle ou annuelle gardée,
+  chacune avec les opérations qui la fondent, et « Ce que vos revenus permettent » dit si elles
+  tiennent dans les revenus gardés ; rien ne s'enregistre avant « Garder », et l'écran Plan montre
+  ensuite les tirelires gardées, leurs besoins et les flux gardés, l'échéance hors des charges
+  fixes. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
+  documentation : dire dans le compte rendu du codeur pourquoi l'application n'est pas atteinte.
 - **À bâtir** · (U4) le parcours complet, des opérations importées au budget reconstruit (#16).
 - **Harnais** · `packages/core/test/import.test.ts` — (U5) lecture des relevés, doublons exacts et
   probables.
