@@ -97,13 +97,16 @@ describe('[niveau 2] #742 · l’écran Synchronisation', () => {
     expect(bouton('Changer la clé')).toBeUndefined();
     app.store.setSetting('periodStartDay', 5);
     setRelayAddress(app.store, RELAIS.url);
+    app.reload();
     await presser('Inviter un autre appareil');
+    await vi.waitFor(() => expect(invitationMontree()).toBeDefined());
     const ancienne = invitationMontree()!;
     const [salon, kid] = [relayRoom(app.store), keyId(app.store)];
     const demande = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await presser('Changer la clé');
     expect(demande.mock.calls[0]![0]).toMatch(/ne se synchroniseront plus tant qu’ils n’auront pas la nouvelle invitation.*déjà reçu, elle le garde/);
-    expect([keyId(app.store), invitationMontree(), relais.requetes]).toEqual([kid, ancienne, []]);
+    // Avant l'accord, le salon n'a que l'état déposé pour inviter (#31).
+    expect([keyId(app.store), invitationMontree(), deposes(salon).length]).toEqual([kid, ancienne, 1]);
     demande.mockReturnValue(true);
     relais.muet = true;
     await presser('Changer la clé');
@@ -114,7 +117,7 @@ describe('[niveau 2] #742 · l’écran Synchronisation', () => {
     app.go('sync');
     await rendu();
     await presser('Synchroniser maintenant');
-    await vi.waitFor(() => expect(deposes(salon)).toHaveLength(1));
+    await vi.waitFor(() => expect(deposes(salon)).toHaveLength(2));
     demande.mockRestore();
   });
 

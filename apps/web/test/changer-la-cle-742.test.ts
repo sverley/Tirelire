@@ -31,19 +31,25 @@ it('[niveau 4] #742 · 11. la clé déjà remplacée ailleurs, la confirmation d
   await rendu();
   relais.requetes.length = 0;
 
+  // Depuis #31, l'écran synchronise aussitôt le nouveau salon ; l'ancien, lui, ne reçoit ni ne rend plus rien.
+  const ancien = relayRoom(app.store);
+  const vers = (salon: string) => relais.requetes.map((r) => `${r.methode} ${r.url.pathname.split('/').at(-1)}`).filter((r) => r.endsWith(salon));
   const demande = vi.spyOn(window, 'confirm').mockReturnValue(true);
   await changer();
   const dit = String(demande.mock.calls[0]![0]);
   expect(dit).toMatch(/n’apprendront pas d’eux-mêmes.*il faut les réinviter/);
   expect(dit).not.toMatch(/message chiffré|Aucun relais/);
-  expect([relais.requetes, pendingKeyNotices(app.store)]).toEqual([[], []]);
+  expect([vers(ancien), pendingKeyNotices(app.store)]).toEqual([[], []]);
   expect(t(document.body)).not.toContain('L’ancien relais');
   expect(readInvitation(invitationMontree()!).key).not.toBe(readInvitation(createInvitation(a)).key);
 
   // La clé qu'elle vient de poser est la sienne : la changer encore s'annonce.
   const salon = relayRoom(app.store);
+  await vi.waitFor(() => expect(deposes(salon).length).toBeGreaterThan(0));
+  const avant = deposes(salon).length;
+  relais.requetes.length = 0;
   await changer();
   expect(String(demande.mock.calls[1]![0])).toMatch(/Un message chiffré le dira aux autres appareils/);
-  expect([relais.requetes.map((r) => `${r.methode} ${r.url.pathname.split('/').at(-1)}`), deposes(salon).length]).toEqual([[`POST ${salon}`], 1]);
+  expect([vers(salon).filter((r) => r.startsWith('POST')), deposes(salon).length]).toEqual([[`POST ${salon}`], avant + 1]);
   demande.mockRestore();
 });

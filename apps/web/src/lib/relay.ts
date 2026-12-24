@@ -6,7 +6,7 @@
  * arrête l'échange avant que rien n'en soit écrit.
  */
 import {
-  keyId, needsNewInvitation, nextDeposit, noteDeposit, openDeposits, pendingKeyNotices, receiveDeposits, relayRoomAt, roomCursor, roomRestarted, sealMessage, setRelayAddress,
+  keyId, needsNewInvitation, nextDeposit, noteDeposit, openDeposits, pendingKeyNotices, receiveDeposits, relayAddressProblem, relayRoomAt, roomCursor, roomRestarted, sealMessage, setRelayAddress,
   type DepositsResult, type Envelope, type LedgerStore, type RelayRoom, type RoomReading,
 } from '@tirelire/core';
 
@@ -108,19 +108,22 @@ const TOURS = 3;
  *
  * Un salon vidé, ou remis à une copie plus ancienne, se relit depuis le début, et tout notre état s'y redépose, même s'il
  * change entre la lecture et le dépôt (#673). `recu` reçoit ce que chaque lecture a donné, avant tout dépôt :
- * c'est écrit, même si le dépôt échoue ensuite (I10).
+ * c'est écrit, même si le dépôt échoue ensuite (I10). `annoncer` : dire d'abord aux anciens salons que la clé a
+ * été remplacée ; faux quand on relit souvent, pour qu'un ancien relais muet ne retarde rien (#31).
  */
-export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void): Promise<RelayResult> {
+export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true): Promise<RelayResult> {
+  const refus = relayAddressProblem(cfg.url);
+  if (refus) throw new Error(refus);
   const salon = relayRoomAt(store, cfg.url);
   const kid = keyId(store);
-  await announceKeyChange(store, deviceName, arret);
+  if (annoncer) await announceKeyChange(store, deviceName, arret);
   /** Ce qui vient de ce salon, ou y part, ne vaut que pour sa clé : elle a pu changer pendant une attente. */
   const continuer = () => {
     arret?.throwIfAborted();
     if (keyId(store) !== kid) throw new Error('La clé a changé pendant l’échange : synchronisez de nouveau.');
   };
   continuer();
-  const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], keyReplaced: true, skipped: 0, tooRecent: false };
+  const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced: true, skipped: 0, tooRecent: false };
   if (needsNewInvitation(store)) return total;
 
   /** Lit le salon, et écrit ce qu'il apporte. */
@@ -137,6 +140,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     total.applied += r.applied;
     total.conflicts.push(...r.conflicts);
     total.heard.push(...r.heard);
+    total.asking.push(...r.asking);
     total.skipped += r.skipped;
     total.keyReplaced = r.keyReplaced;
     total.tooRecent = r.tooRecent;

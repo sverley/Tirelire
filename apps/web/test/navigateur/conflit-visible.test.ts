@@ -90,19 +90,6 @@ async function synchroniserParLeRelais(page: Page, memoire: RelaisEnMemoire): Pr
   await allerÀ(page, 'Plus');
   expect(await cliquer(page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
   await pause(200);
-  await page.evaluate(
-    (url: string) => {
-      const definir = (input: HTMLInputElement | undefined, v: string) => {
-        if (!input || input.value === v) return;
-        input.value = v;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      const entrees = [...document.querySelectorAll('input')] as HTMLInputElement[];
-      definir(entrees.find((i) => i.placeholder === 'https://maison.exemple.fr/tirelire'), url);
-    },
-    RELAIS.url,
-  );
-  await pause(150);
   const avant = memoire.depots.length;
   expect(await cliquer(page, 'Synchroniser maintenant'), 'bouton « Synchroniser maintenant » introuvable').toBe(true);
   // Laisse l'échange se faire : chiffrement, dépôt, retrait, application.
@@ -207,15 +194,16 @@ describe('[niveau 0] I8 · harnais du registre', () => {
       const l = exampleLedger();
       for (const cle of ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations'] as const)
         for (const r of l[cle]) a.upsert(cle, r as never);
-      const invitation = createInvitation(a);
+      createInvitation(a);
       await relaySync(a, RELAIS);
+      const invitation = createInvitation(a); // elle porte le relais (#31)
 
       // B : l'application, vide, qui reçoit l'exemple par le relais.
       const page = await ouvrirVide(site);
       await page.setRequestInterception(true);
       page.on('request', pourLaPage);
       await rejoindre(page, invitation);
-      await synchroniserParLeRelais(page, memoire);
+      for (let i = 0; i < 100 && !(await visible(page)).includes('Relié avec'); i++) await pause(100);
       await relaySync(a, RELAIS);
 
       // Chacune renomme la même catégorie, hors ligne.
