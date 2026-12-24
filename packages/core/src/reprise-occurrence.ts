@@ -9,6 +9,7 @@
  * ne referait cette reprise (D22). Le flux ne change pas (D12, I10). Toutes les fonctions sont pures :
  * rien ne s'écrit ici (I10).
  */
+import { lectureUnie, surLectureUnie } from './copies.js';
 import type { Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
 import { alive } from './model.js';
 import { addDays, diffDays, toDayNumber } from './dates.js';
@@ -128,6 +129,7 @@ function sameAccountAndSign(f: PlannedFlow, op: Operation): boolean {
  * flux et celui de l'opération —, puis par leur nom. Chacun avec ses occurrences offertes.
  */
 export function offeredFlows(ledger: Ledger, operationId: Id): OfferedFlow[] {
+  ledger = lectureUnie(ledger);
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op || !canResumeOccurrence(op)) return [];
   const index = occurrenceIndex(ledger);
@@ -161,6 +163,7 @@ export interface OfferedOperation {
  * en jours, puis la plus ancienne. Rien ne se choisit d'office (D12).
  */
 export function offeredOperations(ledger: Ledger, flowId: Id, date: ISODate): OfferedOperation[] {
+  ledger = lectureUnie(ledger);
   const f = alive(ledger.plannedFlows).find((x) => x.id === flowId);
   // Une saison n'est jamais « attendue, non reçue » (#626) : elle s'offre depuis l'opération.
   if (!f || isSeasonal(ledger, f) || date < validFrom(f) || (f.activeTo && date > f.activeTo) || !occurrencesBetween(f.periodicity, date, date).length) return [];
@@ -199,6 +202,7 @@ function flowsWithFreeOccurrence(ledger: Ledger, index: OccurrenceIndex): Planne
  * un projet sans flux, aucune (U5).
  */
 export function operationsOfferedAFlow(ledger: Ledger): Set<Id> {
+  ledger = lectureUnie(ledger);
   const out = new Set<Id>();
   const flows = flowsWithFreeOccurrence(ledger, occurrenceIndex(ledger));
   if (flows.length === 0) return out;
@@ -216,7 +220,7 @@ export function operationsOfferedAFlow(ledger: Ledger): Set<Id> {
  * période de validité (point 3).
  */
 export function resumeOccurrence(ledger: Ledger, operationId: Id, flowId: Id, date: ISODate): Patch {
-  return resumeWith(ledger, occurrenceIndex(ledger), operationId, flowId, date);
+  return surLectureUnie(ledger, (l) => resumeWith(l, occurrenceIndex(l), operationId, flowId, date));
 }
 
 function resumeWith(ledger: Ledger, index: OccurrenceIndex, operationId: Id, flowId: Id, date: ISODate): Patch {
@@ -276,6 +280,7 @@ export interface BulkOfferedFlows {
  * le montant du flux et le leur, qui pour une seule cible est celui du point 2 —, puis par leur nom.
  */
 export function bulkOfferedFlows(ledger: Ledger, targetIds: Id[]): BulkOfferedFlows {
+  ledger = lectureUnie(ledger);
   return offeredToTargets(ledger, occurrenceIndex(ledger), concernedTargets(ledger, targetIds));
 }
 
@@ -317,6 +322,7 @@ export interface BulkOccurrenceOutcome {
  * ne croît pas comme le carré du nombre de cibles (`serveCouples`).
  */
 export function bulkOccurrencePlan(ledger: Ledger, targetIds: Id[], flowId: Id): BulkOccurrenceOutcome[] {
+  ledger = lectureUnie(ledger);
   return planWith(ledger, occurrenceIndex(ledger), targetIds, flowId).outcomes;
 }
 
@@ -490,6 +496,10 @@ export function serveNearest<T extends { date: ISODate }>(targets: Operation[], 
  * en le disant (`Patch.refus`), les autres s'appliquent (#481, point 1).
  */
 export function applyBulkOccurrence(ledger: Ledger, targetIds: Id[], flowId: Id, apercu?: BulkOccurrenceOutcome[]): Patch {
+  return surLectureUnie(ledger, (l) => reprendreEnGroupe(l, targetIds, flowId, apercu));
+}
+
+function reprendreEnGroupe(ledger: Ledger, targetIds: Id[], flowId: Id, apercu?: BulkOccurrenceOutcome[]): Patch {
   const patch = emptyPatch();
   const index = occurrenceIndex(ledger);
   const plan = planWith(ledger, index, targetIds, flowId);

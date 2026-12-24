@@ -214,8 +214,8 @@ describe('#418 · #324 — un projet vierge, accepté tel quel par les seuls bou
     const plans = lirePlans(vus.projet!);
     const [courante] = plans;
     expect(courante!.periode).toEqual(['2026-08-28', '2026-09-27']);
-    expect(courante!.totaux).toMatchObject({ incomes: 420000, fixedCharges: 122000, requested: 230000, funded: 230000, margin: 68000, cushion: 60000 });
-    expect(courante!.virements.find((v) => v.compte === 'Livret A')).toMatchObject({ permanent: 65000, ordre: { montant: 60000 } });
+    expect(courante!.totaux).toMatchObject({ incomes: 420000, fixedCharges: 122000, requested: 230500, funded: 230500, margin: 67500, cushion: 60000 });
+    expect(courante!.virements.find((v) => v.compte === 'Livret A')).toMatchObject({ permanent: 65500, ordre: { montant: 60000 } });
     expect(courante!.manques).toEqual([expect.objectContaining({ nom: 'Taxe foncière', date: '2026-10-15', manque: 10000, propose: [['2026-08-28', 5000], ['2026-09-28', 5000]] })]);
     expect(plans).toHaveLength(13);
   });

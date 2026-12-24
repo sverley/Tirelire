@@ -4,7 +4,7 @@
  * (PBKDF2) de la phrase du foyer ; le relais ne voit jamais la phrase ni le contenu. Les curseurs
  * sont propres à l'instance : ils ne sont pas dans le fichier.
  */
-import { checkBundle, CLE_RELAIS_RETIRE, exportBundle, importBundle, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
+import { checkBundle, checkSameDataset, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, exportBundle, importBundle, type ClockAhead, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
 
 export interface RelayConfig {
   url: string;
@@ -46,9 +46,6 @@ async function decrypt(key: CryptoKey, iv: string, blob: string): Promise<string
   return dec.decode(pt);
 }
 
-/** Ce que nos dépôts ont déjà porté au relais (ce que nous savions au dernier dépôt). */
-const PUSH_KEY = 'relay_pushed';
-
 export function newRoomId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(18));
   return b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -60,6 +57,8 @@ export interface RelayResult {
   applied: number;
   /** Lignes modifiées des deux côtés : la version retenue et l'écartée. */
   conflicts: Conflict[];
+  /** Les instances dont un paquet a été reçu, dans l'ordre, chacune avec son heure si elle était très en avance. */
+  heard: Array<{ site: string; clockAhead?: ClockAhead }>;
 }
 
 /**
@@ -71,7 +70,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   const key = await deriveKey(cfg.passphrase, cfg.room);
 
   // Tirer d'abord, tout vérifier avant de rien appliquer : un dépôt d'un autre format arrête
-  // l'échange, et rien n'est reçu ni déposé.
+  // l'échange, et rien n'est reçu ni déposé ; un dépôt d'un autre jeu de données aussi (D100).
   const after = Number(store.getLocal(CLE_RELAIS_RETIRE) ?? 0);
   const res = await fetch(`${base}?site=${encodeURIComponent(store.siteId)}&after=${after}`, { signal: arret ?? null });
   if (!res.ok) throw new Error(`Relais : ${res.status}`);
@@ -96,26 +95,32 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     last = Math.max(last, r.id);
   }
   arret?.throwIfAborted();
+  checkSameDataset(store, bundles);
   let applied = 0;
   const conflicts: Conflict[] = [];
-  for (const b of bundles) {
-    const r = importBundle(store, b);
-    applied += r.applied;
-    conflicts.push(...r.conflicts);
-  }
-  store.setLocal(CLE_RELAIS_RETIRE, String(last));
+  const heard: RelayResult['heard'] = [];
+  // Tous les paquets, ou aucun : une ligne illisible dans l'un ne laisse rien des autres, ni leur jeu.
+  store.toutOuRien(() => {
+    for (const b of bundles) {
+      const r = importBundle(store, b);
+      applied += r.applied;
+      conflicts.push(...r.conflicts);
+      heard.push({ site: b.site, ...(r.clockAhead ? { clockAhead: r.clockAhead } : {}) });
+    }
+    store.setLocal(CLE_RELAIS_RETIRE, String(last));
+  });
 
   // Déposer ce que le relais n'a pas encore reçu de nous.
-  const pushed = readKnowledge(store.getLocal(PUSH_KEY));
+  const pushed = readKnowledge(store.getLocal(CLE_RELAIS_DEPOSE));
   const bundle = exportBundle(store, pushed, deviceName);
   if (bundle.rows.length) {
     const { iv, blob } = await encrypt(key, JSON.stringify(bundle));
     arret?.throwIfAborted();
     const res2 = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site: store.siteId, iv, blob }), signal: arret ?? null });
     if (!res2.ok) throw new Error(`Relais : ${res2.status}`);
-    store.setLocal(PUSH_KEY, JSON.stringify(bundle.knowledge));
+    store.setLocal(CLE_RELAIS_DEPOSE, JSON.stringify(bundle.knowledge));
   }
-  return { pushed: bundle.rows.length, pulledBundles: records.length, applied, conflicts };
+  return { pushed: bundle.rows.length, pulledBundles: records.length, applied, conflicts, heard };
 }
 
 function readKnowledge(json: string | undefined): Knowledge {

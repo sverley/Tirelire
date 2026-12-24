@@ -6,6 +6,7 @@
   import FiltreEtat from '../lib/FiltreEtat.svelte';
   import SectionRevenusCharges from '../lib/SectionRevenusCharges.svelte';
   import FormulaireFlux from '../lib/FormulaireFlux.svelte';
+  import MatelasDeLaCharge from '../lib/MatelasDeLaCharge.svelte';
   import ChampMois from '../lib/ChampMois.svelte';
   import OptionsCategories from '../lib/OptionsCategories.svelte';
   import QuestionPasse from '../lib/QuestionPasse.svelte';
@@ -393,6 +394,7 @@
 {/snippet}
 
 {#snippet apresLigne(f: PlannedFlow)}
+  <MatelasDeLaCharge {f} />
   {#if avance?.id === f.id}
     {@render editeurAvance()}
   {/if}

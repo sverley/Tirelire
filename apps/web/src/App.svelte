@@ -5,6 +5,7 @@
   import { isNative, saveFile } from './lib/platform';
   import { texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
+  import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
   import { BETA, readAlerts, TEXTE_DU_RAPPEL } from '@tirelire/core';
@@ -211,6 +212,16 @@
           <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
         </div>
       </div>
+    {/if}
+    {#if app.view !== 'sync'}
+      {#each app.clocksAhead as s (s.site)}
+        <div class="card warn">
+          <div class="row">
+            <div class="label small">{direHorlogeEnAvance(s)}</div>
+            <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
+          </div>
+        </div>
+      {/each}
     {/if}
     {#if !app.readingToday}
       <div class="card">

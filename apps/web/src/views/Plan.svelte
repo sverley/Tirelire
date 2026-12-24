@@ -11,6 +11,7 @@
   import LibelleACopier from '../lib/LibelleACopier.svelte';
   import MotifReconnu from '../lib/MotifReconnu.svelte';
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
+  import AnneeDesMatelas from '../lib/AnneeDesMatelas.svelte';
   import BudgetParPeriode from '../lib/BudgetParPeriode.svelte';
   import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
   import { gesteDuPlan } from '../lib/avertissements';
@@ -384,6 +385,8 @@
     {/each}
     <div class="row total"><div class="label">Total</div><div class="num">{money(-plan.totals.fixedCharges)}</div></div>
   </div>
+
+  <AnneeDesMatelas date={periodeAsOf} />
 
   <BudgetParPeriode {geste} />
 {/if}

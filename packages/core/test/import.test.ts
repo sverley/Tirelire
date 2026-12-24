@@ -92,7 +92,7 @@ describe('[niveau 1] harnais du registre · I3 (U3, U5)', () => {
       const res = parseRows(rows, bankMultiAccountProfile('p'));
       expect(res.errors).toEqual([]);
       expect(res.rows.length).toBe(9);
-      expect(res.rows[0]).toMatchObject({ date: '2026-08-28', amount: euros(3400), accountKey: '00011111111', suggestedCategory: 'Revenus du travail / Salaires' });
+      expect(res.rows[0]).toMatchObject({ date: '2026-08-28', amount: euros(3400), accountKey: '00011111111', suggestedCategory: 'Revenus du travail', suggestedSubcategory: 'Salaires' });
       expect(res.rows[6]!.amount).toBe(euros(-85.4));
     });
   });
@@ -229,12 +229,12 @@ describe('[niveau 1] harnais du registre · I3 (U3, U5)', () => {
       expect(missing.map((m) => m.flowId)).toContain('flow-loyer');
       expect(missing.map((m) => m.flowId)).not.toContain('flow-credit');
       // Non affecté du compte principal : solde bancaire − composantes portées, dotations non encore virées comprises
-      // (taxe foncière 150, assurance auto 50, vacances 200, précaution 300, enfants 200, budgets du compte
+      // (taxe foncière 150, assurance auto 50 et son matelas 5, vacances 200, précaution 300, enfants 200, budgets du compte
       // principal) : les deux virements « TIRELIRE » ne sont repris par aucun flux, et ne ventilent rien (D21).
       const idx = indexLedger(l);
       const principal = idx.accountsById.get('acc-principal')!;
       const bank = 2340 + 3400 - 100 - 200 - 950 + 100 - 170.8 - 76;
-      const reserved = 150 + 50 + 200 + 300 + 200 + (900 - 170.8) + 200 + 250 + 100;
+      const reserved = 150 + 55 + 200 + 300 + 200 + (900 - 170.8) + 200 + 250 + 100;
       expect(unallocated(principal, l, idx, '2026-09-20')).toBe(euros(bank - reserved));
     });
 

@@ -205,7 +205,7 @@ describe('[niveau 2] #630 · le fichier et la synchronisation (points 12 et 13)'
       return LedgerStore.create({ sqlJs: SQL, bytes: db.export(), verifier: true });
     };
     expect((await modifie('DROP TABLE report_templates')).load().reportTemplates).toEqual([]);
-    await expect(modifie(`UPDATE meta SET value = '11' WHERE key = 'format_version'`)).rejects.toThrow(/version antérieure/);
+    await expect(modifie(`UPDATE meta SET value = '12' WHERE key = 'format_version'`)).rejects.toThrow(/version antérieure/);
   });
   it('supprimer un patron en garde la ligne, datée', async () => {
     const s = await depot('a', avec(LIE));

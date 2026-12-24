@@ -14,9 +14,13 @@
 import {
   NEED_KIND_OF_GENRE,
   TirelireSection,
+  keepsRest,
   needWithChange,
+  pendingRolloverText,
   tirelireGenreOf,
   type Added,
+  type BufferEntry,
+  type BufferWrite,
   type AmountBy,
   type FlowRemovalQuestion,
   type Id,
@@ -175,6 +179,16 @@ export class SectionTirelires {
     this.ajoutBesoin[t.id] = r.ok ? { name: '', amount: '', error: '' } : { ...s, error: r.message };
   }
 
+  // --- Le matelas (D98, #757) ---
+  /** Les charges sans matelas, et celui qui se propose ; rien quand toutes en ont un. */
+  get matelasAPrevoir() {
+    return this.#c.matelasAPrevoir();
+  }
+  chargesCouvertes = (n: Need) => this.#c.chargesCouvertes(n);
+  prevoirMatelas(s: BufferEntry): BufferWrite {
+    return this.#c.prevoirMatelas(s);
+  }
+
   // --- Correction sur place ---
   editTirelireName(t: Tirelire, v: string) {
     this.#c.editTirelireName(t, v);
@@ -236,10 +250,12 @@ export class SectionTirelires {
 
   /* Le report qui refait un solde passé attend sa réponse (#677) : la case montre ce qu'on a demandé. */
   report = $state<Record<string, boolean>>({});
-  gardeAffichee = (t: Tirelire): boolean => this.report[t.id] ?? t.rollover?.mode !== 'none';
+  gardeAffichee = (t: Tirelire): boolean => this.report[t.id] ?? keepsRest(t);
+  /** Ce que la carte dit d'un report qui n'a pas commencé (#680, point 9), ou rien. */
+  reportAVenir = (t: Tirelire): string => pendingRolloverText(t, this.asOf, this.#d.ledger.settings.periodStartDay);
   questionDuReport = (t: Tirelire): TirelireQuestion | undefined => {
     const garde = this.report[t.id];
-    return garde === undefined ? undefined : this.#c.rowQuestionFor(t, { ...t, rollover: { mode: garde ? 'unlimited' : 'none' } });
+    return garde === undefined ? undefined : this.#c.rolloverQuestionFor(t, garde);
   };
   repondreAuReport(t: Tirelire, r: PastAnswer) {
     const garde = this.report[t.id];

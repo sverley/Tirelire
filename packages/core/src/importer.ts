@@ -2,8 +2,10 @@
  * Import de relevés : profil (colonnes, formats), lecture des lignes,
  * clés déterministes, déduplication exacte et doublons probables.
  */
-import type { Account, Cents, Id, ISODate, Ledger, Operation } from './model.js';
-import { alive } from './model.js';
+import type { Account, Cents, DistinctPair, Id, ISODate, Ledger, Operation } from './model.js';
+import { alive, distinctPair, resumedOperationIds } from './model.js';
+import { copiesByOperation } from './copies.js';
+import { labelsRecognized } from './matching.js';
 import { CARTE_DANS_LIBELLE, DATE_DANS_LIBELLE, NUMERO_CARTE_SEUL, normalizeLabel, operationKey } from './ids.js';
 import { parseCents } from './money.js';
 import { diffDays, formatDate, jourExistant, parseDate } from './dates.js';
@@ -20,6 +22,10 @@ export interface ImportColumns {
   account?: string;
   category?: string;
   subCategory?: string;
+  /** Le nom d'une tirelire, pour « Classer d'après le fichier » (#487). */
+  tirelire?: string;
+  /** Le compte de contrepartie d'un virement interne, par son nom ou son numéro (#487). */
+  transferAccount?: string;
 }
 
 export const IMPORT_SOURCES = ['bank', 'linxo', 'other'] as const;
@@ -57,6 +63,11 @@ export interface ParsedRow {
   amount: Cents;
   accountKey?: string;
   suggestedCategory?: string;
+  suggestedSubcategory?: string;
+  /** La cellule de tirelire, vide comprise ; absente quand le relevé n'a pas cette colonne (#487). */
+  tirelire?: string;
+  /** La cellule de compte de contrepartie, vide comprise ; absente quand le relevé n'a pas cette colonne (#487). */
+  transferAccount?: string;
 }
 
 export interface ParseResult {
@@ -72,6 +83,9 @@ export interface ParseResult {
 const HEADER_HINTS: Array<[keyof ImportColumns, RegExp[]]> = [
   ['date', [/^date$/i, /date\s*(d')?\s*op/i, /date transaction/i, /^date op/i]],
   ['valueDate', [/date\s*(de\s*)?valeur/i, /date comptab/i]],
+  // Avant le compte et le libellé : « Numéro de compte de contrepartie » n'est pas le compte de l'opération (#487).
+  ['transferAccount', [/compte.*contrepartie|contrepartie.*compte/i, /contrepartie/i]],
+  ['tirelire', [/^tirelire$/i]],
   ['account', [/^num.*compte/i, /^compte$/i, /libell[eé]\s*compte/i, /^account/i, /nom du compte/i]],
   ['fullLabel', [/libell[eé]\s*complet/i, /d[eé]tail/i, /description longue/i]],
   ['label', [/^libell[eé]$/i, /libell[eé]\s*op/i, /^libell/i, /^label$/i, /^description$/i, /^intitul/i, /^nom$/i]],
@@ -340,6 +354,8 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
   const iAccount = col(profile.columns.account);
   const iCat = col(profile.columns.category);
   const iSub = col(profile.columns.subCategory);
+  const iTirelire = col(profile.columns.tirelire);
+  const iTransfer = col(profile.columns.transferAccount);
   const errors: ParseResult['errors'] = [];
   const out: ParsedRow[] = [];
   if (iDate < 0) errors.push({ line: numero(profile.headerRow), message: 'Colonne de date introuvable.' });
@@ -373,7 +389,6 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
     const amount = lu.montant;
     const label = cell(iLabel) || cell(iFull);
     const valueDate = iValue >= 0 ? jour(iValue) : undefined;
-    const cat = [cell(iCat), cell(iSub)].filter(Boolean).join(' / ');
     out.push({
       line: numero(i),
       date,
@@ -382,7 +397,10 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
       ...(iFull >= 0 && cell(iFull) && cell(iFull) !== label ? { fullLabel: cell(iFull) } : {}),
       amount,
       ...(iAccount >= 0 ? { accountKey: cell(iAccount) } : {}),
-      ...(cat ? { suggestedCategory: cat } : {}),
+      ...(cell(iCat) ? { suggestedCategory: cell(iCat) } : {}),
+      ...(cell(iSub) ? { suggestedSubcategory: cell(iSub) } : {}),
+      ...(iTirelire >= 0 ? { tirelire: cell(iTirelire) } : {}),
+      ...(iTransfer >= 0 ? { transferAccount: cell(iTransfer) } : {}),
     });
   }
   return { rows: out, errors, headers };
@@ -398,11 +416,17 @@ export interface ImportCandidate {
   /** Déjà en base avec la même clé : ignoré. */
   exact: boolean;
   /**
-   * Opération existante qui ressemble (même compte, même montant, ±3 jours, libellé proche), et que
-   * rien dans les relevés ne distingue de la ligne (#622).
+   * L'opération importée déjà là à laquelle la ligne ressemble (même compte, même montant, ±3 jours, libellé
+   * proche ou reconnu), et que rien dans les relevés ne distingue d'elle (#622) : la même, peut-être, venue
+   * d'une autre source (#577). Elle compte : ce n'est jamais une opération qu'une autre rapproche.
    */
   probable?: Operation;
   similarity?: number;
+  /**
+   * L'opération montrée est la seule dont le libellé est reconnu, et aucune autre ligne ne la reconnaît
+   * (#577, point 4 a ; D12) : la case « même opération » est cochée d'avance.
+   */
+  recognized?: boolean;
 }
 
 export interface ImportPreparation {
@@ -484,6 +508,82 @@ function seDistinguent(a: Marques, b: Marques): boolean {
 /** Ce que la préparation lit d'un profil : où se trouve le compte de chaque ligne, et à quel compte il correspond. */
 export type ImportAccountTarget = Pick<ImportProfile, 'accountMap' | 'accountId'> & { columns: Pick<ImportColumns, 'account'> };
 
+/** L'écart en jours, entre leurs dates les plus proches, au-delà duquel deux opérations ne sont pas la même (#577). */
+export const ECART_MEME_OPERATION = 3;
+
+/** Les dates où une opération se cherche : la sienne, et celle de sa comptabilisation (#577). */
+export const datesDe = (o: Operation): ISODate[] => [o.date, ...(o.postingDate ? [o.postingDate] : [])];
+
+/** L'écart en jours entre les plus proches des dates connues de deux opérations : celle de l'opération, et sa comptabilisation (#577). */
+function ecartDeDates(a: Operation, b: Operation): number {
+  return Math.min(...datesDe(a).flatMap((x) => datesDe(b).map((y) => Math.abs(diffDays(x, y)))));
+}
+
+const marquesLues = new WeakMap<Operation, Marques>();
+function marquesDe(o: Operation): Marques {
+  let m = marquesLues.get(o);
+  if (!m) marquesLues.set(o, (m = marques(o.label, o.details)));
+  return m;
+}
+
+/** Leurs libellés portent deux dates, ou deux cartes, différentes : ce sont deux opérations (#622). */
+const marksOpposed = (a: Operation, b: Operation): boolean => seDistinguent(marquesDe(a), marquesDe(b));
+
+/** À quel point deux opérations importées se ressemblent, quand elles peuvent être le même mouvement. */
+export interface Resemblance {
+  /** Les libellés se reconnaissent (#577, point 3). */
+  recognized: boolean;
+  /** La ressemblance des libellés, de 0 à 1. */
+  similarity: number;
+  /** Ce qui classe les candidates : la ressemblance, et la même date. */
+  score: number;
+  /** L'écart en jours entre leurs dates les plus proches. */
+  gap: number;
+}
+
+/**
+ * La reconnaissance d'une même opération venue d'une autre source (#577, points 2 et 3), à l'import comme
+ * après une synchronisation (#578) : même compte, même montant, dates à trois jours au plus, rien dans les
+ * libellés qui les distingue, et une ressemblance qui se montre. Chacune se donne avec les copies qu'elle
+ * rapproche, elle d'abord : une copie dit du mouvement ce que l'opération qui la rapproche n'en dit plus.
+ */
+export function resemblanceOf(as: Operation[], bs: Operation[]): Resemblance | undefined {
+  const [a, b] = [as[0]!, bs[0]!];
+  if (a.accountId !== b.accountId || a.amount !== b.amount) return undefined;
+  const gap = ecartDeDates(a, b);
+  if (gap > ECART_MEME_OPERATION) return undefined;
+  if (as.some((x) => bs.some((y) => marksOpposed(x, y)))) return undefined;
+  const recognized = labelsRecognized(a, b);
+  const similarity = labelSimilarity(a.normalizedLabel, b.normalizedLabel);
+  const memeDate = a.date === b.date;
+  if (!recognized && similarity < 0.34 && !memeDate) return undefined;
+  return { recognized, similarity, score: similarity + (memeDate ? 0.25 : 0), gap };
+}
+
+/**
+ * La candidate qui se montre : la mieux reconnue ; à égalité, la plus proche en date, puis celle qu'aucune
+ * autre ligne ne montre (`shown`) — autant de paiements identiques que de lignes en montrent chacun un —,
+ * puis la plus petite par son identifiant, sur toutes les instances.
+ */
+export function bestCandidate<T extends { operation: Operation; resemblance: Resemblance }>(candidates: T[], shown: ReadonlySet<Id> = new Set()): T | undefined {
+  const rang = (t: T) => (shown.has(t.operation.id) ? 1 : 0);
+  let best: T | undefined;
+  for (const c of candidates) {
+    const mieux = !best || c.resemblance.score - best.resemblance.score || best.resemblance.gap - c.resemblance.gap || rang(best) - rang(c) || (c.operation.id < best.operation.id ? 1 : -1);
+    if (mieux === true || mieux > 0) best = c;
+  }
+  return best;
+}
+
+/**
+ * Les paires que l'on garde quand deux mouvements, chacun donné par ses lignes, sont dits différents (#578) :
+ * leurs premières, et toutes celles de l'un et de l'autre qui se ressemblent, pour qu'aucune ne se propose si un
+ * geste les sépare ensuite de leurs copies.
+ */
+export function distinctPairsBetween(as: Operation[], bs: Operation[]): DistinctPair[] {
+  return as.flatMap((a, i) => bs.flatMap((b, j) => (a.id !== b.id && ((i === 0 && j === 0) || resemblanceOf([a], [b])) ? [distinctPair(a.id, b.id)] : [])));
+}
+
 export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: ImportAccountTarget): ImportPreparation {
   const existing = alive(ledger.operations);
   const byKey = new Map(existing.map((o) => [o.id, o]));
@@ -521,12 +621,14 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
       accountId,
       origin: 'imported',
       date: row.date,
+      ...(row.valueDate && row.valueDate !== row.date ? { postingDate: row.valueDate } : {}),
       label: row.label,
       ...(row.fullLabel ? { details: row.fullLabel } : {}),
       normalizedLabel: normalized,
       amount: row.amount,
       state: 'untreated',
       ...(row.suggestedCategory ? { suggestedCategory: row.suggestedCategory } : {}),
+      ...(row.suggestedSubcategory ? { suggestedSubcategory: row.suggestedSubcategory } : {}),
     };
     const exact = byKey.has(id) || seenInFile.has(id);
     seenInFile.add(id);
@@ -536,29 +638,32 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
   // Les doublons probables se cherchent une fois toutes les lignes connues : une opération déjà là qui
   // a sa propre ligne dans le relevé, où qu'elle soit, n'est le doublon d'aucune autre (#622) — un
   // relevé n'écrit pas deux fois le même paiement.
+  const copies = copiesByOperation(ledger);
+  const rapprochees = resumedOperationIds(ledger.operations);
+  const distinctes = new Set(alive(ledger.distinctPairs ?? []).map((p) => p.id));
+  const reconnuesPar = new Map<Id, number>();
+  const vues: Array<{ c: ImportCandidate; trouvees: Array<{ operation: Operation; resemblance: Resemblance }> }> = [];
   for (const c of candidates) {
     if (c.exact) continue;
-    const { row, operation } = c;
-    const lues = marques(row.label, row.fullLabel);
-    let probable: Operation | undefined;
-    let similarity = 0;
-    let best = 0;
-    for (const o of byAccount.get(operation.accountId) ?? []) {
-      if (o.amount !== row.amount) continue;
-      if (Math.abs(diffDays(o.date, row.date)) > 3) continue;
-      if (o.origin !== 'imported') continue;
-      if (seenInFile.has(o.id)) continue;
-      if (seDistinguent(marques(o.label, o.details), lues)) continue;
-      const sim = labelSimilarity(o.normalizedLabel, operation.normalizedLabel);
-      const score = sim + (o.date === row.date ? 0.25 : 0);
-      if (score > best) {
-        best = score;
-        probable = o;
-        similarity = sim;
-      }
+    const trouvees: Array<{ operation: Operation; resemblance: Resemblance }> = [];
+    for (const o of byAccount.get(c.operation.accountId) ?? []) {
+      if (o.amount !== c.row.amount || o.origin !== 'imported' || rapprochees.has(o.id)) continue;
+      const lignes = [o, ...(copies.get(o.id) ?? [])];
+      if (lignes.some((x) => seenInFile.has(x.id) || distinctes.has(distinctPair(x.id, c.operation.id).id))) continue;
+      const resemblance = resemblanceOf(lignes, [c.operation]);
+      if (!resemblance) continue;
+      trouvees.push({ operation: o, resemblance });
+      if (resemblance.recognized) reconnuesPar.set(o.id, (reconnuesPar.get(o.id) ?? 0) + 1);
     }
-    if (probable && similarity < 0.34 && probable.date !== row.date) probable = undefined;
-    if (probable) Object.assign(c, { probable, similarity });
+    if (trouvees.length) vues.push({ c, trouvees });
+  }
+  const montrees = new Set<Id>();
+  for (const { c, trouvees } of vues) {
+    const reconnues = trouvees.filter((t) => t.resemblance.recognized);
+    const seule = reconnues.length === 1 && reconnuesPar.get(reconnues[0]!.operation.id) === 1 ? reconnues[0]! : undefined;
+    const montree = seule ?? bestCandidate(trouvees, montrees)!;
+    montrees.add(montree.operation.id);
+    Object.assign(c, { probable: montree.operation, similarity: montree.resemblance.similarity, ...(seule ? { recognized: true } : {}) });
   }
   const counts = {
     total: parsed.length,

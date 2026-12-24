@@ -382,7 +382,7 @@ export function writeSmoothingAnswer(store: LedgerStore, w: AnswerWrite): void {
   store.upsert('shortfallAnswers', w.answer);
 }
 
-/** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse ; sans réponse pour ce que le réel contredit (#574). */
+/** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse ; sans réponse quand elle accepte ce que le réel contredit (#574). */
 export function writeAdjustment(store: Pick<LedgerStore, 'upsert' | 'remove'>, w: AdjustmentWrite | CorrectionWrite): void {
   if (!('answer' in w)) {
     for (const n of w.needs) store.upsert('needs', n);

@@ -129,12 +129,12 @@ describe('#417 · #336 — un projet vierge parcouru sans rien changer, sans nav
     expect(raccourcis()).toEqual([]);
   });
 
-  it('[niveau 2] #336 points 1, 3, 4 (table #417, tirelires 2) — Pas tous les mois montre trois échéances, leur déjà de côté, et dit le prélèvement attendu de la seule taxe foncière', async () => {
+  it('[niveau 2] #336 points 1, 3, 4 (table #417, tirelires 2) — Pas tous les mois montre trois échéances, leur déjà de côté, et dit le prélèvement attendu de la seule taxe foncière ; l’assurance auto y porte aussi son matelas', async () => {
     expect(await etape('Pas tous les mois')).toBe(true);
     const vu = cartes();
     expect(vu.map((c) => [c.nom, c.deja, c.besoins.map((b) => b.montants)])).toEqual([
       ['Taxe foncière', '900,00', [['1200,00', '2026-10-15']]],
-      ['Assurance auto', '300,00', [['600,00', '2027-03-05']]],
+      ['Assurance auto', '300,00', [['600,00', '2027-03-05'], ['60,00']]],
       ['Vacances', '400,00', [['2400,00', '2027-07-01']]],
     ]);
     const prelevement = Object.fromEntries(vu.map((c) => [c.nom, c.prelevement]));
@@ -150,7 +150,7 @@ describe('#417 · #336 — un projet vierge parcouru sans rien changer, sans nav
     ]);
   });
 
-  it('[niveau 2] #336 points 5, 6 (table #417, tirelires 4) — le Résumé montre chaque tirelire placée comme dans l’exemple, et, à côté de l’ordre vers Livret A, ce que le budget demande (650,00 €)', async () => {
+  it('[niveau 2] #336 points 5, 6 (table #417, tirelires 4) — le Résumé montre chaque tirelire placée comme dans l’exemple, et, à côté de l’ordre vers Livret A, ce que le budget demande (655,00 €)', async () => {
     expect(await etape('Résumé')).toBe(true);
     expect(placements()).toEqual({
       'Taxe foncière': 'Livret A',
@@ -167,7 +167,7 @@ describe('#417 · #336 — un projet vierge parcouru sans rien changer, sans nav
     expect(o.map((x) => [x.nom, x.montant])).toEqual([['Virement Livret A', '600,00']]);
     expect(o[0]!.texte).toMatch(/Le 28 de chaque mois, de Compte courant vers Livret A/);
     expect(o[0]!.texte).toMatch(/TIRELIRE LIVRET A/);
-    expect(o[0]!.texte).toMatch(/budget demande 650,00 € par période pour Livret A/);
+    expect(o[0]!.texte).toMatch(/budget demande 655,00 € par période pour Livret A/);
   });
 
   it('[niveau 1] #336 points 7, 10, I10, I11 (table #417, tirelires 5) — validé tel quel : le prélèvement et l’ordre s’enregistrent et se retrouvent dans Flux prévus, où ils se modifient, l’ordre avec « Voir dans le Plan » ; l’ordre se corrige depuis le Plan ; « Cours de piano » est un besoin d’« Enfants et loisirs » dans Tirelires', async () => {

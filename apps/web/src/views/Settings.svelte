@@ -7,24 +7,13 @@
   import { bundleFileName, exportBundleFor, importBundle, knownPeers, regler, type DemandeDeReglages, type StateBundle } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
+  import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
   import { installation } from '../lib/installation.svelte';
 
-  let deviceName = $state(readDeviceName());
+  let deviceName = $state(nomDeLAppareil());
   let peerFilter = $state('');
-  function readDeviceName(): string {
-    try {
-      return localStorage.getItem('tirelire.deviceName') ?? '';
-    } catch {
-      return '';
-    }
-  }
   function saveDeviceName() {
-    try {
-      localStorage.setItem('tirelire.deviceName', deviceName.trim());
-    } catch {
-      /* stockage indisponible */
-    }
-    msg = 'Nom de l’appareil enregistré.';
+    msg = nommerLAppareil(deviceName);
   }
   const peers = $derived(app.ready ? knownPeers(app.store) : []);
   async function exportChanges() {
@@ -43,6 +32,7 @@
       app.reload();
       app.noteSynchronisation('paquet');
       app.showConflicts(r.conflicts);
+      app.noteClock(bundle.site, r.clockAhead);
       msg = `Paquet de ${bundle.name ?? bundle.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
     } catch (err) {
       msg = `Import impossible : ${err instanceof Error ? err.message : String(err)}`;
