@@ -122,11 +122,11 @@
   const totals = $derived(plan.totals);
   /**
    * Ce que le Plan de la période en cours annoncera une fois l'assistant validé : ses annonces, et ses
-   * échéances en manque, lues comme le Plan les lit (`Plan.svelte`) mais sur ce que l'assistant montre.
+   * échéances en manque, lues comme le Plan les lit (`Plan.svelte`) mais sur ce que la validation laissera.
    * Le résumé les dit toutes : rien ne se cache (principe 4), et il ne dit « Tout est finançable » que
    * si le Plan n'en annonce aucune.
    */
-  const resume = $derived(planDuResume(app.assistantLedger, app.asOf, plan));
+  const resume = $derived(planDuResume(app.assistantValide, app.asOf, plan));
   const manques = $derived(resume.manques);
   const nbAnnonces = $derived(resume.annonces);
 
@@ -329,9 +329,12 @@
     return {
       ...direDifference(difference, preparation.ok ? preparation.conflits : [], nommer, enregistres, designations),
       // Les opérations que les automatismes changés reclasseront, avant et après (#761, D23), lues au cœur.
-      operations: preparation.ok ? direReclassees(apercuDesOperations(difference, montre), nommer) : [],
+      operations: preparation.ok ? apercuDesOperations(difference, montre) : [],
+      nommer,
     };
   });
+  /** L'aperçu des opérations est-il ouvert ? Un premier import de règles peut en changer des milliers : elles ne se posent dans la page qu'ouvertes. */
+  let apercuOuvert = $state(false);
 
   /**
    * Enregistre le brouillon sur l'appareil, en budget JSON version 2, nommé avec la date (#379,
@@ -709,20 +712,22 @@
 {/if}
 {#if aValider.operations.length}
   <!-- L'aperçu des automatismes changés (#761, D23, I10) : replié, pour que le parcours simple reste court (I4). -->
-  <details class="card reclassees">
+  <details class="card reclassees" bind:open={apercuOuvert}>
     <summary style="cursor:pointer;padding:10px 0;min-height:44px;box-sizing:border-box">{aValider.operations.length === 1 ? '1 opération changera de classement' : `${aValider.operations.length} opérations changeront de classement`}</summary>
-    <p class="muted small">Les automatismes se rejouent à la validation. Une opération verrouillée ne change jamais.</p>
-    {#each aValider.operations as o (o.id)}
-      <div class="row">
-        <div class="label">
-          {o.libelle}
-          <span class="sub">{shortDate(o.date)}</span>
-          <span class="sub">Avant : {o.avant}</span>
-          <span class="sub">Après : {o.apres}</span>
+    {#if apercuOuvert}
+      <p class="muted small">Les automatismes se rejouent à la validation. Une opération verrouillée ne change jamais.</p>
+      {#each direReclassees(aValider.operations, aValider.nommer) as o (o.id)}
+        <div class="row">
+          <div class="label">
+            {o.libelle}
+            <span class="sub">{shortDate(o.date)}</span>
+            <span class="sub">Avant : {o.avant}</span>
+            <span class="sub">Après : {o.apres}</span>
+          </div>
+          <div class="num">{money(o.montant)}</div>
         </div>
-        <div class="num">{money(o.montant)}</div>
-      </div>
-    {/each}
+      {/each}
+    {/if}
   </details>
 {/if}
 {#if aValider.conflits.length}

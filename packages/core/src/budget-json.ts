@@ -21,12 +21,12 @@
  * Les automatismes (#761) n'y portent pas leur clé de rang : l'ordre de leur liste est leur rang, le
  * premier l'emporte (D23, D31). La clé se donne à l'application (`rang-automatismes.ts`).
  */
-import type { Ledger, Settings } from './model.js';
+import type { Automation, Ledger, Settings } from './model.js';
 import { MAIN_ACCOUNT_ID } from './model.js';
 import { CLES_REGLAGES, settingProblem, referencesDe } from './formes.js';
-import { automationsByRank } from './automations.js';
+import { automationLabel, automationsByRank } from './automations.js';
 import { sha256Hex } from './ids.js';
-import { clesDeRang, deplaces, placeChangee } from './rang-automatismes.js';
+import { clesDeRang, deplaces, passage, placeChangee } from './rang-automatismes.js';
 import { rowProblem, TABLES, type ColumnDef, type TableDef } from './schema.js';
 import type { LedgerStore } from './store.js';
 import { messageDeRefus, verifierLiens, type LigneLue, type Probleme } from './verification.js';
@@ -50,6 +50,16 @@ const colonnesDuBudget = (t: TableDef): ColumnDef[] => (t === TABLES['automation
 
 /** La place d'un automatisme dans la liste vivante, à partir de 1 : une colonne de la différence, jamais du fichier (#761). */
 export const COLONNE_PLACE = 'place';
+
+/**
+ * La place d'un automatisme par rapport à un autre, avant ou après lui : ce que dit la colonne `place` d'un
+ * automatisme déplacé dont le numéro reste le même, un autre étant entré ou parti devant lui (#761).
+ */
+export interface PlaceRelative {
+  position: 'before' | 'after';
+  automationId: string;
+  label: string;
+}
 
 /** Une clé de rang valable, pour vérifier une ligne qui n'en a pas encore, et pour celle qui entre retirée : elle ne s'applique jamais. */
 const RANG_SANS_PLACE = 'h';
@@ -496,6 +506,29 @@ const enOrdre = (texte: string): string =>
 const vivantes = (lignes: readonly LigneBudget[]): string[] => lignes.filter((l) => !estRetiree(l.v)).map((l) => l.id);
 /** Une ligne du modèle avec sa place dans une liste d'identifiants ; sans place, telle quelle. */
 const avecPlace = (l: LigneModele, ordre: readonly string[]): LigneModele => (ordre.includes(l.id) ? { ...l, [COLONNE_PLACE]: ordre.indexOf(l.id) + 1 } : l);
+/**
+ * Les deux versions d'un automatisme déplacé, avec leur place dans chaque liste. Au même numéro des deux
+ * côtés, il a changé d'ordre avec un autre : chaque version dit sa place par rapport à celui-là
+ * (`PlaceRelative`), pour ne jamais montrer deux fois le même numéro (#761).
+ */
+function avecPlaces(
+  avant: LigneModele,
+  apres: LigneModele,
+  ordreAvant: readonly string[],
+  ordreApres: readonly string[],
+  regle: (id: string) => LigneModele,
+  sauf?: ReadonlySet<string>,
+): [LigneModele, LigneModele] {
+  const lignes: [LigneModele, LigneModele] = [avecPlace(avant, ordreAvant), avecPlace(apres, ordreApres)];
+  if (lignes[0][COLONNE_PLACE] !== lignes[1][COLONNE_PLACE]) return lignes;
+  const p = passage(apres.id, ordreAvant, ordreApres, sauf);
+  if (!p) return lignes;
+  const relative = (position: PlaceRelative['position']): PlaceRelative => ({ position, automationId: p.autre, label: automationLabel(regle(p.autre) as unknown as Automation) });
+  return [
+    { ...avant, [COLONNE_PLACE]: relative(p.sens === 'before' ? 'after' : 'before') },
+    { ...apres, [COLONNE_PLACE]: relative(p.sens) },
+  ];
+}
 const jsonEgal = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
@@ -511,8 +544,8 @@ const jsonEgal = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) 
  * vivante du fichier se diffère comme une ligne que l'état lu ne porte pas vivante.
  *
  * Un automatisme que le fichier met à une autre place parmi ceux que l'état lu porte aussi est modifié
- * (#761) : sa colonne `place` change, et chaque automatisme de la différence dit la sienne. En ajouter ou
- * en retirer un n'en déplace pas d'autre.
+ * (#761) : sa colonne `place` change, et chaque automatisme de la différence dit la sienne, en numéro, ou par
+ * rapport à un autre quand le numéro reste le même. En ajouter ou en retirer un n'en déplace pas d'autre.
  */
 export function differenceBudget(fichier: BudgetDefini, etatLu: BudgetDefini): DifferenceBudget {
   const tables: DifferenceBudget['tables'] = {};
@@ -527,6 +560,7 @@ export function differenceBudget(fichier: BudgetDefini, etatLu: BudgetDefini): D
     const ordonnee = k === 'automations';
     const [ordreLu, ordre] = ordonnee ? [vivantes(etatLu.tables[k] ?? []), vivantes(venues)] : [[], []];
     const bouges = deplaces(ordreLu, ordre);
+    const regle = (id: string) => versModele(t, venues.find((l) => l.id === id)!);
     for (const l of venues) {
       const avant = lues.get(l.id);
       if (estRetiree(l.v)) {
@@ -539,7 +573,10 @@ export function differenceBudget(fichier: BudgetDefini, etatLu: BudgetDefini): D
       else {
         const colonnes = memesValeurs(avant.v, l.v) ? [] : colonnesChangees(t, avant.v, l.v);
         if (bouges.has(l.id)) colonnes.push(COLONNE_PLACE);
-        if (colonnes.length) d.modifications.push({ id: l.id, avant: avecPlace(versModele(t, avant), ordreLu), apres: avecPlace(versModele(t, l), ordre), colonnes });
+        if (!colonnes.length) continue;
+        const lignes = [versModele(t, avant), versModele(t, l)] as const;
+        const [dAvant, dApres] = bouges.has(l.id) ? avecPlaces(...lignes, ordreLu, ordre, regle, bouges) : [avecPlace(lignes[0], ordreLu), avecPlace(lignes[1], ordre)];
+        d.modifications.push({ id: l.id, avant: dAvant, apres: dApres, colonnes });
       }
     }
     for (const [id, l] of lues) if (!nommees.has(id) && !estRetiree(l.v) && !(k === 'accounts' && id === MAIN_ACCOUNT_ID)) d.retraits.push(avecPlace(versModele(t, l), ordreLu));
@@ -625,7 +662,12 @@ export function preparerApplication(difference: DifferenceBudget, etatLu: Budget
     const deplacees = new Set(d.modifications.filter((m) => m.colonnes.includes(COLONNE_PLACE)).map((m) => m.id));
     for (const ligne of [...d.ajouts, ...d.modifications.map((m) => m.apres)]) {
       const place = deplacees.has(ligne.id) && placeChangee(ligne.id, ordreLu, ordreCourant);
-      if (aChange(ligne.id) || place) conflits.push({ table: t.name, id: ligne.id, retenue: ligne, ecartee: ecartee(ligne.id), ...(place ? { place } : {}) });
+      if (aChange(ligne.id) || place) {
+        const autre = ecartee(ligne.id);
+        const regle = (id: string) => versModele(t, { id, v: valeursDuBudget(t, courantes.get(id)!) });
+        const [e, r] = place ? avecPlaces(autre!, ligne, ordreCourant, d.ordre ?? [], regle) : [autre, avecPlace(ligne, d.ordre ?? [])];
+        conflits.push({ table: t.name, id: ligne.id, retenue: r, ecartee: e, ...(place ? { place } : {}) });
+      }
       if (k !== 'automations') ecritures.push({ cle: k, ligne });
     }
     for (const ligne of d.retraits) {

@@ -113,7 +113,8 @@ Une ligne vivante du fichier se diffère comme une ligne que l'état lu ne porte
 
 **L'ordre des automatismes** (#761) est celui de leur liste, le premier au rang 1. Un automatisme que le
 fichier met à une autre place, parmi ceux que l'état lu porte aussi, est modifié : la différence dit sa
-place avant et après, jamais sa clé. En ajouter ou en retirer un n'en dit pas un autre modifié. Un
+place avant et après, jamais sa clé. Si son numéro reste le même, parce qu'un autre est entré ou parti
+devant lui, elle dit avant ou après quel automatisme il est passé. En ajouter ou en retirer un n'en dit pas un autre modifié. Un
 automatisme que le projet a déplacé aussi depuis l'état lu est un conflit.
 
 **L'application**, au projet du moment : les ajouts et les modifications s'écrivent, ligne entière ;
@@ -128,7 +129,8 @@ appliquer donne au projet, pour chaque partie définie, exactement les lignes du
 les rejoue tous sur les opérations, dans la même suite d'écritures : une opération verrouillée ne change
 jamais (D22), les autres repartent de ce que l'import a établi (D33), et un automatisme retiré défait ce
 qu'il avait posé. Avant la validation, chaque opération qui changera se lit avec son classement avant et
-après, sur le projet tel que la validation le laissera (D23, I10).
+après, sur le projet tel que la validation le laissera (D23, I10) ; ce que le résumé dit du Plan les compte
+reclassées.
 
 **Les conflits.** Une ligne que la différence touche et que le projet a changée depuis l'état lu —
 modifiée, ajoutée ou retirée de part et d'autre — est un conflit. La règle est celle de la

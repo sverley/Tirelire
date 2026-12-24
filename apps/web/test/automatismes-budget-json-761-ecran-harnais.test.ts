@@ -39,12 +39,16 @@ describe('[niveau 2] #761 · 5, 6, 7, 10 — le résumé de l’assistant', () =
     expect(carte).toContain('Automatismes');
     expect(carte).toContain('Ajouté « Boutique »');
     expect(carte).toContain('Retiré « Règle r3 »');
-    expect(carte).toMatch(/place : [12] → [12]/);
+    expect(carte).toMatch(/place : (1 → 2|2 → 1)/);
     expect(carte).toMatch(/opérations retenues : libellé « MOTIF r1 » → libellé « MOTIF r1 », montant jusqu’à .1,00 €/);
     expect(carte).toContain('action : ne change pas l’état → Bricole, verrouille');
     const apercu = document.querySelector('main details.reclassees') as HTMLDetailsElement;
     expect(apercu.open).toBe(false);
     expect(t(apercu.querySelector('summary'))).toBe('1 opération changera de classement');
+    expect(t(apercu)).not.toContain('BOUTIQUE INVENTEE');
+    apercu.open = true;
+    apercu.dispatchEvent(new Event('toggle'));
+    await rendu();
     expect(t(apercu)).toContain('BOUTIQUE INVENTEE');
     expect(t(apercu)).toContain('Avant : sans catégorie ni tirelire, non traitée Après : Goûters, classée');
     expect(t(apercu)).toContain('12,50 €');

@@ -1,7 +1,28 @@
-/** Les calculs d'ordre des automatismes d'un budget JSON (#761) : ce qui se déplace, et les clés de rang. */
-import { describe, expect, it } from 'vitest';
-import '../src/index.js';
-import { clesDeRang, deplaces, placeChangee } from '../src/rang-automatismes.js';
+/**
+ * Les automatismes d'un budget JSON (#761) : ce qui se déplace, les clés de rang, la place dite quand le
+ * numéro ne change pas, et le Plan du résumé une fois les opérations reclassées. Tout est inventé (D84).
+ */
+import initSqlJs from 'sql.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  BUDGET_JSON_FORMAT,
+  BUDGET_JSON_VERSION,
+  LedgerStore,
+  MAIN_ACCOUNT_ID,
+  avantDeValider,
+  brouillonDUnBudget,
+  comptePrincipalMontre,
+  computePlan,
+  demandeVersLeCompte,
+  ordresAPoserDuResume,
+  ordresMontres,
+  planDuResume,
+  resumeDeLAssistant,
+  validerLeBrouillon,
+  type Brouillon,
+  type Ledger,
+} from '../src/index.js';
+import { clesDeRang, deplaces, passage, placeChangee } from '../src/rang-automatismes.js';
 
 describe('[niveau 4] #761 — les calculs d’ordre', () => {
   it('le moins possible d’identifiants déplacés', () => {
@@ -10,6 +31,23 @@ describe('[niveau 4] #761 — les calculs d’ordre', () => {
     expect(deplaces(['a', 'b', 'c'], ['c', 'b', 'a']).size).toBe(2);
     expect(placeChangee('a', ['a', 'b'], ['b', 'a'])).toBe(true);
     expect(placeChangee('a', ['a', 'b'], ['x', 'a', 'b'])).toBe(false);
+  });
+  it('un identifiant déplacé dit toujours celui, resté en place, dont il a changé de côté', () => {
+    let graine = 11;
+    const alea = (n: number) => (graine = (graine * 1103515245 + 12345) % 2147483648) % n;
+    const tirer = () => ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((x) => ({ x, k: alea(1000) })).sort((p, q) => p.k - q.k).slice(0, 2 + alea(6)).map((p) => p.x);
+    for (let t = 0; t < 3000; t++) {
+      const [avant, apres] = [tirer(), tirer()];
+      const bouges = deplaces(avant, apres);
+      for (const id of bouges) {
+        const p = passage(id, avant, apres, bouges)!;
+        expect(p, JSON.stringify([avant, apres, id])).toBeDefined();
+        expect(bouges.has(p.autre)).toBe(false);
+        const devant = (l: string[]) => l.indexOf(id) < l.indexOf(p.autre);
+        expect([devant(avant), devant(apres)]).toEqual(p.sens === 'before' ? [false, true] : [true, false]);
+      }
+    }
+    expect(passage('a', ['a', 'b'], ['x', 'a', 'b'])).toBeUndefined();
   });
   it('toute liste, clés égales, étrangères ou collées comprises, prend des clés dans son ordre', () => {
     let graine = 7;
@@ -28,4 +66,75 @@ describe('[niveau 4] #761 — les calculs d’ordre', () => {
     const mille = clesDeRang(Array.from({ length: 1000 }, (_, i) => ({ id: `${i}` })));
     expect(Math.max(...[...mille.values()].map((k) => k.length))).toBeLessThan(8);
   });
+});
+
+const JOUR = '2026-11-15';
+let SQL: Awaited<ReturnType<typeof initSqlJs>>;
+beforeAll(async () => {
+  SQL = await initSqlJs();
+});
+const budget = (parties: Record<string, unknown>) => ({ format: BUDGET_JSON_FORMAT, version: BUDGET_JSON_VERSION, ...parties });
+const brouillon = (l: Ledger, json: unknown, lecture?: unknown): Brouillon => {
+  const r = brouillonDUnBudget(l, json, lecture);
+  if (!r.ok) throw new Error(r.message);
+  return r.brouillon;
+};
+const lignes = (ids: string) => [...ids].map((id) => ({ id, name: `Règle ${id}`, selection: {}, action: {} }));
+const depot = async (ids: string) => {
+  const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
+  [...ids].forEach((id, i) => s.upsert('automations', { id, name: `Règle ${id}`, selection: {}, action: {}, rank: String.fromCharCode(121 - i) }));
+  return s;
+};
+const relative = (position: 'before' | 'after', id: string) => ({ position, automationId: id, label: `Règle ${id}` });
+
+describe('[niveau 4] #761 — une place ne se dit jamais deux fois', () => {
+  const modifiees = async (avant: string, apres: string) => {
+    const l = (await depot(avant)).load();
+    return resumeDeLAssistant(l, brouillon(l, budget({ automations: lignes(apres) })), JOUR).difference.parties[0]!.modifications.map((m) => [m.id, m.colonnes]);
+  };
+  it('au même numéro, la différence dit devant ou derrière quelle règle la règle est passée', async () => {
+    expect(await modifiees('AB', 'NBA')).toEqual([['B', [{ prop: 'place', avant: relative('after', 'A'), apres: relative('before', 'A') }]]]);
+    for (const [prop, avant, apres] of (await modifiees('PQMAB', 'ABM')).flatMap(([, c]) => (c as Array<{ prop: string; avant: unknown; apres: unknown }>).map((x) => [x.prop, x.avant, x.apres]))) {
+      expect(prop).toBe('place');
+      expect(avant).not.toEqual(apres);
+    }
+  });
+  it('un conflit de place non plus, sauf si les deux côtés l’ont mise au même endroit', async () => {
+    const conflits = async (projet: string, lecture: string, fichier: string) => {
+      const l = (await depot(projet)).load();
+      return resumeDeLAssistant(l, brouillon(l, budget({ automations: lignes(fichier) }), budget({ automations: lignes(lecture) })), JOUR).difference.conflits.map((c) => [c.id, c.differences.columns]);
+    };
+    expect(await conflits('CAB', 'ABC', 'CAB')).toEqual([['C', [{ column: 'place', kept: 1, discarded: 1 }]]]);
+    // Le projet a mis C entre A et B ; le fichier la met en deuxième aussi, mais derrière une règle neuve et devant A.
+    expect(await conflits('ACB', 'ABC', 'NCAB')).toEqual([['C', [{ column: 'place', kept: relative('before', 'A'), discarded: relative('after', 'A') }]]]);
+  });
+  it('l’ordre écrit ne garde rien de la place dite', async () => {
+    const s = await depot('AB');
+    validerLeBrouillon(s, s.load(), brouillon(s.load(), budget({ automations: lignes('NBA') })));
+    expect(s.load().automations.every((a) => !('place' in a))).toBe(true);
+    expect([...s.load().automations].sort((x, y) => (x.rank < y.rank ? 1 : -1)).map((a) => a.id)).toEqual(['N', 'B', 'A']);
+  });
+});
+
+it('[niveau 4] #761 — les ordres à poser du résumé comptent les opérations reclassées, comme le Plan une fois validé', async () => {
+  const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
+  s.upsert('accounts', { id: 'liv', name: 'Livret inventé', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01' } as never);
+  s.upsert('tirelires', { id: 'tir', name: 'Repas inventés', placement: [{ accountId: 'liv', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } } as never);
+  s.upsert('categories', { id: 'c', name: 'Repas', nature: 'expense', tirelireId: 'tir' } as never);
+  s.upsert('needs', { id: 'n', tirelireId: 'tir', kind: 'dueDate', name: 'Échéance inventée', priority: 1, amount: 60000, periodicity: { interval: 12, unit: 'month', anchorDate: '2027-06-10' } } as never);
+  s.upsert('operations', { id: 'o', accountId: MAIN_ACCOUNT_ID, date: '2026-10-05', label: 'MARCHE', normalizedLabel: 'MARCHE', amount: -5000, state: 'untreated', origin: 'imported' } as never);
+  const l = s.load();
+  const b = brouillon(l, budget({ automations: [{ name: 'A', selection: { labelPattern: 'MARCHE' }, action: { categoryId: 'c' } }] }));
+  avantDeValider(l, b, JOUR);
+  const r = resumeDeLAssistant(l, b, JOUR);
+  expect(r.operations.map((o) => o.before.parts)).toEqual([[]]);
+  validerLeBrouillon(s, l, b);
+  const apres = s.load();
+  const plan = computePlan(apres, JOUR);
+  const principal = comptePrincipalMontre(apres);
+  expect(r.plan).toEqual(planDuResume(apres, JOUR));
+  expect(r.aPoser).toEqual(ordresAPoserDuResume(plan, ordresMontres(apres, principal), principal));
+  expect(r.ordres.map((o) => o.demande)).toEqual(ordresMontres(apres, principal).map((f) => demandeVersLeCompte(plan, f.counterpartAccountId)));
+  // Le cas compte : sans reclasser, le plan serait un autre.
+  expect(planDuResume(r.montre, JOUR)).not.toEqual(r.plan);
 });

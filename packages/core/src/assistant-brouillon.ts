@@ -33,6 +33,7 @@ import {
 } from './budget-json.js';
 import { applyAutomations, previewAutomations, type AutomationDiff } from './automations.js';
 import { writeEcriture } from './ecran-operations.js';
+import { applyPatchToLedger } from './matching.js';
 import { settingProblem } from './formes.js';
 import { DEFAULT_SETTINGS, MAIN_ACCOUNT_ID, alive, standingOrderTarget, type AllocationLine, type Cents, type ISODate, type Ledger, type PlannedFlow, type Settings } from './model.js';
 import { TABLES, rowProblem, type ColumnDef, type LedgerKey } from './schema.js';
@@ -334,6 +335,17 @@ const toucheLesAutomatismes = (d: DifferenceBudget): boolean => {
  */
 export function operationsReclassees(difference: DifferenceBudget, montre: Ledger): AutomationDiff[] {
   return toucheLesAutomatismes(difference) ? previewAutomations(montre).filter((d) => d.changed) : [];
+}
+
+/**
+ * Le projet tel que la validation le laissera (#761, I10) : `montre`, ses opérations reclassées comme
+ * `operationsReclassees` les montre. Ce que le résumé dit du Plan s'y lit ; l'« avant » de l'aperçu se lit
+ * sur `montre`. Si la validation ne change pas les automatismes, ou serait refusée, c'est `montre`.
+ */
+export function projetUneFoisValide(projet: Ledger, b: Brouillon, montre: Ledger = montrerLeBrouillon(projet, b)): Ledger {
+  if (montre.automations === projet.automations) return montre;
+  const { difference, preparation } = preparerValidation(projet, b);
+  return preparation.ok && toucheLesAutomatismes(difference) ? applyPatchToLedger(montre, applyAutomations(montre)) : montre;
 }
 
 /**

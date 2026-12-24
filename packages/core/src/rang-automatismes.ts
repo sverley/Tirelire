@@ -43,6 +43,23 @@ export function placeChangee(id: string, avant: readonly string[], apres: readon
 }
 
 /**
+ * L'identifiant devant ou derrière lequel celui-ci est passé d'une liste à l'autre, le plus proche dans la
+ * nouvelle, hors de `sauf` ; rien si son ordre par rapport aux autres n'a pas changé. Un identifiant que
+ * `deplaces` retient en a toujours un parmi ceux qu'elle ne retient pas.
+ */
+export function passage(id: string, avant: readonly string[], apres: readonly string[], sauf: ReadonlySet<string> = new Set()): { autre: string; sens: 'before' | 'after' } | undefined {
+  const a = avant.indexOf(id);
+  const b = apres.indexOf(id);
+  if (a < 0 || b < 0) return undefined;
+  const place = new Map(avant.map((x, i) => [x, i]));
+  const compte = (x: string) => place.has(x) && !sauf.has(x);
+  const devant = apres.slice(b + 1).find((x) => compte(x) && place.get(x)! < a);
+  if (devant !== undefined) return { autre: devant, sens: 'before' };
+  const derriere = apres.slice(0, b).reverse().find((x) => compte(x) && place.get(x)! > a);
+  return derriere !== undefined ? { autre: derriere, sens: 'after' } : undefined;
+}
+
+/**
  * Une clé de rang (D31) pour chaque ligne d'une liste, la première au rang 1 — la plus grande clé. Une
  * ligne qui a déjà la sienne la garde ; les autres en prennent une entre leurs voisines. Quand il n'y a
  * pas de place entre deux clés — deux lignes qui partagent la même —, une voisine en change aussi.

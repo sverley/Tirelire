@@ -24,6 +24,7 @@ import {
   type OperationReclassee,
   type OrdreTouche,
   type PartDeClassement,
+  type PlaceRelative,
   type PlannedFlow,
 } from '@tirelire/core';
 import { money, shortDate } from './format';
@@ -137,6 +138,9 @@ function actionLisible(a: AutomationAction, nommer: Nommer): string {
   return [parts.length ? partsLisibles(parts, nommer) : undefined, a.oneOff === undefined ? undefined : a.oneOff ? 'dépense exceptionnelle' : 'dépense ordinaire', etat].filter(Boolean).join(', ');
 }
 
+/** La place d'un automatisme (#761) : son numéro, ou sa place par rapport à un autre quand le numéro ne change pas. */
+const placeLisible = (p: number | PlaceRelative): string => (typeof p === 'number' ? String(p) : `${p.position === 'before' ? 'avant' : 'après'} « ${p.label} »`);
+
 /** Une opération que la validation reclassera (#761), à afficher : son classement avant et après, en clair. */
 export interface OperationDite {
   id: string;
@@ -227,7 +231,9 @@ export function direDifference(
       ? selectionLisible(x as AutomationSelection, nommer)
       : cle === 'automations' && prop === 'action' && x
         ? actionLisible(x as AutomationAction, nommer)
-        : valeurLisible(prop, x, nommer);
+        : cle === 'automations' && prop === 'place' && x
+          ? placeLisible(x as number | PlaceRelative)
+          : valeurLisible(prop, x, nommer);
   const nomDe = (cle: CleTableBudget, l: LigneModele): string => {
     if (cle === 'automations') return `« ${automationLabel(l as unknown as Automation)} »`;
     const nom = typeof l['name'] === 'string' && l['name'] ? (l['name'] as string) : undefined;
