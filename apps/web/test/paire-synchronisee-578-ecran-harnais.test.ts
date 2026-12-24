@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #578 à l'écran Opérations, sans navigateur : la proposition sur chacune des deux lignes, la refuser, la
+ * Harnais d'audit de #578, à l'écran Opérations, sans navigateur : la proposition sur chacune des deux lignes, la refuser, la
  * retirer, l'accepter, choisir un classement, trancher. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ const op = (id: string) => projet().operations.find((o) => o.id === id)!;
 const poser = (id: string, date: string, label: string, plus: Record<string, unknown> = {}) =>
   app.store.upsert('operations', { id, accountId: 'acc-principal', origin: 'imported', date, label, normalizedLabel: label.toUpperCase(), amount: -5420, state: 'untreated', ...plus } as never);
 
-describe('[niveau 4] #578 · l’écran Opérations', () => {
+describe('[niveau 2] #578 · l’écran Opérations', () => {
   it('propose sur les deux lignes, refuse, retire, accepte ; deux classements, deux gestes ; tranche', async () => {
     await ouvrirLApplication();
     expect(await cliquer('Charger l\'exemple')).toBe(true);

@@ -1,11 +1,17 @@
 /**
- * #578 — La même opération importée de deux sources par deux instances, réunie par la synchronisation : la
- * paire se propose, s'accepte, se refuse, se retire ; en attendant, les calculs retiennent le plus probable.
+ * Harnais d'audit de #578 (avec `paire-synchronisee-578-cli-harnais.test.ts` et
+ * `apps/web/test/paire-synchronisee-578-ecran-harnais.test.ts`), composé des tests du
+ * codeur et complété : la même opération importée de deux sources par deux instances, réunie par la
+ * synchronisation. Le paquet d'une autre version est refusé par le test de niveau 0 d'`action-du-flux-harnais`.
  * Relevés inventés (D84).
+ *
+ * Niveaux (D83) : 0, accepter ne perd ni ne réécrit ce que l'utilisateur a décidé ; 1, le mouvement compte une
+ * fois et les instances convergent (I2, I8), le format se refuse (C8) ; 2, ce qui se propose.
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
+  FORMAT_VERSION,
   FormatRefused,
   LEDGER_KEYS,
   LedgerStore,
@@ -123,7 +129,7 @@ const accepter = (s: LedgerStore, garde?: string) => {
   return r.headId;
 };
 
-describe('[niveau 4] #578 · 1 et 2. après une synchronisation', () => {
+describe('[niveau 1] #578 · 1. en attendant la réponse', () => {
   it('les deux lignes restent, sans rapprochement écrit ; la paire se propose sur chaque instance, compte une fois, et le dit', async () => {
     const [a, b] = await reunies((x) => verrouiller(x, ACHAT.label, 'cat-alim', 'env-alim'));
     for (const s of [a, b]) {
@@ -145,6 +151,25 @@ describe('[niveau 4] #578 · 1 et 2. après une synchronisation', () => {
     expect(alertesPaires(a.load())).toEqual([]);
   });
 
+  it('réalisée des deux côtés, la même occurrence d’un flux compte une fois, avant comme après l’accord, qui lève le double', async () => {
+    const [a, b] = await deuxInstances();
+    const avant = solde(a.load());
+    const f = a.load().plannedFlows.find((x) => x.id === 'flow-credit')!;
+    for (const [s, id, label] of [[a, 'op-x', 'Echeance pret exemple'], [b, 'op-y', 'PRLV ECHEANCE PRET EXEMPLE']] as const)
+      s.upsert('operations', { id, accountId: P, origin: 'imported', date: '2026-10-05', label, normalizedLabel: normalizeLabel(label), amount: f.amount, state: 'locked', plannedFlowId: f.id, plannedDate: '2026-10-05' });
+    synchroniser(a, b);
+    for (const s of [a, b]) expect(solde(s.load())).toBe(avant + f.amount);
+    accepter(a);
+    synchroniser(a, b);
+    for (const s of [a, b]) {
+      expect(doublesRapprochements(s.load())).toEqual([]);
+      expect(alive(s.load().operations).filter((o) => /^op-[xy]$/.test(o.id) && o.plannedFlowId === f.id)).toHaveLength(1);
+      expect(solde(s.load())).toBe(avant + f.amount);
+    }
+  });
+});
+
+describe('[niveau 2] #578 · 1 et 2. ce qui se propose', () => {
   it('une paire que d’autres disputent compte pour deux opérations, et le dit', async () => {
     const [a, b] = await deuxInstances();
     const avant = solde(a.load());
@@ -197,7 +222,7 @@ describe('[niveau 4] #578 · 1 et 2. après une synchronisation', () => {
   });
 });
 
-describe('[niveau 4] #578 · 3. une instance seule ne se propose rien à elle-même', () => {
+describe('[niveau 2] #578 · 3. une instance seule ne se propose rien à elle-même', () => {
   const quinzaine = Array.from({ length: 7 }, (_, i): L => ({ date: `2026-10-${String(1 + 2 * i).padStart(2, '0')}`, label: 'CB BOULANGERIE EXEMPLE', montant: '-3.10' }));
   it('le même achat un jour sur deux pendant deux semaines : rien, ici ni sur l’autre instance ; toutes comptent', async () => {
     const [a, b] = await deuxInstances();
@@ -225,7 +250,7 @@ describe('[niveau 4] #578 · 3. une instance seule ne se propose rien à elle-m�
   });
 });
 
-describe('[niveau 4] #578 · 4 et 5. accepter', () => {
+describe('[niveau 0] #578 · 4 et 5. accepter', () => {
   it('écrit les lignes que l’import écrit, par les deux voies sur la même base', async () => {
     const prepare = (s: LedgerStore) => {
       verrouiller(s, ACHAT.label, 'cat-alim', 'env-alim');
@@ -273,10 +298,11 @@ describe('[niveau 4] #578 · 4 et 5. accepter', () => {
   });
 });
 
-describe('[niveau 4] #578 · 6. acceptée sur deux instances', () => {
+describe('[niveau 1] #578 · 6. acceptée sur deux instances', () => {
   it('dans le même sens : mêmes lignes, aucun conflit', async () => {
     const [a, b] = await reunies();
-    expect(accepter(a)).toBe(accepter(b));
+    const ancienne = op(a.load(), ACHAT.label).id;
+    expect([accepter(a), accepter(b)]).toEqual([ancienne, ancienne]);
     expect(contenu(a.load())).toEqual(contenu(b.load()));
     expect(synchroniser(a, b)).toEqual([]);
     expect(contenu(a.load())).toEqual(contenu(b.load()));
@@ -315,7 +341,7 @@ describe('[niveau 4] #578 · 6. acceptée sur deux instances', () => {
   });
 });
 
-describe('[niveau 4] #578 · 7 et 8. refuser, et revenir', () => {
+describe('[niveau 1] #578 · 7 et 8. refuser, et revenir', () => {
   it('refusée des deux côtés, elle converge sans conflit et ne revient pas ; retirée, elle se propose de nouveau', async () => {
     const [a, b] = await reunies((x) => verrouiller(x, ACHAT.label, 'cat-alim', 'env-alim'));
     const avant = solde(a.load());
@@ -340,7 +366,9 @@ describe('[niveau 4] #578 · 7 et 8. refuser, et revenir', () => {
       expect(distinctOperationsOf(s.load(), op(s.load(), ACHAT.label).id)).toEqual([]);
     }
   });
+});
 
+describe('[niveau 2] #578 · 7. supprimer n’est pas répondre', () => {
   it('supprimer l’une ou l’autre des deux opérations ne les dit pas distinctes', async () => {
     for (const laquelle of ['tete', 'autre']) {
       const [a] = await reunies();
@@ -354,7 +382,7 @@ describe('[niveau 4] #578 · 7 et 8. refuser, et revenir', () => {
   });
 });
 
-describe('[niveau 4] #578 · 11. le format', () => {
+describe('[niveau 1] #578 · 10 et 11. le format', () => {
   const [X, Y] = ['op-a', 'op-b'];
   const fausses: Array<[string, Record<string, string>]> = [
     ['la même', { id: `distinctes:${X}:${X}`, firstOperationId: X, secondOperationId: X }],
@@ -389,7 +417,7 @@ describe('[niveau 4] #578 · 11. le format', () => {
     const sans = await LedgerStore.create({ sqlJs: SQL, bytes: db.export(), verifier: true });
     expect(sans.load().distinctPairs).toEqual([]);
     const vieux = new SQL.Database(s.export());
-    vieux.run("UPDATE meta SET value = '13' WHERE key = 'format_version'");
+    vieux.run(`UPDATE meta SET value = '${FORMAT_VERSION - 1}' WHERE key = 'format_version'`);
     await expect(LedgerStore.create({ sqlJs: SQL, bytes: vieux.export(), verifier: true })).rejects.toThrow(FormatRefused);
   });
 });

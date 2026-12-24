@@ -1,5 +1,5 @@
 /**
- * #578, point 9 — La ligne de commande lit la paire qui se propose et celles dites distinctes, et fait chaque
+ * Harnais d'audit de #578, point 9. La ligne de commande lit la paire qui se propose et celles dites distinctes, et fait chaque
  * geste comme l'écran : la fonction du cœur et la commande écrivent les mêmes lignes. Données inventées (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -58,7 +58,7 @@ function lanceur(depart: Uint8Array) {
   };
 }
 
-describe('[niveau 4] #578 · 9. par la ligne de commande', () => {
+describe('[niveau 1] #578 · 9. par la ligne de commande', () => {
   it('les lectures rendent la paire, avec les deux classements, et les paires dites distinctes', async () => {
     const { jouer } = lanceur(await base('choix'));
     const paire = { firstId: 'op-a', secondId: 'op-b', choice: true, retained: true };
