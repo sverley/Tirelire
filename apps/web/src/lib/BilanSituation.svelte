@@ -225,7 +225,7 @@
       {#if besoins.length}
         <div class="orders">
           {#each besoins as l (l.needId)}
-            <div class="row"><div class="label">{l.name}<span class="sub">besoin de la tirelire</span></div><div class="num">retenu au début de la période <span class={l.held < 0 ? 'neg' : ''}>{money(l.held)}</span></div></div>
+            <div class="row"><div class="label">{l.name}<span class="sub">besoin de la tirelire · au début de la période</span></div><div class="num">retenu <span class={l.held < 0 ? 'neg' : ''}>{money(l.held)}</span></div></div>
           {/each}
         </div>
       {/if}
@@ -261,14 +261,14 @@
   <h2>Revenus saisonniers</h2>
   <div class="card">
     {#each saisons as x (x.flowId)}
-      <div class="row" data-saison={x.flowId}>
+      <div class="row" style="border-bottom:0" data-saison={x.flowId}>
         <div class="label">
           {x.name}, {x.season.label}
           <span class="sub">{x.payments === 0 ? 'aucun versement' : `${x.payments} versement${x.payments > 1 ? 's' : ''}`}{x.toConfirm ? `, dont ${x.toConfirm} à confirmer` : ''}{x.expected > 0 ? ` · ${money(x.expected)} encore attendus` : ''}</span>
         </div>
         <div class="num">{money(x.received)} sur {money(x.declared)}</div>
       </div>
-      <BarreVersMontant nom="{x.name}, {x.season.label} : {money(x.received)} reçus sur {money(x.declared)}" montant={x.received} sur={x.declared} />
+      <div style="padding-bottom:10px"><BarreVersMontant nom="{x.name}, {x.season.label} : {money(x.received)} reçus sur {money(x.declared)}" montant={x.received} sur={x.declared} /></div>
     {/each}
   </div>
 {/if}

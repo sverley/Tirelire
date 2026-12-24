@@ -30,7 +30,7 @@
 <div role="img" aria-label={titre} data-graphique>
   <div class="courbe" class:zero>
     {#if zero}<span class="small muted zero-nom" style="top:{y(0)}%">0 €</span>{/if}
-    <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+    <svg class:entiere={!!bas} viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
       {#if zero}<line class="ligne-zero" x1="0" x2="1000" y1={y(0)} y2={y(0)} vector-effect="non-scaling-stroke" />{/if}
       <path class="ligne-cumul" d={trace} vector-effect="non-scaling-stroke" />
     </svg>
@@ -45,6 +45,7 @@
   .zero { padding-left: 34px; }
   .zero-nom { position: absolute; left: 0; transform: translateY(-50%); }
   svg { display: block; width: 100%; height: 100%; }
+  .entiere { overflow: visible; }
   .ligne-zero { stroke: var(--trait); stroke-width: 1; stroke-dasharray: 4 3; }
   .ligne-cumul { stroke: var(--accent); stroke-width: 2; fill: none; }
   .cadre-bas { position: absolute; inset: 0 0 0 0; }
