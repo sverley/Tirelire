@@ -15,6 +15,7 @@
   import type { Snippet } from 'svelte';
   import { revealed } from './actions';
   import { centsToInput, inputToCents } from './format';
+  import OptionsCategories from './OptionsCategories.svelte';
   import VentilationOrdre from './VentilationOrdre.svelte';
   import { allocationDeSaisie, enSaisie, validerCorrection, type Noms, type PartEnSaisie } from './ventilationOrdre';
 
@@ -126,7 +127,7 @@
           <label class="f">Catégorie
             <select bind:value={p.categoryId} onchange={toucher}>
               <option value="">—</option>
-              {#each noms.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+              <OptionsCategories />
             </select>
           </label>
           <label class="f">Forme

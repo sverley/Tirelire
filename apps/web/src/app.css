@@ -212,9 +212,13 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 .ligne-compte > .coussin { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 6px; align-items: center; margin: 2px 0 0; }
 /* Une catégorie de l'assistant : son nom et de quoi la retirer ; ce qu'elle porte (tirelire par défaut, flux) vient dessous (#212). */
 .ligne.ligne-categorie { grid-template-columns: minmax(0, 1fr) 44px; } /* 44 px : la cible tactile du bouton (C9), pour qu'il ne déborde pas de la carte */
-/* Dans l'écran Catégories, la ligne porte « Modifier » et « Supprimer » ; une sous-catégorie se range en retrait sous sa parente (#365). */
-.ligne.ligne-categorie.avec-actions { grid-template-columns: minmax(0, 1fr) auto; }
-.ligne.ligne-categorie.sous { margin-left: 24px; }
+/* Dans l'écran Catégories, la ligne porte « Modifier » et « Supprimer » ; une sous-catégorie se range en retrait
+   sous sa parente (#365), un cran de plus à chaque niveau (#565) — jusqu'au quatrième, pour que la ligne tienne à
+   375 px ; là où le nom n'aurait plus la place d'une vingtaine de lettres, les boutons passent sous lui. */
+.ligne.ligne-categorie.avec-actions { display: flex; flex-wrap: wrap; }
+.ligne.ligne-categorie.sous { margin-left: calc(min(var(--crans, 1), 3) * 24px); }
+.ligne.ligne-categorie.avec-actions > .nom { flex: 1 1 180px; width: auto; min-height: 44px; }
+.ligne.ligne-categorie.avec-actions > .suite { flex-basis: 100%; }
 /* Dans l'écran Flux prévus, la ligne d'un revenu ou d'une charge fixe porte « Modifier » et « Supprimer » sous ses champs (#364). */
 .tete-flux.avec-actions, .ligne-flux.avec-actions { grid-template-columns: minmax(0, 1fr) 96px 52px 52px 84px var(--col-compte, 0px); }
 .ligne-flux.avec-actions > .actions { grid-column: 1 / -1; justify-content: flex-end; }
