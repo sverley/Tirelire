@@ -1,4 +1,8 @@
-/** Les patrons dédiés et l'avancement d'un objectif (#734), sur des données inventées (D84). */
+/**
+ * Harnais d'audit de #734 (1/2) — au cœur et à la ligne de commande : l'avancement d'un objectif, les attendus des
+ * périodes passées, les trois patrons dédiés, sur des données inventées (D84) : points 1 à 4, 6 à 11 et 13.
+ * Le point 12 : `apps/web/test/rapport-734-ecran-harnais.test.ts` ; le point 5 : `rapport-patron-harnais.test.ts`.
+ */
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
@@ -12,6 +16,7 @@ import {
   emptyLedger,
   indexLedger,
   readReport,
+  smoothingPatch,
   tirelireBalance,
   type Ledger,
   type ReportBlock,
@@ -42,7 +47,34 @@ function chantier(): Ledger {
   return l;
 }
 
-describe('[niveau 4] #734 · avancement d’un objectif', () => {
+describe('[niveau 2] #734 · avancement d’un objectif', () => {
+  it('l’exemple de l’issue : 8 périodes avec « countSpent », 16 sans (point 3)', () => {
+    const l = chantier();
+    l.tirelires[0]!.openingBalances = [{ accountId: 'cp', amount: 550000 }];
+    const sans = bloc(l, seul(), 'goalProgress');
+    expect(sans.values.goals[0]).toMatchObject({ name: 'Chantier', tirelireName: 'Chantier', held: 200000, spent: 400000, remaining: 800000, perPeriod: 50000, periodsLeft: 16, reached: false, reachedOn: { start: '2032-09-01' } });
+    expect(sans.actions).toBe(0);
+    expect(sans.values.note).toMatch(/aucune dépense à venir/);
+    expect(bloc(l, seul(undefined, true), 'goalProgress').values.goals[0]).toMatchObject({ held: 200000, spent: 400000, remaining: 400000, periodsLeft: 8, reachedOn: { start: '2032-01-01' } });
+    l.needs[0]!.amount = 200000;
+    expect(bloc(l, seul(), 'goalProgress').values.goals[0]).toMatchObject({ remaining: 0, reached: true, reachedOn: null, periodsLeft: null });
+  });
+  it('ni virement interne ni lissage dans la dépense ; un lissage décidé avance la date (points 2 et 3)', () => {
+    const l = chantier();
+    l.tirelires[0]!.openingBalances = [{ accountId: 'cp', amount: 550000 }];
+    l.accounts.push({ id: 'liv', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2030-12-31' });
+    l.operations.push(operation('vir', '2031-05-06', -10000, { accountId: 'cp', transferAccountId: 'liv' }));
+    l.subOperations.push(part('vir', 0, { tirelireId: 't' }));
+    const lisser = (parts: Array<{ date: string; amount: number }>) => {
+      const { patch, operationId } = smoothingPatch(l, l.tirelires[0]!, 'Lissage', parts);
+      l.operations.push(...patch.operations);
+      l.subOperations.push(...patch.subOperations);
+      l.shortfallAnswers = [...(l.shortfallAnswers ?? []), { id: operationId, needId: 'b', dueDate: parts[0]!.date, operationId }];
+    };
+    lisser([{ date: '2031-06-01', amount: 100000 }]);
+    const g = bloc(l, seul(), 'goalProgress').values.goals[0]!;
+    expect(g).toMatchObject({ held: 200000, spent: 400000, remaining: 800000, periodsLeft: 14 });
+  });
   it('avec et sans « countSpent » (points 2 et 3)', () => {
     const l = chantier();
     // Solde : 6 000 − 4 000 payés + dotation de 500 de la période en cours ? La tirelire s'ouvre le 1er mai.
@@ -85,6 +117,11 @@ describe('[niveau 4] #734 · avancement d’un objectif', () => {
     l.needs.push({ id: 'u', tirelireId: 't', kind: 'dueDate', name: 'Toit', amount: 100000, periodicity: { interval: 8, unit: 'month', anchorDate: '2031-12-20' }, activeFrom: '2031-05-01', activeTo: '2031-12-20', priority: 10 });
     expect(bloc(l, seul(), 'goalProgress').values.goals.map((g) => g.needId)).toEqual(['b', 'u']);
     expect(readReport(l, seul({ tirelires: ['autre'] }), JOUR).blocks).toEqual([]);
+    expect(bloc(l, seul({ tirelires: ['t'] }), 'goalProgress').values.goals).toHaveLength(2);
+    // Une dépense unique passée, un objectif fini ou pas encore commencé : plus rien à montrer.
+    l.needs[1] = { ...l.needs[1]!, periodicity: { interval: 8, unit: 'month', anchorDate: '2031-05-10' }, activeTo: '2031-05-10', activeFrom: '2031-05-01' };
+    l.needs[0] = { ...l.needs[0]!, activeFrom: '2031-06-01' };
+    expect(readReport(l, seul(), JOUR).blocks).toEqual([]);
   });
   it('contre les croisières du Plan et le solde des tirelires (point 13)', () => {
     const l = chantier();
@@ -118,8 +155,13 @@ function biens(): Ledger {
 const perimetre = (b: string) => ({ categories: [`loyer-${b}`, `charges-${b}`], tirelires: [`t-${b}`], flows: [`f-loyer-${b}`, `f-credit-${b}`] });
 const deux = { categories: [...perimetre('a').categories, ...perimetre('b').categories] };
 
-describe('[niveau 4] #734 · les patrons dédiés', () => {
+describe('[niveau 2] #734 · les patrons dédiés', () => {
   it('leurs blocs, et lesquels demandent un périmètre (points 7 et 8)', () => {
+    const lus = (id: string) => patron(id).blocks.map((b) => [b.block, ...Object.entries(b.options ?? {}).map(([k, v]) => `${k}=${v}`)].join(' '));
+    expect(lus('works')).toEqual(['goalProgress countSpent=true', 'durationTotals periods=all', 'categorySpending periods=all', 'tirelireTransfers periods=all', 'upcomingDueDates', 'standingTransfers', 'oneOffTransfers', 'adjustments']);
+    expect(lus('rental')).toEqual(['durationTotals periods=12', 'missingFlows periods=12', 'categorySpending periods=12', 'budgetComparison periods=12', 'upcomingDueDates', 'standingTransfers', 'oneOffTransfers', 'adjustments']);
+    expect(lus('children')).toEqual(['durationTotals periods=12', 'categorySpending periods=12', 'budgetComparison periods=12', 'upcomingDueDates', 'goalProgress', 'regularTransfers periods=12', 'tirelireTransfers periods=all', 'standingTransfers', 'adjustments']);
+    expect(['works', 'rental', 'children'].map((id) => [patron(id).name, patron(id).description.length > 0, patron(id).scope])).toEqual([['Travaux', true, undefined], ['Gestion immobilière', true, undefined], ['Enfants', true, undefined]]);
     expect(REPORT_PATTERNS.map((p) => [p.id, SCOPED_REPORT_PATTERNS.has(p.id)])).toEqual([['general', false], ['works', true], ['rental', true], ['children', true]]);
     for (const id of ['works', 'rental', 'children']) {
       for (const scope of [undefined, {}, { categories: [], flows: [] }]) expect(() => readReport(biens(), { ...patron(id), ...(scope ? { scope } : {}) }, JOUR)).toThrow(/périmètre.*catégorie.*tirelire.*compte.*flux/);
@@ -134,6 +176,11 @@ describe('[niveau 4] #734 · les patrons dédiés', () => {
     expect(vus(12)).toEqual(['f-loyer-a 2031-02-05']);
     expect(vus('all')).toEqual(['f-loyer-a 2031-02-05']);
     expect(vus(1)).toEqual([]);
+    // Un relevé qui couvre mai : l'occurrence de la période en cours se lit, avec ou sans « periods ».
+    l.operations.push(operation('mai', '2031-05-14', -100, { accountId: 'acc-principal' }));
+    expect(vus(1).sort()).toEqual(['f-credit-a 2031-05-10', 'f-loyer-a 2031-05-05']);
+    expect(vus().sort()).toEqual(['f-credit-a 2031-05-10', 'f-loyer-a 2031-05-05']);
+    expect(vus(12).sort()).toEqual(['f-credit-a 2031-05-10', 'f-loyer-a 2031-02-05', 'f-loyer-a 2031-05-05']);
   });
   it('le même patron pour deux biens, sans montant de l’autre ; les deux réunis font la somme (point 9)', () => {
     const l = biens();
@@ -157,13 +204,17 @@ describe('[niveau 4] #734 · les patrons dédiés', () => {
     const sansBudget = { ...biens(), tirelires: [], needs: [], plannedFlows: [] };
     const sansOperation = { ...biens(), operations: [], subOperations: [] };
     for (const id of ['works', 'rental', 'children']) {
-      expect(readReport(sansBudget, { ...patron(id), scope: { categories: perimetre('a').categories } }, JOUR).blocks.map((b) => b.block)).toContain('durationTotals');
-      expect(readReport(sansOperation, { ...patron(id), scope: perimetre('a') }, JOUR).blocks.length).toBeGreaterThan(0);
+      const operations = readReport(sansBudget, { ...patron(id), scope: { categories: perimetre('a').categories } }, JOUR).blocks.map((b) => b.block);
+      expect(operations).toEqual(expect.arrayContaining(['durationTotals', 'categorySpending']));
+      expect(operations).not.toContain('goalProgress');
+      const budget = readReport(sansOperation, { ...patron(id), scope: perimetre('a') }, JOUR).blocks.map((b) => b.block);
+      expect(budget).toContain('upcomingDueDates');
+      if (id !== 'rental') expect(budget).toContain('goalProgress');
     }
   });
 });
 
-describe('[niveau 4] #734 · la ligne de commande (point 13)', () => {
+describe('[niveau 2] #734 · la ligne de commande (point 13)', () => {
   it('rend un patron livré avec un périmètre donné, et refuse sans', async () => {
     const dossier = await mkdtemp(`${process.env['TMPDIR'] ?? '/tmp'}/rapport-734-`);
     const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'essai' });
@@ -184,6 +235,14 @@ describe('[niveau 4] #734 · la ligne de commande (point 13)', () => {
     const refus = await jouer('--patron', 'rental');
     expect(refus.code).toBe(2);
     expect(refus.erreur).toContain('périmètre');
-    expect((await jouer('--tirelires', 't-a')).code).toBe(0);
+    const general = await jouer('--tirelires', 't-a');
+    expect(general.code).toBe(0);
+    // Au même fichier et à la même date : le solde de la tirelire et la croisière du Plan (point 13).
+    const [but] = (JSON.parse(general.sortie).blocks as Array<{ block: string; values?: { goals: Array<{ needId: string; held: number; perPeriod: number }> } }>).find((b) => b.block === 'goalProgress')!.values!.goals;
+    expect(but).toMatchObject({
+      needId: 'n-a',
+      held: tirelireBalance(l.tirelires[0]!, indexLedger(l), JOUR) - Math.min(tirelireBalance(l.tirelires[0]!, indexLedger(l), JOUR), 24000),
+      perPeriod: computePlan(l, JOUR, JOUR).lines.find((x) => x.needId === 'n-a')!.cruise,
+    });
   });
 });
