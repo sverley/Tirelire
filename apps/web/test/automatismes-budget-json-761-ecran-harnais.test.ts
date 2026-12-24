@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Les automatismes d'un budget JSON (#761), à l'écran, sans navigateur : le résumé de l'assistant dit la partie
+ * Harnais d'audit de #761, second fichier : les automatismes d'un budget JSON à l'écran, sans navigateur. Le
+ * résumé de l'assistant dit la partie
  * « Automatismes » et l'aperçu replié des opérations, et la validation écrit ce qu'il montre. Tout est inventé (D84).
  */
 import { describe, expect, it } from 'vitest';
@@ -11,7 +12,7 @@ import { allerA, app, cliquer, fixerLeJour, lire, ouvrirLApplication, projet, re
 fixerLeJour('2026-09-06');
 const texte = () => t(document.querySelector('main'));
 
-describe('[niveau 4] #761 · 5, 6, 7, 10 — le résumé de l’assistant', () => {
+describe('[niveau 2] #761 · 5, 6, 7, 10 — le résumé de l’assistant', () => {
   it('les règles ajoutées, déplacées, modifiées, retirées ; les opérations avant et après ; la validation écrit ce qu’il montre', async () => {
     await ouvrirLApplication();
     for (const [id, name] of [['c1', 'Bricole'], ['c2', 'Goûters']] as const) app.store.upsert('categories', { id, name, nature: 'expense' });
