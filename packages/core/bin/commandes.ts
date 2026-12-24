@@ -144,6 +144,7 @@ import {
   type AlertCode,
   type ISODate,
   type Ledger,
+  type ReportPattern,
   FLOW_PREVIEW_ID,
   OPERATION_FILTERS,
   acceptInternalTransfer,
@@ -494,6 +495,9 @@ import {
   readBudgetComparison,
   durationPeriods,
   readDurationTotals,
+  readReport,
+  reportCatalogue,
+  REPORT_PATTERNS,
   type Duration,
   type UnclassifiedRestriction,
   unclassifiedSpending,
@@ -1053,6 +1057,29 @@ function lecture(options: readonly string[], lire: (source: Source, lu: Lu, toda
     io.sortie(JSON.stringify(nommer(document, source.ledger), null, 2));
     return 0;
   };
+}
+
+/** Le patron que la commande désigne : un patron livré, le général par défaut, ou celui d'un fichier JSON, que `readReport` vérifie (#628). */
+async function patronLu(lu: Lu, io: Io): Promise<ReportPattern> {
+  const chemin = lu.options.get('--patron-fichier');
+  const id = lu.options.get('--patron');
+  if (chemin === undefined) {
+    const patron = id === undefined ? REPORT_PATTERNS[0] : REPORT_PATTERNS.find((p) => p.id === id);
+    if (!patron) throw new MalAppelee(`Aucun patron livré ne s’appelle « ${id} » : ${REPORT_PATTERNS.map((p) => p.id).join(', ')}.`);
+    return patron;
+  }
+  if (id !== undefined) throw new MalAppelee('Donnez un patron livré (--patron) ou celui d’un fichier (--patron-fichier), pas les deux.');
+  let texte: string;
+  try {
+    texte = await readFile(resolve(io.cwd, chemin), 'utf8');
+  } catch (err) {
+    throw new MalAppelee(`Lecture impossible de ${chemin} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    return JSON.parse(texte) as ReportPattern;
+  } catch {
+    throw new MalAppelee(`${chemin} n’est pas un fichier JSON.`);
+  }
 }
 
 // ── Les opérations (#527) ─────────────────────────────────────────────────────────────────────
@@ -5251,6 +5278,44 @@ export const COMMANDES: readonly Commande[] = [
       },
       ['--revenus', '--tout'],
     ),
+  },
+  // ── Le rapport (#628) ──────────────────────────────────────────────────────────────────────
+  {
+    nom: 'rapport',
+    rend:
+      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois. Les montants sont en centimes. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
+    arguments: [
+      ...SOURCE,
+      DATE,
+      { forme: '--patron <id>', dit: 'un patron livré, par son identifiant (catalogue-rapport les donne) ; sans lui, le patron général' },
+      { forme: '--patron-fichier <patron.json>', dit: 'à la place, un patron écrit dans un fichier JSON : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all"> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »' },
+    ],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readReport],
+    lancer: async (args, io) => {
+      const patron = await patronLu(lireArguments(args, ['--date', '--patron', '--patron-fichier']), io);
+      return lecture(['--patron', '--patron-fichier'], ({ ledger }, _lu, today) => {
+        try {
+          return { ...readReport(ledger, patron, today) };
+        } catch (err) {
+          if (err instanceof RangeError) throw new MalAppelee(err.message);
+          throw err;
+        }
+      })(args, io);
+    },
+  },
+  {
+    nom: 'catalogue-rapport',
+    rend:
+      'ce dont un patron de rapport se compose (#628, D101), sans lire de fichier. « blocks » : les blocs du catalogue, chacun avec « id », « name », « part », la partie où il se range (« parts » les nomme), « reads », ce qu’il lit, « shownWhen », la condition où il se montre, « inconclusiveWhen », quand il ne peut pas conclure et ce qu’il en dit, « options », ses options avec leur valeur par défaut, et « acceptsScope », si un périmètre s’y applique ; « patterns » : les patrons livrés, chacun avec sa phrase (« description ») et ses blocs.',
+    arguments: [],
+    sorties: { 0: 'le catalogue est rendu', 2: 'la commande est mal appelée' },
+    fait: [reportCatalogue],
+    lancer: async (args, io) => {
+      if (args.length) throw new MalAppelee(`Cette commande ne prend pas d’argument : ${args[0]} est de trop.`);
+      io.sortie(JSON.stringify(reportCatalogue(), null, 2));
+      return 0;
+    },
   },
   {
     nom: 'series-reperees',

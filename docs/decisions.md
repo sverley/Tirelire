@@ -2851,3 +2851,22 @@ solde comme de l'argent disponible.
 - **Des droits à l'intérieur d'un jeu** (lecture seule, administrateur) : contraires au modèle des
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
+
+### D101 · Un rapport suit un patron, qui est une donnée
+
+Un **rapport** est la lecture d'un projet à une date (#628), selon un **patron** : une liste ordonnée de
+**blocs** pris dans un catalogue, leurs options, et un **périmètre** facultatif. Ajouter, retirer ou déplacer
+un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
+
+- **Aucun calcul propre.** Chaque valeur vient de la fonction du cœur qui la donne au Plan ou au Bilan (D89,
+  principe 13). Un rapport ne se stocke pas, n'écrit rien, et mène aux gestes, qui restent où ils sont (I10).
+- **Un bloc dit quelque chose, ou ne paraît pas.** Celui qui ne peut pas conclure le dit, avec ce qui lui
+  manque.
+- **Un patron livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
+  réemployé. Un bloc, une option ou un genre de périmètre que la version ne connaît pas se nomment et se
+  laissent de côté (C8).
+- **Le périmètre se lit par part** (D88). Il réunit des catégories avec leurs sous-catégories, des tirelires,
+  des comptes et des flux ; chaque part y compte une fois. Une même dépense peut figurer dans plusieurs
+  rapports : deux rapports ne s'additionnent pas.
+- **L'évolution d'une tirelire** dans un rapport vient des seuls virements réels, par leur ventilation (D21) ;
+  ce n'est pas un solde.
