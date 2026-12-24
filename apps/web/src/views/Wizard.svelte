@@ -30,7 +30,8 @@
   import { SectionCategories as SectionDesCategories } from '../lib/sectionCategories.svelte';
   import { SectionRevenusCharges as SectionDesFlux } from '../lib/sectionRevenusCharges.svelte';
   import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, tirelireEnregistree, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
-  import { direDifference, direReclassees } from '../lib/differenceAssistant';
+  import { direDifference, nommerDans } from '../lib/differenceAssistant';
+  import OperationsReclassees from '../lib/OperationsReclassees.svelte';
   import { saveFile } from '../lib/platform';
   import {
     apercuDesOperations,
@@ -333,18 +334,14 @@
   const aValider = $derived.by(() => {
     const { difference, preparation } = preparerValidation(app.ledger, brouillon);
     const montre = app.assistantLedger;
-    const nommer = (prop: string, id: string): string | undefined => {
-      const table = prop === 'tirelireId' ? montre.tirelires : prop === 'categoryId' || prop === 'parentId' ? montre.categories : montre.accounts;
-      return (table as Array<{ id: string; name?: string }>).find((l) => l.id === id)?.name;
-    };
+    const nommer = nommerDans(montre);
     // Les ordres enregistrés que la validation laisse en place, tels que l'assistant les montre (#407, point 7).
     const enregistres = ordresEnregistresLaisses(app.ledger, montre, mainAccountId());
     const designations = preparation.ok ? designationsDesRetraits(difference, app.ledger, preparation) : [];
     return {
       ...direDifference(difference, preparation.ok ? preparation.conflits : [], nommer, enregistres, designations),
       // Les opérations que les automatismes changés reclasseront, avant et après (#761, D23), lues au cœur.
-      operations: preparation.ok ? apercuDesOperations(difference, montre) : [],
-      nommer,
+      operations: preparation.ok ? apercuDesOperations(difference, montre, app.ledger) : [],
     };
   });
   /** L'aperçu des opérations est-il ouvert ? Un premier import de règles peut en changer des milliers : elles ne se posent dans la page qu'ouvertes. */
@@ -724,17 +721,7 @@
     <summary style="cursor:pointer;padding:10px 0;min-height:44px;box-sizing:border-box">{aValider.operations.length === 1 ? '1 opération changera de classement' : `${aValider.operations.length} opérations changeront de classement`}</summary>
     {#if apercuOuvert}
       <p class="muted small">Les automatismes se rejouent à la validation. Une opération verrouillée ne change jamais.</p>
-      {#each direReclassees(aValider.operations, aValider.nommer) as o (o.id)}
-        <div class="row">
-          <div class="label">
-            {o.libelle}
-            <span class="sub">{shortDate(o.date)}</span>
-            <span class="sub">Avant : {o.avant}</span>
-            <span class="sub">Après : {o.apres}</span>
-          </div>
-          <div class="num">{money(o.montant)}</div>
-        </div>
-      {/each}
+      <OperationsReclassees operations={aValider.operations} ledger={app.assistantLedger} />
     {/if}
   </details>
 {/if}

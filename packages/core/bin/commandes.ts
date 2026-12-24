@@ -628,6 +628,7 @@ import {
   readDetectedSeries,
   seriesKey,
   keepAutomationProposal,
+  removeAutomation,
   readTirelireProposals,
   keepTirelireProposal,
   readArbitration,
@@ -6722,19 +6723,20 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'supprimer-automatisme',
-    portee: { dit: 'Retire un automatisme, sans changer les opérations qu’il a classées' },
+    portee: { dit: 'Retire un automatisme, et rend aux opérations qu’il classait ce qu’elles porteraient sans lui' },
     rend:
-      'le geste « × » d’un automatisme, à l’écran des automatismes de l’onglet Opérations (D23, #472) : l’automatisme se retire ; les opérations qu’il a déjà reprises restent telles qu’elles sont. « automation » : l’automatisme retiré, avec son nom (« label ») et ce qu’il pose (« action »). Un automatisme inconnu : refusé en le disant.',
+      'le geste « × » d’un automatisme, à l’écran des automatismes de l’onglet Opérations (D23, #472) : l’automatisme se retire et ceux qui restent se rejouent, d’un seul tenant (#802). Une opération non verrouillée qu’il classait, et que plus aucun ne classe, reprend ce que sa source lui donne aujourd’hui : sa copie d’une autre source, sinon le flux ou la saisie qu’elle rapproche, sinon rien (D33). « automation » : l’automatisme retiré, avec son nom (« label ») et ce qu’il pose (« action ») ; « count » : le nombre d’opérations qui changent ; « preview » : l’aperçu de l’écran, chacune avec sa date, son libellé, son montant, et son classement avant et après — « state », « oneOff » (dépense ponctuelle), et ses « parts », à tous leurs niveaux. Un automatisme inconnu : refusé en le disant.',
     arguments: [FICHIER_ECRIT, { forme: '--automatisme <id>', dit: 'l’automatisme, par son identifiant' }, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, automationsByRank, automationLabel],
+    fait: [verifierFichier, LedgerStore, removeAutomation, automationLabel, writeEcriture],
     ecrit: { essai: async (dossier) => ['--automatisme', (await bilanEssai(dossier)).automatisme] },
     lancer: geste(['--automatisme'], ({ store, ledger, lu }) => {
       const id = requis(lu, '--automatisme', 'l’automatisme');
-      const a = automationsByRank(ledger).find((x) => x.id === id);
-      if (!a) throw new Arret(1, `Aucun automatisme n’a l’identifiant « ${id} ». Rien n’a été écrit.`);
-      store.remove('automations', a.id);
-      return { automation: { automationId: a.id, label: automationLabel(a), selection: a.selection, action: a.action } };
+      const r = removeAutomation(ledger, id);
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.ecriture, 'L’automatisme est déjà retiré.');
+      const a = r.automation;
+      return { automation: { automationId: a.id, label: automationLabel(a), selection: a.selection, action: a.action }, count: r.changes.length, preview: r.changes };
     }),
   },
 ];
@@ -6840,7 +6842,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une étape des calculs du cœur, exportée pour ses tests ou pour ses autres modules ; aucun écran ne l’appelle, et elle n’est ni une lecture ni un geste d’écran',
     fonctions: [
-      coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.rankBetween,
+      coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.sourceVentilation, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
       coeur.lineEffects, coeur.needCruise, coeur.attribution, coeur.secondBufferRefusal, coeur.withoutBuffer, coeur.isAttached, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire,

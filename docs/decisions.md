@@ -706,6 +706,14 @@ Conséquence : un flux n'a pas de règle à lui à côté de son rapprochement (
 rapproche son occurrence garde la ventilation qu'il lui a donnée, et un flux qui verrouille le met
 hors d'atteinte des règles (D22).
 
+Amendé le 24 décembre 2026 (#802) : le fichier ne garde pas la ventilation qu'une règle a remplacée. Quand une règle est
+retirée, ou modifiée pour ne plus classer une opération, et que plus aucune règle ne la classe, l'opération reprend donc
+ce que sa source lui donne ce jour-là : sa copie d'une autre source si elle en a pris son classement (#577), sinon le
+flux ou la saisie qu'elle rapproche, sinon rien, comme un virement interne simple. Si le flux a été corrigé depuis, elle
+prend sa ventilation corrigée. C'est la seule exception à « modifier le flux ne réécrit aucune opération » (D24) : elle
+ne joue qu'à ce geste, sur les seules opérations que la règle classait, jamais à un import ni sur une opération
+verrouillée (D22). Le geste montre les opérations qui changent, puis les écrit avec le retrait de la règle (I10).
+
 ### D35 · Version « serveur web » = PWA statique + relais PHP sur hébergement mutualisé
 
 Pour être utilisable depuis un hébergement web mutualisé (OVHcloud sans VPS : Apache, PHP,
