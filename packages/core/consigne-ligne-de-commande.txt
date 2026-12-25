@@ -123,8 +123,9 @@ jour avec le dossier du programme.
 
 ## Ce qui se fait dans l'application
 
-La synchronisation en direct ne se fait pas encore par la ligne de commande : elle se fait dans
-l'application. Dis-le à l'utilisateur s'il la demande.
+La synchronisation directe (sans relais, les deux appareils ouverts) ne se fait pas par la ligne de
+commande : elle échange par le relais (`synchroniser`) ou par paquets. Si l'utilisateur demande le direct,
+dis-le-lui : il se fait entre deux appareils où l'application est ouverte.
 
 ## Relier la ligne de commande à l'application, avant la première synchronisation ou le premier paquet
 

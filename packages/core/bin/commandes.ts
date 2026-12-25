@@ -7447,10 +7447,11 @@ export const COMMANDES: readonly Commande[] = [
 
 /**
  * Pourquoi une fonction exportée du cœur n'est faite par aucune commande : elle n'est qu'afficher ou
- * saisir, ou elle est dans la dette d'I12 (#555) — seules raisons pour une fonction qu'un écran appelle
+ * saisir, ou elle est dans la dette d'I12, au registre, ou dans son exception, la synchronisation directe,
+ * que ses quatre fonctions seules portent (#564) — seules raisons pour une fonction qu'un écran appelle
  * (#530, point 7) —, ou une autre raison, dite en clair.
  */
-export type RaisonInterne = 'afficher' | 'saisir' | 'dette' | 'autre';
+export type RaisonInterne = 'afficher' | 'saisir' | 'dette' | 'exception' | 'autre';
 
 /** Des fonctions exportées du cœur, déclarées internes pour une même raison. */
 export interface Interne {
@@ -7515,8 +7516,8 @@ export const INTERNES: readonly Interne[] = [
     ],
   },
   {
-    raison: 'dette',
-    dit: 'la synchronisation en direct, que la ligne de commande ne fait pas encore (#564)',
+    raison: 'exception',
+    dit: 'la synchronisation directe, l’exception d’I12',
     fonctions: [
       coeur.runSync, coeur.memoryTransportPair, coeur.createAnswer, coeur.readAnswer,
     ],

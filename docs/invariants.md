@@ -94,4 +94,5 @@ assistant.
 
 Décline D89 et le principe 13.
 
-**Valeur** : tout ce qu'un écran fait se fait aussi par la ligne de commande.
+**Valeur** : tout ce qu'un écran fait se fait aussi par la ligne de commande ; la synchronisation
+directe y est remplacée par l'échange par le relais (`synchroniser`) ou par paquets.
