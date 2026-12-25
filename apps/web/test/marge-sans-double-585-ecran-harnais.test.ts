@@ -43,7 +43,7 @@ describe('[niveau 2] #585 · 6. le Plan le montre', () => {
     const treizieme = ligne('Revenus', 'Treizième');
     expect(montant(treizieme)).toBe('900,00 €');
     expect(t(treizieme)).toContain('Mis de côté : 1 500,00 € « Prime »');
-    expect(t(ligne('Revenus', 'Salaire'))).not.toContain('réserve');
+    expect(t(ligne('Revenus', 'Salaire'))).not.toContain('Mis de côté');
     expect(montant(ligne('Revenus', 'Total'))).toBe('3 900,00 €');
 
     const emprunt = ligne('Charges fixes de la période', 'Emprunt');
@@ -78,7 +78,7 @@ describe('[niveau 2] #585 · 7. le résumé de l’assistant le montre', () => {
     const l = budget();
     for (const f of l.plannedFlows) delete f.action;
     const ligne = await resume(l);
-    expect(ligne('Revenus prévus').texte).not.toContain('réserve');
+    expect(ligne('Revenus prévus').texte).not.toContain('Mis de côté');
     expect(ligne('Charges fixes').texte).not.toContain('Payé');
   });
 });

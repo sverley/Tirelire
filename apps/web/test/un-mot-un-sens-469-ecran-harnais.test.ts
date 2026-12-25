@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 /**
- * #469 — un mot, un sens : ce que l'utilisateur lit. Tests du codeur, sur un projet inventé (D84).
+ * Harnais d'audit de #469 — un mot, un sens : ce que l'utilisateur lit. Tests du codeur, retenus, et complétés
+ * aux points 1, 4 et 7. Niveau 3 : des mots, aucun chiffre ni geste. Les autres points se tranchent dans les
+ * harnais de leurs écrans, dont le texte attendu a changé avec eux. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import { alive, emptyLedger, euros, type Ledger, type Operation } from '@tirelire/core';
@@ -39,7 +41,7 @@ async function surLesOperations(filtre: string): Promise<void> {
 
 const ligne = (id: string) => tous('main [data-operation]').find((r) => r.getAttribute('data-operation') === id)!;
 
-describe('[niveau 4] #469 · 1, 2 — l’état et le rapprochement, à l’écran Opérations', () => {
+describe('[niveau 3] #469 · 1, 2 — l’état et le rapprochement, à l’écran Opérations', () => {
   it('la ligne, le filtre et l’action disent « classée automatiquement » ; « rapprochée de » ne dit que le lien', async () => {
     await surLesOperations('all');
     expect(t(ligne('loyer-sept'))).toContain('classée automatiquement · rapprochée de « Loyer » prévu le 5 sept. 2026 · écart nul');
@@ -71,7 +73,7 @@ describe('[niveau 4] #469 · 1, 2 — l’état et le rapprochement, à l’écr
   });
 });
 
-describe('[niveau 4] #469 · 6, 8 — les libellés', () => {
+describe('[niveau 3] #469 · 6, 8 — les libellés', () => {
   it('Comptes : « Solde initial », daté du début de la période en cours', async () => {
     await surLesOperations('all');
     expect(await ecran('Comptes')).toBe(true);
@@ -96,5 +98,35 @@ describe('[niveau 4] #469 · 6, 8 — les libellés', () => {
     expect(nomDeLaColonne('planned_flows', 'label_pattern')).toBe('Motif de libellé');
     expect(NOMS_DES_REGLAGES['periodStartDay']).toBe('Début de la période budgétaire');
     expect(Object.values(ROLLOVER_LABELS)).toEqual(['Libéré', 'Gardé', 'Gardé jusqu’à un plafond']);
+  });
+});
+
+describe('[niveau 3] #469 · 1, 4, 7 — automatismes, import, Configuration et Plan', () => {
+  it('un automatisme qui classe dit « classe automatiquement »', async () => {
+    const l = budget();
+    l.automations.push({ id: 'auto', rank: '1', selection: { labelPattern: 'CINEMA' }, action: { categoryId: 'cat-loyer', state: 'reconcile' } });
+    fixerLeJour('2026-10-20');
+    await ouvrirLApplication();
+    await app.replaceWith(l);
+    app.go('automations');
+    await rendu();
+    expect(main()).toContain('Logement · classe automatiquement');
+  });
+
+  it('l’import compare au budget ; la description des Tirelires et le Plan ne disent plus « réserve »', async () => {
+    const l = budget();
+    l.tirelires.push({ id: 't-vac', name: 'Vacances', openingBalances: [], openingDate: '2026-09-01', placement: [{ accountId: CC, share: { kind: 'variable' } }] });
+    l.needs.push({ id: 'n-vac', tirelireId: 't-vac', kind: 'recurring', amount: euros(50), periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-01' }, priority: 5 });
+    fixerLeJour('2026-10-20');
+    await ouvrirLApplication();
+    await app.replaceWith(l);
+    app.go('import');
+    await rendu();
+    expect(t(document.querySelector('[data-apport-import]'))).toContain('de comparer vos opérations réelles à un budget déjà construit');
+    app.go('more');
+    await rendu();
+    expect(main()).toContain('Vos tirelires et ce qu’elles doivent financer');
+    await allerA('Plan');
+    expect(main()).toContain('Compte courant (sur le compte principal)');
   });
 });
