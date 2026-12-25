@@ -48,6 +48,8 @@ export function changeDatasetKey(store: LedgerStore): void {
 
 /** Une annonce à déposer dans un ancien salon. */
 export interface KeyNotice {
+  /** L'adresse du relais où est cet ancien salon. */
+  relay: string;
   room: RelayRoom;
   /** L'annonce sous enveloppe, fermée avec l'ancienne clé. */
   seal(): Promise<Envelope>;
@@ -58,6 +60,7 @@ export interface KeyNotice {
 /** Les annonces qui restent à déposer : une par ancienne clé, la plus ancienne d'abord. */
 export function pendingKeyNotices(store: LedgerStore, name?: string): KeyNotice[] {
   return roomsToNotify(store).map(({ key, relay }) => ({
+    relay,
     room: roomAt(relay, key, store.siteId),
     seal: () => sealWithKey(key, keyReplacedMessage(store, name)),
     accepted: () => {

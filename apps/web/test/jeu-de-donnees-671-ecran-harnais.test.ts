@@ -6,7 +6,7 @@ import initSqlJs from 'sql.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LedgerStore, makeBundleFile } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { dansSonJeu, rejoint } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 

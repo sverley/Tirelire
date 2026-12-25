@@ -25,6 +25,8 @@ export interface Etape {
   erreur: string;
   /** Le dossier de la commande, tel qu'elle l'a laissé : chaque fichier, avec l'empreinte de son contenu. */
   dossier: Record<string, string>;
+  /** Les connexions qu'elle a ouvertes vers la machine même, chacune par son hôte et son port (#562). */
+  versLaMachine: string[];
 }
 
 const FIN_DU_POINT_D_ENTREE = "--- fin du point d'entrée ---";

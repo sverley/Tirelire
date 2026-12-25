@@ -3,7 +3,7 @@
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { awaitingRest, createInvitation, exportBundle, importBundle, joinWithInvitation, LedgerStore, readInvitation, relayRoomAt, requestUnanswered } from '@tirelire/core';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const UN = 'https://relais.exemple.invalid/un';

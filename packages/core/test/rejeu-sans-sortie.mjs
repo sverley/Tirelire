@@ -13,7 +13,7 @@
  *   la commande ait laissé passer l'erreur ou l'ait interceptée ; elle se met au compte de la commande qui
  *   l'a lancée, même partie après son retour (complété par l'auditeur) ;
  * - `etapes` : pour chaque appel, son code, ses deux sorties, et le dossier tel qu'il l'a laissé, chaque
- *   fichier avec l'empreinte de son contenu ; la première, `point d'entrée`, dit son code et le dossier,
+ *   fichier avec l'empreinte de son contenu, et les connexions vers la machine même (#562) ; la première, `point d'entrée`, dit son code et le dossier,
  *   ses sorties étant celles du processus, jusqu'à la ligne `FIN_DU_POINT_D_ENTREE`.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -21,14 +21,18 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
-import { designer, tentatives } from '../../gardes/sans-sortie.mjs';
+import { cibleDe, designer, tentatives } from '../../gardes/sans-sortie.mjs';
 
 /** La commande en cours, suivie jusque dans ce qu'elle diffère ; `auteurs[i]` a lancé la tentative `i`. */
 const enCours = new AsyncLocalStorage();
 const auteurs = [];
+/** Les connexions vers la machine même, de l'étape en cours : `sans-sortie.mjs` les laisse passer (#562). */
+let versLaMachine = [];
 const refus = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function connect(...args) {
+  const avant = tentatives().length;
   const r = refus.apply(this, args);
+  if (tentatives().length === avant) versLaMachine.push(designer(cibleDe(args)));
   while (auteurs.length < tentatives().length) auteurs.push(enCours.getStore());
   return r;
 };
@@ -61,7 +65,7 @@ const etatDuDossier = (cwd) => Object.fromEntries(readdirSync(cwd).sort().map((f
 
 async function rejouer() {
   const code = process.exitCode ?? 0;
-  etapes.push({ nom: "point d'entrée", etape: 'commande', code, sortie: '', erreur: '', dossier: etatDuDossier(process.env.INIT_CWD) });
+  etapes.push({ nom: "point d'entrée", etape: 'commande', code, sortie: '', erreur: '', dossier: etatDuDossier(process.env.INIT_CWD), versLaMachine });
   if (code !== 0) manques.push(`point d'entrée : code ${code}`);
   console.log(FIN_DU_POINT_D_ENTREE);
   console.error(FIN_DU_POINT_D_ENTREE);
@@ -75,9 +79,10 @@ async function rejouer() {
     const jouer = async (etape, a) => {
       let sortie = '';
       let erreur = '';
+      versLaMachine = [];
       const io = { cwd, sortie: (t) => (sortie += t + '\n'), erreur: (t) => (erreur += t + '\n') };
       const code = await enCours.run(nom, () => executer([nom, ...a], io, table));
-      etapes.push({ nom, etape, code, sortie, erreur, dossier: etatDuDossier(cwd) });
+      etapes.push({ nom, etape, code, sortie, erreur, dossier: etatDuDossier(cwd), versLaMachine });
       if (code !== 0) manques.push(`${nom} : ${etape}, code ${code} : ${erreur}`);
       return code === 0 ? sortie : null;
     };
