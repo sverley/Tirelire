@@ -12,6 +12,7 @@
  * Le copilote de l'application se sert de la même table, sur les données que la page tient (`Io.page`,
  * `copilote.ts`, D103, #615) : elle se charge donc aussi dans une page, sans module de Node (`#machine`).
  */
+import { LIEU } from '#lieu';
 import { basename, DEPOT, dirname, isAbsolute, join, parse, readdir, readFile, realpath, relative, rename, resolve, rm, stat, writeFile } from '#machine';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import * as coeur from '../src/index.js';
@@ -726,8 +727,8 @@ export interface Commande {
   lancer(args: readonly string[], io: Io): Promise<number>;
 }
 
-/** Comment s'appelle la ligne de commande, depuis la racine d'un clone du dépôt. */
-export const APPEL = 'pnpm --silent --dir packages/core run tirelire';
+/** Comment s'appelle la ligne de commande : dans le clone, depuis sa racine ; dans l'archive, depuis le dossier où elle est ouverte. */
+export const APPEL = LIEU.appel;
 
 // ── Les arguments ─────────────────────────────────────────────────────────────────────────────
 
@@ -952,7 +953,7 @@ async function cheminReel(chemin: string): Promise<string> {
 }
 
 /** Refuse, code 2, un chemin dont le dossier est dans le clone du dépôt, ou ne se lit pas. */
-async function horsDuDepot(chemin: string, refus = `${chemin} est dans le clone du dépôt : un paquet porte les données, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`): Promise<void> {
+async function horsDuDepot(chemin: string, refus = `${chemin} est ${LIEU.dans} : ${LIEU.raison('un paquet porte les données')}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`): Promise<void> {
   let dossier: string;
   let depot: string;
   try {
@@ -989,7 +990,7 @@ async function lireInstance(chemin: string, octets: Uint8Array): Promise<{ brut:
   if (!g || typeof g !== 'object' || g.format !== INSTANCE_FORMAT || typeof g.instance?.siteId !== 'string' || typeof g.fichier !== 'string')
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ce n’est pas l’état d’une instance de Tirelire. Rien n’a été écrit ; retirez-le pour repartir d’une instance neuve.`);
   if (g.version !== FORMAT_VERSION)
-    throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : mettez à jour le clone du dépôt, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
+    throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : ${LIEU.mettezAJourPourUneInstance}, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
   return { brut, ...(g.fichier === empreinte(octets) ? { instance: g.instance } : { remplacee: g.instance }) };
 }
 
@@ -1310,7 +1311,7 @@ function exigerLIdentite({ store }: Session, fichier: string, rien: string): voi
 async function cheminDeLInvitation(lu: Lu, io: Io, session: Session): Promise<string> {
   const sortie = lu.options.get('--sortie');
   const chemin = sortie !== undefined ? resolve(io.cwd, sortie) : `${session.chemin}.invitation.txt`;
-  await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : une invitation porte la clé des données, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+  await horsDuDepot(chemin, `${chemin} est ${LIEU.dans} : ${LIEU.raison('une invitation porte la clé des données')}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`);
   await pasSurLeFichier(chemin, session.chemin, 'l’invitation');
   return chemin;
 }
@@ -2098,7 +2099,7 @@ async function octetsDuReleve(brut: string, io: Io): Promise<{ chemin: string; o
   }
   await horsDuDepot(
     await realpath(chemin),
-    `Le relevé ${brut} est dans le clone du dépôt : un relevé porte des données bancaires réelles, et ne se pose jamais dans le dépôt (D84). Il n’a pas été lu, et rien n’a été écrit ; posez-le hors du clone.`,
+    `Le relevé ${brut} est ${LIEU.dans} : ${LIEU.raison('un relevé porte des données bancaires réelles')}. Il n’a pas été lu, et rien n’a été écrit ; posez-le ${LIEU.horsCourt}.`,
   );
   try {
     return { chemin, octets: new Uint8Array(await readFile(chemin)) };
@@ -3220,7 +3221,7 @@ async function texteDuBudget(chemin: string, io: Io): Promise<string> {
   const absolu = resolve(io.cwd, chemin);
   await horsDuDepot(
     absolu,
-    `${chemin} est dans le clone du dépôt : un budget JSON porte les données en clair, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`,
+    `${chemin} est ${LIEU.dans} : ${LIEU.raison('un budget JSON porte les données en clair')}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`,
   );
   try {
     return await readFile(absolu, 'utf8');
@@ -4204,10 +4205,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'importer',
     portee: { hors: 'elle demande un relevé, un autre fichier de l’utilisateur ; l’import se fait à l’écran Import' },
     rend:
-      'le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, hors du clone du dépôt, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.',
+      `le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, ${LIEU.hors}, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.`,
     arguments: [
       FICHIER_ECRIT,
-      { forme: '--releve <chemin>', dit: 'le relevé à importer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--releve <chemin>', dit: `le relevé à importer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
       { forme: '--profil <json>', dit: 'pour un CSV ou un Excel, les champs du profil à corriger, en objet JSON : « name », « source » (bank, linxo, other), « headerRow » (0 = première ligne), « dateFormat » (DMY, MDY, YMD), « debitPositive » (true, false : « Le débit est écrit en positif ») et « columns », de chaque colonne (date, valueDate, label, fullLabel, amount, debit, credit, account, category, subCategory, tirelire, transferAccount) à un en-tête de la ligne d’en-tête, ou "" pour aucune' },
       { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, au compte de l’application où ranger ses opérations, ou "" pour l’ignorer' },
       { forme: '--compte-cible <id>', dit: 'pour un relevé sans colonne compte : le compte cible' },
@@ -4219,7 +4220,7 @@ export const COMMANDES: readonly Commande[] = [
     sorties: {
       ...SORTIES_ECRITURE,
       1: `${SORTIES_ECRITURE[1]} ; ou le relevé est vide ou illisible, ou un OFX sans relevé de compte lisible, ou il manque le compte cible, ou un compte est inconnu ou donné à un compte d’une autre devise, ou rien n’est à importer`,
-      2: `${SORTIES_ECRITURE[2]} ; ou le relevé est introuvable ou dans le clone du dépôt, et n’est pas lu ; ou une colonne du profil n’est pas dans l’en-tête du relevé ; ou il faudrait classer d’après un fichier dont le profil ne désigne ni catégorie, ni tirelire, ni compte de contrepartie, ou un OFX`,
+      2: `${SORTIES_ECRITURE[2]} ; ou le relevé est introuvable ou ${LIEU.dans}, et n’est pas lu ; ou une colonne du profil n’est pas dans l’en-tête du relevé ; ou il faudrait classer d’après un fichier dont le profil ne désigne ni catégorie, ni tirelire, ni compte de contrepartie, ou un OFX`,
     },
     fait: [
       verifierFichier,
@@ -4461,12 +4462,12 @@ export const COMMANDES: readonly Commande[] = [
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier du jeu où inviter ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--application <adresse>', dit: 'l’adresse de l’application, pour que l’invitation s’ouvre d’un clic ; sans elle, l’invitation commence à « # » et se colle' },
-      { forme: '--sortie <chemin>', dit: 'où écrire l’invitation, hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, <fichier.sqlite>.invitation.txt' },
+      { forme: '--sortie <chemin>', dit: `où écrire l’invitation, ${LIEU.hors}, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, <fichier.sqlite>.invitation.txt` },
     ],
     sorties: {
       0: 'l’invitation est écrite',
       1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données : rien n’est écrit',
-      2: 'la commande est mal appelée, le chemin de l’invitation est dans le clone du dépôt ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas',
+      2: `la commande est mal appelée, le chemin de l’invitation est ${LIEU.dans} ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas`,
     },
     fait: [verifierFichier, LedgerStore, createInvitation, hasDatasetKey, relayAddress, deviceName],
     async lancer(args, io) {
@@ -4503,13 +4504,13 @@ export const COMMANDES: readonly Commande[] = [
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier du jeu dont changer la clé ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--application <adresse>', dit: 'l’adresse de l’application, pour que l’invitation s’ouvre d’un clic ; sans elle, l’invitation commence à « # » et se colle' },
-      { forme: '--sortie <chemin>', dit: 'où écrire la nouvelle invitation, hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, <fichier.sqlite>.invitation.txt' },
+      { forme: '--sortie <chemin>', dit: `où écrire la nouvelle invitation, ${LIEU.hors}, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, <fichier.sqlite>.invitation.txt` },
       VALIDER,
     ],
     sorties: {
       ...SORTIES_ECRITURE,
       1: `${SORTIES_ECRITURE[1]} ; ou le jeu n’a pas encore de clé, ou le fichier ne porte pas l’identité de son jeu`,
-      2: `${SORTIES_ECRITURE[2]} ; ou le chemin de l’invitation est dans le clone du dépôt, ou désigne le fichier ou ce qui décrit l’instance ; si l’invitation seule n’a pas pu s’écrire, le message dit que la clé est changée, et de relancer inviter`,
+      2: `${SORTIES_ECRITURE[2]} ; ou le chemin de l’invitation est ${LIEU.dans}, ou désigne le fichier ou ce qui décrit l’instance ; si l’invitation seule n’a pas pu s’écrire, le message dit que la clé est changée, et de relancer inviter`,
     },
     fait: [verifierFichier, LedgerStore, changeDatasetKey, needsNewInvitation, createInvitation, relayAddress, deviceName],
     ecrit: { essai: cleEssai },
@@ -4550,14 +4551,14 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'rejoindre',
     portee: { hors: 'elle demande une invitation, qui porte la clé des données ; rejoindre se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu — ; « held » : si le fichier tenait déjà ce jeu et cette clé ; « text », la même chose en clair, qui dit aussi, quand l’invitation fait prendre une autre clé, que les appareils qui gardent l’ancienne sont à réinviter ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. « next » : par où les données viendront, synchroniser ou un paquet ; cette commande n’envoie rien. Quand l’invitation porte un relais, la première synchroniser dépose une demande, à laquelle l’autre appareil voit que celui-ci est arrivé ; avec --sans-relais, « Rejoindre sans relais », l’instance ne retient aucun relais. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et hors du clone du dépôt, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
+      `le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu — ; « held » : si le fichier tenait déjà ce jeu et cette clé ; « text », la même chose en clair, qui dit aussi, quand l’invitation fait prendre une autre clé, que les appareils qui gardent l’ancienne sont à réinviter ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. « next » : par où les données viendront, synchroniser ou un paquet ; cette commande n’envoie rien. Quand l’invitation porte un relais, la première synchroniser dépose une demande, à laquelle l’autre appareil voit que celui-ci est arrivé ; avec --sans-relais, « Rejoindre sans relais », l’instance ne retient aucun relais. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et ${LIEU.hors}, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.`,
     arguments: [
-      { forme: '<fichier.sqlite>', dit: 'le fichier qui rejoint le jeu, ou à créer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
-      { forme: '--invitation <chemin>', dit: 'le fichier qui porte l’invitation, hors du clone du dépôt ; jamais l’invitation elle-même' },
+      { forme: '<fichier.sqlite>', dit: `le fichier qui rejoint le jeu, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
+      { forme: '--invitation <chemin>', dit: `le fichier qui porte l’invitation, ${LIEU.hors} ; jamais l’invitation elle-même` },
       { forme: '--sans-relais', dit: 'rejoindre sans le relais que porte l’invitation : l’instance n’en a plus' },
       VALIDER,
     ],
-    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou l’invitation est refusée, ou le fichier tient un autre jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou l’invitation est introuvable ou dans le clone du dépôt, et n’est pas lue ; ou le fichier à créer est dans le clone du dépôt, ou son dossier n’existe pas` },
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou l’invitation est refusée, ou le fichier tient un autre jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou l’invitation est introuvable ou ${LIEU.dans}, et n’est pas lue ; ou le fichier à créer est ${LIEU.dans}, ou son dossier n’existe pas` },
     fait: [verifierFichier, LedgerStore, readInvitation, invitationEffect, replacesKey, invitationEffectText, holdsInvitation, joinWithInvitation, joinThroughRelay, joinWithoutRelay, noteArrival],
     ecrit: { essai: async (dossier) => ['--invitation', await invitationEssai(dossier)] },
     lancer: ecriture(['--invitation'], async ({ store, lu, io, session }) => {
@@ -4565,7 +4566,7 @@ export const COMMANDES: readonly Commande[] = [
       if (p === undefined) throw new MalAppelee('Donnez le fichier de l’invitation : --invitation <chemin>.');
       const chemin = resolve(io.cwd, p);
       let texte: string;
-      await horsDuDepot(chemin, `${p} est dans le clone du dépôt : une invitation porte la clé des données, et ne se pose jamais dans le dépôt (D84). Elle n’a pas été lue, et rien n’a été écrit ; posez-la hors du clone.`);
+      await horsDuDepot(chemin, `${p} est ${LIEU.dans} : ${LIEU.raison('une invitation porte la clé des données')}. Elle n’a pas été lue, et rien n’a été écrit ; posez-la ${LIEU.horsCourt}.`);
       try {
         texte = await readFile(chemin, 'utf8');
       } catch (err) {
@@ -4594,7 +4595,7 @@ export const COMMANDES: readonly Commande[] = [
       creer: true,
       async avant(lu, io) {
         const chemin = resolve(io.cwd, lu.fichier!);
-        if (!(await existe(chemin))) await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : aucun fichier de données ne s’y pose (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+        if (!(await existe(chemin))) await horsDuDepot(chemin, `${chemin} est ${LIEU.dans} : ${LIEU.raisonDuFichier}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`);
       },
     }),
   },
@@ -4680,16 +4681,16 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'faire-paquet',
     portee: { hors: 'elle dépose un paquet des données ; l’échange par fichier se fait à l’écran Réglages' },
     rend:
-      'le paquet de l’échange par fichier que fait Réglages, « Exporter un paquet », depuis l’instance de la ligne de commande : toutes les données, ou ce qu’une instance connue n’avait pas au dernier échange ; il est chiffré avec la clé du jeu de données, qu’une invitation donne (commandes inviter et rejoindre), et ne se lit pas sans elle ; il porte l’identité du jeu de données, le nom de l’instance, si la commande appareil lui en a donné un, et l’heure de cet ordinateur : l’appareil qui le reçoit signale ainsi une heure de 24 heures ou plus en avance sur la sienne (#604). Il s’écrit dans le dossier du fichier, sous le nom que Réglages donne à ses paquets, ou au chemin donné, jamais dans le clone du dépôt ; rien ne s’écrit dans le fichier. « bundle » : le chemin du paquet ; « rows » : son nombre de lignes ; « instance » : l’identité de l’instance ; « knownPeers » : les instances connues.',
+      `le paquet de l’échange par fichier que fait Réglages, « Exporter un paquet », depuis l’instance de la ligne de commande : toutes les données, ou ce qu’une instance connue n’avait pas au dernier échange ; il est chiffré avec la clé du jeu de données, qu’une invitation donne (commandes inviter et rejoindre), et ne se lit pas sans elle ; il porte l’identité du jeu de données, le nom de l’instance, si la commande appareil lui en a donné un, et l’heure de cet ordinateur : l’appareil qui le reçoit signale ainsi une heure de 24 heures ou plus en avance sur la sienne (#604). Il s’écrit dans le dossier du fichier, sous le nom que Réglages donne à ses paquets, ou au chemin donné, jamais ${LIEU.dans} ; rien ne s’écrit dans le fichier. « bundle » : le chemin du paquet ; « rows » : son nombre de lignes ; « instance » : l’identité de l’instance ; « knownPeers » : les instances connues.`,
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier dont faire le paquet ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--pour <identité>', dit: 'seulement ce que cette instance connue n’avait pas au dernier échange ; sans lui, toutes les données. Un appareil qui n’a pas tout ce que ce paquet suppose connu le refuse : il lui faut un paquet de toutes les données' },
-      { forme: '--sortie <chemin>', dit: 'où écrire le paquet, hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, dans le dossier du fichier' },
+      { forme: '--sortie <chemin>', dit: `où écrire le paquet, ${LIEU.hors}, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, dans le dossier du fichier` },
     ],
     sorties: {
       0: 'le paquet est écrit',
       1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données, ou l’instance n’a pas la clé du jeu : rien n’est écrit',
-      2: 'la commande est mal appelée (une instance inconnue comprise), le chemin du paquet est dans le clone du dépôt ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
+      2: `la commande est mal appelée (une instance inconnue comprise), le chemin du paquet est ${LIEU.dans} ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit`,
     },
     fait: [verifierFichier, LedgerStore, makeBundleFile, sealMessage, exportBundleFor, knownPeers, bundleFileName, deviceName],
     async lancer(args, io) {
@@ -4832,15 +4833,15 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'sauvegarder',
     portee: { hors: 'elle dépose une copie des données ; la sauvegarde se fait à l’écran Réglages' },
     rend:
-      'une copie du fichier, identique à l’octet près, comme « Exporter le fichier SQLite » de l’écran Réglages : c’est la sauvegarde, en clair, qui porte les données. Elle s’écrit dans le dossier du fichier, sous le nom que l’application donne à sa copie, au jour de la machine — suivi d’un numéro si un autre fichier le porte déjà —, ou au chemin donné ; jamais dans le clone du dépôt. Rien ne s’écrit dans le fichier ; la sauvegarde se date à côté, dans ce qui décrit l’instance, et le rappel disparaît (reglages). « copy » : le chemin de la copie ; « backupDate » : le jour de la sauvegarde ; « instance » : l’identité de l’instance.',
+      `une copie du fichier, identique à l’octet près, comme « Exporter le fichier SQLite » de l’écran Réglages : c’est la sauvegarde, en clair, qui porte les données. Elle s’écrit dans le dossier du fichier, sous le nom que l’application donne à sa copie, au jour de la machine — suivi d’un numéro si un autre fichier le porte déjà —, ou au chemin donné ; jamais ${LIEU.dans}. Rien ne s’écrit dans le fichier ; la sauvegarde se date à côté, dans ce qui décrit l’instance, et le rappel disparaît (reglages). « copy » : le chemin de la copie ; « backupDate » : le jour de la sauvegarde ; « instance » : l’identité de l’instance.`,
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier à copier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
-      { forme: '--sortie <chemin>', dit: 'où écrire la copie, hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; un fichier qui s’y trouve est remplacé ; sans lui, dans le dossier du fichier' },
+      { forme: '--sortie <chemin>', dit: `où écrire la copie, ${LIEU.hors}, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; un fichier qui s’y trouve est remplacé ; sans lui, dans le dossier du fichier` },
     ],
     sorties: {
       0: 'la copie est écrite, et la sauvegarde datée',
       1: 'le fichier, ou ce qui décrit l’instance, est refusé : rien n’est écrit',
-      2: 'la commande est mal appelée, le chemin de la copie est dans le clone du dépôt ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas',
+      2: `la commande est mal appelée, le chemin de la copie est ${LIEU.dans} ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas`,
     },
     fait: [verifierFichier, LedgerStore, nomDeLaCopie, marqueDesDonnees, noterSauvegarde],
     async lancer(args, io) {
@@ -4851,7 +4852,7 @@ export const COMMANDES: readonly Commande[] = [
         const date = todayISO();
         const sortie = lu.options.get('--sortie');
         let chemin = sortie !== undefined ? resolve(io.cwd, sortie) : join(dirname(session.chemin), nomDeLaCopie(date));
-        await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : une copie porte les données en clair, et ne se pose jamais dans le dépôt (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+        await horsDuDepot(chemin, `${chemin} est ${LIEU.dans} : ${LIEU.raison('une copie porte les données en clair')}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`);
         await pasSurLeFichier(chemin, session.chemin, 'la copie');
         // Sans chemin donné, la copie ne remplace aucun fichier : elle prend un numéro, comme un téléchargement.
         if (sortie === undefined) {
@@ -4885,13 +4886,13 @@ export const COMMANDES: readonly Commande[] = [
     rend:
       'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
-      { forme: '<fichier.sqlite>', dit: 'le fichier dont remplacer les données, ou à créer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '<fichier.sqlite>', dit: `le fichier dont remplacer les données, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
       { forme: '--par-fichier <source.sqlite>', dit: 'par les données de ce fichier, qui ne change pas' },
       { forme: '--par-exemple', dit: 'par l’exemple de l’application, inventé' },
       { forme: '--par-rien', dit: 'par une base vide' },
       VALIDER,
     ],
-    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est dans le clone du dépôt, ou son dossier n’existe pas` },
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
     fait: [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
@@ -4927,7 +4928,7 @@ export const COMMANDES: readonly Commande[] = [
         async avant(lu, io) {
           if (['--par-fichier', '--par-exemple', '--par-rien'].filter((o) => lu.options.has(o)).length !== 1) throw new MalAppelee('Donnez une source, et une seule : --par-fichier <source.sqlite>, --par-exemple ou --par-rien.');
           const chemin = resolve(io.cwd, lu.fichier!);
-          await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : aucun fichier de données ne s’y pose (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
+          await horsDuDepot(chemin, `${chemin} est ${LIEU.dans} : ${LIEU.raisonDuFichier}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`);
         },
       },
     ),
@@ -6272,7 +6273,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'budget',
     portee: { dit: 'Le budget entier en budget JSON, avec les automatismes, le jour de début de période et le coussin', rend: rendDuBudget(FORMAT_A_LA_DEMANDE, 'l’application') },
-    rend: rendDuBudget('D93, docs/format-budget-json.md', 'le clone'),
+    rend: rendDuBudget(`D93, ${LIEU.formatDuBudget}`, LIEU.lecteur),
     arguments: [...SOURCE, DATE, SECTION_ASSISTANT],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, ecrireBudgetJson, etatDuProjet, budgetDefiniEnJson, nomDuBrouillon],
@@ -6415,12 +6416,12 @@ export const COMMANDES: readonly Commande[] = [
       DATE_ECRITURE,
       {
         forme: '--budget <budget.json>',
-        dit: 'le budget JSON à appliquer, hors du clone du dépôt (D84) ; le document que rend la lecture du budget ou des propositions se prend par son budget',
+        dit: `le budget JSON à appliquer, ${LIEU.horsDit} ; le document que rend la lecture du budget ou des propositions se prend par son budget`,
         copilote: { forme: '--budget <json>', dit: 'le contenu du budget JSON à appliquer : le document lui-même, pas un chemin ; celui que rend la lecture du budget ou des propositions se prend par son budget' },
       },
       {
         forme: '--lecture <lecture.json>',
-        dit: 'la lecture du budget d’où il vient, gardée telle que la commande budget l’a rendue, hors du clone ; sans elle, l’état lu est le projet du moment, comme pour un budget tenu ailleurs',
+        dit: `la lecture du budget d’où il vient, gardée telle que la commande budget l’a rendue, ${LIEU.horsCourt} ; sans elle, l’état lu est le projet du moment, comme pour un budget tenu ailleurs`,
         copilote: { forme: '--lecture <json>', dit: 'le contenu de la lecture du budget d’où il vient, tel que la commande budget l’a rendu : le document lui-même, pas un chemin ; sans elle, l’état lu est le projet du moment, comme pour un budget tenu ailleurs' },
       },
       {
@@ -7209,14 +7210,13 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
   const lignes = [
     'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Une seule commande sort de la machine, synchroniser : vers le relais, seulement sur validation, et rien n’y part qui ne soit chiffré. Des autres, rien ne sort de la machine.',
     '',
-    `Appel, depuis la racine d’un clone du dépôt : ${APPEL} <commande> [arguments]`,
-    `Cette aide : ${APPEL} aide`,
+    ...LIEU.aide,
     '',
     `Les lectures rendent un document JSON sur la sortie standard : ${VALEURS_RENDUES} « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.`,
     '',
     `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu.`,
     '',
-    'La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ce clone est refusé, code 1, sans rien écrire.',
+    `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
     '',
     'Les commandes :',
   ];

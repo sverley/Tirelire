@@ -485,7 +485,8 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   rejouent ; les aperçus (`pr-<numéro>`), le `robots.txt` posé à
   la main et les paquets du relais y restent en place, et chaque aperçu reste servi par lui-même. La
   production ne suit que les versions publiées : seul un tag `v*` la dépose ; ni un push sur `main`,
-  ni le lancement manuel de `ci.yml` ne la touchent. L'APK et les releases ne sortent qu'à un tag
+  ni le lancement manuel de `ci.yml` ne la touchent. L'archive de la ligne de commande (D105) se
+  construit à chaque push sur `main`, sans rien déposer. L'APK et les releases ne sortent qu'à un tag
   `v*` : le job le plus lourd ne tourne plus à chaque fusion. Un tag publie une version (D87) et porte
   son nom (`docs/versions.md`) ; ses tests se jouent au seuil 3, tests navigateur activés, avant de
   publier et de déposer en production.
@@ -495,8 +496,9 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   pousse un tag `v*` ni ne déclenche une publication. La version forcée se joue comme un tag poussé :
   le seuil 3, tests navigateur compris, sans rien sauter ; seulement s'il est vert, son tag est posé
   sur ce commit, puis le site est déposé en production et vérifié en ligne, l'APK est construit et
-  la release publiée avec `tirelire-hebergement.zip`, et avec l'APK s'il est construit : un échec de
-  la construction de l'APK ne retient pas la release, et le résumé de l'exécution dit qu'elle sort
+  la release publiée avec `tirelire-hebergement.zip` et l'archive de la ligne de commande,
+  `tirelire-ligne-de-commande.zip`, et avec l'APK s'il est construit : la release ne sort pas sans les
+  deux archives ; un échec de la construction de l'APK ne retient pas la release, et le résumé de l'exécution dit qu'elle sort
   sans APK. Si quelque chose rougit avant le tag, aucun tag n'est posé, rien n'est publié, et le
   déclenchement dit ce qui a rougi. Son nom : le dernier numéro de version publié, un tiret, puis le
   hash court du commit — `v0.2-1a2b3c4` si la dernière version numérotée est `v0.2`, `v0.0-…` tant

@@ -23,3 +23,4 @@ export const parse = absente as unknown as typeof machine.parse;
 export const relative = absente as unknown as typeof machine.relative;
 export const resolve = absente as unknown as typeof machine.resolve;
 export const DEPOT = '';
+export const dossierDAppel = absente as unknown as typeof machine.dossierDAppel;

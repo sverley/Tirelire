@@ -1,0 +1,15 @@
+{
+  "name": "@tirelire/ligne-de-commande",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "La ligne de commande de Tirelire et sa consigne de travail, en une archive qui ne demande que Node (D105).",
+  "scripts": {
+    "assembler": "node --experimental-transform-types --no-warnings assembler.mjs",
+    "typecheck": "echo ok",
+    "build": "echo \"(l'archive se construit avec pnpm --filter @tirelire/ligne-de-commande assembler)\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

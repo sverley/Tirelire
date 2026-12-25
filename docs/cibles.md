@@ -9,8 +9,8 @@ agents de codage et de distribution (`docs/roles/`).
 
 - **État** : `active` (le travail la vise, la CI la construit depuis `main`, I9), `de côté` (le code
   existe, on n'y touche pas) ou `plus tard` (rien n'est fait, rien ne se fait pour elle).
-- **Étiquettes** : `cible:webapp`, `cible:relais`, `cible:apk`, `cible:ios`, sur les issues et les
-  PR, plusieurs possibles. Sans étiquette, une issue vaut pour toutes les cibles actives.
+- **Étiquettes** : `cible:webapp`, `cible:relais`, `cible:apk`, `cible:ios`,
+  `cible:ligne-de-commande`, sur les issues et les PR, plusieurs possibles. Sans étiquette, une issue vaut pour toutes les cibles actives.
 - **Ni jalon ni issue par cible** : un jalon est une échéance et se ferme, une issue se ferme ; une
   cible reste. Une cible change d'état ici, à la demande du porteur.
 - **Versions** : une version se travaille quand sa case de la matrice devient « prioritaire »
@@ -73,6 +73,19 @@ construisent.
   sur un autre serveur.
 - **Étiquette** : `cible:relais`
 
+## Ligne de commande sur ordinateur
+
+- **Ce qu'elle est** : le moteur de calcul et sa consigne de travail, pour un LLM extérieur (U9) : la
+  ligne de commande du cœur en une archive, qui ne demande que Node 22 ou plus récent (D105). Une seule
+  archive pour Linux, macOS et Windows ; les tests la jouent sous Linux, et aucun ne garde macOS ni
+  Windows.
+- **État** : active
+- **Construction** : `pnpm --filter @tirelire/ligne-de-commande assembler`
+- **Livraison** : `tirelire-ligne-de-commande.zip`, joint à la release de chaque version publiée, par son
+  tag `v*` ou forcée ; si elle ne se construit pas, la release ne sort pas (D83). Un push sur `main` la
+  construit sans rien déposer ni publier.
+- **Étiquette** : `cible:ligne-de-commande`
+
 ## APK Android
 
 - **Ce qu'elle est** : l'application emballée par Capacitor, installée hors magasin (C7).
@@ -113,19 +126,21 @@ Les deux dernières n'ont pas d'étiquette : elle se crée quand la cible devien
 
 Les usages sont ceux de la description. Seules les cibles actives portent une priorité ; toute case
 d'une cible de côté ou à venir vaut « à venir ». Le relais PHP ne porte aucun usage : « sans objet »
-partout (il sert I8).
+partout (il sert I8). La ligne de commande porte U9, et lui seul : ce que fait l'application s'y fait
+aussi (I12), et ce sont les webapps qui garantissent les autres usages.
 
-| Usage | Webapp · Chromium sur Android | Webapp · Chromium sur ordinateur | Relais PHP seul |
-|---|---|---|---|
-| U1 · Budget seul | **prioritaire** | **prioritaire** | sans objet |
-| U2 · Budget et virements permanents | **prioritaire** | **prioritaire** | sans objet |
-| U3 · Budget sans virements validés, puis import | **prioritaire** | **prioritaire** | sans objet |
-| U4 · Budget reconstruit depuis l'historique | à venir | à venir | sans objet |
-| U5 · Import seul | à venir | à venir | sans objet |
-| U6 · Couple aux revenus inégaux | à venir | à venir | sans objet |
-| U7 · Colocation | à venir | à venir | sans objet |
-| U8 · Vacances entre amis | à venir | à venir | sans objet |
-| U10 · Un LLM aide dans l'application | à venir | à venir | sans objet |
+| Usage | Webapp · Chromium sur Android | Webapp · Chromium sur ordinateur | Relais PHP seul | Ligne de commande sur ordinateur | sans objet |
+|---|---|---|---|---|
+| U1 · Budget seul | **prioritaire** | **prioritaire** | sans objet | sans objet |
+| U2 · Budget et virements permanents | **prioritaire** | **prioritaire** | sans objet | sans objet |
+| U3 · Budget sans virements validés, puis import | **prioritaire** | **prioritaire** | sans objet | sans objet |
+| U4 · Budget reconstruit depuis l'historique | à venir | à venir | sans objet | sans objet |
+| U5 · Import seul | à venir | à venir | sans objet | sans objet |
+| U6 · Couple aux revenus inégaux | à venir | à venir | sans objet | sans objet |
+| U7 · Colocation | à venir | à venir | sans objet | sans objet |
+| U8 · Vacances entre amis | à venir | à venir | sans objet | sans objet |
+| U9 · Un LLM se sert du moteur | sans objet | sans objet | sans objet | à venir |
+| U10 · Un LLM aide dans l'application | à venir | à venir | sans objet | sans objet |
 
-U9 n'a pas de ligne : il s'exerce par la ligne de commande du cœur, un outil et non une cible
-(#464), qui avance avec chaque version, sans version à elle (porteur, 22/12, #609).
+U9 est « à venir » tant que son parcours (I3) n'est pas vert. Il n'a pas de version à lui : la ligne de
+commande avance avec chaque version (porteur, 22/12, #609).

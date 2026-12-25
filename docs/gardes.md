@@ -482,7 +482,7 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
 
 ## I9 · Plusieurs distributions
 
-Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/web/package.json`, `apps/web/vite.config.ts`, `apps/web/capacitor.config.ts`, `apps/web/android/**`, `apps/hebergement/assembler.mjs`, `docs/cibles.md`
+Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/web/package.json`, `apps/web/vite.config.ts`, `apps/web/capacitor.config.ts`, `apps/web/android/**`, `apps/hebergement/assembler.mjs`, `apps/ligne-de-commande/**`, `packages/core/package.json`, `packages/core/bin/tirelire.ts`, `packages/core/bin/machine-archive.ts`, `packages/core/src/lieu-archive.ts`, `packages/core/consigne-ligne-de-commande.txt`, `docs/cibles.md`
 
 - **Harnais** · `packages/gardes/distributions.test.mjs` — « I9 · chaque cible active du catalogue se construit à chaque push sur main » :
   la valeur d'I9. Pour chaque cible active de `docs/cibles.md`, chaque commande de sa ligne
