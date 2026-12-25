@@ -25,7 +25,11 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
 1. Un virement importé qui ne rapproche aucune occurrence d'un flux n'est pas ventilé d'office :
    l'application propose d'en faire un flux (#16), prérempli par ce que le plan demande quand un
    budget existe (D21) ; l'utilisateur garde, corrige ou refuse (principe 4.4, U3, U4). Une ventilation calculée depuis
-   l'état du plan au jour de l'opération serait supposée, ce que U4 interdit.
+   l'état du plan au jour de l'opération serait supposée, ce que U4 interdit. Celle d'un virement dont le
+   montant n'est pas celui de l'ordre se **propose** (D21, #817) : les charges du compte, puis ce qui manque à
+   chaque tirelire, puis le surplus en avance sur les mois suivants, qui ne les fait pas grossir ; sur un compte au
+   solde inconnu, le retard se compte sur les ordres non reçus, et le surplus se dit « en plus » ; le geste
+   la fige sur l'opération.
 2. Le suivi montre ce qui se lit sur le réel ou à une date : soldes réels et prévus des comptes et
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
    exceptionnel, à rapatrier, écarts entre comptes, règlements. Ses propositions d'ajustement suivent
@@ -44,3 +48,4 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    le périmètre d'un patron. Il ne calcule rien d'eux une seconde fois et n'écrit rien (#628). La ligne de
    commande le rend ; il se lit depuis le Bilan, sur le dernier patron affiché sur l'appareil, un choix de
    l'instance gardé hors du fichier (#629).
+5. L’année des tirelires — ce que chacune a reçu, payé et contient, période par période — se lit au Bilan, dans « Ce qui a été dépensé », sous « Vos tirelires, période par période » (#816).

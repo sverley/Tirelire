@@ -476,6 +476,33 @@ fait un flux (U3, #16) —, que l'utilisateur garde, corrige ou refuse (principe
 l'état du plan au jour de l'opération serait une ventilation supposée, ce que U4 interdit ; D27 la
 range parmi les aides, dont le résultat se fige sur l'opération quand il est accepté.
 
+Amendé le 25 décembre 2026 (#817 ; porteur, 25 décembre 2026 : « Il faut gérer les virements cumulé vers un compte
+qui héberge plusieurs tirelires ») : le plan **propose** aussi la répartition d'un virement importé dont le montant
+n'est pas celui de l'ordre, ou qu'aucun ordre n'a réparti — deux mois d'un coup, un virement ponctuel, un montant
+trop petit —, entre les tirelires de son compte d'accueil. Tout se lit à la date du virement, sans lui, et son
+montant va, dans l'ordre :
+
+- aux charges fixes du compte (D60), sans part : ce qui reste à virer pour elles, et leur part mensuelle pour
+  chaque occurrence passée que le virement couvre ;
+- à ce qui manque à chaque tirelire placée là, dans l'ordre de financement (D06) : ce qui reste à virer pour elle
+  (D20, D52), sans dépasser ce qui lui manque encore à la date de lecture ;
+- le surplus, en **avance**, au prorata de ce que le budget demande chaque mois pour chacune sur ce compte (D60),
+  au centime inférieur, le reste d'arrondi à la plus grande part et, à égalité, à la première dans l'ordre de
+  financement ; si le budget ne demande rien, il reste non affecté.
+
+Sur un compte d'accueil au **solde inconnu** (D52, #535), le suivi ne lit pas le retard. Ce qui manque à une tirelire
+est alors la plus petite de deux sommes : ce que la règle donnerait si le solde de départ du compte était de 0 € ; et
+la part permanente qui reste à virer pour elle dans la période du virement, plus sa part dans l'ordre pour chaque
+occurrence d'une période passée non reçue à la date de lecture, ou que ce virement reprend, depuis l'ouverture des
+tirelires du compte. Le surplus se répartit de même, mais se dit « **en plus** », jamais « avance » ; ce qui manque
+encore se dit « au moins » ; et la proposition dit que le solde de départ n'est pas connu. Le suivi, lui, ne change pas.
+
+Une avance ne change pas ce que contient une tirelire (D29) : ce qui reste à virer les mois suivants baisse d'autant.
+La proposition dit aussi l'occurrence que le virement reprend et celles qu'il couvre, qui « n'auront pas lieu »
+(D88) ; reprise hors de la tolérance de l'ordre, l'opération est marquée « ponctuelle » (D96). L'utilisateur la
+valide, la corrige, ou laisse non affecté : son geste fige les parts sur l'opération et la verrouille (D22, D27), et
+l'ordre enregistré ne change pas. Rien ne se répartit d'office.
+
 ### D22 · Trois états d'une opération, la vérité est ce qui est verrouillé
 
 *Non traitée* (aucune règle ne l'a vue), *classée* (par une règle, reclassée à chaque passage,
