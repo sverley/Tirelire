@@ -94,7 +94,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      (`packages/core/test/parcours-u5.test.ts`) et par les écrans
      (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le parcours de la version, à bâtir, qui
      tient sur une année et un exemple inventé, d'une base vide : un budget et son matelas, les
-     virements permanents enregistrés, douze relevés importés et classés, une charge au-dessus du
+     virements permanents enregistrés, un virement cumulé réparti entre les tirelires de son compte,
+     douze relevés importés et classés, une charge au-dessus du
      prévu absorbée par le matelas, chaque tirelire suivie mois par mois — son solde, ce qu'elle a
      reçu, ce qu'elle a payé —, une proposition d'ajustement acceptée et une refusée, un rapport
      dont les totaux sont ceux des opérations, et une sauvegarde relue à l'identique ;

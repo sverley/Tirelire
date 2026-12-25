@@ -1162,6 +1162,8 @@ Puis, sur ce que promet la `v0.5` :
 
 > Il faut aussi suivre ses tirelires sur une année
 
+> Il faut gérer les virements cumulé vers un compte qui héberge plusieurs tirelires
+
 À la question « Placer le budget à plusieurs (couple, colocation) avant la v1 ? », réponse choisie
 parmi deux : « Non, après la v1 ».
 
