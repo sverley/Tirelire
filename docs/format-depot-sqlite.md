@@ -37,10 +37,10 @@ une partie. Dans un fichier d'une version plus récente, que cette version peut 
 
 La version du format décrite ici est **17** : `meta` la porte sous la clé `format_version`, écrite
 comme le texte `17`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
-format peut changer d'une version à la suivante. L'application ouvre alors les fichiers de la version
-numérotée précédente, et refuse en le disant ceux d'un format plus ancien, ou d'un format qu'aucune version
-numérotée n'a eu (D30, D91 ; voir « La reprise de la version précédente ») : ce document décrit la version
-17, et un test le tient juste. La
+format peut changer d'une version à la suivante. L'application ouvre tel quel un fichier au format 17, convertit
+un fichier au format 11, celui de la `v0.4`, et refuse en le disant les autres formats plus anciens,
+jusqu'au 10 et de 12 à 16, faute de conversion (D30, D91 ; voir « La reprise du format 11 »). Ce document
+décrit la version 17, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
@@ -61,28 +61,28 @@ chaque table et la table `extra_rows` (#43) ; un fichier de la version 16 est re
 **Trois nombres** disent quelle version lit quoi (D100). Ils sont dans `packages/core/src/schema.ts`, et
 une version qui change le format les change là :
 
-- `FORMAT_VERSION`, la version qui écrit : elle monte à chaque changement du format ;
-- `FORMAT_MIN`, la plus ancienne version qui peut lire **et modifier** ce que celle-ci écrit sans rien
-  fausser. Ajouter une table, une colonne facultative, un réglage ou un champ JSON facultatif ne la change pas, si
+- `FORMAT_VERSION`, la version du format qui s'écrit : elle monte à chaque changement du format ;
+- `FORMAT_MIN`, la plus ancienne version du format qui suffit pour lire **et modifier** ce qui est écrit
+  sans rien fausser. Ajouter une table, une colonne facultative, un réglage ou un champ JSON facultatif ne la change pas, si
   l'ignorer ne fausse aucun montant. Ajouter une valeur à une énumération, rendre une colonne obligatoire,
   changer un sens la relève ;
-- `OLDEST_READ`, la plus ancienne version que celle-ci lit.
+- `OLDEST_READ`, la plus ancienne version du format qui se lit sans conversion.
 
-Avant `v1`, un changement du format monte les trois ensemble : aucune version antérieure ne se lit telle quelle, et
-la version numérotée précédente se convertit. À partir de `v1`,
+Avant `v1`, un changement du format monte les trois ensemble : aucun format antérieur ne se lit tel quel, et
+le format 11 se convertit (D30). À partir de `v1`,
 `OLDEST_READ` ne bouge plus.
 
 Le fichier porte le premier, `format_version`, et le sien, `format_min` : le plus grand entre `FORMAT_MIN` de
 la version qui l'écrit et ceux des paquets qu'il a reçus. Il ne baisse jamais. À l'ouverture :
 
 - `format_min` au-delà de la version de l'application : refusé, en demandant de mettre à jour l'application ;
-- `format_version` égal à 11, le format de la `v0.4` : converti ;
+- `format_version` égal à 11 : converti ;
 - `format_version` au-dessous de `OLDEST_READ`, 11 excepté : refusé, comme une version antérieure ;
 - sinon, le fichier s'ouvre, d'une version plus grande aussi, et s'écrit ensuite dans la version qui l'a ouvert.
 
-### La reprise de la version précédente
+### La reprise du format 11
 
-La version numérotée précédente est la `v0.4`, et son format, le **11**. Un fichier de ce format se vérifie d'abord
+La `v0.4` écrit le format **11**. Un fichier de ce format se vérifie d'abord
 en entier contre lui, tables, colonnes, valeurs et liens : un fichier qui ne le respecte pas est refusé, en
 nommant la table, la ligne et la colonne. Il se convertit ensuite, et ce qui en sort se vérifie au format
 décrit ici. Chaque ligne, effacée ou non, garde son identifiant, son horloge et ses valeurs, sauf :
@@ -102,10 +102,50 @@ Le fichier choisi ne change jamais. L'application convertit ce qu'elle tenait el
 demande, et l'enregistre d'un trait ; une lecture par la ligne de commande convertit en mémoire, et
 `remplacer-donnees --par-fichier` écrit un nouveau fichier. Un paquet de synchronisation du format 11 reste refusé.
 
-À la version numérotée suivante, cette reprise se remplace par celle de la version qui la précède : dans
-`packages/core/src/version-precedente.ts`, le nom et le numéro (`PREVIOUS_VERSION`), les tables et colonnes de ce
-format, et la conversion ; cette section ; et le projet d'essai écrit par cette version,
-`packages/core/test/version-precedente/`.
+Quand le format change, la conversion depuis le dernier format publié s'ajoute, et celles qui
+existent mènent au nouveau ; aucune ne se retire sans raison (D30).
+
+### Les références des formats publiés
+
+Une **référence** garde, pour un numéro de format, ce qu'une version en a écrit et ce qu'elle en rendait : un projet
+inventé (D84) qui porte tout ce que le format a, et les chiffres que la ligne de commande en tirait à une date fixe. Un
+test relit chaque référence due avec le code du moment, et rougit au premier écart (D30, C8, #821). Elles sont dans
+`packages/core/test/formats-publies/`, une par numéro, et deux versions au même format ont la même :
+
+- `fichier-<n>/`, pour le format du fichier : le fichier en texte SQL (`*.sqlite` ne se versionne pas), l'état de
+  l'instance qui le tenait, un paquet et sa clé inventée, les chiffres (`lectures.json`) et la description du format
+  (`format.json`) ;
+- `budget-<n>/`, pour la version du budget JSON : le budget, les chiffres d'une base vide où il est appliqué, et la
+  description de ce qu'il porte.
+
+`publies.ts` dit, et lui seul, quel format chaque version numérotée a publié, à partir de laquelle une référence reste due, à
+partir de laquelle rien ne se retire, et l'empreinte de chaque fichier publié.
+
+**Quand le format change**, dans la même PR :
+
+1. monter `FORMAT_VERSION`, ou `BUDGET_JSON_VERSION` ; une table, une colonne, une valeur, un champ JSON ou un réglage
+   ajouté ou retiré sous le même numéro fait rougir le test. Une table du budget change souvent les deux ;
+2. ajouter au projet, dans `projet-invente.mjs`, ce que le format a de nouveau ; le test nomme ce que le fichier ne porte
+   pas ;
+3. écrire la référence du nouveau numéro, depuis `packages/core` :
+
+   ```sh
+   node --experimental-transform-types --no-warnings --import ./bin/resolution-ts.mjs test/formats-publies/ecrire-reference.mjs
+   ```
+
+   Tant qu'aucune version n'a publié ce format, elle se réécrit de même ;
+4. faire ouvrir au code les fichiers des références dues : un test rougit tant que la conversion manque.
+
+**Quand une version se publie**, la PR qui la prépare ajoute à `publies.ts` sa ligne et, si son format est nouveau, les
+empreintes que l'outil affiche. La référence ne change plus alors d'un seul octet. Une règle de calcul changée exprès ne
+réécrit pas les chiffres d'alors : l'écart s'inscrit dans `ecarts.ts`, avec l'issue qui l'a voulu.
+
+**Celles qui restent** : celle du format du code, et celle de tout format publié depuis la `v0.5`. Avant `v1`, une
+référence ne part que si le code cesse d'ouvrir ce format, pour une raison dite dans l'issue qui le décide (D30, #876) :
+`publies.ts` l'inscrit alors dans `retirees`, avec la version qui cesse de l'ouvrir, l'issue et la raison. À partir de
+`v1`, aucune ne part. Le fichier d'une référence due s'ouvre toujours. Son paquet et son budget JSON se lisent si leur
+version est celle du code ; d'une autre, ils peuvent être refusés en le disant avant `v1`, et se lisent à partir de `v1`
+(D30).
 
 ### Ce qui se garde
 
@@ -419,7 +459,7 @@ proposition d'ajustement.
 ### Table `distinct_pairs`
 
 Les paires d'opérations importées que l'utilisateur a dites distinctes (glossaire, « Réponse » ; D88,
-#578), que l'import sait l'être, ou que la reprise d'un fichier de la version précédente a dites telles (#818) : deux opérations qui se ressemblent et ne sont pas la même, chacune des lignes
+#578), que l'import sait l'être, ou que la reprise d'un fichier au format 11 a dites telles (#818) : deux opérations qui se ressemblent et ne sont pas la même, chacune des lignes
 d'un même mouvement ayant sa paire. Aucune ne se propose plus au
 rapprochement de l'autre. Deux contraintes de la table : `distinct_pairs.ordre`, l'identifiant de la
 première opération vient avant celui de la seconde dans l'ordre du texte, si bien qu'une opération ne fait

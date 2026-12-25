@@ -63,7 +63,7 @@ describe('[niveau 2] #379 · 1 — le brouillon est le fichier', () => {
     const b = nouveauBrouillon(store.load());
     expect(Object.keys(b.fichier.tables).sort()).toEqual(['accounts', 'automations', 'categories', 'needs', 'plannedFlows', 'tirelires']);
     expect(Object.keys(b.fichier.settings).sort()).toEqual(['periodStartDay', 'principalCushion']);
-    expect(b.fichier.tables.plannedFlows!.map((l) => l.id)).toEqual(['f-salaire', 'f-loyer']);
+    expect(b.fichier.tables.plannedFlows!.map((l) => l.id)).toEqual(['f-loyer', 'f-salaire']);
     expect(b.fichier).toEqual(b.etatLu);
     expect(brouillonIntact(b)).toBe(true);
   });
@@ -98,8 +98,8 @@ describe('[niveau 2] #379 · 2 — le projet qui change pendant que l’assistan
     store.upsert('tirelires', { ...vacances(), id: 't-noel', name: 'Noël' });
     const montre = montrer(store.load(), b);
     expect(alive(montre.plannedFlows).map((f) => [f.id, f.amount])).toEqual([
-      ['f-salaire', 210000],
       ['f-loyer', -85000],
+      ['f-salaire', 210000],
     ]);
     expect(alive(montre.tirelires).map((t) => t.id)).toContain('t-noel');
   });
@@ -116,8 +116,8 @@ describe('[niveau 0] #379 · 4 — la validation n’applique que la différence
     valider(store, projet, b);
     const apres = store.load();
     expect(alive(apres.plannedFlows).map((f) => [f.id, f.amount])).toEqual([
-      ['f-salaire', 210000],
       ['f-loyer', -85000],
+      ['f-salaire', 210000],
     ]);
     expect(alive(apres.tirelires).map((t) => t.id).sort()).toEqual(['t-noel', 't-vacances']);
   });
@@ -227,7 +227,7 @@ describe('[niveau 2] #379 · 5 et 6 — enregistrer, puis reprendre', () => {
     const b = brouillonDuFichier(projet, lu.budget);
     const montre = montrer(projet, b);
     expect(alive(montre.tirelires).map((t) => t.name)).toEqual(['Noël']);
-    expect(alive(montre.plannedFlows).map((f) => f.id)).toEqual(['f-salaire', 'f-loyer']);
+    expect(alive(montre.plannedFlows).map((f) => f.id)).toEqual(['f-loyer', 'f-salaire']);
     const { difference } = preparerValidation(projet, b);
     expect(difference.tables.plannedFlows).toEqual({ ajouts: [], modifications: [], retraits: [] });
   });

@@ -791,10 +791,17 @@ version que l'application ne lit pas est refusée en le disant, sans rien ouvrir
 effacer : l'utilisateur garde le fichier tel quel et choisit la suite (C1, C8).
 
 La liberté du format vaut pour les bêtas (D91). Avant `v1`, la première version publique, un
-changement de format passe par une nouvelle version du format. À partir de `v0.5`, une version
-publiée ouvre les fichiers de la version numérotée qui la précède, `v0.4` pour la première, et les
-convertit sans perte (porteur, 25 décembre 2026, #814) ; un format plus ancien peut être refusé en le
-disant, comme une version inconnue. Le code ne garde rien d'autre des formats anciens — ni colonne
+changement de format passe par une nouvelle version du format. La version que portent le fichier, un
+paquet et un budget JSON est celle de leur format, jamais celle du programme ; dire quelle version
+numérotée l'écrit n'est qu'une indication (porteur, 25 décembre 2026, #876 : « La version dans le fichier
+ne doit pas être unes version programme mais une version du format lui-même »). À partir de la `v0.5`, un
+format de fichier que la version publiée précédente ouvrait, le sien compris, reste ouvert, et se convertit
+sans perte s'il n'est plus celui du code (#814, #876) ; il ne se retire que pour une raison, dite dans
+l'issue qui le retire (porteur, 25 décembre 2026, #876 : « Si la v0.6 a des raisons de ne pas accepter des
+fichiers de v0.4, alors on bloque. Mais s'il n'y a aucune raison de mettre cette limitation, on ne la met
+pas »). Le plus ancien ouvert est le 11, celui de la `v0.4`. Un format qui n'a jamais eu de conversion est
+refusé en le disant : c'est sa raison, et rien n'oblige à en écrire une. Le code ne garde des formats
+anciens que ce que ces conversions lisent — ni colonne
 retirée, ni table laissée pour un pair en arrière, ni synonyme d'une valeur ancienne. Un paquet de
 synchronisation ou un budget JSON d'une autre version reste refusé. À partir de `v1`, toute
 version lit les formats publiés depuis `v1` : un changement de format fournit une migration ou reste
@@ -803,8 +810,8 @@ alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retir�
 n'est plus lue qu'à cette occasion. L'écart entre deux instances de versions différentes se tolère
 selon D100 (`format_min`).
 
-Trois nombres le disent (#43) : la version qui écrit, la plus ancienne qui peut lire et modifier ce qu'elle
-écrit, et la plus ancienne qu'elle lit. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
+Trois nombres le disent (#43), tous des versions du format : celle qui s'écrit, la plus ancienne qui suffit
+pour lire et modifier ce qui est écrit, et la plus ancienne qui se lit sans conversion. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
 `v1`, la dernière ne bouge plus. Une version plus grande que celle de l'application ne refuse donc rien à elle
 seule : seul `format_min` le fait.
 
@@ -2002,8 +2009,8 @@ domaine : la table `tirelires` et les colonnes `tirelire_id` (D42), la table `au
 nom de table ni de colonne ne dit « enveloppe » ni « règle », et un même nom désigne la même chose
 d'une table à l'autre — `rank` n'est que la clé triable d'un automatisme (D31). Il ne porte ni
 colonne dépréciée, ni table laissée pour un pair en arrière, ni version du modèle à côté de celle du
-format : `FORMAT_VERSION` seule dit le format. La seule conversion du code est celle que D30 admet, des
-fichiers de la version numérotée précédente, et aucun nom de l'ancien format n'en sort (#818). La clé d'une
+format : `FORMAT_VERSION` seule dit le format. Les seules conversions du code sont celles que D30 admet,
+et aucun nom d'un ancien format n'en sort (#818). La clé d'une
 opération importée (D09) est `op_` + 16 hexadécimaux. L'écriture par ligne entière autorise
 `NOT NULL` et `CHECK` : une colonne obligatoire est `NOT NULL`, une colonne énumérée porte un
 `CHECK` nommé `table.colonne`, et le cœur vérifie la même chose avant d'écrire, localement comme à la
@@ -2012,7 +2019,7 @@ colonne. Les références et les autres invariants sont vérifiés par une fonct
 aussi à l'ouverture d'un fichier étranger. Un fichier que l'utilisateur ouvre — une restauration, un
 fichier fabriqué hors de l'application — passe par cette vérification entière ; celui que
 l'application tient déjà, rouvert au démarrage, ne passe que par le contrôle du format, chaque
-écriture l'ayant vérifié ligne par ligne. Ce que la version précédente a écrit passe toujours par la vérification
+écriture l'ayant vérifié ligne par ligne. Un fichier d'un format plus ancien passe toujours par la vérification
 entière, au format d'alors, puis au format de cette version une fois converti (D30, #818). S'y complète ce que l'application pose d'elle-même pour
 ses propres lignes : une table absente vaut une table vide, une colonne facultative absente vaut
 vide, un réglage absent prend sa valeur par défaut, le compte principal absent naît (D40), une ligne
@@ -2414,7 +2421,7 @@ Amendé le 24 décembre 2026 (#578) : le même rapprochement se propose aussi qu
 deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. L'application garde la
 réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import, en refusant la proposition ou en
 défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre instance, tant que l'utilisateur ne la
-retire pas. La conversion d'un fichier de la version précédente dit de même distinctes toutes les paires qui
+retire pas. La conversion d'un fichier au format 11 dit de même distinctes toutes les paires qui
 s'y ressemblent, puisque toutes y comptaient (D30, #818). Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
 d'un même relevé sont deux opérations : l'import garde distinctes celles qui se proposeraient sinon.
 Porteur, 22 décembre (#578) : « Oui. Une information issue de l'utilisateur lève le doute ». C'est la
@@ -3421,10 +3428,11 @@ ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte 
   `dataset_id` et une nouvelle clé.
 
 **La tolérance entre versions** (C8, #43). Une version plus ancienne garde ce
-qu'elle ne comprend pas. Elle sert à partir de `v1` : jusque-là, chaque changement du format refuse le précédent (D30, D91).
+qu'elle ne comprend pas. Elle sert à partir de `v1` : jusque-là, chaque changement du format refuse les paquets du précédent (D30, D91).
 
-- Le fichier et les paquets portent deux nombres : `format_version`, la version qui les a écrits, et
-  `format_min`, la plus ancienne qui peut les lire **et les modifier** sans rien fausser. Celui d'un
+- Le fichier et les paquets portent deux nombres : `format_version`, la version du format où ils sont
+  écrits, et `format_min`, la plus ancienne version du format qui suffit pour les lire **et les modifier**
+  sans rien fausser. Celui d'un
   fichier est le plus grand entre la constante de la version qui l'écrit et ceux des paquets qu'il a
   reçus ; un message porte celui du fichier. Un appareil intermédiaire ne peut donc pas abaisser
   l'exigence d'un plus récent.
