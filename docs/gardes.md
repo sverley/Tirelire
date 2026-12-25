@@ -235,9 +235,15 @@ de son test.
   ce que chacun doit aux autres (#291, D88).
 - **À bâtir** · (U8) le parcours complet, des dépenses d'un séjour entre amis, réparties entre les
   amis concernés, à ce que chacun doit aux autres (#291, D88).
-- **À bâtir** · (U9) le parcours complet par la seule ligne de commande, sans écran : d'une base vide
-  au budget et au plan, puis un relevé importé, classé et rapproché, chaque geste qui écrit proposé
-  puis validé, ce que le moteur rend cité sans rien recalculer (#609).
+- **Harnais** · `apps/hebergement/parcours-u9-611-harnais.test.mjs` — « parcours U9 · par l’archive, d’une base vide : le budget et le plan, l’ordre, deux relevés, chaque écriture proposée puis validée » :
+  (U9) le parcours par la seule ligne de commande de l'archive livrée, ouverte hors de tout clone,
+  sans réseau ni LLM, d'un fichier qui n'existe pas encore : le budget et le plan d'une base vide,
+  l'ordre permanent enregistré, puis deux relevés importés, classés et rapprochés ; chaque geste qui
+  écrit est proposé, puis validé, et chaque montant attendu, calculé à la main, est une valeur rendue
+  telle quelle. Une proposition non validée ne laisse rien et ne se valide plus quand la demande ou
+  le fichier a changé ; ce que les fonctions du cœur qu'appellent les écrans tirent du fichier est ce
+  que la ligne de commande a rendu (#611).
+  Témoin rouge : « témoin rouge · une ligne de commande qui écrit dès la proposition »
 - **Vérification manuelle** · `VM-I3-u9-aveugle` — Si la PR change ce que l'archive de la ligne de
   commande donne à lire avant de s'en servir — son premier texte, sa consigne, son aide —, ou avant
   le tag `v1` : (U9) avec un vrai LLM et les seules données inventées de l'exemple du parcours,

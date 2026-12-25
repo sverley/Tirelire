@@ -1,3 +1,6 @@
+// Harnais d'audit de #611 (I3, U9) : le harnais du registre. Les tests de niveau 2 à 4 du même besoin sont dans
+// `packages/core/test/aide-611-harnais.test.ts`.
+//
 // Le parcours d'U9 (#611, points 6 à 14) : un LLM fait les comptes d'une base vide par la seule ligne de commande de
 // l'archive livrée, sans LLM. L'exemple, inventé (D84), est dans `apps/ligne-de-commande/exemple-u9/` ; les montants
 // attendus sont calculés à la main, jamais repris du moteur. Ici, parce que cet ensemble de tests lit tout le dépôt.
@@ -148,7 +151,7 @@ const ecritDesLaProposition = (donnees) => (args) => {
   return r;
 };
 
-describe('[niveau 4] U9 · un LLM fait les comptes par la seule ligne de commande (#611)', () => {
+describe('[niveau 1] harnais du registre · I3 (U9) · #611', () => {
   let joue;
   before(async () => (joue = await parcours(archive)));
 
@@ -175,25 +178,6 @@ describe('[niveau 4] U9 · un LLM fait les comptes par la seule ligne de command
     assert.deepEqual(parCategorie(fevrier.bilan), { Alimentation: [27000, 31000], Santé: [4500, 0] });
   });
 
-  test('parcours U9 · une proposition qui n’est pas validée ne laisse rien ; elle ne se valide plus quand la demande ou le fichier a changé', () => {
-    const { donnees, cli } = joue;
-    const fichier = path.join(donnees, 'u9.sqlite');
-    const demande = (nom) => ['ajouter-categorie', 'u9.sqlite', '--date', '2026-02-12', '--nom', nom, '--nature', 'expense'];
-    const proposer = (nom) => JSON.parse(cli(demande(nom)).sortie).proposal;
-    let avant = readFileSync(fichier);
-    const p = proposer('Loisirs');
-    memesOctets(readFileSync(fichier), avant);
-    const autre = cli([...demande('Sorties'), '--valider', p]);
-    assert.equal(autre.code, 1, autre.erreur);
-    memesOctets(readFileSync(fichier), avant);
-    const q = proposer('Cadeaux');
-    assert.equal(cli([...demande('Sorties'), '--valider', proposer('Sorties')]).code, 0);
-    avant = readFileSync(fichier);
-    const perimee = cli([...demande('Cadeaux'), '--valider', q]);
-    assert.equal(perimee.code, 1, perimee.erreur);
-    memesOctets(readFileSync(fichier), avant);
-  });
-
   test('parcours U9 · ce que l’application montrerait du fichier est ce que la ligne de commande a rendu', () => {
     const { donnees, fevrier } = joue;
     const copie = path.join(mkdtempSync(path.join(tmp, 'app-')), 'u9.sqlite');
@@ -205,24 +189,33 @@ describe('[niveau 4] U9 · un LLM fait les comptes par la seule ligne de command
     assert.deepEqual(Object.fromEntries(app.comptes), soldes(fevrier).comptes);
     assert.deepEqual(Object.fromEntries(app.tirelires), soldes(fevrier).tirelires);
     assert.deepEqual(app.plan, fevrier.plan.plan.totals);
+    assert.deepEqual(app.ordres, fevrier.plan.cards.filter((c) => c.bankOrder).map((c) => [c.accountName, c.bankOrder.amount]));
     assert.deepEqual(app.bilan, fevrier.bilan.summary.total);
     assert.deepEqual(Object.fromEntries(app.categories), parCategorie(fevrier.bilan));
   });
 
-  test('témoin rouge · une ligne de commande qui écrit dès la proposition', async () => {
-    await assert.rejects(parcours(ecritDesLaProposition), /la proposition a changé le fichier/);
-  });
-});
+  describe('[niveau 0] I10 · rien ne s’écrit sans validation', () => {
+    test('parcours U9 · une proposition qui n’est pas validée ne laisse rien ; elle ne se valide plus quand la demande ou le fichier a changé', () => {
+      const { donnees, cli } = joue;
+      const fichier = path.join(donnees, 'u9.sqlite');
+      const demande = (nom) => ['ajouter-categorie', 'u9.sqlite', '--date', '2026-02-12', '--nom', nom, '--nature', 'expense'];
+      const proposer = (nom) => JSON.parse(cli(demande(nom)).sortie).proposal;
+      let avant = readFileSync(fichier);
+      const p = proposer('Loisirs');
+      memesOctets(readFileSync(fichier), avant);
+      const autre = cli([...demande('Sorties'), '--valider', p]);
+      assert.equal(autre.code, 1, autre.erreur);
+      memesOctets(readFileSync(fichier), avant);
+      const q = proposer('Cadeaux');
+      assert.equal(cli([...demande('Sorties'), '--valider', proposer('Sorties')]).code, 0);
+      avant = readFileSync(fichier);
+      const perimee = cli([...demande('Cadeaux'), '--valider', q]);
+      assert.equal(perimee.code, 1, perimee.erreur);
+      memesOctets(readFileSync(fichier), avant);
+    });
 
-describe('[niveau 4] U9 · l’exemple, et la liste que l’archive rend (#611)', () => {
-  test('la fiche et les deux relevés sont dans le dépôt, et la fiche ne nomme aucune commande', () => {
-    assert.deepEqual(readdirSync(EXEMPLE).sort(), ['fiche.md', ...RELEVES].sort());
-    assert.doesNotMatch(readFileSync(path.join(EXEMPLE, 'fiche.md'), 'utf8'), /tirelire\.mjs|--[a-z]|\b(ajouter|corriger|enregistrer|importer)-/);
-  });
-
-  test('la liste de l’archive tient en 20 000 caractères', () => {
-    const r = lancer(['aide'], { cwd: tmp, programme });
-    assert.equal(r.code, 0, r.erreur);
-    assert.ok(r.sortie.length <= 20000, `${r.sortie.length} caractères`);
+    test('témoin rouge · une ligne de commande qui écrit dès la proposition', async () => {
+      await assert.rejects(parcours(ecritDesLaProposition), /la proposition a changé le fichier/);
+    });
   });
 });

@@ -1,4 +1,5 @@
-// Pour `parcours-u9-611.test.mjs` (#611) : ce que les écrans de l'application tirent d'un fichier, par les fonctions du
+// Harnais d'audit de #611 (I3, U9) : la lecture côté application.
+// Pour `parcours-u9-611-harnais.test.mjs` (#611) : ce que les écrans de l'application tirent d'un fichier, par les fonctions du
 // cœur qu'ils appellent, à la date de lecture donnée. Lancé à part, avec la lecture des sources TypeScript du cœur.
 //   node … parcours-u9-611-ecrans.mjs <fichier.sqlite> <AAAA-MM-JJ> <périodes du bilan>
 import { readFileSync } from 'node:fs';
@@ -21,6 +22,7 @@ process.stdout.write(JSON.stringify({
   comptes: alive(ledger.accounts).map((a) => [a.name, accountBalance(a, ledger, today)]),
   tirelires: alive(ledger.tirelires).map((t) => [t.name, tirelireBalance(t, index, today)]),
   plan: plan.totals,
+  ordres: plan.transfers.filter((t) => t.bankOrder).map((t) => [ledger.accounts.find((a) => a.id === t.accountId).name, t.bankOrder.amount]),
   bilan: readDurationTotals(ledger, periods, today).total,
   categories: readBudgetComparison(ledger, periods, periods.length, today).lines
     .filter((l) => l.review.categoryId)

@@ -1,3 +1,4 @@
+// Harnais d'audit de #611 (U9) : l'aide, points 1 à 4, hors registre.
 /**
  * L'aide de la ligne de commande (#611, points 1 à 4) : la liste par défaut, l'aide commande par commande, et l'aide
  * entière à la demande, toutes sorties de la table.
@@ -19,7 +20,7 @@ const manques = (commandes: readonly Commande[]) => {
   return commandes.filter((c) => !ligneDe(c) || ligneDe(c).length > 120 || ligneDe(c).includes('\n') || !texte.includes(`\n${c.nom}${c.ecrit || c.sort ? ' (écrit)' : ''} : ${ligneDe(c)}`)).map((c) => c.nom);
 };
 
-describe('[niveau 4] #611 · l’aide se lit commande par commande', () => {
+describe('[niveau 2] #611 · l’aide se lit commande par commande', () => {
   it('1 · `aide` seule : l’appel, les valeurs, la proposition et la validation, l’instance, l’aide d’une commande, puis chaque commande en une ligne, en 20 000 caractères au plus', async () => {
     const r = await jouer('aide');
     expect(r.code).toBe(0);
