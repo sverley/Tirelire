@@ -1145,3 +1145,26 @@ choisie parmi trois : « Au choix de chacun ».
 
 Ce qui en est tiré : D100 ; D16, D30, D58 et D88 amendées ; le protocole visé
 (`docs/synchronisation.md`) ; le glossaire (jeu de données, compte lié, compte hors banque).
+
+## 25 décembre 2026 · un objectif vérifiable par jalon
+
+> Il faut définir de vrai objectif de palier de fonctionnalités disponibles par jalon. Est-ce que le jalon v0.5 peut définir un réel assistant comptable pour particulier à 1 utilisateur mono poste ?
+
+Puis, sur l'objectif proposé pour la `v0.5` :
+
+> C'est ce genre d'objectif plus précis et vérifiable par des tests de validations plus une vérification avec les donnees réelles hors github qui doivent définir chaque jalon d'ici la v1.0
+
+Puis, sur les paliers proposés, de la `v0.5` à la `v1` :
+
+> Je retiens tes objectifs pour chaque jalon jusqu'à v1.0. Formalise les et intègre les dans les jalons github. Puis prépare les tests pour chacun
+
+Puis, sur ce que promet la `v0.5` :
+
+> Il faut aussi suivre ses tirelires sur une année
+
+> Il faut gérer les virements cumulé vers un compte qui héberge plusieurs tirelires
+
+À la question « Placer le budget à plusieurs (couple, colocation) avant la v1 ? », réponse choisie
+parmi deux : « Non, après la v1 ».
+
+Ce qui en est tiré : D30, D87 et D91 amendées ; le catalogue des versions, de `v0.5` à `v1`.
