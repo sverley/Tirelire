@@ -265,8 +265,13 @@ export function changesComposition(pattern: ReportPattern, composition: ReportCo
 /** Part d'un patron fourni : nom et périmètre seuls changés, un patron lié ; une autre composition, un patron personnel. */
 export function createFromProvided(ledger: Ledger, providedId: string, given: { name?: string | undefined; scope?: unknown; composition: ReportComposition }, nouvelId: () => Id = uuidv7, offer: ReportOffer = REPORT_OFFER): ReportTemplateWrite {
   const provided = offer.patterns.find((p) => p.id === providedId);
-  const source: ReportTemplateSource = provided && changesComposition({ ...provided, origin: { kind: 'provided' } }, given.composition, offer) ? { composition: given.composition } : { follows: providedId };
-  return createReportTemplate(ledger, source, { name: given.name, scope: given.scope }, nouvelId, offer);
+  const donnes = { name: given.name, scope: given.scope };
+  const lie = () => createReportTemplate(ledger, { follows: providedId }, donnes, nouvelId, offer);
+  if (!provided) return lie();
+  const seule = () => createReportTemplate(ledger, { composition: given.composition }, donnes, nouvelId, offer);
+  // La composition se vérifie avant de se comparer (#774) : essayée sous un nom sûr et sans périmètre, pour ne juger qu'elle.
+  const bienFormee = createReportTemplate(ledger, { composition: given.composition }, { name: provided.name }, () => '', offer).ok;
+  return bienFormee && !changesComposition({ ...provided, origin: { kind: 'provided' } }, given.composition, offer) ? lie() : seule();
 }
 
 /** Rend personnel un patron lié, sans autre changement : mêmes blocs, mêmes options, même identifiant. */
