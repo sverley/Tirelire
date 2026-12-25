@@ -1,6 +1,7 @@
 /**
- * Tests du codeur de #866 : corriger une saisie ne défait son rapprochement que si sa nature, son compte ou sa
- * contrepartie changent. L'exemple de l'application, et des données inventées (D84).
+ * Harnais d'audit de #866 : corriger une saisie ne défait son rapprochement que si sa nature, son compte ou sa
+ * contrepartie changent. Composé des tests du codeur, complétés ; les numéros sont ceux du « Fait quand ».
+ * L'exemple de l'application, et des données inventées (D84). L'écran a son fichier.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
-  applyPatchToLedger, countedOperations, emptyLedger, entryNature, entryPart, entryUnlinks, exampleLedger, indexLedger, saveEntry, tirelireBalance, transferRepartitions,
+  applyPatchToLedger, correctPlannedOperation, countedOperations, emptyLedger, entryNature, entryPart, entryUnlinks, exampleLedger, indexLedger, saveEntry, tirelireBalance, transferRepartitions,
   type Account, type EntryFields, type Ledger, type Operation, type Patch,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
@@ -27,8 +28,8 @@ const enregistre = (l: Ledger, id: string, plus: Partial<EntryFields> = {}) => {
 };
 const reprise = (l: Ledger, id: string) => [op(l, id).plannedFlowId, op(l, id).plannedDate];
 
-describe('[niveau 4] #866 · corriger une saisie garde ce qu’elle rapproche', () => {
-  it('[niveau 4] libellé, date, montant, catégorie et tirelire, un seul ou tous : la même occurrence reste rapprochée (point 1)', () => {
+describe('#866 · corriger une saisie garde ce qu’elle rapproche', () => {
+  it('[niveau 0] libellé, date, montant, catégorie et tirelire, un seul ou tous : la même occurrence reste rapprochée (point 1)', () => {
     const l = exampleLedger();
     const tirelireId = l.tirelires[0]!.id;
     const categoryId = l.categories[0]!.id;
@@ -39,11 +40,12 @@ describe('[niveau 4] #866 · corriger une saisie garde ce qu’elle rapproche', 
     }
   });
 
-  it('[niveau 4] la nature, le compte ou la contrepartie changés : l’occurrence redevient libre, et la phrase la nomme (points 2 et 3)', () => {
+  it('[niveau 1] la nature, le compte ou la contrepartie changés : l’occurrence redevient libre, et la phrase la nomme (points 2 et 3)', () => {
     const l = exampleLedger();
     const autre = l.accounts.find((a) => a.id !== op(l, SALAIRE).accountId)!.id;
     for (const plus of [{ nature: 'expense' as const }, { nature: 'transfer' as const, transferAccountId: autre }, { accountId: autre }]) {
       expect(entryUnlinks(l, SALAIRE, champs(l, SALAIRE, plus))).toMatchObject({ flowId: 'flow-salaire', occurrenceDate: '2026-08-28', message: expect.stringContaining('28 août 2026') });
+      expect(entryUnlinks(l, SALAIRE, champs(l, SALAIRE, plus))!.message).toContain(l.plannedFlows.find((f) => f.id === 'flow-salaire')!.name);
       expect(reprise(enregistre(l, SALAIRE, plus), SALAIRE)).toEqual([undefined, undefined]);
     }
     const virement = enregistre(l, SALAIRE, {});
@@ -53,7 +55,23 @@ describe('[niveau 4] #866 · corriger une saisie garde ce qu’elle rapproche', 
     expect(entryUnlinks(virement, SALAIRE, champs(virement, SALAIRE, { label: 'Autre' }))).toBeUndefined();
   });
 
-  it('[niveau 4] une saisie de montant nul, qui masque une dépense prévue, garde sa nature et son rapprochement', () => {
+  it('[niveau 0] un virement corrigé au Plan puis déverrouillé : corriger l’un ou l’autre côté garde l’occurrence (point 1)', () => {
+    const l0 = exampleLedger();
+    const flow = l0.plannedFlows.find((f) => f.kind === 'transfer' && f.counterpartAccountId)!;
+    const l = applyPatchToLedger(l0, correctPlannedOperation(l0, flow.id, '2026-09-28', -100, '2026-09-28'));
+    const cotes = l.operations.filter((o) => !l0.operations.some((x) => x.id === o.id));
+    expect(cotes).toHaveLength(2);
+    for (const c of cotes) c.state = 'reconciled';
+    const porteur = cotes.find((o) => o.plannedFlowId)!.id;
+    for (const c of cotes) {
+      expect(entryUnlinks(l, c.id, champs(l, c.id, { label: 'Autre' }))).toBeUndefined();
+      const apres = enregistre(l, c.id, { label: 'Autre' });
+      expect(reprise(apres, porteur)).toEqual([flow.id, '2026-09-28']);
+      expect(cotes.map((x) => [op(apres, x.id).amount, op(apres, x.id).transferOperationId])).toEqual(cotes.map((x) => [x.amount, x.transferOperationId]));
+    }
+  });
+
+  it('[niveau 0] une saisie de montant nul, qui masque une dépense prévue, garde sa nature et son rapprochement', () => {
     const l = exampleLedger();
     const flow = l.plannedFlows.find((f) => f.amount < 0 && f.kind !== 'transfer')!;
     const o = op(l, SALAIRE);
@@ -63,15 +81,22 @@ describe('[niveau 4] #866 · corriger une saisie garde ce qu’elle rapproche', 
     expect(op(apres, SALAIRE)).toMatchObject({ amount: -500, plannedFlowId: flow.id });
   });
 
-  it('[niveau 4] une saisie ponctuelle le reste ; une saisie neuve ou sans rapprochement ne change pas (points 4 et 6)', () => {
+  it('[niveau 0] une saisie ponctuelle le reste (point 4)', () => {
     const l = exampleLedger();
     op(l, SALAIRE).oneOff = true;
     for (const plus of [{ label: 'Autre' }, { nature: 'expense' as const }]) expect(op(enregistre(l, SALAIRE, plus), SALAIRE).oneOff).toBe(true);
-    const neuve = saveEntry(emptyLedger(), { accountId: 'a', date: '2026-01-02', label: 'Neuve', nature: 'expense', amount: 1 });
-    expect(neuve.ok && ['oneOff', 'plannedFlowId', 'plannedDate'].filter((k) => k in neuve.operation)).toEqual([]);
   });
 
-  it('[niveau 4] virement à deux lignes et deux répartitions : changer un libellé ne change ni la répartition ni un solde (point 5)', () => {
+  it('[niveau 2] une saisie neuve, ou qui ne rapproche rien, s’enregistre sans rapprochement ni marque (point 6)', () => {
+    const neuve = saveEntry(emptyLedger(), { accountId: 'a', date: '2026-01-02', label: 'Neuve', nature: 'expense', amount: 1 });
+    expect(neuve.ok && ['oneOff', 'plannedFlowId', 'plannedDate'].filter((k) => k in neuve.operation)).toEqual([]);
+    const l = exampleLedger();
+    const id = 'op-dentiste';
+    expect(entryUnlinks(l, id, champs(l, id, { nature: 'income' }))).toBeUndefined();
+    expect(['oneOff', 'plannedFlowId', 'plannedDate'].filter((k) => k in op(enregistre(l, id, { label: 'Autre' }), id))).toEqual([]);
+  });
+
+  it('[niveau 0] virement à deux lignes et deux répartitions : changer un libellé ne change ni la répartition ni un solde (point 5)', () => {
     for (const etats of [['reconciled', 'reconciled'], ['locked', 'reconciled'], ['reconciled', 'locked']] as const) {
       for (const porte of ['d', 'c']) {
         const l = emptyLedger();
@@ -102,7 +127,7 @@ describe('[niveau 4] #866 · corriger une saisie garde ce qu’elle rapproche', 
     }
   });
 
-  it('[niveau 4] « saisir --saisie » fait de même et le dit, sans --valider comme avec (point 7)', async () => {
+  it('[niveau 0] « saisir --saisie » fait de même et le dit, sans --valider comme avec (point 7)', async () => {
     const app = await relie({ sqlJs: await initSqlJs() });
     const ex = exampleLedger();
     op(ex, SALAIRE).oneOff = true;

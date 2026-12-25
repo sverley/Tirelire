@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Test du codeur de #866, points 1 à 3 : à l'écran Saisie, sur l'exemple, la phrase paraît dès que la nature ou le
+ * Harnais d'audit de #866, points 1 à 3 (test du codeur, complété) : à l'écran Saisie, sur l'exemple, la phrase paraît dès que la nature ou le
  * compte changent, disparaît au retour à la valeur d'origine, et corriger un libellé garde le rapprochement.
  */
 import { describe, expect, it } from 'vitest';
@@ -8,8 +8,8 @@ import { JOUR, app, attendre, champ, cliquer, cliquerExactement, ouvrirLApplicat
 
 const salaire = () => app.ledger.operations.find((o) => o.label.startsWith('VIR SALAIRE') && o.origin === 'manual')!;
 
-describe('[niveau 4] #866 · l’écran Saisie dit ce qu’il va détacher', () => {
-  it('[niveau 4] la phrase suit la nature et le compte ; un libellé corrigé garde l’occurrence', async () => {
+describe('[niveau 0] #866 · l’écran Saisie dit ce qu’il va détacher', () => {
+  it('[niveau 0] la phrase suit la nature et le compte ; un libellé corrigé garde l’occurrence', async () => {
     await ouvrirLApplication();
     expect(await cliquer('Charger l\'exemple')).toBe(true);
     await attendre(() => !!salaire(), `l’exemple au ${JOUR}`);
@@ -25,6 +25,7 @@ describe('[niveau 4] #866 · l’écran Saisie dit ce qu’il va détacher', () 
     for (const [libelle, valeur, origine] of [['Nature', 'expense', 'income'], ['Compte', autre, compte]] as const) {
       await saisir(selection(libelle), valeur);
       expect(phrase()).toContain('28 août 2026');
+      expect(phrase()).toContain(`« ${app.ledger.plannedFlows.find((f) => f.id === 'flow-salaire')!.name} »`);
       await saisir(selection(libelle), origine);
       expect(phrase()).toBe('');
     }
