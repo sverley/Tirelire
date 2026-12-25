@@ -149,8 +149,16 @@ interface Source {
   target?: Id;
 }
 
-/** Les opérations dans l'ordre des dates ; le même jour, par identifiant. */
-const byDate = (a: Operation, b: Operation) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/** L'ordre de deux textes, le même partout : celui de leurs caractères. */
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Les opérations dans l'ordre des dates ; le même jour, par ce que la banque en écrit — montant, libellé,
+ * libellé complet —, pour que le même relevé donne les mêmes séries à chaque import (#850, point 5).
+ * L'identifiant ne départage que deux opérations que rien d'autre ne distingue.
+ */
+const byDate = (a: Operation, b: Operation) =>
+  byText(a.date, b.date) || a.amount - b.amount || byText(a.label, b.label) || byText(a.details ?? '', b.details ?? '') || byText(a.id, b.id);
 
 /**
  * Point 1 : l'opération peut-elle devenir un flux ? Bancaire (importée), vivante, sans reprise (D88),
@@ -305,6 +313,41 @@ function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { acco
   return [...groups.values()];
 }
 
+/**
+ * Les groupes où se cherchent les séries, une fois réuni ce que seul le motif de paiement sépare (#850,
+ * point 3) : les opérations de même compte, même sens, même contrepartie et même montant, au centime, que
+ * leurs motifs rangent dans plusieurs groupes, forment un groupe à elles quand, prises toutes ensemble,
+ * elles font une seule série ; sinon leurs motifs les séparent. Les opérations par carte restent où elles
+ * sont.
+ */
+function groupsForSeries(ledger: Ledger, principalId: Id | undefined, only?: { accountId: Id; sign: number }): Group[] {
+  const groups = seriesGroups(ledger, principalId, only);
+  const memes = new Map<string, { counterpart: string; members: Member[]; groups: Set<Group> }>();
+  for (const g of groups) {
+    if (!g.counterpart) continue;
+    for (const m of g.members) {
+      if (m.card) continue;
+      // Le montant porte son signe : il dit aussi le sens.
+      const key = JSON.stringify([m.op.accountId, g.counterpart, m.op.amount]);
+      const e = memes.get(key) ?? { counterpart: g.counterpart, members: [], groups: new Set<Group>() };
+      e.members.push(m);
+      e.groups.add(g);
+      memes.set(key, e);
+    }
+  }
+  const reunis: Group[] = [];
+  const prises = new Set<Member>();
+  for (const e of memes.values()) {
+    if (e.groups.size < 2) continue;
+    const members = e.members.sort((a, b) => byDate(a.op, b.op));
+    if (!wholeSeries(members)) continue;
+    reunis.push({ counterpart: e.counterpart, members });
+    for (const m of members) prises.add(m);
+  }
+  if (!reunis.length) return groups;
+  return [...groups.map((g) => ({ ...g, members: g.members.filter((m) => !prises.has(m)) })).filter((g) => g.members.length), ...reunis];
+}
+
 /** Des opérations de même compte, même sens, même contrepartie et même motif de paiement stable (D95). */
 export interface CounterpartGroup {
   counterpart?: string;
@@ -329,37 +372,63 @@ export function counterpartGroups(ledger: Ledger): CounterpartGroup[] {
  * Une série mensuelle peut sauter les mêmes mois deux années de suite (`runSkippingMonths`, #513) ; à
  * longueur égale, un des quatre écarts l'emporte. `autres` : les opérations du groupe hors de la suite,
  * dont une seule à la date d'un mois manquant dit que ce mois n'est pas sauté.
+ *
+ * #850, point 1 : une opération ne fixe pas les dates d'une série quand la même série — le même écart —,
+ * partie de l'opération suivante, va plus loin : un versement avancé n'en coupe pas la suite. Pas pour
+ * les opérations par carte.
  */
-function seriesOfRun(members: Member[], autres: Operation[] = []): { ops: Operation[]; gap: SeriesGap; target?: Id }[] {
-  const out: { ops: Operation[]; gap: SeriesGap; target?: Id }[] = [];
+function seriesOfRun(members: Member[], autres: Operation[] = []): Run[] {
+  const out: Run[] = [];
   let i = 0;
+  let best = longestFrom(members, i, autres);
   while (i < members.length) {
-    const start = members[i]!;
-    if (!start.founds) {
-      i++;
-      continue;
-    }
-    let best: { run: Operation[]; gap: SeriesGap } | undefined;
-    for (const gap of GAPS) {
-      const run = [start.op];
-      for (let j = i + 1; j < members.length; j++) {
-        const m = members[j]!;
-        if (!m.founds || m.target !== start.target) break;
-        if (Math.abs(diffDays(rhythmDate(start.op.date, gap, run.length), m.op.date)) > gapTolerance(gap)) break;
-        run.push(m.op);
-      }
-      if (run.length >= gapMinimum(gap) && (!best || run.length > best.run.length)) best = { run, gap };
-    }
-    const saute = runSkippingMonths(members, i, autres);
-    if (saute && (!best || saute.run.length > best.run.length)) best = saute;
     if (!best) {
-      i++;
+      best = longestFrom(members, ++i, autres);
       continue;
     }
-    out.push({ ops: best.run, gap: best.gap, ...(start.target ? { target: start.target } : {}) });
-    i += best.run.length;
+    if (!members[i]!.card) {
+      // La suivante est de la série : plus loin, c'est au moins autant d'opérations qu'en partant de celle-ci.
+      const suivante = longestFrom(members, i + 1, autres);
+      if (suivante && suivante.gap.unit === best.gap.unit && suivante.gap.interval === best.gap.interval && suivante.ops.length >= best.ops.length) {
+        i++;
+        best = suivante;
+        continue;
+      }
+    }
+    out.push(best);
+    i += best.ops.length;
+    best = longestFrom(members, i, autres);
   }
   return out;
+}
+
+/** Une série d'une suite d'opérations, vers son compte d'accueil s'il y en a un. */
+type Run = Omit<FoundSeries, 'counterpart'>;
+
+/** La plus longue série de la suite `members` qui part de sa `i`-ième opération ; `undefined` s'il n'y en a pas. */
+function longestFrom(members: Member[], i: number, autres: Operation[]): Run | undefined {
+  const start = members[i];
+  if (!start?.founds) return undefined;
+  let best: { run: Operation[]; gap: SeriesGap } | undefined;
+  for (const gap of GAPS) {
+    const run = [start.op];
+    for (let j = i + 1; j < members.length; j++) {
+      const m = members[j]!;
+      if (!m.founds || m.target !== start.target) break;
+      if (Math.abs(diffDays(rhythmDate(start.op.date, gap, run.length), m.op.date)) > gapTolerance(gap)) break;
+      run.push(m.op);
+    }
+    if (run.length >= gapMinimum(gap) && (!best || run.length > best.run.length)) best = { run, gap };
+  }
+  const saute = runSkippingMonths(members, i, autres);
+  if (saute && (!best || saute.run.length > best.run.length)) best = saute;
+  return best && { ops: best.run, gap: best.gap, ...(start.target ? { target: start.target } : {}) };
+}
+
+/** La série que font toutes ces opérations, prises ensemble et seules ; `undefined` si l'une n'en est pas (#850). */
+function wholeSeries(members: Member[]): Run | undefined {
+  const s = longestFrom(members, 0, []);
+  return s?.ops.length === members.length ? s : undefined;
 }
 
 /**
@@ -403,11 +472,48 @@ function runSkippingMonths(members: Member[], i: number, autres: Operation[]): {
   return undefined;
 }
 
-/** Les montants d'une suite d'opérations, chacun avec ses opérations, dans l'ordre où ils paraissent. */
-function byAmount(members: Member[]): Member[][] {
-  const out = new Map<Cents, Member[]>();
-  for (const m of members) out.set(m.op.amount, [...(out.get(m.op.amount) ?? []), m]);
+/** Les opérations d'une suite rangées par ce que `key` en lit, dans l'ordre où elles paraissent. */
+function gather(members: Member[], key: (op: Operation) => Cents | string): Member[][] {
+  const out = new Map<Cents | string, Member[]>();
+  for (const m of members) {
+    const k = key(m.op);
+    const g = out.get(k);
+    if (g) g.push(m);
+    else out.set(k, [m]);
+  }
   return [...out.values()];
+}
+
+/** Les montants d'une suite d'opérations, chacun avec ses opérations, dans l'ordre où ils paraissent. */
+const byAmount = (members: Member[]) => gather(members, (o) => o.amount);
+
+/**
+ * #850, point 4 : les séries que font les opérations au même libellé entier, chacune comme si elles
+ * étaient seules, quand toutes s'y suivent à un écart régulier et que d'autres opérations de la suite
+ * tombent entre elles — deux contrats du même créancier. Ce que le libellé dit d'un numéro peut aussi
+ * n'être qu'un mois, qui revient d'une année à l'autre (« PAIE DE MARS ») : un libellé dont une opération
+ * est, sans cette règle, d'une série plus longue ne l'en retire pas.
+ */
+function seriesByLabel(members: Member[]): Run[] {
+  const candidates = gather(members, (o) => o.label).flatMap((meme) => {
+    if (meme.length < 2 || meme.length === members.length) return [];
+    const s = wholeSeries(meme);
+    if (!s) return [];
+    const [de, a] = [members.indexOf(meme[0]!), members.indexOf(meme[meme.length - 1]!)];
+    return a - de + 1 > meme.length ? [s] : [];
+  });
+  if (!candidates.length) return [];
+  const sansLibelle = new Map<Operation, Run>();
+  for (const s of seriesByAmount(members)) for (const o of s.ops) sansLibelle.set(o, s);
+  const prises = new Set<Operation>();
+  // De la plus longue à la plus courte : une série déjà trouvée ne retient plus les autres libellés.
+  return candidates
+    .sort((a, b) => b.ops.length - a.ops.length)
+    .filter((c) => {
+      const plusLongue = c.ops.some((o) => (sansLibelle.get(o)?.ops.filter((x) => !prises.has(x)).length ?? 0) > c.ops.length);
+      if (!plusLongue) for (const o of c.ops) prises.add(o);
+      return !plusLongue;
+    });
 }
 
 /**
@@ -416,18 +522,30 @@ function byAmount(members: Member[]): Member[][] {
  * - Les opérations par carte ne fondent une série qu'avec des opérations par carte du même montant, au
  *   centime : elles se cherchent des séries montant par montant, les autres montants ne les coupant
  *   pas (point 4). Elles ne coupent pas, non plus, les séries des autres opérations du groupe.
- * - Les autres : les opérations d'un même montant forment la série qu'elles formeraient seules quand
- *   d'autres opérations du groupe tombent entre leur première et leur dernière, qui ne la coupent pas ;
- *   les séries du reste se cherchent ensuite, sans les opérations déjà prises, qui n'y sont ni membres
- *   ni intrus (point 3). Un montant qui revient sauf aux mois où le groupe en porte un autre ne saute
- *   pas ces mois : la série varie (#513) — sauf si cet autre montant forme lui-même une telle série,
- *   comme une prime annuelle entre des paies fixes.
+ * - Les autres : d'abord celles d'un même libellé entier (`seriesByLabel`, #850) ; puis, sans elles, celles
+ *   d'un même montant (`seriesByAmount`).
  */
 function seriesOfGroup(g: Group): FoundSeries[] {
-  const found: { ops: Operation[]; gap: SeriesGap; target?: Id }[] = [];
+  const found: Run[] = [];
   const cartes = g.members.filter((m) => m.card);
   for (const meme of byAmount(cartes)) found.push(...seriesOfRun(meme));
   const autres = g.members.filter((m) => !m.card);
+  const parLibelle = seriesByLabel(autres);
+  const prises = new Set(parLibelle.flatMap((s) => s.ops));
+  found.push(...parLibelle, ...seriesByAmount(autres.filter((m) => !prises.has(m.op))));
+  return found.map((s) => ({ ...s, ...(g.counterpart ? { counterpart: g.counterpart } : {}) }));
+}
+
+/**
+ * Les séries d'opérations d'un groupe, hors carte (#511, point 3) : les opérations d'un même montant
+ * forment la série qu'elles formeraient seules quand d'autres opérations du groupe tombent entre leur
+ * première et leur dernière, qui ne la coupent pas ; les séries du reste se cherchent ensuite, sans les
+ * opérations déjà prises, qui n'y sont ni membres ni intrus. Un montant qui revient sauf aux mois où le
+ * groupe en porte un autre ne saute pas ces mois : la série varie (#513) — sauf si cet autre montant
+ * forme lui-même une telle série, comme une prime annuelle entre des paies fixes.
+ */
+function seriesByAmount(autres: Member[]): Run[] {
+  const found: Run[] = [];
   const prises = new Set<Id>();
   const montants = byAmount(autres);
   /** Les séries de même montant entre lesquelles d'autres montants du groupe tombent. */
@@ -448,7 +566,7 @@ function seriesOfGroup(g: Group): FoundSeries[] {
     }
   }
   found.push(...seriesOfRun(autres.filter((m) => !prises.has(m.op.id))));
-  return found.map((s) => ({ ...s, ...(g.counterpart ? { counterpart: g.counterpart } : {}) }));
+  return found;
 }
 
 /** Toutes les séries des groupes `groups`, dans l'ordre de leur première opération. */
@@ -648,7 +766,7 @@ export function flowFromOperations(ledger: Ledger, operationIds: Id[], today: IS
   const { ss, principalId } = sources;
   const first = ss[0]!.op;
   // La série qui les contient toutes : seul le groupe de la première peut la porter (#511, point 5).
-  const groupe = seriesGroups(ledger, principalId, { accountId: first.accountId, sign: Math.sign(first.amount) }).find((g) => g.members.some((m) => m.op.id === first.id));
+  const groupe = groupsForSeries(ledger, principalId, { accountId: first.accountId, sign: Math.sign(first.amount) }).find((g) => g.members.some((m) => m.op.id === first.id));
   const serie = groupe && seriesOfGroup(groupe).find((s) => ss.every(({ op }) => s.ops.some((x) => x.id === op.id)));
   const motif = serie && seriesPattern(serie.ops);
   const d: Designation | undefined =
@@ -724,7 +842,7 @@ export interface DetectedSeries {
  * avec les opérations qui la fondent et le flux qu'elle deviendrait — celui que propose
  * `flowFromOperations` pour toutes ses opérations, par le même code (`buildProposal`). Les opérations
  * qu'un flux reprend déjà ne fondent aucune série. Le même historique rend la même liste, dans le même
- * ordre : par la date de la première opération, puis par son identifiant ; l'identifiant du flux, tiré
+ * ordre : par la date de la première opération, puis par ce que la banque en écrit (`byDate`) ; l'identifiant du flux, tiré
  * de cette opération, ne sert qu'à le désigner tant qu'il n'est pas enregistré : l'application lui en
  * donne un nouveau avant de l'enregistrer (`recordFlowFromOperations`). Sans opération
  * importée, la liste est vide ; sans budget ni tirelire, elle se rend quand même (I3). Le plan, lu à
@@ -732,7 +850,7 @@ export interface DetectedSeries {
  */
 export function detectSeries(ledger: Ledger, today: ISODate): DetectedSeries[] {
   const principalId = principalOf(ledger);
-  const series = seriesOf(seriesGroups(ledger, principalId)).flatMap((s) => {
+  const series = seriesOf(groupsForSeries(ledger, principalId)).flatMap((s) => {
     const motif = seriesPattern(s.ops);
     return motif ? [{ ...s, ...motif }] : [];
   });
