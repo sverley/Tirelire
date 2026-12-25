@@ -1,13 +1,20 @@
 /**
- * #845 : au Bilan, une répartition qui attend se lit comme validée, et ce qui a été viré en avance est à surveiller.
- * Les numéros sont ceux du « Fait quand ». Données inventées (D84).
+ * Harnais d'audit de #845 : au Bilan, au rapport et en ligne de commande, une répartition qui attend se lit comme
+ * validée, et ce qui a été viré en avance est à surveiller. Composé des tests du codeur, complétés ; les numéros sont
+ * ceux du « Fait quand ». L'écran et le navigateur, deux autres environnements, ont chacun leur fichier. Données inventées (D84).
  */
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
   acceptTransferSplit,
   applyPatchToLedger,
   computePlan,
   indexLedger,
+  LEDGER_KEYS,
+  LedgerStore,
   leaveTransferUnallocated,
   readRealProposals,
   readReport,
@@ -25,6 +32,7 @@ import {
   type PlannedFlow,
   type Tirelire,
 } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
 import { livre, op, ordre } from './virement-cumule-817.js';
 
 const aout = op('aout', '2026-08-03', -25000);
@@ -79,7 +87,7 @@ const rien = { aVirer: {}, aRapatrier: undefined, aRamener: {}, avance: {}, atte
 const cumule = () => livre([aout, temoin, oct, ponctuel]);
 const LIBELLE = 'VIR LIVRET EXEMPLE';
 
-describe('[niveau 4] #845 · une répartition attend', () => {
+describe('[niveau 2] #845 · une répartition attend', () => {
   it('11. le 5 octobre, les 500 € attendent', () => {
     expect(lire(livre([aout, temoin, oct]), '2026-10-05')).toEqual({ ...rien, attend: [['livret', 50000, '2026-10-03', LIBELLE]], points: 1 });
   });
@@ -100,12 +108,34 @@ describe('[niveau 4] #845 · une répartition attend', () => {
     expect([points(l), points(toutValider(l, '2026-10-22'))]).toEqual([1, 0]);
   });
 
-  it('4. ni les soldes, ni la situation, ni les attendus ne changent, et rien ne s’écrit', () => {
+  it('3. ce que la proposition laisse sans part reste à rapatrier, sauf ce que gardent les charges du compte', () => {
     const l = livre([aout, temoin, oct]);
+    const finis = { ...l, needs: l.needs.map((n) => ({ ...n, activeTo: '2026-09-30' })) };
+    const attend = [['livret', 50000, '2026-10-03', LIBELLE]];
+    expect(lire(finis, '2026-10-05')).toEqual({ ...rien, aRapatrier: ['toReturn', 25000], attend, net: -25000, points: 1 });
+    const charge: PlannedFlow = { id: 'gaz', name: 'Gaz', kind: 'fixedCharge', amount: -3000, accountId: 'livret', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-10-25' }, dateWindowDays: 5, amountTolerance: { pct: 5 } };
+    const avecCharge = { ...finis, plannedFlows: [...finis.plannedFlows, charge] };
+    expect(lire(avecCharge, '2026-10-05').aRapatrier).toEqual(['toReturn', 22000]);
+  });
+
+  it('2. sur un compte clos depuis, le compte dit encore ce qui attend, sans rien à virer', () => {
+    const l = cumule();
+    const clos = { ...l, accounts: l.accounts.map((a) => (a.id === 'livret' ? { ...a, activeTo: '2026-10-22' } : a)) };
+    expect(lire(clos, '2026-10-23')).toMatchObject({ aVirer: {}, aRapatrier: undefined, aRamener: {}, avance: {}, net: 0, points: 1 });
+    expect(lire(clos, '2026-10-23').attend).toHaveLength(2);
+  });
+
+  it('[niveau 1] 4. I10 — lire « À ajuster » ou le rapport n’écrit rien', () => {
+    const l = cumule();
     const avant = structuredClone(l);
-    const s = readSituation(l, bilanPeriods(l, '2026-10-05')[0]!, '2026-10-05');
-    readToAdjust(l, '2026-10-05');
+    readToAdjust(l, '2026-10-22');
+    readReport(l, REPORT_PATTERNS[0]!, '2026-10-22');
     expect(l).toEqual(avant);
+  });
+
+  it('4. ni les soldes, ni la situation, ni les attendus ne changent', () => {
+    const l = livre([aout, temoin, oct]);
+    const s = readSituation(l, bilanPeriods(l, '2026-10-05')[0]!, '2026-10-05');
     expect(s.missing.map((m) => m.expectedDate)).toContain('2026-09-01');
     expect(s.forecast.accounts.find((a) => a.id === 'livret')!.start).toBe(75000);
     expect(tirelireComponents(l.tirelires[0]!, indexLedger(l), '2026-10-05').get('livret')).toBe(20000);
@@ -136,7 +166,7 @@ describe('[niveau 4] #845 · une répartition attend', () => {
   });
 });
 
-describe('[niveau 4] #845 · une avance', () => {
+describe('[niveau 2] #845 · une avance', () => {
   it('11. tout validé, le 22 octobre, le 10 novembre, puis le 10 décembre', () => {
     const l = toutValider(cumule(), '2026-10-22');
     expect(lire(l, '2026-10-22')).toEqual({ ...rien, avance: { epargne: 24000, vacances: 6000 } });
@@ -204,7 +234,7 @@ describe('[niveau 4] #845 · une avance', () => {
   });
 });
 
-describe('[niveau 4] #845 · le rapport', () => {
+describe('[niveau 2] #845 · le rapport', () => {
   const bloc = (l: Ledger, today: ISODate) => {
     const b = readReport(l, REPORT_PATTERNS[0]!, today).blocks.find((x) => x.block === 'oneOffTransfers') as unknown as { status: string; actions: number; values: { transfers: Array<Record<string, unknown>> } } | undefined;
     return b && { actions: b.actions, dits: b.values.transfers.map((t) => [t.kind, t.fromAccountId, t.toAccountId, t.tirelireId, t.amount, t.date]) };
@@ -220,4 +250,22 @@ describe('[niveau 4] #845 · le rapport', () => {
       ],
     });
   });
+});
+
+it('[niveau 1] #845 · 15. la ligne de commande rend les répartitions qui attendent, l’avance et le même total', async () => {
+  const l = cumule();
+  const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'fabrique' });
+  for (const k of LEDGER_KEYS) for (const r of l[k] as never[]) store.upsert(k, r);
+  const cwd = mkdtempSync(join(tmpdir(), 'tirelire-845-'));
+  writeFileSync(join(cwd, 'budget.sqlite'), store.export());
+  store.close();
+  let sortie = '';
+  expect(await executer(['a-ajuster', 'budget.sqlite', '--date', '2026-10-22'], { cwd, sortie: (t) => (sortie += t), erreur: () => undefined })).toBe(0);
+  const { count, transfers } = JSON.parse(sortie) as { count: number; transfers: Record<string, any> };
+  const lu = readToAdjust(l, '2026-10-22');
+  expect(count).toBe(lu.count);
+  expect(transfers.netOut).toBe(0);
+  expect(transfers.advances).toEqual(lu.transfers.advances);
+  expect(transfers.advances.map((x: { amount: number }) => x.amount)).toEqual([24000, 6000]);
+  expect(transfers.waitingSplits[0].splits.map((s: { operationId: string; amount: number }) => [s.operationId, s.amount])).toEqual([['oct', 50000], ['ponctuel', 30000]]);
 });

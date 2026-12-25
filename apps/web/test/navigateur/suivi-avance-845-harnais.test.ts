@@ -1,4 +1,4 @@
-/** #845, point 16 : à 375 px, les répartitions qui attendent et l'avance ne débordent pas, au Bilan et au rapport, libellé long sans blanc. Données inventées (D84). */
+/** Harnais d'audit de #845, point 16 : à 375 px, les répartitions qui attendent et l'avance ne débordent pas, au Bilan et au rapport, libellé long sans blanc. Données inventées (D84). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ const SQL = await initSqlJs();
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 const LONG = 'VIREMENTVERSLELIVRETDELAFAMILLEENTIERESANSAUCUNBLANCPOURCOUPERLALIGNE';
 
-describe.skipIf(!navigateur)('[niveau 4] #845 · à 375 px', () => {
+describe.skipIf(!navigateur)('[niveau 1] #845 · à 375 px', () => {
   let site: Site;
   let page: Page;
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-845-'));
@@ -21,7 +21,7 @@ describe.skipIf(!navigateur)('[niveau 4] #845 · à 375 px', () => {
     site = await ouvrirLeSite();
     // Juillet, pour que les deux virements soient passés au jour des tests.
     const l = livreCumule(7);
-    const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-845' });
+    const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'audit-845' });
     for (const k of LEDGER_KEYS) for (const r of l[k] as never[]) store.upsert(k, r);
     for (const id of ['oct', 'ponctuel']) store.upsert('operations', { ...l.operations.find((o) => o.id === id)!, label: LONG } as never);
     const chemin = join(dossier, 'grand-livre.sqlite');

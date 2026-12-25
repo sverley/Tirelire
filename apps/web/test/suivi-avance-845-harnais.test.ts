@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** #845 à l'écran : une répartition qui attend, l'avance, et le chemin vers Opérations. La règle est au cœur : `packages/core/test/suivi-avance-845.test.ts`. Données inventées (D84). */
+/** Harnais d'audit de #845, à l'écran : une répartition qui attend, l'avance, et le chemin vers Opérations. La règle est au cœur : `packages/core/test/suivi-avance-845-harnais.test.ts`. Données inventées (D84). */
 import { describe, expect, it } from 'vitest';
 import { acceptTransferSplits, applyPatchToLedger, type Ledger } from '@tirelire/core';
 import { allerA, app, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
@@ -16,7 +16,7 @@ async function ouvrir(l: Ledger) {
 }
 const carte = () => document.querySelector('main [data-virements-compte="livret"]')!;
 
-describe('[niveau 4] #845 · « Virements à faire ce mois-ci »', () => {
+describe('[niveau 2] #845 · « Virements à faire ce mois-ci »', () => {
   it('2. la carte dit chaque répartition qui attend, et mène à l’opération', async () => {
     await ouvrir(livreCumule());
     const attend = tous('[data-repartition-attend]', carte()).map(t);
