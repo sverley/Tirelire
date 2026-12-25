@@ -148,8 +148,11 @@ async function fermerLaPage(): Promise<void> {
   window.dispatchEvent(new Event('beforeunload'));
   await pause();
   if (monte) svelte.unmount(monte);
-  // La mémoire de la page s'en va avec elle : sa base sql.js se ferme (`opened`, privé dans `state.svelte.ts`).
-  (app as unknown as { opened?: { store: { close(): void } } }).opened?.store.close();
+  // La mémoire de la page s'en va avec elle : sa base sql.js se ferme, et l'application n'en tient plus (`opened`, privé
+  // dans `state.svelte.ts`) ; un échange encore en cours s'arrête là, au lieu de relire une base fermée.
+  const page = app as unknown as { opened: { store: { close(): void } } | undefined };
+  page.opened?.store.close();
+  page.opened = undefined;
   cible?.remove();
   for (const a of ecoutes) window.removeEventListener(a[0], a[1], a[2]);
   ecoutes = [];
