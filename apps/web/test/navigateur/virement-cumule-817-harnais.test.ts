@@ -1,5 +1,5 @@
 /**
- * #817, point 13, dans le navigateur (C9) : à 375 px, la répartition proposée d'un virement et son détail
+ * Harnais d'audit de #817 — point 13, dans le navigateur (C9) : à 375 px, la répartition proposée d'un virement et son détail
  * ouvert ne font pas déborder l'écran Opérations.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,7 +16,7 @@ const SQL = await initSqlJs();
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 
 async function pageAvec(site: Site): Promise<Page> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-817' });
+  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'audit-817' });
   const l = livreCumule(6); // lu au jour des tests, début septembre
   for (const cle of LEDGER_KEYS) for (const r of l[cle]) store.upsert(cle, r as never);
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-817-'));
@@ -40,7 +40,7 @@ async function pageAvec(site: Site): Promise<Page> {
   }
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #817 · 13. à 375 px, rien ne déborde', () => {
+describe.skipIf(!navigateur)('[niveau 1] #817 · 13. à 375 px, rien ne déborde', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());

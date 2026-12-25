@@ -1,6 +1,8 @@
 /**
- * Un virement cumulé se répartit entre les tirelires de son compte (#817), au cœur, sur l'exemple de
- * l'issue. Données inventées (D84).
+ * Harnais d'audit de #817 — un virement cumulé se répartit entre les tirelires de son compte, au cœur, sur
+ * l'exemple de l'issue. Composé des tests du codeur, complétés. Les numéros sont ceux du « Fait quand ».
+ * Un fichier par environnement : la ligne de commande dans `virement-cumule-817-cli-harnais.test.ts`,
+ * l'écran et le navigateur dans `apps/web/test/`. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -19,6 +21,7 @@ import {
   remainingToTransfer,
   removeOperations,
   resetOperation,
+  runPipeline,
   tirelireBalance,
   transferSplits,
   unallocated,
@@ -44,10 +47,15 @@ function valider(l: Ledger, id: Id, today: ISODate, choix = {}): Ledger {
   if (!r.ok) throw new Error(r.message);
   return applyPatchToLedger(l, r.patch);
 }
+/** Le grand livre après un nouvel import : les règles repassent sur tout. */
+function repasser(l: Ledger): Ledger {
+  runPipeline(l, '2026-01-01', '2027-12-31', (p) => (l = applyPatchToLedger(l, p)));
+  return l;
+}
 const nonAffecte = (l: Ledger, date: ISODate) => unallocated(l.accounts.find((a) => a.id === 'livret')!, l, indexLedger(l), date);
 const portees = (l: Ledger, id: Id) => Object.fromEntries(countedLines(l.operations.find((o) => o.id === id)!, l.subOperations).filter((x) => x.tirelireId).map((x) => [x.tirelireId!, -x.amount]));
 
-describe('[niveau 4] #817 · la répartition proposée', () => {
+describe('[niveau 2] #817 · la répartition proposée', () => {
   it('1. le virement prévu : 200 et 50 € d’office, rien ne se propose', () => {
     const l = livre([aout]);
     expect(portees(l, 'aout')).toEqual({ epargne: 20000, vacances: 5000 });
@@ -68,7 +76,7 @@ describe('[niveau 4] #817 · la répartition proposée', () => {
     expect(nonAffecte(v, '2026-10-05')).toBe(0);
     expect(computePlan(v, '2026-10-05').transfers.find((t) => t.accountId === 'livret')!.orders).toEqual([]);
     expect(missingFlows(v, '2026-08-01', today).map((m) => m.expectedDate)).not.toContain('2026-09-01');
-    expect(flowAdjustments(v, today).filter((x) => x.occurrenceDate <= '2026-10-01')).toEqual([]);
+    expect(flowAdjustments(v, today)).toEqual([]);
     expect(v.plannedFlows).toEqual(l.plannedFlows);
     expect(v.operations.find((o) => o.id === 'oct')).toMatchObject({ state: 'locked', oneOff: true, plannedDate: '2026-10-01' });
     expect(transferSplits(v, today)).toEqual([]);
@@ -95,6 +103,14 @@ describe('[niveau 4] #817 · la répartition proposée', () => {
     expect(['epargne', 'vacances'].map((id) => remainingToTransfer(aVirer('2026-11-02'), id))).toEqual([undefined, undefined]);
     expect(aVirer('2026-12-02').orders.reduce((s, o) => s + o.amount, 0)).toBe(20000);
     for (const e of w.tirelires) expect(tirelireBalance(e, indexLedger(w), '2026-10-31')).toBe(tirelireBalance(e, indexLedger(l), '2026-10-31'));
+  });
+
+  it('3. le surplus s’arrondit au centime inférieur ; le reste va à la plus grande part, à égalité à la première', () => {
+    const s = de(livre([aout, op('ponctuel', '2026-08-20', -30003)]), 'ponctuel', '2026-08-25')!;
+    expect(s.parts.map((p) => [p.tirelireId, p.advance])).toEqual([['vacances', 6000], ['epargne', 24003]]);
+    const l = livre([aout, op('ponctuel', '2026-08-20', -10001)]);
+    const egales = { ...l, needs: l.needs.map((n) => (n.id === 'b-epargne' ? { ...n, monthlyAmount: 5000 } : n)) } as Ledger;
+    expect(de(egales, 'ponctuel', '2026-08-25')!.parts.map((p) => [p.tirelireId, p.amount])).toEqual([['vacances', 5001], ['epargne', 5000]]);
   });
 
   it('4. les occurrences que le virement couvre', () => {
@@ -153,6 +169,13 @@ describe('[niveau 4] #817 · la répartition proposée', () => {
     expect(transferSplits({ ...l, tirelires: [], needs: [] }, '2026-08-05')).toEqual([]);
   });
 
+  it('ne se propose pas tant que le compte n’est que supposé par le libellé (#533)', () => {
+    const l = livre([op('x', '2026-08-03', -40000, 'acc-principal', 'VIR SEPA DUPONT 12345678901')], []);
+    const nomme: Ledger = { ...l, accounts: l.accounts.map((a) => (a.id === 'livret' ? { ...a, accountNumber: '12345678901' } : a)) };
+    expect(readAlerts(nomme, { today: '2026-08-05' }, ['transferAccountProposal'])).toHaveLength(1);
+    expect(transferSplits(nomme, '2026-08-05')).toEqual([]);
+  });
+
   it('les deux côtés importés : une seule proposition, et les deux côtés tiennent ensemble', () => {
     const l = livre([aout, op('aout-l', '2026-08-03', 25000, 'livret', 'VIR DE COURANT'), temoin, oct(), op('oct-l', '2026-10-04', 50000, 'livret', 'VIR DE COURANT')]);
     expect(l.operations.find((o) => o.id === 'oct')!.transferOperationId).toBe('oct-l');
@@ -174,7 +197,7 @@ describe('[niveau 4] #817 · la répartition proposée', () => {
   });
 });
 
-describe('[niveau 4] #817 · la décision de l’utilisateur', () => {
+describe('[niveau 2] #817 · la décision de l’utilisateur', () => {
   const t = '2026-10-05';
   const l = livre([aout, temoin, oct()]);
 
@@ -211,10 +234,31 @@ describe('[niveau 4] #817 · la décision de l’utilisateur', () => {
     expect(sansOrdre.transferSplit).toBeDefined();
   });
 
-  it('11. rien ne se recalcule après coup, et le geste se défait', () => {
+  it('[niveau 1] 11. I10 — sans réponse, rien ne s’écrit : ni à la lecture, ni à l’import suivant', () => {
+    const avant = JSON.stringify(l);
+    readAlerts(l, { today: t });
+    expect(JSON.stringify(l)).toBe(avant);
+    const suivant = repasser({ ...l, operations: [...l.operations, op('fin', '2026-10-30', -500, 'acc-principal', 'CARTE KIOSQUE')] });
+    expect([portees(suivant, 'oct'), nonAffecte(suivant, t)]).toEqual([{}, 50000]);
+    expect(suivant.operations.filter((o) => o.origin === 'manual')).toEqual([]);
+  });
+
+  it('[niveau 0] 11. les parts validées ne se recalculent ni au changement du budget, de l’ordre ou des règles, ni à l’import suivant', () => {
+    const s = de(l, 'oct', t)!;
+    const v = valider(l, 'oct', t, { parts: [{ tirelireId: 'epargne', amount: 30000 }], declined: [s.occurrences[0]!.key] });
+    const change = repasser({
+      ...v,
+      needs: v.needs.map((n) => (n.id === 'b-vacances' ? { ...n, amount: 9000 } : n)),
+      plannedFlows: [ordre(-50000)],
+      automations: [{ id: 'regle', selection: { labelPattern: 'VIR LIVRET EXEMPLE' }, action: { allocation: [{ tirelireId: 'vacances', share: { kind: 'variable' } }] }, rank: 'a' }],
+      operations: [...v.operations, op('fin', '2026-10-30', -500, 'acc-principal', 'CARTE KIOSQUE')],
+    });
+    expect(portees(change, 'oct')).toEqual({ epargne: 30000 });
+    expect(transferSplits(change, t)).toEqual([]);
+  });
+
+  it('11. le geste se défait, et l’opération se propose de nouveau', () => {
     const v = valider(l, 'oct', t);
-    const change: Ledger = { ...v, needs: v.needs.map((n) => (n.id === 'b-vacances' ? { ...n, amount: 9000 } : n)), plannedFlows: [ordre(-30000)] };
-    expect(portees(change, 'oct')).toEqual({ epargne: 40000, vacances: 10000 });
     const zero = applyPatchToLedger(v, resetOperation(v, 'oct'));
     expect(parts(de(zero, 'oct', t))).toEqual({ epargne: 40000, vacances: 10000 });
     expect(portees(valider(zero, 'oct', t), 'oct')).toEqual({ epargne: 40000, vacances: 10000 });

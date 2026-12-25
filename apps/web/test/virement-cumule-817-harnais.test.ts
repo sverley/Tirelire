@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Répartir un virement entre les tirelires de son compte, à l'écran Opérations (#817, points 7, 9 et 10).
- * Données inventées (D84). La règle est au cœur : `packages/core/test/virement-cumule-817.test.ts`.
+ * Harnais d'audit de #817 — répartir un virement entre les tirelires de son compte, à l'écran Opérations (#817, points 7, 9 et 10).
+ * Données inventées (D84). La règle est au cœur : `packages/core/test/virement-cumule-817-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { countedLines } from '@tirelire/core';
@@ -11,9 +11,9 @@ import { livreCumule } from './virement-cumule-817';
 const LECTURE = '2026-10-31';
 fixerLeJour(LECTURE);
 
-async function ouvrir() {
+async function ouvrir(l = livreCumule()) {
   await ouvrirLApplication();
-  await app.replaceWith(livreCumule());
+  await app.replaceWith(l);
   await rendu();
   await allerA('Opérations');
 }
@@ -22,7 +22,7 @@ const bouton = (id: string, texte: string) => tous<HTMLButtonElement>('button', 
 const parts = (id: string) => Object.fromEntries(countedLines(projet().operations.find((o) => o.id === id)!, projet().subOperations).filter((l) => l.tirelireId).map((l) => [l.tirelireId!, -l.amount]));
 const etat = (id: string) => projet().operations.find((o) => o.id === id)!.state;
 
-describe('[niveau 4] #817 · l’écran Opérations', () => {
+describe('[niveau 2] #817 · l’écran Opérations', () => {
   it('10. les virements en attente sont dans « Non traitées », leur ligne dit la proposition ; un geste la valide', async () => {
     await ouvrir();
     const dit = t(ligne('oct').querySelector('.proposition-repartition'));
@@ -58,6 +58,21 @@ describe('[niveau 4] #817 · l’écran Opérations', () => {
     await presser(tous<HTMLButtonElement>('.repartition button', ligne('oct')).find((b) => t(b) === 'Valider la répartition')!);
     expect(parts('oct')).toEqual({ vacances: 5000, epargne: 30000 });
     expect(projet().operations.filter((o) => o.origin === 'manual')).toEqual([]);
+  });
+
+  it('7. ce qui manque encore, et ce qui revient aux charges du compte, sur la ligne et dans le détail', async () => {
+    const l = livreCumule();
+    await ouvrir({
+      ...l,
+      operations: l.operations.filter((o) => o.id !== 'ponctuel').map((o) => (o.id === 'oct' ? { ...o, amount: -40000 } : o)),
+      plannedFlows: [...l.plannedFlows, { id: 'assurance', name: 'Assurance', kind: 'fixedCharge', amount: -3000, accountId: 'livret', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-10-25' }, dateWindowDays: 5 }],
+    });
+    const texte = () => t(ligne('oct'));
+    expect(texte()).toMatch(/Vacances 100,00 €, Épargne 270,00 €, non affecté 30,00 € pour les charges de ce compte · il manque encore 130,00 € à Épargne/);
+    await presser(bouton('oct', 'Voir et corriger')!);
+    expect(tous('.part-repartie', ligne('oct')).map(t)[1]).toMatch(/270,00 € comblent.*il manque encore 130,00 €/);
+    expect(t(ligne('oct').querySelector('.non-affecte-repartition'))).toBe('Non affecté : 30,00 €, dont 30,00 € pour les charges de ce compte.');
+    expect(ligne('oct').querySelector('.avance-repartition')).toBeNull();
   });
 
   it('9. « Laisser non affecté » verrouille l’opération sans rien affecter', async () => {

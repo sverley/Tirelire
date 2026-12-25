@@ -1,5 +1,5 @@
 /**
- * La répartition d'un virement par la ligne de commande (#817, point 12) : la même proposition, les mêmes
+ * Harnais d'audit de #817 — la répartition d'un virement par la ligne de commande (point 12, I12) : la même proposition, les mêmes
  * lignes et les mêmes refus que le cœur. Données inventées (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ const etat = (l: Ledger) => ({
   operations: l.operations.map((o) => [o.date, o.amount, o.origin, o.state, !!o.oneOff, o.plannedFlowId, o.plannedDate].join(' ')).sort(),
 });
 
-describe('[niveau 4] #817 · 12. la ligne de commande', () => {
+describe('[niveau 1] #817 · 12. la ligne de commande', () => {
   it('rend la proposition du cœur, dans la liste et sur l’opération', async () => {
     const d = await poser();
     const s = transferSplits(L, DATE)[0]!;
