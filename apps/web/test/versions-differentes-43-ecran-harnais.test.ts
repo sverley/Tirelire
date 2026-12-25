@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { applyBulkAction, editDivision, emptyLedger, resetOperation, type Ledger, type RowState } from '@tirelire/core';
-import { allerAuBilan, app, attendre, cliquer, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, attendre, cliquer, fixerLeJour, ouvrirLApplication, presser, rendu, saisir, t, tous } from './ecran';
+import { livreCumule } from './virement-cumule-817';
 
 const texte = () => document.body.textContent!.replace(/\s+/g, ' ');
 const HLC = (n: number) => `17880000000${String(n).padStart(2, '0')}:0000:recente`;
@@ -104,4 +105,22 @@ describe('[niveau 2] #43 · 11. relier une catégorie', () => {
     expect(panneau()).not.toBeNull();
     expect(page()).not.toContain('Enregistré');
   });
+});
+
+// En dernier : la date fixée vaut pour la suite du fichier.
+it.each(['Valider la répartition', 'Laisser non affecté'])('[niveau 2] #43 · 11. « %s » refusé laisse le panneau ouvert, la saisie intacte', async (geste) => {
+  fixerLeJour('2026-10-31');
+  await ouvrirLApplication();
+  await app.replaceWith(livreCumule());
+  await rendu();
+  await allerA('Opérations');
+  const ligne = () => document.querySelector('main [data-operation="oct"]')!;
+  const bouton = (texte: string, dans: ParentNode) => tous<HTMLButtonElement>('button', dans).find((b) => t(b) === texte)!;
+  await presser(bouton('Voir et corriger', ligne()));
+  const champ = () => ligne().querySelector<HTMLInputElement>('.part-repartie input')!;
+  await saisir(champ(), '50');
+  app.applyEcriture = () => false;
+  await presser(bouton(geste, ligne().querySelector('.repartition')!));
+  expect(ligne().querySelector('.repartition')).not.toBeNull();
+  expect(champ().value).toBe('50');
 });
