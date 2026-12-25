@@ -1145,3 +1145,13 @@ choisie parmi trois : « Au choix de chacun ».
 
 Ce qui en est tiré : D100 ; D16, D30, D58 et D88 amendées ; le protocole visé
 (`docs/synchronisation.md`) ; le glossaire (jeu de données, compte lié, compte hors banque).
+
+## 25 décembre 2026 · un objectif vérifiable par jalon
+
+> Il faut définir de vrai objectif de palier de fonctionnalités disponibles par jalon. Est-ce que le jalon v0.5 peut définir un réel assistant comptable pour particulier à 1 utilisateur mono poste ?
+
+Puis, sur l'objectif proposé pour la `v0.5` :
+
+> C'est ce genre d'objectif plus précis et vérifiable par des tests de validations plus une vérification avec les donnees réelles hors github qui doivent définir chaque jalon d'ici la v1.0
+
+Ce qui en est tiré : D87 amendée ; le catalogue des versions, de `v0.5` à `v0.7`.
