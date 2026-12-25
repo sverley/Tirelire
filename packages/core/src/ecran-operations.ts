@@ -968,8 +968,13 @@ export interface AlsoRecognized {
   operation: Operation;
   /** L'ordre enregistré, un prochain import en ferait un virement vers son compte. */
   becomesTransfer: boolean;
-  /** Sinon, pourquoi elle reste comme elle est ; `otherOrder` : un autre ordre la reconnaît aussi. */
+  /** Sinon, pourquoi elle ne le devient pas ; `otherOrder` : un autre ordre la reconnaît aussi. */
   kept?: 'otherTransfer' | 'resumes' | 'locked' | 'otherOrder';
+  /**
+   * Avec `otherOrder`, quand cet autre ordre, enregistré depuis le dernier import, l'emporte : le compte
+   * vers lequel l'import en ferait un virement. Elle ne reste alors pas comme elle est.
+   */
+  otherAccount?: { id: Id; name: string };
 }
 
 /** Ce que dit le panneau du motif d'un ordre avant de l'enregistrer. */
@@ -1016,7 +1021,9 @@ export function orderPatternReading(ledger: Ledger, flow: ProposedFlow, designat
   const others = autres
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.label.localeCompare(b.label, 'fr')))
     .map((operation): AlsoRecognized => {
-      if (lues.get(operation.id)?.transferAccountId === vers) return { operation, becomesTransfer: true };
+      const lue = lues.get(operation.id)?.transferAccountId;
+      if (lue === vers) return { operation, becomesTransfer: true };
+      if (lue && !operation.transferAccountId) return { operation, becomesTransfer: false, kept: 'otherOrder', otherAccount: { id: lue, name: uni.accounts.find((a) => a.id === lue)?.name ?? '?' } };
       const kept = operation.transferAccountId ? 'otherTransfer' : resumesSomething(operation) ? 'resumes' : isLocked(operation) ? 'locked' : 'otherOrder';
       return { operation, becomesTransfer: false, kept };
     });
@@ -1026,6 +1033,7 @@ export function orderPatternReading(ledger: Ledger, flow: ProposedFlow, designat
 /** Ce qui arriverait à une opération que le motif reconnaît aussi, en une phrase ; `compte` : celui de l'ordre. */
 export function alsoRecognizedSays(r: AlsoRecognized, compte: string): string {
   if (r.becomesTransfer) return `deviendrait un virement vers « ${compte} » à un prochain import`;
+  if (r.otherAccount) return `deviendrait un virement vers « ${r.otherAccount.name} » à un prochain import, et non vers « ${compte} » : un autre ordre l’emporte`;
   const raison = {
     otherTransfer: 'elle est déjà un virement vers un autre compte',
     resumes: 'elle rapproche déjà autre chose',
