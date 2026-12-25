@@ -213,8 +213,9 @@ describe('[niveau 2] #671 · 11 et 15. la table des appareils et la version 11',
     expect(!v.ouvre && v.message).toContain('« devices » n’est pas du format');
   });
 
-  it('un fichier et un message de la version 11 sont refusés en le disant', async () => {
-    const v = await verifierFichier(fabrique(undefined, 11), { sqlJs: SQL });
+  // Un fichier de la version 11, celle de la `v0.4`, s'ouvre depuis #818 : celui d'avant reste refusé.
+  it('un fichier d’avant la version 11 et un message de la version 11 sont refusés en le disant', async () => {
+    const v = await verifierFichier(fabrique(undefined, 10), { sqlJs: SQL });
     expect(!v.ouvre && [v.reason, v.message]).toEqual(['ancien', expect.stringContaining('version antérieure')]);
     const p = voyage(exportBundle(await garni('a')));
     expect(() => checkBundle({ ...p, version: 11 })).toThrow(`version antérieure de Tirelire (format 11, ici ${FORMAT_VERSION})`);

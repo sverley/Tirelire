@@ -145,6 +145,9 @@ export const CLE_CLES_REMPLACEES = 'replaced_keys';
 /** Clé, dans l'état de l'instance, des anciens salons à qui elle doit encore dire que la clé a été remplacée (#742). */
 export const CLE_SALONS_A_PREVENIR = 'rooms_to_notify';
 
+/** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `version-precedente.ts`). */
+export const CLE_REPRISE = 'taken_over';
+
 /** Par où la synchronisation s'est faite. */
 export type Moyen = 'direct' | 'relais' | 'paquet';
 
@@ -207,11 +210,12 @@ export function newSiteId(): string {
  * De l'ancienne, elle garde ce qui vaut encore : le nom de l'appareil, sa dernière synchronisation, la clé
  * du jeu (#740), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
  * le début, et ce que le fichier restauré n'a pas s'y demande. La dernière sauvegarde ne valait que pour
- * l'état qu'elle a copié : elle redevient « jamais ». L'état nomme encore son jeu de données : ouvert sur un
+ * l'état qu'elle a copié : elle redevient « jamais » ; ce qu'une reprise avait à dire (#818), que pour les données
+ * remplacées. L'état nomme encore son jeu de données : ouvert sur un
  * autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
 export function instanceApresRemplacement(instance: InstanceState, siteId: string = newSiteId()): InstanceState {
-  const { [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
+  const { [CLE_SAUVEGARDE]: _copie, [CLE_REPRISE]: _reprise, ...local } = instance.local ?? {};
   for (const cle of CLES_DU_RELAIS) delete local[cle];
   if (local[CLE_DU_JEU]) local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
   return {
@@ -238,7 +242,8 @@ export function ecrireLeProjet(store: LedgerStore, l: Ledger): void {
 
 /**
  * Tirelire est en bêta tant que sa version est `v0.x` (#277) : le format du fichier peut changer à
- * la version suivante sans migration, l'ancien étant refusé en le disant (D30, D91). L'application et la
+ * la version suivante, qui ouvre le fichier de celle d'avant (#818) ; une version plus lointaine peut le refuser, en
+ * le disant (D30, D91). L'application et la
  * ligne de commande le disent. `v1`, qui fige le format, fera tomber ce drapeau.
  */
 export const BETA = true;

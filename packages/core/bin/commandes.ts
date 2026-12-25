@@ -69,6 +69,9 @@ import {
   relayAddress,
   setRelayAddress,
   REFUSAL_MESSAGES,
+  PREVIOUS_VERSION,
+  PREVIOUS_VERSION_ORIGIN,
+  takenOverPairsText,
   importBundle,
   knownPeers,
   rowName,
@@ -833,7 +836,7 @@ async function lireOctets(chemin: string, io: Io): Promise<Uint8Array | undefine
 }
 
 /** Le verdict de `verifier-fichier` : ce qu'elle écrit, et son code de sortie. */
-async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: string[]; code: 0 | 1 }> {
+async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: string[]; code: 0 | 1; previous?: boolean }> {
   const verdict = await verifierFichier(octets, { sqlJs: await SQL() });
   if (verdict.ouvre) {
     const c = verdict.completion;
@@ -845,13 +848,18 @@ async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: 
       ...(c.identite ? ['identité du jeu de données absente : tirée par l’ouverture'] : []),
     ];
     const gardees = verdict.gardees.length ? [`${verdict.gardees.length} valeur(s) d’une version plus récente ne passe(nt) pas la vérification : gardée(s) telle(s) quelle(s), sans servir.`, ...verdict.gardees.map((p) => `  - ${decrireProbleme(p)}`)] : [];
-    return { code: 0, lignes: [`${chemin} : s’ouvre.${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`), ...gardees] };
+    const origine = verdict.previous ? ` Il vient de ${PREVIOUS_VERSION_ORIGIN} : l’ouverture le reprend, sans le modifier.` : '';
+    return { code: 0, previous: !!verdict.previous, lignes: [`${chemin} : s’ouvre.${origine}${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`), ...gardees] };
   }
   return {
     code: 1,
     lignes: [`${chemin} : refusé. ${verdict.problemes.length ? `${verdict.problemes.length} problème(s) :` : verdict.message}`, ...verdict.problemes.map((p) => `  - ${decrireProbleme(p)}`)],
   };
 }
+
+/** Une lecture d'un fichier de la version précédente (#818) : d'où il vient, et ce que sa reprise dit distinct. */
+const direLaReprise = (chemin: string, pairs: number): string =>
+  [`${chemin} vient de ${PREVIOUS_VERSION_ORIGIN} : il se lit repris au format de celle-ci, et rien n’y est écrit.`, takenOverPairsText(pairs)].filter(Boolean).join(' ');
 
 /** Ce qu'une lecture lit : le grand livre, et d'où il vient ; pour le copilote, toujours de l'écran, et rien ne le dit. */
 type Source = { ledger: Ledger; source: { file: string } | { example: true } | undefined };
@@ -874,6 +882,7 @@ async function ouvrir(lu: Lu, io: Io): Promise<Source | number> {
   }
   const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: octets, verifier: true });
   try {
+    if (store.takeover) io.erreur(direLaReprise(chemin, store.takeover.pairs));
     return { ledger: store.load(), source: { file: chemin } };
   } finally {
     store.close();
@@ -986,9 +995,10 @@ async function horsDuDepot(chemin: string, refus = `${chemin} est ${LIEU.dans} :
  * neuve) ; si le fichier n'est plus tel qu'elle l'a laissé, ses données ont été remplacées, et c'est une
  * nouvelle instance, par la règle du cœur, comme dans l'application un fichier restauré
  * (`instanceApresRemplacement`) : `remplacee`, celle dont elle prend la suite. Ce qui ne se lit pas :
- * code 2 ; d'un autre format : code 1.
+ * code 2 ; d'un autre format : code 1, sauf celui de la version précédente à côté d'un fichier qui en est aussi
+ * (`previous`, #818).
  */
-async function lireInstance(chemin: string, octets: Uint8Array): Promise<{ brut: string | null; instance?: InstanceState; remplacee?: InstanceState }> {
+async function lireInstance(chemin: string, octets: Uint8Array, previous = false): Promise<{ brut: string | null; instance?: InstanceState; remplacee?: InstanceState }> {
   let brut: string;
   try {
     brut = await readFile(chemin, 'utf8');
@@ -1004,7 +1014,7 @@ async function lireInstance(chemin: string, octets: Uint8Array): Promise<{ brut:
   }
   if (!g || typeof g !== 'object' || g.format !== INSTANCE_FORMAT || typeof g.instance?.siteId !== 'string' || typeof g.fichier !== 'string')
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ce n’est pas l’état d’une instance de Tirelire. Rien n’a été écrit ; retirez-le pour repartir d’une instance neuve.`);
-  if (typeof g.version !== 'number' || g.version < OLDEST_READ || g.version > FORMAT_VERSION)
+  if (typeof g.version !== 'number' || (g.version < OLDEST_READ && !(previous && g.version === PREVIOUS_VERSION.format)) || g.version > FORMAT_VERSION)
     throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : ${LIEU.mettezAJourPourUneInstance}, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
   return { brut, ...(g.fichier === empreinte(octets) ? { instance: g.instance } : { remplacee: g.instance }) };
 }
@@ -1036,9 +1046,10 @@ interface Session {
  * celle qui est à côté du fichier, ou une instance neuve dont l'identité diffère de toutes celles dont
  * le fichier porte des lignes. `fixe` : l'instant et l'identité d'une proposition à valider. `creer` : un
  * fichier qui n'existe pas encore s'ouvre vide. `heure` : l'heure de l'instance, quand le geste dure ; sans
- * elle, celle de l'ouverture.
+ * elle, celle de l'ouverture. Un fichier de la version précédente ne s'ouvre que pour se lire (`lecture`), et la sortie
+ * d'erreur le dit ; une commande qui écrirait, dedans ou à côté, est refusée (#818).
  */
-async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false, heure?: () => number): Promise<Session> {
+async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false, heure?: () => number, lecture = false): Promise<Session> {
   const chemin = resolve(io.cwd, fichier);
   let octets = new Uint8Array();
   let absent = false;
@@ -1048,20 +1059,25 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
     absent = creer && (err as NodeJS.ErrnoException).code === 'ENOENT';
     if (!absent) throw new Arret(2, `Lecture impossible de ${fichier} : ${err instanceof Error ? err.message : String(err)}`);
   }
+  let previous = false;
   if (!absent) {
     const verdict = await verdictDe(fichier, octets);
     if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
+    previous = !!verdict.previous;
+    if (previous && !lecture)
+      throw new Arret(1, `${fichier} vient de ${PREVIOUS_VERSION_ORIGIN} : cette version le lit, mais n’écrit ni dedans, ni à côté. Convertissez-le dans un autre fichier, « remplacer-donnees <nouveau fichier> --par-fichier ${fichier} », et écrivez dans celui-là. Rien n’a été écrit.`);
   }
-  const lue = await lireInstance(cheminInstance(chemin), octets);
+  const lue = await lireInstance(cheminInstance(chemin), octets, previous);
   const at = fixe?.at ?? Date.now();
   for (;;) {
     const siteId = fixe?.site ?? newSiteId();
     const instance = lue.instance ?? (lue.remplacee ? instanceApresRemplacement(lue.remplacee, siteId) : { siteId });
     const store = await LedgerStore.create({ sqlJs: await SQL(), ...(absent ? {} : { bytes: octets, verifier: true }), instance, now: heure ?? (() => at) });
     // Une instance neuve n'a l'identité d'aucune dont le fichier porte des lignes ; celles que l'ouverture
-    // vient de dater, dans un fichier fabriqué, sont les siennes.
+    // vient de dater, dans un fichier fabriqué ou repris de la version précédente, sont les siennes.
     const siennes = store.rowsNewerThan({}).filter((r) => siteOf(r.hlc) === store.siteId).length;
-    if (lue.instance || siennes <= store.completion.horloges.length) return { chemin, octets, store, instanceLue: lue.brut, neuve: !lue.instance, at, absent };
+    if (store.takeover) io.erreur(direLaReprise(fichier, store.takeover.pairs));
+    if (lue.instance || siennes <= store.completion.horloges.length + (store.takeover?.pairs ?? 0)) return { chemin, octets, store, instanceLue: lue.brut, neuve: !lue.instance, at, absent };
     store.close();
     if (fixe) throw new Arret(1, 'La proposition ne correspond plus au fichier. Rien n’a été écrit ; faites une nouvelle proposition.');
   }
@@ -3445,7 +3461,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'verifier-fichier',
     portee: { hors: 'elle demande un autre fichier de l’utilisateur ; l’application n’offre pas de vérifier un fichier sans l’ouvrir, et l’ouvrir remplacerait toutes les données' },
     rend:
-      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne.',
+      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il vient de la version précédente de Tirelire ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à vérifier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
     sorties: { 0: 'le fichier s’ouvre', 1: 'il est refusé', 2: 'la commande est mal appelée, ou le fichier ne se lit pas sur le disque' },
     fait: [verifierFichier, decrireProbleme],
@@ -4860,13 +4876,13 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'reglages',
     portee: { hors: 'elle décrit l’appareil, avec ses sauvegardes et ses synchronisations ; le jour de début de période et le coussin se lisent par la commande budget' },
     rend:
-      'ce que l’écran Réglages et le signal de l’accueil montrent des données, pour l’instance de la ligne de commande, au jour de la machine (« today »). « settings » : le jour de début de la période budgétaire (« periodStartDay »), le coussin du compte principal (« principalCushion ») et le pas d’arrondi des ordres permanents (« orderRounding ») ; « lastBackup » : le jour de la dernière sauvegarde, ou « jamais » ; « lastSync » : le jour (« date ») et le moyen (« means » : paquet, relais, direct) de la dernière synchronisation, ou « jamais » ; « backupReminder » : s’il faut rappeler de sauvegarder (« remind »), et pourquoi (« reason » : jamais, aucune copie encore ; changees, des données changées depuis une copie qui date de plus d’une période budgétaire ; « text », la raison en clair) ; « beta » : vrai tant que la version est une bêta, où un fichier d’aujourd’hui peut ne plus s’ouvrir à la version suivante ; « instance » : l’identité de l’instance, null tant qu’elle n’existe pas, ou quand le fichier n’est plus tel qu’elle l’a laissé : la prochaine écriture en donnera une nouvelle. Ces dates sont celles de la ligne de commande, pas celles de l’application. Cette lecture n’écrit rien.',
+      'ce que l’écran Réglages et le signal de l’accueil montrent des données, pour l’instance de la ligne de commande, au jour de la machine (« today »). « settings » : le jour de début de la période budgétaire (« periodStartDay »), le coussin du compte principal (« principalCushion ») et le pas d’arrondi des ordres permanents (« orderRounding ») ; « lastBackup » : le jour de la dernière sauvegarde, ou « jamais » ; « lastSync » : le jour (« date ») et le moyen (« means » : paquet, relais, direct) de la dernière synchronisation, ou « jamais » ; « backupReminder » : s’il faut rappeler de sauvegarder (« remind »), et pourquoi (« reason » : jamais, aucune copie encore ; changees, des données changées depuis une copie qui date de plus d’une période budgétaire ; « text », la raison en clair) ; « beta » : vrai tant que la version est une bêta, où la version suivante ouvre un fichier d’aujourd’hui, mais une version plus lointaine peut le refuser ; « instance » : l’identité de l’instance, null tant qu’elle n’existe pas, ou quand le fichier n’est plus tel qu’elle l’a laissé : la prochaine écriture en donnera une nouvelle. Ces dates sont celles de la ligne de commande, pas celles de l’application. Cette lecture n’écrit rien.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à lire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier, ou ce qui décrit l’instance, est refusé, sur la sortie d’erreur, et rien d’autre' },
     fait: [verifierFichier, LedgerStore, lireSauvegarde, lireSynchronisation, marqueDesDonnees, sauvegardeARappeler, raisonDuRappel],
     async lancer(args, io) {
       const lu = lireArguments(args, [], 'Donnez le chemin du fichier à lire.');
-      const session = await ouvrirSession(lu.fichier!, io);
+      const session = await ouvrirSession(lu.fichier!, io, undefined, false, undefined, true);
       const { store } = session;
       try {
         const today = todayISO();
@@ -4983,16 +4999,16 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'remplacer-donnees',
     portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages' },
     rend:
-      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « converted », seulement pour un fichier de la version précédente de Tirelire, converti au format de celle-ci : cette version (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
       { forme: '<fichier.sqlite>', dit: `le fichier dont remplacer les données, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
-      { forme: '--par-fichier <source.sqlite>', dit: 'par les données de ce fichier, qui ne change pas' },
+      { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier de la version précédente, la ${PREVIOUS_VERSION.name}, se convertit ainsi, dans un autre fichier que lui` },
       { forme: '--par-exemple', dit: 'par l’exemple de l’application, inventé' },
       { forme: '--par-rien', dit: 'par une base vide' },
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
-    fait: [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
+    fait: [verifierFichier, decrireProbleme, LedgerStore, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
       ['--par-fichier'],
@@ -5015,6 +5031,15 @@ export const COMMANDES: readonly Commande[] = [
         const compte = (s: LedgerStore, table: string) => Number(s.query(`SELECT COUNT(*) AS n FROM ${table}`)[0]!['n']);
         return {
           replacedBy: source !== undefined ? { file: source } : exemple ? { example: true } : { empty: true },
+          ...(neuf.takeover
+            ? {
+                converted: {
+                  from: PREVIOUS_VERSION.name,
+                  distinctPairs: neuf.takeover.pairs,
+                  message: [`${source!} vient de ${PREVIOUS_VERSION_ORIGIN} : ses données sont converties au format de celle-ci, et lui ne change pas.`, takenOverPairsText(neuf.takeover.pairs)].filter(Boolean).join(' '),
+                },
+              }
+            : {}),
           tables: [...Object.values(TABLES).map((t) => t.name), 'settings'].map((table) => ({ table, before: session.absent ? 0 : compte(store, table), after: compte(neuf, table) })),
           dataset: fileEffect(store, neuf),
           currentData: { empty: !marque, backedUp: lireSauvegarde(store)?.marque === marque },
@@ -7184,6 +7209,13 @@ export interface Interne {
 export const INTERNES: readonly Interne[] = [
   {
     raison: 'afficher',
+    dit: 'ce que l’application dit une fois des données reprises de la version précédente (#818), retenu à côté d’elles jusqu’à ce qu’on l’ait vu ; remplacer-donnees le dit sur le moment, « converted »',
+    fonctions: [
+      coeur.noteTakeover, coeur.readTakeover, coeur.takeoverTexts,
+    ],
+  },
+  {
+    raison: 'afficher',
     dit: 'une ventilation venue d’une version plus récente (D100, #43) : le geste refusé, et le nombre d’opérations laissées telles quelles, que toute commande qui écrit rend, « leftAsIs »',
     fonctions: [
       coeur.direLaissees, coeur.VentilationProtegee,
@@ -7263,7 +7295,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une étape des calculs du cœur, exportée pour ses tests ou pour ses autres modules ; aucun écran ne l’appelle, et elle n’est ni une lecture ni un geste d’écran',
     fonctions: [
-      coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.sourceVentilation, coeur.rankBetween,
+      coeur.resemblingPairs, coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.sourceVentilation, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
       coeur.lineEffects, coeur.needCruise, coeur.attribution, coeur.secondBufferRefusal, coeur.withoutBuffer, coeur.isAttached, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire, coeur.closedAccountIds, coeur.placementInForce, coeur.withoutGap, coeur.closedAccountRemainders,
@@ -7351,6 +7383,7 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
     `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu.`,
     '',
     `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
+    `Un fichier de la version précédente de Tirelire, la ${PREVIOUS_VERSION.name}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier de la ${PREVIOUS_VERSION.name}>.`,
     '',
     'Les commandes :',
   ];

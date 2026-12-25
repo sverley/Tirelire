@@ -82,13 +82,25 @@ export interface Lecture {
 const SETTINGS = 'settings';
 const META = 'meta';
 
+/** Un format que la vérification sait lire : celui de cette version, ou celui de la précédente (`version-precedente.ts`). */
+export interface FormatLu {
+  tables: readonly TableDef[];
+  /** Les clés de `meta`. */
+  meta: readonly string[];
+  /** Garde-t-il ce qu'une version plus récente a écrit (`extra`, `extra_rows`, D100) ? */
+  gardes: boolean;
+}
+
+const formatDIci = (): FormatLu => ({ tables: Object.values(TABLES), meta: META_KEYS, gardes: true });
+
 /** Les colonnes que le format connaît pour une table, horloge comprise. */
-function colonnesDuFormat(nom: string): string[] {
-  if (nom === SETTINGS) return ['key', 'value', EXTRA_COLUMN, HLC_COLUMN];
+function colonnesDuFormat(nom: string, { tables, gardes }: FormatLu): string[] {
+  const fin = gardes ? [EXTRA_COLUMN, HLC_COLUMN] : [HLC_COLUMN];
+  if (nom === SETTINGS) return ['key', 'value', ...fin];
   if (nom === META) return ['key', 'value'];
-  if (nom === EXTRA_ROWS_TABLE) return ['table', 'id', 'data', HLC_COLUMN];
-  const t = Object.values(TABLES).find((x) => x.name === nom);
-  return t ? [...t.columns.map((c) => c.col), EXTRA_COLUMN, HLC_COLUMN] : [];
+  if (nom === EXTRA_ROWS_TABLE) return gardes ? ['table', 'id', 'data', HLC_COLUMN] : [];
+  const t = tables.find((x) => x.name === nom);
+  return t ? [...t.columns.map((c) => c.col), ...fin] : [];
 }
 
 /** La valeur d'une horloge lue : vide si absente, un problème si elle ne se lit pas. */
@@ -137,8 +149,10 @@ function* lignesDe(db: Database, table: string): Generator<Record<string, unknow
  * `meta`, champ JSON — s'y garde alors au lieu de le faire refuser (D58, D100). Ce que le fichier garde déjà
  * (`extra`, `extra_rows`) reprend sa place quand cette version en connaît le nom ; ce qui ne passe pas la
  * vérification reste gardé, et se dit (`gardees`).
+ *
+ * `format` : celui du fichier, quand ce n'est pas celui de cette version ; la lecture rend alors ses tables à lui.
  */
-export function lireBase(db: Database, { plusRecent = false }: { plusRecent?: boolean } = {}): Lecture {
+export function lireBase(db: Database, { plusRecent = false, format = formatDIci() }: { plusRecent?: boolean; format?: FormatLu } = {}): Lecture {
   const problemes: Probleme[] = [];
   const gardees: Probleme[] = [];
   const inconnues: LigneInconnue[] = [];
@@ -151,7 +165,7 @@ export function lireBase(db: Database, { plusRecent = false }: { plusRecent?: bo
   );
   const colonnesPresentes = new Map<string, Set<string>>();
   for (const nom of presentes) {
-    const connues = colonnesDuFormat(nom);
+    const connues = colonnesDuFormat(nom, format);
     const cols = (db.exec(`PRAGMA table_info(${guillemets(nom)})`)[0]?.values ?? []).map((r) => r[1] as string);
     if (!connues.length) {
       if (plusRecent && cols.includes('id')) lireInconnues(db, nom, inconnues, problemes, completion);
@@ -167,22 +181,22 @@ export function lireBase(db: Database, { plusRecent = false }: { plusRecent?: bo
   const meta = new Map<string, string | null>();
   for (const [k, value] of lue) {
     const cle = String(k);
-    if (META_KEYS.includes(cle)) {
+    if (format.meta.includes(cle)) {
       if (!['format', 'format_version', FORMAT_MIN_KEY, DATASET_ID_KEY].includes(cle)) meta.set(cle, value as string | null);
     } else if (plusRecent && scalaire(value)) inconnues.push({ table: META, id: cle, hlc: '', data: { value } });
-    else problemes.push({ table: META, id: cle, message: `meta « ${cle} » n’est pas du format : meta ne porte que ${META_KEYS.slice(0, -1).join(', ')} et ${META_KEYS.at(-1)}.` });
+    else problemes.push({ table: META, id: cle, message: `meta « ${cle} » n’est pas du format : meta ne porte que ${format.meta.slice(0, -1).join(', ')} et ${format.meta.at(-1)}.` });
   }
 
   // L'identité du jeu (D100) : absente ou vide, elle se complète ; présente, elle a sa forme.
-  const identites = lue.filter((r) => r[0] === DATASET_ID_KEY).map((r) => r[1]);
+  const identites = !format.gardes ? [] : lue.filter((r) => r[0] === DATASET_ID_KEY).map((r) => r[1]);
   const identite = identites[0] ?? '';
   if (identites.length > 1) problemes.push({ table: META, id: DATASET_ID_KEY, colonne: 'key', message: `meta « ${DATASET_ID_KEY} » se répète.` });
-  else if (identite === '') completion.identite = true;
+  else if (identite === '') completion.identite = format.gardes;
   else if (!estIdentiteDeJeu(identite))
     problemes.push({ table: META, id: DATASET_ID_KEY, colonne: 'value', message: `meta « ${DATASET_ID_KEY} » vaut « ${String(identite)} », qui n’est pas l’identité d’un jeu de données : un UUID v4 en minuscules.` });
 
   // Chaque table du format, ligne par ligne.
-  for (const t of Object.values(TABLES)) {
+  for (const t of format.tables) {
     const presentesIci = colonnesPresentes.get(t.name);
     const lues: LigneLue[] = [];
     lignes.set(t.name, lues);
@@ -241,13 +255,13 @@ export function lireBase(db: Database, { plusRecent = false }: { plusRecent?: bo
       }
     }
   }
-  replacer(lignes, meta, inconnues, gardees);
+  if (format.gardes) replacer(lignes, meta, inconnues, gardees);
 
   // Le compte principal naît s'il manque (D40).
   if (!lignes.get('accounts')!.some((l) => l.id === MAIN_ACCOUNT_ID)) completion.comptePrincipal = true;
 
   const horsLiens = [...problemes];
-  verifierLiens(lignes, problemes);
+  verifierLiens(lignes, problemes, format.tables);
   return { problemes, horsLiens, lignes, completion, meta, inconnues, gardees, ...(estIdentiteDeJeu(identite) ? { identite } : {}) };
 }
 
@@ -380,12 +394,12 @@ function colonneDe(t: TableDef, message: string): { colonne?: string } {
 }
 
 /** Ce qui lie les lignes entre elles : références, ventilations, niveaux (D27, D88). */
-export function verifierLiens(lignes: Map<string, LigneLue[]>, problemes: Probleme[]): void {
+export function verifierLiens(lignes: Map<string, LigneLue[]>, problemes: Probleme[], tables: readonly TableDef[] = Object.values(TABLES)): void {
   const ids = new Map<string, Set<string>>();
   for (const [nom, l] of lignes) ids.set(nom, new Set(l.map((x) => x.id)));
   ids.get('accounts')!.add(MAIN_ACCOUNT_ID); // il naît s'il manque (D40)
 
-  for (const t of Object.values(TABLES)) {
+  for (const t of tables) {
     for (const c of t.columns) {
       if (c.shape) referencesJson(t.name, c.col, c.shape, lignes.get(t.name)!, ids, problemes);
       if (!c.ref) continue;

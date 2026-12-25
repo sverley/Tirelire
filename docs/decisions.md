@@ -1892,7 +1892,8 @@ domaine : la table `tirelires` et les colonnes `tirelire_id` (D42), la table `au
 nom de table ni de colonne ne dit « enveloppe » ni « règle », et un même nom désigne la même chose
 d'une table à l'autre — `rank` n'est que la clé triable d'un automatisme (D31). Il ne porte ni
 colonne dépréciée, ni table laissée pour un pair en arrière, ni version du modèle à côté de celle du
-format : `FORMAT_VERSION` seule dit le format, et le code n'a aucune migration (D30). La clé d'une
+format : `FORMAT_VERSION` seule dit le format. La seule conversion du code est celle que D30 admet, des
+fichiers de la version numérotée précédente, et aucun nom de l'ancien format n'en sort (#818). La clé d'une
 opération importée (D09) est `op_` + 16 hexadécimaux. L'écriture par ligne entière autorise
 `NOT NULL` et `CHECK` : une colonne obligatoire est `NOT NULL`, une colonne énumérée porte un
 `CHECK` nommé `table.colonne`, et le cœur vérifie la même chose avant d'écrire, localement comme à la
@@ -1901,7 +1902,8 @@ colonne. Les références et les autres invariants sont vérifiés par une fonct
 aussi à l'ouverture d'un fichier étranger. Un fichier que l'utilisateur ouvre — une restauration, un
 fichier fabriqué hors de l'application — passe par cette vérification entière ; celui que
 l'application tient déjà, rouvert au démarrage, ne passe que par le contrôle du format, chaque
-écriture l'ayant vérifié ligne par ligne. S'y complète ce que l'application pose d'elle-même pour
+écriture l'ayant vérifié ligne par ligne. Ce que la version précédente a écrit passe toujours par la vérification
+entière, au format d'alors, puis au format de cette version une fois converti (D30, #818). S'y complète ce que l'application pose d'elle-même pour
 ses propres lignes : une table absente vaut une table vide, une colonne facultative absente vaut
 vide, un réglage absent prend sa valeur par défaut, le compte principal absent naît (D40), une ligne
 sans horloge reçoit une horloge de l'instance qui ouvre, un fichier sans identité de jeu de données en
@@ -2246,7 +2248,8 @@ Amendé le 24 décembre 2026 (#578) : le même rapprochement se propose aussi qu
 deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. L'application garde la
 réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import, en refusant la proposition ou en
 défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre instance, tant que l'utilisateur ne la
-retire pas. Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
+retire pas. La conversion d'un fichier de la version précédente dit de même distinctes toutes les paires qui
+s'y ressemblent, puisque toutes y comptaient (D30, #818). Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
 d'un même relevé sont deux opérations : l'import garde distinctes celles qui se proposeraient sinon.
 Porteur, 22 décembre (#578) : « Oui. Une information issue de l'utilisateur lève le doute ». C'est la
 troisième forme de **réponse** (glossaire), une ligne par paire, de même identité sur toutes les instances
