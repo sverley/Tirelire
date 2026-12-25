@@ -7,6 +7,7 @@
   import OptionsCategories from '../lib/OptionsCategories.svelte';
   import PanneauFlux from '../lib/PanneauFlux.svelte';
   import RepriseOccurrence from '../lib/RepriseOccurrence.svelte';
+  import RepartitionVirement from '../lib/RepartitionVirement.svelte';
   import { montrerLaCible, revealed } from '../lib/actions';
   import { texteSaisie } from '../lib/saisieLue';
   import {
@@ -53,6 +54,10 @@
     acceptInternalTransfer,
     designateTransfer,
     confirmTransferAccount,
+    acceptTransferSplit,
+    leaveTransferUnallocated,
+    type TransferSplit,
+    type TransferSplitChoice,
     type TransferPairProposalAlert,
     acceptSamePair,
     acceptSamePairs,
@@ -224,6 +229,40 @@
   /** Les comptes du foyer que le libellé de chaque opération désigne, le plus probable d'abord (#533, point 8). */
   const comptesProposes = $derived(new Map(alertes.flatMap((a) => (a.code === 'transferAccountProposal' ? [[a.operationId, a.options] as const] : []))));
   const ordresProposes = $derived(new Map(alertes.filter((a) => a.code === 'transferToOrder').map((a) => [a.operationId, a.accountId])));
+  /** Les virements à répartir entre les tirelires de leur compte (#817) ; `repartitionOuverte` : celui dont le détail est ouvert sous la ligne. */
+  const repartitions = $derived(new Map(alertes.flatMap((a) => (a.code === 'transferSplit' ? [[a.operationId, a] as const] : []))));
+  let repartitionOuverte = $state<string | undefined>(undefined);
+
+  /** Ce que la ligne dit d'une répartition : les parts, le non affecté, et les occurrences que sa validation touche. */
+  function repartitionText(x: TransferSplit): string {
+    // Sur un compte au solde inconnu, rien ne dit que le surplus est une avance (#817, point 15).
+    const surplus = x.unknownBalanceNote ? 'en plus' : 'd’avance';
+    const parts = x.parts.filter((p) => p.amount > 0).map((p) => `${p.tirelireName} ${money(p.amount)}${p.advance === p.amount ? ` ${surplus}` : p.advance > 0 ? `, dont ${money(p.advance)} ${surplus}` : ''}`);
+    if (x.unallocated > 0) parts.push(`non affecté ${money(x.unallocated)}${x.forCharges === x.unallocated ? ' pour les charges de ce compte' : ''}`);
+    const manques = x.parts.filter((p) => p.missing > 0).map((p) => `il manque encore ${x.unknownBalanceNote ? 'au moins ' : ''}${money(p.missing)} à ${p.tirelireName}`);
+    const occurrences = x.occurrences.filter((o) => !o.already).map((o) => (o.gesture === 'resumed' ? `reprend « ${o.flowName} » du ${shortDate(o.date)}` : `« ${o.flowName} » du ${shortDate(o.date)} n’aura pas lieu`));
+    return [parts.join(', '), ...manques, ...occurrences, x.oneOff ? 'opération ponctuelle' : '', x.unknownBalanceNote ?? ''].filter(Boolean).join(' · ');
+  }
+
+  /** « Valider la répartition » (#817, point 9) : telle quelle depuis la ligne, ou corrigée dans le détail. L'opération reste à l'écran. */
+  function repartir(id: string, choix: TransferSplitChoice = {}) {
+    const r = acceptTransferSplit(app.ledger, id, app.asOf, choix);
+    ecrireRepartition(id, r);
+  }
+
+  /** « Laisser non affecté » : l'opération garde les parts qu'elle a, et ne se propose plus. */
+  function laisserNonAffecte(id: string) {
+    ecrireRepartition(id, leaveTransferUnallocated(app.ledger, id, app.asOf));
+  }
+
+  function ecrireRepartition(id: string, r: { ok: true; patch: Patch } | { ok: false; message: string }) {
+    refus = r.ok ? [] : [r.message];
+    if (!r.ok) return;
+    garderALEcran(id);
+    app.applyEcriture(r.patch);
+    repartitionOuverte = undefined;
+    if (editingId === id) editingId = undefined;
+  }
   /** Les opérations dont la ligne porte le geste « Reprendre une occurrence » (#445, point 5) ; dans un projet sans flux, aucune (U5). */
   const avecGeste = $derived(operationsOfferedAFlow(app.ledger));
   /**
@@ -956,7 +995,7 @@
   {#if selected.size && horsListe}<button class="btn small retirer-hors-liste" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
 </div>
 {#if parProposition}
-  <p class="sub par-proposition" style="margin-top:0">La liste compte {matching.length} opération(s) : {matching.length - parProposition} non traitée(s) et {parProposition} à traiter par proposition (un ordre permanent{memesProposees.size ? ', un virement interne ou une même opération venue de deux relevés' : ' ou un virement interne'}).</p>
+  <p class="sub par-proposition" style="margin-top:0">La liste compte {matching.length} opération(s) : {matching.length - parProposition} non traitée(s) et {parProposition} à traiter par proposition (un ordre permanent{repartitions.size ? ', un virement à répartir' : ''}{memesProposees.size ? ', un virement interne ou une même opération venue de deux relevés' : ' ou un virement interne'}).</p>
 {/if}
 
 {#if saved}<div class="card ok"><div class="sub">{saved}</div></div>{/if}
@@ -1170,6 +1209,9 @@
         {#if ordresProposes.has(op.id)}
           <span class="sub proposition-ordre" style="color:var(--accent)">Proposition : en faire votre ordre permanent vers « {accountName(ordresProposes.get(op.id))} »</span>
         {/if}
+        {#if repartitions.has(op.id)}
+          <span class="sub proposition-repartition" style="color:var(--accent)">Proposition : répartir ce virement : {repartitionText(repartitions.get(op.id)!)}</span>
+        {/if}
         {#each comptesProposes.get(op.id) ?? [] as c (c.accountId)}
           <span class="sub proposition-compte" style="color:var(--accent)">Virement {c.direction} {c.accountName} ? ({c.reasons.join(', ')})</span>
         {/each}
@@ -1188,6 +1230,12 @@
         {/if}
       </button>
       {#if lue.kind !== 'smoothing'}<div class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</div>{/if}
+      {#if repartitions.has(op.id)}
+        <!-- Un virement à répartir (#817) : valider d'un geste, laisser, ou ouvrir le détail pour corriger. -->
+        <button class="btn small valider-repartition" type="button" onclick={() => repartir(op.id)}>Valider la répartition</button>
+        <button class="btn small laisser-non-affecte" type="button" onclick={() => laisserNonAffecte(op.id)}>Laisser non affecté</button>
+        <button class="btn small detail-repartition" type="button" aria-expanded={repartitionOuverte === op.id} onclick={() => (repartitionOuverte = repartitionOuverte === op.id ? undefined : op.id)}>Voir et corriger</button>
+      {/if}
       {#each comptesProposes.get(op.id) ?? [] as c (c.accountId)}
         <!-- Un compte du foyer que le libellé désigne (#533, point 8) : un bouton par compte, le plus probable d'abord. -->
         <button class="btn small confirmer-compte" type="button" onclick={() => confirmerCompte(op, c.accountId)}>Virement {c.direction} {c.accountName}</button>
@@ -1211,6 +1259,10 @@
       {#if avecGeste.has(op.id)}
         <!-- Le geste de la ligne (#445, point 5) : à part du bouton de la ligne, qui ouvre toujours l'opération. -->
         <button class="btn small reprendre-occurrence" type="button" aria-expanded={repriseLigne?.id === op.id} onclick={() => basculerRepriseLigne(op)}>Reprendre une occurrence</button>
+      {/if}
+
+      {#if repartitionOuverte === op.id && repartitions.has(op.id)}
+        <RepartitionVirement split={repartitions.get(op.id)!} onvalider={(choix) => repartir(op.id, choix)} onlaisser={() => laisserNonAffecte(op.id)} onfermer={() => (repartitionOuverte = undefined)} />
       {/if}
 
       {#if repriseLigne?.id === op.id}

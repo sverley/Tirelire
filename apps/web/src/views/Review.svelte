@@ -14,6 +14,7 @@
   import BarreEtCible from '../lib/graphiques/BarreEtCible.svelte';
   import BarresParPeriode from '../lib/graphiques/BarresParPeriode.svelte';
   import BilanSynthese from '../lib/BilanSynthese.svelte';
+  import TirelireParPeriode from '../lib/TirelireParPeriode.svelte';
 
   /*
    * Les trois groupes du Bilan (#473, point 1, D96) : un seul affiché à la fois, « Où j'en suis » à
@@ -309,6 +310,8 @@
       <div class="muted" style="padding:16px">Aucune dépense classée sur ces périodes.</div>
     {/each}
   </div>
+
+  <TirelireParPeriode {periods} />
 
   {#if renflouements.length}
     <h2>Renflouements</h2>
