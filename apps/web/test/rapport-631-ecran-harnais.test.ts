@@ -231,7 +231,7 @@ describe('[niveau 2] #631 · l’écran', () => {
       await presser(bouton('Enregistrer'));
     }
     await presser(tous('[data-patron-lu]')[0]!);
-    const [zinc, atelier] = lignes();
+    const [atelier, zinc] = lignes().sort((x, y) => x.name.localeCompare(y.name, 'fr'));
     expect(tous('[data-patron]').map((x) => x.dataset['patron'])).toEqual([atelier!.id, zinc!.id, 'general', 'works', 'rental', 'children']);
   });
 

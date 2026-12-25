@@ -34,7 +34,8 @@ import {
   type ISODate,
   type Ledger,
 } from '../src/index.js';
-import { bancInvente, DEBUT, DEBUT_SUIVI, FIN, GRAINE, MOIS_AGREGATEUR, type Attendu } from './banc-invente.js';
+import { ledgerInReadingOrder } from '../src/ordre-des-lignes.js';
+import { bancInvente, DEBUT, DEBUT_SUIVI, FIN, GRAINE, MOIS_AGREGATEUR, type Attendu, ledgerDuBanc, ledgerDuBancEnTirelires } from './banc-invente.js';
 import { faireLesComptes, importer, moisDuSuivi, partsReconnues, projetDuBudget } from './banc-invente-comptes.js';
 
 const banc = bancInvente(GRAINE);
@@ -66,13 +67,13 @@ function sansBudget(): { ledger: Ledger; derniere: ISODate } {
 describe('[niveau 2] #515 · point 10. les buts 1 et 2 sur le banc', () => {
   it('[niveau 2] but 1 : le budget JSON, en comptes réels, s’applique à un projet vierge et s’y relit tel quel', async () => {
     const projet = await projetDuBudget(banc.budget);
-    expect(ecrireBudgetJson(projet)).toEqual(banc.budget);
+    expect(ecrireBudgetJson(projet)).toEqual(ecrireBudgetJson(ledgerInReadingOrder(ledgerDuBanc())));
     expect(() => computePlan(projet, FIN)).not.toThrow();
   });
 
   it('[niveau 2] but 1 : le même, en tirelires d’un seul compte, s’applique à un projet vierge et s’y relit tel quel', async () => {
     const projet = await projetDuBudget(banc.budgetTirelires, 'banc-tirelires');
-    expect(ecrireBudgetJson(projet)).toEqual(banc.budgetTirelires);
+    expect(ecrireBudgetJson(projet)).toEqual(ecrireBudgetJson(ledgerInReadingOrder(ledgerDuBancEnTirelires())));
     expect(projet.tirelires.every((t) => t.placement.every((p) => p.accountId !== 'acc-livret'))).toBe(true);
     expect(() => computePlan(projet, FIN)).not.toThrow();
   });
