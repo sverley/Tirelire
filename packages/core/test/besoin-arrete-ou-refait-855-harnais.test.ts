@@ -13,13 +13,18 @@ import {
   TirelireSection,
   acceptAdjustment,
   alive,
+  brouillonDUnBudget,
+  budgetDefiniEnJson,
   budgetPeriodContaining,
+  cibleDuBrouillon,
   computePlan,
   exampleLedger,
+  fichierAEnregistrer,
   flowAdvancedFields,
   makeBundleFile,
   memoryTransportPair,
   needPanelFields,
+  nouveauBrouillon,
   readRealProposals,
   receiveBundleFile,
   relaySync,
@@ -27,6 +32,7 @@ import {
   runSync,
   saveNeedPanel,
   uuidv7,
+  validerLeBrouillon,
   type AdjustmentSubject,
   type AdjustmentWrite,
   type Conflict,
@@ -171,6 +177,25 @@ describe('[niveau 1] #855 · 1 et 2 — révisé d’un côté, arrêté de l’
     b.upsert('needs', { ...besoin(b), activeTo: '2026-01-31' });
     const conflits = await direct(a, b);
     expect(() => conflitAvecLaSuppression(conflits, 7000, 'arrêté')).toThrow();
+    expect(fevrier(b)).toEqual([7000]);
+  });
+});
+
+describe('[niveau 1] #855 · 2 — arrêté dans l’assistant', () => {
+  it.each([false, true])('la validation écrit l’arrêt (brouillon enregistré puis repris : %s), et la révision de l’autre appareil donne un conflit', async (repris) => {
+    const [a, b] = (await appareils()) as [LedgerStore, LedgerStore];
+    const projet = a.load();
+    let brouillon = nouveauBrouillon(projet);
+    expect(new TirelireSection(cibleDuBrouillon(projet, brouillon, LE_20, () => uuidv7())).removeNeed(besoin(a), 'arreter')).toMatchObject({ ok: true });
+    if (repris) {
+      const lu = brouillonDUnBudget(projet, JSON.stringify(budgetDefiniEnJson(fichierAEnregistrer(projet, brouillon))));
+      if (!lu.ok) throw new Error(lu.message);
+      brouillon = lu.brouillon;
+    }
+    validerLeBrouillon(a, a.load(), brouillon);
+    reviser(b, 7000);
+    conflitAvecLaSuppression(await direct(a, b), 7000, 'révisé');
+    expect(fevrier(a)).toEqual([7000]);
     expect(fevrier(b)).toEqual([7000]);
   });
 });
