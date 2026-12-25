@@ -621,7 +621,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
           });
     }
     for (const t of rangement?.inNoOrder ?? [])
-      if (t.signaled) warnings.push({ code: 'tirelireInNoOrder', message: `« ${t.tirelireName} » : ${formatCents(t.amount)} par mois vers « ${a.name} », dans aucun ordre permanent.`, accountId: a.id, tirelireId: t.tirelireId, amount: t.amount });
+      if (t.signaled) warnings.push({ code: 'tirelireInNoOrder', message: `« ${t.tirelireName} » : ${formatCents(t.amount)} par période vers « ${a.name} », dans aucun ordre permanent.`, accountId: a.id, tirelireId: t.tirelireId, amount: t.amount });
     const suivis = ordres.filter((f) => tracksOperations(ledger, f.accountId));
     const occurrences = suivis.length
       ? suivis
@@ -1390,7 +1390,7 @@ function readOrder(f: PlannedFlow, demande: OrderRequest, lines: PlanLine[], led
 
 /** « 200,00 €, le budget en demande 300,00 € » ; pour un ordre qui n'est pas mensuel, au montant de son occurrence, l'équivalent par mois à côté. */
 function recordedAndRequested(b: BankOrder, permanent: Cents): string {
-  const dit = (parVirement: Cents | undefined, parMois: Cents) => (parVirement === undefined ? formatCents(parMois) : `${formatCents(parVirement)} par virement (${formatCents(parMois)} par mois)`);
+  const dit = (parVirement: Cents | undefined, parMois: Cents) => (parVirement === undefined ? formatCents(parMois) : `${formatCents(parVirement)} par virement (${formatCents(parMois)} par période)`);
   return `${dit(b.occurrence?.amount, b.amount)}, le budget en demande ${dit(b.occurrence?.requested, permanent)}`;
 }
 
@@ -1400,7 +1400,7 @@ function orderDriftMessage(o: OrderReading, accountName: string, ferme: string):
   if (o.permanent === 0) return `L'ordre permanent « ${o.flowName} » de ${formatCents(b.amount)} vers « ${accountName} »${ferme ? `, ${ferme}` : ' '}n'est plus demandé par le budget : à supprimer chez votre banque, puis ici.`;
   const parts = b.parts.filter((p) => p.signaled);
   const redite = b.signaled && parts.every((p) => !p.retired && p.drift === b.drift);
-  const dites = parts.map((p) => (p.retired ? `« ${p.tirelireName} », retirée : ${formatCents(p.amount)} par mois, plus rien de demandé` : `« ${p.tirelireName} » : ${formatCents(p.amount)} par mois, le budget en demande ${formatCents(p.requested)}`));
+  const dites = parts.map((p) => (p.retired ? `« ${p.tirelireName} », retirée : ${formatCents(p.amount)} par période, plus rien de demandé` : `« ${p.tirelireName} » : ${formatCents(p.amount)} par période, le budget en demande ${formatCents(p.requested)}`));
   const quoi = b.signaled ? `est enregistré à ${recordedAndRequested(b, o.permanent)}` : `ne se répartit plus comme le budget le demande`;
   return `L'ordre permanent « ${o.flowName} » vers « ${accountName} » ${quoi}${redite ? '' : ` (${dites.join(' ; ')})`} : à modifier chez votre banque, puis à confirmer ici.`;
 }

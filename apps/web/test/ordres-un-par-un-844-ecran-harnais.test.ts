@@ -23,7 +23,7 @@ async function poser(l: Ledger) {
   await rendu();
   await allerA('Plan');
 }
-/** « Taxe » vire 600 € par trimestre ; le budget lui demande 300 € par mois. */
+/** « Taxe » vire 600 € par trimestre ; le budget lui demande 300 € par période. */
 function trimestriel(seul: boolean, garde: boolean): Ledger {
   const l = ranges([{ id: 'taxe', nom: 'Taxe', demande: 30000, vire: 60000, ...(garde ? { garde } : {}) }, ...(seul ? [] : [{ id: 'noel', nom: 'Noël', demande: 5000, vire: 5000 }])]);
   l.plannedFlows.find((f) => f.id === 'ordre-taxe')!.periodicity = { interval: 3, unit: 'month', anchorDate: '2026-01-01' };
@@ -71,7 +71,7 @@ describe('[niveau 2] #844 · la carte du Plan', () => {
   it('points 3 et 4 : une tirelire dans aucun ordre, une tirelire dans deux', async () => {
     const l = ranges([{ id: 'taxe', nom: 'Taxe', demande: 10000, vire: 10000 }, { id: 'vacances', nom: 'Vacances', demande: 20000, vire: 20000 }, { id: 'noel', nom: 'Noël', demande: 3000 }]);
     await poser(l);
-    expect(t(document.querySelector('.dans-aucun-ordre'))).toContain('Noël : 30,00 € par mois, dans aucun ordre');
+    expect(t(document.querySelector('.dans-aucun-ordre'))).toContain('Noël : 30,00 € par période, dans aucun ordre');
     expect(tous('main [data-avertissement="tirelireInNoOrder"]')).toHaveLength(1);
     const f = l.plannedFlows.find((x) => x.id === 'ordre-taxe')!;
     await poser({ ...l, plannedFlows: [...l.plannedFlows, { ...f, id: 'ordre-double' }] });
@@ -91,24 +91,24 @@ describe('[niveau 2] #844 · la carte du Plan', () => {
   });
 
   for (const seul of [true, false]) for (const garde of [true, false]) {
-    it(`points 10 et 11 : un ordre trimestriel ${seul ? 'seul' : 'rangé'}, ${garde ? 'gardé' : 'à changer'}, se dit par virement et par mois, au rapport et au résumé`, async () => {
+    it(`points 10 et 11 : un ordre trimestriel ${seul ? 'seul' : 'rangé'}, ${garde ? 'gardé' : 'à changer'}, se dit par virement et par période, au rapport et au résumé`, async () => {
       await app.replaceWith(trimestriel(seul, garde));
       await rendu();
       await allerA('Bilan');
       await presser(document.querySelector<HTMLElement>('.entree-rapport')!);
       await rendu();
       const carte = t(tous('[data-ordre="livret"]').find((c) => t(c).includes('Taxe')));
-      expect(carte).toContain('le budget demande 900,00 € par virement, soit 300,00 € par mois');
-      expect(carte).toContain(garde ? 'montant d’un virement, soit 200,00 € par mois' : 'de 600,00 € à 900,00 € par virement');
+      expect(carte).toContain('le budget demande 900,00 € par virement, soit 300,00 € par période');
+      expect(carte).toContain(garde ? 'montant d’un virement, soit 200,00 € par période' : 'de 600,00 € à 900,00 € par virement');
       if (!garde) expect(carte).toContain('Le budget demande 900,00 € par virement pour « Taxe »');
-      expect(carte).toContain('Il finance, par mois : Taxe 300,00 €');
+      expect(carte).toContain('Il finance, par période : Taxe 300,00 €');
 
       await rouvrirAuxComptes();
       expect(await etape('Résumé')).toBe(true);
       const resume = t(document.querySelector('.card.ordre[data-ordre="ordre-taxe"]'));
-      expect(resume).toContain(`Votre budget demande 900,00 € par virement, soit 300,00 € par mois, ${seul ? 'pour' : 'à cet ordre :'}`);
+      expect(resume).toContain(`Votre budget demande 900,00 € par virement, soit 300,00 € par période, ${seul ? 'pour' : 'à cet ordre :'}`);
       if (!seul) {
-        expect(resume).toContain(garde ? 'gardé tel quel, à surveiller : le budget demande 900,00 € par virement, soit 300,00 € par mois' : 'à passer à 900,00 € par virement chez la banque');
+        expect(resume).toContain(garde ? 'gardé tel quel, à surveiller : le budget demande 900,00 € par virement, soit 300,00 € par période' : 'à passer à 900,00 € par virement chez la banque');
         expect(t(document.querySelector('.card.ordre[data-ordre="ordre-noel"]'))).toContain('Votre budget demande 50,00 € par période à cet ordre');
       }
     });

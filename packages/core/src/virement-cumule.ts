@@ -45,13 +45,14 @@ import {
   type Patch,
 } from './matching.js';
 import type { Account, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, SubOperation, Tirelire } from './model.js';
-import { alive, isLocked, standingOrderTarget } from './model.js';
+import { alive, countedOperations, isLocked, standingOrderTarget } from './model.js';
 import { formatCents } from './money.js';
 import { occurrenceDateOf } from './correspondance.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { computePlan, financingOrder, remainingToTransfer, type Plan } from './plan.js';
 import { MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import { operationsAsRead, readPartAs, transferDoubts } from './retours-virement.js';
+import { retainedSide, transferPairs, transferReader, uneSeuleRepartition } from './repartition-virement.js';
 import { REMAINDER_SUFFIX, countedLines, liveSubOperations, resolveShares } from './suboperations.js';
 
 /** Ce que la répartition donne à une tirelire placée sur le compte, en positif. */
@@ -166,6 +167,7 @@ function virements(l: Ledger, today: ISODate): Virement[] {
   // Remise à zéro, une opération n'est plus écrite comme virement : le libellé de l'ordre la fait reconnaître, comme à l'import (D11).
   let reconnues: Map<Id, Id> | undefined;
   const destination = (o: Operation) => o.transferAccountId ?? (o.state === 'untreated' && !resumesSomething(o) ? (reconnues ??= recognizedDestinations(l)).get(o.id) : undefined);
+  const paires = transferPairs(countedOperations(l.operations));
   const out: Virement[] = [];
   for (const op of ops.values()) {
     if (op.origin !== 'imported' || op.accountId !== principal.id || op.amount === 0 || isLocked(op) || op.date > today) continue;
@@ -175,12 +177,12 @@ function virements(l: Ledger, today: ISODate): Virement[] {
     const tirelires = (placees.get(compte.id) ?? []).filter((e) => e.openingDate <= op.date);
     const retour = op.amount > 0;
     if (retour ? !!compte.activeTo && op.date > compte.activeTo : !tirelires.length) continue;
-    out.push({ op, autre: op.transferOperationId ? ops.get(op.transferOperationId) : undefined, compte, tirelires, retour });
+    out.push({ op, autre: ops.get(paires.get(op.id) ?? ''), compte, tirelires, retour });
   }
   return out.sort((a, b) => a.op.date.localeCompare(b.op.date) || Number(a.retour) - Number(b.retour) || (a.op.id < b.op.id ? -1 : 1));
 }
 
-/** Ce que chaque tirelire a déjà du virement, en positif, et ce qui n'a pas de part ; `verrouille` : l'autre côté porte des parts que l'utilisateur a arrêtées. */
+/** Ce que chaque tirelire a déjà du virement, en positif, et ce qui n'a pas de part, lus sur la ligne qui porte sa répartition (#857) ; `verrouille` : l'autre côté porte des parts que l'utilisateur a arrêtées. */
 function dejaReparti({ op, autre }: Virement, parts: Map<Id, SubOperation[]>): { parTirelire: Map<Id, Cents>; reste: Cents; verrouille: boolean } {
   const lire = (o: Operation) => {
     const parTirelire = new Map<Id, Cents>();
@@ -194,9 +196,10 @@ function dejaReparti({ op, autre }: Virement, parts: Map<Id, SubOperation[]>): {
     return { parTirelire, reste };
   };
   const ici = lire(op);
-  if (ici.parTirelire.size || !autre) return { ...ici, verrouille: false };
+  if (!autre) return { ...ici, verrouille: false };
   const la = lire(autre);
-  return la.parTirelire.size ? { ...la, verrouille: isLocked(autre) } : { ...ici, verrouille: false };
+  const porteuse = retainedSide({ operation: op, repartie: ici.parTirelire.size > 0 }, { operation: autre, repartie: la.parTirelire.size > 0 });
+  return porteuse === autre ? { ...la, verrouille: isLocked(autre) } : { ...ici, verrouille: false };
 }
 
 /** Le grand livre sans ce virement : ses deux côtés n'y portent plus ni montant, ni part, ni compte ; ce qu'ils reprennent reste repris. */
@@ -725,8 +728,23 @@ export function leaveTransferUnallocated(ledger: Ledger, operationId: Id, today:
   const p = proposees(lectureUnie(ledger), today, operationId).find((x) => x.split.operationId === operationId);
   if (!p || p.protegee) return { ok: false, message: PLUS_PROPOSEE };
   const { op } = p.virement;
-  if (!op.transferAccountId) return { ok: true, patch: designateTransfer(ledger, op.id, p.split.accountId) };
-  return { ok: true, patch: surLectureUnie(ledger, () => ({ ...emptyPatch(), operations: [manualEdit(op, {})] })) };
+  let refusee = false;
+  const patch = surLectureUnie(ledger, (l) => {
+    // Celle que le virement a déjà, s'il en a une, reste la seule, et plus aucun automatisme n'y touche (#857, point 9).
+    const porteuse = transferReader(l).read(op.id)?.carrierId;
+    let w = applyPatchToLedger(l, op.transferAccountId ? { ...emptyPatch(), operations: [manualEdit(l.operations.find((o) => o.id === op.id)!, {})] } : designateTransfer(l, op.id, p.split.accountId));
+    const virement = transferReader(w).read(op.id);
+    if (virement) {
+      const seule = uneSeuleRepartition(virement, porteuse ?? virement.carrierId, (x) => ventilationsProtegees(x).size > 0);
+      if (!seule) {
+        refusee = true;
+        return emptyPatch();
+      }
+      w = applyPatchToLedger(w, { operations: w.operations.filter((o) => seule.verrouillees.includes(o.id) && !isLocked(o)).map((o) => manualEdit(o, {})), subOperations: seule.subOperations, removedSubOperations: seule.removed });
+    }
+    return difference(l, w);
+  });
+  return refusee ? { ok: false, message: MESSAGE_PROTEGEE } : { ok: true, patch };
 }
 
 /**
@@ -738,30 +756,24 @@ function ecrire(l: Ledger, { split, couvertes }: Proposee, parts: Map<Id, Cents>
   const appliquer = (p: Patch) => (w = applyPatchToLedger(w, p));
   const lire = (id: Id) => w.operations.find((o) => o.id === id)!;
   const siennes = (id: Id) => liveSubOperations(w.subOperations).filter((s) => s.operationId === id);
-  const poser = (o: Operation, retirees: Id[] = []) => appliquer({ ...emptyPatch(), operations: [o], removedSubOperations: retirees });
+  const poser = (o: Operation) => appliquer({ ...emptyPatch(), operations: [o] });
 
   if (!lire(split.operationId).transferAccountId) appliquer(designateTransfer(w, split.operationId, split.accountId));
   const reprise = couvertes.find((o) => o.gesture === 'resumed');
   const gardee = reprise && !ecartees.has(reprise.key) ? reprise : undefined;
   if (reprise?.already && !gardee) {
-    const op = lire(split.operationId);
-    const autre = op.transferOperationId ? w.operations.find((o) => o.id === op.transferOperationId) : undefined;
-    for (const o of [op, autre]) if (o && resumesSomething(o)) poser(withoutLinks(o));
+    const autre = transferPairs(countedOperations(w.operations)).get(split.operationId);
+    for (const o of [lire(split.operationId), ...(autre ? [lire(autre)] : [])]) if (resumesSomething(o)) poser(withoutLinks(o));
   }
   if (gardee?.match) {
     const patch = applyMatch(w, gardee.match);
     if (patch.refus) return patch;
     appliquer(patch);
   }
-  // Une seule répartition pour les deux côtés : l'autre n'en garde aucune, et ne se reclasse plus.
+  // La division pose la répartition du virement sur cette ligne, et la retire de l'autre (`editDivision`, #857).
   const op = lire(split.operationId);
-  const autre = op.transferOperationId ? w.operations.find((o) => o.id === op.transferOperationId) : undefined;
-  if (autre) {
-    const autres = siennes(autre.id);
-    const reparties = autres.some((s) => s.tirelireId);
-    if (reparties && ventilationsProtegees(autres).size) return undefined;
-    if (reparties || gardee?.match?.operationId === autre.id) poser(manualEdit(autre, {}), reparties ? autres.map((s) => s.id) : []);
-  }
+  const autreId = transferPairs(countedOperations(w.operations)).get(op.id);
+  if (autreId !== undefined && gardee?.match?.operationId === autreId) poser(manualEdit(lire(autreId), {}));
   const avant = siennes(op.id);
   const drafts = [...parts].flatMap(([tirelireId, amount]): SubOperationDraft[] => {
     if (amount === 0) return [];

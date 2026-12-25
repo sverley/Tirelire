@@ -8,7 +8,7 @@ import { money } from './format';
 
 /** Ce que le budget demande à un ordre : par virement et par mois quand il n'est pas mensuel (#844). */
 export const demandeEnMots = (demande: Cents, occurrence?: BankOrder['occurrence']): string =>
-  occurrence ? `${money(occurrence.requested)} par virement, soit ${money(demande)} par mois` : money(demande);
+  occurrence ? `${money(occurrence.requested)} par virement, soit ${money(demande)} par période` : money(demande);
 
 export function etatEnMots(etat: BankOrderStatus | undefined, demande: Cents, occurrence?: BankOrder['occurrence']): string {
   switch (etat?.kind) {

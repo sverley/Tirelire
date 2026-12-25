@@ -52,6 +52,8 @@
    * ses parts telles quelles (#297).
    */
   const lineOf = (id: string | undefined) => entryPart(app.ledger, id);
+  /** La répartition du virement que porte l'autre ligne, tant que la saisie en cours ne défait pas ce virement (#857). */
+  const reparti = $derived(entryPart(app.ledger, editingId, form)?.repartition);
   const divided = $derived(topOf(editingId).length > 1);
   const accountName = (id: string | undefined) => accounts.find((a) => a.id === id)?.name ?? '?';
   /** Une saisie neuve ne vise pas un compte clos (D56) ; celui déjà choisi reste offert. */
@@ -89,7 +91,8 @@
   }
 
   function onCategoryPick() {
-    // Quand on choisit une catégorie liée à un budget, proposer la tirelire correspondante.
+    // Quand on choisit une catégorie liée à un budget, proposer la tirelire correspondante ; pas sur un virement déjà réparti (#857).
+    if (reparti) return;
     const t = categoryTirelire(app.ledger, form.categoryId);
     if (t && !form.tirelireId) form.tirelireId = t;
   }
@@ -172,10 +175,14 @@
       {#if tirelires.length}
       <label class="f">Tirelire
         <select bind:value={form.tirelireId}>
-          <option value="">— (sans tirelire)</option>
+          <option value="">{reparti ? '— (répartition gardée)' : '— (sans tirelire)'}</option>
           {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
         </select>
       </label>
+      {#if reparti}
+        <!-- L'autre ligne du virement porte sa répartition, entre plusieurs tirelires (#857). -->
+        <p class="small muted">Ce virement est réparti : {reparti}. En choisir une ici lui donne tout le virement ; pour corriger les parts, ouvrez-le dans l'écran Opérations.</p>
+      {/if}
       {/if}
       {/if}
     </div>
@@ -206,8 +213,8 @@
             <!-- Ses parts se lisent ci-dessous. -->
           {:else if topOf(op.id).length > 1}
             · divisée en {topOf(op.id).length} parts
-          {:else if al?.categoryId || al?.tirelireId}
-            · {[categoryName(al.categoryId), tirelireName(al.tirelireId) ? `tirelire ${tirelireName(al.tirelireId)}` : undefined].filter(Boolean).join(' · ')}
+          {:else if al?.categoryId || al?.tirelireId || al?.repartition}
+            · {[categoryName(al.categoryId), tirelireName(al.tirelireId) ? `tirelire ${tirelireName(al.tirelireId)}` : al.repartition].filter(Boolean).join(' · ')}
           {/if}
         </span>
         {#if lue.kind !== 'entry'}

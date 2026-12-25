@@ -53,7 +53,7 @@
         {:else if o?.state === 'kept'}
           <span class="sub">le budget demande {demandeEnMots(c.requested, o.occurrence)}</span>
         {/if}
-        {#if o?.occurrence && o.state !== 'toChange'}<span class="sub">montant d’un virement, soit {money(o.recordedAmount!)} par mois</span>{/if}
+        {#if o?.occurrence && o.state !== 'toChange'}<span class="sub">montant d’un virement, soit {money(o.recordedAmount!)} par période</span>{/if}
       </div>
       <div class="num">{money(o?.proposed?.amount ?? (o && enregistre(o)) ?? c.requested)}</div>
     </div>
@@ -76,13 +76,13 @@
       {/each}
     {/if}
     {#if c.breakdown.length || c.charges}
-      <p class="small">Il finance{o?.occurrence ? ', par mois' : ''} : {[...c.breakdown.map((b) => `${b.tirelireName} ${money(b.cruise)}`), ...(c.charges?.lines ?? []).map((l) => `${l.name} ${money(l.amount)}${l.amount < 0 ? ' (revenu de ce compte)' : ''}`)].join(' · ')}</p>
+      <p class="small">Il finance{o?.occurrence ? ', par période' : ''} : {[...c.breakdown.map((b) => `${b.tirelireName} ${money(b.cruise)}`), ...(c.charges?.lines ?? []).map((l) => `${l.name} ${money(l.amount)}${l.amount < 0 ? ' (revenu de ce compte)' : ''}`)].join(' · ')}</p>
     {/if}
     <div class="actions"><button class="btn small" type="button" aria-label="Voir « {c.accountName} »{c.flowName !== undefined ? `, ordre « ${c.flowName} »,` : ''} au Plan" onclick={() => gestes.plan(c.accountId)}>Voir au Plan</button></div>
   </div>
 {/each}
 {#each bloc.values.inNoOrder ?? [] as x (`${x.accountId}:${x.tirelireId}`)}
-  <p class="small" data-aucun-ordre={x.tirelireId}>{x.tirelireName} : {money(x.amount)} par mois vers « {x.accountName} », dans aucun ordre.</p>
+  <p class="small" data-aucun-ordre={x.tirelireId}>{x.tirelireName} : {money(x.amount)} par période vers « {x.accountName} », dans aucun ordre.</p>
 {/each}
 
 <style>

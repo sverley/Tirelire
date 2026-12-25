@@ -17,6 +17,7 @@ import { gardeInconnu } from './protection.js';
 import { chainClosures, copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, resumeCopy, surLectureUnie, withoutLinks } from './copies.js';
 import { applyAutomations, flowAllocation, previewAutomations } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
+import { transferReader, verrouQuiRenverse } from './repartition-virement.js';
 import { distinctPairsBetween } from './importer.js';
 import { transferDoubts } from './retours-virement.js';
 import { isSeasonal, nearestShare, seasonForecast, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
@@ -317,7 +318,13 @@ export function designateTransfer(ledger: Ledger, operationId: Id, accountId: Id
 function designer(ledger: Ledger, operationId: Id, accountId: Id, windowDays: number, reconnues?: Map<Id, Id>): Patch {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op || accountId === op.accountId) return emptyPatch();
-  if (op.transferOperationId && op.transferAccountId === accountId) return { ...emptyPatch(), operations: [{ ...op, state: 'locked' }] };
+  if (op.transferOperationId && op.transferAccountId === accountId) {
+    // Désigner le même compte ne tranche pas entre deux répartitions (#857, point 12).
+    const verrouillee: Operation = { ...op, state: 'locked' };
+    const t = isLocked(op) ? undefined : transferReader(ledger).read(op.id);
+    const renverse = t && verrouQuiRenverse({ ...t.side, operation: verrouillee }, t.other, new Set([op.id]));
+    return { ...emptyPatch(), operations: renverse ? [] : [verrouillee] };
+  }
   const defait = unpairTransfer(ledger, op.id);
   const apres = applyPatchToLedger(ledger, defait);
   const next: Operation = { ...op, state: 'locked', transferAccountId: accountId };

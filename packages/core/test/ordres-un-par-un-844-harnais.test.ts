@@ -250,7 +250,7 @@ describe('[niveau 2] #844 · partout (point 11)', () => {
     }
   });
 
-  it('points 10 et 11 : un ordre trimestriel, gardé ou à changer, seul ou rangé, se dit par virement et par mois ; le mensuel, sans changement', async () => {
+  it('points 10 et 11 : un ordre trimestriel, gardé ou à changer, seul ou rangé, se dit par virement et par période ; le mensuel, sans changement', async () => {
     const occurrence = { amount: 60000, requested: 90000 };
     for (const seul of [true, false]) {
       const l = projet({ taxe: 30000, ...(seul ? {} : { noel: 5000 }) }, [ordre('taxe-ordre', 60000, [part('taxe', 60000)], { periodicity: TRIMESTRE }), ...(seul ? [] : [ordre('noel-ordre', 5000, [part('noel', 5000)])])]);

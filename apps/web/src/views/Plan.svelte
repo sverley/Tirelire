@@ -210,11 +210,11 @@
     {@const occurrence = t.bankOrder.occurrence}
     <div class="row">
       <div class="label">{#if ordre}<strong>{ordre.flowName}</strong>{:else}Ordre permanent chez la banque{/if}
-        {#if ordre && t.permanent > 0}<span class="sub">le budget lui demande {money(t.permanent)} par mois</span>{/if}
+        {#if ordre && t.permanent > 0}<span class="sub">le budget lui demande {money(t.permanent)} par période</span>{/if}
         <span class="sub">
           {etatEnMots(etat, t.permanent, occurrence)}
         </span>
-        {#if occurrence}<span class="sub">montant d’un virement, soit {money(t.bankOrder.amount)} par mois</span>{/if}
+        {#if occurrence}<span class="sub">montant d’un virement, soit {money(t.bankOrder.amount)} par période</span>{/if}
       </div>
       <div class="num {t.bankOrder.drift === 0 || t.bankOrder.kept ? '' : 'neg'}">{money(occurrence?.amount ?? t.bankOrder.amount)}</div>
     </div>
@@ -230,7 +230,7 @@
   {#if t.proposal && proposalShown(t)}
     <!-- L'ordre que le plan propose (#394, points 2 et 5) : rien ne s'écrit avant le geste (I10). -->
     <div class="proposition">
-      <div class="row"><div class="label">{t.bankOrder ? 'Ordre que le plan propose' : 'Ordre permanent proposé'}<span class="sub">arrondi au pas au-dessus de {money(t.bankOrder?.occurrence?.requested ?? t.permanent)}{#if t.bankOrder?.occurrence} par virement, soit {money(t.permanent)} par mois{/if}</span></div><div class="num">{money(t.proposal.amount)}</div></div>
+      <div class="row"><div class="label">{t.bankOrder ? 'Ordre que le plan propose' : 'Ordre permanent proposé'}<span class="sub">arrondi au pas au-dessus de {money(t.bankOrder?.occurrence?.requested ?? t.permanent)}{#if t.bankOrder?.occurrence} par virement, soit {money(t.permanent)} par période{/if}</span></div><div class="num">{money(t.proposal.amount)}</div></div>
       <VentilationOrdre montant={t.proposal.amount} allocation={t.proposal.allocation} compte={t.accountName} {noms} charges={proposedCharges(app.ledger, t)} />
       {#each [proposedOrder(app.ledger, plan, t)].filter((x) => !!x) as aPoser (aPoser.flow.id)}<ConsigneOrdre ordre={aPoser.flow} libelleDejaDit={aPoser.labelAlreadyShown} />
         {#if aPoser.postponed}<p class="small premier-virement" style="margin:0">{premierVirement(aPoser.postponed)}</p>{/if}
@@ -416,7 +416,7 @@
           {/each}
           {#each t.inNoOrder ?? [] as x (x.tirelireId)}
             <p class="small dans-aucun-ordre" class:neg={x.signaled} data-tirelire={x.tirelireId}>
-              {x.tirelireName} : {money(x.amount)} par mois, dans aucun ordre.<span class="sub">« Corriger mon ordre » permet de l’ajouter à l’un d’eux.</span>
+              {x.tirelireName} : {money(x.amount)} par période, dans aucun ordre.<span class="sub">« Corriger mon ordre » permet de l’ajouter à l’un d’eux.</span>
             </p>
           {/each}
           {#if t.breakdown.length || t.charges}
