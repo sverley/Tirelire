@@ -16,7 +16,7 @@
   occurrences en plus.
 -->
 <script lang="ts">
-  import {
+  import { orderAllocation,
     FLOW_PREVIEW_ID,
     ALL_MONTHS,
     MONTHS_FR,
@@ -99,7 +99,7 @@
   let mois = $state<number[]>(depart ? checkedMonths(depart.periodicity) : [...ALL_MONTHS]);
   let fenetre = $state(depart ? String(depart.dateWindowDays) : '');
   let motif = $state(depart?.labelPattern ?? '');
-  let parts = $state<PartEnSaisie[]>(enSaisie(depart?.action?.allocation));
+  let parts = $state<PartEnSaisie[]>(enSaisie(depart && orderAllocation(depart, app.ledger.categories)));
   let partsTouchees = $state(false);
   let ouverte = $state<number | undefined>(undefined);
   let erreur = $state('');
@@ -194,7 +194,7 @@
   const debut = $derived(passees?.start);
   const decocheesAvant = $derived(passees?.uncheckedBefore ?? 0);
   const avecLaSienne = $derived(passees?.keepOwnAllocation ?? 0);
-  const ventilation = $derived(flux?.action?.allocation ?? []);
+  const ventilation = $derived((flux && orderAllocation(flux, app.ledger.categories)) ?? []);
 
   const genre = $derived(
     !flux ? '' : flux.kind === 'transfer' ? `Ordre permanent de « ${compteDe(flux.accountId)} » vers « ${compteDe(flux.counterpartAccountId)} »` : `${flux.kind === 'income' ? 'Revenu' : 'Charge fixe'} sur « ${compteDe(flux.accountId)} »`,
@@ -303,7 +303,7 @@
     <div class="edit ordre-depuis-operation panneau-flux" style="width:100%">
       <h3 style="margin-top:0">En faire votre ordre permanent</h3>
       <div class="row"><div class="label">Ordre permanent vers « {ordre435.compte} »<span class="sub">le montant de cette opération</span></div><div class="num">{money(Math.abs(ordre.amount))}</div></div>
-      <VentilationOrdre montant={Math.abs(ordre.amount)} allocation={ordre.action?.allocation} compte={ordre435.compte} {noms} charges={base.charges} />
+      <VentilationOrdre montant={Math.abs(ordre.amount)} allocation={orderAllocation(ordre, app.ledger.categories)} compte={ordre435.compte} {noms} charges={base.charges} />
       <ConsigneOrdre {ordre} constate />
       <p class="small" style="margin:4px 0">
         L’enregistrer fait de cette opération la première occurrence de l’ordre, qu’elle reprend :
@@ -326,7 +326,7 @@
         <PanneauVentilation
           titre={`Enregistrer mon ordre permanent — ${ordre435.compte}`}
           montant={Math.abs(ordre.amount)}
-          allocation={ordre.action?.allocation}
+          allocation={orderAllocation(ordre, app.ledger.categories)}
           compte={ordre435.compte}
           {noms}
           charges={base.charges}
