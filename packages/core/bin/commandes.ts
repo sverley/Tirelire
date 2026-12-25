@@ -7237,7 +7237,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
     ],
   },
   {

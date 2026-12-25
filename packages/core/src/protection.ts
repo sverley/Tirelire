@@ -4,10 +4,11 @@
  * perdrait avec elles. Corriger la catégorie, la tirelire ou la date d'une part reste possible, et supprimer
  * l'opération entière aussi. Le dépôt refuse ce qui y contreviendrait (`VentilationProtegee`).
  */
+import { LIEU } from '#lieu';
 import type { Id, SubOperation } from './model.js';
 import { memeJson } from './rangement.js';
 
-export const MESSAGE_PROTEGEE = 'Cette ventilation vient d’une version plus récente de Tirelire : mettez à jour Tirelire sur cet appareil pour la modifier.';
+export const MESSAGE_PROTEGEE = `Cette ventilation vient d’une version plus récente de Tirelire : ${LIEU.mettezAJour} pour la modifier.`;
 
 /** Les opérations dont la ventilation est protégée. */
 export function ventilationsProtegees(subs: readonly SubOperation[]): Set<Id> {
@@ -46,7 +47,8 @@ export function memeStructure(avant: readonly SubOperation[], apres: readonly Su
 /** Ce que dit un geste qui a laissé des opérations telles quelles ; vide s'il n'en a laissé aucune. */
 export function direLaissees(n: number): string {
   if (!n) return '';
+  const mettezAJour = LIEU.mettezAJour[0]!.toUpperCase() + LIEU.mettezAJour.slice(1);
   return n === 1
-    ? '1 opération laissée telle quelle : sa ventilation vient d’une version plus récente de Tirelire. Mettez à jour Tirelire sur cet appareil pour la modifier.'
-    : `${n} opérations laissées telles quelles : leur ventilation vient d’une version plus récente de Tirelire. Mettez à jour Tirelire sur cet appareil pour les modifier.`;
+    ? `1 opération laissée telle quelle : sa ventilation vient d’une version plus récente de Tirelire. ${mettezAJour} pour la modifier.`
+    : `${n} opérations laissées telles quelles : leur ventilation vient d’une version plus récente de Tirelire. ${mettezAJour} pour les modifier.`;
 }

@@ -32,6 +32,13 @@ export interface SubOperationDraft {
 
 export class EditError extends Error {}
 
+/** La division changerait une ventilation venue d'une version plus récente (D100, #43). */
+export class DivisionProtegee extends EditError {
+  constructor() {
+    super(`${MESSAGE_PROTEGEE} Rien n’a été écrit.`);
+  }
+}
+
 /**
  * Modification manuelle d'une opération : les champs donnés sont appliqués et l'opération est
  * verrouillée (D22). Passer `oneOff: false` efface l'attribut plutôt que de l'écrire à faux.
@@ -137,7 +144,7 @@ export function editDivision(
   if (ventilationsProtegees(subs).size) {
     const retirees = new Set(patch.removedSubOperations);
     const apres = new Map([...subs.filter((s) => !retirees.has(s.id)), ...patch.subOperations].map((s) => [s.id, s]));
-    if (!memeStructure(subs, [...apres.values()])) throw new EditError(`${MESSAGE_PROTEGEE} Rien n’a été écrit.`);
+    if (!memeStructure(subs, [...apres.values()])) throw new DivisionProtegee();
   }
   return patch;
 }
