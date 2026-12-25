@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { app } from '../lib/state.svelte';
-  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_STOPPED_TEXT, relayAddressProblem, relaySync, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult } from '@tirelire/core';
+  import { app, LectureInterrompue } from '../lib/state.svelte';
+  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_STOPPED_TEXT, relayAddressProblem, relaySync, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult, type DirectReceipt, type SyncResult } from '@tirelire/core';
   import { relire } from '../lib/attente';
   import ChoixRelais from '../lib/ChoixRelais.svelte';
   import { WebRtcPeer } from '../lib/webrtc';
@@ -49,6 +49,8 @@
   }
   /** Un aller-retour par le relais. `enAttendant` : l'une des lectures répétées de l'attente (#31). */
   async function echanger(url: string, arret: AbortSignal = app.arret, enAttendant = false): Promise<Echange> {
+    app.aLire?.abandonner(); // un échange qui attendait d'être lu, lancé d'un écran quitté : celui-ci retrouve ses conflits
+    app.finDeLEchange = '';
     const { store } = app;
     /** Ce que chaque lecture a donné : c'est écrit, et se montre même si le dépôt échoue ensuite (I10). */
     const lectures: DepositsResult[] = [];
@@ -63,6 +65,9 @@
         bilan: { recues: somme((l) => l.applied), neuf: somme((l) => l.bundles + l.skipped + l.asking.length) > 0, ...(arrive ? { arrive } : {}) },
       };
     };
+    const relais = app.signalDuRelais(arret);
+    /** Arrêté par un geste (« Arrêter le relais », « Rejoindre ») : il n'y a rien à en dire. */
+    const arrete = () => relais.signal.aborted && !arret.aborted;
     try {
       const lue = (l: DepositsResult) => {
         lectures.push(l);
@@ -71,7 +76,7 @@
         app.showConflicts(l.conflicts);
         for (const h of l.heard) app.noteClock(h.site, h.clockAhead);
       };
-      const r = await relaySync(store, { url: url.trim() }, deviceName.trim() || undefined, arret, lue, !enAttendant);
+      const r = await relaySync(store, { url: url.trim() }, deviceName.trim() || undefined, relais.signal, lue, !enAttendant, undefined, (aVoir, signal) => app.montrerAvantDEcrire(aVoir, signal));
       const { lignes, conflits, aSavoir, bilan } = recu();
       if (!app.tient(store)) return { ...bilan, issue: 'echec', dit: '' };
       if (r.keyReplaced) {
@@ -84,9 +89,11 @@
       return { ...bilan, issue: 'fait', dit: `Relais : ${r.pushed} lignes déposées, ${lignes}${conflits}.${aSavoir}` };
     } catch (err) {
       const { lignes, conflits, aSavoir, bilan } = recu();
-      if (!lectures.length || !app.tient(store)) return { ...bilan, issue: 'echec', dit: texteDe(err) };
+      if (!lectures.length || !app.tient(store)) return { ...bilan, issue: 'echec', dit: arrete() || (quitte && err instanceof LectureInterrompue) ? '' : texteDe(err) };
       app.reload();
-      return { ...bilan, issue: 'echec', dit: `Relais : ${lignes}${conflits}.${aSavoir} ${texteDe(err)}` };
+      return { ...bilan, issue: 'echec', dit: `Relais : ${lignes}${conflits}.${aSavoir}${arrete() ? '' : ` ${texteDe(err)}`}` };
+    } finally {
+      relais.fini();
     }
   }
   /** Le même, demandé par un geste : un seul à la fois. */
@@ -94,6 +101,7 @@
     relayBusy = true;
     try {
       const e = await echanger(url);
+      if (quitte) app.direLaFin(e.dit);
       relierSiArrive(e);
       return e;
     } finally {
@@ -176,6 +184,7 @@
   // La main perdue (#593), ou un autre jeu qui s'ouvre (#299) : ce qui s'échange s'arrête, la caméra aussi. L'écran quitté, de même.
   const toutArreter = () => {
     enAttente?.arret.abort();
+    arretDuDirect?.abort();
     peer?.close(true);
     stopScan();
   };
@@ -186,6 +195,7 @@
   });
   onDestroy(() => {
     quitte = true;
+    app.finDeLEchange = '';
     toutArreter();
   });
 
@@ -329,6 +339,7 @@
   async function rejoindre(relais?: string | false) {
     const { i, effet: prevu } = lue ?? {};
     if (!i) return;
+    app.arreterLesEchangesParLeRelais(); // celui qui attendait portait sur l'ancien relais, ou l'ancienne clé (#224)
     try {
       await repartir();
       if (prevu === 'other' || prevu === 'beside') {
@@ -387,8 +398,12 @@
   let reponseRecue = $state('');
   let reponseRefusee = $state('');
   let peer: WebRtcPeer | undefined;
+  /** Arrête l'échange direct en cours : ce qui attend encore d'être lu ne s'écrit pas (#224). */
+  let arretDuDirect: AbortController | undefined;
 
   function fermerLeDirect() {
+    arretDuDirect?.abort();
+    arretDuDirect = undefined;
     peer?.close();
     peer = undefined;
     direct = 'non';
@@ -466,11 +481,27 @@
     if (peer !== p) return;
     direct = 'echange';
     const { store } = app;
-    const r = await runSync(store, p.transport(), { ...(deviceName.trim() ? { name: deviceName.trim() } : {}), timeoutMs: 60_000, signal: app.arret });
+    const arret = (arretDuDirect = new AbortController());
+    if (app.arret.aborted) arret.abort();
+    /** Ce qui est écrit : cela se montre, même si l'échange échoue ensuite (I10). */
+    let ecrit: DirectReceipt | undefined;
+    const received = (l: DirectReceipt) => {
+      ecrit = l;
+      if (!app.tient(store)) return;
+      app.reload();
+      app.showConflicts(l.conflicts);
+      app.noteClock(l.peer, l.clockAhead);
+    };
+    let r: SyncResult;
+    try {
+      r = await runSync(store, p.transport(), { ...(deviceName.trim() ? { name: deviceName.trim() } : {}), timeoutMs: 60_000, signal: arret.signal, received, show: (aVoir, signal) => app.montrerAvantDEcrire(aVoir, signal) });
+    } catch (err) {
+      if (!ecrit) throw err;
+      const n = ecrit.conflicts.length;
+      throw new Error(`Connexion directe : ${ecrit.applied} lignes reçues${n ? `, ${n} modifiées des deux côtés (ci-dessus)` : ''}. L’échange n’a pas abouti. ${texteDe(err).replace(' Rien n’a été écrit.', '')}`);
+    }
     if (!app.tient(store)) return;
-    app.reload();
     app.noteSynchronisation('direct');
-    app.showConflicts(r.conflicts);
     app.noteClock(r.peer, r.clockAhead);
     lien = { nom: nomDe(r.peerName), recues: r.applied, envoyees: r.sent, conflits: r.conflicts.length };
     fermerLeDirect();
@@ -500,6 +531,7 @@
     if (app.relais === adresse.trim()) activation = false;
   }
   async function arreterLeRelais() {
+    app.arreterLesEchangesParLeRelais(); // avant tout : « Continuer » ne doit plus rien pouvoir envoyer (#224)
     await repartir();
     arrivee = undefined;
     app.refuserLeRelais();
@@ -751,7 +783,7 @@
     <p class="small" style="overflow-wrap:anywhere">Ces données passent par le relais : <strong>{app.relais}</strong></p>
     {#if !app.aLaCle}<p class="small">Reliez d'abord un appareil, ci-dessus : sans la clé, rien ne se synchronise et rien n'est envoyé.</p>{/if}
     <div class="actions" style="margin-bottom:0">
-      <button class="btn primary" onclick={synchroniser} disabled={relayBusy || !!attente || !app.aLaCle}>{relayBusy ? 'Échange…' : 'Synchroniser maintenant'}</button>
+      <button class="btn primary" onclick={synchroniser} disabled={relayBusy || !!app.aLire || !!attente || !app.aLaCle}>{relayBusy ? 'Échange…' : 'Synchroniser maintenant'}</button>
       <button class="btn" onclick={() => preparerLeRelais(true)} disabled={relayBusy}>Changer d'adresse</button>
       <button class="btn" onclick={arreterLeRelais} disabled={relayBusy}>Arrêter le relais</button>
     </div>
@@ -769,4 +801,5 @@
   {/if}
 </div>
 
+{#if app.finDeLEchange}<p class="small" role="status">{app.finDeLEchange}</p>{/if}
 {#if msg && direct !== 'echec'}<p class="small" role="status">{msg}</p>{/if}
