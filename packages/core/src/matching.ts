@@ -21,6 +21,7 @@ import { transferReader, verrouQuiRenverse } from './repartition-virement.js';
 import { distinctPairsBetween } from './importer.js';
 import { transferDoubts } from './retours-virement.js';
 import { isSeasonal, nearestShare, seasonForecast, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
+import { gardeParEtat, gardePendantLaLecture } from './lecture-gardee.js';
 
 export interface Patch {
   operations: Operation[];
@@ -1684,9 +1685,10 @@ function parNote(a: { score: number }, b: { score: number }): number {
 }
 
 const toutesDates = { from: '0000-01-01' as ISODate, to: '9999-12-31' as ISODate };
-const proposalsCache = new WeakMap<Operation[], { empreinte: unknown[]; byKey: Map<string, OccurrenceProposal[]> }>();
+/** Les parties d'un grand livre qui se lisent avec ce qui s'y propose déjà (`withProposalsOf`). */
+const parties = new WeakMap<Operation[], { empreinte: unknown[]; byKey: Map<string, OccurrenceProposal[]> }>();
 
-/** Ce que lit `proposeMatches`, champ par champ : le cache de `occurrenceProposals` ne sert que sur le même. */
+/** Ce que lit `proposeMatches`, champ par champ : ce que `withProposalsOf` a donné à une partie ne sert que sur le même. */
 function empreinteDesPropositions(ledger: Ledger): unknown[] {
   // Des comptes, seuls comptent ceux qui vivent, leur nom et leur nature (`transferRecognitions`).
   const lus: unknown[] = [JSON.stringify(ledger.plannedFlows), JSON.stringify(ledger.accounts.map((a) => [a.id, a.name, a.kind, a.deletedAt]))];
@@ -1707,18 +1709,24 @@ function empreinteDesPropositions(ledger: Ledger): unknown[] {
  * livre.
  */
 export function occurrenceProposals(ledger: Ledger): Map<string, OccurrenceProposal[]> {
+  return propositionsDesOccurrences(ledger);
+}
+
+const propositionsDesOccurrences = gardeParEtat(lirePropositionsDesOccurrences);
+
+function lirePropositionsDesOccurrences(ledger: Ledger): Map<string, OccurrenceProposal[]> {
   ledger = lectureUnie(ledger);
-  const empreinte = empreinteDesPropositions(ledger);
-  const c = proposalsCache.get(ledger.operations);
-  if (c && c.empreinte.length === empreinte.length && c.empreinte.every((x, i) => x === empreinte[i])) return c.byKey;
-  const byKey = proposalsByOccurrence(ledger, proposeMatches(ledger, toutesDates.from, toutesDates.to));
-  proposalsCache.set(ledger.operations, { empreinte, byKey });
-  return byKey;
+  const c = parties.get(ledger.operations);
+  if (c) {
+    const empreinte = empreinteDesPropositions(ledger);
+    if (c.empreinte.length === empreinte.length && c.empreinte.every((x, i) => x === empreinte[i])) return c.byKey;
+  }
+  return proposalsByOccurrence(ledger, proposeMatches(ledger, toutesDates.from, toutesDates.to));
 }
 
 /** `partie`, une partie d'un grand livre, se lira avec ce qui s'y propose, `byKey`, plutôt que de le relire (#823, point 15). */
 export function withProposalsOf(partie: Ledger, byKey: Map<string, OccurrenceProposal[]>): Ledger {
-  proposalsCache.set(partie.operations, { empreinte: empreinteDesPropositions(partie), byKey });
+  parties.set(partie.operations, { empreinte: empreinteDesPropositions(partie), byKey });
   return partie;
 }
 
@@ -1784,10 +1792,15 @@ export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
  * source rapproche y compte : son relevé va jusqu'à elle, et reconnaître un doublon ne l'efface pas (#578).
  */
 export function knownUntil(ledger: Ledger, accountId: Id, asOf: ISODate): ISODate | undefined {
-  let last: ISODate | undefined;
-  for (const o of alive(ledger.operations)) if (o.accountId === accountId && o.origin === 'imported' && (last === undefined || o.date > last)) last = o.date;
+  const last = dernierImport(ledger, accountId);
   return last === undefined || last < asOf ? last : asOf;
 }
+
+const dernierImport = gardePendantLaLecture((ledger: Ledger, accountId: Id): ISODate | undefined => {
+  let last: ISODate | undefined;
+  for (const o of alive(ledger.operations)) if (o.accountId === accountId && o.origin === 'imported' && (last === undefined || o.date > last)) last = o.date;
+  return last;
+});
 
 /**
  * Le solde d'un compte est connu (#535) : son solde initial est saisi, 0 compris, ou il porte une

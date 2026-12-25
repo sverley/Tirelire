@@ -10,6 +10,7 @@ import { gardeInconnu } from './protection.js';
 import type { Patch } from './matching.js';
 import { alive, crossedResumptions, withCountedOtherSides, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
 import { liveSubOperations } from './suboperations.js';
+import { gardeParEtat, gardePendantLaLecture } from './lecture-gardee.js';
 
 interface Union {
   ledger: Ledger;
@@ -20,9 +21,6 @@ interface Union {
   /** Les opérations dont l'autre côté du virement se lit ailleurs que sur la ligne désignée : ce qui se lit, ce qui est écrit. */
   autresCotes: Map<Id, { lu: Id; ecrit: Id }>;
 }
-
-const cache = new WeakMap<Operation[], { operations: Operation[]; subOperations: SubOperation[]; empreinte: string; union: Union }>();
-const memes = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 const rapprocheEncore = (o: Operation) => !o.deletedAt && o.origin === 'imported' && !!o.resumedOperationId;
 
@@ -114,10 +112,12 @@ export function transferSidesKept(ledger: Ledger, operationIds: Iterable<Id>): O
   return [...ecrites.values()];
 }
 
-/** L'opération a une copie sous elle : ce qui se lit d'elle dans le grand livre uni. */
-function union(ledger: Ledger): Union | undefined {
+/** Le grand livre uni, si une opération y a une copie sous elle : ce qui se lit d'elle. Lu une fois par état du grand livre. */
+const union = gardePendantLaLecture((ledger: Ledger): Union | undefined => (ledger.operations.some(rapprocheEncore) ? unionDesCopies(ledger) : undefined));
+const unionDesCopies = gardeParEtat(unir);
+
+function unir(ledger: Ledger): Union | undefined {
   const rapprochent = ledger.operations.filter(rapprocheEncore);
-  if (!rapprochent.length) return undefined;
   const importees = new Map(ledger.operations.flatMap((o) => (!o.deletedAt && o.origin === 'imported' ? [[o.id, o] as const] : [])));
   const suivante = new Map<Id, Operation>();
   // Deux opérations qui se rapprochent l'une l'autre se lisent dans un seul sens (#578, point 6).
@@ -128,10 +128,6 @@ function union(ledger: Ledger): Union | undefined {
     if (c && c.id !== o.id) suivante.set(o.id, c);
   }
   if (!suivante.size) return undefined;
-  const empreinte = JSON.stringify([...suivante].map(([id, c]) => [importees.get(id), c]));
-  const vu = cache.get(ledger.operations);
-  if (vu && vu.empreinte === empreinte && memes(vu.operations, ledger.operations) && memes(vu.subOperations, ledger.subOperations)) return { ...vu.union, ledger: { ...ledger, operations: vu.union.ledger.operations, subOperations: vu.union.ledger.subOperations } };
-
   const copiees = new Set([...suivante.values()].map((c) => c.id));
   const copies = new Map<Id, Operation[]>();
   const unies = new Map<Id, Operation>();
@@ -159,9 +155,7 @@ function union(ledger: Ledger): Union | undefined {
     operations,
     subOperations: ledger.subOperations.filter((s) => !copiees.has(s.operationId)),
   };
-  const faite: Union = { ledger: lu, copies, unies, autresCotes };
-  cache.set(ledger.operations, { operations: [...ledger.operations], subOperations: [...ledger.subOperations], empreinte, union: faite });
-  return faite;
+  return { ledger: lu, copies, unies, autresCotes };
 }
 
 /** Le grand livre où une opération et ses copies d'autres sources n'en font qu'une ; le même, s'il n'y a aucune copie. */

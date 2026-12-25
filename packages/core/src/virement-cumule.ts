@@ -56,6 +56,7 @@ import { MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import { operationsAsRead, readPartAs, transferDoubts } from './retours-virement.js';
 import { retainedSide, transferPairs, transferReader, uneSeuleRepartition } from './repartition-virement.js';
 import { REMAINDER_SUFFIX, countedLines, liveSubOperations, resolveShares } from './suboperations.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** Ce que la répartition donne à une tirelire placée sur le compte, en positif. */
 export interface TransferSplitPart {
@@ -730,6 +731,10 @@ const montants = (split: TransferSplit): Map<Id, Cents> => new Map(split.parts.m
  * au plus récent, chacun lu comme si les précédents étaient validés tels que proposés. Rien ne s'écrit (I10).
  */
 export function transferSplits(ledger: Ledger, today: ISODate): TransferSplit[] {
+  return enLecture(ledger, () => lireLesRepartitions(ledger, today));
+}
+
+function lireLesRepartitions(ledger: Ledger, today: ISODate): TransferSplit[] {
   return proposees(lectureUnie(ledger), today).flatMap((p) => (p.protegee ? [] : [p.split]));
 }
 

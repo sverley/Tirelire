@@ -11,6 +11,7 @@ import { indexLedger } from './balances.js';
 import { computePlan, periodReadingDate, type LineStatus, type Plan, type PlanLine } from './plan.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { dueDateShortfalls, type DueDateShortfall } from './shortfall.js';
+import { enLecture } from './lecture-gardee.js';
 
 /**
  * Ce qu'un besoin demande sur une période, et ce que les revenus en couvrent (lecture D06, D29) ; ou
@@ -117,6 +118,10 @@ export function shortfallsWithin(shortfalls: DueDateShortfall[], periods: Period
  * `undefined` sans budget à lire. Chaque période est lue comme l'écran Plan la lit (`readBudgetPeriod`).
  */
 export function readBudgetAhead(ledger: Ledger, today: ISODate, count: number): BudgetReading | undefined {
+  return enLecture(ledger, () => lireLesPeriodes(ledger, today, count));
+}
+
+function lireLesPeriodes(ledger: Ledger, today: ISODate, count: number): BudgetReading | undefined {
   if (!hasBudget(ledger)) return undefined;
   const startDay = ledger.settings.periodStartDay;
   const periods: BudgetPeriodReading[] = [];
