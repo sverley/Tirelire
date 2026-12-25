@@ -131,18 +131,23 @@ function recomposer(a: Abri, enregistre: Uint8Array): EtatComplet | undefined {
   }
 }
 
-/** L'état mis à l'abri par-dessus celui qui est enregistré, s'il y en a un. Ce qui ne s'y applique pas s'efface. */
-export function reprendre(prefixe: string, enregistre: EtatEcrit): EtatComplet | undefined {
+/**
+ * L'état mis à l'abri par-dessus celui qui est enregistré, s'il y en a un. Rien ne s'écrit ici : ce qui ne s'y
+ * applique pas s'efface par `effacerLesPerimes`, une fois les données ouvertes. Celles de la version précédente
+ * attendent un geste, et rien de ce que garde le navigateur ne change avant lui (#818).
+ */
+export function reprendre(prefixe: string, enregistre: EtatEcrit): { etat?: EtatComplet | undefined; effacerLesPerimes: () => void } {
   const s = stockage();
-  if (!s) return undefined;
+  if (!s) return { effacerLesPerimes: () => undefined };
+  const perimes: string[] = [];
   let dernier: { le: number; etat: EtatComplet } | undefined;
   for (const cle of cles(s, prefixe)) {
     const a = lire(s, cle);
     const etat = a?.marques.includes(nom(enregistre.marque)) ? recomposer(a, enregistre.octets) : undefined;
-    if (!etat) s.removeItem(cle);
+    if (!etat) perimes.push(cle);
     else if (!dernier || a!.le > dernier.le) dernier = { le: a!.le, etat };
   }
-  return dernier?.etat;
+  return { etat: dernier?.etat, effacerLesPerimes: () => perimes.forEach((cle) => s.removeItem(cle)) };
 }
 
 /** Efface ce que cette page a mis à l'abri pour ce jeu. */

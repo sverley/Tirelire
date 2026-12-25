@@ -51,6 +51,10 @@ import {
   writeAdjustments,
   type AdjustmentGesture,
   writeWithdrawnAnswer,
+  readTakeover,
+  noteTakeover,
+  PREVIOUS_VERSION,
+  type TakeoverNotice,
   todayISO,
   uuidv7,
   type Ledger,
@@ -147,6 +151,12 @@ class AppState {
    * fichier neuf ou de l'exemple.
    */
   refused = $state<{ message: string; bytes: Uint8Array } | undefined>(undefined);
+  /** Ce que la version précédente gardait ici, tel qu'elle le tenait : rien n'en change avant « Ouvrir mes données » (#818). */
+  aReprendre = $state.raw<Uint8Array | undefined>(undefined);
+  /** La reprise est en cours. */
+  repriseEnCours = $state(false);
+  /** Ce que l'application a encore à dire de données reprises de la version précédente (#818). */
+  reprise = $state.raw<TakeoverNotice | undefined>(undefined);
   /**
    * Lignes modifiées des deux côtés, rendues par la synchronisation qui les a détectées (D58). Le
    * conflit est déjà résolu ; il n'est gardé nulle part, ni dans le fichier ni à côté : cette liste
@@ -319,11 +329,11 @@ class AppState {
     return this.ouvrirUnDepot(this.jeu, contenu, tenue);
   }
 
-  private ouvrirUnDepot(id: string, contenu?: Uint8Array | ((store: LedgerStore) => void), tenue?: ReturnType<LedgerStore['instanceState']>): Promise<OpenedStore> {
+  private ouvrirUnDepot(id: string, contenu?: Uint8Array | ((store: LedgerStore) => void), tenue?: ReturnType<LedgerStore['instanceState']>, convertir = false): Promise<OpenedStore> {
     const siOuvert = (faire: () => void) => () => {
       if (this.jeu === id) faire();
     };
-    return openStore(contenu, siOuvert(() => this.arreter()), siOuvert(() => this.suivreLEnregistrement()), tenue, lieuDe(id));
+    return openStore(contenu, siOuvert(() => this.arreter()), siOuvert(() => this.suivreLEnregistrement()), tenue, lieuDe(id), { convertir });
   }
 
   /** Relit si des modifications sont refusées par le navigateur. Pendant qu'elle perd la main, la page garde ce qu'elle savait. */
@@ -627,12 +637,46 @@ class AppState {
     return this.enBloc(() => this.lireLesDonnees());
   }
 
-  private async lireLesDonnees(): Promise<void> {
+  /**
+   * « Ouvrir mes données » (#818) : reprend ce que la version précédente gardait ici, l'enregistre d'un trait, et
+   * ouvre le Plan. Que le navigateur refuse de l'enregistrer se dit comme ailleurs (#594), et ce qu'il gardait reste.
+   */
+  async ouvrirMesDonnees(): Promise<void> {
+    if (this.repriseEnCours || !this.aReprendre) return;
+    this.repriseEnCours = true;
+    try {
+      await this.enBloc(() => this.lireLesDonnees(true));
+    } finally {
+      this.repriseEnCours = false;
+    }
+  }
+
+  /** Une copie de ces données, telles que la version précédente les tenait : elle les ouvre. Elle ne se date pas, puisque rien ne change ici. */
+  async copierSansReprendre(): Promise<void> {
+    if (this.aReprendre) await saveFile(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${PREVIOUS_VERSION.name}`), this.aReprendre, 'application/x-sqlite3');
+  }
+
+  /** L'utilisateur a vu ce qui est dit de ses données reprises. */
+  dismissReprise(): void {
+    noteTakeover(this.store);
+    this.lireDates();
+  }
+
+  /** Ces données ne s'ouvrent pas : de la version précédente, elles attendent un geste (#818) ; d'une autre, elles sont refusées. */
+  private retenirLeRefus({ message, bytes, reason }: OuvertureRefusee): void {
+    this.aReprendre = reason === 'a-reprendre' ? bytes : undefined;
+    this.refused = this.aReprendre ? undefined : { message, bytes };
+  }
+
+  private async lireLesDonnees(convertir = false): Promise<void> {
     this.page = 'active';
     void this.demanderPersistance();
     try {
-      this.opened = await this.ouvrirLeDepot();
+      this.opened = await this.ouvrirUnDepot(this.jeu, undefined, undefined, convertir);
       if (this.perte) return;
+      this.aReprendre = undefined;
+      if (convertir) this.switchTab('plan');
+      this.suivreLEnregistrement();
       this.reload();
       this.ready = true;
       this.retenirCeJeu();
@@ -640,9 +684,12 @@ class AppState {
       if (this.invitationRecue && this.view !== 'sync') this.montrerLInvitation();
     } catch (err) {
       if (err instanceof OuvertureRefusee) {
-        this.refused = { message: err.message, bytes: err.bytes };
+        this.retenirLeRefus(err);
         this.retenirCeJeu();
-      } else this.error = err instanceof Error ? err.message : String(err);
+      } else {
+        this.aReprendre = undefined;
+        this.error = err instanceof Error ? err.message : String(err);
+      }
     }
   }
 
@@ -714,6 +761,7 @@ class AppState {
     this.autreClePrise = this.jeuxAAutreCle.includes(this.store.datasetId);
     this.relais = relayAddress(this.store);
     this.sansRelais = relayDeclined(this.store);
+    this.reprise = readTakeover(this.store);
   }
 
   /** Relier ce jeu sans relais, ou cesser de s'en servir (#31). */
@@ -1188,12 +1236,13 @@ class AppState {
       .catch(() => undefined);
   }
 
-  /** Ce qu'un fichier que l'utilisateur donne est pour cette page, sans rien changer : `tenu`, le jeu déjà tenu dont il est. Lève s'il est refusé. */
-  async lireUnFichierDonne(bytes: Uint8Array): Promise<{ effet: FileEffect; tenu?: Jeu | undefined }> {
+  /** Ce qu'un fichier que l'utilisateur donne est pour cette page, sans rien changer : `tenu`, le jeu déjà tenu dont il est ; `previous`, il vient de la version précédente (#818). Lève s'il est refusé. */
+  async lireUnFichierDonne(bytes: Uint8Array): Promise<{ effet: FileEffect; tenu?: Jeu | undefined; previous: boolean }> {
     await this.relireLesJeux();
     return lireUnFichier(bytes, (f) => ({
       effet: this.opened ? fileEffect(this.opened.store, f) : 'other',
       tenu: f.datasetIdDrawn ? undefined : this.jeuTenu(f.datasetId),
+      previous: !!f.takeover,
     }));
   }
 
@@ -1291,7 +1340,7 @@ class AppState {
       this.invitationRecue = invitation ?? ''; // elle attend que ce jeu serve ici
     } else {
       this.page = 'active';
-      if (refus) this.refused = { message: refus.message, bytes: refus.bytes };
+      if (refus) this.retenirLeRefus(refus);
       if (ouvert) {
         this.suivreLEnregistrement();
         this.reload();
@@ -1312,7 +1361,7 @@ class AppState {
     if (this.finDeMain.signal.aborted) this.finDeMain = new AbortController();
     this.opened = undefined;
     this.ready = false;
-    this.error = this.refused = undefined;
+    this.error = this.refused = this.aReprendre = this.reprise = undefined;
     this.ledger = emptyLedger();
     this.asOf = todayISO();
     this.switchTab('plan');

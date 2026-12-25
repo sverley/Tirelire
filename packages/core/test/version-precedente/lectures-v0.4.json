@@ -1,0 +1,1747 @@
+{
+ "soldes": {
+  "readingDate": "2026-03-20",
+  "source": {
+   "file": "projet.sqlite"
+  },
+  "accounts": [
+   {
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "kind": "principal",
+    "third": false,
+    "balance": 569800,
+    "unallocated": 536301
+   },
+   {
+    "accountId": "livret",
+    "accountName": "Livret",
+    "kind": "epargne",
+    "third": false,
+    "balance": 550000,
+    "unallocated": 324000
+   },
+   {
+    "accountId": "reserve",
+    "accountName": "Réserve",
+    "kind": "epargne",
+    "third": false,
+    "balance": 80000,
+    "unallocated": 80000
+   },
+   {
+    "accountId": "joint",
+    "accountName": "Joint",
+    "kind": "courant",
+    "third": true,
+    "principalOwes": 4400
+   },
+   {
+    "accountId": "sans-solde",
+    "accountName": "Ancien livret",
+    "kind": "epargne",
+    "third": false,
+    "balance": null,
+    "unallocated": null,
+    "unknownBalance": true
+   }
+  ],
+  "tirelires": [
+   {
+    "tirelireId": "courses",
+    "tirelireName": "Courses",
+    "balance": 30000,
+    "position": [
+     {
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "amount": 30000
+     }
+    ]
+   },
+   {
+    "tirelireId": "sante",
+    "tirelireName": "Santé",
+    "balance": 14500,
+    "position": [
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "amount": 12000
+     },
+     {
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "amount": 2500
+     }
+    ]
+   },
+   {
+    "tirelireId": "voyage",
+    "tirelireName": "Voyage",
+    "balance": 87500,
+    "position": [
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "amount": 74000
+     },
+     {
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "amount": 13500
+     }
+    ]
+   },
+   {
+    "tirelireId": "impots",
+    "tirelireName": "Impôts",
+    "balance": 82499,
+    "position": [
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "amount": 50000
+     },
+     {
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "amount": 32499
+     }
+    ]
+   },
+   {
+    "tirelireId": "primes",
+    "tirelireName": "Primes",
+    "balance": 45000,
+    "position": [
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "amount": 90000
+     },
+     {
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "amount": -45000
+     }
+    ]
+   }
+  ]
+ },
+ "plan": {
+  "readingDate": "2026-03-20",
+  "source": {
+   "file": "projet.sqlite"
+  },
+  "period": {
+   "start": "2026-03-03",
+   "end": "2026-04-02",
+   "label": "mars 2026",
+   "key": "2026-03"
+  },
+  "planReadingDate": "2026-03-20",
+  "plan": {
+   "period": {
+    "start": "2026-03-03",
+    "end": "2026-04-02",
+    "label": "mars 2026",
+    "key": "2026-03"
+   },
+   "asOf": "2026-03-20",
+   "today": "2026-03-20",
+   "simulated": false,
+   "incomes": [
+    {
+     "flowId": "f-salaire",
+     "flowName": "Salaire",
+     "name": "Salaire",
+     "accountId": "acc-principal",
+     "accountName": "Courant",
+     "dates": [
+      "2026-03-05"
+     ],
+     "amount": 240000,
+     "variable": false
+    }
+   ],
+   "fixedCharges": [
+    {
+     "flowId": "f-loyer",
+     "flowName": "Loyer",
+     "name": "Loyer",
+     "accountId": "acc-principal",
+     "accountName": "Courant",
+     "dates": [
+      "2026-03-06"
+     ],
+     "amount": -70000,
+     "variable": false
+    },
+    {
+     "flowId": "f-cantine",
+     "flowName": "Cantine",
+     "name": "Cantine",
+     "accountId": "acc-principal",
+     "accountName": "Courant",
+     "dates": [
+      "2026-03-28"
+     ],
+     "amount": -5500,
+     "variable": false
+    }
+   ],
+   "lines": [
+    {
+     "tirelireId": "impots",
+     "tirelireName": "Impôts",
+     "accountId": "livret",
+     "accountName": "Livret",
+     "balance": 61666,
+     "funded": 7500,
+     "virtual": false,
+     "status": "ok",
+     "needId": "b-impots",
+     "needName": "Impôts",
+     "name": "Impôts",
+     "kind": "dueDate",
+     "priority": 10,
+     "held": 61666,
+     "cruise": 7500,
+     "catchUp": 7500,
+     "requested": 7500,
+     "floor": 7500,
+     "smoothing": 0,
+     "dueDate": "2026-10-15",
+     "target": 90000
+    },
+    {
+     "tirelireId": "impots",
+     "tirelireName": "Impôts",
+     "accountId": "livret",
+     "accountName": "Livret",
+     "balance": 61666,
+     "funded": 13333,
+     "virtual": false,
+     "status": "ok",
+     "needId": "b-toiture",
+     "needName": "Toiture",
+     "name": "Toiture",
+     "kind": "dueDate",
+     "priority": 10,
+     "held": 0,
+     "cruise": 13333,
+     "catchUp": 13333,
+     "requested": 13333,
+     "floor": 13333,
+     "smoothing": 0,
+     "dueDate": "2026-06-20",
+     "target": 160000
+    },
+    {
+     "tirelireId": "courses",
+     "tirelireName": "Courses",
+     "accountId": "acc-principal",
+     "accountName": "Courant",
+     "balance": 0,
+     "funded": 30000,
+     "virtual": false,
+     "status": "ok",
+     "needId": "b-courses",
+     "needName": "Courses",
+     "name": "Courses",
+     "kind": "recurring",
+     "priority": 20,
+     "held": 0,
+     "cruise": 30000,
+     "catchUp": 30000,
+     "requested": 30000,
+     "floor": 0,
+     "smoothing": 0,
+     "target": 30000
+    },
+    {
+     "tirelireId": "sante",
+     "tirelireName": "Santé",
+     "accountId": "livret",
+     "accountName": "Livret",
+     "balance": 9000,
+     "funded": 3000,
+     "virtual": false,
+     "status": "ok",
+     "needId": "b-sante",
+     "needName": "Pharmacie",
+     "name": "Pharmacie",
+     "kind": "recurring",
+     "priority": 20,
+     "held": 9000,
+     "cruise": 3000,
+     "catchUp": 3000,
+     "requested": 3000,
+     "floor": 0,
+     "smoothing": 0,
+     "target": 3000
+    },
+    {
+     "tirelireId": "primes",
+     "tirelireName": "Primes",
+     "accountId": "livret",
+     "accountName": "Livret",
+     "balance": 60000,
+     "funded": -15000,
+     "virtual": false,
+     "status": "ok",
+     "needId": "b-primes",
+     "needName": "Primes",
+     "name": "Primes",
+     "kind": "payout",
+     "priority": 30,
+     "held": 60000,
+     "cruise": 15000,
+     "catchUp": 0,
+     "requested": -15000,
+     "floor": 0,
+     "smoothing": 0,
+     "target": 15000
+    },
+    {
+     "tirelireId": "voyage",
+     "tirelireName": "Voyage",
+     "accountId": "reserve",
+     "accountName": "Réserve",
+     "balance": 80000,
+     "funded": 10000,
+     "virtual": false,
+     "status": "ok",
+     "needId": "b-voyage",
+     "needName": "Voyage",
+     "name": "Voyage",
+     "kind": "goal",
+     "priority": 40,
+     "held": 80000,
+     "cruise": 10000,
+     "catchUp": 10000,
+     "requested": 10000,
+     "floor": 0,
+     "smoothing": 0,
+     "target": 200000
+    }
+   ],
+   "gaps": [
+    {
+     "tirelireId": "sante",
+     "tirelireName": "Santé",
+     "fromAccountId": "acc-principal",
+     "fromAccountName": "Courant",
+     "toAccountId": "livret",
+     "toAccountName": "Livret",
+     "amount": 2500,
+     "status": "todo"
+    },
+    {
+     "tirelireId": "voyage",
+     "tirelireName": "Voyage",
+     "fromAccountId": "livret",
+     "fromAccountName": "Livret",
+     "toAccountId": "reserve",
+     "toAccountName": "Réserve",
+     "amount": 21500,
+     "status": "todo"
+    },
+    {
+     "tirelireId": "voyage",
+     "tirelireName": "Voyage",
+     "fromAccountId": "acc-principal",
+     "fromAccountName": "Courant",
+     "toAccountId": "reserve",
+     "toAccountName": "Réserve",
+     "amount": 13500,
+     "status": "todo"
+    },
+    {
+     "tirelireId": "impots",
+     "tirelireName": "Impôts",
+     "fromAccountId": "acc-principal",
+     "fromAccountName": "Courant",
+     "toAccountId": "livret",
+     "toAccountName": "Livret",
+     "amount": 32499,
+     "status": "todo"
+    },
+    {
+     "tirelireId": "primes",
+     "tirelireName": "Primes",
+     "fromAccountId": "livret",
+     "fromAccountName": "Livret",
+     "toAccountId": "acc-principal",
+     "toAccountName": "Courant",
+     "amount": 45000,
+     "status": "todo"
+    }
+   ],
+   "unknownBalances": [
+    "sans-solde"
+   ],
+   "transfers": [
+    {
+     "accountId": "livret",
+     "accountName": "Livret",
+     "accountKind": "epargne",
+     "labels": [
+      "EPARGNE MENSUELLE"
+     ],
+     "orders": [
+      {
+       "tirelireId": "primes",
+       "tirelireName": "Primes",
+       "standing": 0,
+       "exceptional": -45000,
+       "amount": -45000,
+       "status": "todo",
+       "back": 45000
+      },
+      {
+       "tirelireId": "impots",
+       "tirelireName": "Impôts",
+       "standing": 20833,
+       "exceptional": 11666,
+       "amount": 32499,
+       "status": "todo"
+      },
+      {
+       "tirelireId": "sante",
+       "tirelireName": "Santé",
+       "standing": 2500,
+       "exceptional": 0,
+       "amount": 2500,
+       "status": "todo"
+      }
+     ],
+     "standing": 23333,
+     "permanent": 29833,
+     "breakdown": [
+      {
+       "tirelireId": "sante",
+       "tirelireName": "Santé",
+       "cruise": 3000
+      },
+      {
+       "tirelireId": "voyage",
+       "tirelireName": "Voyage",
+       "cruise": 6000
+      },
+      {
+       "tirelireId": "impots",
+       "tirelireName": "Impôts",
+       "cruise": 20833
+      }
+     ],
+     "exceptional": -33334,
+     "settlement": 0,
+     "surplus": 324000,
+     "net": -334001,
+     "bankOrder": {
+      "flowIds": [
+       "f-ordre-livret"
+      ],
+      "flowNames": [
+       "Virement Livret"
+      ],
+      "flowId": "f-ordre-livret",
+      "flowName": "Virement Livret",
+      "since": "2026-01-07",
+      "amount": 25000,
+      "drift": 4833,
+      "signaled": true,
+      "parts": [
+       {
+        "tirelireId": "impots",
+        "tirelireName": "Impôts",
+        "amount": 15000,
+        "requested": 20833,
+        "drift": 5833,
+        "signaled": true
+       },
+       {
+        "tirelireId": "sante",
+        "tirelireName": "Santé",
+        "amount": 3000,
+        "requested": 3000,
+        "drift": 0,
+        "signaled": false
+       }
+      ]
+     },
+     "proposal": {
+      "amount": 30000,
+      "allocation": [
+       {
+        "tirelireId": "impots",
+        "tirelireName": "Impôts",
+        "share": {
+         "kind": "fixed",
+         "amount": -20833
+        }
+       },
+       {
+        "tirelireId": "sante",
+        "tirelireName": "Santé",
+        "share": {
+         "kind": "fixed",
+         "amount": -3000
+        }
+       },
+       {
+        "tirelireId": "voyage",
+        "tirelireName": "Voyage",
+        "share": {
+         "kind": "fixed",
+         "amount": -6000
+        }
+       }
+      ]
+     },
+     "occurrences": [
+      {
+       "date": "2026-03-07",
+       "windowEnd": "2026-03-12",
+       "status": "attendue",
+       "knownUntil": "2026-03-12",
+       "flowId": "f-ordre-livret",
+       "flowName": "Virement Livret"
+      }
+     ]
+    },
+    {
+     "accountId": "reserve",
+     "accountName": "Réserve",
+     "accountKind": "epargne",
+     "labels": [],
+     "orders": [
+      {
+       "tirelireId": "voyage",
+       "tirelireName": "Voyage",
+       "standing": 10000,
+       "exceptional": 3500,
+       "amount": 13500,
+       "status": "todo"
+      }
+     ],
+     "standing": 10000,
+     "permanent": 4000,
+     "breakdown": [
+      {
+       "tirelireId": "voyage",
+       "tirelireName": "Voyage",
+       "cruise": 4000
+      }
+     ],
+     "exceptional": 3500,
+     "settlement": 0,
+     "surplus": 80000,
+     "net": -66500,
+     "bankOrder": {
+      "flowIds": [
+       "f-ordre-reserve"
+      ],
+      "flowNames": [
+       "Virement Réserve"
+      ],
+      "flowId": "f-ordre-reserve",
+      "flowName": "Virement Réserve",
+      "since": "2026-01-09",
+      "amount": 6000,
+      "drift": -2000,
+      "signaled": true,
+      "parts": [],
+      "kept": true
+     },
+     "proposal": {
+      "amount": 4000,
+      "allocation": [
+       {
+        "tirelireId": "voyage",
+        "tirelireName": "Voyage",
+        "share": {
+         "kind": "fixed",
+         "amount": -4000
+        }
+       }
+      ]
+     },
+     "occurrences": [
+      {
+       "date": "2026-03-09",
+       "windowEnd": "2026-03-14",
+       "status": "attendue",
+       "knownUntil": "2026-03-12",
+       "flowId": "f-ordre-reserve",
+       "flowName": "Virement Réserve"
+      }
+     ]
+    }
+   ],
+   "totals": {
+    "incomes": 240000,
+    "fixedCharges": 75500,
+    "requested": 48833,
+    "funded": 48833,
+    "margin": 115667,
+    "cushion": 30000,
+    "principalUnallocated": 536301
+   },
+   "warnings": [
+    {
+     "code": "bankOrderDrift",
+     "message": "L'ordre permanent vers « Livret » est enregistré à 250,00 €, le budget en demande 298,33 € : à modifier chez votre banque, puis à confirmer ici.",
+     "accountId": "livret",
+     "accountName": "Livret"
+    },
+    {
+     "code": "bankOrderPartDrift",
+     "message": "La part de « Impôts » dans l'ordre permanent vers « Livret » est enregistrée à 150,00 €, le budget lui en demande 208,33 € : l'ordre est à modifier chez votre banque, puis à confirmer ici.",
+     "accountId": "livret",
+     "accountName": "Livret",
+     "tirelireId": "impots",
+     "tirelireName": "Impôts"
+    }
+   ]
+  },
+  "principalNetOut": -400501,
+  "principalNetOutLeftAside": [],
+  "enterBalance": [],
+  "remainingToTransfer": [
+   {
+    "accountId": "livret",
+    "accountName": "Livret",
+    "tirelireId": "sante",
+    "tirelireName": "Santé",
+    "amount": 2500,
+    "status": "todo"
+   },
+   {
+    "accountId": "livret",
+    "accountName": "Livret",
+    "tirelireId": "voyage",
+    "tirelireName": "Voyage",
+    "amount": null,
+    "status": null
+   },
+   {
+    "accountId": "livret",
+    "accountName": "Livret",
+    "tirelireId": "impots",
+    "tirelireName": "Impôts",
+    "amount": 32499,
+    "status": "todo"
+   },
+   {
+    "accountId": "reserve",
+    "accountName": "Réserve",
+    "tirelireId": "voyage",
+    "tirelireName": "Voyage",
+    "amount": 13500,
+    "status": "todo"
+   }
+  ],
+  "gapsBetweenOtherAccounts": [
+   {
+    "tirelireId": "voyage",
+    "tirelireName": "Voyage",
+    "fromAccountId": "livret",
+    "fromAccountName": "Livret",
+    "toAccountId": "reserve",
+    "toAccountName": "Réserve",
+    "amount": 21500,
+    "status": "todo"
+   }
+  ],
+  "hasUserData": true,
+  "periods": [
+   {
+    "start": "2026-01-03",
+    "end": "2026-02-02",
+    "label": "janvier 2026",
+    "key": "2026-01"
+   },
+   {
+    "start": "2026-02-03",
+    "end": "2026-03-02",
+    "label": "février 2026",
+    "key": "2026-02"
+   },
+   {
+    "start": "2026-03-03",
+    "end": "2026-04-02",
+    "label": "mars 2026",
+    "key": "2026-03"
+   },
+   {
+    "start": "2026-04-03",
+    "end": "2026-05-02",
+    "label": "avril 2026",
+    "key": "2026-04"
+   },
+   {
+    "start": "2026-05-03",
+    "end": "2026-06-02",
+    "label": "mai 2026",
+    "key": "2026-05"
+   },
+   {
+    "start": "2026-06-03",
+    "end": "2026-07-02",
+    "label": "juin 2026",
+    "key": "2026-06"
+   }
+  ],
+  "cards": [
+   {
+    "accountId": "livret",
+    "accountName": "Livret",
+    "accountKind": "epargne",
+    "accountRetired": false,
+    "net": -334001,
+    "requested": 29833,
+    "breakdown": [
+     {
+      "tirelireId": "sante",
+      "tirelireName": "Santé",
+      "cruise": 3000,
+      "remaining": {
+       "amount": 2500,
+       "status": "todo"
+      }
+     },
+     {
+      "tirelireId": "voyage",
+      "tirelireName": "Voyage",
+      "cruise": 6000,
+      "remaining": null
+     },
+     {
+      "tirelireId": "impots",
+      "tirelireName": "Impôts",
+      "cruise": 20833,
+      "remaining": {
+       "amount": 32499,
+       "status": "todo"
+      }
+     }
+    ],
+    "charges": null,
+    "exceptional": -33334,
+    "settlement": 0,
+    "surplus": 324000,
+    "surplusReading": {
+     "kind": "toReturn",
+     "status": "todo"
+    },
+    "bankOrder": {
+     "amount": 25000,
+     "drift": 4833,
+     "signaled": true,
+     "kept": false,
+     "notRequested": false,
+     "status": {
+      "kind": "toChange",
+      "amount": 30000
+     }
+    },
+    "signaledParts": [
+     {
+      "tirelireId": "impots",
+      "tirelireName": "Impôts",
+      "requested": 20833
+     }
+    ],
+    "recordedOrders": [
+     {
+      "flowId": "f-ordre-livret",
+      "flowName": "Virement Livret",
+      "order": {
+       "name": "Virement Livret",
+       "kind": "transfer",
+       "amount": -25000,
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "counterpartAccountId": "livret",
+       "counterpartAccountName": "Livret",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-07"
+       },
+       "dateWindowDays": 5,
+       "amountTolerance": {
+        "pct": 20
+       },
+       "labelPattern": "EPARGNE MENSUELLE",
+       "action": {
+        "allocation": [
+         {
+          "tirelireId": "impots",
+          "tirelireName": "Impôts",
+          "share": {
+           "kind": "fixed",
+           "amount": -15000
+          }
+         },
+         {
+          "tirelireId": "sante",
+          "tirelireName": "Santé",
+          "share": {
+           "kind": "fixed",
+           "amount": -3000
+          }
+         },
+         {
+          "tirelireId": "voyage",
+          "tirelireName": "Voyage",
+          "share": {
+           "kind": "variable"
+          }
+         }
+        ]
+       }
+      },
+      "allocation": {
+       "lines": [
+        {
+         "share": {
+          "kind": "fixed",
+          "amount": 15000
+         },
+         "amount": 15000,
+         "tirelireId": "impots",
+         "tirelireName": "Impôts"
+        },
+        {
+         "share": {
+          "kind": "fixed",
+          "amount": 3000
+         },
+         "amount": 3000,
+         "tirelireId": "sante",
+         "tirelireName": "Santé"
+        },
+        {
+         "share": {
+          "kind": "variable"
+         },
+         "amount": 7000,
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage"
+        }
+       ],
+       "unallocated": 0
+      },
+      "instruction": {
+       "label": "EPARGNE MENSUELLE",
+       "day": 7,
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-07"
+       },
+       "windowDays": 5
+      }
+     }
+    ],
+    "proposal": {
+     "amount": 30000,
+     "allocation": {
+      "lines": [
+       {
+        "share": {
+         "kind": "fixed",
+         "amount": 20833
+        },
+        "amount": 20833,
+        "tirelireId": "impots",
+        "tirelireName": "Impôts"
+       },
+       {
+        "share": {
+         "kind": "fixed",
+         "amount": 3000
+        },
+        "amount": 3000,
+        "tirelireId": "sante",
+        "tirelireName": "Santé"
+       },
+       {
+        "share": {
+         "kind": "fixed",
+         "amount": 6000
+        },
+        "amount": 6000,
+        "tirelireId": "voyage",
+        "tirelireName": "Voyage"
+       }
+      ],
+      "unallocated": 167
+     },
+     "orderToPlace": {
+      "flowId": "f-ordre-livret",
+      "flowName": "Virement Livret",
+      "order": {
+       "name": "Virement Livret",
+       "kind": "transfer",
+       "amount": -30000,
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "counterpartAccountId": "livret",
+       "counterpartAccountName": "Livret",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-07"
+       },
+       "dateWindowDays": 5,
+       "amountTolerance": {
+        "pct": 20
+       },
+       "labelPattern": "EPARGNE MENSUELLE",
+       "action": {
+        "allocation": [
+         {
+          "tirelireId": "impots",
+          "tirelireName": "Impôts",
+          "share": {
+           "kind": "fixed",
+           "amount": -20833
+          }
+         },
+         {
+          "tirelireId": "sante",
+          "tirelireName": "Santé",
+          "share": {
+           "kind": "fixed",
+           "amount": -3000
+          }
+         },
+         {
+          "tirelireId": "voyage",
+          "tirelireName": "Voyage",
+          "share": {
+           "kind": "fixed",
+           "amount": -6000
+          }
+         }
+        ]
+       }
+      },
+      "allocation": {
+       "lines": [
+        {
+         "share": {
+          "kind": "fixed",
+          "amount": 20833
+         },
+         "amount": 20833,
+         "tirelireId": "impots",
+         "tirelireName": "Impôts"
+        },
+        {
+         "share": {
+          "kind": "fixed",
+          "amount": 3000
+         },
+         "amount": 3000,
+         "tirelireId": "sante",
+         "tirelireName": "Santé"
+        },
+        {
+         "share": {
+          "kind": "fixed",
+          "amount": 6000
+         },
+         "amount": 6000,
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage"
+        }
+       ],
+       "unallocated": 167
+      },
+      "instruction": {
+       "label": "EPARGNE MENSUELLE",
+       "day": 7,
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-07"
+       },
+       "windowDays": 5
+      }
+     },
+     "labelAlreadyShown": true
+    },
+    "labels": [],
+    "transfersToOrder": [],
+    "occurrences": [
+     {
+      "date": "2026-03-07",
+      "windowEnd": "2026-03-12",
+      "status": "attendue",
+      "knownUntil": "2026-03-12",
+      "flowId": "f-ordre-livret",
+      "flowName": "Virement Livret"
+     }
+    ],
+    "gestures": [
+     {
+      "gesture": "confirm",
+      "button": "Confirmer mon nouvel ordre"
+     },
+     {
+      "gesture": "keep",
+      "button": "Garder mon ordre tel quel"
+     },
+     {
+      "gesture": "correct",
+      "button": "Corriger mon ordre"
+     }
+    ]
+   },
+   {
+    "accountId": "reserve",
+    "accountName": "Réserve",
+    "accountKind": "epargne",
+    "accountRetired": false,
+    "net": -66500,
+    "requested": 4000,
+    "breakdown": [
+     {
+      "tirelireId": "voyage",
+      "tirelireName": "Voyage",
+      "cruise": 4000,
+      "remaining": {
+       "amount": 13500,
+       "status": "todo"
+      }
+     }
+    ],
+    "charges": null,
+    "exceptional": 3500,
+    "settlement": 0,
+    "surplus": 80000,
+    "surplusReading": {
+     "kind": "toReturn",
+     "status": "todo"
+    },
+    "bankOrder": {
+     "amount": 6000,
+     "drift": -2000,
+     "signaled": true,
+     "kept": true,
+     "notRequested": false,
+     "status": {
+      "kind": "kept",
+      "notRequested": false
+     }
+    },
+    "signaledParts": [],
+    "recordedOrders": [
+     {
+      "flowId": "f-ordre-reserve",
+      "flowName": "Virement Réserve",
+      "order": {
+       "name": "Virement Réserve",
+       "kind": "transfer",
+       "amount": -6000,
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "counterpartAccountId": "reserve",
+       "counterpartAccountName": "Réserve",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-09"
+       },
+       "dateWindowDays": 5,
+       "action": {
+        "tirelireId": "voyage",
+        "tirelireName": "Voyage"
+       },
+       "kept": {
+        "amount": 4000
+       }
+      },
+      "allocation": {
+       "lines": [],
+       "unallocated": 6000
+      },
+      "instruction": {
+       "day": 9,
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-09"
+       },
+       "windowDays": 5
+      }
+     }
+    ],
+    "proposal": null,
+    "labels": [],
+    "transfersToOrder": [],
+    "occurrences": [
+     {
+      "date": "2026-03-09",
+      "windowEnd": "2026-03-14",
+      "status": "attendue",
+      "knownUntil": "2026-03-12",
+      "flowId": "f-ordre-reserve",
+      "flowName": "Virement Réserve"
+     }
+    ],
+    "gestures": [
+     {
+      "gesture": "resume",
+      "button": "Reprendre la proposition"
+     },
+     {
+      "gesture": "correct",
+      "button": "Corriger mon ordre"
+     }
+    ]
+   }
+  ],
+  "lapsedKeptOrders": [],
+  "forecast": null,
+  "shortfalls": [
+   {
+    "needId": "b-toiture",
+    "needName": "Toiture",
+    "tirelireId": "impots",
+    "tirelireName": "Impôts",
+    "dueDate": "2026-06-20",
+    "cruise": 13333,
+    "amount": 0,
+    "proposal": null,
+    "answer": {
+     "kind": "smoothing",
+     "answerId": "reponse:b-toiture:2026-06-20",
+     "operationId": "01a2aaee-dba1-7df3-8430-a2bedcaa504a",
+     "operationLabel": "Lissage — Toiture",
+     "parts": [
+      {
+       "date": "2026-04-03",
+       "amount": 8000
+      },
+      {
+       "date": "2026-05-03",
+       "amount": 7000
+      }
+     ],
+     "total": 15000
+    },
+    "gestures": [
+     {
+      "gesture": "withdrawSmoothing",
+      "button": "Retirer le lissage"
+     }
+    ]
+   },
+   {
+    "needId": "b-impots",
+    "needName": "Impôts",
+    "tirelireId": "impots",
+    "tirelireName": "Impôts",
+    "dueDate": "2026-10-15",
+    "cruise": 7500,
+    "amount": 6666,
+    "proposal": null,
+    "answer": {
+     "kind": "refusal",
+     "answerId": "reponse:b-impots:2026-10-15"
+    },
+    "gestures": [
+     {
+      "gesture": "withdrawRefusal",
+      "button": "Revenir sur le refus"
+     }
+    ]
+   }
+  ]
+ },
+ "operations": {
+  "readingDate": "2026-03-20",
+  "source": {
+   "file": "projet.sqlite"
+  },
+  "filter": "untreated",
+  "periodOnly": false,
+  "selection": {},
+  "count": 14,
+  "total": 27,
+  "operations": [
+   {
+    "operationId": "op_b7342d5724a00382",
+    "operationLabel": "LIBRAIRIE DES QUAIS",
+    "date": "2026-03-12",
+    "label": "LIBRAIRIE DES QUAIS",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -1890,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_5c3476188a545b1c",
+    "operationLabel": "LIBRAIRIE DES QUAIS",
+    "date": "2026-03-12",
+    "label": "LIBRAIRIE DES QUAIS",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -1890,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_a670a1a25447f780",
+    "operationLabel": "AVOIR MAGASIN",
+    "date": "2026-03-11",
+    "label": "AVOIR MAGASIN",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": 1500,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_9e8c9b9fb73c1234",
+    "operationLabel": "REMBOURSEMENT MUTUELLE",
+    "date": "2026-03-10",
+    "label": "REMBOURSEMENT MUTUELLE",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": 3500,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "s-joint",
+    "operationLabel": "Courses à deux",
+    "date": "2026-03-04",
+    "label": "Courses à deux",
+    "accountId": "joint",
+    "accountName": "Joint",
+    "amount": -4400,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_13d3471a047e2ebe",
+    "operationLabel": "PAIEMENT GRAND MAGASIN",
+    "date": "2026-02-20",
+    "label": "PAIEMENT GRAND MAGASIN",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -12000,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "s-cheque",
+    "operationLabel": "Chèque plombier",
+    "date": "2026-02-16",
+    "label": "Chèque plombier",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -6000,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_b7ae41ee00e07971",
+    "operationLabel": "VIR RECU DE COURANT",
+    "date": "2026-02-08",
+    "label": "VIR RECU DE COURANT",
+    "accountId": "livret",
+    "accountName": "Livret",
+    "amount": 25000,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": [
+     {
+      "code": "transferPairProposal",
+      "debitId": "op_df8ff6096d047949",
+      "debitLabel": "VIR EPARGNE MENSUELLE",
+      "creditId": "op_b7ae41ee00e07971",
+      "creditLabel": "VIR RECU DE COURANT",
+      "debit": {
+       "id": "op_df8ff6096d047949",
+       "label": "VIR EPARGNE MENSUELLE",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "date": "2026-02-07",
+       "amount": -25000
+      },
+      "credit": {
+       "id": "op_b7ae41ee00e07971",
+       "label": "VIR RECU DE COURANT",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "date": "2026-02-08",
+       "amount": 25000
+      },
+      "message": "Le débit « VIR EPARGNE MENSUELLE » du 7 févr. 2026 sur « Courant » et le crédit « VIR RECU DE COURANT » du 8 févr. 2026 sur « Livret », de 250,00 €, peuvent être les deux côtés d’un même virement interne : à confirmer."
+     }
+    ],
+    "transferAccounts": {
+     "code": "transferAccountProposal",
+     "operationId": "op_b7ae41ee00e07971",
+     "operationLabel": "VIR RECU DE COURANT",
+     "operation": {
+      "id": "op_b7ae41ee00e07971",
+      "label": "VIR RECU DE COURANT",
+      "accountId": "livret",
+      "accountName": "Livret",
+      "date": "2026-02-08",
+      "amount": 25000
+     },
+     "options": [
+      {
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "direction": "depuis",
+       "reasons": [
+        "contrepartie COURANT, comme les virements depuis Courant",
+        "l’autre côté est déjà importé sur ce compte",
+        "retenu dans les calculs en attendant votre choix"
+       ],
+       "retained": true
+      }
+     ],
+     "retainedAccountId": "acc-principal",
+     "retainedAccountName": "Courant",
+     "message": "L’opération « VIR RECU DE COURANT » du 8 févr. 2026, de 250,00 €, peut être un virement depuis « Courant » : à confirmer. En attendant, les calculs la comptent comme un virement depuis « Courant »."
+    }
+   },
+   {
+    "operationId": "op_df8ff6096d047949",
+    "operationLabel": "VIR EPARGNE MENSUELLE",
+    "date": "2026-02-07",
+    "label": "VIR EPARGNE MENSUELLE",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -25000,
+    "state": "reconciled",
+    "untreated": false,
+    "matchProposals": [],
+    "transferPairs": [
+     {
+      "code": "transferPairProposal",
+      "debitId": "op_df8ff6096d047949",
+      "debitLabel": "VIR EPARGNE MENSUELLE",
+      "creditId": "op_b7ae41ee00e07971",
+      "creditLabel": "VIR RECU DE COURANT",
+      "debit": {
+       "id": "op_df8ff6096d047949",
+       "label": "VIR EPARGNE MENSUELLE",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "date": "2026-02-07",
+       "amount": -25000
+      },
+      "credit": {
+       "id": "op_b7ae41ee00e07971",
+       "label": "VIR RECU DE COURANT",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "date": "2026-02-08",
+       "amount": 25000
+      },
+      "message": "Le débit « VIR EPARGNE MENSUELLE » du 7 févr. 2026 sur « Courant » et le crédit « VIR RECU DE COURANT » du 8 févr. 2026 sur « Livret », de 250,00 €, peuvent être les deux côtés d’un même virement interne : à confirmer."
+     }
+    ]
+   },
+   {
+    "operationId": "op_eccc4b425996301b",
+    "operationLabel": "CARTE CAFE DE LA GARE",
+    "date": "2026-01-16",
+    "label": "CARTE CAFE DE LA GARE",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -320,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_571cc1f646edafa9",
+    "operationLabel": "CARTE CAFE DE LA GARE",
+    "date": "2026-01-15",
+    "label": "CARTE CAFE DE LA GARE",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -320,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_3dbb8798f1c8a130",
+    "operationLabel": "CARTE CAFE DE LA GARE",
+    "date": "2026-01-14",
+    "label": "CARTE CAFE DE LA GARE",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -320,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_201e5556e876aaed",
+    "operationLabel": "CARTE HALLES DU CENTRE",
+    "date": "2026-01-13",
+    "label": "CARTE HALLES DU CENTRE",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -4230,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   },
+   {
+    "operationId": "op_0d756a2e0a8765c1",
+    "operationLabel": "CARTE HALLES CENTRE",
+    "date": "2026-01-12",
+    "label": "CARTE HALLES CENTRE",
+    "accountId": "acc-principal",
+    "accountName": "Courant",
+    "amount": -4230,
+    "state": "untreated",
+    "untreated": true,
+    "matchProposals": [],
+    "transferPairs": []
+   }
+  ]
+ },
+ "alertes": {
+  "readingDate": "2026-03-20",
+  "source": {
+   "file": "projet.sqlite"
+  },
+  "periods": [
+   {
+    "start": "2026-03-03",
+    "end": "2026-04-02",
+    "label": "mars 2026",
+    "key": "2026-03"
+   }
+  ],
+  "alerts": [
+   {
+    "code": "untreatedOperations",
+    "count": 13,
+    "operations": [
+     {
+      "id": "op_0d756a2e0a8765c1",
+      "label": "CARTE HALLES CENTRE",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-01-12",
+      "amount": -4230
+     },
+     {
+      "id": "op_201e5556e876aaed",
+      "label": "CARTE HALLES DU CENTRE",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-01-13",
+      "amount": -4230
+     },
+     {
+      "id": "op_3dbb8798f1c8a130",
+      "label": "CARTE CAFE DE LA GARE",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-01-14",
+      "amount": -320
+     },
+     {
+      "id": "op_571cc1f646edafa9",
+      "label": "CARTE CAFE DE LA GARE",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-01-15",
+      "amount": -320
+     },
+     {
+      "id": "op_eccc4b425996301b",
+      "label": "CARTE CAFE DE LA GARE",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-01-16",
+      "amount": -320
+     },
+     {
+      "id": "op_9e8c9b9fb73c1234",
+      "label": "REMBOURSEMENT MUTUELLE",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-03-10",
+      "amount": 3500
+     },
+     {
+      "id": "op_a670a1a25447f780",
+      "label": "AVOIR MAGASIN",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-03-11",
+      "amount": 1500
+     },
+     {
+      "id": "op_b7ae41ee00e07971",
+      "label": "VIR RECU DE COURANT",
+      "accountId": "livret",
+      "accountName": "Livret",
+      "date": "2026-02-08",
+      "amount": 25000
+     },
+     {
+      "id": "op_13d3471a047e2ebe",
+      "label": "PAIEMENT GRAND MAGASIN",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-02-20",
+      "amount": -12000
+     },
+     {
+      "id": "op_b7342d5724a00382",
+      "label": "LIBRAIRIE DES QUAIS",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-03-12",
+      "amount": -1890
+     },
+     {
+      "id": "op_5c3476188a545b1c",
+      "label": "LIBRAIRIE DES QUAIS",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-03-12",
+      "amount": -1890
+     },
+     {
+      "id": "s-cheque",
+      "label": "Chèque plombier",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "date": "2026-02-16",
+      "amount": -6000
+     },
+     {
+      "id": "s-joint",
+      "label": "Courses à deux",
+      "accountId": "joint",
+      "accountName": "Joint",
+      "date": "2026-03-04",
+      "amount": -4400
+     }
+    ],
+    "message": "13 opérations non traitées : aucun automatisme ne les a classées, et vous ne les avez pas modifiées."
+   },
+   {
+    "code": "transferPairProposal",
+    "debitId": "op_df8ff6096d047949",
+    "debitLabel": "VIR EPARGNE MENSUELLE",
+    "creditId": "op_b7ae41ee00e07971",
+    "creditLabel": "VIR RECU DE COURANT",
+    "debit": {
+     "id": "op_df8ff6096d047949",
+     "label": "VIR EPARGNE MENSUELLE",
+     "accountId": "acc-principal",
+     "accountName": "Courant",
+     "date": "2026-02-07",
+     "amount": -25000
+    },
+    "credit": {
+     "id": "op_b7ae41ee00e07971",
+     "label": "VIR RECU DE COURANT",
+     "accountId": "livret",
+     "accountName": "Livret",
+     "date": "2026-02-08",
+     "amount": 25000
+    },
+    "message": "Le débit « VIR EPARGNE MENSUELLE » du 7 févr. 2026 sur « Courant » et le crédit « VIR RECU DE COURANT » du 8 févr. 2026 sur « Livret », de 250,00 €, peuvent être les deux côtés d’un même virement interne : à confirmer."
+   },
+   {
+    "code": "transferAccountProposal",
+    "operationId": "op_b7ae41ee00e07971",
+    "operationLabel": "VIR RECU DE COURANT",
+    "operation": {
+     "id": "op_b7ae41ee00e07971",
+     "label": "VIR RECU DE COURANT",
+     "accountId": "livret",
+     "accountName": "Livret",
+     "date": "2026-02-08",
+     "amount": 25000
+    },
+    "options": [
+     {
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "direction": "depuis",
+      "reasons": [
+       "contrepartie COURANT, comme les virements depuis Courant",
+       "l’autre côté est déjà importé sur ce compte",
+       "retenu dans les calculs en attendant votre choix"
+      ],
+      "retained": true
+     }
+    ],
+    "retainedAccountId": "acc-principal",
+    "retainedAccountName": "Courant",
+    "message": "L’opération « VIR RECU DE COURANT » du 8 févr. 2026, de 250,00 €, peut être un virement depuis « Courant » : à confirmer. En attendant, les calculs la comptent comme un virement depuis « Courant »."
+   },
+   {
+    "code": "dueDateShortfall",
+    "needId": "b-toiture",
+    "needName": "Toiture",
+    "tirelireId": "impots",
+    "name": "Toiture",
+    "tirelireName": "Impôts",
+    "dueDate": "2026-06-20",
+    "amount": 0,
+    "cruise": 13333,
+    "answer": {
+     "kind": "smoothing",
+     "answerId": "reponse:b-toiture:2026-06-20",
+     "operationId": "01a2aaee-dba1-7df3-8430-a2bedcaa504a",
+     "operationLabel": "Lissage — Toiture",
+     "parts": [
+      {
+       "date": "2026-04-03",
+       "amount": 8000
+      },
+      {
+       "date": "2026-05-03",
+       "amount": 7000
+      }
+     ]
+    },
+    "signaledIn": [
+     "2026-03"
+    ],
+    "inReading": false,
+    "message": "L’échéance « Toiture » dans « Impôts » du 20 juin 2026 sera réunie à temps ; lissage décidé : 80,00 € le 3 avr. 2026, 70,00 € le 3 mai 2026."
+   },
+   {
+    "code": "dueDateShortfall",
+    "needId": "b-impots",
+    "needName": "Impôts",
+    "tirelireId": "impots",
+    "name": "Impôts",
+    "tirelireName": "Impôts",
+    "dueDate": "2026-10-15",
+    "amount": 6666,
+    "cruise": 7500,
+    "answer": {
+     "kind": "refusal",
+     "answerId": "reponse:b-impots:2026-10-15"
+    },
+    "signaledIn": [
+     "2026-03"
+    ],
+    "inReading": false,
+    "message": "Il manquera 66,66 € le 15 oct. 2026 pour « Impôts », en plus des virements permanents ; lissage refusé."
+   },
+   {
+    "code": "bankOrderDrift",
+    "period": {
+     "start": "2026-03-03",
+     "end": "2026-04-02",
+     "label": "mars 2026",
+     "key": "2026-03"
+    },
+    "message": "L'ordre permanent vers « Livret » est enregistré à 250,00 €, le budget en demande 298,33 € : à modifier chez votre banque, puis à confirmer ici.",
+    "accountId": "livret",
+    "accountName": "Livret",
+    "recorded": 25000,
+    "requested": 29833,
+    "accountRetired": false
+   },
+   {
+    "code": "bankOrderPartDrift",
+    "period": {
+     "start": "2026-03-03",
+     "end": "2026-04-02",
+     "label": "mars 2026",
+     "key": "2026-03"
+    },
+    "message": "La part de « Impôts » dans l'ordre permanent vers « Livret » est enregistrée à 150,00 €, le budget lui en demande 208,33 € : l'ordre est à modifier chez votre banque, puis à confirmer ici.",
+    "accountId": "livret",
+    "accountName": "Livret",
+    "tirelireId": "impots",
+    "tirelireName": "Impôts",
+    "recorded": 15000,
+    "requested": 20833,
+    "tirelireRetired": false
+   },
+   {
+    "code": "missingFlow",
+    "flowId": "f-cantine",
+    "flowName": "Cantine",
+    "name": "Cantine",
+    "expectedDate": "2026-02-28",
+    "amount": -5500,
+    "windowEnd": "2026-03-05",
+    "message": "« Cantine », attendu le 28 févr. 2026 pour −55,00 €, n’est pas reçu : sa fenêtre s’est close le 5 mars 2026."
+   },
+   {
+    "code": "missingFlow",
+    "flowId": "f-ordre-reserve",
+    "flowName": "Virement Réserve",
+    "name": "Virement Réserve",
+    "expectedDate": "2026-02-09",
+    "amount": -6000,
+    "windowEnd": "2026-02-14",
+    "message": "« Virement Réserve », attendu le 9 févr. 2026 pour −60,00 €, n’est pas reçu : sa fenêtre s’est close le 14 févr. 2026."
+   },
+   {
+    "code": "missingFlow",
+    "flowId": "f-cantine",
+    "flowName": "Cantine",
+    "name": "Cantine",
+    "expectedDate": "2026-01-28",
+    "amount": -5500,
+    "windowEnd": "2026-02-02",
+    "message": "« Cantine », attendu le 28 janv. 2026 pour −55,00 €, n’est pas reçu : sa fenêtre s’est close le 2 févr. 2026."
+   },
+   {
+    "code": "missingFlow",
+    "flowId": "f-ordre-reserve",
+    "flowName": "Virement Réserve",
+    "name": "Virement Réserve",
+    "expectedDate": "2026-01-09",
+    "amount": -6000,
+    "windowEnd": "2026-01-14",
+    "message": "« Virement Réserve », attendu le 9 janv. 2026 pour −60,00 €, n’est pas reçu : sa fenêtre s’est close le 14 janv. 2026."
+   }
+  ]
+ }
+}
