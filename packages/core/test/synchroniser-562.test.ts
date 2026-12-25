@@ -2,7 +2,9 @@
 import { writeFileSync } from 'node:fs';
 import { announceKeyChange, changeDatasetKey, createInvitation } from '../src/index.js';
 import { describe, expect, it } from 'vitest';
-import { application, contenu, ecrire, paire, relais, relais2, retenir, sync, terminal } from './synchroniser-562-essai.js';
+import { application, contenu, ecrire, paire, relais, relais2, relaisNeufs, retenir, sync, terminal } from './synchroniser-562-essai.js';
+
+relaisNeufs();
 
 /** Écrit dans le fichier une ligne sans horloge, comme un fichier fabriqué (D58). */
 async function fabriquer(t: ReturnType<typeof terminal>) {

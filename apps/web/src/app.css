@@ -71,6 +71,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .topbar:has(.jeu) { flex-wrap: wrap; row-gap: 2px; }
 .topbar input[type='date'] { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); min-height: 44px; }
 .topbar .back { border: 0; background: none; color: inherit; font: inherit; font-size: 22px; line-height: 1; cursor: pointer; padding: 0; margin: -4px 0; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; }
+/* Sur l'écran le plus étroit, le retour, le nom et la date tiennent côte à côte, même en caractères larges (C9, #864). */
+@media (max-width: 360px) {
+  .topbar { gap: 6px; padding-inline: 8px; }
+}
 
 main { max-width: 860px; margin: 0 auto; padding: 16px; }
 
@@ -103,6 +107,12 @@ html:has(.ouvrir-copilote) { --copilote-hauteur: 60px; }
 .signal-repere { flex: none; }
 .signal-nom { display: inline-block; max-width: calc(100% - 3em); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .signal-gestes { flex: none; display: flex; gap: 8px; }
+/* Sur un téléphone, le titre garde deux lignes au plus, même en caractères larges (#279, #864). */
+@media (max-width: 640px) {
+  .signal-ligne { gap: 6px; }
+  .signal-titre { gap: 4px; }
+  .signal-gestes .btn.small { padding-inline: 6px; }
+}
 .signal-detail { border-top: 1px dashed var(--line); margin-top: 4px; padding: 8px 0 4px; font-size: 13px; }
 .signal-detail p { margin: 0 0 6px; }
 .signal-detail .actions { margin: 8px 0 0; }

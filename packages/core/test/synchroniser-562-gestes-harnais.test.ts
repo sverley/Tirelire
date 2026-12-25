@@ -6,7 +6,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { COMMANDES, aide, cheminInstance } from '../bin/commandes.js';
 import { createInvitation, joinThroughRelay, LedgerStore, openMessage, readInvitation, relaySync, UNANSWERED_REQUEST_TEXT } from '../src/index.js';
-import { application, contenu, ecrire, JOUR, memes, paire, relais, relais2, sqlJs, sync, terminal } from './synchroniser-562-essai.js';
+import { application, contenu, ecrire, JOUR, memes, paire, relais, relais2, relaisNeufs, sqlJs, sync, terminal } from './synchroniser-562-essai.js';
+
+relaisNeufs();
 
 const RETENTION = 90;
 
