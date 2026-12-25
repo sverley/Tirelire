@@ -622,6 +622,7 @@ function paidAsDeclared(ledger: Ledger, today: ISODate, x: DueDateAdjustmentProp
  * L'écart refusé est-il entre les mêmes comptes, dans le même sens ? La réponse ne garde que la tirelire : l'écart se
  * relit au jour du geste, tel qu'il se proposait alors, ou, s'il ne s'y propose plus, au début de sa période ; ou encore,
  * quand l'argent n'est arrivé qu'après, ce jour-là : reprendre un compte refuse avant que la proposition naisse (#514).
+ * Ce jour-là compte la dotation de la période, pas encore virée : un écart qui part de son compte ne s'y relit donc pas.
  */
 function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): boolean {
   const then = a.date < today ? a.date : today;
@@ -629,7 +630,7 @@ function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal,
   if (refused) return refused.fromAccountId === x.fromAccountId && refused.toAccountId === x.toAccountId;
   const idx = indexLedger(ledger, today);
   const e = idx.tireliresById.get(x.tirelireId)!;
-  return gapOpenBefore(ledger, idx, e, budgetPeriodContaining(then, ledger.settings.periodStartDay), x) || gapOpen(ledger, idx, e, tirelireComponents(e, idx, then), x, then);
+  return gapOpenBefore(ledger, idx, e, budgetPeriodContaining(then, ledger.settings.periodStartDay), x) || (x.fromAccountId !== dotationAccount(e, idx) && gapOpen(ledger, idx, e, tirelireComponents(e, idx, then), x, then));
 }
 
 /**
