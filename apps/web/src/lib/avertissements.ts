@@ -18,7 +18,7 @@ const nomDuBesoin = (a: { needName?: string; tirelireName: string }) =>
   a.needName && a.needName !== a.tirelireName ? `« ${a.needName} » dans « ${a.tirelireName} »` : `« ${a.tirelireName} »`;
 const geste = (texte: string, aller: () => void, quoi?: string): GesteDAvertissement => ({ texte, nom: quoi ? `${texte} : ${quoi}` : texte, aller });
 const nomDeLOrdre = (a: Extract<PlanWarningAlert, { code: 'bankOrderDrift' | 'bankOrderPartDrift' }>) =>
-  `vers « ${a.accountName} »${a.code === 'bankOrderPartDrift' ? `, part de « ${a.tirelireName} »` : ''}`;
+  `${a.code === 'bankOrderDrift' && a.flowName !== undefined ? `« ${a.flowName} » ` : ''}vers « ${a.accountName} »${a.code === 'bankOrderPartDrift' ? `, part de « ${a.tirelireName} »` : ''}`;
 const ordresVers = (ledger: Ledger, plan: Plan, accountId: string) => {
   const t = plan.transfers.find((x) => x.accountId === accountId);
   return t ? recordedOrders(ledger, t) : [];
@@ -47,9 +47,13 @@ export function gesteDuPlan(a: PlanWarningAlert, plan: Plan, periode: Period): G
     case 'bankOrderDrift':
     case 'bankOrderPartDrift': {
       const [premier, ...autres] = ordresVers(app.ledger, plan, a.accountId);
-      if (premier && autres.length) return geste('Voir ces ordres', () => app.corriger('flows', periode, { quoi: 'ordre', id: premier.id }), nomDeLOrdre(a));
+      // Des ordres rangés se lisent et se corrigent sur la carte de leur compte (#844, point 12).
+      const ranges = plan.transfers.find((x) => x.accountId === a.accountId)?.ranged;
+      if (premier && autres.length && !ranges) return geste('Voir ces ordres', () => app.corriger('flows', periode, { quoi: 'ordre', id: (a.code === 'bankOrderDrift' && a.flowId) || premier.id }), nomDeLOrdre(a));
       return geste('Voir cet ordre', () => montrerLaCible('data-compte-plan', a.accountId), nomDeLOrdre(a));
     }
+    case 'tirelireInNoOrder':
+      return geste('Voir ces ordres', () => montrerLaCible('data-compte-plan', a.accountId), `« ${a.tirelireName} » vers « ${a.accountName} »`);
     case 'closedAccountPlacement':
       return geste('Modifier son placement', () => app.corriger('tirelires', periode, { quoi: 'placement', id: a.tirelireId }), `« ${a.tirelireName} »`);
     case 'closedAccountFlow':
@@ -82,7 +86,8 @@ export function gesteDuResume(
       return geste('Changer la marge minimum', () => aller('accounts', 'data-reglage', 'marge', 'input'));
     case 'bankOrderDrift':
     case 'bankOrderPartDrift': {
-      const ordre = ordresVers(montre, plan, a.accountId)[0];
+      const ordres = ordresVers(montre, plan, a.accountId);
+      const ordre = ordres.find((f) => a.code === 'bankOrderDrift' && f.id === a.flowId) ?? ordres[0];
       return ordre ? geste('Voir cet ordre', () => aller('summary', 'data-ordre', ordre.id, 'input.mt'), nomDeLOrdre(a)) : undefined;
     }
     case 'closedAccountPlacement': {

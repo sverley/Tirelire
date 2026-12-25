@@ -34,12 +34,12 @@ import { CategorySection } from './ecran-categories.js';
 import { openAccounts } from './ecran-configuration.js';
 import type { PlanWarningAlert } from './alertes.js';
 import { BALANCE_WARNING_CODES } from './ecran-bilan.js';
-import { orderedPlanWarnings, orderToPlace } from './ecran-plan.js';
+import { bankOrderStatus, orderCards, orderedPlanWarnings, orderToPlace, type BankOrderStatus } from './ecran-plan.js';
 import { aideCategorie, type FluxPropose } from './aides.js';
 import { addDays, parseDate } from './dates.js';
 import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type OperationState, type PlannedFlow, type Share, type SubOperation, type Tirelire } from './model.js';
 import { budgetPeriodContaining, type Period } from './periods.js';
-import { computePlan, type Plan, type PlanTransfer, type PlanWarning } from './plan.js';
+import { computePlan, type BankOrder, type Plan, type PlanTransfer, type PlanWarning } from './plan.js';
 import type { SqlValue } from './store.js';
 import { realignReserve } from './revenu-reparti.js';
 import { TABLES, type LedgerKey } from './schema.js';
@@ -92,6 +92,21 @@ export function ordresMontres(montre: Ledger, principalId: Id = comptePrincipalM
 /** Ce que le budget que l'assistant montre demande comme ordre permanent vers ce compte (D60). */
 export function demandeVersLeCompte(plan: Plan, accountId?: string): number {
   return plan.transfers.find((t) => t.accountId === accountId)?.permanent ?? 0;
+}
+
+/**
+ * Ce que le budget que l'assistant montre demande à l'ordre `f`, et son état (D60, #844) : les siens quand
+ * les ordres de son compte se lisent un par un (`orderCards`) ; ceux du compte sinon, sans état quand il
+ * a plusieurs ordres. `demande` est par mois ; `occurrence`, pour un ordre qui n'est pas mensuel, le montant
+ * d'un de ses virements et ce que le budget y demande, comme le montant de `etat`.
+ */
+export function ordreAuResume(plan: Plan, f: PlannedFlow, step: number): { demande: number; pourLui: boolean; etat?: BankOrderStatus; occurrence?: NonNullable<BankOrder['occurrence']> } {
+  const cartes = plan.transfers.flatMap((t) => orderCards(t).map((carte) => ({ carte, pourLui: !!t.perOrder })));
+  const lue = cartes.find(({ carte }) => carte.bankOrder?.flowId === f.id);
+  if (!lue) return { demande: demandeVersLeCompte(plan, f.counterpartAccountId), pourLui: false };
+  const etat = bankOrderStatus(lue.carte, step);
+  const occurrence = lue.carte.bankOrder!.occurrence;
+  return { demande: lue.carte.permanent, pourLui: lue.pourLui, ...(etat ? { etat } : {}), ...(occurrence ? { occurrence } : {}) };
 }
 
 /** Un ordre à poser chez la banque, tel que le résumé le montre. */
@@ -686,12 +701,18 @@ export interface ResumeDeLAssistant {
   plan: PlanDuResume;
   /** Les tirelires dont le résumé demande où elles dorment, avec leur placement voulu (D38). */
   placements: Tirelire[];
-  /** Les ordres permanents montrés : chacun avec sa carte, s'il est enregistré, et ce que le budget demande vers son compte. */
+  /**
+   * Les ordres permanents montrés : chacun avec sa carte, s'il est enregistré, et ce que le budget demande —
+   * à lui (`pourLui`), avec son état, quand les ordres de son compte se lisent un par un (#844) ; vers son compte sinon.
+   */
   ordres: Array<{
     ordre: PlannedFlow;
     carte: CarteDOrdre;
     estEnregistre: boolean;
     demande: number;
+    pourLui: boolean;
+    etat?: BankOrderStatus;
+    occurrence?: NonNullable<BankOrder['occurrence']>;
   }>;
   /** Les ordres de l'exemple qui restent à ajouter en un geste. */
   ordresDeLExemple: OrderSuggestion[];
@@ -721,7 +742,7 @@ export function resumeDeLAssistant(projet: Ledger, b: Brouillon, asOf: ISODate):
       ordre: f,
       carte: carteDeLOrdre(projet, montre, b, f, principal),
       estEnregistre: ordreEnregistre(projet, f.id),
-      demande: demandeVersLeCompte(plan.plan, f.counterpartAccountId),
+      ...ordreAuResume(plan.plan, f, montre.settings.orderRounding),
     })),
     ordresDeLExemple: b.section ? [] : ordresDeLExempleRestants(montre, principal),
     aPoser: alive(montre.tirelires).length ? ordresAPoserDuResume(plan.plan, ordres, principal) : [],

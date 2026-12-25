@@ -11,7 +11,7 @@ import { missingFlowAlerts, readAlerts, type AwaitingReserveAlert, type Lifestyl
 import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
-import { bankOrderStatus, orderInstruction, proposalShown, proposedOrder, recordedOrders, signaledPartRequests, type OrderInstruction } from './ecran-plan.js';
+import { bankOrderStatus, orderCards, orderInstruction, proposalShown, proposedOrder, recordedOrders, signaledPartRequests, type OrderInstruction } from './ecran-plan.js';
 import { detectSeries } from './flux-depuis-operations.js';
 import { maxDate, shortDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
@@ -268,16 +268,24 @@ export type StandingTransferState = 'toCreate' | 'toChange' | 'notRequested' | '
 /** Les états dont l'ordre est à mettre à jour chez la banque : les points à faire du bloc. */
 const TO_UPDATE: readonly StandingTransferState[] = ['toCreate', 'toChange', 'notRequested'];
 
-/** Les virements permanents : une carte par compte, et le nombre de celles dont l'ordre est à mettre à jour, en place ou gardé tel quel. */
+/**
+ * Les virements permanents : une carte par compte, ou par ordre quand ceux d'un compte se lisent un par un
+ * (#844), et le nombre de celles dont l'ordre est à mettre à jour, en place ou gardé tel quel.
+ */
 export interface StandingTransfers {
   accounts: StandingTransferCard[];
   counts: { toUpdate: number; inPlace: number; kept: number };
+  /** Les tirelires à qui le budget demande quelque chose vers un compte et qu'aucun de ses ordres rangés ne porte (#844) ; absent sans aucune. */
+  inNoOrder?: Array<{ accountId: Id; accountName: string; tirelireId: Id; tirelireName: string; amount: Cents }>;
 }
 
 export interface StandingTransferCard {
   accountId: Id;
   accountName: string;
-  /** Ce que le budget demande vers ce compte, et de quoi c'est fait : une ligne par tirelire, la part des charges. Avec un périmètre qui ne porte pas le compte, ses seules lignes retenues. */
+  /** L'ordre que dit la carte, quand les ordres du compte se lisent un par un (#844). */
+  flowId?: Id;
+  flowName?: string;
+  /** Ce que le budget demande vers ce compte, ou à cet ordre, et de quoi c'est fait : une ligne par tirelire, la part des charges. Avec un périmètre qui ne porte pas le compte, ses seules lignes retenues. */
   requested: Cents;
   breakdown: PlanTransfer['breakdown'];
   charges: AccountCharges | null;
@@ -286,10 +294,12 @@ export interface StandingTransferCard {
     state: StandingTransferState;
     /** La somme mensuelle des ordres enregistrés ; absente sans ordre. */
     recordedAmount?: Cents;
+    /** Pour un ordre seul, ou lu pour lui-même, qui n'est pas mensuel (D47, #844) : le montant d'un de ses virements, et ce que le budget y demande ; « requested » de la carte est par mois. */
+    occurrence?: { amount: Cents; requested: Cents };
     recorded: Array<{ flowId: Id; amount: Cents; instruction: OrderInstruction }>;
-    /** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire. */
+    /** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire : par mois, ou par virement avec `occurrence`. */
     signaledParts: Array<{ tirelireId: Id; requested: Cents }>;
-    /** Le montant auquel créer ou corriger l'ordre, et sa consigne quand le Plan en propose un seul. */
+    /** Le montant d'un virement auquel créer ou corriger l'ordre, et sa consigne quand le Plan en propose un seul. */
     proposed?: { amount: Cents; instruction?: OrderInstruction };
   };
 }
@@ -306,30 +316,39 @@ function standingTransfers(c: Context): Reading<StandingTransfers> | undefined {
         const charges = t.charges ? chargesWithin(c, scope, t.charges) : null;
         return breakdown.length || charges ? [{ accountId, accountName, requested: breakdown.reduce((s, b) => s + b.cruise, 0) + (charges?.amount ?? 0), breakdown, charges }] : [];
       }
-      const signaledParts = [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested }));
-      const { state, amount } = orderState(t, signaledParts.length > 0, ledger.settings.orderRounding);
-      const flow = proposalShown(t) ? proposedOrder(ledger, plan, t)?.flow : undefined;
-      return [
-        {
-          accountId,
-          accountName,
-          requested: t.permanent,
-          breakdown: t.breakdown,
-          charges: t.charges ? { amount: t.charges.amount, lines: t.charges.lines } : null,
-          order: {
-            state,
-            ...(t.bankOrder ? { recordedAmount: t.bankOrder.amount } : {}),
-            recorded: recordedOrders(ledger, t).map((f) => ({ flowId: f.id, amount: Math.abs(f.amount), instruction: orderInstruction(f) })),
-            signaledParts,
-            ...(amount !== undefined ? { proposed: { amount, ...(flow ? { instruction: orderInstruction(flow) } : {}) } } : {}),
-          },
-        },
-      ];
+      return orderCards(t).map((carte) => transferCard(ledger, plan, carte, !!t.perOrder));
     });
   if (!accounts.length) return undefined;
   const count = (states: readonly StandingTransferState[]) => accounts.filter((a) => a.order && states.includes(a.order.state)).length;
   const counts = { toUpdate: count(TO_UPDATE), inPlace: count(['inPlace']), kept: count(['kept']) };
-  return read({ accounts, counts }, { actions: counts.toUpdate });
+  const inNoOrder = plan.transfers
+    .filter((t) => !scope || scope.account(t.accountId))
+    .flatMap((t) => (t.inNoOrder ?? []).map((x) => ({ accountId: t.accountId, accountName: t.accountName, tirelireId: x.tirelireId, tirelireName: x.tirelireName, amount: x.amount })));
+  return read({ accounts, counts, ...(inNoOrder.length ? { inNoOrder } : {}) }, { actions: counts.toUpdate });
+}
+
+/** La carte d'un compte, ou, `sole`, celle d'un de ses ordres (`orderCards`, #844) : ce que le budget demande, l'ordre et son état. */
+function transferCard(ledger: Ledger, plan: Plan, t: PlanTransfer, sole: boolean): StandingTransferCard {
+  const signaledParts = [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested }));
+  const { state, amount } = orderState(t, signaledParts.length > 0, ledger.settings.orderRounding);
+  const flow = proposalShown(t) ? proposedOrder(ledger, plan, t)?.flow : undefined;
+  const recorded = recordedOrders(ledger, t);
+  return {
+    accountId: t.accountId,
+    accountName: t.accountName,
+    ...(sole ? { flowId: recorded[0]!.id, flowName: recorded[0]!.name } : {}),
+    requested: t.permanent,
+    breakdown: t.breakdown,
+    charges: t.charges ? { amount: t.charges.amount, lines: t.charges.lines } : null,
+    order: {
+      state,
+      ...(t.bankOrder ? { recordedAmount: t.bankOrder.amount } : {}),
+      ...(t.bankOrder?.occurrence ? { occurrence: t.bankOrder.occurrence } : {}),
+      recorded: recorded.map((f) => ({ flowId: f.id, amount: Math.abs(f.amount), instruction: orderInstruction(f) })),
+      signaledParts,
+      ...(amount !== undefined ? { proposed: { amount, ...(flow ? { instruction: orderInstruction(flow) } : {}) } } : {}),
+    },
+  };
 }
 
 /** L'état de l'ordre du compte ; un écart sur la seule part d'une tirelire est aussi à corriger, comme sa carte le propose (#394). */
@@ -886,7 +905,7 @@ export const REPORT_BLOCKS = [
     id: 'standingTransfers',
     part: 'bank',
     name: 'Virements permanents',
-    reads: 'La carte de chaque compte au Plan : le montant demandé et ce qu’il finance, les ordres enregistrés, leur jour, et l’état de l’ordre.',
+    reads: 'La carte de chaque compte au Plan, ou de chaque ordre quand ceux du compte se lisent un par un : le montant demandé et ce qu’il finance, les ordres enregistrés, leur jour, et l’état de l’ordre.',
     shownWhen: 'Le budget demande un ordre vers un compte, ou un ordre y est enregistré.',
     options: {},
     acceptsScope: true,
