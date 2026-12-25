@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -49,7 +50,6 @@ function banc({ ouverte = '2026-01-01', asOf = LE_10, besoins }: { ouverte?: str
     periodStart: () => budgetPeriodContaining(cible.asOf, 1).start,
     mainAccountId: () => 'acc-principal',
     upsert(key: (typeof LEDGER_KEYS)[number], row: { id: string }) {
-      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       const t = lignes(key);
       const i = t.findIndex((x) => x.id === row.id);
       if (i < 0) t.push(row);
@@ -154,7 +154,7 @@ describe('[niveau 1] #677 — arrêter le versement d’une réserve (point 5)',
     expect(r.ok ? '' : r.message).not.toContain('Prime');
     b.s.removeNeed(n, 'arreter');
     expect(b.revenu()).toEqual(revenu);
-    expect(b.l.needs.map((x) => x.activeTo)).toEqual(['2026-06-30', undefined]);
+    expect(alive(b.l.needs).map((x) => x.activeTo)).toEqual(['2026-06-30', undefined]);
   });
   it('un revenu saisonnier s’arrête à la même date, et la question le dit', () => {
     const b = reserve(SAISON);

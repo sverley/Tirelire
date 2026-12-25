@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -59,7 +60,6 @@ function banc(flux: PlannedFlow[] = [], asOf = LE_10) {
     periodStart: () => budgetPeriodContaining(cible.asOf, 1).start,
     mainAccountId: () => P,
     upsert(key: keyof Ledger, row: { id: string }) {
-      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       const t = (l[key] as unknown as Array<{ id: string }>).filter((x) => x.id !== row.id);
       l = { ...l, [key]: [...t, row] };
     },
@@ -138,7 +138,7 @@ describe('[niveau 1] #682 — supprimer un revenu ou une charge fixe (points 1 �
     b.s.retirer(b.flux('prime'), 'arreter');
     expect(['01', '03', '06', '08', '09', '12'].map((m) => marge(b.l(), `2026-${m}`))).toEqual([3200, 3200, 3200, 3200, 3000, 3000]);
     expect(b.l().tirelires).toHaveLength(1);
-    expect(b.l().needs).toMatchObject([{ activeTo: '2026-08-31' }]);
+    expect(alive(b.l().needs)).toMatchObject([{ activeTo: '2026-08-31' }]);
     expect(b.flux('prime').action).toEqual({ tirelireId: b.l().tirelires[0]!.id });
   });
 
@@ -184,7 +184,7 @@ describe('[niveau 1] #682 — supprimer un revenu ou une charge fixe (points 1 �
     b.s.retirer(b.flux('prime'), 'arreter');
     expect(marges()).toEqual([3000, 3200, 3000]);
     expect(b.flux('prime')).toMatchObject({ activeTo: '2026-07-31', action: { tirelireId: b.l().tirelires[0]!.id } });
-    expect(b.l().needs).toMatchObject([{ activeTo: '2026-07-31' }]);
+    expect(alive(b.l().needs)).toMatchObject([{ activeTo: '2026-07-31' }]);
     // « Supprimer, passé compris » ne change pas : la réserve, qui n'a pas servi, se retire (#587, point 9).
     const c = banque();
     c.s.retirer(c.flux('prime'), 'supprimer');
@@ -323,7 +323,7 @@ describe('[niveau 1] #682 — arrêter le versement d’une réserve (point 17)'
     expect(b.versions('Bonus')).toHaveLength(1);
     expect(b.flux('bonus').action).toBeUndefined();
     expect(['2026-03', '2026-06'].map((m) => computePlan(b.l(), `${m}-10`).totals)).toEqual(avant);
-    expect(b.l().needs).toMatchObject([{ activeTo: '2026-06-30' }]);
+    expect(alive(b.l().needs)).toMatchObject([{ activeTo: '2026-06-30' }]);
     expect(['2026-07', '2026-09', '2027-03'].map((m) => marge(b.l(), m))).toEqual([3000, 4200, 4200]);
   });
 

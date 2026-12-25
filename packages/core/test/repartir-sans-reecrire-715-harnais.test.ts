@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -55,7 +56,6 @@ function banc(asOf: string, flux: PlannedFlow[]) {
     periodStart: () => budgetPeriodContaining(cible.asOf, 1).start,
     mainAccountId: () => P,
     upsert(key: keyof Ledger, row: { id: string }) {
-      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       l = { ...l, [key]: [...(l[key] as unknown as Array<{ id: string }>).filter((x) => x.id !== row.id), row] };
     },
     remove(key: keyof Ledger, id: string) {
@@ -154,12 +154,12 @@ describe('[niveau 1] #715 — répartir un revenu déjà encaissé (points 1 à 
     expect([vieux!.activeTo, vieux!.action, neuf!.activeFrom, neuf!.action]).toEqual(['2026-06-30', undefined, '2026-07-01', { tirelireId: b.l().tirelires[0]!.id }]);
     expect(b.marges('2026-01', ...ETE)).toEqual([3200, 4400, 3200, 3200, 3200]);
     expect(b.l().tirelires).toHaveLength(1);
-    expect(b.l().needs).toHaveLength(1);
-    expect(b.l().needs[0]).not.toHaveProperty('activeTo');
+    expect(alive(b.l().needs)).toHaveLength(1);
+    expect(alive(b.l().needs)[0]).not.toHaveProperty('activeTo');
     // Décocher puis recocher encore : la même réserve, les deux mêmes versions.
     b.s.repartir(b.f(neuf!.id), false);
     b.s.repartir(b.f(neuf!.id), true);
-    expect([b.versions().length, b.l().tirelires.length, b.l().needs.length]).toEqual([2, 1, 1]);
+    expect([b.versions().length, b.l().tirelires.length, alive(b.l().needs).length]).toEqual([2, 1, 1]);
     expect(b.marges(...ETE)).toEqual([4400, 3200, 3200, 3200]);
   });
 
@@ -191,7 +191,7 @@ describe('[niveau 1] #715 — répartir un revenu déjà encaissé (points 1 à 
     expect(b.marges('2026-01', '2026-06', '2026-07')).toEqual(avant);
     expect(b.marges('2026-08', '2026-12', '2027-01')).toEqual([3200, 3200, 3200]);
     expect(b.l().tirelires).toHaveLength(1);
-    expect(b.l().needs.map((n) => [n.activeFrom, n.activeTo])).toEqual([[expect.anything(), '2026-06-30'], ['2026-08-01', undefined]]);
+    expect(alive(b.l().needs).map((n) => [n.activeFrom, n.activeTo])).toEqual([[expect.anything(), '2026-06-30'], ['2026-08-01', undefined]]);
   });
 
   it('[niveau 2] recocher après une occurrence ventilée sur la réserve la reprend telle quelle', () => {
@@ -200,10 +200,10 @@ describe('[niveau 1] #715 — répartir un revenu déjà encaissé (points 1 à 
     b.cible.asOf = '2026-06-20';
     b.reprise('2026-06-15');
     b.cible.upsert('subOperations', { id: 'so', operationId: 'op-2026-06-15', amount: euros(1200), tirelireId: b.l().tirelires[0]!.id } as never);
-    const avant = JSON.stringify([b.l().plannedFlows, b.l().needs]);
+    const avant = JSON.stringify([b.l().plannedFlows, alive(b.l().needs)]);
     b.s.repartir(b.f(), false);
     b.s.repartir(b.f(), true);
-    expect(JSON.parse(JSON.stringify([b.l().plannedFlows, b.l().needs]))).toEqual(JSON.parse(avant));
+    expect(JSON.parse(JSON.stringify([b.l().plannedFlows, alive(b.l().needs)]))).toEqual(JSON.parse(avant));
   });
 
   it('ensuite : retirer le versement, ou arrêter le revenu, le 5 juillet laisse juin tel quel', () => {

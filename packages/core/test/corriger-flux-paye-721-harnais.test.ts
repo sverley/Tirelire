@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   CategorySection,
   IncomeChargesSection,
   LEDGER_KEYS,
@@ -69,7 +70,6 @@ function banc(flux: PlannedFlow[] = [LOYER], besoin: Partial<Need> = {}, fluxEnr
     mainAccountId: () => P,
     ...(fluxEnregistre ? { fluxEnregistre } : {}),
     upsert(key: keyof Ledger, row: { id: string }) {
-      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       l = { ...l, [key]: [...(l[key] as unknown as Array<{ id: string }>).filter((x) => x.id !== row.id), row] };
     },
     remove(key: keyof Ledger, id: string) {
@@ -270,7 +270,7 @@ describe('[niveau 1] #721 — une tirelire (points 7 à 9)', () => {
     expect(r.ok || simple(r.message)).toMatch(/^Ce besoin n’a encore compté dans aucune période passée, mais des flux prévus de sa tirelire, si\..*emporte la tirelire, et change ce que des flux prévus comptent dans des périodes passées : « Loyer », 5 occurrences, pour un montant prévu de 4 000,00 €\.$/);
     expect(c.t.removeNeed(c.l().needs[0]!, 'arreter')).toEqual({ ok: true });
     expect([c.l().tirelires.length, marge(c.l(), '2026-03')]).toEqual([2, 3000]);
-    expect(c.t.removeNeed(c.l().needs[0]!, 'supprimer')).toEqual({ ok: true });
+    expect(c.t.removeNeed(alive(c.l().needs)[0]!, 'supprimer')).toEqual({ ok: true });
     expect(marge(c.l(), '2026-03')).toBe(2200);
     // Un autre besoin reste : la tirelire aussi, et rien ne se demande.
     const d = banc([LOYER], { activeFrom: '2026-06-01' });

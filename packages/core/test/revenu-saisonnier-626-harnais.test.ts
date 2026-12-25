@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -80,7 +81,6 @@ function banc(asOf: ISODate = LE_5, startDay = 1) {
     ledger: l,
     asOf,
     upsert: (k: keyof Ledger, row: { id: string }) => {
-      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       const t = l[k] as unknown as Array<{ id: string }>;
       const i = t.findIndex((x) => x.id === row.id);
       if (i < 0) t.push(row);
@@ -97,7 +97,7 @@ function banc(asOf: ISODate = LE_5, startDay = 1) {
   const s = new IncomeChargesSection(cible as never);
   const ete = () => l.plannedFlows.find((f) => f.name.startsWith('Location'))!;
   const saison = () => seasonalIncome(l, ete())!;
-  const versements = () => l.needs.filter((x) => x.kind === 'payout').sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? ''));
+  const versements = () => alive(l.needs).filter((x) => x.kind === 'payout').sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? ''));
   const appliquer = (p: Patch) => {
     const { operations, subOperations } = applyPatchToLedger(l, p);
     l.operations.splice(0, Infinity, ...operations);
