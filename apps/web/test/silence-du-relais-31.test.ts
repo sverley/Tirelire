@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInvitation, joinThroughRelay, readInvitation, relayRoom } from '@tirelire/core';
 import { deposes, ecrire, lignes, neuf, relais, RELAIS } from './salonDEssai';
-import { delaiDuDepot, relaySync, SILENCE } from '../src/lib/relay';
+import { delaiDuDepot, relaySync, SILENCE } from '@tirelire/core';
 
 type Invitation = ReturnType<typeof readInvitation> & { relay: string };
 const jamais = () => new Promise<Response>(() => undefined);

@@ -85,6 +85,9 @@ export function declineRelay(store: LedgerStore): void {
   });
 }
 
+/** Ce qui se dit une fois le relais arrêté. */
+export const RELAY_STOPPED_TEXT = `Le relais est arrêté : plus rien n’y part. Ce que cet appareil y a déposé s’effacera de lui-même, ${RELAY_RETENTION_DAYS} jours après son dépôt.`;
+
 // ── Inviter ───────────────────────────────────────────────────────────────────────────────────
 
 /**

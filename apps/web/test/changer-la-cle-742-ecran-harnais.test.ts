@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   changeDatasetKey, createInvitation, instanceApresRemplacement, joinWithInvitation, keyId, LedgerStore, pendingKeyNotices, readInvitation, relayRoom, requestUnanswered, setRelayAddress,
 } from '@tirelire/core';
-import { announceKeyChange, relaySync } from '../src/lib/relay';
+import { announceKeyChange, relaySync } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran';
 import { copie, deposes, ecrire, groupe, invite, lignes, neuf, relais, RELAIS, sqlJs, sync } from './salonDEssai';
 

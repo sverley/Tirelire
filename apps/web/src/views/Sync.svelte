@@ -1,11 +1,10 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { app } from '../lib/state.svelte';
-  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_RETENTION_DAYS, relayAddressProblem, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult } from '@tirelire/core';
+  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_STOPPED_TEXT, relayAddressProblem, relaySync, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult } from '@tirelire/core';
   import { relire } from '../lib/attente';
   import ChoixRelais from '../lib/ChoixRelais.svelte';
   import { WebRtcPeer } from '../lib/webrtc';
-  import { relaySync } from '../lib/relay';
   import { relaisPropose } from '../lib/invitation';
   import QRCode from 'qrcode';
   import NomsDesJeux from '../lib/NomsDesJeux.svelte';
@@ -504,7 +503,7 @@
     await repartir();
     arrivee = undefined;
     app.refuserLeRelais();
-    msg = `Le relais est arrêté : plus rien n’y part. Ce que cet appareil y a déposé s’effacera de lui-même, ${RELAY_RETENTION_DAYS} jours après son dépôt.`;
+    msg = RELAY_STOPPED_TEXT;
   }
 
   // --- Copier, scanner --------------------------------------------------------------------------

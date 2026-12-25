@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInvitation, invitationEffect, joinThroughRelay, readInvitation, relayAddressProblem, relayRoom, setRelayAddress, type LedgerStore } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, rendu, saisir, t, tous } from './ecran';
 import { deposes, ecrire, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 
 const page = () => t(document.body);
 const bouton = (nom: string) => tous<HTMLButtonElement>('button').find((b) => t(b) === nom);
