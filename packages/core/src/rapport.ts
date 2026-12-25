@@ -7,7 +7,7 @@
  * choisissent et rangent. Seuls l'évolution des tirelires et les versements réguliers se calculent ici, sur
  * les virements réels et leurs parts (D21), sans aucun montant du budget. Rien ne s'écrit (I10).
  */
-import { readAlerts, type AwaitingReserveAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
+import { readAlerts, type AwaitingReserveAlert, type LifestyleAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
 import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
@@ -801,6 +801,7 @@ export interface Adjustments {
   dueDates: DueDateShortfallAlert[];
   shortfalls: BalanceShortfall[];
   awaitingReserves: AwaitingReserveAlert[];
+  lifestyle: LifestyleAlert[];
   proposals: RealProposal[];
   warnings: BalanceWarningAlert[];
 }
@@ -820,13 +821,14 @@ function adjustments(c: Context): Reading<Adjustments> | undefined {
     dueDates: a.dueDates.filter(ofTirelire),
     shortfalls: a.shortfalls.filter((x) => !scope || scope[x.kind](x.id)),
     awaitingReserves: a.awaitingReserves.filter(ofTirelire),
+    lifestyle: a.lifestyle.filter(ofTirelire),
     // La marge est celle du budget entier : un périmètre laisse de côté ce qui la remonte.
     proposals: a.proposals.filter((x) => (x.code === 'cushionCut' ? !scope : x.code === 'flowAdjustment' ? ofFlow(x) : ofTirelire(x))),
     warnings: a.warnings.filter((x) => (x.code === 'payoutShort' ? ofTirelire(x) : !scope || scope.account(x.accountId))),
   };
   if (!Object.values(values).some((v) => v.length > 0)) return undefined;
   const unanswered = (xs: ReadonlyArray<{ answer?: unknown }>) => xs.filter((x) => !x.answer).length;
-  return read(values, { actions: unanswered(values.dueDates) + values.shortfalls.length + unanswered(values.proposals) + values.warnings.length });
+  return read(values, { actions: unanswered(values.dueDates) + values.shortfalls.length + values.lifestyle.length + unanswered(values.proposals) + values.warnings.length });
 }
 
 // ── Le catalogue ──────────────────────────────────────────────────────────────────────────────
@@ -1000,7 +1002,7 @@ export const REPORT_BLOCKS = [
     id: 'adjustments',
     part: 'toAdjust',
     name: 'Montants du budget à revoir',
-    reads: '« À ajuster » : échéances en manque, manques des soldes prévus, réserves en attente, propositions du réel, avertissements.',
+    reads: '« À ajuster » : échéances en manque, manques des soldes prévus, réserves en attente, train de vie à tenir, propositions du réel, avertissements.',
     shownWhen: '« À ajuster » a l’un de ces points.',
     options: {},
     acceptsScope: true,

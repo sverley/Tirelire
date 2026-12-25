@@ -9,6 +9,7 @@
     ...v.dueDates.map((x) => ({ genre: 'dueDates', message: x.message, repondu: !!x.answer })),
     ...v.shortfalls.map((x) => ({ genre: 'shortfalls', message: `${x.kind === 'account' ? 'Le compte' : 'La tirelire'} « ${x.name} » : solde prévu de ${money(x.amount)} le ${shortDate(x.date)}${x.recurs ? `, et de nouveau en manque dans ${x.recurs === 1 ? 'une autre période' : `${x.recurs} autres périodes`}` : ''}.`, repondu: false })),
     ...v.awaitingReserves.map((x) => ({ genre: 'awaitingReserves', message: x.message, repondu: false })),
+    ...v.lifestyle.map((x) => ({ genre: 'lifestyle', message: x.message, repondu: false })),
     ...v.proposals.map((x) => ({ genre: 'proposals', message: x.message, repondu: !!x.answer })),
     ...v.warnings.map((x) => ({ genre: 'warnings', message: `${x.message} · ${x.period.label}`, repondu: false })),
   ]);
