@@ -2355,7 +2355,7 @@ concept couvre :
 L'opération bancaire rapproche la saisie qui l'annonçait, ou l'opération prévue qu'elle réalise — le
 rapprochement de flux de D12 et D22 ; une saisie rapproche l'opération prévue qu'elle corrige ; une
 saisie de zéro, l'opération prévue qui n'aura pas lieu. Une opération en rapproche au plus une autre,
-et n'est rapprochée qu'une fois. L'opération rapprochée ne compte plus : celle qui la rapproche compte
+et n'est rapprochée qu'une fois. Corriger une saisie qui rapproche une occurrence garde ce rapprochement ; changer sa nature, son compte ou, pour un virement, son compte de contrepartie le défait, puisqu'elle ne peut plus être ce que le flux attendait (#866). L'opération rapprochée ne compte plus : celle qui la rapproche compte
 à sa place, pour son propre montant, et l'écart entre les deux reste visible. Le lien est porté par
 l'opération qui rapproche — elle désigne l'opération prévue par son flux et sa date, ou la saisie
 (D58) —, pas par une sous-opération. Le rapprochement est automatique quand la sélection d'un flux le

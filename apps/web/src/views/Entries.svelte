@@ -4,7 +4,7 @@
   import { supprimerOperations } from '../lib/suppression';
   import { money, shortDate, centsToInput, inputToCents, openAccounts } from '../lib/format';
   import { aidesDeSaisie } from '../lib/aides';
-  import { alive, liveSubOperations, categoryTirelire, entryPart, entryReading, manualEntries, saveEntry, type SubOperation, type Operation } from '@tirelire/core';
+  import { alive, liveSubOperations, categoryTirelire, entryNature, entryPart, entryReading, entryUnlinks, manualEntries, saveEntry, type SubOperation, type Operation } from '@tirelire/core';
   import { texteSaisie } from '../lib/saisieLue';
   import OptionsCategories from '../lib/OptionsCategories.svelte';
 
@@ -54,6 +54,8 @@
   const lineOf = (id: string | undefined) => entryPart(app.ledger, id);
   /** La répartition du virement que porte l'autre ligne, tant que la saisie en cours ne défait pas ce virement (#857). */
   const reparti = $derived(entryPart(app.ledger, editingId, form)?.repartition);
+  /** Ce que la saisie en cours ne rapprochera plus, dit avant d'enregistrer (#866). */
+  const detache = $derived(entryUnlinks(app.ledger, editingId, form));
   const divided = $derived(topOf(editingId).length > 1);
   const accountName = (id: string | undefined) => accounts.find((a) => a.id === id)?.name ?? '?';
   /** Une saisie neuve ne vise pas un compte clos (D56) ; celui déjà choisi reste offert. */
@@ -77,7 +79,7 @@
       accountId: op.accountId,
       date: op.date,
       label: op.label,
-      nature: op.transferAccountId ? 'transfer' : op.amount < 0 ? 'expense' : 'income',
+      nature: entryNature(app.ledger, op),
       amount: centsToInput(Math.abs(op.amount)),
       categoryId: al?.categoryId ?? '',
       newCategory: '',
@@ -186,6 +188,7 @@
       {/if}
       {/if}
     </div>
+    {#if detache}<p class="card warn small" role="status">{detache.message}</p>{/if}
     {#if error}<div class="err">{error}</div>{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Enregistrer</button>

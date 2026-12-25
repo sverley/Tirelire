@@ -312,6 +312,8 @@ import {
   rhythmKnown,
   saveDivision,
   saveEntry,
+  entryNature,
+  entryUnlinks,
   searchSelection,
   selects,
   subOperationAmount,
@@ -4473,7 +4475,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'saisir',
     portee: { dit: 'Saisit une opération à la main, ou corrige une saisie' },
     rend:
-      'le geste « Enregistrer » de l’écran Saisie : une saisie neuve, ou modifiée avec --saisie (les champs non donnés restent ceux de la saisie). Elle naît verrouillée (D22), de signe selon sa nature, avec une seule part, variable ; modifiée, sa seule part garde son identifiant et ce qu’elle porte, et une saisie divisée garde ses parts (#297). Sur une ligne d’un virement dont l’autre ligne est aussi dans le fichier, donner une autre tirelire corrige la répartition du virement (#857) : cette ligne la porte seule ; sans tirelire donnée, elle reste ce qu’elle est, et une ventilation venue d’une version plus récente qui changerait est refusée ; changer la nature ou l’un des comptes défait le virement des deux côtés, et l’autre ligne garde ses parts. Un compte manquant, un libellé vide, un montant absent ou non positif, une contrepartie manquante : le message de l’écran ; un compte clos, que l’écran n’offre pas à une saisie neuve (D56), est refusé en le disant. « operation » : la saisie ; « proposedTirelire » : la tirelire que propose la catégorie, si la demande n’en donne pas — elle ne s’écrit pas d’office.',
+      'le geste « Enregistrer » de l’écran Saisie : une saisie neuve, ou modifiée avec --saisie (les champs non donnés restent ceux de la saisie). Elle naît verrouillée (D22), de signe selon sa nature, avec une seule part, variable ; modifiée, sa seule part garde son identifiant et ce qu’elle porte, et une saisie divisée garde ses parts (#297). Modifiée, une saisie ponctuelle le reste, et celle qui rapproche une opération prévue la garde rapprochée, à la même occurrence (#866), sauf si sa nature, son compte ou, pour un virement, sa contrepartie changent : l’occurrence redevient libre, et « unlinkedOccurrence » le dit, avec ou sans --valider (« flowId », « flowName », « occurrenceDate », « message », la phrase de l’écran). Sur une ligne d’un virement dont l’autre ligne est aussi dans le fichier, donner une autre tirelire corrige la répartition du virement (#857) : cette ligne la porte seule ; sans tirelire donnée, elle reste ce qu’elle est, et une ventilation venue d’une version plus récente qui changerait est refusée ; changer la nature ou l’un des comptes défait le virement des deux côtés, et l’autre ligne garde ses parts. Un compte manquant, un libellé vide, un montant absent ou non positif, une contrepartie manquante : le message de l’écran ; un compte clos, que l’écran n’offre pas à une saisie neuve (D56), est refusé en le disant. « operation » : la saisie ; « proposedTirelire » : la tirelire que propose la catégorie, si la demande n’en donne pas — elle ne s’écrit pas d’office.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4490,7 +4492,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, entryPart, saveEntry, categoryTirelire, findCategoryByName, activeAt, writeEcriture],
+    fait: [verifierFichier, LedgerStore, entryPart, entryNature, entryUnlinks, saveEntry, categoryTirelire, findCategoryByName, activeAt, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--compte', e.compte, '--le', '2026-01-20', '--libelle', 'Essai saisi', '--montant', '500']; } },
     lancer: geste(['--saisie', '--compte', '--le', '--libelle', '--nature', '--montant', '--contrepartie', '--categorie', '--nouvelle-categorie', '--tirelire'], ({ store, ledger, lu, today }) => {
       const editingId = lu.options.get('--saisie');
@@ -4499,29 +4501,26 @@ export const COMMANDES: readonly Commande[] = [
       vivants(ledger, lu, { '--compte': 'compte', '--contrepartie': 'compte', '--categorie': 'categorie', '--tirelire': 'tirelire' });
       const part = entryPart(ledger, avant?.id);
       const brut = lu.options.get('--montant');
-      const nature = parmi(lu, '--nature', ['expense', 'income', 'transfer'] as const) ?? (avant ? (avant.transferAccountId ? 'transfer' : avant.amount < 0 ? 'expense' : 'income') : 'expense');
+      const nature = parmi(lu, '--nature', ['expense', 'income', 'transfer'] as const) ?? (avant ? entryNature(ledger, avant) : 'expense');
       const categoryId = lu.options.get('--categorie') ?? part?.categoryId ?? '';
       const tirelireId = lu.options.get('--tirelire') ?? part?.tirelireId ?? '';
-      const r = saveEntry(
-        ledger,
-        {
-          accountId: lu.options.get('--compte') ?? avant?.accountId ?? '',
-          date: lireDate(lu, '--le', avant?.date ?? today),
-          label: lu.options.get('--libelle') ?? avant?.label ?? '',
-          nature,
-          ...(brut !== undefined ? (/^\d+$/.test(brut) ? { amount: Number(brut) } : {}) : avant ? { amount: Math.abs(avant.amount) } : {}),
-          categoryId,
-          newCategory: lu.options.get('--nouvelle-categorie') ?? '',
-          tirelireId,
-          transferAccountId: lu.options.get('--contrepartie') ?? avant?.transferAccountId ?? '',
-        },
-        avant?.id,
-        today,
-      );
+      const champs = {
+        accountId: lu.options.get('--compte') ?? avant?.accountId ?? '',
+        date: lireDate(lu, '--le', avant?.date ?? today),
+        label: lu.options.get('--libelle') ?? avant?.label ?? '',
+        nature,
+        ...(brut !== undefined ? (/^\d+$/.test(brut) ? { amount: Number(brut) } : {}) : avant ? { amount: Math.abs(avant.amount) } : {}),
+        categoryId,
+        newCategory: lu.options.get('--nouvelle-categorie') ?? '',
+        tirelireId,
+        transferAccountId: lu.options.get('--contrepartie') ?? avant?.transferAccountId ?? '',
+      };
+      const detache = entryUnlinks(ledger, avant?.id, champs);
+      const r = saveEntry(ledger, champs, avant?.id, today);
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       ecrire(store, r.ecriture, 'La saisie ne change rien.');
       const propose = tirelireId ? undefined : categoryTirelire(ledger, categoryId);
-      return { operation: r.operation, ...(propose ? { proposedTirelire: { categoryId, tirelireId: propose } } : {}) };
+      return { operation: r.operation, ...(detache ? { unlinkedOccurrence: detache } : {}), ...(propose ? { proposedTirelire: { categoryId, tirelireId: propose } } : {}) };
     }),
   },
   {
