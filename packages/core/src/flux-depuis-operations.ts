@@ -109,7 +109,7 @@ export function stoppedSeriesEnd(s: { operations: readonly Operation[]; gap: Ser
 }
 
 /** Les dates d'un rythme qui passe par `anchor`, de `from` à `to` comprises, vers l'arrière comme vers l'avant, sans les mois qu'il saute (#513). */
-function rhythmDates(anchor: ISODate, p: Pick<Periodicity, 'interval' | 'unit' | 'months'>, from: ISODate, to: ISODate): ISODate[] {
+export function rhythmDates(anchor: ISODate, p: Pick<Periodicity, 'interval' | 'unit' | 'months'>, from: ISODate, to: ISODate): ISODate[] {
   if (p.interval < 1 || from > to) return [];
   let k: number;
   if (p.unit === 'day' || p.unit === 'week') k = Math.floor(diffDays(anchor, from) / (p.interval * (p.unit === 'week' ? 7 : 1))) - 1;

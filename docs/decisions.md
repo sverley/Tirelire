@@ -2630,6 +2630,18 @@ comme la série.
   porté par le budget et sort de la liste, comme toute série que le budget porte (#458, point 7) ;
   aucune règle de rassemblement ne s'ajoute (principe 13).
 
+**Ce que le budget porte** (#458 ; précisé par #849). Un flux enregistré vivant, de son compte et de
+son sens, dont le motif de libellé reconnaît toutes les opérations d'une série, la porte : elle ne se
+propose plus, quels que soient ses montants et ses dates. Sauf quand elle est **une autre charge** : le
+montant du flux ne la reconnaît pas (D12), et ce flux a déjà, à des occurrences de ses opérations
+(à sa fenêtre près), d'autres opérations à lui — des opérations importées qui le rapprochent, ou de son
+libellé et de son montant. Arrêtée ou non, elle suit la même règle.
+
+- **Deux charges d'un même créancier.** Deux prélèvements de même libellé, le même jour, que seul leur
+  montant distingue, sont deux flux : garder l'un ne fait pas disparaître l'autre.
+- **Un montant qui change reste porté.** Un loyer gardé puis revalorisé n'a pas, aux mêmes
+  occurrences, une autre opération à l'ancien montant : le proposer à nouveau le compterait deux fois.
+
 Amendé le 22 décembre 2026 (#513) : une série mensuelle peut sauter les mêmes mois deux années de suite.
 Ses opérations tombent chacune, à 5 jours près, à la date suivante du rythme mensuel restreint aux mois
 que portent les dates qu'elles rapprochent, et chaque mois sauté tombe au moins deux fois entre la
