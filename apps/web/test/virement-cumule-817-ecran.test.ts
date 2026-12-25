@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+/**
+ * Répartir un virement entre les tirelires de son compte, à l'écran Opérations (#817, points 7, 9 et 10).
+ * Données inventées (D84). La règle est au cœur : `packages/core/test/virement-cumule-817.test.ts`.
+ */
+import { describe, expect, it } from 'vitest';
+import { countedLines } from '@tirelire/core';
+import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { livreCumule } from './virement-cumule-817';
+
+const LECTURE = '2026-10-31';
+fixerLeJour(LECTURE);
+
+async function ouvrir() {
+  await ouvrirLApplication();
+  await app.replaceWith(livreCumule());
+  await rendu();
+  await allerA('Opérations');
+}
+const ligne = (id: string) => document.querySelector(`main [data-operation="${id}"]`)!;
+const bouton = (id: string, texte: string) => tous<HTMLButtonElement>('button', ligne(id)).find((b) => t(b) === texte);
+const parts = (id: string) => Object.fromEntries(countedLines(projet().operations.find((o) => o.id === id)!, projet().subOperations).filter((l) => l.tirelireId).map((l) => [l.tirelireId!, -l.amount]));
+const etat = (id: string) => projet().operations.find((o) => o.id === id)!.state;
+
+describe('[niveau 4] #817 · l’écran Opérations', () => {
+  it('10. les virements en attente sont dans « Non traitées », leur ligne dit la proposition ; un geste la valide', async () => {
+    await ouvrir();
+    const dit = t(ligne('oct').querySelector('.proposition-repartition'));
+    expect(dit).toMatch(/Vacances 100,00 €, Épargne 400,00 €/);
+    expect(dit).toMatch(/reprend « Virement Livret » du .*1.* « Virement Livret » du .*n’aura pas lieu.*opération ponctuelle/);
+    expect(t(ligne('ponctuel').querySelector('.proposition-repartition'))).toMatch(/Vacances 60,00 € d’avance, Épargne 240,00 € d’avance/);
+    await presser(bouton('oct', 'Valider la répartition')!);
+    expect(parts('oct')).toEqual({ vacances: 10000, epargne: 40000 });
+    expect(etat('oct')).toBe('locked');
+    expect(ligne('oct'), 'elle reste à l’écran').toBeTruthy();
+    expect(bouton('oct', 'Valider la répartition')).toBeUndefined();
+  });
+
+  it('7 et 9. le détail dit d’où vient chaque part ; corriger relit le non affecté, et ce qui se refuse ne s’écrit pas', async () => {
+    await ouvrir();
+    const avant = JSON.stringify(projet().subOperations);
+    await presser(bouton('ponctuel', 'Voir et corriger')!);
+    expect(t(ligne('ponctuel').querySelector('.avance-repartition'))).toContain('n’en contiennent pas plus');
+    await presser(bouton('oct', 'Voir et corriger')!);
+    const [vacances, epargne] = tous<HTMLInputElement>('.part-repartie input', ligne('oct'));
+    expect(tous('.part-repartie', ligne('oct')).map(t).join(' ')).toMatch(/Vacances.*100,00 € comblent.*Épargne.*400,00 € comblent/);
+    for (const [saisie, dit] of [['450', 'plus que'], ['-5', 'négative'], ['abc', 'ne se lit pas']] as const) {
+      await saisir(epargne!, saisie);
+      expect(t(ligne('oct').querySelector('.repartition .err'))).toContain(dit);
+      expect(tous<HTMLButtonElement>('.repartition button', ligne('oct')).find((b) => t(b) === 'Valider la répartition')!.disabled).toBe(true);
+    }
+    expect(JSON.stringify(projet().subOperations)).toBe(avant);
+    await saisir(epargne!, '300');
+    await saisir(vacances!, '50');
+    expect(t(ligne('oct').querySelector('.non-affecte-repartition'))).toBe('Non affecté : 150,00 €.');
+    // Écarter la seconde occurrence : septembre n'est pas touché.
+    await presser(tous<HTMLInputElement>('.occurrence-couverte input', ligne('oct'))[1]!);
+    await presser(tous<HTMLButtonElement>('.repartition button', ligne('oct')).find((b) => t(b) === 'Valider la répartition')!);
+    expect(parts('oct')).toEqual({ vacances: 5000, epargne: 30000 });
+    expect(projet().operations.filter((o) => o.origin === 'manual')).toEqual([]);
+  });
+
+  it('9. « Laisser non affecté » verrouille l’opération sans rien affecter', async () => {
+    await ouvrir();
+    await presser(bouton('oct', 'Laisser non affecté')!);
+    expect([etat('oct'), parts('oct')]).toEqual(['locked', {}]);
+    expect(ligne('oct').querySelector('.proposition-repartition')).toBeNull();
+  });
+});
