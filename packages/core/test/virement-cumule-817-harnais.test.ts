@@ -28,6 +28,7 @@ import {
   type Id,
   type ISODate,
   type Ledger,
+  type Operation,
   type PlannedFlow,
   type TransferSplit,
 } from '../src/index.js';
@@ -266,5 +267,73 @@ describe('[niveau 2] #817 · la décision de l’utilisateur', () => {
     const retiree = removeOperations(v, [masque.id], false).ecriture!.removedOperations!;
     const rendu = { ...v, operations: v.operations.filter((o) => !retiree.includes(o.id)) };
     expect(missingFlows(rendu, '2026-08-01', t).map((m) => m.expectedDate)).toEqual(['2026-09-01']);
+  });
+});
+
+describe('[niveau 2] #817 · 15. un compte d’accueil au solde inconnu', () => {
+  const accounts: Ledger['accounts'] = [
+    { id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: 300000, openingDate: '2026-08-01' },
+    { id: 'livret', name: 'Livret', kind: 'epargne' },
+  ];
+  const inconnu = (operations: Operation[], flux = [ordre()], plus: Partial<Ledger> = {}) => livre([aout, temoin, ...operations], flux, { accounts, ...plus });
+  const lu = (s: TransferSplit | undefined) => Object.fromEntries((s?.parts ?? []).map((p) => [p.tirelireId, [p.amount, p.advance, p.missing]]));
+  const DIT = 'Le solde de départ de « Livret » n’est pas connu : seuls les virements prévus et non reçus comptent comme un retard.';
+  const lectures = ['2026-10-05', '2026-11-10'];
+
+  it.each([
+    [-50000, { vacances: [10000, 0, 0], epargne: [40000, 0, 0] }, ['resumed 2026-10-01', 'hidden 2026-09-01']],
+    [-40000, { vacances: [10000, 0, 0], epargne: [30000, 0, 10000] }, ['resumed 2026-10-01']],
+    [-60000, { vacances: [12000, 2000, 0], epargne: [48000, 8000, 0] }, ['resumed 2026-10-01', 'hidden 2026-09-01']],
+  ])('%i centimes le 3 octobre : parts, « en plus », « au moins », occurrences et phrase', (montant, attendu, couvertes) => {
+    for (const today of lectures) {
+      const s = de(inconnu([oct(montant)]), 'oct', today)!;
+      expect(lu(s)).toEqual(attendu);
+      expect(occ(s)).toEqual(couvertes);
+      expect(s.unknownBalanceNote!.startsWith(DIT)).toBe(true);
+      expect(/retard plus ancien ou une avance/.test(s.unknownBalanceNote!)).toBe(montant === -60000);
+    }
+  });
+
+  it('un virement validé sans toucher l’occurrence non reçue réduit le retard', () => {
+    for (const today of lectures) {
+      const l = inconnu([op('sept', '2026-09-03', -10000), oct()]);
+      const declined = de(l, 'sept', today)!.occurrences.map((o) => o.key);
+      const v = valider(l, 'sept', today, { parts: [{ tirelireId: 'vacances', amount: 5000 }, { tirelireId: 'epargne', amount: 5000 }], declined });
+      expect(lu(de(v, 'oct', today))).toEqual({ vacances: [7000, 2000, 0], epargne: [43000, 8000, 0] });
+    }
+  });
+
+  it('les 300 € du 20 octobre viennent en plus, que les 500 € attendent ou soient validés', () => {
+    const l = inconnu([oct(), ponctuel]);
+    const attendu = { vacances: [6000, 6000, 0], epargne: [24000, 24000, 0] };
+    expect(lu(de(l, 'ponctuel', '2026-10-31'))).toEqual(attendu);
+    const s = de(valider(l, 'oct', '2026-10-31'), 'ponctuel', '2026-10-31')!;
+    expect(lu(s)).toEqual(attendu);
+    expect(occ(s)).toEqual([]);
+  });
+
+  it('un ordre dont une part est « le reste » compte de même ; sans ordre, seul le mois du virement manque', () => {
+    const reste: PlannedFlow = { ...ordre(), action: { allocation: [{ tirelireId: 'vacances', share: { kind: 'fixed', amount: -5000 } }, { tirelireId: 'epargne', share: { kind: 'variable' } }] } };
+    expect(lu(de(inconnu([oct(-40000)], [reste]), 'oct', '2026-10-05'))).toEqual({ vacances: [10000, 0, 0], epargne: [30000, 0, 10000] });
+    const seul = livre([op('oct', '2026-10-03', -50000, 'acc-principal', 'VIR LIVRET EXEMPLE', { transferAccountId: 'livret', state: 'reconciled' })], [], { accounts });
+    expect(lu(de(seul, 'oct', '2026-10-05'))).toEqual({ vacances: [10000, 5000, 0], epargne: [40000, 20000, 0] });
+  });
+
+  it('une tirelire placée sur deux comptes : seul ce qui manque sur ce compte se comble', () => {
+    // « Épargne » garde 300 € au plus ailleurs, puis tout sur « Livret ».
+    const deux = inconnu([oct(-40000)], [ordre()], {
+      accounts: [...accounts, { id: 'autre', name: 'Autre livret', kind: 'epargne' }],
+      tirelires: livre([]).tirelires.map((e) => (e.id === 'epargne' ? { ...e, placement: [{ accountId: 'autre', share: { kind: 'fixed', amount: 30000 } }, { accountId: 'livret', share: { kind: 'variable' } }] } : e)),
+    });
+    // Sur 600 €, « Livret » doit en porter 300 et en a reçu 200 : il en manque 100, moins que ce que comptent les ordres. Le surplus suit 200 et 50 €.
+    expect(lu(de(deux, 'oct', '2026-10-05'))).toEqual({ vacances: [14000, 4000, 0], epargne: [26000, 16000, 0] });
+  });
+
+  it('un solde saisi, 0 compris, ne dit rien de tel ; le suivi du solde inconnu ne change pas', () => {
+    expect(de(livre([aout, temoin, oct()]), 'oct', '2026-10-05')).not.toHaveProperty('unknownBalanceNote');
+    const l = inconnu([oct()]);
+    const avant = JSON.stringify([l, computePlan(l, '2026-10-05')]);
+    transferSplits(l, '2026-10-05');
+    expect(JSON.stringify([l, computePlan(l, '2026-10-05')])).toBe(avant);
   });
 });

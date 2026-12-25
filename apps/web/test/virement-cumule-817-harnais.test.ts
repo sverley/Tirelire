@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Harnais d'audit de #817 — répartir un virement entre les tirelires de son compte, à l'écran Opérations (#817, points 7, 9 et 10).
+ * Harnais d'audit de #817 — répartir un virement entre les tirelires de son compte, à l'écran Opérations (#817, points 7, 9, 10 et 15).
  * Données inventées (D84). La règle est au cœur : `packages/core/test/virement-cumule-817-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
@@ -80,5 +80,25 @@ describe('[niveau 2] #817 · l’écran Opérations', () => {
     await presser(bouton('oct', 'Laisser non affecté')!);
     expect([etat('oct'), parts('oct')]).toEqual(['locked', {}]);
     expect(ligne('oct').querySelector('.proposition-repartition')).toBeNull();
+  });
+
+  it('15. la ligne et le détail disent « en plus », « au moins » et le solde inconnu, jamais « avance » pour le surplus', async () => {
+    const l = livreCumule();
+    await ouvrir({
+      ...l,
+      accounts: l.accounts.map(({ openingBalance, openingDate, ...a }) => (a.id === 'livret' ? a : { ...a, openingBalance, openingDate })),
+      operations: l.operations.map((o) => (o.id === 'oct' ? { ...o, amount: -40000 } : o)),
+    } as typeof l);
+    const oct = t(ligne('oct').querySelector('.proposition-repartition'));
+    expect(oct).toMatch(/il manque encore au moins 100,00 € à Épargne/);
+    expect(oct).toContain('Le solde de départ de « Livret » n’est pas connu');
+    for (const [id, dit] of [['oct', /au moins 100,00 €/], ['ponctuel', /en plus/]] as const) {
+      await presser(tous<HTMLButtonElement>('button', ligne(id)).find((b) => t(b) === 'Voir et corriger')!);
+      expect(tous('.part-repartie', ligne(id)).map((x) => t(x)).join(' ')).toMatch(dit);
+      expect(t(ligne(id).querySelector('.solde-inconnu-repartition'))).toContain('n’est pas connu');
+      expect(ligne(id).querySelector('.avance-repartition')).toBeNull();
+    }
+    expect(t(ligne('ponctuel').querySelector('.proposition-repartition'))).toMatch(/en plus/);
+    expect(t(ligne('ponctuel').querySelector('.proposition-repartition'))).not.toContain('d’avance');
   });
 });
