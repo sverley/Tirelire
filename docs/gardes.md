@@ -618,7 +618,6 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
 - **À bâtir** · la synchronisation en direct par la ligne de commande (#564).
-- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 

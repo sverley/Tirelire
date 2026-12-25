@@ -9,8 +9,8 @@ import { appeler, type Proposition, type Reponse } from '../bin/copilote.js';
 import { CLE, relier } from './jeu-d-essai.js';
 
 export const SQL = await initSqlJs();
-/** Les commandes hors de portée (point 1) ; les trois dernières touchent à la clé ou à l'invitation. */
-export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'changer-cle', 'synchroniser', 'arreter-relais'];
+/** Les commandes hors de portée (point 1) ; les dernières touchent à la clé, à l'invitation, au relais ou au copilote (#790). */
+export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'changer-cle', 'synchroniser', 'arreter-relais', 'copilote', 'renseigner-copilote', 'essayer-copilote', 'retirer-copilote'];
 export const PORTEE = COMMANDES.filter((c) => !HORS.includes(c.nom));
 export const JOUR = JOUR_DE_L_EXEMPLE;
 export const SITE = 'abcdef012345';

@@ -3633,9 +3633,11 @@ ni dans une sauvegarde, ni dans un paquet, et se renseignent sur chaque appareil
 l'adresse acceptée, et n'entre pas dans ce que le copilote lit. Changer d'adresse oublie la clé avec
 l'accord : la clé d'un service ne part jamais chez un autre. Remplacer les données — importer un fichier,
 charger l'exemple — garde le copilote, qui décrit l'instance ; « Tout effacer » le retire, car un secret
-ne survit pas à un effacement de l'appareil. Renseigner, essayer et retirer le
-copilote par la ligne de commande est une dette d'I12, au registre ; la clé n'y passe ni par un argument
-ni par une sortie. **La conversation** n'entre ni dans le fichier ni dans un paquet : elle dure le temps
+ne survit pas à un effacement de l'appareil. Renseigner, essayer et retirer le copilote se font aussi par
+la ligne de commande (I12, #790) : ce réglage-là est celui de l'instance de la ligne de commande, pas celui
+de l'application, et ne sert qu'à l'essai. La clé s'y donne par un fichier que l'utilisateur pose lui-même,
+et n'y passe ni par un argument ni par une sortie ; valider l'essai proposé y vaut l'accord pour cette
+adresse. **La conversation** n'entre ni dans le fichier ni dans un paquet : elle dure le temps
 de la page, d'un écran à l'autre. « Nouvelle conversation » l'efface, proposition en attente comprise ;
 retirer le copilote, changer son adresse, ouvrir un autre jeu de données et remplacer les données
 l'effacent aussi ; changer le modèle ou la clé la garde. Le format ne change pas.

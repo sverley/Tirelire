@@ -7,7 +7,8 @@
  * Les lectures ouvrent un fichier comme l'application l'ouvre (D58), ou l'exemple de l'application en
  * mémoire (D89), et rendent en JSON ce que le cœur calcule, à une date de lecture (D52) : la commande ne
  * calcule rien elle-même. Le fichier est lu sur la machine ; rien n'y est écrit, et rien ne sort de la
- * machine (I7). Une seule commande en sort : `synchroniser`, vers le relais, sur validation (#562).
+ * machine (I7). Deux commandes en sortent, chacune sur validation : `synchroniser`, vers le relais (#562), et
+ * `essayer-copilote`, vers l'adresse du copilote, sans aucune donnée (#790).
  *
  * Le copilote de l'application se sert de la même table, sur les données que la page tient (`Io.page`,
  * `copilote.ts`, D103, #615) : elle se charge donc aussi dans une page, sans module de Node (`#machine`).
@@ -759,7 +760,7 @@ export interface Commande {
    * dossier — ce que le test de la table joue sur chaque commande qui écrit.
    */
   ecrit?: { essai(dossier: string): Promise<readonly string[]> };
-  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. Seule `synchroniser` l'a. */
+  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. `synchroniser` et `essayer-copilote` l'ont. */
   sort?: string;
   lancer(args: readonly string[], io: Io): Promise<number>;
 }
@@ -996,18 +997,22 @@ async function cheminReel(chemin: string): Promise<string> {
   return realpath(chemin).catch(async () => join(await realpath(dirname(chemin)), basename(chemin)));
 }
 
+/** Le dossier de ce chemin est-il dans le clone du dépôt ? Un dossier qui ne se lit pas lève l'erreur du disque. */
+async function estDansLeDepot(chemin: string): Promise<boolean> {
+  const dossier = dirname(await cheminReel(chemin));
+  const rel = relative(await realpath(DEPOT), dossier);
+  return !rel.startsWith('..') && !isAbsolute(rel);
+}
+
 /** Refuse, code 2, un chemin dont le dossier est dans le clone du dépôt, ou ne se lit pas. */
 async function horsDuDepot(chemin: string, refus = `${chemin} est ${LIEU.dans} : ${LIEU.raison('un paquet porte les données')}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`): Promise<void> {
-  let dossier: string;
-  let depot: string;
+  let dedans: boolean;
   try {
-    dossier = dirname(await cheminReel(chemin));
-    depot = await realpath(DEPOT);
+    dedans = await estDansLeDepot(chemin);
   } catch (err) {
     throw new Arret(2, `Le dossier de ${chemin} ne se lit pas : ${err instanceof Error ? err.message : String(err)}`);
   }
-  const rel = relative(depot, dossier);
-  if (!rel.startsWith('..') && !isAbsolute(rel)) throw new Arret(2, refus);
+  if (dedans) throw new Arret(2, refus);
 }
 
 /**
@@ -1140,8 +1145,8 @@ async function enregistrer(session: Session, avant?: () => Promise<void>): Promi
 }
 
 /** Garde ce qui décrit l'instance, sans toucher au fichier (un paquet fait, un nom donné, une invitation). Elle porte la clé du jeu : lisible de l'utilisateur seul. */
-async function enregistrerInstance(session: Session, avant?: () => Promise<void>): Promise<void> {
-  const gardee: InstanceGardee = { format: INSTANCE_FORMAT, version: FORMAT_VERSION, fichier: empreinte(session.octets), instance: session.store.instanceState() };
+async function enregistrerInstance(session: Session, avant?: () => Promise<void>, etat: InstanceState = session.store.instanceState()): Promise<void> {
+  const gardee: InstanceGardee = { format: INSTANCE_FORMAT, version: FORMAT_VERSION, fichier: empreinte(session.octets), instance: etat };
   const instance = cheminInstance(session.chemin);
   const tmp = `${instance}.ecriture-${process.pid}`;
   try {
@@ -1154,13 +1159,18 @@ async function enregistrerInstance(session: Session, avant?: () => Promise<void>
   }
 }
 
-/** Refuse, code 3, si le fichier ou ce qui décrit l'instance n'est plus tel que la session l'a ouvert (D58) : ce qui l'a changé est plus récent. */
-async function exigerInchange({ chemin, octets, instanceLue }: Session): Promise<void> {
+/** Le fichier et ce qui décrit l'instance sont-ils encore tels que la session les a ouverts ? */
+async function estInchange({ chemin, octets, instanceLue }: Session): Promise<boolean> {
   const [fichier, instance] = await Promise.all([
     readFile(chemin).then(empreinte, () => undefined),
     readFile(cheminInstance(chemin), 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? null : undefined)),
   ]);
-  if (fichier !== empreinte(octets) || instance !== instanceLue)
+  return fichier === empreinte(octets) && instance === instanceLue;
+}
+
+/** Refuse, code 3, si le fichier ou ce qui décrit l'instance n'est plus tel que la session l'a ouvert (D58) : ce qui l'a changé est plus récent. */
+async function exigerInchange(session: Session): Promise<void> {
+  if (!(await estInchange(session)))
     throw new Arret(3, 'Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ce qui était au relais y est encore.');
 }
 
@@ -1244,9 +1254,10 @@ function jeton(at: number, site: string, digest: string): string {
   return `${at}.${site}.${digest}`;
 }
 
-function lireJeton(v: string): { at: number; site: string; digest: string } {
+/** `redire` : le refus répète ce qui a été donné ; non là où ce pourrait être un secret (#790). */
+function lireJeton(v: string, redire = true): { at: number; site: string; digest: string } {
   const m = /^(\d{13})\.([0-9a-f]{12})\.([0-9a-f]{64})$/.exec(v);
-  if (!m) throw new MalAppelee(`--valider attend la proposition que la commande a rendue (« proposal ») : « ${v} » n’en est pas une.`);
+  if (!m) throw new MalAppelee(`--valider attend la proposition que la commande a rendue (« proposal ») : ${redire ? `« ${v} »` : 'ce qui est donné'} n’en est pas une.`);
   return { at: Number(m[1]), site: m[2]!, digest: m[3]! };
 }
 
@@ -1561,6 +1572,88 @@ async function echanger(session: Session, relais: string, retenu: string | undef
   // La clé remplacée et retenue comme telle, relancer serait refusé : il faut une invitation.
   io.erreur(`La synchronisation a commencé sans aboutir. ${problemes.join(' ')}${cleRemplacee && ecrit ? '' : relance}`);
   return 3;
+}
+
+// ── Le copilote (#790) ────────────────────────────────────────────────────────────────────────
+
+/** Ce que l'essai attend au plus : un LLM de la machine peut être long à démarrer. */
+const MINUTES_DE_L_ESSAI = 4;
+
+const PAS_CELUI_DE_L_APPLICATION = 'Ce réglage n’est pas celui de l’application, qui se renseigne à son écran « Copilote » : il ne sert ici qu’à essayer un service (essayer-copilote).';
+const RIEN_D_AUTRE = 'Par la ligne de commande, rien d’autre que l’essai ne part au copilote : ni question, ni donnée.';
+const PAS_LA_PREUVE = 'Cela ne prouve pas que l’application pourra l’appeler : le service doit aussi accepter les appels venus de l’adresse de l’application, ce que seul l’essai de l’écran « Copilote » montre.';
+
+/**
+ * Les arguments d'une commande du copilote. Un refus n'y répète rien de ce qui a été donné : ce peut être la clé,
+ * donnée à une option qui n'existe pas, ou de trop.
+ */
+function lireArgumentsDuCopilote(args: readonly string[], options: readonly string[], fichierSeul: string): Lu {
+  let fichiers = 0;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (options.includes(a)) i++;
+    else if (/^--?cle(?![\w-])/i.test(a)) throw new MalAppelee(`La clé ne se donne pas en argument : le terminal en garderait la trace. Posez-la vous-même dans un fichier, ${LIEU.horsCourt}, et donnez son chemin : renseigner-copilote, avec --fichier-cle <chemin>. Rien n’a été écrit.`);
+    else if (a.startsWith('-')) throw new MalAppelee(`Une option est inconnue. ${options.length ? `Celles de cette commande, chacune suivie d’une espace puis de sa valeur : ${options.join(', ')}` : 'Cette commande n’en a aucune'}. Rien n’a été écrit.`);
+    else if (++fichiers > 1) throw new MalAppelee('Un argument est de trop : un seul fichier se lit à la fois, et chaque autre valeur suit son option. Rien n’a été écrit.');
+  }
+  return lireArguments(args, options, fichierSeul);
+}
+
+/** La clé que porte le fichier de `--fichier-cle` ; un refus (code 2) ne répète ni ce chemin, ni ce que le fichier porte. */
+async function cleDuFichier(donne: string, io: Io): Promise<string> {
+  const chemin = resolve(io.cwd, donne);
+  let cle: string;
+  try {
+    if (await estDansLeDepot(chemin)) throw new Arret(2, `Le fichier de la clé est ${LIEU.dans} : ${LIEU.raison('il porte un secret')}. Il n’a pas été lu, et rien n’a été écrit ; posez-le ${LIEU.horsCourt}.`);
+    cle = (await readFile(chemin, 'utf8')).trim();
+  } catch (err) {
+    if (err instanceof Arret) throw err;
+    throw new Arret(2, `Le fichier de la clé ${(err as NodeJS.ErrnoException).code === 'ENOENT' ? 'est introuvable' : 'ne se lit pas'} : --fichier-cle attend le chemin d’un fichier qui ne porte qu’elle, et non la clé elle-même. Rien n’a été écrit.`);
+  }
+  if (!cle) throw new Arret(2, 'Le fichier de la clé est vide : posez-y la clé, seule. Rien n’a été écrit.');
+  return cle;
+}
+
+/** Ce que l'écran « Copilote » montre du réglage : jamais la clé, seulement s'il y en a une. */
+const copiloteRendu = (s: coeur.CopilotSettings) => ({
+  address: s.address,
+  calledAddress: coeur.copilotCalledAddress(s.address),
+  model: s.model ?? null,
+  hasKey: !!s.key,
+  accepted: coeur.copilotAccepted(s),
+});
+
+/** Garde ce qui décrit l'instance ; un échec du disque se dit, code 2. */
+async function garderACote(session: Session, fichier: string): Promise<void> {
+  try {
+    await enregistrerInstance(session);
+  } catch (err) {
+    throw new Arret(2, `Écriture impossible à côté de ${fichier} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** L'essai de l'écran, sans navigateur : une seule requête, et une fin, quoi que fasse le service. */
+async function essayerLeCopilote(s: coeur.CopilotSettings): Promise<coeur.CopilotTrial> {
+  const arret = new AbortController();
+  const minuterie = setTimeout(() => arret.abort(), MINUTES_DE_L_ESSAI * 60_000);
+  try {
+    return await coeur.tryCopilot(s, { signal: arret.signal });
+  } catch (err) {
+    if (arret.signal.aborted) return { outcome: 'unreadable' };
+    throw err;
+  } finally {
+    clearTimeout(minuterie);
+    // Une réponse laissée sans être lue, celle d'une redirection, tiendrait la connexion ouverte, et la commande avec elle.
+    arret.abort();
+  }
+}
+
+/** Ce que dit l'essai (`copilotTrialText`), là où il n'y a pas de navigateur : ni permission, ni adresse de l'application à autoriser. */
+function texteDeLEssai(essai: coeur.CopilotTrial): { title: string; todo: string; note?: string } {
+  const dit = coeur.copilotTrialText(essai);
+  if (essai.outcome === 'ready') return { ...dit, note: PAS_LA_PREUVE };
+  if (essai.outcome === 'unreadable') return { ...dit, todo: `Plusieurs causes sont possibles : pas de réseau, ou un réseau qui refuse cette adresse ; un service arrêté, ou qui n’a pas répondu en ${MINUTES_DE_L_ESSAI} minutes ; une adresse fausse.` };
+  return dit;
 }
 
 // ── Les commandes ─────────────────────────────────────────────────────────────────────────────
@@ -4928,7 +5021,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'synchroniser',
     portee: { hors: 'elle décrit l’instance et sort de la machine, vers le relais ; synchroniser se fait à l’écran Synchronisation' },
     rend:
-      'les gestes « Synchroniser maintenant », « Activer ce relais » et « Changer d’adresse » de l’écran Synchronisation : lire ce que les autres appareils ont déposé au relais, l’écrire dans le fichier, puis y déposer ce qu’ils n’ont pas, chiffré avec la clé du jeu. C’est la seule commande qui sort de la machine, vers le relais, et seulement validée ; la clé vient d’inviter ou de rejoindre. Proposée, elle ne fait partir aucune requête et n’écrit rien : « relay », l’adresse du relais ; « relayKept », celle que l’instance retient, null si elle n’en a pas ; « relayChanges », si c’en est une autre ; « warning », à montrer avant de valider : ce qui sera déposé et pour combien de temps, ce que le serveur voit et ne voit jamais ; « toDeposit », ce qu’il y a aujourd’hui à déposer : les lignes (« rows »), si une demande part (« request »), l’adresse de chaque annonce d’une clé remplacée (« keyNotices »), qui peut être celle d’un relais précédent, et la même chose en clair (« text ») ; « toReceive » : ce qui sera reçu s’écrira sans pouvoir se montrer d’avance ; « missing », si des données demandées manquent encore, et « missingText », ce qu’il faut en faire. Validée, elle fait l’échange, à l’heure où il se fait, et rend : « written », si ce qu’il a donné est écrit ; « completed », s’il a abouti, et sinon « problem », pourquoi ; « pushed », les lignes déposées ; « bundles », les paquets reçus ; « applied », les lignes mises à jour ; « conflicts », chaque ligne modifiée des deux côtés, comme recevoir-paquet la rend ; « clocksAhead », chaque appareil dont l’heure a 24 heures d’avance ou plus : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days ») ; « toKnow », les dépôts passés parce qu’illisibles et le dépôt trop récent, en clair ; « asking », les appareils dont une demande a été lue, avec leur nom s’il est connu : ils viennent d’arriver, ou il leur manquait des données ; « missing » et « missingText », comme ci-dessus ; « keyNoticesLeft », les relais où l’annonce d’une clé remplacée reste à faire. Le fichier n’est réécrit que si des lignes ont été reçues ou datées ; la clé, l’adresse, ce qui a été lu et déposé et le jour de la synchronisation (reglages) se gardent à côté. L’adresse donnée par --relais n’est retenue que si l’échange aboutit. Une redirection du relais ne se suit pas.',
+      'les gestes « Synchroniser maintenant », « Activer ce relais » et « Changer d’adresse » de l’écran Synchronisation : lire ce que les autres appareils ont déposé au relais, l’écrire dans le fichier, puis y déposer ce qu’ils n’ont pas, chiffré avec la clé du jeu. Elle sort de la machine, vers le relais, et seulement validée ; la clé vient d’inviter ou de rejoindre. Proposée, elle ne fait partir aucune requête et n’écrit rien : « relay », l’adresse du relais ; « relayKept », celle que l’instance retient, null si elle n’en a pas ; « relayChanges », si c’en est une autre ; « warning », à montrer avant de valider : ce qui sera déposé et pour combien de temps, ce que le serveur voit et ne voit jamais ; « toDeposit », ce qu’il y a aujourd’hui à déposer : les lignes (« rows »), si une demande part (« request »), l’adresse de chaque annonce d’une clé remplacée (« keyNotices »), qui peut être celle d’un relais précédent, et la même chose en clair (« text ») ; « toReceive » : ce qui sera reçu s’écrira sans pouvoir se montrer d’avance ; « missing », si des données demandées manquent encore, et « missingText », ce qu’il faut en faire. Validée, elle fait l’échange, à l’heure où il se fait, et rend : « written », si ce qu’il a donné est écrit ; « completed », s’il a abouti, et sinon « problem », pourquoi ; « pushed », les lignes déposées ; « bundles », les paquets reçus ; « applied », les lignes mises à jour ; « conflicts », chaque ligne modifiée des deux côtés, comme recevoir-paquet la rend ; « clocksAhead », chaque appareil dont l’heure a 24 heures d’avance ou plus : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days ») ; « toKnow », les dépôts passés parce qu’illisibles et le dépôt trop récent, en clair ; « asking », les appareils dont une demande a été lue, avec leur nom s’il est connu : ils viennent d’arriver, ou il leur manquait des données ; « missing » et « missingText », comme ci-dessus ; « keyNoticesLeft », les relais où l’annonce d’une clé remplacée reste à faire. Le fichier n’est réécrit que si des lignes ont été reçues ou datées ; la clé, l’adresse, ce qui a été lu et déposé et le jour de la synchronisation (reglages) se gardent à côté. L’adresse donnée par --relais n’est retenue que si l’échange aboutit. Une redirection du relais ne se suit pas.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier à synchroniser ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--relais <adresse>', dit: 'l’adresse du relais, en https://, ou en http:// sur cette machine ; sans elle, celle que l’instance retient. Elle n’est pas un secret, et l’utilisateur la choisit' },
@@ -5209,7 +5302,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'remplacer-donnees',
     portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages' },
     rend:
-      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « converted », seulement pour un fichier de la version précédente de Tirelire, converti au format de celle-ci : cette version (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « converted », seulement pour un fichier de la version précédente de Tirelire, converti au format de celle-ci : cette version (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; « copilotRemoved », seulement avec --par-rien et quand un copilote est renseigné : son adresse, son modèle, sa clé et l’accord s’effacent aussi, ce que ne font ni un fichier ni l’exemple ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
       { forme: '<fichier.sqlite>', dit: `le fichier dont remplacer les données, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
       { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier de la version précédente, la ${PREVIOUS_VERSION.name}, se convertit ainsi, dans un autre fichier que lui` },
@@ -5218,7 +5311,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
-    fait: [verifierFichier, decrireProbleme, LedgerStore, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
+    fait: [verifierFichier, decrireProbleme, LedgerStore, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, coeur.instanceWithoutCopilot, coeur.readCopilot, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
       ['--par-fichier'],
@@ -5235,7 +5328,9 @@ export const COMMANDES: readonly Commande[] = [
         }
         // La même identité neuve à la proposition et à sa validation.
         const siteId = empreinte(`${session.at}.${store.siteId}`).slice(0, 12);
-        const neuf = await LedgerStore.create({ sqlJs: await SQL(), ...(bytes ? { bytes, verifier: true } : {}), instance: instanceApresRemplacement(store.instanceState(), siteId), now: () => session.at });
+        const suite = instanceApresRemplacement(store.instanceState(), siteId);
+        const vider = lu.options.has('--par-rien');
+        const neuf = await LedgerStore.create({ sqlJs: await SQL(), ...(bytes ? { bytes, verifier: true } : {}), instance: vider ? coeur.instanceWithoutCopilot(suite) : suite, now: () => session.at });
         session.store = neuf;
         if (exemple) ecrireLeProjet(neuf, exampleLedger());
         const compte = (s: LedgerStore, table: string) => Number(s.query(`SELECT COUNT(*) AS n FROM ${table}`)[0]!['n']);
@@ -5253,6 +5348,7 @@ export const COMMANDES: readonly Commande[] = [
           tables: [...Object.values(TABLES).map((t) => t.name), 'settings'].map((table) => ({ table, before: session.absent ? 0 : compte(store, table), after: compte(neuf, table) })),
           dataset: fileEffect(store, neuf),
           currentData: { empty: !marque, backedUp: lireSauvegarde(store)?.marque === marque },
+          ...(vider && coeur.readCopilot(store) ? { copilotRemoved: 'Le copilote renseigné ici est retiré aussi : son adresse, son modèle, sa clé et votre accord.' } : {}),
           ...(exemple ? { readingDate: JOUR_DE_L_EXEMPLE } : {}),
         };
       },
@@ -5266,6 +5362,180 @@ export const COMMANDES: readonly Commande[] = [
         },
       },
     ),
+  },
+  // ── Le copilote : lire, renseigner, essayer, retirer (#790) ──
+  {
+    nom: 'copilote',
+    portee: { hors: 'elle décrit l’instance ; le réglage du copilote se lit à l’écran Copilote' },
+    rend:
+      'ce que l’écran « Copilote » montre du réglage, pour l’instance de la ligne de commande : « copilot », null si aucun n’est renseigné, sinon l’adresse donnée (« address »), celle où part l’essai (« calledAddress »), le modèle, null s’il n’y en a pas (« model »), s’il y a une clé (« hasKey ») — jamais la clé elle-même —, si l’accord est donné pour cette adresse (« accepted ») et l’avertissement de l’écran, phrase par phrase (« warning ») ; « text » : ce que ce réglage est, et n’est pas. Rien ne part, et rien ne s’écrit.',
+    arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier dont lire le copilote de l’instance ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
+    sorties: {
+      0: 'le document JSON est rendu, copilote renseigné ou non',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé',
+      2: 'la commande est mal appelée, ou un fichier ne se lit pas',
+    },
+    fait: [verifierFichier, LedgerStore, coeur.readCopilot, coeur.copilotCalledAddress, coeur.copilotAccepted, coeur.copilotWarning, coeur.isThisMachine],
+    async lancer(args, io) {
+      const lu = lireArgumentsDuCopilote(args, [], 'Donnez le chemin du fichier dont lire le copilote.');
+      const { store } = await ouvrirSession(lu.fichier!, io, undefined, false, undefined, true);
+      try {
+        const s = coeur.readCopilot(store);
+        io.sortie(
+          JSON.stringify(
+            {
+              source: { file: lu.fichier },
+              copilot: s ? { ...copiloteRendu(s), warning: coeur.copilotWarning(s) } : null,
+              text: s ? `${PAS_CELUI_DE_L_APPLICATION} ${RIEN_D_AUTRE}` : 'Aucun copilote n’est renseigné ici : renseigner-copilote, avec --adresse <adresse>. L’application a son propre réglage, à son écran « Copilote ».',
+            },
+            null,
+            2,
+          ),
+        );
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'renseigner-copilote',
+    portee: { hors: 'elle décrit l’instance et demande une clé ; le copilote se renseigne à l’écran Copilote' },
+    rend:
+      'le geste « Enregistrer » de l’écran « Copilote », pour l’instance de la ligne de commande : l’adresse, le modèle et la clé donnés se gardent ensemble, à côté du fichier, ou rien ; ce qui n’est pas donné reste tel quel. Changer d’adresse appelée oublie l’accord et l’ancienne clé ; changer le modèle ou la clé seuls garde l’accord. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. Ce réglage n’est pas celui de l’application, et ne sert ici qu’à essayer-copilote. « copilot » : le réglage gardé, comme la commande copilote le rend, sans la clé ni l’avertissement ; « addressChanged » : si l’accord et l’ancienne clé viennent d’être oubliés ; « text » : ce qui a été fait, en clair.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier dont l’instance garde le réglage à côté ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--adresse <adresse>', dit: 'l’adresse que la documentation du service dit « compatible OpenAI », en https://, ou en http:// pour un LLM de cette machine ; obligatoire la première fois. L’utilisateur la choisit' },
+      { forme: '--modele <modèle>', dit: 'le nom exact du modèle chez ce service ; "" le retire' },
+      { forme: '--fichier-cle <chemin>', dit: `un fichier que l’utilisateur a posé lui-même, ${LIEU.hors}, et qui ne porte que la clé ; jamais la clé elle-même. La clé est ensuite gardée à côté du fichier de données : celui-ci peut être supprimé, ce que la commande ne fait pas` },
+    ],
+    sorties: {
+      0: 'le réglage est gardé à côté du fichier',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé : rien n’est écrit',
+      2: `la commande est mal appelée, l’adresse ou la clé est refusée, le fichier de la clé est vide, introuvable ou ${LIEU.dans}, et n’est alors pas lu, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit`,
+    },
+    fait: [verifierFichier, LedgerStore, coeur.saveCopilot, coeur.readCopilot, coeur.copilotAddressProblem, coeur.addressProblem, coeur.copilotCalledAddress, coeur.copilotAccepted],
+    async lancer(args, io) {
+      const lu = lireArgumentsDuCopilote(args, ['--adresse', '--modele', '--fichier-cle'], 'Donnez le chemin du fichier dont renseigner le copilote.');
+      if (!lu.options.size) throw new MalAppelee('Donnez ce qu’il faut enregistrer : --adresse <adresse>, --modele <modèle>, --fichier-cle <chemin>.');
+      const session = await ouvrirSession(lu.fichier!, io);
+      const { store } = session;
+      try {
+        const avant = coeur.readCopilot(store);
+        const address = lu.options.get('--adresse') ?? avant?.address;
+        if (address === undefined) throw new MalAppelee('Aucun copilote n’est encore renseigné ici : donnez d’abord son adresse, --adresse <adresse>. Rien n’a été écrit.');
+        const model = lu.options.get('--modele') ?? avant?.model;
+        const donne = lu.options.get('--fichier-cle');
+        const key = donne === undefined ? undefined : await cleDuFichier(donne, io);
+        const r = coeur.saveCopilot(store, { address, ...(model ? { model } : {}), ...(key ? { key } : {}) });
+        if (!r.ok) throw new MalAppelee(`${r.field === 'address' ? '--adresse' : 'La clé du fichier donné'} : ${r.message} Rien n’a été écrit.`);
+        await garderACote(session, lu.fichier!);
+        const text = [
+          'Réglage enregistré.',
+          ...(r.moved ? ['L’adresse a changé : votre accord et l’ancienne clé sont effacés.'] : []),
+          ...(key ? [`La clé est désormais gardée à côté du fichier de données, dans ${basename(cheminInstance(session.chemin))} : le fichier où vous l’aviez posée peut être supprimé ; la commande ne le supprime pas.`] : []),
+          PAS_CELUI_DE_L_APPLICATION,
+        ].join(' ');
+        io.sortie(JSON.stringify({ source: { file: lu.fichier }, copilot: copiloteRendu(coeur.readCopilot(store)!), addressChanged: r.moved, text }, null, 2));
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'essayer-copilote',
+    portee: { hors: 'elle décrit l’instance et sort de la machine, vers le copilote ; l’essai se fait à l’écran Copilote' },
+    rend:
+      `les gestes « Accepter » et l’essai de l’écran « Copilote », pour le copilote renseigné ici (renseigner-copilote) : le service répond-il, et sait-il appeler une commande ? Proposée, elle ne fait partir aucune requête et n’écrit rien : le réglage (« copilot »), avec l’adresse où partira l’essai (« calledAddress »), le modèle, s’il y a une clé et si l’accord est déjà donné ; « warning », l’avertissement de l’écran, à montrer avant de valider ; « willDo », ce que valider fera ; « text », ce qui ne part jamais d’ici. Validée, elle garde l’accord à côté du fichier, puis fait partir une seule requête, à cette adresse et nulle part ailleurs, en clair et sans aucune donnée ; une redirection ne se suit pas. L’essai attend ${MINUTES_DE_L_ESSAI} minutes au plus. Il rend « ready », si le copilote est prêt ; « outcome », ce qui s’est passé : ready, noCommands (il répond sans savoir appeler une commande), keyRefused, notFound, refused, redirected, otherLanguage (ce n’est pas une API compatible OpenAI) ou unreadable (aucune réponse lisible) ; « title » et « todo », le constat et ce qu’il y a à faire, dans les mots de l’écran ; « status » et « message », le code et le message du service, coupé, la clé masquée ; « note », quand il est prêt, ce que cela ne prouve pas pour l’application. Un essai manqué ne défait ni le réglage ni l’accord.`,
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier dont essayer le copilote de l’instance ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--valider <proposition>', dit: 'accepte l’adresse que la commande a proposée sans lui (« proposal ») et fait partir l’essai ; sans lui, rien ne part et rien ne s’écrit. Chaque essai se valide, même l’accord déjà donné, et une proposition ne sert qu’une fois' },
+    ],
+    sorties: {
+      0: 'sans --valider : l’essai est proposé, rien n’est parti ni écrit ; avec : le copilote est prêt',
+      1: 'refusé, sans que rien soit parti ni écrit : le fichier ou ce qui décrit l’instance est refusé, aucun copilote n’est renseigné, ou la proposition ne correspond plus',
+      2: 'la commande est mal appelée, ou un fichier ne se lit pas, ou l’accord ne s’écrit pas : rien n’est parti',
+      3: 'l’essai est parti, et le copilote n’est pas prêt : le résultat est rendu comme au code 0, sur la sortie standard',
+    },
+    fait: [verifierFichier, LedgerStore, coeur.readCopilot, coeur.copilotCalledAddress, coeur.copilotAccepted, coeur.copilotWarning, coeur.acceptCopilot, coeur.tryCopilot, coeur.sendToCopilot, coeur.copilotTrialText],
+    sort: 'jamais — propose sans --valider ; avec, garde l’accord à côté du fichier, puis fait partir l’essai, hors de la machine, sans aucune donnée',
+    async lancer(args, io) {
+      const lu = lireArgumentsDuCopilote(args, ['--valider'], 'Donnez le chemin du fichier dont essayer le copilote.');
+      const valider = lu.options.get('--valider');
+      const fixe = valider === undefined ? undefined : lireJeton(valider, false);
+      const session = await ouvrirSession(lu.fichier!, io, fixe);
+      const { store, at } = session;
+      try {
+        const s = coeur.readCopilot(store);
+        if (!s) throw new Arret(1, 'Aucun copilote n’est renseigné ici : renseigner-copilote, avec --adresse <adresse>. Rien n’est parti, et rien n’a été écrit.');
+        const digest = empreinte(JSON.stringify({ commande: 'essayer-copilote', chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId }));
+        const source = { file: lu.fichier };
+        if (!fixe) {
+          const { calledAddress, accepted } = copiloteRendu(s);
+          const willDo = `${accepted ? 'Votre accord est déjà donné pour cette adresse' : 'Valider donne votre accord pour cette adresse'}. Une seule requête partira, sans aucune de vos données, à ${calledAddress}${s.key ? ', avec votre clé' : ''}.`;
+          io.sortie(JSON.stringify({ source, sent: false, proposal: jeton(at, store.siteId, digest), copilot: copiloteRendu(s), warning: coeur.copilotWarning(s), willDo, text: RIEN_D_AUTRE }, null, 2));
+          return 0;
+        }
+        const perimee = () => new Arret(1, 'La proposition ne correspond plus : le fichier, ce qui décrit l’instance ou les arguments ont changé depuis, ou elle a déjà servi. Rien n’est parti, et rien n’a été écrit ; faites une nouvelle proposition.');
+        if (fixe.digest !== digest) throw perimee();
+        coeur.acceptCopilot(store);
+        // L'horloge de l'instance passe l'instant de la proposition : l'accord déjà donné, rien d'autre ne dirait qu'elle a servi.
+        const etat = store.instanceState();
+        const horloge = new coeur.HLC(store.siteId, () => at);
+        if (etat.lastHlc) horloge.receive(etat.lastHlc);
+        try {
+          await enregistrerInstance(
+            session,
+            async () => {
+              if (!(await estInchange(session))) throw perimee();
+            },
+            { ...etat, lastHlc: horloge.tick() },
+          );
+        } catch (err) {
+          if (err instanceof Arret) throw err;
+          throw new Arret(2, `Votre accord ne s’écrit pas à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)}. Rien n’est parti.`);
+        }
+        const accepte = coeur.readCopilot(store)!;
+        const essai = await essayerLeCopilote(accepte);
+        const ready = essai.outcome === 'ready';
+        io.sortie(JSON.stringify({ source, sent: true, copilot: copiloteRendu(accepte), ready, ...essai, ...texteDeLEssai(essai) }, null, 2));
+        return ready ? 0 : 3;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'retirer-copilote',
+    portee: { hors: 'elle décrit l’instance ; le copilote se retire à l’écran Copilote' },
+    rend:
+      'le geste « Retirer le copilote » de l’écran « Copilote », pour l’instance de la ligne de commande : l’adresse, le modèle, la clé et l’accord s’effacent, et il n’en reste rien à côté du fichier. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. Le copilote de l’application reste. « removed » : s’il y en avait un ; « text », la même chose en clair.',
+    arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier dont retirer le copilote de l’instance ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
+    sorties: {
+      0: 'le copilote est retiré, ou il n’y en avait pas',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé : rien n’est écrit',
+      2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
+    },
+    fait: [verifierFichier, LedgerStore, coeur.removeCopilot],
+    async lancer(args, io) {
+      const lu = lireArgumentsDuCopilote(args, [], 'Donnez le chemin du fichier dont retirer le copilote.');
+      const session = await ouvrirSession(lu.fichier!, io);
+      const { store } = session;
+      try {
+        // Ce qui est gardé, même s'il ne se lit plus comme un réglage : il peut porter la clé.
+        const avant = JSON.stringify(store.instanceState());
+        coeur.removeCopilot(store);
+        const removed = JSON.stringify(store.instanceState()) !== avant;
+        if (removed) await garderACote(session, lu.fichier!);
+        io.sortie(
+          JSON.stringify({ source: { file: lu.fichier }, removed, text: removed ? 'Copilote retiré : son adresse, son modèle, sa clé et votre accord sont effacés d’à côté du fichier. Celui de l’application, s’il y en a un, reste.' : 'Aucun copilote n’était renseigné ici : rien n’a changé.' }, null, 2),
+        );
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
   },
   // ── La configuration (#544) ──
   {
@@ -7522,12 +7792,10 @@ export const INTERNES: readonly Interne[] = [
     ],
   },
   {
-    raison: 'dette',
-    dit: 'renseigner, accepter, essayer et retirer le copilote (D103), que la ligne de commande ne fait pas encore (#790)',
+    raison: 'afficher',
+    dit: 'le service du copilote, tel qu’un bouton le nomme : l’hôte de son adresse, que la commande copilote rend entière',
     fonctions: [
-      coeur.addressProblem, coeur.isThisMachine, coeur.copilotAddressProblem, coeur.copilotCalledAddress, coeur.copilotService,
-      coeur.readCopilot, coeur.saveCopilot, coeur.copilotAccepted, coeur.acceptCopilot, coeur.removeCopilot, coeur.instanceWithoutCopilot,
-      coeur.copilotWarning, coeur.sendToCopilot, coeur.tryCopilot, coeur.copilotTrialText,
+      coeur.copilotService,
     ],
   },
   {
@@ -7638,15 +7906,15 @@ export const COLONNES_PROPOSEES = 'chaque colonne qui change, avec sa valeur ava
 /** L'aide, produite de la table : chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie. */
 export function aide(commandes: readonly Commande[] = COMMANDES): string {
   const lignes = [
-    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Une seule commande sort de la machine, synchroniser : vers le relais, seulement sur validation, et rien n’y part qui ne soit chiffré. Des autres, rien ne sort de la machine.',
+    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Deux commandes sortent de la machine, chacune seulement sur validation : synchroniser, vers le relais, où rien ne part qui ne soit chiffré ; et essayer-copilote, vers l’adresse du copilote renseigné, en clair et sans aucune donnée. Des autres, rien ne sort de la machine.',
     '',
     ...LIEU.aide,
     '',
     `Les lectures rendent un document JSON sur la sortie standard : ${VALEURS_RENDUES} « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.`,
     '',
-    `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu.`,
+    `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu. essayer-copilote aussi, sans rien écrire dans le fichier : la valider est accepter l’adresse, puis faire partir l’essai.`,
     '',
-    `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
+    `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, le réglage du copilote et sa clé, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais, renseigne un copilote ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
     `Un fichier de la version précédente de Tirelire, la ${PREVIOUS_VERSION.name}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier de la ${PREVIOUS_VERSION.name}>.`,
     '',
     'Les commandes :',

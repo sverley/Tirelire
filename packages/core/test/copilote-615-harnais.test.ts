@@ -105,7 +105,8 @@ describe('[niveau 2] #615 · la portée, la liste, l’aide et les refus', () =>
     expect(propose.changes.map((c: any) => c.id)).toEqual(['periodStartDay']);
   });
 
-  it('[niveau 4] 11 · l’aide de la ligne de commande ne parle pas du copilote', () => {
-    expect(aide()).not.toMatch(/copilote/i);
+  it('[niveau 4] 11 · l’aide de la ligne de commande ne dit pas de ses commandes ce qui ne vaut que pour le copilote', () => {
+    // Hors de sa portée, les commandes de #790 règlent et essaient le copilote de la ligne de commande : elles le nomment.
+    expect(aide(PORTEE).split('Les commandes :')[1]).not.toMatch(/copilote/i);
   });
 });
