@@ -11,7 +11,7 @@
   puis un résumé qui ne valide qu'elle ; le reste de l'assistant est celui de l'assistant complet.
 -->
 <script lang="ts">
-  import { etatEnMots } from '../lib/etatOrdre';
+  import { demandeEnMots, etatEnMots } from '../lib/etatOrdre';
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { montrerLaCible } from '../lib/actions';
@@ -581,9 +581,9 @@
         <VentilationOrdre {...c.ventilation} />
         <p class="muted small" style="margin:4px 0 0">
           {#if lu.pourLui}
-            Votre budget demande <strong class="num">{money(lu.demande)}</strong> par période à cet ordre : {etatEnMots(lu.etat, lu.demande)}.
+            Votre budget demande <strong class="num">{demandeEnMots(lu.demande, lu.occurrence)}</strong>{lu.occurrence ? ',' : ' par période'} à cet ordre : {etatEnMots(lu.etat, lu.demande, lu.occurrence)}.
           {:else}
-            Votre budget demande <strong class="num">{money(lu.demande)}</strong> par période pour {c.vers}.
+            Votre budget demande <strong class="num">{demandeEnMots(lu.demande, lu.occurrence)}</strong>{lu.occurrence ? ',' : ' par période'} pour {c.vers}.
           {/if}
         </p>
       </div>

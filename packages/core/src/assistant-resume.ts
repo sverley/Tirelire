@@ -39,7 +39,7 @@ import { aideCategorie, type FluxPropose } from './aides.js';
 import { addDays, parseDate } from './dates.js';
 import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type OperationState, type PlannedFlow, type Share, type SubOperation, type Tirelire } from './model.js';
 import { budgetPeriodContaining, type Period } from './periods.js';
-import { computePlan, type Plan, type PlanTransfer, type PlanWarning } from './plan.js';
+import { computePlan, type BankOrder, type Plan, type PlanTransfer, type PlanWarning } from './plan.js';
 import type { SqlValue } from './store.js';
 import { realignReserve } from './revenu-reparti.js';
 import { TABLES, type LedgerKey } from './schema.js';
@@ -97,14 +97,16 @@ export function demandeVersLeCompte(plan: Plan, accountId?: string): number {
 /**
  * Ce que le budget que l'assistant montre demande à l'ordre `f`, et son état (D60, #844) : les siens quand
  * les ordres de son compte se lisent un par un (`orderCards`) ; ceux du compte sinon, sans état quand il
- * a plusieurs ordres.
+ * a plusieurs ordres. `demande` est par mois ; `occurrence`, pour un ordre qui n'est pas mensuel, le montant
+ * d'un de ses virements et ce que le budget y demande, comme le montant de `etat`.
  */
-export function ordreAuResume(plan: Plan, f: PlannedFlow, step: number): { demande: number; pourLui: boolean; etat?: BankOrderStatus } {
+export function ordreAuResume(plan: Plan, f: PlannedFlow, step: number): { demande: number; pourLui: boolean; etat?: BankOrderStatus; occurrence?: NonNullable<BankOrder['occurrence']> } {
   const cartes = plan.transfers.flatMap((t) => orderCards(t).map((carte) => ({ carte, pourLui: !!t.perOrder })));
   const lue = cartes.find(({ carte }) => carte.bankOrder?.flowId === f.id);
   if (!lue) return { demande: demandeVersLeCompte(plan, f.counterpartAccountId), pourLui: false };
   const etat = bankOrderStatus(lue.carte, step);
-  return { demande: lue.carte.permanent, pourLui: lue.pourLui, ...(etat ? { etat } : {}) };
+  const occurrence = lue.carte.bankOrder!.occurrence;
+  return { demande: lue.carte.permanent, pourLui: lue.pourLui, ...(etat ? { etat } : {}), ...(occurrence ? { occurrence } : {}) };
 }
 
 /** Un ordre à poser chez la banque, tel que le résumé le montre. */
@@ -710,6 +712,7 @@ export interface ResumeDeLAssistant {
     demande: number;
     pourLui: boolean;
     etat?: BankOrderStatus;
+    occurrence?: NonNullable<BankOrder['occurrence']>;
   }>;
   /** Les ordres de l'exemple qui restent à ajouter en un geste. */
   ordresDeLExemple: OrderSuggestion[];

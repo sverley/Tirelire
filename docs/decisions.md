@@ -2162,7 +2162,9 @@ enregistrées et ne se stocke pas.
 
 Un ordre qui n'est pas mensuel se propose, se confirme et se garde au montant de son occurrence, l'équivalent mensuel
 de ce que le budget demande ramené à son rythme (D47) : 300 € par mois demandés font 900 € par trimestre, dont les
-parts sont pour trois mois.
+parts sont pour trois mois. Pour un rythme plus court que le mois, l'arrondi se répète dans le mois : quand l'ordre
+arrondi au pas réglé laisserait encore un écart qui se signale, le pas se réduit — 5 €, puis 1 €, puis 0,10 €, puis le
+montant exact —, et l'ordre s'arrondit au premier qui n'en laisse plus.
 
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 

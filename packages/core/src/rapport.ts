@@ -294,10 +294,12 @@ export interface StandingTransferCard {
     state: StandingTransferState;
     /** La somme mensuelle des ordres enregistrés ; absente sans ordre. */
     recordedAmount?: Cents;
+    /** Pour un ordre seul, ou lu pour lui-même, qui n'est pas mensuel (D47, #844) : le montant d'un de ses virements, et ce que le budget y demande ; « requested » de la carte est par mois. */
+    occurrence?: { amount: Cents; requested: Cents };
     recorded: Array<{ flowId: Id; amount: Cents; instruction: OrderInstruction }>;
-    /** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire. */
+    /** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire : par mois, ou par virement avec `occurrence`. */
     signaledParts: Array<{ tirelireId: Id; requested: Cents }>;
-    /** Le montant auquel créer ou corriger l'ordre, et sa consigne quand le Plan en propose un seul. */
+    /** Le montant d'un virement auquel créer ou corriger l'ordre, et sa consigne quand le Plan en propose un seul. */
     proposed?: { amount: Cents; instruction?: OrderInstruction };
   };
 }
@@ -341,6 +343,7 @@ function transferCard(ledger: Ledger, plan: Plan, t: PlanTransfer, sole: boolean
     order: {
       state,
       ...(t.bankOrder ? { recordedAmount: t.bankOrder.amount } : {}),
+      ...(t.bankOrder?.occurrence ? { occurrence: t.bankOrder.occurrence } : {}),
       recorded: recorded.map((f) => ({ flowId: f.id, amount: Math.abs(f.amount), instruction: orderInstruction(f) })),
       signaledParts,
       ...(amount !== undefined ? { proposed: { amount, ...(flow ? { instruction: orderInstruction(flow) } : {}) } } : {}),
