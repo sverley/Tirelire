@@ -91,7 +91,7 @@ export interface TransferSplit {
   forCharges: Cents;
   /** Les occurrences que le virement couvre : celle qu'il reprend, puis celles qui n'auront pas lieu. */
   occurrences: TransferSplitOccurrence[];
-  /** Il reprend une occurrence à un montant hors de la tolérance de l'ordre : l'opération sera « ponctuelle » (D96). */
+  /** Il reprend une occurrence à un montant plus grand que l'ordre et hors de sa tolérance : l'opération sera « ponctuelle » (D96) ; plus petit, l'écart reste proposé (#835). */
   oneOff: boolean;
   /** Présente seulement sur un compte au solde inconnu (#535) : la phrase qui dit ce que la proposition ne sait pas. */
   unknownBalanceNote?: string;
@@ -214,7 +214,7 @@ function occurrencesNonRecues(l: Ledger, v: Virement, today: ISODate): Couverte[
     .sort((a, b) => a.date.localeCompare(b.date) || a.flowId.localeCompare(b.flowId));
 }
 
-/** Les occurrences que le virement couvre (#817, point 4), parmi elles des « non reçues ». */
+/** Les occurrences que le virement couvre (#817, point 4 ; #835), parmi elles des « non reçues ». */
 function occurrencesCouvertes(l: Ledger, v: Virement, nonRecues: Couverte[]): Couverte[] {
   const { op, autre } = v;
   const montant = -op.amount;
@@ -226,10 +226,8 @@ function occurrencesCouvertes(l: Ledger, v: Virement, nonRecues: Couverte[]): Co
     if (deja) return { ...couverte(deja.flow, deja.date, deja.amount, 'resumed'), already: true };
     const proposees = proposeMatches(l, '0000-01-01', '9999-12-31').filter((m) => cotes.some((c) => c.id === m.operationId));
     const flow = proposees.length === 1 ? ordres.find((f) => f.id === proposees[0]!.flowId) : undefined;
-    if (flow) {
-      const trop = montant < Math.abs(flow.amount) && !amountWithinTolerance(flow, Math.sign(flow.amount) * montant).ok;
-      if (!trop) return { ...couverte(flow, proposees[0]!.expectedDate, flow.amount, 'resumed'), match: proposees[0]! };
-    }
+    // La seule occurrence proposée se reprend, le virement fût-il plus petit que l'ordre et hors tolérance (#835).
+    if (flow) return { ...couverte(flow, proposees[0]!.expectedDate, flow.amount, 'resumed'), match: proposees[0]! };
     for (const o of [...nonRecues].reverse()) {
       const cote = cotes.find((c) => c.accountId === o.flow.accountId && !isLocked(c));
       if (!cote || o.amount > montant) continue;
@@ -353,7 +351,7 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
       occurrences: couvertes.map(({ flow: _flow, match: _match, ...o }) => o),
       ...(inconnu ? { unknownBalanceNote: soldeInconnuDit(compte.name, lignes.some((p) => p.advance > 0)) } : {}),
       ...(clos ? { closedAccount: true as const } : {}),
-      oneOff: !!reprend && !amountWithinTolerance(reprend.flow, Math.sign(reprend.flow.amount) * montant).ok,
+      oneOff: !!reprend && montant > Math.abs(reprend.flow.amount) && !amountWithinTolerance(reprend.flow, Math.sign(reprend.flow.amount) * montant).ok,
     },
   };
 }
@@ -439,7 +437,7 @@ const PLUS_PROPOSEE = 'Aucune répartition ne se propose pour cette opération.'
 /**
  * Valider la répartition proposée du virement `operationId`, telle quelle ou corrigée (#817, points 9 et 11) :
  * ses parts, les occurrences qu'il couvre sauf celles que l'utilisateur écarte, la marque « ponctuelle » s'il
- * en reprend une hors tolérance (D96). L'opération se verrouille (D22). Tout, ou rien avec le refus.
+ * en reprend une hors tolérance en étant plus grand que l'ordre (D96, #835). L'opération se verrouille (D22). Tout, ou rien avec le refus.
  */
 export function acceptTransferSplit(ledger: Ledger, operationId: Id, today: ISODate, choice: TransferSplitChoice = {}): { ok: true; split: TransferSplit; patch: Patch } | { ok: false; message: string } {
   const p = proposees(lectureUnie(ledger), today, operationId).find((x) => x.split.operationId === operationId);
