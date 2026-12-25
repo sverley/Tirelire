@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { app } from '../lib/state.svelte';
+  import { app, LectureInterrompue } from '../lib/state.svelte';
   import { DejaTenu, nomsProposes, type Jeu } from '../lib/jeux';
   import NomsDesJeux from '../lib/NomsDesJeux.svelte';
   import RetourConfiguration from '../lib/RetourConfiguration.svelte';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { bundleFileName, knownPeers, makeBundleFile, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
+  import { bundleFileName, knownPeers, makeBundleFile, PREVIOUS_VERSION_ORIGIN, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
@@ -27,23 +27,32 @@
       msg = `Export impossible : ${err instanceof Error ? err.message : String(err)}`;
     }
   }
+  /** L'écran est quitté : ce qu'a donné l'import se dit alors dans Synchronisation, où il attendait d'être lu (#224). */
+  let quitte = false;
+  onDestroy(() => (quitte = true));
   async function importChanges(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    input.value = ''; // le même fichier peut se rouvrir pendant que celui-ci attend d'être lu
     const { store } = app;
     try {
-      const r = await receiveBundleFile(store, await file.text(), app.arret);
+      const r = await receiveBundleFile(store, await file.text(), app.arret, (aVoir, signal) => {
+        msg = 'Des lignes de ce paquet ont été modifiées des deux côtés : voyez-les dans Synchronisation, puis continuez. Rien n’est encore écrit.';
+        return app.montrerAvantDEcrire(aVoir, signal);
+      });
       if (!app.tient(store)) return;
       app.reload();
       app.noteSynchronisation('paquet');
       app.showConflicts(r.conflicts);
       app.noteClock(r.site, r.clockAhead);
       msg = `Paquet de ${r.name ?? r.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
+      if (quitte) app.direLaFin(msg);
     } catch (err) {
+      if (err instanceof LectureInterrompue && app.aLire) return; // un autre paquet attend à sa place, et le message en parle
       msg = `Import impossible : ${err instanceof Error ? err.message : String(err)}`;
+      if (quitte) app.direLaFin(msg);
     }
-    input.value = '';
   }
 
   let msg = $state('');
@@ -98,7 +107,8 @@
       if (lu.effet === 'other') {
         noms = nomsProposes(app.jeux);
         autresDonnees = bytes;
-      } else if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?`)) await remplacer(bytes);
+        dePrecedente = lu.previous;
+      } else if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?${lu.previous ? ` ${VIENT_DE_LA_PRECEDENTE}` : ''}`)) await remplacer(bytes);
     } catch (err) {
       refuser(err);
     }
@@ -109,6 +119,9 @@
   const seulement = $derived(app.nomDuJeu ? ' Vos autres jeux de données ne changent pas.' : ' Seul le jeu de données ouvert est touché.');
   /** Le fichier donné est d'un autre jeu, ou ne dit pas duquel : l'ouvrir à côté, ou remplacer ? Rien ne change avant. */
   let autresDonnees = $state.raw<Uint8Array | undefined>(undefined);
+  /** Il vient de la version précédente (#818). */
+  let dePrecedente = $state(false);
+  const VIENT_DE_LA_PRECEDENTE = `Il vient de ${PREVIOUS_VERSION_ORIGIN} : ses données seront reprises, sans rien perdre, et lui ne changera pas.`;
   let noms = $state(nomsProposes(app.jeux));
   let nomsRefuses = $state(false);
   let enCours = $state(false);
@@ -226,6 +239,7 @@
     <div class="card warn" role="alert">
       <h3 style="margin-top:0">Ce fichier porte d'autres données</h3>
       <p class="small">Ce ne sont pas celles qui sont ouvertes{app.nomDuJeu ? ` (« ${app.nomDuJeu} »)` : ''} : elles ne se mélangent pas. Ouvrez-les à côté, dans leur propre jeu de données, et rien ne change ici ; ou remplacez les données ouvertes par celles du fichier : elles sont alors effacées de cet appareil.</p>
+      {#if dePrecedente}<p class="small">{VIENT_DE_LA_PRECEDENTE}</p>{/if}
       <NomsDesJeux bind:noms bind:refuses={nomsRefuses} />
       <div class="actions" style="margin-bottom:0">
         <button class="btn primary" onclick={() => choisir((b) => app.creerJeu(noms, b))} disabled={enCours || nomsRefuses}>Ouvrir à côté</button>

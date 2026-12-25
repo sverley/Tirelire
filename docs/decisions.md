@@ -143,6 +143,18 @@ Ce que l'hypothèse de l'import propre cachait : les exports bancaires se chevau
 changent d'un export à l'autre, certaines banques exportent les opérations en attente. Sans
 déduplication, chaque import double les dépenses.
 
+Amendé le 25 décembre 2026 (#676, #848) : la version qui succède à un flux (#676) ou à un besoin n'est pas
+une création libre : elle remplace une ligne connue, le jour où elle s'ouvre. Son identifiant se calcule de
+la ligne remplacée et de ce jour — et d'un rang, quand une ligne vivante porte déjà cet identifiant. Deux appareils
+qui corrigent hors ligne la même ligne pour la même période écrivent ainsi la même version, et la fusion
+retient la dernière écrite et montre le conflit (D58), au lieu de compter les deux.
+
+Amendé le 25 décembre 2026 (#855) : un besoin et le jour où sa suite s'ouvre désignent une seule ligne,
+qu'elle vive ou qu'elle soit supprimée. Réviser reprend la ligne supprimée. Arrêter un besoin à la fin de
+la période en cours, sans lui donner de suite, écrit cette ligne comme supprimée, à la date où la suite se
+serait ouverte : un arrêt sur un appareil et une révision sur un autre sont alors une suppression contre
+une modification, donc un conflit (D58), et deux arrêts écrivent la même ligne.
+
 ### D10 · Ventilation : lignes catégorie + tirelire
 
 Une opération est ventilée en une ou plusieurs lignes (des sous-opérations, `SubOperation`, D88),
@@ -226,6 +238,16 @@ catégorie, et le compte d'où il venait gardait un solde trop haut, dont le pla
 
 Amendé le 23 décembre 2026 (#588) : le plan propose un ordre permanent vers chaque compte d'accueil où le
 budget en demande un, que ce soit pour des tirelires ou pour des charges fixes (D60).
+
+Amendé le 25 décembre 2026 (#25) : un virement permanent par couple de comptes reste ce que le plan propose ;
+l'utilisateur peut, à sa demande, en avoir plusieurs vers le même compte (D60). Le libellé proposé d'un ordre
+nouveau est alors tiré, à la même forme, du nom de sa première tirelire dans l'ordre de financement (D06), ou de
+« Charges » et du nom du compte pour un ordre sans tirelire. Un libellé d'ordre nouveau, proposé ou saisi, ne
+dépasse pas 35 caractères et ne se **confond** avec celui d'aucun ordre en vigueur ou à venir, de ce compte ou d'un
+autre : aucun des deux ne reconnaît le libellé de l'autre, ni exactement ni souplement. « TIRELIRE LIVRET » reconnaît
+« TIRELIRE LIVRET VACANCES » : l'application propose alors le nom sans les mots déjà portés par l'autre, puis, s'il
+se confond encore, le nom d'un seul tenant, précédé d'un nombre ; un libellé saisi qui se confond est refusé, en
+nommant l'autre ordre.
 
 ### D12 · Pointage prudent
 
@@ -373,6 +395,16 @@ Amendé le 25 décembre 2026 (#830) : une occurrence datée d'avant le jour d'ou
 pour ce motif : un compte n'a pas de passé avant son ouverture. Une opération importée se rapproche encore
 d'elle, ou se propose pour elle, dans sa fenêtre.
 
+Amendé le 25 décembre 2026 (#836) : un manque se dit une fois, et une proposition non acceptée ne le cache pas. Quand
+la correction d'un flux (D96) nomme la seule opération que son motif reconnaît, arrivée hors de la fenêtre,
+l'occurrence ne se dit pas aussi « non reçue » dans les alertes ni au Bilan ; son état ne change pas, et le rapport
+et les gestes qui y répondent la lisent toujours. Il en va autrement quand l'opération date d'avant la fenêtre de
+l'occurrence et qu'une occurrence antérieure du même flux n'est pas reçue : elle la paie plus probablement, et les deux
+se disent « non reçues ». Une occurrence « à confirmer » qui serait « non reçue » sans la
+proposition (fenêtre close, compte connu au-delà) se signale avec elle : le message de la proposition le dit, et « Où
+j'en suis » la montre, « à confirmer », avec les opérations proposées et « Confirmer », sauf ce que le Bilan dit déjà
+(occurrence d'ordre permanent, correction du flux qui nomme la même opération). Ni l'état ni les soldes ne changent.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -405,7 +437,9 @@ retirés, casse uniforme) et tolérant qu'un export ne donne que les derniers ch
 (`matchAccountByNumber`, `importer.ts`). À la lecture d'un fichier multi-comptes, une valeur de
 la colonne compte qui correspond à un numéro déjà mémorisé pré-remplit la correspondance —
 y compris avec un profil nouvellement détecté, contrairement à `profile.accountMap` qui ne vaut
-que pour ce profil. Une case à cocher propose de mémoriser une nouvelle valeur sur le compte
+que pour ce profil. À défaut de numéro reconnu, la valeur pré-remplit le seul compte de
+l'application qui porte ce nom, sans tenir compte des majuscules ni des accents ; deux comptes de ce
+nom, ou aucun : aucun n'est choisi. La case n'est alors pas cochée d'office. Une case à cocher propose de mémoriser une nouvelle valeur sur le compte
 choisi ; décision explicite, jamais un écrasement silencieux.
 
 ### D19 · Tirelire répartie sur plusieurs comptes
@@ -427,6 +461,20 @@ montant par compte, et chaque montant est une composante sur son compte dès le 
 d'ouverture ; le solde initial est leur somme, et aucun calcul ne le lit sur le premier compte du
 placement. Sans montant choisi, la saisie propose le compte par défaut : le seul compte du placement
 quand le placement n'en compte qu'un, le compte principal sinon.
+
+Amendé le 25 décembre 2026 (#857) : un virement entre deux comptes n'a qu'une **répartition** entre les tirelires —
+les parts qui en portent une —, même quand il a deux lignes appariées, une par relevé (D88). Seule compte celle
+d'une de ses deux lignes, à la date de cette ligne, pour les deux comptes, comme quand un seul relevé est importé ;
+l'autre ligne ne compte dans aucune tirelire. Quand les deux en ont une, c'est celle de la ligne verrouillée
+(D22) ; puis de celle qui rapproche une occurrence ou une saisie ; puis de toute autre ; à rang égal, celle du
+débit. Rien d'autre n'entre dans ce choix, ni l'ordre des imports, ni l'appareil : il est le même partout.
+La corriger depuis l'une ou l'autre ligne corrige celle du virement : une seule ligne la porte ensuite, et l'autre
+garde ses catégories ; retirer toute tirelire laisse le virement non affecté. Un automatisme qui classe la ligne
+dont l'autre porte la répartition n'y change rien : la tirelire qu'il donne ne compte pas, et la ligne le dit.
+Quand chaque ligne a la sienne, différente, et que chacune est verrouillée ou vient d'un rapprochement,
+l'application montre le doute, avec celle que les calculs retiennent ; l'utilisateur garde l'une, et rien ne s'écrit avant.
+Écarté : compléter l'une par l'autre — il faudrait dire quoi faire dès que la somme dépasse le virement —, et
+retenir, à rang égal, la plus récemment écrite — une écriture sans rapport la ferait basculer.
 
 ### D20 · Placement voulu et écart
 
@@ -460,12 +508,23 @@ a pas.
 - **Jamais plus que ce qu'elle y tient.** Un virement proposé pour une tirelire, sur la période où l'on lit,
   ne retire pas d'un compte plus que ce qu'elle y tient : le reste serait l'argent des autres.
 
+Amendé le 25 décembre 2026 (#845) : une **avance** est « à surveiller », jamais à ramener. Est une avance, pour une
+tirelire et un compte, ce que des virements du compte principal y ont apporté de plus que ce qu'elle avait à y mettre
+au jour de chacun, tant que ses dotations suivantes ne l'ont pas rattrapé ; une dotation réduit l'avance d'abord, et un
+retour reprend d'abord ce qui n'en est pas une. Il n'y a rien à faire : il restera d'autant moins à virer les mois
+suivants. Elle ne compte ni dans le total net à sortir, ni parmi les points d'« À ajuster », et ne fait pas naître la
+proposition de corriger le placement (D96). Ce qu'une dépense payée du compte principal demande de ramener n'est pas une
+avance, ni ce qui est de trop sur un compte où aucune dotation de la tirelire n'ira plus, son placement ou son besoin
+ayant changé : rien ne le rattraperait. Ce qu'elle avait à mettre se lit sur le placement d'aujourd'hui, le seul que le
+fichier garde. Un retour qui a une date limite reste entièrement à ramener.
+
 ### D21 · Virement groupé, ventilé par ses parts
 
 Les écarts vers un même compte d'accueil donnent un **virement permanent unique**, enregistré comme
 flux de virement avec la ventilation que l'utilisateur a validée (D60) ; le diviser en plusieurs
 ordres est une souplesse sur demande (#25), et plusieurs flux de virement vers le même compte
-s'additionnent. À l'import, la ligne bancaire est reconnue par montant et libellé (D11, D12), et
+s'additionnent dans les soldes et le solde prévu, mais se comparent un par un à ce que le budget demande quand ils
+sont rangés, chacun pour ses tirelires (amendé le 25 décembre 2026, #844 ; D60). À l'import, la ligne bancaire est reconnue par montant et libellé (D11, D12), et
 l'opération qui rapproche l'occurrence prend les parts du flux, comme pour tout automatisme (D24,
 D88). Ce que les parts n'absorbent pas — montant constaté différent, parts fixes qui n'ont pas suivi
 le budget — reste **non affecté** sur le compte d'accueil (D29), visible, et le suivi le dit (D96) ;
@@ -499,9 +558,44 @@ encore se dit « au moins » ; et la proposition dit que le solde de départ n'e
 
 Une avance ne change pas ce que contient une tirelire (D29) : ce qui reste à virer les mois suivants baisse d'autant.
 La proposition dit aussi l'occurrence que le virement reprend et celles qu'il couvre, qui « n'auront pas lieu »
-(D88) ; reprise hors de la tolérance de l'ordre, l'opération est marquée « ponctuelle » (D96). L'utilisateur la
+(D88) ; reprise hors de la tolérance de l'ordre, l'opération n'est marquée « ponctuelle » (D96) que si elle est plus
+grande que l'ordre (#835) : plus petite, elle laisse proposer la correction de l'ordre. L'utilisateur la
 valide, la corrige, ou laisse non affecté : son geste fige les parts sur l'opération et la verrouille (D22, D27), et
 l'ordre enregistré ne change pas. Rien ne se répartit d'office.
+
+Amendé le 25 décembre 2026 (#823) : la répartition d'un **retour** se propose de même — un virement importé du compte
+d'accueil vers le compte principal —, et **plusieurs répartitions se valident ensemble**.
+
+Un retour se lit à sa date, sans lui, les virements et les retours en attente d'avant étant lus comme validés. Son
+montant se prend, dans l'ordre :
+
+- sur le non affecté du compte que le suivi dit à rapatrier (D52), sans part ;
+- sur ce que le suivi dit à ramener de ce compte pour chaque tirelire (D20) : celles qui ont une date limite d'abord,
+  de la plus proche à la plus lointaine, puis les autres dans l'ordre de financement (D06) ;
+- pour le reste, sur ce que les tirelires tiennent encore là, dans l'ordre de financement inverse : la dernière
+  financée cède la première.
+
+Aucune part ne dépasse ce que la tirelire tient sur le compte, du jour du retour à la date de lecture ; ce qu'elles ne
+peuvent pas donner reste sans part, et la proposition le dit. Un retour ne dit jamais d'une occurrence qu'elle n'aura
+pas lieu. Au solde inconnu, le compte se lit comme parti de 0 €, et la proposition le dit.
+
+La validation d'ensemble écrit en une fois les répartitions cochées, telles que montrées, de la plus ancienne à la plus
+récente : en décocher une ne change pas les autres, et si l'une est refusée, rien n'est écrit. Elle ne corrige rien, ne se
+garde pas et ne se rejoue pas : c'est un geste, sur des opérations nommées.
+
+Amendé le 25 décembre 2026 (#25) : quand les ordres du compte sont rangés (D60) et que l'on sait lequel a fait le
+virement — il en reprend une occurrence, déjà validée ou seule à se proposer, ou son libellé est celui de cet ordre
+seul (D11) —, sa répartition ne va qu'aux tirelires que cet ordre nomme, ne couvre que des occurrences de cet ordre, et
+ne sert la part des charges que s'il la porte. 400 € « TIRELIRE VACANCES » en retard de deux mois vont à Vacances,
+même si Taxe manque de 100 €. Un virement dont l'ordre n'est pas connu se répartit comme avant.
+
+Un virement parti avant la division et importé après se répartit encore comme l'ordre d'alors : celui qui l'a viré,
+réuni aux ordres du compte nés de lui depuis. Il sert leurs tirelires à tous — à chacune ce que le budget demande, puis
+ce qui manque —, et leur part des charges ; chaque occurrence y compte pour leurs montants réunis : un virement du
+montant d'alors n'en reprend qu'une, et laisse « non reçus » les mois qui manquent. La division ne se stocke pas : un
+ordre est né depuis quand son premier virement est postérieur à celui-ci, et tombe dans une période d'après
+l'occurrence qu'il reprend. Ne compte pas un ordre dont les virements d'avant de celui qui a viré n'ont jamais servi les
+tirelires. Un virement du montant même de l'ordre d'aujourd'hui ne sert que lui.
 
 ### D22 · Trois états d'une opération, la vérité est ce qui est verrouillé
 
@@ -694,7 +788,12 @@ version lit les formats publiés depuis `v1` : un changement de format fournit u
 rétrocompatible. Une migration s'écrit quand un format publié depuis `v1` l'exige, et seulement
 alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retirée d'un tel format
 n'est plus lue qu'à cette occasion. L'écart entre deux instances de versions différentes se tolère
-selon D100 (`format_min`), à partir de `v1`.
+selon D100 (`format_min`).
+
+Trois nombres le disent (#43) : la version qui écrit, la plus ancienne qui peut lire et modifier ce qu'elle
+écrit, et la plus ancienne qu'elle lit. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
+`v1`, la dernière ne bouge plus. Une version plus grande que celle de l'application ne refuse donc rien à elle
+seule : seul `format_min` le fait.
 
 ### D31 · Rang d'une règle = clé triable
 
@@ -1558,6 +1657,12 @@ paiement à venir ne se lisent plus sur le seul réel : ils comptent ce paiement
 Amendé le 25 décembre 2026 (#12) : vers un compte clos, les deux côtés de l'invariant sont nuls, et rien de ce qui
 se lit sur le réel ne s'y propose à virer (D56).
 
+Amendé le 25 décembre 2026 (#845) : un virement ou un retour dont la répartition attend (D21) n'est ni à rapatrier, ni à
+virer deux fois. « Virements à faire ce mois-ci » et le total net à sortir se lisent comme si elle était validée telle que
+proposée, et le compte dit qu'elle attend. Ce qu'elle laisse sans part reste à rapatrier, comme ci-dessus. Aucun solde,
+aucun non affecté ni aucune autre lecture ne la suppose, et rien ne s'écrit ; « Laisser non affecté » choisi, elle
+n'attend plus.
+
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
 Reprise du signalement « le jeu d'exemple ne contient aucun besoin ». Le défaut
@@ -1868,7 +1973,8 @@ domaine : la table `tirelires` et les colonnes `tirelire_id` (D42), la table `au
 nom de table ni de colonne ne dit « enveloppe » ni « règle », et un même nom désigne la même chose
 d'une table à l'autre — `rank` n'est que la clé triable d'un automatisme (D31). Il ne porte ni
 colonne dépréciée, ni table laissée pour un pair en arrière, ni version du modèle à côté de celle du
-format : `FORMAT_VERSION` seule dit le format, et le code n'a aucune migration (D30). La clé d'une
+format : `FORMAT_VERSION` seule dit le format. La seule conversion du code est celle que D30 admet, des
+fichiers de la version numérotée précédente, et aucun nom de l'ancien format n'en sort (#818). La clé d'une
 opération importée (D09) est `op_` + 16 hexadécimaux. L'écriture par ligne entière autorise
 `NOT NULL` et `CHECK` : une colonne obligatoire est `NOT NULL`, une colonne énumérée porte un
 `CHECK` nommé `table.colonne`, et le cœur vérifie la même chose avant d'écrire, localement comme à la
@@ -1877,7 +1983,8 @@ colonne. Les références et les autres invariants sont vérifiés par une fonct
 aussi à l'ouverture d'un fichier étranger. Un fichier que l'utilisateur ouvre — une restauration, un
 fichier fabriqué hors de l'application — passe par cette vérification entière ; celui que
 l'application tient déjà, rouvert au démarrage, ne passe que par le contrôle du format, chaque
-écriture l'ayant vérifié ligne par ligne. S'y complète ce que l'application pose d'elle-même pour
+écriture l'ayant vérifié ligne par ligne. Ce que la version précédente a écrit passe toujours par la vérification
+entière, au format d'alors, puis au format de cette version une fois converti (D30, #818). S'y complète ce que l'application pose d'elle-même pour
 ses propres lignes : une table absente vaut une table vide, une colonne facultative absente vaut
 vide, un réglage absent prend sa valeur par défaut, le compte principal absent naît (D40), une ligne
 sans horloge reçoit une horloge de l'instance qui ouvre, un fichier sans identité de jeu de données en
@@ -1895,12 +2002,18 @@ d'autres il y a ; la commande `verifier-fichier` du cœur rend le même verdict 
 sur la machine, chaque problème nommé. Le format est documenté dans
 `docs/format-depot-sqlite.md` pour pouvoir être fabriqué depuis l'extérieur.
 
-Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #43). Le fichier dit son
-jeu de données (#671). À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
-d'une version plus récente que l'application peut lire : elle se garde, à part, et se retransmet ; c'est
-la seule place que le format fait à ce qu'une version ne comprend pas. Deux
+Amendé le 23 décembre 2026 (#667, D100, #43). Le fichier dit son
+jeu de données (#671). Une table, une colonne, un réglage, un champ JSON ou une clé de `meta` inconnus ne font pas refuser un
+fichier d'une version plus récente que l'application peut lire : ils se gardent, à part (`extra`, `extra_rows`), et se
+retransmettent, sauf la clé de `meta` ; c'est la seule place que le format fait à ce qu'une version ne comprend pas. Ce qui
+est gardé et dont le nom est devenu connu, sans passer la vérification, reste gardé et se dit, sans faire refuser. Deux
 instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
 l'autre.
+
+Amendé le 25 décembre 2026 (#224) : l'application montre un conflit avant d'écrire. Quand ce qui est reçu en
+contient un, rien ne s'écrit ni ne s'apprend tant que l'utilisateur n'a pas vu la version retenue et l'écartée ;
+interrompue avant, la synchronisation suivante le retrouve d'elle-même, sans que rien ait été gardé. L'utilisateur ne
+choisit pas : la plus récente reste retenue. La ligne de commande rend les conflits avec le résultat de la commande.
 
 Amendé le 22 décembre 2026 (#568) : une ventilation — les parts d'un même niveau d'une opération (D27, D88) —
 se fusionne entière. Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente,
@@ -2060,8 +2173,8 @@ suivi propose de l'arrêter ou d'en relever la cible (D96) ; une échéance déj
 (elle sera dépensée, l'épargne reprend juste après) ; un besoin versant (D48) n'y entre pas, il rend
 de l'argent ; une tirelire placée sur deux comptes partage sa dotation entre eux (D19) au lieu de
 l'exiger deux fois. Un lissage décidé n'en fait jamais partie (D88) : un ordre permanent ne se règle
-pas sur l'exceptionnel. L'écran l'affiche comme une somme, dépliable par « Détail » — c'est là que viendra
-la division d'un virement en plusieurs ordres (issue #25).
+pas sur l'exceptionnel. L'écran l'affiche comme une somme, dépliable par « Détail » — c'est là que
+l'utilisateur divise, s'il le veut, le virement en plusieurs ordres, ou les regroupe (#25, ci-dessous).
 
 Un ordre déjà enregistré garde son ancrage quand on corrige son montant : le déplacer ferait perdre
 la reconnaissance des virements déjà passés. Un ordre nouveau s'ancre sur la période en cours, et
@@ -2124,6 +2237,55 @@ Amendé le 24 décembre 2026 (#575) : quand la banque exécute l'ordre à un aut
 
 Amendé le 25 décembre 2026 (#12) : le budget ne demande aucun ordre vers un compte clos ; un ordre enregistré vers
 lui est signalé comme plus demandé, à tout montant (D56).
+
+Amendé le 25 décembre 2026 (#844) : « le plan compare la somme de ces flux, compte par compte » ne vaut plus quand
+les ordres d'un compte sont **rangés** ; chacun se compare alors à ce que le budget lui demande. Un ordre **nomme** une
+tirelire quand sa ventilation, ou son action, la porte, retirée ou non. Les ordres d'un compte sont rangés quand il y en
+a au moins deux en vigueur, qu'aucune tirelire n'est nommée par deux d'entre eux, et que chacun en nomme au moins une ;
+un seul peut n'en nommer aucune, s'il porte la part des charges. Ce que le budget demande à un ordre est la somme de ce
+qu'il demande, sur ce compte, aux tirelires que cet ordre nomme ; la part des charges s'ajoute à un seul, celui dont le
+reste sans part — son montant moins ses parts, en équivalent mensuel — est le plus grand, puis, à égalité, celui au plus
+grand équivalent mensuel, puis le premier par identifiant. La règle de l'écart, la réponse « gardé tel quel » et l'ordre
+plus demandé s'appliquent à chacun, inchangées, et aucun geste sur l'un n'écrit sur un autre. Une tirelire à qui le
+budget demande quelque chose et qu'aucun des ordres rangés ne nomme se dit « dans aucun ordre », et s'avertit au-delà du
+pas d'arrondi ; rien ne la rattache d'office. Des ordres qui ne sont pas rangés gardent la lecture en somme, sans geste
+d'enregistrement ; si deux nomment la même tirelire, la carte la nomme. Vers un compte où le budget ne demande plus rien,
+chaque ordre, rangé ou non, se dit plus demandé et peut se supprimer. Le rangement se lit dans les ventilations
+enregistrées et ne se stocke pas.
+
+Un ordre qui n'est pas mensuel se propose, se confirme et se garde au montant de son occurrence, l'équivalent mensuel
+de ce que le budget demande ramené à son rythme (D47) : 300 € par mois demandés font 900 € par trimestre, dont les
+parts sont pour trois mois. Pour un rythme plus court que le mois, l'arrondi se répète dans le mois : quand l'ordre
+arrondi au pas réglé laisserait encore un écart qui se signale, le pas se réduit — 5 €, puis 1 €, puis 0,10 €, puis le
+montant exact —, et l'ordre s'arrondit au premier qui n'en laisse plus.
+
+Amendé le 25 décembre 2026 (#25 ; porteur, 10 septembre 2026 : « simple pour le plus grand nombre, souple pour les
+exigeants ») : un compte garde un seul ordre proposé, et **se divise sur demande**, depuis « Détail ». Ses *éléments*
+sont ses tirelires à qui le budget y demande quelque chose, et la part des charges s'il y en a une ; avec deux
+éléments, ou deux ordres, l'utilisateur range chaque élément dans un ordre et un seul, et ajoute des ordres. Un élément
+qu'aucun ordre ne nomme, ou que deux nomment, est « à ranger », et rien ne s'enregistre tant qu'il en reste. Une
+tirelire « dans aucun ordre » mène au même endroit, par « Ranger ».
+
+- Chaque ordre se propose à sa demande arrondie, comme un ordre seul, et son montant se modifie ; un montant qui ne
+  laisserait rien à une tirelire rangée là est refusé, en la nommant. Ce que l'on range ne se stocke pas : il se relit
+  dans les parts des ordres. La part des charges se lit donc dans l'ordre au plus grand reste sans part ; des montants
+  qui la feraient lire dans un autre que celui choisi sont refusés.
+- Avant d'écrire, l'application dit ce qui est à faire chez la banque : les ordres à passer à un autre montant, à
+  créer, à supprimer. Tout s'écrit ensemble. Un ordre dont ni le rangement ni le montant ne changent n'est pas
+  réécrit, et garde sa réponse « gardé tel quel » ; un ordre dont ils changent garde son libellé, sa date de départ, son
+  rythme et son état, et ses parts se proposent de nouveau entre ses seules tirelires.
+- Un ordre nouveau porte le libellé que dit D11 et, par défaut, le jour de l'ordre qu'on divise. Il s'ancre sur la
+  période en cours, ou sur la suivante dans deux cas : quand l'ordre qu'on divise a déjà, dans cette période, une
+  occurrence datée de la date de lecture ou d'avant qui n'est pas « attendue, non reçue » — l'argent est parti ; et
+  quand la règle ci-dessus (#28) le dit, lue à son jour. La date du premier virement se dit avant tout geste. Sur un
+  compte principal sans opération importée, une occurrence passée compte pour faite.
+- « Regrouper en un seul ordre » range tout dans l'ordre à la date de départ la plus ancienne, puis le premier par
+  identifiant. Un ordre vidé **s'arrête** la veille de la date de lecture : il garde ses occurrences passées et n'en
+  attend plus. Sans occurrence passée ni opération qui en reprenne une, il se supprime. Les opérations déjà rapprochées
+  ne changent en rien.
+- Le geste se date de la date de lecture : il ne s'offre pas sur une période passée du Plan.
+- Un ordre nouveau se lit au plan dès qu'il est enregistré, même si son premier virement tombe dans un mois qui n'a pas
+  son jour — le 30 juin, pour le 31.
 
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
@@ -2193,7 +2355,7 @@ concept couvre :
 L'opération bancaire rapproche la saisie qui l'annonçait, ou l'opération prévue qu'elle réalise — le
 rapprochement de flux de D12 et D22 ; une saisie rapproche l'opération prévue qu'elle corrige ; une
 saisie de zéro, l'opération prévue qui n'aura pas lieu. Une opération en rapproche au plus une autre,
-et n'est rapprochée qu'une fois. L'opération rapprochée ne compte plus : celle qui la rapproche compte
+et n'est rapprochée qu'une fois. Corriger une saisie qui rapproche une occurrence garde ce rapprochement ; changer sa nature, son compte ou, pour un virement, son compte de contrepartie le défait, puisqu'elle ne peut plus être ce que le flux attendait (#866). L'opération rapprochée ne compte plus : celle qui la rapproche compte
 à sa place, pour son propre montant, et l'écart entre les deux reste visible. Le lien est porté par
 l'opération qui rapproche — elle désigne l'opération prévue par son flux et sa date, ou la saisie
 (D58) —, pas par une sous-opération. Le rapprochement est automatique quand la sélection d'un flux le
@@ -2216,7 +2378,8 @@ Amendé le 24 décembre 2026 (#578) : le même rapprochement se propose aussi qu
 deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. L'application garde la
 réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import, en refusant la proposition ou en
 défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre instance, tant que l'utilisateur ne la
-retire pas. Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
+retire pas. La conversion d'un fichier de la version précédente dit de même distinctes toutes les paires qui
+s'y ressemblent, puisque toutes y comptaient (D30, #818). Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
 d'un même relevé sont deux opérations : l'import garde distinctes celles qui se proposeraient sinon.
 Porteur, 22 décembre (#578) : « Oui. Une information issue de l'utilisateur lève le doute ». C'est la
 troisième forme de **réponse** (glossaire), une ligne par paire, de même identité sur toutes les instances
@@ -2591,6 +2754,26 @@ comme la série.
   porté par le budget et sort de la liste, comme toute série que le budget porte (#458, point 7) ;
   aucune règle de rassemblement ne s'ajoute (principe 13).
 
+**Ce que le budget porte** (#458 ; précisé par #849). Un flux enregistré vivant, de son compte et de
+son sens, dont le motif de libellé reconnaît toutes les opérations d'une série, la porte : elle ne se
+propose plus, quels que soient ses montants et ses dates. Sauf quand elle est **une autre charge** : le
+montant du flux ne la reconnaît pas (D12), et ce flux a déjà, à des occurrences de ses opérations
+(à sa fenêtre près), d'autres opérations à lui — des opérations importées qui le rapprochent, ou de son
+libellé et de son montant. Arrêtée ou non, elle suit la même règle.
+
+Une série que le flux reconnaît par son libellé **et** son montant est aussi une autre charge (#861) quand,
+aux occurrences de la plupart de ses opérations, ce flux a déjà d'autres opérations **rapprochées** de lui,
+et aucune de celles de la série. Sans opération rapprochée à ces occurrences, le flux la porte.
+
+- **Deux charges d'un même créancier.** Deux prélèvements de même libellé, le même jour, que seul leur
+  montant distingue, sont deux flux : garder l'un ne fait pas disparaître l'autre. À un montant proche, dans la
+  tolérance du flux (D12), ou égal, ce sont les opérations déjà rapprochées qui les distinguent : une
+  occurrence qu'une autre opération réalise n'attend pas celle de la série.
+- **La plupart, et non une seule.** Une occurrence isolée rapprochée d'une autre opération — un paiement
+  fait deux fois, une opération désignée à la main — ne fait pas revenir la série du flux.
+- **Un montant qui change reste porté.** Un loyer gardé puis revalorisé n'a pas, aux mêmes
+  occurrences, une autre opération à l'ancien montant : le proposer à nouveau le compterait deux fois.
+
 Amendé le 22 décembre 2026 (#513) : une série mensuelle peut sauter les mêmes mois deux années de suite.
 Ses opérations tombent chacune, à 5 jours près, à la date suivante du rythme mensuel restreint aux mois
 que portent les dates qu'elles rapprochent, et chaque mois sauté tombe au moins deux fois entre la
@@ -2600,6 +2783,39 @@ est un trou, qui coupe la série : une fois ne dit pas que le mois est sauté (p
 une opération d'un autre montant à la date du rythme n'est pas sauté, sauf si cette opération est d'une
 série de son propre montant : un montant qui varie certains mois reste celui d'une seule série, variable.
 L'arrêt (#532) se lit sur ces mêmes dates : un mois sauté n'est pas une occurrence manquante.
+
+Amendé le 25 décembre 2026 (#850) : quatre cas où un flux régulier se lisait coupé, absent ou mêlé à un autre.
+Aucune de ces règles ne touche les opérations par carte.
+
+- **Le versement avancé ne fixe pas les dates.** La plus ancienne opération fixe les dates de la série, sauf quand la
+  même série — le même écart —, partie de l'opération suivante, va plus loin. Une paie de décembre versée six jours
+  avant le 25 coupe toujours la série, dont elle n'est pas ; mais prise pour départ de la suivante, elle en décalait
+  toutes les dates, et un salaire toujours versé se disait arrêté. Les mois d'avant la coupure restent une série à part.
+- **Un motif répété porte la contrepartie.** Quand un libellé répète `MOTIF:` et ne donne pas de contrepartie, le
+  dernier donne le motif de paiement, et les mots que le premier porte en plus donnent la contrepartie :
+  `VT VERS : 900 … MOTIF: PROVISIONS M. DUPONT REF: 900 MOTIF: PROVISIONS` se lit `PROVISIONS`, à `DUPONT`, comme la
+  forme `POUR: M. DUPONT`. Il faut que le premier reprenne tous les mots du dernier : c'est la banque qui, en répétant
+  le motif, montre ce qui n'en est pas ; un seul motif, ou deux motifs différents, ne disent aucun nom (principe 1.3).
+- **Un motif qui change ne sépare pas ce qui se suit comme un seul flux.** Des opérations de même compte, même sens,
+  même contrepartie lue et même montant, au centime, dont les motifs de paiement diffèrent, forment une seule série
+  quand, prises toutes ensemble, elles se suivent à un écart régulier. Celui qui paie écrit le motif et peut le
+  changer d'un mois à l'autre. Si une seule n'y tombe pas, les motifs les séparent : un loyer le 5 et un garage le 20,
+  au même montant, sont deux flux. Et quand l'une est, sans cette règle, d'une autre série, celle des deux qui
+  prolonge l'autre l'emporte ; à défaut, la plus longue. Une série en prolonge une autre quand, au même écart, elle en
+  reprend toutes les opérations depuis sa propre première, et va plus loin : un loyer augmenté puis au motif changé,
+  ou l'inverse, est en cours, et l'ancien est une série arrêtée. Mais un virement ponctuel, du montant qu'une série
+  variable portait un an plus tôt, ne lui retire pas une opération pour en faire une paire annuelle.
+- **Le libellé entier avant le montant.** Les opérations d'un groupe au même libellé entier forment la série qu'elles
+  formeraient seules quand elles se suivent toutes à un écart régulier, même si d'autres opérations du groupe tombent
+  entre elles, le jour de la première et celui de la dernière compris ; les séries du reste se cherchent ensuite, sans
+  elles. Deux contrats du même assureur ne diffèrent que par leur numéro, que la lecture retire ; le libellé entier
+  les distingue, même quand le montant change. Mais un libellé peut aussi ne différer que par un mois, qui revient
+  chaque année : là aussi, la série plus longue l'emporte, sauf si l'autre la prolonge, et une paie mensuelle au
+  libellé `PAIE DE MARS` ne se défait pas en paires annuelles.
+
+Le même jour, les opérations se rangent par leur montant, puis leur libellé, leur libellé complet et leur compte,
+avant leur identifiant, qui change à chaque import et ne départage que des opérations en tout semblables : le même
+relevé donne les mêmes séries, aux mêmes montants, dans le même ordre.
 
 ### D96 · Le budget se déclare, le réel propose
 
@@ -2908,6 +3124,10 @@ et un flux « une seule fois » n'en font pas naître.
   qu'au premier jour d'une période (D50), n'a alors pas de proposition.
 - **Aucune réponse ne s'enregistre**, et aucun refus ne s'offre : une exception la fait taire, l'opération marquée
   « ponctuelle » (D22) ou l'occurrence dite « N'aura pas lieu » ; une prime se tait à la paie suivante.
+- **Cette fois seulement** (25 décembre 2026, #836) : quand l'occurrence n'est pas reçue et que la seule opération
+  reconnue est à une autre date, la proposition offre aussi de reprendre cette opération — elle est rapprochée de
+  l'occurrence et marquée « ponctuelle » —, sans changer le flux. C'est le seul cas où une seconde réponse s'offre. Elle ne s'offre pas quand l'opération date d'avant la fenêtre
+  et qu'une occurrence antérieure du flux n'est pas reçue (D12).
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
@@ -3079,8 +3299,8 @@ tout automatisme (D36, D39), ou s'écarte.
 Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
 entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
 ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application en
-tient l'identité du jeu (#671), sa clé et son invitation (#740), et plusieurs jeux dans un même navigateur (#299), et rien encore du reste (dette : #43 avant `v1` ; #298 et les
-versions d'U6 à U8, #300, ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
+tient l'identité du jeu (#671), sa clé et son invitation (#740), plusieurs jeux dans un même navigateur (#299) et la tolérance entre versions (#43), et rien encore du reste (dette : #298 et les
+versions d'U6 à U8, #300, après `v1`). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
 
 **Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
 tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
@@ -3161,8 +3381,8 @@ ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte 
 - Continuer chacun de son côté, après une séparation, c'est copier le jeu sous un nouveau
   `dataset_id` et une nouvelle clé.
 
-**La tolérance entre versions, à partir de `v1`** (C8, #43). Une version plus ancienne garde ce
-qu'elle ne comprend pas.
+**La tolérance entre versions** (C8, #43). Une version plus ancienne garde ce
+qu'elle ne comprend pas. Elle sert à partir de `v1` : jusque-là, chaque changement du format refuse le précédent (D30, D91).
 
 - Le fichier et les paquets portent deux nombres : `format_version`, la version qui les a écrits, et
   `format_min`, la plus ancienne qui peut les lire **et les modifier** sans rien fausser. Celui d'un
@@ -3171,11 +3391,14 @@ qu'elle ne comprend pas.
   l'exigence d'un plus récent.
 - Seul `format_min` fait refuser : s'il dépasse la version de l'application, elle demande de mettre
   à jour **cet** appareil. Une version récente accepte toujours les paquets d'une plus ancienne,
-  depuis `v1`.
+  depuis `v1`. En direct, une instance dont l'autre ne saurait pas lire le fichier le dit : c'est **l'autre**
+  appareil qu'il faut mettre à jour.
 - **Garder l'inconnu.** Une table, une colonne, un réglage ou un champ JSON inconnus sont gardés et
   retransmis. Une clé de `meta` inconnue se garde dans le fichier et ne voyage pas : ce qui doit
   voyager est un réglage. Dans le fichier, une colonne inconnue va dans la colonne `extra` (JSON) de
-  sa ligne, une ligne d'une table inconnue dans la table `extra_rows` (clé `table`, `id`). Un champ
+  sa ligne, une ligne d'une table inconnue dans la table `extra_rows` (clé `table`, `id`),
+  un réglage inconnu aussi, sous `settings`, et une clé de `meta`, sous `meta`. D'un champ JSON inconnu, `extra` porte sous
+  le nom de la colonne la valeur entière, telle que reçue ; la colonne garde ce que cette version en comprend. Un champ
   d'en-tête inconnu s'ignore, un type de message inconnu se passe.
 - **Une seule forme en voyage.** Dans un paquet, une ligne porte toujours sa table d'origine et ses
   colonnes à plat ; `extra` et `extra_rows` ne sont qu'un rangement local. Dans un paquet, un nom
@@ -3184,13 +3407,20 @@ qu'elle ne comprend pas.
   autres, et `extra` compte dans la comparaison d'un conflit.
 - **Ranger.** À chaque ouverture et à chaque réception, l'application met à leur place les noms
   qu'elle connaît. Une valeur gardée qui ne passerait pas la vérification reste dans `extra`, voyage
-  telle quelle et se signale. Ranger ne change ni l'horloge ni la valeur d'une ligne, et ne rend
+  telle quelle et se signale : l'ouverture vérifiée et `verifier-fichier` la nomment (dette : la première version qui
+  ajoute un nom la montre aussi à l'écran, et dit ce qu'elle fait d'une telle valeur **reçue** ; `v1` n'a aucun nom de
+  ce genre). Ranger ne change ni l'horloge ni la valeur d'une ligne, et ne rend
   jamais illisible un fichier déjà tenu.
 - **Modifier** une ligne garde son `extra`. Une valeur JSON se modifie champ par champ : les champs
-  inconnus restent, y compris dans les éléments de liste conservés.
+  inconnus restent, y compris dans les éléments de liste conservés. Un élément est conservé s'il désigne les mêmes lignes ;
+  parmi plusieurs qui désignent les mêmes, un élément inchangé se retrouve d'abord lui-même, et les autres se suivent
+  dans l'ordre ; un élément qui n'en désigne aucune l'est s'il est inchangé.
 - **Ne pas défaire une ventilation qu'on ne comprend pas.** Une ventilation dont une part porte un
   `extra` non vide ne se remplace ni ne se découpe, ni à la main ni par un automatisme :
-  l'application le dit et demande de se mettre à jour. Sinon, reventiler sur un vieil appareil un
+  l'application le dit et demande de se mettre à jour. À la main, le geste est refusé, et rien ne s'écrit ; un automatisme,
+  un import ou une action groupée laisse l'opération telle quelle, fait le reste et dit combien il en a laissées. Cela
+  vaut pour le nombre des parts, leur répartition et leur niveau : corriger leur catégorie, leur tirelire ou leur date
+  reste possible, comme supprimer l'opération entière et recevoir une ventilation plus récente. Sinon, reventiler sur un vieil appareil un
   restaurant partagé en quatre le ferait porter à une seule personne, sans rien dire.
 - Un fichier de sa propre version ou d'une plus ancienne, que l'utilisateur ouvre, reste refusé s'il
   porte un nom inconnu hors d'`extra` : c'est une erreur de fabrication (D58).

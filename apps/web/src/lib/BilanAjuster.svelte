@@ -1,7 +1,7 @@
 <!--
   « À ajuster », le deuxième groupe du Bilan (#473, point 3) : sur la période en cours et les trois
   suivantes, dans cet ordre, les échéances en manque et leur réponse, les manques des soldes prévus, les
-  réserves en attente (#665), le train de vie à tenir (#57), les propositions que le réel fait au budget, les virements tirés du réel de la période en cours, ce qui est à ramener d'abord (#590), les
+  réserves en attente (#665), le train de vie à tenir (#57), les propositions que le réel fait au budget, les virements tirés du réel de la période en cours, ce qui est à ramener d'abord (#590), puis, par compte, les répartitions qui attendent, ce qui a été viré en avance (#845) et le reste, les
   avertissements qui se lisent sur un solde, puis les séries repérées et les tirelires proposées. Le cœur les lit et les compte
   (`readToAdjust`, D89) ; ce groupe les affiche ; les propositions ont leurs gestes et leur simulation dans `PropositionsBudget` (#570).
 -->
@@ -13,7 +13,7 @@
   import PropositionsBudget from './PropositionsBudget.svelte';
   import SeriesReperees from './SeriesReperees.svelte';
   import TireliresProposees from './TireliresProposees.svelte';
-  import { CLOSING_GESTURE, closingTransfer, remainingToTransfer, surplusReading, type BalanceWarningAlert, type PlanTransfer, type SurplusReading, type ToAdjust } from '@tirelire/core';
+  import { CLOSING_GESTURE, closingTransfer, remainingToTransfer, type BalanceWarningAlert, type PlanTransfer, type SurplusReading, type ToAdjust } from '@tirelire/core';
 
   /** `ouvrir` : la proposition que montre d'abord l'écran, par sa clé (#570, point 12). */
   let { aAjuster, nbPoints, hasImported, ouvrir }: { aAjuster: ToAdjust; nbPoints: number; hasImported: boolean; ouvrir?: string | undefined } = $props();
@@ -54,8 +54,18 @@
     ...t.breakdown.map((b) => ({ tirelireId: b.tirelireId, tirelireName: b.tirelireName })),
     ...t.orders.filter((o) => !t.breakdown.some((b) => b.tirelireId === o.tirelireId)),
   ];
+  /** L'écran Opérations, sur celle dont la répartition attend (#845). */
+  function ouvrirLaRepartition(id: string) {
+    app.operationAMontrer = id;
+    app.go('operations');
+  }
   /** La carte d'un compte dont le seul virement est à ramener n'aurait rien à dire : ce qui est à ramener a ses lignes. */
   const cartes = $derived(v.accounts.filter((t) => (t.charges?.remaining ?? 0) > 0 || t.exceptional > 0 || t.settlement !== 0 || t.surplus !== 0 || t.orders.some((o) => remainingToTransfer(t, o.tirelireId))));
+  /** Les comptes qui ont une carte : un virement tiré du réel à y lire, une répartition qui attend, ou une avance (#845). */
+  const comptes = $derived([
+    ...cartes.map((t) => ({ accountId: t.accountId, accountName: t.accountName, t: t as PlanTransfer | undefined })),
+    ...[...new Map([...v.waiting, ...v.advances].map((x) => [x.accountId, x.accountName]))].filter(([id]) => !cartes.some((t) => t.accountId === id)).map(([accountId, accountName]) => ({ accountId, accountName, t: undefined })),
+  ]);
 </script>
 
 {#if vide}
@@ -120,7 +130,7 @@
 
 <PropositionsBudget propositions={aAjuster.proposals} {ouvrir} />
 
-{#if v.accounts.length || v.back.length || v.otherGaps.length}
+{#if comptes.length || v.accounts.length || v.back.length || v.otherGaps.length}
   <h2>Virements à faire ce mois-ci</h2>
   <p class="muted small">Lus sur les soldes au {shortDate(app.asOf)}, pour la période en cours : à faire chez votre banque.</p>
   {#if v.back.length}
@@ -136,9 +146,26 @@
       {/each}
     </div>
   {/if}
-  {#each cartes as t (t.accountId)}
-    <div class="card" data-virements-compte={t.accountId}>
-      <div class="row"><div class="label"><strong>{t.accountName}</strong></div></div>
+  {#each comptes as { accountId, accountName, t } (accountId)}
+    <div class="card" data-virements-compte={accountId}>
+      <div class="row"><div class="label"><strong>{accountName}</strong></div></div>
+      {#each v.waiting.find((w) => w.accountId === accountId)?.splits ?? [] as s (s.operationId)}
+        <div class="row" data-repartition-attend={s.operationId}>
+          <div class="label" style="min-width:0;overflow-wrap:anywhere">
+            La répartition de ce {s.takenBack ? 'retour' : 'virement'} attend
+            <span class="sub">« {s.operationLabel} » du {shortDate(s.date)} · déjà compté ici comme réparti</span>
+            <span class="actions"><button class="btn small" type="button" aria-label={`Voir la répartition : « ${s.operationLabel} » du ${shortDate(s.date)}`} onclick={() => ouvrirLaRepartition(s.operationId)}>Voir la répartition</button></span>
+          </div>
+          <div class="num">{money(s.amount)}</div>
+        </div>
+      {/each}
+      {#each v.advances.filter((x) => x.accountId === accountId) as x (x.tirelireId)}
+        <div class="row" data-avance={x.tirelireId}>
+          <div class="label" style="min-width:0;overflow-wrap:anywhere">{x.tirelireName}<span class="sub">viré en avance, à surveiller : rien à faire, il restera d’autant moins à virer les mois suivants</span></div>
+          <div class="num">{money(x.amount)}</div>
+        </div>
+      {/each}
+      {#if t}
       {#each tireliresDe(t) as b (b.tirelireId)}
         {@const texte = aVirer(t, b.tirelireId)}
         {#if texte}
@@ -158,15 +185,16 @@
         </div>
       {/if}
       {#if t.surplus !== 0}
-        {@const lu = surplusReading(app.ledger, v.plan, t)!}
+        {@const lu = v.surplusReadings[t.accountId]!}
         <div class="row" data-non-affecte={lu.kind}>
           <div class="label">{NON_AFFECTE[lu.kind]}{#if lu.status === 'watch'}<span class="sub">petit écart, à surveiller</span>{/if}</div>
           <div class="num">{money(Math.abs(t.surplus))}</div>
         </div>
       {/if}
+      {/if}
     </div>
   {/each}
-  {#if v.accounts.length}
+  {#if v.accounts.length || comptes.length}
     <div class="row total">
       <div class="label">Total net à sortir du compte principal{#if v.leftAside.length}<span class="sub">sans ce qui se lirait sur le solde de {v.leftAside.map(nomDuCompte).join(', ')}, inconnu : seule la part permanente y est comptée</span>{/if}</div>
       <div class="num">{money(v.netOut)}</div>

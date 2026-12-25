@@ -9,7 +9,7 @@ import { addDays, diffDays, minDate } from './dates.js';
 import { uuidv7 } from './ids.js';
 import type { ISODate, Ledger, Settings } from './model.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
-import { HLC_COLUMN, LEDGER_KEYS, TABLES } from './schema.js';
+import { EXTRA_ROWS_TABLE, HLC_COLUMN, LEDGER_KEYS, TABLES } from './schema.js';
 import type { InstanceState, LedgerStore } from './store.js';
 
 /**
@@ -20,21 +20,24 @@ import type { InstanceState, LedgerStore } from './store.js';
  * d'horloge (D40). Elle ne lit que le fichier : rien de l'instance n'y entre.
  */
 export function marqueDesDonnees(store: LedgerStore): string {
-  const tables = [...Object.values(TABLES).map((t) => ({ nom: t.name, cle: 'id' })), { nom: 'settings', cle: 'key' }];
-  let n = 0;
+  // Le même ordre pour toutes les versions : celle qui range à part ce qu'elle ne comprend pas (D100) a la même marque.
+  const lignes: string[] = [];
+  const lire = (table: string, cle: string, depuis: string) => {
+    for (const r of store.query(`SELECT ${table} AS t, ${cle} AS c, ${HLC_COLUMN} AS h FROM ${depuis} WHERE ${HLC_COLUMN} <> ''`)) lignes.push(`${String(r['t'])}\u0000${String(r['c'])}\u0000${String(r['h'])}\u0001`);
+  };
+  for (const t of Object.values(TABLES)) lire(`'${t.name}'`, 'id', t.name);
+  lire(`'settings'`, 'key', 'settings');
+  lire('"table"', 'id', EXTRA_ROWS_TABLE);
+  lignes.sort();
+  const n = lignes.length;
   let a = 0x811c9dc5;
   let b = 0x9747b28c;
-  for (const { nom, cle } of tables) {
-    for (const r of store.query(`SELECT ${cle} AS c, ${HLC_COLUMN} AS h FROM ${nom} WHERE ${HLC_COLUMN} <> '' ORDER BY ${cle}`)) {
-      n++;
-      const s = `${nom}\u0000${String(r['c'])}\u0000${String(r['h'])}\u0001`;
-      for (let i = 0; i < s.length; i++) {
-        const c = s.charCodeAt(i);
-        a = Math.imul(a ^ c, 0x01000193) >>> 0;
-        b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
-      }
+  for (const s of lignes)
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      a = Math.imul(a ^ c, 0x01000193) >>> 0;
+      b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
     }
-  }
   return n ? `${n}.${a.toString(16)}.${b.toString(16)}` : '';
 }
 
@@ -142,6 +145,9 @@ export const CLE_CLES_REMPLACEES = 'replaced_keys';
 /** Clé, dans l'état de l'instance, des anciens salons à qui elle doit encore dire que la clé a été remplacée (#742). */
 export const CLE_SALONS_A_PREVENIR = 'rooms_to_notify';
 
+/** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `version-precedente.ts`). */
+export const CLE_REPRISE = 'taken_over';
+
 /** Par où la synchronisation s'est faite. */
 export type Moyen = 'direct' | 'relais' | 'paquet';
 
@@ -204,11 +210,12 @@ export function newSiteId(): string {
  * De l'ancienne, elle garde ce qui vaut encore : le nom de l'appareil, sa dernière synchronisation, la clé
  * du jeu (#740), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
  * le début, et ce que le fichier restauré n'a pas s'y demande. La dernière sauvegarde ne valait que pour
- * l'état qu'elle a copié : elle redevient « jamais ». L'état nomme encore son jeu de données : ouvert sur un
+ * l'état qu'elle a copié : elle redevient « jamais » ; ce qu'une reprise avait à dire (#818), que pour les données
+ * remplacées. L'état nomme encore son jeu de données : ouvert sur un
  * autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
 export function instanceApresRemplacement(instance: InstanceState, siteId: string = newSiteId()): InstanceState {
-  const { [CLE_SAUVEGARDE]: _copie, ...local } = instance.local ?? {};
+  const { [CLE_SAUVEGARDE]: _copie, [CLE_REPRISE]: _reprise, ...local } = instance.local ?? {};
   for (const cle of CLES_DU_RELAIS) delete local[cle];
   if (local[CLE_DU_JEU]) local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
   return {
@@ -235,7 +242,8 @@ export function ecrireLeProjet(store: LedgerStore, l: Ledger): void {
 
 /**
  * Tirelire est en bêta tant que sa version est `v0.x` (#277) : le format du fichier peut changer à
- * la version suivante sans migration, l'ancien étant refusé en le disant (D30, D91). L'application et la
+ * la version suivante, qui ouvre le fichier de celle d'avant (#818) ; une version plus lointaine peut le refuser, en
+ * le disant (D30, D91). L'application et la
  * ligne de commande le disent. `v1`, qui fige le format, fera tomber ce drapeau.
  */
 export const BETA = true;

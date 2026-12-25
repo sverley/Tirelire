@@ -7,7 +7,8 @@
  * ici, donne une nouvelle instance (#741).
  *
  * Un fichier d'un autre format n'est ni ouvert, ni effacé, ni remplacé : `OuvertureRefusee` le
- * rend tel quel, pour que l'utilisateur l'enregistre avant de choisir.
+ * rend tel quel, pour que l'utilisateur l'enregistre avant de choisir. Les données de la version précédente se
+ * refusent de même (`a-reprendre`) tant que l'utilisateur n'a pas demandé à les ouvrir ; elles se reprennent alors (#818).
  *
  * Une troisième entrée, la marque, change à chaque écriture. La page retient celle de l'état qu'elle a
  * lu ou écrit ; toute écriture la compare, dans sa transaction, à celle qui est enregistrée, et se
@@ -24,7 +25,7 @@
  */
 import initSqlJs from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
-import { FormatRefused, instanceApresRemplacement, LedgerStore, uuidv7, type InstanceState } from '@tirelire/core';
+import { FormatRefused, instanceApresRemplacement, LedgerStore, noteTakeover, uuidv7, type InstanceState } from '@tirelire/core';
 import { abriter, quitterLAbri, reprendre as reprendreLAbri, viderLesAbris, type EtatComplet, type EtatEcrit } from './abri';
 import { JEUX_KEY, lieuDe, lireLInstance, lireLeRegistre, openIdb, PREMIER, STORE, type Lieu } from './jeux';
 
@@ -198,7 +199,8 @@ export interface OpenedStore {
  * `surEtatPlusRecent` est appelée quand l'enregistrement qui suit un changement se refuse (#593) ;
  * `surEnregistrement`, après chaque essai d'enregistrement : `refuse` dit alors où l'on en est (#594).
  * `instanceTenue` est l'état de l'instance que la page tient déjà, plus à jour que l'enregistré. `lieu` : le jeu
- * à ouvrir, le premier si rien n'est dit.
+ * à ouvrir, le premier si rien n'est dit. `convertir` : l'utilisateur demande à ouvrir ce que la version précédente
+ * gardait ici (#818) ; vierge, cela s'ouvre sans rien lui demander.
  */
 export async function openStore(
   contenu?: Uint8Array | ((store: LedgerStore) => void),
@@ -206,6 +208,7 @@ export async function openStore(
   surEnregistrement: () => void = () => undefined,
   instanceTenue?: InstanceState,
   lieu: Lieu = lieuDe(PREMIER),
+  { convertir = false }: { convertir?: boolean } = {},
 ): Promise<OpenedStore> {
   const suivi = suiviDe(lieu);
   const bytes = typeof contenu === 'function' ? undefined : contenu;
@@ -217,7 +220,8 @@ export async function openStore(
   const vide = new Uint8Array();
   const lu: EtatEcrit = { marque: dernierEtat.marque, octets: dernierEtat.bytes ?? vide };
   // Ce que la page précédente avait mis à l'abri en se fermant ; il s'efface une fois enregistré (#675).
-  const repris = contenu ? undefined : reprendreLAbri(lieu.abri, lu);
+  const abri = contenu ? undefined : reprendreLAbri(lieu.abri, lu);
+  const repris = abri?.etat;
   const saved = contenu ? undefined : (repris?.octets ?? dernierEtat.bytes);
   const known = instanceTenue ?? lireLInstance(repris?.instance) ?? dernierEtat.instance;
   const source = bytes ?? saved;
@@ -225,16 +229,29 @@ export async function openStore(
   // importé, départ à neuf) est celui d'une nouvelle instance, par la règle du cœur (D58, #561, #741).
   const continuing = !contenu && saved !== undefined;
   const instance = known && !continuing ? instanceApresRemplacement(known) : known;
+  const creer = (verifier: boolean) => LedgerStore.create({ sqlJs, ...(source ? { bytes: source } : {}), ...(verifier ? { verifier } : {}), ...(instance ? { instance } : {}) });
   let store: LedgerStore;
   try {
     // Un fichier que l'utilisateur ouvre — restauration, fichier fabriqué — se vérifie en entier ;
     // celui que l'application tient déjà ne passe que par le contrôle du format (#198).
-    store = await LedgerStore.create({ sqlJs, ...(source ? { bytes: source } : {}), ...(bytes ? { verifier: true } : {}), ...(instance ? { instance } : {}) });
+    store = await creer(!!bytes).catch(async (err: unknown) => {
+      if (!(err instanceof FormatRefused) || err.reason !== 'a-reprendre') throw err;
+      const repriseFaite = await creer(true);
+      if (convertir || repriseFaite.isBlank()) return repriseFaite;
+      repriseFaite.close();
+      throw err;
+    });
   } catch (err) {
     if (err instanceof FormatRefused && source) throw new OuvertureRefusee(err.message, source, err.reason);
     throw err;
   }
+  abri?.effacerLesPerimes();
   if (typeof contenu === 'function') contenu(store);
+  if (store.takeover && (bytes || !store.isBlank())) {
+    const { pairs, devices } = store.takeover;
+    // Ce que cet appareil savait des autres ; un fichier, lui, ne dit rien de cet appareil-ci.
+    noteTakeover(store, { pairs, others: Object.keys(known?.peers ?? {}).length > 0 || (!bytes && devices.length > 0), file: !!bytes });
+  }
 
   // La connexion reste ouverte : l'écriture faite à la fermeture de la page n'a pas à l'attendre.
   let connexion: IDBDatabase | undefined;
@@ -255,7 +272,7 @@ export async function openStore(
   /**
    * Compte les changements ; `enregistres` est le dernier que porte un enregistrement abouti. Un nouveau
    * contenu est lui-même un changement, tant qu'il n'est pas enregistré ; ce qui revient de l'abri aussi, et
-   * l'identité que le fichier n'avait pas encore (D100).
+   * l'identité que le fichier n'avait pas encore (D100), comme ce qui se reprend de la version précédente (#818).
    */
   let changements = contenu || repris || (continuing && store.datasetIdDrawn) ? 1 : 0;
   let enregistres = 0;
@@ -379,7 +396,7 @@ export async function openStore(
     } catch (err) {
       store.close();
       // À l'ouverture, cette page n'a encore rien reçu : elle relit ce que l'autre vient d'écrire.
-      if (!contenu && !(err instanceof JeuRetire)) return openStore(undefined, surEtatPlusRecent, surEnregistrement, undefined, lieu);
+      if (!contenu && !(err instanceof JeuRetire)) return openStore(undefined, surEtatPlusRecent, surEnregistrement, undefined, lieu, { convertir });
       throw err;
     }
   }
@@ -457,6 +474,7 @@ async function enMemoire<T>(octets: Uint8Array | undefined, lire: (store: Ledger
 export function preparerUnJeu(octets?: Uint8Array, remplir?: (store: LedgerStore) => void): Promise<Contenu> {
   return enMemoire(octets, (store) => {
     remplir?.(store);
+    if (store.takeover) noteTakeover(store, { pairs: store.takeover.pairs, others: false, file: true });
     return { octets: store.export(), instance: store.instanceState() };
   });
 }

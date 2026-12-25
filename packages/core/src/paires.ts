@@ -10,6 +10,7 @@ import { ECART_MEME_OPERATION, bestCandidate, datesDe, distinctPairsBetween, res
 import { toDayNumber } from './dates.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { alive, distinctPair, isLocked, type DistinctPair, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
+import { gardeInconnu } from './protection.js';
 import { liveSubOperations } from './suboperations.js';
 
 /** Deux opérations importées qui se proposent au rapprochement l'une de l'autre. */
@@ -135,6 +136,16 @@ export function sameOperationPairs(ledger: Ledger): SamePair[] {
   return proposees(ledger, new Livre(ledger));
 }
 
+/**
+ * Toutes les paires d'opérations importées qui comptent et qui pourraient se proposer, aujourd'hui ou une fois qu'une
+ * autre est dite distincte : ce que la reprise d'un fichier de la version précédente dit distinct (#818).
+ */
+export function resemblingPairs(ledger: Ledger): DistinctPair[] {
+  const { chaine, voisines } = graphe(ledger);
+  const paires = [...voisines].flatMap(([a, v]) => [...v.keys()].flatMap((b) => (a < b ? distinctPairsBetween(chaine(a), chaine(b)) : [])));
+  return [...new Map(paires.map((p) => [p.id, p])).values()].sort((x, y) => (x.id < y.id ? -1 : 1));
+}
+
 function proposees(ledger: Ledger, livre: Livre): SamePair[] {
   const g = graphe(ledger);
   const seule = (id: Id) => g.chaine(id).length === 1;
@@ -161,6 +172,8 @@ class Livre {
   readonly ecrites = new Set<Id>();
   readonly posees = new Map<Id, SubOperation>();
   readonly retirees = new Set<Id>();
+  /** Les opérations laissées telles quelles, leur ventilation venant d'une version plus récente (D100). */
+  readonly protegees = new Set<Id>();
 
   constructor(private readonly ledger: Ledger) {
     this.ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
@@ -317,6 +330,7 @@ class Livre {
     if (!cibles.size) return;
     const operations = [...cibles].flatMap((id) => this.chaine(id));
     const p = applyAutomations({ ...this.ledger, operations, subOperations: operations.flatMap((o) => this.parts.get(o.id) ?? []) });
+    for (const id of p.protegees ?? []) if (cibles.has(id)) this.protegees.add(id);
     for (const o of p.operations) if (cibles.has(o.id)) this.ecrire(o);
     const retirees = new Set(p.removedSubOperations ?? []);
     const nouvelles = new Map<Id, SubOperation[]>();
@@ -324,13 +338,24 @@ class Livre {
     for (const o of p.operations) {
       if (!cibles.has(o.id)) continue;
       const apres = new Map((this.parts.get(o.id) ?? []).filter((s) => !retirees.has(s.id)).map((s) => [s.id, s]));
-      for (const s of nouvelles.get(o.id) ?? []) apres.set(s.id, s);
+      for (const s of nouvelles.get(o.id) ?? []) apres.set(s.id, gardeInconnu(apres.get(s.id), s));
       this.ventiler(o.id, [...apres.values()]);
     }
   }
 
+  /** L'accord remplacerait-il une ventilation d'une version plus récente (D100) ? */
+  remplaceProtegee(headId: Id, thereId: Id): boolean {
+    const there = this.ops.get(thereId)!;
+    return !isLocked(this.ops.get(headId)!) && (this.parts.get(headId) ?? []).some((s) => s.fromNewer) && (there.state !== 'untreated' || !!this.parts.get(thereId)?.length);
+  }
+
   patch(): Patch {
-    return { operations: [...this.ecrites].map((id) => this.ops.get(id)!), subOperations: [...this.posees.values()], removedSubOperations: [...this.retirees] };
+    return {
+      operations: [...this.ecrites].map((id) => this.ops.get(id)!),
+      subOperations: [...this.posees.values()],
+      removedSubOperations: [...this.retirees],
+      ...(this.protegees.size ? { protegees: [...this.protegees] } : {}),
+    };
   }
 }
 
@@ -374,11 +399,18 @@ export function acceptSamePairs(ledger: Ledger, pairs: ReadonlyArray<readonly [I
     choisies.add(p);
   }
   const retenues = toutes.filter((p) => choisies.has(p));
+  const headIds: Id[] = [];
   for (const { firstId, secondId, headId } of retenues) {
-    livre.rapprocher(headId, headId === firstId ? secondId : firstId);
+    const thereId = headId === firstId ? secondId : firstId;
+    if (livre.remplaceProtegee(headId, thereId)) {
+      livre.protegees.add(headId);
+      continue;
+    }
+    livre.rapprocher(headId, thereId);
     livre.automatiser([headId]);
+    headIds.push(headId);
   }
-  return { ok: true, headIds: retenues.map((p) => p.headId), patch: livre.patch() };
+  return { ok: true, headIds, patch: livre.patch() };
 }
 
 /** Les lignes du mouvement d'une opération : elle, celles qui la rapprochent et leurs copies d'autres sources. */

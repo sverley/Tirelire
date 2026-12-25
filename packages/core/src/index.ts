@@ -15,6 +15,7 @@ export * from './schema.js';
 export * from './store.js';
 export * from './formes.js';
 export * from './verification.js';
+export { noteTakeover, PREVIOUS_VERSION, PREVIOUS_VERSION_ORIGIN, readTakeover, takenOverPairsText, takeoverTexts, type Takeover, type TakeoverNotice } from './version-precedente.js';
 export * from './edit.js';
 export * from './automations.js';
 export * from './example.js';
@@ -26,6 +27,7 @@ export * from './matching.js';
 export * from './paires.js';
 export * from './ordre-depuis-virement.js';
 export * from './virement-cumule.js';
+export * from './virement-partage.js';
 export * from './reprise-occurrence.js';
 export * from './contrepartie.js';
 export * from './flux-depuis-operations.js';
@@ -47,7 +49,7 @@ export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
 export {
   checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, isKeyReplacedMessage, knownPeers, makeBundleFile, memoryTransportPair, noteArrival, receiveBundleFile, runSync, SYNC_FORMAT,
-  type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type DataMessage, type KeyReplacedMessage, type RequestMessage, type StateBundle, type SyncMessage, type SyncResult, type Transport,
+  type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type ConflictsToSee, type DataMessage, type DirectReceipt, type KeyReplacedMessage, type RequestMessage, type ShowConflicts, type StateBundle, type SyncMessage, type SyncOptions, type SyncResult, type Transport,
 } from './sync.js';
 export { awaitingRest, depositsDue, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
 export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
@@ -58,6 +60,7 @@ export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
+export { direLaissees, MESSAGE_PROTEGEE } from './protection.js';
 export * from './adresse.js';
 export * from './copilote.js';
 export * from './ecran-reglages.js';
@@ -77,6 +80,7 @@ export * from './ecran-categories.js';
 export { categoryLinkQuestionText, touchedFlowsText, type CategoryLinkQuestion, type TouchedFlows } from './lien-categorie.js';
 export { flowHasPast, type TouchedFlow } from './passe-flux.js';
 export * from './ecran-plan.js';
+export * from './division-ordres.js';
 export * from './ecran-bilan.js';
 export * from './choix-ajustements.js';
 export * from './assistant-brouillon.js';

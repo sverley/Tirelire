@@ -5,10 +5,12 @@
  */
 import { lectureUnie } from './copies.js';
 import type { ISODate, Ledger, Operation, PlannedFlow } from './model.js';
-import { alive } from './model.js';
+import { alive, realizedOccurrence } from './model.js';
+import { occurrenceDatesById } from './correspondance.js';
+import { addDays } from './dates.js';
 import { monthlyEquivalent } from './plan.js';
-import { labelMatcher, readLabelPattern } from './matching.js';
-import { detectSeries, SERIES_GAPS, seriesFitsBetween, stoppedSeriesEnd, type DetectedSeries, type SeriesGap } from './flux-depuis-operations.js';
+import { amountWithinTolerance, labelMatcher, readLabelPattern } from './matching.js';
+import { detectSeries, rhythmDates, SERIES_GAPS, seriesFitsBetween, stoppedSeriesEnd, type DetectedSeries, type SeriesGap } from './flux-depuis-operations.js';
 
 /** Un rythme de série, par son écart : une semaine, un mois, trois mois, un an (D47). */
 export type SeriesRhythm = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
@@ -69,13 +71,67 @@ export function recognizedByFlow(operations: Operation[], matchers: FlowMatcher[
   return matchers.some(({ f, reconnait }) => f.accountId === accountId && senseOf(f) === sens && operations.every(reconnait));
 }
 
+/** Les dates des occurrences d'un flux, à sa fenêtre près, qu'une opération de cette date peut réaliser (D12). */
+function occurrencesAt(f: PlannedFlow, date: ISODate): ISODate[] {
+  return rhythmDates(f.periodicity.anchorDate, f.periodicity, addDays(date, -f.dateWindowDays), addDays(date, f.dateWindowDays));
+}
+
+/** Les opérations à lui d'un flux (#849), sous la date de l'occurrence ; `reprises`, celles qui le rapprochent (#861). */
+interface OwnOperations {
+  toutes: Map<ISODate, Operation[]>;
+  reprises: Map<ISODate, Operation[]>;
+}
+
 /**
- * Point 7 : un flux enregistré vivant, de son compte et de son sens, dont le motif de libellé reconnaît
- * toutes les opérations de la série, comme sa sélection reconnaît un libellé (D24) — quels que soient le
- * montant, les dates et la tolérance, qu'il en ait repris ou non.
+ * Les opérations à lui de chaque flux (#849), sous la date de l'occurrence : les opérations importées
+ * vivantes qui le rapprochent, à l'occurrence qu'elles réalisent (D88), et, sans reprise, celles de son
+ * compte, de son sens, de son libellé et de son montant, aux occurrences de leur date. Calculées une fois
+ * par flux, et seulement pour un flux qui reconnaît une série.
  */
-function carriedByBudget(s: DetectedSeries, matchers: FlowMatcher[]): boolean {
-  return recognizedByFlow(s.operations, matchers);
+function ownOperations(ledger: Ledger): (m: FlowMatcher) => OwnOperations {
+  const lus = new Map<PlannedFlow, OwnOperations>();
+  let importees: { o: Operation; reprise: ReturnType<typeof realizedOccurrence> }[] | undefined;
+  return ({ f, reconnait }) => {
+    let out = lus.get(f);
+    if (out) return out;
+    if (!importees) {
+      const byId = new Map(ledger.operations.map((o) => [o.id, o]));
+      const dates = occurrenceDatesById(ledger);
+      importees = alive(ledger.operations)
+        .filter((o) => o.origin === 'imported')
+        .map((o) => ({ o, reprise: realizedOccurrence(o, byId, dates) }));
+    }
+    lus.set(f, (out = { toutes: new Map(), reprises: new Map() }));
+    const ajouter = (par: Map<ISODate, Operation[]>, d: ISODate, o: Operation) => par.set(d, [...(par.get(d) ?? []), o]);
+    for (const { o, reprise } of importees) {
+      if (reprise) {
+        if (reprise.flowId !== f.id) continue;
+        ajouter(out.toutes, reprise.date, o);
+        ajouter(out.reprises, reprise.date, o);
+      } else if (o.accountId === f.accountId && amountWithinTolerance(f, o.amount).ok && reconnait(o)) {
+        for (const d of occurrencesAt(f, o.date)) ajouter(out.toutes, d, o);
+      }
+    }
+    return out;
+  };
+}
+
+/**
+ * Point 7 de #458, précisé par #849 et #861 (D95) : un flux enregistré vivant, de son compte et de son
+ * sens, dont le motif de libellé reconnaît toutes les opérations de la série (D24), la porte — sauf quand
+ * elle est une autre charge. Elle l'est quand le montant du flux ne la reconnaît pas (D12) et qu'aux mêmes
+ * occurrences il a déjà d'autres opérations à lui ; ou, quel que soit son montant, quand aux occurrences
+ * de la plupart de ses opérations d'autres opérations le rapprochent déjà.
+ */
+function carriedByBudget(s: DetectedSeries, matchers: FlowMatcher[], siennes: ReturnType<typeof ownOperations>): boolean {
+  const deLaSerie = new Set(s.operations);
+  return matchers.some((m) => {
+    if (!recognizedByFlow(s.operations, [m])) return false;
+    const autresA = (par: Map<ISODate, Operation[]>, o: Operation) => occurrencesAt(m.f, o.date).some((d) => par.get(d)?.some((x) => !deLaSerie.has(x)));
+    const { toutes, reprises } = siennes(m);
+    if (s.operations.some((o) => !amountWithinTolerance(m.f, o.amount).ok && autresA(toutes, o))) return false;
+    return s.operations.filter((o) => autresA(reprises, o)).length * 2 <= s.operations.length;
+  });
 }
 
 /** L'identité d'une série, tant que les opérations qui la fondent ne changent pas (point 10). */
@@ -90,16 +146,15 @@ export function seriesWeight(s: DetectedSeries): number {
 
 /**
  * Point 6 : du plus lourd au plus léger, puis la série qui compte le plus d'opérations, puis le nom,
- * puis la date de sa plus ancienne opération, puis son identifiant : le même historique rend le même
- * ordre.
+ * puis la date de sa plus ancienne opération, puis l'ordre du repérage, qui ne tient pas aux identifiants
+ * (#850, point 5) : le même historique rend le même ordre.
  */
 function compareSeries(a: DetectedSeries, b: DetectedSeries): number {
   return (
     seriesWeight(b) - seriesWeight(a) ||
     b.operations.length - a.operations.length ||
     (a.flow.name < b.flow.name ? -1 : a.flow.name > b.flow.name ? 1 : 0) ||
-    (a.operations[0]!.date < b.operations[0]!.date ? -1 : a.operations[0]!.date > b.operations[0]!.date ? 1 : 0) ||
-    (a.operations[0]!.id < b.operations[0]!.id ? -1 : a.operations[0]!.id > b.operations[0]!.id ? 1 : 0)
+    (a.operations[0]!.date < b.operations[0]!.date ? -1 : a.operations[0]!.date > b.operations[0]!.date ? 1 : 0)
   );
 }
 
@@ -135,9 +190,10 @@ export function readDetectedSeries(ledger: Ledger, today: ISODate): SeriesReadin
   }
   const tooShortFor = SERIES_GAPS.filter((g) => !seriesFitsBetween(g, first, last)).map(rhythmOf);
   const matchers = flowMatchers(ledger);
+  const siennes = ownOperations(ledger);
   const series: DetectedSeries[] = [];
   const stopped: DetectedSeries[] = [];
-  for (const s of detectSeries(ledger, today).filter((x) => !carriedByBudget(x, matchers)).sort(compareSeries)) {
+  for (const s of detectSeries(ledger, today).filter((x) => !carriedByBudget(x, matchers, siennes)).sort(compareSeries)) {
     const fin = stoppedSeriesEnd(s, dernieres.get(s.operations[0]!.accountId)!);
     if (fin) stopped.push({ ...s, flow: { ...s.flow, activeTo: fin } });
     else series.push(s);

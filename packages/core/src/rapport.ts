@@ -7,11 +7,11 @@
  * choisissent et rangent. Seuls l'évolution des tirelires et les versements réguliers se calculent ici, sur
  * les virements réels et leurs parts (D21), sans aucun montant du budget. Rien ne s'écrit (I10).
  */
-import { readAlerts, type AwaitingReserveAlert, type LifestyleAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
+import { missingFlowAlerts, readAlerts, type AwaitingReserveAlert, type LifestyleAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
 import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
-import { bankOrderStatus, orderInstruction, proposalShown, proposedOrder, recordedOrders, signaledPartRequests, type OrderInstruction } from './ecran-plan.js';
+import { bankOrderStatus, orderCards, orderInstruction, proposalShown, proposedOrder, recordedOrders, signaledPartRequests, type OrderInstruction } from './ecran-plan.js';
 import { detectSeries } from './flux-depuis-operations.js';
 import { maxDate, shortDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
@@ -19,7 +19,7 @@ import { formatCents } from './money.js';
 import { alive, needActive, needName, realizedOccurrence, standingOrderTarget, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import { flowPartsReader, scopeOf, SCOPE_KINDS, type FlowPart, type Scope, type ScopeElements, type ScopeKind } from './perimetre.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, type Period } from './periods.js';
-import { computePlan, monthlyEquivalent, surplusReading, unknownBalanceProposals, type AccountCharges, type Plan, type PlanTransfer, type SurplusReading } from './plan.js';
+import { computePlan, monthlyEquivalent, unknownBalanceProposals, type AccountCharges, type Plan, type PlanTransfer, type SurplusReading } from './plan.js';
 import { completePeriods, dropLoneOwnRows, historyStart, isTirelireLine, MIN_CALIBRATION_PERIODS, readBudgetComparison, reviewAverage, reviewCategories, reviewedLines, type AttachmentGap, type BudgetVerdict, type PeriodSpend, type ToClassify } from './review.js';
 import { accountTransfers, savingReader, type AccountTransfer, type TransferPart } from './virements-comptes.js';
 
@@ -268,16 +268,24 @@ export type StandingTransferState = 'toCreate' | 'toChange' | 'notRequested' | '
 /** Les états dont l'ordre est à mettre à jour chez la banque : les points à faire du bloc. */
 const TO_UPDATE: readonly StandingTransferState[] = ['toCreate', 'toChange', 'notRequested'];
 
-/** Les virements permanents : une carte par compte, et le nombre de celles dont l'ordre est à mettre à jour, en place ou gardé tel quel. */
+/**
+ * Les virements permanents : une carte par compte, ou par ordre quand ceux d'un compte se lisent un par un
+ * (#844), et le nombre de celles dont l'ordre est à mettre à jour, en place ou gardé tel quel.
+ */
 export interface StandingTransfers {
   accounts: StandingTransferCard[];
   counts: { toUpdate: number; inPlace: number; kept: number };
+  /** Les tirelires à qui le budget demande quelque chose vers un compte et qu'aucun de ses ordres rangés ne porte (#844) ; absent sans aucune. */
+  inNoOrder?: Array<{ accountId: Id; accountName: string; tirelireId: Id; tirelireName: string; amount: Cents }>;
 }
 
 export interface StandingTransferCard {
   accountId: Id;
   accountName: string;
-  /** Ce que le budget demande vers ce compte, et de quoi c'est fait : une ligne par tirelire, la part des charges. Avec un périmètre qui ne porte pas le compte, ses seules lignes retenues. */
+  /** L'ordre que dit la carte, quand les ordres du compte se lisent un par un (#844). */
+  flowId?: Id;
+  flowName?: string;
+  /** Ce que le budget demande vers ce compte, ou à cet ordre, et de quoi c'est fait : une ligne par tirelire, la part des charges. Avec un périmètre qui ne porte pas le compte, ses seules lignes retenues. */
   requested: Cents;
   breakdown: PlanTransfer['breakdown'];
   charges: AccountCharges | null;
@@ -286,10 +294,12 @@ export interface StandingTransferCard {
     state: StandingTransferState;
     /** La somme mensuelle des ordres enregistrés ; absente sans ordre. */
     recordedAmount?: Cents;
+    /** Pour un ordre seul, ou lu pour lui-même, qui n'est pas mensuel (D47, #844) : le montant d'un de ses virements, et ce que le budget y demande ; « requested » de la carte est par mois. */
+    occurrence?: { amount: Cents; requested: Cents };
     recorded: Array<{ flowId: Id; amount: Cents; instruction: OrderInstruction }>;
-    /** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire. */
+    /** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire : par mois, ou par virement avec `occurrence`. */
     signaledParts: Array<{ tirelireId: Id; requested: Cents }>;
-    /** Le montant auquel créer ou corriger l'ordre, et sa consigne quand le Plan en propose un seul. */
+    /** Le montant d'un virement auquel créer ou corriger l'ordre, et sa consigne quand le Plan en propose un seul. */
     proposed?: { amount: Cents; instruction?: OrderInstruction };
   };
 }
@@ -306,30 +316,39 @@ function standingTransfers(c: Context): Reading<StandingTransfers> | undefined {
         const charges = t.charges ? chargesWithin(c, scope, t.charges) : null;
         return breakdown.length || charges ? [{ accountId, accountName, requested: breakdown.reduce((s, b) => s + b.cruise, 0) + (charges?.amount ?? 0), breakdown, charges }] : [];
       }
-      const signaledParts = [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested }));
-      const { state, amount } = orderState(t, signaledParts.length > 0, ledger.settings.orderRounding);
-      const flow = proposalShown(t) ? proposedOrder(ledger, plan, t)?.flow : undefined;
-      return [
-        {
-          accountId,
-          accountName,
-          requested: t.permanent,
-          breakdown: t.breakdown,
-          charges: t.charges ? { amount: t.charges.amount, lines: t.charges.lines } : null,
-          order: {
-            state,
-            ...(t.bankOrder ? { recordedAmount: t.bankOrder.amount } : {}),
-            recorded: recordedOrders(ledger, t).map((f) => ({ flowId: f.id, amount: Math.abs(f.amount), instruction: orderInstruction(f) })),
-            signaledParts,
-            ...(amount !== undefined ? { proposed: { amount, ...(flow ? { instruction: orderInstruction(flow) } : {}) } } : {}),
-          },
-        },
-      ];
+      return orderCards(t).map((carte) => transferCard(ledger, plan, carte, !!t.perOrder));
     });
   if (!accounts.length) return undefined;
   const count = (states: readonly StandingTransferState[]) => accounts.filter((a) => a.order && states.includes(a.order.state)).length;
   const counts = { toUpdate: count(TO_UPDATE), inPlace: count(['inPlace']), kept: count(['kept']) };
-  return read({ accounts, counts }, { actions: counts.toUpdate });
+  const inNoOrder = plan.transfers
+    .filter((t) => !scope || scope.account(t.accountId))
+    .flatMap((t) => (t.inNoOrder ?? []).map((x) => ({ accountId: t.accountId, accountName: t.accountName, tirelireId: x.tirelireId, tirelireName: x.tirelireName, amount: x.amount })));
+  return read({ accounts, counts, ...(inNoOrder.length ? { inNoOrder } : {}) }, { actions: counts.toUpdate });
+}
+
+/** La carte d'un compte, ou, `sole`, celle d'un de ses ordres (`orderCards`, #844) : ce que le budget demande, l'ordre et son état. */
+function transferCard(ledger: Ledger, plan: Plan, t: PlanTransfer, sole: boolean): StandingTransferCard {
+  const signaledParts = [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested }));
+  const { state, amount } = orderState(t, signaledParts.length > 0, ledger.settings.orderRounding);
+  const flow = proposalShown(t) ? proposedOrder(ledger, plan, t)?.flow : undefined;
+  const recorded = recordedOrders(ledger, t);
+  return {
+    accountId: t.accountId,
+    accountName: t.accountName,
+    ...(sole ? { flowId: recorded[0]!.id, flowName: recorded[0]!.name } : {}),
+    requested: t.permanent,
+    breakdown: t.breakdown,
+    charges: t.charges ? { amount: t.charges.amount, lines: t.charges.lines } : null,
+    order: {
+      state,
+      ...(t.bankOrder ? { recordedAmount: t.bankOrder.amount } : {}),
+      ...(t.bankOrder?.occurrence ? { occurrence: t.bankOrder.occurrence } : {}),
+      recorded: recorded.map((f) => ({ flowId: f.id, amount: Math.abs(f.amount), instruction: orderInstruction(f) })),
+      signaledParts,
+      ...(amount !== undefined ? { proposed: { amount, ...(flow ? { instruction: orderInstruction(flow) } : {}) } } : {}),
+    },
+  };
 }
 
 /** L'état de l'ordre du compte ; un écart sur la seule part d'une tirelire est aussi à corriger, comme sa carte le propose (#394). */
@@ -363,30 +382,35 @@ const sumOf = (parts: ReadonlyArray<{ amount: Cents }>): Cents => parts.reduce((
  * Un virement à faire une seule fois. `kind` : `exceptional`, le complément d'une tirelire, au-delà de son ordre
  * permanent ; `settlement`, le règlement d'un compte tiers ; `toReturn`, `uncovered` et `negativeBalance`, ce que
  * dit le non affecté d'un compte (`surplusReading`) ; `back`, ce qui est à ramener (D20) ; `betweenAccounts`, un
- * autre écart entre deux comptes.
+ * autre écart entre deux comptes. Deux ne sont pas à faire (#845) : `waitingSplit`, un virement déjà passé dont la
+ * répartition attend, et que les autres lignes lisent comme réparti ; `advance`, ce qui a été viré en avance.
  */
 export interface OneOffTransfer {
-  kind: 'exceptional' | 'settlement' | SurplusReading['kind'] | 'back' | 'betweenAccounts';
+  kind: 'exceptional' | 'settlement' | SurplusReading['kind'] | 'back' | 'betweenAccounts' | 'waitingSplit' | 'advance';
   fromAccountId: Id;
   toAccountId: Id;
   amount: Cents;
-  /** `watch` : un petit écart, à surveiller. */
+  /** `watch` : un petit écart, à surveiller ; toujours pour `waitingSplit` et `advance`, qui ne sont pas à faire. */
   status: 'todo' | 'watch';
   tirelireId?: Id;
+  /** Pour `waitingSplit` : l'opération qui attend sa répartition, sa date et son libellé. */
+  operationId?: Id;
+  date?: ISODate;
+  label?: string;
   /** La date limite, avant un paiement à venir ; `late` : elle est passée. */
   before?: ISODate;
   late?: true;
 }
 
 function oneOffTransfers(c: Context): Reading<{ transfers: OneOffTransfer[] }> | undefined {
-  const { ledger, scope } = c;
-  const { plan, accounts, back, otherGaps } = c.toAdjust().transfers;
+  const { scope } = c;
+  const { plan, accounts, back, otherGaps, waiting, advances, surplusReadings } = c.toAdjust().transfers;
   const principal = c.idx().principal?.id ?? '';
   const ofAccount = (id: Id) => !scope || scope.account(id);
   const ofTirelire = (id: Id) => !scope || scope.tirelire(id);
   const transfers: OneOffTransfer[] = [];
   /** Positif : du compte principal vers ce compte. */
-  const add = (accountId: Id, amount: Cents, x: Pick<OneOffTransfer, 'kind' | 'status' | 'tirelireId' | 'before' | 'late'>) =>
+  const add = (accountId: Id, amount: Cents, x: Omit<OneOffTransfer, 'fromAccountId' | 'toAccountId' | 'amount'>) =>
     transfers.push({ ...x, fromAccountId: amount > 0 ? principal : accountId, toAccountId: amount > 0 ? accountId : principal, amount: Math.abs(amount) });
   for (const t of accounts) {
     for (const o of t.orders) {
@@ -397,13 +421,18 @@ function oneOffTransfers(c: Context): Reading<{ transfers: OneOffTransfer[] }> |
     }
     if (!ofAccount(t.accountId)) continue;
     if (t.settlement !== 0) add(t.accountId, t.settlement, { kind: 'settlement', status: 'todo' });
-    const surplus = surplusReading(ledger, plan, t);
+    const surplus = surplusReadings[t.accountId];
     if (surplus) add(t.accountId, -t.surplus, surplus);
   }
   for (const [kind, gaps] of [['back', back], ['betweenAccounts', otherGaps]] as const)
     for (const g of gaps)
       if (ofTirelire(g.tirelireId))
         transfers.push({ kind, fromAccountId: g.fromAccountId, toAccountId: g.toAccountId, amount: g.amount, status: g.status, tirelireId: g.tirelireId, ...(g.before ? { before: g.before } : {}), ...(g.late ? { late: g.late } : {}) });
+  for (const { accountId, splits } of waiting)
+    for (const s of splits)
+      if (ofAccount(accountId) || s.parts.some((p) => p.amount > 0 && ofTirelire(p.tirelireId)))
+        add(accountId, s.takenBack ? -s.amount : s.amount, { kind: 'waitingSplit', status: 'watch', operationId: s.operationId, date: s.date, label: s.operationLabel });
+  for (const x of advances) if (ofTirelire(x.tirelireId)) add(x.accountId, x.amount, { kind: 'advance', status: 'watch', tirelireId: x.tirelireId });
   const missing = unknownBalances(c, plan);
   if (!transfers.length) return missing.length ? inconclusive(missing) : undefined;
   return read({ transfers }, { missing, actions: transfers.filter((x) => x.status !== 'watch').length });
@@ -781,7 +810,7 @@ function missingFlows(c: Context, periods: Period[]): Reading<{ flows: ReportMis
   const from = periods[0]?.start;
   const starts = from ? statementStarts(ledger) : undefined;
   const flowsById = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
-  const alerts = readAlerts(ledger, { today: c.today, from: from ?? c.period.start }, ['missingFlow']).filter(
+  const alerts = missingFlowAlerts(ledger, c.today, from ?? c.period.start).filter(
     (m) => !from || (m.expectedDate >= from && m.expectedDate >= (starts!.get(flowsById.get(m.flowId)!.accountId) ?? '9999-12-31')),
   );
   const flows = alerts.flatMap((m): ReportMissingFlow[] => {
@@ -886,7 +915,7 @@ export const REPORT_BLOCKS = [
     id: 'standingTransfers',
     part: 'bank',
     name: 'Virements permanents',
-    reads: 'La carte de chaque compte au Plan : le montant demandé et ce qu’il finance, les ordres enregistrés, leur jour, et l’état de l’ordre.',
+    reads: 'La carte de chaque compte au Plan, ou de chaque ordre quand ceux du compte se lisent un par un : le montant demandé et ce qu’il finance, les ordres enregistrés, leur jour, et l’état de l’ordre.',
     shownWhen: 'Le budget demande un ordre vers un compte, ou un ordre y est enregistré.',
     options: {},
     acceptsScope: true,
@@ -896,8 +925,8 @@ export const REPORT_BLOCKS = [
     id: 'oneOffTransfers',
     part: 'bank',
     name: 'À faire une seule fois',
-    reads: 'Les virements d’« À ajuster » : compléments exceptionnels, règlements, trop-pleins, manques à couvrir, sommes à ramener, autres écarts entre deux comptes.',
-    shownWhen: 'Un tel virement est à faire, ou un solde inconnu empêche de le dire.',
+    reads: 'Les virements d’« À ajuster » : compléments exceptionnels, règlements, trop-pleins, manques à couvrir, sommes à ramener, autres écarts entre deux comptes ; et, sans être à faire, les virements dont la répartition attend et ce qui a été viré en avance.',
+    shownWhen: 'Un tel virement est à faire, une répartition attend, de l’argent a été viré en avance, ou un solde inconnu empêche de le dire.',
     inconclusiveWhen: 'Aucun virement ne se lit et un solde est inconnu : il nomme les comptes dont le solde est à renseigner.',
     options: {},
     acceptsScope: true,

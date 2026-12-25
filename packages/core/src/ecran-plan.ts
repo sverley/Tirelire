@@ -23,9 +23,10 @@ import { amountWithinTolerance, correctPlannedOperation, flowOccurrences, labelR
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { isSeasonal } from './saison.js';
 import { alive, type AllocationLine, type Cents, type Id, type ISODate, type Ledger, type Operation, type Periodicity, type PlannedFlow } from './model.js';
-import { keepStandingOrder, PLAN_WARNING_CODES, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
+import { keepStandingOrder, occurrenceRequest, PLAN_WARNING_CODES, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type AccountCharges, type Plan, type PlanTransfer } from './plan.js';
 import { withdrawnAnswer, type AnswerWrite, type DueDateShortfall, type SmoothingPart } from './shortfall.js';
 import type { LedgerStore } from './store.js';
+import { orderAllocation } from './automations.js';
 import { signedAllocation, withOrderAllocation, type OrderPartInput } from './ventilation-ordre.js';
 
 // ── La base ───────────────────────────────────────────────────────────────────────────────────
@@ -129,14 +130,16 @@ export interface PostponedStart {
  * Il le montre quand, l'ordre `flow` commençant à la période en cours, son occurrence serait « attendue,
  * non reçue » à `today` (D12), et qu'aucun débit importé du compte de l'ordre, qui ne rapproche encore
  * rien et n'est pas désigné vers un autre compte, ne peut être ce virement : ni par son libellé, daté de
- * la période jusqu'à `today`, ni par son montant, daté dans la fenêtre. Rien ne s'écrit (I10).
+ * la période jusqu'à `today`, ni par son montant, daté dans la fenêtre. Rien ne s'écrit (I10). `depart` : le
+ * jour de l'ordre dans la période, le premier par défaut ; `suivant` est ce jour dans la suivante (#25).
  */
-function newOrderPostponement(ledger: Ledger, flow: PlannedFlow, today: ISODate): PostponedStart | undefined {
+export function newOrderPostponement(ledger: Ledger, flow: PlannedFlow, today: ISODate, depart?: ISODate, suivant?: ISODate): PostponedStart | undefined {
   const current = budgetPeriodContaining(today, ledger.settings.periodStartDay);
-  const candidat: PlannedFlow = { ...flow, id: 'ordre-a-poser', periodicity: { ...flow.periodicity, anchorDate: current.start } };
+  const debut = depart ?? current.start;
+  const candidat: PlannedFlow = { ...flow, id: 'ordre-a-poser', periodicity: { ...flow.periodicity, anchorDate: debut } };
   const lu = lectureUnie({ ...ledger, plannedFlows: [...ledger.plannedFlows.filter((f) => f.id !== candidat.id), candidat] });
   if (!tracksOperations(lu, candidat.accountId)) return undefined;
-  if (flowOccurrences(lu, candidat, current.start, current.start, today)[0]?.status !== 'nonRecue') return undefined;
+  if (flowOccurrences(lu, candidat, debut, debut, today)[0]?.status !== 'nonRecue') return undefined;
   const { resumed } = occurrenceIndex(lu);
   const motif = readLabelPattern(candidat.labelPattern);
   const reconnait = motif ? labelRecognizer(motif) : undefined;
@@ -149,9 +152,9 @@ function newOrderPostponement(ledger: Ledger, flow: PlannedFlow, today: ISODate)
       !resumed.has(o.id) &&
       (!o.transferAccountId || o.transferAccountId === candidat.counterpartAccountId) &&
       ((o.date >= current.start && o.date <= today && reconnait?.(o) !== undefined) ||
-        (Math.abs(diffDays(current.start, o.date)) <= candidat.dateWindowDays && amountWithinTolerance(candidat, o.amount).ok)),
+        (Math.abs(diffDays(debut, o.date)) <= candidat.dateWindowDays && amountWithinTolerance(candidat, o.amount).ok)),
   );
-  return peutLEtre ? undefined : { missed: current.start, start: nextPeriod(current, ledger.settings.periodStartDay).start };
+  return peutLEtre ? undefined : { missed: debut, start: suivant ?? nextPeriod(current, ledger.settings.periodStartDay).start };
 }
 
 /** L'ordre nouveau tel qu'il s'enregistre : ancré sur la période en cours, ou sur la suivante (`newOrderPostponement`). */
@@ -174,10 +177,37 @@ export function orderPostponement(ledger: Ledger, plan: Plan, t: PlanTransfer, a
 
 // ── La carte d'un compte ──────────────────────────────────────────────────────────────────────
 
-/** L'ordre enregistré d'un compte qui en a exactement un. */
+/**
+ * Les ordres du compte de `t`, chacun lu pour lui-même (D60, #844) : une carte par ordre, de la forme de
+ * celle d'un compte qui n'en a qu'un — `permanent`, `breakdown` et `charges` sont ce que le budget lui
+ * demande, `bankOrder`, `proposal` et `occurrences` les siens —, si bien que tout ce qui se lit ou se fait
+ * sur un ordre seul vaut pour lui, sans toucher aux autres. Ce qui reste à virer dans la période reste
+ * celui du compte. Un compte qui se lit en somme, ou qui a au plus un ordre, est sa propre carte.
+ */
+export function orderCards(t: PlanTransfer): PlanTransfer[] {
+  if (!t.perOrder) return [t];
+  const { perOrder, ranged: _ranged, inNoOrder: _inNoOrder, inSeveralOrders: _inSeveralOrders, proposal: _proposal, charges, occurrences, ...compte } = t;
+  return perOrder.map((o) => ({
+    ...compte,
+    permanent: o.permanent,
+    breakdown: o.breakdown,
+    ...(o.charges && charges ? { charges } : {}),
+    bankOrder: o.bankOrder,
+    ...(o.proposal ? { proposal: o.proposal } : {}),
+    ...(occurrences ? { occurrences: occurrences.filter((x) => x.flowId === o.flowId) } : {}),
+  }));
+}
+
+/** L'ordre enregistré d'un compte qui en a exactement un, ou celui d'une carte d'ordre (`orderCards`). */
 export function soleOrder(ledger: Ledger, t: PlanTransfer): PlannedFlow | undefined {
   const id = t.bankOrder?.flowId;
   return id ? ledger.plannedFlows.find((f) => f.id === id) : undefined;
+}
+
+/** La part des charges que sert l'ordre proposé sur la carte : au montant d'une occurrence de l'ordre enregistré dont il est l'évolution (D47, #844). */
+export function proposedCharges(ledger: Ledger, t: PlanTransfer): AccountCharges | undefined {
+  const seul = soleOrder(ledger, t);
+  return seul ? occurrenceRequest(t, seul.periodicity).charges : t.charges;
 }
 
 /** Les ordres enregistrés vers le compte, dans l'ordre du plan. */
@@ -185,9 +215,12 @@ export function recordedOrders(ledger: Ledger, t: PlanTransfer): PlannedFlow[] {
   return (t.bankOrder?.flowIds ?? []).map((id) => ledger.plannedFlows.find((f) => f.id === id)).filter((f): f is PlannedFlow => !!f);
 }
 
-/** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire (#394, point 6). */
+/**
+ * Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire (#394, point 6) :
+ * par mois, ou par occurrence pour un ordre seul qui n'est pas mensuel, comme ses parts (#844).
+ */
 export function signaledPartRequests(t: PlanTransfer): Map<Id, Cents> {
-  return new Map((t.bankOrder?.parts ?? []).filter((p) => p.signaled).map((p) => [p.tirelireId, p.requested]));
+  return new Map((t.bankOrder?.parts ?? []).filter((p) => p.signaled).map((p) => [p.tirelireId, p.requestedPerOccurrence ?? p.requested]));
 }
 
 /** L'écart de l'ordre — montant ou part fixe — se signale-t-il ? */
@@ -221,18 +254,18 @@ export type BankOrderStatus =
   | { kind: 'notRequested' }
   | { kind: 'atBudget' }
   | { kind: 'withinRounding' }
-  /** L'écart se signale : le montant auquel passer l'ordre chez la banque, au pas d'arrondi au-dessus de ce que le budget demande. */
+  /** L'écart se signale : le montant auquel passer l'ordre chez la banque, au pas d'arrondi au-dessus de ce que le budget demande ; celui de son occurrence pour un ordre seul (#844). */
   | { kind: 'toChange'; amount: Cents };
 
-/** L'état de l'ordre chez la banque, comparé à ce que le budget demande (D60, #205). `undefined` sans ordre. */
+/** L'état de l'ordre chez la banque, comparé à ce que le budget demande (D60, #205). `undefined` sans ordre, ou quand chaque ordre du compte a le sien (`orderCards`). */
 export function bankOrderStatus(t: PlanTransfer, step: Cents): BankOrderStatus | undefined {
   const b = t.bankOrder;
-  if (!b) return undefined;
+  if (!b || t.perOrder) return undefined;
   if (b.kept) return { kind: 'kept', notRequested: t.permanent === 0 };
   if (t.permanent === 0) return { kind: 'notRequested' };
   if (b.drift === 0) return { kind: 'atBudget' };
   if (!b.signaled) return { kind: 'withinRounding' };
-  return { kind: 'toChange', amount: roundOrderUp(t.permanent, step) };
+  return { kind: 'toChange', amount: (b.flowId && t.proposal?.amount) || roundOrderUp(t.permanent, step) };
 }
 
 /** Les gestes qu'une carte du Plan offre, par leurs boutons. */
@@ -250,7 +283,8 @@ export type PlanCardGesture = keyof typeof PLAN_CARD_GESTURES;
 /**
  * Les gestes que la carte du compte de `t` offre (#545, « Tranché ») : ce que l'écran montre comme
  * boutons, et ce que la ligne de commande fait ; ailleurs, elle refuse. Un compte qui a plusieurs
- * ordres ne se voit proposer aucun enregistrement (#393, point 10).
+ * ordres ne se voit proposer aucun enregistrement (#393, point 10) : quand chacun se lit pour lui-même,
+ * les gestes sont ceux de sa carte (`orderCards`, #844).
  */
 export function planCardGestures(ledger: Ledger, t: PlanTransfer): PlanCardGesture[] {
   if (!(t.permanent > 0 || t.exceptional > 0 || t.bankOrder)) return [];
@@ -300,7 +334,7 @@ export function recordProposedOrder(ledger: Ledger, plan: Plan, t: PlanTransfer,
  */
 export function orderPanelStart(ledger: Ledger, t: PlanTransfer, onProposal: boolean): { amount: Cents; allocation: AllocationLine[] | undefined } {
   const existant = onProposal ? undefined : soleOrder(ledger, t);
-  if (existant) return { amount: Math.abs(existant.amount), allocation: existant.action?.allocation };
+  if (existant) return { amount: Math.abs(existant.amount), allocation: orderAllocation(existant, ledger.categories) };
   return { amount: t.proposal?.amount ?? roundOrderUp(t.permanent, ledger.settings.orderRounding), allocation: t.proposal?.allocation };
 }
 
@@ -443,9 +477,11 @@ export function shortfallGestures(s: DueDateShortfall): ShortfallGesture[] {
 
 /** Écrit un lissage accepté (#184) : la saisie divisée en parts datées, puis la réponse qui la désigne. */
 export function writeSmoothingAnswer(store: LedgerStore, w: AnswerWrite): void {
-  for (const o of w.patch.operations) store.upsert('operations', o);
-  for (const a of w.patch.subOperations) store.upsert('subOperations', a);
-  store.upsert('shortfallAnswers', w.answer);
+  store.toutOuRien(() => {
+    for (const o of w.patch.operations) store.upsert('operations', o);
+    for (const a of w.patch.subOperations) store.upsert('subOperations', a);
+    store.upsert('shortfallAnswers', w.answer);
+  });
 }
 
 /** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse ; sans réponse quand elle accepte ce que le réel contredit (#574). */
@@ -473,14 +509,18 @@ export function writeAdjustment(store: Pick<LedgerStore, 'upsert' | 'remove'>, w
 
 /** Retire la réponse à une proposition d'ajustement, et son lissage s'il y en a un : la proposition revient. */
 export function writeWithdrawnAdjustment(store: LedgerStore, w: ReturnType<typeof withdrawnAdjustmentAnswer>): void {
-  for (const id of w.subOperationIds) store.remove('subOperations', id);
-  if (w.operationId) store.remove('operations', w.operationId);
-  store.remove('adjustmentAnswers', w.answerId);
+  store.toutOuRien(() => {
+    for (const id of w.subOperationIds) store.remove('subOperations', id);
+    if (w.operationId) store.remove('operations', w.operationId);
+    store.remove('adjustmentAnswers', w.answerId);
+  });
 }
 
 /** Retire une réponse (#184) : les parts du lissage, sa saisie, puis la réponse ; la proposition revient. */
 export function writeWithdrawnAnswer(store: LedgerStore, w: ReturnType<typeof withdrawnAnswer>): void {
-  for (const id of w.subOperationIds) store.remove('subOperations', id);
-  if (w.operationId) store.remove('operations', w.operationId);
-  store.remove('shortfallAnswers', w.answerId);
+  store.toutOuRien(() => {
+    for (const id of w.subOperationIds) store.remove('subOperations', id);
+    if (w.operationId) store.remove('operations', w.operationId);
+    store.remove('shortfallAnswers', w.answerId);
+  });
 }

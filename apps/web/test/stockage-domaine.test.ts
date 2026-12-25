@@ -339,7 +339,9 @@ async function sonder(bytes: Uint8Array): Promise<string[]> {
     for (const c of cols) {
       if (ecrites.has(c.nom)) continue;
       const v = premiere!.values[0]![premiere!.columns.indexOf(c.nom)];
-      const sonde = modifier(bytes, (d) => d.run(`UPDATE "${table}" SET "${c.nom}" = ? WHERE rowid = (SELECT min(rowid) FROM "${table}")`, [autre(v, c.type)] as never));
+      // `extra` garde en JSON ce qu'une version plus récente a écrit (D100, #43) : elle n'a de sens que sous cette forme.
+      const valeur = c.nom === 'extra' ? '{"sonde197":1}' : autre(v, c.type);
+      const sonde = modifier(bytes, (d) => d.run(`UPDATE "${table}" SET "${c.nom}" = ? WHERE rowid = (SELECT min(rowid) FROM "${table}")`, [valeur] as never));
       if ((await lecture(sonde)) === base) morts.push(`${table}.${c.nom}`);
     }
   }

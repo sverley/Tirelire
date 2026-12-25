@@ -137,11 +137,11 @@ describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
     const v = rejoint(a, await neuf('v'));
     const avant = tout(v);
     const p = voyage(exportBundle(a));
-    expect(() => importBundle(v, { ...p, rows: [...p.rows, { ...p.rows[0]!, t: 'inconnue' }] })).toThrow(/illisible/);
+    expect(() => importBundle(v, { ...p, rows: [...p.rows, { ...p.rows[0]!, t: 'meta' }] })).toThrow(/illisible/);
     expect(() => importBundle(v, { ...p, version: FORMAT_VERSION - 1 })).toThrow(/version antérieure/);
     expect(tout(v)).toEqual(avant);
     const [x, y] = memoryTransportPair();
-    const altere = (m: SyncMessage) => (m.type === 'lignes' ? { ...m, rows: [{ ...m.rows[0]!, t: 'inconnue' }] } : m);
+    const altere = (m: SyncMessage) => (m.type === 'lignes' ? { ...m, rows: [{ ...m.rows[0]!, t: 'meta' }] } : m);
     const abime = { ...x, send: async (e: Parameters<typeof x.send>[0]) => x.send(await sealMessage(a, altere((await openMessage(a, e)) as SyncMessage))) };
     const rendus = await Promise.allSettled([runSync(a, abime), runSync(v, y)]);
     expect(rendus.map((r) => r.status)).toEqual(['rejected', 'rejected']);
@@ -211,14 +211,11 @@ describe('[niveau 2] #671 · 11 et 15. la table des appareils et la version 11',
     expect(Object.values(TABLES).map((t) => t.name)).not.toContain('devices');
     const v = await verifierFichier(fabrique(ID, FORMAT_VERSION, 'CREATE TABLE devices (id TEXT, name TEXT)'), { sqlJs: SQL });
     expect(!v.ouvre && v.message).toContain('« devices » n’est pas du format');
-    const a = await garni('a');
-    const b = rejoint(a, await neuf('b'));
-    const p = voyage(exportBundle(a));
-    expect(() => importBundle(b, { ...p, rows: [{ t: 'devices', id: 'x', hlc: p.rows[0]!.hlc, v: { name: 'x' } }] })).toThrow(/devices/);
   });
 
-  it('un fichier et un message de la version 11 sont refusés en le disant', async () => {
-    const v = await verifierFichier(fabrique(undefined, 11), { sqlJs: SQL });
+  // Un fichier de la version 11, celle de la `v0.4`, s'ouvre depuis #818 : celui d'avant reste refusé.
+  it('un fichier d’avant la version 11 et un message de la version 11 sont refusés en le disant', async () => {
+    const v = await verifierFichier(fabrique(undefined, 10), { sqlJs: SQL });
     expect(!v.ouvre && [v.reason, v.message]).toEqual(['ancien', expect.stringContaining('version antérieure')]);
     const p = voyage(exportBundle(await garni('a')));
     expect(() => checkBundle({ ...p, version: 11 })).toThrow(`version antérieure de Tirelire (format 11, ici ${FORMAT_VERSION})`);

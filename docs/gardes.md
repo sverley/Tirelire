@@ -384,6 +384,12 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `packages/core/
   chiffrée ; tout changement depuis la proposition la refuse sans requête ; aucune sortie, d'erreur comprise, ne
   porte la clé, le salon ni une invitation (#562).
   Témoin rouge : « témoin rouge · une synchronisation qui interroge le relais avant d’être validée »
+- **Harnais** · `apps/web/test/relais-quitte-851-harnais.test.ts` — un relais qu'on vient de quitter ne
+  reçoit plus rien et ne revient pas de lui-même : adresse changée pendant un échange, qu'il réponde ou
+  échoue, avant ou après le nouveau ; relais arrêté ou autre geste pendant « Changer la clé » ;
+  « Réessayer » après la mise en service d'un autre. L'annonce d'une clé remplacée restée due (#742) n'est
+  pas visée (#851).
+  Témoin rouge : « témoin rouge · une requête partie vers un relais quitté »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -431,6 +437,26 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   l'écartée qu'elle ne garde pas telle quelle ; trois instances de même ; deux niveaux différents se
   fusionnent chacun pour soi, et une ventilation écrite tour à tour n'est pas un conflit (#568).
   Témoin rouge : « témoin rouge · une ventilation fusionnée part par part »
+- **Harnais** · `packages/core/test/conflits-montres-224-harnais.test.ts` — par le relais, en direct et par
+  fichier, un échange interrompu avant que l'utilisateur ait vu le conflit n'a rien écrit, appris ni déposé, et
+  le suivant le montre, par la même voie ou par une autre ; deux et trois instances convergent, que la lecture
+  vienne tout de suite, plus tard ou après une interruption ; une donnée modifiée pendant la lecture reste, et
+  le conflit qu'elle crée se montre à son tour ; en direct, l'échange attend jusqu'à dix minutes que les deux
+  aient lu, et ce qui est écrit avant un échec est rendu, conflits compris (#224).
+  Témoin rouge : « témoin rouge · un échange qui écrit avant de montrer »
+- **Harnais** · `packages/core/test/besoin-revise-deux-fois-848-harnais.test.ts` — un besoin révisé, ou clos et
+  rouvert par un autre geste, sur deux ou trois instances pour la même période reste un seul besoin : la
+  dernière écrite est retenue et le conflit se montre, par fichier, en direct et par le relais, de même par
+  la ligne de commande ; sur un seul appareil, réviser après avoir supprimé la version ouverte reprend la
+  ligne supprimée (#848, #855).
+  Témoin rouge : « témoin rouge · une version révisée sous un identifiant que chaque appareil tire au hasard »
+- **Harnais** · `packages/core/test/besoin-arrete-ou-refait-855-harnais.test.ts` — un besoin révisé sur une
+  instance et arrêté sur l'autre à la fin de la même période — par « arrêter », la date de fin du panneau, le
+  versement d'une réserve ou une proposition acceptée — prend sur deux ou trois instances l'état du dernier geste,
+  et le conflit se montre, par fichier, en direct et par le relais, de même par la ligne de commande ; arrêté des
+  deux côtés, sans conflit ; défait et refait d'un côté, un seul besoin vaut à une date ; un fichier de la `v0.4`
+  de même (#855).
+  Témoin rouge : « témoin rouge · un arrêt qui n’écrit que la fin du besoin »
 - **Harnais** · `packages/core/test/horloge-en-avance-604-harnais.test.ts` — avec une instance dont
   l'heure est très en avance, le compteur de l'horloge passe sa limite sans qu'aucune instance cesse
   d'échanger ou de rouvrir son fichier, l'ordre des écritures gardé, et l'appareil en avance est
@@ -504,6 +530,13 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   ancien relais muet, fichier remplacé par un plus ancien ; un fichier, ou ce qui décrit l'instance, changé pendant
   l'échange n'est pas écrasé (D58, #562).
   Témoin rouge : « témoin rouge · une synchronisation coupée qui retient sa lecture sans en écrire les lignes »
+- **Harnais** · `packages/core/test/parcours-v06.test.ts` — « parcours v0.6 · la même année tenue sur deux appareils » :
+  un second appareil vide rejoint par une invitation et rend les mêmes soldes, plan et rapport ; hors ligne, l'un
+  importe un relevé et refuse une proposition, l'autre corrige une tirelire, les deux importent le même relevé suivant
+  et renomment le même flux ; synchronisés, ils rendent les mêmes soldes au centime, le même plan et le même rapport,
+  chaque opération une fois, le dernier nom donné, et la proposition refusée ne revient pas — par le relais, en
+  direct et par fichier, quel que soit l'appareil qui commence, et coupés à chaque étape puis repris (#820).
+  Témoin rouge : « témoin rouge · un relevé dont chaque appareil tire au hasard l’identité des opérations compte août deux fois »
 - **Harnais** · `apps/web/test/compte-principal.test.ts` — le compte principal existe dans toute
   base, même vide, sous la même identité partout ; ce qui est renseigné l'emporte sur le défaut,
   quel que soit l'ordre de naissance des deux bases (#209).
@@ -780,11 +813,23 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   est refusée sans perte » : en direct, par fichier et par le relais, un paquet d'un autre format
   arrête la synchronisation en le disant, et rien n'est écrit.
   Témoin rouge : « témoin rouge · un paquet étranger appliqué avant d’être refusé »
+- **Harnais** · `packages/core/test/versions-differentes-43-harnais.test.ts` — entre trois versions
+  successives, ce qu'une version ne comprend pas (table, colonne, réglage, champ JSON) se garde, se
+  retransmet et survit à ses modifications, en direct, par le relais et par fichier, d'une version à
+  l'autre et quand elle se met à jour ; une version plus ancienne se lit ; un `format_min` au-delà de la
+  version de l'application se refuse avant toute écriture, en disant quel appareil mettre à jour ; une
+  sauvegarde se rouvre avec tout ; une ventilation d'une version plus récente ne se redécoupe pas (D100,
+  #43).
+  Témoin rouge : « témoin rouge · une version plus ancienne qui écarte ce qu’elle ne comprend pas »
+- **Harnais** · `packages/core/test/reprise-version-precedente-818-harnais.test.ts`, `apps/web/test/reprise-version-precedente-818-harnais.test.ts` — un fichier de la version numérotée
+  précédente s'ouvre, dans l'application et par la ligne de commande, avec les mêmes opérations, soldes et
+  plan, sans être modifié ; ce que cette version tenait dans le navigateur aussi, sur un geste, et reste
+  tel quel sinon ; un fichier d'un autre format, ou qui ne respecte pas le sien, est refusé (D30, #818).
+  Témoin rouge : « témoin rouge · une reprise qui perd une opération de la version précédente »
 - **Vérification manuelle** · `VM-C8-deux-versions` — Si la PR change le schéma, le modèle ou le
   protocole : synchroniser une instance construite depuis `main` avec une instance de la branche,
   dans les deux sens, en modifiant des deux côtés : rien ne se perd, ou l'écart est signalé
   clairement.
-- **À bâtir** · #43.
 
 ## C9 · Une seule interface, du téléphone à l'ordinateur
 

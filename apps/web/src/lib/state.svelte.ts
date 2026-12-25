@@ -51,6 +51,10 @@ import {
   writeAdjustments,
   type AdjustmentGesture,
   writeWithdrawnAnswer,
+  readTakeover,
+  noteTakeover,
+  PREVIOUS_VERSION,
+  type TakeoverNotice,
   todayISO,
   uuidv7,
   type Ledger,
@@ -60,6 +64,7 @@ import {
   type Plan,
   type ClockAhead,
   type Conflict,
+  type ConflictsToSee,
   type Settings,
   type DerniereSauvegarde,
   type DerniereSynchronisation,
@@ -71,6 +76,8 @@ import {
   type Duration,
   type UnclassifiedRestriction,
   type Ecriture,
+  direLaissees,
+  VentilationProtegee,
   writeEcriture,
 } from '@tirelire/core';
 import type { LedgerKey } from '@tirelire/core';
@@ -125,6 +132,23 @@ export interface SuiteDeRejoindre {
 /** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le placement d'une tirelire, un flux ou un compte (#12), le groupe « À ajuster » du Bilan. */
 export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre' | 'placement' | 'flux' | 'compte'; id: string };
 
+/** Ce qui arrête les échanges par le relais quand c'est « Arrêter le relais » qui le demande (#851). */
+export const RELAIS_ARRETE = 'relais arrêté';
+
+/** Ce que l'échange a reçu attendait d'être lu, et l'échange s'est arrêté : rien n'en est écrit (#224). */
+export class LectureInterrompue extends Error {
+  constructor() {
+    super('La synchronisation s’est arrêtée avant que vous ayez vu les lignes modifiées des deux côtés : rien n’en est écrit, et la prochaine les montrera de nouveau.');
+    this.name = 'LectureInterrompue';
+  }
+}
+
+/** Des lignes modifiées des deux côtés, montrées avant que rien ne s'écrive (#224) : l'échange attend l'un ou l'autre. */
+export interface LectureAFaire extends ConflictsToSee {
+  continuer: () => void;
+  abandonner: () => void;
+}
+
 class AppState {
   /**
    * Le projet tel que le dépôt l'a rendu, sans enveloppe (#640) : le cœur le lit directement. Il se
@@ -145,12 +169,25 @@ class AppState {
    * fichier neuf ou de l'exemple.
    */
   refused = $state<{ message: string; bytes: Uint8Array } | undefined>(undefined);
+  /** Ce que la version précédente gardait ici, tel qu'elle le tenait : rien n'en change avant « Ouvrir mes données » (#818). */
+  aReprendre = $state.raw<Uint8Array | undefined>(undefined);
+  /** La reprise est en cours. */
+  repriseEnCours = $state(false);
+  /** Ce que l'application a encore à dire de données reprises de la version précédente (#818). */
+  reprise = $state.raw<TakeoverNotice | undefined>(undefined);
   /**
    * Lignes modifiées des deux côtés, rendues par la synchronisation qui les a détectées (D58). Le
    * conflit est déjà résolu ; il n'est gardé nulle part, ni dans le fichier ni à côté : cette liste
    * ne vit que le temps de la session.
    */
   conflicts = $state<Conflict[]>([]);
+  /**
+   * Les lignes modifiées des deux côtés qu'un échange a reçues, et n'écrit pas avant « Continuer » (#224). Elles ne
+   * sont gardées nulle part : l'échange interrompu, le suivant les retrouve.
+   */
+  aLire = $state.raw<LectureAFaire | undefined>(undefined);
+  /** Ce qu'a donné un échange dont l'écran a été quitté pendant qu'il attendait la lecture : Synchronisation le dit. */
+  finDeLEchange = $state('');
   /** Les appareils dont l'heure était très en avance au dernier échange (#604) : comme les conflits, le temps de la session. */
   clocksAhead = $state<ClockAhead[]>([]);
   /**
@@ -285,7 +322,33 @@ class AppState {
   /** Ce qui s'échange s'arrête : la synchronisation, et la réponse en cours du copilote (#616). */
   private couperLesEchanges(): void {
     this.finDeMain.abort();
+    this.aLire?.abandonner();
     this.conversation.interrompre();
+  }
+
+  /** Les échanges par le relais en cours : cesser de s'en servir les arrête (#224). */
+  private parLeRelais = new Set<AbortController>();
+
+  /** Le signal d'un échange par le relais : il s'arrête avec `arret`, ou quand ces échanges sont arrêtés. */
+  signalDuRelais(arret: AbortSignal): { signal: AbortSignal; fini: () => void } {
+    const echange = new AbortController();
+    const suivre = () => echange.abort(arret.reason);
+    if (arret.aborted) suivre();
+    else arret.addEventListener('abort', suivre);
+    this.parLeRelais.add(echange);
+    return {
+      signal: echange.signal,
+      fini: () => {
+        arret.removeEventListener('abort', suivre);
+        this.parLeRelais.delete(echange);
+      },
+    };
+  }
+
+  /** Ceux qui attendent d'être lus comme ceux qui attendent le relais : plus rien n'en part, et aucun ne le remet en service. */
+  arreterLesEchangesParLeRelais(raison?: typeof RELAIS_ARRETE): void {
+    for (const echange of this.parLeRelais) echange.abort(raison);
+    this.parLeRelais.clear();
   }
 
   /** La conversation avec le copilote (D103, #616) : elle dure le temps de la page, d'un écran à l'autre, et n'est gardée nulle part. */
@@ -317,11 +380,11 @@ class AppState {
     return this.ouvrirUnDepot(this.jeu, contenu, tenue);
   }
 
-  private ouvrirUnDepot(id: string, contenu?: Uint8Array | ((store: LedgerStore) => void), tenue?: ReturnType<LedgerStore['instanceState']>): Promise<OpenedStore> {
+  private ouvrirUnDepot(id: string, contenu?: Uint8Array | ((store: LedgerStore) => void), tenue?: ReturnType<LedgerStore['instanceState']>, convertir = false): Promise<OpenedStore> {
     const siOuvert = (faire: () => void) => () => {
       if (this.jeu === id) faire();
     };
-    return openStore(contenu, siOuvert(() => this.arreter()), siOuvert(() => this.suivreLEnregistrement()), tenue, lieuDe(id));
+    return openStore(contenu, siOuvert(() => this.arreter()), siOuvert(() => this.suivreLEnregistrement()), tenue, lieuDe(id), { convertir });
   }
 
   /** Relit si des modifications sont refusées par le navigateur. Pendant qu'elle perd la main, la page garde ce qu'elle savait. */
@@ -350,6 +413,7 @@ class AppState {
 
   /** Ce dépôt remplace celui que la page tenait, et le brouillon de l'assistant, qui ne parlait que des données remplacées, s'en va. */
   private installerLeDepot(suivant: OpenedStore): void {
+    this.aLire?.abandonner(); // l'échange qui attendait portait sur les données remplacées (#224)
     this.opened?.fermer();
     this.opened = suivant;
     this.assistant = undefined;
@@ -483,6 +547,8 @@ class AppState {
 
   /** Le refus d'un budget JSON porté par l'adresse d'ouverture (#367) : il se montre à l'ouverture, jusqu'à ce qu'on le ferme. */
   refusAdresse = $state<string | undefined>(undefined);
+  /** Ce qu'un geste a refusé ou laissé d'une ventilation venue d'une version plus récente (D100). */
+  avisVentilation = $state<string | undefined>(undefined);
 
   /**
    * Lit un budget JSON (#366) sur le projet : accepté, il ouvre l'assistant sur son résumé, avec le
@@ -623,12 +689,46 @@ class AppState {
     return this.enBloc(() => this.lireLesDonnees());
   }
 
-  private async lireLesDonnees(): Promise<void> {
+  /**
+   * « Ouvrir mes données » (#818) : reprend ce que la version précédente gardait ici, l'enregistre d'un trait, et
+   * ouvre le Plan. Que le navigateur refuse de l'enregistrer se dit comme ailleurs (#594), et ce qu'il gardait reste.
+   */
+  async ouvrirMesDonnees(): Promise<void> {
+    if (this.repriseEnCours || !this.aReprendre) return;
+    this.repriseEnCours = true;
+    try {
+      await this.enBloc(() => this.lireLesDonnees(true));
+    } finally {
+      this.repriseEnCours = false;
+    }
+  }
+
+  /** Une copie de ces données, telles que la version précédente les tenait : elle les ouvre. Elle ne se date pas, puisque rien ne change ici. */
+  async copierSansReprendre(): Promise<void> {
+    if (this.aReprendre) await saveFile(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${PREVIOUS_VERSION.name}`), this.aReprendre, 'application/x-sqlite3');
+  }
+
+  /** L'utilisateur a vu ce qui est dit de ses données reprises. */
+  dismissReprise(): void {
+    noteTakeover(this.store);
+    this.lireDates();
+  }
+
+  /** Ces données ne s'ouvrent pas : de la version précédente, elles attendent un geste (#818) ; d'une autre, elles sont refusées. */
+  private retenirLeRefus({ message, bytes, reason }: OuvertureRefusee): void {
+    this.aReprendre = reason === 'a-reprendre' ? bytes : undefined;
+    this.refused = this.aReprendre ? undefined : { message, bytes };
+  }
+
+  private async lireLesDonnees(convertir = false): Promise<void> {
     this.page = 'active';
     void this.demanderPersistance();
     try {
-      this.opened = await this.ouvrirLeDepot();
+      this.opened = await this.ouvrirUnDepot(this.jeu, undefined, undefined, convertir);
       if (this.perte) return;
+      this.aReprendre = undefined;
+      if (convertir) this.switchTab('plan');
+      this.suivreLEnregistrement();
       this.reload();
       this.ready = true;
       this.retenirCeJeu();
@@ -636,9 +736,12 @@ class AppState {
       if (this.invitationRecue && this.view !== 'sync') this.montrerLInvitation();
     } catch (err) {
       if (err instanceof OuvertureRefusee) {
-        this.refused = { message: err.message, bytes: err.bytes };
+        this.retenirLeRefus(err);
         this.retenirCeJeu();
-      } else this.error = err instanceof Error ? err.message : String(err);
+      } else {
+        this.aReprendre = undefined;
+        this.error = err instanceof Error ? err.message : String(err);
+      }
     }
   }
 
@@ -710,10 +813,12 @@ class AppState {
     this.autreClePrise = this.jeuxAAutreCle.includes(this.store.datasetId);
     this.relais = relayAddress(this.store);
     this.sansRelais = relayDeclined(this.store);
+    this.reprise = readTakeover(this.store);
   }
 
   /** Relier ce jeu sans relais, ou cesser de s'en servir (#31). */
   refuserLeRelais(): void {
+    this.arreterLesEchangesParLeRelais();
     declineRelay(this.store);
     this.lireDates();
   }
@@ -734,15 +839,16 @@ class AppState {
   /**
    * Dit à l'ancien salon que la clé a changé ; rend faux si l'annonce reste à faire. Elle ne part qu'une fois la
    * nouvelle clé enregistrée : fermée sans elle, l'application reviendrait à un salon où plus personne n'est.
+   * `cesser` : le relais est quitté, aucune annonce de plus ne part (#851).
    */
-  async prevenirDuChangement(): Promise<boolean> {
+  async prevenirDuChangement(cesser?: AbortSignal): Promise<boolean> {
     const { store } = this;
     try {
       if (!(await this.opened?.flush())) return false;
     } catch {
       return false;
     }
-    return announceKeyChange(store, nomDeLAppareil(), this.arret);
+    return announceKeyChange(store, nomDeLAppareil(), this.arret, undefined, cesser);
   }
 
   /**
@@ -796,6 +902,30 @@ class AppState {
   /** Montre les conflits qu'une synchronisation vient de rendre. */
   showConflicts(conflicts: Conflict[]): void {
     if (conflicts.length) this.conflicts = [...this.conflicts, ...conflicts];
+  }
+
+  /**
+   * Montre des conflits avant que l'échange n'écrive (#224) : aboutit à « Continuer », échoue si l'échange
+   * s'interrompt ou si les données changent. Une seule lecture à la fois : un échange de plus arrête celui qui attendait.
+   */
+  montrerAvantDEcrire(aVoir: ConflictsToSee, signal?: AbortSignal): Promise<void> {
+    this.aLire?.abandonner();
+    return new Promise((lu, interrompu) => {
+      const finir = (suite: () => void) => () => {
+        if (this.aLire !== lecture) return;
+        signal?.removeEventListener('abort', lecture.abandonner);
+        this.aLire = undefined;
+        suite();
+      };
+      const lecture: LectureAFaire = { ...aVoir, continuer: finir(lu), abandonner: finir(() => interrompu(new LectureInterrompue())) };
+      this.aLire = lecture;
+      signal?.addEventListener('abort', lecture.abandonner);
+    });
+  }
+
+  /** L'écran qui a lancé l'échange n'est plus là : ce qu'il a donné se dit dans Synchronisation, si elle est affichée. */
+  direLaFin(dit: string): void {
+    if (this.view === 'sync') this.finDeLEchange = dit;
   }
 
   /** L'utilisateur a vu un conflit. */
@@ -869,6 +999,7 @@ class AppState {
     if (!brouillon) return;
     try {
       validerLeBrouillon(this.store, this.ledger, brouillon);
+      this.direLesLaissees();
     } finally {
       this.reload();
     }
@@ -963,30 +1094,42 @@ class AppState {
     if (!this.back() && this.view !== 'plan') this.switchTab('plan');
   }
 
-  /** Écrit un patch (opérations + ventilations) d'un seul coup. */
-  applyPatch(patch: Patch): void {
-    for (const o of patch.operations) this.store.upsert('operations', o);
-    for (const a of patch.subOperations) this.store.upsert('subOperations', a);
-    for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
-    for (const p of patch.distinctPairs ?? []) this.store.upsert('distinctPairs', p);
-    for (const id of patch.removedDistinctPairs ?? []) this.store.remove('distinctPairs', id);
-    if (patch.operations.length || patch.subOperations.length || patch.removedSubOperations?.length || patch.distinctPairs?.length || patch.removedDistinctPairs?.length) this.reload();
+  /** Écrit un patch (opérations + ventilations) d'un seul coup ; faux si le dépôt le refuse (`avisVentilation`). */
+  applyPatch(patch: Patch): boolean {
+    return this.applyEcriture(patch);
   }
 
-  /** Écrit ce qu'un geste du cœur compose (`Ecriture`, #527), puis relit. */
-  applyEcriture(e: Ecriture): void {
-    if (writeEcriture(this.store, e)) this.reload();
+  /**
+   * Écrit ce qu'un geste du cœur compose (`Ecriture`, #527), puis relit. Une ventilation d'une version plus récente ne se
+   * redécoupe pas ici (D100) : le geste qui le ferait n'écrit rien, rend faux, et l'avis le dit.
+   */
+  applyEcriture(e: Ecriture): boolean {
+    this.avisVentilation = undefined;
+    try {
+      if (writeEcriture(this.store, e)) this.reload();
+      this.direLesLaissees();
+      return true;
+    } catch (err) {
+      if (!(err instanceof VentilationProtegee)) throw err;
+      this.avisVentilation = err.message;
+      return false;
+    }
   }
 
   /** Applique un patch sans recharger (pour enchaîner), puis rend le grand livre relu. */
   applyPatchQuiet(patch: Patch): Ledger {
-    for (const o of patch.operations) this.store.upsert('operations', o);
-    for (const a of patch.subOperations) this.store.upsert('subOperations', a);
-    for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
-    for (const p of patch.distinctPairs ?? []) this.store.upsert('distinctPairs', p);
-    for (const id of patch.removedDistinctPairs ?? []) this.store.remove('distinctPairs', id);
+    writeEcriture(this.store, patch);
+    this.direLesLaissees();
     this.ledger = this.store.load();
     return this.ledger;
+  }
+
+  /** Dit combien d'opérations le geste a laissées telles quelles, leur ventilation venant d'une version plus récente (D100). */
+  direLesLaissees(): void {
+    const n = this.store.laissees.size;
+    if (!n) return;
+    this.avisVentilation = direLaissees(n);
+    this.store.laissees.clear();
   }
 
   /**
@@ -1171,12 +1314,13 @@ class AppState {
       .catch(() => undefined);
   }
 
-  /** Ce qu'un fichier que l'utilisateur donne est pour cette page, sans rien changer : `tenu`, le jeu déjà tenu dont il est. Lève s'il est refusé. */
-  async lireUnFichierDonne(bytes: Uint8Array): Promise<{ effet: FileEffect; tenu?: Jeu | undefined }> {
+  /** Ce qu'un fichier que l'utilisateur donne est pour cette page, sans rien changer : `tenu`, le jeu déjà tenu dont il est ; `previous`, il vient de la version précédente (#818). Lève s'il est refusé. */
+  async lireUnFichierDonne(bytes: Uint8Array): Promise<{ effet: FileEffect; tenu?: Jeu | undefined; previous: boolean }> {
     await this.relireLesJeux();
     return lireUnFichier(bytes, (f) => ({
       effet: this.opened ? fileEffect(this.opened.store, f) : 'other',
       tenu: f.datasetIdDrawn ? undefined : this.jeuTenu(f.datasetId),
+      previous: !!f.takeover,
     }));
   }
 
@@ -1274,7 +1418,7 @@ class AppState {
       this.invitationRecue = invitation ?? ''; // elle attend que ce jeu serve ici
     } else {
       this.page = 'active';
-      if (refus) this.refused = { message: refus.message, bytes: refus.bytes };
+      if (refus) this.retenirLeRefus(refus);
       if (ouvert) {
         this.suivreLEnregistrement();
         this.reload();
@@ -1295,11 +1439,13 @@ class AppState {
     if (this.finDeMain.signal.aborted) this.finDeMain = new AbortController();
     this.opened = undefined;
     this.ready = false;
-    this.error = this.refused = undefined;
+    this.error = this.refused = this.aReprendre = this.reprise = undefined;
     this.ledger = emptyLedger();
     this.asOf = todayISO();
     this.switchTab('plan');
     this.conflicts = [];
+    this.aLire?.abandonner();
+    this.finDeLEchange = '';
     this.clocksAhead = [];
     this.signalDonneesMasque = false;
     this.sauvegarde = this.synchronisation = undefined;
@@ -1317,7 +1463,7 @@ class AppState {
     this.copieGardee = undefined;
     this.assistant = this.assistantDemande = undefined;
     this.versionAssistant++;
-    this.refusAdresse = this.importEnAttente = this.compteASaisir = undefined;
+    this.refusAdresse = this.avisVentilation = this.importEnAttente = this.compteASaisir = undefined;
     seriesEcartees.cles = [];
     propositionsEcartees.cles = [];
     automatismesEcartes.cles = [];

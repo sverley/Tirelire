@@ -5,6 +5,7 @@
  * noms sont ceux de l'application ; un nom inconnu se liste, et rien ne se crée.
  */
 import { categoryTirelire } from './ecran-operations.js';
+import { transferRepartitions } from './virement-partage.js';
 import { partKey } from './ids.js';
 import { matchAccountByNumber, type ImportProfile, type ParsedRow } from './importer.js';
 import { emptyPatch, pairDesignatedTransfers, type Patch } from './matching.js';
@@ -55,7 +56,7 @@ export function fichierClasse(profile: Pick<ImportProfile, 'columns'> | undefine
 }
 
 /** Le seul élément vivant de ce nom ; `undefined` si aucun ou plusieurs le portent. */
-function seulDeCeNom<T extends { name: string }>(vivants: T[], nom: string): T | undefined {
+export function seulDeCeNom<T extends { name: string }>(vivants: T[], nom: string): T | undefined {
   const deCeNom = vivants.filter((x) => foldName(x.name) === foldName(nom));
   return deCeNom.length === 1 ? deCeNom[0] : undefined;
 }
@@ -74,6 +75,8 @@ export function classerDapresFichier(ledger: Ledger, lignes: LigneClassante[]): 
   const parts = new Map<Id, SubOperation[]>();
   for (const s of liveSubOperations(ledger.subOperations)) parts.set(s.operationId, [...(parts.get(s.operationId) ?? []), s]);
 
+  const repartitions = transferRepartitions(ledger);
+
   const inconnus = new Map<string, NomInconnu>();
   const inconnu = (kind: GenreDeNom, name: string) => {
     const cle = `${kind}|${foldName(name)}`;
@@ -90,10 +93,12 @@ export function classerDapresFichier(ledger: Ledger, lignes: LigneClassante[]): 
     if (row.tirelire && !tirelire) inconnu('tirelire', row.tirelire);
     if (!row.suggestedCategory && !row.tirelire) return undefined;
     if ((row.suggestedCategory && !category) || (row.tirelire && !tirelire)) return undefined;
-    // Sans colonne tirelire, celle que la catégorie propose (D32) ; avec elle, une cellule vide n'en nomme aucune.
-    const tirelireId = row.tirelire === undefined ? categoryTirelire(ledger, category?.id) : tirelire?.id;
-    const file = { ...(category ? { categoryId: category.id } : {}), ...(tirelireId ? { tirelireId } : {}) };
     const subs = parts.get(op.id) ?? [];
+    // Sans colonne tirelire, celle que la catégorie propose (D32) ; avec elle, une cellule vide n'en nomme aucune.
+    // Une proposition ne remplace pas la répartition que porte déjà l'autre ligne du virement (#857).
+    const propose = row.tirelire === undefined && (subs.length || !repartitions.get(op.id)?.carrierId);
+    const tirelireId = propose ? categoryTirelire(ledger, category?.id) : tirelire?.id;
+    const file = { ...(category ? { categoryId: category.id } : {}), ...(tirelireId ? { tirelireId } : {}) };
     if (!subs.length && !isLocked(op)) {
       bilan.classified++;
       return { id: partKey(op.id, 0), operationId: op.id, share: { kind: 'variable' }, ...file };

@@ -47,8 +47,9 @@
     const noms = lien.categories.map((c) => `« ${c.name} »`).join(', ');
     const rattachees = lien.count ? ` ${lien.count} opération${s(lien.count)} rattachée${s(lien.count)}, pour ${money(lien.total)}.` : '';
     const message = `Enregistré : ${noms} ${lien.categories.length > 1 ? 'reliées' : 'reliée'} à la tirelire « ${nom} ».${rattachees}`;
-    app.applyEcriture(lien.ecriture);
-    onfermer(message);
+    if (!app.applyEcriture(lien.ecriture)) return;
+    // Rien ne s'est écrit quand toutes les opérations à rattacher ont été laissées telles quelles (D100) : l'avis le dit.
+    onfermer(lien.count || lien.ecriture.categories?.length ? message : undefined);
   }
 </script>
 

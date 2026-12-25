@@ -63,11 +63,12 @@
   function repondre(m: MissingFlowAlert, patch: Patch) {
     const cle = cleDe(m);
     if (patch.refus?.length) return void (erreur = { cle, message: patch.refus.map((r) => r.message).join(' ') });
-    ordre = lignes.map((l) => l.cle);
+    const places = lignes.map((l) => l.cle);
+    if (!app.applyPatch(patch)) return;
+    ordre = places;
     repondus = [...repondus.filter((x) => cleDe(x) !== cle), m];
     panneau = undefined;
     erreur = undefined;
-    app.applyPatch(patch);
   }
 
   /** Une opération qui se propose se confirme, comme sur l'écran Opérations ; une autre reprend l'occurrence désignée (#445). */
@@ -92,8 +93,9 @@
 
   function revenir(m: MissingFlowAlert, { gesture, operation }: OccurrenceAnswer) {
     ordre = lignes.map((l) => l.cle);
-    if (gesture === 'resumed') app.applyPatch(undoOccurrence(app.ledger, operation.id));
-    else if (!supprimerOperations(correctionRemovalIds(app.ledger, operation))) return;
+    if (gesture === 'resumed') {
+      if (!app.applyPatch(undoOccurrence(app.ledger, operation.id))) return;
+    } else if (!supprimerOperations(correctionRemovalIds(app.ledger, operation))) return;
     repondus = repondus.filter((x) => cleDe(x) !== cleDe(m));
   }
 </script>

@@ -32,7 +32,7 @@ contrat et n'en font qu'un. Chaque message porte l'en-tête :
 |---|---|
 | `format` | `tirelire-etat` |
 | `version` | la version du format de l'application qui l'écrit |
-| `min` | la plus ancienne version qui sait le lire ; celle qui l'écrit, jusqu'à #43 |
+| `min` | la plus ancienne version qui peut lire et modifier ce qu'il porte : le `format_min` du fichier de l'émetteur (D100) |
 | `dataset` | l'identité du jeu de données de l'émetteur |
 | `site` | l'instance qui l'envoie |
 | `type` | `demande`, `lignes`, `bye` ou `cle_remplacee` |
@@ -46,13 +46,32 @@ contrat et n'en font qu'un. Chaque message porte l'en-tête :
 - **`cle_remplacee`**, au relais seulement et sans donnée : la clé de ce jeu a été remplacée (« Changer la
   clé »).
 
-Un champ inconnu s'ignore. Un `min` au-delà de la version de l'application demande la mise à jour de cet
-appareil ; une version plus ancienne, ou un message sans `min`, d'avant ces messages, celle de l'autre.
-Rien n'est alors écrit.
+Un champ inconnu s'ignore, et un message d'un type inconnu se passe. Une version plus grande que celle de
+l'application ne refuse rien à elle seule. Un `min` au-delà de la version de l'application demande la mise à jour de cet
+appareil ; une version plus ancienne que la plus ancienne que l'application lit, ou un message sans `min`, d'avant ces
+messages, celle de l'autre. En direct, une version au-dessous du `format_min` du fichier d'ici demande aussi celle de
+l'autre : il ne saurait pas lire la réponse. Rien n'est alors écrit.
 
 Une ligne s'écrit entière et la plus récente gagne, suppression logique comprise ; renvoyer une ligne déjà
 connue est sans effet. Une ventilation dont une part est plus récente part avec toutes ses parts (voir
 « Conflits »). Ce qu'un appareil a reçu d'un troisième fait partie de son état et se propage avec lui.
+
+### Entre deux versions
+
+Deux instances de versions différentes se synchronisent sans rien perdre (D100, C8). Les nombres — `FORMAT_VERSION`,
+`FORMAT_MIN`, `OLDEST_READ` —, quand les changer, et où le fichier garde l'inconnu sont dans
+`docs/format-depot-sqlite.md` (« La version du format », « Ce qui se garde »).
+
+- **Dans `rows`, une ligne est à plat** : sa table d'origine et toutes ses colonnes, inconnues de l'émetteur comprises.
+  Un appareil ancien relaie ainsi ce qu'un plus récent a écrit.
+- **Une table, une colonne, un réglage ou un champ JSON inconnu se garde**, quelle que soit la version annoncée, et repart
+  avec la ligne. Il compte dans ce que l'instance sait et dans la comparaison d'un conflit.
+- **Le paquet entier est refusé, sans rien écrire**, pour une valeur invalide d'une colonne connue, le réglage `siteId`,
+  une ligne de `meta` ou d'`extra_rows`, ou une colonne `extra` : cela ne voyage pas.
+- **Appliquer un `lignes`** relève le `format_min` du fichier au `min` du message, s'il le dépasse. Il ne baisse
+  jamais : relayée par un appareil intermédiaire, l'exigence d'un plus récent reste.
+- **Une ventilation dont une part porte de l'inconnu** ne se redécoupe pas sur l'appareil ancien (D100) ; la recevoir plus
+  récente reste possible.
 
 ### Recevoir
 
@@ -164,7 +183,7 @@ compte ses propres dépôts ; ceux qu'elle fait ensuite l'avancent tant qu'aucun
   réponse d'un dépôt.
 - **Des dépôts effacés avant d'être lus** : `oldest` dépasse le curseur de plus de 1, ou rien n'est gardé et
   `latest` dépasse le curseur. Elle dépose une `demande`. Une demande effacée sans réponse se dépose de nouveau.
-- **Un dépôt qui ne sera jamais lisible** — abîmé, d'une autre clé, d'un autre jeu, d'une version antérieure,
+- **Un dépôt qui ne sera jamais lisible** — abîmé, d'une autre clé, d'un autre jeu, d'une version que l'application ne lit plus,
   ou dont le fichier refuse une ligne — se passe : rien n'en est écrit, les suivants se lisent, le curseur
   avance. L'écran dit combien ont été passés, une fois, et l'instance dépose une `demande` : ce qu'ils
   portaient revient quand une instance qui l'a synchronise.
@@ -378,15 +397,31 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
 inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), les deux messages (#741), le
-changement de clé (#742), le contrat du relais (#673) et la mise en relation (#31) sont en place ; reste la tolérance
-entre versions (dette : #43, dans D100).
+changement de clé (#742), le contrat du relais (#673), la mise en relation (#31) et la tolérance
+entre versions (#43, D100) sont en place.
 
 ## Conflits
 
 Une ligne modifiée des deux côtés sans que l'un ait vu la version de l'autre : les deux instances
 retiennent la plus récente, et la synchronisation qui le détecte rend la ligne, la version retenue
-et l'écartée. L'application les montre (écran Synchronisation, bandeau ailleurs) le temps de la
-session ; le conflit n'est gardé nulle part (D58).
+et l'écartée. Le conflit n'est gardé nulle part (D58).
+
+**L'application le montre avant d'écrire** (#224), par le relais, en direct et par fichier. Quand ce qui est reçu en
+contient un, rien ne s'écrit, ne s'apprend ni ne se dépose de plus tant que l'utilisateur n'a pas vu la version retenue et
+l'écartée, et choisi « Continuer » (écran Synchronisation, bandeau ailleurs). Il ne choisit pas entre elles : la plus
+récente reste retenue.
+
+- **Interrompu avant** — page fermée, main perdue, autre jeu ouvert, données remplacées, écran Synchronisation quitté
+  pendant une attente ou un échange direct, ou, par le relais, relais arrêté ou refusé et « Rejoindre » —, l'échange n'a
+  rien écrit : le suivant, par la même voie ou par une autre, retrouve le conflit de lui-même. Un paquet se rouvre.
+- **« Continuer »** refait la réception sur les données telles qu'elles sont alors : ce que l'utilisateur a modifié en
+  lisant reste, et un conflit que l'échange n'a pas encore montré se montre à son tour. L'échange se termine ensuite, et
+  la liste reste affichée le temps de la session, même s'il échoue.
+- **En direct**, les deux appareils trouvent les mêmes conflits : chacun attend alors jusqu'à 10 minutes, au lieu d'une,
+  que l'autre ait lu les siens. Aucun message ne le dit. Un appareil d'une version antérieure garde son délai d'une
+  minute : l'échange peut échouer pendant la lecture, sans rien perdre.
+- **La ligne de commande** n'attend pas : `recevoir-paquet` montre les conflits dans sa proposition, avant d'écrire, et
+  `synchroniser` les rend avec le résultat de la commande.
 
 Une ventilation — les parts d'un même niveau d'une opération — se fusionne entière (D58, #568).
 Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente, elle est un
@@ -394,10 +429,8 @@ conflit : les deux instances retiennent la plus récente des deux, avec ses part
 L'utilisateur voit, parmi les lignes modifiées des deux côtés, chaque part de la ventilation écartée
 qui n'est pas gardée telle quelle : retirée, changée ou rétablie, avec la version retenue et
 l'écartée. Deux ventilations identiques ne sont pas un conflit, et deux niveaux différents d'une
-même opération se fusionnent chacun pour soi. Une instance d'une version antérieure fusionne encore
-les parts ligne par ligne : face à elle, les deux instances peuvent garder des ventilations
-différentes, jusqu'à ce que l'instance antérieure soit à jour et que cette ventilation soit écrite de
-nouveau.
+même opération se fusionnent chacun pour soi. Toute version que l'application lit
+(`OLDEST_READ`) fusionne ainsi.
 
 ## Une heure très en avance
 

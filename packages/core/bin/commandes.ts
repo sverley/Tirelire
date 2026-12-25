@@ -19,6 +19,7 @@ import * as coeur from '../src/index.js';
 import {
   ALERT_CODES,
   FORMAT_VERSION,
+  OLDEST_READ,
   RELAY_STOPPED_TEXT,
   TOO_RECENT_DEPOSIT_TEXT,
   UNANSWERED_REQUEST_TEXT,
@@ -68,6 +69,9 @@ import {
   relayAddress,
   setRelayAddress,
   REFUSAL_MESSAGES,
+  PREVIOUS_VERSION,
+  PREVIOUS_VERSION_ORIGIN,
+  takenOverPairsText,
   importBundle,
   knownPeers,
   rowName,
@@ -75,7 +79,6 @@ import {
   uuidv7,
   withIdSource,
   BETA,
-  HLC_COLUMN,
   JOUR_DE_L_EXEMPLE,
   TABLES,
   TEXTE_DU_RAPPEL,
@@ -103,6 +106,16 @@ import {
   periodsAround,
   EditError,
   PLAN_CARD_GESTURES,
+  CHARGES_ELEMENT,
+  addDraftOrder,
+  checkDivision,
+  divisionOffered,
+  divisionStart,
+  placeElement,
+  readDivision,
+  regroupOrders,
+  writeDivision,
+  type DivisionDraft,
   SHORTFALL_GESTURES,
   bankOrderStatus,
   correctPlannedOperation,
@@ -123,8 +136,10 @@ import {
   removalScope,
   newStandingOrder,
   nextPeriod,
+  orderCards,
   orderInstruction,
   orderPanelStart,
+  orderAllocation,
   orderPostponement,
   orderPartsOf,
   orderToPlace,
@@ -136,6 +151,7 @@ import {
   proposalShown,
   proposedOrder,
   proposedOrderAllocation,
+  proposedCharges,
   readSmoothingParts,
   recordOrderPanel,
   recordProposedOrder,
@@ -193,6 +209,7 @@ import {
   budgetPeriodContaining,
   computePlan,
   decrireProbleme,
+  direLaissees,
   estDate,
   exampleLedger,
   gapsBetweenOtherAccounts,
@@ -232,8 +249,13 @@ import {
   activeAt,
   confirmTransferAccount,
   acceptTransferSplit,
+  acceptTransferSplits,
   checkTransferSplit,
   leaveTransferUnallocated,
+  keepTransferRepartition,
+  linesAsRead,
+  transferRepartitions,
+  transferRepartitionDoubts,
   transferSplits,
   type TransferSplitAlert,
   type TransferSplitInput,
@@ -290,6 +312,8 @@ import {
   rhythmKnown,
   saveDivision,
   saveEntry,
+  entryNature,
+  entryUnlinks,
   searchSelection,
   selects,
   subOperationAmount,
@@ -338,6 +362,7 @@ import {
   lireReleve,
   messageEchecImport,
   numeroAMemoriser,
+  memoriserDOffice,
   preparerReleve,
   profilDuReleve,
   profilsEnregistres,
@@ -547,6 +572,7 @@ import {
   comptePrincipalMontre,
   debutDeLaPeriode,
   demandeVersLeCompte,
+  ordreAuResume,
   differenceBudget,
   differenceDeLAssistant,
   designationsDesRetraits,
@@ -643,6 +669,8 @@ import {
   reviewReplenishments,
   readBudgetAhead,
   bilanPeriods,
+  missingFlowAlerts,
+  doubtedOccurrences,
   categoriesToAttach,
   categoriesToLink,
   isTirelireLine,
@@ -829,7 +857,7 @@ async function lireOctets(chemin: string, io: Io): Promise<Uint8Array | undefine
 }
 
 /** Le verdict de `verifier-fichier` : ce qu'elle écrit, et son code de sortie. */
-async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: string[]; code: 0 | 1 }> {
+async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: string[]; code: 0 | 1; previous?: boolean }> {
   const verdict = await verifierFichier(octets, { sqlJs: await SQL() });
   if (verdict.ouvre) {
     const c = verdict.completion;
@@ -840,13 +868,19 @@ async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: 
       ...(c.comptePrincipal ? ['compte principal absent : il naît à son défaut'] : []),
       ...(c.identite ? ['identité du jeu de données absente : tirée par l’ouverture'] : []),
     ];
-    return { code: 0, lignes: [`${chemin} : s’ouvre.${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`)] };
+    const gardees = verdict.gardees.length ? [`${verdict.gardees.length} valeur(s) d’une version plus récente ne passe(nt) pas la vérification : gardée(s) telle(s) quelle(s), sans servir.`, ...verdict.gardees.map((p) => `  - ${decrireProbleme(p)}`)] : [];
+    const origine = verdict.previous ? ` Il vient de ${PREVIOUS_VERSION_ORIGIN} : l’ouverture le reprend, sans le modifier.` : '';
+    return { code: 0, previous: !!verdict.previous, lignes: [`${chemin} : s’ouvre.${origine}${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`), ...gardees] };
   }
   return {
     code: 1,
     lignes: [`${chemin} : refusé. ${verdict.problemes.length ? `${verdict.problemes.length} problème(s) :` : verdict.message}`, ...verdict.problemes.map((p) => `  - ${decrireProbleme(p)}`)],
   };
 }
+
+/** Une lecture d'un fichier de la version précédente (#818) : d'où il vient, et ce que sa reprise dit distinct. */
+const direLaReprise = (chemin: string, pairs: number): string =>
+  [`${chemin} vient de ${PREVIOUS_VERSION_ORIGIN} : il se lit repris au format de celle-ci, et rien n’y est écrit.`, takenOverPairsText(pairs)].filter(Boolean).join(' ');
 
 /** Ce qu'une lecture lit : le grand livre, et d'où il vient ; pour le copilote, toujours de l'écran, et rien ne le dit. */
 type Source = { ledger: Ledger; source: { file: string } | { example: true } | undefined };
@@ -869,6 +903,7 @@ async function ouvrir(lu: Lu, io: Io): Promise<Source | number> {
   }
   const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: octets, verifier: true });
   try {
+    if (store.takeover) io.erreur(direLaReprise(chemin, store.takeover.pairs));
     return { ledger: store.load(), source: { file: chemin } };
   } finally {
     store.close();
@@ -981,9 +1016,10 @@ async function horsDuDepot(chemin: string, refus = `${chemin} est ${LIEU.dans} :
  * neuve) ; si le fichier n'est plus tel qu'elle l'a laissé, ses données ont été remplacées, et c'est une
  * nouvelle instance, par la règle du cœur, comme dans l'application un fichier restauré
  * (`instanceApresRemplacement`) : `remplacee`, celle dont elle prend la suite. Ce qui ne se lit pas :
- * code 2 ; d'un autre format : code 1.
+ * code 2 ; d'un autre format : code 1, sauf celui de la version précédente à côté d'un fichier qui en est aussi
+ * (`previous`, #818).
  */
-async function lireInstance(chemin: string, octets: Uint8Array): Promise<{ brut: string | null; instance?: InstanceState; remplacee?: InstanceState }> {
+async function lireInstance(chemin: string, octets: Uint8Array, previous = false): Promise<{ brut: string | null; instance?: InstanceState; remplacee?: InstanceState }> {
   let brut: string;
   try {
     brut = await readFile(chemin, 'utf8');
@@ -999,7 +1035,7 @@ async function lireInstance(chemin: string, octets: Uint8Array): Promise<{ brut:
   }
   if (!g || typeof g !== 'object' || g.format !== INSTANCE_FORMAT || typeof g.instance?.siteId !== 'string' || typeof g.fichier !== 'string')
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ce n’est pas l’état d’une instance de Tirelire. Rien n’a été écrit ; retirez-le pour repartir d’une instance neuve.`);
-  if (g.version !== FORMAT_VERSION)
+  if (typeof g.version !== 'number' || (g.version < OLDEST_READ && !(previous && g.version === PREVIOUS_VERSION.format)) || g.version > FORMAT_VERSION)
     throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : ${LIEU.mettezAJourPourUneInstance}, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
   return { brut, ...(g.fichier === empreinte(octets) ? { instance: g.instance } : { remplacee: g.instance }) };
 }
@@ -1031,9 +1067,10 @@ interface Session {
  * celle qui est à côté du fichier, ou une instance neuve dont l'identité diffère de toutes celles dont
  * le fichier porte des lignes. `fixe` : l'instant et l'identité d'une proposition à valider. `creer` : un
  * fichier qui n'existe pas encore s'ouvre vide. `heure` : l'heure de l'instance, quand le geste dure ; sans
- * elle, celle de l'ouverture.
+ * elle, celle de l'ouverture. Un fichier de la version précédente ne s'ouvre que pour se lire (`lecture`), et la sortie
+ * d'erreur le dit ; une commande qui écrirait, dedans ou à côté, est refusée (#818).
  */
-async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false, heure?: () => number): Promise<Session> {
+async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false, heure?: () => number, lecture = false): Promise<Session> {
   const chemin = resolve(io.cwd, fichier);
   let octets = new Uint8Array();
   let absent = false;
@@ -1043,20 +1080,25 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
     absent = creer && (err as NodeJS.ErrnoException).code === 'ENOENT';
     if (!absent) throw new Arret(2, `Lecture impossible de ${fichier} : ${err instanceof Error ? err.message : String(err)}`);
   }
+  let previous = false;
   if (!absent) {
     const verdict = await verdictDe(fichier, octets);
     if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
+    previous = !!verdict.previous;
+    if (previous && !lecture)
+      throw new Arret(1, `${fichier} vient de ${PREVIOUS_VERSION_ORIGIN} : cette version le lit, mais n’écrit ni dedans, ni à côté. Convertissez-le dans un autre fichier, « remplacer-donnees <nouveau fichier> --par-fichier ${fichier} », et écrivez dans celui-là. Rien n’a été écrit.`);
   }
-  const lue = await lireInstance(cheminInstance(chemin), octets);
+  const lue = await lireInstance(cheminInstance(chemin), octets, previous);
   const at = fixe?.at ?? Date.now();
   for (;;) {
     const siteId = fixe?.site ?? newSiteId();
     const instance = lue.instance ?? (lue.remplacee ? instanceApresRemplacement(lue.remplacee, siteId) : { siteId });
     const store = await LedgerStore.create({ sqlJs: await SQL(), ...(absent ? {} : { bytes: octets, verifier: true }), instance, now: heure ?? (() => at) });
     // Une instance neuve n'a l'identité d'aucune dont le fichier porte des lignes ; celles que l'ouverture
-    // vient de dater, dans un fichier fabriqué, sont les siennes.
+    // vient de dater, dans un fichier fabriqué ou repris de la version précédente, sont les siennes.
     const siennes = store.rowsNewerThan({}).filter((r) => siteOf(r.hlc) === store.siteId).length;
-    if (lue.instance || siennes <= store.completion.horloges.length) return { chemin, octets, store, instanceLue: lue.brut, neuve: !lue.instance, at, absent };
+    if (store.takeover) io.erreur(direLaReprise(fichier, store.takeover.pairs));
+    if (lue.instance || siennes <= store.completion.horloges.length + (store.takeover?.pairs ?? 0)) return { chemin, octets, store, instanceLue: lue.brut, neuve: !lue.instance, at, absent };
     store.close();
     if (fixe) throw new Arret(1, 'La proposition ne correspond plus au fichier. Rien n’a été écrit ; faites une nouvelle proposition.');
   }
@@ -1152,11 +1194,7 @@ function etat(store: LedgerStore): Map<string, RowState> {
 
 /** Toutes les lignes d'un dépôt, celles sans horloge comprises : le compte principal à son défaut (D40). */
 function etatEntier(store: LedgerStore): Map<string, RowState> {
-  const lignes: RowState[] = [
-    ...Object.values(TABLES).flatMap((t) => store.query(`SELECT * FROM ${t.name}`).map(({ id, [HLC_COLUMN]: hlc, ...v }) => ({ t: t.name, id: String(id), hlc: String(hlc ?? ''), v: v as Record<string, SqlValue> }))),
-    ...store.query(`SELECT key, value, ${HLC_COLUMN} AS hlc FROM settings`).map((r) => ({ t: 'settings', id: String(r['key']), hlc: String(r['hlc'] ?? ''), v: { value: r['value'] as SqlValue } })),
-  ];
-  return new Map(lignes.map((r) => [`${r.t}\u0000${r.id}`, r]));
+  return new Map([...store.allRows()].map((r) => [`${r.t}\u0000${r.id}`, r]));
 }
 
 /**
@@ -1278,6 +1316,7 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
         if (err instanceof RowRefused || err instanceof FormatRefused) throw new Arret(1, err.message);
         throw err;
       }
+      if (store.laissees.size) rendu = { ...rendu, leftAsIs: { operationIds: [...store.laissees], message: direLaissees(store.laissees.size) } };
       const changes = session.store === store ? changements(avant, etat(store)) : changements(session.absent ? new Map() : etatEntier(store), etatEntier(session.store));
       if (io.page) {
         const apres = etat(store);
@@ -1873,7 +1912,7 @@ function refusEntier(p: Patch): void {
 
 /** Écrit l'écriture d'un geste ; rien à écrire : refus, code 1. */
 function ecrire(store: LedgerStore, e: Ecriture, rien: string): void {
-  if (!writeEcriture(store, e)) throw new Arret(1, `${rien} Rien n’a été écrit.`);
+  if (!writeEcriture(store, e)) throw new Arret(1, `${direLaissees(store.laissees.size) || rien} Rien n’a été écrit.`);
 }
 
 const refusRendus = (p: Patch) => (p.refus ?? []).map((r) => ({ ...(r.operationId ? { operationId: r.operationId } : {}), message: r.message, byOperationId: r.rapprocheuse.id }));
@@ -2085,6 +2124,26 @@ async function fichierEssaiRepartition(dossier: string): Promise<Id> {
     store.upsert('operations', { id: operation, accountId: principal.id, origin: 'imported', date: '2026-01-09', label, normalizedLabel: normalizeLabel(label), amount: -12000, state: 'reconciled', transferAccountId: accueil.id });
     await writeFile(e.fichier, store.export());
     return operation;
+  } finally {
+    store.close();
+  }
+}
+
+/** Le fichier d'essai, avec un virement importé des deux côtés, chacun réparti autrement (#857) : le crédit. */
+async function fichierEssaiDeuxRepartitions(dossier: string): Promise<Id> {
+  const debitId = await fichierEssaiRepartition(dossier);
+  const e = await fichierEssai(dossier);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(e.fichier)) });
+  try {
+    const ledger = store.load();
+    const debit = ledger.operations.find((o) => o.id === debitId)!;
+    const creditId = uuidv7();
+    store.upsert('operations', { ...debit, id: creditId, accountId: debit.transferAccountId!, amount: -debit.amount, state: 'locked', transferAccountId: debit.accountId, transferOperationId: debitId });
+    store.upsert('operations', { ...debit, state: 'locked', transferOperationId: creditId });
+    const tirelireId = ledger.tirelires.find((t) => t.name === 'Réserve d’essai')!.id;
+    for (const [operationId, amount] of [[debitId, -12000], [creditId, 5000]] as const) store.upsert('subOperations', { id: uuidv7(), operationId, share: { kind: 'fixed', amount }, tirelireId });
+    await writeFile(e.fichier, store.export());
+    return creditId;
   } finally {
     store.close();
   }
@@ -2798,6 +2857,7 @@ async function configurationEssai(dossier: string): Promise<{ date: ISODate; com
 
 const PERIODE: Argument = { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période que l’écran Plan regarde ; sans elle, la date de lecture' };
 const COMPTE_CARTE: Argument = { forme: '--compte <id|nom>', dit: 'le compte de la carte, celui vers lequel va l’ordre' };
+const ORDRE_CARTE: Argument = { forme: '--ordre <id|nom>', dit: 'l’ordre que vise le geste, quand le compte en a plusieurs ; sans lui, la commande refuse alors, et liste ses ordres' };
 
 /** La période que l'écran Plan regarde, et son plan, lus comme l'écran les lit (D52). */
 function planRegarde(ledger: Ledger, lu: Lu, today: ISODate): { period: Period; plan: Plan } {
@@ -2814,6 +2874,23 @@ function carteDe(ledger: Ledger, lu: Lu, today: ISODate): { plan: Plan; t: PlanT
   return { plan, t };
 }
 
+/**
+ * La carte que vise un geste sur un ordre (#844) : celle de l'ordre nommé, quand ceux du compte se lisent un
+ * par un ; celle du compte sinon. Refuse, en listant les ordres, quand le compte en a plusieurs et qu'aucun n'est
+ * nommé.
+ */
+function carteVisee(ledger: Ledger, lu: Lu, today: ISODate): { plan: Plan; t: PlanTransfer } {
+  const { plan, t } = carteDe(ledger, lu, today);
+  const ordres = recordedOrders(ledger, t);
+  const voulu = lu.options.get('--ordre');
+  if (voulu === undefined) {
+    if (ordres.length > 1) refuser(`« ${t.accountName} » a plusieurs ordres permanents : nommez celui que vise le geste, par --ordre. Ses ordres : ${ordres.map((f) => `« ${f.name} » (${f.id})`).join(', ')}.`);
+    return { plan, t };
+  }
+  const f = designer(ordres, voulu, (x) => x.name, 'ordre', '--ordre');
+  return { plan, t: orderCards(t).find((c) => c.bankOrder?.flowId === f.id) ?? t };
+}
+
 /** Refuse un geste que la carte n'offre pas, en disant ceux qu'elle offre (#545, « Tranché »). */
 function gesteOffert(ledger: Ledger, t: PlanTransfer, voulus: readonly PlanCardGesture[]): PlanCardGesture {
   const offerts = planCardGestures(ledger, t);
@@ -2823,10 +2900,13 @@ function gesteOffert(ledger: Ledger, t: PlanTransfer, voulus: readonly PlanCardG
   return refuser(`La carte de « ${t.accountName} » n’offre pas ${voulus.map((v) => `« ${PLAN_CARD_GESTURES[v]} »`).join(' ni ')} sur cette période ; ${dit}.`);
 }
 
+/** Ce que l'ordre que la carte propose apporte aux charges fixes du compte : leur part, au montant d'une occurrence de l'ordre (D47, #844). */
+const chargesProposees = (ledger: Ledger, t: PlanTransfer): Cents | undefined => proposedCharges(ledger, t)?.amount;
+
 /** Un ordre tel qu'il s'enregistre ou s'enregistrerait : lui, sa ventilation lue et sa consigne (#545, points 3 et 6). */
-function ordreRendu(f: PlannedFlow, names: PartNames, charges?: Cents) {
+function ordreRendu(f: PlannedFlow, ledger: Ledger, names: PartNames, charges?: Cents) {
   const { id, ...ordre } = f;
-  return { flowId: id, order: ordre, allocation: readOrderAllocation(Math.abs(f.amount), f.action?.allocation, names, charges), instruction: orderInstruction(f) };
+  return { flowId: id, order: ordre, allocation: readOrderAllocation(Math.abs(f.amount), orderAllocation(f, ledger.categories), names, charges), instruction: orderInstruction(f) };
 }
 
 /** La part des charges du compte (D60, #588) : elle, ses lignes, et ce qu'il en reste à virer dans la période ; null quand elle est nulle. */
@@ -2835,11 +2915,108 @@ function chargesRendues(t: PlanTransfer) {
   return c ? { amount: c.amount, lines: c.lines, remaining: c.remaining > 0 ? { amount: c.remaining, status: c.status } : null } : null;
 }
 
+/** Un ordre de --ordres (#25). */
+interface OrdreVoulu {
+  flowId?: string;
+  tirelires?: string[];
+  charges?: boolean;
+  amount?: number;
+  label?: string;
+  day?: number;
+}
+
+/** Le brouillon que donne --ordres (#25) : le panneau à son ouverture, où chaque ordre nommé prend les éléments qui lui sont donnés, et perd ceux qui ne le sont plus. */
+function brouillonDeDivision(ledger: Ledger, lu: Lu, plan: Plan, t: PlanTransfer): DivisionDraft {
+  const forme = '--ordres attend un tableau JSON d’ordres, chacun avec « flowId » pour un ordre enregistré, « tirelires » (une liste d’identifiants ou de noms), « charges » (true ou false), « amount » (en centimes), « label » et « day ».';
+  let v: unknown;
+  try {
+    v = JSON.parse(requis(lu, '--ordres', 'les ordres'));
+  } catch (err) {
+    if (err instanceof SyntaxError) throw new MalAppelee(forme);
+    throw err;
+  }
+  const type = (x: unknown, k: string) => x === undefined || typeof x === k;
+  const valide = (o: unknown) => {
+    if (typeof o !== 'object' || o === null || Array.isArray(o)) return false;
+    const x = o as Record<string, unknown>;
+    return (
+      Object.keys(x).every((k) => ['flowId', 'tirelires', 'charges', 'amount', 'label', 'day'].includes(k)) &&
+      type(x['flowId'], 'string') && type(x['label'], 'string') && type(x['charges'], 'boolean') && type(x['amount'], 'number') && type(x['day'], 'number') &&
+      (x['tirelires'] === undefined || (Array.isArray(x['tirelires']) && x['tirelires'].every((i) => typeof i === 'string')))
+    );
+  };
+  if (!Array.isArray(v) || !v.length || !v.every(valide)) throw new MalAppelee(forme);
+  const enregistres = recordedOrders(ledger, t);
+  let brouillon = divisionStart(ledger, plan, t);
+  const voulus = (v as OrdreVoulu[]).map((o) => {
+    const elements = o.tirelires === undefined && o.charges === undefined ? undefined : [...(o.tirelires ?? []).map((x) => designer(ledger.tirelires, x, (e) => e.name, 'tirelire', '--ordres').id), ...(o.charges ? [CHARGES_ELEMENT] : [])];
+    if (o.flowId !== undefined) {
+      if (o.label !== undefined || o.day !== undefined) refuser('Le libellé et le jour d’un ordre enregistré ne se changent pas ici, mais par modifier-flux.');
+      return { o, key: designer(enregistres, o.flowId, (f) => f.name, 'ordre', '--ordres').id, elements };
+    }
+    brouillon = addDraftOrder(brouillon);
+    return { o, key: brouillon.at(-1)!.key, elements };
+  });
+  for (const { key, elements } of voulus) if (elements) for (const e of brouillon.find((x) => x.key === key)!.elements) if (!elements.includes(e)) brouillon = placeElement(brouillon, e);
+  const deja = new Set<string>();
+  for (const { key, elements } of voulus)
+    for (const e of elements ?? []) {
+      if (deja.has(e)) refuser(`${e === CHARGES_ELEMENT ? 'La part des charges' : `« ${ledger.tirelires.find((x) => x.id === e)!.name} »`} est donnée à deux ordres : donnez-la à un seul.`);
+      deja.add(e);
+      brouillon = placeElement(brouillon, e, key);
+    }
+  return brouillon.map((x) => {
+    const o = voulus.find((y) => y.key === x.key)?.o;
+    return { ...x, ...(o?.amount !== undefined ? { amount: o.amount } : {}), ...(o?.label !== undefined ? { label: o.label } : {}), ...(o?.day !== undefined ? { day: o.day } : {}) };
+  });
+}
+
+/** Écrit la division que la carte du compte enregistrerait, ou refuse avec son message ; ce qui s'écrit, et ce qui est à faire chez la banque (#25). */
+function diviser(store: LedgerStore, ledger: Ledger, plan: Plan, t: PlanTransfer, brouillon: DivisionDraft) {
+  const d = checkDivision(ledger, plan, t, brouillon, uuidv7);
+  if (!d.ok) refuser(d.message);
+  writeDivision(store, d);
+  const names = nomsDuFichier(ledger);
+  const elements = (l: typeof d.reading.elements) => ({ tirelireIds: l.filter((e) => e.id !== CHARGES_ELEMENT).map((e) => e.id), charges: l.some((e) => e.id === CHARGES_ELEMENT) });
+  return {
+    accountId: t.accountId,
+    requested: d.reading.requested,
+    bank: d.bank,
+    orders: d.reading.orders.filter((o) => o.status !== 'empty').map(({ key: _cle, elements: siens, ...o }) => ({ ...o, ...elements(siens) })),
+    flows: d.flows.map((f) => ordreRendu(f, ledger, names)),
+    removedOrders: d.removed.map((id) => ({ flowId: id })),
+  };
+}
+
+/** L'ordre d'une carte comparé à ce que le budget demande, et celui que le plan propose ; la somme seule, sans état, quand chaque ordre du compte a le sien (`perOrder`, #844). */
+function ordreCompare(ledger: Ledger, plan: Plan, t: PlanTransfer, names: PartNames) {
+  const montre = !!t.proposal && proposalShown(t);
+  const propose = montre ? proposedOrder(ledger, plan, t) : undefined;
+  const b = t.bankOrder;
+  return {
+    bankOrder: !b
+      ? null
+      : t.perOrder
+        ? { amount: b.amount, drift: b.drift }
+        : { amount: b.amount, drift: b.drift, signaled: b.signaled, kept: !!b.kept, notRequested: t.permanent === 0, status: bankOrderStatus(t, ledger.settings.orderRounding), ...(b.occurrence ? { occurrence: b.occurrence } : {}) },
+    signaledParts: t.perOrder ? [] : [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested })),
+    proposal:
+      montre && t.proposal
+        ? {
+            amount: t.proposal.amount,
+            allocation: readOrderAllocation(t.proposal.amount, t.proposal.allocation, names, chargesProposees(ledger, t)),
+            orderToPlace: propose ? ordreRendu(propose.flow, ledger, names, chargesProposees(ledger, t)) : null,
+            labelAlreadyShown: !!propose?.labelAlreadyShown,
+            ...(propose?.postponed ? { postponed: propose.postponed } : {}),
+          }
+        : null,
+  };
+}
+
 /** Ce que la carte d'un compte montre pour décider (#545, point 1), par les fonctions du cœur que l'écran appelle. */
 function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly Alert[]) {
   const names = nomsDuFichier(ledger);
   const montre = !!t.proposal && proposalShown(t);
-  const propose = montre ? proposedOrder(ledger, plan, t) : undefined;
   return {
     accountId: t.accountId,
     accountKind: t.accountKind,
@@ -2856,21 +3033,24 @@ function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly 
     settlement: t.settlement,
     surplus: t.surplus,
     surplusReading: surplusReading(ledger, plan, t) ?? null,
-    bankOrder: t.bankOrder
-      ? { amount: t.bankOrder.amount, drift: t.bankOrder.drift, signaled: t.bankOrder.signaled, kept: !!t.bankOrder.kept, notRequested: t.permanent === 0, status: bankOrderStatus(t, ledger.settings.orderRounding) }
+    // Chaque ordre du compte pour lui-même, avec sa demande, son état et ses gestes (#844) ; « bankOrder » n'en est alors que la somme.
+    perOrder: t.perOrder
+      ? orderCards(t).map((c) => ({
+          flowId: c.bankOrder!.flowId!,
+          requested: c.permanent,
+          breakdown: c.breakdown,
+          charges: c.charges ? { amount: c.charges.amount, lines: c.charges.lines } : null,
+          ...ordreCompare(ledger, plan, c, names),
+          occurrences: c.occurrences ?? [],
+          gestures: planCardGestures(ledger, c).map((g) => ({ gesture: g, button: PLAN_CARD_GESTURES[g] })),
+        }))
       : null,
-    signaledParts: [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested })),
-    recordedOrders: recordedOrders(ledger, t).map((f) => ordreRendu(f, names)),
-    proposal:
-      montre && t.proposal
-        ? {
-            amount: t.proposal.amount,
-            allocation: readOrderAllocation(t.proposal.amount, t.proposal.allocation, names, t.charges?.amount),
-            orderToPlace: propose ? ordreRendu(propose.flow, names, t.charges?.amount) : null,
-            labelAlreadyShown: !!propose?.labelAlreadyShown,
-            ...(propose?.postponed ? { postponed: propose.postponed } : {}),
-          }
-        : null,
+    inNoOrder: t.inNoOrder ?? [],
+    inSeveralOrders: t.inSeveralOrders ?? [],
+    // « Diviser en plusieurs ordres », sous « Détail » (#25) : diviser-ordre et regrouper-ordres.
+    divisible: divisionOffered(plan, t),
+    ...ordreCompare(ledger, plan, t, names),
+    recordedOrders: recordedOrders(ledger, t).map((f) => ordreRendu(f, ledger, names)),
     // Sans ordre ni proposition, la carte dit le libellé du virement (#13, points 5 et 6).
     labels: hasOrderInstruction(ledger, t) ? [] : t.labels.map((l) => (isPlainLabel(l) ? { label: l } : { pattern: l })),
     transfersToOrder: montre && !t.bankOrder ? (transfersToOrderByAccount(alerts).get(t.accountId) ?? []).map((v) => ({ operationId: v.operationId, date: v.date, amount: v.amount })) : [],
@@ -2931,7 +3111,7 @@ function prevuDe(ledger: Ledger, lu: Lu, today: ISODate, date: ISODate): Forecas
 
 /** L'attendu non reçu de ce flux à cette date, tel que le bloc du Bilan le montre à la date de lecture (#549, point 11) ; rien sinon. */
 function attenduNonRecu(ledger: Ledger, today: ISODate, flowId: Id, date: ISODate): MissingFlowAlert | undefined {
-  return readAlerts(ledger, { today }, ['missingFlow']).find((m) => m.flowId === flowId && m.expectedDate === date);
+  return missingFlowAlerts(ledger, today, budgetPeriodContaining(today, ledger.settings.periodStartDay).start).find((m) => m.flowId === flowId && m.expectedDate === date);
 }
 
 const mouvementsDe = (f: Forecast) => [...f.accounts, ...f.tirelires].flatMap((b) => b.movements);
@@ -2949,7 +3129,7 @@ function echeanceDe(ledger: Ledger, lu: Lu, today: ISODate): DueDateShortfallAle
 // ── Les propositions du réel (#570) ───────────────────────────────────────────────────────────
 
 /** Les réponses à une proposition, et le geste du cœur que chacune est. */
-const REPONSES_PROPOSITION = { accepter: 'accept', arreter: 'stop', relever: 'raiseTarget', refuser: 'refuse', revenir: 'withdraw', retirer: 'withdraw' } as const;
+const REPONSES_PROPOSITION = { accepter: 'accept', arreter: 'stop', relever: 'raiseTarget', refuser: 'refuse', 'une-fois': 'once', revenir: 'withdraw', retirer: 'withdraw' } as const;
 const ARG_CHOIX: Argument = { forme: '--propositions <key,key>', dit: 'les propositions choisies, par la « key » que rend a-ajuster, séparées par des virgules' };
 const choixLus = (lu: Lu): string[] => requis(lu, '--propositions', 'les propositions choisies').split(',').map((x) => x.trim()).filter(Boolean);
 
@@ -3025,6 +3205,8 @@ async function exempleEssai<R>(dossier: string, apres?: (store: LedgerStore, led
 }
 const EXEMPLE_DATE = JOUR_DE_L_EXEMPLE;
 const LIVRET = 'acc-livret';
+/** Une tirelire du Livret A de l'exemple, à qui le budget demande quelque chose. */
+const premiereTirelireDuLivret = (): Id => computePlan(exampleLedger(), EXEMPLE_DATE).transfers.find((t) => t.accountId === LIVRET)!.breakdown[0]!.tirelireId;
 
 /** Pour le test de la table : la première opération prévue par un flux, au solde prévu de la période qui suit la date de l'exemple. */
 function premierePrevue(ledger: Ledger): { flowId: Id; date: ISODate } {
@@ -3231,6 +3413,10 @@ function resumeRendu(r: ResumeDeLAssistant) {
         to: o.carte.vers,
         registered: o.estEnregistre,
         requested: o.demande,
+        // Les ordres du compte se lisent un par un (#844) : « requested » est alors la demande de cet ordre, par mois, et « status », son état ; « occurrence », ce qu'il demande par virement.
+        requestedForThisOrder: o.pourLui,
+        ...(o.etat ? { status: o.etat } : {}),
+        ...(o.occurrence ? { occurrence: o.occurrence } : {}),
         allocation: ventilation(o.carte.ventilation.montant, o.carte.ventilation.allocation, o.carte.ventilation.noms),
         // Les parts que la validation enregistrera (#395 ; #409, points 5 et 6).
         partsRecorded: o.carte.ventilation.allocation ?? [],
@@ -3436,14 +3622,14 @@ const FORMAT_A_LA_DEMANDE = `D93 ; son format se lit par l’aide « ${AIDE_DU_F
 const rendDuBudget = (format: string, lecteur: string) =>
   `le budget du projet en budget JSON (${format}), dans la version du format que lit ${lecteur} : « budget », pour les parties que couvre l’assistant complet — comptes, tirelires, besoins, catégories, flux prévus, automatismes, jour de début de période, coussin du compte principal —, ou, avec --section, celles que couvre l’assistant ouvert sur elle (D94) ; ses lignes et ses réglages sont ceux que le cœur écrit pour ces parties. Les automatismes y sont dans leur ordre, le premier l’emportant ; leurs motifs de libellé, écrits en clair, peuvent dire où l’on achète. Enregistré tel quel, il s’importe par « Importer un budget » ; c’est aussi la lecture à garder, sans la modifier, pour l’appliquer ensuite (appliquer-budget --lecture). « parts » : ces parties ; « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.`;
 const rendDAppliquerBudget = (ou: string) =>
-  `l’application d’un budget JSON ${ou}, par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les automatismes disent leur place dans la liste (« place », à partir de 1, la première l’emportant), et un automatisme déplacé la dit avant et après — par rapport à un autre (« position », avant ou après lui) quand son numéro reste le même ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera sans tirelire ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « reclassifiedOperations » (quand le budget change les automatismes, les opérations que la validation reclassera en les rejouant tous, de la plus récente à la plus ancienne : chacune avec son classement — état, dépense exceptionnelle, parts avec leur catégorie et leur tirelire — avant et après ; une opération verrouillée ne change jamais, D22), « plan » (ce que le Plan dira de la période en cours une fois le budget validé, ces opérations reclassées : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».`;
+  `l’application d’un budget JSON ${ou}, par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les automatismes disent leur place dans la liste (« place », à partir de 1, la première l’emportant), et un automatisme déplacé la dit avant et après — par rapport à un autre (« position », avant ou après lui) quand son numéro reste le même ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera sans tirelire ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « reclassifiedOperations » (quand le budget change les automatismes, les opérations que la validation reclassera en les rejouant tous, de la plus récente à la plus ancienne : chacune avec son classement — état, dépense exceptionnelle, parts avec leur catégorie et leur tirelire — avant et après ; une opération verrouillée ne change jamais, D22), « plan » (ce que le Plan dira de la période en cours une fois le budget validé, ces opérations reclassées : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation, les parts que la validation enregistrera et ce que le budget demande, par mois (« requested »), à cet ordre si « requestedForThisOrder », au compte sinon ; pour un ordre qui n’est pas mensuel, « occurrence », le montant d’un virement et ce que le budget y demande, et le montant de « status » est aussi celui d’un virement ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».`;
 
 export const COMMANDES: readonly Commande[] = [
   {
     nom: 'verifier-fichier',
     portee: { hors: 'elle demande un autre fichier de l’utilisateur ; l’application n’offre pas de vérifier un fichier sans l’ouvrir, et l’ouvrir remplacerait toutes les données', ligne: 'Vérifie un fichier SQLite comme l’application le ferait à son ouverture, sans l’ouvrir' },
     rend:
-      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne.',
+      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il vient de la version précédente de Tirelire ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à vérifier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
     sorties: { 0: 'le fichier s’ouvre', 1: 'il est refusé', 2: 'la commande est mal appelée, ou le fichier ne se lit pas sur le disque' },
     fait: [verifierFichier, decrireProbleme],
@@ -3487,10 +3673,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'plan',
     portee: { dit: 'Le plan d’une période : revenus, charges, dotations des tirelires, virements et ordres permanents' },
     rend:
-      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule — chaque ligne de « incomes » et de « fixedCharges » avec sa part directe (« amount ») et, quand le flux ventile sur des tirelires, sa part en réserve (« reserve », par tirelire, D96) ; dans « lines », une ligne par besoin, et, pour un lissage décidé qu’aucun besoin ne porte (« smoothing »), une ligne au nom de sa tirelire, sans « needId », « kind » ni « priority » — ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) — ce qui est à ramener se lit dans « gaps » du plan, avec sa date limite avant un prélèvement à venir (« before », « late », #590), et dans a-ajuster — ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal ; « warningsShown », les avertissements que l’écran montre pour la période, dans son ordre — la marge négative, puis les besoins non couverts, le premier servi d’abord —, chacun avec ce qu’il nomme et ses montants (#548), et ce qui désigne encore un compte clos (#12) : une tirelire qui y est placée (closedAccountPlacement), un flux qui y tombe (closedAccountFlow), avec ces comptes et leur clôture (« accounts »). Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « accountClosedOn », sa clôture, pour un compte clos vers lequel un ordre enregistré va encore (#12), « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer) et pour les charges fixes payées de ce compte (« charges », null sans elles : « amount », leur part, « lines », une ligne par charge, en moins par revenu du compte, et « remaining », ce qu’il en reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue (« unallocated », le non affecté, dont « forCharges », ce qui en sert aux charges fixes du compte) et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus », « surplusReading » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
+      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule — chaque ligne de « incomes » et de « fixedCharges » avec sa part directe (« amount ») et, quand le flux ventile sur des tirelires, sa part en réserve (« reserve », par tirelire, D96) ; dans « lines », une ligne par besoin, et, pour un lissage décidé qu’aucun besoin ne porte (« smoothing »), une ligne au nom de sa tirelire, sans « needId », « kind » ni « priority » — ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) — ce qui est à ramener se lit dans « gaps » du plan, avec sa date limite avant un prélèvement à venir (« before », « late », #590), et dans a-ajuster — ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal ; « warningsShown », les avertissements que l’écran montre pour la période, dans son ordre — la marge négative, puis les besoins non couverts, le premier servi d’abord —, chacun avec ce qu’il nomme et ses montants (#548), et ce qui désigne encore un compte clos (#12) : une tirelire qui y est placée (closedAccountPlacement), un flux qui y tombe (closedAccountFlow), avec ces comptes et leur clôture (« accounts »). Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « accountClosedOn », sa clôture, pour un compte clos vers lequel un ordre enregistré va encore (#12), « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer) et pour les charges fixes payées de ce compte (« charges », null sans elles : « amount », leur part, « lines », une ligne par charge, en moins par revenu du compte, et « remaining », ce qu’il en reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant d’un virement auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, par mois, ou par virement quand « bankOrder.occurrence » est là, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue (« unallocated », le non affecté, dont « forCharges », ce qui en sert aux charges fixes du compte) et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « perOrder », quand les ordres du compte se lisent un par un (#844 : aucune tirelire n’est nommée par deux d’entre eux et chacun en nomme une, sauf un seul qui porte les charges ; ou le budget ne demande plus rien vers le compte), chaque ordre avec ce que le budget lui demande (« requested », « breakdown », « charges »), son écart et son état (« bankOrder »), ses parts en écart, l’ordre proposé, ses occurrences et ses gestes, que la commande du geste fait en le nommant par --ordre — « bankOrder » du compte n’en est alors que la somme, et « gestures » du compte est vide —, null sinon ; « bankOrder.occurrence », pour un ordre qui n’est pas mensuel, le montant de son occurrence et ce que le budget y demande ; « inNoOrder », les tirelires à qui le budget demande un montant par mois et qu’aucun de ces ordres ne nomme ; « inSeveralOrders », les tirelires que plusieurs ordres nomment, ce qui fait lire le compte en somme, sans geste ; « divisible », si la carte offre de diviser le virement en plusieurs ordres, sous « Détail » (#25 : diviser-ordre, regrouper-ordres), jamais sur une période passée ; « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus », « surplusReading » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui ; quand la répartition d’un virement attend, a-ajuster lit ce qui est à virer et à rapatrier comme si elle était validée, et pas cette lecture. « advances » du plan : ce qui a été viré en avance (#845), que « gaps » et le total net ne comptent pas. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, surplusReading, gapsBetweenOtherAccounts, readAlerts, readPlanScreenWarnings, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, orderPostponement, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
+    fait: [orderAllocation, ...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, surplusReading, gapsBetweenOtherAccounts, readAlerts, readPlanScreenWarnings, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, divisionOffered, orderCards, proposedCharges, proposedOrder, orderToPlace, standingTransferFlow, orderPostponement, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
       const planReadingDate = periodReadingDate(period, today);
@@ -3549,7 +3735,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operations',
     portee: { dit: 'La liste des opérations, filtrée ou cherchée par libellé, compte, montant ou dates' },
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), comme la lecture operation la rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), ou d’un retour de ce compte vers le compte principal (#823, « takenBack »), comme la lecture operation la rend ; « transferRepartitionDoubt », les deux répartitions décidées, et différentes, d’un virement dont les deux relevés sont importés (#857), comme la lecture operation les rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
     arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods],
@@ -3585,7 +3771,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operation',
     portee: { dit: 'Une opération en détail : sa ventilation, sa reprise, et ce que l’application propose pour la classer' },
     rend:
-      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « transferSplit », la répartition proposée d’un virement dont le montant n’est pas celui de l’ordre, entre les tirelires de son compte (#817), null si aucune : « parts », pour chaque tirelire, sa part (« amount »), ce qui y comble un manque (« filled »), ce qui y est une avance sur les mois suivants (« advance », qui ne fait pas grossir la tirelire) et ce qui lui manque encore (« missing ») — sur un compte au solde inconnu, « unknownBalanceNote » dit ce que la proposition ne sait pas : seuls les virements prévus et non reçus y comptent comme un retard, « advance » est ce qui vient en plus, sans dire si c’est une avance, et il manque au moins « missing » ; sur un compte clos après le virement, « closedAccount » est vrai, et ni surplus ni manque ne se disent : « advance » et « missing » sont nuls — ; « unallocated », ce qui reste non affecté, dont « forCharges » pour les charges fixes du compte ; « occurrences », celles que le virement couvre, chacune avec sa « key » — reprise (« resumed ») ou dite « N’aura pas lieu » (« hidden ») — ; « oneOff », si l’opération serait marquée ponctuelle ; elle se valide par repartir-virement, ou se refuse par laisser-non-affecte ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
+      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées, telles que les soldes les lisent ; « transferRepartition », pour une ligne d’un virement dont l’autre ligne est importée aussi, la répartition du virement, la même pour ses deux lignes (#857), null sinon : « parts », ce qu’elle donne à chaque tirelire, dans le signe de cette ligne ; « carrierId », la ligne qui la porte, absente si le virement est non affecté ; « uncountedTirelireIds », les tirelires que cette ligne porte ou qu’un automatisme lui donne, et qui ne comptent pas ; « note », ce que l’écran en dit — quand l’autre ligne la porte, « levels » montre au premier niveau ses parts, dans le signe de cette ligne, sans identifiant (« subOperationId » nul), et les ventiler ici corrige la répartition du virement — ; « transferRepartitionDoubt », quand chaque ligne a la sienne, différente et décidée, les deux (« sides »), celle que les calculs retiennent en attendant (« keptId »), null sinon ; elle se tranche par garder-repartition ; « resumption », ce qu’elle reprend — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « transferSplit », la répartition proposée d’un virement dont le montant n’est pas celui de l’ordre, entre les tirelires de son compte (#817), null si aucune : « parts », pour chaque tirelire, sa part (« amount »), ce qui y comble un manque (« filled »), ce qui y est une avance sur les mois suivants (« advance », qui ne fait pas grossir la tirelire) et ce qui lui manque encore (« missing ») — sur un compte au solde inconnu, « unknownBalanceNote » dit ce que la proposition ne sait pas : seuls les virements prévus et non reçus y comptent comme un retard, « advance » est ce qui vient en plus, sans dire si c’est une avance, et il manque au moins « missing » ; sur un compte clos après le virement, « closedAccount » est vrai, et ni surplus ni manque ne se disent : « advance » et « missing » sont nuls — ; « unallocated », ce qui reste non affecté, dont « forCharges » pour les charges fixes du compte ; « occurrences », celles que le virement couvre, chacune avec sa « key » — reprise (« resumed ») ou dite « N’aura pas lieu » (« hidden ») — ; « oneOff », si l’opération serait marquée ponctuelle ; elle se valide par repartir-virement, ou se refuse par laisser-non-affecte ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
     arguments: [...SOURCE, DATE, OPERATION],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier est refusé (le verdict de verifier-fichier), ou l’opération est inconnue : le dit, sur la sortie d’erreur' },
     fait: [
@@ -3597,6 +3783,9 @@ export const COMMANDES: readonly Commande[] = [
       resumptionOf,
       readAlerts,
       olderTransfersToSameAccount,
+      linesAsRead,
+      transferRepartitions,
+      transferRepartitionDoubts,
       flowFromOperations,
       operationsOfferedAFlow,
       offeredFlows,
@@ -3625,10 +3814,12 @@ export const COMMANDES: readonly Commande[] = [
             levelId: levelId ?? null,
             amount: n.amount,
             inherited: n.inherited,
-            parts: n.division.map((s) => ({ subOperationId: s.id, share: s.share, amount: subOperationAmount(op, subs, s.id) ?? 0, ...(s.categoryId ? { categoryId: s.categoryId } : {}), ...(s.tirelireId ? { tirelireId: s.tirelireId } : {}), ...(s.replenishment ? { replenishment: s.replenishment } : {}), ...(s.date ? { date: s.date } : {}) })),
+            parts: n.parts.map((p, i) => ({ subOperationId: p.id ?? null, share: p.share, amount: (p.id === undefined ? draftAmounts(n.amount, n.parts).amounts[i] : subOperationAmount(op, subs, p.id)) ?? 0, ...(p.categoryId ? { categoryId: p.categoryId } : {}), ...(p.tirelireId ? { tirelireId: p.tirelireId } : {}), ...(p.replenishment ? { replenishment: p.replenishment } : {}), ...(p.date ? { date: p.date } : {}) })),
           };
         }),
-        countedLines: countedLines(op, subs),
+        countedLines: linesAsRead(ledger).get(op.id) ?? countedLines(op, subs),
+        transferRepartition: transferRepartitions(ledger).get(op.id) ?? null,
+        transferRepartitionDoubt: alerts.find((a) => a.code === 'transferRepartitionDoubt' && a.sides.some((c) => c.operationId === op.id)) ?? null,
         resumption: reprise ? { ...(reprise.flow ? { flowId: reprise.flow.id } : {}), date: reprise.date, ...(reprise.season ? { season: reprise.season } : {}), ...(reprise.operation ? { operationId: reprise.operation.id } : {}), amount: reprise.amount, gap: reprise.gap } : null,
         resumedBy: alive(ledger.operations).filter((o) => o.resumedOperationId === op.id).map(operationRendue),
         matchProposals: alerts.filter((a) => a.code === 'matchProposal' && a.operationId === op.id),
@@ -3679,7 +3870,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'saisies',
     portee: { dit: 'Les opérations saisies à la main, de la plus récente à la plus ancienne' },
-    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part ») ; « entry », pour une correction d’opération prévue (« correction » : le flux, la date de l’occurrence, le montant et la date de la saisie, « masked » si elle masque l’occurrence) ou un lissage décidé (« smoothing » : le libellé, les parts et leur somme), ce qu’elle est — l’une et l’autre se décident au Plan (#472). « help » : les aides du formulaire, pour chaque nature (D43, #214).',
+    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part ») — sur la ligne d’un virement dont l’autre ligne porte la répartition (#857), la tirelire est celle du virement, ou, s’il y en a plusieurs, « repartition » les dit ; « entry », pour une correction d’opération prévue (« correction » : le flux, la date de l’occurrence, le montant et la date de la saisie, « masked » si elle masque l’occurrence) ou un lissage décidé (« smoothing » : le libellé, les parts et leur somme), ce qu’elle est — l’une et l’autre se décident au Plan (#472). « help » : les aides du formulaire, pour chaque nature (D43, #214).',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, manualEntries, entryPart, entryReading, aidesDeSaisie],
@@ -3687,7 +3878,7 @@ export const COMMANDES: readonly Commande[] = [
       help: Object.fromEntries((['expense', 'income', 'transfer'] as const).map((n) => [n, aidesDeSaisie(n)])),
       entries: manualEntries(ledger).map((o) => {
         const part = entryPart(ledger, o.id);
-        return { ...operationRendue(o), ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}), part: part ? { subOperationId: part.id, ...(part.categoryId ? { categoryId: part.categoryId } : {}), ...(part.tirelireId ? { tirelireId: part.tirelireId } : {}) } : null, ...lectureSaisie(ledger, o) };
+        return { ...operationRendue(o), ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}), part: part ? { subOperationId: part.id ?? null, ...(part.categoryId ? { categoryId: part.categoryId } : {}), ...(part.tirelireId ? { tirelireId: part.tirelireId } : {}), ...(part.repartition ? { repartition: part.repartition } : {}) } : null, ...lectureSaisie(ledger, o) };
       }),
     })),
   },
@@ -3695,7 +3886,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'ventiler',
     portee: { dit: 'Ventile une opération entre des catégories et des tirelires' },
     rend:
-      'le geste « Enregistrer » de la ventilation d’une opération, à tout niveau de sa division (D27, D88) : les parts données remplacent la division du niveau, la catégorie nouvelle est retrouvée par son nom ou créée et va aux parts qui n’en nomment pas, et, au premier niveau, l’automatisme demandé pose la catégorie et la tirelire de la première part ; l’opération se verrouille (D22). « levelAmount » : le montant du niveau ; « amounts » : ce que vaut chaque part ; « variableRest » : ce que prend la part variable ; « unallocated » : ce que les parts laissent non affecté ; « proposedTirelires » : pour une part qui nomme une catégorie rattachée à une tirelire sans en nommer une, la tirelire que la catégorie propose — elle ne s’écrit pas d’office.',
+      'le geste « Enregistrer » de la ventilation d’une opération, à tout niveau de sa division (D27, D88) : les parts données remplacent la division du niveau, la catégorie nouvelle est retrouvée par son nom ou créée et va aux parts qui n’en nomment pas, et, au premier niveau, l’automatisme demandé pose la catégorie et la tirelire de la première part ; l’opération se verrouille (D22). Sur une ligne d’un virement dont les deux relevés sont importés, les parts deviennent la répartition du virement (#857) : l’autre ligne perd ses tirelires et garde ses catégories ; sans tirelire, le virement est non affecté. « repartition » : la répartition du virement après le geste, null pour toute autre opération. « levelAmount » : le montant du niveau ; « amounts » : ce que vaut chaque part ; « variableRest » : ce que prend la part variable ; « unallocated » : ce que les parts laissent non affecté ; « proposedTirelires » : pour une part qui nomme une catégorie rattachée à une tirelire sans en nommer une, la tirelire que la catégorie propose — elle ne s’écrit pas d’office.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -3708,7 +3899,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, divisionLevel, draftAmounts, categoryTirelire, saveDivision, editDivision, findCategoryByName, topRank, writeEcriture],
+    fait: [verifierFichier, LedgerStore, divisionLevel, draftAmounts, categoryTirelire, saveDivision, editDivision, transferRepartitions, findCategoryByName, topRank, writeEcriture],
     ecrit: { essai: async (dossier) => ['--operation', (await fichierEssai(dossier)).entree, '--parts', '[{"kind":"fixed","amount":-1000},{"kind":"variable"}]'] },
     lancer: geste(['--operation', '--niveau', '--parts', '--ponctuelle', '--nouvelle-categorie', '--automatisme'], ({ store, ledger, lu }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
@@ -3727,6 +3918,7 @@ export const COMMANDES: readonly Commande[] = [
       ecrire(store, r.ecriture, 'La ventilation ne change rien.');
       return {
         operationId: op.id,
+        repartition: transferRepartitions(store.load()).get(op.id) ?? null,
         levelAmount: niveau.amount,
         inherited: niveau.inherited,
         amounts: m.amounts,
@@ -4014,7 +4206,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'repartir-virement',
     portee: { dit: 'Répartit un virement entre les tirelires de son compte d’accueil' },
     rend:
-      'le geste « Valider la répartition » d’un virement importé dont le montant n’est pas celui de l’ordre (#817) : la répartition que la lecture operation propose (« transferSplit »), telle quelle ou avec les parts données, s’écrit sur l’opération, qui se verrouille (D22) ; l’occurrence qu’elle couvre est reprise, les autres sont dites « N’aura pas lieu », sauf celles qu’on écarte ; reprise à un montant hors de la tolérance de l’ordre, l’opération est marquée ponctuelle. L’ordre enregistré ne change pas. Une part négative ou illisible, ou des parts qui dépassent le virement, se refusent, et rien n’est écrit. « split » : la proposition ; « parts » : ce qui s’écrit ; « unallocated » : ce qui reste non affecté, dont « forCharges » pour les charges du compte ; « declined » : les occurrences écartées.',
+      'le geste « Valider la répartition » d’un virement importé dont le montant n’est pas celui de l’ordre (#817) : la répartition que la lecture operation propose (« transferSplit »), telle quelle ou avec les parts données, s’écrit sur l’opération, qui se verrouille (D22) ; l’occurrence qu’elle couvre est reprise, les autres sont dites « N’aura pas lieu », sauf celles qu’on écarte ; reprise à un montant hors de la tolérance de l’ordre, l’opération est marquée ponctuelle. L’ordre enregistré ne change pas. Un retour du compte vers le compte principal se répartit de même (#823, « takenBack ») : chaque part dit ce que la tirelire cède, ce qui y était à ramener (« toReturn ») et ce qu’elle tient sur le compte (« held »). Une part négative ou illisible, des parts qui dépassent le virement, ou, sur un retour, une part plus grande que ce que la tirelire tient sur le compte, se refusent, et rien n’est écrit. « split » : la proposition ; « parts » : ce qui s’écrit ; « unallocated » : ce qui reste non affecté, dont « forCharges » pour les charges du compte ; « declined » : les occurrences écartées.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4039,9 +4231,32 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'repartir-virements',
+    portee: { dit: 'Répartit en une fois plusieurs virements ou retours, tels que proposés' },
+    rend:
+      'le geste « Valider » de la carte « Virements à répartir » (#823) : les répartitions que la lecture operation propose (« transferSplit »), pour les opérations désignées, ou pour celles que la recherche retient et qui en ont une, s’écrivent en une fois, telles quelles, de la plus ancienne à la plus récente, retours compris. Le résultat est celui de repartir-virement sur chacune. Retirer une opération, c’est ne pas la désigner : elle reste proposée, et les parts des autres ne changent pas. Pour en corriger une, repartir-virement. Si l’une est refusée, rien n’est écrit, et le message la nomme. « splits » : ce qui s’écrit ; « count » : leur nombre.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATIONS, ...RECHERCHE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, transferSplits, acceptTransferSplits, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operations', await fichierEssaiRepartition(dossier)] },
+    lancer: geste(
+      ['--operations', ...OPTIONS_RECHERCHE],
+      ({ store, ledger, lu, today }) => {
+        vivants(ledger, lu, { '--compte': 'compte' });
+        const c = cibles(ledger, lu, today);
+        const ids = c.designees ? c.ids : transferSplits(ledger, today).flatMap((s) => (c.ids.includes(s.operationId) ? [s.operationId] : []));
+        const r = acceptTransferSplits(ledger, ids, today);
+        if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+        ecrire(store, r.patch, 'Les répartitions ne changent rien.');
+        return { count: r.splits.length, splits: r.splits };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
     nom: 'laisser-non-affecte',
     portee: { dit: 'Refuse la répartition proposée d’un virement, qui garde les parts qu’il a' },
-    rend: 'le geste « Laisser non affecté » d’un virement dont la répartition se propose (#817) : l’opération garde les parts qu’elle a, s’il y en a, se verrouille (D22), et ne se propose plus. Aucune occurrence n’est touchée.',
+    rend: 'le geste « Laisser non affecté » d’un virement, ou d’un retour, dont la répartition se propose (#817, #823) : l’opération garde les parts qu’elle a, s’il y en a, se verrouille (D22), et ne se propose plus ; ce virement n’en a plus d’autre, et aucun automatisme n’y touche, sur aucune de ses deux lignes (#857). Aucune occurrence n’est touchée.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATION, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, leaveTransferUnallocated, writeEcriture],
@@ -4052,6 +4267,23 @@ export const COMMANDES: readonly Commande[] = [
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       ecrire(store, r.patch, 'L’opération est déjà verrouillée.');
       return { operationId: op.id };
+    }),
+  },
+  {
+    nom: 'garder-repartition',
+    portee: { dit: 'Garde l’une des deux répartitions d’un virement, quand ses deux lignes en ont une différente' },
+    rend:
+      'le geste « Garder celle-ci » (#857) : la répartition de la ligne désignée devient celle du virement, l’autre ligne perd la sienne, en gardant ses catégories, et les deux se verrouillent (D22). La lecture operation dit le doute (« transferRepartitionDoubt ») ; sans doute, ou si une ventilation vient d’une version plus récente, la commande refuse et rien n’est écrit. « repartition » : celle du virement après le geste.',
+    arguments: [FICHIER_ECRIT, OPERATION, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, transferRepartitionDoubts, keepTransferRepartition, transferRepartitions, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operation', await fichierEssaiDeuxRepartitions(dossier)] },
+    lancer: geste(['--operation'], ({ store, ledger, lu }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const r = keepTransferRepartition(ledger, op.id);
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.patch, 'La répartition ne change rien.');
+      return { operationId: op.id, repartition: transferRepartitions(store.load()).get(op.id) ?? null };
     }),
   },
   {
@@ -4096,7 +4328,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'action-groupee',
     portee: { dit: 'Donne à plusieurs opérations une catégorie, une tirelire ou un état' },
     rend:
-      'le geste « Appliquer » des actions groupées (D26, D36) aux opérations désignées, ou à tout ce que la recherche retient : catégorie, tirelire, ponctuelle ou non, et l’état. « preview » : l’aperçu de l’écran, chaque opération qui change, son libellé, son état avant et après ; « count » : le nombre d’opérations visées.',
+      'le geste « Appliquer » des actions groupées (D26, D36) aux opérations désignées, ou à tout ce que la recherche retient : catégorie, tirelire, ponctuelle ou non, et l’état. « preview » : l’aperçu de l’écran, chaque opération qui change, son libellé, son état avant et après, et, sur une ligne d’un virement dont les deux relevés sont importés, la répartition du virement après l’action (« repartition »), une seule pour ses deux lignes (#857) ; « count » : le nombre d’opérations visées.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATIONS, ...RECHERCHE, ...ACTIONS, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, listedOperations, bulkPreview, applyBulkAction, writeEcriture],
@@ -4163,7 +4395,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, monthlyRhythm, checkedMonths, readDetectedSeries, writeEcriture],
+    fait: [orderAllocation, verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, monthlyRhythm, checkedMonths, readDetectedSeries, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--date', e.date, '--operations', e.importee, '--rythme', '1:month']; } },
     lancer: geste(['--operations', '--nom', '--montant', '--variable', '--tolerance', '--motif', '--fenetre', '--rythme', '--mois', '--parts', '--reprendre'], ({ store, ledger, lu, today }) => {
       const ids = listeIds(lu, '--operations') ?? (() => { throw new MalAppelee('Désignez les opérations dont faire le flux : --operations.'); })();
@@ -4205,11 +4437,11 @@ export const COMMANDES: readonly Commande[] = [
       if (ordre && !base.gap && lu.options.has('--mois')) refuser('« En faire votre ordre permanent » ne choisit pas les mois : enregistrez l’ordre, puis donnez-les par panneau-flux.');
       const mois = moisDemandes(lu, fields.rhythm);
       if (mois) fields.months = mois;
-      const parts = partsOrdre(ledger, lu, '--parts', base.flow.action?.allocation);
+      const parts = partsOrdre(ledger, lu, '--parts', orderAllocation(base.flow, ledger.categories));
       let correction: { amount: number; allocation: AllocationLine[] } | undefined;
       if (parts) fields.parts = parts;
       if (ordre && !base.gap && (parts || montant !== undefined)) {
-        const lue = readOrderAllocation(base.flow.amount, base.flow.action?.allocation, names);
+        const lue = readOrderAllocation(base.flow.amount, orderAllocation(base.flow, ledger.categories), names);
         const c = checkOrderCorrection(montant ?? Math.abs(base.flow.amount), parts ?? lue.lines.map((l) => ({ kind: l.share.kind, ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}), ...(l.categoryId ? { categoryId: l.categoryId } : {}), ...(l.share.kind === 'fixed' ? { amount: l.share.amount } : l.share.kind === 'percent' ? { pct: l.share.pct } : {}) })), names);
         if (!c.ok) throw new Arret(1, `${c.message} Rien n’a été écrit.`);
         correction = { amount: c.amount, allocation: c.allocation };
@@ -4224,7 +4456,7 @@ export const COMMANDES: readonly Commande[] = [
       const r = recordFlowPanel(ledger, flux, occ.checked.map((o) => o.operation.id));
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       ecrire(store, r.ecriture, 'Le flux ne s’enregistre pas.');
-      const lue = readOrderAllocation(r.flow.amount, r.flow.action?.allocation, names, base.charges?.amount);
+      const lue = readOrderAllocation(r.flow.amount, orderAllocation(r.flow, ledger.categories), names, base.charges?.amount);
       return {
         order: ordre && !base.gap,
         flow: r.flow,
@@ -4244,7 +4476,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'saisir',
     portee: { dit: 'Saisit une opération à la main, ou corrige une saisie' },
     rend:
-      'le geste « Enregistrer » de l’écran Saisie : une saisie neuve, ou modifiée avec --saisie (les champs non donnés restent ceux de la saisie). Elle naît verrouillée (D22), de signe selon sa nature, avec une seule part, variable ; modifiée, sa seule part garde son identifiant et ce qu’elle porte, et une saisie divisée garde ses parts (#297). Un compte manquant, un libellé vide, un montant absent ou non positif, une contrepartie manquante : le message de l’écran ; un compte clos, que l’écran n’offre pas à une saisie neuve (D56), est refusé en le disant. « operation » : la saisie ; « proposedTirelire » : la tirelire que propose la catégorie, si la demande n’en donne pas — elle ne s’écrit pas d’office.',
+      'le geste « Enregistrer » de l’écran Saisie : une saisie neuve, ou modifiée avec --saisie (les champs non donnés restent ceux de la saisie). Elle naît verrouillée (D22), de signe selon sa nature, avec une seule part, variable ; modifiée, sa seule part garde son identifiant et ce qu’elle porte, et une saisie divisée garde ses parts (#297). Modifiée, une saisie ponctuelle le reste, et celle qui rapproche une opération prévue la garde rapprochée, à la même occurrence (#866), sauf si sa nature, son compte ou, pour un virement, sa contrepartie changent : l’occurrence redevient libre, et « unlinkedOccurrence » le dit, avec ou sans --valider (« flowId », « flowName », « occurrenceDate », « message », la phrase de l’écran). Sur une ligne d’un virement dont l’autre ligne est aussi dans le fichier, donner une autre tirelire corrige la répartition du virement (#857) : cette ligne la porte seule ; sans tirelire donnée, elle reste ce qu’elle est, et une ventilation venue d’une version plus récente qui changerait est refusée ; changer la nature ou l’un des comptes défait le virement des deux côtés, et l’autre ligne garde ses parts. Un compte manquant, un libellé vide, un montant absent ou non positif, une contrepartie manquante : le message de l’écran ; un compte clos, que l’écran n’offre pas à une saisie neuve (D56), est refusé en le disant. « operation » : la saisie ; « proposedTirelire » : la tirelire que propose la catégorie, si la demande n’en donne pas — elle ne s’écrit pas d’office.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4261,7 +4493,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, entryPart, saveEntry, categoryTirelire, findCategoryByName, activeAt, writeEcriture],
+    fait: [verifierFichier, LedgerStore, entryPart, entryNature, entryUnlinks, saveEntry, categoryTirelire, findCategoryByName, activeAt, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--compte', e.compte, '--le', '2026-01-20', '--libelle', 'Essai saisi', '--montant', '500']; } },
     lancer: geste(['--saisie', '--compte', '--le', '--libelle', '--nature', '--montant', '--contrepartie', '--categorie', '--nouvelle-categorie', '--tirelire'], ({ store, ledger, lu, today }) => {
       const editingId = lu.options.get('--saisie');
@@ -4270,36 +4502,33 @@ export const COMMANDES: readonly Commande[] = [
       vivants(ledger, lu, { '--compte': 'compte', '--contrepartie': 'compte', '--categorie': 'categorie', '--tirelire': 'tirelire' });
       const part = entryPart(ledger, avant?.id);
       const brut = lu.options.get('--montant');
-      const nature = parmi(lu, '--nature', ['expense', 'income', 'transfer'] as const) ?? (avant ? (avant.transferAccountId ? 'transfer' : avant.amount < 0 ? 'expense' : 'income') : 'expense');
+      const nature = parmi(lu, '--nature', ['expense', 'income', 'transfer'] as const) ?? (avant ? entryNature(ledger, avant) : 'expense');
       const categoryId = lu.options.get('--categorie') ?? part?.categoryId ?? '';
       const tirelireId = lu.options.get('--tirelire') ?? part?.tirelireId ?? '';
-      const r = saveEntry(
-        ledger,
-        {
-          accountId: lu.options.get('--compte') ?? avant?.accountId ?? '',
-          date: lireDate(lu, '--le', avant?.date ?? today),
-          label: lu.options.get('--libelle') ?? avant?.label ?? '',
-          nature,
-          ...(brut !== undefined ? (/^\d+$/.test(brut) ? { amount: Number(brut) } : {}) : avant ? { amount: Math.abs(avant.amount) } : {}),
-          categoryId,
-          newCategory: lu.options.get('--nouvelle-categorie') ?? '',
-          tirelireId,
-          transferAccountId: lu.options.get('--contrepartie') ?? avant?.transferAccountId ?? '',
-        },
-        avant?.id,
-        today,
-      );
+      const champs = {
+        accountId: lu.options.get('--compte') ?? avant?.accountId ?? '',
+        date: lireDate(lu, '--le', avant?.date ?? today),
+        label: lu.options.get('--libelle') ?? avant?.label ?? '',
+        nature,
+        ...(brut !== undefined ? (/^\d+$/.test(brut) ? { amount: Number(brut) } : {}) : avant ? { amount: Math.abs(avant.amount) } : {}),
+        categoryId,
+        newCategory: lu.options.get('--nouvelle-categorie') ?? '',
+        tirelireId,
+        transferAccountId: lu.options.get('--contrepartie') ?? avant?.transferAccountId ?? '',
+      };
+      const detache = entryUnlinks(ledger, avant?.id, champs);
+      const r = saveEntry(ledger, champs, avant?.id, today);
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       ecrire(store, r.ecriture, 'La saisie ne change rien.');
       const propose = tirelireId ? undefined : categoryTirelire(ledger, categoryId);
-      return { operation: r.operation, ...(propose ? { proposedTirelire: { categoryId, tirelireId: propose } } : {}) };
+      return { operation: r.operation, ...(detache ? { unlinkedOccurrence: detache } : {}), ...(propose ? { proposedTirelire: { categoryId, tirelireId: propose } } : {}) };
     }),
   },
   {
     nom: 'importer',
     portee: { hors: 'elle demande un relevé, un autre fichier de l’utilisateur ; l’import se fait à l’écran Import', ligne: 'Importe un relevé de banque (CSV, Excel, OFX) : aperçu, classement et rapprochements d’office' },
     rend:
-      `le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, ${LIEU.hors}, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro, sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Comptes ignorés » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.`,
+      `le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, ${LIEU.hors}, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro ; à défaut, pour la colonne compte, le seul qui porte ce nom ; sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Opérations ignorées » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.`,
     arguments: [
       FICHIER_ECRIT,
       { forme: '--releve <chemin>', dit: `le relevé à importer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
@@ -4327,6 +4556,7 @@ export const COMMANDES: readonly Commande[] = [
       valeursCompte,
       comptesOfx,
       numeroAMemoriser,
+  memoriserDOffice,
       correspondanceRetenue,
       preparerReleve,
       ambiguiteDesDates,
@@ -4388,6 +4618,7 @@ export const COMMANDES: readonly Commande[] = [
         valeurs = profile.columns.account ? valeursCompte(parsed) : [];
       }
       comptes = { ...comptes };
+      remember = { ...remember };
       for (const [k, v] of Object.entries(demandeComptes)) {
         if (autresDevises.has(k)) {
           if (v) throw new Arret(1, `Le compte ${k} du relevé est en ${autresDevises.get(k)} : il ne s’importe pas, seuls les relevés en euros le sont, et ne se rattache à aucun compte. Rien n’a été écrit.`);
@@ -4395,8 +4626,9 @@ export const COMMANDES: readonly Commande[] = [
         }
         if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est ${releve.format === 'ofx' ? 'pas un compte du relevé' : 'pas une valeur de la colonne compte du relevé'}${valeurs.length ? ` ; ${releve.format === 'ofx' ? 'ses comptes' : 'ses valeurs'} : ${valeurs.map((x) => `« ${x} »`).join(', ')}` : ''}. Rien n’a été écrit.`);
         comptes[k] = v ? vivant(ledger, 'compte', v, `--comptes, pour « ${k} »`) : '';
+        // Comme l'écran, quand le compte change : la case d'office suit le compte choisi.
+        if (releve.format !== 'ofx') remember[k] = memoriserDOffice(ledger, comptes[k]!, k);
       }
-      remember = { ...remember };
       for (const [k, v] of Object.entries(demandeMemoriser)) {
         if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est pas un numéro du relevé : il ne se mémorise pas. Rien n’a été écrit.`);
         remember[k] = v as boolean;
@@ -4855,13 +5087,13 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'reglages',
     portee: { hors: 'elle décrit l’appareil, avec ses sauvegardes et ses synchronisations ; le jour de début de période et le coussin se lisent par la commande budget', ligne: 'Les réglages et ce que l’écran Réglages montre des données et de leur sauvegarde' },
     rend:
-      'ce que l’écran Réglages et le signal de l’accueil montrent des données, pour l’instance de la ligne de commande, au jour de la machine (« today »). « settings » : le jour de début de la période budgétaire (« periodStartDay »), le coussin du compte principal (« principalCushion ») et le pas d’arrondi des ordres permanents (« orderRounding ») ; « lastBackup » : le jour de la dernière sauvegarde, ou « jamais » ; « lastSync » : le jour (« date ») et le moyen (« means » : paquet, relais, direct) de la dernière synchronisation, ou « jamais » ; « backupReminder » : s’il faut rappeler de sauvegarder (« remind »), et pourquoi (« reason » : jamais, aucune copie encore ; changees, des données changées depuis une copie qui date de plus d’une période budgétaire ; « text », la raison en clair) ; « beta » : vrai tant que la version est une bêta, où un fichier d’aujourd’hui peut ne plus s’ouvrir à la version suivante ; « instance » : l’identité de l’instance, null tant qu’elle n’existe pas, ou quand le fichier n’est plus tel qu’elle l’a laissé : la prochaine écriture en donnera une nouvelle. Ces dates sont celles de la ligne de commande, pas celles de l’application. Cette lecture n’écrit rien.',
+      'ce que l’écran Réglages et le signal de l’accueil montrent des données, pour l’instance de la ligne de commande, au jour de la machine (« today »). « settings » : le jour de début de la période budgétaire (« periodStartDay »), le coussin du compte principal (« principalCushion ») et le pas d’arrondi des ordres permanents (« orderRounding ») ; « lastBackup » : le jour de la dernière sauvegarde, ou « jamais » ; « lastSync » : le jour (« date ») et le moyen (« means » : paquet, relais, direct) de la dernière synchronisation, ou « jamais » ; « backupReminder » : s’il faut rappeler de sauvegarder (« remind »), et pourquoi (« reason » : jamais, aucune copie encore ; changees, des données changées depuis une copie qui date de plus d’une période budgétaire ; « text », la raison en clair) ; « beta » : vrai tant que la version est une bêta, où la version suivante ouvre un fichier d’aujourd’hui, mais une version plus lointaine peut le refuser ; « instance » : l’identité de l’instance, null tant qu’elle n’existe pas, ou quand le fichier n’est plus tel qu’elle l’a laissé : la prochaine écriture en donnera une nouvelle. Ces dates sont celles de la ligne de commande, pas celles de l’application. Cette lecture n’écrit rien.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à lire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier, ou ce qui décrit l’instance, est refusé, sur la sortie d’erreur, et rien d’autre' },
     fait: [verifierFichier, LedgerStore, lireSauvegarde, lireSynchronisation, marqueDesDonnees, sauvegardeARappeler, raisonDuRappel],
     async lancer(args, io) {
       const lu = lireArguments(args, [], 'Donnez le chemin du fichier à lire.');
-      const session = await ouvrirSession(lu.fichier!, io);
+      const session = await ouvrirSession(lu.fichier!, io, undefined, false, undefined, true);
       const { store } = session;
       try {
         const today = todayISO();
@@ -4978,16 +5210,16 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'remplacer-donnees',
     portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages', ligne: 'Remplace toutes les données du fichier : par un autre fichier, l’exemple ou rien' },
     rend:
-      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « converted », seulement pour un fichier de la version précédente de Tirelire, converti au format de celle-ci : cette version (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
       { forme: '<fichier.sqlite>', dit: `le fichier dont remplacer les données, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
-      { forme: '--par-fichier <source.sqlite>', dit: 'par les données de ce fichier, qui ne change pas' },
+      { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier de la version précédente, la ${PREVIOUS_VERSION.name}, se convertit ainsi, dans un autre fichier que lui` },
       { forme: '--par-exemple', dit: 'par l’exemple de l’application, inventé' },
       { forme: '--par-rien', dit: 'par une base vide' },
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
-    fait: [verifierFichier, decrireProbleme, LedgerStore, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
+    fait: [verifierFichier, decrireProbleme, LedgerStore, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
       ['--par-fichier'],
@@ -5010,6 +5242,15 @@ export const COMMANDES: readonly Commande[] = [
         const compte = (s: LedgerStore, table: string) => Number(s.query(`SELECT COUNT(*) AS n FROM ${table}`)[0]!['n']);
         return {
           replacedBy: source !== undefined ? { file: source } : exemple ? { example: true } : { empty: true },
+          ...(neuf.takeover
+            ? {
+                converted: {
+                  from: PREVIOUS_VERSION.name,
+                  distinctPairs: neuf.takeover.pairs,
+                  message: [`${source!} vient de ${PREVIOUS_VERSION_ORIGIN} : ses données sont converties au format de celle-ci, et lui ne change pas.`, takenOverPairsText(neuf.takeover.pairs)].filter(Boolean).join(' '),
+                },
+              }
+            : {}),
           tables: [...Object.values(TABLES).map((t) => t.name), 'settings'].map((table) => ({ table, before: session.absent ? 0 : compte(store, table), after: compte(neuf, table) })),
           dataset: fileEffect(store, neuf),
           currentData: { empty: !marque, backedUp: lireSauvegarde(store)?.marque === marque },
@@ -5869,7 +6110,7 @@ export const COMMANDES: readonly Commande[] = [
       if (!activeAt(n, today)) refuser('Seul un besoin en vigueur se révise : l’écran ne propose « Réviser » que pour lui.');
       if (isOnce(n)) refuser('Une dépense qui n’arrive qu’une fois ne se révise pas : corrigez son montant ou sa date (corriger-besoin, panneau-besoin).');
       if (!revisable(n, today, cible.ledger)) refuser(`Ce besoin s’arrête le ${longDate(n.activeTo!)}, avant la période suivante : corrigez la version qui suit.`);
-      const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
+      const { closed, opened } = reviseNeed(cible.ledger, n, today);
       const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today));
       cible.upsert('needs', closed);
       const r = saveNeedPanel(opened, panneau, panneau.kind === 'buffer' ? { ledger: cible.ledger, asOf: today } : undefined);
@@ -5970,40 +6211,41 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'enregistrer-ordre',
     portee: { dit: 'Enregistre l’ordre permanent proposé pour un compte, une fois posé chez la banque' },
     rend:
-      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau commence à la période en cours, et non à celle qu’on regarde, ou à la suivante quand le relevé ne montre pas le virement de la période (#28) : « postponed » le dit alors, « missed », la date de ce virement, et « start », celle du premier attendu. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil, dont « forCharges », ce qui en sert aux charges fixes de ce compte ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau commence à la période en cours, et non à celle qu’on regarde, ou à la suivante quand le relevé ne montre pas le virement de la période (#28) : « postponed » le dit alors, « missed », la date de ce virement, et « start », celle du premier attendu. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil, dont « forCharges », ce qui en sert aux charges fixes de ce compte ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, ORDRE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, recordProposedOrder, orderPostponement, readOrderAllocation, orderInstruction],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, orderCards, recordProposedOrder, orderPostponement, readOrderAllocation, orderInstruction],
     ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
-    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
-      const { plan, t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteVisee(ledger, lu, today);
       const gesture = gesteOffert(ledger, t, ['record', 'confirm']);
       const flow = recordProposedOrder(ledger, plan, t, uuidv7());
       if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
       const postponed = orderPostponement(ledger, plan, t, t.proposal!.amount);
       store.upsert('plannedFlows', flow);
-      return { gesture, ...ordreRendu(flow, nomsDuFichier(ledger), t.charges?.amount), ...(postponed ? { postponed } : {}) };
+      return { gesture, ...ordreRendu(flow, ledger, nomsDuFichier(ledger), chargesProposees(ledger, t)), ...(postponed ? { postponed } : {}) };
     }),
   },
   {
     nom: 'modifier-ordre',
     portee: { dit: 'Enregistre ou corrige un ordre permanent à un autre montant ou avec d’autres parts' },
     rend:
-      'les gestes « Modifier avant d’enregistrer » (sur l’ordre que le plan propose, là où le compte n’a pas d’ordre) et « Corriger mon ordre » (sur l’ordre enregistré du compte) de la carte d’un compte du Plan (D60, #394) : l’ordre au montant donné — sans lui, celui que le panneau montre à son ouverture —, avec les parts données ; sans parts, la ventilation que le plan propose pour ce montant, ou, pour l’ordre enregistré, les siennes. L’ordre enregistré garde son libellé et son ancrage ; le choix de le garder tel quel prend fin. Une correction que le panneau refuse est refusée avec son message. La sortie est celle de enregistrer-ordre, « postponed » compris, et « partsAsTyped » : les parts données, lues telles qu’elles sont.',
+      'les gestes « Modifier avant d’enregistrer » (sur l’ordre que le plan propose, là où le compte n’a pas d’ordre) et « Corriger mon ordre » (sur l’ordre enregistré du compte) de la carte d’un compte du Plan (D60, #394) : l’ordre au montant donné — sans lui, celui que le panneau montre à son ouverture —, avec les parts données ; sans parts, la ventilation que le plan propose pour ce montant, ou, pour l’ordre enregistré, les siennes. L’ordre enregistré garde son libellé et son ancrage ; le choix de le garder tel quel prend fin. Une correction que le panneau refuse est refusée avec son message. La sortie est celle de enregistrer-ordre, « postponed » compris, et « partsAsTyped » : les parts données, lues telles qu’elles sont. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
       COMPTE_CARTE,
+      ORDRE_CARTE,
       PERIODE,
       { forme: '--montant <centimes>', dit: 'le montant de l’ordre, en positif' },
       { forme: '--parts <json>', dit: 'les parts de la ventilation, en positif : un tableau JSON, chacune avec « kind » (fixed et « amount » en centimes, percent et « pct », ou variable — une au plus), « tirelireId » ou « categoryId »' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, soleOrder, orderPanelStart, proposedOrderAllocation, orderPartsOf, checkOrderCorrection, typedOrderAllocation, recordOrderPanel, orderPostponement, withOrderAllocation, readOrderAllocation, orderInstruction],
+    fait: [orderAllocation, verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, orderCards, soleOrder, orderPanelStart, proposedOrderAllocation, orderPartsOf, checkOrderCorrection, typedOrderAllocation, recordOrderPanel, orderPostponement, withOrderAllocation, readOrderAllocation, orderInstruction],
     ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET, '--montant', '62000'] },
-    lancer: geste(['--compte', '--periode', '--montant', '--parts'], ({ store, ledger, lu, today }) => {
-      const { plan, t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode', '--montant', '--parts'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteVisee(ledger, lu, today);
       const gesture = gesteOffert(ledger, t, ['modifyBeforeRecord', 'correct']);
       const surProposition = gesture === 'modifyBeforeRecord';
       const depart = orderPanelStart(ledger, t, surProposition);
@@ -6017,20 +6259,65 @@ export const COMMANDES: readonly Commande[] = [
       if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
       const postponed = orderPostponement(ledger, plan, t, c.amount);
       store.upsert('plannedFlows', flow);
-      return { gesture, ...(postponed ? { postponed } : {}), ...ordreRendu(flow, names, surProposition ? t.charges?.amount : undefined), ...(donnees ? { partsAsTyped: readOrderAllocation(montant, typedOrderAllocation(donnees), names) } : {}) };
+      return { gesture, ...(postponed ? { postponed } : {}), ...ordreRendu(flow, ledger, names, surProposition ? t.charges?.amount : undefined), ...(donnees ? { partsAsTyped: readOrderAllocation(montant, typedOrderAllocation(donnees), names) } : {}) };
+    }),
+  },
+  {
+    nom: 'diviser-ordre',
+    portee: { dit: 'Répartit les tirelires d’un compte en plusieurs ordres permanents' },
+    rend:
+      'le geste « Diviser en plusieurs ordres » de la carte d’un compte du Plan, sous « Détail » (#25, D21, D60) : chaque tirelire à qui le budget y demande quelque chose, et la part des charges s’il y en a une, se range dans un ordre et un seul. On part du panneau à son ouverture — les ordres enregistrés, ou l’ordre proposé — ; --ordres dit ceux qui changent et les nouveaux, les autres gardent ce qu’aucun ne leur prend. Un ordre dont le rangement et le montant ne changent pas n’est pas réécrit ; un ordre vidé s’arrête la veille de la date de lecture, ou se supprime s’il n’a pas de passé. Tout s’écrit ensemble, ou rien, avec le refus que dirait le panneau. « bank », ce qui est à faire chez la banque : « change », un ordre à passer de « from » à « to » ; « create », un ordre à créer, avec son libellé, son jour, son montant et la date de son premier virement (« start ») ; « end », un ordre à supprimer. « orders », chaque ordre et son état : « kept », inchangé, « changed », « new », « ended », vidé, avec ce que le budget lui demande par période (« requested »), les tirelires qu’il nomme et s’il porte la part des charges (« charges ») ; « alreadySent » ou « missed » dit pourquoi un ordre nouveau commence à la période suivante. « flows », les ordres écrits, comme enregistrer-ordre ; « removedOrders », ceux qui sont supprimés faute de passé.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      COMPTE_CARTE,
+      PERIODE,
+      { forme: '--ordres <json>', dit: 'un tableau JSON, un élément par ordre : « flowId », un ordre enregistré (son identifiant ou son nom), ou rien pour un ordre nouveau ; « tirelires », celles qu’il porte (identifiants ou noms), et « charges », true s’il porte la part des charges ; « amount », son montant en centimes, sinon celui qui se propose ; pour un ordre nouveau, « label » et « day », son libellé et son jour du mois, sinon ceux qui se proposent' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, divisionStart, addDraftOrder, placeElement, readDivision, checkDivision, writeDivision, readOrderAllocation, orderInstruction],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET, '--ordres', JSON.stringify([{ tirelires: [premiereTirelireDuLivret()] }])] },
+    lancer: geste(['--compte', '--periode', '--ordres'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteDe(ledger, lu, today);
+      return diviser(store, ledger, plan, t, brouillonDeDivision(ledger, lu, plan, t));
+    }),
+  },
+  {
+    nom: 'regrouper-ordres',
+    portee: { dit: 'Regroupe les ordres permanents d’un compte en un seul' },
+    rend: 'le geste « Regrouper en un seul ordre » du même panneau (#25) : tout se range dans l’ordre enregistré dont la date de départ est la plus ancienne, qui garde son libellé et son départ ; les autres s’arrêtent la veille de la date de lecture, ou se suppriment s’ils n’ont pas de passé. Les opérations déjà rapprochées ne changent pas. La sortie est celle de diviser-ordre.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, regroupOrders, checkDivision, writeDivision],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, ledger) => {
+          const plan = computePlan(ledger, EXEMPLE_DATE);
+          const t = plan.transfers.find((x) => x.accountId === LIVRET)!;
+          const nouveau = addDraftOrder(divisionStart(ledger, plan, t));
+          const d = checkDivision(ledger, plan, t, placeElement(nouveau, premiereTirelireDuLivret(), nouveau.at(-1)!.key), uuidv7);
+          if (d.ok) writeDivision(store, d);
+        });
+        return ['--date', e.date, '--compte', LIVRET];
+      },
+    },
+    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteDe(ledger, lu, today);
+      return diviser(store, ledger, plan, t, regroupOrders(ledger, plan, t));
     }),
   },
   {
     nom: 'garder-ordre',
     portee: { dit: 'Garde un ordre permanent tel quel malgré l’écart avec le budget' },
     rend:
-      'le geste « Garder mon ordre tel quel » de la carte d’un compte du Plan (D60, #205) : enregistre avec l’ordre ce que le budget en demande au geste, sans rien changer de son montant ni de sa ventilation. L’écart reste lisible, à surveiller ; la proposition revient s’il change de fond. « kept » : ce qui est enregistré avec l’ordre. Là où la carte ne l’offre pas — un écart qui ne se signale pas, un choix déjà fait —, la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+      'le geste « Garder mon ordre tel quel » de la carte d’un compte du Plan (D60, #205) : enregistre avec l’ordre ce que le budget en demande au geste, sans rien changer de son montant ni de sa ventilation. L’écart reste lisible, à surveiller ; la proposition revient s’il change de fond. « kept » : ce qui est enregistré avec l’ordre. Là où la carte ne l’offre pas — un écart qui ne se signale pas, un choix déjà fait —, la commande refuse. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, ORDRE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, keepOrder, keepStandingOrder],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, orderCards, keepOrder, keepStandingOrder],
     ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
-    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
-      const { t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteVisee(ledger, lu, today);
       gesteOffert(ledger, t, ['keep']);
       const garde = keepOrder(ledger, t);
       if (!garde) refuser('L’ordre de ce compte ne se garde pas tel quel.');
@@ -6041,10 +6328,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'reprendre-proposition',
     portee: { dit: 'Revient sur le choix de garder un ordre permanent tel quel' },
-    rend: 'le geste « Reprendre la proposition » de la carte d’un compte du Plan (#205) : retire le choix de garder l’ordre tel quel, sans rien changer d’autre ; l’écart se propose de nouveau. Là où l’ordre n’est pas gardé tel quel, la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    rend: 'le geste « Reprendre la proposition » de la carte d’un compte du Plan (#205) : retire le choix de garder l’ordre tel quel, sans rien changer d’autre ; l’écart se propose de nouveau. Là où l’ordre n’est pas gardé tel quel, la commande refuse. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, ORDRE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, resumeOrder, resumeStandingOrderProposal],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, orderCards, resumeOrder, resumeStandingOrderProposal],
     ecrit: {
       essai: async (dossier) => {
         const e = await exempleEssai(dossier, (store, ledger) => {
@@ -6054,8 +6341,8 @@ export const COMMANDES: readonly Commande[] = [
         return ['--date', e.date, '--compte', LIVRET];
       },
     },
-    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
-      const { t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteVisee(ledger, lu, today);
       gesteOffert(ledger, t, ['resume']);
       const repris = resumeOrder(ledger, t);
       if (!repris) refuser('L’ordre de ce compte n’est pas gardé tel quel.');
@@ -6066,8 +6353,8 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'supprimer-ordre',
     portee: { dit: 'Retire un ordre permanent que le budget ne demande plus, une fois supprimé chez la banque' },
-    rend: 'le geste « Supprimer l’ordre enregistré » de la carte d’un compte du Plan (D60) : là où le budget ne demande plus d’ordre vers ce compte, l’ordre enregistré se supprime, comme à l’écran. À faire une fois l’ordre supprimé chez la banque : sinon le virement continue d’arriver sans être reconnu. Là où le budget demande encore un ordre, la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    rend: 'le geste « Supprimer l’ordre enregistré » de la carte d’un compte du Plan (D60) : là où le budget ne demande plus d’ordre vers ce compte, l’ordre enregistré se supprime, comme à l’écran. À faire une fois l’ordre supprimé chez la banque : sinon le virement continue d’arriver sans être reconnu. Là où le budget demande encore un ordre, la commande refuse. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, ORDRE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures],
     ecrit: {
@@ -6078,8 +6365,8 @@ export const COMMANDES: readonly Commande[] = [
         return ['--date', e.date, '--compte', 'acc-livret-jeune'];
       },
     },
-    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
-      const { t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteVisee(ledger, lu, today);
       gesteOffert(ledger, t, ['remove']);
       const id = t.bankOrder!.flowId!;
       store.remove('plannedFlows', id);
@@ -6139,7 +6426,7 @@ export const COMMANDES: readonly Commande[] = [
       'ce que le Bilan offre pour un attendu non reçu, désigné par son flux et sa date, tel que la lecture situation le rend dans « missing » à la même date de lecture (#549). « missing » : l’attendu, avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals ») ; « offered » : toutes les opérations que « Reprendre une opération » offre, dans l’ordre de l’écran — celles qui se proposent d’abord, puis de la plus proche en montant à la plus éloignée —, chacune avec sa date, son libellé, son montant, l’écart avec le montant du flux (« gap »), l’écart en jours (« days »), si elle se propose (« proposed », avec « score » et « reasons »), et la commande qui la reprend (« command ») : accepter-reprise pour une opération qui se propose, reprendre-occurrence pour une autre. Les deux autres gestes, « Saisir l’opération » et « N’aura pas lieu », se font par corriger-prevue. Une occurrence qui a eu sa réponse : « missing » nul, « offered » vide, et « answer », ce qui a été fait — resumed, une opération la reprend ; entered, une saisie la corrige ; hidden, elle n’aura pas lieu —, l’opération qui le porte, et la commande inverse (« undo ») : defaire-reprise ou retirer-correction. Une occurrence ni non reçue ni répondue est refusée, code 1. Rien ne se choisit d’office, et cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--flux <id|nom>', dit: 'le flux de l’attendu' }, { forme: '--occurrence AAAA-MM-JJ', dit: 'la date attendue' }],
     sorties: { ...SORTIES_LECTURE, 1: `${SORTIES_LECTURE[1]} ; ou cette occurrence n’est ni attendue non reçue, ni répondue` },
-    fait: [...OUVERTURE, readAlerts, offeredOperations, occurrenceAnswer],
+    fait: [...OUVERTURE, readAlerts, missingFlowAlerts, offeredOperations, occurrenceAnswer],
     lancer: lecture(['--flux', '--occurrence'], ({ ledger }, lu, today) => {
       const flux = unFlux(ledger, lu);
       const date = lireDate(lu, '--occurrence', '' as ISODate);
@@ -6340,12 +6627,12 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'repondre-proposition',
     portee: { dit: 'Répond à une proposition de « À ajuster » : l’accepter, la refuser ou y revenir' },
-    rend: 'la réponse à une proposition de « À ajuster » (D96), par l’un des gestes qu’elle offre (« options » dans a-ajuster) : l’accepter, arrêter la dotation d’un objectif atteint ou en relever la cible, la refuser, revenir sur ce refus, ou retirer le lissage qu’elle a écrit. « gesture » : le geste ; « message » : après une acceptation, ce qui a été écrit et où le revoir, la phrase de l’écran ; « answerId » : la réponse, absente quand on accepte ce que le réel contredit (#574, #575), qui ne s’enregistre qu’en refus (#748) ; « needs », « flows », « tirelires », « operations » : ce que l’accepter a écrit ; « operationId », « subOperationIds » : le lissage retiré. Une proposition qui ne naît pas à cette date, ou qui n’offre pas ce geste : la commande refuse.',
+    rend: 'la réponse à une proposition de « À ajuster » (D96), par l’un des gestes qu’elle offre (« options » dans a-ajuster) : l’accepter, arrêter la dotation d’un objectif atteint ou en relever la cible, la refuser, revenir sur ce refus, retirer le lissage qu’elle a écrit, ou, pour un flux dont l’occurrence n’est pas reçue et dont la seule opération reconnue est à une autre date, reprendre cette opération cette fois seulement (#836 : rapprochée et marquée « ponctuelle », le flux ne change pas). « gesture » : le geste ; « message » : après une acceptation, ce qui a été écrit et où le revoir, la phrase de l’écran ; « answerId » : la réponse, absente quand on accepte ce que le réel contredit (#574, #575), qui ne s’enregistre qu’en refus (#748) ; « needs », « flows », « tirelires », « operations » : ce que l’accepter a écrit ; « operationId », « subOperationIds » : le lissage retiré. Une proposition qui ne naît pas à cette date, ou qui n’offre pas ce geste : la commande refuse.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
       { forme: '--proposition <key>', dit: 'la proposition, par la « key » que rend a-ajuster' },
-      { forme: `--reponse ${Object.keys(REPONSES_PROPOSITION).join('|')}`, dit: 'le geste ; arreter, relever : pour un objectif atteint ; revenir : sur un refus ; retirer : le lissage' },
+      { forme: `--reponse ${Object.keys(REPONSES_PROPOSITION).join('|')}`, dit: 'le geste ; arreter, relever : pour un objectif atteint ; une-fois : reprendre cette fois seulement ; revenir : sur un refus ; retirer : le lissage' },
       { forme: '--cible <centimes>', dit: 'avec relever : la nouvelle cible' },
       VALIDER,
     ],
@@ -6592,6 +6879,7 @@ export const COMMANDES: readonly Commande[] = [
       placementsDemandes,
       ordresMontres,
       demandeVersLeCompte,
+      ordreAuResume,
       ordresAPoserDuResume,
       orderToPlace,
       orderInstruction,
@@ -6637,10 +6925,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'situation',
     portee: { dit: 'Où en est l’utilisateur : soldes prévus, manques, attendus non reçus d’une période' },
     rend:
-      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin ou un lissage décidé ; « showsGroups » : vrai si l’écran montre ses trois groupes, faux s’il montre son accueil — il les montre dès qu’il y a un besoin, un lissage décidé, une opération, un flux prévu ou un point à ajuster (#705 ; a-ajuster les compte) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « covers » : pour chaque compte en manque, les virements qui le couvrent et ce qu’il en reste, comme « cover » de la lecture a-ajuster (#590) ; « paths » : pour chaque compte au solde connu où une opération tombe sur ces jours, son solde prévu jour par jour, de la date de lecture (ou du début d’une période à venir, « from ») à la fin de la période (« to ») — « points », le solde à la fin du premier jour puis de chaque jour où une opération tombe ; « lowest », le plus bas et sa première date : négatif, c’est le manque — ; « held » : ce que chaque besoin d’une tirelire retient au début de la période ; « goals » : l’avancement des objectifs et des dépenses uniques en vigueur, sur tout le projet, à la date de lecture, quelle que soit la période — le bloc goalProgress du rapport avec ses options par défaut : « status », « values » et « missing » (null sans objectif) — ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « seasons » : la dernière saison commencée de chaque revenu saisonnier sur un compte suivi, jusqu’à la suivante (#626) — « season », son premier et son dernier jour, et ses mois (« label »), « payments », le nombre de versements, dont « toConfirm » à confirmer, « received », le reçu, « declared », le déclaré, « expected », ce qui reste attendu, et « finished », si elle est finie — ; « missing » : les attendus non reçus, chacun avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals », #549 ; ses gestes : attendu-non-recu) ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « Où j’en suis » (#473), pour la période en cours ou l’une des trois suivantes. « hasBudget » : si la base porte un besoin ou un lissage décidé ; « showsGroups » : vrai si l’écran montre ses trois groupes, faux s’il montre son accueil — il les montre dès qu’il y a un besoin, un lissage décidé, une opération, un flux prévu ou un point à ajuster (#705 ; a-ajuster les compte) ; « periods » : les quatre périodes que l’écran laisse choisir ; « period » : la période lue ; « forecast » : pour chaque compte et chaque tirelire, le solde à la date de lecture (« start »), le solde prévu à la fin de la période (« end », D88), son manque s’il en a un (« shortfall », montant et date), les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque (corriger-prevue), « corrects » pour une saisie qui en corrige ou en masque une (retirer-correction), et, pour un compte, la part de chaque tirelire qu’il héberge (« hosted »), son non affecté prévu (« unallocated »), « unknownBalance » vrai pour un solde inconnu, et, pour un compte suivi, « knownUntil », la date jusqu’à laquelle il est connu — sa dernière opération importée, ou la date de lecture si elle est antérieure —, et « awaited », le nombre d’opérations prévues qui y comptent encore alors que leur fenêtre est close à la date de lecture ; « covers » : pour chaque compte en manque, les virements qui le couvrent et ce qu’il en reste, comme « cover » de la lecture a-ajuster (#590) ; « paths » : pour chaque compte au solde connu où une opération tombe sur ces jours, son solde prévu jour par jour, de la date de lecture (ou du début d’une période à venir, « from ») à la fin de la période (« to ») — « points », le solde à la fin du premier jour puis de chaque jour où une opération tombe ; « lowest », le plus bas et sa première date : négatif, c’est le manque — ; « held » : ce que chaque besoin d’une tirelire retient au début de la période ; « goals » : l’avancement des objectifs et des dépenses uniques en vigueur, sur tout le projet, à la date de lecture, quelle que soit la période — le bloc goalProgress du rapport avec ses options par défaut : « status », « values » et « missing » (null sans objectif) — ; « principalUnallocated » : le non affecté du compte principal à la date de lecture, quelle que soit la période, nul si son solde est inconnu (« principalUnknown ») ; « seasons » : la dernière saison commencée de chaque revenu saisonnier sur un compte suivi, jusqu’à la suivante (#626) — « season », son premier et son dernier jour, et ses mois (« label »), « payments », le nombre de versements, dont « toConfirm » à confirmer, « received », le reçu, « declared », le déclaré, « expected », ce qui reste attendu, et « finished », si elle est finie — ; « missing » : les attendus non reçus, chacun avec les opérations qui se proposent encore pour lui, s’il y en a (« proposals », #549 ; ses gestes : attendu-non-recu) — sans celui dont la correction du flux, dans a-ajuster, parle seule (#836 ; attendu-non-recu le prend encore) ; « toConfirm » : les attendus à confirmer qui seraient non reçus sans leur proposition, chacun avec les opérations proposées (« proposals » ; « Confirmer » : accepter-reprise), sans ceux d’un ordre permanent de « standingOrders » ni ceux qu’une correction du flux nomme ; « standingOrders » : pour chaque compte suivi qui a un ordre permanent, l’état de chacune de ses occurrences dans la période (pointee, attendue, nonRecue, aConfirmer, avec les opérations qui se proposent ; « knownUntil » sur une occurrence attendue dont la fenêtre est close à la date de lecture, la date jusqu’à laquelle le compte de son flux est connu). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire, l’une des quatre de l’écran ; sans elle, la période en cours' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, hasBudget, readBilanOpening, bilanPeriods, readSituation, readGoalProgress, reviewSeasons, forecastFromReading, computePlan, readAlerts, movementCorrection],
+    fait: [...OUVERTURE, hasBudget, readBilanOpening, bilanPeriods, readSituation, readGoalProgress, reviewSeasons, forecastFromReading, computePlan, readAlerts, doubtedOccurrences, movementCorrection],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const periods = bilanPeriods(ledger, today);
       const jour = lireDate(lu, '--periode', today);
@@ -6662,6 +6950,7 @@ export const COMMANDES: readonly Commande[] = [
         principalUnknown: s.principalUnknown,
         seasons: reviewSeasons(ledger, today),
         missing: s.missing,
+        toConfirm: s.toConfirm,
         standingOrders: s.plan.transfers.filter((t) => t.occurrences?.length).map((t) => ({ accountId: t.accountId, accountName: t.accountName, occurrences: t.occurrences })),
       };
     }),
@@ -6670,7 +6959,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'a-ajuster',
     portee: { dit: 'Ce qui est à ajuster : manques, virements à faire, propositions sur le budget' },
     rend:
-      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « lifestyle » : le train de vie à tenir (#57), sans geste ni réponse — une tirelire dont la dotation a changé récemment et que les dépenses dépassent : « previousAllotment » et « allotment », la dotation par période avant et après (0 : arrêtée), « from », le premier jour de la nouvelle, « spending », la dépense lue, hors ponctuelles, moyenne de « periods » périodes d’avant le changement ou dépense de « period », « reduction », ce qu’il faut dépenser en moins par période, « needId », le besoin à modifier s’il en reste un, « current », la période en cours (dépensé, connu jusqu’à, reste) quand elle se lit, et son « message » ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), un matelas plein, dont la part s’arrêterait (bufferFull), un matelas entamé dont la part est arrêtée et reprendrait (bufferSpent, D98), une marge sous le coussin (cushionCut), pour les seules périodes qui n’ont pas commencé (celle de la période en cours ne se corrige plus par le budget, D96 ; ses baisses comptent le reste d’arrondi, D29), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer quand on les accepte ; les trois premières se refusent, tant que l’écart ne change pas de fond (#748), pas le flux ; « magnitude » : l’ampleur de la proposition, absente pour le flux, négative pour une dotation ou une échéance à baisser ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période — dont, pour la période en cours, ce qu’il reste sur un compte clos (closedAccountBalance, #12) : sa clôture (« closedOn »), « kind » (balance, un solde ; unallocatedTransfer, plus de solde, mais des parts de tirelires, le virement de fermeture n’étant pas ventilé ; settlement, le solde à régler d’un compte tiers), « balance », « parts », la part de chaque tirelire, et « transfer », le virement de fermeture que enregistrer-fermeture écrirait (absent quand rien n’est à écrire) — ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « lifestyle » : le train de vie à tenir (#57), sans geste ni réponse — une tirelire dont la dotation a changé récemment et que les dépenses dépassent : « previousAllotment » et « allotment », la dotation par période avant et après (0 : arrêtée), « from », le premier jour de la nouvelle, « spending », la dépense lue, hors ponctuelles, moyenne de « periods » périodes d’avant le changement ou dépense de « period », « reduction », ce qu’il faut dépenser en moins par période, « needId », le besoin à modifier s’il en reste un, « current », la période en cours (dépensé, connu jusqu’à, reste) quand elle se lit, et son « message » ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), un matelas plein, dont la part s’arrêterait (bufferFull), un matelas entamé dont la part est arrêtée et reprendrait (bufferSpent, D98), une marge sous le coussin (cushionCut), pour les seules périodes qui n’ont pas commencé (celle de la période en cours ne se corrige plus par le budget, D96 ; ses baisses comptent le reste d’arrondi, D29), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer quand on les accepte ; les trois premières se refusent, tant que l’écart ne change pas de fond (#748), pas le flux ; « magnitude » : l’ampleur de la proposition, absente pour le flux, négative pour une dotation ou une échéance à baisser ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes, « waitingSplits », les virements et les retours dont la répartition attend (#845), par compte — « splits », de la plus ancienne à la plus récente, chacune avec les champs de l’alerte transferSplit ; une fois validées telles que proposées, ce que tout le reste de « transfers » suppose déjà ; le compte ne compte qu’un point —, et « advances », ce qui a été viré en avance pour une tirelire sur un compte, à surveiller : rien à faire, il restera d’autant moins à virer les mois suivants, et rien n’en compte dans « netOut » ni « count » ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période — dont, pour la période en cours, ce qu’il reste sur un compte clos (closedAccountBalance, #12) : sa clôture (« closedOn »), « kind » (balance, un solde ; unallocatedTransfer, plus de solde, mais des parts de tirelires, le virement de fermeture n’étant pas ventilé ; settlement, le solde à régler d’un compte tiers), « balance », « parts », la part de chaque tirelire, et « transfer », le virement de fermeture que enregistrer-fermeture écrirait (absent quand rien n’est à écrire) — ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAdjustmentChoices, proposalKey, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, transfersBack, gapsBetweenOtherAccounts, remainingToTransfer, surplusReading, smoothingTotal, shortfallGestures, hasImportedOperations, readDetectedSeries, seriesKey, readTirelireProposals],
@@ -6703,12 +6992,14 @@ export const COMMANDES: readonly Commande[] = [
             exceptional: t.exceptional,
             settlement: t.settlement,
             surplus: t.surplus,
-            surplusReading: surplusReading(ledger, a.transfers.plan, t) ?? null,
+            surplusReading: a.transfers.surplusReadings[t.accountId] ?? null,
           })),
           netOut: a.transfers.netOut,
           leftAside: a.transfers.leftAside.map((id) => ({ accountId: id })),
           back: a.transfers.back.map((g) => ({ ...g, fromAccountName: nomDuCompte(g.fromAccountId), toAccountName: nomDuCompte(g.toAccountId) })),
           otherGaps: a.transfers.otherGaps,
+          waitingSplits: a.transfers.waiting,
+          advances: a.transfers.advances,
         },
         warnings: a.warnings,
         series: series.map((s) => ({ key: seriesKey(s), flow: s.flow })),
@@ -6797,7 +7088,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'rapport',
     portee: { dit: 'Le rapport du projet selon un patron, bloc par bloc' },
     rend:
-      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du patron qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
+      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du patron qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Dans standingTransfers, « requested », « breakdown » et « recordedAmount » sont par mois ; « occurrence », pour un ordre qui n’est pas mensuel, dit le montant d’un virement et ce que le budget y demande, et « signaledParts » et « proposed » sont alors par virement. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
     arguments: [
       ...SOURCE,
       DATE,
@@ -7091,7 +7382,7 @@ export const COMMANDES: readonly Commande[] = [
         const classer = unclassifiedSpending(ledger, periods, today);
         throw new Arret(1, `Le Bilan ne propose pas de cible suggérée pour « ${r.name} » : il reste ${classer.count} dépense${classer.count > 1 ? 's' : ''} à classer sur ces périodes, pour ${formatCents(classer.total)}. Rien n’a été écrit.`);
       }
-      const a = adoptSuggestion(ledger, r, today, nouvelId());
+      const a = adoptSuggestion(ledger, r, today);
       if (!a.ok) throw new Arret(1, `${a.message} Rien n’a été écrit.`);
       store.upsert('needs', a.closed);
       store.upsert('needs', a.opened);
@@ -7178,11 +7469,30 @@ export interface Interne {
 export const INTERNES: readonly Interne[] = [
   {
     raison: 'afficher',
+    dit: 'ce que l’application dit une fois des données reprises de la version précédente (#818), retenu à côté d’elles jusqu’à ce qu’on l’ait vu ; remplacer-donnees le dit sur le moment, « converted »',
+    fonctions: [
+      coeur.noteTakeover, coeur.readTakeover, coeur.takeoverTexts,
+    ],
+  },
+  {
+    raison: 'afficher',
+    dit: 'une ventilation venue d’une version plus récente (D100, #43) : le geste refusé, et le nombre d’opérations laissées telles quelles, que toute commande qui écrit rend, « leftAsIs »',
+    fonctions: [
+      coeur.direLaissees, coeur.VentilationProtegee,
+    ],
+  },
+  {
+    raison: 'afficher',
     dit: 'un patron de rapport dit à l’écran (#733) : les blocs que le panneau propose, un bloc et ses options en mots, ce qui sera enregistré lié ou personnel, et ce qu’une mise à jour a changé depuis ce que cet appareil a montré',
     fonctions: [
       coeur.composableBlocks, coeur.blockName, coeur.periodsInWords, coeur.optionsInWords, coeur.blockInWords,
       coeur.changesComposition, coeur.compositionDifferences,
     ],
+  },
+  {
+    raison: 'afficher',
+    dit: 'ce que la division des ordres d’un compte a annoncé tient-il encore au moment de l’écrire (#25) ? sinon l’écran le redit ; en ligne de commande, --valider refuse de même une proposition qui a changé',
+    fonctions: [coeur.sameDivision],
   },
   {
     raison: 'saisir',
@@ -7232,7 +7542,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
     ],
   },
   {
@@ -7250,7 +7560,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une étape des calculs du cœur, exportée pour ses tests ou pour ses autres modules ; aucun écran ne l’appelle, et elle n’est ni une lecture ni un geste d’écran',
     fonctions: [
-      coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.sourceVentilation, coeur.rankBetween,
+      coeur.resemblingPairs, coeur.partsFromOtherSide, coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.sourceVentilation, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
       coeur.lineEffects, coeur.needCruise, coeur.attribution, coeur.secondBufferRefusal, coeur.withoutBuffer, coeur.isAttached, coeur.needRoundingIn, coeur.needSnapshots,
       coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire, coeur.closedAccountIds, coeur.placementInForce, coeur.withoutGap, coeur.closedAccountRemainders,
@@ -7263,10 +7573,10 @@ export const INTERNES: readonly Interne[] = [
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,
       coeur.seriesFitsBetween, coeur.computeForecast, coeur.isPlannedOperation, coeur.plannedOperationId,
       coeur.withPlannedOperations, coeur.estHorodatage, coeur.feuillesDe, coeur.problemeDeForme,
-      coeur.referencesDe, coeur.settingProblem, coeur.bankMultiAccountProfile, coeur.guessColumns,
-      coeur.guessDateFormat, coeur.guessHeaderRow, coeur.labelSimilarity, coeur.matchAccountByNumber,
+      coeur.referencesDe, coeur.settingProblem, coeur.estObjet, coeur.estUnReglage, coeur.tableByName, coeur.bankMultiAccountProfile, coeur.guessColumns,
+      coeur.guessDateFormat, coeur.guessHeaderRow, coeur.labelSimilarity, coeur.matchAccountByNumber, coeur.seulDeCeNom,
       coeur.newProfileFromRows, coeur.normalizeAccountNumber, coeur.parseDateCell, coeur.parseRows,
-      coeur.prepareImport, coeur.readBudgetPeriod, coeur.hasRealTransfer, coeur.shortfallsWithin,
+      coeur.prepareImport, coeur.readBudgetPeriod, coeur.hasRealTransfer, coeur.withProposedSplits, coeur.shortfallsWithin,
       coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences, coeur.knownUntil,
       coeur.flowOccurrencesThatCount, coeur.flowVentilation, coeur.freeOccurrence, coeur.labelCutScore,
       coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.labelsRecognized, coeur.matchTirelireTransfers, coeur.recognizedDestinations,
@@ -7281,7 +7591,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,
       coeur.resumeFirstOccurrence, coeur.transferTarget, coeur.transfersToOrder, coeur.occurrencesBetween,
       coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.monthCarried, coeur.withRhythm, coeur.withCheckedMonths, coeur.uncheckedMonthRefusal, coeur.fundByPriority, coeur.financingOrder,
-      coeur.keptOrderHolds, coeur.monthlyEquivalent, coeur.newStandingOrder, coeur.standingOrderFlows,
+      coeur.keptOrderHolds, coeur.monthlyEquivalent, coeur.namedTirelires, coeur.orderArrangement, coeur.orderProposal, coeur.requestAllocation, coeur.newOrderPostponement, coeur.occurrenceRequest, coeur.newStandingOrder, coeur.standingOrderFlows,
       coeur.tirelirePosition, coeur.transferLabel, coeur.cushionProposal, coeur.dateProposals,
       coeur.tirelirePath, coeur.balancePoints, coeur.lowestPoint, coeur.passagesBelowZero, coeur.reserveCycleEnd, coeur.reserveOutlook, coeur.readReserves, coeur.awaitingReserves,
       coeur.canResumeOccurrence, coeur.serveNearest, coeur.historyStart, coeur.recurringPerPeriod,
@@ -7289,11 +7599,11 @@ export const INTERNES: readonly Interne[] = [
       coeur.proposeSmoothing, coeur.knowledgeCovers, coeur.knowledgeUnion, coeur.siteOf, coeur.descendantsOf, coeur.divisionOf,
       coeur.resolveShares, coeur.variableRest, coeur.entrySuggestions, coeur.orderPartsShown, coeur.lireBase,
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
-      coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
-      coeur.markAsRead, coeur.smoothingPatch, coeur.upcomingCushionProposal, coeur.amountForCruise, coeur.accountBalanceStart,
+      coeur.stoppedSeriesEnd, coeur.rhythmDates, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
+      coeur.markAsRead, coeur.readPartAs, coeur.proposalsByOccurrence, coeur.withProposalsOf, coeur.smoothingPatch, coeur.upcomingCushionProposal, coeur.amountForCruise, coeur.accountBalanceStart,
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.dropLoneOwnRows, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate, coeur.averagedSpending, coeur.provisionPayments, coeur.payingFlow,
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
-      coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
+      coeur.flowVersionKey, coeur.needVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
       coeur.unePeriodeApres, coeur.cushionRefusal,
       coeur.crossedResumptions, coeur.distinctPair, coeur.resemblanceOf, coeur.bestCandidate, coeur.sameOperationPairs, coeur.datesDe, coeur.withCountedOtherSides,
       coeur.pairsAnsweredByImport, coeur.distinctPairsBetween,
@@ -7338,6 +7648,8 @@ function enTete(): string[] {
     `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu.`,
     '',
     `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
+    `Un fichier de la version précédente de Tirelire, la ${PREVIOUS_VERSION.name}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier de la ${PREVIOUS_VERSION.name}>.`,
+    '',
   ];
 }
 

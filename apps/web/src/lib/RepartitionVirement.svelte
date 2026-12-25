@@ -1,5 +1,6 @@
 <!--
-  La répartition proposée d'un virement entre les tirelires de son compte (#817), ouverte sous sa ligne :
+  La répartition proposée d'un virement entre les tirelires de son compte (#817), ou d'un retour de ce compte
+  vers le compte principal (#823), ouverte sous sa ligne :
   d'où vient chaque part, le non affecté qui se relit à mesure qu'on corrige, et les occurrences que le
   virement couvre, chacune à garder ou à écarter. Rien ne s'écrit avant le geste (I10) ; ce qui se
   calcule est au cœur (D89) : l'écran ne fait que lire les montants saisis.
@@ -8,6 +9,7 @@
   import { untrack } from 'svelte';
   import { checkTransferSplit, type TransferSplit, type TransferSplitChoice } from '@tirelire/core';
   import { centsToInput, inputToCents, money, shortDate } from './format';
+  import { texteDuSansPart } from './repartitionLue';
 
   let { split, onvalider, onlaisser, onfermer }: { split: TransferSplit; onvalider: (choix: TransferSplitChoice) => void; onlaisser: () => void; onfermer: () => void } = $props();
 
@@ -27,11 +29,12 @@
 </script>
 
 <form class="edit attached repartition" style="width:100%" onsubmit={(e) => { e.preventDefault(); valider(); }}>
-  <p class="titre-panneau">Répartir {money(split.amount)} vers « {split.accountName} » — {split.operationLabel}</p>
+  <p class="titre-panneau">Répartir {money(split.amount)} {split.takenBack ? 'revenus de' : 'vers'} « {split.accountName} » — {split.operationLabel}</p>
   {#each split.parts as p (p.tirelireId)}
     <label class="f part-repartie">{p.tirelireName}
       <input inputmode="decimal" bind:value={saisies[p.tirelireId]} />
-      {#if !split.closedAccount}<span class="sub">
+      {#if split.takenBack}<span class="sub">{(p.toReturn ?? 0) > 0 ? `${money(p.toReturn ?? 0)} à ramener` : 'rien à ramener'} · tient {money(p.held ?? 0)} sur ce compte</span>
+      {:else if !split.closedAccount}<span class="sub">
         {[
           p.filled > 0 ? `${money(p.filled)} comblent ce qui restait à virer` : '',
           p.advance > 0 ? `${money(p.advance)} ${split.unknownBalanceNote ? 'en plus' : 'd’avance'}` : '',
@@ -42,8 +45,10 @@
   {/each}
   {#if lecture.ok}
     <p class="sub non-affecte-repartition" style="margin:0" role="status">
-      Non affecté : {money(lecture.unallocated)}{lecture.forCharges > 0 ? `, dont ${money(lecture.forCharges)} pour les charges de ce compte` : ''}.
+      {#if split.takenBack}Sans part : {money(lecture.unallocated)}{texteDuSansPart(split, lecture.unallocated)}.
+      {:else}Non affecté : {money(lecture.unallocated)}{lecture.forCharges > 0 ? `, dont ${money(lecture.forCharges)} pour les charges de ce compte` : ''}.{/if}
     </p>
+    {#if lecture.beyondReturnNote}<p class="sub au-dela-du-retour" style="margin:0">{lecture.beyondReturnNote}</p>{/if}
   {:else}
     <p class="err" style="margin:0" role="alert">{lecture.message}</p>
   {/if}
@@ -62,7 +67,7 @@
     </label>
   {/each}
   {#if split.oneOff && reprend && gardees[reprend.key]}
-    <p class="sub ponctuelle-repartition" style="margin:0">Son montant n’est pas celui de l’ordre : l’opération sera marquée « ponctuelle », et l’ordre enregistré ne change pas.</p>
+    <p class="sub ponctuelle-repartition" style="margin:0">Son montant n’est pas celui {split.takenBack ? 'du flux' : 'de l’ordre'} : l’opération sera marquée « ponctuelle », et {split.takenBack ? 'le flux' : 'l’ordre'} enregistré ne change pas.</p>
   {/if}
   <div class="actions" style="margin:0">
     <button class="btn primary" type="submit" disabled={!lecture.ok}>Valider la répartition</button>

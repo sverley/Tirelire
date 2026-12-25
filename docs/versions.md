@@ -108,7 +108,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   3. **le porteur**, sur chacune des deux cibles, a fait `VM-I3-u1-parcours`, `VM-I3-u2-ordres`,
      `VM-I3-u3-rapprochement` et `VM-I3-u5-sans-tirelire` ;
   4. **la reprise des fichiers** (D30) : un fichier enregistré par la `v0.4` s'ouvre dans la `v0.5`, et
-     rend les mêmes soldes, le même plan et les mêmes opérations.
+     rend les mêmes soldes, le même plan et les mêmes opérations
+     (`packages/core/test/reprise-version-precedente-818-harnais.test.ts` et
+     `apps/web/test/reprise-version-precedente-818-harnais.test.ts`, au registre sous C8).
 - **Tag** · `v0.5`.
 
 ## v0.6 · Ses comptes sur tous ses appareils
@@ -118,10 +120,10 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
 - **Usage** · ceux de la `v0.5`, sur plusieurs instances d'un même utilisateur (I8).
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur ; Relais PHP seul.
 - **Fin** · trois conditions :
-  1. **les tests de validation** sont verts : les harnais d'I8 au registre, et le parcours de la
-     version, à bâtir : deux instances reliées tiennent ensemble l'année de la `v0.5`, chacune
-     modifie sans voir l'autre, puis les deux rendent les mêmes soldes, le même plan et le même
-     rapport ;
+  1. **les tests de validation** sont verts : les harnais d'I8 au registre, dont le parcours de la
+     version (`packages/core/test/parcours-v06.test.ts`) : deux instances reliées tiennent ensemble
+     l'année de la `v0.5`, lue au 31 août, chacune modifie sans voir l'autre, puis les deux rendent
+     les mêmes soldes, le même plan et le même rapport ;
   2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,
      y rend au centime les mêmes soldes, plan et rapport que sur le premier, avant et après des
      modifications faites des deux côtés ;

@@ -402,12 +402,13 @@ describe('[niveau 1] #575 · rien sans le geste, et rien du passé', () => {
     ['la fin', loyer(['2026-11-20', -12, 'ACHAT']), '2026-11-20'],
     ['la date d’une échéance provisionnée', provisionnee(['2026-11-24', -600, 'ASSUR']), '2026-11-25'],
     ['la fin d’une échéance provisionnée', provisionnee(['2026-11-20', -12, 'ACHAT']), '2026-11-20'],
-  ] as Array<[string, () => Ledger, string]>)('13, 15, I2, I10. %s : lire n’écrit rien ; l’accepter ne change ni un solde, ni le budget passé ou en cours ; aucun autre geste', async (_, faire, today) => {
+  ] as Array<[string, () => Ledger, string]>)('13, 15, I2, I10. %s : lire n’écrit rien ; l’accepter ne change ni un solde, ni le budget passé ou en cours ; aucun autre geste', async (cas, faire, today) => {
     const l = faire();
     const avant = structuredClone(l);
     const [a, ...reste] = lire(l, today);
     expect([l, reste]).toEqual([avant, []]);
-    expect(a!.options.map((o) => o.gesture)).toEqual(['accept']);
+    // Une date constatée sur la seule opération reconnue offre aussi de la reprendre cette fois seulement (#836).
+    expect(a!.options.map((o) => o.gesture)).toEqual(cas.startsWith('la date') ? ['accept', 'once'] : ['accept']);
     expect(() => acceptAdjustment(l, today, a!.subject, { gesture: 'stop' })).toThrow();
     const apres = await accepter(l, today);
     // Une tirelire et le non affecté ne bougent que du paiement rapproché, comme par « Reprendre une opération » (point 11).

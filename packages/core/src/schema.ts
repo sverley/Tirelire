@@ -449,6 +449,16 @@ export type LedgerKey = (typeof LEDGER_KEYS)[number];
 /** Colonne de chaque table, réglages compris : l'horloge logique de la dernière écriture (D58). */
 export const HLC_COLUMN = 'hlc';
 
+/**
+ * Colonne de chaque table, réglages compris : ce que cette version ne comprend pas de la ligne (D100, #43), un objet
+ * JSON, nom de colonne → valeur ; vide quand il n'y a rien à garder. Rangement local : une ligne voyage à plat
+ * (`rangement.ts`).
+ */
+export const EXTRA_COLUMN = 'extra';
+
+/** La table des lignes que cette version ne comprend pas (D100, #43) : tables, réglages et clés de `meta` inconnus. Rangement local. */
+export const EXTRA_ROWS_TABLE = 'extra_rows';
+
 const BOOLEAN_VALUES = [0, 1] as const;
 
 function sqlLiteral(v: string | number): string {
@@ -467,7 +477,7 @@ function columnSQL(t: TableDef, col: ColumnDef): string {
 
 export function createTableSQL(t: TableDef): string {
   const constraints = (t.constraints ?? []).map((k) => `, CONSTRAINT "${k.name}" CHECK (${k.sql})`).join('');
-  return `CREATE TABLE IF NOT EXISTS ${t.name} (${t.columns.map((col) => columnSQL(t, col)).join(', ')}, ${HLC_COLUMN} TEXT NOT NULL${constraints})`;
+  return `CREATE TABLE IF NOT EXISTS ${t.name} (${t.columns.map((col) => columnSQL(t, col)).join(', ')}, ${EXTRA_COLUMN} TEXT, ${HLC_COLUMN} TEXT NOT NULL${constraints})`;
 }
 
 /**
@@ -520,8 +530,12 @@ export function valueProblem(t: TableDef, col: ColumnDef, val: unknown): string 
 /** Marqueur du fichier, dans `meta` : ce qui distingue un dépôt Tirelire de toute autre base. */
 export const FILE_FORMAT = 'tirelire';
 /**
- * Version du format du fichier et des paquets de synchronisation. Un fichier ou un paquet d'une
- * autre version est refusé en le disant, sans rien écrire (D30, D58). La version 4 range les
+ * Version du format du fichier et des paquets de synchronisation. Trois nombres disent ce qui se lit (D100, #43) :
+ * celui-ci, la version qui écrit ; `FORMAT_MIN`, la plus ancienne qui peut lire et modifier ce qu'elle écrit ;
+ * `OLDEST_READ`, la plus ancienne que celle-ci lit. Avant `v1`, un changement du format monte les trois ensemble,
+ * et l'ancien format est refusé, sauf celui de la version numérotée précédente, que l'ouverture d'un fichier
+ * convertit (D30, #818, `version-precedente.ts`) ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
+ * `FORMAT_MIN` ne monte que si ignorer l'ajout fausserait quelque chose. La version 4 range les
  * sous-opérations à tous les niveaux dans `sub_operations` (D88, #297) ; la version 5 leur donne une
  * date propre et range les réponses aux manques dans `shortfall_answers` (#184) ; la version 6 désigne
  * l'opération prévue reprise par son flux et sa date, ajoute la reprise d'une saisie, et donne au flux
@@ -540,18 +554,38 @@ export const FILE_FORMAT = 'tirelire';
  * la version 16 garde à part la catégorie et la sous-catégorie que propose la source, `suggested_category`
  * et `suggested_subcategory`, donne au profil d'import les colonnes de tirelire et de compte de
  * contrepartie (#487), garde la date de comptabilisation d'une opération importée, `posting_date`, qui
- * peut en reprendre une autre (#577), et les paires dites distinctes, `distinct_pairs` (#578).
- * Aucune version antérieure n'est plus lue.
+ * peut en reprendre une autre (#577), et les paires dites distinctes, `distinct_pairs` (#578) ;
+ * la version 17 garde ce qu'une version plus ancienne ne comprend pas : `format_min` dans `meta`, la colonne
+ * `extra` de chaque table et la table `extra_rows` (D100, #43).
  */
-export const FORMAT_VERSION = 16;
+export const FORMAT_VERSION: number = 17;
+
+/** La plus ancienne version qui peut lire et modifier, sans rien fausser, ce que cette version écrit (D100). */
+export const FORMAT_MIN: number = 17;
+
+/** La plus ancienne version dont celle-ci lit le fichier et les paquets (D30, D100). */
+export const OLDEST_READ: number = 17;
 
 /** Clé, dans `meta`, de l'identité du jeu de données (D100). */
 export const DATASET_ID_KEY = 'dataset_id';
 
+/** Clé, dans `meta`, de la plus ancienne version qui peut lire et modifier le fichier (D100) ; absente, celle qui l'a écrit. */
+export const FORMAT_MIN_KEY = 'format_min';
+
+/** Les clés de `meta` que cette version connaît. */
+export const META_KEYS: string[] = ['format', 'format_version', FORMAT_MIN_KEY, DATASET_ID_KEY];
+
 export const SYSTEM_SQL = [
   // Réglages : une ligne par clé, valeur JSON, horloge de la dernière écriture ; synchronisés.
-  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY NOT NULL, value TEXT, ${HLC_COLUMN} TEXT NOT NULL)`,
-  // Le format du fichier, sa version et l'identité du jeu, rien d'autre : ce qui décrit l'instance n'est pas dans le
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY NOT NULL, value TEXT, ${EXTRA_COLUMN} TEXT, ${HLC_COLUMN} TEXT NOT NULL)`,
+  // Le format du fichier, ses deux versions et l'identité du jeu, rien d'autre : ce qui décrit l'instance n'est pas dans le
   // fichier (D58).
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY NOT NULL, value TEXT)`,
+  // Les lignes que cette version ne comprend pas, gardées pour qui les comprendra (D100, #43).
+  `CREATE TABLE IF NOT EXISTS ${EXTRA_ROWS_TABLE} ("table" TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, ${HLC_COLUMN} TEXT NOT NULL, PRIMARY KEY ("table", id))`,
 ];
+
+/** La table du format de ce nom SQL, si cette version la connaît. */
+export function tableByName(name: string): TableDef | undefined {
+  return Object.values(TABLES).find((t) => t.name === name);
+}

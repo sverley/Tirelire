@@ -31,7 +31,7 @@ import { emptyPatch, type Patch } from './matching.js';
 import { EditError } from './edit.js';
 import { smoothingPatch, type SmoothingPart } from './shortfall.js';
 import { readBudgetPeriod } from './lecture-budget.js';
-import { newVersion } from './version-besoin.js';
+import { newVersion, stoppedSuccessor } from './version-besoin.js';
 import { acceptCorrection, correctionMagnitude, correctionNow, refusalStands, type CorrectionSubject, type CorrectionWrite, type RefusableCorrection, type RefusableProposal } from './contredits.js';
 import {
   cushionProposal,
@@ -58,7 +58,7 @@ export type AdjustmentSubject =
  * Les gestes : accepter (`accept`, ou, pour l'objectif atteint, `stop` — arrêter sa dotation — et
  * `raiseTarget` — relever sa cible), refuser, et retirer la réponse.
  */
-export type AdjustmentGesture = 'accept' | 'stop' | 'raiseTarget' | 'refuse' | 'withdraw';
+export type AdjustmentGesture = 'accept' | 'stop' | 'raiseTarget' | 'refuse' | 'withdraw' | 'once';
 
 /** Un geste offert, avec son nom à l'écran, le même pour toute interface (principe 13). */
 export interface AdjustmentOption {
@@ -117,7 +117,7 @@ const LIBELLES_CORRIGER: Record<CorrectionSubject['kind'], string> = {
   flowAdjustment: 'Corriger le flux',
 };
 
-/** Ce que `readAlerts` rend avec un flux contredit (#575) : ce qu'il concerne, et le geste qui l'accepte, lui seul. */
+/** Ce que `readAlerts` rend avec un flux contredit (#575) : ce qu'il concerne, le geste qui l'accepte et, pour une occurrence non reçue, celui qui reprend l'opération cette fois seulement (#836). */
 export interface CorrectionState {
   subject: Extract<CorrectionSubject, { kind: 'flowAdjustment' }>;
   /** Jamais de réponse : l'accepter la fait cesser de naître. */
@@ -126,7 +126,10 @@ export interface CorrectionState {
 }
 
 /** Le sujet et l'option d'un flux contredit. */
-export const correctionState = (subject: CorrectionState['subject'], label = LIBELLES_CORRIGER[subject.kind]): CorrectionState => ({ subject, options: [{ gesture: 'accept', label }] });
+export const correctionState = (subject: CorrectionState['subject'], label = LIBELLES_CORRIGER[subject.kind], once?: boolean): CorrectionState => ({
+  subject,
+  options: [{ gesture: 'accept', label }, ...(once ? [{ gesture: 'once' as const, label: 'Reprendre cette fois seulement' }] : [])],
+});
 
 // Les noms des gestes de la réponse au manque d'une échéance (principe 13, `Manque.svelte`).
 const REFUSER: AdjustmentOption = { gesture: 'refuse', label: 'Refuser' };
@@ -465,8 +468,11 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
       const { need } = needAndTirelire(ledger, found.x.needId);
       const { season } = found.x;
       const flow = season && alive(ledger.plannedFlows).find((f) => f.id === season.flowId);
-      if (season?.stopsOn) out.needs = [{ ...need, activeTo: season.stopsOn }];
-      else out.needs = newVersion(ledger, need, found.from, { amount: found.x.proposedAmount });
+      if (season?.stopsOn) {
+        const closed = { ...need, activeTo: season.stopsOn };
+        const stopped = stoppedSuccessor(ledger, today, need, closed);
+        out.needs = stopped ? [stopped, closed] : [closed];
+      } else out.needs = newVersion(ledger, need, found.from, { amount: found.x.proposedAmount });
       // Une saison change aussi le total de son revenu, ou l'arrête (#626, point 7).
       if (season && flow) out.flows = [season.stopsOn ? { ...flow, activeTo: season.stopsOn } : { ...flow, amount: season.proposedMonth }];
       break;

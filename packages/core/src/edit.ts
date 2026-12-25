@@ -10,12 +10,14 @@
  * ici plutôt que dans l'interface, pour que l'invariant tienne aussi quand une règle ou une action
  * groupée écrit une ventilation.
  */
+import { memeStructure, MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import type { Cents, SubOperation, Id, ISODate, Operation, ReplenishmentKind, Share } from './model.js';
-import { alive } from './model.js';
+import { alive, isLocked } from './model.js';
 import type { Ledger } from './model.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { uuidv7 } from './ids.js';
 import { descendantsOf, divisionOf, liveSubOperations, subOperationAmount } from './suboperations.js';
+import { avecParts, transferReader, uneSeuleRepartition } from './repartition-virement.js';
 
 /** Sous-opération demandée dans une division : sans identifiant, elle est créée. */
 export interface SubOperationDraft {
@@ -30,6 +32,13 @@ export interface SubOperationDraft {
 }
 
 export class EditError extends Error {}
+
+/** La division changerait une ventilation venue d'une version plus récente (D100, #43). */
+export class DivisionProtegee extends EditError {
+  constructor() {
+    super(`${MESSAGE_PROTEGEE} Rien n’a été écrit.`);
+  }
+}
 
 /**
  * Modification manuelle d'une opération : les champs donnés sont appliqués et l'opération est
@@ -93,6 +102,10 @@ function sameSubOperation(a: SubOperation, b: SubOperation): boolean {
  * instances qui modifient deux niveaux différents d'une même opération n'écrivent pas les mêmes
  * lignes (D58). Une division vide vaut une part variable non classée (D27) : le niveau garde tout
  * son montant, et ce qui vaut pour lui.
+ *
+ * Sur une ligne d'un virement apparié, la division corrige la répartition du virement (#857, D19) : la ligne
+ * modifiée la porte seule, et l'autre perd la sienne en gardant ses catégories ; sans plus aucune tirelire, le virement est
+ * non affecté. Diviser une part sans lui donner de tirelire laisse la répartition que porte l'autre ligne.
  */
 export function editDivision(
   ledger: Ledger,
@@ -133,5 +146,19 @@ export function editDivision(
   }
   const removed = existing.filter((s) => !keep.has(s.id));
   patch.removedSubOperations = [...removed, ...removed.flatMap((s) => descendantsOf(subs, s.id))].map((s) => s.id);
+  const retirees = new Set(patch.removedSubOperations);
+  const apres = [...new Map([...subs.filter((s) => !retirees.has(s.id)), ...patch.subOperations].map((s) => [s.id, s])).values()];
+  if (ventilationsProtegees(subs).size && !memeStructure(subs, apres)) throw new DivisionProtegee();
+  const virement = transferReader(ledger).read(operationId);
+  if (virement) {
+    const autreId = virement.other.operation.id;
+    const porteuse = apres.some((s) => s.tirelireId) ? operationId : parentId !== undefined && virement.carrierId === autreId ? autreId : undefined;
+    const seule = uneSeuleRepartition(avecParts(virement, operationId, porteuse === operationId ? apres : []), porteuse, (x) => ventilationsProtegees(x).size > 0);
+    if (!seule) throw new DivisionProtegee();
+    patch.subOperations.push(...seule.subOperations);
+    patch.removedSubOperations.push(...seule.removed);
+    const autre = alive(ledger.operations).find((o) => o.id === autreId)!;
+    if (seule.verrouillees.includes(autreId) && !isLocked(autre)) patch.operations.push(manualEdit(autre, {}));
+  }
   return patch;
 }
