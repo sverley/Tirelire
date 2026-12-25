@@ -404,8 +404,24 @@ entre versions (#43, D100) sont en place.
 
 Une ligne modifiée des deux côtés sans que l'un ait vu la version de l'autre : les deux instances
 retiennent la plus récente, et la synchronisation qui le détecte rend la ligne, la version retenue
-et l'écartée. L'application les montre (écran Synchronisation, bandeau ailleurs) le temps de la
-session ; le conflit n'est gardé nulle part (D58).
+et l'écartée. Le conflit n'est gardé nulle part (D58).
+
+**L'application le montre avant d'écrire** (#224), par le relais, en direct et par fichier. Quand ce qui est reçu en
+contient un, rien ne s'écrit, ne s'apprend ni ne se dépose de plus tant que l'utilisateur n'a pas vu la version retenue et
+l'écartée, et choisi « Continuer » (écran Synchronisation, bandeau ailleurs). Il ne choisit pas entre elles : la plus
+récente reste retenue.
+
+- **Interrompu avant** — page fermée, main perdue, autre jeu ouvert, données remplacées, ou écran Synchronisation quitté
+  pendant une attente ou un échange direct —, l'échange n'a rien écrit : le suivant, par la même voie ou par une autre,
+  retrouve le conflit de lui-même. Un paquet se rouvre.
+- **« Continuer »** refait la réception sur les données telles qu'elles sont alors : ce que l'utilisateur a modifié en
+  lisant reste, et un conflit que l'échange n'a pas encore montré se montre à son tour. L'échange se termine ensuite, et
+  la liste reste affichée le temps de la session, même s'il échoue.
+- **En direct**, les deux appareils trouvent les mêmes conflits : chacun attend alors jusqu'à 10 minutes, au lieu d'une,
+  que l'autre ait lu les siens. Aucun message ne le dit. Un appareil d'une version antérieure garde son délai d'une
+  minute : l'échange peut échouer pendant la lecture, sans rien perdre.
+- **La ligne de commande** n'attend pas : `recevoir-paquet` montre les conflits dans sa proposition, avant d'écrire, et
+  `synchroniser` les rend avec le résultat de la commande.
 
 Une ventilation — les parts d'un même niveau d'une opération — se fusionne entière (D58, #568).
 Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente, elle est un

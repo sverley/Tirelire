@@ -29,6 +29,7 @@ import { parseTimestamp } from './hlc.js';
 import { estIdentiteDeJeu } from './ids.js';
 import { CLE_RELAIS_AUTRES, CLE_RELAIS_DEMANDE } from './sauvegarde.js';
 import { FORMAT_VERSION, OLDEST_READ } from './schema.js';
+import type { Ledger } from './model.js';
 import { FormatRefused, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult, type RowState } from './store.js';
 
 /** Marqueur des messages et des paquets de synchronisation. */
@@ -97,19 +98,111 @@ export type SyncMessage =
 export interface Transport {
   send(envelope: Envelope): void | Promise<void>;
   onMessage(cb: (received: unknown) => void): void;
+  /** Appelle `cb` si l'autre se déconnecte, une fois rendu tout ce qu'il a envoyé ; pour qui sait le voir. */
+  onClose?(cb: () => void): void;
   close(): void;
 }
 
-export interface SyncResult {
+/** Ce qu'un échange direct a reçu et écrit. */
+export interface DirectReceipt {
   peer: string;
   peerName?: string;
-  sent: number;
   received: number;
   applied: number;
   /** Lignes modifiées des deux côtés : la version retenue et l'écartée. */
   conflicts: Conflict[];
   /** L'heure du pair, si elle est très en avance au dernier message reçu de lui. */
   clockAhead?: ClockAhead;
+}
+
+export interface SyncResult extends DirectReceipt {
+  sent: number;
+}
+
+// ── Montrer un conflit avant d'écrire (#224) ──────────────────────────────────────────────────
+
+/** Des conflits que l'utilisateur doit voir avant que rien ne s'écrive. */
+export interface ConflictsToSee {
+  conflicts: Conflict[];
+  /** Le projet tel que la réception le laisserait : il nomme ce que les versions désignent et qui n'est pas encore ici. */
+  ledger: Ledger;
+}
+
+/**
+ * Montre des conflits, et aboutit quand l'utilisateur dit les avoir vus. Si elle échoue, ou si `signal` s'arrête
+ * avant, l'échange s'interrompt : rien n'est écrit ni appris, et le suivant retrouve les mêmes conflits.
+ */
+export type ShowConflicts = (toSee: ConflictsToSee, signal?: AbortSignal) => Promise<void>;
+
+/** Défait un essai de réception dont des conflits n'ont pas encore été vus. */
+class UnseenConflicts extends Error {
+  constructor(readonly toSee: ConflictsToSee) {
+    super('Des conflits sont à voir avant d’écrire.');
+  }
+}
+
+/**
+ * Ce qu'un conflit montre : la ligne et les deux versions. Ni son identifiant ni l'horloge de la version retenue
+ * n'en sont : ils changent à chaque essai quand la fusion retire elle-même une part (#297).
+ */
+function whatItShows({ table, rowId, kept, discarded }: Conflict): string {
+  const columns = (row: RowState) => Object.entries(row.v).sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify([table, rowId, columns(kept), columns(discarded)]);
+}
+
+/**
+ * De quoi recevoir, le temps d'un échange, en montrant d'abord les conflits : `write` reçoit et écrit d'un trait ;
+ * s'il trouve un conflit que l'échange n'a pas encore montré, tout ce qu'il a fait se défait, et il recommence une
+ * fois le conflit vu, sur les données telles qu'elles sont alors. Sans `show`, il écrit et rend les conflits.
+ */
+export function showingConflicts(store: LedgerStore, show: ShowConflicts | undefined, signal?: AbortSignal): <T extends { conflicts: Conflict[] }>(write: () => T) => Promise<T> {
+  const seen = new Set<string>();
+  return async (write) => {
+    if (!show) return write();
+    for (;;) {
+      signal?.throwIfAborted();
+      let toSee: ConflictsToSee;
+      try {
+        return store.toutOuRien(() => {
+          const result = write();
+          const conflicts = result.conflicts.filter((c) => !seen.has(whatItShows(c)));
+          if (conflicts.length) throw new UnseenConflicts({ conflicts, ledger: store.load() });
+          return result;
+        });
+      } catch (err) {
+        if (!(err instanceof UnseenConflicts)) throw err;
+        toSee = err.toSee;
+      }
+      let interrupted: (() => void) | undefined;
+      const stop = new Promise<never>((_, reject) => {
+        interrupted = () => reject(signal!.reason);
+        signal?.addEventListener('abort', interrupted);
+      });
+      try {
+        await Promise.race([show(toSee, signal), stop]);
+      } finally {
+        signal?.removeEventListener('abort', interrupted!);
+      }
+      for (const c of toSee.conflicts) seen.add(whatItShows(c));
+    }
+  };
+}
+
+/** Le temps laissé, en direct, pour lire les conflits des deux côtés, en millisecondes. */
+const READING_LIMIT = 10 * 60_000;
+
+export interface SyncOptions {
+  name?: string;
+  timeoutMs?: number;
+  /** Interrompt l'échange. */
+  signal?: AbortSignal;
+  /**
+   * Montre les conflits avant que rien ne s'écrive (#224). L'autre appareil trouve les mêmes, et les lit peut-être
+   * aussi : dès qu'il y en a, l'échange attend jusqu'à 10 minutes au lieu de `timeoutMs`.
+   */
+  show?: ShowConflicts;
+  /** Reçoit ce qui vient d'être écrit, conflits compris : cela reste, même si l'échange échoue ensuite (I10). */
+  received?: (receipt: DirectReceipt) => void;
 }
 
 const ANCIEN_FORMAT = 'Le paquet vient d’une version antérieure de Tirelire, qui ne parle plus le même format : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.';
@@ -223,7 +316,7 @@ export function knownPeers(store: LedgerStore): Array<{ site: string; name?: str
  * qu'une fois les deux servis. Sans la clé du jeu, rien ne part.
  * `signal` l'interrompt : plus rien ne se reçoit ni ne s'écrit.
  */
-export function runSync(store: LedgerStore, transport: Transport, opts: { name?: string; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<SyncResult> {
+export function runSync(store: LedgerStore, transport: Transport, opts: SyncOptions = {}): Promise<SyncResult> {
   if (!hasDatasetKey(store)) return Promise.reject(noKey());
   return new Promise((resolve, reject) => {
     let peer: string | undefined;
@@ -242,10 +335,30 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
     let stopped = false;
     /** Pourquoi nous refusons l'échange, le temps de le dire à l'autre. */
     let refusal: FormatRefused | undefined;
-    const timer = setTimeout(() => fail(new Error('Synchronisation : délai dépassé')), opts.timeoutMs ?? 30_000);
+    const limit = (ms: number) => setTimeout(() => fail(new Error('Synchronisation : délai dépassé')), ms);
+    let timer = limit(opts.timeoutMs ?? 30_000);
+    /** S'arrête avec l'échange, quelle qu'en soit la raison : ce qui attend d'être lu ne s'écrit plus. */
+    const over = new AbortController();
+    let reading = false;
+    const { show } = opts;
+    const receiveShowing = showingConflicts(
+      store,
+      show &&
+        ((toSee, signal) => {
+          if (!reading) {
+            reading = true;
+            clearTimeout(timer);
+            timer = limit(READING_LIMIT);
+          }
+          return show(toSee, signal);
+        }),
+      over.signal,
+    );
+    const receipt = (): DirectReceipt => ({ peer: peer!, ...(peerName ? { peerName } : {}), received, applied, conflicts: [...conflicts], ...clockSignal(store, peer!, ahead, peerName) });
     const end = () => {
       stopped = true;
       clearTimeout(timer);
+      over.abort();
       opts.signal?.removeEventListener('abort', interrupted);
     };
     function fail(err: unknown) {
@@ -270,9 +383,8 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
       }
       if (!peerServed) return;
       end();
-      const site = peer!;
       // Notre propre « bye » part avant que l'appelant ne ferme le transport.
-      outgoing.then(() => resolve({ peer: site, ...(peerName ? { peerName } : {}), sent, received, applied, conflicts, ...clockSignal(store, site, ahead, peerName) }), reject);
+      outgoing.then(() => resolve({ ...receipt(), sent }), reject);
     };
     /** Dire à l'autre pourquoi l'échange s'arrête, s'il sait le lire ; ne rien écrire ici. */
     const refuse = (err: FormatRefused) => {
@@ -281,7 +393,7 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
       send({ ...header(store), type: 'bye', refused: err.message });
       outgoing.then(() => fail(err), fail);
     };
-    const receive = (msg: SyncMessage) => {
+    const receive = async (msg: SyncMessage) => {
       if (isUnknownMessage(msg)) return;
       // L'autre ne sait pas lire ce que porte ce fichier (D100) : c'est lui qu'il faut mettre à jour.
       if (msg.version < store.formatMin)
@@ -302,11 +414,13 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
         send(reponse);
         answered = true;
       } else {
-        const res = applyBundle(store, msg, asked);
+        const res = await receiveShowing(() => applyBundle(store, msg, asked));
         received += msg.rows.length;
         applied += res.applied;
         conflicts.push(...res.conflicts);
         served = true;
+        opts.received?.(receipt());
+        if (stopped) return;
       }
       finish();
     };
@@ -317,12 +431,18 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
         if (stopped) return;
         try {
           const msg = await openMessage(store, recu);
-          if (!stopped) receive(msg as SyncMessage);
+          if (!stopped) await receive(msg as SyncMessage);
         } catch (err) {
           if (stopped) return;
           if (err instanceof FormatRefused) refuse(err);
           else fail(err);
         }
+      });
+    });
+    // À la suite de ce que l'autre a envoyé avant de partir.
+    transport.onClose?.(() => {
+      incoming = incoming.then(() => {
+        if (!stopped) fail(new Error('Synchronisation : l’autre appareil s’est déconnecté avant la fin.'));
       });
     });
     const demande = exportRequest(store, opts.name);
@@ -487,9 +607,10 @@ export interface BundleFileResult extends BundleResult {
 
 /**
  * Reçoit le contenu d'un fichier de paquet. Ce qui n'est pas un paquet de ce jeu, intact et fermé avec la
- * clé d'ici, se refuse avant toute écriture. `signal` l'interrompt avant qu'il n'écrive.
+ * clé d'ici, se refuse avant toute écriture. `signal` l'interrompt avant qu'il n'écrive ; `show` montre les
+ * conflits avant qu'il n'écrive (#224).
  */
-export async function receiveBundleFile(store: LedgerStore, text: string, signal?: AbortSignal): Promise<BundleFileResult> {
+export async function receiveBundleFile(store: LedgerStore, text: string, signal?: AbortSignal, show?: ShowConflicts): Promise<BundleFileResult> {
   if (!hasDatasetKey(store)) throw noKey();
   let recu: unknown;
   try {
@@ -500,7 +621,8 @@ export async function receiveBundleFile(store: LedgerStore, text: string, signal
   const bundle = await openMessage(store, recu);
   signal?.throwIfAborted();
   checkBundle(bundle);
-  return { ...importBundle(store, bundle), site: bundle.site, ...(bundle.name ? { name: bundle.name } : {}) };
+  const result = await showingConflicts(store, show, signal)(() => importBundle(store, bundle));
+  return { ...result, site: bundle.site, ...(bundle.name ? { name: bundle.name } : {}) };
 }
 
 /** Transport en mémoire reliant deux pairs (tests, et même appareil). */
