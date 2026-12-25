@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
  * Harnais d'audit de #818 (C8, C4, D30) : ce que la `v0.4` gardait dans ce navigateur se reprend en entier, sur un geste,
- * ou reste tel quel. Du registre : niveaux 0 et 1 ; les autres points sont dans `reprise-version-precedente-818-cas-harnais.test.ts`.
+ * ou reste tel quel ; l'accueil le dit. Du registre : niveaux 0 et 1 ; les autres points sont dans `reprise-version-precedente-818-cas-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { fichierV04 } from '../../../packages/core/test/version-precedente/projet';
-import { app, attendre, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
-import { bouton, deuxJeux, garde, magasin, page, presser, retenu } from './jeuxDEssai';
+import { app, attendre, ouvrirLApplication, ouvrirLesSignaux, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
+import { bouton, categorie, deuxJeux, garde, magasin, page, presser, retenu } from './jeuxDEssai';
 import { ANNONCE, apresLaV04, base64, demanderLOuverture, demandes, formatGarde, INSTANCE, remis, toutCeQuiEstGarde, V04 } from './reprise-818-scene';
 
 describe('[niveau 0] #818 · point 4 — l’écran qui précède l’ouverture', () => {
@@ -142,5 +142,18 @@ describe('[niveau 0] #818 · point 4 — à plusieurs jeux', () => {
     await rendu();
     expect(app.ready).toBe(true);
     expect((await garde())['ledger.sqlite']).toBe(avant);
+  });
+});
+
+describe('[niveau 1] #818 · point 10 — le signal de l’accueil', () => {
+  it('ne dit plus qu’un fichier d’aujourd’hui peut ne plus s’ouvrir à la version suivante', async () => {
+    await ouvrirLApplication();
+    categorie('foyer');
+    await rendu();
+    await attendre(() => page().includes('Sauvegarde à faire'), 'le signal');
+    await ouvrirLesSignaux();
+    expect(page()).toContain('la version suivante de Tirelire ouvrira un fichier d\'aujourd\'hui');
+    expect(page()).toContain('une version plus lointaine peut le refuser');
+    expect(page()).not.toContain('ne plus s\'ouvrir');
   });
 });

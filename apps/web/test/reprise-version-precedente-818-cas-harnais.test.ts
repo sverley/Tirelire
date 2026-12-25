@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
  * Harnais d'audit de #818 (D30, D88, C5), hors registre : ce que l'application dit d'une reprise, les voies qui ouvrent un
- * fichier de la `v0.4`, et le signal de l'accueil. La reprise elle-même est dans `reprise-version-precedente-818-harnais.test.ts`.
+ * fichier de la `v0.4`. La reprise elle-même est dans `reprise-version-precedente-818-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { exampleLedger } from '@tirelire/core';
 import { fichierV04, viergeV04 } from '../../../packages/core/test/version-precedente/projet';
-import { app, attendre, ecran, ouvrirLApplication, ouvrirLesSignaux, rendu, rouvrirLApplication } from './ecran';
+import { app, attendre, ecran, ouvrirLApplication, rendu, rouvrirLApplication } from './ecran';
 import { bouton, categorie, donner, page, presser, retenu } from './jeuxDEssai';
 import { ANNONCE, apresLaV04, demanderLOuverture, demandes, formatGarde, V04 } from './reprise-818-scene';
 
@@ -89,18 +89,5 @@ describe('[niveau 2] #818 · points 6 et 7 — un fichier de la v0.4 donné à l
     await app.replaceWith(exampleLedger());
     await rendu();
     expect(page()).not.toContain('Vos données sont reprises');
-  });
-});
-
-describe('[niveau 2] #818 · point 10 — le signal de l’accueil', () => {
-  it('ne dit plus qu’un fichier d’aujourd’hui peut ne plus s’ouvrir à la version suivante', async () => {
-    await ouvrirLApplication();
-    categorie('foyer');
-    await rendu();
-    await attendre(() => page().includes('Sauvegarde à faire'), 'le signal');
-    await ouvrirLesSignaux();
-    expect(page()).toContain('la version suivante de Tirelire ouvrira un fichier d\'aujourd\'hui');
-    expect(page()).toContain('une version plus lointaine peut le refuser');
-    expect(page()).not.toContain('ne plus s\'ouvrir');
   });
 });
