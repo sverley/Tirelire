@@ -782,6 +782,10 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: android-actions/setup-android@v3
+        with:
+          # Rien à installer en plus : le paquet `tools`, demandé par défaut, n'existe plus chez Google et
+          # faisait échouer l'action (#887) ; le serveur porte déjà `platform-tools`, et Gradle prend le reste.
+          packages: ''
       - uses: gradle/actions/setup-gradle@v4
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
