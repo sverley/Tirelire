@@ -67,6 +67,7 @@ export * from './ecran-import.js';
 export * from './aides.js';
 export * from './ecran-configuration.js';
 export * from './ecran-comptes.js';
+export { closedAccountRemainders, closingTransfer, CLOSING_GESTURE, type ClosedAccountRef, type ClosedAccountRemainder, type ClosingTransfer } from './comptes-clos.js';
 export * from './ecran-flux.js';
 export * from './ecran-tirelires.js';
 export * from './ecran-categories.js';

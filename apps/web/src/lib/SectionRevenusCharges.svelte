@@ -60,7 +60,8 @@
   const lignes = $derived(ranger?.(genre) ?? s.deGenre(genre));
   /** Quitter l'écran ou l'étape sans répondre n'écrit rien, et la question ne reste pas (#676). */
   onDestroy(() => lignes.forEach((f) => s.abandonner(f.id)));
-  const avecCompte = $derived(s.comptesOuverts.length > 1);
+  /** Le compte se choisit dès qu'il y en a un autre à choisir : une ligne qui désigne encore un compte clos le montre aussi (#12). */
+  const avecCompte = $derived(s.comptesOuverts.length > 1 || lignes.some((f) => s.comptesDeLaLigne(f).length > 1));
   const restants = $derived(s.restants(genre));
   /** Ce que la ligne dit de ses champs avancés, là où l'endroit les montre (D59). */
   const avance = (f: PlannedFlow) => [f.variable ? 'montant variable' : '', f.action?.state === 'lock' ? 'verrouille les opérations reprises' : ''].filter(Boolean).join(' · ');
@@ -142,7 +143,7 @@
   {@const v = s.vu(f)}
   {@const q = s.questionDe(f)}
   {@const retrait = s.questionDeRetrait(f)}
-  <div class="card ligne ligne-flux" class:avec-compte={avecCompte} class:avec-actions={!!actions} class:editing={enEdition === f.id}>
+  <div class="card ligne ligne-flux" class:avec-compte={avecCompte} class:avec-actions={!!actions} class:editing={enEdition === f.id} data-flux={f.id}>
     <input class="nom" value={f.name} aria-label="Nom" onchange={(e) => s.renommer(f, e.currentTarget.value)} />
     {#if saison}
       <input class="mt" value={centsToInput(saison.annualTotal)} inputmode="decimal" aria-label="Total de l’année" onchange={(e) => corrigerTotal(f, e.currentTarget)} />
