@@ -56,7 +56,7 @@ describe('#39 [niveau 3] l’accueil d’une base vide', () => {
     await cliquerExactement('Importer un relevé');
     expect(app.view).toBe('import');
     await allerA('Opérations');
-    expect(t(document.querySelector('[data-sans-operation] p'))).toBe('Aucune opération pour l\'instant : votre budget et votre plan se tiennent sans elles ; des opérations, importées d\'un relevé ou saisies, les confronteront au réel. Sans budget, elles se classent et s\'analysent par catégorie.');
+    expect(t(document.querySelector('[data-sans-operation] p'))).toBe('Aucune opération pour l\'instant : votre budget et votre plan se tiennent sans elles ; des opérations, importées d\'un relevé ou saisies, les confronteront au réel ; sans budget, elles se classent et s\'analysent par catégorie.');
     expect(boutons('main [data-sans-operation]')).toEqual(['Importer un relevé', 'Saisir une opération']);
   });
 });

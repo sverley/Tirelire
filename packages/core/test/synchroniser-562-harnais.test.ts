@@ -7,7 +7,9 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { cheminInstance, COMMANDES, type Commande } from '../bin/commandes.js';
 import { announceKeyChange, changeDatasetKey, createInvitation, joinWithInvitation, readInvitation, relayRoom, relayWarning } from '../src/index.js';
-import { contenu, ecrire, JOUR, lignes, memes, paire, relais, relais2, retenir, sync } from './synchroniser-562-essai.js';
+import { contenu, ecrire, JOUR, lignes, memes, paire, relais, relais2, relaisNeufs, retenir, sync } from './synchroniser-562-essai.js';
+
+relaisNeufs();
 
 /** Proposer, à l'adresse retenue ou à une autre, n'écrit rien et ne fait partir aucune requête, même vers la machine. */
 async function sansRequete(t: Awaited<ReturnType<typeof paire>>['t']) {
