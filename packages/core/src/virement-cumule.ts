@@ -331,8 +331,8 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
     // Sur un compte clos, ni surplus ni manque ne se disent (point 17).
     return { tirelireId: r.tirelireId, tirelireName: r.tirelireName, amount: filled + advance, filled, advance: clos ? 0 : advance, missing: clos ? 0 : missing };
   });
-  const donne = new Map(lignes.map((p) => [p.tirelireId, p.amount]));
-  if ([...new Set([...donne.keys(), ...actuel.parTirelire.keys()])].every((id) => (donne.get(id) ?? 0) === (actuel.parTirelire.get(id) ?? 0))) return undefined;
+  const proposees = new Map(lignes.map((p) => [p.tirelireId, p.amount]));
+  if ([...new Set([...proposees.keys(), ...actuel.parTirelire.keys()])].every((id) => (proposees.get(id) ?? 0) === (actuel.parTirelire.get(id) ?? 0))) return undefined;
   const reprend = couvertes.find((o) => o.gesture === 'resumed');
   return {
     virement: v,
