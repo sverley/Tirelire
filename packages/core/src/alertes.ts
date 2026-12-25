@@ -215,7 +215,7 @@ export interface TransferToOrderAlert extends Said {
   accountName: string;
 }
 
-/** Un virement importé dont le montant n'est pas celui de l'ordre : sa répartition entre les tirelires du compte, à valider (D21, #817). */
+/** Un virement importé dont le montant n'est pas celui de l'ordre, ou un retour du compte vers le compte principal (`takenBack`, #823) : sa répartition entre les tirelires du compte, à valider (D21, #817). */
 export interface TransferSplitAlert extends Said, TransferSplit {
   code: 'transferSplit';
 }
@@ -1045,15 +1045,18 @@ function transfersToOrderAlerts(ledger: Ledger, today: ISODate): TransferToOrder
     });
 }
 
-/** Les virements à répartir entre les tirelires de leur compte (#817), du plus ancien au plus récent. */
+/** Les virements à répartir entre les tirelires de leur compte (#817), et les retours de ce compte (#823), du plus ancien au plus récent. */
 function transferSplitAlerts(ledger: Ledger, today: ISODate): TransferSplitAlert[] {
-  return transferSplits(ledger, today).map((x) => ({
-    code: 'transferSplit',
-    ...x,
-    message:
-      `Le virement « ${x.operationLabel} » du ${shortDate(x.date)}, de ${formatCents(x.amount)}, vers « ${x.accountName} » peut se répartir : ` +
-      `${[...x.parts.filter((p) => p.amount > 0).map((p) => `${formatCents(p.amount)} pour « ${p.tirelireName} »`), ...(x.unallocated > 0 ? [`${formatCents(x.unallocated)} non affectés`] : [])].join(', ')}. ${x.unknownBalanceNote ? `${x.unknownBalanceNote} ` : ''}À confirmer.`,
-  }));
+  return transferSplits(ledger, today).map((x) => {
+    const parts = [...x.parts.filter((p) => p.amount > 0).map((p) => `${formatCents(p.amount)} ${x.takenBack ? 'de' : 'pour'} « ${p.tirelireName} »`), ...(x.unallocated > 0 ? [`${formatCents(x.unallocated)} ${x.takenBack ? 'sans part' : 'non affectés'}`] : [])].join(', ');
+    return {
+      code: 'transferSplit',
+      ...x,
+      message:
+        `Le ${x.takenBack ? 'retour' : 'virement'} « ${x.operationLabel} » du ${shortDate(x.date)}, de ${formatCents(x.amount)}, ${x.takenBack ? 'depuis' : 'vers'} « ${x.accountName} » peut se répartir : ` +
+        `${parts}. ${x.unknownBalanceNote ? `${x.unknownBalanceNote} ` : ''}À confirmer.`,
+    };
+  });
 }
 
 function dueDateShortfallAlerts(ledger: Ledger, today: ISODate, periods: Period[]): DueDateShortfallAlert[] {

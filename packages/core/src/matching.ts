@@ -1658,7 +1658,8 @@ const proposalsCache = new WeakMap<Operation[], { empreinte: string; byKey: Map<
 
 /** Ce que lit `proposeMatches`, en une chaîne : le cache de `occurrenceProposals` ne sert que sur la même. */
 function empreinteDesPropositions(ledger: Ledger): string {
-  const ops = ledger.operations.map((o) =>
+  // Verrouillée et sans reprise, une opération ne se propose à rien et ne prend aucune occurrence.
+  const ops = ledger.operations.filter((o) => !isLocked(o) || resumesSomething(o)).map((o) =>
     [o.id, o.date, o.amount, o.state, o.origin, o.accountId, o.label, o.normalizedLabel, o.details, o.plannedFlowId, o.plannedDate, o.resumedOperationId, o.transferAccountId, o.deletedAt].join('|'),
   );
   return `${ops.join('\n')}\n${JSON.stringify(ledger.plannedFlows)}\n${JSON.stringify(ledger.accounts)}`;

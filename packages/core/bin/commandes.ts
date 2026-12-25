@@ -233,6 +233,7 @@ import {
   activeAt,
   confirmTransferAccount,
   acceptTransferSplit,
+  acceptTransferSplits,
   checkTransferSplit,
   leaveTransferUnallocated,
   transferSplits,
@@ -3552,7 +3553,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operations',
     portee: { dit: 'La liste des opérations, filtrée ou cherchée par libellé, compte, montant ou dates' },
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), comme la lecture operation la rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), ou d’un retour de ce compte vers le compte principal (#823, « takenBack »), comme la lecture operation la rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
     arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods],
@@ -4017,7 +4018,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'repartir-virement',
     portee: { dit: 'Répartit un virement entre les tirelires de son compte d’accueil' },
     rend:
-      'le geste « Valider la répartition » d’un virement importé dont le montant n’est pas celui de l’ordre (#817) : la répartition que la lecture operation propose (« transferSplit »), telle quelle ou avec les parts données, s’écrit sur l’opération, qui se verrouille (D22) ; l’occurrence qu’elle couvre est reprise, les autres sont dites « N’aura pas lieu », sauf celles qu’on écarte ; reprise à un montant hors de la tolérance de l’ordre, l’opération est marquée ponctuelle. L’ordre enregistré ne change pas. Une part négative ou illisible, ou des parts qui dépassent le virement, se refusent, et rien n’est écrit. « split » : la proposition ; « parts » : ce qui s’écrit ; « unallocated » : ce qui reste non affecté, dont « forCharges » pour les charges du compte ; « declined » : les occurrences écartées.',
+      'le geste « Valider la répartition » d’un virement importé dont le montant n’est pas celui de l’ordre (#817) : la répartition que la lecture operation propose (« transferSplit »), telle quelle ou avec les parts données, s’écrit sur l’opération, qui se verrouille (D22) ; l’occurrence qu’elle couvre est reprise, les autres sont dites « N’aura pas lieu », sauf celles qu’on écarte ; reprise à un montant hors de la tolérance de l’ordre, l’opération est marquée ponctuelle. L’ordre enregistré ne change pas. Un retour du compte vers le compte principal se répartit de même (#823, « takenBack ») : chaque part dit ce que la tirelire cède, ce qui y était à ramener (« toReturn ») et ce qu’elle tient sur le compte (« held »). Une part négative ou illisible, des parts qui dépassent le virement, ou, sur un retour, une part plus grande que ce que la tirelire tient sur le compte, se refusent, et rien n’est écrit. « split » : la proposition ; « parts » : ce qui s’écrit ; « unallocated » : ce qui reste non affecté, dont « forCharges » pour les charges du compte ; « declined » : les occurrences écartées.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4042,9 +4043,32 @@ export const COMMANDES: readonly Commande[] = [
     }),
   },
   {
+    nom: 'repartir-virements',
+    portee: { dit: 'Répartit en une fois plusieurs virements ou retours, tels que proposés' },
+    rend:
+      'le geste « Valider » de la carte « Virements à répartir » (#823) : les répartitions que la lecture operation propose (« transferSplit »), pour les opérations désignées, ou pour celles que la recherche retient et qui en ont une, s’écrivent en une fois, telles quelles, de la plus ancienne à la plus récente, retours compris. Le résultat est celui de repartir-virement sur chacune. Retirer une opération, c’est ne pas la désigner : elle reste proposée, et les parts des autres ne changent pas. Pour en corriger une, repartir-virement. Si l’une est refusée, rien n’est écrit, et le message la nomme. « splits » : ce qui s’écrit ; « count » : leur nombre.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATIONS, ...RECHERCHE, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, transferSplits, acceptTransferSplits, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operations', await fichierEssaiRepartition(dossier)] },
+    lancer: geste(
+      ['--operations', ...OPTIONS_RECHERCHE],
+      ({ store, ledger, lu, today }) => {
+        vivants(ledger, lu, { '--compte': 'compte' });
+        const c = cibles(ledger, lu, today);
+        const ids = c.designees ? c.ids : transferSplits(ledger, today).flatMap((s) => (c.ids.includes(s.operationId) ? [s.operationId] : []));
+        const r = acceptTransferSplits(ledger, ids, today);
+        if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+        ecrire(store, r.patch, 'Les répartitions ne changent rien.');
+        return { count: r.splits.length, splits: r.splits };
+      },
+      DRAPEAUX_RECHERCHE,
+    ),
+  },
+  {
     nom: 'laisser-non-affecte',
     portee: { dit: 'Refuse la répartition proposée d’un virement, qui garde les parts qu’il a' },
-    rend: 'le geste « Laisser non affecté » d’un virement dont la répartition se propose (#817) : l’opération garde les parts qu’elle a, s’il y en a, se verrouille (D22), et ne se propose plus. Aucune occurrence n’est touchée.',
+    rend: 'le geste « Laisser non affecté » d’un virement, ou d’un retour, dont la répartition se propose (#817, #823) : l’opération garde les parts qu’elle a, s’il y en a, se verrouille (D22), et ne se propose plus. Aucune occurrence n’est touchée.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATION, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, leaveTransferUnallocated, writeEcriture],
