@@ -494,6 +494,12 @@ Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/we
   (`cibles.md`), et rien d'une autre distribution ne la bloque. Un fichier de workflow ne pouvant pas accueillir de test, le harnais le lit
   (tranché dans #69).
   Témoin rouge : « témoin rouge · une CI qui construit l'APK sur chaque PR et le site d'hébergement seulement après fusion »
+- **Harnais** · `apps/hebergement/ligne-de-commande-612-harnais.test.mjs` — « I9 · chaque lecture de l’archive, sans rien installer, rend la même sortie et le même code que le clone (point 4) » :
+  l'archive construite, ouverte hors de tout clone et lancée par `node` seul, sans réseau, rend chaque lecture
+  à l'octet près comme le clone, propose les mêmes écritures, importe, fait et reçoit un paquet (D105) ; son
+  dossier, que la mise à jour remplace, ne reçoit aucune donnée, et elle ne porte rien de la machine qui l'a
+  construite (D84).
+  Témoin rouge : « témoin rouge · une archive sans son module SQLite ne lit plus un fichier »
 - **Vérification manuelle** · `VM-I9-apk` — Si la PR touche la construction de l'application (ses
   dépendances, Vite, Capacitor, le projet Android, les jobs de la CI qui construisent ou publient) :
   construire l'APK depuis la branche en local (`pnpm build`, `npx cap sync android`, puis

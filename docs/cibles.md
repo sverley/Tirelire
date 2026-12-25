@@ -129,7 +129,7 @@ d'une cible de côté ou à venir vaut « à venir ». Le relais PHP ne porte au
 partout (il sert I8). La ligne de commande porte U9, et lui seul : ce que fait l'application s'y fait
 aussi (I12), et ce sont les webapps qui garantissent les autres usages.
 
-| Usage | Webapp · Chromium sur Android | Webapp · Chromium sur ordinateur | Relais PHP seul | Ligne de commande sur ordinateur | sans objet |
+| Usage | Webapp · Chromium sur Android | Webapp · Chromium sur ordinateur | Relais PHP seul | Ligne de commande sur ordinateur |
 |---|---|---|---|---|
 | U1 · Budget seul | **prioritaire** | **prioritaire** | sans objet | sans objet |
 | U2 · Budget et virements permanents | **prioritaire** | **prioritaire** | sans objet | sans objet |
