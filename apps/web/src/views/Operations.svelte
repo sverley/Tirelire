@@ -259,7 +259,7 @@
     refus = r.ok ? [] : [r.message];
     if (!r.ok) return;
     garderALEcran(id);
-    app.applyEcriture(r.patch);
+    if (!app.applyEcriture(r.patch)) return;
     repartitionOuverte = undefined;
     if (editingId === id) editingId = undefined;
   }

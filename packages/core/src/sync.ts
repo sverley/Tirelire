@@ -24,6 +24,7 @@
  * Par les trois voies, un message ne voyage que sous l'enveloppe chiffrée du jeu (`enveloppe.ts`) : qui
  * n'a pas sa clé n'envoie rien et ne lit rien (#740).
  */
+import { LIEU } from '#lieu';
 import { hasDatasetKey, noKey, openMessage, sealMessage, type Envelope } from './enveloppe.js';
 import { parseTimestamp } from './hlc.js';
 import { estIdentiteDeJeu } from './ids.js';
@@ -219,7 +220,7 @@ export function checkSyncFormat(msg: unknown): void {
     // Seul `min` fait demander la mise à jour d'ici ; sans lui, c'est la version qui l'a écrit qui compte.
     const exige = typeof min === 'number' ? min : version;
     if (typeof exige === 'number' && exige > FORMAT_VERSION)
-      throw new FormatRefused('recent', `Le paquet vient d’une version plus récente de Tirelire (format ${String(version)}, ici ${FORMAT_VERSION}) : mettez à jour Tirelire sur cet appareil. Rien n’a été écrit.`);
+      throw new FormatRefused('recent', `Le paquet vient d’une version plus récente de Tirelire (format ${String(version)}, ici ${FORMAT_VERSION}) : ${LIEU.mettezAJour}. Rien n’a été écrit.`);
     if (typeof version !== 'number' || version < OLDEST_READ)
       throw new FormatRefused('ancien', `Le paquet vient d’une version antérieure de Tirelire (format ${String(version)}, ici ${FORMAT_VERSION}) : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.`);
     // Les messages d'avant #741 ont le même numéro de format, et pas de `min`.

@@ -48,8 +48,9 @@ Tirelire/
 │   └── android/            projet Capacitor (icônes, signature, versions par variables d'environnement)
 ├── apps/relay/             relais HTTP minimal (Node), paquets chiffrés
 ├── apps/hebergement/       site pour hébergement mutualisé : PWA + relais PHP, .htaccess, .ovhconfig, assembleur, dépôt FTP
+├── apps/ligne-de-commande/  l'archive livrée à un LLM extérieur (D105) : la ligne de commande en un programme, sa consigne, son assembleur
 ├── docs/                   analyse, décisions, formats d'import, format du fichier SQLite (`format-depot-sqlite.md`), synchronisation, hébergement web, reprise
-└── .github/workflows/ci.yml  tests, build web, APK, releases
+└── .github/workflows/ci.yml  tests, build web, archive de la ligne de commande, APK, releases
 ```
 
 ## Modèle (résumé)

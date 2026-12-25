@@ -65,6 +65,9 @@
         bilan: { recues: somme((l) => l.applied), neuf: somme((l) => l.bundles + l.skipped + l.asking.length) > 0, ...(arrive ? { arrive } : {}) },
       };
     };
+    const relais = app.signalDuRelais(arret);
+    /** Arrêté par un geste (« Arrêter le relais », « Rejoindre ») : il n'y a rien à en dire. */
+    const arrete = () => relais.signal.aborted && !arret.aborted;
     try {
       const lue = (l: DepositsResult) => {
         lectures.push(l);
@@ -73,7 +76,7 @@
         app.showConflicts(l.conflicts);
         for (const h of l.heard) app.noteClock(h.site, h.clockAhead);
       };
-      const r = await relaySync(store, { url: url.trim() }, deviceName.trim() || undefined, arret, lue, !enAttendant, undefined, (aVoir, signal) => app.montrerAvantDEcrire(aVoir, signal));
+      const r = await relaySync(store, { url: url.trim() }, deviceName.trim() || undefined, relais.signal, lue, !enAttendant, undefined, (aVoir, signal) => app.montrerAvantDEcrire(aVoir, signal));
       const { lignes, conflits, aSavoir, bilan } = recu();
       if (!app.tient(store)) return { ...bilan, issue: 'echec', dit: '' };
       if (r.keyReplaced) {
@@ -86,9 +89,11 @@
       return { ...bilan, issue: 'fait', dit: `Relais : ${r.pushed} lignes déposées, ${lignes}${conflits}.${aSavoir}` };
     } catch (err) {
       const { lignes, conflits, aSavoir, bilan } = recu();
-      if (!lectures.length || !app.tient(store)) return { ...bilan, issue: 'echec', dit: quitte && err instanceof LectureInterrompue ? '' : texteDe(err) };
+      if (!lectures.length || !app.tient(store)) return { ...bilan, issue: 'echec', dit: arrete() || (quitte && err instanceof LectureInterrompue) ? '' : texteDe(err) };
       app.reload();
-      return { ...bilan, issue: 'echec', dit: `Relais : ${lignes}${conflits}.${aSavoir} ${texteDe(err)}` };
+      return { ...bilan, issue: 'echec', dit: `Relais : ${lignes}${conflits}.${aSavoir}${arrete() ? '' : ` ${texteDe(err)}`}` };
+    } finally {
+      relais.fini();
     }
   }
   /** Le même, demandé par un geste : un seul à la fois. */
@@ -334,6 +339,7 @@
   async function rejoindre(relais?: string | false) {
     const { i, effet: prevu } = lue ?? {};
     if (!i) return;
+    app.arreterLesEchangesParLeRelais(); // celui qui attendait portait sur l'ancien relais, ou l'ancienne clé (#224)
     try {
       await repartir();
       if (prevu === 'other' || prevu === 'beside') {
@@ -525,6 +531,7 @@
     if (app.relais === adresse.trim()) activation = false;
   }
   async function arreterLeRelais() {
+    app.arreterLesEchangesParLeRelais(); // avant tout : « Continuer » ne doit plus rien pouvoir envoyer (#224)
     await repartir();
     arrivee = undefined;
     app.refuserLeRelais();

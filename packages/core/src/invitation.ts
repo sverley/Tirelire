@@ -6,6 +6,7 @@
  * Elle relie les deux appareils (#31) : par le relais qu'elle nomme, ou en direct par `offer`, à laquelle qui
  * rejoint rend une réponse (`createAnswer`). L'adresse d'un relais se juge ici (`relayAddressProblem`, C3).
  */
+import { LIEU } from '#lieu';
 import { sha256 } from '@noble/hashes/sha2';
 import { datasetKey, fromBase64Url, isDatasetKey, isKeyReplaced, needsNewInvitation, newDatasetKey, openMessage, sealMessage, toBase64Url } from './enveloppe.js';
 import { estIdentiteDeJeu } from './ids.js';
@@ -133,7 +134,7 @@ export function readInvitation(texte: string): Invitation {
   if (!lu || typeof lu !== 'object') throw abimee;
   const { v, dataset, name, key, relay, offer } = lu as Record<string, unknown>;
   if (typeof v === 'number' && v > VERSION)
-    throw new FormatRefused('recent', 'Cette invitation vient d’une version plus récente de Tirelire : mettez à jour Tirelire sur cet appareil, puis rejoignez. Rien n’a changé sur cet appareil.');
+    throw new FormatRefused('recent', `Cette invitation vient d’une version plus récente de Tirelire : ${LIEU.mettezAJour}, puis rejoignez. Rien n’a changé sur cet appareil.`);
   if (v !== VERSION || !estIdentiteDeJeu(dataset) || !isDatasetKey(key)) throw abimee;
   if (name !== undefined && typeof name !== 'string') throw abimee;
   const relayRefused = relay === undefined ? undefined : relayAddressProblem(String(relay));

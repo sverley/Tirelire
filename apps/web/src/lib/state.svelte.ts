@@ -313,6 +313,31 @@ class AppState {
     this.conversation.interrompre();
   }
 
+  /** Les échanges par le relais en cours : cesser de s'en servir les arrête (#224). */
+  private parLeRelais = new Set<AbortController>();
+
+  /** Le signal d'un échange par le relais : il s'arrête avec `arret`, ou quand ces échanges sont arrêtés. */
+  signalDuRelais(arret: AbortSignal): { signal: AbortSignal; fini: () => void } {
+    const echange = new AbortController();
+    const suivre = () => echange.abort(arret.reason);
+    if (arret.aborted) suivre();
+    else arret.addEventListener('abort', suivre);
+    this.parLeRelais.add(echange);
+    return {
+      signal: echange.signal,
+      fini: () => {
+        arret.removeEventListener('abort', suivre);
+        this.parLeRelais.delete(echange);
+      },
+    };
+  }
+
+  /** Ceux qui attendent d'être lus comme ceux qui attendent le relais : plus rien n'en part, et aucun ne le remet en service. */
+  arreterLesEchangesParLeRelais(): void {
+    for (const echange of this.parLeRelais) echange.abort();
+    this.parLeRelais.clear();
+  }
+
   /** La conversation avec le copilote (D103, #616) : elle dure le temps de la page, d'un écran à l'autre, et n'est gardée nulle part. */
   readonly conversation = new Conversation(this);
 
@@ -742,6 +767,7 @@ class AppState {
 
   /** Relier ce jeu sans relais, ou cesser de s'en servir (#31). */
   refuserLeRelais(): void {
+    this.arreterLesEchangesParLeRelais();
     declineRelay(this.store);
     this.lireDates();
   }

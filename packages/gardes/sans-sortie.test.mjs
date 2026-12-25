@@ -125,7 +125,7 @@ describe('[niveau 4] D83 · un harnais joué en local ne sort pas de la machine 
 
   test('[niveau 2] #113 : chaque lanceur local du dépôt est branché sur la garde', () => {
     assert.ok(existsSync(join(RACINE, V.SANS_SORTIE)) && existsSync(join(RACINE, V.SANS_SORTIE_VITEST)));
-    assert.deepEqual(V.paquetsDuWorkspace(), ['packages/core', 'packages/gardes', 'apps/hebergement', 'apps/relay', 'apps/web']);
+    assert.deepEqual(V.paquetsDuWorkspace(), ['packages/core', 'packages/gardes', 'apps/hebergement', 'apps/ligne-de-commande', 'apps/relay', 'apps/web']);
     assert.deepEqual(V.verifierLanceursLocaux(), []);
   });
 

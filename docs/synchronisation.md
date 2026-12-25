@@ -411,9 +411,9 @@ contient un, rien ne s'écrit, ne s'apprend ni ne se dépose de plus tant que l'
 l'écartée, et choisi « Continuer » (écran Synchronisation, bandeau ailleurs). Il ne choisit pas entre elles : la plus
 récente reste retenue.
 
-- **Interrompu avant** — page fermée, main perdue, autre jeu ouvert, données remplacées, ou écran Synchronisation quitté
-  pendant une attente ou un échange direct —, l'échange n'a rien écrit : le suivant, par la même voie ou par une autre,
-  retrouve le conflit de lui-même. Un paquet se rouvre.
+- **Interrompu avant** — page fermée, main perdue, autre jeu ouvert, données remplacées, écran Synchronisation quitté
+  pendant une attente ou un échange direct, ou, par le relais, relais arrêté ou refusé et « Rejoindre » —, l'échange n'a
+  rien écrit : le suivant, par la même voie ou par une autre, retrouve le conflit de lui-même. Un paquet se rouvre.
 - **« Continuer »** refait la réception sur les données telles qu'elles sont alors : ce que l'utilisateur a modifié en
   lisant reste, et un conflit que l'échange n'a pas encore montré se montre à son tour. L'échange se termine ensuite, et
   la liste reste affichée le temps de la session, même s'il échoue.
