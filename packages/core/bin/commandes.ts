@@ -7302,7 +7302,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.proposeSmoothing, coeur.knowledgeCovers, coeur.knowledgeUnion, coeur.siteOf, coeur.descendantsOf, coeur.divisionOf,
       coeur.resolveShares, coeur.variableRest, coeur.entrySuggestions, coeur.orderPartsShown, coeur.lireBase,
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
-      coeur.stoppedSeriesEnd, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
+      coeur.stoppedSeriesEnd, coeur.rhythmDates, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.smoothingPatch, coeur.upcomingCushionProposal, coeur.amountForCruise, coeur.accountBalanceStart,
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.dropLoneOwnRows, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate, coeur.averagedSpending, coeur.provisionPayments, coeur.payingFlow,
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
