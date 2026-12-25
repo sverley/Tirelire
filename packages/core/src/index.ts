@@ -37,6 +37,7 @@ export * from './depense-unique.js';
 export { isSeasonal, reviewSeasons, seasonMonthsLabel, type SeasonRef, type SeasonReview } from './saison.js';
 export type { ReturnedIncomes, SpreadReading, SpreadStep } from './revenu-reparti.js';
 export * from './bilan-duree.js';
+export * from './annee-tirelires.js';
 export * from './lecture-budget.js';
 export * from './matelas.js';
 export * from './propositions.js';

@@ -48,3 +48,4 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    le périmètre d'un patron. Il ne calcule rien d'eux une seconde fois et n'écrit rien (#628). La ligne de
    commande le rend ; il se lit depuis le Bilan, sur le dernier patron affiché sur l'appareil, un choix de
    l'instance gardé hors du fichier (#629).
+5. L’année des tirelires — ce que chacune a reçu, payé et contient, période par période — se lit au Bilan, dans « Ce qui a été dépensé », sous « Vos tirelires, période par période » (#816).
