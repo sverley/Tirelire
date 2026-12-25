@@ -548,7 +548,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
    * au-delà du pas d'arrondi, dans un sens comme dans l'autre — c'est le seul endroit du plan qui
    * demande un geste hors de l'application. Rien ne s'y réécrit (I10).
    */
-  const lireOrdres = (a: Account, ordres: PlannedFlow[], permanent: Cents, breakdown: PlanTransfer['breakdown'], ferme?: 'retire' | 'clos') => {
+  const lireOrdres = (a: Account, ordres: PlannedFlow[], permanent: Cents, breakdown: PlanTransfer['breakdown'], ferme?: 'retired' | 'clos') => {
     const bankOrder = (aDesTirelires || permanent > 0) && ordres.length > 0 ? compareOrders(ordres, permanent, breakdown, ledger, ledger.settings.orderRounding) : undefined;
     // Un ordre gardé tel quel reste lisible, à surveiller : il ne compte plus parmi les avertissements (#205, D20).
     if (bankOrder && ordres.length === 1 && keptOrderHolds(ordres[0]!, bankOrder, permanent, ledger.settings.orderRounding)) bankOrder.kept = true;
@@ -690,7 +690,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       const clos = idx.closedAccounts.has(a.id);
       if (!clos && (!a.deletedAt || a.id === principal.id || idx.accountsById.has(a.id))) continue;
       const ordres = standingOrderFlows(ledger.plannedFlows, principal.id, a.id, asOf);
-      const lu = lireOrdres(a, ordres, 0, [], clos ? 'clos' : 'retire');
+      const lu = lireOrdres(a, ordres, 0, [], clos ? 'clos' : 'retired');
       if (!lu.bankOrder) continue;
       transfers.push({
         accountId: a.id,
