@@ -651,11 +651,13 @@ Le fichier et chaque paquet de synchronisation portent leur format et sa version
 version que l'application ne lit pas est refusée en le disant, sans rien ouvrir, écrire ni
 effacer : l'utilisateur garde le fichier tel quel et choisit la suite (C1, C8).
 
-La liberté du format vaut pour les bêtas (D91). Avant `v1`, la première version publique, une
-version publiée peut refuser un fichier d'un format antérieur en le disant, sans migration : un
-changement de format passe par une nouvelle version du format, l'ancienne est refusée comme une
-version inconnue, et le code ne garde rien d'elle — ni colonne retirée, ni table laissée pour un pair
-en arrière, ni étape de migration, ni synonyme d'une valeur ancienne. À partir de `v1`, toute
+La liberté du format vaut pour les bêtas (D91). Avant `v1`, la première version publique, un
+changement de format passe par une nouvelle version du format. À partir de `v0.5`, une version
+publiée ouvre les fichiers de la version numérotée qui la précède, `v0.4` pour la première, et les
+convertit sans perte (porteur, 25 décembre 2026, #814) ; un format plus ancien peut être refusé en le
+disant, comme une version inconnue. Le code ne garde rien d'autre des formats anciens — ni colonne
+retirée, ni table laissée pour un pair en arrière, ni synonyme d'une valeur ancienne. Un paquet de
+synchronisation ou un budget JSON d'une autre version reste refusé. À partir de `v1`, toute
 version lit les formats publiés depuis `v1` : un changement de format fournit une migration ou reste
 rétrocompatible. Une migration s'écrit quand un format publié depuis `v1` l'exige, et seulement
 alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retirée d'un tel format
@@ -2338,7 +2340,7 @@ nouvelle date.
 
 Un numéro de version porte une promesse. Les versions `v0.x`, socle et versions d'usage, sont des
 **bêtas** : publiées par leur tag et utilisables, elles laissent le format du fichier libre de
-changer d'une version à la suivante sans migration (D30), et le disent à l'utilisateur avant qu'il y
+changer d'une version à la suivante (D30), et le disent à l'utilisateur avant qu'il y
 mette de vraies données (C4, C5). `v1` est la **première version publique** : elle pose le
 **verrou** du format — à partir d'elle, tout changement de format fournit une migration ou reste
 rétrocompatible (D30). Elle vient quand ce qui fait bouger le format a été exercé : son entrée dans

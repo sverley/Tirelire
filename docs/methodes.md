@@ -551,6 +551,11 @@ chacune de ses cibles, et les vérifications manuelles du porteur ; le tag de so
 (D83). Une version livrée ne régresse pas : ce que son critère de fin tient vert le reste à chaque
 PR.
 
+De `v0.5` à la dernière version avant `v1`, chaque entrée dit son objectif, le palier de
+fonctionnalités que l'utilisateur atteint, et son critère de fin le vérifie de trois façons : des
+tests de validation, joués sur un exemple inventé ; une vérification avec les données réelles du
+porteur, hors du dépôt (D84) ; ses vérifications manuelles (porteur, 25 décembre 2026).
+
 Le socle ne garantit aucun usage : il intègre les contraintes structurelles de tous les usages et de
 toutes les cibles actives — données, sauvegarde, synchronisation, versions d'instances,
 distribution. Il s'étale en incréments, dont le premier est `v0.0` : un incrément ne contient que ce
