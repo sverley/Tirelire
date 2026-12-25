@@ -118,16 +118,28 @@ describe('[niveau 4] #866 · corriger une saisie garde ce qu’elle rapproche', 
       expect(code, erreur).toBe(0);
       return JSON.parse(sortie) as Record<string, any>;
     };
+    // Point 1 : reçue partout où elle se lit — alertes, Plan et Bilan disent la même chose avant et après, au libellé près.
+    const lectures = async () => {
+      let tout = '';
+      for (const [commande, ...args] of [['alertes'], ['plan'], ['situation'], ['soldes']] as const) {
+        const code = await executer([commande, fichier, '--date', '2026-09-03', ...args], { cwd, sortie: (t) => (tout += t + '\n'), erreur: (t) => (tout += t + '\n') });
+        expect(code, tout).toBe(0);
+      }
+      return tout.replaceAll('VIR SALAIRE AOUT', 'Autre');
+    };
+    const avant = await lectures();
     const garde = await jouer('--libelle', 'Autre');
     expect(garde['operation']).toMatchObject({ plannedFlowId: 'flow-salaire', plannedDate: '2026-08-28', oneOff: true });
     expect(garde['unlinkedOccurrence']).toBeUndefined();
     expect((await jouer('--libelle', 'Autre', '--valider', garde['proposal']))['unlinkedOccurrence']).toBeUndefined();
+    expect(await lectures()).toBe(avant);
     const propose = await jouer('--nature', 'expense');
     const defait = await jouer('--nature', 'expense', '--valider', propose['proposal']);
     for (const r of [propose, defait]) {
       expect(r['unlinkedOccurrence']).toMatchObject({ flowId: 'flow-salaire', occurrenceDate: '2026-08-28' });
       expect(r['operation'].plannedFlowId).toBeUndefined();
     }
+    expect(await lectures()).not.toBe(avant);
     expect((await jouer('--libelle', 'Encore'))['operation'].plannedFlowId).toBeUndefined();
   });
 });
