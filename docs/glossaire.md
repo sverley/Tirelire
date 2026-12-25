@@ -208,7 +208,9 @@ deux opérations importées, qui comptent toutes les deux (D88, #578).
 ## Appariement
 
 Le lien entre les deux côtés d'un virement interne, un débit et un crédit de deux comptes suivis : chacun
-désigne l'autre, de sorte que le virement ne compte qu'une fois (D88). Il se fait sans confirmation
+désigne l'autre, de sorte que le virement ne compte qu'une fois (D88). Il n'a qu'une répartition entre les
+tirelires, celle d'une seule de ses deux lignes, que chacune montre et que l'on corrige depuis l'une ou l'autre
+(D19, #857). Il se fait sans confirmation
 seulement quand la destination du virement est connue — un compte que l'utilisateur a désigné, ou que
 reconnaît le libellé d'un ordre enregistré vers lui (D11) —, et se propose sinon. À ne pas confondre avec
 le **rapprochement**, le lien entre deux opérations qui désignent le même mouvement.

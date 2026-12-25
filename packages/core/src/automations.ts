@@ -15,6 +15,7 @@
 import { gardeInconnu, memeStructure, ventilationsProtegees } from './protection.js';
 import { copiesByOperation, lectureUnie, surLectureUnie } from './copies.js';
 import { liveSubOperations } from './suboperations.js';
+import { avecParts, deuxDecisions, retainedSide, transferReader, uneSeuleRepartition } from './repartition-virement.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
 import { signedAllocation } from './ventilation-ordre.js';
 import { alive, isLocked } from './model.js';
@@ -140,6 +141,11 @@ export interface Outcome {
   restored?: SubOperation[];
   /** Règles ayant écrit quelque chose, du rang le plus élevé au rang 1. */
   by: Id[];
+  /**
+   * Les tirelires que les règles donnent à cette ligne d'un virement, et qui ne comptent pas : l'autre ligne
+   * porte la répartition (#857, point 10). Elles ne sont pas dans `allocation`.
+   */
+  uncountedTirelires?: Id[];
 }
 
 /** Une part, sans ce qui l'identifie. */
@@ -410,7 +416,40 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
     replaceVentilation(patch, id, parts(id), after.allocation, 'automation');
     return patch.subOperations.map((s) => gardeInconnu(avant.get(s.id), s));
   };
-  return [...libres.values()].map((op) => lire(op)!);
+  const diffs = new Map([...libres.values()].map((op) => [op.id, lire(op)!]));
+  sansTirelireDeLAutreLigne(ledger, diffs, protegees);
+  return [...diffs.values()];
+}
+
+/** Les règles donnent-elles une tirelire à cette opération : un automatisme a écrit sa ventilation, et une part en porte une. */
+const tireliresDonnees = (o: Outcome): Id[] => (o.keepsVentilation || o.restored ? [] : [...new Set(o.allocation.flatMap((l) => (l.tirelireId ? [l.tirelireId] : [])))]);
+
+/**
+ * Un automatisme ne touche pas à la répartition d'un virement que porte l'autre ligne (#857, point 10) : il classe la
+ * sienne sans lui donner de tirelire. L'autre ligne la porte si elle est verrouillée avec une répartition, ou si
+ * la sienne prévaut après ce passage, un automatisme qui verrouille ne rendant pas sa ligne plus sûre qu'une autre.
+ */
+function sansTirelireDeLAutreLigne(ledger: Ledger, diffs: Map<Id, AutomationDiff>, protegees: Set<Id>): void {
+  if (![...diffs.values()].some((d) => d.operation.transferAccountId && tireliresDonnees(d.after).length)) return;
+  const tirelires = new Set(alive(ledger.tirelires).map((t) => t.id));
+  const { ids, read } = transferReader(ledger);
+  const aRetirer: AutomationDiff[] = [];
+  for (const id of ids) {
+    const d = diffs.get(id);
+    if (!d || d.leftAsIs || !tireliresDonnees(d.after).length) continue;
+    const { side, other } = read(id)!;
+    const autre = diffs.get(other.operation.id);
+    const repartie = autre && !autre.leftAsIs && !autre.after.keepsVentilation ? (autre.after.restored ?? autre.after.allocation).some((l) => !!l.tirelireId && tirelires.has(l.tirelireId)) : other.repartie;
+    if (retainedSide({ operation: side.operation, repartie: true }, { operation: other.operation, repartie })?.id === other.operation.id) aRetirer.push(d);
+  }
+  for (const d of aRetirer) {
+    d.after.uncountedTirelires = tireliresDonnees(d.after);
+    const sans = d.after.allocation.map(({ tirelireId: _tirelire, ...l }) => l);
+    d.after.allocation = sans.some((l) => l.categoryId) ? sans : [];
+    const { before, after } = d;
+    d.changed = before.state !== after.state || before.oneOff !== after.oneOff || before.subOperations.length !== before.allocation.length || !sameAllocation(before.allocation, after.allocation);
+    if (d.changed && protegees.has(d.operation.id) && !memeStructure(before.subOperations, ventilationApres(d).subOperations)) Object.assign(d, { changed: false, leftAsIs: true });
+  }
 }
 
 /**
@@ -461,12 +500,21 @@ export function applyBulkAction(ledger: Ledger, operationIds: Id[], action: Auto
   return surLectureUnie(ledger, (l) => appliquerAuGroupe(l, operationIds, action));
 }
 
+/** Ce que l'action écrit sur une opération ; `subs`, ses parts ensuite. */
+interface AuGroupe {
+  operation: Operation;
+  patch: Patch;
+  subs: SubOperation[];
+}
+
 function appliquerAuGroupe(ledger: Ledger, operationIds: Id[], action: AutomationAction): Patch {
   const patch = emptyPatch();
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const wanted = new Set(operationIds);
   const subsByOp = subOperationsByOperation(ledger);
   const protegees = ventilationsProtegees(ledger.subOperations);
+  const lines = actionAllocation(action, categories);
+  const ecrites = new Map<Id, AuGroupe>();
   for (const op of alive(ledger.operations)) {
     if (!wanted.has(op.id)) continue;
     const next: Operation = { ...op, state: stateAfter(op.state, action.state ?? 'lock') };
@@ -474,21 +522,76 @@ function appliquerAuGroupe(ledger: Ledger, operationIds: Id[], action: Automatio
       if (action.oneOff) next.oneOff = true;
       else delete next.oneOff;
     }
-    const lines = actionAllocation(action, categories);
+    const subs = subsByOp.get(op.id) ?? [];
+    const ventilation = emptyPatch();
     if (lines) {
-      const subs = subsByOp.get(op.id) ?? [];
-      const ventilation = emptyPatch();
       replaceVentilation(ventilation, op.id, subs, lines, 'user');
       if (protegees.has(op.id) && !memeStructure(subs, ventilation.subOperations)) {
         (patch.protegees ??= []).push(op.id);
         continue;
       }
-      patch.subOperations.push(...ventilation.subOperations);
-      patch.removedSubOperations!.push(...ventilation.removedSubOperations!);
     }
-    patch.operations.push(next);
+    ecrites.set(op.id, { operation: next, patch: ventilation, subs: lines ? ventilation.subOperations : subs });
+  }
+  uneRepartitionParVirement(ledger, ecrites, wanted, action, lines, patch);
+  for (const { operation, patch: p } of ecrites.values()) {
+    patch.operations.push(operation);
+    patch.subOperations.push(...p.subOperations);
+    patch.removedSubOperations!.push(...p.removedSubOperations!);
   }
   return patch;
+}
+
+/**
+ * L'action groupée laisse une seule répartition à chaque virement apparié qu'elle vise, par une ligne ou par
+ * les deux (#857, point 8). Une tirelire donnée devient celle du virement, portée par la ligne visée, le débit
+ * si les deux le sont. Sans tirelire, l'action garde celle du virement — une ligne dont elle remplace les
+ * parts perd la sienne, comme toute opération —, et n'en tranche pas deux que l'utilisateur a décidées (point 12).
+ * Une ventilation venue d'une version plus récente qui devrait changer laisse les deux lignes telles quelles (D100).
+ */
+function uneRepartitionParVirement(ledger: Ledger, ecrites: Map<Id, AuGroupe>, wanted: Set<Id>, action: AutomationAction, lines: AllocationLine[] | undefined, patch: Patch): void {
+  const { ids, read } = transferReader(ledger);
+  const verrouille = (action.state ?? 'lock') === 'lock';
+  const vues = new Set<Id>();
+  for (const id of ids) {
+    if (vues.has(id) || !wanted.has(id)) continue;
+    const t = read(id)!;
+    const cotes = [t.side, t.other];
+    const autreId = t.other.operation.id;
+    vues.add(id).add(autreId);
+    if (cotes.some((c) => wanted.has(c.operation.id) && !ecrites.has(c.operation.id))) {
+      for (const c of cotes) ecrites.delete(c.operation.id);
+      continue;
+    }
+    if (!lines && (!verrouille || deuxDecisions(t))) continue;
+    const donne = !!lines?.some((l) => l.tirelireId);
+    const visees = cotes.filter((c) => ecrites.has(c.operation.id)).map((c) => c.operation);
+    const porteuse = donne ? (visees.find((o) => o.amount < 0) ?? visees[0]!).id : lines && t.carrierId && ecrites.has(t.carrierId) ? undefined : t.carrierId;
+    let apres = t;
+    for (const c of cotes) if (ecrites.has(c.operation.id)) apres = avecParts(apres, c.operation.id, ecrites.get(c.operation.id)!.subs);
+    const seule = uneSeuleRepartition(apres, porteuse, (x) => ventilationsProtegees(x).size > 0);
+    if (!seule) {
+      (patch.protegees ??= []).push(...cotes.flatMap((c) => (ventilationsProtegees(t.parts.get(c.operation.id)!).size ? [c.operation.id] : [])));
+      for (const c of cotes) ecrites.delete(c.operation.id);
+      continue;
+    }
+    for (const { operation } of cotes) {
+      const avant = ecrites.get(operation.id);
+      const siennes = seule.subOperations.filter((s) => s.operationId === operation.id);
+      const parts = apres.parts.get(operation.id)!;
+      const retirees = parts.filter((s) => seule.removed.includes(s.id)).map((s) => s.id);
+      const verrouiller = verrouille && seule.verrouillees.includes(operation.id) && (avant?.operation ?? operation).state !== 'locked';
+      if (!siennes.length && !retirees.length && !verrouiller) continue;
+      const e = avant ?? { operation, patch: emptyPatch(), subs: parts };
+      if (verrouiller) e.operation = { ...e.operation, state: 'locked' };
+      const posees = new Map(e.patch.subOperations.map((s) => [s.id, s]));
+      for (const s of siennes) posees.set(s.id, s);
+      for (const x of retirees) posees.delete(x);
+      e.patch.subOperations = [...posees.values()];
+      e.patch.removedSubOperations = [...new Set([...e.patch.removedSubOperations!, ...retirees.filter((x) => ledger.subOperations.some((s) => s.id === x))])];
+      ecrites.set(operation.id, e);
+    }
+  }
 }
 
 /**

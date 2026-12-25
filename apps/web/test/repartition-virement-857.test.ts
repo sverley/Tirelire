@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+/** #857 — un virement importé des deux côtés, à l'écran Opérations : une seule répartition, montrée et corrigée depuis chaque ligne, et le doute (points 6, 7, 8 et 12). Données inventées (D84). */
+import { describe, expect, it } from 'vitest';
+import { normalizeLabel, type Ledger, type Operation, type SubOperation } from '@tirelire/core';
+import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { livreCumule } from './virement-cumule-817';
+
+fixerLeJour('2026-10-31');
+
+const op = (id: string, accountId: string, date: string, amount: number, label: string, plus: Partial<Operation>): Operation => ({ id, accountId, origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount, state: 'locked', ...plus });
+const part = (operationId: string, tirelireId: string, amount: number): SubOperation => ({ id: `${operationId}-${tirelireId}`, operationId, tirelireId, share: { kind: 'fixed', amount } });
+
+async function ouvrir(subOperations: SubOperation[], state: Operation['state'] = 'locked') {
+  const l: Ledger = livreCumule();
+  await ouvrirLApplication();
+  await app.replaceWith({
+    ...l,
+    operations: [
+      op('debit', 'acc-principal', '2026-10-20', -50000, 'VIR EXEMPLE', { transferAccountId: 'livret', transferOperationId: 'credit' }),
+      op('credit', 'livret', '2026-10-22', 50000, 'VIREMENT RECU EXEMPLE', { state, transferAccountId: 'acc-principal', transferOperationId: 'debit' }),
+    ],
+    subOperations,
+  });
+  await rendu();
+  await allerA('Opérations');
+}
+const ligne = (id: string) => document.querySelector(`main [data-operation="${id}"]`)!;
+const porteuses = () => [...new Set(projet().subOperations.filter((s) => s.tirelireId && !s.deletedAt).map((s) => s.operationId))];
+async function toutMontrer() {
+  const choix = tous<HTMLSelectElement>('main select').find((s) => [...s.options].some((o) => o.value === 'transfer'))!;
+  choix.value = 'transfer';
+  choix.dispatchEvent(new Event('change', { bubbles: true }));
+  await rendu();
+}
+
+describe('[niveau 4] #857 · l’écran Opérations', () => {
+  it('6 et 7. chaque ligne montre la répartition, et la corriger depuis l’autre la déplace', async () => {
+    await ouvrir([part('debit', 'epargne', -40000), part('debit', 'vacances', -10000)], 'reconciled');
+    await toutMontrer();
+    for (const id of ['debit', 'credit']) {
+      expect(t(ligne(id))).toMatch(id === 'debit' ? /Épargne \/ −400,00 € \+ Vacances \/ −100,00 €/ : /Épargne \/ 400,00 € \+ Vacances \/ 100,00 €/);
+      expect(t(ligne(id).querySelector('.repartition-virement'))).toContain('la même pour ses deux lignes');
+    }
+    await presser(ligne('credit').querySelector<HTMLElement>('button.label')!);
+    const tirelires = () => tous<HTMLSelectElement>('form.edit label.f', ligne('credit')).filter((x) => t(x).startsWith('Tirelire')).map((x) => x.querySelector('select')!);
+    expect(tirelires().map((s) => s.value)).toEqual(['epargne', 'vacances']);
+    tirelires()[1]!.value = 'epargne';
+    tirelires()[1]!.dispatchEvent(new Event('change', { bubbles: true }));
+    await rendu();
+    expect(porteuses()).toEqual(['credit']);
+    expect(t(ligne('debit'))).not.toContain('Vacances');
+  });
+
+  it('12. deux répartitions décidées : le doute sur chaque ligne, et « Garder celle-ci » le lève', async () => {
+    await ouvrir([part('debit', 'epargne', -50000), part('credit', 'vacances', 50000)]);
+    for (const id of ['debit', 'credit']) expect(t(ligne(id).querySelector('.repartition-en-doute'))).toMatch(/deux répartitions.*Épargne.*Vacances.*retiennent celle de « Compte courant »/);
+    const garder = tous<HTMLButtonElement>('.garder-repartition', ligne('credit')).find((b) => t(b).startsWith('Garder celle-ci'))!;
+    expect(porteuses()).toEqual(['debit', 'credit']);
+    await presser(garder);
+    expect(porteuses()).toEqual(['credit']);
+    expect(document.querySelector('.repartition-en-doute')).toBeNull();
+  });
+});

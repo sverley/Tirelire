@@ -88,8 +88,7 @@ function readPeriod(e: Tirelire, idx: LedgerIndex, p: Period, asOf: ISODate): { 
     details.push({ kind: 'dotation', total: part > 0 ? 'received' : 'paid', date: p.start, label: needName(need, e), amount: Math.abs(part), needId: need.id });
   }
 
-  // Les deux côtés d'un virement sur la même tirelire se compensent : seul ce qui n'est pas compensé dans la période se lit.
-  const virements = new Map<Id, TirelireYearLine[]>();
+  // Un virement interne ne change pas le solde d'une tirelire (D19, #857) : son effet est nul, et ne se lit pas.
   const operations: TirelireYearLine[] = [];
   for (const x of idx.entriesByTirelire.get(e.id) ?? []) {
     if (x.date < from || x.date > to || x.effect === 0) continue;
@@ -97,12 +96,8 @@ function readPeriod(e: Tirelire, idx: LedgerIndex, p: Period, asOf: ISODate): { 
     const lissage = idx.smoothingOperations.has(op.id);
     const total = lissage || x.effect > 0 ? 'received' : 'paid';
     const line: TirelireYearLine = { kind: lissage ? 'smoothing' : 'operation', total, date: x.date, label: lissage ? '' : op.label, amount: total === 'paid' ? -x.effect : x.effect, operationId: op.id };
-    if (op.transferAccountId && op.transferOperationId) {
-      const paire = op.id < op.transferOperationId ? op.id : op.transferOperationId;
-      virements.set(paire, [...(virements.get(paire) ?? []), line]);
-    } else operations.push(line);
+    operations.push(line);
   }
-  for (const lignes of virements.values()) if (lignes.reduce((s, l) => s + (l.total === 'paid' ? -l.amount : l.amount), 0) !== 0) operations.push(...lignes);
   details.push(...operations.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)));
 
   // La libération est datée du dernier jour de la période : elle ne compte qu'une fois ce jour passé.

@@ -50,6 +50,7 @@ import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
 import type { LedgerStore } from './store.js';
 import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
 import { checkOrderCorrection, withOrderAllocation, type OrderPartInput, type PartNames } from './ventilation-ordre.js';
+import { partsFromOtherSide, transferRepartitions, type TransferRepartition } from './virement-partage.js';
 
 // ── L'écriture d'un geste ─────────────────────────────────────────────────────────────────────
 
@@ -235,6 +236,12 @@ export interface DivisionLevel {
   chain: SubOperation[];
   /** Les sous-opérations qu'il contient. */
   division: SubOperation[];
+  /**
+   * Les parts que montre l'éditeur : celles de `division`, chacune avec son identifiant ; ou, au premier niveau
+   * d'une ligne de virement dont l'autre porte la répartition, celle-ci dans le signe de la ligne, sans
+   * identifiant (#857). Les enregistrer (`saveDivision`) corrige la répartition du virement.
+   */
+  parts: SubOperationDraft[];
 }
 
 /** Le niveau `levelId` de l'opération ; `undefined` si l'opération ou la sous-opération n'existe pas. */
@@ -250,11 +257,14 @@ export function divisionLevel(ledger: Ledger, operationId: Id, levelId?: Id): Di
     if (s.categoryId) inherited.categoryId = s.categoryId;
     if (s.tirelireId) inherited.tirelireId = s.tirelireId;
   }
+  const division = subs.filter((s) => (s.parentId ?? undefined) === levelId);
+  const parts = levelId === undefined ? partsFromOtherSide(ledger)(op.id) : undefined;
   return {
     amount: levelId === undefined ? op.amount : (subOperationAmount(op, subs, levelId) ?? 0),
     inherited,
     chain,
-    division: subs.filter((s) => (s.parentId ?? undefined) === levelId),
+    division,
+    parts: parts ?? division.map(({ id, categoryId, tirelireId, share, replenishment, date }) => ({ id, ...(categoryId ? { categoryId } : {}), ...(tirelireId ? { tirelireId } : {}), share, ...(replenishment ? { replenishment } : {}), ...(date ? { date } : {}) })),
   };
 }
 
@@ -576,11 +586,24 @@ function removeRound(ledger: Ledger, ids: Id[]): Ecriture {
 
 // ── L'action groupée et l'automatisme ─────────────────────────────────────────────────────────
 
-/** L'aperçu d'une action groupée (D26) : chaque opération qui change, son libellé, son état avant et après. */
-export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAction): Array<{ operationId: Id; label: string; before: OperationState; after: OperationState }> {
-  return applyBulkAction(ledger, targets, action).operations.map((next) => {
+/** Ce qu'une action groupée change d'une opération, tel que l'aperçu le montre. */
+export interface BulkPreviewLine {
+  operationId: Id;
+  label: string;
+  before: OperationState;
+  after: OperationState;
+  /** Sur une ligne d'un virement apparié : sa répartition après l'action, la même pour ses deux lignes (#857, point 8). */
+  repartition?: Pick<TransferRepartition, 'parts' | 'text' | 'note'>;
+}
+
+/** L'aperçu d'une action groupée (D26) : chaque opération qui change, son libellé, son état avant et après, et la répartition d'un virement. */
+export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAction): BulkPreviewLine[] {
+  const patch = applyBulkAction(ledger, targets, action);
+  const repartitions = transferRepartitions(applyPatchToLedger(ledger, patch));
+  return patch.operations.map((next) => {
     const before = ledger.operations.find((o) => o.id === next.id)!;
-    return { operationId: next.id, label: before.label, before: before.state, after: next.state };
+    const r = repartitions.get(next.id);
+    return { operationId: next.id, label: before.label, before: before.state, after: next.state, ...(r ? { repartition: { parts: r.parts, text: r.text, note: r.note } } : {}) };
   });
 }
 

@@ -346,6 +346,13 @@ les distingue pas. Ce qu'une sous-opération ne porte pas — catégorie, tireli
 le prend du niveau qui la contient. Une opération sans aucune sous-opération vaut une sous-opération
 variable sans classement.
 
+Un virement interne dont les deux lignes sont dans le fichier, l'une désignant l'autre
+(`transfer_operation_id`, posé d'un côté ou des deux), n'a qu'une répartition entre les tirelires (D19,
+#857) : les parts d'une seule de ses deux lignes, qui valent pour les deux comptes, à la date de cette ligne ; les
+tirelires que porte l'autre ne se lisent pas, ses catégories si. Quand les deux portent des tirelires, l'application lit
+celles de la ligne verrouillée (`state` = `locked`), puis de celle qui rapproche une occurrence ou une
+saisie, puis de toute autre ; à rang égal, celles du débit. Un fichier fabriqué les pose sur une seule.
+
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `id` | TEXT | oui | non | établie | texte | — | Identifiant de la sous-opération : la clé `part_…` d'une part que l'application établit (section « L'identité d'une part établie »), un UUID v7 d'une part que l'utilisateur saisit ou décide. |

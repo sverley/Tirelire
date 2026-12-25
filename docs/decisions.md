@@ -452,6 +452,20 @@ d'ouverture ; le solde initial est leur somme, et aucun calcul ne le lit sur le 
 placement. Sans montant choisi, la saisie propose le compte par défaut : le seul compte du placement
 quand le placement n'en compte qu'un, le compte principal sinon.
 
+Amendé le 25 décembre 2026 (#857) : un virement entre deux comptes n'a qu'une **répartition** entre les tirelires —
+les parts qui en portent une —, même quand il a deux lignes appariées, une par relevé (D88). Seule compte celle
+d'une de ses deux lignes, à la date de cette ligne, pour les deux comptes, comme quand un seul relevé est importé ;
+l'autre ligne ne compte dans aucune tirelire. Quand les deux en ont une, c'est celle de la ligne verrouillée
+(D22) ; puis de celle qui rapproche une occurrence ou une saisie ; puis de toute autre ; à rang égal, celle du
+débit. Rien d'autre n'entre dans ce choix, ni l'ordre des imports, ni l'appareil : il est le même partout.
+La corriger depuis l'une ou l'autre ligne corrige celle du virement : une seule ligne la porte ensuite, et l'autre
+garde ses catégories ; retirer toute tirelire laisse le virement non affecté. Un automatisme qui classe la ligne
+dont l'autre porte la répartition n'y change rien : la tirelire qu'il donne ne compte pas, et la ligne le dit.
+Quand chaque ligne a la sienne, différente, et que chacune est verrouillée ou vient d'un rapprochement,
+l'application montre le doute, avec celle que les calculs retiennent ; l'utilisateur garde l'une, et rien ne s'écrit avant.
+Écarté : compléter l'une par l'autre — il faudrait dire quoi faire dès que la somme dépasse le virement —, et
+retenir, à rang égal, la plus récemment écrite — une écriture sans rapport la ferait basculer.
+
 ### D20 · Placement voulu et écart
 
 Chaque tirelire déclare **où son argent devrait dormir**. L'écart entre position réelle et position

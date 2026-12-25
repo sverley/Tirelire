@@ -37,8 +37,11 @@
     type Category,
     applyBulkAction,
     editDivision,
-    countedLines,
+    keepTransferRepartition,
+    linesAsRead,
     liveSubOperations,
+    transferRepartitions,
+    type TransferRepartitionDoubtAlert,
     subOperationAmount,
     type AutomationSelection,
     inferSelection,
@@ -234,6 +237,25 @@
   /** Les virements à répartir entre les tirelires de leur compte (#817), et les retours de ce compte (#823) ; `repartitionOuverte` : celui dont le détail est ouvert sous la ligne. */
   const repartitions = $derived(new Map(alertes.flatMap((a) => (a.code === 'transferSplit' ? [[a.operationId, a] as const] : []))));
   let repartitionOuverte = $state<string | undefined>(undefined);
+  /** La répartition de chaque virement apparié, la même depuis ses deux lignes (#857, point 6), et ce que chaque ligne en dit. */
+  const repartitionsLues = $derived(transferRepartitions(app.ledger));
+  /** Les lignes comptées de chaque opération, telles que les soldes les lisent. */
+  const lignesLues = $derived(linesAsRead(app.ledger));
+  /** Les virements dont les deux lignes ont été réparties autrement (#857, point 12), pour chacune de leurs lignes. */
+  const repartitionsEnDoute = $derived.by(() => {
+    const m = new Map<string, TransferRepartitionDoubtAlert>();
+    for (const a of alertes) if (a.code === 'transferRepartitionDoubt') for (const c of a.sides) m.set(c.operationId, a);
+    return m;
+  });
+  /** « Garder celle-ci » : cette répartition devient celle du virement ; ses deux lignes se verrouillent et restent à l'écran. */
+  function garderRepartition(doute: TransferRepartitionDoubtAlert, id: string) {
+    const r = keepTransferRepartition(app.ledger, id);
+    refus = r.ok ? [] : [r.message];
+    if (!r.ok) return;
+    for (const c of doute.sides) garderALEcran(c.operationId);
+    if (!app.applyEcriture(r.patch)) return;
+    if (doute.sides.some((c) => c.operationId === editingId)) editingId = undefined;
+  }
 
   /** « Valider la répartition » (#817, point 9) : telle quelle depuis la ligne, ou corrigée dans le détail. L'opération reste à l'écran. */
   function repartir(id: string, choix: TransferSplitChoice = {}) {
@@ -367,10 +389,10 @@
   /** Ouvre la division d'un niveau : celle de l'opération (`undefined`) ou d'une sous-opération. */
   function openLevel(op: Operation, parentId: string | undefined) {
     level = parentId;
-    const existing = division(op, parentId);
+    const existing = partsMontrees(op, parentId);
     lines = existing.length
       ? existing.map((a) => ({
-          id: a.id,
+          ...(a.id ? { id: a.id } : {}),
           categoryId: a.categoryId ?? '',
           tirelireId: a.tirelireId ?? '',
           kind: a.share.kind,
@@ -386,6 +408,11 @@
   /** Les sous-opérations que contient un niveau. */
   function division(op: Operation, parentId: string | undefined): SubOperation[] {
     return (allocByOp.get(op.id) ?? []).filter((a) => (a.parentId ?? undefined) === parentId);
+  }
+
+  /** Les parts que montre l'éditeur d'un niveau (au cœur) : la répartition d'un virement se corrige depuis l'une ou l'autre de ses lignes (#857). */
+  function partsMontrees(op: Operation, parentId: string | undefined): SubOperationDraft[] {
+    return divisionLevel(app.ledger, op.id, parentId)?.parts ?? [];
   }
 
   /** Les niveaux qui mènent au niveau ouvert, du premier sous l'opération jusqu'à lui (au cœur). */
@@ -411,7 +438,7 @@
 
   /** La division saisie diffère-t-elle de celle qui est enregistrée ? */
   function dirty(op: Operation): boolean {
-    const stored = division(op, level);
+    const stored = partsMontrees(op, level);
     const typed = drafts();
     if (stored.length === 0) return !(typed.length === 1 && typed[0]!.share.kind === 'variable' && !typed[0]!.categoryId && !typed[0]!.tirelireId);
     if (stored.length !== typed.length) return true;
@@ -442,7 +469,7 @@
 
   /** Lignes comptées d'une opération : ce qui ne se divise plus, avec ce qui vaut pour lui. */
   function counted(op: Operation) {
-    return countedLines(op, allocByOp.get(op.id) ?? []).filter((l) => l.categoryId || l.tirelireId);
+    return (lignesLues.get(op.id) ?? []).filter((l) => l.categoryId || l.tirelireId);
   }
 
   function addLine(op: Operation) {
@@ -556,7 +583,7 @@
 
   /** La première ligne écrite porte-t-elle ce qu'un automatisme pose ? */
   function automatisable(op: Operation): boolean {
-    const premiere = division(op, undefined)[0];
+    const premiere = partsMontrees(op, undefined)[0];
     return !!(premiere?.categoryId || premiere?.tirelireId);
   }
 
@@ -649,7 +676,12 @@
 
   /** Aperçu obligatoire (D26) : ce que l'action changerait, avant de l'appliquer. */
   const bulkPreview = $derived(
-    !bulkOpen || bulkFlowChoisi || bulkCompteChoisi ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({ label: p.label, from: stateLabel(p.before), to: stateLabel(p.after) })),
+    !bulkOpen || bulkFlowChoisi || bulkCompteChoisi ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({
+      label: p.label,
+      from: stateLabel(p.before),
+      to: stateLabel(p.after),
+      repartition: p.repartition ? [p.repartition.text, p.repartition.note].filter(Boolean).join('. ') : '',
+    })),
   );
 
   /** « Appliquer » avec un compte choisi : les virements que montre l'aperçu, cochés, et eux seuls (#637). */
@@ -1174,7 +1206,7 @@
     {:else}
     <div class="card">
       {#each bulkPreview.slice(0, 8) as p}
-        <div class="row"><div class="label">{p.label}<span class="sub">{p.from} → {p.to}</span></div></div>
+        <div class="row"><div class="label">{p.label}<span class="sub">{p.from} → {p.to}</span>{#if p.repartition}<span class="sub">{p.repartition}</span>{/if}</div></div>
       {/each}
       {#if bulkPreview.length > 8}<div class="sub">…et {bulkPreview.length - 8} autre(s).</div>{/if}
     </div>
@@ -1218,6 +1250,13 @@
           {#if lue.kind !== 'smoothing' && counted(op).length} · {counted(op).map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), counted(op).length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / ')).join(' + ')}{/if}
           {#if sourceCategoryText(op) && !allocs.length} · banque : {sourceCategoryText(op)}{/if}
         </span>
+        {#if repartitionsLues.get(op.id)?.parts.length}
+          <!-- Un virement importé des deux côtés n'a qu'une répartition (#857, points 6 et 10) : chaque ligne la montre, et le dit. -->
+          <span class="sub repartition-virement">{repartitionsLues.get(op.id)!.note}</span>
+        {/if}
+        {#if repartitionsEnDoute.has(op.id)}
+          <span class="sub repartition-en-doute" style="color:var(--accent)">{repartitionsEnDoute.get(op.id)!.message}</span>
+        {/if}
         {#if ordresProposes.has(op.id)}
           <span class="sub proposition-ordre" style="color:var(--accent)">Proposition : en faire votre ordre permanent vers « {accountName(ordresProposes.get(op.id))} »</span>
         {/if}
@@ -1242,6 +1281,10 @@
         {/if}
       </button>
       {#if lue.kind !== 'smoothing'}<div class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</div>{/if}
+      {#each repartitionsEnDoute.get(op.id)?.sides ?? [] as c (c.operationId)}
+        <!-- Deux répartitions décidées pour un même virement (#857, point 12) : un geste par répartition. -->
+        <button class="btn small garder-repartition" type="button" style="max-width:100%;white-space:normal;overflow-wrap:anywhere" onclick={() => garderRepartition(repartitionsEnDoute.get(op.id)!, c.operationId)}>{c.operationId === op.id ? 'Garder celle-ci' : 'Garder l’autre'} : {c.text}</button>
+      {/each}
       {#if repartitions.has(op.id)}
         <!-- Un virement à répartir (#817) : valider d'un geste, laisser, ou ouvrir le détail pour corriger. -->
         <button class="btn small valider-repartition" type="button" onclick={() => repartir(op.id)}>Valider la répartition</button>
