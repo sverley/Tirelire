@@ -1,5 +1,6 @@
 /**
- * #818 — un fichier de la `v0.4` s'ouvre, sans rien perdre : la conversion, au cœur et à la ligne de commande.
+ * Harnais d'audit de #818 (C8, D30) : un fichier de la `v0.4` s'ouvre, sans rien perdre, au cœur et à la ligne de
+ * commande. Du registre : niveaux 0 et 1 ; ce que le navigateur gardait est dans `apps/web/test`, du même nom.
  * Le fichier, et ce que la `v0.4` en rendait, ont été écrits par son propre code (`version-precedente/ecrire-v0.4.mjs`).
  */
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Database } from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { executer } from '../bin/commandes.js';
+import { COMMANDES, executer } from '../bin/commandes.js';
 import {
   FORMAT_VERSION,
   FormatRefused,
@@ -46,7 +47,7 @@ const seRetrouve = (avant: unknown, apres: unknown, ou = ''): string[] => {
   return Object.entries(avant).flatMap(([k, v]) => seRetrouve(v, (apres as Record<string, unknown>)[k], `${ou}.${k}`));
 };
 
-describe('[niveau 4] #818 · point 1 — les mêmes soldes, le même plan et les mêmes opérations', () => {
+describe('[niveau 1] #818 · point 1 — les mêmes soldes, le même plan et les mêmes opérations', () => {
   it.each(['soldes', 'plan', 'operations'] as const)('%s : ce que rendait la v0.4 se retrouve, au centime et au jour, parts et rapprochements compris', async (commande) => {
     const { source: _, ...avant } = LECTURES[commande];
     const lu = await lancer(commande, 'v04.sqlite', '--date', LU_LE);
@@ -55,7 +56,7 @@ describe('[niveau 4] #818 · point 1 — les mêmes soldes, le même plan et les
   });
 });
 
-describe('[niveau 4] #818 · point 2 — chaque ligne garde son identifiant, son horloge et ses valeurs', () => {
+describe('[niveau 0] #818 · point 2 — chaque ligne garde son identifiant, son horloge et ses valeurs', () => {
   /** Chaque valeur du fichier d'avant qui n'est pas la même après, par table et colonne. */
   function comparer(avant: Database, apres: Database): { ecarts: Record<string, Array<{ id: unknown; avant: unknown; apres: Record<string, unknown> }>>; comptees: number } {
     const ecarts: ReturnType<typeof comparer>['ecarts'] = {};
@@ -120,7 +121,7 @@ describe('[niveau 4] #818 · point 2 — chaque ligne garde son identifiant, son
   });
 });
 
-describe('[niveau 4] #818 · point 3 — rien n’est proposé comme la même opération', () => {
+describe('[niveau 1] #818 · point 3 — rien n’est proposé comme la même opération', () => {
   it('les paires qui se ressemblent sont dites distinctes, et le restent après une réouverture', async () => {
     const store = await ouvrir();
     expect(store.takeover).toEqual({ pairs: 5, devices: ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'] });
@@ -145,13 +146,12 @@ describe('[niveau 4] #818 · point 3 — rien n’est proposé comme la même op
   it('un relevé déjà importé sous la v0.4 est reconnu en entier : rien ne s’ajoute', async () => {
     await poser('neuf.sqlite', (await ouvrir()).export());
     await poser('releve-v0.4.csv', await readFile(RELEVE));
-    const { rendu, texte } = await lancer('importer', 'neuf.sqlite', '--releve', 'releve-v0.4.csv');
-    if (rendu) expect(rendu['preview'], texte).toMatchObject({ new: 0, probable: 0, exact: rendu['readable'] });
-    else expect(texte).toBe('');
+    const { erreur } = await lancer('importer', 'neuf.sqlite', '--releve', 'releve-v0.4.csv');
+    expect(erreur).toContain('0 nouvelle(s), 17 déjà connue(s)');
   });
 });
 
-describe('[niveau 4] #818 · point 9 — ce qui reste refusé, avant toute écriture', () => {
+describe('[niveau 0] #818 · point 9 — ce qui reste refusé, avant toute écriture', () => {
   const refus = async (octets: Uint8Array) => ouvrir(octets).then(() => undefined, (e: unknown) => (e instanceof FormatRefused ? { reason: e.reason, message: e.message } : Promise.reject(e)));
   const change = (sql: string) => fichierV04((db) => void db.run(`PRAGMA ignore_check_constraints = 1; ${sql}`));
 
@@ -171,6 +171,8 @@ describe('[niveau 4] #818 · point 9 — ce qui reste refusé, avant toute écri
     ['un report qui n’existait pas sous cette forme', `UPDATE tirelires SET rollover = '[{"mode":"none"}]' WHERE id = 'courses'`, ['tirelires', 'courses', 'rollover']],
     ['un genre de besoin que la v0.4 n’avait pas', `UPDATE needs SET kind = 'loan' WHERE id = 'b-sante'`, ['needs', 'b-sante', 'kind']],
     ['une colonne que la v0.4 n’avait pas', `ALTER TABLE operations ADD COLUMN suggested_subcategory TEXT`, ['operations', 'suggested_subcategory']],
+    ['une clé de meta que la v0.4 n’avait pas', `INSERT INTO meta VALUES ('format_min', '11')`, ['meta', 'format_min']],
+    ['une table que la v0.4 n’avait pas', `CREATE TABLE distinct_pairs (id TEXT)`, ['distinct_pairs']],
     ['un lien qui ne mène nulle part', `UPDATE sub_operations SET category_id = 'nulle-part' WHERE id = 'p-cheque'`, ['sub_operations', 'p-cheque', 'category_id']],
     ['un appareil mal écrit', `UPDATE devices SET last_seen = 'hier' WHERE id = 'aaaaaaaaaaaa'`, ['devices', 'aaaaaaaaaaaa', 'last_seen']],
   ])('un fichier au format 11 qui ne le respecte pas, %s : la table, la ligne et la colonne sont nommées', async (_quoi, sql, nommes) => {
@@ -184,7 +186,7 @@ describe('[niveau 4] #818 · point 9 — ce qui reste refusé, avant toute écri
   });
 });
 
-describe('[niveau 4] #818 · point 11 — la ligne de commande lit un fichier de la v0.4', () => {
+describe('[niveau 1] #818 · point 11 — la ligne de commande lit un fichier de la v0.4', () => {
   it('« verifier-fichier » dit qu’il s’ouvre, et qu’il vient de la version précédente', async () => {
     expect(await verifierFichier(V04, { sqlJs })).toMatchObject({ ouvre: true, previous: true });
     const { code, texte } = await lancer('verifier-fichier', 'v04.sqlite');
@@ -205,7 +207,7 @@ describe('[niveau 4] #818 · point 11 — la ligne de commande lit un fichier de
   });
 });
 
-describe('[niveau 4] #818 · point 12 — écrire dans un fichier de la v0.4 est refusé ; il se convertit par un nouveau fichier', () => {
+describe('[niveau 0] #818 · point 12 — écrire dans un fichier de la v0.4 est refusé ; il se convertit par un nouveau fichier', () => {
   it('la commande dit comment le convertir, et n’écrit rien, dedans ni à côté', async () => {
     const avant = await contenu();
     for (const args of [['regler', 'v04.sqlite', '--jour', '12'], ['sauvegarder', 'v04.sqlite'], ['remplacer-donnees', 'v04.sqlite', '--par-exemple']]) {
@@ -216,6 +218,19 @@ describe('[niveau 4] #818 · point 12 — écrire dans un fichier de la v0.4 est
       expect(r.texte, args[0]).toBe('');
     }
     expect(await contenu()).toEqual(avant);
+  });
+
+  it('aucune des commandes qui écrivent n’y écrit, ni à côté', async () => {
+    const essais = COMMANDES.flatMap((c) => (c.ecrit ? [{ nom: c.nom, essai: c.ecrit.essai }] : []));
+    expect(essais.length).toBeGreaterThan(20);
+    for (const { nom, essai } of essais) {
+      const args = await essai(dossier).catch(() => []); // certains essais se tirent d'un fichier qui se laisse écrire
+      const avant = await contenu();
+      const r = await lancer(nom, 'v04.sqlite', ...args);
+      expect(r.code, `${nom} : ${r.texte}`).toBe(1);
+      expect(r.erreur, nom).toContain('Convertissez-le dans un autre fichier');
+      expect(await contenu(), nom).toEqual(avant);
+    }
   });
 
   it('« remplacer-donnees » propose, en disant qu’elle convertit et combien de paires elle dit distinctes, puis écrit ; la source ne change pas', async () => {
@@ -239,5 +254,14 @@ describe('[niveau 4] #818 · point 12 — écrire dans un fichier de la v0.4 est
 
   it('un fichier vierge de la v0.4 se lit aussi', async () => {
     expect((await ouvrir(viergeV04())).isBlank()).toBe(true);
+  });
+});
+
+// Version volontairement cassée du besoin : la reprise laisse une opération derrière elle.
+describe('[niveau 1] #818 · témoin', () => {
+  it.fails('témoin rouge · une reprise qui perd une opération de la version précédente', async () => {
+    await poser('v04.sqlite', fichierV04((db) => void db.run(`DELETE FROM operations WHERE label = 'REMBOURSEMENT MUTUELLE'`)));
+    const { source: _, ...avant } = LECTURES.operations;
+    expect(seRetrouve(avant, (await lancer('operations', 'v04.sqlite', '--date', LU_LE)).rendu)).toEqual([]);
   });
 });
