@@ -127,6 +127,11 @@ describe('[niveau 2] #850 · 3. le motif qui change', () => {
     expect(r.series.map((s) => [s.operations.length, s.gap.unit])).toEqual([[21, 'month']]);
     expect(r.stopped).toEqual([]);
   });
+  it('audit : le loyer augmenté en avril, motif gardé deux mois puis changé : le nouveau loyer est en cours', () => {
+    const avant = mois(4, 12, 5, 2025).concat(mois(1, 3, 5)).map((d) => op(d, 'VIR RECU 1S DE: MME MARTIN MOTIF: LOYER APPART RUE BLEUE REF: C1W', 580));
+    const r = lire([...avant, ...loyer()]);
+    expect(r.series.map((s) => [s.operations.length, s.flow.amount])).toEqual([[6, euros(600)]]);
+  });
 });
 
 describe('[niveau 2] #850 · 4. les contrats', () => {
