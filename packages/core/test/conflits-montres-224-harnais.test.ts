@@ -1,7 +1,8 @@
+// Harnais d'audit de #224 : niveaux 0 et 1, au registre sous I8. Tests du codeur retenus, et un témoin rouge ;
+// niveau 2, à l'écran : `apps/web/test/conflits-montres-224-ecran-harnais.test.ts`.
 /**
  * #224 — Montrer un conflit avant d'écrire, au cœur : par le relais, en direct et par fichier, rien de ce qui est
- * reçu ne s'écrit ni ne s'apprend avant que le conflit ait été vu. L'écran est dans
- * `apps/web/test/conflits-montres-224-ecran.test.ts`. Données inventées (D84).
+ * reçu ne s'écrit ni ne s'apprend avant que le conflit ait été vu. Données inventées (D84).
  */
 import initSqlJs from 'sql.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -66,38 +67,49 @@ async function enConflit() {
 const noms = (vus: ConflictsToSee[]) => vus.map((v) => v.conflicts.map((c) => [c.rowId, c.kept.v['name'], c.discarded.v['name']]));
 const interrompre: ShowConflicts = () => Promise.reject(new Error('interrompu'));
 
-describe('[niveau 4] #224 · montrer avant d’écrire', () => {
-  for (const [nom, voie] of Object.entries(VOIES)) {
-    it(`${nom}, interrompu avant : rien d’écrit ni d’appris ; le suivant le montre, puis tout s’écrit et les deux convergent`, async () => {
-      const [a, b] = await enConflit();
-      if (nom === 'par le relais') await relaySync(a, await auRelais());
-      const avant = { ...etat(b), instance: b.instanceState() };
-      const depots = relais?.requetes.filter((r) => r.methode === 'POST').length;
-      const change = vi.fn();
-      b.onChange(change);
-      await expect(voie(a, b, interrompre)).rejects.toThrow('interrompu');
-      expect({ ...etat(b), instance: b.instanceState() }).toEqual(avant);
-      expect(change).not.toHaveBeenCalled();
-      expect(relais?.requetes.filter((r) => r.methode === 'POST').length).toBe(depots);
+/** Interrompu avant que le conflit soit vu, l'échange n'a rien écrit ; le suivant le montre, puis tout s'écrit et les deux convergent. */
+async function rienSansAvoirVu(nom: string, voie: Voie): Promise<void> {
+  const [a, b] = await enConflit();
+  if (nom === 'par le relais') await relaySync(a, await auRelais());
+  const avant = { ...etat(b), instance: b.instanceState() };
+  const depots = relais?.requetes.filter((r) => r.methode === 'POST').length;
+  const change = vi.fn();
+  b.onChange(change);
+  await expect(voie(a, b, interrompre)).rejects.toThrow('interrompu');
+  expect({ ...etat(b), instance: b.instanceState() }).toEqual(avant);
+  expect(change).not.toHaveBeenCalled();
+  expect(relais?.requetes.filter((r) => r.methode === 'POST').length).toBe(depots);
 
-      // Le même état et les mêmes conflits que sans rien montrer.
-      const vus: ConflictsToSee[] = [];
-      const temoin = await copie(b);
-      const rendus = await VOIES['par fichier']!(a, temoin);
-      const dits = await voie(a, b, async (v) => {
-        vus.push(v);
-        expect(etat(b)).toEqual({ ...avant, instance: undefined });
-        expect(v.ledger.categories.map((c) => c.id)).toContain('neuve');
-      });
-      expect(noms(vus)).toEqual([[['un', 'vu par B', 'vu par A']]]);
-      const court = (cs: Conflict[]) => cs.map(({ id: _, at: __, ...c }) => c);
-      expect(court(dits)).toEqual(court(rendus));
-      expect(lignes(b)).toEqual(lignes(temoin));
-      expect(await voie(b, a)).toEqual([]);
-      expect(lignes(a)).toEqual(lignes(b));
-      expect(nomDe(a, 'un')).toBe('vu par B');
-    });
-  }
+  // Le même état et les mêmes conflits que sans rien montrer.
+  const vus: ConflictsToSee[] = [];
+  const temoin = await copie(b);
+  const rendus = await VOIES['par fichier']!(a, temoin);
+  const dits = await voie(a, b, async (v) => {
+    vus.push(v);
+    expect(etat(b)).toEqual({ ...avant, instance: undefined });
+    expect(v.ledger.categories.map((c) => c.id)).toContain('neuve');
+  });
+  expect(noms(vus)).toEqual([[['un', 'vu par B', 'vu par A']]]);
+  const court = (cs: Conflict[]) => cs.map(({ id: _, at: __, ...c }) => c);
+  expect(court(dits)).toEqual(court(rendus));
+  expect(lignes(b)).toEqual(lignes(temoin));
+  expect(await voie(b, a)).toEqual([]);
+  expect(lignes(a)).toEqual(lignes(b));
+  expect(nomDe(a, 'un')).toBe('vu par B');
+}
+
+describe('[niveau 0] #224 · montrer avant d’écrire', () => {
+  for (const [nom, voie] of Object.entries(VOIES))
+    it(`${nom}, interrompu avant : rien d’écrit ni d’appris ; le suivant le montre, puis tout s’écrit et les deux convergent`, () => rienSansAvoirVu(nom, voie));
+
+  it('témoin rouge · un échange qui écrit avant de montrer', async () => {
+    const ecritDAbord: Voie = async (de, a, show) => {
+      const conflicts = await VOIES['par fichier']!(de, a);
+      if (conflicts.length) await show?.({ conflicts, ledger: a.load() });
+      return conflicts;
+    };
+    await expect(rienSansAvoirVu('par fichier', ecritDAbord)).rejects.toMatchObject({ name: 'AssertionError' });
+  });
 
   it('interrompu par une voie, le conflit se montre par une autre', async () => {
     const [a, b] = await enConflit();
@@ -152,6 +164,9 @@ describe('[niveau 4] #224 · montrer avant d’écrire', () => {
     expect([nomDe(b, 'intacte'), nomDe(b, 'saisie'), nomDe(b, 'neuve')]).toEqual(['changée en lisant', 'en lisant', 'reçue avec le conflit']);
   });
 
+});
+
+describe('[niveau 1] #224 · un conflit déjà vu', () => {
   it('une ventilation dont un niveau a été retiré (#297) ne se remontre pas dans le même échange', async () => {
     const a = await instance('a');
     a.upsert('categories', { id: 'cat', name: 'cat', nature: 'expense' });
@@ -172,7 +187,7 @@ describe('[niveau 4] #224 · montrer avant d’écrire', () => {
     diviser(b, [part('r', -500), part('t')], 'p');
     let vus = 0;
     const rendus = await VOIES['par fichier']!(a, b, async (v) => {
-      vus++;
+      if (++vus > 1) throw new Error('le même conflit se remontre');
       expect(v.conflicts.every((c) => c.table === 'sub_operations')).toBe(true);
     });
     expect(vus).toBe(1);
@@ -182,7 +197,7 @@ describe('[niveau 4] #224 · montrer avant d’écrire', () => {
   });
 });
 
-describe('[niveau 4] #224 · en direct', () => {
+describe('[niveau 1] #224 · en direct', () => {
   const attendre = async (fait: () => boolean) => {
     // Les minuteurs sont simulés, pas l'heure : la clé se calcule hors du fil, à son rythme.
     for (const fin = performance.now() + 10_000; !fait() && performance.now() < fin; ) await new Promise((r) => setImmediate(r));
@@ -195,16 +210,16 @@ describe('[niveau 4] #224 · en direct', () => {
       const [a, b] = await enConflit();
       const avant = [etat(a), etat(b)];
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const lus: Array<() => void> = [];
-      const show: ShowConflicts = () => new Promise((lu) => void lus.push(lu));
+      const lus: Record<string, () => void> = {};
+      const lecteur = (nom: string): ShowConflicts => () => new Promise((lu) => (lus[nom] = lu));
       const [x, y] = memoryTransportPair();
-      const fini = Promise.allSettled([runSync(a, x, { show, timeoutMs: minute }), runSync(b, y, { show, timeoutMs: minute })]);
-      await attendre(() => lus.length === 2);
+      const fini = Promise.allSettled([runSync(a, x, { show: lecteur('a'), timeoutMs: minute }), runSync(b, y, { show: lecteur('b'), timeoutMs: minute })]);
+      await attendre(() => Object.keys(lus).length === 2);
       await vi.advanceTimersByTimeAsync(5 * minute);
-      if (abouti) lus[0]!();
+      if (abouti) lus['a']!();
       await vi.advanceTimersByTimeAsync(4.9 * minute);
       expect([etat(a), etat(b)].map((e, i) => e.octets === avant[i]!.octets)).toEqual([!abouti, true]);
-      if (abouti) lus[1]!();
+      if (abouti) lus['b']!();
       else await vi.advanceTimersByTimeAsync(minute);
       const r = await fini;
       vi.useRealTimers();

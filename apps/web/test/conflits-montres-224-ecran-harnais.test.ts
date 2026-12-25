@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+// Harnais d'audit de #224, hors registre : niveau 2. Tests du codeur retenus et complétés ; niveaux 0 et 1, au
+// registre : `packages/core/test/conflits-montres-224-harnais.test.ts`.
 /**
  * #224 — L'application montre un conflit avant d'écrire : par le relais, en direct et par fichier. L'autre appareil
- * est un dépôt du cœur ; le relais et le transport direct sont en mémoire. Le cœur est dans
- * `packages/core/test/conflits-montres-224.test.ts`. Données inventées (D84).
+ * est un dépôt du cœur ; le relais et le transport direct sont en mémoire. Données inventées (D84).
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createInvitation, exampleLedger, joinWithInvitation, LedgerStore, makeBundleFile, memoryTransportPair, readInvitation, runSync, setRelayAddress, type SyncOptions, type Transport } from '@tirelire/core';
@@ -78,7 +79,7 @@ async function rienDeRecu(avant: ReturnType<typeof instantane>) {
 }
 const instantane = () => ({ lignes: lignes(app.store), instance: app.store.instanceState() });
 
-describe('[niveau 4] #224 · l’application montre un conflit avant d’écrire', () => {
+describe('[niveau 2] #224 · l’application montre un conflit avant d’écrire', () => {
   it('1 à 3 et 7. par le relais : la liste, « Continuer », puis les mêmes comptes ; un dépôt refusé garde les conflits', async () => {
     const a = await enConflit();
     const [avant, depots] = [instantane(), relais.depots.length];
@@ -211,6 +212,26 @@ describe('[niveau 4] #224 · l’application montre un conflit avant d’écrire
     await pause();
     expect([app.aLire, instantane()]).toEqual([undefined, attendu]);
   }, 20_000);
+
+  // L'écran quitté puis rouvert : l'échange attend toujours, et rien n'y bloque plus les gestes du relais.
+  for (const geste of ['Arrêter le relais', 'Rejoindre sans relais'])
+    it(`15. « ${geste} » pendant la lecture : l’échange s’arrête, plus rien ne part, et le relais ne revient pas`, async () => {
+      const a = await enConflit();
+      const [recu, depots] = [lignes(app.store), relais.depots.length];
+      await presser('Synchroniser maintenant');
+      await attend();
+      app.switchTab('plan');
+      await rendu();
+      app.go('sync');
+      if (geste === 'Rejoindre sans relais') app.invitationRecue = createInvitation(a);
+      await rendu();
+      await presser(geste);
+      if (app.aLire) await presser('Continuer');
+      for (let i = 0; i < 20; i++) await pause();
+      await rendu();
+      expect([app.relais, app.sansRelais, relais.depots.length]).toEqual([undefined, true, depots]);
+      expect(lignes(app.store)).toEqual(recu);
+    });
 
   it('8, 2 et 7. en direct : l’échange attend la lecture, puis se termine comme sans conflit', async () => {
     const a = await enConflit();
