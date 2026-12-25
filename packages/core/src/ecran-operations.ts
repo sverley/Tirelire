@@ -1024,6 +1024,9 @@ export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, clo
   const { category, created } = categoryNamed(ledger, form.newCategory, form.nature === 'income' ? 'income' : 'expense');
   const categoryId = category?.id ?? form.categoryId;
   const id = editingId ?? uuidv7();
+  // Un virement que la saisie porte du côté où l'argent arrive, comme celui qui comble un compte clos (#12), garde son sens.
+  const avant = editingId === undefined ? undefined : ledger.operations.find((o) => o.id === editingId);
+  const arrive = form.nature === 'transfer' && !!avant && avant.amount > 0 && avant.accountId === form.accountId && avant.transferAccountId === form.transferAccountId;
   const operation: Operation = {
     id,
     accountId: form.accountId,
@@ -1031,7 +1034,7 @@ export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, clo
     date: form.date,
     label: form.label.trim(),
     normalizedLabel: normalizeLabel(form.label),
-    amount: form.nature === 'income' ? abs : -abs,
+    amount: form.nature === 'income' || arrive ? abs : -abs,
     // Une saisie manuelle est de la vérité : elle naît verrouillée (D22).
     state: 'locked',
     ...(form.nature === 'transfer' ? { transferAccountId: form.transferAccountId! } : {}),

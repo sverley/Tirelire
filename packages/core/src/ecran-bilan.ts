@@ -12,7 +12,7 @@
  *
  * Rien ne s'écrit ici (I10).
  */
-import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert } from './alertes.js';
+import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert, type LifestyleAlert } from './alertes.js';
 import { balancePoints, computeForecast, lowestPoint, type BalancePoint, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
@@ -198,7 +198,7 @@ export interface BalanceShortfall {
 export type RealProposal = ProvisionAtTargetAlert | GoalReachedAlert | PayoutAdjustmentAlert | DeficitCatchUpAlert | BufferFullAlert | BufferSpentAlert | RecurringAdjustmentAlert | DueDateAdjustmentAlert | PlacementAdjustmentAlert | FlowAdjustmentAlert | CushionCutAlert;
 
 /** Les avertissements du plan qui se lisent sur un solde, et qui quittent le Plan (#473, point 3, v). */
-export const BALANCE_WARNING_CODES = ['principalOverdrawn', 'payoutShort', 'settlementBlocked'] as const;
+export const BALANCE_WARNING_CODES = ['principalOverdrawn', 'payoutShort', 'settlementBlocked', 'closedAccountBalance'] as const;
 export type BalanceWarningAlert = Extract<PlanWarningAlert, { code: (typeof BALANCE_WARNING_CODES)[number] }>;
 
 const REAL_PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent', 'recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment', 'flowAdjustment', 'cushionCut'] as const;
@@ -210,13 +210,15 @@ export interface ToAdjust {
   shortfalls: BalanceShortfall[];
   /** Les réserves en attente (#665) : un point chacune, sans geste ni réponse. */
   awaitingReserves: AwaitingReserveAlert[];
+  /** Le train de vie à tenir (#57) : les dotations qui ont changé et que les dépenses dépassent ; ni réponse, ni écriture. */
+  lifestyle: LifestyleAlert[];
   /** iii. Les propositions que le réel fait au budget. */
   proposals: RealProposal[];
   /** iv. Pour la période en cours : son plan, les comptes qui ont un virement tiré du réel, le total net, ce qui est à ramener (`transfersBack`, #590), les autres écarts entre deux comptes. */
   transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; leftAside: Id[]; back: PlacementGap[]; otherGaps: PlacementGap[] };
   /** v. Les avertissements qui se lisent sur un solde, avec leur période. */
   warnings: BalanceWarningAlert[];
-  /** Le nombre de points (i à v, et les réserves en attente) ; les séries repérées (vi) et les tirelires proposées (vii) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
+  /** Le nombre de points (i à v, les réserves en attente et le train de vie à tenir) ; les séries repérées (vi) et les tirelires proposées (vii) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
   count: number;
 }
 
@@ -258,6 +260,7 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   }
   const shortfalls = [...firsts.values()];
   const awaitingReserves = readAlerts(ledger, reading, ['awaitingReserve']);
+  const lifestyle = readAlerts(ledger, reading, ['lifestyle']);
   const proposals = readRealProposals(ledger, today);
   const plan = computePlan(ledger, today, today);
   const accounts = plan.transfers.filter(hasRealTransfer);
@@ -267,8 +270,8 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const entreAutres = back.filter((g) => !accounts.some((t) => t.accountId === g.fromAccountId && t.orders.some((o) => o.tirelireId === g.tirelireId && o.back)));
   const warnings = readAlerts(ledger, reading, BALANCE_WARNING_CODES);
   const count =
-    dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + proposals.filter((p) => !p.answer).length + accounts.length + entreAutres.length + otherGaps.length + warnings.length;
-  return { dueDates, shortfalls, awaitingReserves, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), back, otherGaps }, warnings, count };
+    dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + lifestyle.length + proposals.filter((p) => !p.answer).length + accounts.length + entreAutres.length + otherGaps.length + warnings.length;
+  return { dueDates, shortfalls, awaitingReserves, lifestyle, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), back, otherGaps }, warnings, count };
 }
 
 // ── Les groupes ou l'accueil (#705) ───────────────────────────────────────────────────────────
