@@ -197,6 +197,28 @@ describe('[niveau 2] #844 · les gestes', () => {
   });
 });
 
+/** Le projet dans un fichier, et la ligne de commande qui le lit. */
+async function enregistre(l: Ledger) {
+  const d = mkdtempSync(join(tmpdir(), 'tirelire-844-'));
+  const fichier = join(d, 'budget.sqlite');
+  const s = await LedgerStore.create({ sqlJs: await initSqlJs() });
+  for (const f of l.plannedFlows) f.accountId = 'acc-principal';
+  s.upsert('accounts', { ...l.accounts[0]!, id: 'acc-principal' });
+  s.upsert('accounts', l.accounts[1]!);
+  for (const k of ['tirelires', 'needs', 'plannedFlows'] as const) for (const x of l[k]) s.upsert(k, x as never);
+  s.setSetting('periodStartDay', 1);
+  s.setSetting('orderRounding', 500);
+  writeFileSync(fichier, s.export());
+  s.close();
+  const jouer = async (...args: string[]) => {
+    let sortie = '';
+    let erreur = '';
+    const code = await executer(args, { cwd: d, sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
+    return { code, erreur, lu: () => JSON.parse(sortie) };
+  };
+  return { d, fichier, jouer };
+}
+
 describe('[niveau 2] #844 · partout (point 11)', () => {
   it('le rapport et le résumé disent chaque ordre, sa demande et son état', () => {
     const l = avecFlux(constat1(), keepOrder(constat1(), cartes(constat1()).get('taxe-ordre')!)!);
@@ -209,24 +231,7 @@ describe('[niveau 2] #844 · partout (point 11)', () => {
   });
 
   it('[niveau 0] la ligne de commande lit chaque ordre, refuse sans --ordre en les listant, et n’écrit que l’ordre nommé', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'tirelire-844-'));
-    const fichier = join(d, 'budget.sqlite');
-    const s = await LedgerStore.create({ sqlJs: await initSqlJs() });
-    const l = constat1();
-    for (const f of l.plannedFlows) f.accountId = 'acc-principal';
-    s.upsert('accounts', { ...l.accounts[0]!, id: 'acc-principal' });
-    s.upsert('accounts', l.accounts[1]!);
-    for (const k of ['tirelires', 'needs', 'plannedFlows'] as const) for (const x of l[k]) s.upsert(k, x as never);
-    s.setSetting('periodStartDay', 1);
-    s.setSetting('orderRounding', 500);
-    writeFileSync(fichier, s.export());
-    s.close();
-    const jouer = async (...args: string[]) => {
-      let sortie = '';
-      let erreur = '';
-      const code = await executer(args, { cwd: d, sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
-      return { code, erreur, lu: () => JSON.parse(sortie) };
-    };
+    const { fichier, jouer } = await enregistre(constat1());
     const lu = (await jouer('plan', fichier, '--date', JOUR)).lu();
     const c = lu.cards.find((x: { accountId: string }) => x.accountId === 'livret');
     expect(c.perOrder.map((o: any) => [o.flowName, o.requested, o.bankOrder.status.kind])).toEqual([['Taxe-ordre', 14000, 'toChange'], ['Vacances-ordre', 16000, 'toChange']]);
@@ -242,6 +247,26 @@ describe('[niveau 2] #844 · partout (point 11)', () => {
     for (const cmd of ['enregistrer-ordre', 'modifier-ordre', 'reprendre-proposition', 'supprimer-ordre']) {
       const r = await jouer(cmd, fichier, '--date', JOUR, '--compte', 'livret');
       expect([r.code, /Taxe-ordre.*Vacances-ordre/.test(r.erreur)], cmd).toEqual([1, true]);
+    }
+  });
+
+  it('points 10 et 11 : un ordre trimestriel, gardé ou à changer, seul ou rangé, se dit par virement et par mois ; le mensuel, sans changement', async () => {
+    const occurrence = { amount: 60000, requested: 90000 };
+    for (const seul of [true, false]) {
+      const l = projet({ taxe: 30000, ...(seul ? {} : { noel: 5000 }) }, [ordre('taxe-ordre', 60000, [part('taxe', 60000)], { periodicity: TRIMESTRE }), ...(seul ? [] : [ordre('noel-ordre', 5000, [part('noel', 5000)])])]);
+      for (const [x, state] of [[avecFlux(l, keepOrder(l, cartes(l).get('taxe-ordre')!)!), 'kept'], [l, 'toChange']] as const) {
+        const { d, fichier, jouer } = await enregistre(x);
+        const lus = (await jouer('rapport', fichier, '--date', JOUR)).lu().blocks.find((b: any) => b.block === 'standingTransfers').values.accounts;
+        const lue = (id: string) => lus.find((a: any) => a.order.recorded[0].flowId === id);
+        expect(lue('taxe-ordre')).toMatchObject({ requested: 30000, order: { state, recordedAmount: 20000, occurrence } });
+        writeFileSync(join(d, 'budget.json'), JSON.stringify((await jouer('budget', fichier, '--date', JOUR)).lu().budget));
+        const resume = (await jouer('appliquer-budget', fichier, '--budget', join(d, 'budget.json'), '--date', JOUR)).lu().summary.standingOrders;
+        const auResume = (nom: string) => resume.find((o: any) => JSON.stringify(o).includes(nom));
+        expect(auResume('Taxe-ordre')).toMatchObject({ requested: 30000, requestedForThisOrder: !seul, status: { kind: state }, occurrence });
+        if (seul) continue;
+        expect(lue('noel-ordre').order.occurrence).toBeUndefined();
+        expect(auResume('Noel-ordre').occurrence).toBeUndefined();
+      }
     }
   });
 });
