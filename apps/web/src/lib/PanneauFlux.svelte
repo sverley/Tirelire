@@ -26,6 +26,8 @@
     monthlyRhythm,
     flowFromOperations,
     flowPanelOccurrences,
+    orderPatternReading,
+    alsoRecognizedSays,
     readFlowPanel,
     recordFlowPanel,
     rhythmKnown,
@@ -175,6 +177,10 @@
     if ([...coches].some((id) => !proposees.has(id))) coches = new Set([...coches].filter((id) => proposees.has(id)));
   });
   const cochees = $derived(passees?.checked ?? []);
+  // Ce que le motif de l'ordre prendrait aussi (#874) : il suit le dernier flux valable, et rien ne s'écrit.
+  const motifLu = $derived(flux && flux.kind === 'transfer' ? orderPatternReading(app.ledger, flux, ids, cochees.map((o) => o.operation.id)) : undefined);
+  const aussi = $derived(motifLu?.others ?? []);
+  let vuesAussi = $state(TRANCHE);
   /** Celles qui ont une occurrence à reprendre : une opération désignée d'un mois décoché n'en a pas (#550, point 5). */
   const reprenables = $derived(occurrences.filter((o) => o.uncheckedMonth === undefined));
   const toutCoche = $derived(reprenables.length > 0 && reprenables.every((o) => coches.has(o.operation.id)));
@@ -283,6 +289,31 @@
   </div>
 {/snippet}
 
+{#snippet aussiReconnues()}
+  {#if motifLu?.missesDesignated}
+    <p class="small motif-manque" style="margin:4px 0">Le motif ne reconnaît plus un des virements dont on fait l’ordre : les virements suivants au même libellé ne seraient pas reconnus.</p>
+  {/if}
+  {#if aussi.length}
+    <div class="aussi-reconnues">
+      <h4>Le motif reconnaît aussi {aussi.length > 1 ? `${aussi.length} autres opérations déjà importées` : '1 autre opération déjà importée'}</h4>
+      {#each aussi.slice(0, vuesAussi) as o (o.operation.id)}
+        <div class="row aussi" style="align-items:flex-start">
+          <div class="label">{o.operation.label}
+            <span class="sub">{shortDate(o.operation.date)} · {alsoRecognizedSays(o, compteDe(flux?.counterpartAccountId))}</span>
+          </div>
+          <div class="num">{money(o.operation.amount)}</div>
+        </div>
+      {/each}
+      {#if aussi.length > vuesAussi}
+        <div class="row">
+          <div class="label sub">{vuesAussi} affichée(s) sur {aussi.length}</div>
+          <button class="btn small" type="button" onclick={() => (vuesAussi += TRANCHE)}>Afficher {Math.min(TRANCHE, aussi.length - vuesAussi)} de plus</button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet effetVentilation()}
   {#if cochees.length}
     {@const sans = cochees.length - avecLaSienne}
@@ -316,13 +347,15 @@
         </p>
       {/if}
       {@render listeOccurrences()}
-      {#if erreur}<div class="err" role="alert">{erreur}</div>{/if}
+      {@render aussiReconnues()}
+      {#if !lecture.ok && lecture.message}<div class="err" role="alert">{lecture.message}</div>{:else if erreur}<div class="err" role="alert">{erreur}</div>{/if}
       {#if !panneau435}
         <div class="actions" style="margin:6px 0 0">
           <button class="btn primary" type="button" onclick={() => enregistrer()}>Enregistrer mon ordre permanent</button>
           <button class="btn small" type="button" onclick={() => (panneau435 = true)}>Modifier avant d’enregistrer</button>
         </div>
       {:else}
+        <label class="f">Motif de libellé (expression régulière) <input class="motif-ordre" bind:value={motif} oninput={() => (erreur = '')} /></label>
         <PanneauVentilation
           titre={`Enregistrer mon ordre permanent — ${ordre435.compte}`}
           montant={Math.abs(ordre.amount)}
@@ -335,7 +368,12 @@
             corrige435 = { montant: m, allocation: al };
             enregistrer();
           }}
-          onannuler={() => (panneau435 = false)}
+          onannuler={() => {
+            panneau435 = false;
+            motif = depart?.labelPattern ?? '';
+            corrige435 = undefined;
+            erreur = '';
+          }}
         />
       {/if}
     </div>
@@ -446,6 +484,7 @@
         </fieldset>
       {/if}
       {@render listeOccurrences()}
+      {@render aussiReconnues()}
       {#if !lecture.ok && lecture.message}<div class="err" role="alert">{lecture.message}</div>{:else if refusMois}<div class="err" role="alert">{refusMois}</div>{:else if erreur}<div class="err" role="alert">{erreur}</div>{/if}
       <div class="actions" style="margin:6px 0 0">
         <button class="btn primary" type="submit" disabled={!rythmeConnu || !lecture.ok || !!refusMois}>{libelleEnregistrer}</button>
@@ -459,6 +498,8 @@
 
 <style>
   .panneau-flux h4 { margin: 8px 0 2px; font-size: 14px; }
+  .aussi-reconnues .label { min-width: 0; overflow-wrap: anywhere; }
+  .motif-ordre { max-width: 100%; }
   .panneau-flux .motif { font-family: monospace; overflow-wrap: anywhere; }
   .occurrence { align-items: flex-start; }
   .correction, .part-saisie { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px 8px; margin: 6px 0; min-width: 0; }

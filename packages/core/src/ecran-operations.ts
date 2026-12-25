@@ -17,7 +17,7 @@ import { shortDate } from './dates.js';
 import { EditError, editDivision, manualEdit, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
-import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, resumersOf, resumesSomething, undoOccurrence, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { applyPatchToLedger, designateTransfer, emptyPatch, labelMatcher, matchTirelireTransfers, pairInternalTransfers, readLabelPattern, recognizedDestinations, removalBlockers, removalScope, resumersOf, resumesSomething, undoOccurrence, undoResumption, unpairTransfer, type Patch } from './matching.js';
 import { gardeInconnu, memeStructure, MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import { avecParts, transferReader, uneSeuleRepartition, verrouQuiRenverse } from './repartition-virement.js';
 import { transferDoubts } from './retours-virement.js';
@@ -28,6 +28,7 @@ import {
   findCategoryByName,
   isLocked,
   recognizedCategory,
+  standingOrderTarget,
   type AllocationLine,
   type Automation,
   type AutomationAction,
@@ -831,6 +832,17 @@ export function flowPanelDefaults(flow: ProposedFlow): FlowPanelFields {
   };
 }
 
+/** Pourquoi un motif de libellé saisi, sans ses blancs de bord, ne s'enregistre pas ; vide sinon. */
+function labelPatternRefusal(motif: string): string {
+  if (!motif) return 'Indiquez le motif de libellé : c’est lui qui reconnaît les opérations du flux.';
+  try {
+    new RegExp(motif, 'i');
+  } catch {
+    return 'Motif de libellé invalide (expression régulière).';
+  }
+  return '';
+}
+
 /**
  * Le flux tel que le panneau le montre (points 5 et 6 de #457) : la proposition du cœur pour les
  * opérations désignées, avec les corrections saisies, ou le refus qui nomme ce qui ne va pas (D85).
@@ -848,9 +860,19 @@ export function readFlowPanel(
   const b = flowFromOperations(ledger, ids, today, FLOW_PREVIEW_ID);
   if (!b) return { ok: false, message: '' };
   if (input.order && !b.gap) {
-    if (!input.correction) return { ok: true, flow: b.flow };
-    const suivi = flowFromOperations(ledger, ids, today, FLOW_PREVIEW_ID, input.correction.amount) ?? b;
-    return { ok: true, flow: withOrderAllocation(suivi.flow as PlannedFlow, input.correction.amount, input.correction.allocation) };
+    // Des champs, seul le motif de libellé compte ici (#874, point 4) : non touché, c'est celui proposé.
+    const saisi = input.fields.labelPattern.trim();
+    const touche = saisi !== (b.flow.labelPattern ?? '');
+    if (touche) {
+      const refus = labelPatternRefusal(saisi);
+      if (refus) return { ok: false, message: refus };
+    }
+    let flow: ProposedFlow = b.flow;
+    if (input.correction) {
+      const suivi = flowFromOperations(ledger, ids, today, FLOW_PREVIEW_ID, input.correction.amount) ?? b;
+      flow = withOrderAllocation(suivi.flow as PlannedFlow, input.correction.amount, input.correction.allocation);
+    }
+    return { ok: true, flow: touche ? { ...flow, labelPattern: saisi } : flow };
   }
   const f = input.fields;
   const m = f.amount;
@@ -866,12 +888,8 @@ export function readFlowPanel(
   }
   if (f.variable && !amountTolerance) return { ok: false, message: 'Un montant variable demande sa tolérance, en pourcentage.' };
   const mo = f.labelPattern.trim();
-  if (!mo) return { ok: false, message: 'Indiquez le motif de libellé : c’est lui qui reconnaît les opérations du flux.' };
-  try {
-    new RegExp(mo, 'i');
-  } catch {
-    return { ok: false, message: 'Motif de libellé invalide (expression régulière).' };
-  }
+  const refusMotif = labelPatternRefusal(mo);
+  if (refusMotif) return { ok: false, message: refusMotif };
   if (f.windowDays === undefined || !Number.isInteger(f.windowDays) || f.windowDays < 0) return { ok: false, message: 'Indiquez la fenêtre en jours, un nombre entier.' };
   const anchorDate = b.flow.periodicity.anchorDate;
   let periodicity: ProposedFlow['periodicity'];
@@ -941,6 +959,88 @@ export function recordFlowPanel(ledger: Ledger, flow: ProposedFlow, checkedIds: 
   const r = recordFlowFromOperations(ledger, { ...flow, id: uuidv7() }, checkedIds);
   if (!r) return { ok: false, message: 'Ce flux ne peut pas s’enregistrer avec ces occurrences.' };
   return { ok: true, flow: r.flow, ecriture: { plannedFlows: [r.flow], ...r.patch } };
+}
+
+// ── Ce que le motif d'un ordre prendrait aussi (#874) ─────────────────────────────────────────
+
+/** Une autre opération déjà importée que le motif de l'ordre reconnaît, et ce qui lui arriverait. */
+export interface AlsoRecognized {
+  operation: Operation;
+  /** L'ordre enregistré, un prochain import en ferait un virement vers son compte. */
+  becomesTransfer: boolean;
+  /** Sinon, pourquoi elle ne le devient pas ; `otherOrder` : un autre ordre la reconnaît aussi. */
+  kept?: 'otherTransfer' | 'resumes' | 'locked' | 'otherOrder';
+  /**
+   * Avec `otherOrder`, quand cet autre ordre, enregistré depuis le dernier import, l'emporte : le compte
+   * vers lequel l'import en ferait un virement. Elle ne reste alors pas comme elle est.
+   */
+  otherAccount?: { id: Id; name: string };
+}
+
+/** Ce que dit le panneau du motif d'un ordre avant de l'enregistrer. */
+export interface OrderPatternReading {
+  /** De la plus récente à la plus ancienne ; vide pour un flux qui n'est pas un ordre. */
+  others: AlsoRecognized[];
+  /** Le motif ne reconnaît plus une des opérations dont on fait l'ordre. */
+  missesDesignated: boolean;
+}
+
+/**
+ * #874, points 1, 2 et 6 : ce que le motif de l'ordre `flow`, fait des opérations `designatedIds` avec
+ * les reprises `checkedIds`, reconnaît d'autre : les débits importés du compte principal, à toute date et
+ * de tout montant (D11, D24), sauf les désignées, celles des « Occurrences passées » et les virements
+ * déjà faits vers le compte de l'ordre. Ce qui leur arriverait n'est pas une seconde règle : l'ordre et
+ * ses reprises s'écrivent sur une copie, puis les reconnaissances de l'import y passent
+ * (`pairInternalTransfers`, `matchTirelireTransfers` ; aucun automatisme ne fait un virement). Rien ne
+ * s'écrit (I10).
+ */
+export function orderPatternReading(ledger: Ledger, flow: ProposedFlow, designatedIds: Id[], checkedIds: Id[] = designatedIds): OrderPatternReading {
+  const rien: OrderPatternReading = { others: [], missesDesignated: false };
+  const uni = lectureUnie(ledger);
+  const principal = alive(uni.accounts).find((a) => a.kind === 'principal');
+  const vers = principal ? standingOrderTarget(flow as PlannedFlow, principal.id) : undefined;
+  if (!principal || vers === undefined) return rien;
+  const motif = readLabelPattern(flow.labelPattern);
+  const reconnait = motif ? labelMatcher(motif) : () => false;
+  const designees = new Set(designatedIds);
+  const missesDesignated = !!motif && alive(uni.operations).some((o) => designees.has(o.id) && !reconnait(o));
+  const montrees = new Set(historyOccurrences(ledger, flow, designatedIds).map((o) => o.operation.id));
+  const autres = alive(uni.operations).filter(
+    (o) => o.origin === 'imported' && o.accountId === principal.id && o.amount < 0 && !designees.has(o.id) && !montrees.has(o.id) && o.transferAccountId !== vers && reconnait(o),
+  );
+  if (!autres.length) return { others: [], missesDesignated };
+
+  const ordre = { ...(flow as PlannedFlow), id: uuidv7() };
+  const reprise = recordFlowFromOperations(ledger, ordre, checkedIds.filter((id) => montrees.has(id)));
+  const enregistre = reprise ? applyPatchToLedger(ledger, reprise.patch) : ledger;
+  let apres: Ledger = { ...enregistre, plannedFlows: [...enregistre.plannedFlows, reprise ? reprise.flow : ordre] };
+  apres = applyPatchToLedger(apres, pairInternalTransfers(apres));
+  apres = applyPatchToLedger(apres, matchTirelireTransfers(apres));
+  const lues = new Map(lectureUnie(apres).operations.map((o) => [o.id, o]));
+
+  const others = autres
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.label.localeCompare(b.label, 'fr')))
+    .map((operation): AlsoRecognized => {
+      const lue = lues.get(operation.id)?.transferAccountId;
+      if (lue === vers) return { operation, becomesTransfer: true };
+      if (lue && !operation.transferAccountId) return { operation, becomesTransfer: false, kept: 'otherOrder', otherAccount: { id: lue, name: uni.accounts.find((a) => a.id === lue)?.name ?? '?' } };
+      const kept = operation.transferAccountId ? 'otherTransfer' : resumesSomething(operation) ? 'resumes' : isLocked(operation) ? 'locked' : 'otherOrder';
+      return { operation, becomesTransfer: false, kept };
+    });
+  return { others, missesDesignated };
+}
+
+/** Ce qui arriverait à une opération que le motif reconnaît aussi, en une phrase ; `compte` : celui de l'ordre. */
+export function alsoRecognizedSays(r: AlsoRecognized, compte: string): string {
+  if (r.becomesTransfer) return `deviendrait un virement vers « ${compte} » à un prochain import`;
+  if (r.otherAccount) return `deviendrait un virement vers « ${r.otherAccount.name} » à un prochain import, et non vers « ${compte} » : un autre ordre l’emporte`;
+  const raison = {
+    otherTransfer: 'elle est déjà un virement vers un autre compte',
+    resumes: 'elle rapproche déjà autre chose',
+    locked: 'elle est verrouillée',
+    otherOrder: 'un autre ordre la reconnaît aussi',
+  }[r.kept!];
+  return `resterait comme elle est : ${raison}`;
 }
 
 // ── La Saisie ─────────────────────────────────────────────────────────────────────────────────
