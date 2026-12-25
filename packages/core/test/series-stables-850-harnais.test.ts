@@ -1,7 +1,9 @@
 /**
- * Tests du codeur pour #850 — les séries repérées tiennent quand un versement est avancé, quand le libellé
+ * Harnais d'audit de #850 — les séries repérées tiennent quand un versement est avancé, quand le libellé
  * ou le motif change et quand plusieurs contrats se mêlent ; le même relevé donne le même résultat.
- * Données inventées (D17).
+ * Composé par l'auditeur : les tests du codeur, retenus, et ceux de l'audit, « audit » dans leur titre.
+ * Chaque suite dit le point du « Fait quand » qu'elle tranche ; niveau 2 (D83) : la règle de D95 donnerait
+ * un résultat faux, l'usage restant possible. Données inventées (D17).
  */
 import { describe, expect, it } from 'vitest';
 import { detectSeries, emptyLedger, euros, flowFromOperations, normalizeLabel, readCounterpart, readDetectedSeries, type Ledger, type Operation } from '../src/index.js';
@@ -40,7 +42,7 @@ const contrats = () => [
   contrat('2026-08-05', 901, 21), contrat('2026-09-07', 901, 21),
 ];
 
-describe('[niveau 4] #850 · 1. le versement avancé', () => {
+describe('[niveau 2] #850 · 1. le versement avancé', () => {
   it('un seul revenu en cours, du 24 janvier au 25 septembre 2026 ; 2025 reste une série arrêtée, qui sort une fois l’autre gardée', () => {
     const ops = salaire();
     const r = lire(ops);
@@ -57,13 +59,21 @@ describe('[niveau 4] #850 · 1. le versement avancé', () => {
     expect(lire(ops).stopped).toEqual([]);
     expect(flowFromOperations(base(ops), [ops[4]!.id], LECTURE, 'f')!.founders).toHaveLength(9);
   });
+  it('audit : un salaire vraiment arrêté ne se dit pas en cours ; avancé en décembre deux années de suite, il l’est', () => {
+    const arrete = lire(salaire().slice(0, -4));
+    expect(arrete.series).toEqual([]);
+    expect(arrete.stopped).toHaveLength(2);
+    const deux = lire([...[...mois(1, 11, 25, 2024), '2024-12-19'].map((d) => op(d, PAIE, 2000)), ...salaire()]);
+    expect(deux.series.map(dates)).toEqual([paies2026]);
+    expect(deux.stopped.map(dates)).toEqual([mois(1, 11, 25, 2024), mois(1, 11, 25, 2025)]);
+  });
   it('par carte, rien ne change : la plus ancienne fixe les dates', () => {
     const ops = ['2025-12-19', ...paies2026].map((d) => op(d, 'CARTE ABONNEMENT DELTA', -9.99));
     expect(detectSeries(base(ops), LECTURE).map(dates)).toEqual([['2025-12-19', ...paies2026.slice(0, 8)]]);
   });
 });
 
-describe('[niveau 4] #850 · 2. le libellé qui change', () => {
+describe('[niveau 2] #850 · 2. le libellé qui change', () => {
   it('une seule série de neuf, en cours ; un second bénéficiaire, au même motif et le même jour, a la sienne', () => {
     const un = lire(ordre('M. DUPONT'));
     expect(un.series.map((s) => s.operations.length)).toEqual([9]);
@@ -74,6 +84,11 @@ describe('[niveau 4] #850 · 2. le libellé qui change', () => {
       ['DUPONT', 9, true],
       ['MME DURAND', 9, true],
     ]);
+  });
+  it('audit : deux ordres vers la même personne, au même motif, de montants différents, gardent chacun leur série', () => {
+    const r = lire([...ordre('M. DUPONT'), ...ordre('M. DUPONT').map((o) => ({ ...o, amount: euros(-50) }))]);
+    expect(r.series.map((s) => [s.operations.length, s.flow.amount]).sort()).toEqual([[9, euros(-100)], [9, euros(-50)]]);
+    expect(r.stopped).toEqual([]);
   });
   it('la lecture : seulement quand MOTIF se répète, reprend le même motif et qu’aucune contrepartie n’est donnée', () => {
     const lu = (label: string, details?: string) => readCounterpart(op('2026-01-01', label, -1, details ? { details } : {}));
@@ -87,7 +102,7 @@ describe('[niveau 4] #850 · 2. le libellé qui change', () => {
   });
 });
 
-describe('[niveau 4] #850 · 3. le motif qui change', () => {
+describe('[niveau 2] #850 · 3. le motif qui change', () => {
   it('un seul revenu mensuel de 600 €, de six opérations, en cours', () => {
     const r = lire(loyer());
     expect(r.series.map((s) => [s.operations.length, s.flow.amount, s.flow.kind])).toEqual([[6, euros(600), 'income']]);
@@ -99,15 +114,40 @@ describe('[niveau 4] #850 · 3. le motif qui change', () => {
     const r = lire([...vers('LOYER', 5), ...vers('GARAGE', 20)]);
     expect(r.series.map((s) => [s.operations.length, new Set(s.operations.map((o) => o.label)).size])).toEqual([[9, 1], [9, 1]]);
   });
+  it('audit : des virements entre particuliers, de motifs et de montants différents, ne font aucune série', () => {
+    const vers = (d: string, motif: string, e: number) => op(`2026-${d}`, `VIR POUR: PAUL MOTIF: ${motif}`, -e);
+    const r = lire([vers('04-05', 'RESTO', 40), vers('04-20', 'RESTO', 12), vers('05-06', 'CINEMA', 23), vers('05-22', 'CINEMA', 9), vers('06-04', 'CADEAU', 60), vers('06-24', 'CADEAU', 5)]);
+    expect([r.series, r.stopped]).toEqual([[], []]);
+  });
+  it('audit : un virement ponctuel, du montant qu’une série mensuelle variable portait un an plus tôt, ne la coupe pas', () => {
+    const vers = (d: string, motif: string, e: number) => op(d, `VIR POUR: MME MARTIN MOTIF: ${motif}`, -e);
+    const courses = [...mois(1, 12, 5, 2025), ...mois(1, 9, 5)].map((d, i) => vers(d, 'COURSES', 40 + i));
+    // 42 € : le montant des courses du 5 mars 2025.
+    const r = lire([...courses, vers('2026-03-07', 'CINEMA', 42), vers('2026-03-20', 'CINEMA', 15)]);
+    expect(r.series.map((s) => [s.operations.length, s.gap.unit])).toEqual([[21, 'month']]);
+    expect(r.stopped).toEqual([]);
+  });
 });
 
-describe('[niveau 4] #850 · 4. les contrats', () => {
+describe('[niveau 2] #850 · 4. les contrats', () => {
   it('une seule série, les neuf opérations du contrat 901, en cours, variable', () => {
     const r = lire(contrats());
     expect(r.series).toHaveLength(1);
     expect(r.stopped).toEqual([]);
     expect(r.series[0]!.operations.map((o) => o.label.slice(-3))).toEqual(Array(9).fill('901'));
     expect(r.series[0]!.flow.variable).toBe(true);
+  });
+  it('audit : les autres contrats prélevés le jour de la première ou de la dernière opération du contrat 901 : la même série', () => {
+    const du901 = () => contrats().filter((o) => o.label.endsWith('901'));
+    for (const [d, e] of [['2026-01-05', 600], ['2026-09-07', 5]] as const) {
+      const r = lire([...du901(), contrat(d, 902, e), contrat(d, 903, e / 2)]);
+      expect([r.series.map((s) => [s.operations.length, s.flow.variable]), r.stopped], d).toEqual([[[9, true]], []]);
+    }
+  });
+  it('audit : deux contrats du même montant, le même jour, font deux séries', () => {
+    const r = lire([...mois(1, 9, 5).map((d) => contrat(d, 901, 20)), ...mois(4, 9, 5).map((d) => contrat(d, 902, 20))]);
+    expect(r.series.map((s) => [s.operations.length, new Set(s.operations.map((o) => o.label)).size])).toEqual([[9, 1], [6, 1]]);
+    expect(r.stopped).toEqual([]);
   });
   it('un mois dans le libellé, qui revient d’une année à l’autre, ne coupe pas une paie mensuelle en paires annuelles', () => {
     const noms = ['JANVIER', 'FEVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOUT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DECEMBRE'];
@@ -121,7 +161,7 @@ describe('[niveau 4] #850 · 4. les contrats', () => {
   });
 });
 
-describe('[niveau 4] #850 · 5 et 6. le même résultat, et la durée', () => {
+describe('[niveau 2] #850 · 5 et 6. le même résultat, et la durée', () => {
   it('quels que soient les identifiants et l’ordre dans la base', () => {
     const tout = () => [...salaire(), ...ordre('M. DUPONT'), ...ordre('MME DURAND'), ...loyer(), ...contrats(), fin()];
     const vue = (ops: Operation[]) => {
@@ -137,6 +177,12 @@ describe('[niveau 4] #850 · 5 et 6. le même résultat, et la durée', () => {
       expect(vue(ops)).toEqual(attendu);
     }
   });
+  it('audit : le même prélèvement sur deux comptes : l’ordre des séries ne suit pas les identifiants des opérations', () => {
+    const ops = ['cc', 'joint'].flatMap((accountId) => mois(1, 9, 5).map((d) => op(d, 'PRLV DE: FOURNISSEUR', -10, { accountId })));
+    const comptes = (o: Operation[]) => lire(o).series.map((s) => s.operations[0]!.accountId);
+    expect(comptes(ops)).toHaveLength(2);
+    expect(comptes(ops.map((o, i) => ({ ...o, id: `op${String(1000 - i).padStart(5, '0')}` })))).toEqual(comptes(ops));
+  });
   it('5 000 opérations d’un même créancier, montants, motifs et contrats mêlés : moins d’une seconde', () => {
     const ops = Array.from({ length: 5000 }, (_, i) => {
       const d = new Date(Date.UTC(2015, 0, 1 + Math.floor(i * 0.85))).toISOString().slice(0, 10);
@@ -145,7 +191,6 @@ describe('[niveau 4] #850 · 5 et 6. le même résultat, et la durée', () => {
     const t = performance.now();
     detectSeries(base(ops), LECTURE);
     const duree = performance.now() - t;
-    console.log('durée', Math.round(duree));
     expect(duree).toBeLessThan(1000);
   });
 });
