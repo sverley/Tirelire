@@ -4,7 +4,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { LedgerStore } from '../src/index.js';
-import { ancienne, chezLAncienne, DIVISEE, etat, fichier, ligne, ouvrir, poser, preparer, recente, remplir } from './versions-43-scene.js';
+import { ancienne, chezLAncienne, DIVISEE, etat, fichier, ligne, modifie, ouvrir, poser, preparer, recente, remplir, SQL } from './versions-43-scene.js';
 
 beforeAll(preparer, 60_000);
 
@@ -160,5 +160,14 @@ describe('[niveau 4] #43 · retours 3 et 4. Ce qui se laisse se compte', () => {
       expect(parts(a, 'double').map((p) => p[1]).sort()).toEqual(['p1', 'p2']);
       expect([...a.laissees]).toEqual(['double']);
     }
+  });
+});
+
+describe('[niveau 4] #43 · retour 5. Un réglage gardé et invalide', () => {
+  it('se dit avec sa table, sa ligne et sa colonne', async () => {
+    const a = await ouvrir(ancienne);
+    const octets = modifie(a, (db) => db.run(`INSERT INTO extra_rows ("table", id, data, hlc) VALUES ('settings', 'periodStartDay', '{"value":"\\"x\\""}', '1788000000000:0000:recente')`));
+    const verdict = await ancienne.coeur.verifierFichier(octets, { sqlJs: SQL });
+    expect(verdict).toMatchObject({ ouvre: true, gardees: [{ table: 'settings', id: 'periodStartDay', colonne: 'value' }] });
   });
 });
