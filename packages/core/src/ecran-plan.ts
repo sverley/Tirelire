@@ -15,10 +15,12 @@ import type { CorrectionWrite } from './contredits.js';
 import { readAlerts, type Alert, type DueDateShortfallAlert, type PlanWarningAlert, type TransferToOrderAlert } from './alertes.js';
 import { occurrenceDateOf } from './correspondance.js';
 import { BALANCE_WARNING_CODES } from './ecran-bilan.js';
-import { parseDate } from './dates.js';
+import { diffDays, parseDate } from './dates.js';
+import { lectureUnie } from './copies.js';
 import type { ForecastMovement } from './forecast.js';
 import { hasBudget } from './lecture-budget.js';
-import { correctPlannedOperation, readLabelPattern, type Patch } from './matching.js';
+import { amountWithinTolerance, correctPlannedOperation, flowOccurrences, labelRecognizer, occurrenceIndex, readLabelPattern, resumesSomething, tracksOperations, type Patch } from './matching.js';
+import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { isSeasonal } from './saison.js';
 import { alive, type AllocationLine, type Cents, type Id, type ISODate, type Ledger, type Operation, type Periodicity, type PlannedFlow } from './model.js';
 import { keepStandingOrder, PLAN_WARNING_CODES, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
@@ -112,6 +114,62 @@ export function orderInstruction(f: PlannedFlow): OrderInstruction {
 export function orderToPlace(plan: Plan, transfer: PlanTransfer, principal: Id, existing?: PlannedFlow): PlannedFlow | undefined {
   if (!transfer.proposal) return undefined;
   return standingTransferFlow(plan, transfer, principal, 'ordre-a-poser', transfer.proposal.amount, existing);
+}
+
+// ── Le premier virement d'un ordre nouveau (#28, D60) ─────────────────────────────────────────
+
+/** Un ordre nouveau qui commence à la période suivante : le relevé ne montre pas le virement `missed`, le premier attendu est `start`. */
+export interface PostponedStart {
+  missed: ISODate;
+  start: ISODate;
+}
+
+/**
+ * Le relevé connu montre-t-il déjà que le virement de la période en cours n'a pas eu lieu (#28, D60) ?
+ * Il le montre quand, l'ordre `flow` commençant à la période en cours, son occurrence serait « attendue,
+ * non reçue » à `today` (D12), et qu'aucun débit importé du compte de l'ordre, qui ne rapproche encore
+ * rien et n'est pas désigné vers un autre compte, ne peut être ce virement : ni par son libellé, daté de
+ * la période jusqu'à `today`, ni par son montant, daté dans la fenêtre. Rien ne s'écrit (I10).
+ */
+function newOrderPostponement(ledger: Ledger, flow: PlannedFlow, today: ISODate): PostponedStart | undefined {
+  const current = budgetPeriodContaining(today, ledger.settings.periodStartDay);
+  const candidat: PlannedFlow = { ...flow, id: 'ordre-a-poser', periodicity: { ...flow.periodicity, anchorDate: current.start } };
+  const lu = lectureUnie({ ...ledger, plannedFlows: [...ledger.plannedFlows.filter((f) => f.id !== candidat.id), candidat] });
+  if (!tracksOperations(lu, candidat.accountId)) return undefined;
+  if (flowOccurrences(lu, candidat, current.start, current.start, today)[0]?.status !== 'nonRecue') return undefined;
+  const { resumed } = occurrenceIndex(lu);
+  const motif = readLabelPattern(candidat.labelPattern);
+  const reconnait = motif ? labelRecognizer(motif) : undefined;
+  const peutLEtre = alive(lu.operations).some(
+    (o) =>
+      o.accountId === candidat.accountId &&
+      o.origin === 'imported' &&
+      o.amount < 0 &&
+      !resumesSomething(o) &&
+      !resumed.has(o.id) &&
+      (!o.transferAccountId || o.transferAccountId === candidat.counterpartAccountId) &&
+      ((o.date >= current.start && o.date <= today && reconnait?.(o) !== undefined) ||
+        (Math.abs(diffDays(current.start, o.date)) <= candidat.dateWindowDays && amountWithinTolerance(candidat, o.amount).ok)),
+  );
+  return peutLEtre ? undefined : { missed: current.start, start: nextPeriod(current, ledger.settings.periodStartDay).start };
+}
+
+/** L'ordre nouveau tel qu'il s'enregistre : ancré sur la période en cours, ou sur la suivante (`newOrderPostponement`). */
+function startedOrder(ledger: Ledger, flow: PlannedFlow, today: ISODate): { flow: PlannedFlow; postponed?: PostponedStart } {
+  const postponed = newOrderPostponement(ledger, flow, today);
+  const anchorDate = postponed?.start ?? budgetPeriodContaining(today, ledger.settings.periodStartDay).start;
+  return { flow: { ...flow, periodicity: { ...flow.periodicity, anchorDate } }, ...(postponed ? { postponed } : {}) };
+}
+
+/**
+ * Le report du premier virement d'un ordre nouveau vers le compte de `t` à ce montant : ce que le
+ * panneau dit avant d'enregistrer (#28, point 6). `undefined` pour un ordre déjà enregistré.
+ */
+export function orderPostponement(ledger: Ledger, plan: Plan, t: PlanTransfer, amount: Cents): PostponedStart | undefined {
+  const principal = principalId(ledger);
+  if (!principal || soleOrder(ledger, t)) return undefined;
+  const flow = standingTransferFlow(plan, t, principal, 'ordre-a-poser', amount);
+  return flow ? newOrderPostponement(ledger, flow, plan.today) : undefined;
 }
 
 // ── La carte d'un compte ──────────────────────────────────────────────────────────────────────
@@ -208,25 +266,31 @@ export function planCardGestures(ledger: Ledger, t: PlanTransfer): PlanCardGestu
 }
 
 /**
- * L'ordre que la carte propose, tel qu'il s'enregistrera (#13, point 5), et si son libellé est déjà
- * dit par l'ordre enregistré dont il est l'évolution (domaine plan et flux, hypothèse 3).
+ * L'ordre que la carte propose, tel qu'il s'enregistrera (#13, point 5), si son libellé est déjà
+ * dit par l'ordre enregistré dont il est l'évolution (domaine plan et flux, hypothèse 3), et, pour un
+ * ordre nouveau, le report de son premier virement (#28).
  */
-export function proposedOrder(ledger: Ledger, plan: Plan, t: PlanTransfer): { flow: PlannedFlow; labelAlreadyShown: boolean } | undefined {
+export function proposedOrder(ledger: Ledger, plan: Plan, t: PlanTransfer): { flow: PlannedFlow; labelAlreadyShown: boolean; postponed?: PostponedStart } | undefined {
   const principal = principalId(ledger);
   const seul = soleOrder(ledger, t);
   const flow = principal ? orderToPlace(plan, t, principal, seul) : undefined;
-  return flow ? { flow, labelAlreadyShown: !!seul && seul.labelPattern === flow.labelPattern } : undefined;
+  if (!flow) return undefined;
+  const lu = seul ? { flow } : startedOrder(ledger, flow, plan.today);
+  return { ...lu, labelAlreadyShown: !!seul && seul.labelPattern === flow.labelPattern };
 }
 
 /**
  * « Enregistrer mon ordre permanent », « Confirmer mon nouvel ordre » (D57, D60) : l'ordre au montant
  * que le plan propose, avec la ventilation proposée ; l'ordre seul du compte garde son libellé et son
- * ancrage. `undefined` quand le plan n'enregistrerait rien.
+ * ancrage, l'ordre nouveau commence à la période en cours, ou à la suivante (#28). `undefined` quand le
+ * plan n'enregistrerait rien.
  */
 export function recordProposedOrder(ledger: Ledger, plan: Plan, t: PlanTransfer, id: Id): PlannedFlow | undefined {
   const principal = principalId(ledger);
   if (!principal || !t.proposal) return undefined;
-  return standingTransferFlow(plan, t, principal, id, t.proposal.amount, soleOrder(ledger, t));
+  const seul = soleOrder(ledger, t);
+  const flow = standingTransferFlow(plan, t, principal, id, t.proposal.amount, seul);
+  return flow && !seul ? startedOrder(ledger, flow, plan.today).flow : flow;
 }
 
 /**
@@ -248,7 +312,9 @@ export function orderPanelStart(ledger: Ledger, t: PlanTransfer, onProposal: boo
 export function recordOrderPanel(ledger: Ledger, plan: Plan, t: PlanTransfer, id: Id, amount: Cents, allocation: AllocationLine[]): PlannedFlow | undefined {
   const principal = principalId(ledger);
   if (!principal) return undefined;
-  const base = soleOrder(ledger, t) ?? standingTransferFlow(plan, t, principal, id, amount);
+  const seul = soleOrder(ledger, t);
+  const nouveau = seul ? undefined : standingTransferFlow(plan, t, principal, id, amount);
+  const base = seul ?? (nouveau && startedOrder(ledger, nouveau, plan.today).flow);
   return base ? withOrderAllocation(base, amount, allocation) : undefined;
 }
 
