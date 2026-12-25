@@ -171,7 +171,7 @@ describe('[niveau 2] #574 · un besoin récurrent que les dépenses contredisent
     expect(alive(apres.needs).filter((x) => x.activeFrom === FROM).map((x) => [x.kind, x.amount])).toEqual([['recurring', 0], ['recurring', euros(30)]]);
     expect(recurrents(apres)).toEqual([]);
     const vide = courses(60, [0, 0, 0, 0, 0, 0]);
-    besoin(vide, { id: 'b', tirelireId: 'Courses', kind: 'recurring', amount: euros(40), activeFrom: '2026-07-01' });
+    besoin(vide, { id: 'b', tirelireId: 'Courses', kind: 'recurring', amount: euros(40), activeFrom: '2026-05-01' });
     const arrete = await ecrire(vide, acceptAdjustment(vide, JOUR, recurrents(vide)[0]!.subject));
     expect(recurringPerPeriod(arrete, arrete.tirelires[0]!, FROM)).toBe(0);
     expect(recurringPerPeriod(arrete, arrete.tirelires[0]!, JOUR)).toBe(euros(100));

@@ -14,7 +14,7 @@
  */
 import type { AdjustmentAnswer, Category, Cents, Id, ISODate, Ledger, Need, Operation, PlacementPart, PlannedFlow, SubOperation, Tirelire } from './model.js';
 import { activeAt, alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
-import { componentsBeforeDotation, dotationAccount, indexLedger, needCruise, placementGapsAt, settledForTirelire, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
+import { componentsBeforeDotation, dotationAccount, indexLedger, needCruise, placementGapsAt, tirelireComponents, tirelireTimeline, withoutGap, type LedgerIndex } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths, maxDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
@@ -25,9 +25,9 @@ import { amountWithinTolerance, knownUntil } from './matching.js';
 import { computePlan } from './plan.js';
 import { hasBudget } from './lecture-budget.js';
 import { pairGaps } from './retours-echeance.js';
-import { ANY_DATE, averagedSpending, calibrate, completePeriods, historyStart, isTirelireLine, provisionPayments, reviewCategories, reviewedLines, reviewProvisions, unattachedByCategory, unclassifiedOperations, recurringPerPeriod, type ProvisionReview } from './review.js';
+import { ANY_DATE, averagedSpending, calibrate, completePeriods, historyStart, isTirelireLine, provisionPayments, reviewCategories, reviewedLines, reviewProvisions, unattachedByCategory, unclassifiedOperations, recurringPerPeriod, type PeriodSpend, type ProvisionReview } from './review.js';
 import { dueDateShortfalls, type SmoothingPart } from './shortfall.js';
-import { newVersion, spreadRecurring } from './version-besoin.js';
+import { heaviestFirst, newVersion, spreadRecurring } from './version-besoin.js';
 import { acceptFlowAdjustment } from './flux-contredits.js';
 import type { LedgerKey } from './schema.js';
 import type { ProposalNeed } from './propositions.js';
@@ -165,10 +165,46 @@ function spendingKnownUntil(ledger: Ledger, idx: LedgerIndex, lue: Period, today
   };
 }
 
+/** Les périodes connues : les six dernières périodes complètes au plus, quand l'import a `late` périodes de retard. */
+function knownPeriods(ledger: Ledger, lue: Period, late: number): Period[] {
+  const first = historyStart(ledger)!;
+  return endedPeriods(ledger, lue, FULL_CALIBRATION, late).filter((p) => p.start >= first);
+}
+
+/** Des besoins d'un autre genre que récurrent, en vigueur à `from` ou pendant ces périodes (#574). */
+function hasOtherNeed(needs: Need[], read: Period[], from: ISODate): boolean {
+  const overlaps = (n: Need) => (!n.activeFrom || n.activeFrom <= read.at(-1)!.end) && (!n.activeTo || n.activeTo >= read[0]!.start);
+  return needs.some((n) => n.kind !== 'recurring' && (needActive(n, from) || overlaps(n)));
+}
+
+/** Un changement de dotation : la période `period` où il prend effet, la dotation d'avant et la nouvelle (0 : arrêtée). */
+interface AllotmentChange {
+  period: Period;
+  previous: Cents;
+  allotment: Cents;
+}
+
+/**
+ * Le dernier changement de dotation de la tirelire, s'il est récent (#57) : l'une des deux dernières périodes connues
+ * commence avant lui. La dotation d'une période est celle de ses besoins récurrents en vigueur à son premier jour ; elle
+ * change quand elle diffère, de plus que le pas, de celle de la période précédente, qui devait en avoir une : un budget
+ * qui naît n'est pas un budget qui évolue. Le plus tard qu'il prenne effet est la période qui suit la période lue.
+ */
+function recentChange(ledger: Ledger, e: Tirelire, read: Period[], suivante: Period): AllotmentChange | undefined {
+  const startDay = ledger.settings.periodStartDay;
+  for (let period = suivante; period.start > read.at(-2)!.start; period = previousPeriod(period, startDay)) {
+    const before = recurringPerPeriod(ledger, e, previousPeriod(period, startDay).start);
+    const after = recurringPerPeriod(ledger, e, period.start);
+    if (before === undefined) {
+      if (after !== undefined) return undefined;
+    } else if (Math.abs((after ?? 0) - before) > ledger.settings.orderRounding) return { period, previous: before, allotment: after ?? 0 };
+  }
+  return undefined;
+}
+
 /** Ce que disent les six dernières périodes complètes au plus, quand l'import a `late` périodes de retard ; rien s'il y en a moins de deux. */
 function readSpending(ledger: Ledger, idx: LedgerIndex, lue: Period, suivante: Period, late: number, today: ISODate) {
-  const first = historyStart(ledger)!;
-  const read = endedPeriods(ledger, lue, FULL_CALIBRATION, late).filter((p) => p.start >= first);
+  const read = knownPeriods(ledger, lue, late);
   // Ce qui n'est pas classé ne se lit pas comme « sous le budget » (D32, #534).
   if (read.length < 2 || unclassifiedOperations(idx, read, -1, today).length > 0) return undefined;
   // La ligne « Budget » du Bilan, sur ces périodes ; sa cible est la dotation en vigueur à `from`.
@@ -201,8 +237,9 @@ export function recurringAdjustments(ledger: Ledger, today: ISODate): RecurringA
     if (!reading || line?.target === undefined) continue;
     const { read, unattached, complete } = reading;
     const needs = idx.needsByTirelire.get(e.id) ?? [];
-    const overlaps = (n: Need) => (!n.activeFrom || n.activeFrom <= read.at(-1)!.end) && (!n.activeTo || n.activeTo >= read[0]!.start);
-    if (needs.some((n) => n.kind !== 'recurring' && (needActive(n, from) || overlaps(n)))) continue;
+    if (hasOtherNeed(needs, read, from)) continue;
+    // Un budget n'est contredit durablement que par des dépenses faites sous lui : le recalibrage attend (#57).
+    if (recentChange(ledger, e, read, suivante)) continue;
     const linked = alive(ledger.categories).filter((c) => c.tirelireId === e.id);
     if (linked.some((c) => unattached.has(c.id))) continue;
 
@@ -226,6 +263,98 @@ export function recurringAdjustments(ledger: Ledger, today: ISODate): RecurringA
     out.push({ ...base, proposedAllotment: proposed, average: c.average, periods: c.periods, noOperation: false });
   }
   return out;
+}
+
+// ── Le train de vie à tenir (#57) ─────────────────────────────────────────────────────────────
+
+/** Une dotation qui a changé et que les dépenses dépassent : ce qu'il faut dépenser en moins pour tenir le budget. Rien à écrire, ni à répondre. */
+export interface LifestyleGap {
+  tirelireId: Id;
+  tirelireName: string;
+  /** La dotation par période avant le changement, et la nouvelle ; 0 quand elle s'arrête. */
+  previousAllotment: Cents;
+  allotment: Cents;
+  /** Le premier jour de la période où la nouvelle dotation prend effet, à venir ou passé. */
+  from: ISODate;
+  /** La dépense lue, hors ponctuelles : celle de la période `period`, sinon la moyenne de `periods` périodes connues d'avant le changement. */
+  spending: Cents;
+  periods: number;
+  /** Présente quand la dépense est celle de la dernière période connue, sous le nouveau budget. */
+  period?: Period;
+  /** De combien dépenser en moins par période. */
+  reduction: Cents;
+  /** Le besoin récurrent en vigueur à `from` qui pèse le plus ; absent quand la dotation s'arrête. */
+  needId?: Id;
+  /**
+   * La période lue, quand le changement a pris effet et que ses dépenses sont connues et toutes classées : ce qui a été
+   * dépensé, hors ponctuelles, depuis son début, connu jusqu'à `knownUntil`, et ce qui reste de sa dotation (négatif : dépassée).
+   */
+  current?: { start: ISODate; end: ISODate; spent: Cents; knownUntil: ISODate; remaining: Cents };
+}
+
+/** Ce que les dépenses d'une tirelire, hors virement interne et lissage décidé, font dans chacune de ces périodes. */
+function tirelireSpending(idx: LedgerIndex, tirelireId: Id, periods: Period[], today: ISODate): PeriodSpend[] {
+  const out = periods.map((p) => ({ key: p.key, label: p.label, spent: 0, oneOff: 0, count: 0, partial: false }));
+  for (const { op, line, period } of reviewedLines(idx, periods, today)) {
+    if (line.tirelireId !== tirelireId) continue;
+    out[period]!.spent -= line.amount;
+    out[period]!.count++;
+    if (op.oneOff) out[period]!.oneOff -= line.amount;
+  }
+  return out;
+}
+
+export function lifestyleGaps(ledger: Ledger, today: ISODate): LifestyleGap[] {
+  if (nothingToSay(ledger)) return [];
+  const { lue, suivante } = readPeriods(ledger, today);
+  const idx = indexLedger(ledger);
+  const known = spendingKnownUntil(ledger, idx, lue, today);
+  const ended = endedPeriods(ledger, lue, LATE_PERIODS + 1).reverse();
+  const out: LifestyleGap[] = [];
+  for (const e of idx.tireliresById.values()) {
+    const until = known(e.id);
+    const late = until === undefined ? -1 : ended.findIndex((p) => p.end <= until);
+    if (late < 0) continue;
+    const read = knownPeriods(ledger, lue, late);
+    const needs = idx.needsByTirelire.get(e.id) ?? [];
+    if (read.length < 2 || hasOtherNeed(needs, read, suivante.start)) continue;
+    const change = recentChange(ledger, e, read, suivante);
+    if (!change) continue;
+    const spends = tirelireSpending(idx, e.id, read, today);
+    const from = change.period.start;
+    const last = read.at(-1)!;
+    const under = last.start >= from;
+    const before = averagedSpending(spends, new Set(read.flatMap((p, i) => (p.end < from ? [i] : []))));
+    if (!under && before.length < 2) continue;
+    const spending = under ? spends.at(-1)!.spent - spends.at(-1)!.oneOff : Math.round(before.reduce((s, x) => s + x, 0) / before.length);
+    const reduction = spending - change.allotment;
+    if (reduction <= ledger.settings.orderRounding || reduction * 20 <= change.allotment) continue;
+    const heaviest = heaviestFirst(alive(needs).filter((n) => n.kind === 'recurring' && needActive(n, from)))[0];
+    out.push({
+      tirelireId: e.id,
+      tirelireName: e.name,
+      previousAllotment: change.previous,
+      allotment: change.allotment,
+      from,
+      spending,
+      periods: under ? 1 : before.length,
+      ...(under ? { period: last } : {}),
+      reduction,
+      ...(heaviest ? { needId: heaviest.id } : {}),
+      ...currentSpending(ledger, idx, e, from, lue, until!, today),
+    });
+  }
+  return out;
+}
+
+/** La période lue d'un changement qui a pris effet ; rien si ses dépenses ne sont pas connues, ou pas toutes classées. */
+function currentSpending(ledger: Ledger, idx: LedgerIndex, e: Tirelire, from: ISODate, lue: Period, until: ISODate, today: ISODate): Pick<LifestyleGap, 'current'> {
+  if (from > today || until < lue.start || unclassifiedOperations(idx, [lue], -1, today).length > 0) return {};
+  const unattached = unattachedByCategory(ledger, idx, [lue], today);
+  if (alive(ledger.categories).some((c) => c.tirelireId === e.id && unattached.has(c.id))) return {};
+  const [read] = tirelireSpending(idx, e.id, [lue], today);
+  const spent = read!.spent - read!.oneOff;
+  return { current: { start: lue.start, end: lue.end, spent, knownUntil: until, remaining: (recurringPerPeriod(ledger, e, lue.start) ?? 0) - spent } };
 }
 
 // ── Une échéance payée à un autre montant ─────────────────────────────────────────────────────
@@ -324,7 +453,7 @@ function placementOf(components: Map<Id, Cents>): PlacementPart[] {
 
 /** À cette position de la tirelire, l'écart entre ces deux comptes, dans ce sens (D20) ; rien s'il n'y en a pas. */
 function gapBetween(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id, Cents>, pair: AccountPair) {
-  const gaps = pairGaps(e, placementGapsAt(e, position, idx).filter((g) => !settledForTirelire(e, idx.accountsById.get(g.accountId))), ledger.settings.transferThreshold ?? 0);
+  const gaps = pairGaps(e, placementGapsAt(e, position, idx).filter((g) => !withoutGap(e, g.accountId, idx)), ledger.settings.transferThreshold ?? 0);
   return gaps.find((g) => g.fromAccountId === pair.fromAccountId && g.toAccountId === pair.toAccountId);
 }
 
@@ -335,7 +464,7 @@ function gapOpen(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id
 
 export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementAdjustmentProposal[] {
   if (nothingToSay(ledger) || !alive(ledger.tirelires).some((t) => t.placement.length > 0)) return [];
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(ledger, today);
   // Sans compte principal, le premier compte du placement reçoit les dotations : le changer déplacerait l'argent.
   if (!idx.principal) return [];
   const { lue, precedente } = readPeriods(ledger, today);
@@ -346,7 +475,8 @@ export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementA
     if (g.status !== 'todo' || g.before || e.placement.length === 0 || out.some((x) => x.tirelireId === e.id)) continue;
     if (!known(g.fromAccountId) && !known(g.toAccountId)) continue;
     if (![lue, precedente].every((p) => gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, p), g)) || arrivals(e, idx, g.toAccountId, precedente.start, today).length > 0) continue;
-    const position = tirelireComponents(e, idx, today);
+    // Un compte clos ne se propose pas au placement, même si l'argent y est encore (#12).
+    const position = new Map([...tirelireComponents(e, idx, today)].filter(([id]) => !idx.closedAccounts.has(id)));
     if (position.size === 0 || [...position].some(([id, amount]) => amount < 0 || !idx.accountsById.has(id))) continue;
     out.push({
       tirelireId: e.id,
@@ -485,7 +615,7 @@ function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal,
   const then = a.date < today ? a.date : today;
   const refused = placementAdjustments(ledger, then).find((y) => y.tirelireId === x.tirelireId);
   if (refused) return refused.fromAccountId === x.fromAccountId && refused.toAccountId === x.toAccountId;
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(ledger, today);
   const e = idx.tireliresById.get(x.tirelireId)!;
   return gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, budgetPeriodContaining(then, ledger.settings.periodStartDay)), x);
 }
@@ -496,7 +626,7 @@ function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal,
  * en est sorti, dépense ou virement : une dotation déjà dépensée ne creuse pas l'écart.
  */
 function grownByDotations(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): Cents {
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(ledger, today);
   const e = idx.tireliresById.get(x.tirelireId)!;
   const dot = dotationAccount(e, idx);
   let paid = 0;
@@ -519,7 +649,7 @@ function grownByDotations(ledger: Ledger, today: ISODate, x: PlacementAdjustment
  */
 function gapFilled(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): boolean {
   const startDay = ledger.settings.periodStartDay;
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(ledger, today);
   const e = idx.tireliresById.get(x.tirelireId)!;
   const known = [x.fromAccountId, x.toAccountId].map((id) => knownUntil(ledger, id, today) ?? '').sort()[1]!;
   const geste = budgetPeriodContaining(a.date, startDay);
