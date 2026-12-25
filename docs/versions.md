@@ -9,8 +9,8 @@ cibles actives, par incréments, chacun placé juste avant la première version 
 (D87). Le premier est `v0.0 · Données sûres`.
 
 Les versions `v0.x` sont des bêtas ; `v1`, la première version publique, pose le verrou du format
-(D91, D30). Le socle est `v0.0`, les versions d'usage `v0.1` à `v0.9` ; U6, U7 et U8 n'ont pas
-encore de version (#300). U9 n'aura pas de version à lui : « L'utilisation cli llm est conservée au
+(D91, D30). Le socle est `v0.0`, les versions d'usage `v0.1` à `v0.7` ; U6, U7 et U8
+viennent après `v1` (porteur, 25 décembre 2026, #300). U9 n'aura pas de version à lui : « L'utilisation cli llm est conservée au
 fur et a mesure car tu l'utilises pour valider aussi. Tout ce qui est du llm interne ou de chose non
 nécessaire à un jalon est reporté au jalon qui le concerne » (porteur, 22/12, #609) ; ce que la
 ligne de commande ajoute se range dans le jalon de la version qu'elle sert.
@@ -23,8 +23,9 @@ Sur GitHub, un jalon du même nom regroupe toutes les tâches nécessaires à la
 leur domaine (D86) ; c'est la version qui ordonne leur traitement. Les tâches restent sur GitHub :
 ce catalogue ne les liste pas.
 
-Une entrée donne l'usage, les cibles, le critère de fin et le tag. L'ordre des entrées est l'ordre
-de travail : une version prévue attend que les précédentes soient publiées (D87).
+Une entrée donne l'usage, les cibles, le critère de fin et le tag ; à partir de `v0.5`, elle donne
+aussi l'objectif, ce que l'utilisateur sait faire avec cette version. L'ordre des entrées est
+l'ordre de travail : une version prévue attend que les précédentes soient publiées (D87).
 
 ## v0.0 · Données sûres
 
@@ -81,55 +82,78 @@ de travail : une version prévue attend que les précédentes soient publiées (
   3. le porteur a fait `VM-I3-u3-rapprochement` sur chacune des deux cibles.
 - **Tag** · `v0.4`.
 
-## v0.5 · Tenir son plan sur l'année
+## v0.5 · Tenir ses comptes seul, sur un poste
 
-- **Usage** · U1 et U2, prolongés : mettre son plan à jour, y prévoir de quoi absorber les aléas
-  des charges, et savoir quoi virer.
+- **Objectif** · un assistant comptable pour un particulier, un utilisateur, un seul appareil. Toute
+  l'année, il construit son budget, sait quoi virer, importe ses relevés, les classe, suit ses
+  tirelires, lit son bilan et corrige son plan.
+- **Usage** · U1, U2 et U3, prolongés ; U5 · Import seul.
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · à préciser quand elle se travaille.
+- **Fin** · quatre conditions :
+  1. **les tests de validation** sont verts : le parcours U5 d'I3, au cœur
+     (`packages/core/test/parcours-u5.test.ts`) et par les écrans
+     (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le parcours de la version, à bâtir, qui
+     tient sur une année et un exemple inventé, d'une base vide : un budget et son matelas, les
+     virements permanents enregistrés, un virement cumulé réparti entre les tirelires de son compte,
+     douze relevés importés et classés, une charge au-dessus du
+     prévu absorbée par le matelas, chaque tirelire suivie mois par mois — son solde, ce qu'elle a
+     reçu, ce qu'elle a payé —, une proposition d'ajustement acceptée et une refusée, un rapport
+     dont les totaux sont ceux des opérations, et une sauvegarde relue à l'identique ;
+  2. **les données réelles**, hors du dépôt (D84, et « Confronter l'outil aux classeurs du porteur »
+     dans `docs/methodes.md`) : le budget du porteur et une année de ses relevés passent par les
+     gestes de l'outil ; les soldes, l'année de chaque tirelire, les totaux par catégorie et la marge
+     de chaque mois de ses classeurs sont retrouvés, ou chaque écart est expliqué ; aucun manque ne
+     s'annonce à tort ;
+  3. **le porteur**, sur chacune des deux cibles, a fait `VM-I3-u1-parcours`, `VM-I3-u2-ordres`,
+     `VM-I3-u3-rapprochement` et `VM-I3-u5-sans-tirelire` ;
+  4. **la reprise des fichiers** (D30) : un fichier enregistré par la `v0.4` s'ouvre dans la `v0.5`, et
+     rend les mêmes soldes, le même plan et les mêmes opérations.
 - **Tag** · `v0.5`.
 
-## v0.6 · Bilan et ajustement
+## v0.6 · Ses comptes sur tous ses appareils
 
-- **Usage** · U3, prolongé : lire un rapport à son goût, et ajuster son plan d'après les écarts.
-- **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · à préciser quand elle se travaille.
+- **Objectif** · le même utilisateur retrouve les mêmes comptes sur son téléphone et son ordinateur,
+  modifie sur l'un ou l'autre, même hors ligne, et ne perd rien.
+- **Usage** · ceux de la `v0.5`, sur plusieurs instances d'un même utilisateur (I8).
+- **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur ; Relais PHP seul.
+- **Fin** · trois conditions :
+  1. **les tests de validation** sont verts : les harnais d'I8 au registre, et le parcours de la
+     version, à bâtir : deux instances reliées tiennent ensemble l'année de la `v0.5`, chacune
+     modifie sans voir l'autre, puis les deux rendent les mêmes soldes, le même plan et le même
+     rapport ;
+  2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,
+     y rend au centime les mêmes soldes, plan et rapport que sur le premier, avant et après des
+     modifications faites des deux côtés ;
+  3. **le porteur** a fait `VM-I8-deux-instances` entre un téléphone et un ordinateur.
 - **Tag** · `v0.6`.
 
-## v0.7 · Import seul
+## v0.7 · Se faire aider
 
-- **Usage** · U5 · Import seul.
+- **Objectif** · l'application propose un budget d'après l'historique, et un LLM que l'utilisateur
+  renseigne l'aide à examiner et à classer ses comptes ; rien ne s'écrit sans sa validation.
+- **Usage** · U4 · Budget reconstruit depuis l'historique ; U10 · Un LLM aide dans l'application.
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · le parcours U5 d'I3 est vert, au cœur (`packages/core/test/parcours-u5.test.ts`) et par
-  les écrans (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le porteur a fait
-  `VM-I3-u5-sans-tirelire` sur chacune des deux cibles.
+- **Fin** · trois conditions :
+  1. **les tests de validation** sont verts : les parcours d'I3 d'U4
+     (`packages/core/test/parcours-u4.test.ts`) et d'U10
+     (`apps/web/test/parcours-u10-617-harnais.test.ts`) ;
+  2. **les données réelles**, hors du dépôt : d'une année de relevés du porteur, le budget proposé
+     se compare à celui qu'il a écrit ; chaque charge régulière y est retrouvée, ou son absence est
+     expliquée. Le copilote ne s'y essaie pas : ses vérifications n'emploient que des données
+     inventées ;
+  3. **le porteur** a fait `VM-I3-u4-reconstruction` et `VM-I3-u10-copilote` sur chacune des deux
+     cibles.
 - **Tag** · `v0.7`.
-
-## v0.8 · Un LLM dans l'application
-
-- **Usage** · U10 · Un LLM aide dans l'application.
-- **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · le parcours U10 d'I3 (`apps/web/test/parcours-u10-617-harnais.test.ts`) est vert, et le
-  porteur a fait `VM-I3-u10-copilote` sur chacune des deux cibles.
-- **Tag** · `v0.8`.
-
-## v0.9 · Budget reconstruit
-
-- **Usage** · U4 · Budget reconstruit depuis l'historique. En dernier : « refaire le plan d'après les
-  comptes n'est pas une fonction nécessaire rapidement, c'est du bonus » (porteur, 22 décembre 2026).
-- **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · le parcours U4 d'I3 (`packages/core/test/parcours-u4.test.ts`) est vert, et le porteur a
-  fait `VM-I3-u4-reconstruction` sur chacune des deux cibles.
-- **Tag** · `v0.9`.
 
 ## v1 · Format figé
 
 - **Usage** · aucun en propre : la première version publique, qui pose le verrou du format (D30,
   D91).
 - **Cibles** · les cibles actives quand elle se travaille (`docs/cibles.md`).
-- **Fin** · les bêtas `v0.0` à `v0.9` sont publiées, et l'usage inversé (U4), l'import de sources
+- **Fin** · les bêtas `v0.0` à `v0.7` sont publiées, et l'usage inversé (U4), l'import de sources
   diverses (U3, U5) et la synchronisation entre plateformes ont été exercés ; le signal sur la
   sûreté des données ne dit plus qu'un fichier peut ne plus s'ouvrir à la version suivante (#41,
-  point 10) ; ce qu'elle exige au-delà — migration, harnais des formats publiés — se spécifie quand
+  point 10) ; hors du dépôt, les fichiers du porteur enregistrés par la `v0.7` s'ouvrent avec les mêmes
+  chiffres ; ce qu'elle exige au-delà — migration, harnais des formats publiés — se spécifie quand
   elle se travaille.
 - **Tag** · `v1`.
