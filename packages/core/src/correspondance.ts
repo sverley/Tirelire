@@ -128,7 +128,7 @@ export function occurrenceDates(ledger: Ledger, f: PlannedFlow, reprises: Operat
   const memes = () => new Map(reprises.map((o) => [o.plannedDate!, o.plannedDate!]));
   if (!reprises.length || f.deletedAt || isSeasonal(ledger, f)) return memes();
   const out = memes();
-  for (const [ancienne, date] of rhythmDates(ledger, f, reprises)) if (validOccurrences(f, date, date).length) out.set(ancienne, date);
+  for (const [ancienne, date] of rhythmDates(ledger, f, reprises)) if (date !== ancienne && validOccurrences(f, date, date).length) out.set(ancienne, date);
   return out;
 }
 

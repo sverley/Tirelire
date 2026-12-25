@@ -18,15 +18,21 @@ export const JOUR = 24 * 60 * 60 * 1000;
 
 export let relais: RelaisDEssai;
 export let relais2: RelaisDEssai;
-beforeEach(async () => {
-  relais = await new RelaisDEssai().demarrer();
-  relais2 = await new RelaisDEssai().demarrer();
-});
-afterEach(async () => {
-  vi.useRealTimers();
-  await relais.arreter();
-  await relais2.arreter();
-});
+/**
+ * Deux relais neufs à chaque test du fichier qui l'appelle. Un appel, et non des crochets posés à la lecture de ce
+ * module : sans isolement entre les fichiers (`--no-isolate`), il ne se lit qu'une fois, pour le premier (#864).
+ */
+export function relaisNeufs() {
+  beforeEach(async () => {
+    relais = await new RelaisDEssai().demarrer();
+    relais2 = await new RelaisDEssai().demarrer();
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    await relais.arreter();
+    await relais2.arreter();
+  });
+}
 
 export const ecrire = (s: LedgerStore, id: string, name = id) => s.upsert('categories', { id, name, nature: 'expense' });
 export const lignes = (s: LedgerStore) => s.rowsNewerThan({}).sort((x, y) => (x.t + x.id < y.t + y.id ? -1 : 1));

@@ -29,10 +29,15 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    montant n'est pas celui de l'ordre se **propose** (D21, #817) : les charges du compte, puis ce qui manque à
    chaque tirelire, puis le surplus en avance sur les mois suivants, qui ne les fait pas grossir ; sur un compte au
    solde inconnu, le retard se compte sur les ordres non reçus, et le surplus se dit « en plus » ; le geste
-   la fige sur l'opération.
+   la fige sur l'opération. Celle d'un **retour** vers le compte principal se propose de même (D21, #823) : ce qui
+   était non affecté, sans part ; puis ce qui était à ramener pour chaque tirelire ; puis, pour le reste, la dernière
+   financée cède la première, jamais plus que ce qu'elle tient sur ce compte. Plusieurs répartitions se valident
+   ensemble, telles que montrées.
 2. Le suivi montre ce qui se lit sur le réel ou à une date : soldes réels et prévus des comptes et
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
-   exceptionnel, à rapatrier, écarts entre comptes, règlements. Ses propositions d'ajustement suivent
+   exceptionnel, à rapatrier, écarts entre comptes, règlements. Un virement dont la répartition attend s'y lit comme
+   réparti tel que proposé, et le compte dit qu'elle attend (D52, #845) ; ce qui a été viré en **avance** (glossaire,
+   D20) est à surveiller, jamais à ramener. Ses propositions d'ajustement suivent
    le seuil de D96 : un écart qui gêne, ou qui dure ; une variation faible et sans impact gênant n'en
    produit pas. Un flux gardé dont la dernière occurrence sort de sa tolérance ou de sa fenêtre, ou n'est pas
    reçue, se propose à corriger ou à arrêter dès la première fois (D96, #575). Une **réserve en attente** (glossaire, D96) n'en produit pas non plus : le suivi dit une

@@ -68,6 +68,13 @@ Ce qui reste d'un compte réel une fois retirées les composantes qu'il héberge
 pour chaque compte, solde bancaire = composantes hébergées + non affecté (I2). C'est un solde, à une
 date : il se lit dans le **suivi**, jamais comme un montant de la période (D96).
 
+## Avance
+
+Ce que des virements du compte principal ont apporté sur un compte, pour une tirelire, de plus que ce qu'elle avait à y
+mettre au jour de chacun, tant que ses dotations suivantes ne l'ont pas rattrapé (D20). Elle est à surveiller, et non à
+ramener : il restera d'autant moins à virer les mois suivants. À ne pas confondre avec ce qu'une dépense payée du
+compte principal demande de ramener, ni avec ce qu'une **réserve en attente** avance au budget.
+
 ## Train de vie
 
 Ce que l'utilisateur dépense réellement, par période, pour ce que ses besoins récurrents portent. À ne pas
@@ -208,7 +215,9 @@ deux opérations importées, qui comptent toutes les deux (D88, #578).
 ## Appariement
 
 Le lien entre les deux côtés d'un virement interne, un débit et un crédit de deux comptes suivis : chacun
-désigne l'autre, de sorte que le virement ne compte qu'une fois (D88). Il se fait sans confirmation
+désigne l'autre, de sorte que le virement ne compte qu'une fois (D88). Il n'a qu'une répartition entre les
+tirelires, celle d'une seule de ses deux lignes, que chacune montre et que l'on corrige depuis l'une ou l'autre
+(D19, #857). Il se fait sans confirmation
 seulement quand la destination du virement est connue — un compte que l'utilisateur a désigné, ou que
 reconnaît le libellé d'un ordre enregistré vers lui (D11) —, et se propose sinon. À ne pas confondre avec
 le **rapprochement**, le lien entre deux opérations qui désignent le même mouvement.
@@ -286,7 +295,7 @@ reçue » (D12) n'en est pas un : elle cesse de compter dans le solde prévu, qu
 
 La partie de l'application qui lit le réel à une date : soldes réels et prévus des comptes et des
 tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
-exceptionnel, à rapatrier, écarts entre comptes, dont le retour avant une échéance (D20), règlements —,
+exceptionnel, à rapatrier, écarts entre comptes, dont le retour avant une échéance (D20), règlements, avances —,
 et les propositions d'ajustement qu'il en tire. Il vit dans le Bilan (D96). À ne pas confondre avec un compte **suivi**, qui porte des
 opérations importées (D88).
 

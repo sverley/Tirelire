@@ -18,6 +18,7 @@ import { touchedPast, touchedPastText, type TouchedFlow } from './passe-flux.js'
 import { flowRemovalQuestionText, type FlowRemovalQuestion, type FlowRemovalWrite } from './ecran-flux.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
 import { closeNeed, correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
+import { newNeedVersionId, writeNeed } from './version-besoin.js';
 import { isSeasonal } from './saison.js';
 import { incomesOfReserve, returnedIncomes, stillPays, stopSpreadAfter, withoutReserve, type CutIncome, type ReturnedIncomes } from './revenu-reparti.js';
 import { closeFlow } from './version-flux.js';
@@ -744,18 +745,18 @@ export class TirelireSection {
     if (second) return nonEcrit(second);
     if (!question) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
-      this.#d.upsert('needs', proposed);
+      writeNeed(this.#d, n, proposed);
       return { ok: true };
     }
     if (!answer) return { ok: false, message: needQuestionText(question), question };
     if (answer === 'aussi-le-passe') {
-      this.#d.upsert('needs', proposed);
+      writeNeed(this.#d, n, proposed);
       return { ok: true };
     }
     const { from } = question;
     if (!from) return { ok: false, message: needQuestionText(question), question };
     const veille = addDays(from, -1);
-    const openedId = this.#d.newId();
+    const openedId = newNeedVersionId(this.#d.ledger, n.id, from);
     this.#d.upsert('needs', closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, veille) : veille));
     this.#d.upsert('needs', { ...proposed, id: openedId, activeFrom: from });
     return { ok: true, openedId };
@@ -976,7 +977,7 @@ export class TirelireSection {
     const saisons = new Set(revenus.filter((f) => isSeasonal(this.#d.ledger, f)).map((f) => f.id));
     const premiere = firstPeriodFrom(n.activeFrom ? maxDate(n.activeFrom, t.openingDate) : t.openingDate, this.#d.ledger.settings.periodStartDay);
     if (premiere.start > end) this.#d.remove('needs', n.id);
-    else this.#d.upsert('needs', closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, end) : end));
+    else writeNeed(this.#d, n, closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, end) : end));
     for (const f of revenus) {
       if (saisons.has(f.id)) this.#d.upsert('plannedFlows', { ...f, activeTo: end });
       else {
@@ -1250,11 +1251,11 @@ export function revisable(n: Need, asOf: ISODate, ledger?: Ledger): boolean {
  * en cours et en ouvrir un semblable au début de la suivante — qui garde sa fin de validité (#591) —,
  * jamais éditer le montant en place.
  */
-export function reviseNeed(ledger: Ledger, n: Need, asOf: ISODate, id: Id): { closed: Need; opened: Need } {
+export function reviseNeed(ledger: Ledger, n: Need, asOf: ISODate, id?: Id): { closed: Need; opened: Need } {
   const startDay = ledger.settings.periodStartDay;
   const courante = budgetPeriodContaining(asOf, startDay);
   const suivante = nextPeriod(courante, startDay);
-  return { closed: closeNeed(ledger, n, n.activeTo ? minDate(n.activeTo, courante.end) : courante.end), opened: { ...n, id, activeFrom: suivante.start } };
+  return { closed: closeNeed(ledger, n, n.activeTo ? minDate(n.activeTo, courante.end) : courante.end), opened: { ...n, id: id ?? newNeedVersionId(ledger, n.id, suivante.start), activeFrom: suivante.start } };
 }
 
 /** Le flux qui paie une échéance le jour venu ; `null` si aucun ne la paie ; rien pour un autre besoin. */

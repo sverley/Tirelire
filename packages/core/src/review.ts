@@ -522,7 +522,8 @@ export interface ReplenishmentReview {
 /**
  * Renflouements par tirelire sur `periods` (D49). Le renflouement est la mesure la plus directe
  * d'une dotation sous-évaluée : ce qu'on a dû ramener, réparti sur la fenêtre observée, dit de
- * combien la dotation manquait.
+ * combien la dotation manquait. Un virement importé des deux côtés n'en compte pas un de plus : seule se lit la ligne qui
+ * porte sa répartition (#857).
  */
 export function reviewReplenishments(ledger: Ledger, periods: Period[]): ReplenishmentReview[] {
   if (periods.length === 0) return [];
@@ -531,12 +532,10 @@ export function reviewReplenishments(ledger: Ledger, periods: Period[]): Repleni
   const fin = periods[periods.length - 1]!.end;
   const parTirelire = new Map<Id, ReplenishmentReview>();
 
-  for (const op of idx.operationsById.values()) {
-    for (const line of idx.linesByOperation.get(op.id) ?? []) {
+  for (const e of idx.tireliresById.values()) {
+    for (const { line } of idx.entriesByTirelire.get(e.id) ?? []) {
       if (line.date < debut || line.date > fin) continue;
-      if (!line.replenishment || !line.tirelireId) continue;
-      const e = idx.tireliresById.get(line.tirelireId);
-      if (!e) continue;
+      if (!line.replenishment) continue;
       const montant = line.amount;
       if (montant <= 0) continue; // seul ce qui entre dans la tirelire renfloue
       let r = parTirelire.get(e.id);
