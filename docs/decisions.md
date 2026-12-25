@@ -143,6 +143,12 @@ Ce que l'hypothèse de l'import propre cachait : les exports bancaires se chevau
 changent d'un export à l'autre, certaines banques exportent les opérations en attente. Sans
 déduplication, chaque import double les dépenses.
 
+Amendé le 25 décembre 2026 (#676, #848) : la version qui succède à un flux (#676) ou à un besoin n'est pas
+une création libre : elle remplace une ligne connue, le jour où elle s'ouvre. Son identifiant se calcule de
+la ligne remplacée et de ce jour — et d'un rang, quand une ligne porte déjà cet identifiant. Deux appareils
+qui corrigent hors ligne la même ligne pour la même période écrivent ainsi la même version, et la fusion
+retient la dernière écrite et montre le conflit (D58), au lieu de compter les deux.
+
 ### D10 · Ventilation : lignes catégorie + tirelire
 
 Une opération est ventilée en une ou plusieurs lignes (des sous-opérations, `SubOperation`, D88),
